@@ -20,7 +20,6 @@ import type { ViewType } from '../../../src/renderer/types/views'
 vi.mock('../../../src/renderer/components/TerminalView', () => ({ killSessionPty: vi.fn() }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
 vi.mock('../../../src/renderer/hooks/useTypography', () => ({ useRegionTypography: () => ({}) }))
-vi.mock('../../../src/renderer/onboarding/gate', () => ({ deriveOnboarding: () => ({ due: false, steps: [] }) }))
 
 const { default: TabBar } = await import('../../../src/renderer/components/TabBar')
 const { sidebarSessionOrder } = await import('../../../src/renderer/lib/sessionOrder')

@@ -1518,7 +1518,6 @@ describe('SLSH44: a "/" that Codex draws late is not gone because the box reads 
     expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY])
     expect(s.sent).toEqual([])
   })
-
 })
 
 // SLSH44 (R3): where a press ends unsent, none of its text stays at the prompt, as far as Codex takes its keys at all. A
@@ -1594,7 +1593,6 @@ describe('SLSH44: a press that ends unsent leaves none of its text at the prompt
     expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', withSlash(TEXT), SEND])
     expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
   })
-
 })
 
 // SLSH44 (R2): on a busy computer Codex takes its keys in a few a second, or one. The app waits as long as its text is

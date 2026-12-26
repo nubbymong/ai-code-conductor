@@ -55,8 +55,8 @@ import type {
   ResolveConflictRequest, SetReviewerDefaultRequest, SetSettingsChoiceRequest, ProviderAccountUsageView, ProviderUsageStreamResult,
 } from '../shared/providers'
 
-function onChannel<T>(channel: string, cb: (data: T) => void): () => void {
-  const handler = (_: unknown, data: T) => cb(data)
+function onChannel<T, More extends unknown[] = []>(channel: string, cb: (data: T, ...more: More) => void): () => void {
+  const handler = (_: unknown, data: T, ...more: More) => cb(data, ...more)
   ipcRenderer.on(channel, handler)
   return () => ipcRenderer.removeListener(channel, handler)
 }
@@ -343,6 +343,8 @@ export interface ElectronAPI {
       askPrompt?: string
       /** The Logs page's Start from this: `askPrompt` is the opening text of a new conversation, not a question. */
       startFrom?: boolean
+      /** What this start is named by: main sends it back with the pty:exit that ends it (renderer utils/spawnExitHold.ts). */
+      startMark?: string
       /** Session kind: an Ask Conductor one-shot. Keeps a watchdog off it (#266). */
       isAsk?: boolean
       resume?: { uuid: string; cwd: string }
@@ -400,7 +402,7 @@ export interface ElectronAPI {
     tabsComingBack: (sessionIds: string[]) => void
     tabShown: (sessionId: string) => void
     onData: (sessionId: string, callback: (data: string) => void) => () => void
-    onExit: (sessionId: string, callback: (exitCode: number) => void) => () => void
+    onExit: (sessionId: string, callback: (exitCode: number, startMark?: string) => void) => () => void
     /** The tab's next output chunk is its restored replay,
      *  made at its holder's size (shared/replay-at-holder-size.ts; the tab
      *  reads the notice with readReplayAtHolderSize). */
@@ -842,6 +844,11 @@ export interface ElectronAPI {
     useFolder: (dir: string) => Promise<import('../shared/first-setup').FolderChoiceAnswer>
     computerName: () => Promise<string>
     folderThere: (dir: string) => Promise<boolean>
+    finished: () => Promise<boolean>
+    screen: () => Promise<import('../shared/first-setup').FirstSetupScreen>
+    askScreen: () => Promise<import('../shared/first-setup').FirstSetupScreen>
+    openScreenSettings: () => Promise<void>
+    reopen: () => Promise<void>
   }
   diagnostics: {
     captureGlyph: (payload: unknown) => Promise<{ ok: boolean; jsonPath?: string; imagePath?: string; error?: string }>
@@ -1014,23 +1021,9 @@ export interface ElectronAPI {
     onAttention: (cb: (p: { sessionId: string; needsAttention: boolean; question?: boolean }) => void) => () => void
   }
   setup: {
-    isComplete: () => Promise<boolean>
-    getDefaultDataDir: () => Promise<string>
-    selectDataDir: () => Promise<string | null>
-    /** true once saved, and only then. Not saved: false, or null when the
-     *  reason is that the settings file did not read
-     *  (shared/setup-folder-save.ts). Neither reads as true. */
-    setDataDir: (dir: string) => Promise<import('../shared/setup-folder-save').FolderSaveAnswer>
-    getDataDir: () => Promise<string>
-    getResourcesDir: () => Promise<string>
-    selectResourcesDir: () => Promise<string | null>
-    /** As setDataDir. */
-    setResourcesDir: (dir: string) => Promise<import('../shared/setup-folder-save').FolderSaveAnswer>
-    isCliReady: () => Promise<boolean>
+    /** Answers once main has checked that the window hears keys; asked before the config is read. */
+    windowHears: () => Promise<void>
     probeCli: () => Promise<{ installed: boolean; path?: string; probe: string; pathHint?: PathHintView }>
-    /** null: closed, or asked for again, before it started (nothing started). */
-    spawnCliSetup: (cols: number, rows: number) => Promise<string | import('../shared/providers').ProviderLaunchRefused | null>
-    killCliSetup: () => Promise<boolean>
   }
   insights: {
     /** `provider` (WP2 PR 4, P4.7): the assistant the run reports on; absent means Claude Code.
@@ -1488,6 +1481,7 @@ const electronAPI: ElectronAPI = {
     tabsComingBack: (sessionIds) => ipcRenderer.send(IPC.PTY_TABS_COMING_BACK, sessionIds),
     tabShown: (sessionId) => ipcRenderer.send(IPC.PTY_TAB_SHOWN, sessionId),
     onData: (sessionId, callback) => onChannel(ptyDataChannel(sessionId), callback),
+    // Its second word names the start the exit ends, where that start named itself.
     onExit: (sessionId, callback) => onChannel(ptyExitChannel(sessionId), callback),
     onReplayAtHolderSize: (sessionId, callback) => onChannel(ptyReplayAtHolderSizeChannel(sessionId), callback),
     onPlanModeNote: (sessionId, callback) => onChannel(ptyPlanModeNoteChannel(sessionId), (why: unknown) => {
@@ -1759,18 +1753,8 @@ const electronAPI: ElectronAPI = {
       onChannel(IPC.UPDATE_SERVER_CONNECTED, callback)
   },
   setup: {
-    isComplete: () => ipcRenderer.invoke(IPC.SETUP_IS_COMPLETE),
-    getDefaultDataDir: () => ipcRenderer.invoke(IPC.SETUP_GET_DEFAULT_DATA_DIR),
-    selectDataDir: () => ipcRenderer.invoke(IPC.SETUP_SELECT_DATA_DIR),
-    setDataDir: (dir: string) => ipcRenderer.invoke(IPC.SETUP_SET_DATA_DIR, dir),
-    getDataDir: () => ipcRenderer.invoke(IPC.SETUP_GET_DATA_DIR),
-    getResourcesDir: () => ipcRenderer.invoke(IPC.SETUP_GET_RESOURCES_DIR),
-    selectResourcesDir: () => ipcRenderer.invoke(IPC.SETUP_SELECT_RESOURCES_DIR),
-    setResourcesDir: (dir: string) => ipcRenderer.invoke(IPC.SETUP_SET_RESOURCES_DIR, dir),
-    isCliReady: () => ipcRenderer.invoke(IPC.SETUP_IS_CLI_READY),
+    windowHears: () => ipcRenderer.invoke(IPC.SETUP_WINDOW_HEARS),
     probeCli: () => ipcRenderer.invoke(IPC.SETUP_PROBE_CLI),
-    spawnCliSetup: (cols: number, rows: number) => ipcRenderer.invoke(IPC.SETUP_SPAWN_CLI_SETUP, cols, rows),
-    killCliSetup: () => ipcRenderer.invoke(IPC.SETUP_KILL_CLI_SETUP),
   },
   firstSetup: {
     runInstaller: (request) => ipcRenderer.invoke(IPC.FIRST_SETUP_RUN, request),
@@ -1785,6 +1769,11 @@ const electronAPI: ElectronAPI = {
     useFolder: (dir) => ipcRenderer.invoke(IPC.FIRST_SETUP_USE_FOLDER, { dir }),
     computerName: () => ipcRenderer.invoke(IPC.FIRST_SETUP_COMPUTER_NAME),
     folderThere: (dir) => ipcRenderer.invoke(IPC.FIRST_SETUP_FOLDER_THERE, { dir }),
+    finished: () => ipcRenderer.invoke(IPC.FIRST_SETUP_FINISHED),
+    screen: () => ipcRenderer.invoke(IPC.FIRST_SETUP_SCREEN),
+    askScreen: () => ipcRenderer.invoke(IPC.FIRST_SETUP_ASK_SCREEN),
+    openScreenSettings: () => ipcRenderer.invoke(IPC.FIRST_SETUP_SCREEN_SETTINGS),
+    reopen: () => ipcRenderer.invoke(IPC.FIRST_SETUP_REOPEN),
   },
   diagnostics: {
     captureGlyph: (payload: unknown) => ipcRenderer.invoke(IPC.DIAGNOSTICS_CAPTURE_GLYPH, payload),

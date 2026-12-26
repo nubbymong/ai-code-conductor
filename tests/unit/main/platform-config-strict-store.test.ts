@@ -415,34 +415,6 @@ describe('macOS/Linux: the settings in memory are kept while the file does not r
   })
 })
 
-describe('macOS/Linux: whether the file is there and does not read, for a caller that has to say why a save was refused', () => {
-  const unreadable = async () => {
-    vi.resetModules()
-    return (await import('../../../src/main/platform-config-store')).platformConfigUnreadable()
-  }
-
-  it('no file, a file with nothing in it and a file that reads: no', async () => {
-    expect(await unreadable()).toBe(false)
-    h.files.set(BRAND, '')
-    expect(await unreadable()).toBe(false)
-    h.files.set(BRAND, SAVED_TEXT)
-    expect(await unreadable()).toBe(false)
-    expectNothingSaved(new Map(h.files))
-  })
-
-  it.each([
-    ['text that is not JSON', '{ damaged', null],
-    ['a shape this version does not know', '[]', null],
-    ['a file that cannot be opened', SAVED_TEXT, 'EACCES'],
-  ])('%s: yes, and the look saves nothing', async (_what, text, readFails) => {
-    h.files.set(BRAND, text)
-    if (readFails) h.readFails.set(BRAND, readFails)
-    const before = new Map(h.files)
-    expect(await unreadable()).toBe(true)
-    expectNothingSaved(before)
-  })
-})
-
 describe('macOS/Linux: a setting is a name the file holds, with a text value', () => {
   it('a name every object has by inheritance is not a setting', async () => {
     h.files.set(BRAND, SAVED_TEXT)

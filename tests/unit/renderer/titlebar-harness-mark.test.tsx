@@ -20,7 +20,8 @@ import {
   SENTINEL_HARNESS_NAME, SENTINEL_PROVIDERS,
   type SentinelFinding, type SentinelHarnessRecord, type SentinelProvider, type SentinelStateSnapshot,
 } from '../../../src/shared/sentinel-types'
-import { choiceSettings } from '../../../src/renderer/onboarding/provider-choice'
+/** The two switches of Settings for the assistants in use. */
+const choiceSettings = (choice: 'claude' | 'codex' | 'both') => ({ claudeEnabled: choice !== 'codex', codexEnabled: choice !== 'claude' })
 
 ;(globalThis as never as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

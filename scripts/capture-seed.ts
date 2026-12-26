@@ -1,4 +1,7 @@
 /**
+ * The training screenshot tool went in 2.1.3-beta.45; the README staging
+ * (scripts/readme-shots) builds its Codex accounts with this.
+ *
  * The training screenshot tool's provider seed (WP2 PR 4, P4.11 recapture;
  * review item P411-3): what the capture's throwaway data root needs so the
  * shots the P4.11 inventory lists show both assistants as a user who runs

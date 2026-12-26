@@ -42,7 +42,7 @@ vi.mock('node-pty', () => ({
     resize: () => {}, kill: () => {},
   }),
 }))
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '/res', getDataDirectory: () => '/res', registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '/res', getDataDirectory: () => '/res', registerSetupHandlers: () => {} }))
 vi.mock('electron', () => ({
   app: { getPath: () => '/mock/userData', getAppPath: () => process.cwd(), getVersion: () => '0.0.0-test', on: () => {}, quit: () => {} },
   ipcMain: { handle: () => {}, on: () => {} },

@@ -133,6 +133,8 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   const [removing, setRemoving] = useState<'ask' | 'not-answering' | null>(null)
   // 2.1.3-beta.44: the machines left out of Transcripts and Tokenomics (Settings), and the question before leaving one out.
   const leftOut = useSettingsStore((s) => s.settings.transcriptsMachinesOff)
+  // The name given to this computer (the setup, or Settings): its card carries it, as each session's header does.
+  const computerName = useSettingsStore((s) => s.settings.localMachineName?.trim())
   const [stoppingRead, setStoppingRead] = useState(false)
   // The bar head's menu, open for the machine it opened on (the one menu part).
   const [barMenu, setBarMenu] = useState<{ did: string; at: HTMLElement } | null>(null)
@@ -646,6 +648,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
           data-testid="machines-list"
         >
           <ThisComputerCard
+            name={computerName}
             kind={kind}
             systemName={systemName}
             arch={system?.arch}

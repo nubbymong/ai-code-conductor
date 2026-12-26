@@ -213,7 +213,7 @@ describe('the accounts, as before the page: it signs nothing in', () => {
   })
 
   it('the Feature Guide\'s known issue says the same: such a config starts nothing after the update, with Sign in; one tied to no account runs on the machine\'s own sign-in', () => {
-    const issues = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n').split('\n').filter((l) => l.startsWith('The update\'s Machines page (from 2.1.3-beta.38): Install adds the machine'))
+    const issues = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n').split('\n').filter((l) => l.startsWith('The Machines page shown after an update'))
     expect(issues).toHaveLength(1)
     const [issue] = issues
     expect(issue).toContain('starts nothing after the update')

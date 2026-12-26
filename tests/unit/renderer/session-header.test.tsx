@@ -286,8 +286,8 @@ describe('SessionHeader', () => {
     useAccountAuthStore.setState({ byProfile: { 'profile-ssh': { cliAuthed: false, web: 'expired', loading: false, fetchedAt: 1 } } })
     render(makeSession({ provider: 'claude', sessionType: 'ssh', sshConfig: { host: 'h', port: 22, username: 'u', remotePath: '~' } as any, accountEmail: 'remote@x.com' }))
     expect(container.querySelector('[data-testid="session-pill-claudeai"] .cap-word[data-on]')?.textContent).toBe('expired')
-    // This computer's signed-out state is no answer for a session on another machine: no read of that machine, so Not read.
-    expect(container.querySelector('[data-testid="session-pill-claudecode"] .cap-word[data-on]')?.textContent).toBe('not read')
+    // This computer's signed-out state is no answer for a session on another machine: that machine is not read yet, so no word.
+    expect(container.querySelector('[data-testid="session-pill-claudecode"] .cap-word[data-on]')).toBeNull()
     expect(container.textContent).not.toContain('signed out')
     // The machine's read says signed out: the word is its own.
     const did = 'a'.repeat(32)
@@ -587,14 +587,20 @@ describe('the Local group (2.1.3-beta.37, UXS1)', () => {
     expect(s()).toBe('ok')
   })
 
-  it('this computer\'s name, when Settings gives it one, is on the part\'s hover', async () => {
+  // 2.1.3-beta.45, the approved setup drawing ("In each session's header"): the name the setup asks for is what the
+  // header shows, as a session on a machine shows that machine's name.
+  it('this computer\'s name, when it has one, is the part\'s word, and the hover says which computer that is', async () => {
     const { useSettingsStore } = await import('../../../src/renderer/stores/settingsStore')
     const was = useSettingsStore.getState().settings
     try {
       act(() => { useSettingsStore.setState({ settings: { ...was, localMachineName: 'Desk' } }) })
       render(makeSession())
       expect(machine()?.getAttribute('title')).toBe('This computer, Desk')
+      expect(machine()?.querySelector('.cap-name')?.textContent).toBe('Desk')
+      // A name of spaces alone is no name.
+      act(() => { useSettingsStore.setState({ settings: { ...was, localMachineName: '   ' } }) })
       expect(machine()?.querySelector('.cap-name')?.textContent).toBe('This computer')
+      expect(machine()?.getAttribute('title')).toBe('This computer')
     } finally {
       act(() => { useSettingsStore.setState({ settings: was }) })
     }

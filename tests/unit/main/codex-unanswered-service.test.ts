@@ -349,6 +349,75 @@ describe('a sign-in reads the answer again before each CLI it starts (ADR-009 de
   })
 })
 
+// 2.1.3-beta.45: the first setup's page of assistants asks about every one of them, and shows each as not installed or
+// with its version before anything is pressed. So, during that setup alone, the look runs an assistant's version check
+// though it has not been said yes to; nothing else of it starts until the yes.
+describe('the first setup\'s look at an assistant not answered for', () => {
+  it('finds the program, and still nothing else of it runs', async () => {
+    const h = await harness({ preference: { codex: 'undecided' }, firstSetupAsks: () => true })
+    h.signedIn.set(EXT_HOME.toLowerCase(), 'chatgpt')
+    const writes = h.port.writes
+    expect(await h.service.checkAgain('codex')).toMatchObject({ ok: true, installation: { discoveryState: 'found', preference: 'undecided' } })
+    expect(h.discoveries()).toBe(1)
+    for (const run of h.runs) expect(run.args).toContain('--version')
+    const runs = h.runs.length
+    const NOT_SET_UP = { ok: false, code: 'provider-not-set-up' }
+    expect(h.service.launchRefusal('codex')).toMatchObject({ code: 'provider-not-set-up' })
+    expect(await h.service.beginSetup({ providerId: 'codex', method: 'browser' })).toMatchObject(NOT_SET_UP)
+    expect(await h.service.probeExternalDefault({ providerId: 'codex' })).toMatchObject(NOT_SET_UP)
+    expect(await h.service.prepareLaunch({ kind: 'session', providerId: 'codex', ownerId: 's1' })).toMatchObject(NOT_SET_UP)
+    expect(h.runs.length).toBe(runs)
+    expect(h.port.writes).toBe(writes)
+  })
+
+  it('is over when the setup is: then it is refused as not set up again', async () => {
+    let asking = true
+    const h = await harness({ preference: { codex: 'undecided' }, firstSetupAsks: () => asking })
+    expect(await h.service.discover('codex')).toMatchObject({ ok: true })
+    asking = false
+    expect(await h.service.discover('codex')).toMatchObject({ ok: false, code: 'provider-not-set-up' })
+    expect(h.discoveries()).toBe(1)
+  })
+
+  it('looks at one that is switched off too, whatever was chosen before, and still nothing else of it runs', async () => {
+    const h = await harness({ preference: { codex: 'off' }, firstSetupAsks: () => true })
+    const writes = h.port.writes
+    expect(await h.service.checkAgain('codex')).toMatchObject({ ok: true, installation: { discoveryState: 'found', preference: 'off' } })
+    expect(h.discoveries()).toBe(1)
+    for (const run of h.runs) expect(run.args).toContain('--version')
+    const runs = h.runs.length
+    const OFF = { ok: false, code: 'provider-disabled' }
+    expect(h.service.launchRefusal('codex')).toMatchObject({ code: 'provider-off' })
+    expect(await h.service.beginSetup({ providerId: 'codex', method: 'browser' })).toMatchObject(OFF)
+    expect(await h.service.probeExternalDefault({ providerId: 'codex' })).toMatchObject(OFF)
+    expect(await h.service.prepareLaunch({ kind: 'session', providerId: 'codex', ownerId: 's1' })).toMatchObject(OFF)
+    expect(h.runs.length).toBe(runs)
+    expect(h.port.writes).toBe(writes)
+  })
+
+  it('after the setup, one switched off is refused as switched off, and nothing of it is looked for', async () => {
+    const h = await harness({ preference: { codex: 'off' }, firstSetupAsks: () => false })
+    expect(await h.service.discover('codex')).toMatchObject({ ok: false, code: 'provider-disabled' })
+    expect(h.discoveries()).toBe(0)
+  })
+
+  it('never looks while the saved settings cannot be read, switched off or not', async () => {
+    let readable = true
+    let pref: ProviderPreference = 'off'
+    const h = await harness({ preference: { codex: () => { if (!readable) throw new Error('unreadable'); return pref } }, firstSetupAsks: () => true })
+    // The saved value is read once, as off, before the file stops reading.
+    expect(h.service.preferenceOf('codex')).toBe('off')
+    readable = false
+    expect(await h.service.discover('codex')).toMatchObject({ ok: false, code: 'provider-disabled' })
+    readable = true
+    pref = 'undecided'
+    expect(h.service.preferenceOf('codex')).toBe('undecided')
+    readable = false
+    expect(await h.service.discover('codex')).toMatchObject({ ok: false, code: 'provider-state-unknown' })
+    expect(h.discoveries()).toBe(0)
+  })
+})
+
 describe('Device-code sign-in stays off in the shipped wiring (U3; WP1.41)', () => {
   it('the wired Codex package declares it experimental, so without the owner\'s flag it is not offered and nothing can start it', async () => {
     // The harness wires the registry's realms exactly as the composition root

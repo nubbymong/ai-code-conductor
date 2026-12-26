@@ -31,7 +31,7 @@ const api = el.exposed.electronAPI as {
   window: { onMaximizedChanged: (cb: (maximized: boolean) => void) => () => void }
   pty: {
     onData: (sessionId: string, cb: (data: string) => void) => () => void
-    onExit: (sessionId: string, cb: (exitCode: number) => void) => () => void
+    onExit: (sessionId: string, cb: (exitCode: number, startMark?: string) => void) => () => void
     kill: (sessionId: string, reason?: 'restart') => void
     onHeldTerminalLost: (cb: (sessionId: string) => void) => () => void
     onPlanModeNote: (sessionId: string, cb: (why: string) => void) => () => void
@@ -64,6 +64,22 @@ describe('preload onChannel (pinned through window.onMaximizedChanged)', () => {
     const obj = { marker: 1 }
     deliver(CH, obj)
     expect(cb.mock.calls[1][0]).toBe(obj)
+  })
+
+  // pty:exit carries two values, the code and the name of the start it ends (public issue 908): the helper hands on
+  // what main sends, all of it, and never the event.
+  it('hands on every value main sends, as pty.onExit needs for the code and the start\'s name', () => {
+    const cb = vi.fn()
+    api.window.onMaximizedChanged(cb)
+    for (const fn of el.listeners.get(CH) ?? []) fn({ sender: 'main' }, 3, 'w.2')
+    expect(cb.mock.calls).toEqual([[3, 'w.2']])
+    const exit = vi.fn()
+    const off = api.pty.onExit('sess-9', exit)
+    for (const fn of el.listeners.get(ptyExitChannel('sess-9')) ?? []) fn({ sender: 'main' }, 3, 'w.2')
+    for (const fn of el.listeners.get(ptyExitChannel('sess-9')) ?? []) fn({ sender: 'main' }, 0)
+    expect(exit.mock.calls).toEqual([[3, 'w.2'], [0]])
+    off()
+    expect(el.listeners.get(ptyExitChannel('sess-9'))).toEqual([])
   })
 
   it('the disposer removes exactly the listener it added, and a later delivery reaches nothing', () => {

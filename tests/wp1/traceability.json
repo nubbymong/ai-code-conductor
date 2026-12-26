@@ -10,7 +10,7 @@
       "kind": "automated",
       "tests": [
         "tests/wp1/mode-matrix.test.ts",
-        "tests/e2e/onboarding-provider-select.spec.ts"
+        "tests/e2e/first-start.spec.ts"
       ],
       "evidence": [
         "docs/wp1/evidence/mode-matrix.md"
@@ -44,7 +44,7 @@
         "tests/wp1/launch-handoff.test.ts",
         "tests/wp1/tokenomics-realm-discovery.test.ts",
         "tests/e2e/codex-real-launch.spec.ts",
-        "tests/e2e/onboarding-provider-select.spec.ts",
+        "tests/e2e/first-start.spec.ts",
         "tests/e2e/codex-session-creation.spec.ts"
       ],
       "evidence": [
@@ -91,7 +91,7 @@
       "tests": [
         "tests/wp1/mode-matrix.test.ts",
         "tests/wp1/fault-isolation.test.ts",
-        "tests/e2e/onboarding-provider-select.spec.ts"
+        "tests/e2e/first-start.spec.ts"
       ],
       "evidence": [],
       "status": "evidenced",
@@ -379,14 +379,15 @@
         "tests/wp1/install-recipes.test.ts",
         "tests/unit/renderer/onboarding-codex-setup.test.tsx",
         "tests/unit/renderer/providers-card-install-commands.test.tsx",
-        "tests/unit/renderer/setup-cli-install.test.tsx"
+        "tests/unit/main/assistant-run.test.ts",
+        "tests/unit/renderer/setup-assistants.test.tsx"
       ],
       "evidence": [
         "docs/wp1/owner-decisions-2026-10-13.md"
       ],
       "status": "evidenced",
       "currentTests": [
-        "tests/unit/renderer/setup-cli-hard-stop.test.tsx"
+        "tests/unit/renderer/setup-assistants.test.tsx"
       ]
     },
     {
@@ -695,13 +696,14 @@
       "title": "Onboarding registry/version-gate tests prove fresh-install and upgrade steps appear exactly once",
       "kind": "automated",
       "tests": [
-        "tests/unit/renderer/onboarding-provider-flow.test.tsx"
+        "tests/unit/renderer/onboarding-provider-flow.test.tsx",
+        "tests/unit/renderer/setup-flow.test.tsx"
       ],
       "evidence": [],
       "status": "evidenced",
       "currentTests": [
-        "tests/unit/renderer/onboarding-registry.test.ts",
-        "tests/unit/renderer/onboarding-gate.test.ts",
+        "tests/unit/renderer/setup-due.test.ts",
+        "tests/unit/renderer/harness-run.test.ts",
         "tests/unit/renderer/whats-new-exactly-once.test.ts"
       ]
     },

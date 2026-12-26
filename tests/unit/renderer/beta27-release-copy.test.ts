@@ -10,19 +10,18 @@
 //     use, Not usable now; In-app browser pane) and claims nothing a page
 //     does not do (a Codex account shows its sign-in state, never a date; only
 //     claude.ai has Open my artifacts);
-//   - the surfaces beside it name the page as the app does: the training step's
-//     rail trigger, PRIVACY.md's background-check sentence, the README and the
-//     user guide's sign-in and conflict wording.
-// beta26-release-copy.test.ts keeps what beta.26's own entry said; the two stale
-// texts it held (the training trigger 'Account usage' and PRIVACY.md's "whether or
-// not the Account usage page is open") are pinned here with the Accounts page.
+//   - the surfaces beside it name the page as the app does: PRIVACY.md's
+//     background-check sentence, the README and the user guide's sign-in and
+//     conflict wording.
+// beta26-release-copy.test.ts keeps what beta.26's own entry said; the stale
+// text it held (PRIVACY.md's "whether or not the Account usage page is open") is
+// pinned here with the Accounts page.
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
-import { trainingSteps } from '../../../src/renderer/training-steps'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\s+/g, ' ')
@@ -165,21 +164,10 @@ describe('the 2.1.3-beta.27 changelog entry', () => {
 })
 
 describe('the surfaces beside the entry name the Accounts page', () => {
-  it('the guided tour step for the rail trigger names the page as the rail does', () => {
-    const step = trainingSteps.find((s) => s.howToTrigger?.some((t) => t.value === 'Click the person icon on the left rail'))!
-    expect(step.howToTrigger!.find((t) => t.value === 'Click the person icon on the left rail')!.label).toBe('Accounts')
-    // The Providers step's first trigger says what Settings, Accounts is for now.
-    const providers = trainingSteps.find((s) => s.id === 'provider-accounts')!
-    expect(providers.howToTrigger!.find((t) => t.value === 'Settings -> Accounts (the Providers card)')!.label).toBe('Providers')
-    expect(providers.howToTrigger!.some((t) => t.label === 'Open' && t.value === 'Settings -> Accounts')).toBe(false)
-  })
-
   it('has an Accounts card in the Feature Guide, and every surface names the page Accounts', () => {
-    const card = trainingSteps.find((s) => s.id === 'accounts')!
-    expect(card.title).toBe('Accounts')
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('Account usage page')
     for (const t of TIPS_LIBRARY) expect(JSON.stringify(t.variants), t.id).not.toContain('Account usage page')
-    for (const file of ['src/renderer/training-steps.ts', 'src/renderer/onboarding/WhatsNewV2Step.tsx', 'README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']) {
+    for (const file of ['src/renderer/onboarding/WhatsNewV2Step.tsx', 'README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']) {
       expect(read(file), file).not.toContain('Account usage page')
     }
   })

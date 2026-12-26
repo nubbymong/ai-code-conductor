@@ -209,8 +209,6 @@ describe("the What's New summary page", () => {
 
   it('shows no block to a fresh install', () => {
     render({ fresh: true })
-    // A fresh install opens on the page before the summary; go to the summary.
-    click(q('whatsnew-cta'))
     expect(q('whatsnew-heading')).not.toBeNull()
     expect(q('whatsnew-warnings')).toBeNull()
     expect(container.textContent).not.toContain(FIRST_WARNING)
@@ -218,20 +216,12 @@ describe("the What's New summary page", () => {
 })
 
 describe('the run cannot be left before the warnings were on screen', () => {
-  // Someone coming from before the rename opens on the page ahead of the
-  // summary. That page has one way on, to the summary.
-  const fromBeforeRename = () => render({ anchor: BEFORE_RENAME, seenVersion: BEFORE_RENAME })
   const buttons = () => container.querySelectorAll('button')
 
-  it('the page before the summary has one button, which goes to the summary and does not leave', () => {
-    fromBeforeRename()
-    expect(q('rename-page'), 'the run opens on the page before the summary').not.toBeNull()
-    expect(q('whatsnew-warnings')).toBeNull()
-    expect(buttons().length).toBe(1)
-    click(q('whatsnew-cta'))
-    expect(nexts, 'the run was left before the warnings were shown').toBe(0)
-    expect(q('whatsnew-heading')).not.toBeNull()
+  it('a run from before the rename opens on the summary, warnings showing, and leaves on the first press', () => {
+    render({ anchor: BEFORE_RENAME, seenVersion: BEFORE_RENAME })
     expect(shownGroups().map((g) => g[0])).toEqual([`Version ${RUNNING}`, `Version ${EARLIER_BETA}`])
+    expect(buttons().length).toBe(1)
     click(q('whatsnew-cta'))
     expect(nexts).toBe(1)
   })

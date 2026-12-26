@@ -1,12 +1,11 @@
 /**
  * Version ordering, to the precision this app's release model actually needs.
  *
- * Two comparators already existed and neither can do this job. The Sentinel one
+ * The other comparator in the app cannot do this job. The Sentinel one
  * (`src/main/sentinel/sentinel-version.ts`) deliberately IGNORES prerelease
  * suffixes, which is right for a "minimum Claude Code version" floor and wrong
- * here — `2.1.0-beta.13` and `2.1.0-beta.14` would compare equal. The one in
- * `training-steps.ts` splits on '.' and maps Number, so `2.1.0-beta.14` parses
- * as `[2, 1, NaN]`. Both also sit where the other process cannot reach them.
+ * here — `2.1.0-beta.13` and `2.1.0-beta.14` would compare equal. It also sits
+ * where the renderer cannot reach it.
  *
  * The ordering rules come from docs/versioning.md: `-beta.N` and `-rc.N` both
  * ride the beta channel, rc outranks beta, and a final release outranks both.

@@ -8,7 +8,6 @@ import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
-import { trainingSteps } from '../../../src/renderer/training-steps'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\r\n/g, '\n').replace(/\s+/g, ' ')
@@ -16,7 +15,6 @@ const read = (file: string): string => flat(readFileSync(resolve(ROOT, file), 'u
 const section = (id: string): string => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body)
 const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)
 const tipText = (id: string): string => flat(JSON.stringify(tip(id)?.variants ?? {}))
-const card = (id: string): string => flat(JSON.stringify(trainingSteps.find((s) => s.id === id)))
 
 const entry = changelog.find((e) => e.version === '2.1.3-beta.40')!
 const descriptions = (): string => entry.changes.map((c) => flat(c.description)).join('\n')
@@ -51,15 +49,16 @@ describe('the changelog entry', () => {
 describe('the Feature Guide and Ask Conductor', () => {
   it('Services says the Statuses button holds the groups, and when its part slides out', () => {
     const services = section('services')
-    expect(services).toContain('a Statuses button, just left of the theme toggle, holds them')
+    expect(services).toContain('A Statuses button, just left of the theme toggle, holds them')
     expect(services).toContain('only for Down, Degraded, Fallback, Not answering or Slow, never for Starting or Restarting')
     expect(services).toContain('An update keeps every group pinned; a new install starts with none pinned')
-    expect(services).toContain('A setup page, Title bar statuses, asks once whether the groups are Hidden or Always shown, and Settings, General, Defaults has the same two choices under Theme')
+    expect(services).toContain('Settings, General, Defaults has the two choices, Hidden or Always shown, under Theme')
   })
 
-  it('the pages new after an update include Title bar statuses (the one-time pages are listed with it)', () => {
-    expect(section('shortcuts')).toContain('from 2.1.3-beta.40 one of them is Title bar statuses, which asks once whether the title bar\'s statuses are Hidden or Always shown (the same choice is in Settings, General, Defaults, under Theme)')
-    expect(section('troubleshooting')).toContain('question and the Title bar statuses page)')
+  it('no setup page asks about the statuses any more: the choice is in Settings', () => {
+    // 2.1.3-beta.45: the old setup's pages went, this one with them.
+    expect(section('shortcuts')).not.toContain('Title bar statuses')
+    expect(section('troubleshooting')).not.toContain('Title bar statuses page')
   })
 
   it('Sentinel says its part slides out for a new breaking finding or a check that could not run, and goes back when opened', () => {
@@ -112,32 +111,14 @@ describe('the review round of the fold', () => {
   })
 })
 
-describe('the training cards', () => {
-  it('the Settings card and the Sentinel card say where the statuses are', () => {
-    expect(card('settings')).toContain('the **Statuses** button')
-    expect(card('settings')).toContain('Title bar → Statuses')
-    expect(card('sentinel')).toContain('slides out of a folded bar')
-  })
-
-  it('the Settings card names the General row (Title bar statuses: Hidden or Always shown, under Theme)', () => {
-    expect(card('settings')).toContain('theme, **Title bar statuses** (Hidden or Always shown, under Theme), security toggles')
-  })
-
-  it('no card carries a version above the 2.1.1 the others are pinned at (a higher one would raise the training version)', () => {
-    const versions = trainingSteps.map((s) => s.sinceVersion)
-    expect(versions.some((v) => v.includes('beta.40'))).toBe(false)
-  })
-})
-
 describe('the user guide', () => {
-  it('has a Statuses button section that says the choice, where it is asked and where it is changed', () => {
+  it('has a Statuses button section that says the choice and where it is changed', () => {
     const guide = read('docs/USER_GUIDE.md')
     expect(guide).toContain('### The Statuses button')
-    expect(guide).toContain('You choose the starting point once, on the **Title bar statuses** page of setup: **Hidden** (every group folded) or **Always shown** (every group on the bar)')
-    expect(guide).toContain('The same two choices are in **Settings**, **General**, **Defaults**, under **Theme**')
+    expect(guide).toContain('The starting point is in **Settings**, **General**, **Defaults**, under **Theme**: **Hidden** (every group folded) or **Always shown** (every group on the bar)')
     // The choice reads the groups in the list, so every pin pressed one way reads as that choice whatever it was before.
     expect(guide).toContain('The row reads the groups in the list: pin every one and it reads Always shown, un-pin every one and it reads Hidden')
-    expect(guide).toContain('question and the **Title bar statuses** page)')
+    expect(guide).not.toContain('**Title bar statuses** page')
   })
 })
 

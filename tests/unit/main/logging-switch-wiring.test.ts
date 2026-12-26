@@ -15,7 +15,6 @@ import settingsPageSource from '../../../src/renderer/components/SettingsPage.ts
 import editorGroupsSource from '../../../src/renderer/components/config-editor/groups.tsx?raw'
 import editorHintsSource from '../../../src/renderer/components/config-editor/hints.ts?raw'
 import consentSource from '../../../src/renderer/components/LoggingConsentPrompt.tsx?raw'
-import logIndexTextSource from '../../../src/renderer/lib/log-index-text.ts?raw'
 import knowledgeSource from '../../../src/shared/app-knowledge.ts?raw'
 import tipsSource from '../../../src/renderer/tips-library.ts?raw'
 import changelogSource from '../../../src/renderer/changelog.ts?raw'
@@ -105,7 +104,7 @@ describe('the logging switches reach running sessions (P3.12 round 1, V1)', () =
   it('P3.12 round 2 (W4): every text about the switch says off stops indexing at once and on applies to sessions started after it', () => {
     const flat = (s: string) => s.replace(/\s+/g, ' ')
     // The config editor's hover on the Index transcripts row lives in its hints table.
-    for (const [name, src] of Object.entries({ editorHintsSource, consentSource, logIndexTextSource, knowledgeSource, tipsSource })) {
+    for (const [name, src] of Object.entries({ editorHintsSource, consentSource, knowledgeSource, tipsSource })) {
       expect(flat(src), name).toMatch(/sessions started after/)
     }
     // LOGS40 PR 4: the switch moved to the Logs group in Settings, which says it in no sentence; Security holds none of it.
@@ -124,7 +123,6 @@ describe('the logging switches reach running sessions (P3.12 round 1, V1)', () =
     const privacyAt = privacySource.indexOf('an index of your Claude Code and Codex session transcripts')
     expect(privacyAt).toBeGreaterThan(-1)
     const surfaces: Record<string, string> = {
-      'log-index-text.ts': logIndexTextSource,
       'the Transcript indexing tip': tipBody,
       'PRIVACY.md (the index entry)': privacySource.slice(privacyAt).split(/\r?\n- /)[0],
     }

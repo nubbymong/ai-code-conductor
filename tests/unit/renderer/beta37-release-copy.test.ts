@@ -9,11 +9,10 @@
 //     it reads no token (it reads that file whole and decodes its ID token):
 //     they say it decodes who that ID token names and keeps and sends no
 //     token;
-//   - the tray icon on Windows and the private-window sign-in, each with a tip
-//     and a Feature Guide card line (the tray on the Machines card, the
-//     private window on the Accounts card), in the words the source uses, and
+//   - the tray icon on Windows and the private-window sign-in, each with a tip,
+//     in the words the source uses, and
 //     the sign-ins that do not open in a private window named where it is said;
-//   - the cards, tips and README lines brought up to date (No reading since
+//   - the tips and README lines brought up to date (No reading since
 //     reset and Refresh, the group drag, Sentinel's newer-version rule, where
 //     a Terminal only SSH tab opens, a throwaway account's day).
 // No word of the second assistant is in this file, for the WP1 gate (the
@@ -25,7 +24,6 @@ import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { APP_NAME } from '../../../src/shared/app-name'
-import { trainingSteps } from '../../../src/renderer/training-steps'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\r\n/g, '\n').replace(/\s+/g, ' ')
@@ -36,7 +34,6 @@ const tipBodies = (id: string): string[] => {
   const p = tip(id)!.variants.primary
   return [p.body, p.bodyMac, p.bodyWin].filter((b): b is string => typeof b === 'string')
 }
-const card = (id: string): string => flat(JSON.stringify(trainingSteps.find((s) => s.id === id)))
 
 const entry = changelog.find((e) => e.version === '2.1.3-beta.37')
 const warnings = (): string[] => entry?.warnings ?? []
@@ -174,9 +171,8 @@ describe('the tray icon on Windows', () => {
     expect(body).toContain('to end all sessions, which asks first')
   })
 
-  it('is on the Machines card and in the README', () => {
+  it('is in the README', () => {
     // After an ordinary quit the icon goes with the app: it stays only while sessions are held (helper/src/tray.rs).
-    expect(card('machines')).toContain('an **AI Code Conductor** icon in the notification area stays while sessions are held after the app closes')
     expect(source('README.md')).toContain('an icon in the notification area stays while sessions are held after the app closes')
     // The menu's items are quoted by the name the menu shows (helper/src/tray.rs OPEN_ITEM, built from the product name).
     expect(source('README.md')).toContain(`its menu has Open ${APP_NAME} and End all sessions`)
@@ -202,40 +198,25 @@ describe('a sign-in link in a private window', () => {
     expect(source('README.md')).toContain('A sign-in link the app opens goes to a private window of your default browser, so it does not start from the browser\'s own sign-in (a Claude account\'s own sign-in link in a sign-in tab on another machine opens in that account\'s own window in the app instead, when this computer holds the account and it does not sign in with SSO)')
   })
 
-  it('is on the Accounts card, qualified, with the Normal window word', () => {
-    // It names both assistants (the Feature Guide's filter shows a line that
-    // names Claude to someone on the other assistant alone only then).
-    const accounts = card('accounts')
-    // src/main/account-web/sign-in-link.ts (signInLinkFitsAccountWindow): the
-    // account's own window only when this computer holds the account and it
-    // does not sign in with SSO; an SSO account's link, and the link of an
-    // account this computer does not hold, go to a private window.
-    expect(accounts).toContain('Most sign-in links open in a **private window** of your default browser: a Claude account\'s own link from a sign-in tab on another machine opens in that account\'s window in the app (when this computer holds the account and it does not sign in with SSO), and a ')
-    expect(accounts).toContain(' browser sign-in on Windows and macOS opens your normal browser; where no private window could open, the tab or dialog says **Normal window**, with the reason on hover')
-  })
-
   it('is qualified on the update screen', () => {
     expect(source('src/renderer/onboarding/WhatsNewV2Step.tsx')).toContain('title: \'Sign-in in a private window.\', desc: \'Most sign-in links the app opens go to a private window of your default browser.\'')
   })
 })
 
 describe('the lines brought up to date', () => {
-  it('No reading since reset and Refresh: the Accounts card and the README', () => {
-    expect(card('accounts')).toContain('says **No reading since reset**, with the age of its last reading, never 0%; **Refresh**')
+  it('No reading since reset and Refresh: the README', () => {
     const readme = source('README.md')
     expect(readme).not.toContain('There is no Refresh')
     expect(readme).not.toContain('a window past its reset reads 0% used')
     expect(readme).toContain('a window past its reset with no newer reading says No reading since reset, with the age of that reading, never 0%, and **Refresh** on it reads that one account now')
   })
 
-  it('the group drag: Tips & Shortcuts and the README', () => {
-    expect(card('tips')).toContain('move the session card, saved config or group header with the focus up or down a place in its own list (or drag it there; a group drags by its header, with everything in it)')
+  it('the group drag: the README', () => {
     expect(source('README.md')).toContain('(drag a group by its header to move it, and the tab bar follows)')
   })
 
-  it('a newer version raises no finding by itself: the Sentinel tip and card', () => {
+  it('a newer version raises no finding by itself: the Sentinel tip', () => {
     expect(tip('tip.sentinel')!.variants.primary.body).toContain('a new version raises no warning by itself')
-    expect(card('sentinel')).toContain('a version newer than the app was tested with raises no finding by itself')
   })
 
   it('where a Terminal only SSH tab opens: the tip, and the guide on every system', () => {

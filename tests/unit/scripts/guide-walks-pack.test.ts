@@ -4,9 +4,10 @@
  * with a small text that says what lies where; a name that would leave its
  * folder, or a file that is not whole, is refused before anything is written.
  *
- * The two-picture check of the packer runs where Python has Pillow and numpy
- * (the packing job of guide-walks.yml installs them at fixed versions and runs
- * it there too). Every file is made in a folder of this test's own.
+ * The packer's own check runs where Python has Pillow and numpy (the packing
+ * job of guide-walks.yml installs them at fixed versions and runs it there
+ * too). It packs made-up walks, some of them in up to three Python processes
+ * of their own that end with it. Every file is made in a folder of its own.
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import { execFileSync } from 'child_process'
@@ -88,7 +89,7 @@ describe('the sheets', () => {
 })
 
 describe('the packer', () => {
-  it.runIf(hasPillow)('packs two made-up pictures into a whole picture and what changed, and reads them back', () => {
+  it.runIf(hasPillow)('packs made-up walks into whole pictures and what changed, reads them back, and packs side by side as one after the other', () => {
     const out = execFileSync(python, ['-B', join(WALKS, 'pack.py'), '--self-test'], { encoding: 'utf8', timeout: 120000 })
     expect(out).toContain('self-test: ok')
   }, 130000)

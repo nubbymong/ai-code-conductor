@@ -101,7 +101,7 @@ test('a page that gets no key is loaded again before anything is open, and the a
     // What each page asked main for: the deaf one asked its first question, and nothing was read, saved or started by it.
     const asked = fs.readFileSync(deaf.asked, 'utf8').split('\n').filter(Boolean).map((l) => l.split(' '))
     const askedBy = (load: string): string[] => asked.filter(([n]) => n === load).map(([, channel]) => channel)
-    expect(askedBy('1')).toContain('setup:isComplete')
+    expect(askedBy('1')).toContain('setup:windowHears')
     expect(askedBy('2')).toContain('config:loadAll')
     for (const channel of ['config:loadAll', 'config:save', 'config:migrateFromLocalStorage', 'pty:spawn']) {
       expect(askedBy('1'), `the first page asked for ${channel}`).not.toContain(channel)

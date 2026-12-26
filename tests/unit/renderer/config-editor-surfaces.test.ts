@@ -1,7 +1,7 @@
 /**
  * The words a user reads about the config editor (2.1.3-beta.39, lane CFG39):
- * the tips, the setup pages, the Feature Guide and training text, the Ask
- * Conductor knowledge and the user guide name the editor's own parts, never the
+ * the tips, the setup pages, the Ask
+ * Conductor knowledge (the Feature Guide's reference) and the user guide name the editor's own parts, never the
  * parts of the session dialog it replaced. The review that found five such
  * leftovers after the build found them by reading; this reads them again, in the
  * files a user-facing sentence of the editor can live in. A phrase here is a
@@ -19,7 +19,6 @@ const ONBOARDING = readdirSync(resolve(ROOT, 'src/renderer/onboarding'))
   .map((n) => `src/renderer/onboarding/${n}`)
 const SURFACES = [
   'src/renderer/tips-library.ts',
-  'src/renderer/training-steps.ts',
   ...ONBOARDING,
   'src/shared/app-knowledge.ts',
   'docs/USER_GUIDE.md',
@@ -52,12 +51,6 @@ describe('the surfaces name the config editor\'s own parts', () => {
       expect(hits).toEqual([])
     })
   }
-
-  it('the Session configuration training step shows no picture of the old dialog', () => {
-    const text = readFileSync(resolve(ROOT, 'src/renderer/training-steps.ts'), 'utf8')
-    expect(text).not.toContain("screenshotFilename: 'step-session-options.jpg'")
-    expect(text).not.toContain("screenshotFilename: 'step-terminal-configs.jpg'")
-  })
 })
 
 // 2.1.3-beta.39 (lane CFG39B): a container has one place in this beta, the container rows under the Machine (Runs on,

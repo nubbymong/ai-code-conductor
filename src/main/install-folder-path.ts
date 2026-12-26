@@ -65,6 +65,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import type { ProviderId, PathHintView } from '../shared/providers'
+import { tryGetProviderPackage, type ProviderInstallFolder } from './providers/core'
 import {
   appendFolderToUserPath, appendableFolder, readRegistryPaths, registryPathFolders, windowsFolderKey,
   type RegistryPaths, type UserPathAppendResult,
@@ -107,11 +108,18 @@ const WINDOWS_FOLDERS: Partial<Record<ProviderId, WindowsKnownFolder>> = Object.
   codex: Object.freeze({ under: 'APPDATA', steps: ['npm'], file: 'codex.cmd', names: CODEX_WINDOWS_NAMES, display: '%APPDATA%\\npm' }),
 })
 
-/** macOS and Linux: both installers link the tool into ~/.local/bin. */
-const POSIX_FOLDERS: Partial<Record<ProviderId, KnownFolder>> = Object.freeze({
-  claude: Object.freeze({ steps: ['.local', 'bin'], file: 'claude', display: '~/.local/bin' }),
-  codex: Object.freeze({ steps: ['.local', 'bin'], file: 'codex', display: '~/.local/bin' }),
-})
+/** macOS and Linux: the folder below the home that the lines to copy add. The program and its folder are each package's
+ *  own declaration (ProviderPackage.installFolder), which the lookups use too. */
+const LINES_ADD: readonly string[] = Object.freeze(['.local', 'bin'])
+
+/** The package's folder for this platform, when it is the one the lines add; else null. */
+function posixFolder(providerId: ProviderId, deps: Pick<InstallFolderDeps, 'platform' | 'installFolder'>): KnownFolder | null {
+  if (deps.platform !== 'darwin' && deps.platform !== 'linux') return null
+  const where = deps.installFolder(providerId)
+  const steps = where?.folders[deps.platform]
+  if (!where || !steps || steps.length !== LINES_ADD.length || steps.some((s, i) => s !== LINES_ADD[i])) return null
+  return { steps, file: where.program, display: `~/${steps.join('/')}` }
+}
 
 /** The names each tool is looked for by on Windows (Claude Code's from the
  *  one list every check and start uses), read when asked. */
@@ -171,6 +179,8 @@ export interface InstallFolderDeps {
   appendUserPath: (folder: string) => Promise<UserPathAppendResult>
   /** The user's login shell (macOS and Linux). */
   loginShell: () => string
+  /** Where the assistant's own installer puts its program, as its package declares it (macOS and Linux). */
+  installFolder: (providerId: ProviderId) => ProviderInstallFolder | undefined
   /** Whether a file exists (which shell file a login shell reads). */
   exists: (p: string) => boolean
   log: (line: string) => void
@@ -205,6 +215,7 @@ export function installFolderDeps(): InstallFolderDeps {
     platform: process.platform,
     home: os.homedir(),
     env: process.env,
+    installFolder: (providerId) => tryGetProviderPackage(providerId)?.installFolder,
     entryKind: (p) => {
       const pending = pendingLooks.get(p)
       if (pending) return pending
@@ -375,7 +386,7 @@ export async function pathHintFor(providerId: ProviderId, deps: InstallFolderDep
     if (found) return { kind: 'restart' }
     return namesVariableSetSinceStart(reg, env) ? { kind: 'restart', unresolved: true } : undefined
   }
-  const known = POSIX_FOLDERS[providerId]
+  const known = posixFolder(providerId, deps)
   if (!known || typeof deps.home !== 'string' || !deps.home.startsWith('/')) return undefined
   if (!(await deps.isFile(path.posix.join(deps.home, ...known.steps, known.file)))) return undefined
   const profile = shellProfileFor(deps.loginShell(), deps.platform, deps.home, deps.env, deps.exists)

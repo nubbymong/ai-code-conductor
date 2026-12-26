@@ -12,16 +12,16 @@
  *
  * The marker is the answer itself, `settings.codexAnswered`, written with
  * `codexEnabled` by every way of answering (saveProviderSwitch): this page,
- * the fresh-install assistants page, "Use Codex only" on a setup screen, the
- * Providers switch in Settings, Accounts, and adding a Codex account. It is
+ * the one short setup (its assistants page and its end), the Providers switch
+ * in Settings, Accounts, and adding a Codex account. It is
  * NOT a "seen" stamp: showing the page stamps nothing,
  * so an app closed before an answer asks again at the next start. And it is
  * not a version stamp: once answered, no later update asks again.
  *
  * Two launches never get the page:
  *   - one that has ANSWERED (the marker is saved);
- *   - a FRESH INSTALL. It answers on the assistants page of its first-run
- *     setup, which records the same marker. `first-install` is asked of
+ *   - a FRESH INSTALL. It answers in the one short setup (setup/), which
+ *     records the same marker. `first-install` is asked of
  *     decideUpgradeFlow rather than re-derived here, so this and What's New
  *     can never disagree about which launch is somebody's first. A fresh
  *     install that left setup before answering is asked at its next start,
@@ -72,8 +72,8 @@ export function decideCodexReconfirm(input: CodexReconfirmInput): CodexReconfirm
 
 /**
  * Is the page due now? Armed at boot and not yet answered, read live, so an
- * answer given before the page's turn (a setup screen's "Use Codex only" in
- * this run) means it never shows. Once it is showing (`shown`), only its own
+ * answer given before the page's turn means
+ * it never shows. Once it is showing (`shown`), only its own
  * answer closes it: the answer lands in the settings store before the page
  * has finished (and the save to disk can still fail, which the page reports
  * and lets the user retry), so the store alone must not take it down.

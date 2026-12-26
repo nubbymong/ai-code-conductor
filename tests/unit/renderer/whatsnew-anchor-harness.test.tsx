@@ -17,11 +17,10 @@
  *   - the anchor is keyed to the final release (a tester's beta.2 -> 2.1.0);
  *   - each link (boot value, clamp, running build) is pinned by a value that
  *     does not floor to 2.1.0, so cutting it fails a test;
- *   - the setup pages new since (stepsNewSince) use the same boot value;
  *   - the notes page is also handed the seen version itself, not the anchor:
  *     it shows the warnings of the releases passed over since that version;
- *   - O3: the last page's hint names the Codex question when it follows,
- *     and never says "Nothing to set up";
+ *   - O3: the last page's hint names what follows it (the Codex question, the
+ *     machines page), and never says "Nothing to set up";
  *   - App captures the boot value before it stamps, and hands it over.
  */
 import React from 'react'
@@ -43,28 +42,8 @@ vi.mock('../../../src/renderer/onboarding/WhatsNewV2Step', () => ({
     </div>
   ),
 }))
-vi.mock('../../../src/renderer/onboarding/WelcomeStep', async () => ({ WelcomeStep: (await import('./onboarding-flow-stubs')).stub('welcome') }))
-vi.mock('../../../src/renderer/onboarding/AssistantsStep', async () => ({ AssistantsStep: (await import('./onboarding-flow-stubs')).stub('assistants') }))
-vi.mock('../../../src/renderer/onboarding/CommandBarStep', async () => ({ CommandBarStep: (await import('./onboarding-flow-stubs')).stub('commandBar') }))
-// The Title bar statuses page, as a stand-in that shows whether the harness told it that it ends the run (its button reads
-// Continue then, as the notes page's does, and Continue → while a page follows).
-vi.mock('../../../src/renderer/onboarding/StatusesStep', () => ({
-  StatusesStep: (props: { onNext: () => void; isLast?: boolean }) => (
-    <div data-testid="page" data-page="statuses" data-islast={props.isLast ? 'true' : 'false'}>
-      <button type="button" data-testid="stub-next" onClick={() => props.onNext()}>Next</button>
-    </div>
-  ),
-}))
-vi.mock('../../../src/renderer/onboarding/FindClaudeStep', async () => ({ FindClaudeStep: (await import('./onboarding-flow-stubs')).stub('findClaude') }))
-vi.mock('../../../src/renderer/onboarding/CompatibilityStep', async () => ({ CompatibilityStep: (await import('./onboarding-flow-stubs')).stub('compatibility') }))
-vi.mock('../../../src/renderer/onboarding/AccountsStep', async () => ({ AccountsStep: (await import('./onboarding-flow-stubs')).stub('accounts') }))
-vi.mock('../../../src/renderer/onboarding/GitHubStep', async () => ({ GitHubStep: (await import('./onboarding-flow-stubs')).stub('github') }))
-vi.mock('../../../src/renderer/onboarding/StatusLineStep', async () => ({ StatusLineStep: (await import('./onboarding-flow-stubs')).stub('statusline') }))
-vi.mock('../../../src/renderer/onboarding/BuiltinToolsStep', async () => ({ BuiltinToolsStep: (await import('./onboarding-flow-stubs')).stub('builtinTools') }))
-vi.mock('../../../src/renderer/onboarding/TransparencyStep', async () => ({ TransparencyStep: (await import('./onboarding-flow-stubs')).stub('transparency') }))
-vi.mock('../../../src/renderer/onboarding/FinishStep', async () => ({ FinishStep: (await import('./onboarding-flow-stubs')).FinishStub }))
 vi.mock('../../../src/renderer/onboarding/CodexSetupStep', async () => ({ CodexSetupStep: (await import('./onboarding-flow-stubs')).CodexSetupStub }))
-vi.mock('../../../src/renderer/onboarding/settle', () => ({ settleOnboardingFinish: vi.fn(), settleWhatsNewOnly: vi.fn() }))
+vi.mock('../../../src/renderer/onboarding/settle', () => ({ settleWhatsNewOnly: vi.fn() }))
 
 ;(globalThis as any).window.electronPlatform = 'win32'
 
@@ -108,7 +87,7 @@ const pageIds = async (): Promise<string[]> => {
 }
 
 async function mountNotes(bootSeenVersion?: string) {
-  const props: any = { onComplete: vi.fn(), whatsNewOnly: true }
+  const props: any = { onComplete: vi.fn() }
   if (bootSeenVersion !== undefined) props.bootSeenVersion = bootSeenVersion
   await act(async () => { root.render(<OnboardingHarness {...props} />) })
 }
@@ -190,59 +169,20 @@ describe('the notes run diffs from the boot snapshot', () => {
     await mountNotes()
     expect(notes().getAttribute('data-seen')).toBe('2.1.1-beta.1')
   })
-
-  it('the setup pages new since use the same boot value (stepsNewSince)', async () => {
-    // The command bar page shipped in 2.1.0-beta.17: new to someone whose
-    // boot snapshot says beta.16, though the live meta says this build.
-    await mountNotes('2.1.0-beta.16')
-    // 2.1.3-beta.40: the Title bar statuses page is new since every build before it, so it follows.
-    expect(await pageIds()).toEqual(['whatsNewV2', 'commandBar', 'statuses'])
-  })
 })
 
 describe('O3: the last page promises only what is true', () => {
-  // 2.1.3-beta.40: the Title bar statuses page follows the notes of every build before it, so these two start from a build that has
-  // it (nothing is new since), which leaves the notes the last page, as they were when no page followed them.
-  const LAST = '2.1.3-beta.40'
-
   it('names the Codex question when it follows the notes', async () => {
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, codexAnswered: false }, isLoaded: true })
-    await mountNotes(LAST)
+    await mountNotes('2.1.0')
     expect(notes().getAttribute('data-hint')).toBe('Your settings carried over. Next: one question about Codex.')
   })
 
   it('says only that the settings carried over when Codex is answered', async () => {
-    await mountNotes(LAST)
+    await mountNotes('2.1.0')
     const hint = notes().getAttribute('data-hint')!
     expect(hint).toBe('Your settings carried over.')
     expect(hint).not.toMatch(/Nothing to set up/)
-  })
-
-  it('2.1.3-beta.40: names the settings this release added when the Title bar statuses page follows the notes', async () => {
-    await mountNotes('2.1.3-beta.39')
-    expect(notes().getAttribute('data-hint')).toBe('Next: the settings this release added, and nothing else.')
-  })
-
-  // The Codex question comes after the run (codex-reconfirm-gate), so a hint that says "and nothing else" before it is untrue.
-  // The pages that follow the notes since 2.1.3-beta.40 moved the notes off the end for nearly everyone, so the case this rule
-  // was written for (O3: an upgrader whose Codex question is still open) now takes this branch, and is held here.
-  it('2.1.3-beta.40: names the Codex question after the settings this release added, while it is still to come', async () => {
-    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, codexAnswered: false }, isLoaded: true })
-    await mountNotes('2.1.0')
-    const hint = notes().getAttribute('data-hint')!
-    expect(hint).toBe('Next: the settings this release added, then one question about Codex.')
-    expect(hint).not.toMatch(/nothing else/)
-  })
-
-  it('2.1.3-beta.40: the same from the build before it, and never "nothing else" with the question still to come', async () => {
-    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, codexAnswered: false }, isLoaded: true })
-    await mountNotes('2.1.3-beta.39')
-    expect(notes().getAttribute('data-hint')).toBe('Next: the settings this release added, then one question about Codex.')
-  })
-
-  it('2.1.3-beta.40: with the Codex question answered, the settings this release added are all that follow ("and nothing else" is true)', async () => {
-    await mountNotes('2.1.0')
-    expect(notes().getAttribute('data-hint')).toBe('Next: the settings this release added, and nothing else.')
   })
 
   it('2.1.3-beta.38: names the update\'s Machines page when it follows the notes, never the settings', async () => {
@@ -255,28 +195,6 @@ describe('O3: the last page promises only what is true', () => {
     } finally {
       useUpgradeMoveStore.setState({ plan: null })
     }
-  })
-})
-
-describe('the Title bar statuses page is told whether it ends the run', () => {
-  const statusesPage = () => container.querySelector('[data-page="statuses"]') as HTMLElement | null
-
-  it('is last in an upgrade\'s notes run: its button says Continue', async () => {
-    await mountNotes('2.1.2')
-    await pageIds()
-    expect(statusesPage()!.getAttribute('data-islast')).toBe('true')
-  })
-
-  it('is not last in a new install\'s full setup, where the pages after it follow: its button says Continue →', async () => {
-    useAppMetaStore.setState({ meta: {} })
-    await act(async () => { root.render(<OnboardingHarness onComplete={vi.fn()} />) })
-    for (let i = 0; i < 20 && !statusesPage(); i++) {
-      const n = byTest('stub-next')
-      if (!n) break
-      await act(async () => { n.click() })
-    }
-    expect(statusesPage()).not.toBeNull()
-    expect(statusesPage()!.getAttribute('data-islast')).toBe('false')
   })
 })
 

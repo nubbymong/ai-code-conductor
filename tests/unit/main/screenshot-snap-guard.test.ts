@@ -53,7 +53,7 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: 
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 const { captureRectangle, listWindows } = await import('../../../src/main/screenshot-capture')
-const { screenCaptureAllowed, SCREEN_RECORDING_SETTINGS_URL, SCREEN_RECORDING_NEEDED_MESSAGE, SCREEN_RECORDING_RESTRICTED_MESSAGE, PROMPT_SETTLE_MS } = await import('../../../src/main/mac-permission')
+const { screenCaptureAllowed, SCREEN_RECORDING_BEFORE_MESSAGE, SCREEN_RECORDING_SETTINGS_URL, SCREEN_RECORDING_NEEDED_MESSAGE, SCREEN_RECORDING_RESTRICTED_MESSAGE, PROMPT_SETTLE_MS } = await import('../../../src/main/mac-permission')
 type Deps = import('../../../src/main/mac-permission').MacPermissionDeps
 
 const win = { isDestroyed: () => false } as never
@@ -91,13 +91,20 @@ describe('screenCaptureAllowed: the Screen Recording permission on macOS', () =>
     expect(calls.asked).toEqual([])
   })
 
-  it('lets the capture start, with no message, when the app has not been asked yet, so macOS shows its own prompt', async () => {
-    for (const status of ['not-determined', 'unknown']) {
-      const { deps, calls } = fake(status)
-      expect(await screenCaptureAllowed(deps), status).toBe(true)
-      expect(calls.asked, status).toEqual([])
-      expect(calls.prompted, status).toBe(0)
-    }
+  it('lets the capture try, saying nothing, when the system cannot tell', async () => {
+    const { deps, calls } = fake('unknown')
+    expect(await screenCaptureAllowed(deps)).toBe(true)
+    expect(calls.asked).toEqual([])
+    expect(calls.prompted).toBe(0)
+  })
+
+  it('not asked yet: says its words, asks once, and takes no picture while macOS\'s own question is up', async () => {
+    const told: string[] = []
+    const { deps, calls } = fake('not-determined', { tell: async (message) => { told.push(message) } })
+    expect(await screenCaptureAllowed(deps)).toBe(false)
+    expect(told).toEqual([SCREEN_RECORDING_BEFORE_MESSAGE])
+    expect(calls.prompted).toBe(1)
+    expect(calls.asked).toEqual([])
   })
 
   it('makes one capture request, then says so and does not capture, when the denial still stands', async () => {
@@ -120,7 +127,7 @@ describe('screenCaptureAllowed: the Screen Recording permission on macOS', () =>
   })
 
   it('does not wait when no request was made', async () => {
-    for (const status of ['granted', 'not-determined', 'unknown', 'restricted']) {
+    for (const status of ['granted', 'unknown', 'restricted']) {
       const { deps, calls } = fake(status)
       await screenCaptureAllowed(deps)
       expect(calls.settled, status).toEqual([])
@@ -202,10 +209,10 @@ describe('captureRectangle with the permission check and a throwing capture', ()
     expect(lib.startCalls).toBe(1)
   })
 
-  it('starts the capture, with no message, when the app has never asked for the permission', async () => {
+  it('starts no capture while macOS\'s first question is up', async () => {
     const { deps, calls } = fake('not-determined')
-    expect(await captureRectangle(win, deps)).toBeNull() // the stand-in answers cancel
-    expect(lib.startCalls).toBe(1)
+    expect(await captureRectangle(win, deps)).toBeNull()
+    expect(lib.startCalls).toBe(0)
     expect(calls.asked).toEqual([])
   })
 
@@ -261,11 +268,11 @@ describe('listWindows (Snap, Window) with the permission check', () => {
     expect(lib.windowLists).toBe(1)
   })
 
-  it('lists the windows, with no message, when the app has never asked, so macOS shows its own prompt', async () => {
+  it('asks for no windows while macOS\'s first question is up', async () => {
     const { deps, calls } = fake('not-determined')
     expect(await listWindows(win, deps)).toEqual([])
     expect(calls.asked).toEqual([])
-    expect(lib.windowLists).toBe(1)
+    expect(lib.windowLists).toBe(0)
   })
 
   it('does not look at the permission off macOS', async () => {

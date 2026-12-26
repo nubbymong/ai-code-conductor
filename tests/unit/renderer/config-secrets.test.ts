@@ -157,12 +157,13 @@ describe('tellSecretsNotSaved: the tab says it', () => {
 
 describe('the three callers write through the one helper', () => {
   const src = (p: string) => readFileSync(p, 'utf8')
-  const CALLERS = ['src/renderer/components/Sidebar.tsx', 'src/renderer/App.tsx']
+  const CALLERS = ['src/renderer/components/Sidebar.tsx', 'src/renderer/components/config-editor/create-config.ts']
 
-  it('the sidebar (New and Edit) and the guided first config import it and keep no credential write of their own', () => {
+  it('the sidebar (New and Edit) and the one way a first config is made import it and keep no credential write of their own', () => {
     for (const p of CALLERS) {
       const s = src(p)
       expect(s, p).toContain("utils/configSecrets'")
+      expect(src('src/renderer/App.tsx')).toContain('createAndStartConfig(')
       expect(s, `${p}: a sudo or secret argument written outside the helper`).not.toMatch(/credentials\.save\([^)]*_(sudo|argsecret)/)
       expect(s, `${p}: the password written outside the helper`).not.toContain('saveConfigPassword(')
     }

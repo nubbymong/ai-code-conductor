@@ -1,0 +1,27 @@
+{
+  "setupVersion": "2.1.3-beta.44",
+  "lastSeenVersion": "2.1.3-beta.44",
+  "lastRunVersion": "2.1.3-beta.44",
+  "lastTrainingVersion": 5,
+  "hasCreatedFirstConfig": true,
+  "accountGateDecided": true,
+  "completedSteps": {
+    "whatsNewV2": "2.1.3-beta.44",
+    "machinesMove": "2.1.3-beta.44",
+    "welcome": "2.1.3-beta.44",
+    "assistants": "2.1.3-beta.44",
+    "commandBar": "2.1.3-beta.44",
+    "statuses": "2.1.3-beta.44",
+    "findClaude": "2.1.3-beta.44",
+    "compatibility": "2.1.3-beta.44",
+    "accounts": "2.1.3-beta.44",
+    "codexSetup": "2.1.3-beta.44",
+    "github": "2.1.3-beta.44",
+    "statusline": "2.1.3-beta.44",
+    "builtinTools": "2.1.3-beta.44",
+    "transparency": "2.1.3-beta.44",
+    "finish": "2.1.3-beta.44"
+  },
+  "onboardingCompletedVersion": "3",
+  "onboardingAppVersion": "2.1.3-beta.44"
+}

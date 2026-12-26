@@ -39,6 +39,14 @@ const WITHOUT_ENTRY: Readonly<Record<string, string>> = {
   'tab-strip.page-tab': 'no step says what a page tab is or what its menu holds',
   'app.crash': 'no entry shows the page after a crash',
   'guide.page': 'it is the guide itself: every entry is read on it',
+  'setup.frame': 'no walk shows the setup, which a new install walks once: its Back and Next',
+  'setup.assistants': 'no walk shows the setup: its first page, the assistants',
+  'setup.sessions': 'no walk shows the setup: its page of saved configs and running sessions',
+  'setup.keeps': 'no walk shows the setup: its page of what the app keeps, with the data folder',
+  'setup.help': 'no walk shows the setup: its page of where to ask',
+  'setup.mac': 'no walk shows the setup: its page of the Mac permissions',
+  'setup.name': 'no walk shows the setup: its page that names this computer',
+  'setup.first': 'no walk shows the setup: its last page, the first session',
 }
 
 /** The sessions view is the app itself, and Help is the guide. */

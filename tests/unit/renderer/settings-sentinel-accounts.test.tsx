@@ -13,7 +13,8 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { SENTINEL_ACCOUNT_SETTING, SENTINEL_HARNESS_NAME, SENTINEL_PROVIDERS } from '../../../src/shared/sentinel-types'
-import { choiceSettings } from '../../../src/renderer/onboarding/provider-choice'
+/** The two switches of Settings for the assistants in use. */
+const choiceSettings = (choice: 'claude' | 'codex' | 'both') => ({ claudeEnabled: choice !== 'codex', codexEnabled: choice !== 'claude' })
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 

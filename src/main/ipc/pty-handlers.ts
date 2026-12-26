@@ -457,6 +457,11 @@ export const spawnOptionsSchema = z.object({
   // from the log (askPrompt, by the route above). A flag and nothing else: it makes the opening text stay (below) and
   // sets no coordinate of the spawn. Only a boolean.
   startFrom: z.boolean().optional(),
+  // What the window names this start: main sends it back with the pty:exit that
+  // ends the start, so a view can drop the end of a run it has since replaced
+  // (public issue 908). It goes to no command line, file or log, only back to
+  // the window that sent it; a short tag of letters, digits and a dot.
+  startMark: z.string().regex(/^[A-Za-z0-9.]{1,40}$/).optional(),
   // 2.1.3-beta.19 section 1.2: the tab's saved mark, its session kept by the
   // session helper until it is ended (session-persistence.ts SavedSession.remoteVia).
   // It lets the tab skip the two checks made
@@ -1130,6 +1135,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     isAsk?: boolean
     /** A new tab that starts from a conversation's text (spawnOptionsSchema.startFrom): askPrompt stays. */
     startFrom?: boolean
+    /** The window's name for this start (spawnOptionsSchema.startMark). */
+    startMark?: string
     loggingEnabled?: boolean
     useResumePicker?: boolean
     /** Plan D32: start a new conversation; resume none. 'when-started': the same, once the start is real. */
@@ -1423,7 +1430,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // On a Mac, a start waits, as a prepared spawn, for the notice said once before macOS asks
     // about its guarded folder, or about the local network its machine is on.
     const macNotice = options?.ssh ? beforeLocalNetwork(options.ssh.host, win) : beforeFolder(options?.cwd, win)
-    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo || holdForSpawnFolders || holdForProfileRead || macNotice ? beginSpawnPreparation(win, sessionId, launchProvider) : null
+    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo || holdForSpawnFolders || holdForProfileRead || macNotice ? beginSpawnPreparation(win, sessionId, launchProvider, options?.startMark) : null
     // PR-level ADR-009 round 1 (B1): once that preparation is cancelled or
     // superseded, this spawn's ticket stops counting as one under way.
     if (preparation) noteConfigLaunchPreparation(configClaim.ticket, () => preparation.current)

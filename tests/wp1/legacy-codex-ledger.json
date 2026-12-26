@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "e6ba4f03e33bfbf799be0429b9d699b83d549b5bab06fc9a26a18c6462304949",
-  "manifestHead": "87a00192e585b0e2bdc483f8fc1eb80ebe6f4abf",
+  "manifestPathDigest": "611705695a6bf5657221e465724980e0d5df892f40a15d6c682d9b78cd5a19f3",
+  "manifestHead": "40f5444a10e60e380f5a4035648cba07906f1f67",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -388,6 +388,11 @@
       "evidence": "WP1.33 mapping: the focus case was renamed and now asserts the strong keyboard focus ring (a 2px full-strength ring set off from the track) on every track state, after the VM capture at 38cbc9d7 found the 1px 50% ring invisible on the blue \"on\" track (WP2 final fixes); the other cases are kept; tests/unit/renderer/toggle-switch.test.tsx"
     },
     {
+      "path": "tests/unit/renderer/version-label.test.ts",
+      "disposition": "replace",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 removed defaultUpdateChannelForVersion and its three cases, the old setup's Review page having been its only caller; the channel a version names is held by tests/unit/shared/build-identity.test.ts, and the other cases are kept; tests/unit/renderer/version-label.test.ts"
+    },
+    {
       "path": "tests/unit/renderer/vision-sub-tool.test.ts",
       "disposition": "delete",
       "evidence": "WP1.33 mapping: 2.1.3-beta.38 deleted this file with the Conductor MCP page's Vision card; the card is the Vision row of the Agent tools page, its switch and the machines whose sessions use it now, tests/unit/renderer/agent-tools-page.test.tsx (\"four rows in order: Vision, Agent Canvas, the two review tools; each name is visible text\", since 2.1.3-beta.40); the vision tools the row counts are the ones its switch registers, tests/unit/main/agent-tools-in-use.test.ts (\"a row's tools are the ones its switch registers\", \"a vision tool notes Vision, a canvas tool Agent Canvas, nothing else\"); its Stopped, Connected and Browser launching states and its Start and Stop browser went with the card (Start and Stop browser go to the Services tool server row in the page's next PR)"
@@ -514,8 +519,8 @@
     },
     {
       "path": "tests/unit/training-steps.test.ts",
-      "disposition": "replace",
-      "evidence": "WP1.36: the WP2 guidance commit (5a3e0278) added the Providers and Accounts and the Code Review, Both Ways cards, so two case names changed (\"has exactly 23 steps\"; the 2.1.1 cards are surfaced together to users who ran the 2.1 tour); tests/unit/training-steps.test.ts; WP2 PR 4 owner answers (0dc8c08e): the Cloud Agents card makes it 24 steps, and the 2.1.1 re-surfaced list gains it; tests/unit/training-steps.test.ts"
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 deleted this baseline test with the old Feature Guide's card data it read, which no screen of the app drew any more; the Guide page is covered by tests/unit/renderer/guide-page.test.tsx, and the one case on another file is in tests/unit/architecture/no-remote-switch.test.ts"
     },
     {
       "path": "tests/unit/verify-release-parser.test.ts",
@@ -573,9 +578,24 @@
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 deleted this baseline test with the showcase of pages; every rule of the What's New list it held is in tests/unit/renderer/whats-new-lines.test.tsx"
     },
     {
+      "path": "tests/unit/renderer/onboarding-commandbar-step.test.tsx",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 one short setup: the command row page went with the old setup; tests/unit/renderer/setup-flow.test.tsx holds the pages the one short setup has"
+    },
+    {
+      "path": "tests/unit/renderer/setup-cli-hard-stop.test.tsx",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 one short setup: the dialog that stopped the old setup without Claude Code went; the one short setup stays on its first page until one assistant is ready, tests/unit/renderer/setup-assistants.test.tsx"
+    },
+    {
       "path": "tests/unit/renderer/training-screenshots-exist.test.ts",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 removed the old Feature Guide's pictures under src/renderer/assets/training, which only this test looked for; the page shows the recorded app, covered by tests/unit/renderer/guide-page.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/canvas-explained-page.test.tsx",
+      "disposition": "replace",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 removed this baseline test's two cases on the Canvas Explained card of the old Feature Guide, with the card data itself; the cases on the page and on what the app knows stay; tests/unit/renderer/canvas-explained-page.test.tsx"
     }
   ],
   "entries": [
@@ -2307,8 +2327,8 @@
         "P14"
       ],
       "category": "SCRIPTS",
-      "disposition": "replace",
-      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); screenshot-staging script, not shipped; WP2 PR 4 P4.11 (480dcba1): the app and every home path the tool seeds use the capture's own home inside its data root (capture-env.ts), so the tool no longer renames the real Claude projects and Codex sessions folders (WP1.68); tests/unit/scripts/capture-home.test.ts; WP2 PR 4 P4.11 review (bb034979): its log lines no longer call the capture home's own folders real (WP1.68); tests/unit/scripts/capture-home.test.ts; WP2 PR 4 (046c50e8, d3c62bc6, 59dd48c7): changed by those commits (WP1.68); tests/unit/scripts/capture-home.test.ts; WP2 PR 4 owner answers (2026-10-04) (integration round 3, lane C's patch): the capture takes step-cloud-agents.jpg from the Cloud Agents page with the seeded demo agents, for the new card (WP1.68); tests/unit/scripts/capture-home.test.ts",
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup, whose pages the one short setup replaces (WP1.1, WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": "re-dispositioned in WP2 PR 4 P4.11 (was retain): seeds its demo Codex history under the capture's own home, never the real one"
     },
     {
@@ -2570,14 +2590,9 @@
         "P14"
       ],
       "category": "ACCOUNT",
-      "disposition": "replace",
-      "evidence": "tests/unit/main/account-identity.test.ts adapted: Claude cases retained, Codex auth.json cases removed with the decoder (WP1.57)",
-      "note": "readCodexAccountEmail deleted (decodes tokens from auth.json, prohibited by design 9.2); readClaudeAccountEmail unchanged",
-      "adaptsTests": [
-        "tests/unit/main/account-identity.test.ts"
-      ],
-      "resolved": true,
-      "resolvedEvidence": "WP1.57 landed in WP2 commit 6g: readCodexAccountEmail (the auth.json token decoder) deleted, so the file no longer names Codex; Claude cases green in tests/unit/main/account-identity.test.ts; no production string (literals, and + chains and templates folded where every part is constant) names auth.json except realm-folders.ts's one CODEX_AUTH_FILE constant, used as the path an isAbsent probe checks and as the path of one bounded read of who a sign-in names (CODEXID, 2.1.3-beta.37: readCodexSignInIdentity hands the file readCodexSignInFile reads straight to the pure parser parseCodexSignInIdentity, and nowhere else; the guard admits only that one shape): tests/wp1/legacy-codex-retired.test.ts"
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: the file is deleted, with nothing left in src that imports it; Claude Code's account is read by src/main/claude-account-identity.ts (WP1.33); tests/unit/claude-account-identity.test.ts",
+      "note": "its Codex reader went first, in WP2 commit 6g (design 9.2); readClaudeAccountEmail, the rest of the file, had no caller left"
     },
     {
       "path": "src/main/account-memories.ts",
@@ -4823,7 +4838,7 @@
       ],
       "category": "ACCOUNT",
       "disposition": "replace",
-      "evidence": "boot refresh through the provider-neutral Accounts store (tests/unit/renderer/provider-accounts-store.test.ts, WP1.57); WP2 commit 6g: the codexAccountStore refresh is removed and app:openSettings opens Settings, Accounts for the retired Codex tab id (WP1.6); tests/unit/renderer/settings-codex-tab-retired.test.tsx; WP2 commit 6e review fix: \"Use Codex only\" on either setup screen hands the run to the Codex setup page, through setup-handoff.ts (WP1.34); tests/unit/renderer/setup-codex-only.test.tsx; WP2 commit 6f: hosts the Codex introduction's one-time takeover (last in the boot chain, after any open dialog) and its replay, and opens New saved config with Codex chosen for \"Start a Codex session\" (WP1.6); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 commit 6f review round 1: the boot-chain decision comes from bootChain, and \"Start a Codex session\" is held while the resume prompt waits (WP1.6); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 commit 6g round 1: its app:openSettings listener is openSettingsHandler, driven with real events (WP1.6); tests/unit/renderer/settings-codex-tab-retired.test.tsx; WP2 visual fixes (VM audit 2026-09-25): the app behind the onboarding pages and the Hello Codex takeover or replay is inert while they cover the window (not while the pages step aside for a terminal), and the close dialogs and the Closing overlay paint on the top layer above them (WP1.34, WP1.6); tests/unit/renderer/onboarding-focus-trap.test.tsx; tests/unit/renderer/window-close-dialogs.test.tsx; WP2 reconfirm (owner decision 2026-09-26): the one-time \"Do you use Codex?\" gate, decided at boot from the pre-stamp meta, rendered on its turn, covering the app, a Yes handing over to the Codex setup page (WP1.34, WP1.6); tests/unit/renderer/codex-reconfirm-page.test.tsx, tests/unit/renderer/onboarding-focus-trap.test.tsx; WP2 PR 4 P4.1 review A-1 (integration round 2): the app starts the Codex marker notice listener at boot beside the canvas listener, so a marker a Codex session did not get is kept while the canvas page is closed (WP1.68); tests/unit/renderer/codex-canvas-notices.test.tsx; WP2 PR 4 (59dd48c7): changed by those commits (WP1.68); tests/unit/renderer/codex-canvas-notices.test.tsx",
+      "evidence": "boot refresh through the provider-neutral Accounts store (tests/unit/renderer/provider-accounts-store.test.ts, WP1.57); WP2 commit 6g: the codexAccountStore refresh is removed and app:openSettings opens Settings, Accounts for the retired Codex tab id (WP1.6); tests/unit/renderer/settings-codex-tab-retired.test.tsx; WP2 commit 6e review fix: \"Use Codex only\" on either setup screen hands the run to the Codex setup page, through setup-handoff.ts (WP1.34); the old setup window and its hand-off left the app in 2.1.3-beta.45 (tests/unit/renderer/setup-flow.test.tsx); WP2 commit 6f: hosts the Codex introduction's one-time takeover (last in the boot chain, after any open dialog) and its replay, and opens New saved config with Codex chosen for \"Start a Codex session\" (WP1.6); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 commit 6f review round 1: the boot-chain decision comes from bootChain, and \"Start a Codex session\" is held while the resume prompt waits (WP1.6); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 commit 6g round 1: its app:openSettings listener is openSettingsHandler, driven with real events (WP1.6); tests/unit/renderer/settings-codex-tab-retired.test.tsx; WP2 visual fixes (VM audit 2026-09-25): the app behind the onboarding pages and the Hello Codex takeover or replay is inert while they cover the window (not while the pages step aside for a terminal), and the close dialogs and the Closing overlay paint on the top layer above them (WP1.34, WP1.6); tests/unit/renderer/onboarding-focus-trap.test.tsx; tests/unit/renderer/window-close-dialogs.test.tsx; WP2 reconfirm (owner decision 2026-09-26): the one-time \"Do you use Codex?\" gate, decided at boot from the pre-stamp meta, rendered on its turn, covering the app, a Yes handing over to the Codex setup page (WP1.34, WP1.6); tests/unit/renderer/codex-reconfirm-page.test.tsx, tests/unit/renderer/onboarding-focus-trap.test.tsx; WP2 PR 4 P4.1 review A-1 (integration round 2): the app starts the Codex marker notice listener at boot beside the canvas listener, so a marker a Codex session did not get is kept while the canvas page is closed (WP1.68); tests/unit/renderer/codex-canvas-notices.test.tsx; WP2 PR 4 (59dd48c7): changed by those commits (WP1.68); tests/unit/renderer/codex-canvas-notices.test.tsx",
       "note": "boot refresh goes through the provider-neutral store instead of codexAccountStore"
     },
     {
@@ -4844,7 +4859,7 @@
       ],
       "category": "ACCOUNT",
       "disposition": "replace",
-      "evidence": "WP2 P3 usage track MP4 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, Account usage option A, D2, D4, D5): the Account usage page lists each provider that is on in its own section; Codex's accounts come from the registry the renderer already holds and their allowance views from the provider-neutral usage stream (never a provider-specific channel); nothing of Codex is asked for until it is answered on and nothing of Claude Code while it is off (WP1.39, WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; account-usage-panel.test.tsx; WP2 P3 usage track MP5 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, usage footer option B, D2, D3): the next-reset re-render moved to a shared hook the footer uses too; account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP4 review fixes: each provider loads on its own (a switch re-streams only that provider, Refresh both); an account the registry adds, or one whose sign-in changes, reads again alone; a window focus reloads quietly at most once a minute; Retry rows name their account; a failed Claude Code list keeps its heading without a count; section headings are headings and each bar names its bucket (WP1.39, WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; account-usage-panel.test.tsx; WP2 P3 usage track MP6 review fixes: a window focus reloads Codex alone (Claude Code's closed accounts call a rate-limited endpoint and keep their cadence); a registry copy arriving while the stream runs reads nothing again (WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP8 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md, the scoped WP1.41 exception; ADR-022): the page closing stops its Codex stream in main (WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP8 round 2 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): only opening the page, Refresh and a card's Retry ask for a fresh Codex read; the focus reload and a registry change show what is there (WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; WP2 PR 3 P3.4: the D5 line moved to lib/claudeOff.ts (CLAUDE_OFF_ACCOUNTS_LINE) so the onboarding recap reads the same words; unchanged here (WP1.2); tests/unit/renderer/claude-off-onboarding.test.tsx; WP2 PR 4 P4.11 (7ea29159): an open page's Updated line ages, on Claude's cards and Codex's alike (WP1.33); account-usage-panel-streaming.test.tsx; 2.1.3-beta.20 (the approved mockup v1): the page is one grid of every provider's cards with a provider filter (All, Claude Code, Codex) in place of the per-provider sections, sorted by 5h left, weekly left or name once the readings settle, in three bands; every card is drawn at once and animates its meters until its reading lands; a Codex card says what is left and offers Read usage again in its menu (WP1.39, WP1.60 enable/disable); tests/unit/renderer/account-usage-grid.test.ts; account-usage-panel.test.tsx; account-usage-panel-streaming.test.tsx; 2.1.3-beta.25: the page has no Refresh and reads what main holds; a Codex card says what is used, keeps Read usage again in its menu, and an open session on it puts it In use (WP1.39, WP1.60 enable/disable); account-usage-panel.test.tsx; account-usage-panel-streaming.test.tsx",
+      "evidence": "WP2 P3 usage track MP4 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, Account usage option A, D2, D4, D5): the Account usage page lists each provider that is on in its own section; Codex's accounts come from the registry the renderer already holds and their allowance views from the provider-neutral usage stream (never a provider-specific channel); nothing of Codex is asked for until it is answered on and nothing of Claude Code while it is off (WP1.39, WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; account-usage-panel.test.tsx; WP2 P3 usage track MP5 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, usage footer option B, D2, D3): the next-reset re-render moved to a shared hook the footer uses too; account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP4 review fixes: each provider loads on its own (a switch re-streams only that provider, Refresh both); an account the registry adds, or one whose sign-in changes, reads again alone; a window focus reloads quietly at most once a minute; Retry rows name their account; a failed Claude Code list keeps its heading without a count; section headings are headings and each bar names its bucket (WP1.39, WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; account-usage-panel.test.tsx; WP2 P3 usage track MP6 review fixes: a window focus reloads Codex alone (Claude Code's closed accounts call a rate-limited endpoint and keep their cadence); a registry copy arriving while the stream runs reads nothing again (WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP8 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md, the scoped WP1.41 exception; ADR-022): the page closing stops its Codex stream in main (WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP8 round 2 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): only opening the page, Refresh and a card's Retry ask for a fresh Codex read; the focus reload and a registry change show what is there (WP1.60 enable/disable); account-usage-panel-streaming.test.tsx; WP2 PR 3 P3.4: the D5 line moved to lib/claudeOff.ts (CLAUDE_OFF_ACCOUNTS_LINE) so the onboarding recap reads the same words; unchanged here (WP1.2); the onboarding recap left the app in 2.1.3-beta.45 with its test; WP2 PR 4 P4.11 (7ea29159): an open page's Updated line ages, on Claude's cards and Codex's alike (WP1.33); account-usage-panel-streaming.test.tsx; 2.1.3-beta.20 (the approved mockup v1): the page is one grid of every provider's cards with a provider filter (All, Claude Code, Codex) in place of the per-provider sections, sorted by 5h left, weekly left or name once the readings settle, in three bands; every card is drawn at once and animates its meters until its reading lands; a Codex card says what is left and offers Read usage again in its menu (WP1.39, WP1.60 enable/disable); tests/unit/renderer/account-usage-grid.test.ts; account-usage-panel.test.tsx; account-usage-panel-streaming.test.tsx; 2.1.3-beta.25: the page has no Refresh and reads what main holds; a Codex card says what is used, keeps Read usage again in its menu, and an open session on it puts it In use (WP1.39, WP1.60 enable/disable); account-usage-panel.test.tsx; account-usage-panel-streaming.test.tsx",
       "note": "",
       "resolved": true,
       "resolvedEvidence": "2.1.3-beta.27: the Account usage page is deleted and the Accounts page replaces it (src/renderer/components/accounts/); its loading half moved unchanged into useAccountsPageData (main's held figures only, the quiet re-read while on screen, the Codex stream stopped on close, nothing of a provider that is off asked for), its cards became the ledger's lines; account-usage-panel.test.tsx and account-usage-panel-streaming.test.tsx were deleted with it, the second ported as tests/unit/renderer/accounts-page-data.test.tsx (WP1.39, WP1.60 enable/disable); tests/unit/renderer/accounts-page-data.test.tsx, tests/unit/renderer/accounts-page.test.tsx, tests/unit/renderer/accounts-usage-cell.test.tsx, tests/unit/renderer/accounts-ledger.test.ts"
@@ -4947,7 +4962,7 @@
       ],
       "category": "UI-ONLY",
       "disposition": "replace",
-      "evidence": "WP2 commit 6e review fix: the Ask card is disabled with the reason while Claude Code is off (WP1.2); tests/unit/renderer/claude-off-launch.test.tsx; WP2 commit 6f: \"Show the Codex introduction\" on the Codex Provider card replays it without marking it seen (WP1.36); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 commit 6f review round 1: the replay link is offered only once Codex is set up (WP1.36); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 PR 3 P3.4 closure follow-up (row 14): the productivity section hero names Codex when Codex alone is in use, else Claude as before (WP1.2); tests/unit/renderer/claude-off-launch.test.tsx; WP2 PR 4 P4.11 (3ea17e3d, 3103872b): the guide shows the cards for the assistants in use (row 14), its integrations blurb names Codex only while it is in use, and the Ask card names the assistant Ask runs on (WP1.2); tests/unit/renderer/feature-guide-provider-filter.test.tsx; WP2 PR 4 P4.11 review (2cf39a0b): the integrations blurb and tile name Codex as before, the Codex card being shown with Claude Code alone (WP1.2); tests/unit/renderer/feature-guide-provider-filter.test.tsx",
+      "evidence": "WP2 commit 6e review fix: the Ask card is disabled with the reason while Claude Code is off (WP1.2); tests/unit/renderer/claude-off-launch.test.tsx; WP2 commit 6f: \"Show the Codex introduction\" on the Codex Provider card replays it without marking it seen (WP1.36); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 commit 6f review round 1: the replay link is offered only once Codex is set up (WP1.36); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 PR 3 P3.4 closure follow-up (row 14): the productivity section hero names Codex when Codex alone is in use, else Claude as before (WP1.2); tests/unit/renderer/claude-off-launch.test.tsx; WP2 PR 4 P4.11 (3ea17e3d, 3103872b): the guide shows the cards for the assistants in use (row 14), its integrations blurb names Codex only while it is in use, and the Ask card names the assistant Ask runs on (WP1.2); the cards for the assistants in use went with the old Feature Guide's data in 2.1.3-beta.45, and their test with it; WP2 PR 4 P4.11 review (2cf39a0b): the integrations blurb and tile name Codex as before, the Codex card being shown with Claude Code alone (WP1.2); the cards for the assistants in use went with the old Feature Guide's data in 2.1.3-beta.45, and their test with it",
       "note": "",
       "resolved": true,
       "resolvedEvidence": "2.1.3-beta.45 (GUIDE45 PR 7) (WP1.68): the page is a frame over the guide, whose words and pictures come from the walks in src/shared/guide, so the file no longer names Codex; tests/unit/renderer/guide-frame.test.tsx"
@@ -5188,8 +5203,8 @@
         "P11"
       ],
       "category": "SETUP",
-      "disposition": "replace",
-      "evidence": "WP2 commit 6e: first-run setup lets a Codex-only user continue without Claude Code (WP1.2); tests/unit/renderer/setup-codex-only.test.tsx; WP2 provider-off enforcement (main refuses every launch of a provider that is off; WP1.60 enable/disable): the CLI setup terminal says why main refused it; tests/unit/renderer/setup-cli-provider-off.test.tsx; WP2 visual fixes (VM audit 2026-09-25): each setup screen opens with focus on its primary control, the Claude CLI setup terminal takes the focus, and Retry has it again after a failed check (WP1.1, WP1.2); tests/unit/renderer/onboarding-initial-focus.test.tsx",
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup, whose pages the one short setup replaces (WP1.1, WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": "existing dialog adapted: \"Use Codex only\" when the Claude CLI is missing"
     },
     {
@@ -5529,7 +5544,7 @@
       ],
       "category": "UI-ONLY",
       "disposition": "replace",
-      "evidence": "WP2 PR 3 P3.9 (rows 39, 42): pure copy helpers name the assistants in use (version line, all-clear, analysing line), Codex's surface 3 is its session files, a Codex finding is tagged as Codex's, and the Settings and Transparency lines say what Sentinel watches and what its analysis spends (WP1.68); tests/unit/renderer/sentinel-report-text.test.ts; WP2 PR 3 fixer 11 (gate 3 F10, row 42): the doc says the panel names the version installed at the last completed check (comment only) (WP1.68); tests/unit/main/sentinel-codex-service.test.ts",
+      "evidence": "WP2 PR 3 P3.9 (rows 39, 42): pure copy helpers name the assistants in use (version line, all-clear, analysing line), Codex's surface 3 is its session files, a Codex finding is tagged as Codex's, and the Settings and Transparency lines say what Sentinel watches and what its analysis spends (WP1.68); tests/unit/renderer/sentinel-report-text.test.ts; WP2 PR 3 fixer 11 (gate 3 F10, row 42): the doc says the panel names the version installed at the last completed check (comment only) (WP1.68); tests/unit/main/sentinel-codex-service.test.ts; 2.1.3-beta.45: the Transparency page of the old setup went, and its line (sentinelTransparencyText) with it (WP1.33)",
       "note": "renderer only, pure; Claude Code alone reads exactly as before"
     },
     {
@@ -5879,17 +5894,6 @@
       "note": "session/logs/sidebar surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope"
     },
     {
-      "path": "src/renderer/lib/log-index-text.ts",
-      "predicates": [
-        "P04",
-        "P11"
-      ],
-      "category": "UI-ONLY",
-      "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.12 module (src/renderer/lib/log-index-text.ts): the onboarding card's text for what the logs index reads, by the assistants in use (WP1.35); tests/unit/renderer/onboarding-transparency-recap.test.tsx",
-      "note": "created by WP2 PR 3 P3.12; pure"
-    },
-    {
       "path": "src/renderer/lib/remoteHelperAccountText.ts",
       "predicates": [
         "P11"
@@ -5941,23 +5945,13 @@
       "note": "P11: a comment names Codex; renderer module, pure but for the screen and activity reads"
     },
     {
-      "path": "src/renderer/onboarding/AssistantsStep.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "category": "SETUP",
-      "disposition": "added",
-      "evidence": "WP2 commit 6e provider selection page (WP1.1, WP1.2, WP1.3); tests/unit/renderer/onboarding-assistants-step.test.tsx; WP2 visual fixes (VM audit 2026-09-25): the cards are an ARIA radio group (one Tab stop, arrow keys, disabled cards skipped), Continue has the focus on entry and again after a failed save, and the column fits the page (WP1.1, WP1.2); tests/unit/renderer/onboarding-assistants-radiogroup.test.tsx; tests/unit/renderer/onboarding-initial-focus.test.tsx; tests/unit/renderer/onboarding-layout-contract.test.ts; WP2 PR 4 P4.11 (4bf3d0ac): no Beta label on the Codex card (row 54) (WP1.21); tests/unit/renderer/onboarding-assistants-step.test.tsx",
-      "note": "Which assistants will you use?"
-    },
-    {
       "path": "src/renderer/onboarding/BuiltinToolsStep.tsx",
       "predicates": [
         "P11"
       ],
       "category": "UI-ONLY",
-      "disposition": "replace",
-      "evidence": "WP2 commit 6 (a switch per review direction): the Code review card is now Codex review, for Claude sessions and blocked while Codex is off, beside a Claude review card for Codex sessions that stays a live switch with a note while Codex is off; the Codex-off note points at Settings, Accounts (WP1.6); tests/unit/renderer/onboarding-review-tools.test.tsx; WP2 final fixes: Built-in Tools spelled as the Settings section is; WP2 P2 review round 1 (owner decision 2026-09-26, U3): the Codex state is read through codexPreference (provider-choice.ts), so an unanswered Codex reads not set up; the file no longer reads codexEnabled itself (the P05 hit is gone) (WP1.5); tests/unit/renderer/onboarding-review-tools.test.tsx; WP2 PR 3 P3.4 (parity row 14): with Claude Code off the heading asks about your sessions, Claude review is blocked and Codex review carries the mirror note (WP1.2); tests/unit/renderer/claude-off-onboarding.test.tsx; WP2 PR 4 P4.2 (row 52; 0014a464): Vision and the canvas layout read are offered for either assistant (the Claude only tag gone), and the header comment says vision reaches Codex sessions (WP1.2); tests/unit/renderer/onboarding-review-tools.test.tsx",
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup, whose pages the one short setup replaces (WP1.1, WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": "session/logs/sidebar surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope"
     },
     {
@@ -6004,7 +5998,7 @@
       ],
       "category": "SETUP",
       "disposition": "delete",
-      "evidence": "WP1.20-WP1.22 deleted in WP2 commit 6g, replaced by the Codex setup page sign-in (tests/unit/renderer/onboarding-codex-setup.test.tsx) over the realm-explicit sign-in operations (tests/wp1/codex-auth-adapter.test.ts); not in the flow (tests/unit/renderer/onboarding-registry.test.ts, tests/unit/renderer/onboarding-provider-flow.test.tsx); a stored codexSignIn stamp re-runs nothing (tests/unit/renderer/onboarding-gate.test.ts, WP1.34)",
+      "evidence": "WP1.20-WP1.22 deleted in WP2 commit 6g, replaced by the Codex setup page sign-in (tests/unit/renderer/onboarding-codex-setup.test.tsx) over the realm-explicit sign-in operations (tests/wp1/codex-auth-adapter.test.ts); not in the flow (tests/unit/renderer/setup-flow.test.tsx, tests/unit/renderer/onboarding-provider-flow.test.tsx); a stored codexSignIn stamp re-runs nothing (tests/unit/renderer/setup-due.test.ts, WP1.34)",
       "note": ""
     },
     {
@@ -6018,7 +6012,7 @@
       ],
       "category": "SETUP",
       "disposition": "delete",
-      "evidence": "WP1.1-WP1.3 / WP1.34 deleted in WP2 commit 6g, replaced by the assistants page (tests/unit/renderer/onboarding-assistants-step.test.tsx) and the Codex setup page install, update and sign-in states (tests/unit/renderer/onboarding-codex-setup.test.tsx); not in the flow (tests/unit/renderer/onboarding-registry.test.ts); a stored codex stamp re-runs nothing (tests/unit/renderer/onboarding-gate.test.ts)",
+      "evidence": "WP1.1-WP1.3 / WP1.34 deleted in WP2 commit 6g, replaced by the assistants page (tests/unit/renderer/setup-assistants.test.tsx) and the Codex setup page install, update and sign-in states (tests/unit/renderer/onboarding-codex-setup.test.tsx); not in the flow (tests/unit/renderer/setup-flow.test.tsx); a stored codex stamp re-runs nothing (tests/unit/renderer/setup-due.test.ts)",
       "note": ""
     },
     {
@@ -6027,14 +6021,13 @@
         "P11"
       ],
       "category": "UI-ONLY",
-      "disposition": "retain",
-      "evidence": "user-facing copy/labels only, no account/auth/setup logic; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md) (WP1.33)",
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup, whose pages the one short setup replaces (WP1.1, WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": ""
     },
     {
       "path": "src/renderer/onboarding/OnboardingHarness.tsx",
       "predicates": [
-        "P05",
         "P11"
       ],
       "category": "SETUP",
@@ -6051,8 +6044,8 @@
         "P11"
       ],
       "category": "UI-ONLY",
-      "disposition": "replace",
-      "evidence": "user-facing copy/labels only, no account/auth/setup logic; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md) (WP1.33); WP2 PR 4 P4.11 (row 54, 4bf3d0ac): the Codex tile reads NOW, as Claude Code's does; the BETA badge and its class are gone (WP1.21); tests/unit/renderer/whats-new-lines.test.tsx",
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup, whose pages the one short setup replaces (WP1.1, WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": "re-dispositioned in WP2 PR 4 P4.11 (was retain): the Codex tile's label changed"
     },
     {
@@ -6061,8 +6054,8 @@
         "P11"
       ],
       "category": "UI-ONLY",
-      "disposition": "replace",
-      "evidence": "WP2 commit 6: the recap names which built-in tools are on, Claude review included, and the Codex row points at Settings, Accounts (WP1.6); tests/unit/renderer/onboarding-review-tools.test.tsx, tests/unit/renderer/onboarding-transparency-recap.test.tsx; WP2 P2 review round 1 (owner decision 2026-09-26, U3): the recap reads the Codex state through codexPreference (provider-choice.ts), an unanswered Codex reading Not set up; the file no longer reads codexEnabled itself (the P05 hit is gone) (WP1.5); tests/unit/renderer/onboarding-transparency-recap.test.tsx; WP2 PR 3 P3.4 (parity row 14; OD27 M1 D5): with Claude Code off the Account row reads the D5 line, no Claude sign-in is read, and Claude review is not counted (WP1.2); tests/unit/renderer/claude-off-onboarding.test.tsx; WP2 PR 3 P3.9 (rows 39, 42): the Sentinel card says what Sentinel watches and runs on for the assistants in use (left there by P3.4) (WP1.60); tests/unit/renderer/onboarding-transparency-recap.test.tsx; WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): the log indexing card names what is indexed by the assistants in use; tests/unit/renderer/onboarding-transparency-recap.test.tsx; WP2 PR 4 P4.11 (4bf3d0ac): the recap's Codex row is labelled Codex, not Codex (Beta) (row 54) (WP1.21); tests/unit/renderer/onboarding-transparency-recap.test.tsx",
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup, whose pages the one short setup replaces (WP1.1, WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": "session/logs/sidebar surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope"
     },
     {
@@ -6071,8 +6064,8 @@
         "P11"
       ],
       "category": "UI-ONLY",
-      "disposition": "replace",
-      "evidence": "user-facing copy only, no account/auth/setup logic; WP2 commit 6e changed the hint from \"We'll get to Claude next\" to name the assistants choice that follows, since a Codex-only run never meets Claude (WP1.1, WP1.2); WP2 visual fixes (VM audit 2026-09-25), re-dispositioned because it changed: the opening line names no Claude when Claude Code is off or was missing at setup, and \"Let's go\" has the focus on entry (WP1.1, WP1.2); tests/unit/renderer/onboarding-welcome-copy.test.tsx; tests/unit/renderer/onboarding-initial-focus.test.tsx",
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup, whose pages the one short setup replaces (WP1.1, WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": ""
     },
     {
@@ -6114,9 +6107,19 @@
         "P11"
       ],
       "category": "SETUP",
-      "disposition": "replace",
-      "evidence": "WP2 commit 6e: fresh-install-only steps never reach upgraders (WP1.34); tests/unit/renderer/onboarding-provider-flow.test.tsx",
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup, whose pages the one short setup replaces (WP1.1, WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": "existing gate adapted; Codex named in a comment"
+    },
+    {
+      "path": "src/renderer/onboarding/harness-run.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "SETUP",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: which run of the full-screen pages an update opens (the Codex sign-in page or the notes), moved out of the old setup hand-off (WP1.34); tests/unit/renderer/harness-run.test.ts",
+      "note": "names Codex only for its one sign-in page"
     },
     {
       "path": "src/renderer/onboarding/onboarding.css",
@@ -6125,7 +6128,7 @@
       ],
       "category": "UI-ONLY",
       "disposition": "replace",
-      "evidence": "WP2 commit 6f: carries the Hello Codex introduction's styles (the .hc-* rules), semantic tokens defined in both themes, reduced motion honoured (WP1.34); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 commit 6g: the dead rules of the retired Codex question and sign-in page removed (WP1.34); tests/unit/renderer/onboarding-registry.test.ts; WP2 visual fixes (VM audit 2026-09-25): the page columns (Hello Codex's included) fit their scroll container at narrow widths, the Welcome mark keeps its size, and the showcase eyebrow uses --brand for 4.5:1 in the light theme (WP1.34); tests/unit/renderer/onboarding-layout-contract.test.ts; tests/unit/renderer/token-contrast.test.ts; WP2 final fixes (VM capture at 38cbc9d7): the Set up Codex link uses --brand for 4.5:1 in the light theme, and a caution badge (.badge.warn, amber) marks a Codex newer than tested (WP1.34, WP1.17); tests/unit/renderer/token-contrast.test.ts, tests/unit/renderer/onboarding-codex-setup.test.tsx; and every onboarding badge (.badge, .ma-badge, .rn-badge, .hc-badge, the \"New in this release\" badge) clears 4.5:1 in both themes: the azure ones draw with --brand over an 8% wash of it, the pending grey with --text-secondary; the approval and option pills take the same --brand wash, and the assistants Beta pill a solid --brand fill, so it clears on a selected card too; the unused .pill.rec rule is removed (WP1.34); tests/unit/renderer/token-contrast.test.ts; WP2 reconfirm (owner decision 2026-09-26): the two cards and the empty mark of the one-time Codex question (WP1.34); tests/unit/renderer/codex-reconfirm-page.test.tsx; WP2 PR 4 P4.11 (4bf3d0ac): the unused Codex Beta badge classes go with their contrast entries (row 54) (WP1.21); tests/unit/renderer/token-contrast.test.ts",
+      "evidence": "WP2 commit 6f: carries the Hello Codex introduction's styles (the .hc-* rules), semantic tokens defined in both themes, reduced motion honoured (WP1.34); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 commit 6g: the dead rules of the retired Codex question and sign-in page removed (WP1.34); tests/unit/renderer/setup-flow.test.tsx; WP2 visual fixes (VM audit 2026-09-25): the page columns (Hello Codex's included) fit their scroll container at narrow widths, the Welcome mark keeps its size, and the showcase eyebrow uses --brand for 4.5:1 in the light theme (WP1.34); tests/unit/renderer/onboarding-layout-contract.test.ts; tests/unit/renderer/token-contrast.test.ts; WP2 final fixes (VM capture at 38cbc9d7): the Set up Codex link uses --brand for 4.5:1 in the light theme, and a caution badge (.badge.warn, amber) marks a Codex newer than tested (WP1.34, WP1.17); tests/unit/renderer/token-contrast.test.ts, tests/unit/renderer/onboarding-codex-setup.test.tsx; and every onboarding badge (.badge, .ma-badge, .rn-badge, .hc-badge, the \"New in this release\" badge) clears 4.5:1 in both themes: the azure ones draw with --brand over an 8% wash of it, the pending grey with --text-secondary; the approval and option pills take the same --brand wash, and the assistants Beta pill a solid --brand fill, so it clears on a selected card too; the unused .pill.rec rule is removed (WP1.34); tests/unit/renderer/token-contrast.test.ts; WP2 reconfirm (owner decision 2026-09-26): the two cards and the empty mark of the one-time Codex question (WP1.34); tests/unit/renderer/codex-reconfirm-page.test.tsx; WP2 PR 4 P4.11 (4bf3d0ac): the unused Codex Beta badge classes go with their contrast entries (row 54) (WP1.21); tests/unit/renderer/token-contrast.test.ts",
       "note": ""
     },
     {
@@ -6136,39 +6139,18 @@
       ],
       "category": "SETUP",
       "disposition": "added",
-      "evidence": "WP2 commit 6e provider choice rules (WP1.1, WP1.2, WP1.3); tests/unit/renderer/onboarding-provider-flow.test.tsx; WP2 reconfirm (owner decision 2026-09-26): Use Codex only records the answer (codexAnswered), and the in-memory Yes of the one-time Codex question (WP1.34); tests/unit/renderer/setup-codex-only.test.tsx, tests/unit/renderer/onboarding-provider-flow.test.tsx; WP2 PR 3 P3.4 review fix: onlyAssistantInUse, the one assistant in use when only one is (from usesClaude and usesCodex; null for both or neither), shared by the guided tour and the Feature Guide (WP1.2); SET45: the guided tour went, and the Feature Guide is its reader (WP1.2); tests/unit/renderer/feature-guide-provider-filter.test.tsx, tests/unit/renderer/claude-off-launch.test.tsx",
+      "evidence": "WP2 commit 6e provider choice rules (WP1.1, WP1.2, WP1.3); tests/unit/renderer/onboarding-provider-flow.test.tsx; WP2 reconfirm (owner decision 2026-09-26): Use Codex only records the answer (codexAnswered), and the in-memory Yes of the one-time Codex question (WP1.34); tests/unit/renderer/onboarding-provider-flow.test.tsx; WP2 PR 3 P3.4 review fix: onlyAssistantInUse, the one assistant in use when only one is (from usesClaude and usesCodex; null for both or neither), shared by the guided tour and the Feature Guide (WP1.2); SET45: the guided tour went, and the Feature Guide is its reader (WP1.2); tests/unit/renderer/claude-off-launch.test.tsx; 2.1.3-beta.45: the old Feature Guide's card data went, and the Agent Hub's first-run text reads it (WP1.2); tests/unit/renderer/agent-hub-onboarding.test.tsx",
       "note": "pure"
     },
     {
       "path": "src/renderer/onboarding/save-provider-choice.ts",
       "predicates": [
-        "P05",
         "P11"
       ],
       "category": "SETUP",
       "disposition": "added",
-      "evidence": "WP2 commit 6e saves the provider choice through main and settings (WP1.6); tests/unit/renderer/onboarding-assistants-step.test.tsx; WP2 commit 6e review fix: only registry-unavailable counts as no answer; an internal failure is returned (WP1.6); tests/unit/renderer/onboarding-assistants-step.test.tsx; WP2 final fixes: a save that does not land returns persist-failed and the page does not move on, whether main agreed or could not answer (WP1.6); tests/unit/renderer/onboarding-assistants-step.test.tsx; WP2 reconfirm (owner decision 2026-09-26): saveCodexAnswer, the one-time question's answer through main, then the saved setting, with the same no-answer fallback (WP1.6); tests/unit/renderer/codex-reconfirm-page.test.tsx",
+      "evidence": "WP2 commit 6e saves the provider choice through main and settings (WP1.6); tests/unit/renderer/setup-switched-on.test.ts; WP2 commit 6e review fix: only registry-unavailable counts as no answer; an internal failure is returned (WP1.6); tests/unit/renderer/setup-switched-on.test.ts; WP2 final fixes: a save that does not land returns persist-failed and the page does not move on, whether main agreed or could not answer (WP1.6); tests/unit/renderer/setup-switched-on.test.ts; WP2 reconfirm (owner decision 2026-09-26): saveCodexAnswer, the one-time question's answer through main, then the saved setting, with the same no-answer fallback (WP1.6); tests/unit/renderer/codex-reconfirm-page.test.tsx",
       "note": ""
-    },
-    {
-      "path": "src/renderer/onboarding/settle.ts",
-      "predicates": [
-        "P11"
-      ],
-      "category": "UI-ONLY",
-      "disposition": "retain",
-      "evidence": "user-facing copy/labels only, no account/auth/setup logic; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md) (WP1.33); WP2 PR 4 (59dd48c7): changed by those commits (WP1.33); docs/wp1/baseline-2026-09-19.md",
-      "note": ""
-    },
-    {
-      "path": "src/renderer/onboarding/setup-handoff.ts",
-      "predicates": [
-        "P11"
-      ],
-      "category": "SETUP",
-      "disposition": "added",
-      "evidence": "WP2 commit 6e App setup wiring: \"Use Codex only\" on either setup screen hands the run to the Codex setup page; the harness gate; the start-up Claude CLI step (WP1.2, WP1.34); tests/unit/renderer/setup-codex-only.test.tsx",
-      "note": "pure wiring App routes through"
     },
     {
       "path": "src/renderer/onboarding/steps.ts",
@@ -6177,8 +6159,8 @@
         "P11"
       ],
       "category": "SETUP",
-      "disposition": "replace",
-      "evidence": "WP2 commit 6e: onboarding provider selection and the Codex setup page replace the legacy \"Do you use Codex?\" and Codex sign-in pages in the flow (WP1.1, WP1.2, WP1.3, WP1.34); tests/unit/renderer/onboarding-provider-flow.test.tsx; WP2 commit 6f: helloCodex, fresh-install only and never a setup step, straight after codexSetup (WP1.34); tests/unit/renderer/onboarding-registry.test.ts",
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup, whose pages the one short setup replaces (WP1.1, WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": "codex/codexSignIn steps replaced by the assistants choice (assistants) and the Codex setup page (codexSetup); the Claude Code pages follow the choice",
       "adaptsTests": [
         "tests/unit/renderer/onboarding-registry.test.ts",
@@ -6266,6 +6248,27 @@
       "adaptsTests": [
         "tests/unit/renderer/session-persistence-restore.test.ts"
       ]
+    },
+    {
+      "path": "src/renderer/setup/finish.ts",
+      "predicates": [
+        "P05",
+        "P11"
+      ],
+      "category": "SETUP",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: the end of the setup writes the marks an earlier version reads, and answers the Codex question where no page did; tests/unit/renderer/setup-flow.test.tsx (WP1.1, WP1.2)",
+      "note": "step ids of earlier versions are data"
+    },
+    {
+      "path": "src/renderer/setup/setup.css",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: styles of the setup, which mark each assistant by its id (WP1.33); tests/unit/renderer/setup-assistants.test.tsx",
+      "note": "style only"
     },
     {
       "path": "src/renderer/stores/appMetaStore.ts",
@@ -6436,16 +6439,6 @@
       "disposition": "replace",
       "evidence": "WP1.35 sweep; tips suites in docs/wp1/baseline-test-inventory.json; WP1.35 WP2 commit 6g: the Codex sessions tip points at Settings, Accounts; tests/unit/renderer/settings-codex-tab-retired.test.tsx; WP2 P3 usage track MP13 (the user-facing sweep for the usage UX the owner approved 2026-09-27): the Tokenomics, account usage and multi-account tips for both assistants (WP1.35); WP2 P3 usage track MP13 round 1 (spec review): the Tokenomics tip names the KPI row as the page has it (Life-to-date, Last 7 days, Cache efficiency), split only when both providers have usage and no filter narrows it, and the chart lines when both have spend in the range (WP1.35); tests/unit/renderer/tokenomics-mp12.test.tsx; WP2 PR 3 P3.5 (row 35): the Codex Restart tip says Restart carries on with the same conversation (WP1.35); tests/unit/main/codex-resume-launch.test.ts; WP2 PR 3 P3.5 (row 32): the Codex Restart tip says the list includes the project's git worktrees (WP1.35); tests/unit/scripts/codex-resume-picker-worktrees.test.ts; WP2 PR 3 P3.10 round 1 (ADR-009 pass 1, spec, quality and VM findings) (WP1.35): the Session Watchdog tip covers Codex sessions (S2); tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.35): the tips say the Logs page indexes Codex conversations and the Session Context reads a Codex session's own conversation; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 (rows 70, 71): the Alt+V tip says the focused session's assistant pastes the image itself and, with focus elsewhere, the app types its path (for Codex only into an empty prompt); a tip for Codex's Windows sandbox setup (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.35): a tip may name its platforms and the Codex sandbox tip is Windows only; it and the Alt+V tip are scoped to what was run (Codex's own words for the administrator permission, the unconfirmed way back to option 1, sessions on this computer); tests/unit/shared/app-knowledge.test.ts, tests/unit/renderer/tips-platform.test.ts; WP2 PR 3 P3.15 round 2 (the round 1 spec, code-quality and ADR-009 pass 2 findings) (WP1.35): the Codex sandbox tip names /setup-default-sandbox, which Codex lists, as not yet confirmed; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 4 (the rounds 2-3 reviews and the P3.16a ADR-009 lenses) (WP1.35): the sandbox tip says the same; tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 P4.4: the Memory tip names each Codex account's memories and /memories (WP1.35); tests/unit/renderer/tips-platform.test.ts; WP2 PR 4 P4.2 and P4.3 (rows 52, 53; 0014a464): the browser-push tip names your agent, the helper skill tip says where a Codex Ask installs it, and a new tip for Ask Conductor runs on; integration round 2: the helper skill reaches that assistant's sessions (on Codex, those of that account) (WP1.35); tests/unit/renderer/tips-platform.test.ts; WP2 PR 4 P4.11 (103a5b7b): the Conductor MCP, Memory, Cloud Agents and MCP registration tips read for both assistants, and the Codex sessions tip names the canvas and browser tools (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 P4.11 review (1948b98a): Codex memories read \"read-only\" (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 owner answers (2026-10-04) (0dc8c08e): a provider field marks the tips about one assistant alone, no filter (WP1.35); tests/unit/renderer/tips-provider-mark.test.tsx; WP2 PR 4 surface sweep before the 2.1.1-beta.2 cut: a Sentinel tip (off by default, the assistant and account it runs on) (WP1.35); surface sweep review: the Sentinel tip says the account choice applies to the next analysis or Re-run (WP1.35)",
       "note": "tips for the provider setup surface"
-    },
-    {
-      "path": "src/renderer/training-steps.ts",
-      "predicates": [
-        "P11"
-      ],
-      "category": "UI-ONLY",
-      "disposition": "replace",
-      "evidence": "WP2 commit 6g: the Codex step's Auth line and tip point at Settings, Accounts (WP1.6); tests/unit/renderer/settings-codex-tab-retired.test.tsx; WP2 P3 usage track MP13 (the user-facing sweep for the usage UX the owner approved 2026-09-27): the Multiple Accounts, Codex Provider and Tokenomics cards name the Usage page and Tokenomics by account (WP1.6); WP2 P3 usage track MP13 round 1 (spec review): the Tokenomics Feature Guide card names the KPI row and chart lines as the page has them (WP1.6); tests/unit/renderer/tokenomics-mp12.test.tsx; WP2 PR 3 P3.5 (row 35): the Codex card says Restart carries on with the same conversation (WP1.6); tests/unit/main/codex-resume-launch.test.ts; WP2 PR 3 P3.9 (rows 39, 42): the Sentinel card names Claude Code or Codex updates (WP1.35); tests/unit/training-steps.test.ts; WP2 PR 3 P3.15 (row 70): the Tips and Shortcuts card's Alt+V line says what happens in the session and with focus elsewhere (WP1.6); tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.6): the Alt+V line is scoped to local sessions and says what happens over SSH; tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 P4.3 (row 53; 0014a464): the Ask Conductor card describes a session on Claude Code or Codex that answers for the assistant it runs on, and names the Ask Conductor runs on row (WP1.68); tests/unit/training-steps.test.ts; WP2 PR 4 P4.11 (3ea17e3d, 3103872b): each card says what it needs (needsClaude, needsCodex) and carries its copy for Codex alone; the cards for features that now work for both read for both (WP1.2); tests/unit/renderer/feature-guide-provider-filter.test.tsx; WP2 PR 4 P4.11 review (2cf39a0b, 1948b98a): the Codex card shows again with Claude Code alone (only Code review needs both); Codex memories read \"read-only\" (WP1.2); tests/unit/renderer/feature-guide-provider-filter.test.tsx; WP2 PR 4 (59dd48c7): changed by those commits (WP1.2); tests/unit/renderer/feature-guide-provider-filter.test.tsx; WP2 PR 4 owner answers (2026-10-04) (0dc8c08e): a Cloud Agents card for either assistant, worded for Codex alone, with the Codex Auto limit (WP1.35); tests/unit/renderer/feature-guide-cloud-agents.test.ts, tests/unit/training-steps.test.ts; WP2 PR 4 owner answers review (9d606305, C-S5): the Cloud Agents card says a cost shows when it is known, a Codex agent's only when the config it was started from names a model (WP1.35); tests/unit/renderer/feature-guide-cloud-agents.test.ts; WP2 PR 4 P4.7 fix pass 1: the Insights card no longer promises a per-project area breakdown, which neither report draws (WP1.60); tests/unit/training-steps.test.ts, tests/unit/renderer/feature-guide-provider-filter.test.tsx; WP2 PR 4 P4.7 fix pass 2: the Insights card says only what both reports draw (WP1.68); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 surface sweep before the 2.1.1-beta.2 cut: the Codex card names the chatgpt.com sign-in, the Sentinel card states its startup rule, the account it runs as and its Settings, General place, and the Insights card names the pulse icon (WP1.35)",
-      "note": "re-dispositioned in WP2 commit 6g (was retain)"
     },
     {
       "path": "src/renderer/types/electron.d.ts",
@@ -6753,6 +6746,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.42 feature map (lane FMAP, PR 1): NOT_YET.elements counts, per screen file of src/renderer, the sites not on the map yet; six of those files carry the second harness name in their path, and those six paths are the only mentions (WP1.68); tests/unit/architecture/feature-map.test.ts",
       "note": "file names in a count table; no Codex code path, nothing here starts or reads Codex"
+    },
+    {
+      "path": "src/shared/feature-map/strip.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3 lane GUIDE45 PR 2: the map opening moved to the accounts paragraph that names Claude Code and Codex each; words of a link only, no provider name is compared and no Codex code path is added (WP1.68); tests/unit/architecture/feature-map.test.ts",
+      "note": ""
     },
     {
       "path": "src/shared/feature-map/writers.ts",
@@ -7169,6 +7172,18 @@
       "note": ""
     },
     {
+      "path": "tests/e2e/first-start.spec.ts",
+      "predicates": [
+        "P04",
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: the walk of the setup in the built app; tests/e2e/first-start.spec.ts (WP1.33)",
+      "note": ""
+    },
+    {
       "path": "tests/e2e/guide-page.spec.ts",
       "predicates": [
         "P13"
@@ -7256,6 +7271,16 @@
       "note": "P04: the instance gets a CODEX_HOME of its own, never ~/.codex; P09: the fake refuses an ambient OPENAI_API_KEY, as the wp1 fake does"
     },
     {
+      "path": "tests/e2e/helpers/first-start.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: what the walk of the setup needs of the computer it runs on; tests/e2e/helpers/first-start.ts (WP1.33)",
+      "note": ""
+    },
+    {
       "path": "tests/e2e/helpers/isolated-env.ts",
       "predicates": [
         "P04",
@@ -7275,18 +7300,6 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.43 (issue 871): what the update check judges, readings in and fault sentences out, pure so it runs without the app (WP1.67); tests/unit/scripts/update-keeps-sessions-judges.test.ts",
       "note": "names a Codex tab and program only as data in comments and test shapes"
-    },
-    {
-      "path": "tests/e2e/onboarding-provider-select.spec.ts",
-      "predicates": [
-        "P04",
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "new WP2 PR 4 P4.9 with P4.10: a fresh install's assistants choice, Claude only with no Codex, both, Codex only, VM only (WP1.1, WP1.3); docs/wp1/evidence/mode-matrix.md",
-      "note": "P04: CODEX_HOME an empty folder of the spec's; P05: codexEnabled assertions"
     },
     {
       "path": "tests/e2e/paste-unix.spec.ts",
@@ -8413,6 +8426,48 @@
       "note": "its limit id is the Codex one"
     },
     {
+      "path": "tests/fixtures/upgrade/beta-43/app-meta.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: app-meta.json as beta.43 left it, for the upgrade test of the one short setup (WP1.33); tests/unit/renderer/setup-upgrade.test.ts",
+      "note": "step ids are data"
+    },
+    {
+      "path": "tests/fixtures/upgrade/beta-43/settings.json",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: settings as beta.43 left them, for the upgrade test of the one short setup (WP1.33); tests/unit/renderer/setup-upgrade.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/upgrade/beta-44/app-meta.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: app-meta.json as beta.44 left it, for the upgrade test of the one short setup (WP1.33); tests/unit/renderer/setup-upgrade.test.ts",
+      "note": "step ids are data"
+    },
+    {
+      "path": "tests/fixtures/upgrade/beta-44/settings.json",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: settings as beta.44 left them, for the upgrade test of the one short setup (WP1.33); tests/unit/renderer/setup-upgrade.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/helpers/codex-paste-shown.ts",
       "predicates": [
         "P01",
@@ -9447,11 +9502,9 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "replace",
-      "evidence": "WP1.58: Claude cases retained; Codex auth.json cases removed with the decoder; adapted in place: tests/unit/main/account-identity.test.ts",
-      "note": "",
-      "resolved": true,
-      "resolvedEvidence": "WP1.58 landed in WP2 commit 6g: the Codex auth.json cases were removed with the decoder and the file no longer names Codex; the Claude cases stay in tests/unit/main/account-identity.test.ts"
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: this baseline test is deleted with src/main/account-identity.ts, which nothing imports; the reading of Claude Code's account is held by tests/unit/claude-account-identity.test.ts (WP1.33)",
+      "note": ""
     },
     {
       "path": "tests/unit/main/account-log-folders.test.ts",
@@ -14113,6 +14166,7 @@
     {
       "path": "tests/unit/renderer/accounts-page-data.test.tsx",
       "predicates": [
+        "P05",
         "P13"
       ],
       "category": "TEST",
@@ -14370,14 +14424,14 @@
       "note": "created by the 2.1.3-beta.28 surface sweep"
     },
     {
-      "path": "tests/unit/renderer/beta29-release-copy.test.ts",
+      "path": "tests/unit/renderer/beta30-release-copy.test.ts",
       "predicates": [
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.1.3-beta.43 lane TIPS43: the Mac tip is three sentences now, so this test reads the Feature Guide for the PATH line, which names Claude Code's and Codex's own installers; test words only, no provider name is compared and no Codex code path is added (WP1.68); tests/unit/renderer/beta29-release-copy.test.ts",
-      "note": ""
+      "evidence": "2.1.3-beta.45 lane GUIDE45 PR 2: the pin of the user guide's sentence on where a Codex config runs names Codex here, as the sentence does; no provider name is compared (WP1.56, WP1.66); tests/unit/renderer/beta30-release-copy.test.ts",
+      "note": "P13: pinned words of the user guide"
     },
     {
       "path": "tests/unit/renderer/beta34-release-copy.test.ts",
@@ -14439,17 +14493,6 @@
       "disposition": "added",
       "evidence": "WP2 commit 6e review fix: with Claude Code off no config launches Claude (a terminal-only one still does), the reason names the provider, and the New session dialog offers only a provider that is on (WP1.2, WP1.3); tests/unit/renderer/claude-off-launch.test.tsx; WP2 PR 3 P3.4 closure follow-up: the Feature Guide productivity hero per assistants in use (WP1.2); tests/unit/renderer/claude-off-launch.test.tsx",
       "note": ""
-    },
-    {
-      "path": "tests/unit/renderer/claude-off-onboarding.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.4 test (parity row 14; OD27 M1 D5): with Claude Code off the Built-in Tools page asks about your sessions, blocks Claude review and notes Codex review (the Codex-off rules the other way round), and the recap's Account row reads the D5 line with no Claude sign-in read (WP1.2); tests/unit/renderer/claude-off-onboarding.test.tsx",
-      "note": "created by WP2 PR 3 P3.4; the P05 hits are the Codex-only settings fixture (codexEnabled)"
     },
     {
       "path": "tests/unit/renderer/claude-web-targets.test.ts",
@@ -14975,16 +15018,6 @@
       "note": ""
     },
     {
-      "path": "tests/unit/renderer/feature-guide-provider-filter.test.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "new WP2 PR 4 P4.11 (row 14) test (3ea17e3d, 3103872b): the Feature Guide and the tour show the cards for the assistants in use, with their copy for Codex alone; no shown line names Claude alone in Codex-only mode (WP1.2); tests/unit/renderer/feature-guide-provider-filter.test.tsx; WP2 PR 4 P4.11 review (2cf39a0b): Claude Code alone shows the Codex card and hides only Code review (WP1.2); tests/unit/renderer/feature-guide-provider-filter.test.tsx",
-      "note": ""
-    },
-    {
       "path": "tests/unit/renderer/fixtures/accounts-page-seeds.ts",
       "predicates": [
         "P13"
@@ -15007,6 +15040,7 @@
     {
       "path": "tests/unit/renderer/footer-identity-pills.test.tsx",
       "predicates": [
+        "P05",
         "P13"
       ],
       "category": "TEST",
@@ -15036,6 +15070,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.45 file (tests/unit/renderer/guide-frame.test.tsx): the Feature Guide page as the app places it: its field, a feature asked for and the button; its Codex mention is a settings fixture; no provider name compared by the app (WP1.68); tests/unit/renderer/guide-frame.test.tsx",
       "note": "created by GUIDE45 PR 7"
+    },
+    {
+      "path": "tests/unit/renderer/harness-run.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: which run an update opens; tests/unit/renderer/harness-run.test.ts (WP1.33)",
+      "note": ""
     },
     {
       "path": "tests/unit/renderer/header-cli-sign-in.test.tsx",
@@ -15288,16 +15332,6 @@
       "note": "names Codex for the registry case only; no legacy Codex code path"
     },
     {
-      "path": "tests/unit/renderer/machines-nav.test.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "category": "OTHER",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.25 plan phase 4: Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/renderer/machines-nav.test.tsx",
-      "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
-    },
-    {
       "path": "tests/unit/renderer/machines-page-518.test.tsx",
       "predicates": [
         "P05",
@@ -15419,27 +15453,6 @@
       "note": "P13: a case hands harnessRun its codexSetupHandOff flag (false); no Codex code path, nothing here starts Codex"
     },
     {
-      "path": "tests/unit/renderer/onboarding-assistants-radiogroup.test.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "WP2 visual fixes (VM audit 2026-09-25): the assistants page follows the ARIA radio group pattern, one Tab stop and arrow keys, disabled cards skipped (WP1.1, WP1.2); tests/unit/renderer/onboarding-assistants-radiogroup.test.tsx",
-      "note": ""
-    },
-    {
-      "path": "tests/unit/renderer/onboarding-assistants-step.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "WP2 commit 6e provider selection page (WP1.1, WP1.2, WP1.3); tests/unit/renderer/onboarding-assistants-step.test.tsx; WP2 reconfirm (owner decision 2026-09-26): a fresh install's choice records the answer (codexAnswered), yes or no, so it never meets the one-time Codex question (WP1.34); tests/unit/renderer/onboarding-assistants-step.test.tsx; WP2 PR 4 P4.11 (4bf3d0ac): no Beta label (WP1.21); tests/unit/renderer/onboarding-assistants-step.test.tsx",
-      "note": ""
-    },
-    {
       "path": "tests/unit/renderer/onboarding-codex-setup.test.tsx",
       "predicates": [
         "P01",
@@ -15480,8 +15493,8 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "replace",
-      "evidence": "WP2 commit 6e: onboarding provider selection and the Codex setup page replace the legacy \"Do you use Codex?\" and Codex sign-in pages in the flow (WP1.1, WP1.2, WP1.3, WP1.34); tests/unit/renderer/onboarding-provider-flow.test.tsx; WP2 commit 6f: helloCodex joins the Codex and fresh-install-only pages (WP1.34); tests/unit/renderer/onboarding-gate.test.ts; WP2 commit 6g: stored stamps for the retired codex and codexSignIn pages re-run nothing (WP1.34); tests/unit/renderer/onboarding-gate.test.ts",
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup it tested (WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": ""
     },
     {
@@ -15495,20 +15508,9 @@
       "note": ""
     },
     {
-      "path": "tests/unit/renderer/onboarding-layout-contract.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "WP2 visual fixes (VM audit 2026-09-25): the Welcome mark keeps its size, and the onboarding page columns, Hello Codex's and the assistants page's included, fit their scroll container at narrow widths (WP1.34); tests/unit/renderer/onboarding-layout-contract.test.ts",
-      "note": ""
-    },
-    {
       "path": "tests/unit/renderer/onboarding-provider-flow.test.tsx",
       "predicates": [
         "P05",
-        "P10",
         "P13"
       ],
       "category": "TEST",
@@ -15524,20 +15526,9 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "replace",
-      "evidence": "WP1.58/WP1.34: frozen step table updated deliberately for providerSelect + per-provider setup steps; adapted in place: tests/unit/renderer/onboarding-registry.test.ts; WP2 commit 6f: helloCodex in the frozen table, the conditional steps and the fresh-install-only steps (WP1.34); tests/unit/renderer/onboarding-registry.test.ts",
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup it tested (WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": ""
-    },
-    {
-      "path": "tests/unit/renderer/onboarding-review-tools.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "WP2 commit 6d onboarding built-in tools and transparency list both review tools (WP1.68); tests/unit/renderer/onboarding-review-tools.test.tsx; WP2 commit 6g: the legacy CodexStep case left with CodexStep (WP1.34); tests/unit/renderer/onboarding-review-tools.test.tsx",
-      "note": "Codex appears as the provider a review tool needs"
     },
     {
       "path": "tests/unit/renderer/onboarding-transparency-recap.test.tsx",
@@ -15546,19 +15537,8 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "replace",
-      "evidence": "WP1.58: the recap label it reads is now spelled Built-in Tools, as the Settings section is (WP2 final fixes); every case otherwise unchanged; adapted in place: tests/unit/renderer/onboarding-transparency-recap.test.tsx; WP2 P2 review round 1 (owner decision 2026-09-26, U3): new cases pin the recap's Codex value, Not set up while unanswered, and on or off once answered (the added P05 hits are those settings seeds) (WP1.5); tests/unit/renderer/onboarding-transparency-recap.test.tsx; WP2 PR 3 P3.9 (rows 39, 42): new cases pin the Sentinel card for Claude Code alone (as before), Codex alone and both on (WP1.60); tests/unit/renderer/onboarding-transparency-recap.test.tsx; WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): the log indexing card by the assistants in use; tests/unit/renderer/onboarding-transparency-recap.test.tsx; WP2 PR 4 P4.11 (4bf3d0ac): the Codex row is labelled Codex (WP1.21); tests/unit/renderer/onboarding-transparency-recap.test.tsx",
-      "note": ""
-    },
-    {
-      "path": "tests/unit/renderer/onboarding-welcome-copy.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "WP2 visual fixes (VM audit 2026-09-25): the Welcome line names no Claude when Claude Code is off (the saved setting or main's switch) or was missing at setup (WP1.2); tests/unit/renderer/onboarding-welcome-copy.test.tsx",
+      "disposition": "delete",
+      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup it tested (WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": ""
     },
     {
@@ -15772,7 +15752,7 @@
       ],
       "category": "TEST",
       "disposition": "replace",
-      "evidence": "WP2 PR 3 P3.9 (rows 39, 42): new cases pin the copy helpers for Codex (surface labels, the Codex tag, the report's version line and all-clear per assistants in use, the analysing line, the Settings and Transparency lines); the existing cases are unchanged (WP1.68); tests/unit/renderer/sentinel-report-text.test.ts",
+      "evidence": "WP2 PR 3 P3.9 (rows 39, 42): new cases pin the copy helpers for Codex (surface labels, the Codex tag, the report's version line and all-clear per assistants in use, the analysing line, the Settings and Transparency lines); the existing cases are unchanged (WP1.68); tests/unit/renderer/sentinel-report-text.test.ts; 2.1.3-beta.45: the Transparency page of the old setup went, and its line (sentinelTransparencyText) and that case with it (WP1.33)",
       "note": ""
     },
     {
@@ -16145,11 +16125,23 @@
     {
       "path": "tests/unit/renderer/settings-footer-bars.test.tsx",
       "predicates": [
+        "P05",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
       "evidence": "new WP2 P3 usage track MP6 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, usage footer settings, D2, Q1.5) test (tests/unit/renderer/settings-footer-bars.test.tsx): the Status Line bar toggles per provider, from cached labels, writing per-provider entries (WP1.60 enable/disable); WP2 P3 usage track MP6 review fixes: the case for Claude Code's card with nothing cached (WP1.60 enable/disable); tests/unit/renderer/settings-footer-bars.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/settings-sentinel-accounts.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: the two assistant switches are written where the setup page helper that made them went (WP1.33); tests/unit/renderer/settings-sentinel-accounts.test.tsx",
       "note": ""
     },
     {
@@ -16165,6 +16157,17 @@
       "note": "created by WP2 PR 3 P3.9"
     },
     {
+      "path": "tests/unit/renderer/settings-statuses-row.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: the two assistant switches are written where the setup page helper that made them went (WP1.33); tests/unit/renderer/settings-statuses-row.test.tsx",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/settings-terminal-reach.test.tsx",
       "predicates": [
         "P05",
@@ -16176,25 +16179,102 @@
       "note": ""
     },
     {
-      "path": "tests/unit/renderer/setup-cli-install.test.tsx",
+      "path": "tests/unit/renderer/setup-adds.test.tsx",
+      "predicates": [
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: what the app adds; tests/unit/renderer/setup-adds.test.tsx (WP1.33)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/setup-assistants.test.tsx",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: the rows of each assistant; tests/unit/renderer/setup-assistants.test.tsx (WP1.33)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/setup-due.test.ts",
       "predicates": [
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "first-run install (24c1dbfc) test, extended by its review fix (2026-10-10, ADR-024): the PATH prompt and Not now keep every way on, Use Codex only included; Exit on every Setup screen and one button rule (WP1.18); tests/unit/renderer/setup-cli-install.test.tsx",
-      "note": "host-safe: jsdom, electronAPI stand-ins"
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: when the setup is due; tests/unit/renderer/setup-due.test.ts (WP1.33)",
+      "note": ""
     },
     {
-      "path": "tests/unit/renderer/setup-codex-only.test.tsx",
+      "path": "tests/unit/renderer/setup-first-session.test.tsx",
       "predicates": [
-        "P01",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: the first session page; tests/unit/renderer/setup-first-session.test.tsx (WP1.33)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/setup-flow.test.tsx",
+      "predicates": [
+        "P05",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: the pages in order and the end; tests/unit/renderer/setup-flow.test.tsx (WP1.33)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/setup-help.test.tsx",
+      "predicates": [
         "P05",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "WP2 commit 6e first-run setup without Claude (WP1.2); tests/unit/renderer/setup-codex-only.test.tsx; WP2 reconfirm (owner decision 2026-09-26): Use Codex only records the answer (WP1.34); tests/unit/renderer/setup-codex-only.test.tsx",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: where to ask; tests/unit/renderer/setup-help.test.tsx (WP1.33)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/setup-switched-on.test.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: which assistants are saved as on; tests/unit/renderer/setup-switched-on.test.ts (WP1.33)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/setup-upgrade.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: no setup for a person who updates; tests/unit/renderer/setup-upgrade.test.ts (WP1.33)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/setup-words.test.tsx",
+      "predicates": [
+        "P05",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: the words of the approved drawing; tests/unit/renderer/setup-words.test.tsx (WP1.33)",
       "note": ""
     },
     {
@@ -16231,6 +16311,7 @@
     {
       "path": "tests/unit/renderer/sidebar-nav-usage-rule.test.tsx",
       "predicates": [
+        "P05",
         "P13"
       ],
       "category": "TEST",
@@ -16304,6 +16385,7 @@
       "path": "tests/unit/renderer/statusline-banner-codex.test.ts",
       "predicates": [
         "P01",
+        "P05",
         "P13"
       ],
       "category": "TEST",
@@ -16476,6 +16558,17 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new WP2 PR 4 owner answers (2026-10-04) test (0dc8c08e): one-assistant tips carry that assistant's mark beside the title, tips about both or the app carry none, and the rotation is not filtered; the P04 hits are the tip ids tip.codex-*, no Codex home is resolved (WP1.35); tests/unit/renderer/tips-provider-mark.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/titlebar-harness-mark.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: the two assistant switches are written where the setup page helper that made them went (WP1.33); tests/unit/renderer/titlebar-harness-mark.test.tsx",
       "note": ""
     },
     {
@@ -17441,6 +17534,16 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.7 (row 68) test: the stored Codex report rule: versions, card kinds, limits and plain text (WP1.33); tests/unit/shared/insights-codex-report.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/shared/knowledge-rules.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3 lane GUIDE45 PR 2: the rules on what the app says of itself name Codex in the openings they hold; test words only (WP1.68); tests/unit/shared/knowledge-rules.test.ts",
       "note": ""
     },
     {

@@ -47,10 +47,16 @@ vi.mock('../../../src/main/mac-permission', () => ({ beforeLocalNetwork: (host: 
 vi.mock('../../../src/main/config-manager', () => ({
   readConfig: (name: string) => (name === 'settings' ? h.settings : name === 'configs' ? h.configs : null),
 }))
-vi.mock('../../../src/main/remote-helper', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/remote-helper')>()),
-  setRemoteHelperDeps: (d: unknown) => h.setDeps(d),
-}))
+/** Each read of machines' accounts that was asked for. */
+const accountReads = vi.hoisted(() => [] as unknown[])
+vi.mock('../../../src/main/remote-helper', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/remote-helper')>()
+  return {
+    ...actual,
+    setRemoteHelperDeps: (d: unknown) => h.setDeps(d),
+    readRemoteAccounts: (dids?: string[]) => { accountReads.push(dids); return actual.readRemoteAccounts(dids) },
+  }
+})
 vi.mock('../../../src/main/remote-helper/machines', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/remote-helper/machines')>()),
   fileStore: () => ({ read: () => h.stored, write: (v: unknown) => { h.stored = JSON.parse(JSON.stringify(v)) } }),
@@ -834,5 +840,19 @@ describe('a machine\'s containers at a Check and a Remove (2.1.3-beta.39)', () =
     const { EXEC_TIMEOUT_MS } = await import('../../../src/main/remote-helper/ssh-exec')
     const { REMOVE_SIGN_OUT_EXEC_MS } = await import('../../../src/main/remote-helper/host-accounts')
     expect(REMOTE_REMOVE_TIMEOUT_MS).toBe(EXEC_TIMEOUT_MS + REMOVE_SIGN_OUT_EXEC_MS + EXEC_TIMEOUT_MS + 60_000 + CONTAINER_SWEEP_WAIT_MS)
+  })
+})
+
+// 2.1.3-beta.45: a machine just added said "0 signed in" until a Check or a restart, though its Claude Code is signed in.
+describe('a machine just added', () => {
+  it('has its accounts read once, and one that was not added is not read', async () => {
+    register()
+    const add = vi.spyOn(RemoteMachines.prototype, 'add').mockResolvedValueOnce({ ok: false, message: 'no' } as never)
+    accountReads.length = 0
+    expect((await call(IPC.MACHINES_REMOTE_ADD, TOKEN)).ok).toBe(false)
+    expect(accountReads).toEqual([])
+    add.mockResolvedValueOnce({ ok: true, did: DID } as never)
+    expect((await call(IPC.MACHINES_REMOTE_ADD, TOKEN)).ok).toBe(true)
+    expect(accountReads).toEqual([[DID]])
   })
 })

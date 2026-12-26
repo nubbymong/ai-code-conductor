@@ -23,7 +23,8 @@ import re
 import struct
 import sys
 import tempfile
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import Future, ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 
 import numpy as np
 from PIL import Image
@@ -300,7 +301,8 @@ def pack_file(folder):
 def pack_all(source, out, jobs=None):
     """Every walk under `source`, packed into `out`, `jobs` walks at a time, each in a process of its own: one for each
     processor the machine has. The files, their bytes, the lines and their order are those of one walk after the other.
-    A walk that cannot be packed is named, and nothing from it on is written."""
+    A walk that cannot be packed is named, and nothing from it on is written. A process ended from outside is said so:
+    it breaks the whole pool, so which walk it held is not known."""
     os.makedirs(out, exist_ok=True)
     folders = walks_of(source)
     jobs = min(jobs or os.cpu_count() or 1, len(folders))
@@ -313,6 +315,8 @@ def pack_all(source, out, jobs=None):
         for folder, waiting in zip(folders, ahead):
             try:
                 name, data, line = waiting.result() if waiting else pack_file(folder)
+            except BrokenProcessPool as e:
+                raise ValueError('a packing process was ended from outside, so the walk it held is not known: %s' % e) from e
             except Exception as e:
                 raise ValueError('the walk %s could not be packed: %s' % (os.path.relpath(folder, source).replace(os.sep, '/'), e)) from e
             with open(os.path.join(out, name), 'wb') as f:
@@ -326,7 +330,8 @@ def pack_all(source, out, jobs=None):
 
 
 def self_test():
-    """Two made-up pictures, packed and read back: one plate, then one patch over what changed."""
+    """Two made-up pictures, packed and read back: one plate, then one patch over what changed. Then four small made-up
+    walks, packed by up to three processes side by side and one after the other, and compared."""
     with tempfile.TemporaryDirectory() as folder:
         walk = os.path.join(folder, 'made-up', 'dark')
         os.makedirs(walk)
@@ -423,6 +428,36 @@ def side_by_side_test(folder):
         raise AssertionError('a walk with a picture missing was packed')
     # As one after the other: what stands before it is written, nothing from it on.
     assert os.listdir(out) == ['alpha-dark.pack'], os.listdir(out)
+    ended_from_outside_test(recording, os.path.join(folder, 'ended'))
+
+
+def ended_from_outside_test(recording, out):
+    """A packing process ended from outside (killed, or out of memory) breaks the whole pool, so which walk it held is
+    not known: none is named. The pool here is a stand-in whose every walk ends that way; no process is started."""
+    class Ended:
+        def __init__(self, **_):
+            pass
+
+        def submit(self, *_):
+            waiting = Future()
+            waiting.set_exception(BrokenProcessPool('A process in the process pool was terminated abruptly'))
+            return waiting
+
+        def shutdown(self, **_):
+            pass
+
+    real = globals()['ProcessPoolExecutor']
+    globals()['ProcessPoolExecutor'] = Ended
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            pack_all(recording, out, jobs=3)
+    except ValueError as e:
+        assert 'ended from outside' in str(e) and 'alpha' not in str(e), e
+    else:
+        raise AssertionError('a pool that had broken packed its walks')
+    finally:
+        globals()['ProcessPoolExecutor'] = real
+    assert os.listdir(out) == [], os.listdir(out)
 
 
 def main(argv):

@@ -16,7 +16,7 @@
  * release-notes surface, so a notes launch arrives here as `onboardingDue`.
  */
 import { describe, it, expect } from 'vitest'
-import { pickBootGate, pageDueNotDrawn, type BootGateState } from '../../../src/renderer/utils/bootGates'
+import { pickBootGate, appReadyWord, pageDueNotDrawn, type BootGateState } from '../../../src/renderer/utils/bootGates'
 
 function makeState(overrides: Partial<BootGateState> = {}): BootGateState {
   return {
@@ -278,5 +278,19 @@ describe('a page that is due and not yet drawn', () => {
   it('the release notes before they are armed: a page due too; under another turn (the resume prompt) nothing is added', () => {
     expect(due(makeState({ whatsNewDue: true }))).toBe(true)
     expect(due(makeState({ whatsNewDue: true, resumePending: true }))).toBe(false)
+  })
+})
+
+describe('pickBootGate — the one short setup (2.1.3-beta.45)', () => {
+  it('has the screen on a computer the app was never used on, over every other turn but the wipe', () => {
+    const state = makeState({ setupDue: true, loggingConsentSeen: false, onboardingDue: true, showGuidedConfig: true, resumePending: true, codexReconfirmDue: true, restoring: true })
+    expect(pickBootGate(state)).toBe('setup')
+    expect(pickBootGate({ ...state, logsWipeBytes: 10 })).toBe('logsWipe')
+    expect(pickBootGate({ ...state, logsWipeBytes: null })).toBeNull()
+    expect(pickBootGate({ ...state, configLoaded: false })).toBeNull()
+  })
+
+  it('says to the splash that a screen needs the user', () => {
+    expect(appReadyWord({ boot: makeState({ setupDue: true }), restoring: false })).toBe(false)
   })
 })

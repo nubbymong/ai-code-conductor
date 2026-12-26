@@ -10,7 +10,7 @@
  *     itself; anything else opens no tab, never a blank page;
  *   - every place that pointed at "Settings -> Codex" (in any spelling) now
  *     points at Settings, Accounts: the launch reason, the review tool card,
- *     the training step, the Codex tip, the Feature Guide and the reply the
+ *     the Codex tip, the Feature Guide and the reply the
  *     code-review tool gives a session that cannot use it. A sweep over the
  *     app source catches any pointer this list forgets.
  */
@@ -23,7 +23,6 @@ import { resolveSettingsTab, openSettingsHandler, SETTINGS_TAB_IDS, TabsRail } f
 import { CODEX_OFF_LAUNCH_REASON } from '../../../src/renderer/hooks/useLaunchConfig'
 import { reviewToolView } from '../../../src/renderer/components/settings/CodeReviewTools'
 import { PROVIDER_ENABLED_SETTING } from '../../../src/renderer/stores/providerAccountsStore'
-import { trainingSteps } from '../../../src/renderer/training-steps'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 
@@ -104,15 +103,6 @@ describe('every pointer to the retired tab now names Settings, Accounts', () => 
     const view = reviewToolView(null, 'codexReview', { platform: 'win32', loaded: true, settings: { [PROVIDER_ENABLED_SETTING.codex]: false } })
     expect(view.message).toBe('Codex is off. Turn it on in Settings, Accounts.')
     expect(view.message).not.toMatch(OLD_POINTER)
-  })
-
-  it('the Codex training step', () => {
-    const step = trainingSteps.find((s) => s.id === 'codex-provider')!
-    // A Codex account is added on
-    // the Accounts page; Settings, Accounts keeps the provider switch.
-    expect(step.howToTrigger!.find((h) => h.label === 'Auth')!.value).toBe('The Accounts page: Add account')
-    expect(step.proTip).toContain('Sign in once per Codex account on the Accounts page')
-    expect(JSON.stringify(step)).not.toMatch(OLD_POINTER)
   })
 
   it('the Codex sessions tip', () => {

@@ -230,10 +230,3 @@ export function writePlatformConfigValue(name: string, value: string): boolean {
   lastGood = next
   return true
 }
-
-/** Whether the file is there now and does not read, so nothing can be saved
- *  until it is repaired or removed. For a caller that has to say why a save
- *  was refused (the folder step of first-run setup). */
-export function platformConfigUnreadable(): boolean {
-  return load().state === 'unreadable'
-}

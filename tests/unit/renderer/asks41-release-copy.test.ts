@@ -37,14 +37,13 @@ describe('the side of a broadcast and Announce (#819), as the surfaces say it', 
     expect(knowledge).toContain('beside Broadcast in the dialog the same switch saves the side the press opens on, All unless you change it')
     expect(knowledge).toContain('A side with no session is off, and a button saved for it is never widened to All')
     expect(knowledge).toContain('Such a button shows a small pill that says all, local or remote')
-    expect(knowledge).toContain('A button saved before 2.1.3-beta.42 goes to All as it did.')
     expect(knowledge).toContain('choose All, Local or Remote above its buttons')
-    expect(knowledge).toContain('then press Enter or Send: from 2.1.3-beta.42 it goes at once to the sessions of that side, with no question first')
+    expect(knowledge).toContain('Enter or Send sends it at once to that side, with no question first')
     expect(knowledge).toContain('Choose sessions, beside Send, opens the chooser, titled Send announcement to, on that side')
     // Review finding 4: a row of the list names a machine by the name the user gave it (the address only for one not added), and Announce's sentence says its side once.
     expect(knowledge).toContain("and the machine's name for a session on another machine, every one ticked")
     expect(knowledge).not.toContain('and the SSH host, every one ticked')
-    expect(knowledge).toContain('with no question first, and a side with no session cannot be sent to')
+    expect(knowledge).toContain('with no question first; a side with no session cannot be sent to')
     expect(knowledge).not.toContain('with no question first, to the side shown')
     // The old words are gone: Announce no longer asks first, and the chooser's first button is Send.
     expect(knowledge).not.toContain('then press Enter or Send, and the chooser, titled Send announcement to, asks where it goes')
@@ -97,7 +96,7 @@ describe('the Resume session dialog (#820), as the surfaces say it', () => {
 
   it('the Feature Guide: a new session has Cancel and Launch, a reopened one Not now and Launch; Escape, Restart, next start', () => {
     expect(knowledge).toContain('A new session has Cancel and Launch: Cancel, and Escape, close the new tab.')
-    expect(knowledge).toContain('A session the app reopens has Not now and Launch (from 2.1.3-beta.42; Keep this session\'s account is gone')
+    expect(knowledge).toContain('A session the app reopens has Not now and Launch')
     expect(knowledge).toContain('Not now, and Escape, start nothing and keep the tab, not started, with its conversation, its account and its place, and it says Not started: not now. Restarting it asks the account again, and so does the next start of the app.')
     expect(knowledge).toContain('Escape in the open menu only closes the menu')
     expect(knowledge).not.toContain('Enter starts the session, Escape cancels')

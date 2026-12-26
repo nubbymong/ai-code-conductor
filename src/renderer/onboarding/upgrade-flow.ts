@@ -144,11 +144,9 @@ export function decideUpgradeFlow(input: UpgradeFlowInput): UpgradeFlowDecision 
  * so `showTour` was false and the wall-of-text modal opened instead of the
  * page. Removing the arm removes the whole class.
  *
- * The two callers-supplied facts are unchanged: is the harness about to run
- * anyway (re-fired for this version, or deriveOnboarding says steps are due),
- * and would What's New show at all. Either one now opens the same surface —
- * whats-new-due ALONE runs the harness in its what's-new-only mode rather than
- * re-walking a flow the user has already completed.
+ * The two callers-supplied facts: is the harness about to run anyway
+ * (re-fired for this version), and would What's New show at all. Either one
+ * opens the same surface.
  */
 export function bootWhatsNewSurface(input: {
   tourWillRun: boolean
@@ -183,21 +181,6 @@ export function entriesSince<T extends VersionedEntry>(
         compareVersions(e.version, lastSeenVersion) > 0 && compareVersions(e.version, currentVersion) <= 0,
     )
     .sort((a, b) => compareVersions(b.version, a.version))
-}
-
-/**
- * The warnings of one release (`ChangelogEntry.warnings`), ready to show: one
- * line each, with line breaks and runs of spaces folded and blank ones
- * dropped, in the order they were written. Empty when the release has none.
- *
- * scripts/gen-changelog.js folds them the same way for CHANGELOG.md and the
- * GitHub release notes, so the app and the notes say the same sentences.
- *
- * It lives here, not in changelog.ts, because the caller supplies the entry:
- * a test hands it a history of its own without loading the real changelog.
- */
-export function releaseWarnings(entry: { warnings?: readonly string[] }): string[] {
-  return (entry.warnings ?? []).map((w) => w.replace(/\s+/g, ' ').trim()).filter((w) => w.length > 0)
 }
 
 /**

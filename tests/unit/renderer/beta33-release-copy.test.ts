@@ -14,9 +14,9 @@
 //     machine not read yet);
 //   - the tips: one for Switch account, the Memory search said as it is, the
 //     carry question's answers, the Services dot, GitHub's Configure;
-//   - the cards, the README, the user guide and the strays: no surface names
+//   - the README, the user guide and the strays: no surface names
 //     a part v8 took away (the GitHub button over the terminal, the amber
-//     Services pill, the docked Ask Conductor pill), and no tip, card, guide,
+//     Services pill, the docked Ask Conductor pill), and no tip, guide,
 //     README or Feature Guide text names the beta.32 Accounts card's usage
 //     mark, its rails, its 7-day spark or its 8-day window (one expression,
 //     BETA32_ACCOUNTS_CARD, on all five); the Accounts details are said as v2
@@ -31,7 +31,6 @@ import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
-import { trainingSteps } from '../../../src/renderer/training-steps'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\r\n/g, '\n').replace(/\s+/g, ' ')
@@ -40,8 +39,6 @@ const knowledge = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join('\n')
 const section = (id: string): string => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body)
 const tips = TIPS_LIBRARY.map((t) => flat(JSON.stringify(t.variants))).join('\n')
 const tipText = (id: string): string => flat(JSON.stringify(TIPS_LIBRARY.find((t) => t.id === id)!.variants))
-const cards = trainingSteps.map((s) => flat(JSON.stringify(s))).join('\n')
-const card = (id: string): string => flat(JSON.stringify(trainingSteps.find((s) => s.id === id)!))
 // What the beta.32 Accounts card had and lane V2's v2 card does not: the usage
 // mark, two rails, the 7-day spark and the 8-day window, and the details line
 // "each with its dot, how much is used". One expression, used on every surface.
@@ -167,47 +164,15 @@ describe('the 2.1.3-beta.33 changelog entry', () => {
 })
 
 describe('the Feature Guide and what Ask Conductor knows', () => {
-  it('says Switch account: one list, the two groups, least used first, and Sign in, opened from the status line too', () => {
-    // 2.1.3-beta.44: the menu's list and the dialog behind it are one list,
-    // and the two questions are one.
-    const a = section('accounts')
-    expect(a).toContain('Switch account is one list, opened at what you pressed: the account at the far left of a session\'s status line')
-    expect(a).toContain('in two groups, Not in use first and then In use, each with the least used of its week at the top')
-    expect(a).toContain('Carry conversation (Claude Code then asks whether to copy it')
-    expect(a).not.toContain('Other accounts')
-    expect(a).not.toContain('from the account pill, which sits at the far left')
-    expect(section('statusline')).toContain('the account, kept at the far left (press it for Switch account)')
-    expect(knowledge).not.toContain('Carry this conversation')
-    expect(knowledge).not.toContain('one that is not signed in opens the same notice')
-    // 2.1.3-beta.44: a start on an account not signed in on the machine opens
-    // that same list, with no button of the old notice's.
-    const m = section('machines')
-    // 2.1.3-beta.44: a setup token a start takes is the one case with no sign-in there, so the sentence starts with Otherwise
-    expect(m).toContain('Otherwise, if the account the tab is to run on is not signed in on the machine, nothing starts and the Switch account list opens: Sign in beside that account (the tab starts once it is signed in;')
-    expect(m).toContain('a press on another account that is signed in there starts the tab on it, and closing the list starts nothing.')
-    expect(knowledge).not.toContain('Use this account')
-    // The known issue of the update's Machines page says that list too.
-    const k = section('known-issues')
-    expect(k).toContain('its tab says so, and the Switch account list opens, with Sign in beside that account (the tab starts once it is signed in there).')
-    expect(k).not.toContain('a notice asks how to go on, with Sign in on that machine')
-    expect(k).not.toContain('press Sign in on that notice')
-    expect(k).not.toContain('sign the account in from its machine\'s Accounts on the Machines page')
-  })
-
   it('says the Accounts card and its details as v2 draws them, with no part v2 took away', () => {
     const a = section('accounts')
     expect(a).toContain('A card has the account\'s name with its role (Primary, or a provider\'s Default), its sessions, one pie of its week with the share used beside it (a red 5h mark follows it only while the 5-hour window is used up and the week is not)')
-    expect(a).toContain('Usage, with each limit it reports as a pie with its share used and the hours to its reset as one number (the 5-hour one only while it is used up and the week is not)')
+    expect(a).toContain('Usage shows each limit it reports as a pie with its share used and the hours to its reset (the 5-hour one only while it is used up and the week is not).')
     expect(knowledge).not.toMatch(BETA32_ACCOUNTS_CARD)
     // The details hide the 5-hour limit unless it is the blocker (UsageCell.tsx
     // barBuckets), so no sentence says they show every limit.
-    expect(a).toContain('Its details show each limit the account reports (the 5-hour one only while it is used up and the week is not), each as a pie')
+    expect(a).toContain('In its details a used-up limit counts the hours until it is back.')
     expect(a).not.toContain('show every limit')
-  })
-
-  it('says the carried conversation keeps its workflow journals, in the section and in the known issue', () => {
-    expect(section('accounts')).toContain('the app copies the conversation\'s workflow journals there, so a workflow started before the switch still resumes by its run id')
-    expect(section('known-issues')).toContain('the app copies the conversation\'s workflow journals there, so a workflow started before the switch still resumes by its run id')
   })
 
   it('says the tab order, the header\'s groups, the re-attach lamps and the one-row footer', () => {
@@ -226,24 +191,19 @@ describe('the Feature Guide and what Ask Conductor knows', () => {
     expect(section('github')).toContain('Configure GitHub for this session')
   })
 
-  it('has the known issues with their workarounds: a Mac tried whole on an Apple silicon Mac with macOS 26 only (it took no picture in beta.33), the canvas and a remote file path, a machine not read yet', () => {
-    const k = section('known-issues')
-    // Lane MACP41 (2.1.3-beta.42): a Mac takes pictures now; the issue is how far a whole paste there was tried (an Apple silicon Mac with macOS 26, in CI).
-    expect(k).toContain('Image paste into a tab on a Mac you added was tried whole on an Apple silicon Mac with macOS 26 only.')
-    expect(k).not.toContain('Image paste into a tab on a Mac you added is not available yet.')
-    expect(k).toContain('Workaround: restart the tab; if a paste still does not work, copy the picture to that Mac another way (a shared folder, AirDrop or scp), then type its path in the prompt')
-    expect(k).not.toContain('For a Mac there is no workaround yet')
-    expect(k).toContain('The Agent Canvas cannot open a page by its file path for a session on another machine')
-    expect(k).toContain('Workaround: ask the agent to send the page itself, as the html of canvas_render (the whole document inline) instead of its htmlPath.')
-    expect(k).toContain('its rows say Not read when you point at them')
-    // The card has Check only while it reads Needs Check (machines/Cards.tsx);
-    // the bar's Check, beside Last seen, is always there (machines/Bars.tsx).
-    expect(k).toContain('Workaround: on the Machines page, click that machine\'s card to open its bar and press Check beside Last seen (or Check on the card itself while it reads Needs Check), then open Switch account again.')
-    expect(k).not.toContain('press Check on that machine\'s card on the Machines page')
-  })
-
   it('keeps the guide\'s rules: no em dash', () => {
     expect(knowledge).not.toContain(String.fromCharCode(0x2014))
+  })
+
+  it('still said: says Switch account: one list, the two groups, least used first, and Sign in, opened from the status line too', () => {
+    const a = section('accounts')
+    expect(a).toContain('Switch account is one list, opened at what you pressed: the account at the far left of a session\'s status line')
+    expect(a).toContain('in two groups, Not in use first and then In use, each with the least used of its week at the top')
+    expect(a).toContain('Carry conversation (Claude Code then asks whether to copy it')
+  })
+
+  it('still said: says the carried conversation keeps its workflow journals, in the section', () => {
+    expect(section('accounts')).toContain('the app copies the conversation\'s workflow journals there, so a workflow started before the switch still resumes by its run id')
   })
 })
 
@@ -284,17 +244,7 @@ describe('the tips', () => {
   })
 })
 
-describe('the cards, the README and the strays', () => {
-  it('no card names the GitHub button over the terminal, the amber Services pill, the old carry answers or the beta.32 usage mark', () => {
-    expect(card('github-sidebar')).not.toContain('GitHub button on the session')
-    expect(card('settings')).not.toContain('The pill turns amber')
-    expect(card('machines')).toContain('**Carry conversation** or start a **New conversation**')
-    expect(card('machines')).not.toContain('a notice offers a way on')
-    expect(card('accounts')).toContain('one pie of its week and the share used beside it')
-    expect(cards).not.toMatch(BETA32_ACCOUNTS_CARD)
-    expect(card('multi-account')).toContain('**Switch account** moves a running session to another account')
-  })
-
+describe('the README and the strays', () => {
   it('the README says the Services dot, GitHub\'s group, the Memory search, and marks the owed sidebar shot', () => {
     const r = read('README.md')
     // The Electron it names is package.json's (the case above reads both).
@@ -317,10 +267,8 @@ describe('the cards, the README and the strays', () => {
     const p = TIPS_LIBRARY.find((t) => t.id === 'tip.services-panel')!.variants.primary
     expect(p.shortText).toBe('Services shows what runs in the background')
     expect(p.shortText.length).toBeLessThan(60)
-    expect(card('machines')).toContain('Title bar -> Services (first group) -> the machine\'s card')
-    expect(card('settings')).toContain('Services (first group)')
     expect(section('services')).toContain('Services is a dot, with a word such as Down when one is needed')
-    const surfaces: ReadonlyArray<readonly [string, string]> = [['tips', tips], ['cards', cards], ['Feature Guide', knowledge], ['README', read('README.md')], ['user guide', read('docs/USER_GUIDE.md')]]
+    const surfaces: ReadonlyArray<readonly [string, string]> = [['tips', tips], ['Feature Guide', knowledge], ['README', read('README.md')], ['user guide', read('docs/USER_GUIDE.md')]]
     for (const [name, text] of surfaces) expect(text, name).not.toContain('Services pill')
   })
 

@@ -15,7 +15,7 @@ import type { ViewType } from '../../../src/renderer/types/views'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 // Onboarding gate: keep it not-due so the shortcut handler doesn't early-return.
-vi.mock('../../../src/renderer/onboarding/gate', () => ({ deriveOnboarding: () => ({ due: false, steps: [] }) }))
+vi.mock('../../../src/renderer/setup/due', () => ({ setupCoversWindow: () => false }))
 // A session tab's Ctrl+W asks to close it (the End-vs-Leave-running choice); only that it asked is read here.
 const { requestCloseSession } = vi.hoisted(() => ({ requestCloseSession: vi.fn() }))
 vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({ requestCloseSession }))

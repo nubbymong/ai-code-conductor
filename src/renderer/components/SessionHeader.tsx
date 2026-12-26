@@ -392,8 +392,8 @@ const LOCAL_TITLE = 'Local session on this computer; an app update or a crash en
  * 2.1.3-beta.37 (UXS1): the Local group, a local tab's connection group,
  * built as the SSH group is: this computer's mark (the one the sidebar's
  * cards and the command bar draw, CardGlyph 'here') and Local, then one
- * part, This computer, its name from Settings (Local Machine Name) on its
- * hover, its dot its tab's link. While the session helper on this computer
+ * part, this computer's name (asked for at setup, Settings, Local Machine
+ * Name) or "This computer" without one, its dot its tab's link. While the session helper on this computer
  * holds the tab's terminal (main says so on pty:heldLink, utils/heldLink.ts,
  * from its attach until it is over), the group is Local-Persistent, as an
  * SSH tab the helper keeps is SSH-Persistent: the link mark, in green, and
@@ -411,7 +411,7 @@ function LocalGroup({ session }: { session: Session }) {
         <CardGlyph name="here" />
         <span>Local</span>
       </CapLogo>
-      <CapPart name="This computer" s={unavailableAssistantOf(session) === undefined ? dotOf(link, nothing) : 'off'} title={name ? `This computer, ${name}` : 'This computer'} testId="local-machine" />
+      <CapPart name={name || 'This computer'} s={unavailableAssistantOf(session) === undefined ? dotOf(link, nothing) : 'off'} title={name ? `This computer, ${name}` : 'This computer'} testId="local-machine" />
     </Cap>
   )
 }
@@ -515,6 +515,7 @@ function ClaudeGroup({ session, status, profileId, refresh }: {
   const where = cli.machine ?? 'its machine'
   const codeTitle = onMachine
     ? (cli.kind === 'not-read' ? `Claude Code sign-in on ${where} was not read`
+      : cli.kind === 'pending' ? `Claude Code sign-in on ${where} is not read yet`
       : cli.kind === 'other-account' ? `Claude Code on ${where} is signed in as another account`
       : `Claude Code sign-in on ${where}, as its last read found it`)
     : codeOff ? `Claude Code sign-in for this session's account was not checked: ${codeOff.reason}` : `Claude Code sign-in for this session's account${errorSuffix}`
@@ -640,7 +641,7 @@ function CodexGroup({ session }: { session: Session }) {
         s={cli.s}
         tone={cli.tone}
         word={cli.word}
-        title={signIn.place === 'machine' ? `Codex CLI sign-in on ${signIn.machine ?? 'its machine'}${signIn.kind === 'not-read' ? ' was not read' : ', as its last read found it'}` : "Codex CLI sign-in for this session's account"}
+        title={signIn.place === 'machine' ? `Codex CLI sign-in on ${signIn.machine ?? 'its machine'}${signIn.kind === 'not-read' ? ' was not read' : signIn.kind === 'pending' ? ' is not read yet' : ', as its last read found it'}` : "Codex CLI sign-in for this session's account"}
         testId="session-pill-codexcli"
       >
         {(cliId || webId) && (

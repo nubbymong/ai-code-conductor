@@ -322,6 +322,9 @@ export interface InstallRecipeView {
   needsNetwork: boolean
   mayElevate: boolean
   autoRunAllowed: boolean
+  /** The installer leaves PATH alone, so after the run the app adds the program's folder to it; present only with a
+   *  `runLine`. */
+  addsFolderToPath?: true
   note?: string
   /** The exact line a Conductor terminal tab types to run this recipe, built
    *  by main for this computer's terminal shell: from a package manager's

@@ -7,8 +7,9 @@
 // that opening is sent; after that they are not drawn and the answer has their
 // room.
 //
-// Enter asks. Cancel stops a question being answered. Escape hands the field
-// back to what opened it. The answer is drawn as text only, scrolls inside its
+// Enter asks; on the empty field a place may have something else for it (the
+// setup's page goes on). Cancel stops a question being answered. Escape hands
+// the field back to what opened it. The answer is drawn as text only, scrolls inside its
 // own box with the app's arrows at its edges, and is told to a screen reader
 // once, when it is whole.
 import React, { useEffect, useRef, useState } from 'react'
@@ -45,9 +46,11 @@ export interface AskBoxProps {
   onOpenSession?: () => void
   /** Put the cursor in the field when the box is drawn. */
   autoFocus?: boolean
+  /** Enter on the empty field, while no question is being answered. */
+  onEnterEmpty?: () => void
 }
 
-export function AskBox({ place, onClose, onOpenSession, autoFocus }: AskBoxProps) {
+export function AskBox({ place, onClose, onOpenSession, autoFocus, onEnterEmpty }: AskBoxProps) {
   const phase = useAskAnswerStore((s) => s.phase)
   const question = useAskAnswerStore((s) => s.question)
   const answer = useAskAnswerStore((s) => s.answer)
@@ -119,6 +122,7 @@ export function AskBox({ place, onClose, onOpenSession, autoFocus }: AskBoxProps
           onKeyDown={(e) => {
             if (e.key !== 'Enter' || e.nativeEvent.isComposing) return
             e.preventDefault()
+            if (!text.trim() && onEnterEmpty) { if (!asking) onEnterEmpty(); return }
             send(text)
           }}
         />

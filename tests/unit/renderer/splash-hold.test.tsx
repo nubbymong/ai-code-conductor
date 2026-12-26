@@ -350,12 +350,15 @@ describe('App wires it (source)', () => {
 
   it('reads the splash once at the top, with the rest of the hooks', () => {
     expect(nth(/const splashUp = useSplashUp\(\)/g)).toBe(1)
-    expect(APP.indexOf('const splashUp = useSplashUp()')).toBeLessThan(APP.indexOf('if (setupComplete === null'))
+    const firstReturn = APP.indexOf('if (!configLoaded || logsWipeBytes === null) {')
+    expect(firstReturn, 'App\'s first early return').toBeGreaterThan(0)
+    expect(APP.indexOf('const splashUp = useSplashUp()')).toBeLessThan(firstReturn)
   })
 
-  it('draws no set-up screen under a splash: both early returns hold it', () => {
-    expect(APP).toMatch(/if \(!setupComplete\) \{\s*\n\s*if \(splashUp\) return <>\s*<AppLoadingScreen \/>\s*<AppReady word=\{false\} \/>\s*<\/>/)
-    expect(APP).toMatch(/if \(needsCliSetup\) \{\s*\n\s*if \(splashUp\) return <>\s*<AppLoadingScreen \/>\s*<AppReady word=\{false\} \/>\s*<\/>/)
+  it('draws no set-up screen under a splash: the setup is a turn that stands, drawn with the rest only when the splash is gone', () => {
+    expect(APP).toContain("{bootGate === 'setup' && <SetupFlow onDone={() => setView('sessions')} />}")
+    expect(shownGate('setup', true)).toBeNull()
+    expect(shownGate('setup', false)).toBe('setup')
   })
 
   it('draws the turn that stands only when the splash is gone; the launch dialogs and the cards wait too', () => {
@@ -375,8 +378,8 @@ describe('App wires it (source)', () => {
     expect(shownGate('resume', true)).toBeNull()
   })
 
-  it('says the word of scope 6 with the state it has, in the set-up returns and in the app', () => {
-    expect(nth(/<AppReady word=\{/g)).toBeGreaterThanOrEqual(3)
-    expect(APP).toMatch(/appReadyWord\(\{/)
+  it('says the word of scope 6 with the state it has, once, in the app', () => {
+    expect(nth(/<AppReady word=\{/g)).toBe(1)
+    expect(APP).toMatch(/appReadyWord\(\{ boot: bootGateState,/)
   })
 })

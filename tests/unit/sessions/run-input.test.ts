@@ -34,7 +34,6 @@ const h = vi.hoisted(() => ({
   /** What the screen's question read was told of, in order: a tab's id and what went in. */
   questionKeys: [] as Array<[string, string]>,
   /** What the CLI setup terminal was given. */
-  cliSetup: [] as string[],
 }))
 
 class FakePty {
@@ -78,7 +77,7 @@ vi.mock('../../../src/main/debug-logger', async (importOriginal) => {
 // The setup screen's CLI terminal (not a tab): what it is given. The rest as the unit setup's own stand-in.
 vi.mock('../../../src/main/ipc/setup-handlers', async () => {
   const { MOCK_RESOURCES } = await import('../../helpers/test-tmp')
-  return { getResourcesDirectory: () => MOCK_RESOURCES, getDataDirectory: () => MOCK_RESOURCES, registerSetupHandlers: () => {}, writeCliSetupPty: (data: string) => { h.cliSetup.push(data) } }
+  return { getResourcesDirectory: () => MOCK_RESOURCES, getDataDirectory: () => MOCK_RESOURCES, registerSetupHandlers: () => {} }
 })
 // A launch on an account only (the refresh-wait case): its wait is superseded before it ends, so the project check
 // is never answered, and the account's folder is not linked or checked. A terminal with no account reaches none of these.
@@ -146,7 +145,6 @@ beforeEach(() => {
   registerProvider(fakeProvider)
   ptys.length = 0
   h.logs.length = 0
-  h.cliSetup.length = 0
   id = `input-pin-${++seq}`
 })
 afterEach(() => {
@@ -321,17 +319,6 @@ describe('the 300 ms repeat check', () => {
     vi.advanceTimersByTime(300)
     expect(old.written.filter((s) => s === 'again\r'), 'the old process had it once').toHaveLength(1)
     expect(next.written.filter((s) => s === 'again\r'), 'the next process has it too').toHaveLength(1)
-  })
-
-  it('the CLI setup terminal (the setup screen\'s, not a tab): its writes go to it, and a repeat within 300 ms is suppressed there too', () => {
-    writePty('__cli_setup__', 'y\r')
-    writePty('__cli_setup__', 'y\r')
-    writePty('__cli_setup__', 'n')
-    writePty('__cli_setup__', 'n')
-    expect(h.cliSetup).toEqual(['y\r', 'n', 'n'])
-    vi.advanceTimersByTime(300)
-    writePty('__cli_setup__', 'y\r')
-    expect(h.cliSetup, 'at 300 ms it passes').toEqual(['y\r', 'n', 'n', 'y\r'])
   })
 })
 

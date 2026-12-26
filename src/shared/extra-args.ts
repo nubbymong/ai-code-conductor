@@ -111,12 +111,12 @@ export const CLAUDE_ARG_TABLE: readonly ClaudeArgRow[] = [
   { names: ['plugin-url'], decision: 'kept', why: 'downloads a plugin from a web address at every start; download it once, and give its folder with --plugin-dir=<folder>' },
   { names: ['session-id'], decision: 'kept', why: 'sets the conversation\'s id; the app gives each session its own, which its resume and its status line follow' },
   { names: ['prefill', 'prefill-b64'], decision: 'kept', why: 'puts text in the prompt when the session starts, where the app expects an empty prompt to type into; a prompt button set to Type it only puts its text in the prompt without sending it, whenever you press it' },
-  { names: ['worktree'], short: 'w', decision: 'kept', why: 'starts the session in a new git worktree, a folder other than the config\'s, and the app has no control that makes one: it runs the session, its partner terminal, its resume and its folder checks in the config\'s Working directory (Remote directory over SSH). Make the worktree first, and set its folder as the Working directory' },
+  { names: ['worktree'], short: 'w', decision: 'kept', why: 'starts the session in a new git worktree, a folder other than the config\'s, and the app has no control that makes one: it runs the session, its partner terminal, its resume and its folder checks in the config\'s Folder. Make the worktree first, and set it as the Folder' },
   { names: ['tmux'], decision: 'kept', why: 'opens a tmux session for a new worktree, and works only with --worktree, which is refused; to keep a session running on a host, connect as SSH Persistent' },
   { names: ['bare'], decision: 'kept', why: 'starts Claude Code without hooks and without the sign-in it keeps, so the app\'s hooks and status line do not run and the session may not be signed in' },
   { names: ['safe-mode'], decision: 'kept', why: `turns off every customization, hooks and MCP servers included, and the app's hooks, status line and tools with them; run claude --safe-mode ${IN_A_TERMINAL_TAB}` },
   { names: ['managed-settings'], decision: 'kept', why: 'gives policy settings, which only a program that starts Claude Code for its own use passes' },
-  { names: ['project-config-root'], decision: 'kept', why: 'reads the project\'s settings and .mcp.json from another folder; the app reads them from the config\'s Working directory (Remote directory over SSH)' },
+  { names: ['project-config-root'], decision: 'kept', why: 'reads the project\'s settings and .mcp.json from another folder; the app reads them from the config\'s Folder' },
   { names: ['client-data-url'], decision: 'kept', why: 'loads a signed configuration document from a web address, and stops the start when it cannot' },
   { names: ['messaging-socket-path'], decision: 'kept', why: 'lets another program send messages into the conversation through a socket, which nothing in the tab shows; a channel does that in the open, with --channels or --dangerously-load-development-channels' },
   { names: ['watch-artifact', 'watch-artifact-no-autoreact'], decision: 'kept', why: 'watches a Claude artifact and puts its new versions and comments into the conversation, text nobody in the session typed' },
@@ -475,7 +475,7 @@ const CODEX_REFUSED_FAMILIES: readonly CodexRefusedFamily[] = [
   { names: ['last'], short: [], why: 'resumes the folder\'s last conversation; the app picks the conversation a session resumes' },
   {
     names: ['cd', 'worktree'], short: ['C'],
-    why: 'starts Codex in another folder; the app starts it in the config\'s Working directory, and finds its conversation by that folder',
+    why: 'starts Codex in another folder; the app starts it in the config\'s Folder, and finds its conversation by that folder',
   },
   {
     names: ['profile', 'oss', 'local-provider', 'remote'], short: ['p'],

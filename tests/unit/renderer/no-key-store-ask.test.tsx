@@ -101,7 +101,7 @@ describe('every place that saves a password, a GitHub sign-in or a protected not
 
   it('a GitHub sign-in and a protected note are saved from places that ask', () => {
     const places = saving(/github\.(addPat|oauthStart)\(|notes\.save\(/)
-    expect(places).toEqual(['components/command-bar/NotesTool.tsx', 'components/github/config/AddProfileModal.tsx', 'onboarding/GitHubStep.tsx'])
+    expect(places).toEqual(['components/command-bar/NotesTool.tsx', 'components/github/config/AddProfileModal.tsx'])
     for (const p of places) expect(readFileSync(join(root2, p), 'utf8'), p).toContain('savingASecret(')
   })
 

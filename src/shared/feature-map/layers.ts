@@ -19,6 +19,7 @@ export const LAYERS = [
   { id: 'command-row', name: 'Command row', where: "the row of command buttons and tools under a session's terminal" },
   { id: 'config-window', name: 'Config window', where: 'the window New and Edit open for a saved config' },
   { id: 'transcripts', name: 'Transcripts', where: 'the Transcripts page' },
+  { id: 'setup', name: 'Setup', where: 'the pages a new install walks through once, over the whole window' },
 ] as const
 
 export type LayerId = (typeof LAYERS)[number]['id']

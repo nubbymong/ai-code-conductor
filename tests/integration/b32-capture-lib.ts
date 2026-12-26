@@ -1,9 +1,8 @@
 /**
  * The readers of the beta.32 capture run (plan 2.1.3-beta.32, lane L11 step
- * L11.1): what tests/integration/b32-capture-facts.capture.ts measures facts
- * F11, F13, F14 and F15 with, from the recordings that
- * scripts/ci/b32-capture.cjs and tests/integration/b32-capture-sign-in.capture.ts
- * write (and the frames under tests/fixtures/b32-capture/). Pure, apart from
+ * L11.1): they read facts F11, F13, F14 and F15 from a recording (the frames
+ * under tests/fixtures/b32-capture/). The driver that made the recordings was
+ * removed with its CI input in 2.1.3-beta.45. Pure, apart from
  * `replay`, which feeds a headless xterm. Unit tested in
  * tests/unit/scripts/b32-capture-lib.test.ts.
  */

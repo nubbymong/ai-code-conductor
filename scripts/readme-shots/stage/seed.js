@@ -249,8 +249,8 @@ function seedConfig() {
   })
   writeJson(`${CONFIG}/session-state.json`, { sessions, activeSessionId: C.ACTIVE_SESSION_ID, savedAt: NOW - 30 * C.MIN })
 
-  // The onboarding steps as src/renderer/onboarding/steps.ts lists them (2.1.1;
-  // ONBOARDING_VERSION '3'): all done, so the flow never covers the window.
+  // The pages of the setup before 2.1.3-beta.45, marked done, so no setup
+  // covers the window.
   const steps = ['whatsNewV2', 'welcome', 'assistants', 'commandBar', 'findClaude', 'compatibility', 'accounts', 'codexSetup', 'helloCodex', 'github', 'statusline', 'builtinTools', 'transparency', 'finish']
   const completedSteps = {}
   for (const s of steps) completedSteps[s] = APP_VERSION

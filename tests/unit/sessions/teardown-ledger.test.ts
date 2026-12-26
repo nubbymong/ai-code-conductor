@@ -143,7 +143,7 @@ vi.mock('child_process', async (importOriginal) => {
     fork: refuse as unknown as typeof real.fork,
   }
 })
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {} }))
 /** A log supervisor that takes every run (the helper-here kinds index theirs). */
 const SUPERVISOR = new Proxy({}, { get: (_t, k) => (k === 'then' ? undefined : () => undefined) })
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => (h.logging ? SUPERVISOR : null), getTranscriptBinder: () => null }))

@@ -14,13 +14,14 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Added
 - Ask Conductor answers where you ask. Press its card, type your question and read the answer right under it. Open as a session is still there for a longer talk.
 - The Feature Guide shows the app itself, step by step, in your theme.
+- Setting up takes one short walk: your assistants, how sessions work, what the app adds and keeps, the name of this computer, and your first session.
 
 ### Changed
 - Each feature's button opens the thing itself: its page, its Settings tab or its place in the sidebar or the session.
 - The app is now called AI Dev Conductor. Your data and settings stay.
 - The installer has its own icon.
 - If the account's limit is reached, the box says when it is back, where the app already knows.
-- Setup on Windows no longer asks for the data and resources folders. A new install chooses them when the app first opens; an install that has them keeps them.
+- Setup on Windows no longer asks for the data and resources folders. A new install uses the default folder, which its first setup can change; an install that has them keeps them.
 - Run it for me shows one line, the one it will type.
 - Stricter checks on the folder that is added to PATH and on the fixed install address.
 - On a Mac or Linux, Claude Code and Codex are now found where their own installers put them, even when your shell's PATH does not include that folder.
@@ -28,6 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A usage figure more than 6 hours old says its age, and Refresh reads it again.
 - A prompt that Codex takes in slowly says Waiting for Codex until it is sent.
 - After a code review the app runs with Codex or Claude, the account's usage is read again.
+- Ask Conductor and the guide's texts were read again, sentence by sentence, against this version.
 
 ### Fixed
 - A folder that is not a full path is refused, and a save that did not happen leaves no new folder behind.
@@ -41,6 +43,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A Codex account with no session open is read again in the background with newer Codex versions too.
 - /resume from a command button is no longer said to be not sent when Codex has opened its list of conversations.
 - Ask Conductor also says when a limit is over for an account with no session open, where the app has its last reading.
+- A session you restart no longer reads as ended while it is running, with the old "Process exited" line above its new screen (#908).
+- After an app update, a session that finished its turn or asked you something while the app was updating still shows that it needs you (#906).
+- Remove on a Left running card whose saved config now points elsewhere ends a session the session helper keeps on the machine it was left on, not only the card.
 
 ## [2.1.3-beta.44] - 2026-12-26
 

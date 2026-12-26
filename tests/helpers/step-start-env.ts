@@ -94,14 +94,38 @@ export function warmUpLine(tookMs: number): string {
  */
 export const STEP_START_MS = 10_000
 
+/** The middle of the times: of an even number of them, the mean of the two middle ones. */
+function median(times: readonly number[]): number {
+  const sorted = [...times].sort((a, b) => a - b)
+  const mid = Math.floor(sorted.length / 2)
+  return sorted.length % 2 === 1 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2
+}
+
 /**
- * Runs one start of a step's shell and fails when it took STEP_START_MS or more, naming the start and its time. `now` is the clock
- * (milliseconds), a parameter so the check can be read without a slow start.
+ * Times the starts of one row and judges them together, by their median against `limitMs`. The fault the limit guards is a cost
+ * at EVERY start (Windows PowerShell analysing the machine's module folders), which the median shows; one start that stalls on a
+ * busy runner says nothing of it. Each start runs once, none is started again, and each prints its time as it ends. `now` is the
+ * clock (milliseconds) and `say` the printer, parameters so the check can be read without a slow start.
  */
-export function timedStart<T>(what: string, limitMs: number, run: () => T, now: () => number = () => performance.now()): T {
-  const from = now()
-  const value = run()
-  const took = now() - from
-  if (took >= limitMs) throw new Error(`${what} took ${Math.round(took)} ms to start and end, the limit is ${limitMs} ms`)
-  return value
+export function rowStarts(limitMs: number, now: () => number = () => performance.now(), say: (line: string) => void = (line) => console.log(line)) {
+  const timed: Array<{ what: string; ms: number }> = []
+  return {
+    start<T>(what: string, run: () => T): T {
+      const from = now()
+      const value = run()
+      const ms = now() - from
+      timed.push({ what, ms })
+      say(`${what} took ${Math.round(ms)} ms to start and end`)
+      return value
+    },
+    /** Fails the row when its median start took the limit or more, naming each start and its time. */
+    judge(): void {
+      if (timed.length === 0) throw new Error('no start was timed')
+      const middle = median(timed.map((t) => t.ms))
+      say(`the median start took ${Math.round(middle)} ms, the limit is ${limitMs} ms`)
+      if (middle >= limitMs) {
+        throw new Error(`the median start took ${Math.round(middle)} ms to start and end, the limit is ${limitMs} ms (${timed.map((t) => `${t.what} ${Math.round(t.ms)} ms`).join(', ')})`)
+      }
+    },
+  }
 }

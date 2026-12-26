@@ -35,7 +35,7 @@ vi.mock('../../../src/main/provider-account-registry', async () => {
     initAccountRegistry: vi.fn(), reconcileLegacyAccountStore: vi.fn(async () => {}), reconcileLegacyAccountStores: vi.fn(async () => {}), sameDirectory: () => false,
   }
 })
-const n = vi.hoisted(() => ({ sessions: { claude: 0, codex: 0 } as Record<string, number>, agents: 0, codexAgents: 0, insights: 0, codexInsights: 0, sentinel: 0, sentinelCodex: 0, codexModelList: 0, setup: 0, throws: false, codexThrows: false, codexInsightsThrows: false }))
+const n = vi.hoisted(() => ({ sessions: { claude: 0, codex: 0 } as Record<string, number>, agents: 0, codexAgents: 0, insights: 0, codexInsights: 0, sentinel: 0, sentinelCodex: 0, codexModelList: 0, throws: false, codexThrows: false, codexInsightsThrows: false }))
 vi.mock('../../../src/main/pty-manager', () => ({ countUnleasedAgentSessions: (id: string) => n.sessions[id] ?? 0 }))
 vi.mock('../../../src/main/cloud-agent-manager', () => ({
   countClaudeAgentsInUse: () => { if (n.throws) throw new Error('boom'); return n.agents },
@@ -46,7 +46,6 @@ vi.mock('../../../src/main/insights-runner', () => ({
   countCodexInsightsRunsUnleased: () => { if (n.codexInsightsThrows) throw new Error('boom'); return n.codexInsights },
 }))
 vi.mock('../../../src/main/sentinel/index', () => ({ sentinelClaudeRunsInFlight: () => n.sentinel, sentinelCodexRunsInFlight: () => n.sentinelCodex }))
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ countCliSetupInUse: () => n.setup }))
 vi.mock('../../../src/main/installed-codex-models', () => ({ installedCodexModelReadsInFlight: () => n.codexModelList }))
 
 const { providerUseWithoutLease } = await import('../../../src/main/provider-in-use')
@@ -54,7 +53,7 @@ const { initProviderAccounts, _resetProviderAccountsForTest } = await import('..
 
 beforeEach(() => {
   _resetProviderAccountsForTest()
-  Object.assign(n, { sessions: { claude: 0, codex: 0 }, agents: 0, codexAgents: 0, insights: 0, codexInsights: 0, sentinel: 0, sentinelCodex: 0, codexModelList: 0, setup: 0, throws: false, codexThrows: false, codexInsightsThrows: false })
+  Object.assign(n, { sessions: { claude: 0, codex: 0 }, agents: 0, codexAgents: 0, insights: 0, codexInsights: 0, sentinel: 0, sentinelCodex: 0, codexModelList: 0, throws: false, codexThrows: false, codexInsightsThrows: false })
 })
 
 // What main composes at start (index.ts).
@@ -65,7 +64,6 @@ describe('Claude Code in use, for the switch-off rule', () => {
     ['a cloud agent running or pending', () => { n.agents = 1 }],
     ['an Insights run in flight', () => { n.insights = 1 }],
     ['a Sentinel version check or analysis in flight', () => { n.sentinel = 1 }],
-    ['the first-run CLI setup terminal', () => { n.setup = 1 }],
     ['a Claude session (as before)', () => { n.sessions.claude = 1 }],
   ]
   for (const [what, setUp] of cases) {
@@ -77,9 +75,9 @@ describe('Claude Code in use, for the switch-off rule', () => {
   }
 
   it('everything counts together', () => {
-    Object.assign(n, { agents: 2, insights: 1, sentinel: 1, setup: 1 })
+    Object.assign(n, { agents: 2, insights: 1, sentinel: 1 })
     n.sessions.claude = 3
-    expect(providerUseWithoutLease('claude')).toBe(8)
+    expect(providerUseWithoutLease('claude')).toBe(7)
   })
 
   it('with nothing running, the switch-off goes through', async () => {
@@ -87,7 +85,7 @@ describe('Claude Code in use, for the switch-off rule', () => {
   })
 
   it("Claude Code's runs do not hold Codex: only Codex's own sessions and runs do", async () => {
-    Object.assign(n, { agents: 1, insights: 1, sentinel: 1, setup: 1 })
+    Object.assign(n, { agents: 1, insights: 1, sentinel: 1 })
     expect(providerUseWithoutLease('codex')).toBe(0)
     expect(await service().setProviderEnabled('codex', false)).toEqual({ ok: true })
   })

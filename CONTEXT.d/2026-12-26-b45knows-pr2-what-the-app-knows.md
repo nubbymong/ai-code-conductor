@@ -1,0 +1,76 @@
+## 2026-12-26 -- What the app knows about itself, read again (lane GUIDE45, PR 2)
+
+Why: Ask Conductor answers from the paragraphs of `src/shared/app-knowledge.ts`,
+and much of it told of builds, switches and pages a person no longer meets.
+
+What changed:
+
+- Known issues are the faults a person can meet now: 233 paragraphs to 80, each
+  short. The Machines topic says what is on the page, in about a fifth of the words.
+- Three new topics: the names the app has had, the first start, updates.
+- Every topic was read sentence by sentence beside the code, by two readers, after
+  the first pass. Each finding was applied, or answered in the lane's report, and
+  the longest sentences were split.
+- A fact that had gone with a known issue is back in the topic that meets it, and a
+  test holds every sentence that points at Known issues together with its entry.
+- Build numbers and "since" are gone outside the topics that need them; privacy is
+  in paragraphs of its own; Linux key stores; what the app does and does not put
+  into Codex's `config.toml`.
+- One tip on which models an account can use.
+- The two refusals for a `claude.cmd` or `claude.bat` launch name those files, not
+  "npm launcher"; the refusals for extra arguments say Folder, as the field does.
+- `tests/unit/shared/knowledge-rules.test.ts` holds the rules: size ceilings, gone
+  words, known-issue length, a way out in every known issue but those it names,
+  read from the sentences after the first.
+- The user guide, the README and two tips say the sentences the topics changed.
+  Cloud agents is replaced in "a later version", with no number.
+- Two facts people ask about are said: a review is stopped after 5 minutes unless
+  the assistant sets 30 to 900 seconds, and an Ask Conductor answer counts on its
+  reviewer account's allowance.
+- The paragraphs on quitting and on a card's Restart open with the words of the
+  question. Restart is found sooner (place 7 to 4); quitting stays at place 28 of
+  the text picked, as "quit" is its only word that counts.
+
+Tests. A test that pinned a sentence that went was removed or moved to the new
+one; a check of another text or of code inside such a test stayed, or is back.
+Where a removed test also held words that still stand, those checks are back
+under their old blocks (44 tests, 108 checks). For the first 88 of them, the 84
+sentences were altered at once, then put back, and each was noticed. The check of
+the merge then found twenty more, in the topics, the user guide, the README and
+two tips; each of those was seen to fail with its sentence altered. Counted by a
+run of each changed file as it was beside the file as it is: 2,193 tests before,
+2,086 after, in 53 files; `knowledge-rules.test.ts` adds 93. Files with fewer:
+app-knowledge 346 to 289; the release-copy files of betas 25, 26, 29, 30, 32,
+33, 35 and 36: 28 to 24, 24 to 23, 26 to 22, 35 to 34, 36 to 31, 25 to 24, 13 to
+10, 14 to 13; container-surfaces 27 to 21; codex-settings-words 18 to 13;
+post-connect-opens-surfaces 8 to 4; electron-44-release-copy 7 to 5;
+post-connect-cli 5 to 4; remote-sudo-surfaces 8 to 6; remote-logind-surfaces 5 to
+3; helper-tab-defects 4 to 2; password-sign-in 4 to 2;
+disconnected-reconnect-copy 6 to 5; macp41-picture-copy 11 to 9;
+macu42-release-copy 6 to 5; macu42-vision-copy 11 to 10.
+
+The counts above are the lane's own. At the merge the old Feature Guide's card
+data (`training-steps.ts`) went, as no screen drew it any more, with the tests
+and checks that only read it; a test that also held another text kept that
+half.
+
+For the merge. These sentences are true of this base and change with other pull
+requests; each is named by how it opens.
+
+- With the one short setup (lane SET45, PR 4): settled by the merge of the two
+  lanes.
+- With what an update shows (SET45, PR 5):
+  - updates: "An update asks first", "Before you choose", and from "Every session
+    comes back behind one Restoring cover" down to "A notice then names".
+  - shortcuts: "After an update, What's New shows", "The pages that are new",
+    "A release's notes can open with warnings".
+  - codex: "After updating, the app asks you once", "Yes turns Codex on", "Codex
+    now signs in inside the app's own folder" (the 2.1.0 words).
+  - machines: "At the first start after an update from 2.1.2". known-issues: "The
+    Machines page shown after an update".
+- The tested Codex version is this base's.
+
+ADR-009 note: text, tips and tests, two refusal sentences and the word Folder in
+two more. No check, argument or launch line changed. An attacker should try: the
+two sentences differing between the app and the picker, and any paragraph that
+tells how a protection is passed.

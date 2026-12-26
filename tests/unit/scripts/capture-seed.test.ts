@@ -1,4 +1,7 @@
 /**
+ * The training screenshot tool went in 2.1.3-beta.45; these pin the seed the
+ * README staging builds on.
+ *
  * [host] P4.11 recapture (review item P411-3): the training screenshot tool's
  * seed now turns Claude Code and Codex on, writes fictional accounts of each
  * and stand-in CLIs, and launches the app with its home, app data and temp
@@ -216,27 +219,5 @@ describe('the capture launch environment (P4.11, P411-3)', () => {
         expect(inside(before as string, r)).toBe(false)
       }
     }
-  })
-
-  it('[host] the capture script seeds the providers and launches the app with Electron\'s user data and working folder in the data root', () => {
-    const src = readFileSync(resolve(__dirname, '..', '..', '..', 'scripts', 'capture-training-screenshots.ts'), 'utf8')
-    expect(src).toMatch(/seedCaptureProviders\(\{/)
-    expect(src).toMatch(/args: \[BUILT_APP, `--user-data-dir=\$\{path\.join\(dataRoot, 'electron-userdata'\)\}`\]/)
-    expect(src).toMatch(/cwd: dataRoot,/)
-    expect(src).toMatch(/\.\.\.CAPTURE_PROVIDER_SETTINGS/)
-    expect(src).toMatch(/\.\.\.captureAppMetaKeys\(APP_VERSION\)/)
-    expect(src).not.toMatch(/lastSeenVersion: '99\.99\.99'/)
-  })
-
-  it('[host] the capture script edits and launches configs from the Saved tab, closes dialogs as a user does, and ends a hung app\'s whole tree', () => {
-    const src = readFileSync(resolve(__dirname, '..', '..', '..', 'scripts', 'capture-training-screenshots.ts'), 'utf8')
-    // The config rows live on the sidebar's Saved tab (it opens on Running).
-    expect(src).toMatch(/panel-tab-\$\{t\}/)
-    expect(src).toMatch(/\[data-testid="config-row"\]/)
-    // Deleting every `.fixed` element took the app's dialog layer with it.
-    expect(src).not.toMatch(/querySelectorAll\('\.fixed'\)/)
-    // A plain kill of the main process left the Electron tree running on Windows.
-    expect(src).toMatch(/execFileSync\('taskkill', \['\/pid', String\(pid\), '\/T', '\/F'\]/)
-    expect(src).not.toMatch(/child\.kill\('SIGKILL'\)/)
   })
 })

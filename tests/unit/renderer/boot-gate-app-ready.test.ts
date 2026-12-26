@@ -1,5 +1,5 @@
 // When the window says app:ready, and what (2.1.3-beta.42, WAIT42 PR 6, #825). One pure function of App's state, beside pickBootGate:
-//   null   nothing is said (the setup state or the config still loads)
+//   null   nothing is said (the config still loads)
 //   false  no restore is under way: a screen that needs the user is due, or there is nothing to restore
 //   true   the restoring turn is the one that stands and its run is under way (PR 7; until then no turn restores, so it is never true)
 // The first word says the window is ready; main decides the hand-over from the last one.
@@ -14,34 +14,23 @@ const loaded: BootGateState = {
   whatsNewDue: false,
 }
 const state = (over: Partial<AppReadyState> & { boot?: Partial<BootGateState> } = {}): AppReadyState => ({
-  setupComplete: true,
-  needsCliSetup: false,
   restoring: false,
   ...over,
   boot: { ...loaded, ...(over.boot ?? {}) },
 })
 
 describe('appReadyWord: nothing is said while the app still loads', () => {
-  it('the setup state is not known yet', () => {
-    expect(appReadyWord(state({ setupComplete: null, boot: { configLoaded: false, logsWipeBytes: null } }))).toBeNull()
-  })
-  it('set up, and the config is still loading', () => {
+  it('the config is still loading', () => {
     expect(appReadyWord(state({ boot: { configLoaded: false } }))).toBeNull()
   })
-  it('set up, the config is in, and the check for old transcripts has not answered', () => {
+  it('the config is in, and the check for old transcripts has not answered', () => {
     expect(appReadyWord(state({ boot: { logsWipeBytes: null } }))).toBeNull()
-  })
-  it('the command-line set-up is due but the config still loads: still loading, as App draws it', () => {
-    expect(appReadyWord(state({ needsCliSetup: true, boot: { configLoaded: false } }))).toBeNull()
   })
 })
 
 describe('appReadyWord: false for every screen that needs the user', () => {
-  it('the first-run set-up (App returns early, before any start-up turn is read)', () => {
-    expect(appReadyWord(state({ setupComplete: false, boot: { configLoaded: false, logsWipeBytes: null } }))).toBe(false)
-  })
-  it('the command-line set-up', () => {
-    expect(appReadyWord(state({ needsCliSetup: true }))).toBe(false)
+  it('the one short setup', () => {
+    expect(appReadyWord(state({ boot: { setupDue: true } }))).toBe(false)
   })
   it('the delete of old transcripts', () => {
     expect(appReadyWord(state({ boot: { logsWipeBytes: 4096 } }))).toBe(false)
@@ -98,8 +87,7 @@ describe('appReadyWord: nothing to restore, and a restore under way', () => {
   it('a restore under way never outranks a screen that needs the user', () => {
     expect(appReadyWord(state({ restoring: true, boot: { logsWipeBytes: 1 } }))).toBe(false)
     expect(appReadyWord(state({ restoring: true, boot: { onboardingDue: true } }))).toBe(false)
-    expect(appReadyWord(state({ restoring: true, needsCliSetup: true }))).toBe(false)
-    expect(appReadyWord(state({ restoring: true, setupComplete: false }))).toBe(false)
+    expect(appReadyWord(state({ restoring: true, boot: { setupDue: true } }))).toBe(false)
   })
   it('a restore that ended is false again the moment it ends', () => {
     expect(appReadyWord(state({ restoring: true }))).toBe(true)
