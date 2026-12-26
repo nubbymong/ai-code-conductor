@@ -220,6 +220,8 @@ describe('a second question while the first is being answered', () => {
     expect(shownQuestion()).toBe(`> ${QUESTION}`)
     expect(field().value).toBe(SECOND)
     expect(answer).toHaveBeenCalledTimes(1)
+    await openSession()
+    expect(launchAskConductor, 'the question the panel shows, though another place asked it').toHaveBeenLastCalledWith(QUESTION)
   })
 
   it('Escape closes the panel and cancels the run this page started, and the next Enter asks', async () => {
