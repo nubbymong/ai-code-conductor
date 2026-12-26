@@ -19,6 +19,7 @@ vi.mock('../../../src/main/providers', () => ({
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
 const input = await import('../../../src/main/session-input')
+const logger = await import('../../../src/main/debug-logger')
 const run = {} as never
 
 beforeAll(() => {
@@ -69,6 +70,22 @@ describe('a press while one waits for the turn', () => {
     expect(h.prompts.length).toBe(3)
     h.prompts[2]!.answer({ outcome: 'sent' })
     expect(await again).toEqual({ outcome: 'sent' })
+  })
+
+  it('the log says why a press was dropped: the repeat window, or the first still in hand past it', async () => {
+    h.prompts.length = 0
+    vi.mocked(logger.logInfo).mockClear()
+    const one = input.submitPrompt('s-word', 'carry on', 'send')
+    expect(await input.submitPrompt('s-word', 'carry on', 'send')).toEqual({ outcome: 'dropped' })
+    await after(input.PROMPT_REPEAT_WINDOW_MS + 100)
+    expect(await input.submitPrompt('s-word', 'carry on', 'send')).toEqual({ outcome: 'dropped' })
+    const words = vi.mocked(logger.logInfo).mock.calls.map((c) => c[0])
+    expect(words).toEqual([
+      '[prompt-button] s-word: a prompt of 8 characters pressed again within the repeat window, so dropped',
+      '[prompt-button] s-word: a prompt of 8 characters pressed again before the first had its answer, so dropped',
+    ])
+    h.prompts[0]!.answer({ outcome: 'sent' })
+    await one
   })
 
   it('once it has gone, the same text is a new press', async () => {

@@ -367,9 +367,9 @@ export type PromptButtonMode = 'send' | 'type'
  *  one at a time in the order asked for: the tail of its chain, kept only
  *  while one is in hand. */
 const promptChains = new Map<string, Promise<unknown>>()
-/** Each session's last prompt press, for the repeat window: kept that long,
- *  and while its text waits for a turn to end (`waiting`, 2.1.3-beta.42,
- *  #853), so the same text is not queued to go twice. */
+/** Each session's last prompt press: kept until it has its answer (however
+ *  long it waits or takes, #853, #904), and after it for the rest of the
+ *  repeat window, so the same text is not queued to go twice. */
 const lastPromptPress = new Map<string, PromptPress>()
 /** One press: its text and time, whether it is still in hand (no answer yet), whether it waits, whether its caller still wants it, and its answer (a double of it takes that one). */
 interface PromptPress { text: string; at: number; inHand: boolean; waiting?: boolean; wanted?: () => boolean; answer?: Promise<PromptButtonResult> }
@@ -504,7 +504,8 @@ export function submitPrompt(sessionId: string, text: string, mode: PromptButton
   const last = lastPromptPress.get(sessionId)
   // A press its caller took back is not one a new press repeats.
   if (last && last.text === text && last.wanted?.() !== false && (last.inHand || now - last.at < PROMPT_REPEAT_WINDOW_MS)) {
-    logInfo(`[prompt-button] ${sessionId}: a prompt of ${chars} characters ${promptOutcomeWords({ outcome: 'dropped' })}`)
+    const why = now - last.at < PROMPT_REPEAT_WINDOW_MS ? promptOutcomeWords({ outcome: 'dropped' }) : 'pressed again before the first had its answer, so dropped'
+    logInfo(`[prompt-button] ${sessionId}: a prompt of ${chars} characters ${why}`)
     return Promise.resolve({ outcome: 'dropped' })
   }
   const press: PromptPress = { text, at: now, inHand: true, ...(stillWanted ? { wanted: stillWanted } : {}) }
