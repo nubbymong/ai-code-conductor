@@ -184,6 +184,44 @@ describe('what the app keeps', () => {
     expect(calls).toEqual(['savePage', `useFolder ${NEW}`])
   })
 
+  it('Back with a new folder typed takes it first, as Next does', async () => {
+    firstSetup.useFolder.mockImplementation(async (dir: string) => { calls.push(`useFolder ${dir}`); return { ok: true, restart: false } })
+    onBack.mockImplementationOnce(() => { calls.push('back') })
+    await open()
+    await press('setup-folder-change')
+    await type(NEW)
+    await press('setup-back')
+    expect(calls).toEqual(['savePage', `useFolder ${NEW}`, 'back'])
+  })
+
+  it('Back stays on the page for a folder main refuses, and says why', async () => {
+    firstSetup.useFolder.mockImplementation(async () => ({ ok: false, why: 'not-usable' }))
+    await open()
+    await press('setup-folder-change')
+    await type(NEW)
+    await press('setup-back')
+    expect(onBack).not.toHaveBeenCalled()
+    expect(get('setup-folder-error').textContent).toBe(UNUSABLE)
+  })
+
+  it('Back with the folder as it was goes back at once', async () => {
+    await open()
+    await press('setup-folder-change')
+    await press('setup-back')
+    expect(onBack).toHaveBeenCalledTimes(1)
+    expect(calls).toEqual([])
+  })
+
+  it('Back waits while the folder is being saved', async () => {
+    firstSetup.useFolder.mockImplementation(() => new Promise<never>(() => {}))
+    await open()
+    await press('setup-folder-change')
+    await type(NEW)
+    await press('setup-folder-change')
+    await press('setup-back')
+    expect(onBack).not.toHaveBeenCalled()
+  })
+
   it('takes nothing more while the app is restarting', async () => {
     await open()
     await press('setup-folder-change')
