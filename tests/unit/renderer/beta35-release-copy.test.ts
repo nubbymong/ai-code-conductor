@@ -223,4 +223,3 @@ describe('the 2.1.3-beta.35 changelog entry', () => {
     expect(source('src/renderer/stores/cloudAgentStore.ts')).toContain('edits and commands can fail (PowerShell does not start there)')
   })
 })
-
