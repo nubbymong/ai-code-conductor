@@ -43,6 +43,8 @@ export interface AssistantRowModel {
   /** Who makes it, from its own install recipes. */
   publisher?: string
   view: RowView
+  /** Who is signed in, where the app knows it: the first page shows that alone. */
+  signedInAs: string | null
 }
 
 export interface Assistants {
@@ -164,7 +166,7 @@ export function useAssistants(): Assistants {
 
   const rows: AssistantRowModel[] = ids.map((id) => {
     const f = facts(id)
-    return { id, name: f.name, publisher: locals[id]?.recipes?.[0]?.publisher, view: rowView(f) }
+    return { id, name: f.name, publisher: locals[id]?.recipes?.[0]?.publisher, view: rowView(f), signedInAs: f.account.kind === 'signed-in' ? f.account.name : null }
   })
   const factsRef = useRef(facts)
   factsRef.current = facts

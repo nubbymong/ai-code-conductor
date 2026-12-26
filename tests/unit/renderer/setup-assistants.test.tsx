@@ -89,8 +89,11 @@ const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/render
 
 const onNext = vi.fn()
 const onSkip = vi.fn()
+/** Who each row says is signed in, as the first page reads it. */
+let who: Record<string, string | null> = {}
 function Harness() {
   const assistants = useAssistants()
+  who = Object.fromEntries(assistants.rows.map((r) => [r.id, r.signedInAs]))
   return <AssistantsPage assistants={assistants} step={1} steps={7} onNext={onNext} onSkip={onSkip} />
 }
 
@@ -271,6 +274,7 @@ describe.each<Id>(['claude', 'codex'])('the row of %s', (id) => {
     await flush()
     expect(state(id)).toBe('ready')
     expect(text(`assistant-account-${id}`)).toBe('Signed in as jane@example.com')
+    expect(who[id]).toBe('jane@example.com')
     expect(get(`assistant-ready-${id}`)).not.toBeNull()
     expect(get(`assistant-action-${id}`)).toBeNull()
     expect(next().getAttribute('aria-disabled')).toBeNull()
@@ -282,6 +286,7 @@ describe.each<Id>(['claude', 'codex'])('the row of %s', (id) => {
     await open()
     await press(`assistant-action-${id}`)
     expect(text(`assistant-account-${id}`)).toBe('Signed in, account not checked')
+    expect(who[id]).toBe(null)
   })
 
   it('a sign-in that was not finished says so and offers only the ways the package has', async () => {
@@ -338,6 +343,7 @@ describe.each<Id>(['claude', 'codex'])('the row of %s', (id) => {
     expect(providerAccounts.refreshStatus).toHaveBeenCalledTimes(1)
     expect(state(id)).toBe('ready')
     expect(text(`assistant-account-${id}`)).toBe('Signed in as jane@example.com')
+    expect(who[id]).toBe('jane@example.com')
   })
 
   it('the other way to sign in gives the browser one up and opens the add-account dialog for that way', async () => {

@@ -74,7 +74,7 @@ export function SetupFlow({ onDone }: { onDone: () => void }) {
     case 'name': return <NamePage {...nav} />
     case 'first': return (
       <FirstSessionPage
-        assistants={assistants.rows.filter((r) => r.view.state === 'ready').map((r) => ({ id: r.id, name: r.name, account: r.view.f2 }))}
+        assistants={assistants.rows.filter((r) => r.view.state === 'ready').map((r) => ({ id: r.id, name: r.name, account: r.signedInAs ?? 'Signed in' }))}
         step={nav.step} steps={nav.steps} onBack={nav.onBack} onStart={start}
       />
     )

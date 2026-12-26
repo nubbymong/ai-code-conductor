@@ -32,6 +32,7 @@ export function FirstSessionPage({ assistants, step, steps, onBack, onStart }: F
   const [picked, setPicked] = useState<string | null>(null)
   const [line, setLine] = useState<string | null>(FOLDER_WANTED)
   const [busy, setBusy] = useState(false)
+  const [asked, setAsked] = useState(false)
   const browseRef = useRef<HTMLButtonElement>(null)
   const inputRef = useRef<HTMLInputElement>(null)
   const chosen = assistants.some((a) => a.id === picked) ? picked! : assistants[0]?.id ?? null
@@ -61,8 +62,9 @@ export function FirstSessionPage({ assistants, step, steps, onBack, onStart }: F
     try { await onStart({ folder: value, providerId: chosen }) } finally { setBusy(false) }
   }
 
-  /** Start pressed while it is held: the line is said at once, and the field takes the focus. */
+  /** Start pressed while it is held: the line is said at once, as a warning, and the field takes the focus. */
   const why = () => {
+    setAsked(true)
     setLine(value ? FOLDER_ABSENT : FOLDER_WANTED)
     inputRef.current?.focus()
   }
@@ -70,6 +72,7 @@ export function FirstSessionPage({ assistants, step, steps, onBack, onStart }: F
   const browse = async () => {
     const path = await window.electronAPI.dialog.openFolder()
     if (!path) return
+    setAsked(false)
     setFolder(path)
     setTimeout(() => document.querySelector<HTMLButtonElement>('[data-testid="setup-next"]')?.focus(), 0)
   }
@@ -96,7 +99,7 @@ export function FirstSessionPage({ assistants, step, steps, onBack, onStart }: F
             <input
               ref={inputRef} id="setup-project-folder" className="setup-ffield" type="text" value={folder} placeholder="Choose a folder" spellCheck={false} autoComplete="off"
               aria-describedby="setup-first-why" data-testid="setup-project-folder"
-              onChange={(e) => setFolder(e.target.value)}
+              onChange={(e) => { setAsked(false); setFolder(e.target.value) }}
               onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); if (held) why(); else void start() } }}
             />
             <button ref={browseRef} type="button" className="setup-obtn" data-testid="setup-project-browse" onClick={() => { void browse() }}>Browse</button>
@@ -120,7 +123,7 @@ export function FirstSessionPage({ assistants, step, steps, onBack, onStart }: F
           </div>
         </div>
       </div>
-      <p className="setup-fs-why" id="setup-first-why" role="status" data-testid="setup-first-why" style={line ? undefined : { visibility: 'hidden' }}>{line}</p>
+      <p className={asked ? 'setup-fs-why why-on' : 'setup-fs-why'} id="setup-first-why" role="status" data-testid="setup-first-why" style={line ? undefined : { visibility: 'hidden' }}>{line}</p>
     </SetupPage>
   )
 }

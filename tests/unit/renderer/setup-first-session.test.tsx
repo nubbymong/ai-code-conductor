@@ -1,6 +1,8 @@
 // @vitest-environment jsdom
 /** 2.1.3-beta.45, the last page of the short setup: a project folder and one ready assistant; Start waits for a folder
  *  that is there. */
+import { readFileSync } from 'node:fs'
+import path from 'node:path'
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
@@ -114,6 +116,23 @@ describe('the first session', () => {
     expect(said()).toBeNull()
     expect(start().getAttribute('aria-disabled')).toBeNull()
     folderThere.mockImplementation(async (dir: string) => dir === '/there')
+  })
+
+  it('turns the line to a warning once Start is pressed while held, until the folder is changed', async () => {
+    const warned = () => why().classList.contains('why-on')
+    await open()
+    expect(warned()).toBe(false)
+    await press('setup-next')
+    expect(said()).toBe(FOLDER_WANTED)
+    expect(warned()).toBe(true)
+    await type('/gone')
+    expect(warned()).toBe(false)
+    await press('setup-next')
+    expect(warned()).toBe(true)
+    await press('setup-project-browse')
+    expect(warned()).toBe(false)
+    const css = readFileSync(path.resolve(__dirname, '../../../src/renderer/setup/setup.css'), 'utf8')
+    expect(css).toContain('.setup-root .setup-fs-why.why-on { color: var(--status-warning); }')
   })
 
   it('moves between assistants with the arrows', async () => {

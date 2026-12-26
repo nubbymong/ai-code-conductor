@@ -321,3 +321,4 @@
 .setup-root .setup-tick svg { display: block; width: 11px; height: 11px; }
 .setup-root .setup-pick[aria-checked="true"] .setup-tick { border-color: transparent; background: color-mix(in srgb, var(--status-success) 16%, transparent); color: var(--status-success); }
 .setup-root .setup-fs-why { margin-top: 12px; text-align: center; min-height: 19px; font-size: 13px; line-height: 19px; color: var(--text-secondary); }
+.setup-root .setup-fs-why.why-on { color: var(--status-warning); }

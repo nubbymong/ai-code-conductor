@@ -28,7 +28,7 @@ const finished = vi.fn(async () => true)
   window: { isMaximized: () => Promise.resolve(false), onMaximizedChanged: () => () => {}, minimize() {}, maximize() {}, close() {} },
 }
 
-const READY = { id: 'claude', name: 'Claude Code', publisher: 'Anthropic', view: { state: 'ready', f1: '2.0.0', f2: 'jane@example.com', lines: [], otherWays: [] } }
+const READY = { id: 'claude', name: 'Claude Code', publisher: 'Anthropic', signedInAs: 'jane@example.com', view: { state: 'ready', f1: '2.0.0', f2: 'Signed in as jane@example.com', lines: [], otherWays: [] } }
 const OTHER = { id: 'codex', name: 'Codex', publisher: 'OpenAI', view: { state: 'missing', f1: 'Not installed', f2: '', action: { word: 'Install', do: 'install', busy: false }, lines: [], otherWays: [] } }
 let assistantRows: any[] = [READY, OTHER]
 vi.mock('../../../src/renderer/setup/useAssistants', () => ({
@@ -125,6 +125,14 @@ describe('the end of the setup', () => {
     await open()
     await press('setup-project-browse')
   }
+
+  it('names each ready assistant\'s account on the first page by its address alone, as drawn', async () => {
+    assistantRows = [READY, { ...OTHER, signedInAs: null, view: { state: 'ready', f1: '1.0.0', f2: 'Signed in, account not checked', lines: [], otherWays: [] } }]
+    await toFirst()
+    const said = (id: string) => container.querySelector(`[data-testid="setup-pick-${id}"] .setup-pick-t > span`)?.textContent
+    expect(said('claude')).toBe('jane@example.com')
+    expect(said('codex')).toBe('Signed in')
+  })
 
   it('makes the first config of the chosen folder and assistant, starts it, then writes the setup done', async () => {
     finished.mockImplementation(async () => { order.push('finished'); return true })
