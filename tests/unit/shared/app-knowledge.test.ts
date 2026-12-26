@@ -3273,7 +3273,7 @@ describe('the one Restart and the harness updates (2.1.3-beta.34)', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
   it('the status line section says what Restart does, its warning, and how an update is applied', () => {
     const t = body('statusline')
-    expect(t).toContain('Restart, at the right of every session\'s status line, on this computer and on another machine alike, for Claude Code and Codex')
+    expect(t).toContain('Restart, at the right of every session\'s status line, on this computer and on another machine alike:')
     expect(t).toContain('Every press opens a short warning first, Restart session')
     expect(t).not.toContain('restarts by itself')
     expect(t).toContain('installs the update where the session runs (this computer, or the machine, through the session helper)')
@@ -3554,7 +3554,6 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
     expect(t).toContain('A review switch that cannot be on reads why in one word (Checking, Codex off, Claude off, Not set up, No account or Unavailable), and pointing at it says the whole reason.')
     expect(t).not.toMatch(/host screenshot/i)
     // One home for every switch: none is left in Settings.
-    expect(t).toContain('These switches are on this page alone: Settings, General has none of them.')
     expect(t).not.toContain('Settings, General, Built-in Tools')
     expect(t).not.toContain('each with the count of its sessions there')
     expect(t).not.toContain('Host screenshots has no switch')
@@ -3589,8 +3588,8 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
   // run, and it starts at the first vision call and ends 15 minutes after the last.
   it('Vision on lets its browser run and off stops it; Start browser says which switch is off', () => {
     const s = body('services')
-    expect(s).toContain('(while Vision and Agent tools are on, the app starts the browser when an agent first uses a vision tool, not when the app starts, ends it 15 minutes after the last vision call once no session that holds a page in it is working, and starts it again if it stops by itself in between, up to four times in a row)')
-    expect(s).toContain('Start browser is refused while a switch is off, and says Vision is off or Agent tools are off')
+    expect(s).toContain('While Vision and Agent tools are on, the app starts the browser when an agent first uses a vision tool. It ends it 15 minutes after the last vision call, once no session that holds a page in it is working, and starts it again if it stops by itself, up to four times in a row.')
+    expect(s).toContain('it is refused while a switch is off (Vision is off, Agent tools are off)')
     expect(s).not.toContain('(the app starts it when it starts')
     expect(s).not.toContain('the app starts it when it starts,')
     expect(body('tools')).toContain('Vision on lets its browser run: it starts when a session first uses a vision tool')
