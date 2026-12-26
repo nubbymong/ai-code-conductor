@@ -1,7 +1,7 @@
 {
   "name": "Saved configs and sessions",
   "group": "start",
-  "line": "A saved config starts a session with one press.",
+  "line": "A saved config starts a session on the account you choose.",
   "button": {
     "label": "Show Saved",
     "opens": {
