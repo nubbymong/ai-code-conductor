@@ -25,7 +25,7 @@
 //
 // Not checked here: an SSH launch (its branch is not touched); a terminal tab
 // (it starts no provider, so localLaunch is null and nothing is asked).
-import { describe, it, expect, beforeEach, afterAll, vi } from 'vitest'
+import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
@@ -33,6 +33,7 @@ import * as path from 'path'
 const h = vi.hoisted(() => ({
   journal: [] as string[],
   ptys: [] as Array<{ exit: Array<(e: { exitCode: number }) => void> }>,
+  pushed: [] as Array<[string, boolean]>,
   removedFiles: [] as string[],
   records: [] as Array<[string, string]>,
   urlWrites: [] as Array<[string, string]>,
@@ -120,6 +121,11 @@ vi.mock('node-pty', () => ({
       kill: () => {},
     }
   },
+}))
+// #906: what the window is told a session waits on.
+vi.mock('../../../src/main/ipc/channel-handlers', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/ipc/channel-handlers')>()),
+  pushAttention: (sid: string, waits: boolean) => { h.pushed.push([sid, waits]) },
 }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
 vi.mock('electron', () => ({
@@ -339,6 +345,7 @@ beforeEach(() => {
   setKeptTakeOver(null)
   h.journal.length = 0
   h.ptys.length = 0
+  h.pushed.length = 0
   h.removedFiles.length = 0
   h.records.length = 0
   h.urlWrites.length = 0
@@ -1196,4 +1203,112 @@ describe('the card\'s status over an update', () => {
     await tick(60)
     expect(sent).toHaveLength(0)
   })
+})
+
+// #906 (public): an app update's take-over runs the same CLI on, so it is no new run of it: what that session waits on stays
+// through it (the mark a finished turn armed, a question that waits). A real new launch lets go of all of it, as a
+// Restart and a close do. A session on another machine that comes back to its helper is the same session too.
+describe('what a session waits on stays where its run goes on, and goes where a new one starts', () => {
+  type Timer = { cb: () => void; cleared: boolean }
+  let timers: Timer[] = []
+  let attention: typeof import('../../../src/main/attention-source')
+  let state: typeof import('../../../src/main/attention-state')
+  let facts: Record<'claude' | 'codex', import('../../../src/main/attention-source').AttentionFacts>
+  beforeEach(async () => {
+    attention = await import('../../../src/main/attention-source')
+    state = await import('../../../src/main/attention-state')
+    const { CodexProvider } = await import('../../../src/main/providers/codex')
+    const { ClaudeProvider } = await import('../../../src/main/providers/claude')
+    facts = { claude: new ClaudeProvider(), codex: new CodexProvider() }
+    attention._resetAttentionSourceForTest()
+    timers = []
+    h.pushed.length = 0
+  })
+
+  const event = (sid: string, assistant: 'claude' | 'codex', name: string, payload: Record<string, unknown> = {}): void => {
+    attention.routeAttentionEvent({ sessionId: sid, event: name, payload, ts: 0 }, {
+      assistantOf: () => facts[assistant],
+      push: (id, waits) => { h.pushed.push([id, waits]) },
+      setTimer: (cb) => { const t = { cb, cleared: false }; timers.push(t); return t as unknown as ReturnType<typeof setTimeout> },
+      clearTimer: (t) => { (t as unknown as Timer).cleared = true },
+    })
+  }
+  /** The wait after the turn's end passes. */
+  const waitPasses = (): void => { for (const t of timers.splice(0)) if (!t.cleared) t.cb() }
+  const codexStart = (): void => spawnPty(fakeWin, CODEX_SID, { cwd: os.tmpdir(), provider: 'codex', codexOptions: { permissionsPreset: 'read-only' }, codexLaunch: codexLaunch() } as never)
+  const remoteStart = (sid: string, extra: Record<string, unknown>): void => spawnPty(fakeWin, sid, { ssh: { host: 'host.example', port: 22, username: 'someone', remotePath: '~' }, ...extra } as never)
+  /** The kept session, as the start that kept it says it until its take-over (kept-launches.ts keptForItsTab). */
+  const keptNow = (sid: string): void => setKeptTabSignals({ waits: (id: string) => id === sid && h.takenOver === null, shown: () => {}, closed: () => {} } as never)
+  afterEach(() => setKeptTabSignals(null))
+
+  it('a turn that ended while the app updated: the take-over keeps the armed mark, and it is raised after its wait', () => {
+    keepFor(CODEX_SID, LAUNCH_FOLDER, { account: 'acct-b1' })
+    keptNow(CODEX_SID)
+    event(CODEX_SID, 'codex', 'Stop')
+    codexStart()
+    expect(h.takenOver, 'taken over').not.toBeNull()
+    waitPasses()
+    expect(h.pushed).toEqual([[CODEX_SID, true]])
+  })
+
+  it('a question that waits stays through the take-over, with the call it is about, and the window is told of no end', () => {
+    keepFor(CLAUDE_SID)
+    keptNow(CLAUDE_SID)
+    event(CLAUDE_SID, 'claude', 'PreToolUse', { tool_name: 'Bash', tool_use_id: 'call-1' })
+    event(CLAUDE_SID, 'claude', 'PermissionRequest', { tool_name: 'Bash' })
+    h.pushed.length = 0
+    spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir() } as never)
+    expect(h.takenOver, 'taken over').not.toBeNull()
+    expect(state.isAsking(CLAUDE_SID)).toBe(true)
+    expect(state.openCalls.get(CLAUDE_SID)).toHaveLength(1)
+    expect(h.pushed).toEqual([])
+  })
+
+  it('a session on another machine that comes back to its helper keeps what it waits on', () => {
+    event(CODEX_SID, 'codex', 'Stop')
+    remoteStart(CODEX_SID, { provider: 'codex', remoteVia: 'helper' })
+    waitPasses()
+    expect(h.pushed).toEqual([[CODEX_SID, true]])
+  })
+
+  it('a start on another machine that comes back to nothing lets go', () => {
+    event(CODEX_SID, 'codex', 'Stop')
+    remoteStart(CODEX_SID, { provider: 'codex' })
+    waitPasses()
+    expect(h.pushed).toEqual([])
+  })
+
+  it('a new launch lets go: the armed mark, and a question that waits, which the window is told is over', () => {
+    event(CODEX_SID, 'codex', 'Stop')
+    codexStart()
+    waitPasses()
+    expect(h.takenOver).toBeNull()
+    expect(h.pushed).toEqual([])
+    event(CLAUDE_SID, 'claude', 'PermissionRequest', { tool_name: 'Bash' })
+    h.pushed.length = 0
+    spawnPty(fakeWin, CLAUDE_SID, { cwd: os.tmpdir() } as never)
+    expect(state.isAsking(CLAUDE_SID)).toBe(false)
+    expect(h.pushed).toEqual([[CLAUDE_SID, false]])
+  })
+
+  it('a take-over that is refused (another account) is a new launch: it lets go', () => {
+    keepFor(CODEX_SID, LAUNCH_FOLDER, { account: 'acct-other' })
+    keptNow(CODEX_SID)
+    event(CODEX_SID, 'codex', 'Stop')
+    codexStart()
+    waitPasses()
+    expect(h.takenOver).toBeNull()
+    expect(h.pushed).toEqual([])
+  })
+
+  for (const reason of ['restart', 'close'] as const) {
+    it(`a ${reason === 'close' ? 'close' : 'Restart'} lets go, also while the session is kept for its tab`, () => {
+      keepFor(CODEX_SID, LAUNCH_FOLDER, { account: 'acct-b1' })
+      keptNow(CODEX_SID)
+      event(CODEX_SID, 'codex', 'Stop')
+      killPty(CODEX_SID, { reason })
+      waitPasses()
+      expect(h.pushed).toEqual([])
+    })
+  }
 })
