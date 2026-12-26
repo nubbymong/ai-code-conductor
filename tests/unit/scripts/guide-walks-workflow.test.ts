@@ -13,7 +13,7 @@ import { resolve } from 'path'
 import yaml from 'js-yaml'
 
 type Step = { name?: string; uses?: string; if?: string; run?: string; with?: { name?: string; path?: string } }
-const flow = yaml.load(readFileSync(resolve(__dirname, '../../..', '.github/workflows/guide-walks.yml'), 'utf8').replace(/\r\n/g, '\n')) as { jobs: Record<string, { steps: Step[] }> }
+const flow = yaml.load(readFileSync(resolve(__dirname, '../../..', '.github/workflows/guide-walks.yml'), 'utf8').replace(/\r\n/g, '\n')) as { jobs: Record<string, { steps: Step[]; 'timeout-minutes'?: number }> }
 
 describe('the uploads of a recording', () => {
   const uploads = Object.entries(flow.jobs).flatMap(([job, j]) => j.steps.filter((s) => s.uses?.startsWith('actions/upload-artifact@') && s.name === 'Upload the recording').map((s) => ({ job, ...s })))
@@ -33,5 +33,11 @@ describe('the packing job', () => {
     const wheels = runs.findIndex((r) => r.includes('requirements.txt'))
     expect(wheels).toBeGreaterThanOrEqual(0)
     for (const tool of ['pack.py', 'sheets.py', 'compare.py']) expect(runs.indexOf(`python -B scripts/guide-walks/${tool} --self-test`), tool).toBeGreaterThan(wheels)
+  })
+
+  // Every walk of every feature, in both themes, is packed here after the recording is over: a job that ran out of
+  // time would lose the whole take.
+  it('has an hour', () => {
+    expect(flow.jobs.pack['timeout-minutes']).toBe(60)
   })
 })

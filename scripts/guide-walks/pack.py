@@ -12,6 +12,7 @@ A pack: the eight bytes AICCGPK1, the length of the header as four bytes (little
 UTF-8, then each picture's bytes in the order the header names them. unpack.cjs lays it out.
 """
 import argparse
+import contextlib
 import hashlib
 import io
 import json
@@ -334,7 +335,67 @@ def self_test():
         picture = Image.open(io.BytesIO(data[at:at + image['bytes']]))
         assert picture.format == 'AVIF'
         at += image['bytes']
+    with tempfile.TemporaryDirectory() as folder:
+        side_by_side_test(folder)
     print('self-test: ok')
+
+
+def made_walk(recording, feature, theme, pictures):
+    """A walk of made-up pictures as the recorder leaves one, one picture a step, in <recording>/<feature>/<theme>."""
+    walk = os.path.join(recording, feature, theme)
+    os.makedirs(walk)
+    steps = []
+    for n, a in enumerate(pictures, 1):
+        name = '%02d-after.webp' % n
+        Image.fromarray(a).save(os.path.join(walk, name), 'WEBP', lossless=True)
+        steps.append({'n': n, 'title': 'Step %d' % n, 'view': ['all'], 'acts': [], 'shows': [], 'after': name})
+    window = {'width': pictures[0].shape[1] // 2, 'height': pictures[0].shape[0] // 2, 'scale': 2}
+    with open(os.path.join(walk, 'steps.json'), 'w', encoding='utf-8') as f:
+        json.dump({'feature': feature, 'theme': theme, 'name': feature, 'window': window, 'views': {}, 'steps': steps, 'toMap': []}, f)
+
+
+def side_by_side_test(folder):
+    """Walks packed by processes side by side: the same files, byte for byte, and the same lines in the same order as one
+    after the other; and a walk that cannot be packed is named. The first walk is by far the largest, so it ends last."""
+    recording = os.path.join(folder, 'recording')
+    blocks = np.random.default_rng(45).integers(0, 255, (96, 128, 3), dtype=np.uint8).repeat(8, axis=0).repeat(8, axis=1)
+    other = blocks.copy()
+    other[96:160, 160:320] = 40
+    made_walk(recording, 'alpha', 'dark', [blocks, other, blocks])
+    small = np.zeros((192, 320, 3), dtype=np.uint8) + 40
+    for feature, theme, shade in (('alpha', 'light', 90), ('beta', 'dark', 140), ('beta', 'light', 190)):
+        changed = small.copy()
+        changed[32:96, 32:160] = shade
+        made_walk(recording, feature, theme, [small, changed])
+
+    def packed_by(jobs):
+        out = os.path.join(folder, 'by-%d' % jobs)
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            pack_all(recording, out, jobs=jobs)
+        files = {}
+        for name in sorted(os.listdir(out)):
+            with open(os.path.join(out, name), 'rb') as f:
+                files[name] = f.read()
+        return files, said.getvalue().splitlines()
+
+    (one, one_said), (three, three_said) = packed_by(1), packed_by(3)
+    names = ['alpha-dark.pack', 'alpha-light.pack', 'beta-dark.pack', 'beta-light.pack']
+    assert sorted(one) == names and sorted(three) == names, (sorted(one), sorted(three))
+    assert three == one, 'other bytes side by side: %s' % [n for n in names if three[n] != one[n]]
+    assert three_said == one_said and [line.split()[0] for line in one_said[:-1]] == names, (one_said, three_said)
+
+    os.remove(os.path.join(recording, 'alpha', 'light', '01-after.webp'))
+    out = os.path.join(folder, 'broken')
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            pack_all(recording, out, jobs=3)
+    except ValueError as e:
+        assert 'alpha' in str(e) and 'light' in str(e), e
+    else:
+        raise AssertionError('a walk with a picture missing was packed')
+    # As one after the other: what stands before it is written, nothing from it on.
+    assert os.listdir(out) == ['alpha-dark.pack'], os.listdir(out)
 
 
 def main(argv):
