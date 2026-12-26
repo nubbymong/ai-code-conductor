@@ -168,6 +168,15 @@ describe('the end of the setup', () => {
     expect(order).toEqual(['switched', 'launch', 'finished', 'done'])
   })
 
+  it('starts it on the account the first page named for the chosen assistant', async () => {
+    const account = (id: string, isProviderDefault: boolean) => ({ id, providerId: 'claude', identityId: 'i-' + id, lifecycle: 'active', isProviderDefault, providerLabel: id + '@example.com', lastKnownAuthState: isProviderDefault ? 'signed-out' : 'signed-in', operationalState: 'ready', external: false, unverified: false })
+    useProviderAccountsStore.setState({ snapshot: { providers: [], accounts: [account('a1', true), account('a2', false)], identities: [] } as any })
+    assistantRows = [{ ...READY, accountId: 'a2' }, OTHER]
+    await toFirst()
+    await next()
+    expect(useConfigStore.getState().configs[0].providerAccountId).toBe('a2')
+  })
+
   const said = () => switched.mock.calls.map(([ids, ready, underWay]) => [ids, [...ready], [...(underWay ?? [])]])
 
   it('saves who is on once more at Start, from what is ready then, before the first session starts', async () => {

@@ -94,9 +94,12 @@ const onNext = vi.fn()
 const onSkip = vi.fn()
 /** Who each row says is signed in, as the first page reads it. */
 let who: Record<string, string | null> = {}
+/** The account each row's first session would start on. */
+let named: Record<string, string | undefined> = {}
 function Harness() {
   const assistants = useAssistants()
   who = Object.fromEntries(assistants.rows.map((r) => [r.id, r.signedInAs]))
+  named = Object.fromEntries(assistants.rows.map((r) => [r.id, (r as { accountId?: string }).accountId]))
   return <AssistantsPage assistants={assistants} step={1} steps={7} onNext={onNext} onSkip={onSkip} />
 }
 
@@ -621,5 +624,24 @@ describe.each<Id>(['claude', 'codex'])('an account %s holds is asked only of a p
     await emit(listeners.ended, { providerId: id, outcome: 'installed' })
     await flush()
     expect(providerAccounts.refreshStatus).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe.each<Id>(['claude', 'codex'])('which account of %s the row names, and its first session starts on', (id) => {
+  const account = (aid: string, label: string, isProviderDefault: boolean, lastKnownAuthState: string) => ({ id: aid, providerId: id, identityId: `i-${aid}`, lifecycle: 'active', isProviderDefault, isReviewerDefault: false, authMethod: 'browser', providerLabel: label, lastKnownAuthState, operationalState: 'ready', identityAssurance: 'user-asserted', realmLifecycle: 'active', external: false, unverified: false, legacyLinked: false })
+  beforeEach(() => { nowIs(id, found(id, { preference: 'on' })) })
+
+  it('the default one when it is signed in, though another is listed first', async () => {
+    accounts = [account('a2', 'other@example.com', false, 'signed-in'), account('a1', 'default@example.com', true, 'signed-in')]
+    await open()
+    expect(text(`assistant-account-${id}`)).toBe('Signed in as default@example.com')
+    expect(named[id]).toBe('a1')
+  })
+
+  it('a signed-in one when the default is signed out', async () => {
+    accounts = [account('a1', 'default@example.com', true, 'signed-out'), account('a2', 'other@example.com', false, 'signed-in')]
+    await open()
+    expect(text(`assistant-account-${id}`)).toBe('Signed in as other@example.com')
+    expect(named[id]).toBe('a2')
   })
 })
