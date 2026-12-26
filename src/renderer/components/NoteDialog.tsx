@@ -40,7 +40,7 @@ const SEG_CHIP = 'h-[30px] px-3 rounded-md border text-xs inline-flex items-cent
 const segStyle = (selected: boolean, disabled?: boolean): React.CSSProperties => ({
   background: selected ? 'color-mix(in srgb, var(--brand) 14%, transparent)' : 'var(--surface-raised)',
   borderColor: selected ? 'color-mix(in srgb, var(--brand) 55%, transparent)' : 'var(--border-subtle)',
-  color: selected ? '#5cb0ff' : 'var(--text-secondary)',
+  color: selected ? 'var(--text-on-brand-wash)' : 'var(--text-secondary)',
   opacity: disabled ? 0.5 : 1,
   cursor: disabled ? 'not-allowed' : 'pointer',
 })
