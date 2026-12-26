@@ -294,6 +294,31 @@ const CODEX_HISTORY = [
   { account: 'reviews', daysAgo: 16.5, turns: 4, model: 'gpt-5.3-codex', cwd: 'C:\\dev\\data\\pipeline' },
 ]
 
+/** A rollout's file below its sessions folder, by its start, as the Codex CLI lays them out. */
+function rolloutFile(startMs, id) {
+  const d = new Date(startMs)
+  const two = (n) => String(n).padStart(2, '0')
+  return `${d.getUTCFullYear()}/${two(d.getUTCMonth() + 1)}/${two(d.getUTCDate())}/rollout-${d.toISOString().replace(/[:.]/g, '-')}-${id}.jsonl`
+}
+
+/** One entry of CODEX_HISTORY as the CLI writes it: its file below the account's sessions folder, its lines and when
+ *  it ended. `id` and `rint` are the seed's own, so a run is the same each time. */
+function codexRollout(r, { now, id, rint }) {
+  const start = now - r.daysAgo * DAY
+  const lines = [JSON.stringify({ timestamp: new Date(start).toISOString(), type: 'session_meta', payload: { id, timestamp: new Date(start).toISOString(), cwd: r.cwd, originator: 'codex_cli_rs', cli_version: '0.155.1', model: r.model } })]
+  let ts = start
+  const total = { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 0 }
+  for (let i = 0; i < r.turns; i++) {
+    ts += rint(15, 120) * 1000
+    const last = { input_tokens: rint(9000, 42000), cached_input_tokens: rint(6000, 30000), output_tokens: rint(300, 2600), reasoning_output_tokens: rint(100, 900) }
+    last.total_tokens = last.input_tokens + last.output_tokens
+    for (const k of Object.keys(total)) total[k] += last[k]
+    lines.push(JSON.stringify({ timestamp: new Date(ts).toISOString(), type: 'turn_context', payload: { cwd: r.cwd, model: r.model, approval_policy: 'on-request' } }))
+    lines.push(JSON.stringify({ timestamp: new Date(ts + 900).toISOString(), type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { ...total }, last_token_usage: last, model_context_window: 400000 } } }))
+  }
+  return { file: rolloutFile(start, id), lines, endedAt: ts }
+}
+
 // -- Codex conversations for the Logs page (provider 'codex' runs, Website account) --
 // Rows as the app's Codex rollout parser files them: a prompt, the agent's messages, its shell and
 // apply_patch calls. Fictional, like everything here.
@@ -646,5 +671,5 @@ function statusFor(session, nowMs, homeDir, drift) {
 module.exports = {
   DAY, HOUR, MIN,
   ACCOUNTS, GROUPS, CONFIGS, SESSIONS, ACTIVE_SESSION_ID,
-  SCENARIOS, CODEX, CODEX_ACCOUNTS, CODEX_MEMORIES, history, CODEX_HISTORY, CODEX_LOG_RUNS, MEMORY, PAD_TITLES, INSIGHTS, CODEX_INSIGHTS, CANVAS, canvasHtml, statusFor,
+  SCENARIOS, CODEX, CODEX_ACCOUNTS, CODEX_MEMORIES, history, CODEX_HISTORY, rolloutFile, codexRollout, CODEX_LOG_RUNS, MEMORY, PAD_TITLES, INSIGHTS, CODEX_INSIGHTS, CANVAS, canvasHtml, statusFor,
 }

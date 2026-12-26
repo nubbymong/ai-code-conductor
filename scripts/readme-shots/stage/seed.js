@@ -454,31 +454,14 @@ function realmSessionsDir(accountKey) {
   if (!a) throw new Error('[seed] no Codex account ' + accountKey)
   return `${RES}/codex-realms/${a.realmId}/sessions`
 }
-function rolloutDir(base, start) {
-  const d = new Date(start)
-  return `${base}/${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${String(d.getUTCDate()).padStart(2, '0')}`
-}
 function seedCodex() {
   rmrf(CODEX_SESSIONS)
   for (const a of C.CODEX_ACCOUNTS) rmrf(realmSessionsDir(a.key))
   for (const r of C.CODEX_HISTORY) {
-    const start = NOW - r.daysAgo * C.DAY
-    const dir = rolloutDir(r.account ? realmSessionsDir(r.account) : CODEX_SESSIONS, start)
-    const id = uuid()
-    const lines = [JSON.stringify({ timestamp: new Date(start).toISOString(), type: 'session_meta', payload: { id, timestamp: new Date(start).toISOString(), cwd: r.cwd, originator: 'codex_cli_rs', cli_version: '0.155.1', model: r.model } })]
-    let ts = start
-    let total = { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 0 }
-    for (let i = 0; i < r.turns; i++) {
-      ts += rint(15, 120) * 1000
-      const last = { input_tokens: rint(9000, 42000), cached_input_tokens: rint(6000, 30000), output_tokens: rint(300, 2600), reasoning_output_tokens: rint(100, 900) }
-      last.total_tokens = last.input_tokens + last.output_tokens
-      for (const k of Object.keys(total)) total[k] += last[k]
-      lines.push(JSON.stringify({ timestamp: new Date(ts).toISOString(), type: 'turn_context', payload: { cwd: r.cwd, model: r.model, approval_policy: 'on-request' } }))
-      lines.push(JSON.stringify({ timestamp: new Date(ts + 900).toISOString(), type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { ...total }, last_token_usage: last, model_context_window: 400000 } } }))
-    }
-    const file = `${dir}/rollout-${new Date(start).toISOString().replace(/[:.]/g, '-')}-${id}.jsonl`
-    writeText(file, lines.join('\n') + '\n')
-    touch(file, ts)
+    const rollout = C.codexRollout(r, { now: NOW, id: uuid(), rint })
+    const file = `${r.account ? realmSessionsDir(r.account) : CODEX_SESSIONS}/${rollout.file}`
+    writeText(file, rollout.lines.join('\n') + '\n')
+    touch(file, rollout.endedAt)
   }
   log(`codex rollouts written: ${C.CODEX_HISTORY.length}`)
   seedCodexLogs()
@@ -513,7 +496,7 @@ function seedCodexLogs() {
         lines.push(JSON.stringify({ timestamp: new Date(ts).toISOString(), type: 'response_item', payload: { type: 'function_call', name: t.tool, arguments: JSON.stringify(t.input), call_id: 'call_' + hex(24) } }))
       }
     }
-    const file = `${rolloutDir(realmSessionsDir('website'), startMs)}/rollout-${new Date(startMs).toISOString().replace(/[:.]/g, '-')}-${id}.jsonl`
+    const file = `${realmSessionsDir('website')}/${C.rolloutFile(startMs, id)}`
     writeText(file, lines.join('\n') + '\n')
     touch(file, ts)
     seedDoc.runs.push({ sessionId: hex(24), configId: c.id, configLabel: c.label, projectCwd: c.workingDirectory, accountEmail: a.label, profileId: a.accountId, provider: 'codex', startedAt: startMs, endedAt: ts + 4000, path: file.replace(/\//g, '\\'), sourceFormat: 'codex-rollout', sourceVersion: '0.155.1', rows })
