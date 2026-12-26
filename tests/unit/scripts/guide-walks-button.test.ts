@@ -30,7 +30,8 @@ const DIALOG = '[role="dialog"][aria-modal="true"], [role="alertdialog"]'
 const TAB = (p: string) => `.tab[data-page="${p}"][data-open="true"]`
 
 /** A page where `visible` holds the selectors on the screen; `says` answers what is asked in the page. */
-function fakePage({ visible = [] as string[], says = (_name: string, _arg: unknown): unknown => false, dialogStaysUntil = '' } = {}) {
+function fakePage({ visible = [] as string[], says = (_name: string, _arg: unknown): unknown => false, dialogStaysUntil = '', covered = false } = {}) {
+  let under = covered
   const on = new Set([HELP, '[data-testid="guide-view"]', ...visible])
   if (dialogStaysUntil) on.add(DIALOG)
   const done: string[] = []
@@ -40,7 +41,12 @@ function fakePage({ visible = [] as string[], says = (_name: string, _arg: unkno
     last: () => at(css),
     count: async () => (on.has(css) || (dialogStaysUntil && css.startsWith(`${DIALOG} `) && on.has(DIALOG)) ? 1 : 0),
     waitFor: async () => { if (!on.has(css)) throw new Error('it did not come') },
-    click: async () => { done.push(css); if (css.includes(dialogStaysUntil || '\0')) on.delete(DIALOG) },
+    click: async (how?: { force?: boolean }) => {
+      // Under a backdrop a person's click reaches the backdrop, which goes.
+      if (under && !how?.force) throw new Error('something else takes the pointer')
+      if (under) { under = false; done.push(`backdrop at ${css}`); return }
+      done.push(css); if (css.includes(dialogStaysUntil || '\0')) on.delete(DIALOG)
+    },
     locator: (inner: string) => at(`${css} ${inner}`),
     getByRole: (_role: string, how: { name: string }) => at(`${css} button ${how.name}`),
   })
@@ -114,6 +120,19 @@ describe('the press', () => {
     ['a part of a session', { session: { tour: 'thing' } }, ['[data-testid="guide-found"]'], (name, arg) => (name === 'ringAt' && arg === '[data-tour="thing"]' ? 'on' : 'none')],
   ])('passes where %s is there', async (_what, opens, visible, says) => {
     expect(await fault(fakePage({ visible, says }).page, opens)).toBeNull()
+  })
+
+  it('a backdrop the walk left over the app is pressed away, as a person would', async () => {
+    const { page, done } = fakePage({ visible: [TAB('memory')], covered: true })
+    expect(await fault(page, { page: 'memory' })).toBeNull()
+    expect(done).toEqual(['key Escape', `backdrop at ${HELP}`, HELP, '[data-testid="guide-name-canvas"]', '[data-testid="guide-open-real"]'])
+  })
+
+  it('says which press could not be made', async () => {
+    const { page } = fakePage()
+    const inner = page.locator
+    page.locator = (css: string) => (css.includes('guide-open-real') ? { ...inner(css), click: async () => { throw new Error('Timeout 1ms exceeded.\ncall log') } } : inner(css))
+    expect(await fault(page, { page: 'memory' })).toBe('its button "Open it": the button under the entry could not be pressed: Timeout 1ms exceeded.')
   })
 
   it('closes a dialog the walk left open first: Escape, then the dialog’s own close', async () => {

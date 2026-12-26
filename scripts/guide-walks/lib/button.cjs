@@ -11,6 +11,8 @@ const path = require('path')
 const { REPO, guideNames } = require('./recorded.cjs')
 
 const WAIT_MS = 15000
+/** How long the help button is given before what lies over it is pressed away. */
+const COVERED_MS = 3000
 const DIALOG = '[role="dialog"][aria-modal="true"], [role="alertdialog"]'
 const SERVICES = '[data-testid="status-bar-services"][aria-expanded="true"], [data-testid="status-services"][aria-expanded="true"]'
 const SETTINGS_FILE = 'src/renderer/components/SettingsPage.tsx'
@@ -115,10 +117,28 @@ async function closeOpen(page) {
   }
 }
 
+/** One press, or an Error that says which could not be made. */
+async function press(locator, what, timeout) {
+  try {
+    await locator.click({ timeout })
+  } catch (e) {
+    throw new Error(`${what} could not be pressed: ${String(e.message).split('\n')[0]}`)
+  }
+}
+
 async function openGuide(page, timeout) {
   const help = page.locator('[data-tour="help-button"]').filter({ visible: true })
-  if (!(await help.count())) await page.locator('[title="Show sidebar"]').click({ timeout })
-  await help.first().click({ timeout })
+  if (!(await help.count())) await press(page.locator('[title="Show sidebar"]'), 'Show sidebar', timeout)
+  try {
+    await help.first().click({ timeout: Math.min(COVERED_MS, timeout) })
+  } catch {
+    // A drawer or a menu the walk left open lies over the app. A person's press
+    // lands on it and closes it; the next one reaches the button.
+    await page.keyboard.press('Escape')
+    await help.first().click({ force: true, timeout: Math.min(COVERED_MS, timeout) }).catch(() => {})
+    await sleep(300)
+    await press(help.first(), 'the help button', timeout)
+  }
   await seen(page, '[data-testid="guide-view"]', 'the Feature Guide', timeout)
 }
 
@@ -128,8 +148,8 @@ async function buttonFault(page, { entry, walk }, how = {}) {
   try {
     await closeOpen(page)
     await openGuide(page, timeout)
-    await page.locator(`[data-testid="guide-name-${entry}"]`).click({ timeout })
-    await page.locator('[data-testid="guide-open-real"]').click({ timeout })
+    await press(page.locator(`[data-testid="guide-name-${entry}"]`), 'the entry in the list', timeout)
+    await press(page.locator('[data-testid="guide-open-real"]'), 'the button under the entry', timeout)
     await shows(page, walk.button.opens, how)
     return null
   } catch (e) {
