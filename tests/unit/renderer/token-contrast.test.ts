@@ -267,47 +267,6 @@ describe('contrast — #458: muted text and the status-pill recipe', () => {
   })
 })
 
-/* ---- the onboarding showcase eyebrow (VM audit 2026-09-25) --------------- */
-
-describe('contrast: the showcase eyebrow on the onboarding pages', () => {
-  // The page counter above the heading, on Hello Codex and on the release
-  // notes' feature showcase: 11px copy, so 4.5:1. Its colour was --ob, which measured
-  // 4.32:1 on the light theme's --surface-base. The colour is READ from
-  // onboarding.css, so the rule is what moves the test.
-  const OB_CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/onboarding/onboarding.css'), 'utf8')
-  // The one rule for it, read declaration by declaration (see declarations() below).
-  const rule = ruleOf(OB_CSS, '.ob-root .sc-eyebrow')
-  const colourToken = varOf(rule, 'color')
-
-  /** `--ob-soft: rgba(r,g,b,a)` in the Nth theme block: the onboarding
-   *  page's background glow (.glow), which the eyebrow can sit over. */
-  function obSoft(occurrence: number): { hex: string; alpha: number } {
-    const all = [...CSS.matchAll(/--ob-soft\s*:\s*rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/g)]
-    if (all.length !== 2) throw new Error(`--ob-soft defined ${all.length} times in styles.css; expected exactly dark + light`)
-    const m = all[occurrence]
-    const hex = '#' + [m[1], m[2], m[3]].map((c) => Number(c).toString(16).padStart(2, '0')).join('')
-    return { hex, alpha: Number(m[4]) }
-  }
-
-  it('reads the eyebrow colour out of onboarding.css, and it is a token', () => {
-    expect(rule, '.sc-eyebrow rule exists').not.toBe('')
-    expect(colourToken, '.sc-eyebrow colour is a var(--token)').toBeTruthy()
-  })
-
-  it('clears 4.5:1 on --surface-base, and over the page glow at its strongest, both themes', () => {
-    for (const [name, mode] of [['dark', 0], ['light', 1]] as const) {
-      const fg = token(colourToken!, mode)
-      const base = token('surface-base', mode)
-      const flat = contrast(fg, base)
-      expect(flat, `${name}: --${colourToken} (${fg}) on --surface-base (${base}) = ${flat.toFixed(2)}:1`).toBeGreaterThanOrEqual(MIN)
-      const glow = obSoft(mode)
-      const tinted = wash(glow.hex, glow.alpha, base)
-      const r = contrast(fg, tinted)
-      expect(r, `${name}: --${colourToken} (${fg}) over the glow (${tinted}) = ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(MIN)
-    }
-  })
-})
-
 /* ---- the VM visual capture at 38cbc9d7 (WP2 final fixes) ----------------- */
 
 const OB_CSS_TEXT = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/onboarding/onboarding.css'), 'utf8')
@@ -671,16 +630,14 @@ describe('contrast: every onboarding badge and badge-like pill, both themes', ()
   // is only measured where it is listed in MEASURE below.
   // P4.11 (row 54): the Codex Beta labels came off, and with them .as-beta
   // and .rn-badge.rn-beta.
-  const FAMILIES = new Set(['badge', 'ma-badge', 'rn-badge', 'hc-badge', 'ob-new', 'pill', 'opt-tag'])
+  const FAMILIES = new Set(['badge', 'ma-badge', 'rn-badge', 'ob-new', 'pill', 'opt-tag'])
   type Surface = [string, (mode: 0 | 1) => string]
   const raised: Surface = ['--surface-raised', (m) => token('surface-raised', m)]
   const base: Surface = ['--surface-base (the page)', (m) => token('surface-base', m)]
-  const panel: Surface = ['--surface-panel', (m) => token('surface-panel', m)]
   const stage: Surface = ['--surface-stage', (m) => token('surface-stage', m)]
   // The check rows and account rows are --surface-raised; an account row
-  // switched off is transparent over the page; the Hello Codex vignette is
-  // --surface-panel; the release-notes tiles are --surface-stage (their
-  // badges carry their own fill); "New in this release" is on the page; the
+  // switched off is transparent over the page; the release-notes tiles are
+  // --surface-stage (their badges carry their own fill); "New in this release" is on the page; the
   // approval card and the option rows are --surface-raised.
   const MEASURE: Record<string, Surface[]> = {
     '.ob-root .ob-new': [base],
@@ -694,9 +651,6 @@ describe('contrast: every onboarding badge and badge-like pill, both themes', ()
     '.ob-root .opt-tag': [raised],
     '.ob-root .rn-badge.rn-now': [stage],
     '.ob-root .rn-badge.rn-b22': [stage],
-    '.ob-root .hc-badge': [panel],
-    '.ob-root .hc-badge.def': [panel],
-    '.ob-root .hc-badge.rev': [panel],
   }
   /** Rules that set a colour or background here but are not drawn as a badge
    *  (none today): selector -> why. */
@@ -719,8 +673,8 @@ describe('contrast: every onboarding badge and badge-like pill, both themes', ()
   }
 
   it('every rule naming a badge or pill class that paints is measured or exempt, and every measured selector exists', () => {
-    // 16 since O5 (2.1.1-beta.3) dropped .hc-badge.warn with the Hello Codex row it drew.
-    expect(named.length).toBeGreaterThanOrEqual(16)
+    // 16 until 2.1.3-beta.45 took the .hc-badge rules out with the Codex drawings.
+    expect(named.length).toBeGreaterThanOrEqual(13)
     const unmeasured = named.filter((r) => paints(r.decls) && !(r.selector in MEASURE) && !(r.selector in EXEMPT))
       .map((r) => `${r.at ? `${r.at} ` : ''}${r.selector} { ${r.decls.trim()} }`)
     expect(unmeasured, `rules that paint a badge or pill but are not measured:\n${unmeasured.join('\n')}`).toEqual([])
@@ -842,7 +796,6 @@ describe('contrast: text on an onboarding gradient, at every stop and between th
     '.ob-root .sl-spot': 'an empty spotlight in the status line scene; what sits over it is the switches (no text) and the strip, which has its own --surface-raised fill',
     '.ob-root .mini.s': 'the split-theme swatch on the theme choice: a picture of the two themes, no text',
     '.ob-root .mini.s .rail': 'the rail of the split-theme swatch, no text',
-    '.ob-root .sv-keel': 'a 2px rule beside the mode name, no text',
   }
 
   it('every rule with a gradient background is measured or exempt, and each listed one is exactly one rule', () => {
@@ -918,19 +871,11 @@ describe('contrast: text on an onboarding gradient, at every stop and between th
 
 describe('contrast: text drawn in --ob-bright on the onboarding pages, both themes', () => {
   // --ob-bright is the light end of the button gradient and a text colour too:
-  // the section heads on What's New and the command bar step (11px capitals)
-  // and the prompt marks in the Hello Codex pictures (12px mono; 4.54:1 on the
-  // light panel, the tightest). EVERY rule whose text colour uses --ob-bright
-  // is listed here with what is behind it, read from the container's rule; a
-  // new one fails until it is listed.
-  const containerFill = (selector: string) => (m: 0 | 1) =>
-    backgroundColours(background(ruleOf(OB_CSS_TEXT, selector)), token('surface-base', m), m)
+  // the section heads on What's New and the command bar step (11px capitals).
+  // EVERY rule whose text colour uses --ob-bright is listed here with what is
+  // behind it; a new one fails until it is listed.
   const BEHIND: Record<string, (m: 0 | 1) => string[]> = {
     '.ob-root .wn-sec-h': pageAndGlow,
-    // .hc-term sits in the vignette (.hc-vig) and has no fill of its own.
-    '.ob-root .hc-term .p': containerFill('.ob-root .hc-vig'),
-    // The prompt under the resume picker, inside the picker's box (.hc-tui).
-    '.ob-root .hc-prompt': containerFill('.ob-root .hc-tui'),
   }
   // Read inside each test (see gRules above).
   const brightRules = () => cssRules(OB_CSS_TEXT)

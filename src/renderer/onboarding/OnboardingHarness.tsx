@@ -149,7 +149,7 @@ const PAGES: BuiltStep[] = [
     // Upgraders only: lastSeenVersion is stamped by every What's-New/finish
     // dismissal since 1.2.x, so it exists exactly when there is a "before" to
     // compare against. Fresh installs have nothing "new" and start at welcome
-    // (they meet the showcase at whatsNewV2Fresh below — the two gates are
+    // (they meet the list at whatsNewV2Fresh below — the two gates are
     // isUpgrader() and its negation, so exactly one can ever apply).
     when: isUpgrader,
     render: (nav, _ctx, _done, run) => (
@@ -180,18 +180,16 @@ const PAGES: BuiltStep[] = [
   {
     id: 'whatsNewV2Fresh',
     phase: 0,
-    // First-runners (#463): the same showcase, right after Welcome — the
-    // flagships ARE the app's introduction, so a fresh install meets them
-    // here instead of never. The component swaps its heading off the
-    // "what's new" diff framing; with `fresh`, summarySections and
-    // summaryShowcases show every line and page that is not upgrade-only.
+    // First-runners (#463): the same list, right after Welcome. The
+    // component swaps its heading off the "what's new" diff framing; with
+    // `fresh`, summarySections shows every line that is not upgrade-only.
     when: () => !isUpgrader(),
     render: (nav, _ctx, _done, run) => (
       <WhatsNewV2Step
         onNext={nav.onNext}
         fresh
         ctaLabel={run.isLast ? 'Continue' : 'Set it up →'}
-        hint={run.isLast ? "That's the tour." : 'The next pages set these up, one at a time.'}
+        hint={run.isLast ? '' : 'The next pages set these up, one at a time.'}
       />
     ),
   },
@@ -201,9 +199,9 @@ const PAGES: BuiltStep[] = [
     // "Which assistants will you use?" (WP2): fresh installs only (owner
     // call). An upgrader keeps the providers they have, and changes them in
     // Settings, Accounts; steps.ts marks it freshInstallOnly for the notes run.
-    // After Welcome and its showcase, as the first setup page: the showcase
-    // has no Back, so this is where Back from the pages the choice decides
-    // can always return to, to choose again.
+    // After Welcome and the list, as the first setup page: the list has no
+    // Back, so this is where Back from the pages the choice decides can always
+    // return to, to choose again.
     when: () => !isUpgrader(),
     render: (nav) => <AssistantsStep onNext={nav.onNext} onBack={nav.onBack} />,
   },

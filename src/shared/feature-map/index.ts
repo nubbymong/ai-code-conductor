@@ -272,12 +272,11 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/onboarding/InstallRecipeList.tsx': 1,
     'src/renderer/onboarding/MachinesMoveStep.tsx': 4,
     'src/renderer/onboarding/OnboardingHarness.tsx': 2,
-    'src/renderer/onboarding/ShowcaseVignette.tsx': 1,
     'src/renderer/onboarding/StatusesStep.tsx': 3,
     'src/renderer/onboarding/StatusLineStep.tsx': 5,
     'src/renderer/onboarding/TransparencyStep.tsx': 6,
     'src/renderer/onboarding/VersionConsentCard.tsx': 1,
     'src/renderer/onboarding/WelcomeStep.tsx': 2,
-    'src/renderer/onboarding/WhatsNewV2Step.tsx': 7,
+    'src/renderer/onboarding/WhatsNewV2Step.tsx': 1,
   },
 }

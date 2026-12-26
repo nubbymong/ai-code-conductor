@@ -336,8 +336,7 @@ describe('the cards, the README and the strays', () => {
     expect(g).not.toContain('**Carry this conversation**')
   })
 
-  it('the Ask Conductor card is not called a pill, in the showcase or in the bottom bar\'s comment', () => {
-    expect(read('src/renderer/onboarding/showcase-pages.ts')).toContain("em: 'Ask Conductor', post: ' card at the foot of the sidebar.'")
+  it('the Ask Conductor card is not called a pill in the bottom bar\'s comment', () => {
     expect(read('src/renderer/components/BottomBar.tsx')).not.toContain('docked pill')
   })
 })

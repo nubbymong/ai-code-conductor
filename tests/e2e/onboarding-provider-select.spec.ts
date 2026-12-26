@@ -121,8 +121,7 @@ async function whereAmI(root: Locator): Promise<string> {
 }
 
 /**
- * Walk the onboarding as a user who takes the defaults: skip the showcase,
- * choose `choice` on the assistants page, skip Set up Codex, go past every
+ * Walk the onboarding as a user who takes the defaults: choose `choice` on the assistants page, skip Set up Codex, go past every
  * other page with its main button ("Continue anyway" where the Claude version
  * was not read), and leave from the last page with "Skip to the app". Returns
  * the pages passed, in order.
@@ -146,7 +145,6 @@ async function walk(page: Page, choice: Choice, seen: { codexSetupState?: string
       await go(`assistants:${choice}`, page.getByTestId('assistants-continue'))
       continue
     }
-    if (await visible(page.locator('[data-ux-id="whatsnew-skip"]'))) { await go('showcase:skip', page.locator('[data-ux-id="whatsnew-skip"]')); continue }
     if (await visible(page.getByTestId('codex-setup'))) {
       // Settled once it says where Codex stands (the CLI check is async).
       // No 'adopt' state since O5 (2.1.1-beta.3): this computer's own Codex sign-in is never offered.

@@ -1,11 +1,9 @@
-import { useEffect, useId, useRef, useState } from 'react'
+import { useId, useState } from 'react'
 import { releaseLine } from '../utils/versionLabel'
 import { compareVersions, finalRelease } from '../../shared/version-order'
 import { useSettingsStore } from '../stores/settingsStore'
 import { changelog, type ChangelogEntry } from '../changelog'
 import { entriesSince, newSince, releaseWarnings } from './upgrade-flow'
-import { showcasesFor, ShowcasePage } from './showcase-pages'
-import { ShowcaseVignette } from './ShowcaseVignette'
 import { RenamePageView } from './RenamePage'
 import { usesClaude, usesCodex, claudeWasMissingAtSetup } from './provider-choice'
 import { runningVersion } from './whats-new-gate'
@@ -19,7 +17,7 @@ export interface WhatsNewItem {
   /** The first build that shipped what this line tells, prerelease included
    *  (`2.1.1-beta.2`, not `2.1.1`). The page shows a line only when it is
    *  newer than where the user comes from (the anchor: whatsNewAnchorFor).
-   *  The frozen table in whatsnew-showcase.test.tsx pins every tag, so a new
+   *  The frozen table in whats-new-lines.test.tsx pins every tag, so a new
    *  line cannot silently inherit a neighbour's. */
   since: string
   /** #463: a line that only makes sense against a BEFORE (“the app was
@@ -34,9 +32,6 @@ export interface WhatsNewItem {
    *  every 2.1.1 prerelease anchors at 2.1.0, and a tester who answered on
    *  beta.2 is not asked again on beta.3 (decideCodexReconfirm). */
   untilCodexAnswered?: boolean
-  /** Id of a showcase page (showcase-pages.ts). Grows a "See it →" chip that
-   *  jumps to that page; an id with no matching page renders no chip. */
-  seeIt?: string
   /** P3.4 (row 14): the line is about something that needs Claude Code in
    *  this release, so it is hidden while Claude Code is off (as upgradeOnly
    *  hides a line from a fresh install). The phase that brings the feature
@@ -92,7 +87,7 @@ export const RENAME_SHIPPED_IN = '2.1.0-beta.6'
 // nothing they have already been told. Sets are listed oldest first here, and
 // an upgrader reads each section newest first (summarySections). A new release
 // adds its own lines, tagged with its own version; the drift guard in
-// whatsnew-showcase.test.tsx fails while the newest changelog release with
+// whats-new-lines.test.tsx fails while the newest changelog release with
 // something new has none (a release of fixes alone needs none), unless the test
 // names it with why.
 const SECTIONS_20: WhatsNewSection[] = [
@@ -125,18 +120,18 @@ const SECTIONS_20: WhatsNewSection[] = [
 ]
 
 // Tags: the first tag whose summary carried the line (git show v<tag>:...),
-// as O2's table does for the showcase pages.
+// the rule of O2's table.
 const SECTIONS_21: WhatsNewSection[] = [
   {
     heading: 'Sessions',
     items: [
       { since: '2.1.0-rc.12', title: 'SSH Persistent.', desc: 'A connection kind of its own — the remote session survives a dropped VPN.', needsClaude: true },
       { since: '2.1.0-beta.16', title: 'Partner terminal.', desc: 'A plain shell beside your session, labelled so you always know which is which.' },
-      { since: '2.1.0-rc.1', title: 'One row.', desc: 'The tools and your command buttons sit in a single row under the terminal.', seeIt: 'oneRow' },
-      { since: '2.1.0-rc.3', title: 'Two-mode panel.', desc: 'Saved configs and Running sessions each get a tab, with Quick Start pins — and the panel resizes.', seeIt: 'panel' },
-      { since: '2.1.0-rc.12', title: 'Multi Spawn.', desc: 'Mark a config to run several copies at once; everything else is safe from a stray double launch.', seeIt: 'multiSpawn' },
-      { since: '2.1.0-rc.12', title: 'Left running.', desc: 'A persistent SSH session you left running waits at the foot of Running, one click from where you were.', seeIt: 'remoteResume', needsClaude: true },
-      { since: '2.1.0-rc.12', title: 'Marks you can read.', desc: 'SSH, SSH Persistent and container sessions each wear their own mark, everywhere they appear.', seeIt: 'sidebarMarks' },
+      { since: '2.1.0-rc.1', title: 'One row.', desc: 'The tools and your command buttons sit in a single row under the terminal.' },
+      { since: '2.1.0-rc.3', title: 'Two-mode panel.', desc: 'Saved configs and Running sessions each get a tab, with Quick Start pins — and the panel resizes.' },
+      { since: '2.1.0-rc.12', title: 'Multi Spawn.', desc: 'Mark a config to run several copies at once; everything else is safe from a stray double launch.' },
+      { since: '2.1.0-rc.12', title: 'Left running.', desc: 'A persistent SSH session you left running waits at the foot of Running, one click from where you were.', needsClaude: true },
+      { since: '2.1.0-rc.12', title: 'Marks you can read.', desc: 'SSH, SSH Persistent and container sessions each wear their own mark, everywhere they appear.' },
     ],
   },
   {
@@ -145,9 +140,9 @@ const SECTIONS_21: WhatsNewSection[] = [
     headingWithCodex: 'Working with Claude and Codex',
     items: [
       // WP2 PR 4, P4.1 (row 51): the canvas works in Codex sessions too.
-      { since: '2.1.0-beta.16', title: 'Agent Canvas.', desc: "Your agent draws a mockup in the app. Mark up what's wrong; it picks the notes up.", seeIt: 'canvas' },
-      { since: '2.1.0-rc.1', title: 'Session Watchdog.', desc: 'Waits out a rate limit and types the retry itself. Off by default.', seeIt: 'watchdog' },
-      { since: '2.1.0-beta.16', title: 'Ask Conductor.', desc: 'A session that has read the docs — and can install a helper skill for the rest.', seeIt: 'askConductor' },
+      { since: '2.1.0-beta.16', title: 'Agent Canvas.', desc: "Your agent draws a mockup in the app. Mark up what's wrong; it picks the notes up." },
+      { since: '2.1.0-rc.1', title: 'Session Watchdog.', desc: 'Waits out a rate limit and types the retry itself. Off by default.' },
+      { since: '2.1.0-beta.16', title: 'Ask Conductor.', desc: 'A session that has read the docs — and can install a helper skill for the rest.' },
     ],
   },
   {
@@ -159,7 +154,7 @@ const SECTIONS_21: WhatsNewSection[] = [
       { since: '2.1.1-beta.2', title: 'Codex accounts.', desc: 'Codex runs beside Claude Code or alone, each account with its own sign-in.', freshOnly: true },
       // P3.6 (row 22): a Codex account switches mid-session too, keeping the
       // conversation; the claude.ai sign-in the line also named stays Claude's.
-      { since: '2.1.0-beta.16', title: 'Switch mid-session.', desc: 'Change a running session\'s account without losing the conversation.', seeIt: 'accounts' },
+      { since: '2.1.0-beta.16', title: 'Switch mid-session.', desc: 'Change a running session\'s account without losing the conversation.' },
       // Split out of the Switch mid-session line, which named it from beta.16.
       { since: '2.1.0-beta.16', title: 'claude.ai in the app.', desc: 'Sign in to claude.ai in-app, for each account.', needsClaude: true },
       { since: '2.1.0-beta.16', title: 'Insights.', desc: 'Usage reports across every account at once, not one at a time.' },
@@ -178,7 +173,7 @@ const SECTIONS_21: WhatsNewSection[] = [
 
 // The 2.1.1 story (O3 A1-A13, as its verdict corrected them), told against
 // 2.1.0: Codex was already there as a Beta, so no line announces Codex as
-// such, only what changed. Upgrade only, like its showcase pages: a fresh
+// such, only what changed. Upgrade only: a fresh
 // install keeps the 2.1 story and meets Codex on its own setup pages. Nothing
 // here offers the computer's own Codex sign-in, which is removed (owner rule,
 // 2026-10-11). "Accounts & usage" shares the 2.1 heading on purpose: a 2.0
@@ -187,17 +182,17 @@ const SECTIONS_211: WhatsNewSection[] = [
   {
     heading: 'Codex, a full assistant',
     items: [
-      { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Codex, no longer Beta.', desc: 'One Providers card turns each assistant on or off and installs Codex for you; Codex can run alone.', seeIt: 'codexAssistant' },
-      { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Codex accounts.', desc: 'Several Codex accounts, each signed in inside its own folder, with a default and a reviewer.', seeIt: 'codexAccounts' },
-      { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Sessions that carry on.', desc: 'A Codex session reopens in its conversation, restarts into an earlier one, and switches account.', seeIt: 'codexSessions' },
-      { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Claude reviews Codex too.', desc: 'A Codex session can now ask Claude for a review; each direction uses its own reviewer account.', seeIt: 'codeReview', needsClaude: true },
+      { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Codex, no longer Beta.', desc: 'One Providers card turns each assistant on or off and installs Codex for you; Codex can run alone.' },
+      { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Codex accounts.', desc: 'Several Codex accounts, each signed in inside its own folder, with a default and a reviewer.' },
+      { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Sessions that carry on.', desc: 'A Codex session reopens in its conversation, restarts into an earlier one, and switches account.' },
+      { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Claude reviews Codex too.', desc: 'A Codex session can now ask Claude for a review; each direction uses its own reviewer account.', needsClaude: true },
       { since: '2.1.1-beta.2', upgradeOnly: true, title: 'The tools you know.', desc: 'The Agent Canvas, Vision, the Session Watchdog, Plan mode, Compact and Transcripts work for Codex too.' },
     ],
   },
   {
     heading: 'Accounts & usage',
     items: [
-      { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Usage for Codex.', desc: 'The Accounts page and the usage strip cover Codex accounts, each shown on its own, never merged.', seeIt: 'usageBoth' },
+      { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Usage for Codex.', desc: 'The Accounts page and the usage strip cover Codex accounts, each shown on its own, never merged.' },
       { since: '2.1.1-beta.2', upgradeOnly: true, title: 'Tokenomics by account.', desc: 'Filter spend by provider and by account.' },
       { since: '2.1.1-beta.2', upgradeOnly: true, title: 'chatgpt.com in the app.', desc: 'Each Codex account can sign in to chatgpt.com, kept apart from every other account.' },
     ],
@@ -405,15 +400,6 @@ export function summarySections(v: SummaryView, sets: readonly WhatsNewSection[]
   return merged
 }
 
-/** The showcase pages the page shows, for this anchor, cohort and providers.
- *  P3.6: a page that shows with Claude Code off leaves out its points that
- *  need it. */
-export function summaryShowcases(v: Omit<SummaryView, 'withCodex'>): ShowcasePage[] {
-  return showcasesFor(v.fresh ? undefined : v.anchor, { fresh: v.fresh })
-    .filter((p) => v.withClaude || !p.needsClaude)
-    .map((p) => (v.withClaude ? p : { ...p, points: p.points.filter((pt) => !pt.needsClaude) }))
-}
-
 /**
  * An update with nothing curated since the anchor (O1/O2: a fixes-only
  * build) gets ONE line, made from the changelog entries since the anchor, and
@@ -492,11 +478,10 @@ export function summaryWarnings(
   return groups
 }
 
-/** What the summary page shows: its sections, the showcase pages behind it,
- *  and whether this is the fixes-only page. */
+/** What the summary page shows: its sections, and whether this is the
+ *  fixes-only page. */
 export interface SummaryContent {
   sections: WhatsNewSection[]
-  showcases: ShowcasePage[]
   fixesOnly: boolean
 }
 
@@ -508,8 +493,8 @@ export interface SummaryContent {
  * neither has an upgrader whose only new line is the Codex question they have
  * already answered. Judged on the unfiltered lines instead, the page would
  * show no lines at all under a "things worth knowing" sub-line. A fixes-only
- * page has ONE line (fixesAndPolish over `entries` since the anchor) and no
- * showcase pages. `sets` is for tests; the page uses the real curated sets.
+ * page has ONE line (fixesAndPolish over `entries` since the anchor). `sets`
+ * is for tests; the page uses the real curated sets.
  */
 export function summaryContent(
   view: SummaryView,
@@ -526,8 +511,7 @@ export function summaryContent(
   const curated = summarySections(view, upToHere)
   const fixesOnly = !view.fresh && curated.length === 0
   const sections = fixesOnly ? [fixesAndPolish(fixesEntries(entries, view.anchor, currentVersion), currentVersion)] : curated
-  const showcases = fixesOnly ? [] : summaryShowcases(view)
-  return { sections, showcases, fixesOnly }
+  return { sections, fixesOnly }
 }
 
 /** The summary heading: where the user comes from, when that reads as a real
@@ -541,13 +525,9 @@ export function whatsNewHeading(anchor: string | undefined, currentVersion: stri
 }
 
 /** The line under the heading: singular for one line (O2: "1 things"). */
-export function whatsNewSubLine(count: number, pages: number, fixesOnly: boolean): string {
+export function whatsNewSubLine(count: number, fixesOnly: boolean): string {
   if (fixesOnly) return 'This update is fixes and polish.'
-  const lines = `${count} ${count === 1 ? 'thing' : 'things'} worth knowing`
-  if (pages === 0) return `${lines}.`
-  return pages === 1
-    ? `${lines}, and 1 of them has a page of its own, just behind this one.`
-    : `${lines}, and ${pages} of them have a page of their own, just behind this one.`
+  return `${count} ${count === 1 ? 'thing' : 'things'} worth knowing.`
 }
 
 export function showRenamePageFor(anchor: string | undefined, currentVersion: string): boolean {
@@ -558,44 +538,6 @@ export function showRenamePageFor(anchor: string | undefined, currentVersion: st
   // already drops to the last final release (whatsNewAnchorFor), which keeps
   // them on the whole story of the release they test, never on the rename.
   return compareVersions(anchor, RENAME_SHIPPED_IN) < 0
-}
-
-function ShowcasePageView({ page, index, ofShowcases, claudeOn }: { page: ShowcasePage; index: number; ofShowcases: number; claudeOn: boolean }) {
-  return (
-    <div className="p2">
-      <div className="p2-inner sc-page" style={{ width: 'min(1000px, 95vw)' }} data-ux-id={`showcase-page-${page.id}`}>
-        <div className="sc-copy">
-          {/* Counts SHOWCASES (1 of 3), not run pages — the footer's "Page 2 of
-              4" includes the summary. Named apart so the two denominators are
-              never confused for each other. */}
-          <div className="sc-eyebrow" data-ux-id="showcase-eyebrow">Feature showcase · {index} of {ofShowcases}</div>
-          {page.mark ? (
-            <div className="sc-hgroup">
-              <img src={page.mark} alt="" aria-hidden className="sc-mark" draggable={false} />
-              <h2 className="sc-h" data-ux-id="showcase-heading">{page.heading}</h2>
-            </div>
-          ) : (
-            <h2 className="sc-h" data-ux-id="showcase-heading">{page.heading}</h2>
-          )}
-          <p className="sc-tagline" data-ux-id="showcase-tagline">{page.tagline}</p>
-          <div className="sc-points" data-ux-id="showcase-points">
-            {page.points.map((pt) => (
-              <div className="sc-pt" key={pt.lead}>
-                <span className="wn-dot sc-dot" />
-                <div><b>{pt.lead}</b> {pt.rest}</div>
-              </div>
-            ))}
-          </div>
-          <p className="sc-where" data-ux-id="showcase-where">
-            {page.where.pre}<b>{page.where.em}</b>{page.where.post}
-          </p>
-        </div>
-        <div className="sc-art" data-ux-id="showcase-art">
-          <ShowcaseVignette kind={page.art} claudeOn={claudeOn} />
-        </div>
-      </div>
-    </div>
-  )
 }
 
 export function WhatsNewV2Step({
@@ -612,12 +554,12 @@ export function WhatsNewV2Step({
   ctaLabel?: string
   hint?: string
   /** #463: first-run cohort — nothing is "new" to them, so the heading
-   *  introduces the app instead of diffing it, and every line and page that
-   *  is not upgrade-only shows. */
+   *  introduces the app instead of diffing it, and every line that is not
+   *  upgrade-only shows. */
   fresh?: boolean
   /** Where this user comes from (whatsNewAnchorFor), fixed by the harness
    *  for the run from the boot snapshot. Never read from the live stamp: a
-   *  stamp landing mid-run would reshape the pages under the user. */
+   *  stamp landing mid-run would reshape the page under the user. */
   anchor?: string
   /** The version whose notes this user last saw (seenVersionFor), fixed by
    *  the harness for the run like the anchor. The warnings of every release
@@ -627,8 +569,8 @@ export function WhatsNewV2Step({
 }) {
   const current = runningVersion()
   // P3.4 (row 14): with Claude Code off (or setup found no Claude Code and
-  // the run goes on with Codex only, as the Welcome page reads it) a line or
-  // page about something that needs Claude Code is not shown.
+  // the run goes on with Codex only, as the Welcome page reads it) a line about
+  // something that needs Claude Code is not shown.
   const withClaude = useSettingsStore((s) => usesClaude(s.settings)) && !claudeWasMissingAtSetup()
   const withCodex = useSettingsStore((s) => usesCodex(s.settings))
   // Read as the run's last hint reads it (OnboardingHarness, notesRunEndHint):
@@ -637,11 +579,7 @@ export function WhatsNewV2Step({
   const view: SummaryView = { anchor, fresh, withClaude, withCodex, codexAnswered: answered }
   // The empty delta is judged AFTER the cohort and provider filters (O2;
   // summaryContent, where the tests pin it).
-  // The showcase (owner design 2026-08-24): the summary is page 0; each
-  // flagship feature new since the anchor gets a full page behind it. With
-  // no page for this user it collapses to exactly the old single-page step:
-  // no dots, no skip, the harness CTA; and a fixes-only update has none.
-  const { sections, showcases, fixesOnly } = summaryContent(view, changelog, current)
+  const { sections, fixesOnly } = summaryContent(view, changelog, current)
   const count = sections.reduce((n, s) => n + s.items.length, 0)
   // Warnings lead the summary: the running release's, and those of the
   // releases passed over on the way to it (summaryWarnings).
@@ -649,55 +587,22 @@ export function WhatsNewV2Step({
   const warningsLabelId = useId()
   // #525: pre-rename upgraders AND fresh installs (owner call, canvas R1)
   // open on the rename/roadmap page. The 2.0 line predates both the rename
-  // and the roadmap, so it never shows it.
-  const prelude = releaseLine(current) !== '2.0' && (fresh || showRenamePageFor(anchor, current)) ? 1 : 0
-  const summaryIx = prelude
-  const [pageIx, setPageIx] = useState(0)
-  const total = prelude + 1 + showcases.length
-  const isLast = pageIx === total - 1
-  // The run is not left before its warnings were on screen. The summary is
-  // not always the first page (the page ahead of it has a Skip of its own),
-  // and the dots can jump past it: leaving then lands on the summary once,
-  // and leaves from there. With no warnings, leaving is what it always was.
-  const summaryShown = useRef(false)
-  useEffect(() => {
-    if (pageIx === summaryIx) summaryShown.current = true
-  }, [pageIx, summaryIx])
-  // The button that sent the user to the summary keeps focus, and the block
-  // that appeared is not what a screen reader is at. So when leaving is turned
-  // back to the summary, focus goes to the warnings heading once it renders:
-  // it is named by the block, and the next Skip is then a deliberate one. A
-  // summary opened any other way moves no focus.
-  const warningsHeading = useRef<HTMLHeadingElement>(null)
-  const focusWarnings = useRef(false)
-  useEffect(() => {
-    if (pageIx !== summaryIx || !focusWarnings.current) return
-    focusWarnings.current = false
-    warningsHeading.current?.focus()
-  }, [pageIx, summaryIx])
-  const leave = () => {
-    if (warnings.length > 0 && !summaryShown.current) {
-      focusWarnings.current = pageIx !== summaryIx
-      setPageIx(summaryIx)
-    } else onNext()
-  }
-  const jumpTo = (id: string) => {
-    const ix = showcases.findIndex((p) => p.id === id)
-    if (ix >= 0) setPageIx(summaryIx + 1 + ix)
-  }
+  // and the roadmap, so it never shows it. That page has one way on, to the
+  // list, so the run is never left before the warnings were on screen.
+  const [onRenamePage, setOnRenamePage] = useState(() => releaseLine(current) !== '2.0' && (fresh || showRenamePageFor(anchor, current)))
   return (
     <>
-      {prelude === 1 && pageIx === 0 ? (
+      {onRenamePage ? (
         <RenamePageView fresh={fresh} />
-      ) : pageIx === summaryIx ? (
+      ) : (
         <div className="p2">
           <div className="p2-inner" style={{ width: 'min(920px, 95vw)' }}>
             <h2 className="h2" data-ux-id="whatsnew-heading">{fresh ? <>What you&apos;re getting</> : whatsNewHeading(anchor, current)}</h2>
-            <p className="p2-sub" data-ux-id="whatsnew-sub">{whatsNewSubLine(count, showcases.length, fixesOnly)}</p>
+            <p className="p2-sub" data-ux-id="whatsnew-sub">{whatsNewSubLine(count, fixesOnly)}</p>
 
             {warnings.length > 0 && (
               <div className="wn-warn" role="note" aria-labelledby={warningsLabelId} data-ux-id="whatsnew-warnings">
-                <h3 className="wn-warn-h" id={warningsLabelId} ref={warningsHeading} tabIndex={-1}>Warnings</h3>
+                <h3 className="wn-warn-h" id={warningsLabelId}>Warnings</h3>
                 {warnings.map((release) => (
                   <div className="wn-warn-rel" key={release.version} data-ux-id={`whatsnew-summary-warnings-${release.version}`}>
                     <h4 className="wn-warn-v">Version {release.version}</h4>
@@ -721,16 +626,6 @@ export function WhatsNewV2Step({
                       <div>
                         <span className="wn-t">{it.title}</span>{' '}
                         <span className="wn-d">{it.desc}</span>
-                        {it.seeIt && showcases.some((p) => p.id === it.seeIt) && (
-                          <button
-                            type="button"
-                            className="wn-see"
-                            onClick={() => jumpTo(it.seeIt!)}
-                            data-ux-id={`see-${it.seeIt}`}
-                          >
-                            See it &rarr;
-                          </button>
-                        )}
                       </div>
                     </div>
                   ))}
@@ -743,41 +638,20 @@ export function WhatsNewV2Step({
             </p>
           </div>
         </div>
-      ) : (
-        <ShowcasePageView page={showcases[pageIx - summaryIx - 1]} index={pageIx - summaryIx} ofShowcases={showcases.length} claudeOn={withClaude} />
       )}
       <div className="foot">
         <span className="hint" data-ux-id="whatsnew-hint">
-          {/* Only the last page may promise what comes next — that is the
-              harness-supplied `hint`, which knows whether anything follows.
-              Earlier pages say only where you are: a hard-coded "the tour
-              continues" is a lie on the common notes-only upgrade, the exact
-              bug the hint plumbing exists to prevent (see OnboardingHarness). */}
-          {isLast ? hint : `Page ${pageIx + 1} of ${total}.`}
+          {/* Only the list may promise what comes next: the harness-supplied
+              `hint` knows whether anything follows. */}
+          {onRenamePage ? 'Page 1 of 2.' : hint}
         </span>
-        {total > 1 && (
-          <div className="wn-foot-dots" data-ux-id="whatsnew-dots" role="group" aria-label="Showcase pages">
-            {prelude === 1 && (
-              <button type="button" className={`wn-fdot${pageIx === 0 ? ' on' : ''}`} onClick={() => setPageIx(0)} aria-label="The new name" aria-current={pageIx === 0 ? 'page' : undefined} data-ux-id="whatsnew-dot-rename"><i /></button>
-            )}
-            <button type="button" className={`wn-fdot${pageIx === summaryIx ? ' on' : ''}`} onClick={() => setPageIx(summaryIx)} aria-label="Summary" aria-current={pageIx === summaryIx ? 'page' : undefined} data-ux-id="whatsnew-dot-summary"><i /></button>
-            {showcases.map((p, ix) => (
-              <button type="button" key={p.id} className={`wn-fdot${pageIx === summaryIx + 1 + ix ? ' on' : ''}`} onClick={() => setPageIx(summaryIx + 1 + ix)} aria-label={p.heading} aria-current={pageIx === summaryIx + 1 + ix ? 'page' : undefined} data-ux-id={`whatsnew-dot-${p.id}`}><i /></button>
-            ))}
-          </div>
-        )}
-        {!isLast && (
-          <button type="button" className="skip wn-skip" onClick={leave} data-ux-id="whatsnew-skip">
-            Skip the showcase
-          </button>
-        )}
         <button
           className="cta"
-          onClick={() => (isLast ? leave() : setPageIx(pageIx + 1))}
+          onClick={() => (onRenamePage ? setOnRenamePage(false) : onNext())}
           type="button"
           data-ux-id="whatsnew-cta"
         >
-          {isLast ? ctaLabel : 'Next →'}
+          {onRenamePage ? 'Next →' : ctaLabel}
         </button>
       </div>
     </>

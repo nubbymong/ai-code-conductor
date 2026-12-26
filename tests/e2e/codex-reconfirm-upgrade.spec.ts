@@ -104,20 +104,13 @@ async function close(app: ElectronApplication | undefined): Promise<void> {
 /** The question comes first: on screen, with no release notes drawn yet. */
 async function questionFirst(page: Page): Promise<void> {
   await expect(page.getByTestId('codex-reconfirm')).toBeVisible({ timeout: 20000 })
-  await expect(page.locator('[data-ux-id="whatsnew-dots"]')).toHaveCount(0)
+  await expect(page.locator('[data-ux-id="whatsnew-heading"]')).toHaveCount(0)
 }
 
-/** Page through the release notes to their end, as the user does. They come after the question, so they say nothing more is to come. */
+/** Leave the release notes, as the user does. They come after the question, so they say nothing more is to come. */
 async function finishNotes(page: Page): Promise<void> {
-  const dots = page.locator('[data-ux-id="whatsnew-dots"] .wn-fdot')
-  await expect(dots.first()).toBeVisible({ timeout: 20000 })
+  await expect(page.locator('[data-ux-id="whatsnew-heading"]')).toBeVisible({ timeout: 20000 })
   const cta = page.locator('.ob-root .cta')
-  const pages = await dots.count()
-  for (let i = 0; i < pages; i++) {
-    if ((await cta.textContent())?.trim() !== 'Next →') break
-    await cta.click()
-    await expect(dots.nth(i + 1)).toHaveClass(/(^|\s)on(\s|$)/)
-  }
   // 2.1.3-beta.40: the Title bar statuses page follows the notes (new since it, for PREV_VERSION), and its Continue ends the run.
   await expect(page.locator('[data-ux-id="whatsnew-hint"]')).toHaveText('Next: the settings this release added, and nothing else.')
   await expect(cta).toHaveText('Set it up →')

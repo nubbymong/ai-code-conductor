@@ -217,7 +217,7 @@ export function lastFinalBefore(version: string, releases: readonly VersionedEnt
 }
 
 /**
- * Where the What's New summary and showcase diff FROM: the "anchor".
+ * Where the What's New summary diffs FROM: the "anchor".
  *
  * `seenVersion` is the #369-clamped stamp (`seenVersionFor`), read from the
  * boot snapshot BEFORE this launch stamps `lastRunVersion` (App.tsx), so a

@@ -13,7 +13,7 @@ import { resolve } from 'node:path'
 import { REMOTE_ROUTE_STATES } from '../../../src/shared/remote-machines'
 
 const ROOT = resolve(__dirname, '../../..')
-/** Every introduction and showcase file under onboarding/, and the text files a user reads. */
+/** Every page file under onboarding/, and the text files a user reads. */
 const ONBOARDING = readdirSync(resolve(ROOT, 'src/renderer/onboarding'))
   .filter((n) => /\.tsx?$/.test(n))
   .map((n) => `src/renderer/onboarding/${n}`)

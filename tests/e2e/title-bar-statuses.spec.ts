@@ -69,10 +69,6 @@ function seed(dataDir: string): void {
   const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'))
   const on = Object.fromEntries(SENTINEL_PROVIDERS.map((h) => [`${h}Enabled`, true]))
   fs.writeFileSync(settingsFile, JSON.stringify({ ...settings, ...on, sentinelEnabled: true, statusPins: { '*': false } }, null, 2))
-  // The second assistant's one-time hello, seen (as the Sentinel shots seed it).
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'))
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, [`hello${SENTINEL_HARNESS_NAME[B]}SeenVersion`]: meta.setupVersion ?? 'seen' }, null, 2))
 }
 
 /** The same app as an upgrader from 2.1.2 (as upgrade-migration.spec.ts seeds one): the notes lead, then the pages that are new since,
@@ -104,6 +100,15 @@ function record(key: string, value: unknown): void {
 const page = (): Page => {
   if (!ctx) throw new Error('the app did not start')
   return ctx.page
+}
+
+/** A picture of the window in each theme, for the run's artifacts; the theme is left dark. */
+async function shootBothThemes(name: string): Promise<void> {
+  fs.mkdirSync(OUT, { recursive: true })
+  for (const theme of ['light', 'dark']) {
+    await page().evaluate((t) => { document.documentElement.dataset.theme = t }, theme)
+    await page().screenshot({ path: path.join(OUT, `${name}-${theme}.png`), animations: 'disabled' })
+  }
 }
 const button = (): Locator => page().locator('[data-testid="status-button"]')
 const flyout = (): Locator => page().locator('[data-testid="status-flyout"]')
@@ -310,6 +315,9 @@ test.describe('The title bar statuses: the button, its fly-out and the fold (bet
     expect(b.x + b.width).toBeLessThanOrEqual(t.x + 1)
     expect(t.x - (b.x + b.width)).toBeLessThan(40)
     await atEachWidth('statuses-rest', async () => { for (const id of groups) await expectFolded(id) })
+    // The app as a new install leaves it after its setup: nothing configured, the empty app.
+    await size(1600, 1000)
+    await shootBothThemes('new-install-first-start')
   })
 
   test('the fly-out: a row for each group, each with its pin; opening it clears nothing', async () => {
@@ -527,11 +535,10 @@ test.describe('The title bar statuses: the button, its fly-out and the fold (bet
     const root = page().locator('.ob-root')
     await expect(root).toBeVisible({ timeout: 30_000 })
     await expect(root.locator('h2').first()).toContainText('What\'s new since', { timeout: 15_000 })
+    await shootBothThemes('update-2.1.2-whats-new-open')
     // The notes lead; the pages that are new since follow them.
     for (let i = 0; i < 12 && !(await setupHeading().isVisible().catch(() => false)); i++) {
-      const skip = page().locator('[data-ux-id="whatsnew-skip"]')
-      if (await skip.isVisible().catch(() => false)) await skip.click()
-      else await root.locator('.cta').click()
+      await root.locator('.cta').click()
       await page().waitForTimeout(400)
     }
     await expect(setupHeading()).toHaveText('Title bar statuses')
@@ -565,6 +572,7 @@ test.describe('The title bar statuses: the button, its fly-out and the fold (bet
     await expect.poll(() => savedPins(), { timeout: 15_000 }).toEqual({ '*': false })
     await expect(button()).toBeVisible({ timeout: 30_000 })
     for (const id of ['aicc', A, B]) await expectFolded(id)
+    await shootBothThemes('update-2.1.2-whats-new-closed')
 
     // Settings, General, Defaults: the row under Theme.
     await page().locator('aside [data-tour="nav-settings"]').click()

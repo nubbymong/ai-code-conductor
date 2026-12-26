@@ -28,7 +28,7 @@
 .ob-root .blogo { width: 22px; height: 22px; }
 .ob-root .blogo line { stroke: var(--ob); stroke-width: 4; stroke-linecap: round; }
 .ob-root .bname { font-size: 13px; font-weight: 600; color: var(--text-secondary); }
-/* Badges and pills (this one, .badge, .ma-badge, .rn-badge, .hc-badge, the
+/* Badges and pills (this one, .badge, .ma-badge, .rn-badge, the
    approval pill, .opt-tag, and the Beta / RC chip beside the app name) clear
    4.5:1 in both themes, pinned in tests/unit/renderer/token-contrast.test.ts.
    The azure ones draw with --brand over an 8% wash of it (--ob over --ob-soft
@@ -310,7 +310,6 @@
   color: var(--status-warning); margin: 0 0 6px; }
 /* Focus lands here by script when Skip turns the user back to the warnings
    (WhatsNewV2Step). It is a heading, not a control, so it draws no ring. */
-.ob-root .wn-warn-h:focus { outline: none; }
 .ob-root .wn-warn-rel + .wn-warn-rel { margin-top: 10px; }
 .ob-root .wn-warn-v { font-size: 12px; font-weight: 650; color: var(--text-primary); margin: 0 0 4px; }
 .ob-root .wn-warn ul { margin: 0; padding-left: 18px; list-style: disc; }
@@ -405,143 +404,13 @@
 .ob-root .sl-offnote b { font-size: 14px; color: var(--text-primary); }
 .ob-root .sl-offnote span { display: block; font-size: 12.5px; color: var(--text-muted); margin-top: 3px; line-height: 1.5; }
 
-/* ─── What's New feature showcase (owner design 2026-08-24) ───────────────────
-   The summary page is page 0; each flagship feature gets a page of its own.
-   Copy column left, drawn vignette right; the shared .foot gains dots + skip.
-   Tokens only: the --ob azure family + the app's semantic/status tokens. */
-
-/* summary page: the "See it" jump chip on a flagship line */
-.ob-root .wn-see { display: inline-flex; align-items: center; margin-left: 8px; font-size: 11px; font-weight: 650;
-  color: var(--ob); background: var(--ob-soft); border: 1px solid var(--ob-line); border-radius: 999px;
-  padding: 3px 11px; min-height: 24px; cursor: pointer; white-space: nowrap; vertical-align: 1px; }
-.ob-root .wn-see:hover { filter: brightness(1.15); }
-
-/* footer dots: 24px hit targets around a 7px dot; active stretches to a pill */
-.ob-root .wn-foot-dots { display: flex; align-items: center; margin-left: auto; }
-.ob-root .wn-fdot { width: 24px; height: 24px; border: 0; background: none; padding: 0; cursor: pointer;
-  display: inline-flex; align-items: center; justify-content: center; }
-.ob-root .wn-fdot i { width: 7px; height: 7px; border-radius: 999px; background: var(--border-strong); transition: all .15s; }
-.ob-root .wn-fdot.on i { width: 18px; background: var(--ob); }
-.ob-root .wn-fdot:hover:not(.on) i { background: var(--text-muted); }
-.ob-root .wn-skip { margin-left: 14px; text-decoration: none; }
-.ob-root .wn-skip:hover { color: var(--text-secondary); }
-/* the dots own the flexible gap, so the CTA loses its own auto margin here */
-.ob-root .wn-foot-dots ~ .cta { margin-left: 14px; }
-
-/* showcase page layout */
-.ob-root .sc-page { display: flex; gap: 40px; align-items: center; }
-.ob-root .sc-copy { flex: 0 0 340px; }
-/* The eyebrow is 11px copy, so it needs 4.5:1. --ob measured 4.32:1 on the
-   light theme's base (VM audit 2026-09-25); --brand is the same blue in the
-   dark theme and a deeper one in the light (token-contrast.test.ts). */
-.ob-root .sc-eyebrow { font-size: 11px; text-transform: uppercase; letter-spacing: .14em; color: var(--brand); font-weight: 700; margin-bottom: 10px; }
-.ob-root .sc-h { font-size: 30px; font-weight: 650; letter-spacing: -.4px; line-height: 1.15; color: var(--text-primary); margin: 0; }
-.ob-root .sc-tagline { color: var(--text-secondary); font-size: 15px; margin: 10px 0 0; line-height: 1.45; }
-.ob-root .sc-points { margin-top: 20px; display: flex; flex-direction: column; gap: 11px; }
-.ob-root .sc-pt { display: flex; gap: 10px; align-items: baseline; font-size: 13px; color: var(--text-secondary); line-height: 1.45; }
-.ob-root .sc-pt b { color: var(--text-primary); font-weight: 650; }
-.ob-root .sc-dot { background: var(--status-warning); }
-.ob-root .sc-where { margin: 22px 0 0; font-size: 12px; color: var(--text-secondary); border-left: 2px solid var(--border-strong); padding-left: 10px; }
-
-.ob-root .sc-art { flex: 1; min-width: 0; display: flex; align-items: center; justify-content: center; }
-@media (max-width: 900px) { .ob-root .sc-page { flex-direction: column; gap: 22px; } .ob-root .sc-copy { flex: none; } }
-
-/* vignettes: mini app window / terminal, purely decorative */
-.ob-root .sv-mini { width: 100%; max-width: 560px; background: var(--surface-raised); border: 1px solid var(--border-strong); border-radius: 12px; overflow: hidden; box-shadow: 0 18px 50px rgba(0,0,0,.35); }
-.ob-root .sv-tb { display: flex; align-items: center; gap: 6px; padding: 8px 12px; background: var(--surface-sunken); border-bottom: 1px solid var(--border-subtle); }
-.ob-root .sv-tl { width: 9px; height: 9px; border-radius: 999px; background: var(--border-strong); }
-.ob-root .sv-toolrow { display: flex; align-items: center; gap: 8px; padding: 7px 12px; border-bottom: 1px solid var(--border-subtle); flex-wrap: wrap; }
-.ob-root .sv-toolrow-bar { border-bottom: 0; border-top: 1px solid var(--border-subtle); padding: 9px 12px; }
-.ob-root .sv-toolchip { font-size: 10.5px; color: var(--text-muted); border: 1px solid var(--border-strong); border-radius: 6px; padding: 2.5px 8px; white-space: nowrap; }
-.ob-root .sv-amber { color: var(--surface-sunken); background: var(--status-warning); border-color: var(--status-warning); font-weight: 700; }
-.ob-root .sv-blue { color: var(--ob); border-color: var(--ob-line); }
-.ob-root .sv-green { color: var(--status-success); border-color: color-mix(in srgb, var(--status-success) 40%, transparent); }
-.ob-root .sv-peach { color: var(--status-warning); border-color: color-mix(in srgb, var(--status-warning) 40%, transparent); }
-/* The container transport mark's own colour, so the sidebar-marks vignette
-   tells the same three-colour story the real badges do. Theme-aware via the
-   app token (light and dark carry different teals). */
-.ob-root .sv-teal { color: var(--color-teal); border-color: color-mix(in srgb, var(--color-teal) 40%, transparent); }
-.ob-root .sv-sep { width: 1px; height: 14px; background: var(--border-strong); }
-.ob-root .sv-body { display: flex; min-height: 300px; }
-.ob-root .sv-main { flex: 1; padding: 14px; min-width: 0; }
-.ob-root .sv-mode-line { display: flex; align-items: center; gap: 10px; }
-.ob-root .sv-mode { font-size: 15px; font-weight: 800; letter-spacing: .06em; color: var(--ob); }
-.ob-root .sv-keel { flex: 1; height: 2px; background: linear-gradient(90deg, var(--ob), transparent); border-radius: 2px; opacity: .6; }
-.ob-root .sv-chips { display: flex; gap: 6px; margin-top: 9px; }
-.ob-root .sv-chip { font-size: 10px; border: 1px solid var(--border-strong); color: var(--text-muted); border-radius: 6px; padding: 2px 8px; }
-.ob-root .sv-chip.sv-on { color: var(--ob); border-color: var(--ob-line); background: var(--ob-soft); }
-.ob-root .sv-framed { margin-top: 12px; border: 2px solid var(--border-strong); border-radius: 10px; position: relative; background: var(--surface-stage); padding: 18px 16px 16px; }
-.ob-root .sv-frame-tag { position: absolute; top: -8px; left: 12px; font-size: 8.5px; letter-spacing: .1em; background: var(--surface-raised); color: var(--text-muted); padding: 1px 7px; border-radius: 4px; border: 1px solid var(--border-strong); }
-.ob-root .sv-form { width: 200px; margin: 6px auto; display: flex; flex-direction: column; gap: 8px; }
-.ob-root .sv-mock-h { height: 12px; width: 90px; background: var(--border-strong); border-radius: 4px; margin-bottom: 4px; }
-.ob-root .sv-mock-field { height: 22px; background: var(--surface-overlay); border: 1px solid var(--border-strong); border-radius: 6px; }
-.ob-root .sv-mock-btn { height: 24px; background: var(--ob); border-radius: 6px; width: 84px; opacity: .9; }
-.ob-root .sv-pin { position: absolute; right: 118px; bottom: 44px; width: 18px; height: 18px; border-radius: 999px; background: var(--status-warning); color: var(--surface-sunken); font-size: 11px; font-weight: 800; display: flex; align-items: center; justify-content: center; box-shadow: 0 0 0 3px color-mix(in srgb, var(--status-warning) 30%, transparent); }
-.ob-root .sv-note { position: absolute; right: -10px; bottom: -34px; width: 210px; background: var(--surface-raised); border: 1px solid var(--border-strong); border-radius: 9px; padding: 9px 11px; box-shadow: 0 12px 30px rgba(0,0,0,.4); }
-.ob-root .sv-note-who { font-size: 9.5px; color: var(--text-muted); margin-bottom: 3px; }
-.ob-root .sv-note-txt { font-size: 11.5px; color: var(--text-primary); line-height: 1.4; }
-.ob-root .sv-abc { display: flex; gap: 5px; margin-top: 7px; flex-wrap: wrap; }
-.ob-root .sv-abc span { font-size: 9.5px; font-weight: 700; border: 1px solid var(--border-strong); border-radius: 5px; padding: 1.5px 7px; color: var(--text-secondary); }
-.ob-root .sv-abc .sv-pick { color: var(--surface-sunken); background: var(--status-success); border-color: var(--status-success); }
-.ob-root .sv-panel { width: 118px; border-left: 1px solid var(--border-subtle); padding: 10px 9px; background: var(--surface-raised); }
-.ob-root .sv-pn-h { font-size: 8.5px; letter-spacing: .1em; color: var(--status-warning); font-weight: 700; margin-bottom: 6px; }
-.ob-root .sv-pn-h.sv-pn-dim { color: var(--text-muted); margin-top: 8px; }
-.ob-root .sv-pn-row { height: 26px; border: 1px solid var(--border-subtle); border-radius: 6px; margin-bottom: 6px; background: var(--surface-stage); }
-.ob-root .sv-pn-row.sv-pn-faint { opacity: .5; }
-.ob-root .sv-term { width: 100%; max-width: 540px; background: var(--surface-sunken); border: 1px solid var(--border-strong); border-radius: 12px; overflow: hidden; box-shadow: 0 18px 50px rgba(0,0,0,.35); }
-.ob-root .sv-term-body { padding: 16px 18px; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 12px; }
-.ob-root .sv-term-lines { padding: 22px 14px 8px; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 11px; color: var(--text-muted); }
-.ob-root .sv-tline { color: var(--text-muted); margin-bottom: 6px; white-space: nowrap; overflow: hidden; }
-.ob-root .sv-dim { opacity: .5; }
-.ob-root .sv-banner { margin: 10px 0; border: 1px solid color-mix(in srgb, var(--status-warning) 50%, transparent); background: color-mix(in srgb, var(--status-warning) 8%, transparent); color: var(--status-warning); border-radius: 8px; padding: 8px 12px; font-size: 12px; }
-.ob-root .sv-wd-chip { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; border: 1px solid var(--border-strong); border-radius: 999px; padding: 5px 12px; font-size: 11.5px; color: var(--text-secondary); font-family: inherit; }
+/* Two loops that nothing draws since 2.1.3-beta.45. They stay while
+   windowMotion.ts and styles.css name them (motion-census and window-motion
+   hold the three together), and leave with those entries. */
 .ob-root .sv-wd-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--status-success); animation: sv-pulse 2s infinite; }
-.ob-root .sv-typed { color: var(--status-success); margin-top: 10px; }
 .ob-root .sv-caret { display: inline-block; width: 7px; height: 13px; background: var(--status-success); vertical-align: -2px; animation: sv-pulse 1s infinite; }
 @keyframes sv-pulse { 50% { opacity: .35; } }
 @media (prefers-reduced-motion: reduce) { .ob-root .sv-wd-dot, .ob-root .sv-caret { animation: none; } }
-
-/* Panel + accounts vignettes (#463). Same drawn-mini language as the rest of
-   the sv- set: token colours only, pictures OF the features. */
-.ob-root .sv-pn-h.sv-pn-neutral { color: var(--text-muted); }
-.ob-root .sv-panel-body { padding: 10px 14px 14px; }
-.ob-root .sv-qs { display: flex; align-items: center; gap: 8px; margin: 10px 0 12px; border: 1px solid var(--ob-line); background: var(--ob-soft); border-radius: 8px; padding: 6px 10px; font-size: 11px; color: var(--text-secondary); }
-.ob-root .sv-qs-dot { width: 8px; height: 8px; border-radius: 3px; background: var(--ob); }
-.ob-root .sv-qs-count { font-size: 9.5px; border: 1px solid var(--border-strong); border-radius: 999px; padding: 1px 6px; color: var(--text-muted); }
-.ob-root .sv-qs-start { margin-left: auto; }
-.ob-root .sv-acct { display: flex; align-items: center; gap: 8px; margin: 8px 0; font-size: 11px; color: var(--text-secondary); }
-.ob-root .sv-acct-dot { width: 7px; height: 7px; border-radius: 999px; flex: none; }
-.ob-root .sv-meter { flex: 1; height: 5px; border-radius: 999px; background: var(--surface-overlay); overflow: hidden; }
-.ob-root .sv-meter > i { display: block; height: 100%; border-radius: 999px; background: var(--ob); }
-
-/* Ask Conductor vignette (#586, canvas-approved v2 2026-09-02): sidebar rail
-   with the branded dock pill, a settings Q&A, and the skill-install
-   permission card. Same sv- namespace and tokens as the other vignettes. */
-.ob-root .sv-split { display: flex; min-height: 250px; }
-.ob-root .sv-rail { width: 128px; flex: none; display: flex; flex-direction: column; gap: 7px; padding: 10px 9px; border-right: 1px solid var(--border-subtle); background: var(--surface-sunken); }
-.ob-root .sv-rail-gap { flex: 1; }
-.ob-root .sv-askpill { display: flex; align-items: center; gap: 7px; padding: 7px 8px; border-radius: 10px;
-  border: 1px solid color-mix(in srgb, var(--brand, #89b4fa) 50%, transparent);
-  background: color-mix(in srgb, var(--brand, #89b4fa) 13%, transparent); }
-.ob-root .sv-askpill-mark { width: 22px; height: 22px; flex: none; margin: -2px; }
-.ob-root .sv-askpill-t { display: block; font-size: 9.5px; font-weight: 700; color: var(--text-primary); line-height: 1.25; }
-.ob-root .sv-askpill-s { display: block; font-size: 8px; color: var(--text-secondary); line-height: 1.3; }
-.ob-root .sv-convo { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 9px; padding: 13px 14px; }
-.ob-root .sv-msg { font-size: 10.5px; line-height: 1.45; color: var(--text-secondary); padding: 7px 10px; border-radius: 10px; max-width: 88%; }
-.ob-root .sv-msg b { color: var(--text-primary); font-weight: 650; }
-.ob-root .sv-msg-q { align-self: flex-end; background: var(--surface-sunken); border: 1px solid var(--border-subtle); border-bottom-right-radius: 3px; }
-.ob-root .sv-msg-a { align-self: flex-start; background: color-mix(in srgb, var(--ob) 8%, transparent); border: 1px solid color-mix(in srgb, var(--ob) 26%, transparent); border-bottom-left-radius: 3px; }
-.ob-root .sv-permcard { align-self: flex-start; width: 88%; display: flex; align-items: center; gap: 9px; padding: 7px 10px; border-radius: 9px;
-  border: 1px solid color-mix(in srgb, var(--status-warning) 42%, transparent);
-  background: color-mix(in srgb, var(--status-warning) 8%, transparent); }
-.ob-root .sv-permcard-t { flex: 1; min-width: 0; font-size: 9.5px; font-weight: 700; color: var(--text-primary); }
-.ob-root .sv-permcard-t i { display: block; font-style: normal; font-weight: 400; font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: 8.5px; color: var(--text-secondary); margin-top: 2px; overflow-wrap: anywhere; }
-.ob-root .sv-permcard-allow { flex: none; font-size: 9.5px; font-weight: 700; padding: 3px 10px; border-radius: 7px; color: var(--surface-sunken); background: var(--status-success); }
-
-/* Page-level brand mark beside a showcase heading (#586): only pages that set
-   `mark` render it; the copy column is otherwise unchanged. */
-.ob-root .sc-hgroup { display: flex; align-items: center; gap: 13px; }
-.ob-root .sc-mark { width: 72px; height: 72px; flex: none; margin: -9px 0; filter: drop-shadow(0 6px 18px color-mix(in srgb, var(--brand, #89b4fa) 30%, transparent)); }
 
 /* The rename/roadmap page (#525, canvas-designed v6 2026-08-26): brand
    lockup over the labelled roadmap band. Tokens only; .rn- namespace. */
@@ -640,77 +509,3 @@
 .ob-root .cx-choice.primary span { color: inherit; opacity: .88; }
 .ob-root .cx-foot-actions { margin-left: auto; display: flex; align-items: center; gap: 10px; }
 .ob-root .cx-foot-actions .cta { margin-left: 0; }
-
-/* Hello Codex (WP2 commit 6f, mockup .ccc-canvas/hello-codex.html, page 4 from
-   canvas F3): the Codex introduction, in the showcase anatomy above (.sc-*),
-   with drawn vignettes of its own. Semantic tokens only, both themes. */
-.ob-root .hc-root { flex: 1; min-height: 0; display: flex; flex-direction: column; }
-.ob-root .hc-copy { flex: 0 0 380px; }
-.ob-root .hc-pt code, .ob-root .hc-cmp code { font-family: 'JetBrains Mono', ui-monospace, monospace; font-size: .92em; color: var(--text-primary); }
-.ob-root .hc-local { display: inline-flex; align-items: center; gap: 8px; margin-top: 14px; font-size: 12px; color: var(--text-secondary);
-  border: 1px solid var(--border-strong); border-radius: 6px; padding: 5px 10px; }
-.ob-root .hc-local i { width: 7px; height: 7px; border-radius: 50%; background: var(--status-success); }
-.ob-root .hc-dots { margin-left: 0; }
-.ob-root .hc-page.hc-slide-next { animation: hc-in-next .22s ease-out; }
-.ob-root .hc-page.hc-slide-prev { animation: hc-in-prev .22s ease-out; }
-@keyframes hc-in-next { from { opacity: 0; transform: translateX(28px); } to { opacity: 1; transform: none; } }
-@keyframes hc-in-prev { from { opacity: 0; transform: translateX(-28px); } to { opacity: 1; transform: none; } }
-@media (prefers-reduced-motion: reduce) { .ob-root .hc-page { animation: none !important; } }
-.ob-root .hc-vig { width: 100%; max-width: 560px; background: var(--surface-panel); border: 1px solid var(--border-strong); border-radius: 12px; overflow: hidden;
-  box-shadow: 0 18px 50px color-mix(in srgb, var(--scrim) 30%, transparent); }
-.ob-root .hc-stack { width: 100%; max-width: 560px; display: grid; gap: 12px; }
-.ob-root .hc-tabs { display: flex; gap: 2px; background: var(--surface-sunken); padding: 6px 8px 0; overflow: hidden; }
-.ob-root .hc-tab { display: flex; align-items: center; gap: 6px; font-size: 12px; padding: 6px 12px; border-radius: 6px 6px 0 0; color: var(--text-muted); white-space: nowrap; }
-.ob-root .hc-tab.on { background: var(--surface-panel); color: var(--text-primary); }
-.ob-root .hc-term { font: 12px/1.6 'JetBrains Mono', ui-monospace, monospace; padding: 14px 16px; color: var(--text-secondary); min-height: 200px; white-space: pre-wrap; }
-.ob-root .hc-term .p, .ob-root .hc-prompt { color: var(--ob-bright); }
-.ob-root .hc-term .ok { color: var(--status-success); }
-.ob-root .hc-term .dim, .ob-root .hc-tui .dim { color: var(--text-muted); }
-.ob-root .hc-term .hl, .ob-root .hc-tui .hl { color: var(--text-primary); }
-.ob-root .hc-gap { height: 10px; }
-.ob-root .hc-row { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border-subtle); font-size: 13px; color: var(--text-primary); }
-.ob-root .hc-row:last-child { border-bottom: 0; }
-.ob-root .hc-row.hc-head { background: var(--surface-sunken); }
-.ob-root .hc-spacer { flex: 1; }
-.ob-root .hc-mini-btn { font-size: 11.5px; font-weight: 600; border: 1px solid var(--border-strong); border-radius: 6px; padding: 3px 9px; color: var(--text-secondary); }
-.ob-root .hc-avatar { width: 26px; height: 26px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 11px; font-weight: 700;
-  background: var(--surface-overlay); color: var(--accent); }
-.ob-root .hc-muted { color: var(--text-muted); font-size: 12px; }
-.ob-root .hc-badge { font-size: 10.5px; padding: 2px 7px; border-radius: 999px; border: 1px solid var(--border-strong); color: var(--text-secondary); white-space: nowrap; }
-.ob-root .hc-badge.def { border-color: var(--ob-line); color: var(--brand); background: color-mix(in srgb, var(--brand) 8%, transparent); }
-.ob-root .hc-badge.rev { border-color: color-mix(in srgb, var(--status-info) 50%, transparent); color: var(--status-info); }
-.ob-root .hc-cards { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; padding: 14px; }
-.ob-root .hc-card { display: flex; align-items: center; gap: 10px; border: 1px solid var(--border-strong); border-radius: 8px; padding: 10px 12px; font-size: 13px; color: var(--text-secondary); }
-.ob-root .hc-card.on { border-color: var(--ob); box-shadow: 0 0 0 3px var(--ob-soft); color: var(--text-primary); }
-.ob-root .hc-field { display: flex; justify-content: space-between; gap: 12px; margin: 0 14px 10px; border: 1px solid var(--border-strong); border-radius: 6px;
-  padding: 7px 10px; font-size: 12.5px; color: var(--text-primary); }
-.ob-root .hc-field.off { color: var(--text-muted); }
-.ob-root .hc-tui { font: 12px/1.7 'JetBrains Mono', ui-monospace, monospace; color: var(--text-secondary); background: var(--surface-sunken); padding: 20px 14px 12px; }
-.ob-root .hc-tbox { position: relative; border: 1px solid var(--border-strong); border-radius: 3px; padding: 12px 10px 8px; }
-.ob-root .hc-tt { position: absolute; top: -10px; left: 10px; background: var(--surface-sunken); padding: 0 6px; color: var(--text-primary); font-weight: 600; }
-.ob-root .hc-trow { display: grid; grid-template-columns: 22px minmax(0, 1fr) auto; gap: 8px; white-space: nowrap; }
-.ob-root .hc-trow span { overflow: hidden; text-overflow: ellipsis; }
-.ob-root .hc-trow .n { color: var(--status-success); }
-.ob-root .hc-trow .new { color: var(--status-warning); }
-.ob-root .hc-prompt { margin-top: 8px; }
-.ob-root .hc-flows { width: 100%; max-width: 620px; display: grid; gap: 18px; }
-.ob-root .hc-flow-lbl { font: 600 11px/1 'JetBrains Mono', ui-monospace, monospace; color: var(--text-muted); letter-spacing: .06em; text-transform: uppercase; margin-bottom: 8px; }
-.ob-root .hc-flow { display: grid; grid-template-columns: minmax(0, 1.55fr) 26px minmax(0, 1fr) 26px minmax(0, 1fr); align-items: center; }
-.ob-root .hc-vig-mini .hc-tab { font-size: 11px; padding: 5px 9px; }
-.ob-root .hc-term-mini { min-height: 0; padding: 12px; font-size: 11.5px; }
-.ob-root .hc-arrow { position: relative; height: 2px; background: var(--border-strong); margin: 0 8px 0 2px; }
-.ob-root .hc-arrow::after { content: ""; position: absolute; right: -6px; top: -4px; border-left: 7px solid var(--border-strong); border-top: 5px solid transparent; border-bottom: 5px solid transparent; }
-.ob-root .hc-revbox { border: 1.5px dashed var(--ob-line); border-radius: 10px; padding: 12px 10px; font-size: 11.5px; color: var(--text-secondary); text-align: center;
-  background: color-mix(in srgb, var(--ob) 5%, transparent); }
-.ob-root .hc-finds { border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface-panel); padding: 10px; }
-.ob-root .hc-fh { font-size: 12px; font-weight: 600; color: var(--text-primary); }
-.ob-root .hc-fi { display: flex; align-items: center; gap: 6px; margin-top: 8px; font: 11px/1 'JetBrains Mono', ui-monospace, monospace; color: var(--text-muted); }
-.ob-root .hc-sk { height: 6px; border-radius: 3px; background: var(--border-strong); }
-.ob-root .hc-cmp { width: 100%; border-collapse: collapse; font-size: 12.5px; }
-.ob-root .hc-cmp th, .ob-root .hc-cmp td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border-subtle); vertical-align: top; color: var(--text-secondary); }
-.ob-root .hc-cmp tr:last-child td { border-bottom: 0; }
-.ob-root .hc-cmp th { color: var(--text-muted); font-weight: 600; font-size: 11px; text-transform: uppercase; letter-spacing: .06em; }
-.ob-root .hc-cmp td:first-child { color: var(--text-muted); }
-.ob-root .hc-th { display: inline-flex; align-items: center; gap: 6px; }
-@media (max-width: 900px) { .ob-root .hc-copy { flex: none; } .ob-root .hc-flow { grid-template-columns: minmax(0, 1fr); gap: 8px; } .ob-root .hc-arrow { display: none; } }
-/* end Hello Codex */

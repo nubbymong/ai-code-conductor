@@ -4196,10 +4196,6 @@ describe('the Accounts page sweep', () => {
     const settings = flat('src', 'renderer', 'components', 'SettingsPage.tsx')
     expect(settings).not.toContain('open the account usage view')
     expect(settings).toContain('once your usage limits load (start a session once).')
-    // The Hello Codex showcase's drawing of the page carries the page's own button.
-    const art = flat('src', 'renderer', 'onboarding', 'codex-art.tsx')
-    expect(art).not.toContain('Add Codex account')
-    expect(art).toContain('>Add account</span>')
   })
 
   // Round 4, X1: the reviewer choice moved to the Accounts page (Make reviewer, and
@@ -5029,7 +5025,7 @@ describe('the 2.1.3-beta.38 Codex credits, refresh and Pick a conversation text 
     expect(tip.body).toContain('its warning offers Pick a conversation: with it on, Restart lists the session\'s recent conversations in the terminal')
     expect(`${tip.body} ${tip.focusHint}`).not.toMatch(/caret/i)
     expect(JSON.stringify(trainingSteps)).not.toMatch(/caret in the session header/)
-    for (const f of ['src/renderer/onboarding/showcase-pages.ts', 'README.md']) expect(file(f), f).not.toMatch(/caret/i)
+    for (const f of ['README.md']) expect(file(f), f).not.toMatch(/caret/i)
     expect(file('docs/USER_GUIDE.md')).toContain("Its warning offers **Pick a conversation**: with it on, Restart lists the session's recent conversations in the terminal")
     expect(file('docs/USER_GUIDE.md')).not.toMatch(/conversation caret|caret in its header/)
     expect(file('README.md')).toContain("use **Pick a conversation**, in a Codex session's Restart warning, to go back to an earlier conversation")
