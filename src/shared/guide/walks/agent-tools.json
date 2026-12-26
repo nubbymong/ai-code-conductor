@@ -107,11 +107,13 @@
       "shows": [
         {
           "file": "src/renderer/components/AgentToolsPage.tsx",
-          "testid": "tool-vision"
-        },
-        {
-          "file": "src/renderer/components/AgentToolsPage.tsx",
-          "testid": "tool-canvas"
+          "testid": "tool-vision",
+          "with": [
+            {
+              "file": "src/renderer/components/AgentToolsPage.tsx",
+              "testid": "tool-canvas"
+            }
+          ]
         }
       ],
       "acts": [
@@ -161,11 +163,13 @@
       "shows": [
         {
           "file": "src/renderer/components/AgentToolsPage.tsx",
-          "testid": "tool-codex-review"
-        },
-        {
-          "file": "src/renderer/components/AgentToolsPage.tsx",
-          "testid": "tool-claude-review"
+          "testid": "tool-codex-review",
+          "with": [
+            {
+              "file": "src/renderer/components/AgentToolsPage.tsx",
+              "testid": "tool-claude-review"
+            }
+          ]
         }
       ],
       "acts": [
