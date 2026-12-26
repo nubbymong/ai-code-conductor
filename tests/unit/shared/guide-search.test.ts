@@ -98,6 +98,36 @@ describe('a question as a person types it', () => {
   })
 })
 
+describe('a question no feature holds every word of', () => {
+  /** How many of the question's words the feature holds, in its name, its line or its steps. */
+  function held(name: GuideName, question: string): number {
+    const walk = GUIDE_WALKS[name]
+    const words = new Set(wordsOf([walk.name, walk.line, walk.words, ...walk.steps.flatMap((x) => [x.title, x.says, x.words ?? ''])].join(' ')))
+    return askTokens(question).filter((token) => holdsAny(words, formsOf(token))).length
+  }
+
+  // Each with the feature that answers it.
+  it.each([
+    ['How do I open a web page inside a session?', 'web-page'],
+    ['How do I get my sessions back after closing the app?', 'coming-back'],
+    ['What happens to my sessions after a crash?', 'coming-back'],
+    ['Can I start several sessions from one config?', 'first-config'],
+    ['Please show me how to add a machine', 'machines'],
+    ['switch to a different account', 'switch-account'],
+  ] as const)('%s: keeps the features that hold the most of its words', (question, answers) => {
+    const hits = guideFind(question)!
+    expect(hits.map((h) => h.name)).toContain(answers)
+    const most = Math.max(...GUIDE_NAMES.map((n) => held(n, question)))
+    expect(most, 'no feature holds them all').toBeLessThan(askTokens(question).length)
+    expect(most * 2, 'at least half of the words').toBeGreaterThanOrEqual(askTokens(question).length)
+    for (const hit of hits) expect(held(hit.name, question), hit.name).toBe(most)
+  })
+
+  it('finds nothing where no feature holds half of the words', () => {
+    expect(guideFind('zebra quagga colour')).toEqual([])
+  })
+})
+
 describe('words', () => {
   it('leaves out the words that say nothing, and takes a plural as its singular', () => {
     expect(askTokens('How do I see the runs of my limits?')).toEqual(['run', 'limit'])
