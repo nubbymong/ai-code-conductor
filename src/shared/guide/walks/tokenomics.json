@@ -120,11 +120,23 @@
       "shows": [
         {
           "file": "src/renderer/components/tokenomics/KpiRow.tsx",
-          "testid": "tk-kpi-tokens-life"
-        },
-        {
-          "file": "src/renderer/components/tokenomics/KpiRow.tsx",
-          "testid": "tk-kpi-tokens-7d"
+          "testid": "tk-kpi-tokens-life",
+          "with": [
+            {
+              "file": "src/renderer/components/tokenomics/KpiRow.tsx",
+              "testid": "tk-kpi-split",
+              "nth": 0
+            },
+            {
+              "file": "src/renderer/components/tokenomics/KpiRow.tsx",
+              "testid": "tk-kpi-tokens-7d"
+            },
+            {
+              "file": "src/renderer/components/tokenomics/KpiRow.tsx",
+              "testid": "tk-kpi-split",
+              "nth": 1
+            }
+          ]
         }
       ],
       "acts": [
