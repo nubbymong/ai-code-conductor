@@ -367,8 +367,8 @@ const promptChains = new Map<string, Promise<unknown>>()
  *  and while its text waits for a turn to end (`waiting`, 2.1.3-beta.42,
  *  #853), so the same text is not queued to go twice. */
 const lastPromptPress = new Map<string, PromptPress>()
-/** One press: its text and time, whether it waits, whether its caller still wants it, and its answer (a double of it takes that one). */
-interface PromptPress { text: string; at: number; waiting?: boolean; wanted?: () => boolean; answer?: Promise<PromptButtonResult> }
+/** One press: its text and time, whether it is still in hand (no answer yet), whether it waits, whether its caller still wants it, and its answer (a double of it takes that one). */
+interface PromptPress { text: string; at: number; inHand: boolean; waiting?: boolean; wanted?: () => boolean; answer?: Promise<PromptButtonResult> }
 
 const wait = (ms: number): Promise<void> => new Promise((resolve) => { setTimeout(resolve, ms) })
 
@@ -474,9 +474,9 @@ function promptOutcomeWords(result: PromptButtonResult): string {
  *
  * A press types only into the terminal process the session had when it was
  * pressed: none, or one replaced while the press waited, takes nothing
- * (`session-gone`). The same text pressed again for the session within
- * PROMPT_REPEAT_WINDOW_MS is dropped, unless the press before it was refused
- * with nothing typed. A session's presses go one at a time in
+ * (`session-gone`). The same text pressed again for the session while the
+ * press before it has no answer yet, or within PROMPT_REPEAT_WINDOW_MS of it,
+ * is dropped, unless that one was refused with nothing typed. A session's presses go one at a time in
  * the order pressed: a second waits for the first one's Enter (or its answer,
  * on Codex), and for a typed one's text to settle. A press in the first
  * 300 ms of a local Claude Code launch, while writePty holds writes for the
@@ -497,12 +497,12 @@ export function submitPrompt(sessionId: string, text: string, mode: PromptButton
   const now = Date.now()
   const last = lastPromptPress.get(sessionId)
   // A press its caller took back is not one a new press repeats.
-  if (last && last.text === text && last.wanted?.() !== false && (last.waiting || now - last.at < PROMPT_REPEAT_WINDOW_MS)) {
+  if (last && last.text === text && last.wanted?.() !== false && (last.inHand || now - last.at < PROMPT_REPEAT_WINDOW_MS)) {
     logInfo(`[prompt-button] ${sessionId}: a prompt of ${chars} characters ${promptOutcomeWords({ outcome: 'dropped' })}`)
     return Promise.resolve({ outcome: 'dropped' })
   }
-  const press: PromptPress = { text, at: now, ...(stillWanted ? { wanted: stillWanted } : {}) }
-  const forget = (): void => { if (lastPromptPress.get(sessionId) === press && !press.waiting) lastPromptPress.delete(sessionId) }
+  const press: PromptPress = { text, at: now, inHand: true, ...(stillWanted ? { wanted: stillWanted } : {}) }
+  const forget = (): void => { if (lastPromptPress.get(sessionId) === press && !press.inHand) lastPromptPress.delete(sessionId) }
   const waits = (): void => {
     if (press.waiting) return
     press.waiting = true
@@ -515,7 +515,7 @@ export function submitPrompt(sessionId: string, text: string, mode: PromptButton
   const before = promptChains.get(sessionId)
   const go = (): Promise<PromptButtonResult> => typePrompt(sessionId, text, mode, pressedFor, waits, stillWanted)
   const next = (before ? before.then(go, go) : go()).then((result) => {
-    press.waiting = false
+    press.waiting = press.inHand = false
     // A refusal that typed nothing leaves nothing a new press could repeat.
     const nothingWent = result.outcome === 'not-sent' && result.typed !== true
     if (nothingWent || Date.now() - press.at >= PROMPT_REPEAT_WINDOW_MS) forget()

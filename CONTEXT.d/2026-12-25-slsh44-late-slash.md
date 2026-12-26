@@ -48,6 +48,12 @@ Change.
   paste, is confirmed and sent.
 - A Watchdog retry queued behind a text still coming is not dropped for the time
   it waited.
+- Where a take-back went behind a text not drawn yet, the app looks on until that
+  text has come and gone, or nothing of it has moved for 15 s, and only then
+  types the next one. A question or a key of the user's ends the look.
+- The same button pressed again while its text is still being typed is not sent
+  a second time.
+- The app types on a fresh read of the screen only, at rest as in a turn.
 - The log says "taken back" only where the key went and the composer read clear
   after it.
 - Tests: the unit tests' composer draws the "/" and the text late, in pieces or
