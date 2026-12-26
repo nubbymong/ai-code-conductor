@@ -56,7 +56,7 @@ export function pathHintIsNote(hint: PathHintView | undefined): boolean {
 export function cliHelpLooksText(platform: string | undefined): string {
   return platform === 'win32'
     ? 'Press Check again. The app looks in the folders on your PATH, including any added since it started, and in %USERPROFILE%\\.local\\bin, where Anthropic\'s installer puts Claude Code. If it is there but that folder is not on your PATH, the app offers to add it.'
-    : 'Press Check again. The app asks your login shell for claude, and looks in ~/.local/bin, where Anthropic\'s installer puts it. If it is there but your login shell\'s PATH does not include that folder, the app shows the line to add.'
+    : 'Press Check again. The app asks your login shell for claude and, if the shell names none, looks in ~/.local/bin, where Anthropic\'s installer puts it, and runs it from there. When the app finds it there and still cannot use it, it shows a command to run once, with Copy, for the shell file your login shell reads (~/.zprofile for zsh, ~/.tcshrc or else ~/.cshrc for tcsh and csh); the app never edits that file.'
 }
 
 /** After Not now: PATH is unchanged, and how to add the folder by hand. */

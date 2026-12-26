@@ -1435,15 +1435,18 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   restarting it.
 - Anthropic's installer puts Claude Code in `%USERPROFILE%\.local\bin` on
   Windows (`~/.local/bin` on macOS and Linux) and does not add that folder
-  to your PATH. When a check finds it there and the folder is not on PATH,
-  CCC says so. On Windows, **Add it to PATH for me** adds that one folder to
-  the end of your PATH for your Windows account (nothing else in it changes)
-  and checks again; **Not now** leaves PATH as it is and says how to add the
-  folder yourself. On macOS and Linux CCC shows a command to run once in a
-  terminal, with **Copy**, which adds the folder to the shell file your login
-  shell reads (`~/.zprofile` for zsh, `~/.tcshrc` or else `~/.cshrc` for
-  tcsh and csh); CCC itself never edits that file.
-  Codex gets the same on macOS and Linux. CCC advises quitting and starting
+  to your PATH. On Windows, when a check finds it there and the folder is not
+  on PATH, CCC says so: **Add it to PATH for me** adds that one folder to the
+  end of your PATH for your Windows account (nothing else in it changes) and
+  checks again; **Not now** leaves PATH as it is and says how to add the
+  folder yourself. On macOS and Linux nothing has to be added: when your
+  login shell names no Claude Code, CCC looks in that folder itself and runs
+  the program by its full path (a terminal of your own finds it only when the
+  folder is on your PATH). When CCC finds it there and still cannot use it,
+  it shows a command to run once in a terminal, with **Copy**, which adds the
+  folder to the shell file your login shell reads (`~/.zprofile` for zsh,
+  `~/.tcshrc` or else `~/.cshrc` for tcsh and csh); CCC itself never edits
+  that file. Codex is found the same way there. CCC advises quitting and starting
   it again only when that would help (on Windows: the tool is in a folder
   your PATH names that CCC could not pick up, or Windows did not announce the
   change **Add it to PATH for me** made; or, as a note beside the not-found
