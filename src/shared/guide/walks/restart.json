@@ -112,7 +112,7 @@
         {
           "file": "src/renderer/components/TabBar.tsx",
           "testid": "session-tab-close",
-          "within": "[data-testid=\"session-tab\"]:has-text(\"promo codes\")"
+          "within": "div:has(> [data-testid=\"session-tab\"][aria-label=\"promo codes\"])"
         }
       ],
       "pad": 24
@@ -269,7 +269,7 @@
           "target": {
             "file": "src/renderer/components/TabBar.tsx",
             "testid": "session-tab-close",
-            "within": "[data-testid=\"session-tab\"]:has-text(\"promo codes\")"
+            "within": "div:has(> [data-testid=\"session-tab\"][aria-label=\"promo codes\"])"
           }
         },
         {
@@ -277,7 +277,7 @@
           "target": {
             "file": "src/renderer/components/TabBar.tsx",
             "testid": "session-tab-close",
-            "within": "[data-testid=\"session-tab\"]:has-text(\"promo codes\")"
+            "within": "div:has(> [data-testid=\"session-tab\"][aria-label=\"promo codes\"])"
           },
           "expect": {
             "gone": {
