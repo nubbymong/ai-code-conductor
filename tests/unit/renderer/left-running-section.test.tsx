@@ -21,6 +21,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { DetachedRemote } from '../../../src/shared/types'
+import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -663,6 +664,12 @@ describe('Left running — retargeted saved config (#54)', () => {
     expect(endTab).toHaveBeenCalledWith('det-1', 'did-1')
     expect(endRemote).not.toHaveBeenCalled()
     expect(useDetachedRemotesStore.getState().entries).toEqual([])
+  })
+
+  it('what the app knows says what Remove does for each kind, as the dialog does', () => {
+    const said = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+    expect(said).toContain('For a session the session helper keeps, Remove ends it on the machine it was left on. For one an older version kept under tmux, Remove only forgets the card, and the dialog names the command that ends it there.')
+    expect(said).not.toContain('offers only Remove, together with the command')
   })
 
   it('Cancel keeps the card and the entry', async () => {
