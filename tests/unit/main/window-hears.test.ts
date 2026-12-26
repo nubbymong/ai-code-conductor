@@ -5,14 +5,16 @@
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import vm from 'node:vm'
+import type { BrowserWindow, IpcMainInvokeEvent } from 'electron'
 
 vi.mock('electron', () => ({ ipcMain: { handle: vi.fn(), on: vi.fn() } }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn() }))
 
 import {
   HEARING_KEY, HEARING_WORLD_ID, LIMIT_MS, LISTENER_STAYS_MS, MAX_RELOADS, RELOAD_WAIT_MS, ROUNDS_TO_BE_SURE, ROUND_MS,
-  createWindowHearing, hearingCode, type HearingAnswer, type HearingWindow,
+  createWindowHearing, hearingCode, windowHearing, type HearingAnswer, type HearingWindow,
 } from '../../../src/main/window-hears'
+import { DEFAULT_SHORTCUTS } from '../../../src/renderer/utils/shortcuts'
 
 /** A page: whether it hears, from when it is drawn, whether it answers. A page loaded again is the next of `pages`. */
 interface PageIs { hears: boolean; drawnAfterMs?: number; answers?: boolean; throws?: boolean }
@@ -62,7 +64,9 @@ function standIn(pages: PageIs[], opts: { platform?: NodeJS.Platform; shown?: bo
     void hearing.beforeFirstAnswer().then(() => { done.at = Date.now() - t0 })
     return done
   }
-  return { ask, sent, lines, reloaded, destroy: () => { destroyed = true } }
+  /** The page is loaded again for a reason that is not the check's: the next of `pages` is on screen. */
+  const loadAgain = (): void => { at.page++; at.since = Date.now(); heard = false }
+  return { ask, sent, lines, reloaded, loadAgain, destroy: () => { destroyed = true } }
 }
 
 describe('the window is asked whether it hears a key, at the start of its page', () => {
@@ -86,6 +90,14 @@ describe('the window is asked whether it hears a key, at the start of its page',
     await vi.advanceTimersByTimeAsync(ROUND_MS * (ROUNDS_TO_BE_SURE + 8))
     expect(q.at).not.toBeNull()
     expect(w.reloaded).toEqual([])
+  })
+
+  it('a key sent before the page had drawn is not counted, though the page has drawn by the time it is answered', async () => {
+    const w = standIn([{ hears: false, drawnAfterMs: ROUND_MS / 2 }])
+    w.ask()
+    await vi.advanceTimersByTimeAsync(ROUND_MS * (ROUNDS_TO_BE_SURE + 1) + 1)
+    expect(w.reloaded).toHaveLength(1)
+    expect(w.sent.filter((s) => s.type === 'keyDown')).toHaveLength(ROUNDS_TO_BE_SURE + 1)
   })
 
   it('a drawn page that hears none of the keys is loaded again, and its own question is not answered before the new page has asked', async () => {
@@ -115,6 +127,22 @@ describe('the window is asked whether it hears a key, at the start of its page',
     }
     expect(w.reloaded).toHaveLength(MAX_RELOADS)
     expect(w.lines.at(-1)).toMatch(/^warn \[window\] the page still hears no key after it was loaded again 2 time\(s\)$/)
+  })
+
+  it('the count of loads starts again once a page has heard: a later deaf page is loaded twice again', async () => {
+    const w = standIn([{ hears: false }, { hears: true }, { hears: false }])
+    const round = ROUND_MS * ROUNDS_TO_BE_SURE + 1
+    w.ask()
+    await vi.advanceTimersByTimeAsync(round)
+    w.ask()
+    await vi.advanceTimersByTimeAsync(ROUND_MS)
+    expect(w.reloaded).toHaveLength(1)
+    w.loadAgain()
+    for (let i = 0; i <= MAX_RELOADS; i++) {
+      w.ask()
+      await vi.advanceTimersByTimeAsync(round)
+    }
+    expect(w.reloaded).toHaveLength(1 + MAX_RELOADS)
   })
 
   it('a load that never comes does not leave the page waiting', async () => {
@@ -257,5 +285,34 @@ describe('the code the page runs', () => {
     expect(p.press({ type: 'keyup', key: HEARING_KEY }).stopped).toBe(true)
     await vi.advanceTimersByTimeAsync(LISTENER_STAYS_MS)
     expect(p.listeners).toEqual([])
+  })
+})
+
+describe('the key itself', () => {
+  // The listener of the app that is set up before the check's one (the shortcuts', on the window) hears the key first: it must have nothing to do with it.
+  it('is no shortcut of the app', () => {
+    expect(Object.values(DEFAULT_SHORTCUTS).flatMap((s) => s.split('+'))).not.toContain(HEARING_KEY)
+  })
+})
+
+describe('the check as index.ts wires it', () => {
+  const hostPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
+  beforeEach(() => { vi.useFakeTimers(); Object.defineProperty(process, 'platform', { value: 'win32', configurable: true }) })
+  afterEach(() => { vi.useRealTimers(); Object.defineProperty(process, 'platform', hostPlatform) })
+
+  it('holds the answer no longer than its limit, also where the computer\'s clock is set back meanwhile', async () => {
+    const mainFrame = {}
+    const webContents = {
+      mainFrame, isDestroyed: () => false, sendInputEvent: vi.fn(), reload: vi.fn(),
+      // A page that has not drawn: it is never counted, so only the limit ends its check.
+      executeJavaScriptInIsolatedWorld: () => new Promise((r) => setTimeout(() => r({ heard: false, drawn: false }), ROUND_MS)),
+    }
+    const win = { isDestroyed: () => false, isVisible: () => true, webContents } as unknown as BrowserWindow
+    let answered = false
+    void windowHearing(() => win)({ sender: webContents, senderFrame: mainFrame } as unknown as IpcMainInvokeEvent).then(() => { answered = true })
+    await vi.advanceTimersByTimeAsync(ROUND_MS * 3)
+    vi.setSystemTime(Date.now() - 60 * 60_000)
+    await vi.advanceTimersByTimeAsync(LIMIT_MS)
+    expect(answered).toBe(true)
   })
 })
