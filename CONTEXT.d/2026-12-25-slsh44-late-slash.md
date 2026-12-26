@@ -66,7 +66,7 @@ the tab says so. A text taller than the composer cannot be confirmed on screen.
 
 ## Lines for the beta.44 entry
 
-- What is new: "A prompt button no longer puts /model in front of your text when
-  Codex is slow."
+- What is new: "A prompt button sends its text to Codex whole, also when the
+  computer is very busy."
 - Feature Guide and Ask Conductor: no line. Nothing they say becomes untrue.
 - Tips, README: no line needed.
