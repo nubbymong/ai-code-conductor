@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T02:00:55.269Z",
-  "head": "ce55d21d3010767dda37ba2c0c48002d7f0ca6b3",
-  "tree": "79f2ac2291885ff7a198014cfbc896a29a183945",
+  "generatedAt": "2026-12-26T02:57:10.581Z",
+  "head": "8d6373a83912250d14af9e395c2a52788688afde",
+  "tree": "32646d28d40767745d0a4b1417467fa2d759276d",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6660,
-  "excludedFileCount": 1231,
+  "trackedFileCount": 6661,
+  "excludedFileCount": 1232,
   "scannedFileCount": 5429,
   "unscopedFileCount": 16,
   "unscoped": [
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1475,
-  "pathDigest": "584be823878524723c7bdde0bdb03047fd1180a1e4d21457b8c0d6670415ddac",
+  "matchedPathCount": 1476,
+  "pathDigest": "c29f476566bd12f5f2243b00f10f9c6874cc68f52e26d7d68108e6ab3afc5853",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -5930,6 +5930,13 @@
     },
     {
       "path": "tests/unit/credential-file-mode-hardening.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 3
+    },
+    {
+      "path": "tests/unit/e2e-config-editor-presses.test.ts",
       "predicates": [
         "P13"
       ],
