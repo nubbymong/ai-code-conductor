@@ -8,27 +8,25 @@ next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
 
 ## Getting started
 
-1. Install (see README → Getting started) and launch. On first run, CCC picks a data
-   directory and checks that Claude Code is installed. If it is not, the
-   screen lists Claude Code's install commands with **Run it for me**
-   and **Copy** (see [Installing from setup](#installing-from-setup)), and has
-   **Check again**; or choose **Use Codex only** if you only use Codex. The
-   screens where you choose CCC's folders and install and set up Claude Code
-   have **Exit**, which closes the window (and quits CCC on Windows and
-   Linux). These screens and the pages after them (the onboarding pages, the
-   release notes page, and the one-time pages shown after an upgrade, such as
-   the **Do you use Codex?** question and the **Title bar
-   statuses** page) all have the window's own minimize, maximize and close at the
-   top right on Windows and Linux, and the bar along their top moves the
-   window; on a Mac the window's usual buttons stay at the top left.
-   While the beta channel is in effect (the default on a beta or rc build), the
-   bar of the onboarding pages, the release notes page and the one-time pages
-   shows a Beta (or RC) mark beside the app's name, as the title bar does; the
-   folders page and the Claude Code setup screen show none. No mark shows
+1. Install (see README → Getting started) and launch. A new install opens on
+   the setup, one short walk: **Your assistants** (Claude Code and Codex, each
+   installed and signed in on its row; one must be ready to go on), **Your
+   sessions**, **What the app adds**, **What the app keeps** (and the app data
+   folder, which **Change** moves before anything is in it), **There is a lot
+   more** (Ask Conductor and the Feature Guide), on a Mac **Permissions on this
+   Mac**, **Name this computer** and **Your first session**, where **Start**
+   saves your first config and opens it. The setup pages and the ones after it
+   (the release notes page, and the one-time pages shown after an upgrade, such
+   as the **Do you use Codex?** question) all have the window's own minimize,
+   maximize and close at the top right on Windows and Linux, and the bar along
+   their top moves the window; on a Mac the window's usual buttons stay at the
+   top left. While the beta channel is in effect (the default on a beta or rc
+   build), the bar of the release notes page and the one-time pages shows a Beta
+   (or RC) mark beside the app's name, as the title bar does. No mark shows
    anywhere while the stable channel is in effect: a stable build with nothing
    else saved, or any build where you chose Stable only.
-2. A fresh install asks **Which assistants will you use?**: Claude Code, Codex,
-   or both. Choosing Codex adds a **Set up Codex** page (see
+2. The setup cannot be finished until Claude Code or Codex is ready. Add the
+   other later in **Settings, Accounts** (see
    [Installing or updating Codex](#installing-or-updating-codex) and
    [Codex accounts](#codex-accounts)).
 3. Create a **saved config** in the config editor (the sidebar's + New, then
@@ -541,14 +539,13 @@ it, or a session you left running waits for it; an assistant's status page that 
 finding), and goes back when the news clears. It is never a toast, and a screen
 reader is told once for each incident.
 
-You choose the starting point once, on the **Title bar statuses** page of setup:
-**Hidden** (every group folded) or **Always shown** (every group on the bar). The
-page opens on what you have: an install that is updated keeps every group on the
-bar, so it opens on Always shown, and a new install starts folded, so it opens on
-Hidden. The same two choices are in **Settings**, **General**, **Defaults**, under
-**Theme**. Pinning one group in the list leaves a mix, and then neither choice is
-pressed; pressing one writes it for every group again. The row reads the groups in
-the list: pin every one and it reads Always shown, un-pin every one and it reads
+The starting point is in **Settings**, **General**, **Defaults**, under
+**Theme**: **Hidden** (every group folded) or **Always shown** (every group on
+the bar). An install that is updated keeps every group on the bar, and a new
+install starts folded. Pinning one group in the list leaves a mix, and then
+neither choice is pressed; pressing one writes it for every group again. The row
+reads the groups in the
+list: pin every one and it reads Always shown, un-pin every one and it reads
 Hidden, whatever you chose before.
 
 ### The Services overlay
@@ -1398,9 +1395,10 @@ update, each saying which install it updates.
 
 ### Installing from setup
 
-The same commands, run the same way, are on the **Set up Codex** page, on the
-first setup screen for Claude Code when it is not installed, and in the CLI
-help at the foot of the window. Claude Code's come from Anthropic's setup page:
+The same commands, run the same way, are on the **Set up Codex** page and in
+the CLI help at the foot of the window (a new install's setup installs from the
+row of each assistant on **Your assistants**, with its lines and **Stop**).
+Claude Code's come from Anthropic's setup page:
 the native installer first (`irm https://claude.ai/install.ps1 | iex` in
 PowerShell, `curl -fsSL https://claude.ai/install.sh | bash` on macOS and
 Linux), then `npm install -g @anthropic-ai/claude-code`.
@@ -1409,13 +1407,12 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   an installer, names the site the script comes from (claude.ai or
   chatgpt.com) and says it downloads and runs it. Only **Run it** starts
   anything. The line runs in a visible terminal: a tab that is never saved or
-  restored, or, on the first setup screen, a terminal on that screen. Each
-  page runs one install at a time. CCC never runs it on its own and never
+  restored. Each page runs one install at a time. CCC never runs it on its own and never
   with administrator rights; a system-wide npm on macOS or Linux may ask for
   them itself.
 - The line ends its terminal when the command ends, also when it fails (and,
   on Windows, when you press Ctrl+C), and CCC checks again then: once the tool
-  is found, setup carries on. **Check again** works while the command runs
+  is found, the page carries on. **Check again** works while the command runs
   too. If that check finds the tool while the command still runs, CCC leaves
   the command to finish, says so, and carries on when it ends; on macOS and
   Linux, **Stop it and continue** ends a terminal left at a prompt. On
@@ -1979,18 +1976,9 @@ until the system clears it.
 - **CLI not found:** the CLI indicator at the foot of the window is grey while
   the app checks, green when Claude Code is found, and red when it is not.
   Click the red indicator to install
-  Claude Code (see [Installing from setup](#installing-from-setup)), make sure
-  Claude Code is installed (Onboarding → *Find Claude*), or choose
-  **Use Codex only** if you do not use Claude Code. For Codex, see
+  Claude Code (see [Installing from setup](#installing-from-setup)), or, if
+  you only use Codex, switch Claude Code off in **Settings, Accounts**. For Codex, see
   [Installing or updating Codex](#installing-or-updating-codex).
-- **The Claude CLI Setup screen comes back after an update:** it is offered
-  again when you have no saved configs or command buttons yet and Claude Code
-  was never set up under your own user account (for example when you sign in
-  to Claude only through CCC's accounts), or when `CLAUDE_CONFIG_DIR` is set.
-  On macOS and Linux it stops once Claude Code's own first steps, its sign-in
-  included, are finished in the screen's terminal; on Windows Claude Code must
-  also trust the install folder (answer Yes when it asks). **Skip for now**
-  dismisses it, and it stops once you have saved a config or a command button.
 - **A tab reads "Not started" and names a provider:** that provider is off. Turn
   it on in Settings → Accounts, then Restart the tab.
 - **No terminal cursor:** the caret is a thin bar; it shows a hollow outline when
