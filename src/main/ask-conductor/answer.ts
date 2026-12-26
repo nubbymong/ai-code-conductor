@@ -130,7 +130,7 @@ export function createAskAnswers(deps: AskAnswerDeps): AskAnswers {
       const prepared = await Promise.race([launch, stopped(stop.signal)])
       if (prepared === null) {
         // One that arrives later is given back; the run is not over until then.
-        pending = launch.then((late) => { if (late.ok) release = () => late.lease.release() }, () => {})
+        pending = launch.then((arrived) => { if (arrived.ok) release = () => arrived.lease.release() }, () => {})
         return failed('cancelled')
       }
       if (!prepared.ok) return failed(prepared.code === 'cli-unavailable' ? programReason(accounts, providerId) : LAUNCH_REASON[prepared.code] ?? 'no-answer')
@@ -164,10 +164,13 @@ export function createAskAnswers(deps: AskAnswerDeps): AskAnswers {
     } finally {
       clearTimeout(deadline)
       const letGo = async (): Promise<void> => {
-        unfinished -= 1
-        try { release?.() } catch { /* a release never replaces the result */ }
-        // One that cannot be removed is left in the system's temp folder.
-        if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
+        try {
+          try { release?.() } catch { /* a release never replaces the result */ }
+          // One that cannot be removed is left in the system's temp folder.
+          if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
+        } finally {
+          unfinished -= 1
+        }
       }
       if (pending) void pending.then(letGo, letGo)
       else await letGo()
