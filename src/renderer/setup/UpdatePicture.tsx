@@ -6,15 +6,17 @@ import SessionCardPart from '../parts/SessionCardPart'
 import StatusLinePart from '../parts/StatusLinePart'
 import { APP_NAME } from '../../shared/app-name'
 import { useSettingsStore } from '../stores/settingsStore'
+import type { Harness } from '../components/sidebar/Badges'
 import type { Pick, PickId } from './update-words'
 
 const lifted = (on: boolean): { 'data-lifted'?: 'true' } => (on ? { 'data-lifted': 'true' } : {})
 
-const CARDS = [
-  { name: 'Checkout flow', state: 'waiting', color: '#89b4fa', pct: 42, label: 'Checkout flow, waiting for you' },
-  { name: 'API tests', state: 'working', color: '#a6e3a1', pct: 18, label: 'API tests, working' },
-  { name: 'Docs site', state: 'idle', color: '#f9e2af', pct: 61, label: 'Docs site, idle' },
-] as const
+/** The demo cards. `as` names the harness a card shows while a line is lit, where it differs. */
+const CARDS: ReadonlyArray<{ name: string; state: 'waiting' | 'working' | 'idle'; color: string; pct: number; label: string; harness: Harness; as?: Partial<Record<PickId, Harness>> }> = [
+  { name: 'Checkout flow', state: 'waiting', color: '#89b4fa', pct: 42, label: 'Checkout flow, waiting for you', harness: 'claude', as: { away: 'codex' } },
+  { name: 'API tests', state: 'working', color: '#a6e3a1', pct: 18, label: 'API tests, working', harness: 'claude' },
+  { name: 'Docs site', state: 'idle', color: '#f9e2af', pct: 61, label: 'Docs site, idle', harness: 'claude' },
+]
 
 function Head({ title, machine, on }: { title: string; machine: string; on: boolean }) {
   return (
@@ -72,7 +74,7 @@ function MachinesView() {
   )
 }
 
-function CodexView() {
+function AwayView() {
   return (
     <>
       <div className="up-head"><b>Release notes</b><span className="up-cap">SSH <em>build-server</em></span></div>
@@ -92,6 +94,8 @@ function CodexView() {
 export function UpdatePicture({ pick }: { pick: Pick | undefined }) {
   const computer = useSettingsStore((s) => s.settings.localMachineName).trim() || 'STUDIO-PC'
   const id: PickId = pick?.id ?? 'needs'
+  // The lines with a view of their own; every other line is shown on the front view.
+  const view: Partial<Record<PickId, React.ReactNode>> = { machines: <MachinesView />, away: <AwayView /> }
   return (
     <div className="up-pic" role="img" aria-label={pick?.say ?? 'The app'} data-testid="update-picture" data-part={id}>
       <div className="up-app" aria-hidden="true" inert>
@@ -101,14 +105,14 @@ export function UpdatePicture({ pick }: { pick: Pick | undefined }) {
             {CARDS.map((c, i) => (
               <div key={c.name} {...lifted(id === 'needs' && i === 0)}>
                 <SessionCardPart
-                  name={c.name} state={c.state} conn="local" machine="Local" harness={id === 'codex' && i === 0 ? 'codex' : 'claude'}
+                  name={c.name} state={c.state} conn="local" machine="Local" harness={c.as?.[id] ?? c.harness}
                   color={c.color} label={c.label} contextPercent={c.pct}
                 />
               </div>
             ))}
           </div>
           <div className="up-main">
-            {id === 'machines' ? <MachinesView /> : id === 'codex' ? <CodexView /> : <FrontView pick={id} computer={computer} />}
+            {view[id] ?? <FrontView pick={id} computer={computer} />}
           </div>
         </div>
       </div>

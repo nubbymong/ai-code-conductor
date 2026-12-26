@@ -3121,6 +3121,13 @@
    "asks": "session.sessionType === 'ssh'",
    "entry": "D37",
    "why": "The footer counts a session under the account it runs on: a session here under its registry account or its provider's default, a session on a machine under the account its record names (machineSessionAccount), never the default of this computer, which it does not run on."
+  },
+  {
+   "file": "src/renderer/setup/finish-rows.ts",
+   "in": "targetOf",
+   "asks": "config?.sessionType === 'ssh'",
+   "entry": "K13",
+   "why": "Only a saved config for another machine has a machine to set up: its address is what the machine rows and the set-up window go by."
   }
  ]
 }

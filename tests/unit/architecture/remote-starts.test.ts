@@ -203,6 +203,7 @@ const RESTARTS: Readonly<Record<string, WhyRestarts>> = {
   'src/renderer/lib/remoteProgramRestart.ts': 'press',
   'src/renderer/lib/restartRun.ts': 'press',
   'src/renderer/lib/routeStateToast.ts': 'press',
+  'src/renderer/setup/UpdateFlow.tsx': 'press',
   'src/renderer/utils/keptLink.ts': 'press',
   'src/renderer/utils/reachToast.ts': 'press',
   'src/renderer/utils/startedWithoutAppTools.ts': 'press',

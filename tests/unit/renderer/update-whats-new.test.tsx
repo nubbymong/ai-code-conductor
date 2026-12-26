@@ -52,9 +52,9 @@ describe('page 1', () => {
     await open('stable', '2.1.2', 1)
     expect($('setup-next')!.textContent).toBe('Open my sessions')
     expect($('update-picture')!.getAttribute('data-part')).toBe('needs')
-    await click($('update-pick-codex'))
-    expect($('update-picture')!.getAttribute('data-part')).toBe('codex')
-    expect($('update-pick-codex')!.getAttribute('aria-pressed')).toBe('true')
+    await click($('update-pick-away'))
+    expect($('update-picture')!.getAttribute('data-part')).toBe('away')
+    expect($('update-pick-away')!.getAttribute('aria-pressed')).toBe('true')
     expect($('update-pick-needs')!.getAttribute('aria-pressed')).toBe('false')
   })
 

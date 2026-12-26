@@ -160,6 +160,7 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
     ['writes a log there', 'an assistant\'s own log file'],
   ],
   'src/renderer/components/github/config/github-feature-meta.tsx': [['Workflow runs, logs', 'a GitHub Actions run\'s logs']],
+  'src/renderer/setup/update-words.ts': [['Old terminal logs', 'the recordings older versions made of the terminal\'s bytes, which nothing reads: not the list of conversations']],
   'src/renderer/training-steps.ts': [['watch logs', 'a user\'s own logs, watched in a side shell'], ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME]],
   'src/shared/app-knowledge.ts': [
     ['sign-in log', 'an assistant\'s own log file'], ['its session log', 'an assistant\'s own log file'],
@@ -172,7 +173,7 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
   'PRIVACY.md': [['logs nothing from that file', 'the verb: the app writes nothing of it to its log'], ['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['- application logs', 'the app\'s own log files'], ['writes it to disk or to a log', 'the app\'s own log: the sign-in secret is never written to it']],
 }
 /** The most entries ALLOWED may hold: a new entry raises it here, where a reviewer sees it. */
-const MAX_ALLOWED = 36
+const MAX_ALLOWED = 37
 
 function allFinds(): Find[] {
   const out: Find[] = []

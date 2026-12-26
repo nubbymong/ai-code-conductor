@@ -21,7 +21,7 @@ export function oldNameFor(seen: string | undefined): string | null {
 
 export const SAME_APP = 'Same app, new name. Your sessions and settings came with you.'
 
-export type PickId = 'needs' | 'machines' | 'codex' | 'switch' | 'back' | 'here'
+export type PickId = 'needs' | 'machines' | 'away' | 'switch' | 'back' | 'here'
 
 export interface Pick {
   id: PickId
@@ -34,7 +34,7 @@ export interface Pick {
 export const PICKS: Readonly<Record<PickId, Pick>> = {
   needs: { id: 'needs', title: 'Session status', words: 'Shows which session needs you', say: 'The card of Checkout flow, with its mark, and the question it waits on' },
   machines: { id: 'machines', title: 'Machines', words: 'Linux, Mac and Windows, by name', say: 'The Machines page: the card of build-server, with its two sessions' },
-  codex: { id: 'codex', title: 'Codex', words: 'Now on your other machines too', say: 'A Codex session at work on build-server, with its status line' },
+  away: { id: 'away', title: 'Codex', words: 'Now on your other machines too', say: 'A Codex session at work on build-server, with its status line' },
   switch: { id: 'switch', title: 'Switch account', words: "Shows each account's week", say: 'The Switch account list above the status line' },
   back: { id: 'back', title: 'Sessions come back', words: 'They open again by themselves', say: 'The Restoring screen, with 6 of 6 sessions back' },
   here: { id: 'here', title: 'This computer', words: 'Your sessions show its name', say: "A session's header, with this computer's name" },
@@ -53,7 +53,7 @@ const SINCE_MAX = 3
 
 /** The lines page 1 lists, first one lit. */
 export function picksFor(road: Road, seen: string | undefined): Pick[] {
-  if (road === 'stable' || seen === undefined) return (['needs', 'machines', 'codex', 'switch', 'back'] as const).map((id) => PICKS[id])
+  if (road === 'stable' || seen === undefined) return (['needs', 'machines', 'away', 'switch', 'back'] as const).map((id) => PICKS[id])
   return SINCE.filter((l) => compareVersions(l.arrived, seen) > 0).slice(0, SINCE_MAX).map((l) => ({ ...PICKS[l.id], words: l.words }))
 }
 
