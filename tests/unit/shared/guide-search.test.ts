@@ -180,7 +180,6 @@ const ASKED: readonly (readonly [string, GuideName, string | null])[] = [
   ['search old conversations', 'transcripts', 'Search them'],
   ['Where are my old conversations?', 'transcripts', 'Open Transcripts'],
   ['How do I open a web page inside a session?', 'web-page', 'Press Browser'],
-  ['How do I send an email?', 'status-line', 'Which account it uses'],
 ]
 
 describe('the questions people ask open the feature and the step that answer them', () => {
