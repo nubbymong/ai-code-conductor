@@ -191,4 +191,12 @@ describe('+ Add and its arrow can be read in both themes', () => {
       }
     })
   }
+
+  // The fault was the light theme's alone: in the dark one the words stay the pale blue they were.
+  it('dark: the words are the pale blue of the button beside it, not the deeper brand blue', () => {
+    act(() => { root.render(<CommandBar sessionId="s-1" />) })
+    for (const part of ['command-add-button', 'command-add-caret']) {
+      expect(colour(byTest(part)!.style.color, 0), part).toEqual(colour('#5cb0ff', 0))
+    }
+  })
 })
