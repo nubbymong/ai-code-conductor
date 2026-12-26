@@ -93,7 +93,8 @@ import { persistentReasonCode, reasonDataText, type MachineReasonCode } from '..
 import { PASSWORD_SIGN_IN_ABSENT, type SavedPasswordRead, type SshSignIn } from './askpass'
 import { signInAnswerProblem } from '../../shared/remote-sign-in'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
-import type { RemoteActionResult, RemoteAddCandidate, RemoteAddMachine, RemoteConnectAnswer, RemoteConnectSeen, RemoteConsent, RemoteConsentAsk, RemoteMachineView, RemoteRemoveOptions, RemoteSignInKind } from '../../shared/remote-machines'
+import type { RemoteActionResult, RemoteAddCandidate, RemoteAddMachine, RemoteConnectAnswer, RemoteConnectSeen, RemoteConsent, RemoteConsentAsk, RemoteFailure, RemoteMachineView, RemoteRemoveOptions, RemoteSignInKind } from '../../shared/remote-machines'
+import { unsupportedSystemOf, type UnsupportedSystem } from '../../shared/unsupported-machine'
 import { REMOTE_ADDRESS_MAX, REMOTE_MACHINE_NAME_MAX, REMOTE_NO_CLAUDE_NOTE, REMOTE_PORT_MAX, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, remoteAiccFolder, windowsShellName } from '../../shared/remote-machines'
 import type { ScriptContainer, ScriptHost } from './host-scripts'
 import type { ContainerDeps } from './container'
@@ -1538,7 +1539,7 @@ interface ProvisionSeen { at: number; release?: HostRelease }
  *  `again` (2.1.3-beta.30, plan C12): an Add whose machine is not the
  *  system its question was for, before anything was sent: the helper of the
  *  machine's row, and what the probe read, for the question asked again. */
-interface ProvisionRefused { ok: false; message: string; unreachable?: true; reach?: CheckReach; hostKeyUnknown?: true; seen?: ProvisionSeen; again?: { system: HostFlavour; helper: BundledHostHelper; os: string; arch: string; release?: HostRelease; hostName?: string; hostKeys?: string[] }; looked?: true }
+interface ProvisionRefused { ok: false; message: string; unreachable?: true; reach?: CheckReach; hostKeyUnknown?: true; seen?: ProvisionSeen; again?: { system: HostFlavour; helper: BundledHostHelper; os: string; arch: string; release?: HostRelease; hostName?: string; hostKeys?: string[] }; looked?: true; unsupported?: UnsupportedSystem }
 /** `swept`: what a Check's sweep removed and kept there, of the earlier
  *  builds' helper folders and of the sessions' own folders (none at an Add,
  *  or when the sweep did not run). */
@@ -1632,6 +1633,15 @@ function withContainersOf(rec: RemoteMachineRecord, from: Pick<RemoteMachineReco
   const out: RemoteMachineRecord = { ...rec }
   delete out.containers
   return from.containers && from.containers.length > 0 ? { ...out, containers: from.containers } : out
+}
+
+/** 2.1.3-beta.45: a refused Add's or Connect's kind of failure, for the page to say what to press next. */
+function failureKind(made: ProvisionRefused): { failure?: RemoteFailure } {
+  const failure: RemoteFailure = {
+    ...(made.reach ? { reach: made.reach.how, ...(made.reach.missed ? { missed: made.reach.missed } : {}) } : {}),
+    ...(made.unsupported ? { unsupported: made.unsupported } : {}),
+  }
+  return Object.keys(failure).length > 0 ? { failure } : {}
 }
 
 export class RemoteMachines {
@@ -2103,8 +2113,8 @@ export class RemoteMachines {
         this.deps.log(`[remote-helper] ${key} is ${made.again.os}, not the system its question was for; asked again`)
         return { ok: false, message: ask.again ?? '', messageCode: 'other-system', again: ask }
       }
-      // Its sentence only: what the probe read stays here (an Add that did not pass keeps no record).
-      if (!made.ok) return { ok: false, message: made.message }
+      // Its sentence and its kind of failure only: what the probe read stays here (an Add that did not pass keeps no record).
+      if (!made.ok) return { ok: false, message: made.message, ...failureKind(made) }
       // 2.1.3-beta.32 (plan D39): named after the machine itself, else `user@host`.
       const named = namedRecord(made.record, null)
       // 2.1.3-beta.32 (plan D41, D56): a machine from Connect signs in as its
@@ -2552,7 +2562,7 @@ export class RemoteMachines {
         made = await this.provision(look1)
       }
       // A refusal from the look (an ssh error, another machine's answer) crosses as data, bounded at the door.
-      if (made.ok || !made.looked || !made.again) return made.ok ? { ok: false, message: MACHINE_TEXT.noConsent, messageCode: 'question-expired' } : { ok: false, message: made.message }
+      if (made.ok || !made.looked || !made.again) return made.ok ? { ok: false, message: MACHINE_TEXT.noConsent, messageCode: 'question-expired' } : { ok: false, message: made.message, ...failureKind(made) }
       const look = made.again
       const seen: RemoteConnectSeen = { target: key, ...(look.hostName ? { hostName: look.hostName } : {}), kind: machineKind(look.os, look.release), os: systemName(look.os, look.release), arch: archName(look.arch) }
       // D40, after contact: the same host key and the same user.
@@ -2782,7 +2792,7 @@ export class RemoteMachines {
       const arch = p.arch
       if (p.archMachine && p.archMachine !== p.arch) this.deps.log(`[remote-helper] ${target.host}: PowerShell there answers ${p.arch} for itself and ${p.archMachine} for the machine; the ${p.arch} files go there`)
       const row = hostHelperRow(WINDOWS_SYSTEM, arch)
-      if (!row) return no(MACHINE_TEXT.noRow(WINDOWS_SYSTEM, arch, a.helpers.map(rowName)))
+      if (!row) return { ...no(MACHINE_TEXT.noRow(WINDOWS_SYSTEM, arch, a.helpers.map(rowName))), unsupported: unsupportedSystemOf(WINDOWS_SYSTEM, arch) }
       const helper = a.helpers.find((h) => h.id === row.id && h.path === row.path)
       if (!helper) return no(MACHINE_TEXT.noArchHelper(row.name))
       // 2.1.3-beta.32 (plan D38): Connect's look ends here, before anything is sent.
@@ -2940,7 +2950,7 @@ export class RemoteMachines {
     // ARM Linux row on HOLD (plan step L5.11), armv6l, armv7l and armv8l are
     // such hosts, each refused with that one sentence.
     const row = hostHelperRow(os, arch)
-    if (!row) return no(MACHINE_TEXT.noRow(os, arch, a.helpers.map(rowName)))
+    if (!row) return { ...no(MACHINE_TEXT.noRow(os, arch, a.helpers.map(rowName))), unsupported: unsupportedSystemOf(os, arch) }
     const helper = a.helpers.find((h) => h.id === row.id && h.path === row.path)
     if (!helper) return no(MACHINE_TEXT.noArchHelper(row.name))
     // 2.1.3-beta.30 (plan C12): a question for a Windows machine, and this is not one: asked again, nothing sent.

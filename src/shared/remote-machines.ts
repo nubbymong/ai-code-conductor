@@ -5,7 +5,8 @@
  */
 import type { ContainerEntryView } from './container-entries'
 import type { MachineKind } from './machine-kinds'
-import type { CheckReach } from './machine-reach'
+import type { CheckReach, ReachState, SignInMissed } from './machine-reach'
+import type { UnsupportedSystem } from './unsupported-machine'
 import type { MachineReasonCode } from './machine-reason-words'
 import type { MachineSetupView } from './machine-setup-rows'
 import type { MachineToolsReading } from './machine-tools'
@@ -585,6 +586,8 @@ export interface RemoteActionResult {
   /** 2.1.3-beta.32 (plan D39): an Add that worked names the machine it added,
    *  so the page can rename it at once. */
   did?: string
+  /** 2.1.3-beta.45: what kind of failure a refused Add or Connect was, for a row that says what to press next. */
+  failure?: RemoteFailure
 }
 
 /** What main sends the SSH flow overlay when a tab starts through the session
@@ -683,7 +686,15 @@ export interface RemoteConnectSeen {
 export type RemoteConnectAnswer =
   | { ok: true; kind: 'new'; seen: RemoteConnectSeen; ask: RemoteConsentAsk }
   | { ok: true; kind: 'existing'; existing: { did: string; name: string }; seen?: RemoteConnectSeen }
-  | { ok: false; message: string; messageCode?: MachineReasonCode; messageData?: string }
+  | { ok: false; message: string; messageCode?: MachineReasonCode; messageData?: string; failure?: RemoteFailure }
+
+/** 2.1.3-beta.45: why a machine was not set up, in the app's own kinds: how the ssh failed (machine-reach.ts),
+ *  what its sign-in was not given, or a system the app carries no helper for. */
+export interface RemoteFailure {
+  reach?: ReachState
+  missed?: SignInMissed
+  unsupported?: UnsupportedSystem
+}
 
 /** 2.1.3-beta.32 (plan D40): one entry of the Add list,
  *  one per user and address, never one per saved config. */
