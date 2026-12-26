@@ -184,6 +184,8 @@ export const ACCOUNT_MODEL_LIST_WAIT_MS = 45_000
  *  pauses; after the last, the list goes without it and says so once. Never
  *  longer: the index must not wait for ever. */
 export const ACCOUNT_FOLDER_RETRY_MS: readonly number[] = [250, 750, 2_000]
+/** How long a launch waits for the check of its CLI before its caller is told it waits (a busy computer). */
+export const LAUNCH_CHECK_SAID_AFTER_MS = 3_000
 
 /** One fresh read of one account (MP8): joined by a second asker, stopped
  *  by a launch, sign-in, sign-out, archive or inactivate on it. `done`
@@ -4057,6 +4059,8 @@ export class AccountsService {
     acknowledgeRealmOnly?: boolean
     /** The launch would run on another machine (an SSH session). */
     remote?: boolean
+    /** Told, once, where the check of the CLI is still running after LAUNCH_CHECK_SAID_AFTER_MS. */
+    onWaiting?: () => void
   }): Promise<PreparedLaunchResult> {
     if (!LAUNCH_LEASE_KINDS.includes(input.kind)) return failure('invalid-request')
     const p = this.pkg(input.providerId)
@@ -4100,16 +4104,26 @@ export class AccountsService {
     if (a && (a.identityAssurance === 'realm-only' || external) && !acknowledged) {
       return failure('acknowledgement-required', 'This sign-in is unverified: confirm that this launch may use it.')
     }
-    // Design 5.5: before every launch on an external home, check it still
-    // holds the sign-in on record. (A blocked or inactive account is refused
-    // by the binding below without running anything.)
-    if (a && external && a.lifecycle === 'active' && a.operationalState !== 'blocked' && a.providerId === p.id) {
-      const changed = await this.externalStillMatches(ready.store, p, a.id, a.authRealmId, { unansweredBlocks: true })
-      if (changed) return changed
+    // A check of the CLI can be slow on a busy computer (its version read is
+    // given longer where nothing is known of the program yet): the caller is
+    // told that the launch waits, while a check is still running.
+    const said = typeof input.onWaiting === 'function'
+      ? setTimeout(() => { if (this.discoveries.has(p.id)) { try { input.onWaiting!() } catch { /* the caller's own */ } } }, LAUNCH_CHECK_SAID_AFTER_MS)
+      : null
+    try {
+      // Design 5.5: before every launch on an external home, check it still
+      // holds the sign-in on record. (A blocked or inactive account is refused
+      // by the binding below without running anything.)
+      if (a && external && a.lifecycle === 'active' && a.operationalState !== 'blocked' && a.providerId === p.id) {
+        const changed = await this.externalStillMatches(ready.store, p, a.id, a.authRealmId, { unansweredBlocks: true })
+        if (changed) return changed
+      }
+      // The executable the launch runs is the one discovery proved: the first
+      // launch after a start proves it here rather than refusing.
+      await this.ensureDiscovered(p)
+    } finally {
+      if (said !== null) clearTimeout(said)
     }
-    // The executable the launch runs is the one discovery proved: the first
-    // launch after a start proves it here rather than refusing.
-    await this.ensureDiscovered(p)
     const leased = await this.acquireLaunchLease({
       kind: input.kind, providerId: p.id, providerAccountId: chosen.accountId, ownerId: input.ownerId,
       ...(typeof input.sessionId === 'string' ? { sessionId: input.sessionId } : {}),

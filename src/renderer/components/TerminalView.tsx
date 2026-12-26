@@ -54,6 +54,8 @@ import { focusUnlessSplash } from '../lib/splash-hold'
 import { sayConversationNotFound } from '../lib/conversationNotFoundToast'
 import { readResumeNotFoundNote } from '../../shared/resume-not-found'
 import { OPENING_TEXT_NOT_SENT_NOTE } from '../../shared/opening-text-note'
+import { CLI_CHECK_WAITING_NOTE } from '../../shared/cli-check-note'
+import { endWaitingForCli, sayWaitingForCli } from '../utils/waitingForCli'
 import { NOT_HELD_LEAD } from '../../shared/not-held-note'
 import { listenForHeldLinks } from '../utils/heldLink'
 import { keptLinkEndsExit, listenForKeptLinks } from '../utils/keptLink'
@@ -1769,6 +1771,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             window.electronAPI.pty
               .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshStart ? { freshConversation: freshStart } : {}), ...attachOnlyOption(attachOnlyMark, { keptOnMachine: !!ssh && session?.remoteVia === 'helper', shellOnly: !!shellOnly, signIn: !!remoteAccountSignIn || !!localAccountSignIn }), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, ...(startFrom ? { startFrom: true } : {}), isAsk: session?.kind === 'ask', ...account, ...rights?.request, startMark })
               .then((result) => {
+                endWaitingForCli(sessionId)
                 const nothingStarted = !!result && typeof result === 'object' && result.started === false
                 // WP2: main refused the launch because its provider is off
                 // (provider-launch-gate.ts) -- a restored session, a Restart
@@ -1874,6 +1877,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 if (!nothingStarted && (keptAtStart || reattaches)) markTakenOver(sessionId)
                 settleOwnStart(nothingStarted ? 'nothing-started' : 'started', nothingStarted ? endText : undefined)
               }, (err: unknown) => {
+                endWaitingForCli(sessionId)
                 // BUG-2: spawn was fire-and-forget, so a main-process throw (e.g.
                 // "Codex CLI not found on PATH") became a silent unhandled
                 // rejection + blank terminal. Surface the real cause in-terminal,
@@ -2409,6 +2413,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // A tab is told two things on this channel in exact words (main: start-notes.ts): the conversation it was asked to resume is nowhere (two words: whether the resume list can start; a tab on this computer from providers/claude/local-launch.ts, a tab on a machine since 2.1.3-beta.42 from remote-helper/index.ts), or it started without its opening text (a tab on this computer). Any other text on a tab on this computer is no note.
           const word = readResumeNotFoundNote(note)
           if (word) { sayConversationNotFound(sessionId, word); return }
+          // 2.1.3-beta.45: the start waits for the check of its assistant's program.
+          if (note === CLI_CHECK_WAITING_NOTE) { sayWaitingForCli(sessionId); return }
           if (!ssh) {
             if (note === OPENING_TEXT_NOT_SENT_NOTE) sayStartNote(sessionId, TOAST_WORDS.textRefused)
             return
