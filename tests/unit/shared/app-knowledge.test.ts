@@ -3854,6 +3854,8 @@ describe('the first start is told once, as the one short setup does it', () => {
 
   it("nothing tells of the old setup's screens, and the facts other topics still hold are said for the new one", () => {
     expect(all).not.toMatch(/Use Codex only|Which assistants will you use\?|first setup screen|Setup's first step|Choosing Codex during setup/)
+    // The README is read for the same: a new install shows both assistants, and asks neither which of them you use.
+    expect(fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8')).not.toContain('asks which assistants you use')
     expect(all).not.toMatch(/A setup page, Title bar statuses|one of them is Title bar statuses|Title bar statuses page|first-run Review page|first-run setup terminal/)
     expect(all).not.toMatch(/setup stays on that step|setup says so|Claude CLI Setup|The folders page|Stop it and continue|right after first setup|If the app stops during setup|First setup checks/)
     // An update no longer opens pages of its own for what is new: the release notes, and the Machines page where one is due.
