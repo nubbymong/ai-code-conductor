@@ -24,6 +24,7 @@ import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
+import { APP_NAME } from '../../../src/shared/app-name'
 import { trainingSteps } from '../../../src/renderer/training-steps'
 
 const ROOT = resolve(__dirname, '../../..')
@@ -165,7 +166,7 @@ describe('the tray icon on Windows', () => {
     expect(tray).toContain('pub const OPEN_ITEM: &str = concat!("Open ", env!("AICC_PRODUCT_NAME"));')
     expect(tray).toContain('pub const END_ALL_ITEM: &str = "End all sessions";')
     const product = JSON.parse(source('package.json')).build.productName as string
-    expect(product).toBe('AI Code Conductor')
+    expect(product).toBe(APP_NAME)
     expect(body).toContain(`**${product}** icon`)
     expect(body).toContain('to end all sessions, which asks first')
   })

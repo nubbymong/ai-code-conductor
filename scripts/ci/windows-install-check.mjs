@@ -93,7 +93,17 @@ import { isEntryPoint, machineName } from '../check-pe-imports.mjs'
 import { ELEVATE, MACHINE_OF_ARCH, filesUnder, packageMachineProblems, peMachineOf } from '../verify-native-unpack.mjs'
 import { bundledHelperProblems, cargoVersion } from '../verify-bundled-helper.mjs'
 
-export const PRODUCT = 'AI Code Conductor'
+const PACKAGE = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
+/** The program's file name (build.win.executableName): the exe, its uninstaller, the install folder and the data folder. It does not change with the name. */
+export const PRODUCT = PACKAGE.build.win.executableName
+/** The name people read (build.productName): the Apps list, the shortcuts and the boot line. */
+export const SHOWN_NAME = PACKAGE.build.productName
+/** The name every release before 2.1.3-beta.45 showed. */
+export const FORMER_NAME = 'AI Code Conductor'
+/** The name an install record says it is shown as: this build's, or the one the older builds had. */
+export const shownNameOf = (displayName) => (String(displayName ?? '').startsWith(SHOWN_NAME) ? SHOWN_NAME : FORMER_NAME)
+/** A PowerShell test for an install record of the app, whichever of its names it shows. */
+export const RECORD_NAME_TEST = `($_.DisplayName -like '${SHOWN_NAME}*' -or $_.DisplayName -like '${FORMER_NAME}*')`
 export const APP_EXE = `${PRODUCT}.exe`
 /** The NSIS uninstaller electron-builder writes into the install folder: an x86 program. */
 export const UNINSTALLER = `Uninstall ${PRODUCT}.exe`
@@ -156,7 +166,7 @@ export function versionOfInstaller(file) {
 }
 
 /** The line the app writes to app.log at start (src/main/index.ts). */
-export const bootLine = (version, arch) => `[boot] ${PRODUCT} ${version} running as win32-${arch}`
+export const bootLine = (version, arch, name = SHOWN_NAME) => `[boot] ${name} ${version} running as win32-${arch}`
 
 /** Whether `bytes` start as a SQLite database does. */
 export const isSqliteHeader = (bytes) => Buffer.from(bytes ?? []).subarray(0, 16).equals(SQLITE_HEADER)
@@ -361,7 +371,7 @@ export function extraFiles(listed, installed) {
 
 /** What is wrong with an install record (`record`, from the registry) for `version`. */
 export function recordProblems(record, version) {
-  if (!record) return [`no install record of ${PRODUCT} was found (HKCU or HKLM Uninstall)`]
+  if (!record) return [`no install record of ${SHOWN_NAME} was found (HKCU or HKLM Uninstall)`]
   const problems = []
   if (record.DisplayVersion !== version) problems.push(`the install record says version ${JSON.stringify(record.DisplayVersion)}, not ${version}`)
   if (!record.folder) problems.push(`the install record names no folder (UninstallString ${JSON.stringify(record.UninstallString)})`)
@@ -452,7 +462,7 @@ const timer = setInterval(() => {
 /** The install record of the app, from the registry (HKCU, then HKLM), or null. */
 function readInstallRecord() {
   const ps = `$keys = @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*')
-$r = Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '${PRODUCT}*' } | Select-Object -First 1 DisplayName, DisplayVersion, UninstallString, InstallLocation, PSPath
+$r = Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue | Where-Object { ${RECORD_NAME_TEST} } | Select-Object -First 1 DisplayName, DisplayVersion, UninstallString, InstallLocation, PSPath
 if ($r) { $r | ConvertTo-Json -Compress } else { 'null' }`
   const text = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8', timeout: 60_000, windowsHide: true }).trim()
   const record = JSON.parse(text || 'null')
@@ -746,7 +756,7 @@ export function updaterLegProblems(f) {
   if (norm(f.before?.folder) === '' || norm(f.before?.folder) !== norm(f.after?.folder)) {
     problems.push(`the update started as the app starts it landed in ${f.after?.folder ?? 'no folder'}, not in the folder of the install it replaced, ${f.before?.folder ?? 'no folder'}`)
   }
-  if (f.records !== 1) problems.push(`${f.records} uninstall records of ${PRODUCT} stand after the update, not one`)
+  if (f.records !== 1) problems.push(`${f.records} uninstall records of the app stand after the update, not one`)
   problems.push(...keptFolderProblems(f.valuesBefore, f.valuesAfter, f.foldersAfter))
   for (const [path, existed] of Object.entries(f.shortcutsBefore ?? {})) {
     if (existed && f.shortcutsAfter?.[path] !== true) problems.push(`the shortcut ${path} was there before the update and is gone after it`)
@@ -859,7 +869,7 @@ export function keptFolderProblems(valuesBefore, valuesAfter, foldersAfter) {
 /** How many uninstall records of the product stand, in HKCU and in both views of HKLM. */
 function countInstallRecords() {
   const ps = `$keys = @('HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*', 'HKLM:\\Software\\WOW6432Node\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*')
-@(Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like '${PRODUCT}*' }).Count`
+@(Get-ItemProperty -Path $keys -ErrorAction SilentlyContinue | Where-Object { ${RECORD_NAME_TEST} }).Count`
   return Number.parseInt(execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8', timeout: 60_000, windowsHide: true }).trim(), 10)
 }
 

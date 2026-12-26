@@ -12,6 +12,9 @@ import {
   APP_DIRS,
   BETA29,
   BETA37,
+  FORMER_NAME,
+  RECORD_NAME_TEST,
+  shownNameOf,
   MACHINES_PAGE_NOT_SHOWN,
   STABLE212,
   countsLineOf,
@@ -126,7 +129,12 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
     // The name is the package's (src/shared/app-name.ts), and the check looks for the same one.
     expect(index).toContain('logInfo(`[boot] ${APP_NAME} ${app.getVersion()} running as ${process.platform}-${process.arch}`)')
     expect(bootLine('1.0.0', 'x64')).toBe(`[boot] ${APP_NAME} 1.0.0 running as win32-x64`)
-    expect(bootLine('2.1.3-beta.30', 'arm64')).toBe('[boot] AI Code Conductor 2.1.3-beta.30 running as win32-arm64')
+    // A build of before the new name says the former one.
+    expect(bootLine('2.1.3-beta.30', 'arm64', FORMER_NAME)).toBe('[boot] AI Code Conductor 2.1.3-beta.30 running as win32-arm64')
+    expect(shownNameOf(APP_NAME)).toBe(APP_NAME)
+    expect(shownNameOf('AI Code Conductor 2.1.2')).toBe(FORMER_NAME)
+    expect(RECORD_NAME_TEST).toContain(`-like '${APP_NAME}*'`)
+    expect(RECORD_NAME_TEST).toContain("-like 'AI Code Conductor*'")
     expect(isSqliteHeader(Buffer.from('SQLite format 3\0\x10\x00', 'latin1'))).toBe(true)
     expect(isSqliteHeader(Buffer.alloc(16))).toBe(false)
     expect(isSqliteHeader(Buffer.alloc(0))).toBe(false)

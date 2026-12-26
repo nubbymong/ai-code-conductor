@@ -3,6 +3,7 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { useIsDev } from '../hooks/useIsDev'
 import ThemeToggle from './ThemeToggle'
 import { BrandMark } from './BrandMark'
+import { APP_NAME } from '../../shared/app-name'
 import ConductorHealthPill from './ConductorHealthPill'
 import MachineOutPart from './MachineOutPart'
 import ConductorServicesPanel from './ConductorServicesPanel'
@@ -284,7 +285,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   const groups: StatusGroup[] = [
     {
       id: APP_STATUS_GROUP,
-      label: 'AI Code Conductor',
+      label: APP_NAME,
       on: true,
       parts: [
         ...machines.map(machineStatusPart),
@@ -417,7 +418,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
             rather than presenting a dead click target. aria-hidden lives on the
             svg itself: the window title already names the app. */}
         <BrandMark className="w-[18px] h-[18px] shrink-0 mr-2 opacity-95" />
-        <span>AI Code Conductor</span>
+        <span>{APP_NAME}</span>
         {isDev && (
           <span
             className="ml-2 px-1.5 py-px rounded-full text-[10px] font-bold align-middle tracking-wide"
@@ -449,7 +450,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
           <span
             className="cap cap-aicc"
             role="group"
-            aria-label="AI Code Conductor"
+            aria-label={APP_NAME}
             data-testid="status-group-aicc"
             data-ux-id="status-bar-aicc"
             data-gone={aiccShown ? undefined : ''}
