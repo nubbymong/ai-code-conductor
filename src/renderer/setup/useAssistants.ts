@@ -143,7 +143,11 @@ export function useAssistants(): Assistants {
         if (askedRef.current.has(a.id)) continue
         askedRef.current.add(a.id)
         patch(id, (l) => ({ asked: [...l.asked, a.id], asking: l.asking + 1 }))
-        void providerAccountActions.checkSignIn(a.id).finally(() => patch(id, (l) => ({ asking: Math.max(0, l.asking - 1) })))
+        // Main pushes the new state after it answers, so the list is read again before the row stops saying it is
+        // being looked at: a signed-in account is never shown as signed out in between.
+        void providerAccountActions.checkSignIn(a.id)
+          .then(() => useProviderAccountsStore.getState().hydrate())
+          .finally(() => patch(id, (l) => ({ asking: Math.max(0, l.asking - 1) })))
       }
     }
   }, [ids, snapshot, locals, patch])
