@@ -33,7 +33,7 @@ const SMALLEST = { width: 1280, height: 720 }
 const { STAGE_SMALL } = createRequire(__filename)('../../scripts/guide-walks/lib/boxes.cjs') as { STAGE_SMALL: { w: number; h: number } }
 /** The steps whose picture moves furthest to hold what they point at in that window, to be looked at: one with no
  *  pictures in this build is passed over. */
-const MOVED: ReadonlyArray<readonly [GuideName, number]> = [['status-line', 3], ['status-line', 8], ['command-buttons', 1], ['command-buttons', 5], ['tokenomics', 6], ['transcripts', 5], ['transcripts', 2], ['transcripts', 7], ['restart', 7], ['remote-sessions', 4]]
+const MOVED: ReadonlyArray<readonly [GuideName, number]> = [['status-line', 3], ['status-line', 8], ['command-buttons', 1], ['command-buttons', 5], ['tokenomics', 6], ['transcripts', 6], ['transcripts', 2], ['transcripts', 8], ['restart', 7], ['remote-sessions', 4]]
 const QUESTION = 'How do I start another session?'
 const ANSWER = 'Fake answer: press New at the top of the sidebar.'
 
