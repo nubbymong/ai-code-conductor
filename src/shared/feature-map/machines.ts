@@ -18,7 +18,7 @@ export const MACHINES_FEATURES = [
       { section: 'machines', starts: 'What a machine needs (part of the remote sessions preview, from 2.1.3-beta.42)', covers: 'Setup has one row for each missing setting' },
       { section: 'machines', starts: 'What a machine needs (part of the remote sessions preview, from 2.1.3-beta.42)', covers: 'has one button, Open Machines, which shows the Machines page' },
     ],
-    guide: ['machines', 'remote-sessions'],
+    guide: [],
     tour: [],
     elements: [
       {
@@ -44,7 +44,7 @@ export const MACHINES_FEATURES = [
     knowledge: [
       { section: 'machines', starts: 'Transcripts and Tokenomics of a machine (part of the remote sessions preview, from 2.1.3-beta.44)', covers: 'turn off Transcripts and usage in its bar, or untick Read transcripts and usage in the menu at the head of the bar' },
     ],
-    guide: ['transcripts'],
+    guide: ['machines'],
     tour: [],
     elements: [
       {

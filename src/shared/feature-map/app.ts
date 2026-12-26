@@ -10,7 +10,7 @@ export const APP_FEATURES = [
     name: 'Minute line',
     files: ['src/main/log-minute.ts', R + 'components/SettingsPage.tsx'],
     knowledge: ['services'],
-    guide: [],
+    guide: ['kept-and-sent'],
     tour: [],
     elements: [
       {
@@ -36,7 +36,7 @@ export const APP_FEATURES = [
     name: 'Close the app, and Update and restart',
     files: [R + 'components/KeepRunningDialog.tsx', R + 'components/SessionChips.tsx', R + 'components/CloseSessionRow.tsx'],
     knowledge: [{ section: 'sessions', starts: 'Closing or updating with sessions open', covers: 'a chip for each running session' }],
-    guide: [],
+    guide: ['remote-sessions'],
     tour: [],
     elements: [
       { id: 'app.close.session-chip', name: '[data]', anchor: { testid: 'keep-running-chip' }, kinds: ['hover'], hover: '[data]' },
