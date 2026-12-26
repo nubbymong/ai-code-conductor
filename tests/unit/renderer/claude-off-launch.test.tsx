@@ -13,8 +13,8 @@
  *   - the launch action itself refuses (buildLaunchSession, useLaunchConfig);
  *   - the launch surfaces show it: a config row, the empty-state cards and
  *     Quick Start (a terminal-only pin still starts);
- *   - the Feature Guide's Ask card is disabled and says why while neither
- *     assistant is on, and live with Codex alone (P4.3: Ask runs on Codex);
+ *   (The Feature Guide's field is held in guide-frame.test.tsx: with neither
+ *     assistant on it asks nothing and says why, and Codex alone asks.)
  *   (The New session dialog's cases moved with it: the config editor's tabs
  *   are held with the reason and a new config starts on the provider that is
  *     on, in config-editor-carried.test.tsx.)
@@ -49,7 +49,6 @@ const { useProviderAccountsStore } = await import('../../../src/renderer/stores/
 const { default: StageEmptyState } = await import('../../../src/renderer/components/StageEmptyState')
 const { default: ConfigRow } = await import('../../../src/renderer/components/sidebar/ConfigRow')
 const { default: QuickStartPanel } = await import('../../../src/renderer/components/sidebar/QuickStartPanel')
-const { default: FeatureGuidePage } = await import('../../../src/renderer/components/FeatureGuidePage')
 const { snapshot } = await import('./accounts-snapshot-harness')
 
 const CLAUDE_COPY = 'Claude Code is off. Turn it on in Settings, Accounts to launch this config.'
@@ -268,60 +267,3 @@ describe('the launch surfaces show it', () => {
     expect(onLaunch).toHaveBeenCalledTimes(1)
   })
 })
-
-describe('the Feature Guide Ask card', () => {
-  const ASK_OFF = 'Ask Conductor runs on Claude Code or Codex, and both are off. Turn one on in Settings, Accounts.'
-  const ask = () => container.querySelector('[data-ux-id="ask-card-button"]') as HTMLButtonElement
-
-  it('with neither assistant on: Ask is disabled and the card says why', async () => {
-    setProviders({ claudeEnabled: false, codexEnabled: false })
-    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} />) })
-    expect(ask().disabled).toBe(true)
-    expect(ask().title).toBe(ASK_OFF)
-    expect(container.querySelector('[data-ux-id="ask-card-note"]')!.textContent).toBe(ASK_OFF)
-  })
-
-  it('P4.3: with Claude Code off and Codex on, Ask is live (it runs on Codex)', async () => {
-    setProviders({ claudeEnabled: false, codexEnabled: true })
-    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} />) })
-    expect(ask().disabled).toBe(false)
-    expect(container.querySelector('[data-ux-id="ask-card-note"]')!.textContent).toContain('Opens the Ask Conductor session')
-  })
-
-  it('with Claude Code on: Ask is live and the card explains what it opens', async () => {
-    setProviders({})
-    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} />) })
-    expect(ask().disabled).toBe(false)
-    expect(container.querySelector('[data-ux-id="ask-card-note"]')!.textContent).toContain('Opens the Ask Conductor session')
-  })
-})
-
-describe('the Feature Guide section heroes (P3.4 follow-up, row 14)', () => {
-  // The productivity hero told a Codex-only user about showing Claude
-  // something. It names the assistant in use; with Claude Code on it reads
-  // as before.
-  const productivityHero = async (): Promise<string> => {
-    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} />) })
-    const quick = [...container.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Productivity'))!
-    await act(async () => { quick.click() })
-    return container.querySelector('[data-ux-id="section-hero"]')!.textContent ?? ''
-  }
-  const BEFORE = 'Panes, sketches and captures that live next to the terminal, so you never have to leave the session to show Claude something.'
-
-  it('Codex only: the productivity hero names Codex, not Claude', async () => {
-    setProviders({ claudeEnabled: false, codexEnabled: true })
-    const hero = await productivityHero()
-    expect(hero).toContain('so you never have to leave the session to show Codex something.')
-    expect(hero).not.toContain('Claude')
-  })
-
-  it('Claude Code on (alone or beside Codex): as before', async () => {
-    for (const on of [{ claudeEnabled: true, codexEnabled: true }, { claudeEnabled: true, codexEnabled: false }]) {
-      act(() => { root.unmount() })
-      root = createRoot(container)
-      setProviders(on)
-      expect(await productivityHero(), JSON.stringify(on)).toContain(BEFORE)
-    }
-  })
-})
-

@@ -571,6 +571,11 @@
       "path": "tests/unit/renderer/whatsnew-showcase.test.tsx",
       "disposition": "replace",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 deleted this baseline test with the showcase of pages; every rule of the What's New list it held is in tests/unit/renderer/whats-new-lines.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/training-screenshots-exist.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 removed the old Feature Guide's pictures under src/renderer/assets/training, which only this test looked for; the page shows the recorded app, covered by tests/unit/renderer/guide-page.test.tsx"
     }
   ],
   "entries": [
@@ -4943,7 +4948,9 @@
       "category": "UI-ONLY",
       "disposition": "replace",
       "evidence": "WP2 commit 6e review fix: the Ask card is disabled with the reason while Claude Code is off (WP1.2); tests/unit/renderer/claude-off-launch.test.tsx; WP2 commit 6f: \"Show the Codex introduction\" on the Codex Provider card replays it without marking it seen (WP1.36); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 commit 6f review round 1: the replay link is offered only once Codex is set up (WP1.36); the introduction left the app in 2.1.3-beta.45, and its test with it; WP2 PR 3 P3.4 closure follow-up (row 14): the productivity section hero names Codex when Codex alone is in use, else Claude as before (WP1.2); tests/unit/renderer/claude-off-launch.test.tsx; WP2 PR 4 P4.11 (3ea17e3d, 3103872b): the guide shows the cards for the assistants in use (row 14), its integrations blurb names Codex only while it is in use, and the Ask card names the assistant Ask runs on (WP1.2); tests/unit/renderer/feature-guide-provider-filter.test.tsx; WP2 PR 4 P4.11 review (2cf39a0b): the integrations blurb and tile name Codex as before, the Codex card being shown with Claude Code alone (WP1.2); tests/unit/renderer/feature-guide-provider-filter.test.tsx",
-      "note": ""
+      "note": "",
+      "resolved": true,
+      "resolvedEvidence": "2.1.3-beta.45 (GUIDE45 PR 7) (WP1.68): the page is a frame over the guide, whose words and pictures come from the walks in src/shared/guide, so the file no longer names Codex; tests/unit/renderer/guide-frame.test.tsx"
     },
     {
       "path": "src/renderer/components/GlobalLogsView.tsx",
@@ -6437,7 +6444,7 @@
       ],
       "category": "UI-ONLY",
       "disposition": "replace",
-      "evidence": "WP2 commit 6g: the Codex step's Auth line and tip point at Settings, Accounts (WP1.6); tests/unit/renderer/settings-codex-tab-retired.test.tsx; WP2 P3 usage track MP13 (the user-facing sweep for the usage UX the owner approved 2026-09-27): the Multiple Accounts, Codex Provider and Tokenomics cards name the Usage page and Tokenomics by account (WP1.6); WP2 P3 usage track MP13 round 1 (spec review): the Tokenomics Feature Guide card names the KPI row and chart lines as the page has them (WP1.6); tests/unit/renderer/tokenomics-mp12.test.tsx; WP2 PR 3 P3.5 (row 35): the Codex card says Restart carries on with the same conversation (WP1.6); tests/unit/main/codex-resume-launch.test.ts; WP2 PR 3 P3.9 (rows 39, 42): the Sentinel card names Claude Code or Codex updates (WP1.35); tests/unit/renderer/training-screenshots-exist.test.ts; WP2 PR 3 P3.15 (row 70): the Tips and Shortcuts card's Alt+V line says what happens in the session and with focus elsewhere (WP1.6); tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.6): the Alt+V line is scoped to local sessions and says what happens over SSH; tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 P4.3 (row 53; 0014a464): the Ask Conductor card describes a session on Claude Code or Codex that answers for the assistant it runs on, and names the Ask Conductor runs on row (WP1.68); tests/unit/training-steps.test.ts; WP2 PR 4 P4.11 (3ea17e3d, 3103872b): each card says what it needs (needsClaude, needsCodex) and carries its copy for Codex alone; the cards for features that now work for both read for both (WP1.2); tests/unit/renderer/feature-guide-provider-filter.test.tsx; WP2 PR 4 P4.11 review (2cf39a0b, 1948b98a): the Codex card shows again with Claude Code alone (only Code review needs both); Codex memories read \"read-only\" (WP1.2); tests/unit/renderer/feature-guide-provider-filter.test.tsx; WP2 PR 4 (59dd48c7): changed by those commits (WP1.2); tests/unit/renderer/feature-guide-provider-filter.test.tsx; WP2 PR 4 owner answers (2026-10-04) (0dc8c08e): a Cloud Agents card for either assistant, worded for Codex alone, with the Codex Auto limit (WP1.35); tests/unit/renderer/feature-guide-cloud-agents.test.ts, tests/unit/training-steps.test.ts; WP2 PR 4 owner answers review (9d606305, C-S5): the Cloud Agents card says a cost shows when it is known, a Codex agent's only when the config it was started from names a model (WP1.35); tests/unit/renderer/feature-guide-cloud-agents.test.ts; WP2 PR 4 P4.7 fix pass 1: the Insights card no longer promises a per-project area breakdown, which neither report draws (WP1.60); tests/unit/training-steps.test.ts, tests/unit/renderer/feature-guide-provider-filter.test.tsx; WP2 PR 4 P4.7 fix pass 2: the Insights card says only what both reports draw (WP1.68); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 surface sweep before the 2.1.1-beta.2 cut: the Codex card names the chatgpt.com sign-in, the Sentinel card states its startup rule, the account it runs as and its Settings, General place, and the Insights card names the pulse icon (WP1.35)",
+      "evidence": "WP2 commit 6g: the Codex step's Auth line and tip point at Settings, Accounts (WP1.6); tests/unit/renderer/settings-codex-tab-retired.test.tsx; WP2 P3 usage track MP13 (the user-facing sweep for the usage UX the owner approved 2026-09-27): the Multiple Accounts, Codex Provider and Tokenomics cards name the Usage page and Tokenomics by account (WP1.6); WP2 P3 usage track MP13 round 1 (spec review): the Tokenomics Feature Guide card names the KPI row and chart lines as the page has them (WP1.6); tests/unit/renderer/tokenomics-mp12.test.tsx; WP2 PR 3 P3.5 (row 35): the Codex card says Restart carries on with the same conversation (WP1.6); tests/unit/main/codex-resume-launch.test.ts; WP2 PR 3 P3.9 (rows 39, 42): the Sentinel card names Claude Code or Codex updates (WP1.35); tests/unit/training-steps.test.ts; WP2 PR 3 P3.15 (row 70): the Tips and Shortcuts card's Alt+V line says what happens in the session and with focus elsewhere (WP1.6); tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.6): the Alt+V line is scoped to local sessions and says what happens over SSH; tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 P4.3 (row 53; 0014a464): the Ask Conductor card describes a session on Claude Code or Codex that answers for the assistant it runs on, and names the Ask Conductor runs on row (WP1.68); tests/unit/training-steps.test.ts; WP2 PR 4 P4.11 (3ea17e3d, 3103872b): each card says what it needs (needsClaude, needsCodex) and carries its copy for Codex alone; the cards for features that now work for both read for both (WP1.2); tests/unit/renderer/feature-guide-provider-filter.test.tsx; WP2 PR 4 P4.11 review (2cf39a0b, 1948b98a): the Codex card shows again with Claude Code alone (only Code review needs both); Codex memories read \"read-only\" (WP1.2); tests/unit/renderer/feature-guide-provider-filter.test.tsx; WP2 PR 4 (59dd48c7): changed by those commits (WP1.2); tests/unit/renderer/feature-guide-provider-filter.test.tsx; WP2 PR 4 owner answers (2026-10-04) (0dc8c08e): a Cloud Agents card for either assistant, worded for Codex alone, with the Codex Auto limit (WP1.35); tests/unit/renderer/feature-guide-cloud-agents.test.ts, tests/unit/training-steps.test.ts; WP2 PR 4 owner answers review (9d606305, C-S5): the Cloud Agents card says a cost shows when it is known, a Codex agent's only when the config it was started from names a model (WP1.35); tests/unit/renderer/feature-guide-cloud-agents.test.ts; WP2 PR 4 P4.7 fix pass 1: the Insights card no longer promises a per-project area breakdown, which neither report draws (WP1.60); tests/unit/training-steps.test.ts, tests/unit/renderer/feature-guide-provider-filter.test.tsx; WP2 PR 4 P4.7 fix pass 2: the Insights card says only what both reports draw (WP1.68); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 surface sweep before the 2.1.1-beta.2 cut: the Codex card names the chatgpt.com sign-in, the Sentinel card states its startup rule, the account it runs as and its Settings, General place, and the Insights card names the pulse icon (WP1.35)",
       "note": "re-dispositioned in WP2 commit 6g (was retain)"
     },
     {
@@ -7160,6 +7167,16 @@
       "disposition": "replace",
       "evidence": "WP1.58: adapted for the WP2 reconfirm (owner decision 2026-09-26): the seed answers the one-time Codex question (codexAnswered), so the release notes still hand over to the resume prompt as this spec pins; nothing else changed; part of the e2e gate (docs/wp1/evidence/mode-matrix.md); tests/e2e/first-launch-whats-new.spec.ts; WP2 PR 3 P3.16a main track (WP1.68): launches with the isolated environment (a home inside its data dir); tests/unit/e2e-isolated-env.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/e2e/guide-page.spec.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (tests/e2e/guide-page.spec.ts): the Feature Guide page in the built app; a fake Codex answers the field's question and no provider name is compared by the app (WP1.68); tests/e2e/guide-page.spec.ts",
+      "note": "created by GUIDE45 PR 7"
     },
     {
       "path": "tests/e2e/helper-not-started.spec.ts",
@@ -14936,16 +14953,6 @@
       "note": ""
     },
     {
-      "path": "tests/unit/renderer/feature-guide-summary-rich.test.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "test created by the 2.1.3-beta.17 aggregate's final step (the release smoke's Feature Guide finding), after the WP1 baseline: a card's summary in the Feature Guide and the Feature tour shows its bold and code marks as formatting; it names the Machines card's bold setting \"Claude Code and Codex sessions through the session helper\", no Codex code path (WP1.67); tests/unit/renderer/feature-guide-summary-rich.test.tsx; 2.1.3-beta.18 section 7.3: the guide sweep also runs with Codex alone and with Claude Code alone, over the cards and copy the page takes for that choice (stepsForAssistants), no Codex code path (WP1.67); tests/unit/renderer/feature-guide-summary-rich.test.tsx",
-      "note": "matched since the 2.1.3-beta.17 final step (new file); P13: one expected bold name, and since 2.1.3-beta.18 section 7.3 the guide sweep's choice of assistants ('codex', Codex alone) with its comment and type"
-    },
-    {
       "path": "tests/unit/renderer/fixtures/accounts-page-seeds.ts",
       "predicates": [
         "P13"
@@ -14986,6 +14993,17 @@
       "note": "newly names Codex in WP2 PR 3 P3.12",
       "resolved": true,
       "resolvedEvidence": "2.1.3-beta.40 rewrote this test with the Logs page: the case on the words that named a Codex account's sessions folder went with the browser's own question they were in (WP1.68); tests/unit/renderer/global-logs-view.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/guide-frame.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (tests/unit/renderer/guide-frame.test.tsx): the Feature Guide page as the app places it: its field, a feature asked for and the button; its Codex mention is a settings fixture; no provider name compared by the app (WP1.68); tests/unit/renderer/guide-frame.test.tsx",
+      "note": "created by GUIDE45 PR 7"
     },
     {
       "path": "tests/unit/renderer/header-cli-sign-in.test.tsx",

@@ -13,6 +13,10 @@
 import { APP_KNOWLEDGE_SECTIONS } from './app-knowledge'
 import { APP_NAME } from './app-name'
 import { GUIDE_NAMES, GUIDE_WALKS } from './guide'
+// One way of finding: the words are compared as the Feature Guide's field compares them.
+import { askTokens, formsOf, holdsAny, wordsOf } from './guide/search'
+
+export { askTokens }
 
 /** The longest question taken. */
 export const ASK_QUESTION_MAX = 2000
@@ -20,8 +24,6 @@ export const ASK_QUESTION_MAX = 2000
 export const ASK_MATERIAL_MAX = 24_000
 /** A part of the guide is at most this long. */
 const PART_MAX = 1200
-/** The most distinct words of a question that are looked for. */
-const WORDS_MAX = 24
 
 /** A question as it is used: trimmed, on one line, holding no control or
  *  format character, at most ASK_QUESTION_MAX characters. Null when the value
@@ -31,55 +33,6 @@ export function askQuestionOf(value: unknown): string | null {
   const one = value.slice(0, ASK_QUESTION_MAX * 4).replace(/[\p{Cc}\p{Cf}\p{Zl}\p{Zp}]+/gu, ' ').replace(/\s+/g, ' ').trim()
   return one ? one.slice(0, ASK_QUESTION_MAX).trim() : null
 }
-
-/** Words that say nothing by themselves. */
-const SMALL = new Set((
-  'a an and are can do does did how i in is it its me my of on or the this that to what when where which who why with you your mean means ' +
-  'show see get use change set make choose pick open press find tell about for from at be if so there here will would should could want ' +
-  'one new put into up out not no yes have has had was were am being been as by their them they we our us he she his her any some than then ' +
-  'just only too very also app conductor much many way another happen something anything'
-).split(' '))
-
-/** One word as it is compared: a plural and its singular are one word. */
-function stem(word: string): string {
-  if (word === 'colors') return 'colour'
-  if (word === 'color') return 'colour'
-  return word.length > 3 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word
-}
-
-/** All the words of a piece of text, as they are compared. */
-function wordsOf(text: string): string[] {
-  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter(Boolean).map(stem)
-}
-
-/** The words of a question that say something, each once, in order. */
-export function askTokens(question: string): string[] {
-  const out: string[] = []
-  for (const raw of question.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ')) {
-    if (!raw || SMALL.has(raw)) continue
-    const word = stem(raw)
-    if (!SMALL.has(word) && !out.includes(word)) out.push(word)
-  }
-  return out.slice(0, WORDS_MAX)
-}
-
-/** Words a person says for a word the guide uses. A Map: a question's word such
- *  as constructor must not find a property every object carries. */
-const ALSO: ReadonlyMap<string, readonly string[]> = new Map([
-  ['computer', ['machine']],
-  ['machine', ['computer']],
-  ['quit', ['close']],
-  ['closing', ['quit', 'close']],
-  ['old', ['past']],
-  ['past', ['old']],
-  ['conversation', ['transcript']],
-  ['picture', ['image', 'screenshot']],
-  ['image', ['picture']],
-  ['draw', ['sketch', 'excalidraw']],
-  ['sketch', ['draw', 'excalidraw']],
-  ['limit', ['usage']],
-  ['full', ['filled', 'context']],
-])
 
 interface Part {
   /** The guide heading it stands under. */
@@ -149,17 +102,6 @@ function opening(): string {
   return guideParts().filter((p) => p.head === head).map((p) => `## ${head}\n${p.text}`).join('\n\n').slice(0, ASK_MATERIAL_MAX)
 }
 
-/** Whether a set of words holds the word: itself, or one that starts the other
- *  when both are longer than three letters (run and running). */
-function holds(set: ReadonlySet<string>, word: string): boolean {
-  if (set.has(word)) return true
-  if (word.length <= 3) return false
-  for (const other of set) if (other.length > 3 && (other.startsWith(word) || word.startsWith(other))) return true
-  return false
-}
-
-const holdsAny = (set: ReadonlySet<string>, forms: readonly string[]): boolean => forms.some((f) => holds(set, f))
-
 /** The guide text to send with a question, or null when nothing in the guide
  *  matches it: at most ASK_MATERIAL_MAX characters, best first. */
 export function askMaterial(question: string): string | null {
@@ -167,7 +109,7 @@ export function askMaterial(question: string): string | null {
   // Words that say nothing by themselves, and no others ("What is this?"), ask about the app itself.
   if (tokens.length === 0) return wordsOf(question).length > 0 ? opening() : null
   const all = guideParts()
-  const forms = tokens.map((t) => [t, ...(ALSO.get(t) ?? [])])
+  const forms = tokens.map(formsOf)
   const inBody = forms.map((f) => all.map((p) => holdsAny(p.set, f)))
   const inHead = forms.map((f) => all.map((p) => holdsAny(p.headWords, f)))
   const weight = forms.map((_, j) => {

@@ -569,7 +569,7 @@ describe('Sign in again', () => {
     // Signed in: signed in again in a new folder, where another account becomes a new account, or is refused when it is already one here;
     // an account set up before this version may have no account on record, so the hint points to the known issue.
     await openFor('acc-work', null)
-    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in waits for you to confirm it in Accounts; another account becomes a new account, or is refused when it is already one here (for an account set up before this version, see Known issues in the Feature Guide).')
+    expect(q('sign-in-again-same-hint')?.textContent).toBe('A different kind of sign-in waits for you to confirm it in Accounts; another account becomes a new account, or is refused when it is already one here (for an account set up before this version, ask about it in the Feature Guide).')
     await click('sign-in-again-cancel')
     // Expired and signed out: signed in again in the account's own folder, where an account other than the one on record is held for the user to confirm.
     for (const id of ['acc-exp', 'acc-out']) {

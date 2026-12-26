@@ -88,10 +88,11 @@ instance of it. You can run many sessions from the same config.
   then empty until you open another page); **Close**, the tab's ✕, the ✕ in the
   page's own header, or `Ctrl+W`, closes the tab and goes back to your sessions.
   A pinned tab's menu is **Close** alone. Page tabs are never in the scrolling
-  row of session tabs and never in **More tabs**; the page tab has one width, a
-  pinned tab is as wide as its name, and together they take no more than half
-  the strip (the pinned tabs shrink to their icons first). Pages are not saved:
-  after a restart the app opens on your sessions.
+  row of session tabs and never in **More tabs**; the page tab is never narrower
+  than a set width and takes more for a long name, a pinned tab is as wide as its
+  name, and together they take no more than half the strip (the pinned tabs
+  shrink to their icons first). Pages are not saved: after a restart the app opens
+  on your sessions.
 - **One conversation, one tab.** After a relaunch, a Claude Code conversation
   is resumed in one tab only. If you open a conversation in a second tab with
   `/resume` while the first tab's Claude Code has ended on it, the tab you
@@ -117,8 +118,8 @@ instance of it. You can run many sessions from the same config.
   a saved shape the helper cannot run starts nothing and says why (a post-connect
   command that opens a shell as another user or on another machine says *Opens a
   shell*, with *Edit config*; a password sign-in the app cannot run says *No
-  password sign-in*, with *Edit config*, or *Update ssh*, with *Check*); the
-  Feature Guide's Known issues lists each, with what to change. A tab whose session an older version left
+  password sign-in*, with *Edit config*, or *Update ssh*, with *Check*); ask about
+  it in the Feature Guide for what to change. A tab whose session an older version left
   running under tmux attaches to it through the helper and says *Under tmux*,
   with *End*; it shows the terminal only (no status line, no needs-you signal,
   no app tools, no image paste) until it is ended and started again, and a tab
@@ -407,7 +408,7 @@ instance of it. You can run many sessions from the same config.
   Codex has no install step on a Windows machine, nor when it was
   installed with OpenAI's own installer: install its update yourself, press
   **Check** on the Machines page so the app reads the new version, then press
-  Restart (the Feature Guide's known issues have the detail). The machine's
+  Restart (ask about it in the Feature Guide for the detail). The machine's
   bar on the Machines page names, under
   **Software**, the versions of Claude Code and of Codex its last Check found
   there (press Check after an update to see the new one); it only shows them,
@@ -672,8 +673,8 @@ it stays green while the app runs.
 **Red**: the app is gone and the first held session ends within 5 minutes.
 Each held Claude Code or Codex session waits 30 minutes for the app,
 counted down in whole minutes (under a minute at the last); open the app
-before then and its tab takes the session back. What still ends one is under Known
-issues in the Feature Guide.
+before then and its tab takes the session back. To hear what still ends one, ask in the
+Feature Guide.
 
 **The notice.** When the app closes, crashes or is ended while the helper
 holds Claude Code or Codex sessions, a small window at the lower right of
@@ -789,7 +790,7 @@ until it is with the agent, the tab carries a mark and the Agent Canvas lists
 it with why it waits, with **Copy**, and **Send again** once it failed or its
 session ended. A closed tab's decision is listed on the project's canvas front
 page. The agent can ask for its waiting decisions itself (`canvas_inbox`).
-The Feature Guide's known issues say which tabs get it at the end of the turn.
+Ask in the Feature Guide which tabs get it at the end of the turn.
 
 ### Arguments, and channels
 
@@ -843,7 +844,7 @@ field; other options, such as `--verbose`, `--add-dir=docs` or
   also type nothing while the prompt holds text you have not sent; **Type it
   only** adds beside it.
 
-The Feature Guide's known issues say which of these were started with the
+Ask in the Feature Guide which of these were started with the
 real Claude Code, and on which machines.
 
 ### Naming the work in each window (rename)
@@ -1322,8 +1323,8 @@ sign-in is copied.
     is cancelled leaves the account with the sign-in it had; so does one that
     turns out to be another ChatGPT account, which is added as a new account
     for you to name, or refused when it is already another account here (for
-    an account set up before this version, see *Known issues and workarounds*
-    in the Feature Guide). Once
+    an account set up before this version, ask about it in the
+    Feature Guide). Once
     the account has moved, its sign-in reads **Needs attention** and its details say
     **Old sign-in left**: the
     account works on its new sign-in and can still be picked for sessions, and
@@ -1340,8 +1341,8 @@ sign-in is copied.
   on record, for example with an API key where it had a ChatGPT sign-in, or as
   another ChatGPT account. Nothing launches or reviews on the account until
   you press **Still my account**, which checks it again and records the new
-  sign-in; that is the only way to clear it, and it refuses a sign-in that is already another account here (the
-  way out is under *Known issues and workarounds* in the Feature Guide).
+  sign-in; that is the only way to clear it, and it refuses a sign-in that is already another account here (ask
+  about the way out in the Feature Guide).
 - A signed-out *This computer's Codex* (only there if you chose **Use this
   sign-in** in 2.1.1-beta.2): run `codex login` in a terminal, then **Check
   sign-in**, or move to a Codex account you add, as described above.
@@ -1521,7 +1522,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   but a whole session there has not been tried yet.
   Where the
   helper cannot take a Codex config, nothing starts and the tab says what to
-  change. See the Feature Guide's known issues (Codex on another machine) for
+  change. Ask in the Feature Guide about Codex on another machine for
   what it has so far and the workarounds.
 - **Hooks in your own Codex settings do not run in an account you added.**
   The app leaves them out of the account's settings, because they are programs
@@ -1535,7 +1536,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   brings a new session helper to that machine. Without them the session works,
   but the attention dot does not light up for Codex's approvals, questions or
   finished turns, and on a machine its status line stays empty and Restart may not carry
-  on with its conversation (see the Feature Guide's known issues for what the
+  on with its conversation (ask in the Feature Guide what the
   hooks send and how to trust them later). Codex may also offer a newer model
   in an account's first session: *Try new model* moves the session to it, and
   *Use existing model* keeps the model the session was set up with.
@@ -1558,8 +1559,8 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   to run: it asks for administrator permission, can take a long time on a large
   user folder, and gives Codex's sandbox accounts read access to most of your
   user folder. A Codex session on another Windows machine runs on the non-admin
-  sandbox. Do not run CCC as administrator. The Feature Guide's known issues
-  say how to remove an administrator sandbox.
+  sandbox. Do not run CCC as administrator. Ask in the Feature Guide how
+  to remove an administrator sandbox.
 - **On the Auto preset, Codex refuses the app's own tools** other than the canvas
   snapshot, review and inbox: the Agent Canvas render and its other tools, Vision, the
   push to the in-app browser and the Claude review.

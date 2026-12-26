@@ -1656,3 +1656,64 @@ describe('ci.yml: the Snap e2e job fails when the app crashed in it', () => {
     expect(run).not.toMatch(/\$env:(USERNAME|COMPUTERNAME|USERPROFILE)/)
   })
 })
+
+// 2.1.3-beta.45, GUIDE45: the same dispatch runs the Feature Guide's page in the built app, in a job of its own. The page shows the recorder's
+// pictures, which are not in git, so the job takes them from guide-walks.yml's green runs; that reading is why it alone has `actions: read`.
+describe('ci.yml: the Snap e2e dispatch also runs the Feature Guide page, in a job of its own', () => {
+  const guide = ci.jobs['guide-page']
+  const GUIDE_SPEC = 'tests/e2e/guide-page.spec.ts'
+  const stepOf = (name: string): Step => {
+    const s = guide.steps.find((x) => x.name === name)
+    expect(s, `no step named "${name}"`).toBeDefined()
+    return s as Step
+  }
+
+  it('runs on a dispatch with snap_e2e set and on nothing else, needs no job and is needed by none', () => {
+    expect(evalIf(guide.if, dispatch({ snap_e2e: true }))).toBe(true)
+    expect(evalIf(guide.if, dispatch({ snap_e2e: false, windows_tests: true }))).toBe(false)
+    expect(evalIf(guide.if, push())).toBe(false)
+    for (const action of ci.on.pull_request.types) expect(evalIf(guide.if, pr(action)), action).toBe(false)
+    expect(guide.needs).toBeUndefined()
+    for (const [id, j] of Object.entries(ci.jobs)) expect(([] as unknown[]).concat(j.needs ?? []), `${id} needs guide-page`).not.toContain('guide-page')
+    expect(String(ci.on.workflow_dispatch.inputs.snap_e2e.description)).toContain('Feature Guide page check')
+  })
+
+  it('reads only, holds no secret, gives the job token to the one step that takes the pictures, and pins every action', () => {
+    expect(guide.permissions).toEqual({ contents: 'read', actions: 'read' })
+    expect(JSON.stringify(guide)).not.toMatch(/secrets\./)
+    const withToken = guide.steps.filter((s) => /github\.token|GITHUB_TOKEN/.test(JSON.stringify(s)))
+    expect(withToken.map((s) => s.name)).toEqual(['Take the recorded pictures'])
+    expect(withToken[0].env).toEqual({ GH_TOKEN: '${{ github.token }}' })
+    expect(withToken[0].uses).toBeUndefined()
+    const used = guide.steps.filter((s) => s.uses).map((s) => String(s.uses))
+    for (const u of used) expect(u).toMatch(/@[0-9a-f]{40}$/)
+    expect(guide.steps.find((s) => String(s.uses).startsWith('actions/checkout@'))?.with?.['persist-credentials']).toBe(false)
+  })
+
+  it('takes only the packs of green recorder runs, lays them out with the unpacker before the build, then runs the one spec with retries off', () => {
+    const take = String(stepOf('Take the recorded pictures').run)
+    expect(take).toContain('--workflow guide-walks.yml --status success')
+    expect(take).toContain('-R "$GITHUB_REPOSITORY"')
+    expect(take).toContain('-n guide-packs')
+    expect(String(stepOf('Lay the pictures out for the build').run)).toBe('node scripts/guide-walks/unpack.cjs "$RUNNER_TEMP"/guide-packs/*.pack --pictures src/renderer/public/guide-pictures --text src/renderer/guide/pictures')
+    const order = guide.steps.map((s) => String(s.name ?? s.uses))
+    const at = (name: string) => order.indexOf(name)
+    expect(at('Take the recorded pictures')).toBeLessThan(at('Lay the pictures out for the build'))
+    expect(at('Lay the pictures out for the build')).toBeLessThan(at('Build the app'))
+    expect(at('Build the app')).toBeLessThan(at('Run the guide page check'))
+    expect(stepOf('Run the guide page check').run).toBe(`npx playwright test ${GUIDE_SPEC} --retries=0 --workers=1 --reporter=list,json --output "$GUIDE_RESULTS"`)
+    expect(stepOf('Fail a run Playwright retried or reported flaky').run).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(stepOf('Upload the pictures and the report').if).toBe('always()')
+    expect(stepOf('Upload the pictures and the report').with?.path).toBe('${{ runner.temp }}/guide-page')
+  })
+
+  it('gives the spec\'s own bounds room in the job\'s time', () => {
+    const src = read(GUIDE_SPEC)
+    const own = [...src.matchAll(/test\.setTimeout\((\d[\d_]*)\)/g)].map((m) => Number(m[1].replace(/_/g, '')))
+    const slots = (src.match(/^\s*test\.(beforeAll|afterAll)\(/gm) ?? []).length + (src.match(/^\s*test\(/gm) ?? []).length
+    expect(own, 'every hook and test names its own bound').toHaveLength(slots)
+    const minutes = own.reduce((a, b) => a + b, 0) / 60_000
+    // What is left is the setting up: the dependencies, the pictures and the build.
+    expect(Number(guide['timeout-minutes']) - minutes).toBeGreaterThanOrEqual(20)
+  })
+})

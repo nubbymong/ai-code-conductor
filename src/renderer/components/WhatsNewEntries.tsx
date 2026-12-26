@@ -2,9 +2,8 @@ import { useId } from 'react'
 import { ChangelogEntry } from '../changelog'
 import { releaseWarnings } from '../onboarding/upgrade-flow'
 
-// Shared renderer for the What's New changelog, used by BOTH surfaces so they
-// never drift: the full-screen WhatsNewModal shown after install/upgrade, and
-// the browsable "What's New" section inside the Feature Guide.
+// Renderer for the What's New changelog, used by the full-screen WhatsNewModal
+// shown after an install or an upgrade.
 
 const TYPE_COLORS: Record<string, string> = {
   feature: 'text-green',

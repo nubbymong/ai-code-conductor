@@ -6,6 +6,7 @@
 import { ACCOUNTS_FEATURES } from './accounts'
 import { APP_FEATURES } from './app'
 import { BROWSER_FEATURES } from './browser'
+import { GUIDE_FEATURES } from './guide'
 import { LAYERS } from './layers'
 import { MACHINES_FEATURES } from './machines'
 import { SERVICES_FEATURES } from './services'
@@ -29,6 +30,7 @@ export const FEATURE_MAP: readonly MapLayer[] = [
   { ...LAYERS[8], features: APP_FEATURES },
   { ...LAYERS[9], features: BROWSER_FEATURES },
   { ...LAYERS[10], features: SIDEBAR_FEATURES },
+  { ...LAYERS[11], features: GUIDE_FEATURES },
 ]
 
 /** What is not on the map yet. Every other list (menus, settings, pages,
@@ -102,7 +104,6 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/ErrorBoundary.tsx': 1,
     'src/renderer/components/ExcalidrawModal.tsx': 1,
     'src/renderer/components/ExcalidrawPane.tsx': 9,
-    'src/renderer/components/FeatureGuidePage.tsx': 9,
     'src/renderer/components/github/AiUsageChip.tsx': 2,
     'src/renderer/components/github/AutoDetectBanner.tsx': 4,
     'src/renderer/components/github/config/AccountPanel.tsx': 12,

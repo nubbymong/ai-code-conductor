@@ -13,8 +13,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ### Added
 - Ask Conductor answers where you ask. Press its card, type your question and read the answer right under it. Open as a session is still there for a longer talk.
+- The Feature Guide shows the app itself, step by step, in your theme.
 
 ### Changed
+- Each feature's button opens the thing itself: its page, its Settings tab or its place in the sidebar or the session.
 - The app is now called AI Dev Conductor. Your data and settings stay.
 - The installer has its own icon.
 - If the account's limit is reached, the box says when it is back, where the app already knows.
