@@ -5359,3 +5359,34 @@ describe('2.1.3-beta.44: the texts on signing in on a machine name the setup tok
     expect(guide).toContain('without signing in on each one. It is a preview.')
   })
 })
+
+// 2.1.3-beta.45: off Windows the app finds Claude Code in its installer's folder
+// itself and runs it from there (claude-cli-probe.ts), so no text may still send
+// a Mac or Linux user to their shell file for that; and a saved folder a start
+// does not use is said at that start (first-setup-folder.ts startFolderLine).
+describe('the setup of beta.45: what a Mac or Linux needs, and a saved folder that is not used', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
+  const doc = (...file: string[]) => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', ...file), 'utf8').replace(/\s+/g, ' ')
+
+  it('troubleshooting asks for no line in a shell file where the app finds the program itself', () => {
+    const t = body('troubleshooting')
+    expect(t).not.toContain('or a command to run once that adds it to your shell file on a Mac or Linux')
+    expect(t).toContain('If Claude Code is installed in Anthropic\'s own folder but that folder is not on your PATH, on Windows the page says so and offers Add it to PATH for me. On a Mac or Linux the app looks in that folder itself and runs the program from there, and it shows a command to run once only when it finds the program there and still cannot use it.')
+  })
+
+  it('the user guide\'s first step says it checks that Claude Code is installed, not that claude is on your PATH', () => {
+    const guide = doc('docs', 'USER_GUIDE.md')
+    expect(guide).toContain('picks a data directory and checks that Claude Code is installed. If it is not, the screen lists')
+    expect(guide).not.toContain('checks that the `claude` CLI is on your PATH')
+    expect(guide).not.toContain('ensure `claude` is on your PATH')
+  })
+
+  it('the decision record says no line has to be added on macOS and Linux', () => {
+    const adr = doc('architecture', 'decisions', '2026-10-10-adr-024-vendor-installers-may-run-after-confirmation.md')
+    expect(adr).toContain('**On macOS and Linux no line has to be added for an installed tool to be found.**')
+  })
+
+  it('the Feature Guide says that a start names the folder it uses in place of a saved one', () => {
+    expect(body('providers')).toContain('when nothing of the app\'s is there it is not used, and the default folder is. The app then says so at start, and names the folder it uses instead.')
+  })
+})
