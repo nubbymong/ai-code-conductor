@@ -60,6 +60,10 @@ describe('the material picked for a question', () => {
     for (const q of ['How do I add a machine?', 'What does Needs you mean?']) expect(askMaterial(q)).toBe(askMaterial(q))
   })
 
+  it('reads a word every object carries, such as constructor, as a word like any other', () => {
+    for (const q of ['constructor', 'What is a constructor?', 'constructors and accounts']) expect(() => askMaterial(q), q).not.toThrow()
+  })
+
   it('is nothing when nothing in the guide matches: no run is made then', () => {
     for (const q of ['zzqx vvorp', 'what is it?', '???', 'quokka saxophone marmalade']) expect(askMaterial(q), q).toBeNull()
   })
