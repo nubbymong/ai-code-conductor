@@ -84,6 +84,20 @@
         }
       ],
       "pad": 8
+    },
+    "breakdown": {
+      "parts": [
+        {
+          "file": "src/renderer/components/tokenomics/CostOverTimeChart.tsx",
+          "testid": "tk-chart-metric"
+        },
+        {
+          "file": "src/renderer/components/tokenomics/KpiRow.tsx",
+          "testid": "tk-kpi-split",
+          "nth": 2
+        }
+      ],
+      "pad": 40
     }
   },
   "steps": [
@@ -205,11 +219,20 @@
       "says": "The breakdown shows each model's share of the cost, and what input, output and cache cost.",
       "words": "model share breakdown donut cache input output",
       "view": [
-        "page"
+        "breakdown"
       ],
+      "rest": "after",
       "acts": [
         {
-          "do": "wait"
+          "do": "scroll",
+          "target": {
+            "file": "src/renderer/components/tokenomics/CostOverTimeChart.tsx",
+            "testid": "tk-chart-title"
+          },
+          "by": [
+            0,
+            200
+          ]
         }
       ]
     },
