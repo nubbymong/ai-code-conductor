@@ -308,3 +308,85 @@ describe('asking', () => {
     }
   })
 })
+
+describe('the questions to try make way for the answer, in the sidebar alone', () => {
+  const chips = () => [...document.querySelectorAll('[data-testid^="ask-question-"]')]
+  const group = () => document.querySelector('[aria-label="Questions to try"]')
+  const asked = () => t('ask-box')!.classList.contains('askbox--asked')
+  const open = () => { render(); click(card()) }
+  const reopen = () => { key(input(), 'Escape'); click(card()) }
+
+  it('stand until the first question of this opening is sent, then are not drawn and the answer takes their room', async () => {
+    open()
+    type('How do')
+    expect(chips()).toHaveLength(3)
+    expect(asked()).toBe(false)
+    ask(Q)
+    expect(group()).toBeNull()
+    expect(chips()).toHaveLength(0)
+    expect(asked()).toBe(true)
+    await end({ ok: true, answer: 'Press New.' })
+    expect(group()).toBeNull()
+    expect(asked()).toBe(true)
+  })
+
+  it('leave the cursor in the field when one of them is the question, never on something that is gone', () => {
+    open()
+    const chip = t('ask-question-needs-you')!
+    act(() => { chip.focus() })
+    click(chip)
+    expect(calls).toEqual(['What does Needs you mean?'])
+    expect(chips()).toHaveLength(0)
+    expect(document.activeElement).toBe(input())
+  })
+
+  it('are back when the card is closed and opened again, with the answer still there', async () => {
+    open()
+    ask(Q)
+    await end({ ok: true, answer: 'Press New.' })
+    reopen()
+    expect(chips()).toHaveLength(3)
+    expect(asked()).toBe(false)
+    expect(pane()).toBe(`> ${Q}\n\nPress New.`)
+  })
+
+  it('count a question refused at once as sent, with no run or from the app', async () => {
+    open()
+    ask('quokka saxophone marmalade')
+    expect(calls).toEqual([])
+    expect(chips()).toHaveLength(0)
+    reopen()
+    ask(Q)
+    await end({ ok: false, reason: 'not-signed-in' })
+    expect(chips()).toHaveLength(0)
+  })
+
+  it('count Try again as a question sent, and leave the cursor in the field', async () => {
+    open()
+    ask(Q)
+    await end({ ok: false, reason: 'no-answer' })
+    reopen()
+    expect(chips()).toHaveLength(3)
+    click(t('ask-again')!)
+    expect(chips()).toHaveLength(0)
+    expect(document.activeElement).toBe(input())
+  })
+
+  it('stay where nothing was sent: blanks, or Ask with an empty field', () => {
+    open()
+    ask('   ')
+    click(t('ask-go')!)
+    expect(calls).toEqual([])
+    expect(chips()).toHaveLength(3)
+    expect(asked()).toBe(false)
+  })
+
+  it.each(['setup', 'guide'] as const)('stay in the %s place, asked or not', async (place) => {
+    act(() => { root.render(<AskBox place={place} />) })
+    ask(Q)
+    expect(chips()).toHaveLength(3)
+    await end({ ok: true, answer: 'Press New.' })
+    expect(chips()).toHaveLength(3)
+    expect(asked()).toBe(false)
+  })
+})

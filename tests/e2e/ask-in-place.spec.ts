@@ -80,6 +80,10 @@ test('one press opens the field with the cursor in it, Enter asks, the answer st
 test('Cancel ends the program that was answering, and Escape gives the focus back to the card', async () => {
   test.setTimeout(90_000)
   fs.writeFileSync(path.join(fakeDir, 'hold-answer'), '')
+  // The questions to try made way for the first answer; closing and opening the card brings them back.
+  await expect(page.locator('[data-testid="ask-question-needs-you"]')).toHaveCount(0)
+  await field().press('Escape')
+  await card().click()
   await page.locator('[data-testid="ask-question-needs-you"]').click()
   await expect.poll(() => readFakeAskRecords(fakeDir).filter((r) => r.held).length, { timeout: 30_000, message: 'the second question reached no program' }).toBe(1)
   const held = readFakeAskRecords(fakeDir).find((r) => r.held)!
