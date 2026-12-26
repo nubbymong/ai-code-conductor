@@ -101,6 +101,7 @@ export function KpiRow({ kpis, split }: Props) {
       <div
         className="rounded-xl p-4"
         style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}
+        data-testid="tk-kpi-life"
       >
         <div className="text-[11px] text-overlay0 uppercase tracking-wider mb-1.5">
           Life-to-date
@@ -122,6 +123,7 @@ export function KpiRow({ kpis, split }: Props) {
       <div
         className="rounded-xl p-4"
         style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}
+        data-testid="tk-kpi-week"
       >
         <div className="text-[11px] text-overlay0 uppercase tracking-wider mb-1.5">
           Last 7 days
