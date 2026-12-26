@@ -74,6 +74,10 @@
       "reason": "Starts only this Node, on copies of the stand-in scripts in a temp folder of its own, with HOME, USERPROFILE, APPDATA, LOCALAPPDATA and the home of the sessions it starts inside it; the hooks it runs write one log file there. No link, no access list, no other program, no connection; each child is ended and the folder removed."
     },
     {
+      "path": "tests/unit/scripts/guide-walks-kept-turns.test.ts",
+      "reason": "Starts only this Node, on copies of the stand-in scripts in a temp folder of its own, with HOME, USERPROFILE, APPDATA and LOCALAPPDATA inside it; no hooks are given to it and it writes its status file and the typed turns there. No link, no access list, no other program, no connection; each child is ended and the folder removed."
+    },
+    {
       "path": "tests/unit/scripts/guide-walks-pack.test.ts",
       "reason": "Starts only Python, to ask whether it has Pillow and to run pack.py --self-test, which makes two pictures in a temp folder of its own and removes it. No link, no access list, no other program, no connection."
     },
