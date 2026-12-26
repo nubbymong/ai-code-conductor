@@ -63,8 +63,6 @@ import { useSessionsKept } from './lib/sessionsOn'
 import { useConfigStore } from './stores/configStore'
 import { configsToEnableMultiSpawn, type RestoreCopyTally } from './utils/multiSpawn'
 import { sessionViewKey, tabViewKey } from './utils/tabViewKeys'
-import { MultiSpawnStartupPage } from './components/MultiSpawnStartupPage'
-import { decideMultiSpawnIntro, markMultiSpawnIntroSeen } from './onboarding/multi-spawn-intro-gate'
 import { useCommandBarStore } from './stores/commandBarStore'
 import { useCommandStore } from './stores/commandStore'
 import { useAppMetaStore } from './stores/appMetaStore'
@@ -209,11 +207,6 @@ export default function App() {
    *  flow anyway. In memory only, so a later start never shows it again.
    *  Cleared when the harness completes. */
   const [codexSetupHandOff, setCodexSetupHandOff] = useState(false)
-  /** The Allow Multi Spawn startup page is due this launch. Decided ONCE in
-   *  postConfigInit from meta read before anything stamps — by the time the
-   *  release-notes harness has closed, a first install is indistinguishable
-   *  from an upgrade. Cleared by either of the page's buttons. */
-  const [multiSpawnIntroDue, setMultiSpawnIntroDue] = useState(false)
   /** "Do you use Codex?", asked once of everyone who updates (owner decision
    *  2026-09-26; onboarding/codex-reconfirm-gate.ts). Armed ONCE in
    *  postConfigInit from meta read before anything stamps (a fresh install
@@ -237,11 +230,6 @@ export default function App() {
       seenVersion: useAppMetaStore.getState().meta.codexReplaceSeenVersion,
     })) setCodexReplaceArmed(true)
   }, [configLoaded, providerAccountsLoaded])
-  /** Config ids the grandfathering migration turned on THIS START — the rows
-   *  the startup page marks "auto · N copies found". Accumulated because the
-   *  page mounts after the migration has already written `true`, at which point
-   *  a stored `true` no longer says who set it. */
-  const [multiSpawnAutoEnabled, setMultiSpawnAutoEnabled] = useState<string[]>([])
   const [showGitHubOnboarding, setShowGitHubOnboarding] = useState(false)
   const [newAccountDetected, setNewAccountDetected] = useState<{ sessionId: string; profileId: string; email: string } | null>(null)
   const addAccount = useAddAccount()
@@ -408,7 +396,7 @@ export default function App() {
   const offerStanding = useOfferStanding(restoreAtOnce ? null : pendingRestore)
   // What this start brought back, tallied once when the restore is decided
   // (Resume, Don't open, or nothing saved to ask about): the Allow Multi Spawn
-  // grandfathering and its startup page count copies from it alone.
+  // grandfathering counts copies from it alone.
   const [restoreTally, setRestoreTally] = useState<RestoreCopyTally | null>(null)
   const configs = useConfigStore((s) => s.configs)
   const launchConfig = useLaunchConfig()
@@ -700,14 +688,9 @@ export default function App() {
     const ids = configsToEnableMultiSpawn(configs, restoreTally.sessions, restoreTally.detached)
     if (ids.length === 0) return
     const { updateConfig } = useConfigStore.getState()
+    // The write flips the same configs to `true`, so the next pass returns
+    // nothing and this settles at once.
     for (const id of ids) updateConfig(id, { allowMultiSpawn: true })
-    // Remembered for the startup page (phase 5), which shows these rows a
-    // "auto · N copies found" chip. Appended only when something new appears —
-    // the write above flips the same configs to `true`, so the next pass
-    // returns nothing and this settles immediately.
-    setMultiSpawnAutoEnabled((prev) =>
-      ids.every((id) => prev.includes(id)) ? prev : [...new Set([...prev, ...ids])],
-    )
   }, [configLoaded, configs, restoreTally])
 
   // Post-config-load initialization
@@ -755,26 +738,6 @@ export default function App() {
       // Only arm the notes-only mode when the harness is not already coming up
       // for its own reasons; there, whatsNewV2 is simply its first page.
       if (surface === 'tour' && !alreadyRunning) setWhatsNewOnly(true)
-
-      // Allow Multi Spawn's post-install page (phase 5). Decided from the SAME
-      // pre-stamp `appMeta` snapshot the release-notes decision above used, and
-      // for the same reason: the harness stamps `lastSeenVersion` when it
-      // closes, so a first install read after that is indistinguishable from an
-      // upgrade. Its own marker (`multiSpawnIntroVersion`) is separate — the two
-      // surfaces are dismissed independently, one after the other.
-      //
-      // The gate only ARMS it; `pickBootGate` holds it behind the release notes
-      // and the Resume sessions window (bootGates: it is last in the chain).
-      const introDecision = decideMultiSpawnIntro({
-        lastSeenVersion: appMeta.lastSeenVersion,
-        lastRunVersion: lastRunVersionOf(appMeta),
-        multiSpawnIntroVersion: appMeta.multiSpawnIntroVersion,
-        currentVersion: __APP_VERSION__,
-        configCount: useConfigStore.getState().configs.length,
-        channel: useSettingsStore.getState().settings.updateChannel,
-      })
-      if (introDecision.markSeen) markMultiSpawnIntroSeen()
-      if (introDecision.show) setMultiSpawnIntroDue(true)
 
       // "Do you use Codex?" (owner decision 2026-09-26). From the same pre-stamp
       // `appMeta` snapshot, for the same reason: a fresh install is told apart
@@ -1615,7 +1578,6 @@ export default function App() {
     loggingConsentSeen: !loggingConsentDueNow,
     codexReconfirmDue: codexReconfirmDue({ armed: codexReconfirmArmed, shown: codexReconfirmShown, answered: codexAnsweredNow }),
     resumePending: pendingRestore !== null && !unaskedRestore,
-    multiSpawnIntroDue,
     codexReplaceDue: codexReplaceArmed,
     helloCodexOpen: helloCodexTakeoverOpen,
     whatsNewDue: shouldShowWhatsNew(),
@@ -1633,14 +1595,14 @@ export default function App() {
   // The restoring turn stands: start the restore that asks nothing, once (it is behind every page that decides how a session starts). RestoreStarter,
   // at the end of this file, is where its effect lives (not a hook of App's: see RestoreCoverHold).
   // The onboarding pages (unless they stepped aside for a terminal they
-  // opened), the Multi Spawn page and the introduction's takeover or replay
+  // opened) and the introduction's takeover or replay
   // cover the whole window. Behind them the app is inert: no Tab stop, click
   // or screen reader reaches the title bar, sidebar or sessions they hide
   // (VM audit, 2026-09-25: Tab walked out of the pages into hidden
   // controls), and the hidden title bar declares no drag regions over the
   // page's own bar and window buttons (styles.css). The
   // dialogs that open above them (the close dialogs) are outside it.
-  const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)
+  const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)
 
   return (
     <>
@@ -1756,19 +1718,8 @@ export default function App() {
           />
         )}
 
-        {/* Last in the boot chain (bootGates): the second page of one upgrade
-            story — release notes, then this — and its per-row copy counts read
-            the sessions the Resume sessions window has just brought back. */}
-        {bootGate === 'multiSpawnIntro' && (
-          <MultiSpawnStartupPage
-            autoEnabledIds={multiSpawnAutoEnabled}
-            tally={restoreTally}
-            onDone={() => setMultiSpawnIntroDue(false)}
-          />
-        )}
-
         {/* O5: "Replace this sign-in with a Codex account" (bootGates:
-            after the Multi Spawn page, before the Codex introduction). Shown
+            below the Resume sessions window, before the Codex introduction). Shown
             once; the launches of sessions on that sign-in wait behind it. */}
         {bootGate === 'codexReplace' && (
           <CodexReplacePage onDone={() => setCodexReplaceArmed(false)} />
@@ -1853,10 +1804,9 @@ export default function App() {
           </div>
         </div>
         {/* First-config creation (from the empty-state button). The REAL config
-            editor over
-            the live app — same create + launch path as the sidebar's New Session,
-            so there is no behaviour drift and no dead controls (retires the old
-            GuidedConfigView). */}
+            editor over the live app — same create + launch path as the sidebar's
+            New Session, so there is no behaviour drift and no dead controls
+            (retires the old GuidedConfigView). */}
         {bootGate === 'guidedConfig' && (
           <ConfigEditor
             initialProvider={guidedConfigProvider}
@@ -1885,8 +1835,8 @@ export default function App() {
             holds spawns awaiting a promise, and those simply keep waiting (no
             timeout on that path),
             so the queue surfaces intact once the chain clears. Without this a
-            restore painted its per-session account pickers over the Multi Spawn
-            startup page, which by design comes AFTER resume. The Resume
+            restore painted its per-session account pickers over a page that by
+            design comes AFTER resume. The Resume
             sessions window suppresses it too: it covers the whole app, so a
             dialog drawn then could not be seen (launchDialogsSuppressed). */}
         <AccountLaunchGate suppressed={launchDialogsHeld(turnGate, splashUp)} />

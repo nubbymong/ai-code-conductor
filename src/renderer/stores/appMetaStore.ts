@@ -8,12 +8,6 @@ export interface AppMeta {
    *  decision has read the previous value. The witness that a "seen" stamp was written by the
    *  build it names (#369); `lastRunVersionOf` falls back to setupVersion on metas older than it. */
   lastRunVersion?: string
-  /** The build that first offered the Allow Multi Spawn startup page (shown
-   *  and left with Skip or Continue, or silently stamped on a fresh install or
-   *  with no configs). Presence is what counts: once written, it is never
-   *  shown again, not even after an upgrade. See
-   *  onboarding/multi-spawn-intro-gate.ts. */
-  multiSpawnIntroVersion?: string
   /** The build running when the Codex introduction was first left (Done,
    *  Skip, Escape or "Start a Codex session"; WP2 commit 6f), or a replay of
    *  it left while it was still due. Presence is what counts: once written,

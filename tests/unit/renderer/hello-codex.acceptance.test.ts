@@ -372,7 +372,7 @@ describe('Hello Codex: when it shows', () => {
     // The boot chain App uses gives it the LAST turn: after every gate, the
     // *Due waits included.
     expect(bootChain({ ...BASE, helloCodexOpen: true })).toEqual({ gate: 'helloCodex', helloCodexGatesClear: true, helloCodexTurn: true })
-    expect(bootChain({ ...BASE, helloCodexOpen: true, multiSpawnIntroDue: true })).toMatchObject({ gate: 'multiSpawnIntro', helloCodexGatesClear: false, helloCodexTurn: false })
+    expect(bootChain({ ...BASE, helloCodexOpen: true, codexReplaceDue: true })).toMatchObject({ gate: 'codexReplace', helloCodexGatesClear: false, helloCodexTurn: false })
     expect(bootChain({ ...BASE, helloCodexOpen: false, resumePending: true })).toMatchObject({ gate: 'resume', helloCodexGatesClear: false })
     expect(bootChain({ ...BASE, helloCodexOpen: false, onboardingDue: true }).helloCodexGatesClear).toBe(false)
     expect(bootChain({ ...BASE, helloCodexOpen: false, whatsNewDue: true })).toMatchObject({ gate: null, helloCodexGatesClear: false })

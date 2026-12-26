@@ -64,7 +64,6 @@ describe('appReadyWord: false for every screen that needs the user', () => {
     expect(appReadyWord(state({ boot: { resumePending: true } }))).toBe(false)
   })
   it.each([
-    ['the Multi Spawn page', { multiSpawnIntroDue: true }],
     ['the Codex replace page', { codexReplaceDue: true }],
     ['the Codex introduction', { helloCodexOpen: true }],
     ['the first-config editor', { showGuidedConfig: true }],

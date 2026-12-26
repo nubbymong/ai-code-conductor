@@ -218,7 +218,7 @@ export function SshContainerBadge({ container }: { container?: string }) {
 /**
  * The SSH row's ONE transport chip, chosen by `resolveTransportBadge`. Every
  * surface that shows transport renders this, so ConfigRow, Quick Start, the
- * running-session cards and the startup page cannot drift apart again.
+ * running-session cards cannot drift apart again.
  */
 export function TransportBadge({ kind, container, keeper }: { kind: TransportBadgeKind; container?: string; keeper?: PersistentKeeper }) {
   if (kind === 'container') return <SshContainerBadge container={container} />

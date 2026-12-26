@@ -4959,17 +4959,6 @@
       "note": ""
     },
     {
-      "path": "src/renderer/components/MultiSpawnStartupPage.tsx",
-      "predicates": [
-        "P05",
-        "P11"
-      ],
-      "category": "UI-ONLY",
-      "disposition": "retain",
-      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); reads config.provider for a label kind through the compatibility shadow",
-      "note": "session surface (runtime work package)"
-    },
-    {
       "path": "src/renderer/components/NewAgentDialog.tsx",
       "predicates": [
         "P05",

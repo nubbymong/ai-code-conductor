@@ -34,7 +34,7 @@ export const WINDOW_DRAG_STRIP_CLEARANCE = 56
 /**
  * The bar that stands in for the title bar on a page that covers the whole
  * window outside the onboarding shell: the first setup screens (SetupDialog),
- * the Multi Spawn page (MultiSpawnStartupPage) and App's own loading screen
+ * App's own loading screen
  * (AppLoadingScreen). Without it those pages had no minimize, maximize or
  * close on Windows and Linux, and nothing to drag the window by.
  *

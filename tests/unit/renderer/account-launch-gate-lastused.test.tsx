@@ -72,7 +72,7 @@ describe('AccountLaunchGate — suppressed while a boot gate owns the screen', (
   it('paints NOTHING while a boot gate is up, even with a request queued', () => {
     profilesState.profiles = [profile({ id: 'primary', isPrimary: true })]
     act(() => root.render(<AccountLaunchGate suppressed />))
-    expect(container.textContent, 'a picker must not paint over the Multi Spawn startup page').toBe('')
+    expect(container.textContent, 'a picker must not paint over a page of the boot chain').toBe('')
   })
 
   it('does not consume or answer the queued request while suppressed', () => {

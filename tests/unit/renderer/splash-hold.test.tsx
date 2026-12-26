@@ -244,7 +244,7 @@ describe('the first window, under a splash and after it', () => {
 })
 
 describe('what is shown of the turn that stands', () => {
-  it.each(['logsWipe', 'onboarding', 'guidedConfig', 'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'resume', 'multiSpawnIntro', 'codexReplace', 'helloCodex'] as const)('%s is not drawn under a splash, and is at the word', (gate) => {
+  it.each(['logsWipe', 'onboarding', 'guidedConfig', 'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'resume', 'codexReplace', 'helloCodex'] as const)('%s is not drawn under a splash, and is at the word', (gate) => {
     expect(shownGate(gate, true)).toBeNull()
     expect(shownGate(gate, false)).toBe(gate)
   })

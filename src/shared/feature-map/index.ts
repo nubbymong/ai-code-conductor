@@ -166,7 +166,6 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/memory/ProjectsRankedList.tsx': 4,
     'src/renderer/components/MemoryPage.tsx': 1,
     'src/renderer/components/MultiAccountStatusline.tsx': 4,
-    'src/renderer/components/MultiSpawnStartupPage.tsx': 2,
     'src/renderer/components/NewAccountPrompt.tsx': 2,
     'src/renderer/components/NewAgentDialog.tsx': 9,
     'src/renderer/components/NoteDialog.tsx': 10,

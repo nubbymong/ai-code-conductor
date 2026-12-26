@@ -45,16 +45,6 @@
  *                          The notes' run is armed before a restore is offered at all (App arms it before it reads the saved sessions);
  *                          the GitHub page's config is read after them, so App's effect for it waits while a restore is offered or under
  *                          way, or the indexing notice is due: neither the run, the window nor the notice is swapped out for it.
- *  10. multiSpawnIntro   — the Allow Multi Spawn startup page (phase 5). LAST,
- *                          and both halves of that are deliberate. It must come
- *                          after the release notes, because it is the second
- *                          page of one upgrade story — and the `*Due`
- *                          short-circuit below is what makes it wait, since
- *                          `whatsNewDue` stays true until the harness stamps.
- *                          It must also come after `resume`, because its per-row
- *                          copy counts are read from the sessions this start
- *                          brought back; shown first it would count zero and
- *                          claim nothing was resumable.
  *  11. codexReplace     - "Replace this sign-in with a Codex account", shown
  *                          once to someone who chose the Codex sign-in already
  *                          on this computer in 2.1.1-beta.2 (O5; see
@@ -103,7 +93,6 @@ export type BootGate =
   | 'loggingConsent'
   | 'restoring'
   | 'resume'
-  | 'multiSpawnIntro'
   | 'codexReplace'
   | 'helloCodex'
 
@@ -138,10 +127,6 @@ export interface BootGateState {
   codexReconfirmDue?: boolean
   /** Saved sessions are waiting on a restore decision. Optional: absent === false. */
   resumePending?: boolean
-  /** The Allow Multi Spawn startup page is due this launch — decided once at
-   *  boot (decideMultiSpawnIntro) from meta read before anything stamped.
-   *  Optional: absent === false. */
-  multiSpawnIntroDue?: boolean
   /** The one-time "Replace this sign-in with a Codex account" page is armed
    *  this start and not yet left (codex-replace-gate.ts). Optional: absent
    *  === false. */
@@ -178,7 +163,6 @@ export function pickBootGate(s: BootGateState): BootGate | null {
   if (s.onboardingDue) return s.savedSessionsUnread ? null : 'onboarding'
   // The flash guard for the pages below: a surface that is due and not yet armed holds them.
   if (s.whatsNewDue || s.githubOnboardingDue) return null
-  if (s.multiSpawnIntroDue) return 'multiSpawnIntro'
   if (s.codexReplaceDue) return 'codexReplace'
   if (s.helloCodexOpen) return 'helloCodex'
   return null
@@ -208,8 +192,8 @@ export function bootChain(s: BootGateState): { gate: BootGate | null; helloCodex
  * turn in the chain, so a gate holds them back (their queue waits, nothing
  * is answered) and they surface once it clears: a restore starts its
  * sessions the moment the Resume sessions window is answered, and their
- * dialogs must not paint over the page after it (the Multi Spawn startup
- * page, #607). The window holds them back too (2.1.3-beta.43, #825): it
+ * dialogs must not paint over a page after it (#607). The window holds them
+ * back too (2.1.3-beta.43, #825): it
  * covers the whole app, so a dialog drawn then would be drawn under it and a
  * key would answer what nobody can see. No person can start a session while
  * it stands; what waits (the confirm of a tab brought back after a crash) is

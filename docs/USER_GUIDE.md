@@ -17,7 +17,7 @@ next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
    have **Exit**, which closes the window (and quits CCC on Windows and
    Linux). These screens and the pages after them (the onboarding pages, the
    release notes page, and the one-time pages shown after an upgrade, such as
-   the **Do you use Codex?** question, the **Multi Spawn** page, the **Title bar
+   the **Do you use Codex?** question, the **Title bar
    statuses** page and the Codex introduction) all have the window's own minimize, maximize and close at the
    top right on Windows and Linux, and the bar along their top moves the
    window; on a Mac the window's usual buttons stay at the top left.

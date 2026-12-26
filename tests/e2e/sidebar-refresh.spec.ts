@@ -206,13 +206,6 @@ function seed(dataDir: string): void {
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify([...pins, ...more], null, 2))
   fs.writeFileSync(path.join(config, 'config-groups.json'), JSON.stringify([SAVED_GROUP, SECTION_GROUP], null, 2))
   fs.writeFileSync(path.join(config, 'config-sections.json'), JSON.stringify([RUNNING_SECTION], null, 2))
-  // The Allow Multi Spawn page: a start that finds saved configs shows it
-  // once over the whole app (its boot gate; the first run of this spec met
-  // it in front of the sidebar). Marked as offered, as
-  // remote-app-machine.spec.ts marks it, so the app opens on its own pages.
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
 }
 
 // ── The app ─────────────────────────────────────────────────────────────────
@@ -991,10 +984,6 @@ function seedLeft(dataDir: string): void {
       sessionId: c.id, configId: c.config, ...ssh(c), mux: 'helper', did: LEFT_MACHINES[c.machine].did, label: c.label, detachedAt: now - c.minutes * 60_000,
     })),
   }, null, 2))
-  // The Allow Multi Spawn page is shown once when a start finds saved configs; marked as offered, as the seed above does.
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
 }
 
 /** What main answers to machines:remote:state: the four machines, by the names the Machines page would give them. */

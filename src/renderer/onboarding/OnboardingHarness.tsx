@@ -98,7 +98,7 @@ interface RunShape {
  * to say "Nothing to set up", and the very next screen after an update can be
  * the one-time "Do you use Codex?" page (it follows a notes run that carries
  * the machines page while Codex is unanswered; notes read after the sessions
- * come after the question, 2.1.3-beta.42) or the Multi Spawn startup page. So it
+ * come after the question, 2.1.3-beta.42). So it
  * says only what is true: the settings carried over, and the Codex question
  * comes next when it does.
  */

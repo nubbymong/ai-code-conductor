@@ -116,11 +116,10 @@ describe('the gate', () => {
     expect(decideCodexReplace({ snapshot: snapshot({ accounts: [unv, work] }) })).toBe(false)
   })
 
-  it('has its own turn in the boot chain: after the Multi Spawn page, before the Codex introduction', () => {
+  it('has its own turn in the boot chain: after the sessions, before the Codex introduction', () => {
     const base = { configLoaded: true, logsWipeBytes: 0, showGitHubOnboarding: false, loggingConsentSeen: true, whatsNewDue: false, githubOnboardingDue: false }
     expect(pickBootGate({ ...base, codexReplaceDue: true })).toBe('codexReplace')
     expect(pickBootGate({ ...base, codexReplaceDue: true, helloCodexOpen: true })).toBe('codexReplace')
-    expect(pickBootGate({ ...base, codexReplaceDue: true, multiSpawnIntroDue: true })).toBe('multiSpawnIntro')
     expect(pickBootGate({ ...base, codexReplaceDue: true, resumePending: true })).toBe('resume')
     expect(pickBootGate({ ...base, codexReplaceDue: true, codexReconfirmDue: true })).toBe('codexReconfirm')
     expect(pickBootGate({ ...base, codexReplaceDue: true, whatsNewDue: true })).toBeNull()

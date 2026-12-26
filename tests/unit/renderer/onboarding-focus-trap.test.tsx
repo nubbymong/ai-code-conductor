@@ -283,10 +283,10 @@ describe('the app behind is inert while a covering surface shows', () => {
   describe('App wiring (source: App is too large to render here)', () => {
     const APP = readFileSync(resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
 
-    it('appCovered is the onboarding pages (unless aside), the one-time Codex question, the Multi Spawn page, the one-time replace page (O5), or Hello Codex on screen', () => {
+    it('appCovered is the onboarding pages (unless aside), the one-time Codex question, the one-time replace page (O5), or Hello Codex on screen', () => {
       // 2.1.3-beta.42 (#825): and the Restoring cover, which has no button: the app under it takes nothing while sessions come back.
       // 2.1.3-beta.43 (PR 8): and the Resume sessions window before it.
-      expect(APP).toContain("const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)")
+      expect(APP).toContain("const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)")
       expect(APP).toContain('onAsideChange={setOnboardingAside}')
       expect(APP).toContain('const helloCodexOpen = useHelloCodexStore((s) => s.open)')
     })
@@ -302,8 +302,8 @@ describe('the app behind is inert while a covering surface shows', () => {
       expect(APP.slice(open, title).match(/</g)!.length).toBe(1)
       // The wrapper closes right after the bottom bar's own wrapper.
       const after = APP.slice(bottom).split('\n').slice(1, 4).map((l) => l.trim())
-      expect(after).toEqual(['</div>', '</div>', "{bootGate === 'training' && ("])
-      for (const surface of ['<HelloCodexHost', '<OnboardingRun', '<CodexReconfirmPage', '<MultiSpawnStartupPage', '<CodexReplacePage']) {
+      expect(after).toEqual(['</div>', '</div>', '{/* First-config creation (from the empty-state button). The REAL config'])
+      for (const surface of ['<HelloCodexHost', '<OnboardingRun', '<CodexReconfirmPage', '<CodexReplacePage']) {
         expect(APP.indexOf(surface), `${surface} is outside the inert part`).toBeLessThan(open)
       }
       // The close dialogs stand after the app's whole boundary, in one of their own (crash-page-close.test.tsx).

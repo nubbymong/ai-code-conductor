@@ -17,7 +17,7 @@ describe('AccountLaunchGate is suppressed by the boot-gate chain', () => {
 
   it('App passes the live boot gate to the account picker', () => {
     // Without this the per-session account pickers of a restore paint on top of
-    // the Multi Spawn startup page, which by design comes AFTER resume. Held by
+    // a page that by design comes AFTER resume. Held by
     // the Resume sessions window too, which covers the app (launchDialogsSuppressed).
     expect(APP).toContain('<AccountLaunchGate suppressed={launchDialogsHeld(turnGate, splashUp)} />')
     expect(APP).toContain('<LaunchAckConfirm suppressed={launchDialogsHeld(turnGate, splashUp)} />')

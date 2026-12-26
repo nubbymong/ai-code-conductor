@@ -70,12 +70,12 @@ describe('pickBootGate — the first-config dialog owns a turn (#609)', () => {
     // input that can produce an unknown value fails here.
     const known = new Set([
       'logsWipe', 'onboarding', 'guidedConfig',
-      'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'restoring', 'resume', 'multiSpawnIntro', 'codexReplace', 'helloCodex',
+      'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'restoring', 'resume', 'codexReplace', 'helloCodex',
     ])
     const flags = [
       'onboardingDue', 'showGuidedConfig',
       'showGitHubOnboarding', 'codexReconfirmDue', 'loggingConsentSeen', 'resumePending',
-      'multiSpawnIntroDue', 'codexReplaceDue', 'helloCodexOpen', 'whatsNewDue', 'githubOnboardingDue', 'restoring', 'onboardingBehind', 'savedSessionsUnread',
+      'codexReplaceDue', 'helloCodexOpen', 'whatsNewDue', 'githubOnboardingDue', 'restoring', 'onboardingBehind', 'savedSessionsUnread',
     ] as const
     for (let mask = 0; mask < (1 << flags.length); mask++) {
       const over: Record<string, boolean> = {}
@@ -163,45 +163,6 @@ describe('pickBootGate', () => {
 })
 
 /**
- * The Allow Multi Spawn startup page (phase 5) is the LAST gate, and the two
- * things it waits for are the two halves of its own correctness: it is the
- * second page of one upgrade story (release notes first), and its per-row copy
- * counts are read from the sessions the resume prompt has just brought back.
- */
-describe('pickBootGate — the Multi Spawn startup page', () => {
-  it('waits while the release notes are still due (not yet armed)', () => {
-    // whatsNewDue stays true until the harness stamps on close. The page must
-    // not paint in the gap between the launch decision and the harness opening.
-    expect(pickBootGate(makeState({ multiSpawnIntroDue: true, whatsNewDue: true }))).toBeNull()
-  })
-
-  it('waits while the release-notes harness is actually on screen', () => {
-    expect(pickBootGate(makeState({ multiSpawnIntroDue: true, onboardingDue: true, whatsNewDue: true }))).toBe('onboarding')
-  })
-
-  it('shows on the SAME start, the moment the notes are dismissed', () => {
-    // Dismissal stamps lastSeenVersion (whatsNewDue -> false) and clears the
-    // notes-only arm (onboardingDue -> false). Nothing else has to happen: the
-    // page is due on this launch, not the next one.
-    expect(pickBootGate(makeState({ multiSpawnIntroDue: true }))).toBe('multiSpawnIntro')
-  })
-
-  it('waits behind the resume prompt — its counts come from what resumes', () => {
-    expect(pickBootGate(makeState({ multiSpawnIntroDue: true, resumePending: true }))).toBe('resume')
-  })
-
-  it('waits behind the one-time consent notice too', () => {
-    expect(pickBootGate(makeState({ multiSpawnIntroDue: true, loggingConsentSeen: false }))).toBe('loggingConsent')
-  })
-
-  it('is absent === false, like the other optional gates', () => {
-    const { multiSpawnIntroDue, ...withoutIt } = makeState({ multiSpawnIntroDue: true })
-    expect(multiSpawnIntroDue).toBe(true)
-    expect(pickBootGate(withoutIt as BootGateState)).toBeNull()
-  })
-})
-
-/**
  * WP2 commit 6f: the Codex introduction's one-time takeover takes the LAST
  * turn. It must never cover a running setup, so it waits for every gate above
  * it, the `*Due` waits included. App asks this chain whether the takeover
@@ -212,10 +173,10 @@ describe('pickBootGate: the Codex introduction takeover', () => {
     expect(pickBootGate(makeState({ helloCodexOpen: true }))).toBe('helloCodex')
   })
 
-  it('waits for every gate above it, the Multi Spawn page included', () => {
+  it('waits for every gate above it', () => {
     for (const over of [
       { onboardingDue: true }, { showGuidedConfig: true },
-      { showGitHubOnboarding: true }, { codexReconfirmDue: true }, { loggingConsentSeen: false }, { resumePending: true }, { multiSpawnIntroDue: true },
+      { showGitHubOnboarding: true }, { codexReconfirmDue: true }, { loggingConsentSeen: false }, { resumePending: true },
       { codexReplaceDue: true },
     ] as Partial<BootGateState>[]) {
       const gate = pickBootGate(makeState({ helloCodexOpen: true, ...over }))
@@ -248,10 +209,10 @@ describe('pickBootGate: the one-time replace page for the retired Codex sign-in'
     expect(pickBootGate(makeState({ codexReplaceDue: true }))).toBe('codexReplace')
   })
 
-  it('waits for every gate above it, the resume prompt and the Multi Spawn page included', () => {
+  it('waits for every gate above it, the resume prompt included', () => {
     for (const over of [
       { onboardingDue: true }, { showGuidedConfig: true },
-      { showGitHubOnboarding: true }, { codexReconfirmDue: true }, { loggingConsentSeen: false }, { resumePending: true }, { multiSpawnIntroDue: true },
+      { showGitHubOnboarding: true }, { codexReconfirmDue: true }, { loggingConsentSeen: false }, { resumePending: true },
     ] as Partial<BootGateState>[]) {
       const gate = pickBootGate(makeState({ codexReplaceDue: true, ...over }))
       expect(gate, JSON.stringify(over)).not.toBe('codexReplace')
@@ -300,7 +261,6 @@ describe('pickBootGate: the restoring turn and the resume turn come before the r
   it('a flag that is due but not armed yet (the release notes, the GitHub page) holds neither the run nor the prompt, and still holds the pages below', () => {
     expect(pickBootGate(T({ ...r({ restoring: true }), whatsNewDue: true, githubOnboardingDue: true }))).toBe('restoring')
     expect(pickBootGate(T({ resumePending: true, whatsNewDue: true }))).toBe('resume')
-    expect(pickBootGate(T({ multiSpawnIntroDue: true, whatsNewDue: true }))).toBeNull()
     expect(pickBootGate(T({ codexReplaceDue: true, githubOnboardingDue: true }))).toBeNull()
   })
 
@@ -329,11 +289,11 @@ describe('pickBootGate: the restoring turn and the resume turn come before the r
     expect(pickBootGate(T(r({ onboardingDue: true, resumePending: true })))).toBe('onboarding')
   })
 
-  it('what follows takes its turn after the sessions: the notes, then the Multi Spawn page, the Codex replace page and the Codex introduction', () => {
+  it('what follows takes its turn after the sessions: the notes, then the Codex replace page and the Codex introduction', () => {
     expect(pickBootGate(T(r({ onboardingDue: true, onboardingBehind: true })))).toBe('onboarding')
-    expect(pickBootGate(T(r({ multiSpawnIntroDue: true })))).toBe('multiSpawnIntro')
-    expect(pickBootGate(T(r({ restoring: true, multiSpawnIntroDue: true, codexReplaceDue: true, helloCodexOpen: true })))).toBe('restoring')
-    expect(pickBootGate(T(r({ resumePending: true, multiSpawnIntroDue: true })))).toBe('resume')
+    expect(pickBootGate(T(r({ codexReplaceDue: true })))).toBe('codexReplace')
+    expect(pickBootGate(T(r({ restoring: true, codexReplaceDue: true, helloCodexOpen: true })))).toBe('restoring')
+    expect(pickBootGate(T(r({ resumePending: true, codexReplaceDue: true })))).toBe('resume')
   })
 
   it('until the start-up load of the saved sessions has answered, the release notes are not drawn: a restore may still come first', () => {
@@ -359,7 +319,7 @@ describe('launchDialogsSuppressed: the restoring turn and the Resume sessions wi
     expect(launchDialogsSuppressed('restoring' as never)).toBe(true)
     expect(launchDialogsSuppressed('resume')).toBe(true)
     expect(launchDialogsSuppressed(null)).toBe(false)
-    for (const gate of ['logsWipe', 'onboarding', 'training', 'guidedConfig', 'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'multiSpawnIntro', 'codexReplace', 'helloCodex'] as const) {
+    for (const gate of ['logsWipe', 'onboarding', 'guidedConfig', 'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'codexReplace', 'helloCodex'] as const) {
       expect(launchDialogsSuppressed(gate), gate).toBe(true)
     }
   })

@@ -1811,22 +1811,6 @@
    "why": "The Memory page puts a running session under its machine and a local one under here, as the Memory page shows machines on both sides; the notes themselves are D58."
   },
   {
-   "file": "src/renderer/components/MultiSpawnStartupPage.tsx",
-   "in": "StartupConfigRow",
-   "asks": "config.sessionType === 'ssh'",
-   "nth": 1,
-   "entry": "K13",
-   "why": "The transport badge on a startup row reads whether the config is remote, so its badge says so."
-  },
-  {
-   "file": "src/renderer/components/MultiSpawnStartupPage.tsx",
-   "in": "StartupConfigRow",
-   "asks": "config.sessionType === 'ssh'",
-   "nth": 2,
-   "entry": "K13",
-   "why": "The reattach badge is drawn on a remote config’s startup row only, since only a remote config has sessions to reattach."
-  },
-  {
    "file": "src/renderer/components/NewAgentDialog.tsx",
    "in": "NewAgentDialog",
    "asks": "c.sessionType === 'local'",

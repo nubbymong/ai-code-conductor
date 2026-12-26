@@ -3251,9 +3251,7 @@ describe('ci.yml: the real app on the linux-x64 and macos-arm64 entries (plan 2.
     expect(spec).toContain("test.skip(!HOSTS, ")
     expect(spec.match(/test\.skip\(/g)).toHaveLength(1)
     expect(spec).toContain("if (hosts.host !== '127.0.0.1') throw new Error(")
-    // The Allow Multi Spawn page (a start with saved configs) marked as offered, or it covers the app (first dispatch: E1's click held behind it);
-    // the app closed as every isolated app is (a tree kill after a 5 s quit), or the worker's teardown waits on it.
-    expect(spec).toContain('multiSpawnIntroVersion: meta.setupVersion')
+    // The app closed as every isolated app is (a tree kill after a 5 s quit), or the worker's teardown waits on it.
     expect(spec).toContain('if (live) await closeIsolatedApp({ app: live.app, page: live.page, dataDir })')
     // The saved password's config has an id of the app's own shape, or the credentials door refuses the save (fifth dispatch).
     const passwordId = /const PASSWORD = \{ id: '([^']+)'/.exec(spec)?.[1]
