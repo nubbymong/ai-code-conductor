@@ -3,6 +3,10 @@
 // place that asks: the sidebar's card here, the setup's page and the Feature
 // Guide's page as they take it. The words are the drawings' own.
 //
+// In the sidebar's card the questions to try stand until the first question of
+// that opening is sent; after that they are not drawn and the answer has their
+// room.
+//
 // Enter asks. Cancel stops a question being answered. Escape hands the field
 // back to what opened it. The answer is drawn as text only, scrolls inside its
 // own box with the app's arrows at its edges, and is told to a screen reader
@@ -41,6 +45,9 @@ export function AskBox({ place, onClose, onOpenSession, autoFocus }: AskBoxProps
   const cancel = useAskAnswerStore((s) => s.cancel)
   const [text, setText] = useState('')
   const [overflowing, setOverflowing] = useState(false)
+  /** A question was sent since the box was drawn: closing and opening it again starts over. */
+  const [sent, setSent] = useState(false)
+  const asked = place === 'sidebar' && sent
   const field = useRef<HTMLInputElement>(null)
   const pane = useRef<HTMLDivElement>(null)
   const asking = phase === 'asking'
@@ -53,10 +60,14 @@ export function AskBox({ place, onClose, onOpenSession, autoFocus }: AskBoxProps
   // A new question or its answer is read from its start.
   useEffect(() => { if (pane.current) pane.current.scrollTop = 0 }, [question, phase])
 
+  const sending = (value: string) => {
+    setSent(true)
+    ask(value)
+  }
   const send = (value: string) => {
     if (asking || !value.trim()) return
     setText('')
-    ask(value)
+    sending(value)
   }
   const stop = () => {
     cancel()
@@ -66,7 +77,7 @@ export function AskBox({ place, onClose, onOpenSession, autoFocus }: AskBoxProps
 
   return (
     <div
-      className="askbox"
+      className={asked ? 'askbox askbox--asked' : 'askbox'}
       data-testid="ask-box"
       data-ux-id={ux('box')}
       onKeyDown={(e) => {
@@ -100,13 +111,15 @@ export function AskBox({ place, onClose, onOpenSession, autoFocus }: AskBoxProps
           ? <button type="button" className="kr-btn askbox-go" data-testid="ask-cancel" data-ux-id={ux('cancel')} onClick={stop}>Cancel</button>
           : <button type="button" className="kr-btn kr-btn--go askbox-go" data-testid="ask-go" data-ux-id={ux('go')} onClick={() => { send(text); field.current?.focus() }}>Ask</button>}
       </div>
-      <div className="askbox-chips" role="group" aria-label="Questions to try">
-        {QUESTIONS.map((q) => (
-          <button key={q.id} type="button" className="askbox-chip focus-ring" data-testid={`ask-question-${q.id}`} data-ux-id={ux(`question-${q.id}`)} disabled={asking} onClick={() => { send(q.words); field.current?.focus() }}>
-            {q.words}
-          </button>
-        ))}
-      </div>
+      {!asked && (
+        <div className="askbox-chips" role="group" aria-label="Questions to try">
+          {QUESTIONS.map((q) => (
+            <button key={q.id} type="button" className="askbox-chip focus-ring" data-testid={`ask-question-${q.id}`} data-ux-id={ux(`question-${q.id}`)} disabled={asking} onClick={() => { send(q.words); field.current?.focus() }}>
+              {q.words}
+            </button>
+          ))}
+        </div>
+      )}
       <div className="ledges askbox-answer">
         <div ref={pane} className="slist askbox-pane" role="region" aria-label="Ask Conductor's answer" tabIndex={overflowing ? 0 : undefined} data-testid="ask-answer" data-ux-id={ux('answer')}>
           <div className="askbox-text">
@@ -123,7 +136,7 @@ export function AskBox({ place, onClose, onOpenSession, autoFocus }: AskBoxProps
       <div aria-live="polite" aria-atomic="true" className="sr-only" data-testid="ask-said">{whole}</div>
       {((phase === 'failed' && !confirm) || onOpenSession) && (
         <div className="askbox-actions">
-          {phase === 'failed' && !confirm && <button type="button" className="askbox-link focus-ring" data-testid="ask-again" data-ux-id={ux('again')} onClick={() => { ask(question); field.current?.focus() }}>Try again</button>}
+          {phase === 'failed' && !confirm && <button type="button" className="askbox-link focus-ring" data-testid="ask-again" data-ux-id={ux('again')} onClick={() => { sending(question); field.current?.focus() }}>Try again</button>}
           {onOpenSession && <button type="button" className="askbox-link focus-ring askbox-session" data-testid="ask-open-session" data-ux-id={ux('open-session')} onClick={onOpenSession}>Open as a session</button>}
         </div>
       )}
