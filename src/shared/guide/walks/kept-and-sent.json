@@ -79,10 +79,10 @@
         },
         {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "button": "Check now"
+          "uxid": "settings-ask-conductor-runs-on"
         }
       ],
-      "pad": 90
+      "pad": 40
     }
   },
   "steps": [
