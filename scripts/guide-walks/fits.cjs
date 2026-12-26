@@ -22,13 +22,13 @@ const TODO = 'To do: push this commit to guide-walks/all, look at the sheets of 
 const WALK = /^src\/shared\/guide\/walks\/([^/]+)\.json$/
 
 /** used-by's lines for these files ("walk: step 2 "Title", how, part"), or null
- *  where it could not be run. */
+ *  where it could not say: it did not run, or crashed (with no packages). */
 function usedByLines(files) {
   const lines = []
   for (let i = 0; i < files.length; i += 100) {
     const out = spawnSync(process.execPath, [path.join(__dirname, 'used-by.mjs'), ...files.slice(i, i + 100)], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
-    // 1: no walk uses any of them.
-    if (out.status !== 0 && out.status !== 1) return null
+    // 20: no walk uses any of them (used-by.mjs's own code).
+    if (out.status !== 0 && out.status !== 20) return null
     lines.push(...out.stdout.split('\n').filter((l) => l.startsWith('  ')).map((l) => l.trim()))
   }
   return [...new Set(lines)]

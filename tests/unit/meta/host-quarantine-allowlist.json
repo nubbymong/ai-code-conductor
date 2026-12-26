@@ -7,7 +7,7 @@
     },
     {
       "path": "tests/unit/scripts/guide-fits.test.ts",
-      "reason": "Its processes are read-only git against this checkout (ls-tree, cat-file) and node on scripts/guide-walks/used-by.mjs, which reads the walk files and bundles the feature map in a temp folder it removes. It writes only in temp folders of its own, makes no link, changes no access list and connects to nothing."
+      "reason": "Its processes are read-only git against this checkout (ls-tree, cat-file) and node on scripts/guide-walks/used-by.mjs, which reads the walk files and bundles the feature map in a temp folder it removes, and on a copy of it in a temp folder with no packages, where it stops at loading. It writes only in temp folders of its own, makes no link, changes no access list and connects to nothing."
     },
     {
       "path": "tests/unit/scripts/guide-walks-compare.test.ts",
