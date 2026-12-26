@@ -581,7 +581,7 @@ describe("first-run setup: Claude Code installed in Anthropic's folder, off PATH
     setup.probeCli.mockResolvedValue({ installed: false, probe: 'command -v claude', pathHint: { kind: 'shell-profile', folder: '~/.local/bin', file: '~/.zprofile', line } })
     await renderMissing()
     expect(byTest('setup-path-hint-text')!.textContent).toBe(
-      'Claude Code is installed in ~/.local/bin, but the PATH your login shell builds does not include that folder, so this app cannot find it. Run this once in a terminal. It adds the folder to ~/.zprofile, which the app reads through your login shell; then press Check again. An installer may name ~/.zshrc or ~/.bashrc instead, which the app does not read.',
+      'Claude Code is installed in ~/.local/bin, but the PATH your login shell builds does not include that folder, so your own terminals do not find it. Run this once in a terminal. It adds the folder to ~/.zprofile, which the app reads through your login shell; then press Check again. An installer may name ~/.zshrc or ~/.bashrc instead, which the app does not read.',
     )
     expect(byTest('setup-path-line')!.textContent).toBe(line)
     await click('setup-path-copy')

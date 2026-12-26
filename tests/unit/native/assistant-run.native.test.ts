@@ -32,6 +32,7 @@ function ports(name: string, body: string, found = true): AssistantRunPorts {
     open: realOpen,
     refreshPath: async () => {},
     addToPath: async () => {},
+    offeredUpdates: () => [],
   }
 }
 let realOpen: AssistantRunPorts['open']

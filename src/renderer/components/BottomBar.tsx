@@ -441,8 +441,8 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
           <DialogPanel width="w-[600px]" className="max-h-[80vh]" labelledBy="bottombar-cli-help-title" testId="bottombar-cli-help">
             <DialogHeader
               titleId="bottombar-cli-help-title"
-              title="Claude CLI Not Found"
-              subtitle="AI Code Conductor requires Claude Code CLI to be installed and on your PATH."
+              title={hintReplacesLine ? 'Claude Code needs one more step' : 'Claude CLI Not Found'}
+              subtitle={hintReplacesLine ? undefined : 'AI Code Conductor requires Claude Code CLI to be installed and on your PATH.'}
             />
             <DialogBody>
               <div className="space-y-3 text-sm">

@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T03:27:57.503Z",
-  "head": "132154ac58511f96f44562d02111dab97096f13c",
-  "tree": "863a8bc859b4dea844545521c7d80a67fbc49f10",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-26T04:55:32.398Z",
+  "head": "2941bd5b8f8054cc7c424569b18169cea0af6cb2",
+  "tree": "d6ba444dbde5cd4f0d339d0e0ce8f5c9eb63b669",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6760,
-  "excludedFileCount": 1233,
-  "scannedFileCount": 5527,
+  "trackedFileCount": 6775,
+  "excludedFileCount": 1238,
+  "scannedFileCount": 5537,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1492,
-  "pathDigest": "df40702b5dad509c8c1b41dcb42b0fe3118da39d846b6cf9f0d3518e78177b97",
+  "matchedPathCount": 1495,
+  "pathDigest": "a34727b3be8886014e4f4948e27484a3dd688ddd9898332770523b64a7a0617e",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2381,7 +2381,7 @@
         "P09",
         "P14"
       ],
-      "lineCount": 446,
+      "lineCount": 448,
       "truncated": true
     },
     {
@@ -6188,6 +6188,14 @@
       "lineCount": 5
     },
     {
+      "path": "tests/unit/main/accounts-first-sign-in.test.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 17
+    },
+    {
       "path": "tests/unit/main/app-session-durability.test.ts",
       "predicates": [
         "P10",
@@ -6938,6 +6946,20 @@
         "P13"
       ],
       "lineCount": 7
+    },
+    {
+      "path": "tests/unit/main/first-setup-handlers.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 7
+    },
+    {
+      "path": "tests/unit/main/first-setup-move.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
     },
     {
       "path": "tests/unit/main/first-start-routing.test.ts",

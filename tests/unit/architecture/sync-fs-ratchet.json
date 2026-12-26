@@ -25,6 +25,7 @@
   "src/main/claude-backup.ts": 11,
   "src/main/claude-headless.ts": 1,
   "src/main/cloud-agent-manager.ts": 6,
+  "src/main/first-setup-move.ts": 1,
   "src/main/~-review-mcp-tool.ts": 1,
   "src/main/~-review-usage.ts": 4,
   "src/main/conductor-mcp-server.ts": 2,

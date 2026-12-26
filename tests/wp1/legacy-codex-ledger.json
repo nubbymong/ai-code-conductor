@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "df40702b5dad509c8c1b41dcb42b0fe3118da39d846b6cf9f0d3518e78177b97",
-  "manifestHead": "132154ac58511f96f44562d02111dab97096f13c",
+  "manifestPathDigest": "a34727b3be8886014e4f4948e27484a3dd688ddd9898332770523b64a7a0617e",
+  "manifestHead": "2941bd5b8f8054cc7c424569b18169cea0af6cb2",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -9412,6 +9412,17 @@
       "note": ""
     },
     {
+      "path": "tests/unit/main/accounts-first-sign-in.test.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45: an assistant's first sign-in on this computer, one door on the accounts service; the cases for a package without a way of its own drive the real Codex package against a fake CLI (tests/unit/main/accounts-first-sign-in.test.ts). No legacy Codex surface (WP1.68)",
+      "note": ""
+    },
+    {
       "path": "tests/unit/main/app-session-durability.test.ts",
       "predicates": [
         "P10",
@@ -10457,6 +10468,26 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.45 SET45 test (tests/unit/main/first-run-folder.test.ts): the move of the first run's data folder with real files, the folders Codex makes in an account home for one run among them, not copied and taken away with the old folder (WP1.2)",
       "note": "created by SET45 PR 2"
+    },
+    {
+      "path": "tests/unit/main/first-setup-handlers.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45: the channels of the one short setup: each answers the app's own window alone and takes what its schema names; an assistant's first sign-in asked by id goes to the accounts service, a stand-in here (tests/unit/main/first-setup-handlers.test.ts). No legacy Codex surface (WP1.68)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/main/first-setup-move.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45: the move of the first run's data folder at the next start; one case composes the packages and reads what each declares for its installer folder and for the folders made for one run (tests/unit/main/first-setup-move.test.ts). No legacy Codex surface (WP1.68)",
+      "note": ""
     },
     {
       "path": "tests/unit/main/first-start-routing.test.ts",

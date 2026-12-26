@@ -138,6 +138,8 @@ const TAKES_CONFIG: Readonly<Record<string, { uses: number; elsewhere?: readonly
   'src/main/github/github-config-store.ts': { uses: 0 },
   // Looked for only, to tell an app resources folder; nothing is written from here.
   'src/main/data-paths.ts': { uses: 1 },
+  // Read only: the marks of a setup under way (resources/CONFIG/app-meta.json); nothing is written from here.
+  'src/main/first-setup-folder.ts': { uses: 1 },
   'src/main/index.ts': { uses: 7, elsewhere: ['logging-gaps.json', 'decision-inbox.json'] },
   'src/main/ipc/update-handlers.ts': { uses: 2, elsewhere: ['package.json'] },
   // Writes nothing there: it removes the set-aside copies (`<file>.json.corrupt-<ms>`) that are thirty days old.

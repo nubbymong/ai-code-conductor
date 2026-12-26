@@ -559,9 +559,11 @@ describe('brand identity guard', () => {
     expect(filterMatch).not.toBeNull()
     const filter = filterMatch![1]
 
-    const devTitleMatch = mainIndex.match(/const devTitle = '([^']+)'/)
+    // The dev title is made of the app's name (shared/app-name.ts, the build's own productName).
+    const devTitleMatch = mainIndex.match(/const devTitle = `([^`]+)`/)
     expect(devTitleMatch).not.toBeNull()
-    const devTitle = devTitleMatch![1]
+    expect(devTitleMatch![1]).toContain('${APP_NAME}')
+    const devTitle = devTitleMatch![1].replace('${APP_NAME}', pkg.build.productName)
 
     expect(prodTitle).toContain(filter)
     expect(devTitle).toContain(filter)

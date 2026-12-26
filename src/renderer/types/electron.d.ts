@@ -860,6 +860,23 @@ export interface ElectronAPI {
     spawnCliSetup: (cols: number, rows: number) => Promise<string | import('../../shared/providers').ProviderLaunchRefused | null>
     killCliSetup: () => Promise<boolean>
   }
+  /** 2.1.3-beta.45: what the one short setup asks of main (ipc/first-setup-handlers.ts). */
+  firstSetup: {
+    runInstaller: (request: import('../../shared/first-setup').AssistantRunRequest) => Promise<import('../../shared/first-setup').AssistantRunStart>
+    stopRun: () => Promise<void>
+    onRunLine: (callback: (data: { providerId: ProviderId; line: string }) => void) => () => void
+    onRunEnded: (callback: (data: { providerId: ProviderId; outcome: import('../../shared/first-setup').AssistantRunOutcome }) => void) => () => void
+    signIn: (providerId: ProviderId) => Promise<import('../../shared/providers').AccountsResult<{ signIn: import('../../shared/first-setup').FirstSignInAnswer }>>
+    cancelSignIn: (providerId: ProviderId) => Promise<import('../../shared/providers').AccountsResult>
+    onSignInLine: (callback: (data: { providerId: ProviderId; line: string }) => void) => () => void
+    folder: () => Promise<import('../../shared/first-setup').FirstSetupFolder>
+    /** null when the dialog was closed with nothing chosen. */
+    chooseFolder: () => Promise<string | null>
+    /** `restart` true: the app ends and starts again, and moves to the folder. */
+    useFolder: (dir: string) => Promise<import('../../shared/first-setup').FolderChoiceAnswer>
+    computerName: () => Promise<string>
+    folderThere: (dir: string) => Promise<boolean>
+  }
   diagnostics: {
     captureGlyph: (payload: unknown) => Promise<{ ok: boolean; jsonPath?: string; imagePath?: string; error?: string }>
   }

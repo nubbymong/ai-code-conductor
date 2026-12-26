@@ -14,7 +14,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
 // Never a real terminal: every case hands its own.
 vi.mock('node-pty', () => ({ spawn: () => { throw new Error('no real terminal in this file') } }))
 
-const { startAssistantRun, stopAssistantRun, assistantRunUnderWay, installerCommand, endTree, _resetAssistantRunForTest, STOPPED_WAIT_MS } = await import('../../../src/main/assistant-run')
+const { startAssistantRun, stopAssistantRun, assistantRunUnderWay, installerCommand, endTree, _resetAssistantRunForTest, STOPPED_WAIT_MS, runSignInTerminal, stopSignInTerminals, SIGN_IN_WAIT_MS } = await import('../../../src/main/assistant-run')
 type Ports = import('../../../src/main/assistant-run').AssistantRunPorts
 type Command = import('../../../src/main/assistant-run').RunCommand
 type Recipe = import('../../../src/main/providers/core').InstallRecipe
@@ -64,6 +64,7 @@ function world(o: { platform?: NodeJS.Platform; recipes?: Recipe[]; found?: bool
     },
     refreshPath: async () => { seen.order.push('refresh') },
     addToPath: async () => { seen.order.push('add') },
+    offeredUpdates: () => o.recipes ?? [recipe()],
   }
   const lines: string[] = []
   const ends: string[] = []
@@ -171,6 +172,19 @@ describe('an update', () => {
   const UPDATE = { ...REQUEST, recipeId: 'tool-npm-update' }
   const updating = (looked: Array<Record<string, unknown> | Error>) => world({ recipes: [recipe({ id: 'tool-npm-update', purpose: 'update' })], looked })
   const old = { version: '1.0.0', compatibility: 'too-old' }
+
+  it('is run only if the accounts service lists it for the install that was found', () => {
+    const w = updating([old])
+    w.ports.offeredUpdates = () => [recipe({ id: 'tool-other-update', purpose: 'update' })]
+    expect(startAssistantRun(UPDATE, w.listener, w.ports)).toEqual({ started: false, reason: 'unknown' })
+    expect([w.seen.commands.length, w.seen.looks]).toEqual([0, 0])
+  })
+
+  it('asks that list for an update alone: an install is the package\'s own recipe', () => {
+    const w = world()
+    w.ports.offeredUpdates = () => []
+    expect(startAssistantRun(REQUEST, w.listener, w.ports)).toEqual({ started: true })
+  })
 
   it('is run by the same names, once the version there now has been read', async () => {
     const w = updating([old, { version: '1.1.0', compatibility: 'supported' }])
@@ -371,5 +385,107 @@ describe('how it ends', () => {
     w.ports.open = () => { throw new Error('no terminal') }
     expect(startAssistantRun(REQUEST, w.listener, w.ports)).toEqual({ started: false, reason: 'not-started' })
     expect(assistantRunUnderWay()).toBe(false)
+  })
+})
+
+describe('the terminal of a first sign-in', () => {
+  const COMMAND = { file: '/usr/bin/tool', args: ['auth', 'login'] as readonly string[], env: { HOME: '/home/u' } }
+  const signIn = (w: ReturnType<typeof world>, signal = new AbortController().signal, lines: string[] = []) =>
+    runSignInTerminal(COMMAND, ID, { signal, onLine: (t) => lines.push(t) }, w.ports)
+
+  it('runs the program as the package built it, in the home folder, hands its lines on, answers nothing and ends when it ends', async () => {
+    const w = world()
+    const lines: string[] = []
+    const running = signIn(w, undefined, lines)
+    const address = `https://example.test/authorize?${'x'.repeat(900)}`
+    w.say(`\x1b[1mOpen this address:\x1b[0m\r\n${address}\r\n${QUESTION}\r\n`)
+    w.end()
+
+    expect(await running).toBe('ended')
+    expect(w.seen.commands).toEqual([{ file: '/usr/bin/tool', args: ['auth', 'login'], env: { HOME: '/home/u' }, cwd: expect.any(String), assistant: ID, cols: expect.any(Number) }])
+    expect(w.seen.commands[0].cols, 'wide, so an address stays one line').toBeGreaterThan(address.length / 3)
+    expect(lines).toEqual(['Open this address:', address, QUESTION])
+    expect(w.seen.answers).toEqual([])
+    expect(logged.join('\n')).not.toContain('example.test')
+  })
+
+  it('is stopped, its whole tree with it, and told once the tree is gone', async () => {
+    const w = world({ lingering: true })
+    const giveUp = new AbortController()
+    let told: string | undefined
+    void signIn(w, giveUp.signal).then((end) => { told = end })
+    giveUp.abort()
+    w.end()
+    await settled()
+    expect([w.seen.ends, w.seen.atOnce, told]).toEqual([1, [false], undefined])
+
+    w.treeGone()
+    await settled()
+    expect(told).toBe('stopped')
+  })
+
+  it('is not opened for a sign-in already given up, and is not started where the program cannot be', async () => {
+    const w = world()
+    const giveUp = new AbortController()
+    giveUp.abort()
+    expect(await signIn(w, giveUp.signal)).toBe('stopped')
+    expect(w.seen.commands).toEqual([])
+
+    w.ports.open = () => { throw new Error('no such program') }
+    expect(await signIn(w)).toBe('not-started')
+  })
+
+  it('does not wait for a terminal that never reports the end of a stop', async () => {
+    vi.useFakeTimers()
+    const w = world({ lingering: true })
+    const giveUp = new AbortController()
+    let told: string | undefined
+    void signIn(w, giveUp.signal).then((end) => { told = end })
+    giveUp.abort()
+    await vi.advanceTimersByTimeAsync(STOPPED_WAIT_MS)
+    expect(told).toBe('stopped')
+  })
+
+  it('ends a sign-in nobody finishes, and the program\'s own answer then decides', async () => {
+    vi.useFakeTimers()
+    const w = world()
+    let told: string | undefined
+    void signIn(w).then((end) => { told = end })
+    await vi.advanceTimersByTimeAsync(SIGN_IN_WAIT_MS)
+    w.end()
+    await vi.advanceTimersByTimeAsync(0)
+    expect([w.seen.ends, told]).toEqual([1, 'ended'])
+  })
+
+  it('is ended by force at a quit', async () => {
+    const w = world()
+    const running = signIn(w)
+    stopSignInTerminals(true)
+    w.end()
+    expect(await running).toBe('stopped')
+    expect(w.seen.atOnce).toEqual([true])
+  })
+
+  it.each([['linux', [false, true]], ['darwin', [false, true]], ['win32', [false]]] as const)('at a quit after a give-up, with the program ended and its tree not yet gone, the force goes out where something can be left (%s)', async (platform, atOnce) => {
+    const w = world({ platform, lingering: true })
+    const giveUp = new AbortController()
+    const running = signIn(w, giveUp.signal)
+    giveUp.abort()
+    w.end()
+    stopSignInTerminals(true)
+    expect(w.seen.atOnce).toEqual(atOnce)
+    w.treeGone()
+    expect(await running).toBe('stopped')
+  })
+
+  it('at a quit after a give-up, with the program still running, the force goes out at once', async () => {
+    const w = world({ lingering: true })
+    const giveUp = new AbortController()
+    const running = signIn(w, giveUp.signal)
+    giveUp.abort()
+    stopSignInTerminals(true)
+    expect(w.seen.atOnce).toEqual([false, true])
+    w.treeGone()
+    expect(await running).toBe('stopped')
   })
 })

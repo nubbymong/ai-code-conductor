@@ -129,11 +129,11 @@ done. Containment:
    headless run still answers an abort at once. No other start reads it, so
    a start that neither awaits the warm-up nor is one of those four (an SSH
    launch, a Claude Code session terminal, the Claude sign-out through the
-   CLI runner, with the status read inside it) is not held. And only the
-   before-quit teardown (`flushPendingProviderCliKills`, `index.ts`) sets
-   either latch: the exit that installs an update (`ipc/update-handlers.ts`)
-   and SIGTERM end the app without it. It is not a guarantee that no CLI
-   starts after the teardown.
+   CLI runner, with the status read inside it) is not held. The before-quit
+   teardown sets both latches, and so does the step the exit that installs an
+   update (`ipc/update-handlers.ts`) and SIGTERM run (2.1.3-beta.45), each
+   through `flushPendingProviderCliKills` (`index.ts`). It is not a guarantee
+   that no CLI starts after the teardown.
 
 The callers routed through it:
 

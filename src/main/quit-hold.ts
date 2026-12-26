@@ -17,9 +17,9 @@
 // well, in the same step as its start (#317).
 //
 // It is set at the same moment as the warm-up's latch, by
-// flushFirstStartWarmups, which only the before-quit teardown calls (through
-// flushPendingProviderCliKills, index.ts). The exit that installs an update
-// and SIGTERM end the app without it. No start other than those five reads it,
+// flushFirstStartWarmups, which the before-quit teardown calls, and the step
+// the exit that installs an update and SIGTERM run (both through
+// flushPendingProviderCliKills, index.ts). No start other than those five reads it,
 // so a start that neither awaits the warm-up nor is one of them (an SSH
 // launch, a Claude Code session terminal, the Claude sign-out through the CLI
 // runner, with the status read inside it) is not held by either.
