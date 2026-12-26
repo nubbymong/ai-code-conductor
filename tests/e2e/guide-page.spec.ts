@@ -216,7 +216,8 @@ test('what the page looks like at two sizes in both themes', async () => {
     await save('without-pictures')
   }
 
-  const longest = [...GUIDE_NAMES].sort((a, b) => walkOf(b).steps.length - walkOf(a).steps.length)[0]
+  // The longest of the walks this build draws: one without pictures has no Play button to come to rest.
+  const longest = [...pictured].sort((a, b) => walkOf(b).steps.length - walkOf(a).steps.length)[0]
   await openFeature(longest)
   await id(`guide-step-${longest}-${walkOf(longest).steps.length}`).click()
   await expect(id('guide-play'), 'the last step did not come to rest').toHaveAttribute('data-on', '0', { timeout: 30_000 })
