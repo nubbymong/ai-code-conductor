@@ -296,6 +296,39 @@ describe('the end of the run a Restart replaced, told late, does not end the new
     expect(said('Process exited')).toBe(1)
   })
 
+  // The same view again, where the tracker is cleared before it looks, so it starts the tab itself: what it held before
+  // its own pty:spawn is another start's, never its own.
+  it('a view that held another start\'s end and then starts the tab itself does not end its running start', async () => {
+    await running()
+    restart()
+    act(() => { flushRaf() })
+    markSpawned('s-1')
+    mainSaysExit('s-1', 7, startMarkOf(currentSpawnToken('s-1')!))
+    clearSpawned('s-1')
+    await settle()
+    expect(spawn, 'this view starts its own').toHaveBeenCalledTimes(2)
+    expect(session().ptyExited, 'a running session reads as ended').toBeFalsy()
+    expect(said('Process exited')).toBe(0)
+  })
+
+  it('that view keeps the end of its own start when it is told before the answer', async () => {
+    await running()
+    const start = heldStart()
+    restart()
+    act(() => { flushRaf() })
+    markSpawned('s-1')
+    mainSaysExit('s-1', 7, startMarkOf(currentSpawnToken('s-1')!))
+    clearSpawned('s-1')
+    await settle()
+    expect(spawn, 'this view starts its own').toHaveBeenCalledTimes(2)
+    mainSaysExit('s-1', 5, markOf(1))
+    await act(async () => { start.answer({ started: true }) })
+    await settle()
+    expect(session().ptyExited, 'an ended session reads as running').toBe(true)
+    expect(said('[Process exited with code 5]')).toBe(1)
+    expect(said('Process exited')).toBe(1)
+  })
+
   it('a partner terminal', async () => {
     partnerShown = true
     await running()
