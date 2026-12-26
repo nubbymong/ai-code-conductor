@@ -8,10 +8,11 @@
 // started from guide-walks/all, of a commit that is an ancestor of the one
 // checked out. The folder's packs must be the run's own and hold every feature
 // that is not still to come, in both themes, once each, recorded from the walks
-// of this tree and the version of that commit, each step with its picture and
-// its text. The run's text and the words each pack holds are read against the
-// private list, a file outside the checkout; without it nothing is accepted.
-// Nothing is written unless all of this passes.
+// of this tree and the version of that commit, with every step of its walk, by
+// number and title, each with its picture and its text. The run's text and the
+// words each pack holds are read against the private list, a file outside the
+// checkout; without it nothing is accepted. Nothing is written unless all of
+// this passes.
 //
 // It ends with 0 when recorded.json is written, 1 when anything is refused and 2
 // when there is no list, so nothing was checked.
@@ -76,8 +77,9 @@ function sameAsRun(packs, zip) {
   for (const name of packs.keys()) if (!seen.has(name)) no(`${name} is not this run's: the run holds no such pack`)
 }
 
-/** Each pack's steps have their pictures in it and their text in the run's files. */
-function wholeSteps(headers, files) {
+/** Each pack holds every step of its walk (`walks`), by number and title, and
+ *  each of its steps has its picture in it and its text in the run's files. */
+function wholeSteps(headers, files, walks) {
   const records = new Map()
   for (const file of files.filter((f) => path.basename(f) === 'steps.json')) {
     const dir = path.dirname(file)
@@ -91,6 +93,12 @@ function wholeSteps(headers, files) {
     try { record = JSON.parse(fs.readFileSync(path.join(dir, 'steps.json'), 'utf8')) } catch { no(`${walk}: steps.json cannot be read`) }
     if (record.walkSha256 !== header.walkSha256) no(`${walk}: the text in the folder is of another recording than the pack`)
     if (!Array.isArray(header.steps) || !header.steps.length) no(`${walk}: the pack holds no step`)
+    // The walk file is the one the pack was recorded from (checkPack).
+    const wanted = JSON.parse(fs.readFileSync(path.join(walks, `${header.feature}.json`), 'utf8')).steps
+    wanted.forEach((want, i) => {
+      if (!header.steps.some((step) => step.n === i + 1 && step.title === want.title)) no(`${walk}: the pack lacks step ${i + 1} "${want.title}" of its walk`)
+    })
+    if (header.steps.length !== wanted.length) no(`${walk}: the pack holds ${header.steps.length} steps, its walk ${wanted.length}`)
     for (const step of header.steps) {
       if (!Number.isInteger(step.n) || !Number.isInteger(step.still) || step.still < 1 || step.still > header.layers.length) no(`${walk}: a step of the pack has no picture`)
       if (!fs.existsSync(path.join(dir, `${String(step.n).padStart(2, '0')}-text.txt`))) no(`${walk}: step ${step.n} has no text in the folder`)
@@ -125,12 +133,13 @@ function listOf({ run, folder, repo, ask, git, terms }) {
   if (missing.length) no(`${missing.join(', ')}: missing from the run's packs`)
   const names = [...packs.keys()].sort()
   const headers = new Map()
+  const walks = path.join(repo, 'src', 'shared', 'guide', 'walks')
   for (const name of names) {
-    const header = checkPack(packs.get(name), name, path.join(repo, 'src', 'shared', 'guide', 'walks'))
+    const header = checkPack(packs.get(name), name, walks)
     if (header.build !== version) no(`${name} was recorded from version ${header.build}, not ${version} of its commit`)
     headers.set(name, header)
   }
-  wholeSteps(headers, files)
+  wholeSteps(headers, files, walks)
   nothingPrivate(folder, headers, terms)
   return { v: 1, run: id, commit, version, packs: names.map((name) => ({ name, size: packs.get(name).length, sha256: sha256(packs.get(name)) })) }
 }
