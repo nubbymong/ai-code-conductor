@@ -31,8 +31,10 @@ const finished = vi.fn(async () => true)
 const READY = { id: 'claude', name: 'Claude Code', publisher: 'Anthropic', signedInAs: 'jane@example.com', view: { state: 'ready', f1: '2.0.0', f2: 'Signed in as jane@example.com', lines: [], otherWays: [] } }
 const OTHER = { id: 'codex', name: 'Codex', publisher: 'OpenAI', view: { state: 'missing', f1: 'Not installed', f2: '', action: { word: 'Install', do: 'install', busy: false }, lines: [], otherWays: [] } }
 let assistantRows: any[] = [READY, OTHER]
+/** Every assistant's look, and any account check, has answered. */
+let assistantsAnswered = true
 vi.mock('../../../src/renderer/setup/useAssistants', () => ({
-  useAssistants: () => ({ rows: assistantRows, ready: assistantRows.filter((r) => r.view.state === 'ready').map((r) => r.id), dialog: null, closeDialog() {}, press() {}, stop() {}, way() {} }),
+  useAssistants: () => ({ rows: assistantRows, ready: assistantRows.filter((r) => r.view.state === 'ready').map((r) => r.id), answered: assistantsAnswered, dialog: null, closeDialog() {}, press() {}, stop() {}, way() {} }),
 }))
 const switched = vi.fn(async (_ids: string[], _ready: Set<string>, _underWay?: Set<string>): Promise<{ ok: boolean }> => { order.push('switched'); return { ok: true } })
 vi.mock('../../../src/renderer/onboarding/save-provider-choice', () => ({ saveSwitchedOn: (ids: string[], ready: Set<string>, underWay?: Set<string>) => switched(ids, ready, underWay) }))
@@ -54,6 +56,7 @@ beforeEach(() => {
   order.length = 0
   saved.length = 0
   assistantRows = [READY, OTHER]
+  assistantsAnswered = true
   for (const f of [finished, switched, launch, onDone]) (f as any).mockClear()
   useAppMetaStore.setState({ meta: {}, isLoaded: true })
   useConfigStore.setState({ configs: [], groups: [], isLoaded: true } as any)
@@ -116,6 +119,26 @@ describe('the pages, in order', () => {
     useAppMetaStore.setState({ meta: { setupPage: 'mac' } })
     await open()
     expect(heading()).toBe('Your assistants')
+  })
+})
+
+describe('the first session page with no assistant ready', () => {
+  const SIGNED_OUT = { ...READY, view: { state: 'signin', f1: '2.0.0', f2: 'Not signed in', action: { word: 'Sign in', do: 'sign-in', busy: false }, lines: [], otherWays: [] } }
+
+  it('goes back to the assistants once every look has answered', async () => {
+    assistantRows = [SIGNED_OUT, OTHER]
+    useAppMetaStore.setState({ meta: { setupPage: 'first' } })
+    await open()
+    expect(heading()).toBe('Your assistants')
+    expect(mark()).toBe('assistants')
+  })
+
+  it('stays while the assistants are still being looked at', async () => {
+    assistantRows = [{ ...READY, view: { state: 'looking', f1: '', f2: '', lines: [], otherWays: [] } }, OTHER]
+    assistantsAnswered = false
+    useAppMetaStore.setState({ meta: { setupPage: 'first' } })
+    await open()
+    expect(heading()).toBe('Your first session')
   })
 })
 

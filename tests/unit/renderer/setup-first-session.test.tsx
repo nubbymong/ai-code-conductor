@@ -77,6 +77,25 @@ describe('the first session', () => {
     expect(radios()[0].getAttribute('aria-checked')).toBe('true')
   })
 
+  it('with a folder that is there and no assistant ready, Start says nothing untrue of the folder', async () => {
+    await open([])
+    await type('/there')
+    await later(1000)
+    expect(start().getAttribute('aria-disabled')).toBe('true')
+    await press('setup-next')
+    expect(onStart).not.toHaveBeenCalled()
+    expect(said()).toBeNull()
+  })
+
+  it('pressed while the folder is still being checked, says nothing of it yet', async () => {
+    folderThere.mockImplementationOnce(() => new Promise<boolean>(() => {}))
+    await open()
+    await type('/there')
+    await press('setup-next')
+    expect(onStart).not.toHaveBeenCalled()
+    expect(said()).toBeNull()
+  })
+
   it('Browse fills the folder and puts the cursor on Start, which makes the session with the chosen assistant', async () => {
     await open()
     await press('setup-project-browse')
