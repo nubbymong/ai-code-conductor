@@ -20,7 +20,7 @@ const MIN = 60000
 const ACCOUNTS = [
   { key: 'alex', id: 'profile-alex-7f3a1c', name: '', email: 'alex@example.dev', colourKey: 'indigo', primary: true,
     buckets: { session: 41, weekly: 63, model: 22 }, sessionResetsInMin: 143, weeklyResetsInDays: 4.6 },
-  { key: 'sam', id: 'profile-sam-2b9e4d', name: '', email: 'sam.rivera@example.io', colourKey: 'rose', primary: false,
+  { key: 'sam', id: 'profile-sam-2b9e4d', name: '', email: 'sam.rivera@example.com', colourKey: 'rose', primary: false,
     buckets: { session: 12, weekly: 20, model: 34 }, sessionResetsInMin: 221, weeklyResetsInDays: 4.6 },
   { key: 'jordan', id: 'profile-jordan-c51e08', name: '', email: 'jordan@example.co', colourKey: 'orchid', primary: false,
     buckets: { session: 4, weekly: 55, model: 91 }, sessionResetsInMin: 288, weeklyResetsInDays: 4.6 },
@@ -268,7 +268,7 @@ function histUuid(n) {
 // second is the reviewer. Example domains only.
 const CODEX_ACCOUNTS = [
   { key: 'website', identityId: 'idn-5ea51de0000000000000c0d1', accountId: 'acct-5ea51de0000000000000c0d1', realmId: 'realm-5ea51de0000000000000c0d1',
-    name: 'Website', colourKey: 'rose', label: 'sam.rivera@example.io', plan: 'Plus', reviewer: false, memories: true },
+    name: 'Website', colourKey: 'rose', label: 'sam.rivera@example.com', plan: 'Plus', reviewer: false, memories: true },
   { key: 'reviews', identityId: 'idn-5ea51de0000000000000c0d2', accountId: 'acct-5ea51de0000000000000c0d2', realmId: 'realm-5ea51de0000000000000c0d2',
     name: 'Reviews', colourKey: 'orchid', label: 'jordan@example.co', plan: 'Pro', reviewer: true, memories: false },
 ]

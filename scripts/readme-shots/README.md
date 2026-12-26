@@ -118,7 +118,7 @@ and they are checked by eye. The patterns in the repo
 any case, JSON-escaped too), a `/home/` or macOS `/Users/` path (also after a colon, as in a
 `PATH` list), an IPv4 address (a version number such as `v2.1.1.4` is
 not one), a host on `.internal` / `.local` / `.lan` / `.corp`, and any e-mail address
-outside the fictional `example.dev` / `example.io` / `example.co`.
+outside the fictional `example.dev` / `example.com` / `example.co`.
 
 Private names (people, companies, machines) are never written in the repo. They come from
 a deny list the operator keeps outside the checkout, named by `CCC_SHOTS_DENYLIST` (there is
