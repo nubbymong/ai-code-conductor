@@ -1,6 +1,6 @@
 # AI Code Conductor — User Guide
 
-A task-oriented manual: *how do I…* for everyday use. For the feature tour and
+A task-oriented manual: *how do I…* for everyday use. For what the app does and the
 install instructions see [`README.md`](../README.md); for running a dev build
 next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
 
@@ -17,8 +17,8 @@ next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
    have **Exit**, which closes the window (and quits CCC on Windows and
    Linux). These screens and the pages after them (the onboarding pages, the
    release notes page, and the one-time pages shown after an upgrade, such as
-   the **Do you use Codex?** question, the **Multi Spawn** page, the **Title bar
-   statuses** page and the Codex introduction) all have the window's own minimize, maximize and close at the
+   the **Do you use Codex?** question and the **Title bar
+   statuses** page) all have the window's own minimize, maximize and close at the
    top right on Windows and Linux, and the bar along their top moves the
    window; on a Mac the window's usual buttons stay at the top left.
    While the beta channel is in effect (the default on a beta or rc build), the
@@ -644,16 +644,12 @@ helper measured meanwhile.
   with its report; with nothing in flight, **App**, **PC busy** or **Not
   tracked** says whose a freeze was. A freeze that is slow now (20 s or more, or
   three of 5 s or more within 10 minutes) makes **Services** in the title bar
-  say **Slow**, never a toast; press it to open Advanced at that line. On a
-  beta, the week's causes also list a background process of the app over 5
-  percent of a core for six hours in a row, counted since the app started. A
-  cause the version you are running has had 3 times or for 60 s in the week, or
-  such a process in this version, makes **Services** in the title bar say
-  **Slow**, once for each cause until the line
-  has been on show (opening **Services** in Simple does not show it); press it
-  to open Advanced at that line. Freezes of an older version are counted and
-  never make it say **Slow**. A stable build also shows the next start's **Not
-  responding**.
+  say **Slow**, never a toast; press it to open Advanced at that line. The word
+  goes 10 minutes after the last such freeze: a cause that keeps coming back
+  over the week puts nothing on the title bar. On a beta, the week's causes
+  also list a background process of the app over 5 percent of a core for six
+  hours in a row, counted since the app started. A stable build also shows the
+  next start's **Not responding**.
 
 ### The tray icon (Windows)
 
@@ -1026,13 +1022,7 @@ row per provider:
   finds it), with **Check now** or **Check again** when it has not been looked
   for yet, was not found, or cannot be used as found;
 - when Codex is missing or too old, the commands to install or update it (see
-  [Installing or updating Codex](#installing-or-updating-codex));
-- once you have said you use Codex (see below) and a Codex account you added
-  in CCC is signed in, **Show the Codex
-  introduction**, which replays the five-page Hello Codex introduction (also
-  on the Codex card in the Feature Guide, under Integrations). An account
-  2.1.1-beta.2 registered for the Codex sign-in already on this computer does
-  not count: with only that one, Hello Codex and its replay stay hidden.
+  [Installing or updating Codex](#installing-or-updating-codex)).
 
 A fresh install asks **Which assistants will you use?** during setup. You can
 change the answer at any time on the Providers card.

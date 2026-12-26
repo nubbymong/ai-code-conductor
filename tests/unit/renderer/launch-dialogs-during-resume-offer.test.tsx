@@ -35,7 +35,7 @@ const { useLaunchAckStore } = await import('../../../src/renderer/stores/launchA
 const { launchDialogsSuppressed } = await import('../../../src/renderer/utils/bootGates')
 type Gate = Parameters<typeof launchDialogsSuppressed>[0]
 
-const EVERY_GATE: Gate[] = ['logsWipe', 'onboarding', 'training', 'guidedTour', 'guidedConfig', 'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'restoring', 'resume', 'multiSpawnIntro', 'codexReplace', 'helloCodex']
+const EVERY_GATE: Gate[] = ['logsWipe', 'onboarding', 'guidedConfig', 'codexReconfirm', 'loggingConsent', 'restoring', 'resume', 'codexReplace']
 const OFFER = [
   { id: 'a', label: 'A', workingDirectory: 'C:/w', color: '#89B4FA', sessionType: 'local', provider: 'claude' },
   { id: 'b', label: 'B', workingDirectory: 'C:/w', color: '#89B4FA', sessionType: 'local', provider: 'claude' },
@@ -165,7 +165,7 @@ describe('under the Resume sessions window', () => {
     expect(container.textContent).toContain('Start session')
     click('account-launch-confirm')
     expect(gateState.resolveChoice).toHaveBeenCalledWith('primary')
-    await at('multiSpawnIntro')
+    await at('codexReplace')
     expect(container.textContent).toBe('')
   })
 })

@@ -1,11 +1,11 @@
 // @vitest-environment jsdom
 //
-// A card's summary in the Feature Guide and the Feature tour shows its bold
+// A card's summary in the Feature Guide shows its bold
 // and code marks as formatting, as its highlights do (the beta.17 release
 // smoke: the Machines card's first paragraph read "One card for **This
 // computer** and its **session helper**, ..." with the marks as text, on
 // beta.16 too). Three summaries hold marks today: Session Configuration and
-// Machines (bold) and Dynamic Workflows (code). The page and the tour are
+// Machines (bold) and Dynamic Workflows (code). The page is
 // mounted for real, so the test reads what a user sees.
 
 import React from 'react'
@@ -24,7 +24,6 @@ const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/render
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { choiceSettings, onlyAssistantInUse } = await import('../../../src/renderer/onboarding/provider-choice')
 const { default: FeatureGuidePage } = await import('../../../src/renderer/components/FeatureGuidePage')
-const { default: TrainingWalkthrough } = await import('../../../src/renderer/components/TrainingWalkthrough')
 const { snapshot } = await import('./accounts-snapshot-harness')
 
 let container: HTMLDivElement
@@ -48,7 +47,7 @@ const summaryOf = (id: string): string => trainingSteps.find((s) => s.id === id)
 const shownAs = (summary: string): string => summary.replace(/\*\*(.+?)\*\*/g, '$1').replace(/`(.+?)`/g, '$1')
 
 async function openGuideAt(section: string): Promise<void> {
-  await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} onStartTour={() => {}} />) })
+  await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} />) })
   const rail = container.querySelector(`[data-ux-id="rail-${section}"]`) as HTMLButtonElement
   expect(rail, `the rail has no ${section} item`).not.toBeNull()
   await act(async () => { rail.click() })
@@ -183,50 +182,6 @@ describe('the guide sweep fails a card that did not render', () => {
   })
 })
 
-describe("the Feature tour's summary", () => {
-  it('its first card (Session Configuration) shows its bold names as bold', async () => {
-    expect(summaryOf('session-options')).toContain('**Persistent**')
-    await act(async () => { root.render(<TrainingWalkthrough onClose={() => {}} showAll mode="help" />) })
-    const p = document.body.querySelector('[data-ux-id="tour-summary"]') as HTMLElement
-    expect(p, 'the tour shows no summary').not.toBeNull()
-    expect(p.textContent).toBe(shownAs(summaryOf('session-options')))
-    expect(p.textContent).not.toContain('**')
-  })
-
-  // The beta.17 final-head re-check: the tour's renderBullet took only bold,
-  // so this card read "Run `workflow` in your prompt, ..." with its marks.
-  it('Dynamic Workflows: a command in backticks is shown as code, with no mark left as text', async () => {
-    expect(summaryOf('dynamic-workflows')).toContain('`/effort ultracode`')
-    const p = await openTourAt('dynamic-workflows')
-    expect(p.textContent).not.toContain('`')
-    expect(Array.from(p.querySelectorAll('code')).map((c) => c.textContent)).toContain('/effort ultracode')
-  }, 20_000)
-})
-
-/** The tour, mounted (showAll, help mode) and walked to card `id`: its summary. */
-async function openTourAt(id: string): Promise<HTMLElement> {
-  await act(async () => { root.render(<TrainingWalkthrough onClose={() => {}} showAll mode="help" />) })
-  const want = shownAs(summaryOf(id))
-  const summary = () => document.body.querySelector('[data-ux-id="tour-summary"]') as HTMLElement
-  const dots = Array.from(document.body.querySelectorAll('[aria-label^="Go to step"]')) as HTMLButtonElement[]
-  expect(dots.length).toBeGreaterThan(1)
-  // The cards these tests read are near the end: from the last dot back. A
-  // click swaps the body after its fade (TRANSITION_MS, 160 ms), so each step
-  // waits for the summary to change (at most 3 s), not a fixed 220 ms that a
-  // loaded run outlasted (2.1.3-beta.32: the tour stepped past the card).
-  const text = () => summary().textContent?.replace(/`/g, '')
-  for (const dot of dots.reverse()) {
-    const before = text()
-    await act(async () => { dot.click() })
-    for (let t = 0; t < 60 && text() === before; t++) {
-      await act(async () => { await new Promise((r) => setTimeout(r, 50)) })
-    }
-    if (text() === want) break
-  }
-  expect(text(), `the tour never showed the ${id} card`).toBe(want)
-  return summary()
-}
-
 // The VM re-check on 11817681: the Dynamic Workflows card's highlights wrote
 // their commands as bold code (**`/workflows`**), and both pages' bold
 // printed the inner text as it is, so the backticks showed.
@@ -244,11 +199,4 @@ describe("the Dynamic Workflows card's highlights", () => {
     expect(list, 'the card shows no highlights').not.toBeNull()
     check(list)
   })
-
-  it('in the Feature tour show each command as code, with no mark left as text', async () => {
-    const p = await openTourAt('dynamic-workflows')
-    const list = p.parentElement!.querySelector('ul') as HTMLElement
-    expect(list, 'the tour card shows no highlights').not.toBeNull()
-    check(list)
-  }, 20_000)
 })

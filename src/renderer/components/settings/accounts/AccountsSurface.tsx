@@ -12,7 +12,7 @@
 //  - Resuming sessions (the page passes it in).
 import React from 'react'
 import type { ProviderId } from '../../../../shared/providers'
-import { useProviderAccountsStore, providerView, managedListProviders, reviewerLine } from '../../../stores/providerAccountsStore'
+import { useProviderAccountsStore, providerView, managedListProviders, reviewerLine, claudeCodeOn } from '../../../stores/providerAccountsStore'
 import { DialogCallout } from '../../ui/Dialog'
 import { ProvidersCard } from './ProvidersCard'
 import { ManagedAccountsSection } from './ManagedAccountsSection'
@@ -20,7 +20,6 @@ import { ReviewerLineBlock, RowButton } from './accounts-ui'
 import { ProviderMark } from '../../sidebar/Badges'
 import { Section } from '../../SettingsPage'
 import { useSettingsStore } from '../../../stores/settingsStore'
-import { claudeCodeOn } from '../../../onboarding/hello-codex'
 import { resolveArtifactsOpenTarget, resolveSignInOpenTarget, type ClaudeWebTarget } from '../../../lib/claude-web-targets'
 
 /** The tab's first line. */

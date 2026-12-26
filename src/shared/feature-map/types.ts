@@ -63,7 +63,7 @@ export interface Explainers {
   knowledge?: readonly KnowledgeLink[]
   /** Feature Guide card ids (training-steps.ts). */
   guide?: readonly string[]
-  /** Tour step ids (GuidedTour.tsx). */
+  /** Tour step ids. There are none: the tour went in SET45, and the field stays empty until the guide's next pass takes it out. */
   tour?: readonly string[]
 }
 

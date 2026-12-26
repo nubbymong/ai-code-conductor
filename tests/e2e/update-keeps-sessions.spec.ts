@@ -706,7 +706,7 @@ test.describe('The update with sessions running (Windows, a GitHub runner only)'
       // the window and are closed by their own buttons, which is not a click on a
       // tab. Each page's primary button (button.cta: "Continue", "Set it up",
       // "Next"), and the finish step's skip; never one that starts something else
-      // (the tour, an account to add). Nothing is pressed while the cover stands.
+      // (an account to add). Nothing is pressed while the cover stands.
       const pressPage = () => next.page(() => {
         const button = [...document.querySelectorAll<HTMLElement>('button')].filter((e) => e.checkVisibility({ visibilityProperty: true }))
           .find((e) => {

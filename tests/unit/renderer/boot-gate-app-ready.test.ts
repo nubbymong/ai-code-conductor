@@ -10,12 +10,8 @@ import type { BootGateState } from '../../../src/renderer/utils/bootGates'
 const loaded: BootGateState = {
   configLoaded: true,
   logsWipeBytes: 0,
-  showTraining: false,
-  showTrainingAll: false,
-  showGitHubOnboarding: false,
   loggingConsentSeen: true,
   whatsNewDue: false,
-  githubOnboardingDue: false,
 }
 const state = (over: Partial<AppReadyState> & { boot?: Partial<BootGateState> } = {}): AppReadyState => ({
   setupComplete: true,
@@ -66,13 +62,8 @@ describe('appReadyWord: false for every screen that needs the user', () => {
     expect(appReadyWord(state({ boot: { resumePending: true } }))).toBe(false)
   })
   it.each([
-    ['the Multi Spawn page', { multiSpawnIntroDue: true }],
     ['the Codex replace page', { codexReplaceDue: true }],
-    ['the Codex introduction', { helloCodexOpen: true }],
-    ['the guided tour', { tourActive: true }],
-    ['the training', { showTraining: true }],
     ['the first-config editor', { showGuidedConfig: true }],
-    ['the GitHub page', { showGitHubOnboarding: true }],
   ])('%s', (_name, boot) => {
     expect(appReadyWord(state({ boot }))).toBe(false)
   })
@@ -80,8 +71,8 @@ describe('appReadyWord: false for every screen that needs the user', () => {
 
 describe('appReadyWord: the restoring turn (#825)', () => {
   const turn = { restoring: true } as unknown as Partial<BootGateState>
-  it('the turn that stands, with its run under way: true, even while the release notes and the GitHub page are due (they come after the sessions)', () => {
-    expect(appReadyWord(state({ restoring: true, boot: { ...turn, whatsNewDue: true, githubOnboardingDue: true } }))).toBe(true)
+  it('the turn that stands, with its run under way: true, even while the release notes are due (they come after the sessions)', () => {
+    expect(appReadyWord(state({ restoring: true, boot: { ...turn, whatsNewDue: true } }))).toBe(true)
     expect(appReadyWord(state({ restoring: true, boot: { ...turn, onboardingDue: true, onboardingBehind: true, whatsNewDue: true } as unknown as Partial<BootGateState> }))).toBe(true)
   })
   it('the turn that stands, its run ended and the cover held a while longer: false at once', () => {

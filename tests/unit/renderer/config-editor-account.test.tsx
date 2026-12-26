@@ -33,7 +33,12 @@ let m: Mounted | null = null
 const open = (accounts = [work, personal, local, old, parked, gone].map(as)) => {
   useProviderAccountsStore.setState({ snapshot: snapshot({ accounts, externalDefaults: [{ providerId: ACC, home: '~/.agent' }] }), loaded: true })
 }
-const mount = async (p: Parameters<typeof mountEditor>[0] = {}) => (m = await mountEditor({ initialProvider: ACC, ...p }))
+/** The editor. A new config is moved to the account harness's tab, as a user opens one. */
+const mount = async (p: Parameters<typeof mountEditor>[0] = {}) => {
+  m = await mountEditor(p)
+  if (!p.initial) m.press(`tab-${ACC}`)
+  return m
+}
 const menuRows = () => [...document.querySelectorAll('[data-testid^="account-launch-row-"]')].map((n) => n.getAttribute('data-testid')!.replace('account-launch-row-', ''))
 const pick = (id: string) => act(() => { (document.querySelector(`[data-testid="account-launch-row-${id}"]`) as HTMLElement).click() })
 
@@ -224,7 +229,7 @@ describe('ACCOUNT: the models of the account', () => {
     const holder = (servedModels: typeof only | undefined) => ({ ...work, providerId: HERE, legacyId: 'profile-1', servedModels })
     for (const [served, seen] of [[only, true], [undefined, false]] as const) {
       useProviderAccountsStore.setState({ snapshot: snapshot({ accounts: [holder(served)], externalDefaults: [] }), loaded: true })
-      const n = await mountEditor({ initial: savedConfig({ provider: HERE, profileId: 'profile-1' }), initialProvider: HERE })
+      const n = await mountEditor({ initial: savedConfig({ provider: HERE, profileId: 'profile-1' }) })
       expect(offers(n), String(seen)).toBe(seen)
       n.unmount()
     }

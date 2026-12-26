@@ -41,7 +41,7 @@ const CLI_NAMES = ['claude', 'claude.exe', 'claude.cmd', 'claude.bat', 'claude.p
 
 type Choice = 'claude' | 'codex' | 'both'
 
-/** A fresh data dir: past the indexing notice and the GitHub modal only. */
+/** A fresh data dir: past the indexing notice only (its GitHub config holds an earlier build's seen mark, which nothing reads). */
 function seedFresh(): string {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-e2e-onboarding-'))
   const config = path.join(dataDir, 'resources', 'CONFIG')
@@ -121,8 +121,7 @@ async function whereAmI(root: Locator): Promise<string> {
 }
 
 /**
- * Walk the onboarding as a user who takes the defaults: skip the showcase,
- * choose `choice` on the assistants page, skip Set up Codex, go past every
+ * Walk the onboarding as a user who takes the defaults: choose `choice` on the assistants page, skip Set up Codex, go past every
  * other page with its main button ("Continue anyway" where the Claude version
  * was not read), and leave from the last page with "Skip to the app". Returns
  * the pages passed, in order.
@@ -146,7 +145,6 @@ async function walk(page: Page, choice: Choice, seen: { codexSetupState?: string
       await go(`assistants:${choice}`, page.getByTestId('assistants-continue'))
       continue
     }
-    if (await visible(page.locator('[data-ux-id="whatsnew-skip"]'))) { await go('showcase:skip', page.locator('[data-ux-id="whatsnew-skip"]')); continue }
     if (await visible(page.getByTestId('codex-setup'))) {
       // Settled once it says where Codex stands (the CLI check is async).
       // No 'adopt' state since O5 (2.1.1-beta.3): this computer's own Codex sign-in is never offered.

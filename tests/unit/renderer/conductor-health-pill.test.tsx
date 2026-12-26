@@ -381,14 +381,13 @@ describe('ConductorHealthPill: a helper card that needs the user is not Services
     expect(latestWord('dev-gone-0003')).toBe('unreachable')
   })
 
-  // 2.1.3-beta.40 (FRZ40 PR 4): a raised cause (the title bar says Slow) is a notice about past freezes;
-  // a helper that waits for the user is not hidden behind it.
+  // Slow (the app a moment after a long freeze) is about the app; a helper that waits for the user is not hidden behind it.
   // Moved (STAT40): was "a raised cause does not hide a helper that needs the user".
-  it('a raised cause says Slow with a helper card that needs the user beside it: the card is not Services\' to say', async () => {
+  it('Slow is said with a helper card that needs the user beside it: the card is not Services\' to say', async () => {
     const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
     useSettingsStore.getState().hydrate({ ...DEFAULT_SETTINGS, fontMigratedV2: true, gpuDefaultOnMigrated: true } as never)
-    const raised = { ...mkRows(['hooks', 'listening'], HELPER_ROW('listening')), week: [{ cause: 'a cause', times: 3, ms: 70_000 }], raise: ['a cause'], weekRead: true as const }
-    mockHelperApi(raised, [
+    const slowNow = { ...mkRows(['hooks', 'listening'], HELPER_ROW('listening')), freezes: [{ at: Date.now() - 21_000, ms: 20_000, kind: 'main' as const, report: 'report' }] }
+    mockHelperApi(slowNow, [
       added({ did: 'dev-lab-pi-0001', hostName: 'lab-pi' }),
       added({ did: 'dev-gone-0003', hostName: 'far-box', reachable: false }),
     ], ['dev-lab-pi-0001'])

@@ -50,11 +50,13 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'Run it for me shows one line, the one it will type.' },
       { type: 'improvement', description: 'Stricter checks on the folder that is added to PATH and on the fixed install address.' },
       { type: 'improvement', description: 'On a Mac or Linux, Claude Code and Codex are now found where their own installers put them, even when your shell\'s PATH does not include that folder.' },
+      { type: 'improvement', description: 'No tour, no showcase and no introduction opens by itself any more.' },
       { type: 'fix', description: 'A folder that is not a full path is refused, and a save that did not happen leaves no new folder behind.' },
       { type: 'fix', description: 'A saved folder that is not a full path is read where your data is, and saved as a full path.' },
       { type: 'fix', description: 'With csh or tcsh, the line that adds a folder to PATH goes to ~/.tcshrc or ~/.cshrc.' },
       { type: 'fix', description: 'When Windows does not announce a PATH change, the app says to quit it and open it again.' },
       { type: 'fix', description: 'While the app says Claude Code is installed but not yet usable, the footer\'s CLI help no longer offers to install it again or asks whether it is already installed, also while it is checking.' },
+      { type: 'fix', description: 'The title bar says Slow only while the app is slow.' },
     ],
   },
   {

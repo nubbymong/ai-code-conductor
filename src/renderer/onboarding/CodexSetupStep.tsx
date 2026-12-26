@@ -54,8 +54,7 @@ export function codexInstallation(p: ProviderInstallationView | undefined): Inst
 /** Codex accounts added in this app that are signed in and usable now. The
  *  sign-in already on this computer (an account 2.1.1-beta.2 registered for
  *  ~/.codex: external, and so unverified) never counts (O5, owner decision
- *  2026-10-11), the same rule Hello Codex keeps (hello-codex.ts codexSetUp):
- *  with only that, the page still offers a new Codex account. */
+ *  2026-10-11): with only that, the page still offers a new Codex account. */
 export function signedInCodexAccounts(snapshot: AccountsSnapshot | null): AccountView[] {
   return selectProviderAccounts(snapshot, 'codex').filter(
     (a) => a.lifecycle === 'active' && a.lastKnownAuthState === 'signed-in' && a.operationalState !== 'blocked' && !a.external && !a.unverified,

@@ -71,7 +71,7 @@ afterEach(() => {
 
 /** The Feature Guide with its What's New section open, as the rail opens it. */
 async function openReleaseHistory(): Promise<HTMLElement> {
-  await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} onStartTour={() => {}} />) })
+  await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} />) })
   const rail = container.querySelector('[data-ux-id="rail-whatsnew"]') as HTMLButtonElement
   expect(rail, "the rail has no What's New item").not.toBeNull()
   await act(async () => { rail.click() })

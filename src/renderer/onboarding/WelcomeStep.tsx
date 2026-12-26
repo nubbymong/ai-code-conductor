@@ -1,7 +1,6 @@
 import { BrandMark } from '../components/BrandMark'
 import { useSettingsStore, type ThemeMode } from '../stores/settingsStore'
-import { useProviderAccountsStore } from '../stores/providerAccountsStore'
-import { claudeCodeOn } from './hello-codex'
+import { useProviderAccountsStore, claudeCodeOn } from '../stores/providerAccountsStore'
 import { claudeWasMissingAtSetup } from './provider-choice'
 
 const LOCK = String.fromCodePoint(0x1f512)

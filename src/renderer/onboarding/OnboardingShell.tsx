@@ -37,7 +37,7 @@ export function OnboardingShell({
   // The pages cover the whole window, so Tab stays on them (contain-focus.ts):
   // it used to walk out to the title bar and sidebar hidden underneath. Not
   // while stepped aside: the terminal the page opened is the user's then.
-  // The introduction takeover and its replay are rendered in this shell too.
+  // The one-time pages are drawn in this shell too.
   const rootRef = useRef<HTMLDivElement>(null)
   useContainFocus(rootRef, !hidden)
   return (
@@ -59,7 +59,7 @@ export function OnboardingShell({
           this bar or the buttons, whatever order the regions are folded in.
           It carries the title bar's Beta (or RC) chip too, the same component
           under the same rule, or a beta build would show no mark until the
-          walkthrough ends. */}
+          setup ends. */}
       <div className="top titlebar-drag">
         <BrandMark className="blogo" />
         <span className="bname">AI Code Conductor</span>

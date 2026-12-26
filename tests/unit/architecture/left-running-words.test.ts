@@ -174,10 +174,7 @@ describe('the surfaces say the group as it is drawn', () => {
     expect(t).toContain('while a tab is open on it or a session you left running waits for it')
   })
 
-  it('the showcase page, its picture, the What\'s New item and the hover of the badge say Left running', () => {
-    expect(read('src/renderer/onboarding/showcase-pages.ts')).toContain("em: 'Left running'")
-    expect(read('src/renderer/onboarding/showcase-pages.ts')).toContain('its name, its machine and one status')
-    expect(read('src/renderer/onboarding/ShowcaseVignette.tsx')).toContain('Left running 2')
+  it('the What\'s New item and the hover of the badge say Left running', () => {
     expect(read('src/renderer/onboarding/WhatsNewV2Step.tsx')).toContain("title: 'Left running.'")
     expect(read('src/renderer/components/sidebar/Badges.tsx')).toContain('resume from Left running, at the foot of the Running tab')
   })

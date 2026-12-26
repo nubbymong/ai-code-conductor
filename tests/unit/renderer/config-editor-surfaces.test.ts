@@ -1,6 +1,6 @@
 /**
  * The words a user reads about the config editor (2.1.3-beta.39, lane CFG39):
- * the tips, the introductions, the Feature Guide and training text, the Ask
+ * the tips, the setup pages, the Feature Guide and training text, the Ask
  * Conductor knowledge and the user guide name the editor's own parts, never the
  * parts of the session dialog it replaced. The review that found five such
  * leftovers after the build found them by reading; this reads them again, in the
@@ -13,7 +13,7 @@ import { resolve } from 'node:path'
 import { REMOTE_ROUTE_STATES } from '../../../src/shared/remote-machines'
 
 const ROOT = resolve(__dirname, '../../..')
-/** Every introduction and showcase file under onboarding/, and the text files a user reads. */
+/** Every page file under onboarding/, and the text files a user reads. */
 const ONBOARDING = readdirSync(resolve(ROOT, 'src/renderer/onboarding'))
   .filter((n) => /\.tsx?$/.test(n))
   .map((n) => `src/renderer/onboarding/${n}`)

@@ -44,9 +44,7 @@ import LaunchAckConfirm from './components/LaunchAckConfirm'
 import { grantLaunchAcknowledgement } from './stores/launchAckStore'
 import NewAccountPrompt from './components/NewAccountPrompt'
 import { useAddAccount } from './hooks/useAddAccount'
-import TrainingWalkthrough from './components/TrainingWalkthrough'
 import ConfigEditor from './components/ConfigEditor'
-import GuidedTour from './components/GuidedTour'
 import { OPEN_GUIDE_EVENT, guideCardOf, type GuideCardRequest } from './utils/openGuide'
 import { useMachineFocus } from './components/machines/useMachineFocus'
 import TipCard from './components/TipCard'
@@ -65,8 +63,6 @@ import { useSessionsKept } from './lib/sessionsOn'
 import { useConfigStore } from './stores/configStore'
 import { configsToEnableMultiSpawn, type RestoreCopyTally } from './utils/multiSpawn'
 import { sessionViewKey, tabViewKey } from './utils/tabViewKeys'
-import { MultiSpawnStartupPage } from './components/MultiSpawnStartupPage'
-import { decideMultiSpawnIntro, markMultiSpawnIntroSeen } from './onboarding/multi-spawn-intro-gate'
 import { useCommandBarStore } from './stores/commandBarStore'
 import { useCommandStore } from './stores/commandStore'
 import { useAppMetaStore } from './stores/appMetaStore'
@@ -78,8 +74,6 @@ import { decideCodexReconfirm, codexAnswered, codexReconfirmDue } from './onboar
 import { CodexReplacePage } from './onboarding/CodexReplacePage'
 import { decideCodexReplace } from './onboarding/codex-replace-gate'
 import { noteCodexChosenOnUpgrade } from './onboarding/provider-choice'
-import { HelloCodexHost, helloCodexShowing, useHeldCodexSessionStart, useHelloCodexDue } from './onboarding/HelloCodex'
-import { useHelloCodexStore } from './onboarding/hello-codex'
 import { deriveOnboarding, shouldReonboardForVersion } from './onboarding/gate'
 import { finishSetup, harnessRun, cliSetupAtStart } from './onboarding/setup-handoff'
 import { bootWhatsNewSurface, lastRunVersionOf } from './onboarding/upgrade-flow'
@@ -96,7 +90,6 @@ import { sessionAgentName } from './utils/sessionLaunch'
 import StageEmptyState from './components/StageEmptyState'
 import { flushPendingConfigSaves } from './utils/config-saver'
 import { gatherLocalStorageData, clearMigratedLocalStorage, hydrateStores, applyConfigColourMigration, retireAskConfig, readFailureLockReason } from './utils/configHydration'
-import { isGitHubOnboardingDue as isGitHubOnboardingDuePredicate } from './utils/githubOnboarding'
 import { setupInsightsListener } from './stores/insightsStore'
 import { setupConductorMcpListener, useConductorMcpStore } from './stores/conductorMcpStore'
 import { setupGitHubListener, useGitHubStore } from './stores/githubStore'
@@ -106,7 +99,7 @@ import { setupActiveListeners } from './stores/activeStore'
 import { setupSessionsAtWorkPush } from './lib/sessionsAtWork'
 import LoggingConsentPrompt from './components/LoggingConsentPrompt'
 import LogsWipeModal from './components/LogsWipeModal'
-import { bootChain, appReadyWord, pageDueNotDrawn, SAVED_SESSIONS_HOLD_MAX_MS, type BootGate } from './utils/bootGates'
+import { pickBootGate, appReadyWord, pageDueNotDrawn, SAVED_SESSIONS_HOLD_MAX_MS, type BootGate } from './utils/bootGates'
 import { useSplashUp, shownGate, launchDialogsHeld } from './lib/splash-hold'
 import { AppReady } from './components/AppReady'
 import ResumeWindow from './components/ResumeWindow'
@@ -118,7 +111,6 @@ import { setFrontCovered } from './stores/restoreCoverStore'
 import { useNotesRunArm } from './hooks/useNotesRunArm'
 import UpdateHandoverNotice from './components/UpdateHandoverNotice'
 import GitHubPanel from './components/github/GitHubPanel'
-import OnboardingModal from './components/github/onboarding/OnboardingModal'
 import AutoDetectBanner from './components/github/AutoDetectBanner'
 import { handleAutoDetectAccept } from './utils/githubAutoDetectAccept'
 import type { SessionState } from './types/electron'
@@ -211,11 +203,6 @@ export default function App() {
    *  flow anyway. In memory only, so a later start never shows it again.
    *  Cleared when the harness completes. */
   const [codexSetupHandOff, setCodexSetupHandOff] = useState(false)
-  /** The Allow Multi Spawn startup page is due this launch. Decided ONCE in
-   *  postConfigInit from meta read before anything stamps — by the time the
-   *  release-notes harness has closed, a first install is indistinguishable
-   *  from an upgrade. Cleared by either of the page's buttons. */
-  const [multiSpawnIntroDue, setMultiSpawnIntroDue] = useState(false)
   /** "Do you use Codex?", asked once of everyone who updates (owner decision
    *  2026-09-26; onboarding/codex-reconfirm-gate.ts). Armed ONCE in
    *  postConfigInit from meta read before anything stamps (a fresh install
@@ -239,14 +226,6 @@ export default function App() {
       seenVersion: useAppMetaStore.getState().meta.codexReplaceSeenVersion,
     })) setCodexReplaceArmed(true)
   }, [configLoaded, providerAccountsLoaded])
-  /** Config ids the grandfathering migration turned on THIS START — the rows
-   *  the startup page marks "auto · N copies found". Accumulated because the
-   *  page mounts after the migration has already written `true`, at which point
-   *  a stored `true` no longer says who set it. */
-  const [multiSpawnAutoEnabled, setMultiSpawnAutoEnabled] = useState<string[]>([])
-  const [showTraining, setShowTraining] = useState(false)
-  const [showTrainingAll, setShowTrainingAll] = useState(false)
-  const [showGitHubOnboarding, setShowGitHubOnboarding] = useState(false)
   const [newAccountDetected, setNewAccountDetected] = useState<{ sessionId: string; profileId: string; email: string } | null>(null)
   const addAccount = useAddAccount()
   // Deep-link the Settings page to a specific tab the next time it opens.
@@ -359,18 +338,6 @@ export default function App() {
   }), [showPartnerOf])
 
   const [showGuidedConfig, setShowGuidedConfig] = useState(false)
-  /** The provider card the first-config dialog opens on. Set only by Hello
-   *  Codex's "Start a Codex session" (WP2 commit 6f); cleared when the
-   *  dialog closes, so every other way in opens it as before. */
-  const [guidedConfigProvider, setGuidedConfigProvider] = useState<'codex' | undefined>(undefined)
-  const startCodexSession = () => {
-    setGuidedConfigProvider('codex')
-    setShowGuidedConfig(true)
-  }
-  // Live-app guided tour that follows the onboarding finish step (or the
-  // Feature Guide button). Anchored coach-marks over the real UI, ending by
-  // opening the first-config dialog.
-  const [tourActive, setTourActive] = useState(false)
   // The Feature Guide is a page tab (ViewType 'help'), opened from the sidebar ?
   // button — it opens in the main tab strip like any other page, no longer a
   // portal modal that covered whatever page was open.
@@ -416,7 +383,7 @@ export default function App() {
   const offerStanding = useOfferStanding(restoreAtOnce ? null : pendingRestore)
   // What this start brought back, tallied once when the restore is decided
   // (Resume, Don't open, or nothing saved to ask about): the Allow Multi Spawn
-  // grandfathering and its startup page count copies from it alone.
+  // grandfathering counts copies from it alone.
   const [restoreTally, setRestoreTally] = useState<RestoreCopyTally | null>(null)
   const configs = useConfigStore((s) => s.configs)
   const launchConfig = useLaunchConfig()
@@ -425,8 +392,7 @@ export default function App() {
   // sessions the user already closed. Resume still reads pendingRestore in-memory.
   useSessionAutosave()
   // onCreateConfigFromStage: App owns the first-config dialog via showGuidedConfig.
-  // Sidebar receives onShowFirstRun={() => setShowGuidedConfig(true)}, so we use the
-  // same setter here to open the real create dialog from the stage empty state.
+  // The setter here opens the real create dialog from the stage empty state.
   const onCreateConfigFromStage = () => setShowGuidedConfig(true)
   // P3.12 round 1 (B5): the conversation-indexing notice is due (never seen,
   // or once more for a Codex user who saw only the earlier notice).
@@ -440,25 +406,14 @@ export default function App() {
   // the finish step's completion stamp dismiss the harness, but a hook placed
   // after a conditional return breaks the Rules of Hooks and blanks the app.
   const onboardingMeta = useAppMetaStore((s) => s.meta)
-  // WP2 commit 6f: the Codex introduction's takeover, once HelloCodexHost has
-  // latched it open, takes the last turn in the boot chain (pickBootGate).
-  const helloCodexTakeoverOpen = useHelloCodexStore((s) => s.open === 'takeover')
-  // What the introduction has open (the takeover or a replay), and whether
-  // the onboarding pages have stepped aside for a terminal they opened: the
-  // two things that decide whether the app behind the window-covering
-  // surfaces is inert (appCovered, below).
-  const helloCodexOpen = useHelloCodexStore((s) => s.open)
-  // Whether the introduction is due, as its host reads it (pageDueNotDrawn, below).
-  const helloCodexIsDue = useHelloCodexDue()
+  // Whether the onboarding pages have stepped aside for a terminal they
+  // opened: it decides whether the app behind the window-covering surfaces is
+  // inert (appCovered, below).
   const [onboardingAside, setOnboardingAside] = useState(false)
   // The "Closing..." overlay (rendered below) is on the top layer with the
   // close dialogs; the native panes, which main paints above all HTML, hide
   // while it shows. Its DialogOverlay is `absolute`, which holds no flag.
   useOccludesNativePanes(isClosing)
-  // Its "Start a Codex session", held while the Resume sessions window is unanswered
-  // (New saved config outranks that window, and a launch would autosave over
-  // the restore set it is asking about).
-  const requestCodexSession = useHeldCodexSessionStart(pendingRestore !== null, startCodexSession)
   const activeSessionId = useSessionStore((s) => s.activeSessionId)
   // The tab in front says it is shown when the Restoring cover goes (#825), so main's limit for a session kept for it starts then.
   useTellFrontShown(activeSessionId)
@@ -709,14 +664,9 @@ export default function App() {
     const ids = configsToEnableMultiSpawn(configs, restoreTally.sessions, restoreTally.detached)
     if (ids.length === 0) return
     const { updateConfig } = useConfigStore.getState()
+    // The write flips the same configs to `true`, so the next pass returns
+    // nothing and this settles at once.
     for (const id of ids) updateConfig(id, { allowMultiSpawn: true })
-    // Remembered for the startup page (phase 5), which shows these rows a
-    // "auto · N copies found" chip. Appended only when something new appears —
-    // the write above flips the same configs to `true`, so the next pass
-    // returns nothing and this settles immediately.
-    setMultiSpawnAutoEnabled((prev) =>
-      ids.every((id) => prev.includes(id)) ? prev : [...new Set([...prev, ...ids])],
-    )
   }, [configLoaded, configs, restoreTally])
 
   // Post-config-load initialization
@@ -736,7 +686,7 @@ export default function App() {
       // in place by the render that mounts the harness.
       setBootSeenVersion(seenVersionOf(appMeta))
 
-      // Re-fire the first-run tour when the VERSION warrants it: an
+      // Re-fire the first-run setup when the VERSION warrants it: an
       // ONBOARDING_VERSION bump, or a crossed release line (2.0.x → 2.1.x) on
       // any channel — see shouldReonboardForVersion; a beta bump alone no
       // longer does (2026-08-21). Clearing completedSteps +
@@ -764,26 +714,6 @@ export default function App() {
       // Only arm the notes-only mode when the harness is not already coming up
       // for its own reasons; there, whatsNewV2 is simply its first page.
       if (surface === 'tour' && !alreadyRunning) setWhatsNewOnly(true)
-
-      // Allow Multi Spawn's post-install page (phase 5). Decided from the SAME
-      // pre-stamp `appMeta` snapshot the release-notes decision above used, and
-      // for the same reason: the harness stamps `lastSeenVersion` when it
-      // closes, so a first install read after that is indistinguishable from an
-      // upgrade. Its own marker (`multiSpawnIntroVersion`) is separate — the two
-      // surfaces are dismissed independently, one after the other.
-      //
-      // The gate only ARMS it; `pickBootGate` holds it behind the release notes
-      // and the Resume sessions window (bootGates: it is last in the chain).
-      const introDecision = decideMultiSpawnIntro({
-        lastSeenVersion: appMeta.lastSeenVersion,
-        lastRunVersion: lastRunVersionOf(appMeta),
-        multiSpawnIntroVersion: appMeta.multiSpawnIntroVersion,
-        currentVersion: __APP_VERSION__,
-        configCount: useConfigStore.getState().configs.length,
-        channel: useSettingsStore.getState().settings.updateChannel,
-      })
-      if (introDecision.markSeen) markMultiSpawnIntroSeen()
-      if (introDecision.show) setMultiSpawnIntroDue(true)
 
       // "Do you use Codex?" (owner decision 2026-09-26). From the same pre-stamp
       // `appMeta` snapshot, for the same reason: a fresh install is told apart
@@ -903,14 +833,11 @@ export default function App() {
       useSentinelStore.getState().hydrate().catch((err) => console.warn('[sentinel] hydrate failed:', err))
 
       // NOTE (v2): the legacy first-run auto-popups — the 800ms machine-name
-      // prompt, and the 500ms What's-New / training-tour arm — are intentionally
-      // GONE. The onboarding harness is their single replacement: it collects the
-      // machine name (Transparency step), and its finish step stamps
-      // lastSeenVersion + lastTrainingVersion so neither the What's-New modal nor
-      // the tour auto-fire this release. The tour remains reachable on demand via
-      // the Feature Guide button, and What's-New via a future changelog bump for
-      // ALREADY-onboarded users. Machine-name / training-due state is no longer
-      // armed here.
+      // prompt and the 500ms What's-New arm — are intentionally GONE. The
+      // onboarding harness is their single replacement: it collects the machine
+      // name (Transparency step), and its finish step stamps lastSeenVersion, so
+      // What's-New shows again only with a later version, for an
+      // already-onboarded user.
 
       // Pick a tip for this session (one per app launch). Gated on the setting:
       // hiding tips switches the FEATURE off, so with it off nothing is picked
@@ -924,84 +851,6 @@ export default function App() {
 
     postConfigInit()
   }, [configLoaded])
-
-  // Show GitHub sidebar onboarding once per version bump after config
-  // hydrates. `seenOnboardingVersion === 'permanent'` opts out forever —
-  // MUST be checked before the version compare so dismissed users don't
-  // see the modal on every app update.
-  const githubConfig = useGitHubStore((s) => s.config)
-  // Session-scoped dismissal guard. Needed because dismissGitHubOnboarding's
-  // updateConfig IPC can fail (swallowed in its catch). Without this ref,
-  // a later unrelated githubConfig mutation would re-fire the effect,
-  // find seenOnboardingVersion still unpersisted, and re-open the modal —
-  // trapping the user in a loop. The ref survives re-renders but resets
-  // on reload, which is the intended behavior: persist failure shouldn't
-  // silently suppress the modal across restarts.
-  const onboardingDismissedThisSessionRef = useRef(false)
-
-  // Decides whether github onboarding is due right now. Reads persistent
-  // config state plus the session dismissal ref and component `needsCliSetup`
-  // — NOT a pure persistent-state read, but stable across React render
-  // timing in a way that `showWhatsNew` / `showTraining` are not (those flip
-  // after a 500ms postConfigInit timer).
-  const isGitHubOnboardingDue = (): boolean =>
-    isGitHubOnboardingDuePredicate({
-      githubConfig,
-      dismissedThisSession: onboardingDismissedThisSessionRef.current,
-      appVersion: __APP_VERSION__,
-      needsCliSetup,
-    })
-
-  // Single source of truth for when the GitHub onboarding modal opens. The
-  // previous design also had handleWhatsNewClose / handleTrainingClose
-  // scheduling setShowGitHubOnboarding(true) via setTimeout — but this effect
-  // already re-runs when showWhatsNew/showTraining flip to false, which meant
-  // the effect opened onboarding immediately and the handler's delay was
-  // bypassed (a double setState with the first one winning). Keep the 120ms
-  // gap here in the effect so it applies uniformly regardless of which
-  // earlier modal just closed, and clean up the timer if the conditions
-  // change before it fires.
-  useEffect(() => {
-    if (!isGitHubOnboardingDue()) return
-    if (logsWipeBytes !== 0) return
-    // v2: never arm the legacy GitHub modal while the onboarding harness is (or
-    // could still be) the active flow — its own GitHub step replaces it, and the
-    // finish step stamps seenOnboardingVersion. Without this guard the modal
-    // could arm in the background mid-flow and then surface the instant
-    // onboarding completes.
-    if (deriveOnboarding(useAppMetaStore.getState().meta, {}).due) return
-    if (whatsNewOnly || showTraining || showTrainingAll) return
-    // Not on the tour: nothing opens it by itself, so waiting on an unseen
-    // card would never arm this page and hold the boot chain (PR 4 VM final).
-    if (shouldShowWhatsNew()) return
-    // 2.1.3-beta.42 (#825): the sessions and the indexing notice come first. Not while a restore is offered or under way (its cover), and not while the
-    // notice is due: this page's config is read after the saved sessions, and armed then it would take the screen from the window, the run or the notice.
-    if (pendingRestore !== null || restoreRunOn || loggingConsentDueNow) return
-    const t = setTimeout(() => setShowGitHubOnboarding(true), 120)
-    return () => clearTimeout(t)
-  }, [githubConfig, logsWipeBytes, whatsNewOnly, showTraining, showTrainingAll, needsCliSetup, pendingRestore, restoreRunOn, loggingConsentDueNow])
-
-  // useCallback: passed to OnboardingModal as `onClose`, which forwards it
-  // to useFocusTrap. Without stable identity, the focus-trap effect re-runs
-  // every App render — which resets previouslyFocused to the currently-
-  // focused node (a button inside the modal) and yanks focus back to the
-  // first focusable on every parent re-render. Stable identity fixes both.
-  const dismissGitHubOnboarding = useCallback(async () => {
-    // Flip the ref BEFORE the setState so any render-pass that reads
-    // the effect deps sees the guard already in place, not just the
-    // showGitHubOnboarding flip.
-    onboardingDismissedThisSessionRef.current = true
-    setShowGitHubOnboarding(false)
-    try {
-      await useGitHubStore
-        .getState()
-        .updateConfig({ seenOnboardingVersion: __APP_VERSION__ })
-    } catch {
-      // Persist failure falls back to the in-session ref guard above.
-      // A restart will show the modal again, which is fine — the user
-      // never actually opted out of future reminders from the server side.
-    }
-  }, [])
 
   const handleSaveAndClose = async () => {
     const isUpdate = closeDialog === 'update'
@@ -1142,7 +991,6 @@ export default function App() {
     onLogsSessionConsumed: () => setPendingLogsSessionId(null),
     onUpdateRequested: handleUpdateRequested,
     onGuideCardShown: () => setGuideCard(null),
-    onStartTour: () => { setShowTrainingAll(true); setShowTraining(true) },
   }), [setView, closePageTab, machineFocus.open, handleUpdateRequested])
 
   // Sessions are ALWAYS rendered (kept alive) but hidden when another view is
@@ -1496,13 +1344,6 @@ export default function App() {
     })} />
   }
 
-  const handleTrainingClose = () => {
-    setShowTraining(false)
-    setShowTrainingAll(false)
-    // Onboarding is handled by the useEffect above; no need to schedule it
-    // here.
-  }
-
   // The restore of the saved set: the Resume sessions window's Resume, and
   // (`afterUpdate`) the restore after an app update the
   // user chose Save sessions for, which asks nothing and carries each tab on
@@ -1633,40 +1474,27 @@ export default function App() {
     savedSessionsUnread: !savedSessionsRead,
     restoring: unaskedRestore || restoreRunOn,
     logsWipeBytes,
-    showTraining,
-    showTrainingAll,
-    tourActive,
     showGuidedConfig,
-    showGitHubOnboarding,
     loggingConsentSeen: !loggingConsentDueNow,
     codexReconfirmDue: codexReconfirmDue({ armed: codexReconfirmArmed, shown: codexReconfirmShown, answered: codexAnsweredNow }),
     resumePending: pendingRestore !== null && !unaskedRestore,
-    multiSpawnIntroDue,
     codexReplaceDue: codexReplaceArmed,
-    helloCodexOpen: helloCodexTakeoverOpen,
     whatsNewDue: shouldShowWhatsNew(),
-    githubOnboardingDue: isGitHubOnboardingDue(),
   }
-  // bootChain: the gate that renders now, and for the Codex introduction
-  // whether every gate above it has had its turn and whether it is its turn.
-  const boot = bootChain(bootGateState)
   // The turn that stands, and the one that is DRAWN: none while the splash is up, so no page, prompt or Resume window is shown (or takes the focus) behind
   // it; each comes at splash-gone. What runs on its own (a restore with nothing asked) keeps the turn that stands.
-  const turnGate = boot.gate
+  const turnGate = pickBootGate(bootGateState)
   const bootGate = shownGate(turnGate, splashUp)
-  // The Codex introduction before its host opens it: a page due, not yet drawn (pageDueNotDrawn).
-  const introAtTheGates = { due: helloCodexIsDue, gatesClear: boot.helloCodexGatesClear, open: helloCodexOpen !== null }
   // The restoring turn stands: start the restore that asks nothing, once (it is behind every page that decides how a session starts). RestoreStarter,
   // at the end of this file, is where its effect lives (not a hook of App's: see RestoreCoverHold).
   // The onboarding pages (unless they stepped aside for a terminal they
-  // opened), the Multi Spawn page and the introduction's takeover or replay
-  // cover the whole window. Behind them the app is inert: no Tab stop, click
+  // opened) cover the whole window. Behind them the app is inert: no Tab stop, click
   // or screen reader reaches the title bar, sidebar or sessions they hide
   // (VM audit, 2026-09-25: Tab walked out of the pages into hidden
   // controls), and the hidden title bar declares no drag regions over the
   // page's own bar and window buttons (styles.css). The
   // dialogs that open above them (the close dialogs) are outside it.
-  const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)
+  const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'codexReplace'
 
   return (
     <>
@@ -1680,7 +1508,7 @@ export default function App() {
         <RestoreStarter turnGate={turnGate} pendingRestore={pendingRestore} restoreAtOnce={restoreAtOnce} liveAtOnce={liveAtOnce} restoreStartedRef={restoreStartedRef} resumeSaved={resumeSaved} resumeLive={resumeLive} />
         {/* What stands over the front tab: the run's cover, then whatever holds the launch dialogs, or a page due and not yet drawn. The tab says
             it is shown when none of these does. */}
-        <FrontCover restoreRunOn={restoreRunOn} dialogsHeld={launchDialogsHeld(turnGate, splashUp)} pageDue={pageDueNotDrawn(turnGate, bootGateState, introAtTheGates)} />
+        <FrontCover restoreRunOn={restoreRunOn} dialogsHeld={launchDialogsHeld(turnGate, splashUp)} pageDue={pageDueNotDrawn(turnGate, bootGateState)} />
         {bootGate === 'logsWipe' && logsWipeBytes !== null && (
           <LogsWipeModal totalBytes={logsWipeBytes} onComplete={() => setLogsWipeBytes(0)} />
         )}
@@ -1691,7 +1519,7 @@ export default function App() {
             bootSeenVersion={bootSeenVersion}
             codexSetupOnly={harness.codexSetupOnly}
             onAsideChange={setOnboardingAside}
-            onComplete={(startTour, extra) => {
+            onComplete={() => {
               // The settle already stamped this run (the harness unmounts on
               // this render). Clear the notes-only arm explicitly: unlike the
               // full flow, nothing it writes is read back by deriveOnboarding,
@@ -1702,46 +1530,12 @@ export default function App() {
               // notes after them: the page's end leaves the notes armed.
               if (harness.kind !== 'notes') setCodexSetupHandOff(false)
               if (harness.kind !== 'handoff') setWhatsNewOnly(false)
-              // Launch the live-app tour if chosen.
-              if (startTour) setTourActive(true)
-              // Hello Codex's "Start a Codex session": New saved config with
-              // Codex chosen, after the tour when one was chosen too (the
-              // tour outranks the dialog in pickBootGate), and after the
-              // Resume sessions window when saved sessions are waiting (held).
-              if (extra?.startCodexSession) requestCodexSession()
-            }}
-          />
-        )}
-        {bootGate === 'guidedTour' && (
-          <GuidedTour
-            onClose={() => setTourActive(false)}
-            onCreateConfig={() => {
-              setTourActive(false)
-              setShowGuidedConfig(true)
             }}
           />
         )}
         {showTipCard && bootGate === null && !splashUp && <TipCard onClose={() => setShowTipCard(false)} onNavigate={(v) => setView(v)} sidebarCollapsed={!sidebarOpen} />}
-        {bootGate === 'githubOnboarding' && (
-          <OnboardingModal
-            onClose={dismissGitHubOnboarding}
-            onSetup={() => {
-              // Dismiss-and-navigate: persist seenOnboardingVersion and
-              // open the GitHub settings tab so users immediately land where
-              // they can sign in. The pendingSettingsTab handoff is required
-              // because SettingsPage's activeTab is local state that
-              // otherwise defaults to 'general' on mount.
-              void dismissGitHubOnboarding()
-              askSettingsTab('github')
-              setView('settings')
-            }}
-          />
-        )}
-
-        {/* Suppressed under the guided tour and the first-config dialog too:
-            the tour's centered steps paint a click-capturing full-viewport dim
-            (z-60) over these (z-40/z-50), stranding a real decision prompt
-            underneath. State is kept, so they surface once the overlay closes. */}
+        {/* Suppressed while any boot gate is up, the first-config dialog
+            included. State is kept, so they surface once the gate closes. */}
         {/* darwin: multi-account is Windows-only (Keychain token can't be
             isolated per profile), so never offer to capture a second account. */}
         {newAccountDetected && window.electronPlatform !== 'darwin' && bootGate === null && !splashUp && (
@@ -1796,37 +1590,11 @@ export default function App() {
           />
         )}
 
-        {/* Last in the boot chain (bootGates): the second page of one upgrade
-            story — release notes, then this — and its per-row copy counts read
-            the sessions the Resume sessions window has just brought back. */}
-        {bootGate === 'multiSpawnIntro' && (
-          <MultiSpawnStartupPage
-            autoEnabledIds={multiSpawnAutoEnabled}
-            tally={restoreTally}
-            onDone={() => setMultiSpawnIntroDue(false)}
-          />
-        )}
-
         {/* O5: "Replace this sign-in with a Codex account" (bootGates:
-            after the Multi Spawn page, before the Codex introduction). Shown
-            once; the launches of sessions on that sign-in wait behind it. */}
+            below the Resume sessions window). Shown once; the launches of sessions on that sign-in wait behind it. */}
         {bootGate === 'codexReplace' && (
           <CodexReplacePage onDone={() => setCodexReplaceArmed(false)} />
         )}
-
-        {/* WP2 commit 6f: the Codex introduction outside onboarding. The
-            host opens the one-time takeover on the first accounts snapshot
-            that makes it due, once the boot gates are through and no dialog
-            is open; it renders on its own turn (bootGate 'helloCodex'). A
-            replay from the Feature Guide or the Accounts page shows here
-            too, and writes the seen stamp only if the page was still due.
-            Rendered BEFORE the close dialogs below, at z-50; they are on the
-            top layer (WINDOW_CLOSE_Z), so they paint above it. */}
-        <HelloCodexHost
-          gatesClear={boot.helloCodexGatesClear && !splashUp}
-          takeoverTurn={boot.helloCodexTurn && !splashUp}
-          onStartSession={requestCodexSession}
-        />
 
         {/* The app behind the window-covering surfaces (appCovered): inert
             while one of them shows. display: contents, so the layout is
@@ -1835,7 +1603,7 @@ export default function App() {
         <div className="contents" inert={appCovered} data-drag-stays={bootGate === 'resume' || undefined} data-testid="app-behind">
           <TitleBar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} onOpenMachine={machineFocus.open} />
           <div className="flex flex-1 overflow-hidden">
-            <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} tourActive={showTraining || showTrainingAll} onShowFirstRun={() => setShowGuidedConfig(true)} onShowTip={() => setShowTipCard((v) => !v)} />
+            <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} onShowTip={() => setShowTipCard((v) => !v)} />
             <main className="flex-1 flex flex-col overflow-hidden titlebar-no-drag">
               {/* One tab strip for the whole main window: the session tabs, then the
                   page tabs at its right end (the pinned pages, and the one page tab
@@ -1892,31 +1660,20 @@ export default function App() {
             <BottomBar currentView={view} onViewChange={setView} onUpdateRequested={handleUpdateRequested} />
           </div>
         </div>
-        {bootGate === 'training' && (
-          <TrainingWalkthrough
-            onClose={handleTrainingClose}
-            showAll={showTrainingAll}
-            mode={showTrainingAll ? 'help' : 'first-run'}
-          />
-        )}
-        {/* First-config creation (from the onboarding tour, the sidebar
-            FirstRunCard, or the empty-state button). The REAL config editor over
-            the live app — same create + launch path as the sidebar's New Session,
-            so there is no behaviour drift and no dead controls (retires the old
-            GuidedConfigView). */}
+        {/* First-config creation (from the empty-state button). The REAL config
+            editor over the live app — same create + launch path as the sidebar's
+            New Session, so there is no behaviour drift and no dead controls
+            (retires the old GuidedConfigView). */}
         {bootGate === 'guidedConfig' && (
           <ConfigEditor
-            initialProvider={guidedConfigProvider}
-            onCancel={() => { setShowGuidedConfig(false); setGuidedConfigProvider(undefined) }}
+            onCancel={() => setShowGuidedConfig(false)}
             onConfirm={async (data, password, sudoPassword, argSecret, launchAck) => {
               const { generateId } = await import('./utils/id')
               const config = { ...data, id: generateId() }
               useConfigStore.getState().addConfig(config)
               const notSaved = await saveConfigSecrets(config.id, { password, sudoPassword, argSecret })
-              useAppMetaStore.getState().update({ hasCreatedFirstConfig: true })
               trackUsage('sessions.create-config')
               setShowGuidedConfig(false)
-              setGuidedConfigProvider(undefined)
               const sessionId = launchConfig(useConfigStore.getState().configs.find((c) => c.id === config.id) ?? config)
               if (notSaved.length) tellSecretsNotSaved(sessionId)
               // The editor's ticked "confirm sign-in" covers exactly this
@@ -1933,8 +1690,8 @@ export default function App() {
             holds spawns awaiting a promise, and those simply keep waiting (no
             timeout on that path),
             so the queue surfaces intact once the chain clears. Without this a
-            restore painted its per-session account pickers over the Multi Spawn
-            startup page, which by design comes AFTER resume. The Resume
+            restore painted its per-session account pickers over a page that by
+            design comes AFTER resume. The Resume
             sessions window suppresses it too: it covers the whole app, so a
             dialog drawn then could not be seen (launchDialogsSuppressed). */}
         <AccountLaunchGate suppressed={launchDialogsHeld(turnGate, splashUp)} />
@@ -1992,7 +1749,7 @@ export default function App() {
       <SshEndNoticeDialog />
 
       {/* On the top layer with the close dialogs (WINDOW_CLOSE_Z), above
-          the onboarding pages and the introduction too. */}
+          the onboarding pages too. */}
       {isClosing && (
         <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} dim={0.97} testId="closing-overlay">
           {/* The window while it closes or updates: the waiting part's cover, there at once, on 97% of the scrim (the page behind must not read

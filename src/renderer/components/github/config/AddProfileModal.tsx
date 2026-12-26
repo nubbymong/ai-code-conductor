@@ -52,7 +52,7 @@ export default function AddProfileModal({ onClose }: Props) {
 
   const dialogRef = useRef<HTMLDivElement | null>(null)
 
-  // Matches the OnboardingModal / WhatsNewModal fade-in pattern for a
+  // Matches the other modals' fade-in pattern for a
   // consistent first-interaction feel.
   const [entering, setEntering] = useState(false)
   useEffect(() => {

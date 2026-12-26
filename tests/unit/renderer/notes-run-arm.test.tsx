@@ -34,7 +34,7 @@ function gate(): string | null {
   const harness = harnessRun({ fullFlowDue: false, whatsNewOnly: arm.whatsNewOnly, codexSetupHandOff: false, machinesPageDue: arm.notesRunAhead })
   const state: BootGateState = {
     configLoaded: true, logsWipeBytes: 0, onboardingDue: harness.due, onboardingBehind: harness.kind === 'notes' && !harness.ahead, restoring: true,
-    showTraining: false, showTrainingAll: false, showGitHubOnboarding: false, loggingConsentSeen: true, whatsNewDue: false, githubOnboardingDue: false,
+    loggingConsentSeen: true, whatsNewDue: false,
   }
   return pickBootGate(state)
 }

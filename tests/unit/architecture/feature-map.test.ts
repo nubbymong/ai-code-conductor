@@ -46,15 +46,15 @@ import type { Site } from './renderer-scan'
 
 const CEILINGS = {
   menus: 38,
-  settings: 81,
+  settings: 80,
   pages: 11,
   shortcuts: 5,
   harnessItems: 19,
   usageIds: 29,
   guideCards: 23,
-  tourSteps: 7,
+  tourSteps: 0,
   knowledgeSections: 17,
-  tips: 129,
+  tips: 128,
 } satisfies Record<ListName, number>
 
 /** Action names longer than three words that exist today, each with its element: a counted list that only shrinks. */
@@ -406,7 +406,7 @@ describe('the feature map holds on the real map', () => {
     expect(world.scan.size).toBeGreaterThan(250)
     expect(world.all.settings.length).toBeGreaterThan(60)
     expect(world.all.pages).toContain('sessions')
-    expect(world.all.tourSteps.length).toBeGreaterThanOrEqual(8)
+    expect(world.all.tourSteps).toEqual([])
     expect(world.all.guideCards.length).toBeGreaterThan(20)
     expect(world.all.tips.length).toBeGreaterThan(100)
     expect(world.all.usageIds.length).toBeGreaterThan(20)

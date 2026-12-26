@@ -16,17 +16,11 @@
  *                          harness in its what's-new-only mode). Timer-free
  *                          pure appMeta predicate, so it needs no entry in the
  *                          *Due short-circuit below.
- *   3. training          — the live-app guided walkthrough (chained from the
- *                          harness finish; also the user-invoked help tour).
- *   4. guidedTour        — the GuidedTour overlay, armed by the harness
- *                          finishing with startTour.
- *   5. guidedConfig      — the first-config editor, opened from the
- *                          tour, the sidebar FirstRunCard or the empty state.
+ *   3. guidedConfig      — the first-config editor, opened from the empty
+ *                          state.
  *                          It launches a session, so a due loggingConsent
- *                          notice (8) is shown before it.
- *   6. githubOnboarding  — opened by its own effect 120ms after the gates
- *                          above clear.
- *   7. codexReconfirm    — "Do you use Codex?", asked once of everyone who
+ *                          notice (5) is shown before it.
+ *   4. codexReconfirm    — "Do you use Codex?", asked once of everyone who
  *                          updates (owner decision 2026-09-26; see
  *                          onboarding/codex-reconfirm-gate.ts). Behind the
  *                          harness runs that decide how a session starts, and
@@ -36,30 +30,17 @@
  *                          is unanswered. A Yes hands the user to the Codex
  *                          setup page, which is the harness again (the
  *                          `onboarding` gate above).
- *   8. loggingConsent    — one-time notice, ahead of the sessions and the
+ *   5. loggingConsent    — one-time notice, ahead of the sessions and the
  *                          release notes too: it says what a session that
- *                          starts will keep. App's effect for the GitHub page
- *                          waits while it is due.
- *   9. restoring / resume — 2.1.3-beta.42 (#825): the saved sessions come back BEFORE the release notes. `restoring` is the run that
+ *                          starts will keep.
+ *   6. restoring, 7. resume — 2.1.3-beta.42 (#825): the saved sessions come back BEFORE the release notes. `restoring` is the run that
  *                          brings every session back behind one cover (an unasked one after an update or a crash, or one under way
  *                          after the user pressed Resume), `resume` the Resume sessions window for the rest. They sit below the pages that decide how
  *                          a session starts (the first-run set-up, the Codex sign-in page, a machines page an upgrade still has to
- *                          ask, the Codex question, the indexing notice, the delete of old transcripts) and above the release notes,
- *                          the GitHub page and the one-time pages below them: the `*Due` short-circuit moved under them.
- *                          The notes' run is armed before a restore is offered at all (App arms it before it reads the saved sessions);
- *                          the GitHub page's config is read after them, so App's effect for it waits while a restore is offered or under
- *                          way, or the indexing notice is due: neither the run, the window nor the notice is swapped out for it.
- *  10. multiSpawnIntro   — the Allow Multi Spawn startup page (phase 5). LAST,
- *                          and both halves of that are deliberate. It must come
- *                          after the release notes, because it is the second
- *                          page of one upgrade story — and the `*Due`
- *                          short-circuit below is what makes it wait, since
- *                          `whatsNewDue` stays true until the harness stamps.
- *                          It must also come after `resume`, because its per-row
- *                          copy counts are read from the sessions this start
- *                          brought back; shown first it would count zero and
- *                          claim nothing was resumable.
- *  11. codexReplace     - "Replace this sign-in with a Codex account", shown
+ *                          ask, the Codex question, the indexing notice, the delete of old transcripts) and above the release notes
+ *                          and the one-time page below them: the `*Due` short-circuit moved under them. The notes' run is armed before a
+ *                          restore is offered at all (App arms it before it reads the saved sessions).
+ *   8. codexReplace     - "Replace this sign-in with a Codex account", shown
  *                          once to someone who chose the Codex sign-in already
  *                          on this computer in 2.1.1-beta.2 (O5; see
  *                          onboarding/codex-replace-gate.ts). App arms it from
@@ -69,13 +50,6 @@
  *                          showing. Its launch confirmations (held back while
  *                          it is up, launchDialogsSuppressed) come after it,
  *                          so an account added on it is there to pick.
- *  12. helloCodex       — the one-time Codex introduction (WP2 commit 6f),
- *                          outside onboarding. After everything above,
- *                          including the `*Due` short-circuit: it must never
- *                          cover a running setup. bootChain below asks this
- *                          chain whether it would be next; only then does
- *                          HelloCodexHost latch it open, and only once it is
- *                          open is it an input here.
  *
  * `resume` joined the chain on 2026-08-21. It and the Sentinel panel were the
  * two boot surfaces still OUTSIDE it, each with its own render condition — the
@@ -90,28 +64,23 @@
  * — selecting a gate here while its render site ALSO tests something else — can
  * pick a surface that then paints nothing, and a chain that stops at a surface
  * nobody can answer never advances. That is exactly what happened: `resume` kept
- * the `!tourActive` condition it needed back when it rendered outside the chain,
- * while GuidedTour required `bootGate === null`, so a boot with saved sessions
- * AND a chained tour rendered neither and stranded `pendingRestore` — taking
- * every gate below it down too. The fix is the rule this module already states:
- * one authority. `tourActive` and `showGuidedConfig` are inputs now, not extra
- * conditions bolted onto a render site.
+ * a condition it needed back when it rendered outside the chain, while an
+ * overlay required `bootGate === null`, so a boot with saved sessions AND that
+ * overlay rendered neither and stranded `pendingRestore` — taking every gate
+ * below it down too. The fix is the rule this module already states: one
+ * authority. `showGuidedConfig` is an input, not an extra condition bolted onto
+ * a render site.
  */
 
 export type BootGate =
   | 'logsWipe'
   | 'onboarding'
-  | 'training'
-  | 'guidedTour'
   | 'guidedConfig'
-  | 'githubOnboarding'
   | 'codexReconfirm'
   | 'loggingConsent'
   | 'restoring'
   | 'resume'
-  | 'multiSpawnIntro'
   | 'codexReplace'
-  | 'helloCodex'
 
 /**
  * The longest the release notes are held for the start-up load of the saved sessions (BootGateState.savedSessionsUnread). The load ends the hold
@@ -135,34 +104,20 @@ export interface BootGateState {
   /** A restore run is due or under way, and its cover stands (App: an unasked restore waiting, or the run, its hold included). Optional:
    *  absent === false. */
   restoring?: boolean
-  showTraining: boolean
-  showTrainingAll: boolean
-  /** The GuidedTour overlay is up. Optional: absent === false. */
-  tourActive?: boolean
   /** The first-config editor is up. Optional: absent === false. */
   showGuidedConfig?: boolean
-  showGitHubOnboarding: boolean
   loggingConsentSeen: boolean
   /** The one-time "Do you use Codex?" page is due (codexReconfirmDue in
    *  onboarding/codex-reconfirm-gate.ts). Optional: absent === false. */
   codexReconfirmDue?: boolean
   /** Saved sessions are waiting on a restore decision. Optional: absent === false. */
   resumePending?: boolean
-  /** The Allow Multi Spawn startup page is due this launch — decided once at
-   *  boot (decideMultiSpawnIntro) from meta read before anything stamped.
-   *  Optional: absent === false. */
-  multiSpawnIntroDue?: boolean
   /** The one-time "Replace this sign-in with a Codex account" page is armed
    *  this start and not yet left (codex-replace-gate.ts). Optional: absent
    *  === false. */
   codexReplaceDue?: boolean
-  /** The Codex introduction's one-time takeover is open (latched by App once
-   *  it was due and nothing was in its way). Optional: absent === false. */
-  helloCodexOpen?: boolean
   /** shouldShowWhatsNew() — true before postConfigInit has armed the harness. */
   whatsNewDue: boolean
-  /** isGitHubOnboardingDue() — true before the onboarding effect's 120ms timer fires. */
-  githubOnboardingDue: boolean
 }
 
 export function pickBootGate(s: BootGateState): BootGate | null {
@@ -172,18 +127,11 @@ export function pickBootGate(s: BootGateState): BootGate | null {
   // The harness runs that decide how a session starts: the full first-run flow, the Codex sign-in page, a notes run that carries the machines
   // page. The run that only brings the release notes waits behind the restore (onboardingBehind, below).
   if (s.onboardingDue && !s.onboardingBehind) return 'onboarding'
-  if (s.showTraining || s.showTrainingAll) return 'training'
-  // Above the *Due short-circuit below: both are opened by a user action that
-  // has already happened, so they must never be starved by a pending timer.
-  if (s.tourActive) return 'guidedTour'
+  // Above the *Due short-circuit below: opened by a user action that has
+  // already happened, so it must never be starved by a pending timer.
   // P3.12 round 2 (W9): the first-config dialog launches a session, so a
   // conversation indexing notice that is due comes first.
   if (s.showGuidedConfig) return s.loggingConsentSeen ? 'guidedConfig' : 'loggingConsent'
-  if (s.showGitHubOnboarding) return 'githubOnboarding'
-  // No tour-due wait (PR 4 VM final): nothing opens the tour by itself since
-  // the onboarding page replaced its auto-open (2026-08-21), so waiting on an
-  // unseen tour card held every gate below, the question about saved sessions included, for
-  // good. The tour opens from the Feature Guide only, as the training gate.
   // Ahead of the sessions, as pages that decide how one starts (#825): the Codex question, then the indexing notice.
   if (s.codexReconfirmDue) return 'codexReconfirm'
   if (!s.loggingConsentSeen) return 'loggingConsent'
@@ -192,29 +140,10 @@ export function pickBootGate(s: BootGateState): BootGate | null {
   if (s.resumePending) return 'resume'
   // The notes' run. Not before the saved sessions are read: a restore found then comes first, and the notes would be drawn for a moment and taken away.
   if (s.onboardingDue) return s.savedSessionsUnread ? null : 'onboarding'
-  // The flash guard for the pages below: a surface that is due and not yet armed holds them.
-  if (s.whatsNewDue || s.githubOnboardingDue) return null
-  if (s.multiSpawnIntroDue) return 'multiSpawnIntro'
+  // The flash guard for the page below: release notes that are due and not yet armed hold it.
+  if (s.whatsNewDue) return null
   if (s.codexReplaceDue) return 'codexReplace'
-  if (s.helloCodexOpen) return 'helloCodex'
   return null
-}
-
-/**
- * App's whole boot-chain decision, in one place so it can be tested as App
- * uses it: the gate that renders now, and the two answers the Codex
- * introduction's host needs. `helloCodexGatesClear`: every gate above the
- * takeover has had its turn, the *Due waits included (would the takeover be
- * next if it were open?). `helloCodexTurn`: the takeover is open and it is
- * its turn, so it renders.
- */
-export function bootChain(s: BootGateState): { gate: BootGate | null; helloCodexGatesClear: boolean; helloCodexTurn: boolean } {
-  const gate = pickBootGate(s)
-  return {
-    gate,
-    helloCodexGatesClear: pickBootGate({ ...s, helloCodexOpen: true }) === 'helloCodex',
-    helloCodexTurn: gate === 'helloCodex',
-  }
 }
 
 /**
@@ -224,8 +153,8 @@ export function bootChain(s: BootGateState): { gate: BootGate | null; helloCodex
  * turn in the chain, so a gate holds them back (their queue waits, nothing
  * is answered) and they surface once it clears: a restore starts its
  * sessions the moment the Resume sessions window is answered, and their
- * dialogs must not paint over the page after it (the Multi Spawn startup
- * page, #607). The window holds them back too (2.1.3-beta.43, #825): it
+ * dialogs must not paint over a page after it (#607). The window holds them
+ * back too (2.1.3-beta.43, #825): it
  * covers the whole app, so a dialog drawn then would be drawn under it and a
  * key would answer what nobody can see. No person can start a session while
  * it stands; what waits (the confirm of a tab brought back after a crash) is
@@ -235,23 +164,14 @@ export function launchDialogsSuppressed(gate: BootGate | null): boolean {
   return gate !== null
 }
 
-/** The Codex introduction as its host (HelloCodexHost) reads it: due, every gate above it has had its turn (bootChain's helloCodexGatesClear),
- *  and whether it is open already (the takeover or a replay). */
-export interface IntroAtTheGates {
-  due: boolean
-  gatesClear: boolean
-  open: boolean
-}
-
 /**
  * A page that is due and not yet drawn (2.1.3-beta.42, #825): the chain gives no turn for it (the flash guard in pickBootGate: the release notes
- * before they are armed, the GitHub page for the 120 ms before its own timer opens it; the Codex introduction, which its host's effect opens only
- * once the gates are clear), so nothing holds the launch dialogs, and it is about to cover the app all the same. The tab in front is not told it is
+ * before they are armed), so nothing holds the launch dialogs, and it is about to cover the app all the same. The tab in front is not told it is
  * shown meanwhile (hooks/useTellFrontShown.ts).
  */
-export function pageDueNotDrawn(turnGate: BootGate | null, s: Pick<BootGateState, 'whatsNewDue' | 'githubOnboardingDue'>, intro?: IntroAtTheGates): boolean {
+export function pageDueNotDrawn(turnGate: BootGate | null, s: Pick<BootGateState, 'whatsNewDue'>): boolean {
   if (turnGate !== null) return false
-  return s.whatsNewDue || s.githubOnboardingDue || (!!intro && intro.due && intro.gatesClear && !intro.open)
+  return s.whatsNewDue
 }
 
 /**
@@ -287,7 +207,7 @@ export function appReadyWord(s: AppReadyState): boolean | null {
   const gate = pickBootGate(s.boot)
   if (gate === 'restoring') return s.restoring
   if (gate !== null) return false
-  // A gate whose own timer has not fired yet (the release notes, the GitHub page) is still a screen that needs the user.
-  if (s.boot.whatsNewDue || s.boot.githubOnboardingDue) return false
+  // Release notes that are due and not yet armed are still a screen that needs the user.
+  if (s.boot.whatsNewDue) return false
   return s.restoring
 }

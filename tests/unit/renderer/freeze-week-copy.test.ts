@@ -54,17 +54,22 @@ describe('the 2.1.3-beta.42 words for what makes Services say Slow', () => {
     expect(flat(readFileSync(resolve(ROOT, 'CHANGELOG.md'), 'utf8'))).toContain(flat(line))
   })
 
-  it('the Feature Guide says the running version alone raises, the line has to be shown, and Simple shows none', () => {
+})
+
+// 2.1.3-beta.45: the word on the title bar is for the app being slow now. The changelog lines above stay as history.
+describe('the words for when Services says Slow', () => {
+  it('the Feature Guide says only while the app is slow, and that a cause that keeps coming back puts no word there', () => {
     const s = section('services')
-    for (const w of ['A cause the version you are running has had 3 times or for 60 s in the week', 'for six hours in a row in this version', 'until the line has been on show', 'Opening Services in Simple, where the line is not drawn, does not mark a cause as shown, so it keeps saying Slow', 'a press opens Advanced at the line', 'Freezes an older version had are counted and never make it say Slow']) expect(s).toContain(w)
-    // The old rule is gone.
-    expect(s).not.toContain('once for each cause until you open Services')
+    for (const w of ['says Slow, in amber, only while the app is slow', 'A cause that keeps coming back is in that Copy with its count, and puts no word on the title bar', 'a press opens Advanced at the line', 'it says Slow until 10 minutes after the last of them']) expect(s).toContain(w)
+    expect(s).not.toContain('until the line has been on show')
+    expect(s).not.toContain('once for each cause')
   })
 
-  it('the user guide says it too, and keeps the words the earlier test pins', () => {
+  it('the user guide says the same', () => {
     const guide = flat(readFileSync(resolve(ROOT, 'docs/USER_GUIDE.md'), 'utf8'))
-    for (const w of ['A cause the version you are running has had 3 times or for 60 s in the week', 'until the line has been on show', 'opening **Services** in Simple does not show it', 'press it to open Advanced at that line', 'Freezes of an older version are counted and never make it say **Slow**']) expect(guide).toContain(w)
-    expect(guide).not.toContain('once for each cause until you open it')
+    for (const w of ['The word goes 10 minutes after the last such freeze: a cause that keeps coming back over the week puts nothing on the title bar.', 'press it to open Advanced at that line']) expect(guide).toContain(w)
+    expect(guide).not.toContain('until the line has been on show')
+    expect(guide).not.toContain('once for each cause')
   })
 })
 
@@ -73,7 +78,7 @@ describe('the Feature Guide, Ask Conductor, the tip and the user guide', () => {
     const s = section('services')
     // The beta.34 wording stays. (Services v2, 2.1.3-beta.43: the week is one line, on every build.)
     expect(s).toContain('Not tracked when nothing could be named')
-    for (const w of ['ends with one line, This week', 'New on a cause the week before did not have', '3 times or for 60 s', 'over 5 percent of a core for six hours in a row', 'say Slow in amber', 'once for each cause until the line has been on show', 'opens Advanced at the line', 'The line is on every build', 'App when the app\'s own work used most of it', 'PC busy when the PC was loaded']) expect(s).toContain(w)
+    for (const w of ['ends with one line, This week', 'New on a cause the week before did not have', 'over 5 percent of a core for six hours in a row', 'says Slow, in amber', 'opens Advanced at the line', 'The line is on every build', 'App when the app\'s own work used most of it', 'PC busy when the PC was loaded']) expect(s).toContain(w)
     const t = section('troubleshooting')
     // From beta.43 the hourly file is gone: the minute lines of app.log hold what it held of memory and processor.
     for (const w of ['no longer writes freeze-counts.jsonl', 'the [minute] lines of app.log', 'memory and processor use', 'also carries cpu', 'its Copy gives each cause and each of today\'s freezes with its report']) expect(t).toContain(w)

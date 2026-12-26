@@ -17,8 +17,6 @@ import { GitHubStep } from './GitHubStep'
 import { BuiltinToolsStep } from './BuiltinToolsStep'
 import { AssistantsStep } from './AssistantsStep'
 import { CodexSetupStep } from './CodexSetupStep'
-import { HelloCodexStep } from './HelloCodex'
-import { helloCodexDue } from './hello-codex'
 import type { HarnessRun } from './setup-handoff'
 import { TransparencyStep } from './TransparencyStep'
 import { FinishStep } from './FinishStep'
@@ -45,22 +43,12 @@ interface OnboardingCtx {
   stepAside: () => void
   /** How many times the user has come back from stepping aside. */
   returns: number
-  /** Hello Codex's "Start a Codex session": open New config with
-   *  Codex chosen once this run ends (the harness covers the window until
-   *  then). */
-  requestCodexSession: () => void
-}
-
-/** What a run hands back beyond the tour choice. Only ever passed when set. */
-export interface OnboardingCompleteExtra {
-  /** Open New config with the Codex card chosen (Hello Codex). */
-  startCodexSession?: boolean
 }
 
 interface StepDone {
-  /** Called from the finish page. startTour=true launches the live-app guided
-   *  tour after the harness dismisses; false reveals the app directly. */
-  finish: (startTour: boolean) => void
+  /** Ends the run: from the finish page, or from the last page of a run that
+   *  has no finish page. */
+  finish: () => void
 }
 
 interface BuiltStep {
@@ -98,7 +86,7 @@ interface RunShape {
  * to say "Nothing to set up", and the very next screen after an update can be
  * the one-time "Do you use Codex?" page (it follows a notes run that carries
  * the machines page while Codex is unanswered; notes read after the sessions
- * come after the question, 2.1.3-beta.42) or the Multi Spawn startup page. So it
+ * come after the question, 2.1.3-beta.42). So it
  * says only what is true: the settings carried over, and the Codex question
  * comes next when it does.
  */
@@ -151,11 +139,6 @@ const codexHandOff = () => isUpgrader() && (claudeWasMissingAtSetup() || codexWa
  *  and the upgrader handed to it above. */
 const codexSetupShown = () => (!isUpgrader() && codexChosen()) || codexHandOff()
 
-/** WP2 commit 6f: the Codex introduction is due (Codex set up per the
- *  accounts snapshot, and never seen). Read at navigation time, so signing
- *  in on the Codex setup page makes it the next page. */
-const helloCodexIsDue = () => helloCodexDue(useProviderAccountsStore.getState().snapshot, useAppMetaStore.getState().meta)
-
 // The built onboarding pages in flow order. Grows as each page lands; the full
 // registry-driven flow (completedSteps stamping, per-step settle, finish, and
 // conditional steps) replaces this array once every page is signed off.
@@ -166,7 +149,7 @@ const PAGES: BuiltStep[] = [
     // Upgraders only: lastSeenVersion is stamped by every What's-New/finish
     // dismissal since 1.2.x, so it exists exactly when there is a "before" to
     // compare against. Fresh installs have nothing "new" and start at welcome
-    // (they meet the showcase at whatsNewV2Fresh below — the two gates are
+    // (they meet the list at whatsNewV2Fresh below — the two gates are
     // isUpgrader() and its negation, so exactly one can ever apply).
     when: isUpgrader,
     render: (nav, _ctx, _done, run) => (
@@ -197,18 +180,16 @@ const PAGES: BuiltStep[] = [
   {
     id: 'whatsNewV2Fresh',
     phase: 0,
-    // First-runners (#463): the same showcase, right after Welcome — the
-    // flagships ARE the app's introduction, so a fresh install meets them
-    // here instead of never. The component swaps its heading off the
-    // "what's new" diff framing; with `fresh`, summarySections and
-    // summaryShowcases show every line and page that is not upgrade-only.
+    // First-runners (#463): the same list, right after Welcome. The
+    // component swaps its heading off the "what's new" diff framing; with
+    // `fresh`, summarySections shows every line that is not upgrade-only.
     when: () => !isUpgrader(),
     render: (nav, _ctx, _done, run) => (
       <WhatsNewV2Step
         onNext={nav.onNext}
         fresh
         ctaLabel={run.isLast ? 'Continue' : 'Set it up →'}
-        hint={run.isLast ? "That's the tour." : 'The next pages set these up, one at a time.'}
+        hint={run.isLast ? '' : 'The next pages set these up, one at a time.'}
       />
     ),
   },
@@ -218,9 +199,9 @@ const PAGES: BuiltStep[] = [
     // "Which assistants will you use?" (WP2): fresh installs only (owner
     // call). An upgrader keeps the providers they have, and changes them in
     // Settings, Accounts; steps.ts marks it freshInstallOnly for the notes run.
-    // After Welcome and its showcase, as the first setup page: the showcase
-    // has no Back, so this is where Back from the pages the choice decides
-    // can always return to, to choose again.
+    // After Welcome and the list, as the first setup page: the list has no
+    // Back, so this is where Back from the pages the choice decides can always
+    // return to, to choose again.
     when: () => !isUpgrader(),
     render: (nav) => <AssistantsStep onNext={nav.onNext} onBack={nav.onBack} />,
   },
@@ -284,20 +265,6 @@ const PAGES: BuiltStep[] = [
       />
     ),
   },
-  {
-    id: 'helloCodex',
-    phase: 1,
-    // "Hello, Codex" (WP2 commit 6f): straight after Codex setup, wherever
-    // that page is shown, once Codex is set up and the introduction has not
-    // been seen. Every way forward stamps it seen, so Back from a later page
-    // never shows it twice; Back from its own page 1 returns to Codex setup
-    // unstamped. Anyone else (an upgrader, or Codex set up later in Settings)
-    // meets it as the one-time takeover outside onboarding instead.
-    when: () => codexSetupShown() && helloCodexIsDue(),
-    render: (nav, ctx, _done, run) => (
-      <HelloCodexStep onNext={nav.onNext} onBack={run.isFirst ? undefined : nav.onBack} onStartSession={ctx.requestCodexSession} />
-    ),
-  },
   // GitHub deliberately precedes Status line (user call 2026-07-01): the p4
   // preview's Copilot element only exists once the meter is enabled, so the
   // integration must be introduced first.
@@ -309,7 +276,7 @@ const PAGES: BuiltStep[] = [
     id: 'finish',
     phase: 3,
     render: (_nav, _ctx, done) => (
-      <FinishStep onTour={() => done.finish(true)} onSkip={() => done.finish(false)} />
+      <FinishStep onSkip={done.finish} />
     ),
   },
 ]
@@ -328,9 +295,7 @@ const PAGES: BuiltStep[] = [
  *   notes, no phases, and nothing stamped when it ends. It is a run of its own
  *   (harnessRun: 'handoff'), ahead of the restored sessions; release notes that
  *   are due are a run after it. Only the full first-run flow, when due, carries
- *   the page itself. The Codex introduction follows it when due (WP2 commit 6f).
- * @param onComplete `extra` is passed only when a page asked for something
- *   after the run: Hello Codex's "Start a Codex session".
+ *   the page itself.
  * @param onAsideChange Told whenever the pages step aside for a terminal a
  *   page opened, and come back (and false when the harness goes away): App
  *   makes the app behind the pages inert only while they are showing, since
@@ -343,7 +308,7 @@ export function OnboardingHarness({
   bootSeenVersion,
   onAsideChange,
 }: {
-  onComplete: (startTour: boolean, extra?: OnboardingCompleteExtra) => void
+  onComplete: () => void
   whatsNewOnly?: boolean
   codexSetupOnly?: boolean
   /** The version the user had seen the notes for, read by App from the
@@ -369,7 +334,7 @@ export function OnboardingHarness({
   // is where that reshuffle is wanted: the pages after the assistants page
   // follow the choice as it is saved.
   const [{ pages, newIds }] = useState<{ pages: BuiltStep[]; newIds: ReadonlySet<string> }>(() => {
-    if (codexSetupOnly) return { pages: PAGES.filter((p) => p.id === 'codexSetup' || p.id === 'helloCodex'), newIds: new Set() }
+    if (codexSetupOnly) return { pages: PAGES.filter((p) => p.id === 'codexSetup'), newIds: new Set() }
     if (!whatsNewOnly) return { pages: PAGES, newIds: new Set() }
     // The stamp clamped to the last build that ran, not the raw stamp — the
     // same origin the launch decision used (#369), so a stamp written ahead of
@@ -379,8 +344,8 @@ export function OnboardingHarness({
     const lastSeen = seen
     const { codexEnabled, claudeEnabled } = useSettingsStore.getState().settings
     // In a notes run, every page after the notes is there BECAUSE it is new in
-    // this build, and is badged so. The Codex setup hand-off (and the Codex
-    // introduction after it) is a run of its own now (codexSetupOnly, above):
+    // this build, and is badged so. The Codex setup hand-off
+    // is a run of its own now (codexSetupOnly, above):
     // it decides how a session starts, so it comes before the sessions, and the
     // notes' run after them does not show it again (2.1.3-beta.42, #825).
     const fresh = new Set(stepsNewSince(lastSeen, { codexEnabled, claudeEnabled }).map((s) => s.id))
@@ -391,8 +356,6 @@ export function OnboardingHarness({
       newIds: fresh,
     }
   })
-  // Hello Codex's "Start a Codex session", held until the run ends.
-  const codexSessionRequested = useRef(false)
   // Start at the first APPLICABLE page — pages[0] (whatsNewV2) is upgrader-only,
   // so a fresh install must open on welcome, not render a when():false page.
   const [cursor, setCursor] = useState(() => (pages.find((p) => !p.when || p.when()) ?? pages[0]).id)
@@ -413,7 +376,7 @@ export function OnboardingHarness({
   const isLast = nextId === undefined
   const isFirst = !pages.slice(0, idx).some(applicable)
   const done: StepDone = {
-    finish: (startTour) => {
+    finish: () => {
       // Stamp completion + retire legacy popups, THEN hand control back to App.
       // The appMeta write flips deriveOnboarding to due:false; App's reactive
       // gate unmounts this harness on the next render.
@@ -425,8 +388,7 @@ export function OnboardingHarness({
       if (codexSetupOnly) { /* nothing to stamp */ }
       else if (whatsNewOnly) settleWhatsNewOnly()
       else settleOnboardingFinish()
-      if (codexSessionRequested.current) onComplete(startTour, { startCodexSession: true })
-      else onComplete(startTour)
+      onComplete()
     },
   }
   const nav: StepNav = {
@@ -439,7 +401,7 @@ export function OnboardingHarness({
       // calls onNext — so this arm belongs to the notes run, where the last
       // page is the notes themselves (or the last new setting) and its CTA has
       // to be what ends the run. Without it that button is simply dead.
-      done.finish(false)
+      done.finish()
     },
     onBack: () => {
       for (let i = idx - 1; i >= 0; i--) {
@@ -449,7 +411,6 @@ export function OnboardingHarness({
   }
   const ctx: OnboardingCtx = {
     version, setVersion, stepAside: () => setAside(true), returns,
-    requestCodexSession: () => { codexSessionRequested.current = true },
   }
   const run: RunShape = { whatsNewOnly, isLast, nextId, isFirst, whatsNewAnchor, seenVersion: seen }
   return (

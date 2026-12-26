@@ -210,11 +210,10 @@ describe('training step: canvas-explained', () => {
 // Feature Guide is global and must open the same page with zero sessions open.
 describe('FeatureGuidePage: alternate route into Canvas Explained', () => {
   const onNavigateToSessions = vi.fn()
-  const onStartTour = vi.fn()
 
   function renderGuide(): void {
     act(() => {
-      root.render(<FeatureGuidePage onNavigateToSessions={onNavigateToSessions} onStartTour={onStartTour} />)
+      root.render(<FeatureGuidePage onNavigateToSessions={onNavigateToSessions} />)
     })
   }
 
@@ -258,7 +257,6 @@ describe('FeatureGuidePage: alternate route into Canvas Explained', () => {
     expect(container.querySelector('[data-ux-id="card-canvas-explained"]')).toBeTruthy()
     // The embed never rides the session-navigation callbacks.
     expect(onNavigateToSessions).not.toHaveBeenCalled()
-    expect(onStartTour).not.toHaveBeenCalled()
   })
 
   it('search outranks the open embed, and clearing the query returns to it', () => {

@@ -275,7 +275,7 @@ describe('the Feature Guide Ask card', () => {
 
   it('with neither assistant on: Ask is disabled and the card says why', async () => {
     setProviders({ claudeEnabled: false, codexEnabled: false })
-    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} onStartTour={() => {}} />) })
+    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} />) })
     expect(ask().disabled).toBe(true)
     expect(ask().title).toBe(ASK_OFF)
     expect(container.querySelector('[data-ux-id="ask-card-note"]')!.textContent).toBe(ASK_OFF)
@@ -283,14 +283,14 @@ describe('the Feature Guide Ask card', () => {
 
   it('P4.3: with Claude Code off and Codex on, Ask is live (it runs on Codex)', async () => {
     setProviders({ claudeEnabled: false, codexEnabled: true })
-    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} onStartTour={() => {}} />) })
+    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} />) })
     expect(ask().disabled).toBe(false)
     expect(container.querySelector('[data-ux-id="ask-card-note"]')!.textContent).toContain('Opens the Ask Conductor session')
   })
 
   it('with Claude Code on: Ask is live and the card explains what it opens', async () => {
     setProviders({})
-    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} onStartTour={() => {}} />) })
+    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} />) })
     expect(ask().disabled).toBe(false)
     expect(container.querySelector('[data-ux-id="ask-card-note"]')!.textContent).toContain('Opens the Ask Conductor session')
   })
@@ -301,7 +301,7 @@ describe('the Feature Guide section heroes (P3.4 follow-up, row 14)', () => {
   // something. It names the assistant in use; with Claude Code on it reads
   // as before.
   const productivityHero = async (): Promise<string> => {
-    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} onStartTour={() => {}} />) })
+    await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} />) })
     const quick = [...container.querySelectorAll('button')].find((b) => b.textContent?.startsWith('Productivity'))!
     await act(async () => { quick.click() })
     return container.querySelector('[data-ux-id="section-hero"]')!.textContent ?? ''

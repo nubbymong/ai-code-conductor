@@ -277,7 +277,8 @@ const DEMO_FINGERPRINTS: Record<string, string[]> = {
   'settings.json': ['Dev Workstation', 'Mac Mini'],
   // NOT setupVersion — that now has to equal the real app version (see the
   // seed below), which would match a genuine user file. lastTrainingVersion
-  // keeps the sentinel and appears only in demo content.
+  // keeps the sentinel and appears only in demo content (the app no longer
+  // reads it).
   'app-meta.json': ['"lastTrainingVersion": "99.99.99"'],
 }
 
@@ -384,7 +385,7 @@ function seedSampleData(): BackupInfo {
     // choice: without the flag a beta build reads it as beta.
     'settings.json': { localMachineName: 'Demo Workstation', terminalFontSize: 14, updateChannel: 'stable', updateChannelChosen: true, colourMigrationNoticeDismissed: true, colourMigrationNoticePending: false, ...CAPTURE_PROVIDER_SETTINGS },
     // Boot gates. A "very high" sentinel works only for the >= comparisons
-    // (lastSeenVersion / lastTrainingVersion / lastWhatsNewVersion). The Claude
+    // (lastSeenVersion / lastWhatsNewVersion). The Claude
     // CLI-setup wizard is gated on `setupVersion !== __APP_VERSION__`, so
     // '99.99.99' GUARANTEED it fired: every run was stuck on "Claude CLI Setup"
     // with a real claude session inside it, and the whole capture was shots of

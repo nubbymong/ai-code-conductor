@@ -40,7 +40,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
   }
   return {
     DEFAULT_STATUS_LINE,
-    // Read at load by onboarding/hello-codex.ts (SettingsPage imports it).
+    // Read at load by the settings store (SettingsPage imports it).
     DEFAULT_CONDUCTOR_TOOLS: { vision: true, codexReview: true, claudeReview: true },
     useSettingsStore: (selector: any) =>
       selector({
