@@ -30,6 +30,8 @@ export const SERVICES_FEATURES = [
         id: 'services.state.card-menu', name: 'Actions', anchor: { testid: 'services-card-menu-*' }, kinds: ['action'],
         does: 'Opens the menu of this machine',
       },
+      // What the Actions button and a right press on a card open.
+      { id: 'services.state.menu', name: 'Menu', anchor: { testid: 'services-menu' }, kinds: ['status'], states: ['open'] },
       { id: 'services.state.card-system', name: 'System line', anchor: { testid: 'services-card-system-*' }, kinds: ['hover'], hover: '[data]' },
       { id: 'services.state.card-reason', name: 'Why it needs you', anchor: { testid: 'services-card-reason-*' }, kinds: ['hover'], hover: '[data]' },
       {

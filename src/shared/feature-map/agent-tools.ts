@@ -32,7 +32,7 @@ export const AGENT_TOOLS_FEATURES = [
       { id: 'agent-tools.sentinel.open', name: 'Open finding', anchor: { testid: 'sentinel-finding-open' }, kinds: ['action', 'hover'], does: 'Shows the finding whole', hover: 'What the button opens' },
       { id: 'agent-tools.sentinel.note', name: 'Note', anchor: { testid: 'sentinel-note' }, kinds: ['status'], states: ['shown'] },
       { id: 'agent-tools.sentinel.more', name: 'Sentinel menu', anchor: { testid: 'sentinel-panel-menu' }, kinds: ['action'], does: 'Opens the menu of the panel' },
-      { id: 'agent-tools.sentinel.menu', name: 'Menu', anchor: { testid: 'services-menu' }, kinds: ['status'], states: ['open'] },
+      { id: 'agent-tools.sentinel.menu', name: 'Menu', anchor: { testid: 'sentinel-menu' }, kinds: ['status'], states: ['open'] },
       { id: 'agent-tools.sentinel.rerun', name: 'Check again', anchor: { testid: 'sentinel-rerun' }, kinds: ['action'], does: 'Checks the release again' },
     ],
   },
