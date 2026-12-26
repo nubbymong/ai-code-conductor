@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T23:20:17.819Z",
-  "head": "42a0478b062b52782c92131e4e92bb255c3a483a",
-  "tree": "5d359b59bba1e33104cf212fbd989470e42fd359",
+  "generatedAt": "2026-12-26T04:35:41.757Z",
+  "head": "d086befa57096f9b2cf7bf06775a81e1e3c3394a",
+  "tree": "f1123385dc31e451a04f4da3924254d80a6b5f95",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6736,
-  "excludedFileCount": 1230,
-  "scannedFileCount": 5506,
+  "trackedFileCount": 6769,
+  "excludedFileCount": 1234,
+  "scannedFileCount": 5535,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1485,
-  "pathDigest": "07bb4517868e378032230e3300c341f7b056f7b7bc3d3c6624512d9754fa3182",
+  "matchedPathCount": 1495,
+  "pathDigest": "f1662682381633e9640054a3d1326e4e86f71940a041cdeb5f1c3560c3f70c9d",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1441,6 +1441,28 @@
       "lineCount": 3
     },
     {
+      "path": "scripts/guide-walks/stand-in/review-turn.cjs",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 9
+    },
+    {
+      "path": "scripts/guide-walks/states/assistants.cjs",
+      "predicates": [
+        "P05",
+        "P14"
+      ],
+      "lineCount": 6
+    },
+    {
+      "path": "scripts/guide-walks/states/code-review.cjs",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "scripts/lib/codex-resume-picker-lib.js",
       "predicates": [
         "P01",
@@ -2390,7 +2412,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 56
+      "lineCount": 57
     },
     {
       "path": "src/main/providers/codex/kept-hooks.ts",
@@ -2503,7 +2525,7 @@
         "P05",
         "P14"
       ],
-      "lineCount": 61
+      "lineCount": 65
     },
     {
       "path": "src/main/providers/codex/remote-launch.ts",
@@ -2608,7 +2630,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 271
+      "lineCount": 275
     },
     {
       "path": "src/main/providers/codex/start-files.ts",
@@ -4327,7 +4349,14 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 1
+      "lineCount": 22
+    },
+    {
+      "path": "src/shared/guide/walks/code-review.json",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 20
     },
     {
       "path": "src/shared/guide/walks/first-config.json",
@@ -6214,6 +6243,22 @@
       "lineCount": 36
     },
     {
+      "path": "tests/unit/main/assistant-found-in-its-folder.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 12
+    },
+    {
+      "path": "tests/unit/main/assistant-install-folder.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 19
+    },
+    {
       "path": "tests/unit/main/attention-rule.test.ts",
       "predicates": [
         "P07",
@@ -6902,6 +6947,20 @@
       "lineCount": 1
     },
     {
+      "path": "tests/unit/main/first-run-folder-links.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 13
+    },
+    {
+      "path": "tests/unit/main/first-run-folder.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 7
+    },
+    {
       "path": "tests/unit/main/first-start-routing.test.ts",
       "predicates": [
         "P04",
@@ -7012,7 +7071,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 71
+      "lineCount": 72
     },
     {
       "path": "tests/unit/main/install-tab-command-secrets.test.ts",
@@ -10346,7 +10405,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 272
+      "lineCount": 274
     },
     {
       "path": "tests/unit/renderer/onboarding-flow-stubs.tsx",
@@ -10470,7 +10529,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 222
+      "lineCount": 228
     },
     {
       "path": "tests/unit/renderer/quick-start-panel.test.tsx",
@@ -11306,6 +11365,20 @@
         "P13"
       ],
       "lineCount": 36
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-at-work.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 3
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-review-turn.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 11
     },
     {
       "path": "tests/unit/scripts/helper-probe-p3-p6.test.ts",

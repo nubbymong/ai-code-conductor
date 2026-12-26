@@ -92,9 +92,7 @@ describe('PathHintNotice: a restart, and why', () => {
     expect(pathHintIsNote(undefined)).toBe(false)
   })
 
-  it('the tool seen in a folder the registry PATH names: the wording is unchanged', () => {
-    expect(pathHintText({ kind: 'restart' }, 'Claude Code')).toBe(
-      'Claude Code is in a folder that your PATH in Windows names, but this app could not pick that folder up while it runs. Quit AI Code Conductor and start it again so it starts with that PATH.',
-    )
+  it('the tool seen in a folder the registry PATH names: one short sentence that says what to do', () => {
+    expect(pathHintText({ kind: 'restart' }, 'Claude Code')).toBe('Claude Code is installed. Quit the app and open it again to use it.')
   })
 })

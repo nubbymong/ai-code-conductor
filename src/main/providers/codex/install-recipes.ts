@@ -83,18 +83,20 @@ const INSTALLER = 'It downloads a script from chatgpt.com and runs it.'
 // OpenAI's installer ends by asking whether to start the CLI now; the tab
 // would wait on that answer, and a yes would run it there.
 const START_PROMPT = 'When it asks whether to start Codex now, answer N: the app checks again when it ends.'
+// The same question where the app runs the installer itself and no tab is there to answer it.
+const NOT_NOW = [{ when: 'Start Codex now?', send: 'n\r' }] as const
 
 const DRAFTS: readonly Draft[] = [
   {
     id: 'codex-script-install-sh', purpose: 'install', platforms: ['darwin', 'linux'], method: 'script',
     command: null, displayCommand: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh', scriptUrl: SH_URL,
-    needsNetwork: true, mayElevate: false, autoRunAllowed: true,
+    needsNetwork: true, mayElevate: false, autoRunAllowed: true, answers: NOT_NOW,
     note: `OpenAI's own installer: it downloads a script from chatgpt.com and runs it. It does not need Node.js. ${START_PROMPT}`,
   },
   {
     id: 'codex-script-install-ps1', purpose: 'install', platforms: ['win32'], method: 'script',
     command: null, displayCommand: 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"', scriptUrl: PS1_URL,
-    needsNetwork: true, mayElevate: false, autoRunAllowed: true,
+    needsNetwork: true, mayElevate: false, autoRunAllowed: true, answers: NOT_NOW,
     note: `OpenAI's own installer: it downloads a script from chatgpt.com and runs it, in a PowerShell started for it with the script policy bypassed, as OpenAI documents. It does not need Node.js. ${START_PROMPT}`,
   },
   {
@@ -111,13 +113,13 @@ const DRAFTS: readonly Draft[] = [
   {
     id: 'codex-script-update-sh', purpose: 'update', platforms: ['darwin', 'linux'], method: 'script', updates: 'standalone',
     command: null, displayCommand: 'curl -fsSL https://chatgpt.com/codex/install.sh | sh', scriptUrl: SH_URL,
-    needsNetwork: true, mayElevate: false, autoRunAllowed: true,
+    needsNetwork: true, mayElevate: false, autoRunAllowed: true, answers: NOT_NOW,
     note: `Updates a Codex this script installed: running it again installs the latest version. ${INSTALLER} ${START_PROMPT}`,
   },
   {
     id: 'codex-script-update-ps1', purpose: 'update', platforms: ['win32'], method: 'script', updates: 'standalone',
     command: null, displayCommand: 'powershell -ExecutionPolicy ByPass -c "irm https://chatgpt.com/codex/install.ps1 | iex"', scriptUrl: PS1_URL,
-    needsNetwork: true, mayElevate: false, autoRunAllowed: true,
+    needsNetwork: true, mayElevate: false, autoRunAllowed: true, answers: NOT_NOW,
     note: `Updates a Codex this script installed: running it again installs the latest version. ${INSTALLER} ${START_PROMPT}`,
   },
   {

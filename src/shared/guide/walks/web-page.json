@@ -11,5 +11,255 @@
       }
     }
   },
-  "steps": []
+  "steps": [
+    {
+      "title": "Press Browser",
+      "says": "Browser stands under the terminal. Press it for a web page of the session, in the terminal's place.",
+      "words": "browser button open web page",
+      "view": [
+        "whole"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/WebviewButton.tsx",
+            "testid": "browser-toggle"
+          },
+          "expect": {
+            "file": "src/renderer/components/WebviewPane.tsx",
+            "testid": "browser-start-address"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Type an address",
+      "says": "Type an address. A page served on this computer opens as well as any website.",
+      "words": "type address url localhost",
+      "view": [
+        "whole"
+      ],
+      "acts": [
+        {
+          "do": "type",
+          "target": {
+            "file": "src/renderer/components/WebviewPane.tsx",
+            "testid": "browser-start-address"
+          },
+          "text": "localhost:5173",
+          "aim": "type",
+          "expect": {
+            "file": "src/renderer/components/WebviewPane.tsx",
+            "testid": "browser-start-address",
+            "value": "localhost:5173"
+          }
+        }
+      ]
+    },
+    {
+      "title": "The page takes its place",
+      "says": "Press Enter. The page stands where the terminal was, with its own address bar above it.",
+      "words": "page opens place of terminal",
+      "view": [
+        "whole"
+      ],
+      "rest": "after",
+      "cut": true,
+      "acts": [
+        {
+          "do": "key",
+          "key": "Enter",
+          "expect": {
+            "web": "Larkspur shop"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Keep it as a favourite",
+      "says": "The star keeps this page. Favourites, beside it, now counts it.",
+      "words": "favourite star keep bookmark",
+      "view": [
+        "bar"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/WebviewPane.tsx",
+          "testid": "browser-star",
+          "with": [
+            {
+              "file": "src/renderer/components/WebviewPane.tsx",
+              "testid": "browser-favourites-toggle"
+            }
+          ]
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/WebviewPane.tsx",
+            "testid": "browser-star"
+          },
+          "expect": {
+            "file": "src/renderer/components/WebviewPane.tsx",
+            "testid": "browser-star",
+            "attr": [
+              "aria-pressed",
+              "true"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "title": "Open it in your browser",
+      "says": "The arrow is Open in your real browser: the page opens in the browser you use every day.",
+      "words": "open external real browser",
+      "view": [
+        "bar"
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/WebviewPane.tsx",
+            "testid": "browser-open-external"
+          },
+          "tells": "Open in your real browser"
+        }
+      ]
+    },
+    {
+      "title": "Close it",
+      "says": "Close puts the terminal back, with the session where you left it.",
+      "words": "close page back terminal",
+      "view": [
+        "whole"
+      ],
+      "rest": "after",
+      "cut": true,
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/WebviewPane.tsx",
+            "testid": "browser-close"
+          },
+          "expect": [
+            {
+              "gone": {
+                "file": "src/renderer/components/WebviewPane.tsx",
+                "testid": "browser-viewport"
+              }
+            },
+            {
+              "terminal": "accept edits on"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Partner, a plain terminal",
+      "says": "Partner opens a plain terminal in the same place. The same button, now named for the assistant, goes back.",
+      "words": "partner plain terminal shell powershell back",
+      "view": [
+        "whole"
+      ],
+      "rest": "after",
+      "cut": true,
+      "shows": [
+        {
+          "file": "src/renderer/components/CommandBar.tsx",
+          "testid": "partner-toggle"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/CommandBar.tsx",
+            "testid": "partner-toggle"
+          },
+          "expect": {
+            "terminal": "PS C:\\dev\\web\\storefront>"
+          }
+        }
+      ]
+    }
+  ],
+  "words": "browser web page localhost address favourites partner terminal shell preview site",
+  "sample": {
+    "states": {
+      "storefront": "idle"
+    },
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      }
+    ]
+  },
+  "views": {
+    "whole": {
+      "parts": [
+        "window"
+      ]
+    },
+    "bar": {
+      "parts": [
+        {
+          "file": "src/renderer/components/WebviewPane.tsx",
+          "testid": "browser-nav"
+        }
+      ],
+      "min": 0.6,
+      "max": 1.25,
+      "pad": 40
+    }
+  }
 }

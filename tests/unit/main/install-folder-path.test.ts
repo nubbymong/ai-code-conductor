@@ -17,11 +17,27 @@ import {
 import type { RegistryPaths, UserPathAppendResult } from '../../../src/main/windows-registry-path'
 import { findOnWindowsPathAsync, pathWalkDeadline, WINDOWS_PATH_WALK_WAIT_MS } from '../../../src/main/windows-programs'
 
+// `host.posix` plays a macOS or Linux host for the path module's name splitting,
+// which a test cannot choose otherwise; off for every other case.
+const host = vi.hoisted(() => ({ posix: false }))
+vi.mock('path', async (importOriginal) => {
+  const real = await importOriginal<typeof import('path')>()
+  return {
+    ...real,
+    basename: (p: string, ext?: string) => (host.posix ? real.posix : real).basename(p, ext),
+    dirname: (p: string) => (host.posix ? real.posix : real).dirname(p),
+    default: real,
+  }
+})
+
 const BS = String.fromCharCode(92)
 const DS = '$'
 /** The run-once append the copied text is, into `target` (as the user's shell writes it). */
 const appendTo = (target: string) => "printf '" + BS + 'n' + 'export PATH="$HOME/.local/bin:$PATH"' + BS + "n' >> \"" + target + '"'
 const ZSH_COMMAND = appendTo(DS + '{ZDOTDIR:-$HOME}/.zprofile')
+/** The same for csh and tcsh, with their own way to add a folder. */
+const CSH_LINE = 'set path = ($HOME/.local/bin $path)'
+const appendCsh = (target: string) => "printf '" + BS + 'n' + CSH_LINE + BS + "n' >> \"" + target + '"'
 const w = (s: string) => s.replace(/\//g, BS)
 const HOME = w('C:/Users/u')
 const LOCAL_BIN = w('C:/Users/u/.local/bin')
@@ -392,10 +408,25 @@ describe('the copied PATH text (macOS and Linux): a run-once append into the fil
   })
 
   it('each command is one of a fixed set of constants, and every one adds the export line on a line of its own', () => {
-    expect(Object.values(POSIX_PATH_COMMANDS).sort()).toEqual([ZSH_COMMAND, appendTo('$HOME/.bash_login'), appendTo('$HOME/.bash_profile'), appendTo('$HOME/.profile')].sort())
-    for (const c of Object.values(POSIX_PATH_COMMANDS)) {
-      expect(c.startsWith("printf '" + BS + 'n' + POSIX_PATH_LINE + BS + "n' >> \"")).toBe(true)
+    expect(Object.values(POSIX_PATH_COMMANDS).sort()).toEqual([ZSH_COMMAND, appendTo('$HOME/.bash_login'), appendTo('$HOME/.bash_profile'), appendTo('$HOME/.profile'), appendCsh('$HOME/.cshrc'), appendCsh('$HOME/.tcshrc')].sort())
+    for (const [file, c] of Object.entries(POSIX_PATH_COMMANDS)) {
+      const line = file.endsWith('cshrc') ? CSH_LINE : POSIX_PATH_LINE
+      expect(c.startsWith("printf '" + BS + 'n' + line + BS + "n' >> \""), file).toBe(true)
       expect(c).not.toContain('~')
+    }
+  })
+
+  it('tcsh and csh: .tcshrc when it is there, else .cshrc, with their own way to add a folder', () => {
+    const has = (...names: string[]) => (p: string) => names.some((n) => p === path.posix.join('/home/u', n))
+    const cases: Array<[string, NodeJS.Platform, (p: string) => boolean, string]> = [
+      ['/bin/tcsh', 'darwin', has('.tcshrc', '.cshrc'), '.tcshrc'],
+      ['/bin/tcsh', 'linux', has('.cshrc'), '.cshrc'],
+      ['/bin/tcsh', 'linux', has(), '.cshrc'],
+      ['/bin/csh', 'darwin', has('.tcshrc'), '.tcshrc'],
+      ['/bin/csh', 'linux', has(), '.cshrc'],
+    ]
+    for (const [shell, platform, exists, name] of cases) {
+      expect(shellProfileFor(shell, platform, '/home/u', { HOME: '/home/u' }, exists), shell + ' ' + name).toEqual({ file: '~/' + name, line: appendCsh('$HOME/' + name) })
     }
   })
 
@@ -428,11 +459,41 @@ describe('Add it to PATH for me: only ever the one folder main computes, appende
     expect(appendUserPath).toHaveBeenCalledWith(path.win32.join(HOME, '.local', 'bin'))
   })
 
+  it('written, but Windows did not announce the change: added, and marked so', async () => {
+    const { d, appendUserPath } = deps({ entries: INSTALLED })
+    appendUserPath.mockResolvedValueOnce({ outcome: 'added', broadcast: false })
+    expect(await addToolFolderToPath('claude', d)).toEqual({ outcome: 'added', unannounced: true })
+    expect(d.env.Path!.endsWith(`;${LOCAL_BIN}`)).toBe(true)
+  })
+
   it('already on the registry PATH: nothing written, and this process takes the folder in', async () => {
     const { d, appendUserPath } = deps({ entries: INSTALLED })
     appendUserPath.mockResolvedValueOnce({ outcome: 'already' })
     expect(await addToolFolderToPath('claude', d)).toEqual({ outcome: 'already' })
     expect(d.env.Path!.endsWith(`;${LOCAL_BIN}`)).toBe(true)
+  })
+
+  it('the tool already found in another folder of the registry PATH: nothing is written', async () => {
+    const registry: RegistryPaths = { machine: null, user: { kind: 'String', data: w('D:/tools') } }
+    for (const [provider, name, entries] of [
+      ['claude', 'claude.cmd', INSTALLED],
+      ['codex', 'codex.exe', { [NPM]: 'dir', [NPM + BS + 'codex.cmd']: 'file' } as Record<string, EntryKind>],
+    ] as const) {
+      const { d, appendUserPath } = deps({ entries, registry, files: [w('D:/tools/') + name] })
+      d.env.APPDATA = w('C:/Users/u/AppData/Roaming')
+      const before = d.env.Path
+      expect(await addToolFolderToPath(provider, d), provider).toEqual({ outcome: 'already' })
+      expect(appendUserPath, provider).not.toHaveBeenCalled()
+      expect(d.env.Path, provider).toBe(before)
+    }
+  })
+
+  it('found only in its own folder, which the registry PATH names already: this process still takes the folder in', async () => {
+    const registry: RegistryPaths = { machine: null, user: { kind: 'String', data: LOCAL_BIN } }
+    const { d, appendUserPath } = deps({ entries: INSTALLED, registry, files: [CLAUDE_EXE] })
+    appendUserPath.mockResolvedValueOnce({ outcome: 'already' })
+    expect(await addToolFolderToPath('claude', d)).toEqual({ outcome: 'already' })
+    expect(d.env.Path!.endsWith(';' + LOCAL_BIN)).toBe(true)
   })
 
   it('refused, with nothing written, when the tool is not there as a regular file, off Windows, or for a provider with no folder here (Codex with no %APPDATA%)', async () => {
@@ -466,6 +527,33 @@ describe('Add it to PATH for me: only ever the one folder main computes, appende
 // so nothing on disk is read. A look on a share that is down holds one of
 // the few threads file tests share for tens of seconds, so a path whose
 // look has not ended is not looked at again until it has (review of #732).
+describe('the real looks: an entry the folder listing marks', () => {
+  for (const posix of [false, true]) {
+    it(`is a link and not taken for an install; an entry not marked is what lstat says${posix ? ' (on a host with macOS and Linux path rules)' : ''}`, async () => {
+      const file = () => Promise.resolve({ isSymbolicLink: () => false, isDirectory: () => false, isFile: () => true })
+      const lstat = vi.spyOn(fs.promises, 'lstat').mockImplementation(file as never)
+      const entry = (name: string, link: boolean) => ({ name, isSymbolicLink: () => link })
+      const listed: unknown[] = []
+      const readdir = vi.spyOn(fs.promises, 'readdir').mockImplementation(((dir: unknown) => {
+        listed.push(dir)
+        return Promise.resolve([entry('TOOL.exe', true), entry('plain.exe', false)])
+      }) as never)
+      host.posix = posix
+      try {
+        expect(await installFolderDeps().entryKind(w('C:/marked/tool.exe'))).toBe('link')
+        expect(await installFolderDeps().entryKind(w('C:/marked/plain.exe'))).toBe('file')
+        expect(listed).toEqual([w('C:/marked'), w('C:/marked')])
+        readdir.mockImplementation((() => Promise.reject(new Error('cannot list'))) as never)
+        expect(await installFolderDeps().entryKind(w('C:/marked/unlisted.exe'))).toBe('none')
+      } finally {
+        host.posix = false
+        readdir.mockRestore()
+        lstat.mockRestore()
+      }
+    })
+  }
+})
+
 describe('the real looks: one lstat outstanding per path', () => {
   it('a look at a path whose last look has not ended gets that look; another path, or a look after it ended, starts its own', async () => {
     const gone = () => Object.assign(new Error('gone'), { code: 'ENOENT' })

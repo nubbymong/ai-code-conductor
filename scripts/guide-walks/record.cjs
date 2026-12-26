@@ -25,6 +25,7 @@ const { hostedRunnerRefusal } = require('../perf/lib/guard.cjs')
 const { REPO, loadMap, selectorOf, mapIdOf } = require('./lib/map.cjs')
 const hooks = require('./lib/hooks.cjs')
 const actions = require('./lib/actions.cjs')
+const surfaces = require('./lib/surfaces.cjs')
 const again = require('./lib/again.cjs')
 const privateText = require('./lib/private-text.cjs')
 const boxes = require('./lib/boxes.cjs')
@@ -42,6 +43,8 @@ const STILL_FRAMES = 4
 const FILM_MS = 2000
 const MAX_FRAMES = 24
 const WAIT_MS = 30000
+/** How long another page of the app has to give its picture. */
+const OTHER_MS = 4000
 /** How long the app is waited for to end after it was closed. */
 const END_MS = 60000
 const PORT = 9335
@@ -136,7 +139,7 @@ async function attach() {
 }
 
 // ── targets ──────────────────────────────────────────────────────────────────
-const KEYS = ['testid', 'uxid', 'tour', 'label', 'button']
+const KEYS = ['testid', 'uxid', 'tour', 'label', 'button', 'section', 'sketch']
 /** What a part is called in a failure line and in steps.json. */
 function nameOfRef(t) {
   if (t.map) return `${t.map}${t.text ? ` "${t.text}"` : ''}`
@@ -159,6 +162,11 @@ function locate(page, t) {
   else if (t.uxid) css = `[data-ux-id="${t.uxid}"]`
   else if (t.tour) css = `[data-tour="${t.tour}"]`
   else if (t.label) css = `[aria-label="${t.label}"]`
+  else if (t.section) css = `[data-section-id="${t.section}"]`
+  // The drawing tool is a library's: its canvas, a tool by the label round its own test id, and
+  // its quick pick of red (the stroke's: the background's red is another value).
+  else if (t.sketch === 'red') css = '.excalidraw [data-testid="color-top-pick-#e03131"]'
+  else if (t.sketch) css = t.sketch === 'canvas' ? '.excalidraw canvas.interactive' : `.excalidraw label:has(> [data-testid="toolbar-${t.sketch}"])`
   if (t.dataValue) css += `[data-value="${t.dataValue}"]`
   let found
   if (t.session) {
@@ -285,6 +293,7 @@ async function met(page, expect) {
   if (!expect) return true
   for (const want of [].concat(expect)) {
     if (want.gone) { if (await visibleCount(page, want.gone)) return false; continue }
+    if (want.web !== undefined) { if (!(await surfaces.webTextOf(page)).toLowerCase().includes(want.web.toLowerCase())) return false; continue }
     if (want.value !== undefined) {
       const value = await locate(page, want).first().inputValue({ timeout: 500 }).catch(() => null)
       if (value !== want.value) return false
@@ -304,13 +313,16 @@ async function met(page, expect) {
   }
   return true
 }
-const expectWords = (expect) => [].concat(expect || []).map((w) => (w.gone ? `${nameOfRef(w.gone)} to go` : `${nameOfRef(w)}${w.value !== undefined ? ` to read "${w.value}"` : ''}${w.has ? ` to say "${w.has}"` : ''}${w.attr ? ` to have ${w.attr.join('=')}` : ''}`)).join(' and ')
+const expectWords = (expect) => [].concat(expect || []).map((w) => (w.gone ? `${nameOfRef(w.gone)} to go` : w.web !== undefined ? `the web page to say "${w.web}"` : `${nameOfRef(w)}${w.value !== undefined ? ` to read "${w.value}"` : ''}${w.has ? ` to say "${w.has}"` : ''}${w.attr ? ` to have ${w.attr.join('=')}` : ''}`)).join(' and ')
 
 // ── pictures ─────────────────────────────────────────────────────────────────
 /** Two ways to take the screen: `still` for the pictures before and after (WebP
  *  80), `quick` for the ones taken while it changes (a fast JPEG, turned into
- *  WebP when the step is done, so that about twelve a second can be taken). */
-async function camera(page, zone) {
+ *  WebP when the step is done, so that about twelve a second can be taken). A
+ *  page beside the window that is still there and gives no picture fails both,
+ *  for its pane would show empty. Asked for a frame of a move ({ frame: true }),
+ *  `quick` gives null instead, and the frame is left out. */
+async function camera(page, zone, { otherMs = OTHER_MS } = {}) {
   const cdp = await page.context().newCDPSession(page)
   // For a walk that asks: the hours the page shows are those of this zone
   // (lib/clock.cjs).
@@ -319,15 +331,42 @@ async function camera(page, zone) {
   // held here, whatever the runner's screen allows the window itself.
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: WINDOW.width, height: WINDOW.height, deviceScaleFactor: 0, mobile: false })
   const took = []
-  const shoot = async (how) => {
+  const shoot = async (how) => (await cdp.send('Page.captureScreenshot', how)).data
+  /** A picture of another page, or null where that page closed while it was
+   *  taken, or gave none: a view the app has just taken away never answers. */
+  const shotOfOther = async (other, how) => {
+    const shot = surfaces.shotOf(page, other, how).catch((e) => { if (!/closed|detached|no target/i.test(String(e.message))) throw e; return null })
+    let timer
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), otherMs) })
+    try { return await Promise.race([shot, late]) } finally { clearTimeout(timer) }
+  }
+  /** The screen as it shows: the window, with the session's web page laid into
+   *  its pane. */
+  const screen = async (how, frame) => {
+    const web = await surfaces.webPageOf(page)
+    if (!web) return Buffer.from(await shoot(how), 'base64')
+    const quick = how.format === 'jpeg'
+    const under = await shoot(quick ? how : { format: 'png' })
+    const shot = await shotOfOther(web.page, quick ? how : { format: 'png' })
+    if (!shot) {
+      // It gave none. Gone or hidden meanwhile, the window as it stands now is
+      // what the screen shows; still there, that would show an empty pane.
+      if (!(await surfaces.webPageOf(page))) return Buffer.from(await shoot(how), 'base64')
+      if (frame) return null
+      throw new Error('the page beside the window gave no picture')
+    }
+    const layer = { data: shot, x: Math.round(web.box.x * WINDOW.scale), y: Math.round(web.box.y * WINDOW.scale) }
+    return surfaces.laid(page, under, [layer], quick ? 'image/jpeg' : 'image/webp')
+  }
+  const timed = async (how, frame) => {
     const t0 = Date.now()
-    const { data } = await cdp.send('Page.captureScreenshot', how)
-    took.push(Date.now() - t0)
-    return Buffer.from(data, 'base64')
+    const out = await screen(how, frame)
+    if (out) took.push(Date.now() - t0)
+    return out
   }
   return {
-    still: () => shoot({ format: 'webp', quality: 80 }),
-    quick: () => shoot({ format: 'jpeg', quality: 92, optimizeForSpeed: true }),
+    still: () => timed({ format: 'webp', quality: 80 }),
+    quick: ({ frame = false } = {}) => timed({ format: 'jpeg', quality: 92, optimizeForSpeed: true }, frame),
     meanMs: () => Math.round(took.reduce((a, b) => a + b, 0) / Math.max(1, took.length)),
   }
 }
@@ -344,19 +383,22 @@ async function film(page, cam, action, expect, { base, hashFrame = hashOf, read 
   let last = base ? await hashFrame(base) : ''
   let prior = ''
   let same = 0
+  let left = 0
   let metAt = null
   for (;;) {
     const started = Date.now()
-    const data = await cam.quick()
-    const h = await hashFrame(data)
-    // A blinking caret alternates between two pictures: that is a still screen.
-    if (h !== last && h !== prior) {
-      frames.push({ ms: started - t0, data })
-      same = 0
-      // Every picture's text is read, for what must be in none of them.
-      if (read) await read()
-    } else same++
-    if (h !== last) { prior = last; last = h }
+    const data = await cam.quick({ frame: true })
+    if (data) {
+      const h = await hashFrame(data)
+      // A blinking caret alternates between two pictures: that is a still screen.
+      if (h !== last && h !== prior) {
+        frames.push({ ms: started - t0, data })
+        same = 0
+        // Every picture's text is read, for what must be in none of them.
+        if (read) await read()
+      } else same++
+      if (h !== last) { prior = last; last = h }
+    } else left++
     if (metAt === null && done && (failed || (await met(page, expect)))) metAt = Date.now() - t0
     if (metAt !== null && (failed || same >= STILL_FRAMES || Date.now() - t0 - metAt >= FILM_MS)) break
     if (metAt === null && Date.now() - t0 > WAIT_MS) throw new Error(`waited ${WAIT_MS / 1000} s for ${expectWords(expect) || 'the action'}`)
@@ -364,6 +406,7 @@ async function film(page, cam, action, expect, { base, hashFrame = hashOf, read 
   }
   await doing
   if (failed) throw failed
+  if (left) console.log(`  note: ${left} frame(s) left out: the page beside the window gave no picture`)
   const tookMs = frames.length ? frames[frames.length - 1].ms : 0
   const kept = frames.length <= MAX_FRAMES ? frames : Array.from({ length: MAX_FRAMES }, (_, i) => frames[Math.round((i * (frames.length - 1)) / (MAX_FRAMES - 1))])
   return { frames: kept, tookMs }
@@ -708,7 +751,7 @@ async function recordWalk(ctx, walk, dir) {
       if (!e.privateText) {
         try {
           let shot = null
-          try { shot = await ctx.cam.still() } catch { /* The window is gone. */ }
+          try { shot = await ctx.cam.still() } catch { /* The window is gone, or a page beside it gives no picture. */ }
           await ctx.read()
           keepText(ctx, writeText, n)
           if (shot) write(`${pad(n)}-FAILED.webp`, shot)
@@ -823,9 +866,10 @@ async function main() {
           try { await runAct(ctx, act) } catch (e) {
             fs.mkdirSync(dir, { recursive: true })
             await ctx.read()
-            const shot = await ctx.cam.still()
+            let shot = null
+            try { shot = await ctx.cam.still() } catch { /* No picture: the failure below still says which act. */ }
             await ctx.read()
-            if (!privateText.judge('setup', ctx.screen.text(), terms, ctx.screen.joined()).rules.length) fs.writeFileSync(path.join(dir, 'setup-FAILED.webp'), shot)
+            if (shot && !privateText.judge('setup', ctx.screen.text(), terms, ctx.screen.joined()).rules.length) fs.writeFileSync(path.join(dir, 'setup-FAILED.webp'), shot)
             throw new Error(`WALK FAILED ${walk.name}: setup ${i + 1}: ${String(e.message).split('\n')[0]}`)
           }
         }
@@ -872,7 +916,7 @@ async function main() {
   process.exit(0)
 }
 
-module.exports = { camera, recordWalk, heldDirOf }
+module.exports = { camera, recordWalk, heldDirOf, locate, nameOfRef, met, stageEnv }
 
 // Run as a program, it refuses before anything else: the app starts only on a
 // GitHub-hosted Windows runner.

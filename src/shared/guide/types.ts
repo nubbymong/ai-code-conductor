@@ -33,9 +33,9 @@ export type GuideName = (typeof GUIDE_NAMES)[number]
 /** Features whose walk may still be empty, or shorter than 4 steps, until it
  *  is recorded. PR 11 takes this away. */
 export const STILL_TO_COME: readonly GuideName[] = [
-  'saved-configs', 'ask', 'assistants', 'kept-and-sent', 'tips',
-  'restart', 'code-review', 'web-page', 'snap', 'excalidraw', 'dynamic-workflows', 'github', 'coming-back',
-  'tokenomics', 'credits', 'insights', 'memory', 'sentinel',
+  'saved-configs', 'ask', 'kept-and-sent', 'tips',
+  'restart', 'snap', 'dynamic-workflows', 'coming-back',
+  'tokenomics', 'insights', 'memory', 'sentinel',
   'accounts', 'services', 'agent-tools', 'settings', 'orchestration',
 ]
 
@@ -59,6 +59,12 @@ export interface PartRef {
   label?: string
   /** A button by the words on it. */
   button?: string
+  /** A whole section of a panel, by the id it carries (data-section-id), its
+   *  heading through its last row. */
+  section?: string
+  /** A part of the drawing tool (a library's, with no id of ours): its canvas,
+   *  a tool of its bar, or its red. */
+  sketch?: 'canvas' | 'rectangle' | 'red'
   /** A sample session's label: its card, or (with testid) a part of its card. */
   session?: string
   /** A line of a terminal that holds this text. */
@@ -80,9 +86,11 @@ export interface PartRef {
   uncut?: boolean
 }
 
-/** What must be true after an act (waited for, never slept for). */
+/** What must be true after an act (waited for, never slept for). `web`: the web
+ *  page on screen in the session says these words. */
 export type WalkExpect =
   | { gone: PartRef }
+  | { web: string }
   | (PartRef & { value?: string; has?: string; attr?: [string, string] })
 
 /** What the recorder does. `rest`: the pointer rests on the part. `wait`:

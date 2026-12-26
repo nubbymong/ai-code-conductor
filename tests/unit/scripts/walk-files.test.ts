@@ -67,12 +67,15 @@ function faults(t: PartRef): string[] {
     if (!MAP.has(t.map)) out.push(`${t.map} is not on the feature map`)
     return out
   }
-  const found = (['testid', 'uxid', 'tour', 'label', 'button'] as const).filter((k) => t[k] !== undefined)
+  const found = (['testid', 'uxid', 'tour', 'label', 'button', 'section', 'sketch'] as const).filter((k) => t[k] !== undefined)
   if (!found.length && t.session === undefined) return [`nothing finds it: ${JSON.stringify(t)}`]
   if (!t.file) return found.length ? [`${JSON.stringify(t)} names no file`] : out
   if (!existsSync(join(REPO, t.file))) return [`no file ${t.file}`]
   const source = readFileSync(join(REPO, t.file), 'utf8')
-  for (const k of found) if (!drawn(source, String(t[k]))) out.push(`${t.file} draws no ${k} ${t[k]}`)
+  // A section's id is a short word any file holds: it is drawn where the file gives it to its frame.
+  // The drawing tool's parts are its library's: drawn where the file holds the tool.
+  const draws = (k: string) => (k === 'section' ? source.includes('SectionFrame') && source.includes(`id="${t.section}"`) : k === 'sketch' ? source.includes('<Excalidraw') : drawn(source, String(t[k])))
+  for (const k of found) if (!draws(k)) out.push(`${t.file} draws no ${k} ${t[k]}`)
   if (!found.length && !source.includes('data-session-id')) out.push(`${t.file} draws no session card`)
   return out
 }
@@ -93,7 +96,8 @@ function parts(walk: Walk): [string, PartRef][] {
   const act = (where: string, a: WalkAct) => {
     if (a.target) out.push([where, a.target])
     if (a.to) out.push([`${where} to`, a.to])
-    for (const e of ([] as object[]).concat(a.expect ?? [])) out.push([`${where} expects`, ('gone' in e ? (e as { gone: PartRef }).gone : e) as PartRef])
+    // Words of a session's web page are not a part of the app's code.
+    for (const e of ([] as object[]).concat(a.expect ?? [])) if (!('web' in e)) out.push([`${where} expects`, ('gone' in e ? (e as { gone: PartRef }).gone : e) as PartRef])
   }
   for (const [i, a] of (walk.sample?.setup ?? []).entries()) act(`setup ${i + 1}`, a)
   walk.steps.forEach((s, i) => {
@@ -253,5 +257,21 @@ describe('a part named by its file and test id', () => {
     expect(mapIdOf(MAP, { file: 'src/renderer/nowhere.tsx', testid: element.anchor.testid })).toBeNull()
     expect(mapIdOf(MAP, { file: element.files[0], testid: 'no-such-test-id' })).toBeNull()
     expect(mapIdOf(MAP, { file: element.files[0] })).toBeNull()
+  })
+})
+
+describe('a section of a panel as a part', () => {
+  const file = 'src/renderer/components/github/sections/CISection.tsx'
+  it('is one its file draws', () => {
+    expect(faults({ file, section: 'ci' })).toEqual([])
+    expect(faults({ file, section: 'nope' })).toEqual([`${file} draws no section nope`])
+  })
+})
+
+describe('a part of the drawing tool', () => {
+  const file = 'src/renderer/components/ExcalidrawModal.tsx'
+  it('is a part where the file holds the drawing tool', () => {
+    expect([faults({ file, sketch: 'canvas' }), faults({ file, sketch: 'rectangle' })]).toEqual([[], []])
+    expect(faults({ file: 'src/renderer/components/CommandBar.tsx', sketch: 'canvas' })).toEqual(['src/renderer/components/CommandBar.tsx draws no sketch canvas'])
   })
 })

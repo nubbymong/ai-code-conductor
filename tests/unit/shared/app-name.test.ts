@@ -1,0 +1,23 @@
+// The name the app shows is the package's (package.json build.productName), filled in at build time as the
+// version is (src/shared/app-name.ts): no screen and no message writes it out.
+import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
+import { APP_NAME } from '../../../src/shared/app-name'
+
+const ROOT = resolve(__dirname, '..', '..', '..')
+const read = (rel: string): string => readFileSync(resolve(ROOT, rel), 'utf-8')
+const productName = (JSON.parse(read('package.json')) as { build: { productName: string } }).build.productName
+
+describe('the name the app shows', () => {
+  it("is the package's product name", () => {
+    expect(productName).toBeTruthy()
+    expect(APP_NAME).toBe(productName)
+  })
+
+  it('is filled in by the build for the main process, the preload and the window', () => {
+    const config = read('electron.vite.config.ts')
+    // One define of it per target: main, preload, renderer.
+    expect(config.match(/__APP_NAME__:\s*JSON\.stringify\(pkg\.build\.productName\)/g)).toHaveLength(3)
+  })
+})

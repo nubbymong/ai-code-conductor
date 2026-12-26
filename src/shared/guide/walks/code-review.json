@@ -8,5 +8,382 @@
       "page": "vision"
     }
   },
-  "steps": []
+  "steps": [
+    {
+      "title": "Reviews are a tool",
+      "says": "On the Agent tools page, Codex review and Claude review each have a switch.",
+      "words": "agent tools switch on off codex review claude review",
+      "view": [
+        "tools"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/AgentToolsPage.tsx",
+          "testid": "tool-codex-review",
+          "with": [
+            {
+              "file": "src/renderer/components/AgentToolsPage.tsx",
+              "testid": "tool-claude-review"
+            }
+          ]
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+            "label": "Agent tools"
+          },
+          "expect": {
+            "file": "src/renderer/components/AgentToolsPage.tsx",
+            "testid": "tool-codex-review"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Ask for a review",
+      "says": "In a Claude Code session, ask for it in your own words.",
+      "words": "ask request prompt second opinion review my changes",
+      "view": [
+        "talk"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "terminal": "Ask Codex to review"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "map": "tab-strip.session-tab.tab",
+            "text": "promo codes"
+          },
+          "expect": {
+            "map": "tab-strip.session-tab.tab",
+            "text": "promo codes",
+            "attr": [
+              "aria-current",
+              "true"
+            ]
+          }
+        },
+        {
+          "do": "type",
+          "target": {
+            "terminal": "accept edits on"
+          },
+          "text": "Ask Codex to review my uncommitted changes",
+          "aim": "type",
+          "expect": {
+            "terminal": "Ask Codex to review"
+          }
+        }
+      ]
+    },
+    {
+      "title": "The review runs",
+      "says": "Press Enter. The session hands the changes to Codex and waits.",
+      "words": "runs running working wait",
+      "view": [
+        "talk"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "terminal": "I am asking Codex"
+        }
+      ],
+      "acts": [
+        {
+          "do": "key",
+          "key": "Enter",
+          "expect": {
+            "terminal": "I am asking Codex"
+          }
+        }
+      ]
+    },
+    {
+      "title": "What it found",
+      "says": "The findings come back into the same session, for you to act on.",
+      "words": "findings result answer what it found",
+      "view": [
+        "talk"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "terminal": "Codex found",
+          "through": "again."
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait",
+          "expect": {
+            "terminal": "Codex found"
+          }
+        }
+      ]
+    },
+    {
+      "title": "The other way round",
+      "says": "A Codex session asks Claude Code the same way, and reads what comes back.",
+      "words": "codex asks claude code other way round",
+      "view": [
+        "other"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "terminal": "Claude Code found",
+          "through": "reply."
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "map": "tab-strip.session-tab.tab",
+            "text": "docs-site"
+          },
+          "expect": {
+            "map": "tab-strip.session-tab.tab",
+            "text": "docs-site",
+            "attr": [
+              "aria-current",
+              "true"
+            ]
+          }
+        },
+        {
+          "do": "type",
+          "target": {
+            "terminal": "Ask Codex to do anything"
+          },
+          "text": "Ask Claude Code to review my uncommitted changes",
+          "aim": "type",
+          "expect": {
+            "terminal": "Ask Claude Code to review"
+          }
+        },
+        {
+          "do": "key",
+          "key": "Enter",
+          "expect": {
+            "terminal": "I am asking Claude Code"
+          }
+        },
+        {
+          "do": "wait",
+          "expect": {
+            "terminal": "Claude Code found"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Whose account reviews",
+      "says": "In Settings, Accounts, Code reviews names the account that each assistant reviews with.",
+      "words": "reviewer account which account settings accounts",
+      "view": [
+        "reviewers"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/settings/accounts/AccountsSurface.tsx",
+          "testid": "accounts-code-reviews"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+            "label": "Settings"
+          },
+          "expect": {
+            "file": "src/renderer/components/SettingsPage.tsx",
+            "button": "Accounts",
+            "nth": 1
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/SettingsPage.tsx",
+            "button": "Accounts",
+            "nth": 1
+          },
+          "expect": {
+            "file": "src/renderer/components/settings/accounts/AccountsSurface.tsx",
+            "testid": "accounts-code-reviews"
+          }
+        }
+      ]
+    }
+  ],
+  "words": "code review codex claude second opinion findings reviewer account agent tools",
+  "sample": {
+    "states": {
+      "storefront": "idle"
+    },
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "docs-site"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "docs-site",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      },
+      {
+        "do": "type",
+        "target": {
+          "terminal": "New conversation"
+        },
+        "text": "1"
+      },
+      {
+        "do": "key",
+        "key": "Enter",
+        "expect": [
+          {
+            "terminal": "gpt-5.5 high ·"
+          },
+          {
+            "file": "src/renderer/components/SessionStatusStrip.tsx",
+            "testid": "strip-context"
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      }
+    ]
+  },
+  "views": {
+    "tools": {
+      "parts": [
+        {
+          "file": "src/renderer/components/AgentToolsPage.tsx",
+          "testid": "tools-head"
+        },
+        {
+          "file": "src/renderer/components/AgentToolsPage.tsx",
+          "testid": "tool-codex-review"
+        },
+        {
+          "file": "src/renderer/components/AgentToolsPage.tsx",
+          "testid": "tool-claude-review"
+        }
+      ],
+      "max": 1.25,
+      "min": 0.6
+    },
+    "talk": {
+      "parts": [
+        {
+          "terminal": "Ask Codex to review"
+        },
+        {
+          "terminal": "I am asking Codex"
+        },
+        {
+          "terminal": "Codex found",
+          "through": "again."
+        },
+        {
+          "terminal": "accept edits on"
+        }
+      ],
+      "min": 0.6,
+      "pad": 16
+    },
+    "other": {
+      "parts": [
+        {
+          "terminal": "Regenerate the API reference"
+        },
+        {
+          "terminal": "Ask Claude Code to review"
+        },
+        {
+          "terminal": "I am asking Claude Code"
+        },
+        {
+          "terminal": "Claude Code found",
+          "through": "reply."
+        }
+      ],
+      "min": 0.6,
+      "pad": 24
+    },
+    "reviewers": {
+      "parts": [
+        {
+          "file": "src/renderer/components/settings/accounts/AccountsSurface.tsx",
+          "testid": "accounts-code-reviews"
+        }
+      ],
+      "max": 1,
+      "min": 0.6,
+      "pad": 24
+    }
+  }
 }

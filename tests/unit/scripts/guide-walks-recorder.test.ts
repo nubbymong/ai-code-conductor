@@ -7,7 +7,7 @@
  * No browser and no app: the page is a few functions that answer as told. The
  * run's folders are made in a folder of this test's own.
  */
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { isAbsolute, join, relative, resolve } from 'path'
@@ -96,6 +96,32 @@ describe('a step’s pictures', () => {
     await expect(recordWalk({ ...ctx, aside: run.aside }, WALK, run.dir)).rejects.toThrow(/private text/)
     expect(pictures(run.dir)).toEqual([])
     expect(pictures(run.aside)).toEqual([])
+  }, 20000)
+})
+
+// What the camera says of a page beside the window that gives no picture, and
+// what the recording then does (the camera's own rule is in
+// guide-walks-surfaces.test.ts).
+describe('a page beside the window that gives no picture', () => {
+  it('leaves out the frames of a move, and the log counts them', async () => {
+    const said: string[] = []
+    const log = vi.spyOn(console, 'log').mockImplementation((line: unknown) => { said.push(String(line)) })
+    try {
+      const ctx = window_()
+      const picture = await ctx.cam.quick()
+      ctx.cam.quick = (async (how?: { frame?: boolean }) => (how?.frame ? null : picture)) as typeof ctx.cam.quick
+      const recorded = await record(ctx) as unknown as { steps: { acts: { frames: unknown[] }[] }[] }
+      expect(recorded.steps[0].acts[0].frames).toEqual([])
+      expect(said.join('\n')).toMatch(/note: [1-9]\d* frame\(s\) left out: the page beside the window gave no picture/)
+    } finally {
+      log.mockRestore()
+    }
+  }, 20000)
+
+  it('fails a step by its name where a still picture cannot be taken', async () => {
+    const ctx = window_()
+    ctx.cam.still = async () => { throw new Error('the page beside the window gave no picture') }
+    await expect(record(ctx)).rejects.toThrow('WALK FAILED Made up: step 1 "One": the page beside the window gave no picture')
   }, 20000)
 })
 
@@ -201,4 +227,46 @@ describe('the lists open in a step’s picture at rest', () => {
     expect(out.steps[0].lists).toEqual([{ name: 'Model', box: [400, 300, 150, 180] }])
     expect(out.wrong).toEqual([])
   }, 20000)
+})
+
+// A panel's section has no test id: a walk rings the whole of one by the id the
+// section carries (data-section-id).
+describe('a part that is a section of a panel', () => {
+  const { locate, nameOfRef } = req('./record.cjs') as {
+    locate: (page: unknown, ref: object) => unknown
+    nameOfRef: (ref: object) => string
+  }
+  const ref = { file: 'src/renderer/components/github/sections/CISection.tsx', section: 'ci' }
+
+  it('is found by its id, inside what the walk says', () => {
+    const asked: string[] = []
+    const page = { locator: (css: string) => { asked.push(css); return { locator: (inner: string) => { asked.push(inner); return {} } } } }
+    locate(page, ref)
+    locate(page, { ...ref, within: '[aria-label="GitHub panel"]' })
+    expect(asked).toEqual(['[data-section-id="ci"]', '[aria-label="GitHub panel"]', '[data-section-id="ci"]'])
+  })
+
+  it('is called by it in a failure line', () => {
+    expect(nameOfRef(ref)).toBe('src/renderer/components/github/sections/CISection.tsx: section ci')
+  })
+})
+
+// The drawing tool is a library's: its parts carry no test id of ours.
+describe('a part of the drawing tool', () => {
+  const { locate, nameOfRef } = req('./record.cjs') as {
+    locate: (page: unknown, ref: object) => unknown
+    nameOfRef: (ref: object) => string
+  }
+  const file = 'src/renderer/components/ExcalidrawModal.tsx'
+
+  it.each([
+    ['canvas', '.excalidraw canvas.interactive'],
+    ['rectangle', '.excalidraw label:has(> [data-testid="toolbar-rectangle"])'],
+    ['red', '.excalidraw [data-testid="color-top-pick-#e03131"]'],
+  ])('is its %s', (sketch, css) => {
+    const asked: string[] = []
+    locate({ locator: (c: string) => { asked.push(c); return {} } }, { file, sketch })
+    expect(asked).toEqual([css])
+    expect(nameOfRef({ file, sketch })).toBe(`${file}: sketch ${sketch}`)
+  })
 })

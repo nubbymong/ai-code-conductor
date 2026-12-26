@@ -105,6 +105,15 @@ describe('the Codex recipe registry', () => {
     }
   })
 
+  it('the app answers that question itself wherever it runs the installer, to install or to update, and answers no other recipe', () => {
+    for (const p of platforms) {
+      for (const r of codexInstallRecipes(p)) {
+        const asked = r.method === 'script'
+        expect(r.answers, `${p} ${r.id}`).toEqual(asked ? [{ when: 'Start Codex now?', send: 'n\r' }] : undefined)
+      }
+    }
+  })
+
   it('what may run as a package manager is argv with no shell and no interpolation: the displayed text split exactly, npm named npm.cmd on Windows', () => {
     for (const p of platforms) {
       for (const r of codexInstallRecipes(p).filter((x) => x.method === 'package-manager')) {

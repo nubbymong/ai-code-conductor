@@ -49,7 +49,7 @@ packs into the build (the committed list of pack names, sizes and hashes, the
 release check, the two ignored picture folders); the other 26 features' walks;
 the answers and the app's own knowledge.
 
-## Lines for the beta.45 entry
+## Other surfaces
 
-- What is new: nothing yet. No screen a user sees has changed.
+- No changelog line: no screen a user sees has changed yet.
 - App knowledge, tips, README: nothing is made untrue by this change.

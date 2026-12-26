@@ -38,6 +38,18 @@ describe("Claude Code's install recipes", () => {
     }
   })
 
+  it('an installer address of letters, digits and - . _ ~ / : is taken; an address with any other character is not', () => {
+    const recipe = (url: string) => ({ method: 'script' as const, autoRunAllowed: true, scriptUrl: url, displayCommand: `irm ${url} | iex`, command: null })
+    expect(vendorScriptHost(recipe('https://claude.ai/a-b_c~d/install.ps1'))).toBe('claude.ai')
+    for (const c of [';', '&', '$', '(', ')', '!', '*', "'", ',', '=', '@', '+', '|', '%20']) {
+      const url = `https://claude.ai/a${c}b.ps1`
+      // Each is written as a URL parser reads it back.
+      expect(new URL(url).href, c).toBe(url)
+      expect(vendorScriptHost(recipe(url)), c).toBeUndefined()
+      expect(recipeRunLine(recipe(url), 'win32'), c).toBeUndefined()
+    }
+  })
+
   it("npm is the setup page's command; on Windows it names npm.cmd; it says it needs Node.js", () => {
     for (const p of platforms) {
       const npm = claudeInstallRecipes(p)[1]

@@ -147,32 +147,43 @@ describe('a folder name reads back as it was written', () => {
     expect(regExportBytes({ key: `HKCU\\${RECORDED_KEY}`, values: WRITTEN }).toString('base64')).toBe(RECORDED_EXPORT)
   })
 
-  // The folder the misread name points at is there, with a CONFIG of its own
-  // (an earlier start made it): the folder written is chosen, and that one is
-  // left as it is.
-  it('the data folder is the one written, not the misread one beside it, which is left as it is', async () => {
-    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aicc-names-'))
+  /** getDataDirectory when the export holds `written` and the printed answer is `misread`. */
+  async function dataFolderFrom(written: string, misread: string): Promise<string> {
     const saved = { e2e: process.env.CCC_E2E_DATA_DIR, dev: process.env.CCC_DEV_DATA_DIR }
+    h.exports.set(BRAND, regExportBytes({ key: BRAND, values: [['DataDirectory', written]] }))
+    h.prints.set(`${BRAND} /v DataDirectory`, Buffer.from(`\r\n${BRAND}\r\n    DataDirectory    REG_SZ    ${misread}\r\n\r\n`, 'utf-8'))
+    delete process.env.CCC_E2E_DATA_DIR
+    delete process.env.CCC_DEV_DATA_DIR
+    try {
+      vi.resetModules()
+      return (await import('../../../src/main/data-paths')).getDataDirectory()
+    } finally {
+      if (saved.e2e !== undefined) process.env.CCC_E2E_DATA_DIR = saved.e2e
+      if (saved.dev !== undefined) process.env.CCC_DEV_DATA_DIR = saved.dev
+    }
+  }
+
+  it('the data folder is the one written, not the misread one', async () => {
+    expect(await dataFolderFrom(`${FOLDER}Jos\u00e9`, `${FOLDER}Jos\ufffd`)).toBe(`${FOLDER}Jos\u00e9`)
+  })
+
+  // The folder the misread name points at is there, with a CONFIG of its own
+  // (an earlier start made it): it is left as it is. On a Windows host only:
+  // the real folders of another system are not full paths by Windows' rules.
+  it.skipIf(process.platform !== 'win32')('the misread folder beside the written one is left as it is', async () => {
+    const root = fs.mkdtempSync(path.join(os.tmpdir(), 'aicc-names-'))
     try {
       const written = path.join(root, 'Jos\u00e9')
       const misread = path.join(root, 'Jos\ufffd')
       fs.mkdirSync(written)
       fs.mkdirSync(path.join(misread, 'CONFIG'), { recursive: true })
       fs.writeFileSync(path.join(misread, 'CONFIG', 'settings.json'), '{"made":"meanwhile"}')
-      h.exports.set(BRAND, regExportBytes({ key: BRAND, values: [['DataDirectory', written]] }))
-      h.prints.set(`${BRAND} /v DataDirectory`, Buffer.from(`\r\n${BRAND}\r\n    DataDirectory    REG_SZ    ${misread}\r\n\r\n`, 'utf-8'))
-      delete process.env.CCC_E2E_DATA_DIR
-      delete process.env.CCC_DEV_DATA_DIR
-      vi.resetModules()
-      const paths = await import('../../../src/main/data-paths')
 
-      expect(paths.getDataDirectory()).toBe(written)
+      expect(await dataFolderFrom(written, misread)).toBe(written)
 
       expect(fs.readdirSync(misread)).toEqual(['CONFIG'])
       expect(fs.readFileSync(path.join(misread, 'CONFIG', 'settings.json'), 'utf8')).toBe('{"made":"meanwhile"}')
     } finally {
-      if (saved.e2e !== undefined) process.env.CCC_E2E_DATA_DIR = saved.e2e
-      if (saved.dev !== undefined) process.env.CCC_DEV_DATA_DIR = saved.dev
       fs.rmSync(root, { recursive: true, force: true })
     }
   })

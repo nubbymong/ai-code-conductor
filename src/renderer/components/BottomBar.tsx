@@ -168,10 +168,12 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
   const listed = Array.isArray(recipes) && recipes.some((r) => r.purpose === 'install')
   // What main said helps, once a check after an install or Check again still
   // found nothing. A hint that says what helps (the folder off PATH, a
-  // restart) leads the help in place of the still-not-found line; a restart
-  // that only may help (pathHintIsNote) is a note: the line stays and the
-  // note follows it.
-  const shownHint = stillMissing && !rechecking ? pathHint : undefined
+  // restart) leads the help in place of the still-not-found line and the
+  // install commands; a restart that only may help (pathHintIsNote) is a note:
+  // the line and the commands stay and the note follows them. While a check
+  // runs, a notice that takes the line's place stays, so no install command
+  // shows for a moment; only a note goes.
+  const shownHint = stillMissing && (!rechecking || !pathHintIsNote(pathHint)) ? pathHint : undefined
   const hintReplacesLine = !!shownHint && !pathHintIsNote(shownHint)
   const hintNotice = shownHint && (
     <PathHintNotice
@@ -179,7 +181,11 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
       toolName="Claude Code"
       providerId="claude"
       testIdPrefix="bottombar"
-      onAdded={() => { void recheck('checked') }}
+      onAdded={(r) => {
+        // Windows did not announce the change: the help stays, with the sentence that says to open the app again.
+        if (r.pathHint?.kind === 'restart') setPathHint(r.pathHint)
+        else void recheck('checked')
+      }}
     />
   )
 
@@ -441,7 +447,7 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
             <DialogBody>
               <div className="space-y-3 text-sm">
                 {hintReplacesLine && hintNotice}
-                {recipes === undefined ? null : listed ? (
+                {hintReplacesLine || recipes === undefined ? null : listed ? (
                   <div className="install-recipes">
                     <InstallRecipeList
                       purpose="install"
@@ -486,12 +492,15 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
                 )}
                 {!hintReplacesLine && hintNotice}
 
-                <div className="rounded p-3" style={{ background: 'var(--surface-overlay)' }}>
-                  <div className="font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Already installed?</div>
-                  <p style={{ color: 'var(--text-secondary)' }} data-testid="bottombar-cli-looks">
-                    {cliHelpLooksText(window.electronPlatform)}
-                  </p>
-                </div>
+                {/* A notice in the line's place has just said it is installed. */}
+                {!hintReplacesLine && (
+                  <div className="rounded p-3" style={{ background: 'var(--surface-overlay)' }}>
+                    <div className="font-medium mb-1" style={{ color: 'var(--text-primary)' }}>Already installed?</div>
+                    <p style={{ color: 'var(--text-secondary)' }} data-testid="bottombar-cli-looks">
+                      {cliHelpLooksText(window.electronPlatform)}
+                    </p>
+                  </div>
+                )}
               </div>
             </DialogBody>
             <DialogFooter>

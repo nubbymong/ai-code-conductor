@@ -66,6 +66,18 @@ export interface InstallRecipe {
   scriptUrl?: string
   /** Non-secret caveat shown beside the command. */
   note?: string
+  /** Questions its installer asks in its terminal, and what the app answers when it runs the recipe itself
+   *  (assistant-run.ts), each once: constants of the package. Never handed to the window. */
+  answers?: readonly { readonly when: string; readonly send: string }[]
+}
+
+/** The folder below the user's home where the assistant's own installer puts its program, on each system it has
+ *  one, as path segments. The lookups for the program ask it after the user's login shell, never before it
+ *  (assistant-install-folder.ts). */
+export interface ProviderInstallFolder {
+  /** The program's plain file name. */
+  readonly program: string
+  readonly folders: Readonly<Partial<Record<'win32' | 'darwin' | 'linux', readonly string[]>>>
 }
 
 /** An opaque realm reference resolved inside the main process. */
@@ -155,8 +167,34 @@ export type ModelCatalogueResult =
   | { ok: true; version: string; models: ModelCatalogueEntry[] }
   | { ok: false; code: ModelCatalogueFailureCode; detail: string }
 
+/** The folders the assistant's own program makes in an account home for one run and throws away, links among them.
+ *  The move of the first run's folder neither copies them nor stops on what is in them (first-run-folder.ts). */
+export interface ProviderHomeThrowaway {
+  /** The folder of the resources folder that holds this assistant's account homes, one folder each. */
+  readonly homesDir: string
+  /** Each throwaway folder by its exact place below one account home, as path segments. */
+  readonly folders: readonly (readonly string[])[]
+}
+
+/** A program of a package's, ready for a terminal the app owns. `args` as one string is a whole command line, for
+ *  Windows' cmd.exe. */
+export interface FirstSignInCommand {
+  readonly file: string
+  readonly args: readonly string[] | string
+  readonly env: Readonly<Record<string, string>>
+}
+/** What the app hands a package for its first sign-in on this computer. */
+export interface FirstSignInRun {
+  /** Runs the program in a terminal of the app's own until it ends, or until the person gives up ('stopped'). */
+  terminal(command: FirstSignInCommand): Promise<'ended' | 'stopped' | 'not-started'>
+}
+export type FirstSignInOutcome = 'signed-in' | 'given-up' | 'failed'
+
 export interface ProviderSetupOperations {
   discover(): Promise<DiscoveryResult>
+  /** 2.1.3-beta.45: the package's own way of signing in on this computer while the app holds no account of this
+   *  assistant. Absent: the app makes an account of its own and signs it in as Settings does. */
+  firstSignIn?(run: FirstSignInRun): Promise<FirstSignInOutcome>
   /** `installed`: what discovery last resolved, so an update command updates
    *  that same install (the one sessions run). */
   installRecipes(platform: CapabilityPlatform, installed?: InstalledCli): readonly InstallRecipe[]
@@ -869,6 +907,10 @@ export interface ProviderPackage {
    *  Each the whole name, anchored, with no flags. The app does not bring one into an account home, and removes one there
    *  once it is thirty days old (leftover-sweep.ts). */
   readonly homeLeftovers?: readonly RegExp[]
+  /** Where its own installer puts its program, when that folder is not always on the PATH a login shell builds. */
+  readonly installFolder?: ProviderInstallFolder
+  /** What its program makes in an account home for one run and throws away. */
+  readonly homeThrowaway?: ProviderHomeThrowaway
   readonly setup?: ProviderSetupOperations
   readonly auth?: ProviderAuthOperations
   /** Present when the provider's accounts launch through the accounts

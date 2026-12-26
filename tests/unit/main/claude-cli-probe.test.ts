@@ -82,6 +82,7 @@ const {
   claudeFromPowerShellProfileForLaunch, PROFILE_RETRY_AFTER_FAILURE_MS, claudeFoundByLastProbe,
 } = await import('../../../src/main/claude-cli-probe')
 const { noteWindowsPathRefresh } = await import('../../../src/main/windows-programs')
+const { declareInstallFolder, programToRun, _resetInstallFoldersForTest } = await import('../../../src/main/assistant-install-folder')
 
 const calls = (): Call[] => exec.calls as Call[]
 
@@ -694,4 +695,64 @@ describe('a program a shell names is handed on to be run only when it is a full 
       }
     })
   }
+})
+
+// Where its installer puts it (the package's installFolder, assistant-install-folder.ts): asked after the login shell
+// and `which`, never before them, and only when the shell answered.
+describe('probeClaudeCli on POSIX: the installer\'s own folder', () => {
+  const HOME = '/ccc-none/home'
+  const IN_FOLDER = `${HOME}/.local/bin/claude`
+  const savedHome = process.env.HOME
+  beforeEach(() => {
+    platform.value = 'linux'
+    process.env.SHELL = '/bin/bash'
+    process.env.HOME = HOME
+    _resetInstallFoldersForTest()
+    declareInstallFolder({ program: 'claude', folders: { linux: ['.local', 'bin'] } })
+    vi.spyOn(fs.promises, 'stat').mockImplementation((async (p: unknown) => {
+      if (p === IN_FOLDER) return { isFile: () => true, uid: 0 }
+      throw Object.assign(new Error('ENOENT'), { code: 'ENOENT' })
+    }) as never)
+    vi.spyOn(fs.promises, 'access').mockImplementation(async () => {})
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+    _resetInstallFoldersForTest()
+    if (savedHome === undefined) delete process.env.HOME
+    else process.env.HOME = savedHome
+  })
+
+  /** A probe whose login shell and `which` both answer that there is none. */
+  const bothMiss = async () => {
+    const p = probeClaudeCli()
+    answer(calls().length - 1, null)
+    await settle()
+    answer(calls().length - 1, null)
+    return p
+  }
+
+  it('neither names one: it is found there, by its full path, for a headless run and a session too', async () => {
+    const result = await bothMiss()
+    expect(result).toMatchObject({ installed: true, path: IN_FOLDER })
+    expect(claudeFoundByLastProbe()).toBe(IN_FOLDER)
+    expect(programToRun('claude')).toBe(IN_FOLDER)
+  })
+
+  it('the login shell names one: that one is taken, and the folder\'s answer is forgotten', async () => {
+    await bothMiss()
+    const p = probeClaudeCli()
+    shellSays(calls().length - 1, '/opt/homebrew/bin/claude')
+    expect((await p).path).toBe('/opt/homebrew/bin/claude')
+    expect(programToRun('claude')).toBe('claude')
+  })
+
+  it('the login shell gave no answer: it may name another, so the folder is not asked', async () => {
+    const p = probeClaudeCli()
+    calls()[0].done(Object.assign(new Error('timed out'), { code: null, killed: true, signal: 'SIGKILL' }), '')
+    await settle()
+    answer(calls().length - 1, null)
+    expect((await p).installed).toBe(false)
+    expect(fs.promises.stat).not.toHaveBeenCalled()
+    expect(programToRun('claude')).toBe('claude')
+  })
 })

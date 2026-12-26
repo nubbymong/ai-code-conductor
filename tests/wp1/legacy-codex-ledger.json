@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "07bb4517868e378032230e3300c341f7b056f7b7bc3d3c6624512d9754fa3182",
-  "manifestHead": "42a0478b062b52782c92131e4e92bb255c3a483a",
+  "manifestPathDigest": "f1662682381633e9640054a3d1326e4e86f71940a041cdeb5f1c3560c3f70c9d",
+  "manifestHead": "d086befa57096f9b2cf7bf06775a81e1e3c3394a",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -158,16 +158,6 @@
       "evidence": "WP1.33 mapping, not a WP1 change: the WP2 fix for an SSH session refused at once on Windows (a resize node-pty queued for a terminal whose process had already exited threw outside every caller and ended the app) added three cases: that error, thrown from node-pty, is written to the log file only and not rethrown; the same message without a node-pty stack frame still rethrows; an ordinary error, even one from node-pty, still rethrows; the existing cases are kept unchanged, 9 baseline cases to 12; tests/unit/main/debug-logger-epipe-loop.test.ts"
     },
     {
-      "path": "tests/unit/main/debug-logger-levels.test.ts",
-      "disposition": "delete",
-      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 deleted this baseline test with the Verbose switch: the debug and trace levels it held are gone, and what a line may hold is held by tests/unit/main/log-clean.test.ts"
-    },
-    {
-      "path": "tests/unit/main/debug-logger-statusline-redact.test.ts",
-      "disposition": "delete",
-      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 deleted this baseline test with redactStatuslinePayload, which no code called; every line is cleaned in one place, held by tests/unit/main/log-clean.test.ts"
-    },
-    {
       "path": "tests/unit/main/end-remote-detached-fallback.test.ts",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with the target the old End rebuilt from the saved config; End of a left session with no tab open is held by tests/unit/remote-helper/tmux-left-sessions.test.ts and tests/unit/main/end-remote-helper-tab.test.ts, and its notice by tests/unit/renderer/ssh-end-notice.test.tsx; before that: WP1.33 mapping, not a WP1 change: the WP2 T24 fix (End says when Claude may still be running in a rootful container) renamed its pty-manager mock to endSshRemoteDetailed, the function the ssh:endRemote handler now calls (every existing assertion reads the same mock under the new name), and added four cases in a new group: the handler resolves with the End result, passes an ordinary outcome through, still refuses an invalid payload before End runs, and calls End synchronously, before it yields; 21 baseline cases to 25; end-remote-detached-fallback.test.ts (deleted in 2.1.3-beta.40 with the old SSH path); the 2.1.1-beta.2 batch added one case: End carries the saved remote OS, so a Windows host is cleaned up the Windows way (WP1.33); end-remote-detached-fallback.test.ts"
@@ -288,11 +278,6 @@
       "evidence": "WP1.16: WP1 (#619) renamed three cases for the project gate a managed spawn now waits on: a profile-pinned shell reads as in use from the moment it is asked for, a bare shell still spawns synchronously, and a spawn that throws on the deferred re-entry leaves no hold; tests/unit/pty-shell-only-profile-hold.test.ts"
     },
     {
-      "path": "tests/unit/renderer/ConductorServicesPanel.pty.test.tsx",
-      "disposition": "delete",
-      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 deleted this baseline test with the Services page's PTY integrity block it tested; what the terminal check finds is written to app.log, pinned by tests/unit/services/pty-integrity-monitor.test.ts"
-    },
-    {
       "path": "tests/unit/renderer/account-usage-panel-streaming.test.tsx",
       "disposition": "delete",
       "evidence": "WP1.33 mapping: 2.1.3-beta.27 ported this file to the Accounts page as tests/unit/renderer/accounts-page-data.test.tsx (the same cases against the page's data hook: Claude Code off and Codex not on ask for nothing, the per-provider loads, the focus reload, the page closing stopping its stream, the read ask, settle-then-sort, the saved sort and filter), with checks added for a single line opening by itself once the list arrives, the re-read only while the page is on screen, and an unfinished setup read again on opening; before that: WP1.60 enable/disable: WP2 P3 usage track MP3 round-1 review fixes added the cases that with Claude Code off the page calls neither authInfo nor the usage stream and shows only the D5 line, and loads again once it is on; the existing cases are kept; account-usage-panel-streaming.test.tsx; WP2 P3 usage track MP4 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, Account usage option A, D2, D4, D5) added the Codex and provider-mode cases, with the provider-neutral usage stream mocked; the existing cases are kept; WP2 P3 usage track MP4 review fixes added the per-provider load, registry-change, focus, Retry-name, failed-list and heading cases; the existing cases are kept; WP2 P3 usage track MP6 review fixes made the focus case pin a Codex-only reload and added the mid-stream registry case; WP2 P3 usage track MP8 added the page-close case (the stream stop is mocked); the existing cases are kept"
@@ -311,11 +296,6 @@
       "path": "tests/unit/renderer/accounts-panel.test.tsx",
       "disposition": "delete",
       "evidence": "WP1.33 mapping: 2.1.3-beta.27 deleted this file with the Claude profile panel; its cases moved to the Accounts page's tests: the isolation notice, the primary profile, an unnamed profile, an unfinished setup, the Make active refusal and the legacy identity editor to tests/unit/renderer/accounts-line-parity.test.tsx; Add, Remove, the delete refusals and a throw anywhere to tests/unit/renderer/accounts-row-actions.test.tsx; the rows to the page's groups in tests/unit/renderer/accounts-page.test.tsx; the self-heal to tests/unit/renderer/accounts-page-data.test.tsx (WP1.39); before that: WP1.39/WP1.58: the Claude profile panel was not replaced: the one Accounts surface renders it as its Claude section, so its cases stay in accounts-panel.test.tsx with every base case kept (WP1 added the per-account isolation notice case), and the surface around it, the Claude reviewer line, badges and Make reviewer included, is covered by tests/unit/renderer/accounts-surface.test.tsx"
-    },
-    {
-      "path": "tests/unit/renderer/app-lifecycle-wiring.test.ts",
-      "disposition": "replace",
-      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 put the Resume sessions window in the place of the resume card, so the cases on its two answers are renamed and one is added; this mapping also covers changes made after the WP1 baseline and before this batch; tests/unit/renderer/app-lifecycle-wiring.test.ts"
     },
     {
       "path": "tests/unit/renderer/ask-conductor-launch.test.ts",
@@ -361,16 +341,6 @@
       "path": "tests/unit/renderer/host-ping-scheduler.test.ts",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.42 (REACH41 PR 5) deleted this baseline test with the renderer's host ping scheduler, which pinged each machine on a timer; the card's states and presses are proved in tests/unit/renderer/left-running-cards.test.tsx and the deleted doors in tests/unit/main/reach-cards-doors-gone.test.ts (2.1.3-beta.42, REACH41 PR 7 renamed this file with the group: it was remote-resumable-cards.test.tsx)"
-    },
-    {
-      "path": "tests/unit/renderer/input-diagnostics.test.ts",
-      "disposition": "delete",
-      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 deleted this baseline test with the input diagnosis it tested, whose question (#145) is answered"
-    },
-    {
-      "path": "tests/unit/renderer/keyboard-tab-cycle.test.tsx",
-      "disposition": "replace",
-      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 added one case: no shortcut acts under the Resume sessions window; this mapping also covers changes made after the WP1 baseline and before this batch; tests/unit/renderer/keyboard-tab-cycle.test.tsx"
     },
     {
       "path": "tests/unit/renderer/logs-slot-key.test.ts",
@@ -551,6 +521,36 @@
       "path": "tests/unit/verify-release-parser.test.ts",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with the live SSH phase of scripts/verify-release.mjs, whose output it read; the session helper is proved against real machines by CI's own legs (tests/live/remote-windows-host.live.ts is one)"
+    },
+    {
+      "path": "tests/unit/main/debug-logger-levels.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 deleted this baseline test with the Verbose switch: the debug and trace levels it held are gone, and what a line may hold is held by tests/unit/main/log-clean.test.ts"
+    },
+    {
+      "path": "tests/unit/main/debug-logger-statusline-redact.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 deleted this baseline test with redactStatuslinePayload, which no code called; every line is cleaned in one place, held by tests/unit/main/log-clean.test.ts"
+    },
+    {
+      "path": "tests/unit/renderer/input-diagnostics.test.ts",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 deleted this baseline test with the input diagnosis it tested, whose question (#145) is answered"
+    },
+    {
+      "path": "tests/unit/renderer/ConductorServicesPanel.pty.test.tsx",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 deleted this baseline test with the Services page's PTY integrity block it tested; what the terminal check finds is written to app.log, pinned by tests/unit/services/pty-integrity-monitor.test.ts"
+    },
+    {
+      "path": "tests/unit/renderer/app-lifecycle-wiring.test.ts",
+      "disposition": "replace",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 put the Resume sessions window in the place of the resume card, so the cases on its two answers are renamed and one is added; this mapping also covers changes made after the WP1 baseline and before this batch; tests/unit/renderer/app-lifecycle-wiring.test.ts"
+    },
+    {
+      "path": "tests/unit/renderer/keyboard-tab-cycle.test.tsx",
+      "disposition": "replace",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.43 added one case: no shortcut acts under the Resume sessions window; this mapping also covers changes made after the WP1 baseline and before this batch; tests/unit/renderer/keyboard-tab-cycle.test.tsx"
     }
   ],
   "entries": [
@@ -2350,6 +2350,37 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.45 file (scripts/guide-walks/before/linux-machine.cjs): makes the Linux machine of the machine walks on a hosted runner and copies the sample assistants onto it, among them the stand-ins named fake-codex.js and fake-guide-codex.js; no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-linux.test.ts",
       "note": "created by the Feature Guide walks of another machine (GUIDE45)"
+    },
+    {
+      "path": "scripts/guide-walks/stand-in/review-turn.cjs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "SCRIPTS",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (scripts/guide-walks/stand-in/review-turn.cjs): one made-up turn written into the stage's own copies of the two sample CLIs, an assistant asked to have the other review its changes; on the recorder's stage only, never the repository's files or the app; no Codex code path, no provider name compared by the app (WP1.68); tests/unit/scripts/guide-walks-review-turn.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
+    },
+    {
+      "path": "scripts/guide-walks/states/assistants.cjs",
+      "predicates": [
+        "P05",
+        "P14"
+      ],
+      "category": "SCRIPTS",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (scripts/guide-walks/states/assistants.cjs): the sample state of the two assistants walk, on the recorder's own stage only: it sets the setting codexEnabled off and leaves the Codex session out of the seeded session list, so the walk switches it on; no Codex code path of the app, no provider name compared by the app (WP1.68); tests/unit/scripts/walk-files.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
+    },
+    {
+      "path": "scripts/guide-walks/states/code-review.cjs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "SCRIPTS",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (scripts/guide-walks/states/code-review.cjs): the sample state of the review walk, on the recorder's own stage only: it adds the review turn to the staged sample CLIs and marks one seeded Codex conversation as the last one used, so the walk takes it up; no Codex code path of the app, no provider name compared by the app (WP1.68); tests/unit/scripts/guide-walks-review-turn.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
     },
     {
       "path": "scripts/lib/codex-resume-picker-lib.js",
@@ -6812,7 +6843,17 @@
       ],
       "category": "UI-ONLY",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.45 file (src/shared/guide/walks/assistants.json): the Feature Guide walk of the two assistants: its title and line name Claude Code and Codex; no steps yet; data read by the guide and by scripts/guide-walks, no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-pick.test.ts",
+      "evidence": "new 2.1.3-beta.45 file (src/shared/guide/walks/assistants.json): the Feature Guide walk of the two assistants: its title, line and steps name Claude Code and Codex: it switches Codex on, adds a Codex config and shows both sessions; data read by the guide and by scripts/guide-walks, no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-pick.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
+    },
+    {
+      "path": "src/shared/guide/walks/code-review.json",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (src/shared/guide/walks/code-review.json): the Feature Guide walk of reviews: each assistant asked to have the other review its changes, and the switches and account for it; data read by the guide and by scripts/guide-walks, no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-pick.test.ts",
       "note": "created by the Feature Guide walk files (GUIDE45)"
     },
     {
@@ -9447,6 +9488,28 @@
       "note": ""
     },
     {
+      "path": "tests/unit/main/assistant-found-in-its-folder.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 SET45 test (tests/unit/main/assistant-found-in-its-folder.test.ts, run on macOS and Linux by CI): each assistant found where its own installer puts it, with a real login shell whose PATH lacks the folder and a real link in it, for Claude Code and Codex (WP1.2)",
+      "note": "created by SET45 PR 2"
+    },
+    {
+      "path": "tests/unit/main/assistant-install-folder.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 SET45 test (tests/unit/main/assistant-install-folder.test.ts): the installer's folder a package declares, asked after the login shell and never before it, and what a session and Codex's lookup then run, on stand-ins (WP1.2)",
+      "note": "created by SET45 PR 2"
+    },
+    {
       "path": "tests/unit/main/attention-rule.test.ts",
       "predicates": [
         "P07",
@@ -10404,6 +10467,26 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.7 (row 36) test (tests/unit/main/conversation-running-time.test.ts): the running-time store keeps each conversation's time by id, refuses what is not an id or a time, keeps the most recent entries, and reads the saved list back schema-checked without undoing a later count (WP1.33, WP1.38); WP2 PR 3 P3.16a main track (WP1.68): merged gaps, the shortest dropped past the cap, gapMs kept, saved and read back; tests/unit/main/conversation-running-time.test.ts",
       "note": "created by WP2 PR 3 P3.7; pure, fake timers only"
+    },
+    {
+      "path": "tests/unit/main/first-run-folder-links.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 SET45 test (tests/unit/main/first-run-folder-links.test.ts, run on CI): the move over real links and junctions, the folder Codex makes for one run among them, whose links are taken away as links with their targets untouched (WP1.2)",
+      "note": "created by SET45 PR 2"
+    },
+    {
+      "path": "tests/unit/main/first-run-folder.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 SET45 test (tests/unit/main/first-run-folder.test.ts): the move of the first run's data folder with real files, the folders Codex makes in an account home for one run among them, not copied and taken away with the old folder (WP1.2)",
+      "note": "created by SET45 PR 2"
     },
     {
       "path": "tests/unit/main/first-start-routing.test.ts",
@@ -16721,6 +16804,26 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.45 test: the Codex stand-in read by the app's own screen, rollout, model, usage, text-only and hook readers, in a folder and a CODEX_HOME of its own (WP1.68); tests/unit/scripts/fake-guide-codex.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-at-work.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 test: what single steps of the Feature Guide walks ring, say and do, over the walk files as they are; the word Codex stands in the name of a step and in a test id of the Agent tools page; tests/unit/scripts/guide-walks-at-work.test.ts (WP1.68)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-review-turn.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 test (tests/unit/scripts/guide-walks-review-turn.test.ts): the made-up review turn goes into copies of the two sample CLIs, which still parse, and stops when one no longer reads as expected; no Codex code path of the app (WP1.68)",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
     },
     {
       "path": "tests/unit/scripts/helper-probe-p3-p6.test.ts",

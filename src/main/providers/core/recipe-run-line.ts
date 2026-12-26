@@ -15,8 +15,8 @@
 //     in with its `scriptUrl` (VENDOR_SCRIPT_SHAPES: `irm <url> | iex`,
 //     `curl -fsSL <url> | bash` or `| sh`, and OpenAI's `powershell
 //     -ExecutionPolicy ByPass -c "irm <url> | iex"`), `scriptUrl` being an
-//     HTTPS address with no user, port, query or fragment, fixed in code
-//     beside it. So the command names that one address and nothing else, and
+//     HTTPS address with no user, port, query or fragment and no character
+//     beyond letters, digits and - . _ ~ / :, fixed in code beside it. So the command names that one address and nothing else, and
 //     runs nothing else: no second fetch (with or without a scheme), no
 //     chained command, no substitution. The confirmation the renderer shows
 //     names that address's host (installRecipeView's `downloadsFrom`), so the
@@ -85,10 +85,14 @@ export const VENDOR_SCRIPT_SHAPES: ReadonlyArray<(url: string) => string> = Obje
 // eslint-disable-next-line no-control-regex
 const CONTROL = /[\x00-\x1f\x7f]/
 
+/** The only characters taken in a script address. */
+const ADDRESS_CHARACTERS = /^[A-Za-z0-9._~/:-]+$/
+
 /** `u` as a fixed HTTPS address: https, no user or password, no port, query
- *  or fragment, and written exactly as a URL parser reads it back. */
+ *  or fragment, only ADDRESS_CHARACTERS, and written exactly as a URL parser
+ *  reads it back. */
 function fixedHttpsAddress(u: unknown): URL | null {
-  if (typeof u !== 'string' || u === '') return null
+  if (typeof u !== 'string' || !ADDRESS_CHARACTERS.test(u)) return null
   let url: URL
   try { url = new URL(u) } catch { return null }
   if (url.protocol !== 'https:' || url.username || url.password || url.port || url.search || url.hash) return null

@@ -275,12 +275,14 @@ describe('Codex CLI not found', () => {
     await click(`codex-recipe-run-${NPM_INSTALL.id}`)
     expect(byTest(`codex-recipe-confirm-${NPM_INSTALL.id}`)).not.toBeNull()
     expect(byTest(`codex-recipe-run-line-${NPM_INSTALL.id}`)!.textContent).toBe(NPM_INSTALL_LINE)
-    // The page still shows the documented command, verbatim.
-    expect(byTest(`codex-recipe-command-${NPM_INSTALL.id}`)!.textContent).toBe(NPM_INSTALL.displayCommand)
+    // While it asks, the line that runs is the one line of this command on screen.
+    expect(byTest(`codex-recipe-command-${NPM_INSTALL.id}`)).toBeNull()
+    expect(byTest(`codex-recipe-copy-${NPM_INSTALL.id}`)).toBeNull()
     expect(useSessionStore.getState().sessions).toEqual([])
     expect(stepAside).not.toHaveBeenCalled()
     await click(`codex-recipe-cancel-${NPM_INSTALL.id}`)
     expect(byTest(`codex-recipe-confirm-${NPM_INSTALL.id}`)).toBeNull()
+    expect(byTest(`codex-recipe-command-${NPM_INSTALL.id}`)!.textContent).toBe(NPM_INSTALL.displayCommand)
     expect(useSessionStore.getState().sessions).toEqual([])
   })
 
@@ -552,7 +554,7 @@ describe('Codex CLI not found', () => {
     expect(byTest('codex-setup-checked-again')).toBeNull()
     hint = { kind: 'restart' }
     await click('codex-setup-check-again')
-    expect(byTest('codex-path-restart')!.textContent).toContain('Quit AI Code Conductor and start it again')
+    expect(byTest('codex-path-restart')!.textContent).toBe('Codex is installed. Quit the app and open it again to use it.')
     expect(byTest('codex-setup-after-install')).toBeNull()
     expect(byTest('codex-setup-check')).toBeNull()
     expect(byTest('codex-recipes-install')).toBeNull()

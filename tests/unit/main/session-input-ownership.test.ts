@@ -182,6 +182,11 @@ const ALLOWED: Record<string, Record<string, Allowed>> = {
     acceptTrustPrompt: { count: 1, why: "Insights' own report terminal: the trust prompt's Enter", until: 'S18' },
     spawnClaudeInsights: { count: 1, why: "Insights' own report terminal: /exit", until: 'S18' },
   },
+  // 2.1.3-beta.45: the terminal of one installer run (assistant-run.ts). It is no session's: there is no session for
+  // the module to type into, and the one text written is the answer the recipe names, a constant of its package.
+  'src/main/assistant-run.ts': {
+    answerInstaller: { count: 1, why: "an installer run's own terminal, not a session: the answer its recipe names to its installer's own question", until: 'stays' },
+  },
   'src/main/providers/codex/session-screen.ts': {
     run: { count: 1, why: "the run screen's writer: the raw writer the Codex run screen types through, reached only through runScreen.submit and (2.1.3-beta.21, ADR-032) runScreen.submitClipboard, which only this module calls; both go through its one helper, onRun (runScreen.submitImage, 2.1.3-beta.17 C6, went with the path route in 2.1.3-beta.22)", until: 'stays' },
   },

@@ -57,7 +57,7 @@ describe('what is private', () => {
   })
 
   it('the made-up data of the staging is not: its own e-mails, homes, loopback and file names', () => {
-    for (const text of ['alex@example.dev', 'jordan@example.co', 'sam.rivera@example.io', '/home/dev', '/home/dev/projects/shop', '/home/deploy/warehouse', 'http://127.0.0.1:5173/', 'settings.local.json', '.env.local', 'C:\\dev\\web\\storefront', 'version 2.1.1.4', 'studio.example', 'dev@studio.example · 22', 'dev@buildbox.example']) {
+    for (const text of ['alex@example.dev', 'jordan@example.co', 'sam.rivera@example.com', '/home/dev', '/home/dev/projects/shop', '/home/deploy/warehouse', 'http://127.0.0.1:5173/', 'settings.local.json', '.env.local', 'C:\\dev\\web\\storefront', 'version 2.1.1.4', 'studio.example', 'dev@studio.example · 22', 'dev@buildbox.example']) {
       expect(rules(text), text).toEqual([])
     }
   })

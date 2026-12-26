@@ -589,7 +589,9 @@ describe('GlobalLogsView: search', () => {
     expect(container.textContent).toContain('Search failed')
     expect(container.textContent).not.toContain('No matches')
     await click(button(container, 'Retry')!)
-    expect(search).toHaveBeenCalledTimes(2)
+    // The page searches again on a timer it sets only once it has drawn the press. A draw slower than the press's own
+    // wait ends that wait first, so what is waited for here is the second search itself.
+    await act(async () => { await vi.waitFor(() => expect(search).toHaveBeenCalledTimes(2)) })
     expect(allById(container, 'log-hit')).toHaveLength(1)
     expect(container.textContent).not.toContain('Search failed')
   })

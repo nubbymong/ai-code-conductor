@@ -43,7 +43,14 @@
 //   6. the app itself starts (with a fresh data folder, CCC_E2E_DATA_DIR),
 //      writes "[boot] AI Code Conductor <version> running as win32-<arch>" to
 //      its app.log and creates its log database (transcripts.db, a SQLite
-//      file), and is then stopped.
+//      file), and is then stopped;
+//   7. the silent install recorded no data or resources folder;
+//   8. the installed app, started with no CCC_E2E_DATA_DIR on a saved data
+//      folder that is not a full path (planted in the registry as an earlier
+//      installer could save one, the app started in a folder of this job's):
+//      one that leads to the app's own data is read there and saved as that
+//      full path; one that leads to nothing is left as saved, nothing is made
+//      there, and the app runs on its default data folder.
 //
 //   node scripts/ci/windows-install-check.mjs update --from <old.exe> --from-sha256 <hex>
 //        --to <new.exe> --before x64|arm64 --arch x64|arm64 --files <json>
@@ -65,8 +72,8 @@
 // this user or, with --scope per-machine, for every user. Before the app is started it proves the update (1) landed in the folder of the install
 // it replaced, (2) left one uninstall record, (3) left a data and a resources folder recorded under the app's registry key as they were (two
 // values this job plants before the update, and the folders they name), and (4) left each Start menu and desktop shortcut that was there before.
-// A silent Setup draws no wizard: that its Welcome page, the question of who the install is for and the folder pages already answered are
-// skipped, that the install-location page shows once, and that the app starts by itself at the end, is read only in build/installer.nsh's guard test, and by the owner on the first real update after
+// A silent Setup draws no wizard: that its Welcome page and the question of who the install is for are skipped, that the install-location page
+// shows once, and that the app starts by itself at the end, is read only in build/installer.nsh's guard test, and by the owner on the first real update after
 // 2.1.3-beta.42; the job's line says so (wizard: NOT DRAWN).
 // With --seed <folder> (2.1.3-beta.38, the upgrade migration), the old app is
 // started once on a data folder seeded from that folder, then the updated app
@@ -78,7 +85,7 @@
 // Exit 2: the arguments are not ones it takes.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, relative, resolve, sep, win32 } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -697,11 +704,15 @@ async function install({ installer, arch, scope, files: listFile }, root, log) {
   log(`scope: ${where.length === 0 ? `a ${scope} install, recorded under ${hiveOf(record.PSPath)}, in ${record.folder}` : 'NOT the scope asked for'}`)
   problems.push(...where)
   const dir = record.folder
+  const saved = readFolderValues().values
+  log(`folder values after the install: ${JSON.stringify(saved)}`)
+  problems.push(...freshInstallProblems(saved))
   problems.push(...checkComplete(dir, arch, read.lists[arch], log))
   problems.push(...checkFiles(dir, arch, log))
   problems.push(...checkHelper(dir, arch, root, log))
   problems.push(...checkProbe(dir, arch, log))
   problems.push(...(await checkAppStarts(dir, arch, version, log)))
+  problems.push(...(await checkSavedFolders(dir, arch, version, log)))
   return problems
 }
 
@@ -719,7 +730,7 @@ export function settingsLine(file, same, exists, seeded) {
   return `settings: ${file} ${same ? `is still there, unchanged by the update (${start}, so whether it reads this file is not shown)` : exists ? 'was CHANGED by the update' : 'is GONE after the update'}`
 }
 
-/** The two values under the app's own registry key that the installer's data and resources folder pages read (build/installer.nsh ReadUserPath). */
+/** The two values under the app's own registry key that name the data and resources folders (src/main/data-paths.ts; build/installer.nsh ReadUserPath). */
 export const FOLDER_VALUES = Object.freeze(['DataDirectory', 'ResourcesDirectory'])
 const BRAND_KEY_PS = 'HKCU:\\Software\\AI Code Conductor'
 
@@ -736,14 +747,111 @@ export function updaterLegProblems(f) {
     problems.push(`the update started as the app starts it landed in ${f.after?.folder ?? 'no folder'}, not in the folder of the install it replaced, ${f.before?.folder ?? 'no folder'}`)
   }
   if (f.records !== 1) problems.push(`${f.records} uninstall records of ${PRODUCT} stand after the update, not one`)
-  for (const key of FOLDER_VALUES) {
-    const was = f.valuesBefore?.[key] ?? null
-    const now = f.valuesAfter?.[key] ?? null
-    if (was !== now) problems.push(`the ${key} registry value was changed by the update: it was ${JSON.stringify(was)}, it is ${JSON.stringify(now)}`)
-    if (was && f.foldersAfter?.[key] !== true) problems.push(`the ${key} folder ${was} is gone after the update`)
-  }
+  problems.push(...keptFolderProblems(f.valuesBefore, f.valuesAfter, f.foldersAfter))
   for (const [path, existed] of Object.entries(f.shortcutsBefore ?? {})) {
     if (existed && f.shortcutsAfter?.[path] !== true) problems.push(`the shortcut ${path} was there before the update and is gone after it`)
+  }
+  return problems
+}
+
+/** What is wrong with the folder values after a fresh silent install: it saves none. */
+export function freshInstallProblems(values) {
+  return FOLDER_VALUES.filter((key) => (values?.[key] ?? null) !== null)
+    .map((key) => `a fresh install saved ${key} = ${JSON.stringify(values[key])}; the app's first run chooses the folder`)
+}
+
+/** Saved data folders that are not full paths, each started on once: one leads to the app's own data, one to nothing. */
+export const SAVED_FOLDER_CASES = Object.freeze([
+  Object.freeze({ value: 'aicc-saved-data', data: true }),
+  Object.freeze({ value: 'aicc-saved-nothing', data: false }),
+])
+
+/**
+ * What is wrong with a start on a saved data folder that was not a full path. `f`: the case (`value`, `data`), the folder it leads to
+ * from where the app was started (`leadsTo`), the value after the start (`valueAfter`), which folder's app.log got the boot line
+ * (`ranOn`: 'leadsTo', 'default' or null) and whether `leadsTo` is there after (`made`).
+ */
+export function savedFolderProblems(f) {
+  const same = (a, b) => typeof a === 'string' && typeof b === 'string' && win32.normalize(a).toLowerCase() === win32.normalize(b).toLowerCase()
+  const problems = []
+  if (f.data) {
+    if (!same(f.valueAfter, f.leadsTo)) problems.push(`the saved folder ${f.value} leads to the app's data, so its full path ${f.leadsTo} is saved in its place; the value is ${JSON.stringify(f.valueAfter)}`)
+    if (f.ranOn !== 'leadsTo') problems.push(`the app did not run on ${f.leadsTo}, where the app's data is`)
+  } else {
+    if (f.valueAfter !== f.value) problems.push(`the saved folder ${f.value} leads to nothing, so it stays as saved; the value is ${JSON.stringify(f.valueAfter)}`)
+    if (f.ranOn !== 'default') problems.push('the app did not run on its default data folder')
+    if (f.made) problems.push(`${f.leadsTo} was made, though nothing of the app's was there`)
+  }
+  return problems
+}
+
+/** Set one folder value under the app's registry key, or take it away (`value` null). The key is made when it is not there. */
+function setFolderValue(key, value) {
+  const set = value === null
+    ? `Remove-ItemProperty -Path '${BRAND_KEY_PS}' -Name '${key}' -ErrorAction SilentlyContinue`
+    : `if (-not (Test-Path -Path '${BRAND_KEY_PS}')) { New-Item -Path '${BRAND_KEY_PS}' | Out-Null }; Set-ItemProperty -Path '${BRAND_KEY_PS}' -Name '${key}' -Value '${value.replace(/'/g, "''")}'`
+  execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', set], { encoding: 'utf8', timeout: 60_000, windowsHide: true })
+}
+
+/** The installed app started in `cwd` with no data folder of this job's, until one of `logs` (name to app.log) holds `want`: that name, or null. */
+async function startsOn(installDir, cwd, logs, want, log) {
+  const textOf = (file) => (existsSync(file) ? readFileSync(file, 'utf8') : '')
+  // What a log held before this start is not this start's.
+  const held = Object.fromEntries(Object.entries(logs).map(([name, file]) => [name, textOf(file).length]))
+  const child = spawn(join(installDir, APP_EXE), [], { cwd, stdio: 'ignore', windowsHide: false, env: cleanEnv(process.env) })
+  let exited = null
+  child.on('exit', (code) => { exited = code })
+  const started = Date.now()
+  let on = null
+  while (Date.now() - started < 180_000 && exited === null && on === null) {
+    await new Promise((r) => setTimeout(r, 2000))
+    for (const [name, file] of Object.entries(logs)) {
+      if (textOf(file).slice(held[name]).includes(want)) on = name
+    }
+  }
+  log(`saved folder: ${on === null ? `no "${want}" in any app.log` : `the app ran on ${logs[on]}`} after ${Math.round((Date.now() - started) / 1000)} s${exited === null ? '' : `, exited ${exited}`}`)
+  if (exited === null) stopTree(child.pid)
+  await new Promise((r) => setTimeout(r, 3000))
+  for (const [pid, p] of processesUnder(installDir)) {
+    log(`saved folder: stopping ${p} (${pid}), left after the app`)
+    stopTree(pid)
+  }
+  return on
+}
+
+/** Check 8: the two planted saved folders (SAVED_FOLDER_CASES). */
+async function checkSavedFolders(installDir, arch, version, log) {
+  if (!isFullWindowsPath(process.env.LOCALAPPDATA)) return [`LOCALAPPDATA is not set to a full path (${JSON.stringify(process.env.LOCALAPPDATA ?? null)}), so the default data folder is not known`]
+  const defaultLog = win32.join(process.env.LOCALAPPDATA, PRODUCT, 'debug', 'app.log')
+  // Never over a value that is there.
+  if (readFolderValues().values.DataDirectory !== null) return ['DataDirectory is already set, so no folder is planted over it']
+  const problems = []
+  for (const c of SAVED_FOLDER_CASES) {
+    const cwd = realpathSync.native(mkdtempSync(join(tmpdir(), 'aicc-saved-')))
+    const leadsTo = win32.join(cwd, c.value)
+    if (c.data) mkdirSync(join(leadsTo, 'sessions'), { recursive: true })
+    try {
+      setFolderValue('DataDirectory', c.value)
+      const ranOn = await startsOn(installDir, cwd, { leadsTo: win32.join(leadsTo, 'debug', 'app.log'), default: defaultLog }, bootLine(version, arch), log)
+      const valueAfter = readFolderValues().values.DataDirectory
+      log(`saved folder: DataDirectory was ${JSON.stringify(c.value)} (${c.data ? "leading to the app's data" : 'leading to nothing'}), is ${JSON.stringify(valueAfter)}`)
+      problems.push(...savedFolderProblems({ ...c, leadsTo, valueAfter, ranOn, made: existsSync(leadsTo) }))
+    } finally {
+      setFolderValue('DataDirectory', null)
+      try { rmSync(cwd, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 }) } catch { /* the runner is thrown away */ }
+    }
+  }
+  return problems
+}
+
+/** What an update changed of the two folder values it must keep (before and after), and each saved folder that is gone after it. */
+export function keptFolderProblems(valuesBefore, valuesAfter, foldersAfter) {
+  const problems = []
+  for (const key of FOLDER_VALUES) {
+    const was = valuesBefore?.[key] ?? null
+    const now = valuesAfter?.[key] ?? null
+    if (was !== now) problems.push(`the ${key} registry value was changed by the update: it was ${JSON.stringify(was)}, it is ${JSON.stringify(now)}`)
+    if (was && foldersAfter?.[key] !== true) problems.push(`the ${key} folder ${was} is gone after the update`)
   }
   return problems
 }
@@ -763,7 +871,7 @@ function shortcutPaths(scope) {
   return (Array.isArray(folders) ? folders : [folders]).filter((d) => typeof d === 'string' && d !== '').map((d) => win32.join(d, `${PRODUCT}.lnk`))
 }
 
-/** Plant the two folder values (and the two folders they name) the pages of Setup skip on, unless the key already holds them; the values as they stand. */
+/** Plant the two folder values (and the two folders they name), as an earlier installer saved them, unless the key already holds them; the values as they stand. */
 function plantFolderValues(log) {
   const dirs = {}
   const ps = (cmd) => execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', cmd], { encoding: 'utf8', timeout: 60_000, windowsHide: true }).trim()
@@ -821,8 +929,12 @@ async function updateOnto(file, arch, listed, planted, log, seeded = null, mode 
     const shortcutsAfter = Object.fromEntries(Object.keys(mode.leg.shortcutsBefore).map((p) => [p, existsSync(p)]))
     const facts = { before: mode.leg.before, after: record, records: countInstallRecords(), valuesBefore: mode.leg.valuesBefore, valuesAfter: now.values, foldersAfter: now.folders, shortcutsBefore: mode.leg.shortcutsBefore, shortcutsAfter }
     log(`as the app starts it: setup was started with ${installerArguments(mode.scope, true).join(' ')}; folder ${record.folder} (before: ${mode.leg.before.folder}); ${facts.records} uninstall record(s); ${FOLDER_VALUES.map((k) => `${k} ${now.values[k] === mode.leg.valuesBefore[k] ? 'unchanged' : 'CHANGED'}`).join(', ')}; shortcuts there before: ${Object.entries(mode.leg.shortcutsBefore).map(([p, e]) => `${p} ${e ? 'yes' : 'no'}`).join(', ')}, after: ${Object.values(shortcutsAfter).map((e) => (e ? 'yes' : 'no')).join(', ')}`)
-    log('wizard: NOT DRAWN. A silent Setup shows no page, so that it skips its Welcome page, the question of who the install is for and the folder pages already answered, shows the install-location page once, and starts the app by itself at the end, is held by the guard test of build/installer.nsh and is for the owner to see on the first real update after 2.1.3-beta.42.')
+    log('wizard: NOT DRAWN. A silent Setup shows no page, so that it skips its Welcome page and the question of who the install is for, shows the install-location page once, and starts the app by itself at the end, is held by the guard test of build/installer.nsh and is for the owner to see on the first real update after 2.1.3-beta.42.')
     problems.push(...updaterLegProblems(facts))
+  } else {
+    const now = readFolderValues()
+    log(`folder values after the update: ${FOLDER_VALUES.map((k) => `${k} ${now.values[k] === mode.valuesBefore[k] ? 'unchanged' : 'CHANGED'}`).join(', ')}`)
+    problems.push(...keptFolderProblems(mode.valuesBefore, now.values, now.folders))
   }
   problems.push(...checkComplete(record.folder, arch, listed, log))
   problems.push(...checkFiles(record.folder, arch, log))
@@ -883,17 +995,17 @@ async function update(args, log) {
     log(`inventory before the update: ${JSON.stringify(sizesOf(seeded.before))}`)
   }
   let leg = null
-  let folderPlants = { planted: [] }
+  // Every update keeps the two folder values an earlier installer saved (planted here: a silent install of the old build saves none).
+  const folderPlants = plantFolderValues(log)
+  const valuesBefore = readFolderValues().values
   if (updater) {
-    // What the update must leave as it was, read now: the two folder values (planted here: a silent install of the old build asks no page), the
-    // shortcuts there are, and the folder of the old install.
-    folderPlants = plantFolderValues(log)
+    // What else the update must leave as it was, read now: the shortcuts there are, and the folder of the old install.
     const shortcutsBefore = Object.fromEntries(shortcutPaths(scope).map((p) => [p, existsSync(p)]))
     log(`shortcuts before the update: ${Object.entries(shortcutsBefore).map(([p, e]) => `${p} ${e ? 'yes' : 'no'}`).join(', ')}`)
-    leg = { before, valuesBefore: readFolderValues().values, shortcutsBefore }
+    leg = { before, valuesBefore, shortcutsBefore }
   }
   try {
-    problems.push(...(await updateOnto(args.to, args.arch, read.lists[args.arch], planted, log, seeded, { scope, updater, leg })))
+    problems.push(...(await updateOnto(args.to, args.arch, read.lists[args.arch], planted, log, seeded, { scope, updater, leg, valuesBefore })))
   } finally {
     unplantFolderValues(folderPlants.planted)
   }
