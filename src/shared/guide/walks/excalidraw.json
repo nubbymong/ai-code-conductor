@@ -1,0 +1,284 @@
+{
+  "name": "Excalidraw",
+  "group": "work",
+  "line": "Freeze a web page and sketch over it.",
+  "button": {
+    "label": "Show Freeze",
+    "opens": {
+      "session": {
+        "file": "src/renderer/components/CommandBar.tsx",
+        "testid": "core-tool-browser"
+      }
+    }
+  },
+  "steps": [
+    {
+      "title": "Freeze a web page",
+      "says": "Freeze, at the top of the page, takes a picture of it and opens it in Excalidraw.",
+      "words": "freeze picture page",
+      "view": [
+        "whole"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/WebviewPane.tsx",
+            "button": "Freeze",
+            "within": "[data-testid=\"browser-nav\"]"
+          },
+          "expect": {
+            "file": "src/renderer/components/ExcalidrawModal.tsx",
+            "button": "Copy to clipboard"
+          }
+        }
+      ]
+    },
+    {
+      "title": "It stands still",
+      "says": "The picture stands still while you draw on it, whatever the live page does next.",
+      "words": "frozen still snapshot",
+      "view": [
+        "whole"
+      ],
+      "rest": "after",
+      "cut": true,
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "Draw on it",
+      "says": "Choose the rectangle and red, then drag round what you mean: here, the promo code field.",
+      "words": "draw rectangle annotate mark",
+      "view": [
+        "whole"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/ExcalidrawModal.tsx",
+          "sketch": "rectangle"
+        },
+        {
+          "file": "src/renderer/components/ExcalidrawModal.tsx",
+          "sketch": "red"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ExcalidrawModal.tsx",
+            "sketch": "rectangle"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ExcalidrawModal.tsx",
+            "sketch": "red"
+          }
+        },
+        {
+          "do": "drag",
+          "target": {
+            "file": "src/renderer/components/ExcalidrawModal.tsx",
+            "sketch": "canvas"
+          },
+          "at": [
+            0.347,
+            0.391
+          ],
+          "to": {
+            "file": "src/renderer/components/ExcalidrawModal.tsx",
+            "sketch": "canvas"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Copy your sketch",
+      "says": "Copy to clipboard copies the picture with your drawing on it; closing Excalidraw drops the drawing.",
+      "words": "copy clipboard",
+      "view": [
+        "whole"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/ExcalidrawModal.tsx",
+          "button": "Copy to clipboard"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ExcalidrawModal.tsx",
+            "button": "Copy to clipboard"
+          },
+          "expect": {
+            "file": "src/renderer/components/ExcalidrawModal.tsx",
+            "button": "Copied"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Paste it into the session",
+      "says": "Close Excalidraw and the page. Click in the terminal and press Alt+V: your sketch is in the prompt.",
+      "words": "paste alt v prompt send",
+      "view": [
+        "whole"
+      ],
+      "rest": "after",
+      "cut": true,
+      "shows": [
+        {
+          "terminal": "[Image #1]"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ExcalidrawModal.tsx",
+            "button": "Close",
+            "within": "[role=\"dialog\"]"
+          },
+          "expect": {
+            "gone": {
+              "file": "src/renderer/components/ExcalidrawModal.tsx",
+              "sketch": "canvas"
+            }
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/WebviewPane.tsx",
+            "testid": "browser-close"
+          },
+          "expect": [
+            {
+              "gone": {
+                "file": "src/renderer/components/WebviewPane.tsx",
+                "testid": "browser-viewport"
+              }
+            },
+            {
+              "terminal": "accept edits on"
+            }
+          ]
+        },
+        {
+          "do": "press",
+          "target": {
+            "terminal": "accept edits on"
+          }
+        },
+        {
+          "do": "key",
+          "key": "Alt+v",
+          "expect": {
+            "terminal": "[Image #1]"
+          }
+        }
+      ]
+    }
+  ],
+  "words": "excalidraw freeze sketch draw annotate picture web page paste",
+  "sample": {
+    "states": {
+      "storefront": "idle"
+    },
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/WebviewButton.tsx",
+          "testid": "browser-toggle"
+        },
+        "expect": {
+          "file": "src/renderer/components/WebviewPane.tsx",
+          "testid": "browser-start-address"
+        }
+      },
+      {
+        "do": "type",
+        "target": {
+          "file": "src/renderer/components/WebviewPane.tsx",
+          "testid": "browser-start-address"
+        },
+        "text": "localhost:5173",
+        "aim": "type",
+        "expect": {
+          "file": "src/renderer/components/WebviewPane.tsx",
+          "testid": "browser-start-address",
+          "value": "localhost:5173"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Enter",
+        "expect": {
+          "web": "Larkspur shop"
+        }
+      }
+    ]
+  },
+  "views": {
+    "whole": {
+      "parts": [
+        "window"
+      ]
+    }
+  }
+}

@@ -45,6 +45,11 @@ const flag = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 
 const RESTORE = argv.includes('--restore')
 const APP_VERSION = flag('--app-version') || '2.1.0-beta.15'
 const DOM_TERMINALS = argv.includes('--dom-terminals')
+// The Feature Guide recordings (scripts/guide-walks): the CLI that can be typed
+// into (fake-guide.js) and a theme. What one walk needs beyond this seed is its
+// own hook (scripts/guide-walks/states, before).
+const GUIDE = argv.includes('--guide')
+const THEME = flag('--theme') === 'light' ? 'light' : 'dark'
 
 // The guard, before anything else touches the file system (exit 2, fail closed).
 let STAGE
@@ -191,7 +196,8 @@ function installFakeClis() {
   // Where the fake Claude keeps each session's status file (this staging's
   // resources; it has no default of its own) and the home its transcripts
   // are under.
-  writeJson(`${NPM_BIN}/fake-stage.json`, { statusDir: `${RES}/status`, home: HOME })
+  if (GUIDE) for (const f of ['fake-guide.js', 'fake-guide-codex.js']) fs.copyFileSync(`${here}/${f}`, `${NPM_BIN}/${f}`)
+  writeJson(`${NPM_BIN}/fake-stage.json`, { statusDir: `${RES}/status`, home: HOME, ...(GUIDE ? { mode: 'guide', root: STAGE.ROOT, guide: { theme: THEME, states: {} } } : {}) })
   log('fake claude/codex installed on PATH')
 }
 function uninstallFakeClis() {
@@ -204,6 +210,8 @@ function uninstallFakeClis() {
   }
   rmrf(`${NPM_BIN}/content.js`)
   rmrf(`${NPM_BIN}/fake-mode.js`)
+  rmrf(`${NPM_BIN}/fake-guide.js`)
+  rmrf(`${NPM_BIN}/fake-guide-codex.js`)
   rmrf(`${NPM_BIN}/fake-stage.json`)
   log('fake CLIs removed')
 }
@@ -267,7 +275,7 @@ function seedConfig() {
     agentHubExplainerDismissed: true, colourMigrationNoticeDismissed: true, colourMigrationNoticePending: false,
     configHydrationNoticeDismissed: true, localMachineName: 'workstation', updateChannelChosen: true, updateChannel: 'beta',
     statusLineEnabled: true, conductorToolsEnabled: true, codexEnabled: true, sentinelEnabled: false,
-    githubAiUsageEnabled: false, theme: 'dark', hooksEnabled: true,
+    githubAiUsageEnabled: false, theme: THEME, hooksEnabled: true,
     defaultModel: 'fable', configPanelPinned: true,
     // --dom-terminals: GPU rendering off. gpuDefaultOnMigrated keeps the app's
     // one-time default-on migration from turning it back on.

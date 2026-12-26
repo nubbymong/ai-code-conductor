@@ -1,0 +1,338 @@
+{
+  "name": "Transcripts",
+  "group": "look-back",
+  "line": "Read any past conversation again, or search them all.",
+  "button": {
+    "label": "Open Transcripts",
+    "opens": {
+      "page": "logs"
+    }
+  },
+  "words": "transcripts history conversations search resume logs past",
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "infra"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "infra",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      }
+    ]
+  },
+  "views": {
+    "nav": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+          "tour": "nav-logs"
+        }
+      ],
+      "max": 1
+    },
+    "page": {
+      "parts": [
+        {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "testid": "panel-tab-running"
+        },
+        {
+          "file": "src/renderer/components/logs/ConversationList.tsx",
+          "testid": "logs-list"
+        },
+        {
+          "file": "src/renderer/components/logs/OpenConversation.tsx",
+          "testid": "logs-conversation"
+        }
+      ],
+      "min": 0.65,
+      "pad": 3
+    },
+    "tl": {
+      "parts": [
+        {
+          "file": "src/renderer/components/logs/ConversationList.tsx",
+          "testid": "logs-list"
+        }
+      ],
+      "pad": 3
+    },
+    "tr": {
+      "parts": [
+        {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "testid": "panel-tab-running"
+        },
+        {
+          "file": "src/renderer/components/logs/OpenConversation.tsx",
+          "testid": "logs-conversation"
+        }
+      ],
+      "pad": 3
+    },
+    "launch": {
+      "parts": [
+        {
+          "file": "src/renderer/components/AccountLaunchGate.tsx",
+          "label": "Choose account for this session"
+        }
+      ],
+      "max": 1
+    }
+  },
+  "steps": [
+    {
+      "title": "Open Transcripts",
+      "says": "Transcripts keeps your sessions' conversations, to search, read and go back to.",
+      "words": "transcripts transcript history conversations conversation past old earlier logs",
+      "view": [
+        "nav"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+            "tour": "nav-logs"
+          },
+          "expect": {
+            "file": "src/renderer/components/logs/ConversationList.tsx",
+            "testid": "log-conversation"
+          },
+          "leave": true
+        }
+      ]
+    },
+    {
+      "title": "Your conversations",
+      "says": "They are listed in groups, newest first.",
+      "words": "list listed groups recent newest browse",
+      "view": [
+        "page",
+        "tl"
+      ],
+      "cut": true,
+      "shows": [
+        {
+          "file": "src/renderer/components/logs/ConversationList.tsx",
+          "testid": "logs-list"
+        }
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/logs/ConversationList.tsx",
+            "testid": "logs-list"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Search them",
+      "says": "Search looks through what was said, not only the titles.",
+      "words": "search find look said titles matches old past conversations",
+      "view": [
+        "page",
+        "tr"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/GlobalLogsView.tsx",
+          "label": "Search conversations"
+        },
+        {
+          "file": "src/renderer/components/logs/ConversationList.tsx",
+          "testid": "log-match-count",
+          "view": "tl"
+        }
+      ],
+      "acts": [
+        {
+          "do": "type",
+          "target": {
+            "file": "src/renderer/components/GlobalLogsView.tsx",
+            "label": "Search conversations"
+          },
+          "text": "refresh tokens",
+          "aim": "type",
+          "expect": {
+            "file": "src/renderer/components/logs/ConversationList.tsx",
+            "testid": "log-hit",
+            "nth": 0
+          }
+        }
+      ]
+    },
+    {
+      "title": "Open a match",
+      "says": "Pressing a match opens that conversation beside the list.",
+      "words": "match result hit beside",
+      "view": [
+        "page",
+        "tl"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/logs/ConversationList.tsx",
+            "testid": "log-hit",
+            "nth": 0
+          },
+          "expect": {
+            "file": "src/renderer/components/logs/ConversationButtons.tsx",
+            "testid": "logs-resume"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Read it",
+      "says": "At the top: where it ran and on what. Below: what was said.",
+      "words": "read reading messages ran",
+      "view": [
+        "page",
+        "tr"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/logs/OpenConversation.tsx",
+          "testid": "logs-conversation",
+          "with": [
+            {
+              "file": "src/renderer/components/logs/ConversationParts.tsx",
+              "testid": "logs-meta"
+            }
+          ]
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "Go back to it",
+      "says": "Resume opens the conversation again in a session.",
+      "words": "resume back again reopen return continue",
+      "view": [
+        "page",
+        "tr"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/logs/ConversationButtons.tsx",
+            "testid": "logs-resume"
+          },
+          "expect": [
+            {
+              "gone": {
+                "file": "src/renderer/components/logs/OpenConversation.tsx",
+                "testid": "logs-conversation"
+              }
+            },
+            {
+              "file": "src/renderer/components/AccountLaunchGate.tsx",
+              "testid": "account-launch-confirm"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Carry on",
+      "says": "Launch starts the session with what was said before, ready for your next message.",
+      "words": "carry launch before next message",
+      "view": [
+        "page",
+        "launch"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "terminal": "Rotate refresh tokens"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/AccountLaunchGate.tsx",
+            "testid": "account-launch-confirm"
+          },
+          "expect": [
+            {
+              "gone": {
+                "file": "src/renderer/components/AccountLaunchGate.tsx",
+                "testid": "account-launch-confirm"
+              }
+            },
+            {
+              "terminal": "Rotate refresh tokens"
+            },
+            {
+              "terminal": "accept edits on"
+            }
+          ]
+        }
+      ]
+    }
+  ]
+}

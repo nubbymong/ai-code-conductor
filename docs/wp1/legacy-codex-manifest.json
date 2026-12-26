@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T23:02:05.439Z",
-  "head": "0ce2450312ee39e73be294b3a4d99b5eec5189cd",
-  "tree": "df8359f27045d608816b574923015b3393e91e6b",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-26T02:46:24.197Z",
+  "head": "91f095c40a7aced63eba348d9447fe35c7a77c18",
+  "tree": "10cf18b14d8539c358f788f66aa764bc765e0458",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6666,
-  "excludedFileCount": 1231,
-  "scannedFileCount": 5435,
+  "trackedFileCount": 6764,
+  "excludedFileCount": 1237,
+  "scannedFileCount": 5527,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1479,
-  "pathDigest": "b2cf2938413a3dc214d767c13b357fd9ed6daa9c73dad1b35baf9bac376061c6",
+  "matchedPathCount": 1492,
+  "pathDigest": "df40702b5dad509c8c1b41dcb42b0fe3118da39d846b6cf9f0d3518e78177b97",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1427,6 +1427,28 @@
       "lineCount": 41
     },
     {
+      "path": "scripts/guide-walks/stand-in/review-turn.cjs",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 9
+    },
+    {
+      "path": "scripts/guide-walks/states/assistants.cjs",
+      "predicates": [
+        "P05",
+        "P14"
+      ],
+      "lineCount": 6
+    },
+    {
+      "path": "scripts/guide-walks/states/code-review.cjs",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "scripts/lib/codex-resume-picker-lib.js",
       "predicates": [
         "P01",
@@ -1465,7 +1487,17 @@
         "P04",
         "P14"
       ],
-      "lineCount": 17
+      "lineCount": 20
+    },
+    {
+      "path": "scripts/readme-shots/stage/fake-guide-codex.js",
+      "predicates": [
+        "P01",
+        "P04",
+        "P10",
+        "P14"
+      ],
+      "lineCount": 28
     },
     {
       "path": "scripts/readme-shots/stage/launch.js",
@@ -1483,7 +1515,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 70
+      "lineCount": 72
     },
     {
       "path": "scripts/readme-shots/stage/stage-root.js",
@@ -4297,6 +4329,41 @@
         "P14"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "src/shared/guide/walks/assistants.json",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 22
+    },
+    {
+      "path": "src/shared/guide/walks/code-review.json",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 20
+    },
+    {
+      "path": "src/shared/guide/walks/first-config.json",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 4
+    },
+    {
+      "path": "src/shared/guide/walks/status-line.json",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 4
+    },
+    {
+      "path": "src/shared/guide/walks/tokenomics.json",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 2
     },
     {
       "path": "src/shared/host-accounts.ts",
@@ -7973,7 +8040,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 2
+      "lineCount": 3
     },
     {
       "path": "tests/unit/meta/mcp-test-ports.test.ts",
@@ -11270,6 +11337,29 @@
       "lineCount": 41
     },
     {
+      "path": "tests/unit/scripts/fake-guide-codex.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "lineCount": 36
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-at-work.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 3
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-review-turn.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 11
+    },
+    {
       "path": "tests/unit/scripts/helper-probe-p3-p6.test.ts",
       "predicates": [
         "P13"
@@ -11383,6 +11473,13 @@
         "P13"
       ],
       "lineCount": 176
+    },
+    {
+      "path": "tests/unit/scripts/walk-files.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/unit/scripts/whole-json-lines.test.ts",

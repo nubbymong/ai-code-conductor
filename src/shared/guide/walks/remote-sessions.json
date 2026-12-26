@@ -1,0 +1,12 @@
+{
+  "name": "Sessions on another machine",
+  "group": "set-up",
+  "line": "Run a session on a machine you have added.",
+  "button": {
+    "label": "Open Machines",
+    "opens": {
+      "page": "machines"
+    }
+  },
+  "steps": []
+}

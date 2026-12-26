@@ -1,0 +1,413 @@
+{
+  "name": "GitHub panel",
+  "group": "work",
+  "line": "Your branch's pull request, checks and reviews, beside the session.",
+  "button": {
+    "label": "Show GitHub",
+    "opens": {
+      "session": {
+        "file": "src/renderer/components/SessionHeader.tsx",
+        "testid": "session-group-github"
+      }
+    }
+  },
+  "steps": [
+    {
+      "title": "Press GitHub",
+      "says": "On a session's header line, press GitHub to connect the session to its repository.",
+      "words": "github button header connect repository configure",
+      "view": [
+        "head"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/SessionHeader.tsx",
+          "testid": "session-pill-github"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/SessionHeader.tsx",
+            "testid": "session-pill-github"
+          },
+          "expect": {
+            "file": "src/renderer/components/session/SessionGitHubConfig.tsx",
+            "button": "Use this"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Connect the repository",
+      "says": "Tick Enable GitHub integration, press Use this for the repository it found, then Save.",
+      "words": "enable integration detected repository url auth profile save",
+      "view": [
+        "dialog"
+      ],
+      "acts": [
+        {
+          "do": "key",
+          "key": "Space"
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/session/SessionGitHubConfig.tsx",
+            "button": "Use this"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/session/SessionGitHubConfig.tsx",
+            "button": "Save"
+          },
+          "expect": [
+            {
+              "file": "src/renderer/components/github/GitHubPanel.tsx",
+              "label": "GitHub panel"
+            },
+            {
+              "file": "src/renderer/components/github/sections/ActivePRSection.tsx",
+              "button": "Open in GitHub",
+              "within": "[data-section-id=\"activePR\"]"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Your branch and its changes",
+      "says": "The panel opens beside the session. Local Git has the branch, what changed here and the last commits.",
+      "words": "branch local git changes staged unstaged untracked commits",
+      "view": [
+        "panel"
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/github/sections/LocalGitSection.tsx",
+            "button": "Local Git 3 changes",
+            "within": "[data-section-id=\"localGit\"]"
+          }
+        }
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/github/sections/LocalGitSection.tsx",
+          "section": "localGit"
+        }
+      ]
+    },
+    {
+      "title": "The pull request",
+      "says": "Active PR shows the pull request for your branch. Open in GitHub opens it there.",
+      "words": "pull request pr title author open in github mergeable",
+      "view": [
+        "panel"
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/github/sections/ActivePRSection.tsx",
+            "button": "Open in GitHub",
+            "within": "[data-section-id=\"activePR\"]"
+          }
+        }
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/github/sections/ActivePRSection.tsx",
+          "section": "activePR"
+        }
+      ]
+    },
+    {
+      "title": "Its checks",
+      "says": "CI / Actions lists each workflow once, with its latest result. Re-run runs a failed one again.",
+      "words": "checks ci actions workflow failed passing rerun",
+      "view": [
+        "panel"
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/github/sections/CISection.tsx",
+            "button": "CI / Actions 1 failed",
+            "within": "[data-section-id=\"ci\"]"
+          }
+        }
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/github/sections/CISection.tsx",
+          "section": "ci"
+        }
+      ]
+    },
+    {
+      "title": "Its reviews",
+      "says": "Reviews & Comments shows who reviewed it and what each one decided.",
+      "words": "reviews reviewers approved changes requested comments",
+      "view": [
+        "panel"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/github/sections/ReviewsSection.tsx",
+          "section": "reviews"
+        }
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/github/sections/ReviewsSection.tsx",
+            "button": "Reviews & Comments 0 open",
+            "within": "[data-section-id=\"reviews\"]"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Hide the panel",
+      "says": "The double arrow at the top of the panel hides it. Press GitHub on the header line to bring it back.",
+      "words": "hide close panel bring back toggle",
+      "view": [
+        "panel"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/github/PanelHeader.tsx",
+            "label": "Hide GitHub panel"
+          },
+          "expect": {
+            "gone": {
+              "file": "src/renderer/components/github/GitHubPanel.tsx",
+              "label": "GitHub panel"
+            }
+          }
+        }
+      ]
+    }
+  ],
+  "words": "github pull request pr checks ci reviews branch changes commits panel repository connect",
+  "sample": {
+    "states": {
+      "storefront": "idle"
+    },
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+          "label": "Settings"
+        },
+        "expect": {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "button": "GitHub"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "button": "GitHub"
+        },
+        "expect": {
+          "file": "src/renderer/components/github/config/AccountsSection.tsx",
+          "button": "Sign in with GitHub / Add account"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/github/config/AccountsSection.tsx",
+          "button": "Sign in with GitHub / Add account"
+        },
+        "expect": {
+          "file": "src/renderer/components/github/config/AddProfileModal.tsx",
+          "button": "Sign in with GitHub"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Shift+Tab"
+      },
+      {
+        "do": "key",
+        "key": "Shift+Tab"
+      },
+      {
+        "do": "key",
+        "key": "Enter",
+        "expect": {
+          "file": "src/renderer/components/github/config/AddProfileModal.tsx",
+          "button": "Save PAT"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Shift+Tab"
+      },
+      {
+        "do": "key",
+        "key": "Shift+Tab"
+      },
+      {
+        "do": "key",
+        "key": "d"
+      },
+      {
+        "do": "key",
+        "key": "e"
+      },
+      {
+        "do": "key",
+        "key": "m"
+      },
+      {
+        "do": "key",
+        "key": "o"
+      },
+      {
+        "do": "key",
+        "key": "Shift+Tab"
+      },
+      {
+        "do": "key",
+        "key": "w"
+      },
+      {
+        "do": "key",
+        "key": "o"
+      },
+      {
+        "do": "key",
+        "key": "r"
+      },
+      {
+        "do": "key",
+        "key": "k"
+      },
+      {
+        "do": "key",
+        "key": "Shift+Tab"
+      },
+      {
+        "do": "key",
+        "key": "ArrowDown"
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/github/config/AddProfileModal.tsx",
+          "button": "Save PAT"
+        },
+        "expect": {
+          "file": "src/renderer/components/github/config/AccountPanel.tsx",
+          "label": "alex-larkspur avatar"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      }
+    ]
+  },
+  "views": {
+    "head": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SessionHeader.tsx",
+          "testid": "session-group-github"
+        },
+        {
+          "file": "src/renderer/components/SessionHeader.tsx",
+          "testid": "session-header"
+        }
+      ],
+      "min": 0.6
+    },
+    "dialog": {
+      "parts": [
+        {
+          "file": "src/renderer/components/session/SessionGitHubConfig.tsx",
+          "button": "Save"
+        },
+        {
+          "file": "src/renderer/components/github/GitHubSetupDialog.tsx",
+          "label": "Close GitHub configuration"
+        },
+        {
+          "file": "src/renderer/components/SessionHeader.tsx",
+          "testid": "session-pill-github"
+        }
+      ],
+      "min": 0.6,
+      "pad": 24
+    },
+    "panel": {
+      "parts": [
+        {
+          "file": "src/renderer/components/github/GitHubPanel.tsx",
+          "label": "GitHub panel"
+        },
+        {
+          "file": "src/renderer/components/SessionHeader.tsx",
+          "testid": "session-pill-github"
+        }
+      ],
+      "min": 0.6,
+      "pad": 6
+    }
+  }
+}

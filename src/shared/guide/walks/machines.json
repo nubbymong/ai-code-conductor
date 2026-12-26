@@ -1,0 +1,14 @@
+{
+  "name": "Your other computers",
+  "group": "set-up",
+  "line": "Add another computer and run sessions there.",
+  "button": {
+    "label": "Open Machines",
+    "opens": {
+      "page": "machines"
+    }
+  },
+  "since": "2.1",
+  "small": "Every machine as a card.",
+  "steps": []
+}

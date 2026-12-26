@@ -1,0 +1,272 @@
+/**
+ * [host] What the recorder keeps of one walk (scripts/guide-walks/record.cjs,
+ * recordWalk), run with a stand-in page and camera: the lists that are open in
+ * each step's picture at rest are written with the step, and one that the
+ * picture cuts fails the step.
+ *
+ * No browser and no app: the page is a few functions that answer as told. The
+ * run's folders are made in a folder of this test's own.
+ */
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
+import { isAbsolute, join, relative, resolve } from 'path'
+import { createRequire } from 'module'
+
+const WALKS = resolve(__dirname, '..', '..', '..', 'scripts', 'guide-walks')
+const req = createRequire(join(WALKS, 'record.cjs'))
+type Box = [number, number, number, number]
+type List = { name: string; box: { x: number; y: number; width: number; height: number } }
+type Recorded = { steps: { n: number; after: string; lists?: { name: string; box: Box }[] }[]; wrong: string[] }
+const { recordWalk, heldDirOf } = req('./record.cjs') as {
+  recordWalk: (ctx: unknown, walk: unknown, dir: string) => Promise<Recorded>
+  heldDirOf: (out: string, id: string, theme: string) => string
+}
+
+const made: string[] = []
+afterEach(() => { for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true }) })
+
+/** A picture whose pixels are of many colours, so no view of it is one colour. */
+const manyColours = () => {
+  const out = Buffer.alloc(237 * 155 * 4)
+  for (let i = 0; i < out.length; i++) out[i] = (i * 7 + (i >> 9)) % 256
+  return out.toString('base64')
+}
+
+/** A window that stands still, with `lists` open and `text` on it. */
+function window_({ lists = [] as List[], text = () => 'Sessions', joined = () => [] as string[] } = {}) {
+  const page = {
+    locator: (css: string) => ({
+      filter: () => ({
+        all: async () => (css.includes('[role="menu"]') ? lists.map((l) => ({ boundingBox: async () => l.box, getAttribute: async () => l.name })) : []),
+        count: async () => 0,
+      }),
+    }),
+    // The recorder asks the page for two things on a walk like this: a frame's
+    // parts (two pictures) and a picture's colours (a picture, a box, a scale).
+    evaluate: async (_fn: unknown, args: unknown[]) => (args.length === 3 ? manyColours() : { full: '', part: null }),
+  }
+  const picture = Buffer.from('a picture of the window')
+  const screen = { reset: () => {}, read: async () => {}, text, joined, unread: () => [] as string[] }
+  return { page, cam: { still: async () => picture, quick: async () => picture }, screen, read: screen.read, terms: [] as string[] }
+}
+
+const WALK = {
+  name: 'Made up',
+  views: { all: { parts: ['window'] } },
+  steps: [{ title: 'One', says: 'It is there.', view: ['all'], acts: [{ do: 'wait' }] }],
+}
+
+/** The folders of one run, in a folder of this test's own. */
+function setUp() {
+  const root = mkdtempSync(join(tmpdir(), 'guide-recorder-'))
+  made.push(root)
+  const dir = join(root, 'rec', 'made-up', 'dark')
+  mkdirSync(dir, { recursive: true })
+  return { root, dir, aside: join(root, 'aside') }
+}
+
+async function record(ctx: ReturnType<typeof window_>) {
+  const run = setUp()
+  return recordWalk({ ...ctx, aside: run.aside }, WALK, run.dir)
+}
+
+describe('a step’s pictures', () => {
+  const pictures = (folder: string) => (existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.webp')) : [])
+
+  it('wait outside the run’s folder, which is what is uploaded', () => {
+    const out = join(setUp().root, 'rec')
+    const way = relative(out, heldDirOf(out, 'made-up', 'dark'))
+    expect(way.startsWith('..') || isAbsolute(way), way).toBe(true)
+  })
+
+  it('stand where no upload takes them until the step’s text has passed', async () => {
+    const run = setUp()
+    const whenJudged: string[][] = []
+    const ctx = window_({ text: () => { whenJudged.push(pictures(run.dir)); return 'Sessions' } })
+    await recordWalk({ ...ctx, aside: run.aside }, WALK, run.dir)
+    expect(whenJudged).toEqual([[]])
+    expect(pictures(run.dir)).toEqual(['01-1-before.webp'])
+    expect(pictures(run.aside)).toEqual([])
+  }, 20000)
+
+  it('are never put into the run’s folder where the text is private', async () => {
+    const run = setUp()
+    const ctx = window_({ text: () => 'ssh 10.9.8.7' })
+    await expect(recordWalk({ ...ctx, aside: run.aside }, WALK, run.dir)).rejects.toThrow(/private text/)
+    expect(pictures(run.dir)).toEqual([])
+    expect(pictures(run.aside)).toEqual([])
+  }, 20000)
+})
+
+// What the camera says of a page beside the window that gives no picture, and
+// what the recording then does (the camera's own rule is in
+// guide-walks-surfaces.test.ts).
+describe('a page beside the window that gives no picture', () => {
+  it('leaves out the frames of a move, and the log counts them', async () => {
+    const said: string[] = []
+    const log = vi.spyOn(console, 'log').mockImplementation((line: unknown) => { said.push(String(line)) })
+    try {
+      const ctx = window_()
+      const picture = await ctx.cam.quick()
+      ctx.cam.quick = (async (how?: { frame?: boolean }) => (how?.frame ? null : picture)) as typeof ctx.cam.quick
+      const recorded = await record(ctx) as unknown as { steps: { acts: { frames: unknown[] }[] }[] }
+      expect(recorded.steps[0].acts[0].frames).toEqual([])
+      expect(said.join('\n')).toMatch(/note: [1-9]\d* frame\(s\) left out: the page beside the window gave no picture/)
+    } finally {
+      log.mockRestore()
+    }
+  }, 20000)
+
+  it('fails a step by its name where a still picture cannot be taken', async () => {
+    const ctx = window_()
+    ctx.cam.still = async () => { throw new Error('the page beside the window gave no picture') }
+    await expect(record(ctx)).rejects.toThrow('WALK FAILED Made up: step 1 "One": the page beside the window gave no picture')
+  }, 20000)
+})
+
+describe('a step’s text', () => {
+  it('a private thing that only a terminal’s joined rows show fails the step, and the run keeps nothing of it', async () => {
+    const ctx = window_({ text: () => '$ cd C:\\Use\nrs\\qrobertson', joined: () => ['$ cd C:\\Users\\qrobertson'] })
+    const run = setUp()
+    await expect(recordWalk({ ...ctx, aside: run.aside }, WALK, run.dir)).rejects.toThrow(/private text/)
+    expect(readFileSync(join(run.dir, '01-text.txt'), 'utf8')).not.toMatch(/robertson/)
+  }, 20000)
+
+  it('a clean step keeps a terminal’s joined rows too, for the later check against the list of names', async () => {
+    const out = setUp()
+    await recordWalk({ ...window_({ joined: () => ['one long line of a terminal'] }), aside: out.aside }, WALK, out.dir)
+    expect(readFileSync(join(out.dir, '01-text.txt'), 'utf8')).toContain('one long line of a terminal')
+  }, 20000)
+})
+
+describe('a block of a terminal', () => {
+  const ROWS = ['> /model sonnet', '  Set model to Sonnet', '', '> /effort high', '  Set effort level to high', 'later words']
+  const rowBox = (i: number) => ({ x: 100, y: 200 + 20 * i, width: 10 * ROWS[i].trim().length, height: 20 })
+  /** One row of the stand-in terminal, answering what the recorder asks a row. */
+  const row = (i: number): Record<string, unknown> => ({
+    waitFor: async () => {},
+    evaluate: async (fn: { name: string }) => (fn.name === 'wordsOfRow' ? (ROWS[i].trim() ? rowBox(i) : null) : fn.name === 'rowIndex' ? i : { name: ROWS[i], title: '' }),
+    boundingBox: async () => rowBox(i),
+    locator: (step: string) => row(Number(/\[(\d+)\]/.exec(step)![1]) - 1),
+  })
+  const holding = (text: string) => {
+    const found = ROWS.flatMap((r, i) => (r.includes(text) ? [i] : []))
+    const none = { waitFor: async () => { throw new Error('nothing to wait for') } }
+    const rows = { count: async () => found.length, all: async () => found.map(row), first: () => (found.length ? row(found[0]) : none), last: () => row(found[found.length - 1]), filter: () => rows }
+    return rows
+  }
+  const shown = async (part: Record<string, unknown>) => {
+    const ctx = window_()
+    const locator = ctx.page.locator
+    ctx.page.locator = ((css: string) => (css === '.xterm-rows > div' ? { filter: (o: { hasText: string }) => holding(o.hasText) } : locator(css))) as typeof locator
+    const run = setUp()
+    const walk = { ...WALK, steps: [{ ...WALK.steps[0], shows: [part] }] }
+    return recordWalk({ ...ctx, aside: run.aside }, walk, run.dir)
+  }
+
+  it('is one box round the words of its rows, from the first row through the last', async () => {
+    const out = await shown({ terminal: '/model sonnet', through: 'Set effort level to high' })
+    expect((out.steps[0] as unknown as { shows: { box: Box }[] }).shows[0].box).toEqual([100, 200, 240, 100])
+  }, 20000)
+
+  it('whose last row stands above its first fails the walk', async () => {
+    await expect(shown({ terminal: 'Set effort level to high', through: '/model sonnet' })).rejects.toThrow(/stands above/)
+  }, 20000)
+
+  type Ringed = { steps: { shows: { box: Box; parts: { name: string; box: Box }[] }[]; atRest: { rings: Box[] } }[]; wrong: string[] }
+
+  it('ringed with another part is one show and one ring, the common frame of the two', async () => {
+    const out = (await shown({ terminal: '/model sonnet', with: [{ terminal: 'Set effort level to high' }] })) as unknown as Ringed
+    expect(out.wrong).toEqual([])
+    expect(out.steps[0].shows).toHaveLength(1)
+    expect(out.steps[0].shows[0].box).toEqual([100, 200, 240, 100])
+    expect(out.steps[0].shows[0].parts.map((p) => p.box)).toEqual([[100, 200, 150, 20], [100, 280, 240, 20]])
+    expect(out.steps[0].atRest.rings).toEqual([[100, 200, 240, 100]])
+  }, 20000)
+
+  it('a part of a ring that is not on the screen fails the walk, and one far off fails the step', async () => {
+    await expect(shown({ terminal: '/model sonnet', with: [{ terminal: 'no such words' }] })).rejects.toThrow(/terminal text "no such words" is not there/)
+    const far = await shown({ terminal: '/model sonnet', with: [{ terminal: 'later words' }] })
+    expect(far.wrong.join('; ')).toMatch(/"later words" is more than 64 px from the rest of its ring/)
+  }, 20000)
+})
+
+describe('the lists open in a step’s picture at rest', () => {
+  it('are written with the step, by their names and boxes', async () => {
+    const out = await record(window_({ lists: [{ name: 'Model', box: { x: 400, y: 300, width: 150, height: 180 } }] }))
+    expect(out.steps[0].lists).toEqual([{ name: 'Model', box: [400, 300, 150, 180] }])
+    expect(out.wrong).toEqual([])
+  }, 20000)
+
+  it('one the picture cuts fails the step by its name', async () => {
+    const out = await record(window_({ lists: [{ name: 'Effort', box: { x: 1400, y: 800, width: 200, height: 200 } }] }))
+    expect(out.wrong.join('; ')).toMatch(/step 1 "One": the open list "Effort" is not wholly inside the picture/)
+  }, 20000)
+
+  it('are those of the picture the step rests on: a list a press closes is that of the press', async () => {
+    const list: List = { name: 'Model', box: { x: 400, y: 300, width: 150, height: 180 } }
+    // One row of the list, pressed: the list is open until the button is let go of.
+    let open = true
+    let on = false
+    const row = {
+      waitFor: async () => {},
+      evaluate: async (fn: { name: string }) => (fn.name === 'wordsOfRow' ? null : /disabled/.test(String(fn)) ? '' : { name: 'Sonnet', title: '' }),
+      boundingBox: async () => ({ x: 410, y: 330, width: 130, height: 30 }),
+    }
+    const rows = { count: async () => 1, first: () => row, nth: () => row, filter: () => rows }
+    const ctx = window_()
+    const lists = ctx.page.locator
+    ctx.page.locator = ((css: string) => (css.startsWith('[data-testid=') ? rows : css.includes('[role="menu"]') ? { filter: () => ({ all: async () => (open ? [{ boundingBox: async () => list.box, getAttribute: async () => list.name }] : []) }) } : lists(css))) as typeof lists
+    Object.assign(ctx.page, { mouse: { move: async () => { on = true }, down: async () => {}, up: async () => { open = false } } })
+    const picture = async () => Buffer.from(`the window: ${open ? 'the list open' : 'the list gone'}, ${on ? 'the pointer on the row' : 'no pointer'}`)
+    const run = setUp()
+    const walk = { ...WALK, steps: [{ ...WALK.steps[0], acts: [{ do: 'press', target: { testid: 'model-menu-item' } }] }] }
+    const out = await recordWalk({ ...ctx, cam: { still: picture, quick: picture }, aside: run.aside }, walk, run.dir)
+    expect(out.steps[0].after).toBe('01-1-after.webp')
+    expect(out.steps[0].lists).toEqual([{ name: 'Model', box: [400, 300, 150, 180] }])
+    expect(out.wrong).toEqual([])
+  }, 20000)
+})
+
+// A panel's section has no test id: a walk rings the whole of one by the id the
+// section carries (data-section-id).
+describe('a part that is a section of a panel', () => {
+  const { locate, nameOfRef } = req('./record.cjs') as {
+    locate: (page: unknown, ref: object) => unknown
+    nameOfRef: (ref: object) => string
+  }
+  const ref = { file: 'src/renderer/components/github/sections/CISection.tsx', section: 'ci' }
+
+  it('is found by its id, inside what the walk says', () => {
+    const asked: string[] = []
+    const page = { locator: (css: string) => { asked.push(css); return { locator: (inner: string) => { asked.push(inner); return {} } } } }
+    locate(page, ref)
+    locate(page, { ...ref, within: '[aria-label="GitHub panel"]' })
+    expect(asked).toEqual(['[data-section-id="ci"]', '[aria-label="GitHub panel"]', '[data-section-id="ci"]'])
+  })
+
+  it('is called by it in a failure line', () => {
+    expect(nameOfRef(ref)).toBe('src/renderer/components/github/sections/CISection.tsx: section ci')
+  })
+})
+
+// The drawing tool is a library's: its parts carry no test id of ours.
+describe('a part of the drawing tool', () => {
+  const { locate, nameOfRef } = req('./record.cjs') as {
+    locate: (page: unknown, ref: object) => unknown
+    nameOfRef: (ref: object) => string
+  }
+  const file = 'src/renderer/components/ExcalidrawModal.tsx'
+
+  it.each([
+    ['canvas', '.excalidraw canvas.interactive'],
+    ['rectangle', '.excalidraw label:has(> [data-testid="toolbar-rectangle"])'],
+    ['red', '.excalidraw [data-testid="color-top-pick-#e03131"]'],
+  ])('is its %s', (sketch, css) => {
+    const asked: string[] = []
+    locate({ locator: (c: string) => { asked.push(c); return {} } }, { file, sketch })
+    expect(asked).toEqual([css])
+    expect(nameOfRef({ file, sketch })).toBe(`${file}: sketch ${sketch}`)
+  })
+})

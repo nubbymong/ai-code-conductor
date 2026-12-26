@@ -1,0 +1,15 @@
+{
+  "name": "Switch account from one list",
+  "group": "work",
+  "line": "Move a session to another of your accounts.",
+  "button": {
+    "label": "Show the account",
+    "opens": {
+      "session": {
+        "file": "src/renderer/components/SessionStatusStrip.tsx",
+        "testid": "strip-account-pill"
+      }
+    }
+  },
+  "steps": []
+}

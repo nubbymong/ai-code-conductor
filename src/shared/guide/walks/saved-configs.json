@@ -1,0 +1,15 @@
+{
+  "name": "Saved configs and sessions",
+  "group": "start",
+  "line": "A saved config starts a session with one press.",
+  "button": {
+    "label": "Show Saved",
+    "opens": {
+      "sidebar": {
+        "file": "src/renderer/components/Sidebar.tsx",
+        "testid": "panel-tab-saved"
+      }
+    }
+  },
+  "steps": []
+}

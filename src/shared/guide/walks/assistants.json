@@ -1,0 +1,477 @@
+{
+  "name": "Claude Code and Codex",
+  "group": "start",
+  "line": "Run either assistant, or both at once.",
+  "button": {
+    "label": "Open Settings, Accounts",
+    "opens": {
+      "settings": "accounts"
+    }
+  },
+  "steps": [
+    {
+      "title": "Switch Codex on",
+      "says": "In Settings, Accounts, turn Codex on with its switch. Claude Code stays on beside it.",
+      "words": "settings accounts providers turn on enable codex switch",
+      "view": [
+        "card"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/settings/accounts/ProvidersCard.tsx",
+            "label": "Turn Codex on"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Its accounts are signed in",
+      "says": "On the Accounts page your Codex accounts are listed with the Claude ones, each with its sign-in.",
+      "words": "accounts page signed in codex account list",
+      "view": [
+        "lines"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-row",
+          "text": "website",
+          "with": [
+            {
+              "file": "src/renderer/components/accounts/AccountCard.tsx",
+              "testid": "accounts-row",
+              "text": "reviews"
+            }
+          ]
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+            "label": "Accounts"
+          },
+          "expect": [
+            {
+              "file": "src/renderer/components/accounts/AccountCard.tsx",
+              "testid": "accounts-row",
+              "text": "website"
+            },
+            {
+              "file": "src/renderer/components/accounts/AccountCard.tsx",
+              "testid": "accounts-row",
+              "text": "reviews"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A config for Codex",
+      "says": "In a new config choose Codex, then give the config a name and a folder.",
+      "words": "new config codex harness name folder",
+      "view": [
+        "dlg"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/ConfigEditor.tsx",
+          "testid": "config-editor-tab-codex"
+        },
+        {
+          "file": "src/renderer/components/ConfigEditor.tsx",
+          "testid": "config-editor-name"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/Sidebar.tsx",
+            "testid": "new-button"
+          },
+          "expect": {
+            "file": "src/renderer/components/sidebar/sidebarMenus.tsx",
+            "testid": "new-menu-config"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/sidebarMenus.tsx",
+            "testid": "new-menu-config"
+          },
+          "expect": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-name"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-tab-codex"
+          },
+          "expect": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-tab-codex",
+            "attr": [
+              "aria-checked",
+              "true"
+            ]
+          }
+        },
+        {
+          "do": "type",
+          "target": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-name"
+          },
+          "text": "gateway-docs",
+          "aim": "type"
+        },
+        {
+          "do": "type",
+          "target": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-folder"
+          },
+          "text": "C:\\dev\\platform\\api-gateway",
+          "aim": "type"
+        }
+      ]
+    },
+    {
+      "title": "Both run side by side",
+      "says": "Create starts the Codex session. Claude Code and Codex sessions sit in one list.",
+      "words": "create start running list side by side both",
+      "view": [
+        "side"
+      ],
+      "rest": "after",
+      "cut": true,
+      "shows": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "gateway-docs"
+        },
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "storefront"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-submit"
+          },
+          "expect": {
+            "gone": {
+              "file": "src/renderer/components/ConfigEditor.tsx",
+              "testid": "config-editor"
+            }
+          }
+        },
+        {
+          "do": "wait",
+          "expect": {
+            "terminal": "Ask Codex to do anything"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Under a Codex session",
+      "says": "The status line under a Codex session: its account, how full its context is, its model and effort.",
+      "words": "codex status line account context model effort",
+      "view": [
+        "codexStrip"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        },
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-context-figure",
+          "with": [
+            {
+              "file": "src/renderer/components/SessionStatusStrip.tsx",
+              "testid": "strip-context"
+            }
+          ]
+        }
+      ],
+      "acts": [
+        {
+          "do": "type",
+          "target": {
+            "terminal": "Ask Codex to do anything"
+          },
+          "text": "Where do the gateway docs describe promo codes?",
+          "aim": "type",
+          "expect": {
+            "terminal": "gateway docs describe"
+          }
+        },
+        {
+          "do": "key",
+          "key": "Enter",
+          "expect": {
+            "file": "src/renderer/components/SessionStatusStrip.tsx",
+            "testid": "strip-context"
+          }
+        },
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/SessionStatusStrip.tsx",
+            "testid": "strip-context"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Under a Claude Code session",
+      "says": "The same line under a Claude Code session: its own account, context, model and effort.",
+      "words": "claude code status line account context model effort",
+      "view": [
+        "claudeStrip"
+      ],
+      "rest": "after",
+      "cut": true,
+      "shows": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        },
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-context-figure",
+          "with": [
+            {
+              "file": "src/renderer/components/SessionStatusStrip.tsx",
+              "testid": "strip-context"
+            }
+          ]
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "map": "tab-strip.session-tab.tab",
+            "text": "promo codes"
+          },
+          "expect": {
+            "map": "tab-strip.session-tab.tab",
+            "text": "promo codes",
+            "attr": [
+              "aria-current",
+              "true"
+            ]
+          }
+        },
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/SessionStatusStrip.tsx",
+            "testid": "strip-context"
+          }
+        }
+      ]
+    }
+  ],
+  "words": "claude code codex assistants providers switch on accounts config both side by side",
+  "sample": {
+    "states": {
+      "storefront": "idle"
+    },
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+          "label": "Settings"
+        },
+        "expect": {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "button": "Accounts",
+          "nth": 1
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "button": "Accounts",
+          "nth": 1
+        },
+        "expect": {
+          "file": "src/renderer/components/settings/accounts/ProvidersCard.tsx",
+          "testid": "providers-card"
+        }
+      }
+    ]
+  },
+  "views": {
+    "card": {
+      "parts": [
+        {
+          "file": "src/renderer/components/settings/accounts/ProvidersCard.tsx",
+          "testid": "providers-card"
+        }
+      ],
+      "min": 0.6
+    },
+    "lines": {
+      "parts": [
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-row",
+          "text": "sam.rivera"
+        },
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-row",
+          "text": "jordan"
+        },
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-row",
+          "text": "alex@"
+        },
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-row",
+          "text": "website"
+        },
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-row",
+          "text": "reviews"
+        },
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "api-gateway"
+        }
+      ],
+      "min": 0.6,
+      "max": 1,
+      "pad": 16
+    },
+    "dlg": {
+      "parts": [
+        {
+          "file": "src/renderer/components/ConfigEditor.tsx",
+          "uxid": "dialog"
+        }
+      ],
+      "max": 1,
+      "min": 0.75
+    },
+    "side": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "storefront"
+        },
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "gateway-docs"
+        }
+      ],
+      "min": 0.6,
+      "pad": 24
+    },
+    "codexStrip": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        },
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-context-figure"
+        },
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-context"
+        },
+        {
+          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+          "testid": "strip-model"
+        },
+        {
+          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+          "testid": "strip-effort"
+        }
+      ],
+      "min": 0.6
+    },
+    "claudeStrip": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        },
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-context-figure"
+        },
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-context"
+        },
+        {
+          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+          "testid": "strip-model"
+        },
+        {
+          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+          "testid": "strip-effort"
+        }
+      ],
+      "min": 0.6
+    }
+  }
+}

@@ -1,0 +1,363 @@
+name: Guide walks
+
+# Records the Feature Guide's walks (src/shared/guide/walks) against the app of
+# the pushed commit, on sample data (scripts/guide-walks). A walk whose element
+# is not there, is hidden or cannot be pressed fails the run. It reads the
+# repository, publishes nothing and holds no secret.
+#
+# Started by a branch name, guide-walks/all or guide-walks/<walk>, pushed to the
+# commit to record and taken away after (or by hand, once this file is on the
+# default branch, from such a branch).
+
+on:
+  push:
+    branches: ['guide-walks/**']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guide-walks-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  THEMES: 'dark,light'
+
+jobs:
+  pick:
+    name: Pick the walks
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    outputs:
+      matrix: ${{ steps.pick.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+
+      # The branch's name picks from the walk files there are (lib/pick.cjs);
+      # the text of the name reaches no command.
+      - name: Pick the walks
+        id: pick
+        run: node scripts/guide-walks/lib/pick.cjs "$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
+
+  # The app of the pushed commit, built once: unpacked and unsigned, with its
+  # session helper as CI's test installer carries it (the x64 helper, the
+  # console files beside its host row) and the static Linux helper a machine's
+  # walk sends there. Kept under a key over everything the app and the
+  # recording are made of but the walk files (lib/made-of.cjs).
+  build:
+    name: Build the app
+    needs: pick
+    runs-on: windows-2025
+    timeout-minutes: 45
+    outputs:
+      key: ${{ steps.made.outputs.key }}
+      version: ${{ steps.made.outputs.version }}
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Key the app
+        id: made
+        shell: bash
+        run: node scripts/guide-walks/lib/made-of.cjs key >> "$GITHUB_OUTPUT"
+
+      - name: Look for the app already built
+        id: kept
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: guide-app
+          key: ${{ steps.made.outputs.key }}
+
+      - name: Install dependencies
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: npm ci --ignore-scripts
+
+      - name: Install the Electron binary
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: node node_modules/electron/install.js
+
+      - name: Build
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: npm run build
+
+      - name: Build the session helper
+        if: steps.kept.outputs.cache-hit != 'true'
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --release --locked
+
+      # It carries its own C runtime, as every build of the shipped helper is checked to.
+      - name: Check the session helper carries its own C runtime
+        if: steps.kept.outputs.cache-hit != 'true'
+        run: node scripts/check-pe-imports.mjs helper/target/release/aicc-helper.exe
+
+      # The static Linux helper, built on Windows as the job remote_helper_wsl
+      # of ci.yml builds it: musl, linked by the toolchain's own rust-lld.
+      - name: Build the static Linux helper
+        if: steps.kept.outputs.cache-hit != 'true'
+        shell: bash
+        working-directory: helper
+        env:
+          CARGO_TARGET_X86_64_UNKNOWN_LINUX_MUSL_LINKER: rust-lld
+        run: |
+          set -euo pipefail
+          rustup target add x86_64-unknown-linux-musl
+          cargo build --locked --release --target x86_64-unknown-linux-musl --bin aicc-helper
+          mkdir -p target/helper-linux-musl
+          cp target/x86_64-unknown-linux-musl/release/aicc-helper target/helper-linux-musl/
+
+      # Laid out as ci.yml's Windows test installer lays them out, for the x64
+      # rows alone; the manifest lists what is there.
+      - name: Lay out the helpers and write their manifest
+        if: steps.kept.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p helper/target/helper-windows-x64/conpty helper/target/app-win-x64
+          cp helper/target/release/aicc-helper.exe helper/target/helper-windows-x64/aicc-helper.exe
+          cp node_modules/node-pty/prebuilds/win32-x64/conpty/conpty.dll helper/target/helper-windows-x64/conpty/conpty.dll
+          cp node_modules/node-pty/prebuilds/win32-x64/conpty/OpenConsole.exe helper/target/helper-windows-x64/conpty/OpenConsole.exe
+          cp helper/target/release/aicc-helper.exe helper/target/app-win-x64/aicc-helper.exe
+          node scripts/write-helper-manifest.mjs --only-present
+
+      - name: Package the app, unpacked
+        if: steps.kept.outputs.cache-hit != 'true'
+        shell: bash
+        run: |
+          set -euo pipefail
+          npx electron-builder --win --x64 --dir --publish never --config.npmRebuild=false
+          test -f "dist/win-unpacked/AI Code Conductor.exe"
+          test -f dist/win-unpacked/resources/helper/aicc-helper.exe
+          test -f dist/win-unpacked/resources/helper/manifest.json
+          test -f dist/win-unpacked/resources/helper/linux-x64/aicc-helper
+          mv dist/win-unpacked guide-app
+
+      - name: Keep the built app
+        if: steps.kept.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: guide-app
+          key: ${{ steps.made.outputs.key }}
+
+  record:
+    name: Record (${{ matrix.shard }})
+    needs: [pick, build]
+    runs-on: windows-2025
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix: ${{ fromJSON(needs.pick.outputs.matrix) }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      # The staging reads the checkout's own esbuild and playwright-core.
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Take the built app
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: guide-app
+          key: ${{ needs.build.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Record
+        shell: bash
+        env:
+          EXE: ${{ github.workspace }}\guide-app\AI Code Conductor.exe
+          VERSION: ${{ needs.build.outputs.version }}
+          WALKS: ${{ matrix.walks }}
+        run: node scripts/guide-walks/record.cjs --exe "$EXE" --app-version "$VERSION" --out guide-rec --walks "$WALKS" --themes "$THEMES"
+
+      # After a failed walk too. A job that was cancelled or ran out of time
+      # uploads nothing: not all that stands there was judged.
+      - name: Upload the recording
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: guide-rec-${{ matrix.shard }}
+          path: guide-rec
+          if-no-files-found: warn
+          retention-days: 7
+
+  # The check bites: each of these two walks names something that is not there,
+  # and this job passes only when the recorder fails each one for that reason.
+  red:
+    name: A walk naming what is not there fails
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Take the built app
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: guide-app
+          key: ${{ needs.build.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Both walks fail, each at its first step
+        shell: bash
+        env:
+          EXE: ${{ github.workspace }}\guide-app\AI Code Conductor.exe
+          VERSION: ${{ needs.build.outputs.version }}
+        run: |
+          set -uo pipefail
+          for walk in missing-element missing-map-element; do
+            if node scripts/guide-walks/record.cjs --exe "$EXE" --app-version "$VERSION" --out "red-$walk" --walk-file "scripts/guide-walks/red/$walk.json" 2>&1 | tee "red-$walk.txt"; then
+              echo "::error::$walk passed, and it names what is not there"
+              exit 1
+            fi
+            if ! grep -qE "WALK FAILED .*: step 1 .* is (not there|hidden)" "red-$walk.txt"; then
+              echo "::error::$walk failed for another reason"
+              exit 1
+            fi
+          done
+
+  # The recorder's own walk that closes the app, starts it again and finds its
+  # session: the close by the window's own button, the question answered by a
+  # press, the end of the process waited for.
+  again:
+    name: The app is closed and started again
+    needs: build
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Take the built app
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+        with:
+          path: guide-app
+          key: ${{ needs.build.outputs.key }}
+          fail-on-cache-miss: true
+
+      - name: Close and start again
+        shell: bash
+        env:
+          EXE: ${{ github.workspace }}\guide-app\AI Code Conductor.exe
+          VERSION: ${{ needs.build.outputs.version }}
+        run: node scripts/guide-walks/record.cjs --exe "$EXE" --app-version "$VERSION" --out guide-again --walk-file scripts/guide-walks/checks/close-and-start.json --themes "$THEMES"
+
+      # After a failed walk too. A job that was cancelled or ran out of time
+      # uploads nothing: not all that stands there was judged.
+      - name: Upload the recording
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: guide-again
+          path: guide-again
+          if-no-files-found: warn
+          retention-days: 7
+
+  # Each feature and theme packed into one file (pack.py), laid out as the build
+  # will lay it (unpack.cjs), and a sheet of each feature to look at. A walk
+  # that failed leaves the others to be packed.
+  pack:
+    name: Pack the recordings and make the sheets
+    needs: [build, record]
+    if: ${{ !cancelled() && needs.build.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Install the packer's wheels
+        run: |
+          python -m pip install --require-hashes --only-binary=:all: -r scripts/guide-walks/requirements.txt
+
+      - name: Check the packer on two made-up pictures
+        run: python -B scripts/guide-walks/pack.py --self-test
+
+      - name: Check the ring of the sheets on a made-up picture
+        run: python -B scripts/guide-walks/sheets.py --self-test
+
+      - name: Take the recordings
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          pattern: guide-rec-*
+          path: guide-rec
+          merge-multiple: true
+
+      - name: Pack each feature and theme
+        run: python -B scripts/guide-walks/pack.py guide-rec --out guide-packs
+
+      - name: Make the sheets
+        run: python -B scripts/guide-walks/sheets.py guide-rec --out guide-sheets
+
+      - name: Lay the packs out, as the build will
+        shell: bash
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          packs=(guide-packs/*.pack)
+          test "${#packs[@]}" -gt 0
+          node scripts/guide-walks/unpack.cjs "${packs[@]}" --pictures unpacked/pictures --text unpacked/text
+
+      - name: Upload the packs
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: guide-packs
+          path: guide-packs
+          if-no-files-found: error
+          retention-days: 7
+
+      - name: Upload the sheets
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: guide-sheets
+          path: guide-sheets
+          if-no-files-found: error
+          retention-days: 7

@@ -1,0 +1,12 @@
+{
+  "name": "Services",
+  "group": "set-up",
+  "line": "See whether each machine's sessions and helper are healthy.",
+  "button": {
+    "label": "Show Services",
+    "opens": {
+      "popover": "services"
+    }
+  },
+  "steps": []
+}

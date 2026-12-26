@@ -1,0 +1,12 @@
+{
+  "name": "Insights",
+  "group": "look-back",
+  "line": "What goes well in your sessions, and what gets in the way.",
+  "button": {
+    "label": "Open Insights",
+    "opens": {
+      "page": "insights"
+    }
+  },
+  "steps": []
+}

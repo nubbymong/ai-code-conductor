@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "b2cf2938413a3dc214d767c13b357fd9ed6daa9c73dad1b35baf9bac376061c6",
-  "manifestHead": "0ce2450312ee39e73be294b3a4d99b5eec5189cd",
+  "manifestPathDigest": "df40702b5dad509c8c1b41dcb42b0fe3118da39d846b6cf9f0d3518e78177b97",
+  "manifestHead": "91f095c40a7aced63eba348d9447fe35c7a77c18",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -2332,6 +2332,37 @@
       "note": "re-dispositioned in WP2 commit 4 (was retain); still reads CODEX_HOME from its env, so the realm is honoured"
     },
     {
+      "path": "scripts/guide-walks/stand-in/review-turn.cjs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "SCRIPTS",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (scripts/guide-walks/stand-in/review-turn.cjs): one made-up turn written into the stage's own copies of the two sample CLIs, an assistant asked to have the other review its changes; on the recorder's stage only, never the repository's files or the app; no Codex code path, no provider name compared by the app (WP1.68); tests/unit/scripts/guide-walks-review-turn.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
+    },
+    {
+      "path": "scripts/guide-walks/states/assistants.cjs",
+      "predicates": [
+        "P05",
+        "P14"
+      ],
+      "category": "SCRIPTS",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (scripts/guide-walks/states/assistants.cjs): the sample state of the two assistants walk, on the recorder's own stage only: it sets the setting codexEnabled off and leaves the Codex session out of the seeded session list, so the walk switches it on; no Codex code path of the app, no provider name compared by the app (WP1.68); tests/unit/scripts/walk-files.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
+    },
+    {
+      "path": "scripts/guide-walks/states/code-review.cjs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "SCRIPTS",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (scripts/guide-walks/states/code-review.cjs): the sample state of the review walk, on the recorder's own stage only: it adds the review turn to the staged sample CLIs and marks one seeded Codex conversation as the last one used, so the walk takes it up; no Codex code path of the app, no provider name compared by the app (WP1.68); tests/unit/scripts/guide-walks-review-turn.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
+    },
+    {
       "path": "scripts/lib/codex-resume-picker-lib.js",
       "predicates": [
         "P01",
@@ -2386,6 +2417,19 @@
       "disposition": "retain",
       "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); WP2 PR 4 P4.11 (c65d0b19): changed by those commits; predicates now [P01,P04,P14] (WP1.33); tests/unit/scripts/readme-stage.test.ts",
       "note": ""
+    },
+    {
+      "path": "scripts/readme-shots/stage/fake-guide-codex.js",
+      "predicates": [
+        "P01",
+        "P04",
+        "P10",
+        "P14"
+      ],
+      "category": "SCRIPTS",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file: the Codex stand-in of the Feature Guide recordings, a fake CLI that answers the app's version, sign-in, model, usage and text-only runs and a session with a ready, working or approval screen, its rollout and the app's own hooks; reads CODEX_HOME for its rollout, opens no connection, and runs only when the seed wrote mode guide (WP1.68); tests/unit/scripts/fake-guide-codex.test.ts",
+      "note": "P04: the CODEX_HOME the app gave the session"
     },
     {
       "path": "scripts/readme-shots/stage/launch.js",
@@ -6771,6 +6815,56 @@
       "disposition": "replace",
       "evidence": "WP2 PR 3 P3.12 round 1 (rows 31, 32, 65; ADR-009 pass 1, spec, quality and VM findings) (WP1.68): the Session Context result carries the session's assistant, which the recent-files heading names; Claude's context unchanged otherwise; tests/unit/renderer/session-context-heading.test.ts",
       "note": "newly names Codex in WP2 PR 3 P3.12 round 1"
+    },
+    {
+      "path": "src/shared/guide/walks/assistants.json",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (src/shared/guide/walks/assistants.json): the Feature Guide walk of the two assistants: its title, line and steps name Claude Code and Codex: it switches Codex on, adds a Codex config and shows both sessions; data read by the guide and by scripts/guide-walks, no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-pick.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
+    },
+    {
+      "path": "src/shared/guide/walks/code-review.json",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (src/shared/guide/walks/code-review.json): the Feature Guide walk of reviews: each assistant asked to have the other review its changes, and the switches and account for it; data read by the guide and by scripts/guide-walks, no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-pick.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
+    },
+    {
+      "path": "src/shared/guide/walks/first-config.json",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (src/shared/guide/walks/first-config.json): the Feature Guide walk of the first config: one step presses the Codex and Terminal choices of the New config window and shows the sentence that names them; data read by the guide and by scripts/guide-walks, no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-pick.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
+    },
+    {
+      "path": "src/shared/guide/walks/status-line.json",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (src/shared/guide/walks/status-line.json): the Feature Guide walk of the status line: one step shows the strip of a Codex session, and its sentence names Codex; data read by the guide and by scripts/guide-walks, no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-pick.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
+    },
+    {
+      "path": "src/shared/guide/walks/tokenomics.json",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (src/shared/guide/walks/tokenomics.json): the Feature Guide walk of Tokenomics: its line names Claude Code and Codex; no steps yet; data read by the guide and by scripts/guide-walks, no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-pick.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
     },
     {
       "path": "src/shared/host-accounts.ts",
@@ -16670,6 +16764,38 @@
       "note": "re-dispositioned in WP2 commit 4 (was retain)"
     },
     {
+      "path": "tests/unit/scripts/fake-guide-codex.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 test: the Codex stand-in read by the app's own screen, rollout, model, usage, text-only and hook readers, in a folder and a CODEX_HOME of its own (WP1.68); tests/unit/scripts/fake-guide-codex.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-at-work.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 test: what single steps of the Feature Guide walks ring, say and do, over the walk files as they are; the word Codex stands in the name of a step and in a test id of the Agent tools page; tests/unit/scripts/guide-walks-at-work.test.ts (WP1.68)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-review-turn.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 test (tests/unit/scripts/guide-walks-review-turn.test.ts): the made-up review turn goes into copies of the two sample CLIs, which still parse, and stops when one no longer reads as expected; no Codex code path of the app (WP1.68)",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
+    },
+    {
       "path": "tests/unit/scripts/helper-probe-p3-p6.test.ts",
       "predicates": [
         "P13"
@@ -16831,6 +16957,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.11 CI work: the watch script's version rules, the de-duplication, the dispatch and the reading of the rc legs, with npm, gh, the files and the clock injected (WP1.71); tests/unit/scripts/upstream-cli-watch.test.ts",
       "note": "P04 is a false hit: `.codex` is the property of the table of CLIs, not a Codex home; P13: Codex is one of the two CLIs the watch checks, as a name and a version string; no Codex behaviour is exercised"
+    },
+    {
+      "path": "tests/unit/scripts/walk-files.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 test: the rules of a Feature Guide walk file over the files as they are, its parts held to the feature map and the source that draws them; the word Codex stands in a list of names a title may spell; tests/unit/scripts/walk-files.test.ts (WP1.68)",
+      "note": ""
     },
     {
       "path": "tests/unit/scripts/whole-json-lines.test.ts",

@@ -1,0 +1,633 @@
+{
+  "name": "The status line",
+  "group": "work",
+  "line": "Account, context and limits, under each Claude Code and Codex session.",
+  "button": {
+    "label": "Show the status line",
+    "opens": {
+      "session": {
+        "file": "src/renderer/components/SessionStatusStrip.tsx",
+        "testid": "strip-account-pill"
+      }
+    }
+  },
+  "words": "status line strip context limit limits reset account model effort",
+  "sample": {
+    "states": {
+      "storefront": "idle"
+    },
+    "zone": true,
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "docs-site"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "docs-site",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      },
+      {
+        "do": "type",
+        "target": {
+          "terminal": "New conversation"
+        },
+        "text": "1"
+      },
+      {
+        "do": "key",
+        "key": "Enter",
+        "expect": [
+          {
+            "terminal": "gpt-5.5 high ·"
+          },
+          {
+            "file": "src/renderer/components/SessionStatusStrip.tsx",
+            "testid": "strip-context"
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "infra"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "infra",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "testid": "panel-tab-running"
+        },
+        "expect": [
+          {
+            "file": "src/renderer/components/Sidebar.tsx",
+            "testid": "running-list"
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "file": "src/renderer/components/SessionStatusStrip.tsx",
+            "testid": "strip-context"
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/TitleBar.tsx",
+          "button": "Hide sidebar"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/Sidebar.tsx",
+              "testid": "running-list"
+            }
+          },
+          {
+            "file": "src/renderer/components/SessionStatusStrip.tsx",
+            "testid": "strip-context"
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "strip": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        },
+        {
+          "map": "status-strip.effort.pill"
+        }
+      ],
+      "min": 0.7
+    },
+    "tab": {
+      "parts": [
+        {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "testid": "running-list"
+        },
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        },
+        {
+          "map": "status-strip.effort.pill"
+        }
+      ],
+      "min": 0,
+      "max": 1
+    },
+    "whole": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        },
+        {
+          "map": "status-strip.effort.pill"
+        }
+      ],
+      "min": 0,
+      "max": 1
+    },
+    "left": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        },
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-context"
+        },
+        {
+          "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+          "within": "[data-strip]",
+          "label": "5h rate limit used",
+          "titled": true
+        }
+      ],
+      "pad": 6
+    },
+    "right": {
+      "parts": [
+        {
+          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+          "testid": "model-menu"
+        },
+        {
+          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+          "testid": "effort-menu"
+        },
+        {
+          "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+          "within": "[data-strip]",
+          "label": "5h rate limit used",
+          "titled": true
+        },
+        {
+          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+          "testid": "strip-model"
+        },
+        {
+          "map": "status-strip.effort.pill"
+        }
+      ],
+      "pad": 6
+    },
+    "lines": {
+      "parts": [
+        {
+          "terminal": "/model sonnet",
+          "through": "Set effort level to high"
+        },
+        {
+          "map": "status-strip.effort.pill"
+        }
+      ],
+      "max": 0.8
+    }
+  },
+  "steps": [
+    {
+      "title": "The strip under the terminal",
+      "says": "Under a Claude Code session: its account, how full its context is, the account's limits, and its model and effort.",
+      "words": "status line strip bar under bottom",
+      "view": [
+        "strip",
+        "whole"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill",
+          "with": [
+            {
+              "file": "src/renderer/components/SessionStatusStrip.tsx",
+              "testid": "strip-context"
+            },
+            {
+              "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+              "within": "[data-strip]",
+              "label": "5h rate limit used",
+              "titled": true
+            },
+            {
+              "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+              "within": "[data-strip]",
+              "label": "Weekly rate limit used",
+              "titled": true
+            },
+            {
+              "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+              "within": "[data-strip]",
+              "label": "Fable rate limit used",
+              "titled": true
+            },
+            {
+              "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+              "testid": "strip-model"
+            },
+            {
+              "map": "status-strip.effort.pill"
+            }
+          ]
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "How full the context is",
+      "says": "The figure and the bar show how much of the model's context window the conversation has filled.",
+      "words": "context full window tokens percent filled",
+      "view": [
+        "strip",
+        "left"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-context"
+        }
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/SessionStatusStrip.tsx",
+            "testid": "strip-context"
+          },
+          "aim": "under"
+        }
+      ]
+    },
+    {
+      "title": "Your account's limits",
+      "says": "How much of the account's five hour and weekly limits is used. A model with its own weekly limit has its own bar.",
+      "words": "limit limits five hour weekly usage used quota allowance",
+      "view": [
+        "strip",
+        "left"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+          "within": "[data-strip]",
+          "label": "5h rate limit used",
+          "titled": true
+        },
+        {
+          "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+          "within": "[data-strip]",
+          "label": "Weekly rate limit used",
+          "titled": true
+        },
+        {
+          "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+          "within": "[data-strip]",
+          "label": "Fable rate limit used",
+          "titled": true
+        }
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+            "within": "[data-strip]",
+            "label": "5h rate limit used",
+            "titled": true
+          },
+          "aim": "under"
+        }
+      ]
+    },
+    {
+      "title": "Which account it uses",
+      "says": "The account this session is signed in with.",
+      "words": "account accounts signed sign login email",
+      "view": [
+        "strip",
+        "left"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        }
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/SessionStatusStrip.tsx",
+            "testid": "strip-account-pill"
+          },
+          "aim": "under"
+        }
+      ]
+    },
+    {
+      "title": "Pick another model",
+      "says": "The model is a button on the strip. Its list holds Claude's models.",
+      "words": "model models opus sonnet haiku fable switch another",
+      "view": [
+        "right"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+            "testid": "strip-model"
+          },
+          "expect": {
+            "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+            "testid": "model-menu"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+            "testid": "model-menu-item",
+            "text": "Sonnet"
+          },
+          "expect": [
+            {
+              "terminal": "Set model to Sonnet"
+            },
+            {
+              "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+              "testid": "strip-model",
+              "has": "Sonnet"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Pick an effort",
+      "says": "Effort has its own button beside the model. It sets how much thinking the model does.",
+      "words": "effort thinking think level high low medium max",
+      "view": [
+        "right"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "map": "status-strip.effort.pill"
+          },
+          "expect": {
+            "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+            "testid": "effort-menu"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+            "testid": "effort-menu-item",
+            "dataValue": "high"
+          },
+          "expect": [
+            {
+              "terminal": "Set effort level to high"
+            },
+            {
+              "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+              "testid": "strip-effort",
+              "has": "high"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "The change is typed for you",
+      "says": "The strip shows the new model and effort. The app typed each pick at Claude's prompt.",
+      "words": "typed types prompt result changed slash",
+      "view": [
+        "strip",
+        "right"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+          "testid": "strip-model",
+          "with": [
+            {
+              "map": "status-strip.effort.pill"
+            }
+          ]
+        },
+        {
+          "terminal": "/model sonnet",
+          "through": "Set effort level to high",
+          "view": "lines"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "When a limit resets",
+      "says": "Beside each limit is the time it resets.",
+      "words": "reset resets when time again",
+      "view": [
+        "strip",
+        "left"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+          "within": "[data-strip]",
+          "label": "5h rate limit used",
+          "titled": true,
+          "uncut": true
+        },
+        {
+          "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+          "within": "[data-strip]",
+          "label": "Weekly rate limit used",
+          "titled": true,
+          "uncut": true
+        },
+        {
+          "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+          "within": "[data-strip]",
+          "label": "Fable rate limit used",
+          "titled": true,
+          "uncut": true
+        }
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+            "within": "[data-strip]",
+            "label": "5h rate limit used",
+            "titled": true
+          },
+          "aim": "under",
+          "tells": "resets"
+        }
+      ]
+    },
+    {
+      "title": "The same line for Codex",
+      "says": "A Codex session has the same strip, with what Codex reports: its own account, context and limits.",
+      "words": "codex other assistant gpt",
+      "view": ["tab"],
+      "rest": "after",
+      "cut": true,
+      "shows": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill",
+          "with": [
+            {
+              "file": "src/renderer/components/SessionStatusStrip.tsx",
+              "testid": "strip-context"
+            }
+          ]
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/TitleBar.tsx",
+            "button": "Show sidebar"
+          },
+          "expect": {
+            "file": "src/renderer/components/Sidebar.tsx",
+            "testid": "running-list"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "map": "tab-strip.session-tab.tab",
+            "text": "docs-site"
+          },
+          "expect": {
+            "map": "tab-strip.session-tab.tab",
+            "text": "docs-site",
+            "attr": [
+              "aria-current",
+              "true"
+            ]
+          }
+        },
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "A plain terminal",
+      "says": "A plain terminal has no model and no limits, so its strip shows neither.",
+      "words": "terminal shell plain",
+      "view": ["tab"],
+      "rest": "after",
+      "cut": true,
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "map": "tab-strip.session-tab.tab",
+            "text": "infra"
+          },
+          "expect": {
+            "map": "tab-strip.session-tab.tab",
+            "text": "infra",
+            "attr": [
+              "aria-current",
+              "true"
+            ]
+          }
+        },
+        {
+          "do": "wait"
+        }
+      ]
+    }
+  ]
+}

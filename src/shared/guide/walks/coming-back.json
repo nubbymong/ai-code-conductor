@@ -1,0 +1,15 @@
+{
+  "name": "Sessions come back after an update",
+  "group": "work",
+  "line": "After an update your sessions are there again.",
+  "button": {
+    "label": "Show the session cards",
+    "opens": {
+      "sidebar": {
+        "file": "src/renderer/components/Sidebar.tsx",
+        "testid": "panel-tab-running"
+      }
+    }
+  },
+  "steps": []
+}

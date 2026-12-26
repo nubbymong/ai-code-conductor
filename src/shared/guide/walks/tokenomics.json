@@ -1,0 +1,14 @@
+{
+  "name": "Tokenomics",
+  "group": "look-back",
+  "line": "What Claude Code and Codex cost you, by account and model.",
+  "button": {
+    "label": "Open Tokenomics",
+    "opens": {
+      "page": "tokenomics"
+    }
+  },
+  "since": "1.5",
+  "small": "Track every dollar Claude and Codex cost you.",
+  "steps": []
+}

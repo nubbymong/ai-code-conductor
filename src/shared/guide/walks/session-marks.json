@@ -1,0 +1,328 @@
+{
+  "name": "Session marks",
+  "group": "start",
+  "line": "See at a glance which session needs you.",
+  "button": {
+    "label": "Show the session cards",
+    "opens": {
+      "sidebar": {
+        "file": "src/renderer/components/Sidebar.tsx",
+        "testid": "panel-tab-running"
+      }
+    }
+  },
+  "words": "mark marks status state card sidebar session",
+  "sample": {
+    "states": {
+      "storefront": "working",
+      "api-gateway": "needs-you",
+      "pipeline": "idle"
+    },
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "testid": "panel-tab-running"
+        },
+        "expect": {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "testid": "running-list"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "infra"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "docs-site"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "api-gateway"
+        },
+        "expect": {
+          "terminal": "Do you want to proceed?"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "pipeline"
+        },
+        "expect": {
+          "terminal": "accept edits on"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "storefront"
+        },
+        "expect": [
+          {
+            "file": "src/renderer/components/sidebar/SessionRow.tsx",
+            "session": "api-gateway",
+            "attr": [
+              "data-state",
+              "waiting"
+            ]
+          },
+          {
+            "file": "src/renderer/components/sidebar/SessionRow.tsx",
+            "session": "pipeline",
+            "attr": [
+              "data-state",
+              "idle"
+            ]
+          },
+          {
+            "file": "src/renderer/components/sidebar/SessionRow.tsx",
+            "session": "storefront",
+            "attr": [
+              "data-state",
+              "working"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "panel": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "storefront"
+        },
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "api-gateway"
+        },
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "pipeline"
+        },
+        {
+          "terminal": "Do you want to proceed?",
+          "through": "3. No"
+        }
+      ]
+    },
+    "top": {
+      "parts": [
+        {
+          "map": "tab-strip.session-tab.tab",
+          "text": "api-gateway"
+        },
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "api-gateway"
+        }
+      ]
+    }
+  },
+  "steps": [
+    {
+      "title": "Every session has a card",
+      "says": "Each running session has a card here. The mark at its top right says what the session is doing.",
+      "words": "card cards session sessions panel list mark marks status state doing",
+      "view": [
+        "panel"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "storefront"
+        },
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "api-gateway"
+        },
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "pipeline"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "Working",
+      "says": "A green arrow means working: the assistant is busy on its turn.",
+      "words": "working busy green arrow turn thinking",
+      "view": [
+        "panel"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "storefront"
+        }
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/sidebar/Badges.tsx",
+            "session": "storefront",
+            "testid": "card-state-pill"
+          },
+          "tells": "working",
+          "aim": "by"
+        }
+      ]
+    },
+    {
+      "title": "Needs you",
+      "says": "A bell means needs you: the session asked something and waits for your answer.",
+      "words": "needs bell waiting waits question answer amber yellow asked attention",
+      "view": [
+        "panel"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "api-gateway"
+        }
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/sidebar/Badges.tsx",
+            "session": "api-gateway",
+            "testid": "card-state-pill"
+          },
+          "tells": "needs you",
+          "aim": "by"
+        }
+      ]
+    },
+    {
+      "title": "Idle",
+      "says": "An empty ring means idle: the turn is over and nothing is waiting on you.",
+      "words": "idle ring grey gray finished over quiet nothing",
+      "view": [
+        "panel"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "pipeline"
+        }
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/sidebar/Badges.tsx",
+            "session": "pipeline",
+            "testid": "card-state-pill"
+          },
+          "tells": "idle",
+          "aim": "by"
+        }
+      ]
+    },
+    {
+      "title": "The tabs say it too",
+      "says": "A session that needs you carries a dot on its tab as well.",
+      "words": "tab tabs dot",
+      "view": [
+        "top"
+      ],
+      "shows": [
+        {
+          "map": "tab-strip.session-tab.tab",
+          "text": "api-gateway"
+        }
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "map": "tab-strip.session-tab.needs-you-mark"
+          },
+          "aim": "at",
+          "leave": true
+        }
+      ]
+    },
+    {
+      "title": "Press to go there",
+      "says": "Pressing a card goes to that session, with its question on the screen.",
+      "words": "go goes jump card question there",
+      "view": [
+        "panel"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "api-gateway"
+        },
+        {
+          "terminal": "Do you want to proceed?",
+          "through": "3. No"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/SessionRow.tsx",
+            "session": "api-gateway"
+          },
+          "expect": {
+            "terminal": "Do you want to proceed?"
+          }
+        }
+      ]
+    }
+  ]
+}

@@ -598,7 +598,7 @@ describe('every Windows build of the shipped helper is checked right after it is
         })
       }
     }
-    // The two files that build the shipped helper, and no other. ci.yml builds it
+    // The three files that build the shipped helper, and no other. ci.yml builds it
     // eight times on Windows: the Helper job (both Windows legs, one step), the
     // release/* test installer and, from 2.1.3-beta.30, its arm64 Windows helper
     // job, the dispatch-only Probe P21 job, which measures the program it builds,
@@ -607,8 +607,9 @@ describe('every Windows build of the shipped helper is checked right after it is
     // claude-conformance job, whose Windows leg runs a holder of it, and,
     // from 2.1.3-beta.44, the dispatch-only plain terminal limits job.
     // release.yml builds it twice: build-windows (x64) and, from 2.1.3-beta.30,
-    // helper-windows-arm64 on the Windows on Arm runner.
-    expect(builds).toEqual({ '.github/workflows/ci.yml': 8, '.github/workflows/release.yml': 2 })
+    // helper-windows-arm64 on the Windows on Arm runner. From 2.1.3-beta.45
+    // guide-walks.yml builds it once, for the app the Feature Guide records.
+    expect(builds).toEqual({ '.github/workflows/ci.yml': 8, '.github/workflows/guide-walks.yml': 1, '.github/workflows/release.yml': 2 })
   })
 
   it('the arm64 check form is the x64 one with the machine type given, and only a Windows on Arm job uses it', () => {

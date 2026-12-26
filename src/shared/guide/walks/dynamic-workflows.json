@@ -1,0 +1,12 @@
+{
+  "name": "Dynamic workflows",
+  "group": "work",
+  "line": "Claude Code runs many agents from one script.",
+  "button": {
+    "label": "Show a Claude Code session",
+    "opens": {
+      "session": "terminal"
+    }
+  },
+  "steps": []
+}

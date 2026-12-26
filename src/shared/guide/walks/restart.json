@@ -1,0 +1,15 @@
+{
+  "name": "Restart, resume and new conversation",
+  "group": "work",
+  "line": "Restart keeps the conversation. A config can start fresh each time.",
+  "button": {
+    "label": "Show Restart",
+    "opens": {
+      "session": {
+        "file": "src/renderer/components/RestartControl.tsx",
+        "testid": "strip-restart"
+      }
+    }
+  },
+  "steps": []
+}
