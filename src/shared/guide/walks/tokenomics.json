@@ -176,7 +176,7 @@
           "expect": {
             "file": "src/renderer/components/tokenomics/FilterBar.tsx",
             "button": "30d",
-            "within": "body:has(button[style*=\"var(--accent)\"]:text-is(\"30d\"))"
+            "within": "body:has(button[aria-pressed=\"true\"]:text-is(\"30d\"))"
           }
         }
       ]

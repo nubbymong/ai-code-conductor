@@ -171,6 +171,8 @@ export function FilterBar() {
             return (
               <button
                 key={value}
+                type="button"
+                aria-pressed={active}
                 onClick={() => setRange(value)}
                 className="px-2.5 py-0.5 text-xs transition-colors"
                 style={{

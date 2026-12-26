@@ -197,6 +197,14 @@ describe('the components (MP12)', () => {
   })
   const render = (el: ReturnType<typeof createElement>) => act(() => { root.render(el) })
 
+  it('the filter bar\'s Range says which span is chosen, as its Provider buttons do', async () => {
+    render(createElement(FilterBar))
+    const range = () => [...container.querySelectorAll('button')].filter((b) => ['7d', '30d', 'All'].includes(b.textContent ?? '') && !b.closest('[data-testid="tk-provider-filter"]'))
+    expect(range().map((b) => [b.textContent, b.getAttribute('aria-pressed')])).toEqual([['7d', 'false'], ['30d', 'false'], ['All', 'true']])
+    await act(async () => { range()[1].click() })
+    expect(range().map((b) => b.getAttribute('aria-pressed'))).toEqual(['false', 'true', 'false'])
+  })
+
   it('the filter bar: Provider only when both have usage; Account grouped, "Not recorded" under both', async () => {
     render(createElement(FilterBar))
     expect(container.querySelector('[data-testid="tk-provider-filter"]')?.textContent).toBe('AllClaude CodeCodex')
