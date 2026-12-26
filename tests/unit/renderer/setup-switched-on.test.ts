@@ -13,6 +13,7 @@ const save = vi.fn(async () => true)
 
 const { saveSwitchedOn, switchAssistant } = await import('../../../src/renderer/onboarding/save-provider-choice')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+const { underWayIds } = await import('../../../src/renderer/setup/assistant-row')
 
 beforeEach(() => {
   setEnabled.mockReset()
@@ -76,6 +77,19 @@ describe('leaving the page of assistants', () => {
     expect(r).toEqual({ ok: false, code: 'internal', message: 'No.' })
     expect(asked()).toEqual(['codex:true'])
     expect(saved().claudeEnabled).not.toBe(false)
+  })
+
+  it('a switch-off refused for another reason stops there and answers it', async () => {
+    const no = { ok: false as const, code: 'internal', message: 'No.' }
+    setEnabled.mockImplementation(async (id: string, on: boolean) => (id === 'codex' && !on ? no : { ok: true }))
+    expect(await run(['claude', 'codex', 'made-up'], ['claude'])).toEqual(no)
+    expect(asked()).toEqual(['claude:true', 'codex:false'])
+  })
+
+  it('under way is an install, an update, its PATH being added, and a sign-in', () => {
+    const row = (id: string, state: string) => ({ id, view: { state: state as never } })
+    const rows = [row('a', 'installing'), row('b', 'updating'), row('c', 'adding'), row('d', 'signing-in'), row('e', 'update'), row('f', 'missing'), row('g', 'ready'), row('h', 'signin')]
+    expect([...underWayIds(rows)]).toEqual(['a', 'b', 'c', 'd'])
   })
 
   it('a main with no account list yet: the setting is saved on its own', async () => {

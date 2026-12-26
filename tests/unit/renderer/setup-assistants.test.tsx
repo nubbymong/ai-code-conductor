@@ -98,11 +98,14 @@ let who: Record<string, string | null> = {}
 let named: Record<string, string | undefined> = {}
 /** Whether each row says its assistant is switched on. */
 let onRows: Record<string, boolean | undefined> = {}
+/** Whether the hook says every assistant has answered. */
+let answered = false
 function Harness() {
   const assistants = useAssistants()
   who = Object.fromEntries(assistants.rows.map((r) => [r.id, r.signedInAs]))
   named = Object.fromEntries(assistants.rows.map((r) => [r.id, (r as { accountId?: string }).accountId]))
   onRows = Object.fromEntries(assistants.rows.map((r) => [r.id, (r as { on?: boolean }).on]))
+  answered = assistants.answered
   return <AssistantsPage assistants={assistants} step={1} steps={7} onNext={onNext} onSkip={onSkip} />
 }
 
@@ -736,6 +739,51 @@ describe.each<Id>(['claude', 'codex'])('an account %s holds is asked only of a p
     await flush()
     expect(providerAccounts.refreshStatus).toHaveBeenCalledTimes(2)
   })
+
+  it('again after a PATH mend that worked, when the first answer told nothing', async () => {
+    present[id] = found(id, { preference: 'on' })
+    providerAccounts.refreshStatus.mockImplementation(async () => ({ ok: false, code: 'internal', message: 'No.' }) as any)
+    await open()
+    expect(providerAccounts.refreshStatus).toHaveBeenCalledTimes(1)
+    // A later look no longer finds it: its folder is off PATH.
+    nowIs(id, installation(id, { preference: 'on' }))
+    pathHint[id] = { kind: 'add-to-path', folder: '%USERPROFILE%\\bin' }
+    await emit(listeners.ended, { providerId: id, outcome: 'not-found' })
+    await flush()
+    expect(state(id)).toBe('nopath')
+    expect(providerAccounts.refreshStatus).toHaveBeenCalledTimes(1)
+    pathHint[id] = undefined
+    nowIs(id, found(id, { preference: 'on' }))
+    providerAccounts.addToPath.mockImplementation(async () => ({ ok: true, added: 'added', installation: found(id, { preference: 'on', lastCheckedAt: ++clock }) }) as any)
+    await press(`assistant-action-${id}`)
+    expect(providerAccounts.refreshStatus).toHaveBeenCalledTimes(2)
+  })
+})
+
+describe('whether every assistant has answered', () => {
+  it('not while a look still runs, and yes once it has answered', async () => {
+    let answer: (v: unknown) => void = () => {}
+    providerAccounts.discover.mockImplementation(((id: Id) => (id === 'codex'
+      ? new Promise((r) => { answer = r })
+      : Promise.resolve({ ok: true, installation: { ...present[id], lastCheckedAt: ++clock }, pathHint: undefined }))) as any)
+    await open()
+    expect(answered).toBe(false)
+    await act(async () => { answer({ ok: true, installation: installation('codex', { discoveryState: 'missing', lastCheckedAt: ++clock }) }) })
+    await flush()
+    expect(answered).toBe(true)
+  })
+
+  it('not while an account is still being read, and yes once it has been', async () => {
+    nowIs('claude', found('claude', { preference: 'on' }))
+    accounts = [{ id: 'a1', providerId: 'claude', identityId: 'i1', lifecycle: 'active', isProviderDefault: true, isReviewerDefault: false, authMethod: 'browser', providerLabel: 'jane@example.com', lastKnownAuthState: 'unknown', operationalState: 'ready', identityAssurance: 'user-asserted', realmLifecycle: 'active', external: false, unverified: false, legacyLinked: false }]
+    let answer: (v: unknown) => void = () => {}
+    providerAccounts.refreshStatus.mockImplementation((() => new Promise((r) => { answer = r })) as any)
+    await open()
+    expect(answered).toBe(false)
+    await act(async () => { answer({ ok: true, state: 'signed-out' }) })
+    await flush()
+    expect(answered).toBe(true)
+  })
 })
 
 describe.each<Id>(['claude', 'codex'])('which account of %s the row names, and its first session starts on', (id) => {
@@ -799,6 +847,30 @@ describe.each<Id>(['claude', 'codex'])('what the list says of %s after a sign-in
     providerAccounts.refreshStatus.mockImplementation(async () => ({ ok: false, code: 'internal', message: 'No.' }) as any)
     await signInHere()
     expect(named[id]).toBe('a1')
+  })
+
+  it('later still says it is signed out, as it did at the sign-in: the sign-in stands', async () => {
+    accounts = [account('signed-out')]
+    providerAccounts.refreshStatus.mockImplementation(async () => ({ ok: false, code: 'internal', message: 'No.' }) as any)
+    await signInHere()
+    // Something else changed and main publishes a later list: this account reads as it did.
+    accounts = [account('signed-out'), account('signed-out', { id: 'a2', isProviderDefault: false, providerLabel: 'other@example.com' })]
+    await published()
+    expect(state(id)).toBe('ready')
+    expect(named[id]).toBe('a1')
+  })
+
+  it('an older list that says signed out, arriving late, takes nothing back', async () => {
+    accounts = []
+    firstSetup.signIn.mockImplementation((async () => { accounts = [account('signed-in')]; return { ok: true, signIn: { outcome: 'signed-in', who: { checked: true, name: 'jane@example.com' } } } }) as any)
+    nowIs(id, found(id, { preference: 'on' }))
+    await open()
+    await press(`assistant-action-${id}`)
+    expect(state(id)).toBe('ready')
+    await act(async () => { useProviderAccountsStore.getState().receive({ ...snapshot(), revision: 1, accounts: [account('signed-out')] } as never) })
+    await flush()
+    expect(state(id)).toBe('ready')
+    expect(text(`assistant-account-${id}`)).toBe('Signed in as jane@example.com')
   })
 
   it('has not read the account yet: it is asked once after the sign-in', async () => {

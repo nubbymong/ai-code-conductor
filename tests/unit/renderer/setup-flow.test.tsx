@@ -184,6 +184,17 @@ describe('the end of the setup', () => {
     expect(useConfigStore.getState().configs[0]).toMatchObject({ provider: 'codex', providerAccountId: 'a2' })
   })
 
+  it('writes the account the page named, also one the list does not yet hold as signed in', async () => {
+    // The list still has its default signed in and the named one signed out: its own rule would give the default.
+    const behind = two('codex', false).map((a) => ({ ...a, lastKnownAuthState: a.id === 'a1' ? 'signed-in' : 'signed-out' }))
+    useProviderAccountsStore.setState({ snapshot: { providers: [], accounts: behind, identities: [] } as any })
+    assistantRows = [READY, { ...OTHER, accountId: 'a2', view: { state: 'ready', f1: '1.0.0', f2: 'Signed in as a2@example.com', lines: [], otherWays: [] } }]
+    await toFirst()
+    await press('setup-pick-codex')
+    await next()
+    expect(useConfigStore.getState().configs[0]).toMatchObject({ provider: 'codex', providerAccountId: 'a2' })
+  })
+
   it('starts the first session on the account the page named, where the assistant\'s accounts are its own profiles', async () => {
     useProviderAccountsStore.setState({ snapshot: { providers: [], accounts: two('claude', true), identities: [] } as any })
     useAccountGateStore.setState({ predetermined: [] })
