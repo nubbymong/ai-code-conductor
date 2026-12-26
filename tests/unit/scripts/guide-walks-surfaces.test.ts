@@ -156,6 +156,17 @@ describe('a web page in a session, in the picture', () => {
     await screen.read()
     expect(screen.text().split('\n')).toEqual(['Sessions', 'Promo codes take up to 20 percent off.'])
   })
+
+  // Its text is not judged then, so the step's text file has to say so, as it does for a frame.
+  it('that cannot be asked whether it shows is named as not read', async () => {
+    const web = other(WEB, { text: 'Promo codes take up to 20 percent off.' })
+    web.evaluate = async () => { throw new Error('Execution context was destroyed') }
+    const w = window_([web], BOX)
+    const screen = privateText.reader(() => w.page)
+    await screen.read()
+    expect(screen.unread()).toEqual(['a page over the window could not be asked whether it shows'])
+    expect(screen.text()).toBe('Sessions')
+  })
 })
 
 describe('what a walk says of these pages', () => {
