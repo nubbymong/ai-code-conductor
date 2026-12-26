@@ -1493,7 +1493,7 @@ const electronAPI: ElectronAPI = {
     // Its second word names the start the exit ends, where that start named itself.
     onExit: (sessionId, callback) => {
       const channel = ptyExitChannel(sessionId)
-      const handler = (_: unknown, exitCode: number, startMark?: string) => callback(exitCode, startMark)
+      const handler = (_: unknown, ...sent: [exitCode: number, startMark?: string]) => callback(...sent)
       ipcRenderer.on(channel, handler)
       return () => ipcRenderer.removeListener(channel, handler)
     },
