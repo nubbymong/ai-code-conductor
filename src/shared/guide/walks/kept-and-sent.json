@@ -97,11 +97,13 @@
       "shows": [
         {
           "file": "src/renderer/components/settings/LogsSettings.tsx",
-          "testid": "settings-logs-row-keep"
-        },
-        {
-          "file": "src/renderer/components/settings/LogsSettings.tsx",
-          "testid": "settings-logs-row-size"
+          "testid": "settings-logs-row-keep",
+          "with": [
+            {
+              "file": "src/renderer/components/settings/LogsSettings.tsx",
+              "testid": "settings-logs-row-size"
+            }
+          ]
         }
       ],
       "acts": [
