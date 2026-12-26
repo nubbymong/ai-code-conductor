@@ -7,16 +7,19 @@
  *  - 2.1.2: two sessions of this computer and one on a remote config whose
  *    machine is not set up (an address that resolves nowhere), and a saved
  *    Codex config nobody was ever asked about. Page 1, then page 2 with a row
- *    for the machine; Set up says it did not get there, and the way on stays
- *    open.
+ *    for the machine; Set up says why it did not get there, and the way on
+ *    stays open.
  *  - the previous beta: page 1, and on to the app.
- * A second start on either folder shows no page.
+ * Either way the sessions that ran come back with no Resume sessions window
+ * asking, and a second start shows no page.
  *
- * The row that does set a machine up is read on a real sshd by
- * upgrade-migration.spec.ts (the Remote helper e2e jobs).
+ * These builds carry no session helper for the remote row, so nothing is
+ * dialled here. A Set up that does reach a machine, from page 2 on a real
+ * sshd, is remote-app-machine.spec.ts E23 (the Remote helper e2e jobs).
  *
  * The upgrade row of the mode matrix (WP1.5, WP1.60): a saved Codex config
- * nobody was ever asked about is used, with no question.
+ * nobody was ever asked about brings no question. That it is switched on is
+ * held by tests/unit/renderer/update-flow.test.tsx.
  *
  * CI ONLY: this launches the Electron app (never on the owner's workstation).
  */
@@ -92,7 +95,7 @@ async function stop(dataDir: string): Promise<void> {
   await closeIsolatedApp({ app: a, dataDir }, { keepDataDir: true })
 }
 
-/** Press the way on until no page of the flow is left, then decline a Resume sessions window where one comes. */
+/** Press the way on until no page of the flow is left. The sessions that ran then come back, with no window asking. */
 async function onToTheApp(): Promise<void> {
   const flow = page.locator('[data-testid="update-new"], [data-testid="update-finish"]')
   for (let i = 0; i < 3 && (await flow.count()) > 0; i++) {
@@ -100,9 +103,12 @@ async function onToTheApp(): Promise<void> {
     await page.waitForTimeout(500)
   }
   await expect(flow).toHaveCount(0, { timeout: 20_000 })
-  const resume = page.getByTestId('resume-sessions-dont-open')
-  if (await resume.count()) await resume.click()
   await expect(page.locator('[data-tour="new-config"]')).toBeVisible({ timeout: 30_000 })
+  await page.locator('[data-testid="panel-tab-running"]').click()
+  for (const label of ['Checkout flow', 'Docs site']) {
+    await expect(page.locator('.session-card').filter({ hasText: label }).first(), `${label} did not come back`).toBeVisible({ timeout: 60_000 })
+  }
+  await expect(page.getByTestId('resume-sessions-dont-open')).toHaveCount(0)
 }
 
 /** The app itself is up and no page of the flow covers it. */
@@ -143,13 +149,16 @@ test('from 2.1.2: What is new on one page, then Finish setting up with a row for
   await shoot('from-212-finish')
 })
 
-test('Set up on a machine that cannot be reached says so, and the way on stays open', async () => {
+test('Set up that cannot get there says why on the row, and the way on stays open: the two local sessions come back and the remote one waits', async () => {
   const row = page.locator(`[data-testid="machine-row"][data-target="${MACHINE}"]`)
   await row.getByTestId('machine-set-up').click()
-  await expect(row.getByTestId('machine-note')).toBeVisible({ timeout: 90_000 })
+  await expect(row.getByTestId('machine-note')).toHaveText(/The helper could not be put there\.|It does not answer\./, { timeout: 90_000 })
   await expect(row).not.toHaveAttribute('data-state', 'done')
   await shoot('from-212-finish-not-reached')
   await onToTheApp()
+  // The remote session has its card and waits for its machine: no window to set it up opens by itself.
+  await expect(page.locator('.session-card').filter({ hasText: 'API tests' }).first()).toBeVisible({ timeout: 30_000 })
+  await expect(page.getByTestId('set-up-machine')).toHaveCount(0)
   await shoot('from-212-app')
 })
 

@@ -3587,8 +3587,11 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
   // in one sentence (remoteFolderRefusal).
   it('the spawn door takes a Windows drive path as a Windows config\'s folder, with a space and an apostrophe, and refuses what Windows forbids in a path (lane L7 part 2f)', () => {
     const door = read('src/main/ipc/pty-handlers.ts')
-    expect(door).toContain("const folder = remoteFolderRefusal(s.remotePath, s.remoteOs === 'windows')")
+    expect(door).toContain('for (const issue of sshDoorIssues(s)) ctx.addIssue(')
     expect(door).not.toContain("'remote path has invalid characters')")
+    const rule = read('src/shared/remote-names.ts')
+    expect(rule).toContain("const windows = s.remoteOs === 'windows'")
+    expect(rule).toContain('const folder = remoteFolderRefusal(s.remotePath, windows)')
     const parse = (remotePath: string, remoteOs?: 'windows') => spawnOptionsSchema.safeParse({ ssh: { host: '127.0.0.1', port: 22, username: 'aicc sp', remotePath, ...(remoteOs ? { remoteOs } : {}) } })
     for (const folder of ['C:\\Users\\aicc-std\\aicc-app-e2e-0123456789ab', 'C:/Users/aicc sp/My Work', "C:\\Users\\aicc O'Brien\\My Work"]) {
       expect(parse(folder, 'windows').success, folder).toBe(true)

@@ -41,6 +41,12 @@
  *   E7 Every tab closed (the kept one ended with its close dialog's End),
  *      then Remove on the Machines page: the helper's folder is gone and no
  *      helper process of that machine is left.
+ *   E23 (2.1.3-beta.45; after E14, with the machine E7 removed) The data folder
+ *      is left as 2.1.2 left it (its marks, and a saved tab of the key config),
+ *      and the app opens again: What is new, then page 2, where Set up on the
+ *      machine's row adds it on the real sshd. The way on opens the sessions
+ *      with no Resume sessions window, the saved tab starts on the machine and
+ *      answers. The machine is removed again after.
  * The saved password row also saves the Machines page's four screens beside
  * the approved mockup "Accounts and Machines" v3 (machinesScreens, lane L6).
  *   E8 (lane L7 part 2g) A Terminal only config whose folder holds `&` is
@@ -2553,6 +2559,51 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       await removeMachine(page, did, 'E14')
     })
   }
+
+  test('E23: after an update, Set up on the row of page 2 adds the machine, and the session saved for it starts there and answers', async () => {
+    test.setTimeout(600_000)
+    await quitWithNoTabs('E23')
+    const config = path.join(dataDir, 'resources', 'CONFIG')
+    const read = <T>(name: string): T => JSON.parse(fs.readFileSync(path.join(config, name), 'utf8')) as T
+    const write = (name: string, v: unknown) => fs.writeFileSync(path.join(config, name), JSON.stringify(v, null, 2))
+    const meta = read<Record<string, unknown>>('app-meta.json')
+    delete meta.updateFlow
+    write('app-meta.json', { ...meta, setupVersion: '2.1.2', lastRunVersion: '2.1.2', lastSeenVersion: '2.1.2' })
+    const saved = read<Array<Record<string, unknown>>>('configs.json').find((c) => c.id === KEY.id)
+    if (!saved) throw new Error('E23: the key config is not saved')
+    const { id: configId, ...fields } = saved
+    write('session-state.json', { sessions: [{ ...fields, id: 'tabE2eAfterUpdate', configId }], activeSessionId: 'tabE2eAfterUpdate', savedAt: Date.now() })
+
+    live = await relaunch('23')
+    const page = live.page
+    await expect(page.getByTestId('update-new')).toBeVisible({ timeout: 40_000 })
+    await page.getByTestId('setup-next').click()
+    const finish = page.getByTestId('update-finish')
+    await expect(finish).toBeVisible({ timeout: 40_000 })
+    const row = finish.locator(`[data-testid="machine-row"][data-target="${hosts.user}@${hosts.host}:${hosts.port}"]`)
+    await expect(row.getByTestId('machine-sessions')).toContainText(KEY.label)
+    await row.getByTestId('machine-set-up').click()
+    await expect(row, 'Set up on page 2 did not finish').toHaveAttribute('data-state', 'done', { timeout: 240_000 })
+    await page.getByTestId('setup-next').click()
+    await expect(finish).toHaveCount(0, { timeout: 20_000 })
+    await expect(page.getByTestId('resume-sessions-dont-open')).toHaveCount(0)
+    // A tab with no mark of its own may be started twice (the look for a session an earlier build left, then the new one), so
+    // the screen is read off whichever run stands.
+    await expect.poll(async () => (await screenOf(page, await openSession(page, KEY.label))).includes('FAKE-CLI READY'), { timeout: 180_000, message: 'the saved tab did not start on the machine' }).toBe(true)
+    const id = await openSession(page, KEY.label)
+    await type(page, id, 'back\r')
+    await shows(page, id, 'echo: back', 'E23-echo')
+    // The machine goes again, as E7 left it, before the saved password's case.
+    await openPage(page, 'machines')
+    const did = await page.locator('[data-testid="remote-machine"]').first().getAttribute('data-did', { timeout: 30_000 })
+    if (!did) throw new Error('E23: the machine added from page 2 names no device id')
+    await openSession(page, KEY.label)
+    await closeTab(page, KEY.label, true)
+    const held = await holdersGone(did, 180_000)
+    note('E23-held-before-remove', held)
+    expect(held, 'a session holder of the machine still runs after its tab was closed').toEqual([])
+    await removeMachine(page, did, 'E23')
+  })
 
   if (SAVED_PASSWORD_CASE) {
     test('a saved password (a Linux, macOS or Windows app machine): saved through the app, read back by its next start, the password-only machine is added, checked and opened, every ssh signed in by the app\'s askpass with it', async () => {
