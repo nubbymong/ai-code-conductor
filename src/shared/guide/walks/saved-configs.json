@@ -96,6 +96,19 @@
       "parts": [
         "window"
       ]
+    },
+    "notes": {
+      "parts": [
+        {
+          "file": "src/renderer/components/command-bar/NotesTool.tsx",
+          "testid": "notes-tool"
+        },
+        {
+          "file": "src/renderer/components/command-bar/NotesTool.tsx",
+          "testid": "notes-popover"
+        }
+      ],
+      "pad": 24
     }
   },
   "steps": [
@@ -345,7 +358,8 @@
       "shows": [
         {
           "file": "src/renderer/components/command-bar/NotesTool.tsx",
-          "testid": "notes-row"
+          "testid": "notes-popover",
+          "view": "notes"
         }
       ],
       "acts": [
