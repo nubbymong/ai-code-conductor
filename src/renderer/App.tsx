@@ -90,7 +90,6 @@ import { sessionAgentName } from './utils/sessionLaunch'
 import StageEmptyState from './components/StageEmptyState'
 import { flushPendingConfigSaves } from './utils/config-saver'
 import { gatherLocalStorageData, clearMigratedLocalStorage, hydrateStores, applyConfigColourMigration, retireAskConfig, readFailureLockReason } from './utils/configHydration'
-import { isGitHubOnboardingDue as isGitHubOnboardingDuePredicate } from './utils/githubOnboarding'
 import { setupInsightsListener } from './stores/insightsStore'
 import { setupConductorMcpListener, useConductorMcpStore } from './stores/conductorMcpStore'
 import { setupGitHubListener, useGitHubStore } from './stores/githubStore'
@@ -112,7 +111,6 @@ import { setFrontCovered } from './stores/restoreCoverStore'
 import { useNotesRunArm } from './hooks/useNotesRunArm'
 import UpdateHandoverNotice from './components/UpdateHandoverNotice'
 import GitHubPanel from './components/github/GitHubPanel'
-import OnboardingModal from './components/github/onboarding/OnboardingModal'
 import AutoDetectBanner from './components/github/AutoDetectBanner'
 import { handleAutoDetectAccept } from './utils/githubAutoDetectAccept'
 import type { SessionState } from './types/electron'
@@ -228,7 +226,6 @@ export default function App() {
       seenVersion: useAppMetaStore.getState().meta.codexReplaceSeenVersion,
     })) setCodexReplaceArmed(true)
   }, [configLoaded, providerAccountsLoaded])
-  const [showGitHubOnboarding, setShowGitHubOnboarding] = useState(false)
   const [newAccountDetected, setNewAccountDetected] = useState<{ sessionId: string; profileId: string; email: string } | null>(null)
   const addAccount = useAddAccount()
   // Deep-link the Settings page to a specific tab the next time it opens.
@@ -855,81 +852,6 @@ export default function App() {
     postConfigInit()
   }, [configLoaded])
 
-  // Show GitHub sidebar onboarding once per version bump after config
-  // hydrates. `seenOnboardingVersion === 'permanent'` opts out forever —
-  // MUST be checked before the version compare so dismissed users don't
-  // see the modal on every app update.
-  const githubConfig = useGitHubStore((s) => s.config)
-  // Session-scoped dismissal guard. Needed because dismissGitHubOnboarding's
-  // updateConfig IPC can fail (swallowed in its catch). Without this ref,
-  // a later unrelated githubConfig mutation would re-fire the effect,
-  // find seenOnboardingVersion still unpersisted, and re-open the modal —
-  // trapping the user in a loop. The ref survives re-renders but resets
-  // on reload, which is the intended behavior: persist failure shouldn't
-  // silently suppress the modal across restarts.
-  const onboardingDismissedThisSessionRef = useRef(false)
-
-  // Decides whether github onboarding is due right now. Reads persistent
-  // config state plus the session dismissal ref and component `needsCliSetup`
-  // — NOT a pure persistent-state read, but stable across React render
-  // timing.
-  const isGitHubOnboardingDue = (): boolean =>
-    isGitHubOnboardingDuePredicate({
-      githubConfig,
-      dismissedThisSession: onboardingDismissedThisSessionRef.current,
-      appVersion: __APP_VERSION__,
-      needsCliSetup,
-    })
-
-  // Single source of truth for when the GitHub onboarding modal opens. The
-  // previous design also had the pages before it scheduling
-  // setShowGitHubOnboarding(true) via setTimeout — but this effect already
-  // re-runs when the notes run ends, which meant
-  // the effect opened onboarding immediately and the handler's delay was
-  // bypassed (a double setState with the first one winning). Keep the 120ms
-  // gap here in the effect so it applies uniformly regardless of which
-  // earlier modal just closed, and clean up the timer if the conditions
-  // change before it fires.
-  useEffect(() => {
-    if (!isGitHubOnboardingDue()) return
-    if (logsWipeBytes !== 0) return
-    // v2: never arm the legacy GitHub modal while the onboarding harness is (or
-    // could still be) the active flow — its own GitHub step replaces it, and the
-    // finish step stamps seenOnboardingVersion. Without this guard the modal
-    // could arm in the background mid-flow and then surface the instant
-    // onboarding completes.
-    if (deriveOnboarding(useAppMetaStore.getState().meta, {}).due) return
-    if (whatsNewOnly) return
-    if (shouldShowWhatsNew()) return
-    // 2.1.3-beta.42 (#825): the sessions and the indexing notice come first. Not while a restore is offered or under way (its cover), and not while the
-    // notice is due: this page's config is read after the saved sessions, and armed then it would take the screen from the window, the run or the notice.
-    if (pendingRestore !== null || restoreRunOn || loggingConsentDueNow) return
-    const t = setTimeout(() => setShowGitHubOnboarding(true), 120)
-    return () => clearTimeout(t)
-  }, [githubConfig, logsWipeBytes, whatsNewOnly, needsCliSetup, pendingRestore, restoreRunOn, loggingConsentDueNow])
-
-  // useCallback: passed to OnboardingModal as `onClose`, which forwards it
-  // to useFocusTrap. Without stable identity, the focus-trap effect re-runs
-  // every App render — which resets previouslyFocused to the currently-
-  // focused node (a button inside the modal) and yanks focus back to the
-  // first focusable on every parent re-render. Stable identity fixes both.
-  const dismissGitHubOnboarding = useCallback(async () => {
-    // Flip the ref BEFORE the setState so any render-pass that reads
-    // the effect deps sees the guard already in place, not just the
-    // showGitHubOnboarding flip.
-    onboardingDismissedThisSessionRef.current = true
-    setShowGitHubOnboarding(false)
-    try {
-      await useGitHubStore
-        .getState()
-        .updateConfig({ seenOnboardingVersion: __APP_VERSION__ })
-    } catch {
-      // Persist failure falls back to the in-session ref guard above.
-      // A restart will show the modal again, which is fine — the user
-      // never actually opted out of future reminders from the server side.
-    }
-  }, [])
-
   const handleSaveAndClose = async () => {
     const isUpdate = closeDialog === 'update'
     setCloseDialog(null)
@@ -1553,13 +1475,11 @@ export default function App() {
     restoring: unaskedRestore || restoreRunOn,
     logsWipeBytes,
     showGuidedConfig,
-    showGitHubOnboarding,
     loggingConsentSeen: !loggingConsentDueNow,
     codexReconfirmDue: codexReconfirmDue({ armed: codexReconfirmArmed, shown: codexReconfirmShown, answered: codexAnsweredNow }),
     resumePending: pendingRestore !== null && !unaskedRestore,
     codexReplaceDue: codexReplaceArmed,
     whatsNewDue: shouldShowWhatsNew(),
-    githubOnboardingDue: isGitHubOnboardingDue(),
   }
   // The turn that stands, and the one that is DRAWN: none while the splash is up, so no page, prompt or Resume window is shown (or takes the focus) behind
   // it; each comes at splash-gone. What runs on its own (a restore with nothing asked) keeps the turn that stands.
@@ -1614,22 +1534,6 @@ export default function App() {
           />
         )}
         {showTipCard && bootGate === null && !splashUp && <TipCard onClose={() => setShowTipCard(false)} onNavigate={(v) => setView(v)} sidebarCollapsed={!sidebarOpen} />}
-        {bootGate === 'githubOnboarding' && (
-          <OnboardingModal
-            onClose={dismissGitHubOnboarding}
-            onSetup={() => {
-              // Dismiss-and-navigate: persist seenOnboardingVersion and
-              // open the GitHub settings tab so users immediately land where
-              // they can sign in. The pendingSettingsTab handoff is required
-              // because SettingsPage's activeTab is local state that
-              // otherwise defaults to 'general' on mount.
-              void dismissGitHubOnboarding()
-              askSettingsTab('github')
-              setView('settings')
-            }}
-          />
-        )}
-
         {/* Suppressed while any boot gate is up, the first-config dialog
             included. State is kept, so they surface once the gate closes. */}
         {/* darwin: multi-account is Windows-only (Keychain token can't be

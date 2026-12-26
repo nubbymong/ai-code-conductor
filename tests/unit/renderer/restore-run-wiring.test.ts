@@ -77,16 +77,6 @@ describe('the restoring turn', () => {
     expect(APP).toContain("{bootGate === 'restoring' && restoreView !== null && <RestoringCover view={restoreView} />}")
   })
 
-  it('the GitHub page is not armed while a restore is offered or under way, nor while the indexing notice is due: armed then, it takes their place', () => {
-    // The GitHub config loads after the saved sessions are read, so nothing but this wait keeps its page from the Resume prompt or the notice.
-    const at = APP.indexOf('if (!isGitHubOnboardingDue()) return')
-    const end = APP.indexOf('const t = setTimeout(() => setShowGitHubOnboarding(true), 120)', at)
-    expect(at).toBeGreaterThan(-1)
-    expect(APP.slice(at, end)).toContain('if (pendingRestore !== null || restoreRunOn || loggingConsentDueNow) return')
-    const deps = APP.slice(end, APP.indexOf('])', APP.indexOf('}, [githubConfig', end)) + 2)
-    for (const name of ['pendingRestore', 'restoreRunOn', 'loggingConsentDueNow']) expect(deps).toContain(name)
-  })
-
   it('the release notes wait for the start-up load of the saved sessions: the hold ends at its answer, at its failure, or after a bound', () => {
     expect(APP).toContain('savedSessionsUnread: !savedSessionsRead,')
     // The bound is set before the start-up's first await, so a step that never answers does not keep the notes from being read.

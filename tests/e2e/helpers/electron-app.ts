@@ -225,9 +225,8 @@ export function seedCleanConfig(dataDir: string): void {
       2,
     ),
   )
-  // Suppress the GitHub first-run onboarding modal (the last boot gate):
-  // seenOnboardingVersion='permanent', with authProfiles empty so the
-  // "No auth profiles yet" empty-state still surfaces.
+  // A GitHub config with authProfiles empty, so the "No auth profiles yet"
+  // empty-state surfaces.
   fs.writeFileSync(
     path.join(config, 'github-config.json'),
     JSON.stringify({ ...emptyGitHubConfig(), seenOnboardingVersion: 'permanent' }, null, 2),

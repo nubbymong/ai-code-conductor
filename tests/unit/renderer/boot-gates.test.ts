@@ -24,11 +24,9 @@ function makeState(overrides: Partial<BootGateState> = {}): BootGateState {
     logsWipeBytes: 0,
     onboardingDue: false,
     showGuidedConfig: false,
-    showGitHubOnboarding: false,
     loggingConsentSeen: true,
     resumePending: false,
     whatsNewDue: false,
-    githubOnboardingDue: false,
     ...overrides,
   }
 }
@@ -55,7 +53,7 @@ describe('pickBootGate — the first-config dialog owns a turn (#609)', () => {
   it('it is not starved by a pending boot timer', () => {
     // It is opened by a user action that has ALREADY happened, so unlike the
     // one-time notices it must not wait on the *Due short-circuit.
-    expect(pickBootGate(makeState({ showGuidedConfig: true, githubOnboardingDue: true }))).toBe('guidedConfig')
+    expect(pickBootGate(makeState({ showGuidedConfig: true, whatsNewDue: true }))).toBe('guidedConfig')
   })
 
   it('it is absent === false, like the other optional gates', () => {
@@ -70,12 +68,12 @@ describe('pickBootGate — the first-config dialog owns a turn (#609)', () => {
     // input that can produce an unknown value fails here.
     const known = new Set([
       'logsWipe', 'onboarding', 'guidedConfig',
-      'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'restoring', 'resume', 'codexReplace',
+      'codexReconfirm', 'loggingConsent', 'restoring', 'resume', 'codexReplace',
     ])
     const flags = [
       'onboardingDue', 'showGuidedConfig',
-      'showGitHubOnboarding', 'codexReconfirmDue', 'loggingConsentSeen', 'resumePending',
-      'codexReplaceDue', 'whatsNewDue', 'githubOnboardingDue', 'restoring', 'onboardingBehind', 'savedSessionsUnread',
+      'codexReconfirmDue', 'loggingConsentSeen', 'resumePending',
+      'codexReplaceDue', 'whatsNewDue', 'restoring', 'onboardingBehind', 'savedSessionsUnread',
     ] as const
     for (let mask = 0; mask < (1 << flags.length); mask++) {
       const over: Record<string, boolean> = {}
@@ -99,7 +97,6 @@ describe('pickBootGate', () => {
     const state = makeState({
       logsWipeBytes: 12345,
       onboardingDue: true,
-      showGitHubOnboarding: true,
       loggingConsentSeen: false,
       resumePending: true,
     })
@@ -110,10 +107,9 @@ describe('pickBootGate', () => {
     expect(pickBootGate(makeState({ onboardingDue: true, loggingConsentSeen: false }))).toBe('onboarding')
   })
 
-  it('the harness outranks GitHub onboarding and resume', () => {
+  it('the harness outranks resume', () => {
     const state = makeState({
       onboardingDue: true,
-      showGitHubOnboarding: true,
       resumePending: true,
     })
     expect(pickBootGate(state)).toBe('onboarding')
@@ -132,29 +128,22 @@ describe('pickBootGate', () => {
     expect(pickBootGate(makeState({ resumePending: true }))).toBe('resume')
   })
 
-  it('resume does not wait for the release notes or the GitHub page (#825: the sessions come first, then the notes)', () => {
-    // The timers' flash guard (a due-but-not-yet-armed surface) moved below the restore. The notes' run is armed before the saved sessions are read;
-    // the GitHub page's config comes after them, and App's effect for that page waits while a restore is offered or under way
-    // (restore-run-wiring.test.ts), so the offer is never swapped out from under the user.
+  it('resume does not wait for the release notes (#825: the sessions come first, then the notes)', () => {
+    // The flash guard (a due-but-not-yet-armed surface) moved below the restore. The notes' run is armed before the saved sessions are read,
+    // so the offer is never swapped out from under the user.
     expect(pickBootGate(makeState({ resumePending: true, whatsNewDue: true }))).toBe('resume')
-    expect(pickBootGate(makeState({ resumePending: true, githubOnboardingDue: true }))).toBe('resume')
   })
 
   it('the one-time consent notice goes before the every-boot resume prompt', () => {
     expect(pickBootGate(makeState({ resumePending: true, loggingConsentSeen: false }))).toBe('loggingConsent')
   })
 
-  it('GitHub onboarding shows when nothing above it is pending', () => {
-    expect(pickBootGate(makeState({ showGitHubOnboarding: true, loggingConsentSeen: false }))).toBe('githubOnboarding')
-  })
-
   it('logging consent shows only when every other gate is resolved', () => {
     expect(pickBootGate(makeState({ loggingConsentSeen: false }))).toBe('loggingConsent')
   })
 
-  it('the indexing notice decides how a session starts, so it is not held for the release notes or the GitHub page (#825)', () => {
+  it('the indexing notice decides how a session starts, so it is not held for the release notes (#825)', () => {
     expect(pickBootGate(makeState({ loggingConsentSeen: false, whatsNewDue: true }))).toBe('loggingConsent')
-    expect(pickBootGate(makeState({ loggingConsentSeen: false, githubOnboardingDue: true }))).toBe('loggingConsent')
   })
 
   it('returns null when every gate is seen or resolved', () => {
@@ -177,15 +166,13 @@ describe('pickBootGate: the one-time replace page for the retired Codex sign-in'
   it('waits for every gate above it, the resume prompt included', () => {
     for (const over of [
       { onboardingDue: true }, { showGuidedConfig: true },
-      { showGitHubOnboarding: true }, { codexReconfirmDue: true }, { loggingConsentSeen: false }, { resumePending: true },
+      { codexReconfirmDue: true }, { loggingConsentSeen: false }, { resumePending: true },
     ] as Partial<BootGateState>[]) {
       const gate = pickBootGate(makeState({ codexReplaceDue: true, ...over }))
       expect(gate, JSON.stringify(over)).not.toBe('codexReplace')
       expect(gate, JSON.stringify(over)).not.toBeNull()
     }
-    for (const over of [{ whatsNewDue: true }, { githubOnboardingDue: true }] as Partial<BootGateState>[]) {
-      expect(pickBootGate(makeState({ codexReplaceDue: true, ...over })), JSON.stringify(over)).toBeNull()
-    }
+    expect(pickBootGate(makeState({ codexReplaceDue: true, whatsNewDue: true }))).toBeNull()
   })
 
   it('holds the launch confirmations back while it is up, like every gate', async () => {
@@ -218,10 +205,10 @@ describe('pickBootGate: the restoring turn and the resume turn come before the r
     expect(pickBootGate(T(notes))).toBe('onboarding')
   })
 
-  it('a flag that is due but not armed yet (the release notes, the GitHub page) holds neither the run nor the prompt, and still holds the pages below', () => {
-    expect(pickBootGate(T({ ...r({ restoring: true }), whatsNewDue: true, githubOnboardingDue: true }))).toBe('restoring')
+  it('release notes that are due but not armed yet hold neither the run nor the prompt, and still hold the page below', () => {
+    expect(pickBootGate(T({ ...r({ restoring: true }), whatsNewDue: true }))).toBe('restoring')
     expect(pickBootGate(T({ resumePending: true, whatsNewDue: true }))).toBe('resume')
-    expect(pickBootGate(T({ codexReplaceDue: true, githubOnboardingDue: true }))).toBeNull()
+    expect(pickBootGate(T({ codexReplaceDue: true, whatsNewDue: true }))).toBeNull()
   })
 
   it('what decides how a session starts stays ahead of it: the first-run set-up, the Codex question and its sign-in page, the indexing notice, the delete of old transcripts', () => {
@@ -238,9 +225,8 @@ describe('pickBootGate: the restoring turn and the resume turn come before the r
     expect(pickBootGate(T(r({ codexReconfirmDue: true, onboardingDue: true, onboardingBehind: true })))).toBe('codexReconfirm')
   })
 
-  it('the pages a user opened keep their turn ahead of the run (nothing opens one under the cover)', () => {
+  it('the page a user opened keeps its turn ahead of the run (nothing opens it under the cover)', () => {
     expect(pickBootGate(T(r({ restoring: true, showGuidedConfig: true })))).toBe('guidedConfig')
-    expect(pickBootGate(T(r({ restoring: true, showGitHubOnboarding: true })))).toBe('githubOnboarding')
   })
 
   it('an upgrade with machines still to set up shows its notes first, whole: that run is not behind', () => {
@@ -279,7 +265,7 @@ describe('launchDialogsSuppressed: the restoring turn and the Resume sessions wi
     expect(launchDialogsSuppressed('restoring' as never)).toBe(true)
     expect(launchDialogsSuppressed('resume')).toBe(true)
     expect(launchDialogsSuppressed(null)).toBe(false)
-    for (const gate of ['logsWipe', 'onboarding', 'guidedConfig', 'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'codexReplace'] as const) {
+    for (const gate of ['logsWipe', 'onboarding', 'guidedConfig', 'codexReconfirm', 'loggingConsent', 'codexReplace'] as const) {
       expect(launchDialogsSuppressed(gate), gate).toBe(true)
     }
   })
@@ -288,16 +274,6 @@ describe('launchDialogsSuppressed: the restoring turn and the Resume sessions wi
 // 2.1.3-beta.42 (#825): the tab in front is not told it is shown while a page is due and about to cover it.
 describe('a page that is due and not yet drawn', () => {
   const due = (s: BootGateState): boolean => pageDueNotDrawn(pickBootGate(s), s)
-
-  it('the GitHub page before its own timer opens it: no turn, and a page due; drawn, it has the turn; dismissed, neither', () => {
-    const waiting = makeState({ githubOnboardingDue: true })
-    expect(pickBootGate(waiting)).toBeNull()
-    expect(due(waiting)).toBe(true)
-    const drawn = makeState({ githubOnboardingDue: true, showGitHubOnboarding: true })
-    expect(pickBootGate(drawn)).toBe('githubOnboarding')
-    expect(due(drawn)).toBe(false)
-    expect(due(makeState())).toBe(false)
-  })
 
   it('the release notes before they are armed: a page due too; under another turn (the resume prompt) nothing is added', () => {
     expect(due(makeState({ whatsNewDue: true }))).toBe(true)

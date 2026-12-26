@@ -95,7 +95,7 @@ describe('the word waits while the launch dialogs are held (#825)', () => {
     document.body.appendChild(container)
     const root = createRoot(container)
     // App's two calls: the flag from the run, the page over it and the page due and not yet drawn, and the word from the flag.
-    type Gate = 'restoring' | 'resume' | 'onboarding' | 'githubOnboarding' | null
+    type Gate = 'restoring' | 'resume' | 'onboarding' | 'loggingConsent' | null
     function Probe({ run, gate, splash, due }: { run: boolean; gate: Gate; splash: boolean; due: boolean }): null {
       useFrontCovered(run, launchDialogsHeld(gate, splash), due)
       useTellFrontShown('front')
@@ -128,14 +128,14 @@ describe('the word waits while the launch dialogs are held (#825)', () => {
     app.unmount()
   })
 
-  it('the notes closed with the GitHub page due and not yet drawn: nothing is said until that page has been and gone', async () => {
+  it('a page due and not yet drawn: nothing is said until that page has been and gone', async () => {
     const app = await mountApp()
     app.show(true, 'restoring')
     app.show(false, 'onboarding')
-    // The chain gives no turn for the 120 ms before the GitHub page opens.
+    // The chain gives no turn while a page is due and not yet armed.
     app.show(false, null, false, true)
     expect(told, 'the page is about to cover the tab').toEqual([])
-    app.show(false, 'githubOnboarding')
+    app.show(false, 'loggingConsent')
     expect(told).toEqual([])
     app.show(false, null)
     expect(told).toEqual(['front'])

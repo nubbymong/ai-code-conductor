@@ -76,8 +76,8 @@ describe('codexReconfirmDue: while armed and unanswered, and once shown until an
 function state(over: Partial<BootGateState> = {}): BootGateState {
   return {
     configLoaded: true, logsWipeBytes: 0, onboardingDue: false, 
-    showGuidedConfig: false, showGitHubOnboarding: false, loggingConsentSeen: true,
-    resumePending: false, whatsNewDue: false, githubOnboardingDue: false,
+    showGuidedConfig: false, loggingConsentSeen: true,
+    resumePending: false, whatsNewDue: false,
     ...over,
   }
 }
@@ -88,9 +88,7 @@ describe('its turn in the boot chain', () => {
   })
 
   it('ahead of the release notes (a Codex question decides how a session starts): their waits do not hold it, and the harness outranks it when up', () => {
-    for (const over of [{ whatsNewDue: true }, { githubOnboardingDue: true }] as Partial<BootGateState>[]) {
-      expect(pickBootGate(state({ codexReconfirmDue: true, ...over })), JSON.stringify(over)).toBe('codexReconfirm')
-    }
+    expect(pickBootGate(state({ codexReconfirmDue: true, whatsNewDue: true }))).toBe('codexReconfirm')
     expect(pickBootGate(state({ codexReconfirmDue: true, onboardingDue: true }))).toBe('onboarding')
   })
 

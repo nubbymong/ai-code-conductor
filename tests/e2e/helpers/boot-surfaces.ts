@@ -7,8 +7,8 @@
  * surfaces an Escape press closed. The others a start can meet (the Resume sessions window, the onboarding pages, the "Do you use Codex?" page) do not
  * close on Escape and are left standing, as before.
  *
- * Only what stands when the shell has drawn is closed. A surface that comes up later is not (the GitHub sidebar notice is armed a moment
- * after the other gates clear): a spec whose seed leaves one has to close it by its own button.
+ * Only what stands when the shell has drawn is closed. A surface that comes up later is not: a spec whose seed leaves one has to close it
+ * by its own button.
  */
 import type { Page } from '@playwright/test'
 import { bounded, READING_LIMIT_MS } from './launch-stall'
@@ -25,7 +25,6 @@ export interface BootSurface {
 
 export const BOOT_SURFACES: readonly BootSurface[] = [
   { name: 'the conversation indexing notice', stands: '[aria-labelledby="logging-consent-heading"]', text: 'Keep indexing' },
-  { name: 'the GitHub sidebar notice', stands: '[aria-labelledby="github-onboarding-title"]', text: 'Later' },
   { name: 'the Codex replacement page', stands: '[data-testid="codex-replace-not-now"]' },
   { name: 'the new account prompt', stands: '[aria-labelledby="new-account-heading"]', text: 'Not now' },
 ]

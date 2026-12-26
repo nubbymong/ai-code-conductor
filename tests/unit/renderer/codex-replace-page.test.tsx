@@ -117,7 +117,7 @@ describe('the gate', () => {
   })
 
   it('has its own turn in the boot chain: after the sessions', () => {
-    const base = { configLoaded: true, logsWipeBytes: 0, showGitHubOnboarding: false, loggingConsentSeen: true, whatsNewDue: false, githubOnboardingDue: false }
+    const base = { configLoaded: true, logsWipeBytes: 0, loggingConsentSeen: true, whatsNewDue: false }
     expect(pickBootGate({ ...base, codexReplaceDue: true })).toBe('codexReplace')
     expect(pickBootGate({ ...base, codexReplaceDue: true, resumePending: true })).toBe('resume')
     expect(pickBootGate({ ...base, codexReplaceDue: true, codexReconfirmDue: true })).toBe('codexReconfirm')

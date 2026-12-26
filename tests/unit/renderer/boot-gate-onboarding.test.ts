@@ -6,11 +6,9 @@ const base: BootGateState = {
   configLoaded: true,
   logsWipeBytes: 0,
   showGuidedConfig: false,
-  showGitHubOnboarding: false,
   loggingConsentSeen: true,
   resumePending: false,
   whatsNewDue: false,
-  githubOnboardingDue: false,
 }
 
 describe('pickBootGate — onboarding', () => {
