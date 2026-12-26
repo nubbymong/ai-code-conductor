@@ -39,6 +39,12 @@ export interface SetupPageProps {
   selectOnFocus?: boolean
   /** The page is wider than a column of words. */
   wide?: boolean
+  /** The page draws its own heading (id `setup-h-<id>`) and names it in `focusRef`. */
+  headless?: boolean
+  /** A second button before the main one. */
+  beforeNext?: ReactNode
+  /** The main button is drawn as the quieter way on. */
+  quiet?: boolean
   children: ReactNode
 }
 
@@ -46,7 +52,7 @@ export interface SetupPageProps {
 const OWN_ENTER = 'button, a, input, textarea, select, [role="button"], [role="radio"], [contenteditable="true"]'
 
 export function SetupPage(props: SetupPageProps) {
-  const { id, heading, headingMark, brand, line, step, steps, onBack, onNext, nextWord = 'Next', held = false, onHeldPress, underNext, focusRef, selectOnFocus, wide, children } = props
+  const { id, heading, headingMark, brand, line, step, steps, onBack, onNext, nextWord = 'Next', held = false, onHeldPress, underNext, focusRef, selectOnFocus, wide, headless, beforeNext, quiet, children } = props
   const rootRef = useRef<HTMLDivElement>(null)
   const headingRef = useRef<HTMLHeadingElement>(null)
   useContainFocus(rootRef, true)
@@ -86,12 +92,14 @@ export function SetupPage(props: SetupPageProps) {
         <section className="setup-page" data-testid={`setup-page-${id}`} aria-labelledby={`setup-h-${id}`}>
           <div className="setup-scroll">
             <div className={wide ? 'setup-inner setup-inner-wide' : 'setup-inner'}>
-              {brand && <div className="setup-hero"><BrandMark className="setup-hero-mark" /></div>}
-              <h1 ref={headingRef} className={brand ? 'setup-h' : 'setup-h solo'} id={`setup-h-${id}`} tabIndex={-1} data-testid="setup-heading">
-                {headingMark && <BrandMark className="setup-h-mark" />}
-                {heading}
-              </h1>
-              {line != null && <p className="setup-line" data-testid="setup-line">{line}</p>}
+              {!headless && brand && <div className="setup-hero"><BrandMark className="setup-hero-mark" /></div>}
+              {!headless && (
+                <h1 ref={headingRef} className={brand ? 'setup-h' : 'setup-h solo'} id={`setup-h-${id}`} tabIndex={-1} data-testid="setup-heading">
+                  {headingMark && <BrandMark className="setup-h-mark" />}
+                  {heading}
+                </h1>
+              )}
+              {!headless && line != null && <p className="setup-line" data-testid="setup-line">{line}</p>}
               {children}
             </div>
           </div>
@@ -102,8 +110,9 @@ export function SetupPage(props: SetupPageProps) {
         <span className="setup-dots" role="img" aria-label={`Page ${step} of ${steps}`} data-testid="setup-steps">
           {Array.from({ length: steps }, (_, i) => <i key={i} className={i === step - 1 ? 'on' : undefined} />)}
         </span>
+        {beforeNext}
         <span className="setup-next-wrap">
-          <button type="button" className="setup-cta" data-testid="setup-next" aria-disabled={held ? true : undefined} onClick={press}>{nextWord}</button>
+          <button type="button" className={quiet ? 'setup-cta quiet' : 'setup-cta'} data-testid="setup-next" aria-disabled={held ? true : undefined} onClick={press}>{nextWord}</button>
           {underNext}
         </span>
       </div>
