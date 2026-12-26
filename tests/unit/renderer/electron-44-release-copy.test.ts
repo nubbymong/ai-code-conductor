@@ -51,4 +51,8 @@ describe('2.1.3-beta.40: the window that took no click', () => {
     const says = changelog.filter((e) => [e.highlights ?? '', ...e.changes.map((c) => c.description)].join(' ').includes('Built on Electron 45'))
     expect(says.map((e) => e.version)).toEqual(['2.1.3-beta.33'])
   })
+
+  it('still said elsewhere: neither text counts to a number the runs do not hold, or says that sessions run in such a window', () => {
+    expect(entry!.changes[0].description).toContain('once in several thousand test starts')
+  })
 })

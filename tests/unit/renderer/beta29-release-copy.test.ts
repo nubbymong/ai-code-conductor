@@ -149,6 +149,16 @@ describe('the surfaces beside it', () => {
     expect(g).toContain('a Mac has no logind, and the app reads it as such a machine')
     expect(g).not.toContain('macOS machines are not taken')
   })
+
+  it('still said elsewhere: a tip says how to add a Mac (on Windows until beta.30, on every system since), and points at the Machines page', () => {
+    const t = tip('tip.remote-add-mac')
+    expect(t.platforms).toBeUndefined()
+    expect(t.variants.primary.actionTarget).toBe('machines')
+    expect(t.variants.primary.shortText.length).toBeLessThan(60)
+    expect(t.variants.primary.body).toContain('Turn on **Remote Login** on the Mac')
+    const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
+    expect(tour).toContain('the Macs and the Windows machines (x86-64 or arm64) you added')
+  })
 })
 
 // The review round on lane L6: what the first review found, each pinned so a
@@ -202,6 +212,31 @@ describe('the review round on lane L6', () => {
   
 
   
+
+  it('still said elsewhere: says which state adds detached, and which adds attached, as heldRows.ts reads them', () => {
+    const held = read('src/renderer/utils/heldRows.ts')
+    for (const state of ['In a tab, detached', 'No tab, attached']) expect(held, state).toContain(`'${state}'`)
+    const machines = section('machines')
+    const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
+    expect(tour).toContain('**In a tab, detached** is one a tab shows that waits for the app')
+  })
+
+  it('still said elsewhere: did not let a Mac reader assume a saved password was tried there, until a beta.30 leg tried one', () => {
+    expect(line('On Windows, the Machines page now adds a Mac, Apple silicon or Intel')).toContain('neither has a saved password on a Mac')
+    expect(tip('tip.remote-add-mac').variants.primary.body).not.toContain('a saved password has not been tried on a Mac yet')
+  })
+
+  it('still said elsewhere: keeps the remote switch\'s label off a Linux-only reading, no longer refuses a Windows host\'s Add (beta.30, lane L5), and keeps a Mac out of the logind no-answer sentences', () => {
+    expect(read('src/renderer/components/SettingsPage.tsx')).not.toContain('Remote sessions through the session helper (preview)')
+    expect(read('src/renderer/components/SettingsPage.tsx')).not.toContain('(Linux, preview)')
+    expect(read('src/main/remote-helper/machines.ts')).not.toContain('Its remote OS is set to Windows. This preview adds Linux and Mac machines only.')
+    expect(read('src/main/remote-helper/machines.ts')).not.toContain('This preview adds Linux machines only.')
+    expect(read('docs/USER_GUIDE.md')).toContain('On a Linux machine where the Check got no answer from logind')
+  })
+
+  it('still said elsewhere: says a macOS test machine, not a real Mac, for the probes run on the test VM', () => {
+    expect(read('docs/remote/helper-threat-model.md')).not.toContain('probe on a real Mac')
+  })
 })
 
 // The release cut for 2.1.3-beta.29, after lane L6 and step L7.2.
@@ -221,4 +256,11 @@ describe('the 2.1.3-beta.29 release cut', () => {
   
 
   
+
+  it('still said elsewhere: says the tab start, the kept list, a review run and the account read name a refusal too', () => {
+    const fix = line('A Check on a machine whose .aicc folder')
+    expect(fix).toContain('Starting a tab on such a machine, the list of kept sessions on its card and a code review run there now say so too, instead of saying the machine did not answer')
+    expect(fix).toContain('and so does the app\'s log when it reads a tab\'s account there.')
+    expect(fix).toContain('Each of them names any other reason the machine gave for not starting the session helper in the same way.')
+  })
 })

@@ -574,6 +574,17 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     expect(all).not.toMatch(/come from Codex itself|your account of the other assistant|retries a Claude session again/)
     for (const text of [top.highlights ?? '', ...top.changes.map((c) => c.description)]) expect(text, text.slice(0, 40)).not.toMatch(/\u2014/)
   })
+
+  it('still said elsewhere: Codex sessions (P3.5 to P3.8, P3.13): models, Plan mode, Compact, the model pill, the status line and Multi Spawn', () => {
+    const checks = 'whenever you press Re-run in Sentinel\'s panel or the app checks for Codex and finds it: Check again or Add it to PATH for me, the Set up Codex page opening or your return to it from its terminal, the end of a Codex install or update tab, the app\'s own update of Codex, and the Codex row in Settings, Accounts looking again by itself while it shows Codex as not found'
+    const policy = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'PRIVACY.md'), 'utf8').replace(/\s+/g, ' ')
+    expect(policy).toContain(`Right after that account's usage check, at most once every 6 hours for each account; and, in one idle account, ${checks}. Never for an API-key account`)
+    expect(policy).not.toContain('and when you press Re-run in Sentinel\'s panel, or Check again for Codex, in one idle account')
+    const change = changelog.find((e) => e.version === '2.1.3-beta.42')!.changes.find((x) => x.description.startsWith('New Codex sessions start on Default'))!.description
+    expect(change.split(/(?<=\.)\s+/).length, change).toBeLessThanOrEqual(3)
+    expect(change).not.toMatch(/\d+\.\d+\.\d+/)
+    expect(change).toMatch(/restarts as Standard\.$/)
+  })
 })
 
 // [host] PR 4 ADR-009 round 2: a log_dir folder is shown selected in the
@@ -1219,6 +1230,10 @@ describe('surfaces after the 2.1.1-beta.3 text pass', () => {
   
 
   
+
+  it("still said elsewhere: What's New for 2.1.1-beta.3 says a folder path holding %, ! or a backtick is saved as chosen, and the status line limit stays", () => {
+    expect(beta3()).toContainEqual({ type: 'fix', description: 'On Windows, a data or resources folder whose path holds a percent sign (%), an exclamation mark (!) or a backtick is now saved exactly as you chose it. Before, the app left those characters out when it saved the folder, so after a restart it could look in a different folder.' })
+  })
 })
 
 // The 2.1.1-beta.3 fixes: one coherent pass over the user-facing text of
@@ -1541,6 +1556,10 @@ describe('surfaces for GPT-6-Sol and GPT-6-Luna, and the GPT-5.5 retirement', ()
   })
 
   
+
+  it('still said elsewhere: Known issues has the GPT-5.5 retirement, read exactly as written, in plain ASCII, after the Codex on another machine entry', () => {
+    expect(ENTRY).toMatch(/^[\x20-\x7E]+$/)
+  })
 })
 
 // The 2.1.1 stable release text, written for someone coming from 2.1.0: one
@@ -1635,6 +1654,13 @@ describe('2.1.1: the stable entry and its known issues', () => {
   })
 
   
+
+  it('still said elsewhere: the newer-Codex entry says it runs with no notice, as a newer Claude Code does, and what Sentinel\'s version check reads', () => {
+    const src = (...p: string[]) => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', ...p), 'utf8')
+    const entry = paraStarting('This release is tested with Codex up to version')
+    const models = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'codex-models.ts'), 'utf8')
+    expect(models).toContain("label: 'Default: follows Codex'")
+  })
 })
 
 // 2.1.3-beta.39: persistence is the session helper's, not tmux's, and a host it has no build for starts nothing and says No helper build.
@@ -2008,6 +2034,12 @@ describe('the 2.1.3-beta.9 sweep', () => {
       expect(text, text.slice(0, 40)).not.toMatch(/—/)
       expect(text, text.slice(0, 40)).not.toMatch(/\bCodex tab\b/)
     }
+  })
+
+  it('still said elsewhere: the Machines section says an Insights report for a Claude Code account runs inside the helper (#722)', () => {
+    const settingsPage = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SettingsPage.tsx'), 'utf8')
+    expect(settingsPage).not.toContain('sessions through the session helper')
+    expect(settingsPage).not.toContain("Insights' Claude Code report runs this way too.")
   })
 })
 
@@ -2470,6 +2502,16 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
       expect(text, text.slice(0, 40)).not.toMatch(/(?<!never )types? (a line with )?the (image|picture)'s path|its file path typed/)
     }
   })
+
+  it('still said elsewhere: the helper-tab image paste known issue says what takes no picture through the helper, and the usual SSH path workaround', () => {
+    expect(PICTURE_ROWS['no-placeholder'].noteThere).toContain('the session did not show it. Press Alt+V in the session')
+    expect(HELPER_CODEX_NO_PLACEHOLDER_NOTE).toContain('Codex did not show it within 10 seconds')
+    expect(HELPER_CODEX_NO_PLACEHOLDER_NOTE).toContain('ommand Codex is running may be reading its clipboard')
+  })
+
+  it('still said elsewhere: Codex runs on another machine through the session helper only, on its own sign-in there; a review from a helper tab still runs on its machine; the rest is a known issue', () => {
+    expect(TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary.body).toContain("On another machine, Codex's own list opens instead, and Claude Code there offers the same choice.")
+  })
 })
 
 // The uninstaller's Your data page, what every real
@@ -2804,6 +2846,18 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     // minutes is gone.
     expect(all).not.toContain('checked again every few minutes')
     expect(all).toContain('is not checked: its card says Last reading, how long ago, and estimate')
+  })
+
+  it('still said elsewhere: the Accounts page as #517 built it, as the beta.31 dashboard says it: the rate limit once, the estimate marked', () => {
+    const tour = JSON.stringify(trainingSteps)
+    expect(tour).toContain('its details name the tabs running on it, under **Running**')
+    expect(tour).not.toContain('says how many tabs run on it')
+    expect(tour).not.toContain('open line')
+    const usageTip = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account usage, without the extra calls')!.variants.primary.body
+    expect(usageTip).not.toContain('Resets soonest')
+    const usage = TIPS_LIBRARY.find((x) => x.variants.primary.title === 'Account usage, without the extra calls')!.variants.primary.body
+    expect(usage).not.toContain('countdown on the lines')
+    expect(usage).toContain('A figure marked ~ is an estimate, because that sign-in has lapsed.')
   })
 })
 
@@ -3217,6 +3271,13 @@ describe('extra CLI arguments by the table, where the Feature Guide and Ask Cond
   })
 
   
+
+  it('still said elsewhere: Known issues: what was not started for real, the warning the app does not answer, the path limits, and arguments left out', () => {
+    expect(CLAUDE_ALLOWED.size).toBe(7)
+    expect(claudeTabArgMarks({ extraArgs: '--mcp-config=C:\\mcp\\mcp.json', sessionType: 'ssh', sshConfig: { host: 'box', user: 'me' } as never }, 'win32')).not.toBeNull()
+    expect(claudeTabArgMarks({ extraArgs: '--mcp-config=C:\\mcp\\mcp.json', sessionType: 'ssh', sshConfig: { host: 'box', user: 'me' } as never }, 'win32')?.leftOut).toBeNull()
+    expect(claudeExtraArgsMarks('--mcp-config=C:\\mcp\\mcp.json', { host: 'posix' }).leftOut).toContain('is a Windows drive path, and this session runs on a Mac or Linux machine')
+  })
 })
 
 // 2.1.3-beta.31 (lane L11b): the owner's hand test of image paste over the
@@ -3515,6 +3576,21 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
       expect(text).not.toMatch(/Codex tab\b/)
     }
   })
+
+  it('still said elsewhere: Known issues says what still ends a held session and what to do, in one entry', () => {
+    expect(ENDS).toMatch(/^[\x20-\x7E]+$/)
+  })
+
+  it('still said elsewhere: the stall form\'s words, the first notice and the app\'s own stall are the helper\'s, everywhere they are told', () => {
+    const notice = source('helper/src/notice.rs')
+    const tray = source('helper/src/tray.rs')
+    expect(tray).toContain('pub const FIRST_TITLE: &str = "Sessions are kept here";')
+    expect(tray).toContain('format!("If {PRODUCT} crashes or updates, your sessions keep running for 30 minutes. Quitting ends them.")')
+  })
+
+  it('still said elsewhere: Known issues says how a screen reader reads the notice, and the way round', () => {
+    expect(READER).toMatch(/^[\x20-\x7E]+$/)
+  })
 })
 
 // 2.1.3-beta.38 (MENU38): the Services overlay's menus say Copy report (it
@@ -3599,6 +3675,11 @@ describe('2.1.3-beta.38: the Agent tools page', () => {
     const p = body('pages')
     expect(p).toContain('Agent tools has a master switch and one row each for Vision, the Agent Canvas, Codex review and Claude review: the machines whose sessions are using it now, its state and its switch (the Agent Canvas is always on and has none).')
     expect(p).not.toContain('browser connection')
+  })
+
+  it('still said elsewhere: Vision\'s browser has Start and Stop again, on the MCP server row\'s menu; no known issue or warning says it has none', () => {
+    const b38 = changelog.find((e) => e.version === '2.1.3-beta.38')!
+    expect((b38.warnings ?? []).join('\n')).not.toMatch(/Start or Stop/)
   })
 })
 
@@ -3871,5 +3952,21 @@ describe('2.1.3-beta.45: what goes with a question answered in place', () => {
       expect(lines.filter((l) => l.startsWith('As a session it covers **both** the Conductor and the assistant it runs on'))).toHaveLength(1)
       expect(lines.filter((l) => l.startsWith('Covers '))).toEqual([])
     }
+  })
+})
+
+describe('app knowledge after the PR 4 VM checkpoint (F1)', () => {
+  const k = () => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'known-issues')!.body
+
+  it('says Codex on Auto cannot ask before most app tools, and names Standard or Unrestricted', () => {
+    expect(k()).toContain('On the Auto preset, Codex refuses most app tools (canvas render, Vision, in-app browser, Claude review), since it cannot ask before them; only canvas snapshot, review and inbox run. Use Standard or Unrestricted')
+  })
+
+  it('the tools the line says still run are the ones Auto lets run, and the ones it names are refused', () => {
+    const offered = ['claude_review', 'open_in_app_browser', ...AGENT_TOOL_ROWS.canvas, ...AGENT_TOOL_ROWS.vision]
+    const refused = offered.filter((n) => !CODEX_PREALLOWED_TOOLS.includes(n))
+    expect(refused.length).toBeGreaterThan(20)
+    for (const tool of ['canvas_render', 'open_in_app_browser', 'claude_review']) expect(refused).toContain(tool)
+    for (const tool of CODEX_PREALLOWED_TOOLS) expect(['canvas_snapshot', 'canvas_review', 'canvas_inbox']).toContain(tool)
   })
 })

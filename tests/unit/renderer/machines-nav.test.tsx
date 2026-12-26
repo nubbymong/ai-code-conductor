@@ -256,4 +256,30 @@ describe('the surface sweep for the Machines page', () => {
     expect(pages.body).toContain('This computer\'s lists the terminals its session helper holds, each with Re-attach and End')
     expect(pages.body).toContain('The Machines page')
   })
+
+  it('still said elsewhere: the Feature Guide, the tips and the tour say what each card shows now, and how the list filters and sorts', async () => {
+    const { trainingSteps } = await import('../../../src/renderer/training-steps')
+    const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary
+    expect(tip('tip.remote-account-sign-in').body).toContain('A machine\'s bar on the Machines page lists the accounts signed in there, with Sign out.')
+    expect(tip('tip.remote-sessions-helper').body).toContain('**Add a machine** (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
+    expect(tip('tip.remote-account-sign-in').body).toContain('choose Sign in on the machine in its Machines row\'s menu')
+    const tour = trainingSteps.find((s) => s.id === 'machines')!
+    expect(tour.highlights.join('\n')).toContain('Each card leads with the mark of its system, names it and its version, and says when the machine was last seen or that it is **Unreachable**')
+    const readme = readFileSync(resolve(__dirname, '../../../README.md'), 'utf8')
+    expect(readme).toContain('an account\'s **Machines** row, in its details on the Accounts page, signs it in on a machine')
+  })
+
+  it('still said elsewhere: the Feature Guide, the tips and the tour say the rows\' words: In a tab or No tab, Signed in or Unknown, Sign in on a row, Self-test passed', async () => {
+    const { trainingSteps } = await import('../../../src/renderer/training-steps')
+    const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary.body
+    expect(tip('tip.remote-account-sign-in')).toContain('then choose Sign in on the machine in its Machines row\'s menu')
+    expect(tip('tip.machines-page')).not.toContain('**Attached** or **Detached**')
+    const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
+    expect(tour).toContain('first whether a tab shows it, **In a tab** or **No tab**; **In a tab, detached** is one a tab shows that waits for the app, **No tab, attached** is one the app is attached to that no tab shows, and plain **No tab** is one an earlier run left behind')
+    expect(tour).not.toMatch(/\*\*Attached\*\* or \*\*Detached\*\*|Being ended|\*\*Manage\*\*/)
+    expect(tour).toContain('its menu has **Sign in on** a machine, which runs that assistant\'s own sign-in there')
+    expect(tour).toContain('How accounts sign in on a machine: on that machine itself, or, for a Claude Code account ticked for it, with its setup token (a preview) and no sign-in there.')
+    expect(tour).not.toContain('Codex accounts do not sign in on machines yet')
+    expect(tour).not.toContain('**Sign in on that machine** runs')
+  })
 })

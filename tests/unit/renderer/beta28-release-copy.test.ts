@@ -151,6 +151,37 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     expect(everything).not.toMatch(/GHSA|planning|advisory/i)
     expect(everything).not.toMatch(/Usage page/)
   })
+
+  it('still said elsewhere: says the update onto this version still asks once, and what to do on Windows with kept sessions', () => {
+    const w = warning('The update onto this version still asks you to resume your sessions, once')
+    expect(w).toContain('because 2.1.3-beta.27 and earlier do not mark the tabs they save for an update')
+    expect(w).toContain('the resume prompt and, with Settings, Accounts, Resuming sessions set to Ask each time, the account question for each tab')
+    expect(w).toContain('answer the resume prompt within five minutes of this version opening, and each tab\'s account question within five minutes of that tab first showing, or those sessions are ended')
+    expect(w).toContain('From the update you make from this version on, Save sessions reopens your tabs by itself, with nothing asked.')
+    expect(shouldPredetermineRestoredAccount('ask', { afterUpdate: true })).toBe(true)
+    expect(shouldPredetermineRestoredAccount('ask')).toBe(false)
+  })
+
+  it('still said elsewhere: says what holds now in the two-minute warning: Windows, the terminals and the sessions the helper holds, the dialog\'s count', () => {
+    const w = warning('On Windows, choosing Save sessions at an update keeps')
+    expect(w).toContain('keeps the terminals and the Claude Code and Codex sessions the session helper holds running only if the new version opens within two minutes of the old one closing')
+    expect(w).toContain('The installer\'s pages count toward those two minutes, so finish the installer promptly.')
+    expect(w).toContain('The update dialog says how many of your tabs it keeps running.')
+  })
+
+  it('still said elsewhere: warns about a CLAUDE_CONFIG_DIR on the host, with the workaround the Feature Guide gives', () => {
+    const w = warning('A Claude Code tab over SSH is matched to one of your accounts')
+    expect(w).toContain('by the email in the .claude.json file in your home folder on that machine')
+    expect(w).toContain('signed in as another account, the tab\'s status line still names the account in that .claude.json file, so the Accounts page shows the tab\'s figures on that account\'s line and counts it In use.')
+    expect(w).toContain('Leave CLAUDE_CONFIG_DIR unset on that machine for the tabs the app opens.')
+  })
+
+  it('still said elsewhere: claims no more than the first-tab fix does', () => {
+    const first = line('On a slow PC, a session that starts while the app is still starting')
+    expect(first).toContain('the start-up checks it waits for now run side by side instead of one after another')
+    expect(first).toContain('It still waits up to 5 seconds for the check that brings its status line and resume list.')
+    expect(first).toContain('restart the tab once the app has started')
+  })
 })
 
 describe('the surfaces beside the entry say what the merged beta does', () => {

@@ -49,3 +49,15 @@ describe('the Machines page names what a post-connect command does on each kind 
     expect(line).not.toContain('then starts nothing')
   })
 })
+
+describe('a post-connect command that fails for a harmless reason', () => {
+  it('the Machines section says the assistant does not start, that Restart tries again, and the way round', () => {
+    expect(body('machines')).toContain('Where it fails or you stop it, the assistant is not started, and Restart tries again; add ; true to a command that can fail for a harmless reason.')
+  })
+
+  it('the route line and the tip give the same way round', () => {
+    expect(REMOTE_ROUTE_POINTS[0]).toContain('the tab leaves you at your shell there (end a command that can fail for a harmless reason with ; true).')
+    const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.terminal-only-ssh')
+    expect(tip?.variants.primary.body).toContain('End a command that can fail for a harmless reason with `; true`.')
+  })
+})

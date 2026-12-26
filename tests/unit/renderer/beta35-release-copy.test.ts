@@ -212,6 +212,18 @@ describe('the 2.1.3-beta.35 changelog entry', () => {
     expect(section('known-issues')).not.toContain('Switch account lists only the accounts signed in on the tab\'s machine')
     expect(section('known-issues')).not.toContain('Other accounts')
   })
+
+  it('still said elsewhere: says what the non-admin sandbox costs (edits and commands), what to do, and the session that started before the check answered', () => {
+    const s = warnings()[1]
+    expect(s).toContain('versions read so far (0.153.4 and 0.155.1) ask before every edit on Standard (answer yes and the edit is made) and fail every edit on Auto')
+    expect(s).toContain('and PowerShell, ')
+    expect(s).toContain('usual shell on Windows, does not start in it, so commands can fail too')
+    expect(s).toContain('So use Standard, or update ')
+    expect(s).toContain('to 0.162.0 or later to be given the MXC sandbox where the app\'s check of it passes')
+    expect(s).toContain('That check answers in the background: a session started just after the app, ')
+    expect(s).toContain(' or Windows was updated can start before it has, so restart that session to be given MXC where the check passes.')
+    expect(source('src/renderer/stores/cloudAgentStore.ts')).toContain('edits and commands can fail (PowerShell does not start there)')
+  })
 })
 
 

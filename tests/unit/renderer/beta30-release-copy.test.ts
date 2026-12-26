@@ -233,6 +233,12 @@ describe('the surfaces beside it: the remote preview on every system, and a Wind
     expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('(a Linux machine whose logind ends your processes when you log out, or a Windows machine that ends a session when its connection closes)')
     expect(read('src/main/remote-helper/machines.ts')).toContain('This machine ends a session when its connection closes.')
   })
+
+  it('still said elsewhere: the Feature Guide has a paragraph for a Windows machine: what it needs, what goes there, its card, and what keeps the usual path', () => {
+    const machines = read('src/main/remote-helper/machines.ts')
+    expect(machines).toContain('\'SSH Persistent tabs are kept here after a disconnect, until you end them.\'')
+    expect(machines).toContain('\'SSH Persistent tabs are not kept here (no re-attach).\'')
+  })
 })
 
 
@@ -262,6 +268,14 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
   })
 
   
+
+  it('still said elsewhere: names the login names ssh refuses, what the app does for them, and the one ssh that cannot', () => {
+    expect(read('src/main/remote-helper/ssh-exec.ts')).toContain('(OpenSSH 10.0) refuses this user name even from a configuration file')
+  })
+
+  it('still said elsewhere: names the instruction-file copies, the hooks of a project anyone can write, leftover folders, WSL, encoded commands and a Mac\'s Local Network permission', () => {
+    expect(read('src/main/remote-helper/scripts-windows.ts')).toContain('is a COPY of the same name in')
+  })
 })
 
 // Item E: the Feature Guide cards and the user guide take
@@ -462,3 +476,16 @@ describe('no surface promises a Remote OS setting or a drive-path folder the app
 function read(file: string): string {
   return readFileSync(resolve(ROOT, file), 'utf8').replace(/\s+/g, ' ')
 }
+
+describe('a saved password on a Mac: tried in beta.30, a saved sudo password still not', () => {
+  it('still said elsewhere: the tips, the tour card, the user guide and README say so', () => {
+    expect(tip('tip.remote-add-mac').variants.primary.body).toContain('then press Add a machine on the Machines page and give its address, user and sign-in.')
+    expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('and **Add a machine** accepts it at the machine\'s first connection)')
+    expect(tip('tip.remote-sudo-and-containers').variants.primary.body).toContain('On a Mac, a saved sudo password has not been tried yet.')
+    expect(section('sessions')).toContain('(on a Mac, a saved sudo password has not been tried yet)')
+    expect(read('docs/USER_GUIDE.md')).toContain('On a Mac, the app\'s tests signed in with a key and with a saved password. For a saved password')
+    expect(read('README.md')).toContain('signing a Claude Code account in there has not been tried with a real account, and a saved sudo password has not been tried there yet.')
+    const said = [knowledge, ...TIPS_LIBRARY.map((t) => flat(t.variants.primary.body)), ...trainingSteps.flatMap((c) => (c.highlights ?? []).map(flat)), read('docs/USER_GUIDE.md'), read('README.md')].join('\n')
+    expect(said).not.toMatch(/saved password has not been tried on a Mac|a saved password, and a saved sudo password, have not|a saved password and a saved sudo password have not/)
+  })
+})
