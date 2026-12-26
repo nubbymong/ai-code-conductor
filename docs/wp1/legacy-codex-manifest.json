@@ -1350,7 +1350,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 27
+      "lineCount": 29
     },
     {
       "path": "resources/codex-pricing.json",
@@ -2289,7 +2289,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 14
+      "lineCount": 16
     },
     {
       "path": "src/main/providers/codex/auth-operations.ts",
@@ -2299,7 +2299,7 @@
         "P09",
         "P14"
       ],
-      "lineCount": 129
+      "lineCount": 130
     },
     {
       "path": "src/main/providers/codex/cli-contract.ts",
@@ -2307,7 +2307,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 42
+      "lineCount": 43
     },
     {
       "path": "src/main/providers/codex/cli-env.ts",
@@ -2349,7 +2349,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 210
+      "lineCount": 209
     },
     {
       "path": "src/main/providers/codex/conversation-carry.ts",
@@ -2674,7 +2674,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 72
+      "lineCount": 75
     },
     {
       "path": "src/main/providers/codex/version-check.ts",
@@ -4220,7 +4220,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 268
+      "lineCount": 269
     },
     {
       "path": "src/shared/container-command.ts",
@@ -4754,6 +4754,15 @@
     },
     {
       "path": "tests/fixtures/codex/app-server/0.157.1/usage-schema.json",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "lineCount": 9
+    },
+    {
+      "path": "tests/fixtures/codex/app-server/0.180.0/usage-schema.json",
       "predicates": [
         "P01",
         "P04",
@@ -6554,7 +6563,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 265
+      "lineCount": 276
     },
     {
       "path": "tests/unit/main/codex-composer-turn.test.ts",
@@ -6562,7 +6571,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 232
+      "lineCount": 233
     },
     {
       "path": "tests/unit/main/codex-effort-allowlist.test.ts",
@@ -6819,7 +6828,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 174
+      "lineCount": 183
     },
     {
       "path": "tests/unit/main/codex-user-keys.test.ts",
@@ -7673,6 +7682,13 @@
       "lineCount": 17
     },
     {
+      "path": "tests/unit/main/run-ended.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 10
+    },
+    {
       "path": "tests/unit/main/sanitize-restored-spawn-options.test.ts",
       "predicates": [
         "P07",
@@ -8379,7 +8395,7 @@
         "P09",
         "P13"
       ],
-      "lineCount": 69
+      "lineCount": 89
     },
     {
       "path": "tests/unit/providers/codex/cli-runner-open-stdin.test.ts",
@@ -8798,7 +8814,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 316
+      "lineCount": 310
     },
     {
       "path": "tests/unit/providers/codex/spawn-extra-args.test.ts",
@@ -10012,7 +10028,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 24
+      "lineCount": 26
     },
     {
       "path": "tests/unit/renderer/commandbar-codex-toolbar.test.ts",

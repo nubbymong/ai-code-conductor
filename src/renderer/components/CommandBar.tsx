@@ -492,7 +492,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
    * sent, it is dismissed or the tab restarts, and offers Send again where an
    * answer on the screen can change it. A send without characters the session
    * could not take says so; a send or a typed answer resolves a refusal still
-   * up. `again`: the press of Send again, whose send says so ("Prompt sent").
+   * up. `again`: the press of Send again, whose send says so ("Prompt sent"),
+   * as a press that said it waits does; a typed answer says nothing.
    */
   const promptToast = (tab: string, text: string, sendAgain: () => void) => {
     const target = tab === sessionId ? session ?? undefined : useSessionStore.getState().sessions.find((s) => s.id === tab)
@@ -517,7 +518,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         return
       }
       if (note) store.notify(tab, { text: note, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })
-      else if (again || waited) store.notify(tab, { text: TOAST_WORDS.promptSent, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })
+      // Sent alone is said: a typed answer ("Type it only") leaves the text at the prompt, unsent.
+      else if ((again || waited) && result && typeof result === 'object' && result.outcome === 'sent') store.notify(tab, { text: TOAST_WORDS.promptSent, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })
       else store.resolve(tab, 'prompt')
     }
     return { waiting, say }

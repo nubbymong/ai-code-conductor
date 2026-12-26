@@ -17,6 +17,7 @@ import { ACCOUNT_DASHBOARD_FILE } from './config-dir-files'
 import { atomicWriteFileSync } from './atomic-write'
 import { bringSettingsAtStart } from './account-settings'
 import { noteRegistryReading } from './usage/usage-history'
+import { noteRunEnded } from './usage/run-ended'
 import type { ThrowawayMark } from './account-profiles'
 import {
   accountRegistryLoadSettled, getAccountRegistry, getAccountRegistryResourcesDir, getConsumerLeases, initAccountRegistry, reconcileLegacyAccountStore,
@@ -119,6 +120,8 @@ export function initProviderAccounts(opts: {
     ...(opts.legacyRecordInUse ? { legacyRecordInUse: opts.legacyRecordInUse } : {}),
     // The terminal an assistant's own first sign-in runs in (assistant-run.ts).
     ...(opts.signInTerminal ? { signInTerminal: opts.signInTerminal } : {}),
+    // A review or another run with no session ended: its account is due for a usage read (#904).
+    runEnded: noteRunEnded,
     // Asked afresh each time: a resources-directory change re-creates it.
     store: () => getAccountRegistry(),
     // Once the load has run, a registry missing or unloaded (its load threw)

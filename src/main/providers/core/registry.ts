@@ -140,6 +140,7 @@ export function packageRegistrationProblem(pkg: ProviderPackage): string | null 
     for (const fn of ['live', 'lastSeen'] as const) {
       if (typeof usage[fn] !== 'function') return `usage.${fn}() must be a function`
     }
+    if (usage.lastSeenHeld !== undefined && usage.lastSeenHeld !== true) return 'usage.lastSeenHeld must be true when present'
   }
   const ext = pkg.externalDefaultRealm
   if (ext !== undefined) {

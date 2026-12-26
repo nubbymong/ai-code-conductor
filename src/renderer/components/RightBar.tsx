@@ -143,28 +143,32 @@ const QUIET = 'text-[11px] font-normal tabular-nums'
  *  first, an optional heading, then its content. Beside the heading, quiet,
  *  an optional `count` ("Running 3"); at its far end an optional `aside`
  *  ("Last reading 12 min ago"). */
-export function RightBarSection({ heading, count, aside, testId, children }: {
+export function RightBarSection({ heading, count, aside, action, testId, children }: {
   heading?: string
   count?: React.ReactNode
   aside?: React.ReactNode
+  /** A button at the end of the heading's line, after `aside`: beside the
+   *  heading, not inside it, and centred on its words, so it adds no height. */
+  action?: React.ReactNode
   testId?: string
   children?: React.ReactNode
 }) {
+  const head = heading && (
+    <h3 className={`flex items-baseline gap-2 h-7 text-[12px] leading-5 font-medium whitespace-nowrap${action ? ' flex-1 min-w-0' : ''}`} style={{ color: 'var(--text-secondary)' }}>
+      <span>{heading}</span>
+      {count !== undefined && <span className={QUIET} style={{ color: 'var(--text-muted)' }}>{count}</span>}
+      {aside !== undefined && (
+        <span className={`ml-auto min-w-0 truncate ${QUIET}`} style={{ color: 'var(--text-muted)' }}>{aside}</span>
+      )}
+    </h3>
+  )
   return (
     <section
       className="px-4 pt-3 pb-4 border-t first:border-t-0 first:pt-4"
       style={{ borderColor: 'var(--border-subtle)' }}
       data-testid={testId}
     >
-      {heading && (
-        <h3 className="flex items-baseline gap-2 h-7 text-[12px] leading-5 font-medium whitespace-nowrap" style={{ color: 'var(--text-secondary)' }}>
-          <span>{heading}</span>
-          {count !== undefined && <span className={QUIET} style={{ color: 'var(--text-muted)' }}>{count}</span>}
-          {aside !== undefined && (
-            <span className={`ml-auto min-w-0 truncate ${QUIET}`} style={{ color: 'var(--text-muted)' }}>{aside}</span>
-          )}
-        </h3>
-      )}
+      {head && action ? <div className="flex items-start gap-2">{head}<span className="shrink-0 h-5 flex items-center">{action}</span></div> : head}
       {children}
     </section>
   )

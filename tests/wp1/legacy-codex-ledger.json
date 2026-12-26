@@ -7466,6 +7466,18 @@
       "note": "fixture data; P04 is the schema field describing the server CODEX_HOME, no Codex code path"
     },
     {
+      "path": "tests/fixtures/codex/app-server/0.180.0/usage-schema.json",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "WP2 P3 usage track MP1 (owner decision 2026-09-27, M2, the scoped WP1.41 exception): the schema excerpt of the three usage-read messages (initialize, initialized, account/rateLimits/read) on Codex 0.180.0, the newest tested, as that CLI generates it (CI run 51933306634), for the version check of the supported CLIs (WP1.71); docs/wp1/evidence/codex-tested-range-2026-11-19.md",
+      "note": "fixture data; P04 is the schema field describing the server CODEX_HOME, no Codex code path"
+    },
+    {
       "path": "tests/fixtures/codex/auth-api-key.json",
       "predicates": [
         "P01"
@@ -11509,6 +11521,16 @@
       "disposition": "added",
       "evidence": "WP2 codex_review and claude_review refuse at run time once the reviewing provider is off, before any diff, lease or reviewer CLI (WP1.60 enable/disable); tests/unit/main/review-provider-off.test.ts; WP2 provider-off enforcement (main refuses every launch of a provider that is off; WP1.60 enable/disable): plus: each refusal reads once and plainly; tests/unit/main/review-provider-off.test.ts",
       "note": "created by WP2 (main refuses every launch of a provider that is off)"
+    },
+    {
+      "path": "tests/unit/main/run-ended.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "public issue #904: new test that a review or background run that ended makes its account due for the usage read, whichever package the account is of; the Codex account is one of the two it runs (WP1.41); tests/unit/main/run-ended.test.ts",
+      "note": "P13: the provider id codex of one test account"
     },
     {
       "path": "tests/unit/main/sanitize-restored-spawn-options.test.ts",

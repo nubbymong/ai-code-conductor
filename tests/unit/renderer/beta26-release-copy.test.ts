@@ -222,6 +222,6 @@ describe('the surfaces beside the entry name the page and the sign-in as the app
     const privacy = read('PRIVACY.md')
     expect(privacy).not.toMatch(/leave the (Account usage|Usage) page closed/)
     // The sentence named the Account usage page when beta.26 shipped; beta27-release-copy.test.ts pins it with the Accounts page.
-    expect(privacy).toContain('The Codex usage check runs only as part of the app\'s background check of idle accounts, whether or not the ')
+    expect(privacy).toContain('The Codex usage check runs as part of the app\'s background check of idle accounts, whether or not the ')
   })
 })

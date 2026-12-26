@@ -48,9 +48,9 @@ that only run on the recorder's own stage on a hosted runner. No app code, no
 screen and no file the recorder already had is changed.
 
 **Parts the feature map does not have yet**, as the recorder lists them, by file
-under `src/renderer/components/` unless a path is given:
+under `src/renderer/components/` unless a path is given (GUIDE45 PR 8 has since mapped
+three that stood here: account-launch-confirm, logs-resume and log-conversation):
 
-- AccountLaunchGate.tsx: account-launch-confirm
 - AgentToolsPage.tsx: tool-canvas, tool-claude-review, tool-codex-review, tool-vision, tool-vision-switch
 - BuildIdentityLine.tsx: build-identity-line
 - ConductorHealthPill.tsx: status-bar-services
@@ -69,8 +69,6 @@ under `src/renderer/components/` unless a path is given:
 - accounts/bar/AddAccount.tsx: accounts-add-sign-in
 - command-bar/NotesTool.tsx: notes-add, notes-popover, notes-tool
 - config-editor/groups.tsx: group-session, session-new-conversation
-- logs/ConversationButtons.tsx: logs-resume
-- logs/ConversationList.tsx: log-conversation
 - memory/MemoryTree.tsx: the row, meter, note and note actions of a project
 - orchestration-preview/scenario.ts: label "Walkthrough chapters"
 - sentinel/SentinelDot.tsx: sentinel-cap

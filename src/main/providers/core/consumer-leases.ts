@@ -75,10 +75,11 @@ export class ConsumerLeaseRegistry {
   private seq = 0
   private readonly byKey = new Map<string, Entry>()
   private readonly exclusive = new Map<string, { token: symbol; providerId: ProviderId }>()
-  private readonly listeners = new Set<(accountId: string) => void>()
+  private readonly listeners = new Set<(accountId: string, released?: AccountLease) => void>()
 
-  /** Notified after every change to an account's consumers. */
-  subscribe(listener: (accountId: string) => void): () => void {
+  /** Notified after every change to an account's consumers, with the lease
+   *  where the change is that one being released (once, however it was). */
+  subscribe(listener: (accountId: string, released?: AccountLease) => void): () => void {
     this.listeners.add(listener)
     return () => { this.listeners.delete(listener) }
   }
@@ -180,7 +181,7 @@ export class ConsumerLeaseRegistry {
         // Only this lease's own entry: a later lease under the same key (the
         // owner re-acquired after release) is another lease.
         if (this.byKey.get(key)?.lease === lease) this.byKey.delete(key)
-        this.emit(accountId)
+        this.emit(accountId, lease)
       },
     }
     this.byKey.set(key, {
@@ -222,9 +223,9 @@ export class ConsumerLeaseRegistry {
     return mine.length
   }
 
-  private emit(accountId: string): void {
+  private emit(accountId: string, released?: AccountLease): void {
     for (const l of this.listeners) {
-      try { l(accountId) } catch { /* a listener never breaks the registry */ }
+      try { l(accountId, released) } catch { /* a listener never breaks the registry */ }
     }
   }
 }

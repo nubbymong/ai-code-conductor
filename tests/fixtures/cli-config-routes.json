@@ -1,8 +1,8 @@
 {
-  "about": "Every config key the app puts on a launch of the second provider's CLI with -c, read against the CLI's own source at four release tags (rust-v<version>): the minimum supported, the pinned, the newest tested and the newest published on the day of the read. Per key and version: whether -c still takes it (from 0.175.0 only a frozen legacy list), whether a dedicated flag sets it, and whether a per-launch config layer could carry it. Then the rule's answer: a dedicated flag every supported version has, else a per-launch layer every supported version has, else the key stays on -c on the closed list the scan holds the launches to. Source paths are relative to the upstream Rust workspace; the test that reads this file names the repository, the workspace and the few quoted lines that name the CLI (NAMED_LINES). Re-read on every change of the minimum, pinned or newest tested version.",
+  "about": "Every config key the app puts on a launch of the second provider's CLI with -c, read against the CLI's own source at three release tags (rust-v<version>): the minimum supported, the pinned and the newest tested, which was also the newest published on the day of the read. Per key and version: whether -c still takes it (from 0.175.0 only a frozen legacy list), whether a dedicated flag sets it, and whether a per-launch config layer could carry it. Then the rule's answer: a dedicated flag every supported version has, else a per-launch layer every supported version has, else the key stays on -c on the closed list the scan holds the launches to. Source paths are relative to the upstream Rust workspace; the test that reads this file names the repository, the workspace and the few quoted lines that name the CLI (NAMED_LINES). Re-read on every change of the minimum, pinned or newest tested version.",
   "license": "Apache-2.0 (excerpts quoted with their source named)",
   "fetchedVia": "GitHub API: refs/tags and git/tags for each tag and its commit; contents/<path>?ref=<commitSha> (raw) for each file; git/trees/<commitSha>?recursive=1 for a file a tag does not have",
-  "readAt": "2026-12-13",
+  "readAt": "2026-12-26",
   "launchKinds": {
     "session": "a session on this computer: the direct route, the npm launcher's cmd.exe line, an exact resume and the resume list (spawn.ts)",
     "helper": "a session through the session helper on this computer: the line its holder runs, the same words as session",
@@ -20,8 +20,7 @@
     "inVersions": [
       "0.153.4",
       "0.155.1",
-      "0.177.1",
-      "0.177.4"
+      "0.180.0"
     ],
     "usable": false,
     "findings": [
@@ -71,19 +70,18 @@
     "byVersion": {
       "0.153.4": "No shared background server exists (no tui/src/daemon_startup.rs, no --no-daemon): every launch runs embedded.",
       "0.155.1": "No shared background server exists (no tui/src/daemon_startup.rs, no --no-daemon): every launch runs embedded.",
-      "0.177.1": "Any -c key outside suppress_unstable_features_warning, tui.fullscreen_transcript and boolean features.<name> runs the CLI embedded (daemon_startup.rs config_exclusion); --profile and --no-daemon do too. The warning row shows only while automatic server start is on; features.daemon_auto_start=false turns it off (startup_orchestration.rs).",
-      "0.177.4": "As 0.177.1 (the same files, byte for byte)."
+      "0.180.0": "Any -c key outside suppress_unstable_features_warning, tui.fullscreen_transcript and boolean features.<name> runs the CLI embedded (daemon_startup.rs config_exclusion); --profile and --no-daemon do too. The warning row shows only while automatic server start is on; features.daemon_auto_start=false turns it off (startup_orchestration.rs)."
     },
     "keptBy": "Unchanged by this read: the app's own -c keys run the CLI embedded, and features.daemon_auto_start=false, last of the app's keys, keeps the warning off (session-flags.ts). A launch with none of the app's -c keys (no effort, built-in tools off, hooks off, not on Windows) keeps whatever the CLI does with its server where the CLI's version is not known; from 0.156.0 it gets --no-daemon (2026-12-22).",
     "byRoute": {
       "-c": "embedded, no warning (as today)",
-      "profile": "embedded on 0.177.x (--profile is an exclusion); the warning hidden only with features.daemon_auto_start=false in the file",
+      "profile": "embedded on 0.180.0 (--profile is an exclusion); the warning hidden only with features.daemon_auto_start=false in the file",
       "--no-daemon": "embedded, no warning, from 0.156.0; 0.153.4 and 0.155.1 exit on it"
     }
   },
   "keptSession": "A session an app update kept running keeps the line it was started with; its next Restart builds the same line, since no key moved. held-tool-launch.ts finds and replaces the tool server's three entries by position, unchanged.",
   "legacyFrom": {
-    "what": "The first release whose -c takes only the keys of its frozen list of legacy fields and refuses any other key, and the release before it, each at its release tag. At the first, the -c option file is byte for byte the one of 0.177.1 and 0.177.4, and the list holds the lines the four versions above read; the only line 0.176.1 adds to it is one features word, tui_dots, which no key here is. The release before it has no list.",
+    "what": "The first release whose -c takes only the keys of its frozen list of legacy fields and refuses any other key, and the release before it, each at its release tag. At the first, the -c option file is byte for byte the one of 0.180.0, and the list holds every key's words; the only line 0.176.1 adds to it is one features word, tui_dots, which no key here is. The release before it has no list.",
     "fetchedAt": "2026-12-14",
     "first": {
       "version": "0.175.0",
@@ -312,7 +310,7 @@
       "tag": "rust-v0.153.4",
       "tagObjectSha": "042fb41b7c813ac7999105e886b2b7aa715b5081",
       "commitSha": "3d2ee51ca2d5db578f328aa75e20aa22c0197c9a",
-      "fetchedAt": "2026-12-13",
+      "fetchedAt": "2026-12-26",
       "sources": [
         {
           "role": "override-flag",
@@ -567,7 +565,7 @@
       "tag": "rust-v0.155.1",
       "tagObjectSha": "4e21628f9ec9ee656650cd2b62ef92225725b5ac",
       "commitSha": "be2951ea34f0d295ed0becf97079f92fa5f6950e",
-      "fetchedAt": "2026-12-13",
+      "fetchedAt": "2026-12-26",
       "sources": [
         {
           "role": "override-flag",
@@ -819,12 +817,13 @@
       }
     },
     {
-      "version": "0.177.1",
+      "version": "0.180.0",
       "role": "max-tested",
-      "tag": "rust-v0.177.1",
-      "tagObjectSha": "b27a9f2d7ae5bf3971eb5a2fcec2f567881f6ee1",
-      "commitSha": "68bee04c62461278e97c4b88a9b04770aaa8539b",
-      "fetchedAt": "2026-12-13",
+      "tag": "rust-v0.180.0",
+      "tagObjectSha": "3faccb326e929ab5f813ba00237b1b598b3fc618",
+      "commitSha": "cc8ab2ea5654c15673ca3095fee461c88429a0c3",
+      "fetchedAt": "2026-12-26",
+      "published": "2026-12-23",
       "sources": [
         {
           "role": "override-flag",
@@ -889,7 +888,7 @@
         {
           "role": "profile-name",
           "path": "protocol/src/config_types.rs",
-          "sha256": "888b08e6b7d3a3803c3e57a9d9a27a04b43a1fcdc1621d0a060318aa4610e043",
+          "sha256": "6a4231a3cb3c7b4518c2bab5eba3675e289dfb773a248b064b299ca9eca18c98",
           "what": "A profile name is a plain word: the file is always in the CLI's home folder, never a path of the app's choosing.",
           "excerpt": [
             {
@@ -957,27 +956,27 @@
         {
           "role": "user-file-writes",
           "path": "config/src/state.rs",
-          "sha256": "a0e823df7a750c3ce3eefbd415a88e21aa171efbf1c3a7054ad03988463e9c50",
+          "sha256": "388269f417eb7413052009030a172c92073516d7da712f8af364ea5bd8672168",
           "what": "The file the CLI writes its own settings into during a session is the TOP user layer: the profile file when one is selected.",
           "excerpt": [
             {
-              "line": 625,
+              "line": 710,
               "text": "    pub fn get_active_user_layer(&self) -> Option<&ConfigLayerEntry> {"
             },
             {
-              "line": 628,
+              "line": 713,
               "text": "            .rev()"
             },
             {
-              "line": 629,
+              "line": 714,
               "text": "            .find(|layer| matches!(layer.name, ConfigLayerSource::User { .. }))"
             },
             {
-              "line": 633,
+              "line": 718,
               "text": "    pub fn get_user_config_file(&self) -> Option<&AbsolutePathBuf> {"
             },
             {
-              "line": 634,
+              "line": 719,
               "text": "        let layer = self.get_active_user_layer()?;"
             }
           ]
@@ -985,19 +984,19 @@
         {
           "role": "hook-trust-key",
           "path": "hooks/src/engine/discovery.rs",
-          "sha256": "3720351b385d346c9c678361fb63606c2a05fff095890745fd6e590b22d9fde8",
+          "sha256": "bff51782f3d6c0330ce64166885907cb3649d65d6a12b2261c45855584550e78",
           "what": "A hook's trust is keyed by the path of the layer that declares it: the -c layer has one fixed name, a profile file's path would be new on every launch.",
           "excerpt": [
             {
-              "line": 207,
+              "line": 219,
               "text": "                        key_source: source_path.display().to_string(),"
             },
             {
-              "line": 265,
+              "line": 282,
               "text": "            key_source: source_path.display().to_string(),"
             },
             {
-              "line": 475,
+              "line": 513,
               "text": "        ConfigLayerSource::SessionFlags => synthetic_layer_path(\"<session-flags>/config.toml\"),"
             }
           ]
@@ -1005,23 +1004,23 @@
         {
           "role": "user-config-ignored",
           "path": "config/src/loader/mod.rs",
-          "sha256": "d7e87158e29e91e67468285d1c5f259792bfc40324adb0700af9cdff0f10295f",
+          "sha256": "9da4c69d004cf4b2ffc83b4301d06102cc53f24e6621c6c8d991dc22d5ec519e",
           "what": "With --ignore-user-config (every review, analysis and Insights run) the user layers, a selected profile among them, are not read.",
           "excerpt": [
             {
-              "line": 171,
+              "line": 203,
               "named": true
             },
             {
-              "line": 243,
+              "line": 279,
               "text": "    let ignore_user_config = overrides.ignore_user_config;"
             },
             {
-              "line": 342,
+              "line": 383,
               "text": "        ignore_user_config,"
             },
             {
-              "line": 376,
+              "line": 417,
               "text": "                ignore_user_config,"
             }
           ]
@@ -1029,7 +1028,7 @@
         {
           "role": "legacy-fields",
           "path": "utils/cli/src/legacy_fields.rs",
-          "sha256": "b0f93d8141528b8b3052dad5f8389a6678cbd98cb9ae364d4c2dbe11561589f8",
+          "sha256": "d7ccc97aa102048fd75ebc6e2d3d386136a028d27c7fd2ab4ac57e54167f818a",
           "what": "The frozen list -c accepts from 0.175.0: every field path the app's keys take is on it.",
           "excerpt": [
             {
@@ -1169,7 +1168,7 @@
         {
           "role": "embedded-exclusion",
           "path": "tui/src/daemon_startup.rs",
-          "sha256": "8488bb1d70969766045d38299de93bfd355ba3298b475acaecd6ed010f6d45b1",
+          "sha256": "116429b62b1a553db63af76df76d5b2b444e76e92faae9a80b480c7f069b6e9b",
           "what": "What makes a session run embedded (without the shared background server): --no-daemon, --profile, or any -c key outside a few tui and boolean feature keys.",
           "excerpt": [
             {
@@ -1209,27 +1208,27 @@
         {
           "role": "embedded-warning",
           "path": "tui/src/startup_orchestration.rs",
-          "sha256": "38bdfe78453525ee5e6db6e9c0c800633a6a16771b912aeddc12cee6e4c9d105",
+          "sha256": "2cf8ecd0f9094d9a784b2bcb1fd0941bdc14e2e187cb8aa4e0cc1fe77824b20b",
           "what": "The \"Running without the shared background server\" warning shows only while automatic server start is on, which features.daemon_auto_start=false turns off.",
           "excerpt": [
             {
-              "line": 663,
+              "line": 731,
               "text": "    let auto_start_daemon = cfg!(any(unix, windows))"
             },
             {
-              "line": 664,
+              "line": 732,
               "text": "        && (cli.agents_overview || config.features.enabled(Feature::DaemonAutoStart))"
             },
             {
-              "line": 666,
+              "line": 734,
               "text": "        && !cli.no_daemon"
             },
             {
-              "line": 776,
+              "line": 842,
               "text": "            .filter(|_| auto_start_daemon)"
             },
             {
-              "line": 779,
+              "line": 845,
               "text": "                    \"Running without the shared background server: {reason} requires embedded mode.\""
             }
           ]
@@ -1257,23 +1256,23 @@
         {
           "role": "settings-write-target",
           "path": "app-server/src/config_manager_service.rs",
-          "sha256": "906b8a1fd346609ac7bae55c8938f25bfe3a8cf7862460703ac14f6509c21760",
+          "sha256": "50a4f7a46aadd6e6cdf9024687a9a1699ac13e201c5588e9a1a9021f09b1a6e7",
           "what": "A settings write with no file named goes to the user config path, which is the profile file when one is selected.",
           "excerpt": [
             {
-              "line": 320,
+              "line": 327,
               "text": "        let allowed_path = self"
             },
             {
-              "line": 321,
+              "line": 328,
               "text": "            .user_config_path()"
             },
             {
-              "line": 326,
+              "line": 333,
               "text": "            None => allowed_path.clone(),"
             },
             {
-              "line": 332,
+              "line": 339,
               "text": "                \"Only writes to the user config are allowed\","
             }
           ]
@@ -1296,10 +1295,10 @@
         }
       ],
       "help": {
-        "from": "CI run 49163747501, the rc leg on ubuntu-latest: help/help.txt and help/exec-help.txt of its help capture artifact",
+        "from": "CI run 51901741958, the rc leg on ubuntu-latest: help/help.txt and help/exec-help.txt of its help capture artifact",
         "sha256": {
-          "top": "2ae712e087b833ba2f88af0f9151cae5fb774449eba0c1824879656a50e54275",
-          "exec": "173422bab5d2aa676d70ee05b93389d20152de38e2ed0d2b56f03d29f3bcf16f"
+          "top": "6ecab505666d7e69a17177d358bd4c6e98b8ed5b58806c22e91291ada6ed5819",
+          "exec": "71a4ce6d26de0bbb16782bd38df1b01e636a2112dd6c01bc689bfa23bd5f611e"
         },
         "flags": {
           "top": [
@@ -1332,6 +1331,7 @@
           ],
           "exec": [
             "--add-dir",
+            "--approvals-reviewer",
             "--approve-for-me",
             "--cd",
             "--cloud",
@@ -1341,6 +1341,7 @@
             "--dangerously-bypass-approvals-and-sandbox",
             "--dangerously-bypass-hook-trust",
             "--disable",
+            "--effort",
             "--enable",
             "--env",
             "--ephemeral",
@@ -1351,18 +1352,26 @@
             "--json",
             "--local-provider",
             "--model",
+            "--no-read-memories",
+            "--no-subagents",
             "--oss",
             "--output-last-message",
             "--output-schema",
             "--profile",
+            "--read-memories",
+            "--reasoning-summary",
             "--remote",
             "--remote-auth-token-env",
             "--sandbox",
+            "--service-tier",
             "--skip-git-repo-check",
             "--strict-config",
+            "--subagents",
             "--thread-source",
             "--trust",
+            "--verbosity",
             "--version",
+            "--web-search",
             "--worktree"
           ]
         },
@@ -1397,561 +1406,6 @@
           }
         ]
       }
-    },
-    {
-      "version": "0.177.4",
-      "role": "newest-published",
-      "tag": "rust-v0.177.4",
-      "tagObjectSha": "14cc20e95e9a22439fdd9a5ae1a52a6b3269263e",
-      "commitSha": "50c90d2e9294930c2a5ee77eb106498f1e2a096e",
-      "fetchedAt": "2026-12-13",
-      "published": "2026-12-12",
-      "sources": [
-        {
-          "role": "override-flag",
-          "path": "utils/cli/src/config_override.rs",
-          "sha256": "3cad49488f42ba7678af588865119e976c44a081b82b243f55cf29bdab09b658",
-          "what": "The -c/--config option and, from 0.175.0, the check of each explicit key against the fixed legacy list.",
-          "excerpt": [
-            {
-              "line": 21,
-              "text": "    /// Deprecated. Override a legacy configuration key."
-            },
-            {
-              "line": 23,
-              "text": "    /// Prefer a dedicated flag or set the key in `config.toml`."
-            },
-            {
-              "line": 27,
-              "text": "        short = 'c',"
-            },
-            {
-              "line": 28,
-              "text": "        long = \"config\","
-            },
-            {
-              "line": 33,
-              "text": "    pub raw_overrides: Vec<String>,"
-            },
-            {
-              "line": 39,
-              "text": "    pub fn legacy_keys(&self) -> Result<BTreeSet<String>, String> {"
-            },
-            {
-              "line": 46,
-              "text": "                field = legacy_field(&field, segment)?;"
-            },
-            {
-              "line": 119,
-              "text": "            \"unknown configuration field `{parent}{separator}{segment}` for -c/--config. Use a dedicated flag or set the key in config.toml.\""
-            }
-          ]
-        },
-        {
-          "role": "profile-flag",
-          "path": "utils/cli/src/shared_options.rs",
-          "sha256": "35d5c22a758b7a37473b33f9e66841977b61269575bf9cc55db280aaff3da248",
-          "what": "The one per-launch config layer: -p/--profile, a single-value option naming <home>/<name>.config.toml in the CLI's home folder.",
-          "excerpt": [
-            {
-              "line": 38,
-              "named": true
-            },
-            {
-              "line": 39,
-              "text": "    #[arg(long = \"profile\", short = 'p')]"
-            },
-            {
-              "line": 40,
-              "text": "    pub config_profile_v2: Option<ProfileV2Name>,"
-            }
-          ]
-        },
-        {
-          "role": "profile-name",
-          "path": "protocol/src/config_types.rs",
-          "sha256": "888b08e6b7d3a3803c3e57a9d9a27a04b43a1fcdc1621d0a060318aa4610e043",
-          "what": "A profile name is a plain word: the file is always in the CLI's home folder, never a path of the app's choosing.",
-          "excerpt": [
-            {
-              "line": 147,
-              "text": "            \"invalid --profile value `{}`; pass a plain name such as `work`\","
-            },
-            {
-              "line": 155,
-              "text": "impl FromStr for ProfileV2Name {"
-            },
-            {
-              "line": 159,
-              "text": "        if value.is_empty()"
-            },
-            {
-              "line": 162,
-              "text": "                .all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'_' | b'-'))"
-            }
-          ]
-        },
-        {
-          "role": "layer-order",
-          "path": "config/src/loader/README.md",
-          "sha256": "98f0251ec2669627da874bb56e56ac4dbe96c17f9438e46e97638cbfd7611154",
-          "what": "Precedence, top wins: the session flags (-c) rank above a trusted project's own config file, the profile layer below it; the other layers are the managed files (1, 2), a cloud bundle (7) and the system file (8), none of them per launch.",
-          "excerpt": [
-            {
-              "line": 26,
-              "text": "Precedence is **top overrides bottom**:"
-            },
-            {
-              "line": 28,
-              "text": "1. `LegacyManagedConfigTomlFromMdm` (MDM-delivered `managed_config.toml`, while it is being phased out)"
-            },
-            {
-              "line": 29,
-              "text": "2. `LegacyManagedConfigTomlFromFile` (`managed_config.toml`, while it is being phased out)"
-            },
-            {
-              "line": 30,
-              "text": "3. `SessionFlags` (CLI overrides, applied as dotted-path TOML writes)"
-            },
-            {
-              "line": 31,
-              "named": true
-            },
-            {
-              "line": 32,
-              "text": "5. `User` profile config, when present"
-            },
-            {
-              "line": 33,
-              "text": "6. `User` config (`config.toml`)"
-            },
-            {
-              "line": 34,
-              "text": "7. `EnterpriseManaged` cloud-managed config bundle layers"
-            },
-            {
-              "line": 35,
-              "named": true
-            }
-          ]
-        },
-        {
-          "role": "user-file-writes",
-          "path": "config/src/state.rs",
-          "sha256": "a0e823df7a750c3ce3eefbd415a88e21aa171efbf1c3a7054ad03988463e9c50",
-          "what": "The file the CLI writes its own settings into during a session is the TOP user layer: the profile file when one is selected.",
-          "excerpt": [
-            {
-              "line": 625,
-              "text": "    pub fn get_active_user_layer(&self) -> Option<&ConfigLayerEntry> {"
-            },
-            {
-              "line": 628,
-              "text": "            .rev()"
-            },
-            {
-              "line": 629,
-              "text": "            .find(|layer| matches!(layer.name, ConfigLayerSource::User { .. }))"
-            },
-            {
-              "line": 633,
-              "text": "    pub fn get_user_config_file(&self) -> Option<&AbsolutePathBuf> {"
-            },
-            {
-              "line": 634,
-              "text": "        let layer = self.get_active_user_layer()?;"
-            }
-          ]
-        },
-        {
-          "role": "hook-trust-key",
-          "path": "hooks/src/engine/discovery.rs",
-          "sha256": "3720351b385d346c9c678361fb63606c2a05fff095890745fd6e590b22d9fde8",
-          "what": "A hook's trust is keyed by the path of the layer that declares it: the -c layer has one fixed name, a profile file's path would be new on every launch.",
-          "excerpt": [
-            {
-              "line": 207,
-              "text": "                        key_source: source_path.display().to_string(),"
-            },
-            {
-              "line": 265,
-              "text": "            key_source: source_path.display().to_string(),"
-            },
-            {
-              "line": 475,
-              "text": "        ConfigLayerSource::SessionFlags => synthetic_layer_path(\"<session-flags>/config.toml\"),"
-            }
-          ]
-        },
-        {
-          "role": "user-config-ignored",
-          "path": "config/src/loader/mod.rs",
-          "sha256": "d7e87158e29e91e67468285d1c5f259792bfc40324adb0700af9cdff0f10295f",
-          "what": "With --ignore-user-config (every review, analysis and Insights run) the user layers, a selected profile among them, are not read.",
-          "excerpt": [
-            {
-              "line": 171,
-              "named": true
-            },
-            {
-              "line": 243,
-              "text": "    let ignore_user_config = overrides.ignore_user_config;"
-            },
-            {
-              "line": 342,
-              "text": "        ignore_user_config,"
-            },
-            {
-              "line": 376,
-              "text": "                ignore_user_config,"
-            }
-          ]
-        },
-        {
-          "role": "legacy-fields",
-          "path": "utils/cli/src/legacy_fields.rs",
-          "sha256": "b0f93d8141528b8b3052dad5f8389a6678cbd98cb9ae364d4c2dbe11561589f8",
-          "what": "The frozen list -c accepts from 0.175.0: every field path the app's keys take is on it.",
-          "excerpt": [
-            {
-              "line": 1,
-              "text": "//! Frozen field names from the config schema, including serde aliases, flattened maps,"
-            },
-            {
-              "line": 4,
-              "text": "//! `*` matches one map key. `**` denotes an opaque user payload."
-            },
-            {
-              "line": 9,
-              "named": true
-            },
-            {
-              "line": 12,
-              "text": "            compact_prompt computer_use daybreak default_permissions desktop developer_instructions"
-            },
-            {
-              "line": 17,
-              "text": "            experimental_thread_store_endpoint experimental_use_unified_exec_tool features feedback file_opener"
-            },
-            {
-              "line": 19,
-              "text": "            hooks include_apps_instructions include_collaboration_mode_instructions include_environment_context"
-            },
-            {
-              "line": 23,
-              "text": "            mcp_optional_startup_grace_ms mcp_servers memories model model_auto_compact_token_limit"
-            },
-            {
-              "line": 25,
-              "text": "            model_post_turn_compact_threshold_percent model_provider model_providers model_reasoning_effort"
-            },
-            {
-              "line": 27,
-              "text": "            permissions personality plan_mode_reasoning_effort plugins profile profiles"
-            },
-            {
-              "line": 28,
-              "text": "            project_doc_fallback_filenames project_doc_max_bytes project_root_markers projects realtime"
-            },
-            {
-              "line": 30,
-              "text": "            service_tier shell_environment_policy show_raw_agent_reasoning skills sqlite_home"
-            },
-            {
-              "line": 32,
-              "text": "            tools tui web_search windows\","
-            },
-            {
-              "line": 34,
-              "text": "        \"agents\" => \"* default_subagent_model default_subagent_reasoning_effort enabled interrupt_message"
-            },
-            {
-              "line": 35,
-              "text": "            job_max_runtime_seconds max_concurrent_threads_per_session max_depth max_threads\","
-            },
-            {
-              "line": 40,
-              "text": "        | \"skills.bundled\" | \"tools.experimental_request_user_input\" | \"tools.update_plan\" => \"enabled\","
-            },
-            {
-              "line": 50,
-              "text": "        | \"marketplaces\" | \"mcp_servers\" | \"mcp_servers.*.env\" | \"mcp_servers.*.env_http_headers\""
-            },
-            {
-              "line": 60,
-              "text": "        | \"permissions\" | \"permissions.*.filesystem.*\" | \"permissions.*.network.domains\""
-            },
-            {
-              "line": 73,
-              "text": "        | \"tui.presets\" => \"*\","
-            },
-            {
-              "line": 111,
-              "text": "            cwd_relative_turn_diffs daemon_auto_start daemon_updates daybreak_program_propagation"
-            },
-            {
-              "line": 213,
-              "text": "        \"hooks\" => \"Interrupt PermissionRequest PostCompact PostModelRequest PostToolUse PreCompact PreModelRequest"
-            },
-            {
-              "line": 214,
-              "text": "            PreToolUse SessionEnd SessionStart Stop SubagentStart SubagentStop UserPromptSubmit state\","
-            },
-            {
-              "line": 218,
-              "text": "        | \"hooks.SubagentStop\" | \"hooks.UserPromptSubmit\" => \"hooks matcher\","
-            },
-            {
-              "line": 223,
-              "text": "        | \"hooks.SubagentStop.hooks\" | \"hooks.UserPromptSubmit.hooks\" => \"additionalContextLimit async command commandWindows command_windows input onFailure server statusMessage timeout"
-            },
-            {
-              "line": 224,
-              "text": "            tool type\","
-            },
-            {
-              "line": 229,
-              "text": "        \"mcp_servers.*\" => \"args auth bearer_token bearer_token_env_var command cwd default_tools_approval_mode disabled_tools"
-            },
-            {
-              "line": 230,
-              "text": "            enabled enabled_tools env env_http_headers env_vars environment_id http_headers http_headers_helper"
-            },
-            {
-              "line": 233,
-              "text": "            tool_input_schema_max_bytes tool_timeout_sec tools url\","
-            },
-            {
-              "line": 237,
-              "text": "        \"mcp_servers.*.tools.*\" | \"plugins.*.mcp_servers.*.tools.*\" => \"approval_mode output_token_limit\","
-            },
-            {
-              "line": 269,
-              "text": "        \"permissions.*\" => \"credentials description extends filesystem network workspace_roots\","
-            },
-            {
-              "line": 270,
-              "text": "        \"permissions.*.filesystem\" => \"* glob_scan_max_depth\","
-            },
-            {
-              "line": 295,
-              "text": "        \"profiles.*.tools\" | \"tools\" => \"experimental_request_user_input update_plan web_search\","
-            },
-            {
-              "line": 299,
-              "text": "        \"profiles.*.windows\" | \"windows\" => \"allow_mxc sandbox\","
-            },
-            {
-              "line": 306,
-              "text": "        \"skills\" => \"bundled config include_instructions max_context_tokens\","
-            }
-          ]
-        },
-        {
-          "role": "embedded-exclusion",
-          "path": "tui/src/daemon_startup.rs",
-          "sha256": "8488bb1d70969766045d38299de93bfd355ba3298b475acaecd6ed010f6d45b1",
-          "what": "What makes a session run embedded (without the shared background server): --no-daemon, --profile, or any -c key outside a few tui and boolean feature keys.",
-          "excerpt": [
-            {
-              "line": 74,
-              "text": "pub(super) fn exclusion("
-            },
-            {
-              "line": 81,
-              "text": "    if cli.no_daemon {"
-            },
-            {
-              "line": 82,
-              "text": "        Some(\"--no-daemon\")"
-            },
-            {
-              "line": 89,
-              "text": "    } else if cli.config_profile_v2.is_some() {"
-            },
-            {
-              "line": 90,
-              "text": "        Some(\"--profile\")"
-            },
-            {
-              "line": 110,
-              "text": "            \"suppress_unstable_features_warning\" | \"tui.fullscreen_transcript\" => value.is_bool(),"
-            },
-            {
-              "line": 121,
-              "text": "                key.strip_prefix(\"features.\")"
-            },
-            {
-              "line": 127,
-              "text": "        Some(CONFIG_OVERRIDE_EXCLUSION)"
-            }
-          ]
-        },
-        {
-          "role": "embedded-warning",
-          "path": "tui/src/startup_orchestration.rs",
-          "sha256": "38bdfe78453525ee5e6db6e9c0c800633a6a16771b912aeddc12cee6e4c9d105",
-          "what": "The \"Running without the shared background server\" warning shows only while automatic server start is on, which features.daemon_auto_start=false turns off.",
-          "excerpt": [
-            {
-              "line": 663,
-              "text": "    let auto_start_daemon = cfg!(any(unix, windows))"
-            },
-            {
-              "line": 664,
-              "text": "        && (cli.agents_overview || config.features.enabled(Feature::DaemonAutoStart))"
-            },
-            {
-              "line": 666,
-              "text": "        && !cli.no_daemon"
-            },
-            {
-              "line": 776,
-              "text": "            .filter(|_| auto_start_daemon)"
-            },
-            {
-              "line": 779,
-              "text": "                    \"Running without the shared background server: {reason} requires embedded mode.\""
-            }
-          ]
-        },
-        {
-          "role": "hook-trust-write",
-          "path": "tui/src/hooks_rpc.rs",
-          "sha256": "16eb926104fe131739fbb3a986dc34b2b4c1942cfe6af3d08df25a12433d9956",
-          "what": "The hook review screen saves a hook's trust as a settings write with no file named.",
-          "excerpt": [
-            {
-              "line": 76,
-              "text": "                        \"trusted_hash\": update.current_hash,"
-            },
-            {
-              "line": 87,
-              "text": "                    key_path: \"hooks.state\".to_string(),"
-            },
-            {
-              "line": 91,
-              "text": "                file_path: None,"
-            }
-          ]
-        },
-        {
-          "role": "settings-write-target",
-          "path": "app-server/src/config_manager_service.rs",
-          "sha256": "906b8a1fd346609ac7bae55c8938f25bfe3a8cf7862460703ac14f6509c21760",
-          "what": "A settings write with no file named goes to the user config path, which is the profile file when one is selected.",
-          "excerpt": [
-            {
-              "line": 320,
-              "text": "        let allowed_path = self"
-            },
-            {
-              "line": 321,
-              "text": "            .user_config_path()"
-            },
-            {
-              "line": 326,
-              "text": "            None => allowed_path.clone(),"
-            },
-            {
-              "line": 332,
-              "text": "                \"Only writes to the user config are allowed\","
-            }
-          ]
-        },
-        {
-          "role": "no-daemon-flag",
-          "path": "tui/src/cli.rs",
-          "sha256": "762ef380fe544081ed67dc7a138c0638db1f95b96411f2e62ae2a5ea2dcefef7",
-          "what": "The dedicated flag for embedded mode, from 0.156.0.",
-          "excerpt": [
-            {
-              "line": 100,
-              "text": "    /// Run without the shared background server, even if it is already running."
-            },
-            {
-              "line": 102,
-              "text": "    pub no_daemon: bool,"
-            }
-          ]
-        }
-      ],
-      "help": {
-        "from": "not run: the newest published release is read from its source; its option sources are byte for byte those of 0.177.1 (sameAs)",
-        "sameAs": {
-          "version": "0.177.1",
-          "roles": [
-            "override-flag",
-            "profile-flag",
-            "no-daemon-flag"
-          ]
-        },
-        "flags": {
-          "top": [
-            "--add-dir",
-            "--approve-for-me",
-            "--ask-for-approval",
-            "--cd",
-            "--cloud",
-            "--config",
-            "--dangerously-bypass-approvals-and-sandbox",
-            "--dangerously-bypass-hook-trust",
-            "--disable",
-            "--enable",
-            "--env",
-            "--help",
-            "--image",
-            "--local-provider",
-            "--model",
-            "--no-alt-screen",
-            "--no-daemon",
-            "--oss",
-            "--profile",
-            "--remote",
-            "--remote-auth-token-env",
-            "--sandbox",
-            "--search",
-            "--strict-config",
-            "--version",
-            "--worktree"
-          ],
-          "exec": [
-            "--add-dir",
-            "--approve-for-me",
-            "--cd",
-            "--cloud",
-            "--color",
-            "--config",
-            "--cyber-access-program",
-            "--dangerously-bypass-approvals-and-sandbox",
-            "--dangerously-bypass-hook-trust",
-            "--disable",
-            "--enable",
-            "--env",
-            "--ephemeral",
-            "--help",
-            "--ignore-rules",
-            "--ignore-user-config",
-            "--image",
-            "--json",
-            "--local-provider",
-            "--model",
-            "--oss",
-            "--output-last-message",
-            "--output-schema",
-            "--profile",
-            "--remote",
-            "--remote-auth-token-env",
-            "--sandbox",
-            "--skip-git-repo-check",
-            "--strict-config",
-            "--thread-source",
-            "--trust",
-            "--version",
-            "--worktree"
-          ]
-        }
-      }
     }
   ],
   "keys": [
@@ -1978,22 +1432,16 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "model_reasoning_effort",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
-          "legacy": "listed",
-          "field": "model_reasoning_effort",
-          "flag": null,
+          "flag": "--effort",
           "layer": "profile"
         }
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); where a review, analysis or Insights run gives it, --ignore-user-config drops a profile too (F5). Dated 2026-12-23 (#879): from 0.180.0 the headless run has an --effort flag, which the background runs give there; a session line leaves the key off where config.toml gives the same, from 0.179.0.",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0) has one on every line that gives it: it needs a dedicated flag on a session's line too, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "web_search",
@@ -2014,22 +1462,16 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "web_search",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
-          "legacy": "listed",
-          "field": "web_search",
-          "flag": null,
+          "flag": "--web-search",
           "layer": "profile"
         }
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); and the review, analysis and Insights runs that give it pass --ignore-user-config, under which no profile is read (F5). Dated 2026-12-23 (#879): from 0.180.0 the headless run has a --web-search flag, which the background runs give there.",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0) has one on every line that gives it: it needs a dedicated flag on a session's line too, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "agents.enabled",
@@ -2050,22 +1492,16 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "agents.enabled",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
-          "legacy": "listed",
-          "field": "agents.enabled",
-          "flag": null,
+          "flag": "--no-subagents",
           "layer": "profile"
         }
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); and the review, analysis and Insights runs that give it pass --ignore-user-config, under which no profile is read (F5). Dated 2026-12-23 (#879): from 0.179.0 the headless run has a --no-subagents flag, which the background runs give there.",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0) has one on every line that gives it: it needs a dedicated flag on a session's line too, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "project_doc_max_bytes",
@@ -2088,13 +1524,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "project_doc_max_bytes",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "project_doc_max_bytes",
           "flag": null,
@@ -2103,7 +1533,7 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); where a review, analysis or Insights run gives it, --ignore-user-config drops a profile too (F5)",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "project_root_markers",
@@ -2126,13 +1556,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "project_root_markers",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "project_root_markers",
           "flag": null,
@@ -2141,7 +1565,7 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); where a review, analysis or Insights run gives it, --ignore-user-config drops a profile too (F5)",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "include_environment_context",
@@ -2161,13 +1585,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "include_environment_context",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "include_environment_context",
           "flag": null,
@@ -2176,7 +1594,7 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it: the text-only analysis that gives it passes --ignore-user-config, under which no profile is read (F5). Dated 2026-12-26 (2.1.3-beta.45): given to the text-only analysis alone, from 0.179.0, where it leaves the environment block, with the folder the run is in, out of the request; an older or unread version keeps its line.",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "skills.include_instructions",
@@ -2196,13 +1614,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "skills.include_instructions",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "skills.include_instructions",
           "flag": null,
@@ -2211,7 +1623,7 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it: the text-only analysis that gives it passes --ignore-user-config, under which no profile is read (F5). Dated 2026-12-26 (2.1.3-beta.45): given to the text-only analysis alone, from 0.179.0, where it leaves the list of the account folder's skills out of the request; an older or unread version keeps its line.",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "tools.experimental_request_user_input.enabled",
@@ -2231,13 +1643,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "tools.experimental_request_user_input.enabled",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "tools.experimental_request_user_input.enabled",
           "flag": null,
@@ -2246,7 +1652,7 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it: the text-only analysis that gives it passes --ignore-user-config, under which no profile is read (F5). Dated 2026-12-26 (2.1.3-beta.45): given to the text-only analysis alone, from 0.179.0, where it leaves the tool that asks the user a question out of the request; an older or unread version keeps its line.",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "windows.sandbox",
@@ -2273,13 +1679,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "windows.sandbox",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "windows.sandbox",
           "flag": null,
@@ -2288,7 +1688,7 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); where a review, analysis or Insights run gives it, --ignore-user-config drops a profile too (F5); the MXC checks run the CLI's sandbox subcommand, which names its permission profile with --permission-profile but has no flag that defines one or picks the Windows sandbox",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "approvals_reviewer",
@@ -2311,13 +1711,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "approvals_reviewer",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "approvals_reviewer",
           "flag": null,
@@ -2325,8 +1719,8 @@
         }
       },
       "route": "-c",
-      "reason": "No supported version of the CLI has a flag that sets it to the user: --approve-for-me (every supported version) sets auto_review only, and only together with the sandbox and the approval policy, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4). Dated 2026-12-23 (#879): a session line leaves the key off where config.toml gives the same, from 0.179.0, except where the CLI asks the user: the app always says itself who approves there.",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "reason": "No supported version of the CLI has a flag that sets it to the user: --approve-for-me (every supported version) sets auto_review only, and only together with the sandbox and the approval policy, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4). Dated 2026-12-23 (#879): a session line leaves the key off where config.toml gives the same, from 0.179.0, except where the CLI asks the user: the app always says itself who approves there. Read 2026-12-26: from 0.180.0 the headless run has an --approvals-reviewer flag, which no session line has.",
+      "liftedBy": "no published version (read to 0.180.0) has one on every line that gives it: it needs a dedicated flag on a session's line too, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "default_permissions",
@@ -2346,13 +1740,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "default_permissions",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "default_permissions",
           "flag": null,
@@ -2361,7 +1749,7 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); given by no launch today (session-flags.ts builds it; the conformance job feeds it to the real CLI)",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "permissions.*.extends",
@@ -2382,13 +1770,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "permissions.*.extends",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "permissions.*.extends",
           "flag": null,
@@ -2397,7 +1779,7 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); the MXC checks run the CLI's sandbox subcommand, which names its permission profile with --permission-profile but has no flag that defines one or picks the Windows sandbox",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "permissions.*.filesystem",
@@ -2417,13 +1799,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "permissions.*.filesystem.*",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "permissions.*.filesystem.*",
           "flag": null,
@@ -2432,7 +1808,7 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); the MXC checks run the CLI's sandbox subcommand, which names its permission profile with --permission-profile but has no flag that defines one or picks the Windows sandbox; given by no launch today (session-flags.ts builds it; the conformance job feeds it to the real CLI)",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "permissions.*.filesystem.*.*",
@@ -2452,13 +1828,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "permissions.*.filesystem.*.*",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "permissions.*.filesystem.*.*",
           "flag": null,
@@ -2467,7 +1837,7 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4); the MXC checks run the CLI's sandbox subcommand, which names its permission profile with --permission-profile but has no flag that defines one or picks the Windows sandbox",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "hooks.*",
@@ -2490,13 +1860,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "hooks.*.hooks.{type,command,timeout,async}",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "hooks.*.hooks.{type,command,timeout,async}",
           "flag": null,
@@ -2505,7 +1869,7 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "mcp_servers.conductor.url",
@@ -2526,13 +1890,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "mcp_servers.*.url",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "mcp_servers.*.url",
           "flag": null,
@@ -2541,7 +1899,7 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "mcp_servers.conductor.enabled",
@@ -2562,13 +1920,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "mcp_servers.*.enabled",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "mcp_servers.*.enabled",
           "flag": null,
@@ -2577,7 +1929,7 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "mcp_servers.conductor.bearer_token_env_var",
@@ -2598,13 +1950,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "mcp_servers.*.bearer_token_env_var",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "mcp_servers.*.bearer_token_env_var",
           "flag": null,
@@ -2613,7 +1959,7 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "mcp_servers.conductor.tool_timeout_sec",
@@ -2636,13 +1982,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "mcp_servers.*.tool_timeout_sec",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "mcp_servers.*.tool_timeout_sec",
           "flag": null,
@@ -2651,7 +1991,7 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "mcp_servers.conductor.tools.*.approval_mode",
@@ -2674,13 +2014,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "mcp_servers.*.tools.*.approval_mode",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "mcp_servers.*.tools.*.approval_mode",
           "flag": null,
@@ -2689,7 +2023,7 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "mcp_servers.conductor.command",
@@ -2710,13 +2044,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "mcp_servers.*.command",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "mcp_servers.*.command",
           "flag": null,
@@ -2725,7 +2053,7 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "mcp_servers.conductor.args",
@@ -2746,13 +2074,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "mcp_servers.*.args",
-          "flag": null,
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "mcp_servers.*.args",
           "flag": null,
@@ -2761,7 +2083,7 @@
       },
       "route": "-c",
       "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it without changing what the launch does (layer findings F1 to F4)",
-      "liftedBy": "no published version (read to 0.177.4): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
+      "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
       "key": "features.daemon_auto_start",
@@ -2784,13 +2106,7 @@
           "flag": null,
           "layer": "profile"
         },
-        "0.177.1": {
-          "legacy": "listed",
-          "field": "features.daemon_auto_start",
-          "flag": "--no-daemon",
-          "layer": "profile"
-        },
-        "0.177.4": {
+        "0.180.0": {
           "legacy": "listed",
           "field": "features.daemon_auto_start",
           "flag": "--no-daemon",

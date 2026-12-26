@@ -77,14 +77,14 @@ function fakeRun(helper: Helper) {
 
 /** A well-behaved helper: answers initialize naming CODEX_HOME, then the read,
  *  and exits when stdin closes (unless `stay`). */
-function helper(o: { home?: (env: Record<string, string>) => string; stay?: boolean; silent?: boolean; read?: unknown } = {}): Helper {
+function helper(o: { home?: (env: Record<string, string>) => string; stay?: boolean; silent?: boolean; read?: unknown; version?: string } = {}): Helper {
   return (io, opts) => {
     const on = (opts as unknown as { __onStdin: (l: (t: string) => void) => void }).__onStdin
     const onEnd = (opts as unknown as { __onEnd: (l: () => void) => void }).__onEnd
     on((t) => {
       if (o.silent) return
       const m = JSON.parse(t)
-      if (m.method === 'initialize') io.write(JSON.stringify({ id: m.id, result: { codexHome: o.home ? o.home(opts.env) : opts.env.CODEX_HOME, platformFamily: 'windows', platformOs: 'windows', userAgent: 'codex_cli_rs/0.155.1' } }) + '\n')
+      if (m.method === 'initialize') io.write(JSON.stringify({ id: m.id, result: { codexHome: o.home ? o.home(opts.env) : opts.env.CODEX_HOME, platformFamily: 'windows', platformOs: 'windows', userAgent: `codex_cli_rs/${o.version ?? '0.155.1'}` } }) + '\n')
       if (m.method === 'account/rateLimits/read') io.write(JSON.stringify({ id: m.id, result: o.read ?? { rateLimits: { limitId: 'codex', primary: { usedPercent: 21, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3600 }, planType: 'pro' } } }) + '\n')
     })
     onEnd(() => { if (!o.stay) io.exit(0) })
@@ -144,16 +144,33 @@ describe('readUsage: who may be read (ADR-022 bounds 2, 5)', () => {
     for (const m of t.runs[0].messages) expect(m).not.toMatch(/thread|turn|conversation|supportsLunaReserve|experimental/)
   })
 
-  // The last pair is a version above the tested range that discovery calls
-  // supported: the version itself is checked again, so it is still refused.
-  // 0.177.2 is the next patch above CODEX_MAX_TESTED_VERSION (0.177.1 since
-  // 2.1.3-beta.37; 0.172.0 from 2.1.3-beta.19, 0.171.0 from 2.1.3-beta.11).
-  it('never for a version outside the supported range, or an unproven CLI', async () => {
-    for (const [version, compatibility] of [['0.177.2', 'too-new'], ['0.150.0', 'too-old'], ['0.155.1', 'unknown'], ['0.177.2', 'supported']]) {
+  // The last two pairs are a version discovery calls usable and the version
+  // itself does not: it is checked again, so it is still refused.
+  it('never for a CLI that is too old or unknown', async () => {
+    for (const [version, compatibility] of [['0.150.0', 'too-old'], ['0.155.1', 'unknown'], ['0.150.0', 'supported'], ['0.150.0', 'too-new']]) {
       const t = setup({ version, compatibility })
       expect(await t.ops.readUsage({ authRealmId: MANAGED }), `${version} ${compatibility}`).toEqual({ ok: false, kind: 'refused', reason: 'version' })
       expect(t.runs).toHaveLength(0)
     }
+  })
+
+  // 2.1.3-beta.45 (#904): the read runs on a Codex newer than the tested range,
+  // as the model list read beside it does (ADR-022 amendment).
+  it('a Codex newer than the tested range is read too, under the same bounds', async () => {
+    const version = '0.999.0'
+    const t = setup({ version, compatibility: 'too-new', helper: helper({ version }) })
+    const r = await t.ops.readUsage({ authRealmId: MANAGED })
+    expect(r).toMatchObject({ ok: true })
+    expect(t.runs).toHaveLength(1)
+    expect(t.runs[0].cmd.args).toEqual(['app-server'])
+    expect(t.runs[0].opts.env.CODEX_HOME).toBe(homeOf(MANAGED).home)
+    expect(t.runs[0].opts.env.OPENAI_API_KEY).toBeUndefined()
+    expect(t.runs[0].messages.map((m) => JSON.parse(m).method)).toEqual(['initialize', 'initialized', 'account/rateLimits/read'])
+  })
+
+  it('a newer Codex whose helper names another version than the one proved fails closed', async () => {
+    const t = setup({ version: '0.999.0', compatibility: 'too-new', helper: helper({ version: '0.998.0' }) })
+    expect(await t.ops.readUsage({ authRealmId: MANAGED })).toEqual({ ok: false, kind: 'transient', reason: 'version-mismatch' })
   })
 
   it('never this computer\'s own Codex folder', async () => {
@@ -561,7 +578,7 @@ describe('readModels: the account\'s own model list (ADR-052)', () => {
   })
 
   it('the caller\'s last word is required: none, no, or a throw starts nothing and frees the one helper slot', async () => {
-    // A version the usage read takes too (it never reads a too-new CLI).
+    // The same version for both reads (the helper stand-in names it).
     const t = models({ version: '0.155.1' })
     expect(await t.read(MANAGED, {})).toEqual({ ok: false, reason: 'may-not-start' })
     expect(await t.read(MANAGED, { mayStart: () => false })).toEqual({ ok: false, reason: 'may-not-start' })
@@ -620,5 +637,71 @@ describe('readModels: the account\'s own model list (ADR-052)', () => {
     stop.abort()
     expect(await t.read(MANAGED, { mayStart: () => true, signal: stop.signal })).toEqual({ ok: false, reason: 'cancelled' })
     expect(t.runs).toHaveLength(0)
+  })
+})
+
+// 2.1.3-beta.45 (#904): the read runs on a Codex newer than any tested here,
+// so its answer is read strictly: no figure rather than a wrong one. A figure
+// needs the share used and the length of its window; with no figure the
+// account keeps the last reading it has (the accounts service).
+describe('readUsage: an answer from a newer Codex gives a true figure or none', () => {
+  const win = (over: Record<string, unknown> = {}) => ({ usedPercent: 21, windowDurationMins: 300, resetsAt: Math.floor(Date.now() / 1000) + 3600, ...over })
+  const week = (over: Record<string, unknown> = {}) => win({ usedPercent: 61, windowDurationMins: 10_080, ...over })
+  const read = (answer: unknown) => setup({ version: '0.999.0', compatibility: 'too-new', helper: helper({ version: '0.999.0', read: answer }) }).ops.readUsage({ authRealmId: MANAGED })
+  const figures = async (answer: unknown) => {
+    const r = await read(answer)
+    if (!r.ok) return r.reason
+    return r.reading.limits.flatMap((l) => [l.primary, l.secondary].flatMap((w) => (w ? [`${l.limitId} ${w.windowMinutes} ${w.usedPercent}`] : [])))
+  }
+
+  it('reads the two windows of the account\'s own limit', async () => {
+    expect(await figures({ rateLimits: { limitId: 'codex', primary: win(), secondary: week() } })).toEqual(['codex 300 21', 'codex 10080 61'])
+  })
+
+  it('gives nothing for an answer of another shape', async () => {
+    for (const answer of [{}, [], 'x', 7, { limits: { primary: win() } }, { rateLimits: [win()] }, { rateLimits: 'x' }, { rateLimits: { primary: [21] } }, { rateLimits: { primary: win() }, rateLimitsByLimitId: [] }]) {
+      expect(await figures(answer), JSON.stringify(answer)).toBe('schema')
+    }
+  })
+
+  it('gives nothing, and never 0 percent, where the share used is missing or is not a whole number', async () => {
+    for (const usedPercent of [undefined, null, '21', 21.5]) {
+      expect(await figures({ rateLimits: { primary: win({ usedPercent }), secondary: week() } }), String(usedPercent)).toBe('schema')
+    }
+    expect(await figures({ rateLimits: { limitId: 'codex', planType: 'pro' } })).toBe('no-reading')
+  })
+
+  it('gives nothing where a window of the account\'s own limit has no length this app knows', async () => {
+    for (const windowDurationMins of [undefined, null, 0, -300, 10_000_000]) {
+      expect(await figures({ rateLimits: { limitId: 'codex', primary: win({ windowDurationMins }), secondary: week() } }), String(windowDurationMins)).toBe('no-reading')
+      expect(await figures({ rateLimits: { limitId: 'codex', primary: win(), secondary: week({ windowDurationMins }) } }), String(windowDurationMins)).toBe('no-reading')
+      expect(await figures({ rateLimits: { primary: win({ windowDurationMins }) } }), String(windowDurationMins)).toBe('no-reading')
+    }
+    for (const windowDurationMins of ['300', 300.5]) {
+      expect(await figures({ rateLimits: { primary: win({ windowDurationMins }) } }), String(windowDurationMins)).toBe('schema')
+    }
+  })
+
+  // A share below nothing is a broken answer, not an empty allowance: no figure at all, so the account keeps the last one it
+  // had, with its age. Past the limit is used up, and stays so.
+  it('gives nothing for a share below 0, alone or beside a good window, and shows a share over 100 as 100', async () => {
+    for (const usedPercent of [-1, -100]) {
+      expect(await read({ rateLimits: { limitId: 'codex', primary: win({ usedPercent }), secondary: week() } }), String(usedPercent)).toEqual({ ok: false, kind: 'transient', reason: 'no-reading' })
+      expect(await figures({ rateLimits: { limitId: 'codex', primary: win(), secondary: week({ usedPercent }) } }), `the week beside a good window ${usedPercent}`).toBe('no-reading')
+      expect(await figures({ rateLimits: { limitId: 'codex', primary: win(), secondary: week() }, rateLimitsByLimitId: { codex_other: { limitId: 'codex_other', limitName: 'Other', primary: win({ usedPercent }) } } }), `a further limit ${usedPercent}`).toBe('no-reading')
+    }
+    expect(await figures({ rateLimits: { limitId: 'codex', primary: win({ usedPercent: 101 }), secondary: week({ usedPercent: 0 }) } })).toEqual(['codex 300 100', 'codex 10080 0'])
+  })
+
+  it('a further limit\'s window of no known length is not drawn, and the account\'s own figures stand', async () => {
+    const rateLimits = { limitId: 'codex', primary: win(), secondary: week() }
+    const other = { limitId: 'codex_other', limitName: 'Other', primary: win({ usedPercent: 99, windowDurationMins: null }), secondary: week({ usedPercent: 5 }) }
+    expect(await figures({ rateLimits, rateLimitsByLimitId: { codex: rateLimits, codex_other: other } })).toEqual(['codex 300 21', 'codex 10080 61', 'codex_other 10080 5'])
+  })
+
+  it('a second kind of limit (a spend limit) is no figure of its own: the windows are read, and without them nothing is', async () => {
+    const individualLimit = { limit: '100', used: '90', remainingPercent: 10, resetsAt: Math.floor(Date.now() / 1000) + 3600 }
+    expect(await figures({ rateLimits: { limitId: 'codex', primary: win(), secondary: week(), individualLimit, spendControlReached: true } })).toEqual(['codex 300 21', 'codex 10080 61'])
+    expect(await figures({ rateLimits: { limitId: 'codex', individualLimit, spendControlReached: true } })).toBe('no-reading')
   })
 })

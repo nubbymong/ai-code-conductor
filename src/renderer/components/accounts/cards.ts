@@ -14,14 +14,14 @@
 // Pure: the page's real readings in, the card's figure, its reset and the
 // order out.
 import type { UsageBucket } from '../../../shared/usage-types'
-import { isModelBucket, noReadingSinceReset, relAgo } from '../../../shared/usage-labels'
+import { isModelBucket, noReadingSinceReset, oldReading, relAgo } from '../../../shared/usage-labels'
 import { judgedBucket } from '../../../shared/sentinel-account-pick'
 import { mainWindow, stateRank, usedNow, type UsageGridEntry } from '../../utils/accountUsageGrid'
 import { canOfferSignInAgain } from '../../stores/providerAccountsStore'
 import { ragFor, type RagState } from '../usage-dots'
 import type { PieBand } from './UsagePie'
 import type { LedgerItem } from './ledger'
-import { agoText, hoursToReset, judgedWindow, lastReadingAt, lineFigure, readingBuckets, resetTitle, shownBuckets, windowReadAt, type LineFigure } from './UsageCell'
+import { agoText, headingAtOf, hoursToReset, judgedWindow, lastReadingAt, lineFigure, liveReading, readingBuckets, resetTitle, shownBuckets, windowReadAt, type LineFigure } from './UsageCell'
 import { CARD_ROLE_WORDS, noReadingSinceResetTitle, pastWindowTitle, shareTitle } from './words'
 
 /** The share a card is judged by (#564): its week used, else, for a reading
@@ -63,10 +63,26 @@ export { judgedWindow }
 /** A card's reset: one big number of hours to it, rounded up ("Resets 100
  *  h"; for a used-up window, when it is back), or, once it has passed (No
  *  reading since reset), the age of the window's last reading ("4d ago"),
- *  where the hours sit. The exact day and time are its title. */
+ *  where the hours sit; an old reading (oldReadingAt) says its age there
+ *  too. The exact day and time are its title. */
 export type CardReset =
   | { kind: 'hours'; hours: number; back: boolean; title: string }
   | { kind: 'past'; text: string; title: string }
+  | { kind: 'old'; text: string; title: string }
+
+/** The state "old reading" (2.1.3-beta.45, #904), for an account with no
+ *  session open whose reading the card draws: its newest figure's time, when
+ *  that is old (the shared rule, usage-labels.ts oldReading); else null. Never
+ *  for an account that is inactive, off or waiting for a sign-in. */
+export function oldReadingAt(item: LedgerItem, now: number): number | null {
+  if (item.entry.inUse || liveReading(item)) return null
+  const state = item.entry.state
+  if (state !== 'ready' && state !== 'out' && state !== 'unread') return null
+  const kind = lineFigure(item, now, false).kind
+  if (kind !== 'figure' && kind !== 'past' && kind !== 'credits') return null
+  const at = headingAtOf(item)
+  return oldReading(at, now) ? at : null
+}
 
 /** A card's week (the mockup v2's `.ause`): its pie and the figure beside
  *  it. The weekly window's share used, or, for a reading with no weekly
@@ -123,6 +139,8 @@ export function cardReset(window: Pick<UsageBucket, 'resetsAt' | 'percent'>, now
  *  last reading where the hours sit. */
 export function cardUsage(item: LedgerItem, now: number, reading: boolean): CardUsage {
   const base = lineFigure(item, now, reading)
+  const old = oldReadingAt(item, now)
+  if (base.kind === 'credits' && old !== null) return { figure: base, window: null, reset: { kind: 'old', text: agoText(now - old), title: '' }, week: null, fiveOut: false }
   if (base.kind !== 'figure' && base.kind !== 'past') return { figure: base, window: null, reset: null, week: null, fiveOut: false }
   const buckets = readingBuckets(item)
   const window = buckets ? judgedWindow(buckets, now) : null
@@ -140,10 +158,12 @@ export function cardUsage(item: LedgerItem, now: number, reading: boolean): Card
       fiveOut: false,
     }
   }
+  const reset = cardReset(window, now)
   return {
     figure: { kind: 'figure', used, approx, rag: ragFor(used), label: window.label },
     window,
-    reset: cardReset(window, now),
+    // An old reading says its age where the hours sit; the reset's day and time stay in the hover.
+    reset: old === null ? reset : { kind: 'old', text: agoText(now - old), title: reset?.title ?? '' },
     week,
     fiveOut,
   }
@@ -201,21 +221,25 @@ export function needsSignIn(item: Pick<LedgerItem, 'entry' | 'source' | 'auth' |
 }
 
 /**
- * Whether a card and its bar offer Refresh (owner, 12 Dec 2026): only in the
- * state "No reading since reset", the window the account is judged by past
- * its reset with no newer reading, on an account that could be read now:
- * usable and idle (`ready`: not inactive, not off, not in use, not used up
- * until a reset), never read before counts as nothing to refresh, and one
- * that must sign in first offers Sign in instead. Not while its own read
- * runs (`busy`). The state is judged by the one rule main reads by before
- * it reads (usage-labels.ts noReadingSinceReset over sentinel-account-pick.ts
- * judgedBucket), so the button is never offered where main would read
- * nothing: a reading with no account-wide weekly window (only its 5h, or
- * only per-model windows) shows the state with no Refresh.
+ * Whether a card and its bar offer Refresh: in one of two states, on an
+ * account that could be read now. An old reading (oldReadingAt, 2.1.3-beta.45):
+ * no session open on it, its newest figure over 6 hours old, usable or used
+ * up until a reset (a limit can start again early). Or "No reading since
+ * reset" (owner, 12 Dec 2026): the window the account is judged by past its
+ * reset with no newer reading, on an account that is usable and idle
+ * (`ready`). Never read before counts as nothing to refresh, one that must
+ * sign in first offers Sign in instead, and one main does not read
+ * (`readable` false) offers nothing. Not while its own read runs (`busy`).
+ * Both states are judged by the rules main reads by before it reads
+ * (usage-labels.ts oldReading, and noReadingSinceReset over
+ * sentinel-account-pick.ts judgedBucket), so the button is never offered where
+ * main would read nothing.
  */
 export function canRefresh(item: LedgerItem, now: number, busy = false): boolean {
-  if (busy || item.entry.state !== 'ready') return false
-  if (needsSignIn(item, now)) return false
+  if (busy || needsSignIn(item, now)) return false
+  if (item.source !== 'profile' && item.view?.readable === false) return false
+  if (oldReadingAt(item, now) !== null) return true
+  if (item.entry.state !== 'ready') return false
   if (cardUsage(item, now, false).figure.kind !== 'past') return false
   return noReadingSinceReset(judgedBucket(readingBuckets(item), now), now)
 }

@@ -42,7 +42,7 @@ import {
   SUBMIT_EXACT_CONFIRM_MS, SUBMIT_FOLDED_CONFIRM_MS, submitFoldedConfirmMs, PASTE_START, PASTE_END, needsBracketedPaste, pasteBody, TURN_ENTER,
   type ComposerSubmitDeps,
 } from '../../../src/main/providers/codex/composer-submit'
-import { codexComposerDraft, codexPickerShown, type ScreenLine } from '../../../src/shared/codex-screen'
+import { codexComposerDraft, codexPickerShown, codexListShown, type ScreenLine } from '../../../src/shared/codex-screen'
 import { STATUS_PANEL_ROWS } from '../../helpers/codex-status-panel'
 import { codexDoorMembers } from '../../../src/main/providers/codex/run-screen-doors'
 import { pasteClipboardIntoCodexComposer } from '../../../src/main/providers/codex/session-screen'
@@ -165,6 +165,28 @@ const PICKER_ROWS: ScreenLine[] = [
   plain('  3. GPT-6.1 Terra  Efficient model that excels at visual understanding and computer use.'),
   plain(String.fromCharCode(0x2193)),
   plain(`  enter select ${DOT} esc back`),
+]
+
+/** The list of conversations `/resume` opens: its key hints are TWO rows
+ *  under a rule with a position (resume_picker.rs, footer_hint_lines, at
+ *  rust-v0.180.0). Wide: as a macOS run of the real CLI drew it. Narrow (64
+ *  columns): the same source's compact labels, the last hint dropped. The
+ *  control key is "ctrl+" on Windows and "^" on Linux (key_hint.rs). */
+const HINTS_WIDE: [string, string] = [' enter resume   \u2303a archive   esc exit   \u2303c exit   tab focus sort/filter   \u2190/\u2192 change option', ' \u2303o comfortable view   \u2303t transcript   \u2303e expand   \u2191/\u2193 browse']
+const HINTS_NARROW: [string, string] = [' enter resume   \u2303a archive   esc exit   \u2303c exit   tab focus', ' \u2303o comfy   \u2303t preview   \u2303e exp   \u2191/\u2193 browse']
+const RESUME_HINTS: Array<[string, [string, string]]> = [
+  ['wide', HINTS_WIDE],
+  ['narrow', HINTS_NARROW],
+  ['Windows', [' enter resume   ctrl+a archive   esc exit   ctrl+c exit   tab focus', ' ctrl+o comfy   ctrl+t preview   ctrl+e exp   \u2191/\u2193 browse']],
+  ['Linux, at startup', [' enter resume   ^a archive   esc start new   ^c quit   tab focus', ' ^o dense view   ^t transcript   ^e expand   \u2191/\u2193 browse']],
+  ['a search typed', [' enter fork   esc clear search   ctrl+c exit', ' ctrl+o comfy   ctrl+t preview   ctrl+e exp   \u2191/\u2193 browse']],
+  ['so narrow only the keys are left', [' enter   \u2303a   esc   \u2303c', ' \u2303o   \u2303t   \u2191/\u2193']],
+]
+const resumeList = (hints: [string, string]): ScreenLine[] => [
+  plain('    3m ago      p11 probe hold-late-1 go'),
+  plain('  \u2193 more'),
+  plain(`${String.fromCharCode(0x2500).repeat(40)} 1 / 25 ${DOT} 100% ${String.fromCharCode(0x2500)}`),
+  ...hints.map(plain),
 ]
 
 /** A write of nothing but the take-back key, once or more. */
@@ -1413,6 +1435,36 @@ describe('CODEX177 round 4: a command that opens a picker, checked after its Ent
   // session" alone where a selection is for the session only.
   const ONE_EFFORT_HINTS = [`enter default ${DOT} s session ${DOT} esc back`, `enter apply ${DOT} s session ${DOT} esc back`, `enter session ${DOT} esc back`]
 
+  it('the list of conversations is a list, from its two hint rows at the bottom', () => {
+    const composer = [plain(`${P} Ask Codex to do anything`), plain(`  gpt-5.5 medium ${DOT} C:\\dev\\demo`)]
+    for (const [name, hints] of RESUME_HINTS) {
+      expect(codexPickerShown(resumeList(hints)), name).toBe(true)
+      expect(codexListShown(resumeList(hints)), name).toBe(true)
+      // Quoted in a reply above a composer: no list.
+      expect(codexPickerShown([...hints.map(plain), ...composer]), `${name}, quoted`).toBe(false)
+      expect(codexListShown([...hints.map(plain), ...composer]), `${name}, quoted`).toBe(false)
+      // Half of the footer, or the two rows the other way round: no list.
+      expect(codexPickerShown(resumeList(hints).slice(0, -1)), `${name}, one row`).toBe(false)
+      expect(codexPickerShown(resumeList([hints[1], hints[0]])), `${name}, swapped`).toBe(false)
+    }
+  })
+
+  // The command is still at the prompt on the first read after its Enter, then
+  // the list stands there (run 51907323532, macOS).
+  it.each(RESUME_HINTS.slice(0, 2))('a command that opens the list of conversations is delivered, no further key (%s)', async (_name, hints) => {
+    const s = sim()
+    let held: ScreenLine[] | null = null
+    let reads = 0
+    const deps: ComposerSubmitDeps = {
+      ...s.deps,
+      write: (data) => { if (data === ENTER) held = s.deps.readScreen(); s.deps.write(data) },
+      readScreen: () => (held ? (reads++ === 0 ? held : resumeList(hints)) : s.deps.readScreen()),
+    }
+    expect(await submitToCodexComposer('/resume', deps, { readyWaitMs: 10_000, command: true })).toEqual({ delivered: true })
+    expect(s.writes.map((w) => w.data)).toEqual(['/resume', ENTER])
+    expect(reads).toBe(2)
+  })
+
   it('codexPickerShown reads the hint rows the model picker draws for a model with one reasoning effort', () => {
     const list = PICKER_ROWS.slice(0, -1)
     const composer = [plain(`${P} Ask Codex to do anything`), plain(`  gpt-5.5 medium ${DOT} C:\\dev\\demo`)]
@@ -2037,5 +2089,43 @@ describe('a text that starts with a folder path, when Codex takes its first key 
     const text = '/status\nand what is left'
     expect(await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })).toEqual({ delivered: true })
     expect(s.writes.map((w) => w.data)).toEqual([`${PASTE_START}${pasteBody(text)}${PASTE_END}`, ENTER])
+  })
+})
+
+// 2.1.3-beta.45 (#907): Codex can draw a long text whole in place of its paste placeholder. These are the rows of a
+// windows-2025 run of the real CLI (0.155.1, 120 columns): a two-line text of 1,308 code points, drawn whole. There
+// the app waited its 6 s out, sent one Ctrl+U and left the first line at the prompt.
+describe('a long text Codex draws whole is a text shown (#907, the recorded screen)', () => {
+  const head = `p11 probe ann-door-folded-1 ${'a long first line '.repeat(10).trim()}`
+  const text = `${head}\n${'x'.repeat(1_100)}`
+  const footer = plain(`  gpt-5.5 medium ${DOT} ~\\AppData\\Local\\Temp\\work`)
+  const before = [plain('\u2022 p11 ok'), plain('  done 7:23 AM')]
+  const headRows = [plain(`${P} ${head.slice(0, 117)}`), plain(`  ${head.slice(118)}`)]
+  const xRows = (count: number): ScreenLine[] => Array.from({ length: Math.ceil(count / 117) }, (_, i) => plain(`  ${'x'.repeat(Math.min(117, count - i * 117))}`))
+  const drawings: Array<[string, ScreenLine[], boolean]> = [
+    ['whole, with no placeholder', [...before, ...headRows, ...xRows(1_100), footer], true],
+    ['as its placeholder', [...before, plain(`${P} [Pasted Content ${[...text].length} chars]`), footer], true],
+    ['half of it', [...before, ...headRows, ...xRows(468), footer], false],
+    ['taller than the box, its first rows hidden', [...before, plain(`${P} ${'x'.repeat(117)}`), ...xRows(351), footer], false],
+  ]
+
+  it.each(drawings)('%s', async (_name, drawn, shown) => {
+    const s = sim({ cols: 120, rows: 40 })
+    let box: 'sim' | 'drawn' = 'sim'
+    const deps: ComposerSubmitDeps = {
+      ...s.deps,
+      write: (data) => { box = data.startsWith(PASTE_START) ? 'drawn' : 'sim'; s.deps.write(data) },
+      readScreen: () => (box === 'drawn' ? drawn : s.deps.readScreen()),
+    }
+    const result = await submitToCodexComposer(text, deps, { readyWaitMs: 10_000, paste: true })
+    if (shown) {
+      expect(result).toEqual({ delivered: true })
+      expect(s.writes.map((w) => w.data)).toEqual([`${PASTE_START}${text}${PASTE_END}`, ENTER])
+      return
+    }
+    expect(result).toEqual({ delivered: false, reason: 'not-drawn' })
+    // Two lines: three Ctrl+U in one write, and nothing of them stays.
+    expect(s.writes.map((w) => w.data)).toEqual([`${PASTE_START}${text}${PASTE_END}`, TAKE_BACK_KEY.repeat(3)])
+    expect(s.composer).toBe('')
   })
 })

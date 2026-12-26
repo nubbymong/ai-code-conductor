@@ -17,9 +17,9 @@ const words = (s: string): number => s.split(/\s+/).filter(Boolean).length
 // Only these two topics may name a test build or say "since": what a fault or an update did before.
 const MAY_NAME_A_BUILD = new Set(['known-issues', 'updates'])
 const A_BUILD = /\d+\.\d+\.\d+-(?:beta|rc)\.\d+|\bbeta\.\d+|\bsince\b/i
-// Words the screen or the log itself writes, and the usage lane's pace sentence: they keep their
+// Words the screen or the log itself writes, and the usage lane's own sentences: they keep their
 // "since".
-const WRITTEN = /No reading since reset|No answer since|Errors since the last report|\bsince:|10 minutes have passed since its last reading/g
+const WRITTEN = /No reading since reset|No answer since|Errors since the last report|\bsince:|10 minutes have passed since its last reading|or none since its reset|since a limit can start again early/g
 
 // Each word with the change that took the thing away. A sentence that holds one says the app has
 // something it does not have.

@@ -182,7 +182,8 @@ describe('the realm is held to the same check a launch makes', () => {
 
   it('starts no process and reads no fresh figure: it has no read of its own (the background check is the app\'s)', () => {
     const ops = packageWith(found).usage!
-    expect(Object.keys(ops).sort()).toEqual(['lastSeen', 'live'])
+    // `lastSeenHeld`: the package says its last-seen reading is in memory.
+    expect(Object.keys(ops).sort()).toEqual(['lastSeen', 'lastSeenHeld', 'live'])
   })
 })
 
