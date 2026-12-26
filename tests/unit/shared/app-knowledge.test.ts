@@ -159,7 +159,7 @@ describe('app knowledge after P3.11', () => {
     expect(s).toMatch(/one of its commands/)
     expect(s).toMatch(/--add-dir=docs/)
     expect(s).toMatch(/What the app sets, or what changes the account, is refused: the model/)
-    expect(s).toMatch(/the dialog says why under the field, and Save waits until it is fixed/)
+    expect(s).toMatch(/the row says why on hover, and Save waits until it is fixed/)
     expect(s).toMatch(/a saved value that is refused is dropped when the session starts, and the session starts without it/)
     expect(s).toMatch(/--add-dir \.\/docs/)
     expect(s).not.toMatch(/does not start/)
@@ -948,8 +948,8 @@ describe('app knowledge for the 2.1.1-beta.2 hardening', () => {
     // every option, each taken with a check or refused with its own reason,
     // in place of the families this release refused them by.
     expect(s).toMatch(/For Claude Code, the extra CLI arguments come after the app's own options, and they start with an option/)
-    expect(s).toMatch(/Each of Claude Code's options, whether its help lists it or not, is either taken, with its value checked, or refused with its own reason under the field/)
-    expect(s).toMatch(/--session-id sets the conversation's id, which the app gives each session itself and its resume and status line follow, --prefill and --prefill-b64 put text in the prompt/)
+    expect(s).toMatch(/Each of Claude Code's options, whether its help lists it or not, is either taken, with its value checked, or refused with its own reason on hover/)
+    expect(s).toMatch(/--session-id, --watch-artifact, --project-config-root, --managed-settings and --client-data-url are refused outright\./)
     expect(s).not.toMatch(/--session-id, --bare, --safe-mode and --plugin-url are refused too/)
     expect(s).not.toMatch(/--cloud, --bare and --safe-mode among them\./)
     expect(s).toMatch(/a word that starts with an address, a name and a colon as a web address does, which Claude Code can read as a server to run the session on: give a folder as --add-dir=docs, and an option's value after an = sign\./)
@@ -2028,7 +2028,7 @@ describe('the 2.1.3-beta.10 sweep', () => {
 
   it('the sessions section says how a prompt button sends, by one rule, and names the Type it only setting (#729)', () => {
     const s = body('sessions')
-    expect(s).toContain("A prompt button sends its text to the session's Claude Code or Codex, by one rule on this computer and over SSH: the text goes in first, and Enter follows about a third of a second later as a key of its own.")
+    expect(s).toContain("A prompt button sends its text to the session's Claude Code or Codex, by one rule on this computer and over SSH: the text goes in first, and Enter follows as a key of its own.")
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     // 2.1.3-beta.42 (#853): a prompt goes into a working Codex too, so the sentence that said it waited for the empty prompt is gone.
     expect(s).toContain("On Codex the prompt goes in at Codex's empty prompt, and while Codex works too, into the running turn")
@@ -3007,7 +3007,7 @@ describe('channels in a Claude Code session, where the Feature Guide, Ask Conduc
     "--channels loads channels on the approved list (Anthropic's, or your organisation's where it sets one); --dangerously-load-development-channels also loads ones that are not, such as a server of your own, and Claude Code then shows its own warning when the session starts and waits until you choose to go on or to exit.",
     "Claude Code's startup notice lists the channels you gave it, and says why when one does not load.",
     'Either channel option is taken only spelled exactly so, and every other option that starts with --dangerously, such as --dangerously-skip-permissions, is still refused.',
-    'A refused argument says why under the field: what that option does and, where the app has its own control for the same thing, which one to use instead, such as Model, Effort, Permissions, the Folder, or the resume list a session opens with and Restart.',
+    'Point at Argument refused for why: what that option does and, where the app has its own control for the same thing, which one to use instead, such as Model, Effort, Permissions, the Folder, or the resume list a session opens with and Restart.',
   ]
 
   it('the Sessions section says where a channel goes, what it does, the development option\'s warning, and that a refusal says why', () => {
@@ -3101,7 +3101,7 @@ describe('extra CLI arguments by the table, where the Feature Guide and Ask Cond
 
   it('names exactly the options the rule takes, and each one passes the rule as the text writes it', () => {
     const s = body('sessions')
-    const taken = /Taken, each spelled exactly and its value after an = sign: (.*?)\. For that last one/.exec(s)
+    const taken = /Taken, each spelled exactly, with its value after an = sign\. (.*?) For that last one/.exec(s)
     expect(taken).not.toBeNull()
     const named = new Set([...taken![1].matchAll(/--([a-z]+(?:-[a-z]+)*)/g)].map((m) => m[1]))
     expect([...named].sort()).toEqual([...CLAUDE_ALLOWED.keys()].sort())
@@ -3111,11 +3111,11 @@ describe('extra CLI arguments by the table, where the Feature Guide and Ask Cond
     expect(problem('--mcp-config=C:\\mcp\\mcp.json', 'windows')).toBeNull()
     expect(problem('--teammate-mode=tmux')).toContain('in tmux or iTerm2 panes outside this tab')
     // What a taken option does, as the tab's tooltip and the dialog say it.
-    expect(s).toContain('--strict-mcp-config, which loads only the app\'s MCP servers and any --mcp-config file, not the project\'s or your own')
+    expect(s).toContain('--mcp-config=<file> adds MCP servers beside the app\'s own, and --strict-mcp-config loads only those and the app\'s, not the project\'s or your own.')
     expect(claudeExtraArgsMarks('--strict-mcp-config').lines.join(' ')).toContain('only the app\'s MCP servers and any extra MCP config file load; the project\'s and your own do not')
     expect(s).toContain('whose definition can set its own tools, model and permission mode')
     expect(claudeExtraArgsMarks('--agent=reviewer').lines.join(' ')).toContain('whose definition can set its own tools, model and permission mode')
-    expect(s).toContain('the dialog warns under the field that Bypass skips every permission prompt, including file writes and shell commands, and that with this option Claude Code can also run most edits and commands in plan mode before a plan is approved.')
+    expect(s).toContain('the row says Bypass in cycle: Bypass skips every permission prompt, including file writes and shell commands, and with this option Claude Code can also run most edits and commands in plan mode before a plan is approved.')
     expect(BYPASS_IN_CYCLE_WARNING).toContain('which skips every permission prompt, including file writes and shell commands. With this option Claude Code can also run most edits and commands in plan mode before a plan is approved.')
   })
 
@@ -3149,35 +3149,36 @@ describe('extra CLI arguments by the table, where the Feature Guide and Ask Cond
       expect(problem(v), v).toContain('every start, Restart included')
     }
     expect(problem('--agent-id=x')).toContain('not one to type')
-    expect(s).toContain('--settings would replace the settings file the app gives every session (put settings of your own in the project\'s .claude/settings.local.json)')
+    expect(s).toContain('--settings: put your settings in the project\'s .claude/settings.local.json.')
     expect(problem('--settings=x')).toContain('put settings of your own in the project\'s .claude/settings.local.json')
-    expect(s).toContain('(put each agent in a file in the project\'s .claude/agents folder, and run one with --agent=<name>)')
+    expect(s).toContain('--agents: put each agent in a file in the project\'s .claude/agents folder, and run one with --agent=<name>.')
     expect(problem('--agents=x')).toContain('put each agent in a file in the project\'s .claude/agents folder, and run one with --agent=<name>')
-    expect(s).toContain('(make the worktree first, and set its folder as the Folder)')
+    expect(s).toContain('--worktree: make the worktree first and set it as the Folder.')
     expect(problem('--worktree')).toContain('Make the worktree first, and set it as the Folder')
-    // Every kept option the Feature Guide names gives the reason the app shows
-    // under the field: [the option as typed, the guide's words, the words of the
-    // rule's own reason that the guide's carry].
+    // Every kept option the Feature Guide names: [the option as typed, the
+    // guide's words for what to do, the words of the rule's own reason].
+    const switchesOff = '--bare, --safe-mode, --setting-sources and --restricted would switch off, or not keep out, what the app gives every session: run claude with them in a Terminal only tab.'
+    const outright = '--session-id, --watch-artifact, --project-config-root, --managed-settings and --client-data-url are refused outright.'
     const kept: ReadonlyArray<readonly [string, string, string]> = [
-      ['--tmux', '--tmux works only with --worktree (to keep a session running on a host, connect as SSH Persistent)', 'to keep a session running on a host, connect as SSH Persistent'],
-      ['--session-id=x', "--session-id sets the conversation's id, which the app gives each session itself and its resume and status line follow", 'its resume and its status line follow'],
-      ['--prefill=x', '--prefill and --prefill-b64 put text in the prompt when the session starts, where the app expects an empty prompt (a prompt button set to Type it only puts its text in the prompt without sending it)', 'where the app expects an empty prompt to type into; a prompt button set to Type it only puts its text in the prompt without sending it'],
-      ['--prefill-b64=x', '--prefill and --prefill-b64 put text in the prompt when the session starts', 'where the app expects an empty prompt to type into'],
-      ['--bare', "--bare starts Claude Code without its hooks and the sign-in it keeps, so the app's hooks and status line do not run", "so the app's hooks and status line do not run"],
-      ['--safe-mode', "--safe-mode turns off every customization, the app's hooks, status line and tools with them (run it in a Terminal only tab)", 'run claude --safe-mode in a Terminal only tab'],
-      ['--plugin-url=x', '--plugin-url downloads a plugin at every start (download it once and give its folder with --plugin-dir=<folder>)', 'download it once, and give its folder with --plugin-dir=<folder>'],
-      ['--messaging-socket-path=x', '--messaging-socket-path lets another program send messages into the conversation through a socket that nothing in the tab shows (a channel does that in the open)', 'a channel does that in the open'],
-      ['--watch-artifact=x', "--watch-artifact puts a Claude artifact's new versions and comments into the conversation, text nobody in the session typed", 'text nobody in the session typed'],
-      ['--project-config-root=x', "--project-config-root reads the project's settings and .mcp.json from another folder than the Folder", "reads the project's settings and .mcp.json from another folder"],
-      ['--managed-settings=x', '--managed-settings gives policy settings, which only a program that starts Claude Code for its own use passes', 'gives policy settings, which only a program that starts Claude Code for its own use passes'],
-      ['--client-data-url=x', '--client-data-url loads a signed configuration document from a web address and stops the start when it cannot', 'loads a signed configuration document from a web address, and stops the start when it cannot'],
+      ['--tmux', '--tmux: turn Persistent on for a session on a machine.', 'to keep a session running on a host, connect as SSH Persistent'],
+      ['--session-id=x', outright, 'its resume and its status line follow'],
+      ['--prefill=x', '--prefill: a prompt button set to Type it only does it.', 'where the app expects an empty prompt to type into; a prompt button set to Type it only puts its text in the prompt without sending it'],
+      ['--prefill-b64=x', '--prefill: a prompt button set to Type it only does it.', 'where the app expects an empty prompt to type into'],
+      ['--bare', switchesOff, "so the app's hooks and status line do not run"],
+      ['--safe-mode', switchesOff, 'run claude --safe-mode in a Terminal only tab'],
+      ['--plugin-url=x', '--plugin-url: download the plugin once and give its folder with --plugin-dir=<folder>.', 'download it once, and give its folder with --plugin-dir=<folder>'],
+      ['--messaging-socket-path=x', '--messaging-socket-path: a channel does that in the open.', 'a channel does that in the open'],
+      ['--watch-artifact=x', outright, 'text nobody in the session typed'],
+      ['--project-config-root=x', outright, "reads the project's settings and .mcp.json from another folder"],
+      ['--managed-settings=x', outright, 'gives policy settings, which only a program that starts Claude Code for its own use passes'],
+      ['--client-data-url=x', outright, 'loads a signed configuration document from a web address, and stops the start when it cannot'],
     ]
     for (const [v, guide, rule] of kept) {
       expect(s, v).toContain(guide)
       expect(problem(v, 'posix'), v).toContain(rule)
     }
     expect(s).not.toContain('are refused too.')
-    expect(s).toContain('--setting-sources and --restricted are refused for now: the settings file the app gives every session carries your user settings and the hooks of your user, project and local settings files, so neither would keep out what it names, and under --restricted a project\'s hooks would still run; run claude with either in a Terminal only tab.')
+    expect(s).toContain(switchesOff)
     for (const v of ['--setting-sources=project', '--restricted']) {
       expect(problem(v), v).toContain('the settings file the app gives every session carries your user settings and the hooks of all three')
       expect(problem(v), v).toContain('in a Terminal only tab')
