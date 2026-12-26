@@ -13,7 +13,7 @@ vi.mock('../../../src/main/debug-logger', () => {
   return { logInfo: take, logWarn: take, logError: take, logDebug: take }
 })
 
-import { createAskAnswers, type AskAnswerDeps } from '../../../src/main/ask-conductor/answer'
+import { createAskAnswers, ASK_UNFINISHED_MAX, type AskAnswerDeps } from '../../../src/main/ask-conductor/answer'
 import { ASK_NOT_FOUND, ASK_RUN_MS } from '../../../src/shared/ask-answer'
 import { askMaterial } from '../../../src/shared/ask-material'
 import type { ReviewRunInput, ReviewRunResult } from '../../../src/main/providers/core'
@@ -172,6 +172,33 @@ describe('one question at a time, and Cancel', () => {
     h1.end({ ok: false, code: 'cancelled', message: 'The review was cancelled.' })
     expect(await first).toEqual({ ok: false, reason: 'cancelled' })
     expect(h.release).toHaveBeenCalledTimes(2)
+  })
+
+  it('takes no more once several stopped questions are still being ended, and takes them again as they end', async () => {
+    const ends: Array<() => void> = []
+    const h = setup({
+      run: (input) => new Promise((resolve) => input.signal!.addEventListener('abort', () => {
+        const killSettled = new Promise<void>((done) => { ends.push(done) })
+        resolve({ ok: false, code: 'cancelled', message: 'x', killSettled })
+      })),
+    })
+    for (let i = 0; i < ASK_UNFINISHED_MAX; i++) {
+      const out = h.ask.answer(QUESTION)
+      await vi.waitFor(() => expect(h.runs).toHaveLength(i + 1))
+      h.ask.cancel()
+      expect(await out).toEqual({ ok: false, reason: 'cancelled' })
+    }
+    expect(await h.ask.answer(QUESTION)).toEqual({ ok: false, reason: 'busy' })
+    expect(h.runs).toHaveLength(ASK_UNFINISHED_MAX)
+    expect(h.release).not.toHaveBeenCalled()
+    ends[0]()
+    await vi.waitFor(() => expect(h.release).toHaveBeenCalledTimes(1))
+    const next = h.ask.answer(QUESTION)
+    await vi.waitFor(() => expect(h.runs).toHaveLength(ASK_UNFINISHED_MAX + 1))
+    h.ask.cancel()
+    await next
+    for (const end of ends) end()
+    await vi.waitFor(() => expect(fs.readdirSync(tmp)).toEqual([]))
   })
 
   it('Cancel before the launch is ready runs nothing and gives the launch back', async () => {

@@ -7,7 +7,8 @@
 //
 // One question at a time. A run ends at ASK_RUN_MS, or at once on Cancel, with
 // everything it started. The account's launch and the folder are given back
-// only once that has ended. Nothing of a question or an answer is written to
+// only once that has ended; while ASK_UNFINISHED_MAX runs are not over yet,
+// no other is started. Nothing of a question or an answer is written to
 // the log or to a file.
 //
 // Which assistant runs it is Ask Conductor's own rule (`assistant`); nothing
@@ -46,6 +47,9 @@ export interface AskAnswers {
 }
 
 const FOLDER_PREFIX = 'ccc-ask-'
+/** How many runs may be unfinished (the one being answered and those Cancel
+ *  is still ending) before another is turned away. */
+export const ASK_UNFINISHED_MAX = 4
 
 /** The refusal of a launch, in the words the box has. */
 const LAUNCH_REASON: Readonly<Record<string, AskFail>> = {
@@ -76,6 +80,8 @@ function answerText(text: string): string | null {
 export function createAskAnswers(deps: AskAnswerDeps): AskAnswers {
   let current: AbortController | null = null
   let count = 0
+  /** Runs whose launch and folder are not given back yet. */
+  let unfinished = 0
 
   async function run(question: string, material: string, stop: AbortController): Promise<AskAnswer> {
     let late = false
@@ -117,6 +123,7 @@ export function createAskAnswers(deps: AskAnswerDeps): AskAnswers {
     } finally {
       clearTimeout(deadline)
       const letGo = async (): Promise<void> => {
+        unfinished -= 1
         try { release?.() } catch { /* a release never replaces the result */ }
         // One that cannot be removed is left in the system's temp folder.
         if (folder) await rm(folder, { recursive: true, force: true, maxRetries: 3 }).catch(() => {})
@@ -132,9 +139,10 @@ export function createAskAnswers(deps: AskAnswerDeps): AskAnswers {
       if (!question) return { ok: false, reason: 'no-answer' }
       const material = askMaterial(question)
       if (material === null) return { ok: true, answer: ASK_NOT_FOUND }
-      if (current) return { ok: false, reason: 'busy' }
+      if (current || unfinished >= ASK_UNFINISHED_MAX) return { ok: false, reason: 'busy' }
       const stop = new AbortController()
       current = stop
+      unfinished += 1
       try {
         const out = await run(question, material, stop)
         logInfo(`[ask] a question ended: ${out.ok ? 'answered' : out.reason}`)
