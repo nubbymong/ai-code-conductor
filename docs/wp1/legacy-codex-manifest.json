@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T08:50:50.542Z",
-  "head": "c801328d933e2b179d0def0d5e0945939000837a",
-  "tree": "7a871e944f7ff3d23cb8dcb251307f95170d1d85",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-26T11:07:07.551Z",
+  "head": "93fa6115d8c397e2782ad6467c25da2be42a6b84",
+  "tree": "412a4298ece47ca17882501131cc0468db0ed940",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6787,
-  "excludedFileCount": 1242,
-  "scannedFileCount": 5545,
+  "trackedFileCount": 6791,
+  "excludedFileCount": 1243,
+  "scannedFileCount": 5548,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1498,
-  "pathDigest": "231077c20efea59235045adacdab2aee6481834b3b80f897b5d9f73b19800399",
+  "matchedPathCount": 1500,
+  "pathDigest": "3931651ec9126c206088621d9598fd9fe11b3bf107cdf9215d6c85e2a81c7fff",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1350,7 +1350,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 27
+      "lineCount": 29
     },
     {
       "path": "resources/codex-pricing.json",
@@ -2282,7 +2282,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 14
+      "lineCount": 16
     },
     {
       "path": "src/main/providers/codex/auth-operations.ts",
@@ -2292,7 +2292,7 @@
         "P09",
         "P14"
       ],
-      "lineCount": 129
+      "lineCount": 130
     },
     {
       "path": "src/main/providers/codex/cli-contract.ts",
@@ -2300,7 +2300,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 42
+      "lineCount": 43
     },
     {
       "path": "src/main/providers/codex/cli-env.ts",
@@ -2342,7 +2342,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 210
+      "lineCount": 209
     },
     {
       "path": "src/main/providers/codex/conversation-carry.ts",
@@ -2667,7 +2667,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 72
+      "lineCount": 75
     },
     {
       "path": "src/main/providers/codex/version-check.ts",
@@ -4220,7 +4220,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 268
+      "lineCount": 269
     },
     {
       "path": "src/shared/container-command.ts",
@@ -4719,6 +4719,15 @@
     },
     {
       "path": "tests/fixtures/codex/app-server/0.157.1/usage-schema.json",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "lineCount": 9
+    },
+    {
+      "path": "tests/fixtures/codex/app-server/0.180.0/usage-schema.json",
       "predicates": [
         "P01",
         "P04",
@@ -6512,7 +6521,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 265
+      "lineCount": 276
     },
     {
       "path": "tests/unit/main/codex-composer-turn.test.ts",
@@ -6520,7 +6529,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 232
+      "lineCount": 233
     },
     {
       "path": "tests/unit/main/codex-effort-allowlist.test.ts",
@@ -6777,7 +6786,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 174
+      "lineCount": 183
     },
     {
       "path": "tests/unit/main/codex-user-keys.test.ts",
@@ -7631,6 +7640,13 @@
       "lineCount": 17
     },
     {
+      "path": "tests/unit/main/run-ended.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 10
+    },
+    {
       "path": "tests/unit/main/sanitize-restored-spawn-options.test.ts",
       "predicates": [
         "P07",
@@ -8337,7 +8353,7 @@
         "P09",
         "P13"
       ],
-      "lineCount": 69
+      "lineCount": 85
     },
     {
       "path": "tests/unit/providers/codex/cli-runner-open-stdin.test.ts",
@@ -8756,7 +8772,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 316
+      "lineCount": 310
     },
     {
       "path": "tests/unit/providers/codex/spawn-extra-args.test.ts",
@@ -11594,7 +11610,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 830,
+      "lineCount": 831,
       "truncated": true
     },
     {
