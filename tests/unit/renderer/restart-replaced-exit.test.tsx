@@ -143,7 +143,8 @@ const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkSt
 const { useTerminalSizeWaitStore, useStartNowStore } = await import('../../../src/renderer/components/terminal/coveredPane')
 const { restartSessionNow } = await import('../../../src/renderer/hooks/useRestartSession')
 const { sessionViewKey } = await import('../../../src/renderer/utils/tabViewKeys')
-const { clearSpawned, markSpawned } = await import('../../../src/renderer/ptyTracker')
+const { clearSpawned, markSpawned, currentSpawnToken } = await import('../../../src/renderer/ptyTracker')
+const { startMarkOf } = await import('../../../src/renderer/utils/spawnExitHold')
 const { snapshot } = await import('./accounts-snapshot-harness')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
 composeRendererProviders()
@@ -277,6 +278,22 @@ describe('the end of the run a Restart replaced, told late, does not end the new
     expect(spawn, 'this view starts nothing').toHaveBeenCalledTimes(1)
     expect(session().ptyExited, 'a running session reads as ended').toBeFalsy()
     expect(said('Process exited')).toBe(0)
+  })
+
+  // The same view, where the run another view started has ended and main tells the replaced run's end after it: the
+  // held end of the session's current start is not replaced by the earlier one's.
+  it('a view still waiting to start, whose tab another view has started, keeps that run\'s end over the replaced one\'s', async () => {
+    await running()
+    restart()
+    act(() => { flushRaf() })
+    markSpawned('s-1')
+    mainSaysExit('s-1', 7, startMarkOf(currentSpawnToken('s-1')!))
+    mainSaysExit('s-1', 1, markOf(0))
+    await settle()
+    expect(spawn, 'this view starts nothing').toHaveBeenCalledTimes(1)
+    expect(session().ptyExited, 'an ended session reads as running').toBe(true)
+    expect(said('[Process exited with code 7]')).toBe(1)
+    expect(said('Process exited')).toBe(1)
   })
 
   it('a partner terminal', async () => {
