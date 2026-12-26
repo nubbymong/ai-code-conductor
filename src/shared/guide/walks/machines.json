@@ -73,7 +73,7 @@
       "shows": [
         {
           "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-          "tour": "nav-machines"
+          "testid": "nav-machines"
         }
       ],
       "acts": [
@@ -81,7 +81,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-            "tour": "nav-machines"
+            "testid": "nav-machines"
           },
           "expect": {
             "file": "src/renderer/components/MachinesPage.tsx",

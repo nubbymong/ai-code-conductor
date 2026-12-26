@@ -30,6 +30,9 @@ The map takes both sets, so nothing that was counted on 25 Dec is left behind.
 - `tests/unit/architecture/guide-walks.test.ts`: every feature has a guide entry (or is on
   a list with why), every page is opened by one, no walk names a part that is gone, every
   step keeps the rules. 14 entries are claimed by no feature yet.
+- Walks that named a left panel button or a part of the config window another way name its
+  new test id: command buttons, status line, transcripts, assistants, code review, credits,
+  GitHub, machines and remote sessions. A session is still named by itself.
 - The Dynamic workflows walk, four steps, with a stand-in that runs on the recorder's stage
   only. A running workflow counts as one thing on the card, as the app counts it.
 

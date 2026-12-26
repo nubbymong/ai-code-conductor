@@ -45,7 +45,7 @@
         "do": "press",
         "target": {
           "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-          "tour": "nav-machines"
+          "testid": "nav-machines"
         },
         "expect": {
           "file": "src/renderer/components/MachinesPage.tsx",
@@ -198,7 +198,7 @@
       "parts": [
         {
           "file": "src/renderer/components/ConfigEditor.tsx",
-          "uxid": "dialog"
+          "testid": "config-editor-window"
         }
       ],
       "max": 1
@@ -215,7 +215,7 @@
       "shows": [
         {
           "file": "src/renderer/components/config-editor/MachineField.tsx",
-          "uxid": "field-machine"
+          "testid": "config-machine"
         }
       ],
       "acts": [
@@ -223,7 +223,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/config-editor/MachineField.tsx",
-            "uxid": "machine-conn"
+            "testid": "config-machine-conn"
           },
           "expect": {
             "file": "src/renderer/components/config-editor/MachineField.tsx",
