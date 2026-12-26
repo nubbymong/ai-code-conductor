@@ -50,6 +50,7 @@ let page: IsolatedApp['page']
 
 const LONG_NAME = 'Shared team account for the whole studio and its guests'
 const WORK = 'profile-e2e-work'
+const SPARE = 'profile-e2e-spare'
 const HOUR = 3_600_000
 /** Work's week resets this far from the seed: "Resets 100 h" on its card. */
 const WEEK_RESET_MS = 99 * HOUR + 30 * 60_000
@@ -59,7 +60,8 @@ const WEEK_RESET_MS = 99 * HOUR + 30 * 60_000
 const WINDOW_PX = 1432
 const NARROW_WINDOW_PX = 1280
 
-/** Four profiles; Work signed in here with a saved reading. */
+/** Four profiles; Work signed in here with a saved reading, Spare signed in
+ *  here with one 8 hours old (2.1.3-beta.45, #904). */
 function seed(dataDir: string): void {
   const profilesDir = path.join(dataDir, 'resources', 'account-profiles')
   fs.mkdirSync(profilesDir, { recursive: true })
@@ -68,14 +70,16 @@ function seed(dataDir: string): void {
       { id: WORK, name: 'Work', accountEmail: 'work@example.com', isPrimary: true },
       { id: 'profile-e2e-personal', name: 'Personal', accountEmail: 'personal@example.com' },
       { id: 'profile-e2e-long', name: LONG_NAME, accountEmail: 'team@example.com' },
-      { id: 'profile-e2e-spare', name: 'Spare', accountEmail: 'spare@example.com' },
+      { id: SPARE, name: 'Spare', accountEmail: 'spare@example.com' },
     ],
   }, null, 2))
   // Signed in: a sign-in with a refresh token and no access token, so the
   // background check never reads it (it reads only with a valid access token).
-  const claudeDir = path.join(profilesDir, WORK, '.claude')
-  fs.mkdirSync(claudeDir, { recursive: true })
-  fs.writeFileSync(path.join(claudeDir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { refreshToken: 'e2e-placeholder' } }))
+  for (const id of [WORK, SPARE]) {
+    const claudeDir = path.join(profilesDir, id, '.claude')
+    fs.mkdirSync(claudeDir, { recursive: true })
+    fs.writeFileSync(path.join(claudeDir, '.credentials.json'), JSON.stringify({ claudeAiOauth: { refreshToken: 'e2e-placeholder' } }))
+  }
   // Its last reading, four minutes old (usage-snapshots.ts).
   const now = Date.now()
   const iso = (ms: number) => new Date(ms).toISOString()
@@ -85,6 +89,13 @@ function seed(dataDir: string): void {
       buckets: [
         { key: 'session:', label: '5h', group: 'session', percent: 12, resetsAt: iso(now + 3 * HOUR), severity: 'normal' },
         { key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 36, resetsAt: iso(now + WEEK_RESET_MS), severity: 'normal' },
+      ],
+    },
+    [SPARE]: {
+      fetchedAt: now - 8 * HOUR,
+      buckets: [
+        { key: 'session:', label: '5h', group: 'session', percent: 40, resetsAt: iso(now + 2 * HOUR), severity: 'normal' },
+        { key: 'weekly_all:', label: 'Weekly', group: 'weekly', percent: 96, resetsAt: iso(now + WEEK_RESET_MS), severity: 'critical' },
       ],
     },
   }, null, 2))
@@ -323,5 +334,27 @@ test.describe('the Accounts page\'s cards (mockup v2)', () => {
     const spare = page.locator('[data-testid="accounts-line-name"]', { hasText: /^Spare$/ })
     await spare.hover()
     await expect(spare).not.toHaveAttribute('title', /./)
+
+    // 2.1.3-beta.45 (#904): a figure more than 6 hours old says its age on the card, and its details offer Refresh; a fresh one
+    // does neither. The pictures of both, in both themes, as a 1500 px window draws them.
+    await measure({ windowPx: 1500 })
+    const refresh = bar.locator('[data-testid="accounts-refresh"]')
+    const pictures = async (of: string, name: string | RegExp): Promise<void> => {
+      for (const theme of ['dark', 'light'] as const) {
+        await page.evaluate((v) => { document.documentElement.dataset.theme = v }, theme)
+        await page.evaluate(() => new Promise<void>((r) => requestAnimationFrame(() => requestAnimationFrame(() => r()))))
+        await shoot(`accounts-${of}-card-${theme}.png`, card(name))
+        await shoot(`accounts-${of}-bar-${theme}.png`, bar)
+      }
+      await page.evaluate(() => { document.documentElement.dataset.theme = 'dark' })
+    }
+    await expect(refresh).toHaveCount(0)
+    await pictures('fresh-reading', /^Work$/)
+    const old = card(/^Spare$/)
+    await expect(old.locator('[data-testid="accounts-card-reset"]')).toHaveAttribute('data-kind', 'old')
+    await expect(old.locator('[data-testid="accounts-card-reset"]')).toHaveText(/ago$/)
+    await old.click()
+    await expect(refresh).toHaveCount(1)
+    await pictures('old-reading', /^Spare$/)
   })
 })
