@@ -90,8 +90,6 @@ describe('what two walks share is written once', () => {
   })
 })
 
-// The status line's walk and the credits walk leave the same figures off the
-// strip and differ only in its reset times.
 // The drawing tool starts in black, which its dark theme turns into a pale
 // grey that does not show on a light page: the step would show no drawing.
 describe('the drawing of the Excalidraw walk', () => {
@@ -104,6 +102,8 @@ describe('the drawing of the Excalidraw walk', () => {
   })
 })
 
+// The status line's walk and the credits walk leave the same figures off the
+// strip and differ only in its reset times.
 describe('the figures a walk leaves off the status line', () => {
   it.each([['status-line', true], ['credits', false]])('%s: reset times %s, the other figures off, the rest of the settings kept', (walk, reset) => {
     const res = mkdtempSync(join(tmpdir(), 'strip-settings-'))
