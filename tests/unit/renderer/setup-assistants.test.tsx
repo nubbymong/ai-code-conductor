@@ -436,7 +436,7 @@ describe('an assistant that was switched off', () => {
     expect(text('assistant-note-codex')).toBe('No.')
   })
 
-  it('has its account asked only once it is switched on, so a signed-in one is not shown as signed out', async () => {
+  it('asks nothing of its account until its button is pressed, and asks it then', async () => {
     present.claude = found('claude', { preference: 'off' })
     accounts = [account('claude', 'unknown')]
     keepsTheSwitch()
@@ -445,6 +445,69 @@ describe('an assistant that was switched off', () => {
     expect(state('claude')).toBe('signin')
     await press('assistant-action-claude')
     expect(providerAccounts.refreshStatus).toHaveBeenCalledWith('a1')
+  })
+
+  describe.each<Id>(['claude', 'codex'])('%s, with an account nobody has read', (id) => {
+    beforeEach(() => {
+      present[id] = found(id, { preference: 'off' })
+      accounts = [account(id, 'unknown')]
+      keepsTheSwitch()
+    })
+    /** The check answers `state`, and the list holds it from then on. */
+    const checkSays = (answer: string) => providerAccounts.refreshStatus.mockImplementation(async () => {
+      accounts = [{ ...accounts[0], lastKnownAuthState: answer }]
+      act(() => { useProviderAccountsStore.getState().receive({ ...snapshot(), revision: 100 } as never) })
+      return { ok: true, state: answer }
+    })
+
+    it('says nothing of who is signed in, and keeps its button', async () => {
+      await open()
+      expect(state(id)).toBe('signin')
+      expect(text(`assistant-account-${id}`)).toBe('')
+      expect(text(`assistant-action-${id}`)).toBe('Sign in')
+    })
+
+    it('is switched on and read first: one that is signed in is ready, and no sign-in starts', async () => {
+      checkSays('signed-in')
+      await open()
+      await press(`assistant-action-${id}`)
+      expect(providerAccounts.setEnabled.mock.calls[0]).toEqual([id, true])
+      expect(providerAccounts.refreshStatus).toHaveBeenCalledTimes(1)
+      expect(firstSetup.signIn).not.toHaveBeenCalled()
+      expect(state(id)).toBe('ready')
+      expect(text(`assistant-account-${id}`)).toBe('Signed in as jane@example.com')
+    })
+
+    it('starts a sign-in once the check says it is not signed in', async () => {
+      checkSays('signed-out')
+      await open()
+      await press(`assistant-action-${id}`)
+      expect(firstSetup.signIn).toHaveBeenCalledWith(id)
+      expect(providerAccounts.refreshStatus.mock.invocationCallOrder[0]).toBeLessThan(firstSetup.signIn.mock.invocationCallOrder[0])
+      expect(state(id)).toBe('signing-in')
+    })
+
+    it('starts no sign-in when the check could not tell: the row says why, and the next press signs in', async () => {
+      providerAccounts.refreshStatus.mockImplementation(async () => ({ ok: false, code: 'internal', message: 'The check did not run.' }) as any)
+      await open()
+      await press(`assistant-action-${id}`)
+      expect(firstSetup.signIn).not.toHaveBeenCalled()
+      expect(state(id)).toBe('signin')
+      expect(text(`assistant-note-${id}`)).toBe('The check did not run.')
+      await press(`assistant-action-${id}`)
+      expect(firstSetup.signIn).toHaveBeenCalledTimes(1)
+    })
+
+    it('starts no sign-in once the setup has gone while the check ran', async () => {
+      let answer: (v: unknown) => void = () => {}
+      providerAccounts.refreshStatus.mockImplementation((() => new Promise((r) => { answer = r })) as any)
+      await open()
+      await press(`assistant-action-${id}`)
+      act(() => root.unmount())
+      await act(async () => { answer({ ok: true, state: 'signed-out' }) })
+      await flush()
+      expect(firstSetup.signIn).not.toHaveBeenCalled()
+    })
   })
 })
 
