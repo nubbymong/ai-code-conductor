@@ -60,4 +60,7 @@ export const ASK_TRUTHS: readonly AskTruth[] = [
   { q: 'What happens on the first start of the app?', says: 'short walk with one thing on each page' },
   { q: 'What happens to my sessions when the app updates?', says: 'keep running: each waits 30 minutes for the new version' },
   { q: 'What was this app called before?', says: 'Claude Command Center before that' },
+  // Two facts a person asks about (GUIDE45): the time a review is given, and whose allowance an answer counts on.
+  { q: 'How long can a code review take?', says: 'A review is stopped after 5 minutes' },
+  { q: 'Does asking Ask Conductor use my allowance?', says: 'counts on its reviewer account\'s allowance' },
 ]

@@ -13,6 +13,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { APP_NAME } from '../../../src/shared/app-name'
+import { REVIEW_TIMEOUT_MS, TIMEOUT_SECONDS_MIN, TIMEOUT_SECONDS_MAX } from '../../../src/main/review-request'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { trainingSteps } from '../../../src/renderer/training-steps'
 import { changelog } from '../../../src/renderer/changelog'
@@ -3938,5 +3939,17 @@ describe('the sessions paragraphs on quitting and on Restart open with the words
 
   it('a card\'s Restart: the opening names the Restart session warning', () => {
     expect(s()).toContain('A session card\'s right-click menu has Restart too: the same Restart session warning as the status line\'s Restart')
+  })
+})
+
+describe('the time a code review is given, and the account an Ask Conductor answer counts on', () => {
+  const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
+
+  it('a review: the default time and the range the code takes', () => {
+    expect(body('code-review')).toContain(`A review is stopped after ${REVIEW_TIMEOUT_MS / 60_000} minutes, unless the assistant asking for it sets another limit, from ${TIMEOUT_SECONDS_MIN} to ${TIMEOUT_SECONDS_MAX} seconds.`)
+  })
+
+  it('an answer: the reviewer account of the assistant, and its allowance', () => {
+    expect(body('ask-conductor')).toContain('by the assistant Ask Conductor runs on. That counts on its reviewer account\'s allowance.')
   })
 })
