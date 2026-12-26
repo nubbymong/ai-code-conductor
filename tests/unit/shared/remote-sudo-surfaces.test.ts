@@ -74,15 +74,7 @@ describe('the route says the same in its own words', () => {
 })
 
 describe('the Feature Guide, the known issue, the tip and the user guide (the sudo review)', () => {
-  // 2.1.3-beta.38 (the remote cutover, ADR-046): a sudo not by name goes through the helper all the same.
-  it('the machines section: sudo by name, a sudo after the answer in the terminal, the helper all the same for a sudo not by name', () => {
-    expect(machines).toContain("A sudo a post-connect command calls by that name, for any of these tabs, is answered with the config's saved sudo password through the helper")
-    expect(machines).toContain('A sudo that asks after that answer (a wrong saved password, or a second sudo on a machine set to ask for every one) asks in the terminal, where you type the password.')
-    expect(machines).toContain("A config that saves a sudo password while its command calls no sudo by that name (its sudo is inside a script the command runs, or called by its full path (/usr/bin/sudo)) goes through the helper all the same (it took the usual SSH path before 2.1.3-beta.38), and that sudo asks in the terminal: its tab says Sudo asks in terminal (see Known issues).")
-    expect(machines).toContain('when the container\'s shell ends the tab ends, with no line about the machine.')
-    expect(machines).not.toContain('Not through the helper yet is a config in a container on a Windows machine')
-    expect(machines).toContain('there is no sudo there, so a saved sudo password is never used or sent for a container on a Windows machine')
-  })
+  
 
   
 

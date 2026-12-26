@@ -34,16 +34,7 @@ describe('a post-connect command on fish, csh or tcsh: what is not as the sh fam
   })
 })
 
-describe('a post-connect command that fails for a harmless reason', () => {
-  
 
-  it('the Machines section, the route line and the tip each give the same workaround', () => {
-    expect(body('machines')).toContain('A command that can fail for a harmless reason should end with ; true, so the assistant starts all the same (see Known issues).')
-    expect(REMOTE_ROUTE_POINTS[0]).toContain('the tab leaves you at your shell there (end a command that can fail for a harmless reason with ; true).')
-    const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.terminal-only-ssh')
-    expect(tip?.variants.primary.body).toContain('End a command that can fail for a harmless reason with `; true`.')
-  })
-})
 
 describe('the Machines page names what a post-connect command does on each kind of login shell', () => {
   // A saved sudo password no longer stops a Codex

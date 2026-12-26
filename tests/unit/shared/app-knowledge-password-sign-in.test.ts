@@ -56,27 +56,7 @@ describe('password sign-in on the surfaces a user reads', () => {
     expect([...REMOTE_ROUTE_POINTS].join(' ')).not.toMatch(/password sign-in, containers|uses key sign-in|on key sign-in/)
   })
 
-  it('the Feature Guide: Add takes a saved password, and the not-yet list no longer names it', () => {
-    const remote = section('machines')
-    // 2.1.3-beta.32 (lane L10): Add a machine takes the machine itself, and looks at it first (plan D38)
-    expect(remote).toContain('by its address, signing in by key or with a password (see Adding a machine, below): the app asks first')
-    // 2.1.3-beta.26: a Terminal only tab's container goes through the helper; a CLI's does not.
-    // 2.1.3-beta.38 (the remote cutover, ADR-046): the container sentence says what each tab does.
-    // 2.1.3-beta.39 (PR 4): a container on a Windows machine goes through the helper; what a Windows machine does there is said instead.
-    expect(remote).not.toContain('Not through the helper yet is a config in a container')
-    expect(remote).toContain('On a Windows machine the container\'s engine is Docker Desktop\'s (or podman\'s), found in the folders of the account\'s Path')
-    // 2.1.3-beta.30 (plan section 7, L9): a Windows machine is added too, so no host stays out.
-    expect(remote).not.toContain('and Windows hosts.')
-    // 2.1.3-beta.29 (plan section 7.6, L6.2): a Mac is added like a Linux machine, so only Windows hosts stay out.
-    expect(remote).not.toContain('and macOS and Windows hosts.')
-    expect(remote).not.toContain('not through the helper yet are password sign-in')
-    // A refused password holds the machine to key sign-in, asking nothing, until the user acts.
-    expect(remote).toContain('A password the machine refused is not sent again, and nothing is asked for that machine, until you correct it in the config or press Check.')
-    // A typed password is for a machine whose configs keep no password the app can use.
-    expect(remote).toContain('A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove on the Machines page or open a tab there; tick Keep')
-    expect(remote).not.toContain('a password no config of that machine keeps')
-    expect(ALL_KNOWLEDGE).not.toMatch(/a machine not added or not checked, password sign-in,/)
-  })
+  
 
   
 

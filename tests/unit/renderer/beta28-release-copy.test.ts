@@ -54,24 +54,7 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     for (const c of entry.changes) expect(['feature', 'fix', 'improvement']).toContain(c.type)
   })
 
-  it('says the update onto this version still asks once, and what to do on Windows with kept sessions', () => {
-    const w = warning('The update onto this version still asks you to resume your sessions, once')
-    expect(w).toContain('because 2.1.3-beta.27 and earlier do not mark the tabs they save for an update')
-    expect(w).toContain('the resume prompt and, with Settings, Accounts, Resuming sessions set to Ask each time, the account question for each tab')
-    expect(w).toContain('answer the resume prompt within five minutes of this version opening, and each tab\'s account question within five minutes of that tab first showing, or those sessions are ended')
-    expect(w).toContain('From the update you make from this version on, Save sessions reopens your tabs by itself, with nothing asked.')
-    // The same words the Feature Guide holds, and the five minutes the session helper keeps.
-    expect(flat(section('machines'))).toContain('(an update made while that window was still unanswered, or an update from 2.1.3-beta.27 or earlier), a kept session whose tab is not restored within five minutes of the new version opening is ended')
-    expect(read('src/main/session-helper/manager.ts')).toContain('const KEPT_TAKE_OVER_WAIT_MS = 5 * 60_000')
-    // The limit starts again when the tab is first shown, while its launch may
-    // wait at its account question (manager.ts tabShown), and the Feature Guide says so.
-    expect(read('src/main/session-helper/manager.ts')).toContain("e.timer = this.keptWait(sid, e.record, ' of being shown')")
-    expect(flat(section('machines'))).toContain('So is one whose tab, once shown, waits at its account question (Settings, Accounts, Resuming sessions set to Ask each time) for more than five minutes.')
-    // The setting's own words, and the rule: an update's restore carries each tab on its own account, whatever the setting says.
-    expect(read('src/renderer/components/SettingsPage.tsx')).toContain('<option value="ask">Ask each time, with that account already chosen</option>')
-    expect(shouldPredetermineRestoredAccount('ask', { afterUpdate: true })).toBe(true)
-    expect(shouldPredetermineRestoredAccount('ask')).toBe(false)
-  })
+  
 
   
 

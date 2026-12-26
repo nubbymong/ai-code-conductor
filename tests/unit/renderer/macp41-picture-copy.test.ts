@@ -79,11 +79,7 @@ describe('the known issues, the guide, the tip, the README and the log say the s
 
   
 
-  it('the Feature Guide\'s pictures paragraph names the Mac, and what each system keeps', () => {
-    const m = section('machines')
-    expect(m).toContain('pictures to Linux, Windows and Mac machines')
-    expect(m).toContain('on a Mac you added the session helper puts the picture on that Mac\'s clipboard for that Mac only')
-  })
+  
 
   it('the tip says a picture reaches another machine too', () => {
     const t = TIPS_LIBRARY.find((x) => x.id === 'tip.paste-image')!

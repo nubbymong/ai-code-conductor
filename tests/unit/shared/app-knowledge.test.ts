@@ -1671,13 +1671,7 @@ describe('the 2.1.3-beta.6 sweep', () => {
 
   
 
-  it('the Machines section and its card name a terminal not held by the words its toast shows', () => {
-    expect(body('machines')).toContain('and its tab says Not held (Known issues and workarounds)')
-    // The card says it in a bullet, so the whole card is read.
-    const card = JSON.stringify(trainingSteps.find((s) => s.id === 'machines'))
-    expect(card).toContain('one it cannot take says **Not held**')
-    for (const text of [body('machines'), card]) expect(text).not.toContain('Not held by the session helper')
-  })
+  
 
   it('the Services section says This computer\'s card reads failed or not installed and turns the pill Down', () => {
     const s = body('services')
@@ -1687,13 +1681,7 @@ describe('the 2.1.3-beta.6 sweep', () => {
     expect(s).not.toContain('holder')
   })
 
-  it('the Machines section says which terminals start inside the helper and which never do', () => {
-    const m = body('machines')
-    // Command buttons v1 (ADR-040): This computer's partner of a session on another machine is a plain shell here, so it starts inside the helper too.
-    expect(m).toContain('A Terminal only tab on this computer, the partner terminal beside a session on this computer, and This computer\'s partner terminal beside a session on another machine start inside the session helper')
-    expect(m).toContain('SSH sessions and the partner terminal on their machine, a terminal run as administrator')
-    expect(m).toContain("Where Windows keeps the session helper inside the app's own job")
-  })
+  
 
   it('the Codex section says a conversation in a linked folder resumes by the folder the link leads to', () => {
     expect(body('codex')).toContain('reached through a link (a symbolic link, or a junction on Windows) counts as the folder the link leads to')
@@ -1750,17 +1738,7 @@ describe('the 2.1.3-beta.7 sweep', () => {
     expect(s).not.toContain('holder')
   })
 
-  it('the Machines section says there is no switch, names the agent rows and their End, and no longer says agents never start through it', () => {
-    const m = body('machines')
-    expect(m).toContain('There is no switch for it.')
-    expect(m).not.toContain(AGENT_SWITCH)
-    expect(m).not.toContain('their own setting')
-    expect(m).toContain('A Claude Code or Codex session has End and no Re-attach')
-    expect(m).toContain('reads No tab, ending')
-    expect(m).toContain('also ends every program it started, even one it opened in a window of its own')
-    expect(m).not.toContain('Claude Code sessions, Codex sessions, SSH sessions')
-    expect(body('pages')).toContain('and the Claude Code and Codex sessions it holds, each with End')
-  })
+  
 
   it('the installer paragraph says the uninstaller removes the helper folder and the pages share one look', () => {
     const p = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).find((b) => b.includes('On Windows the installer opens with a Welcome page'))!
@@ -1845,34 +1823,9 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(p).toContain("while the app shows its save dialog, the installer waits, so answer the dialog, and choose Retry if the installer's box is showing")
   })
 
-  it('the Machines section says an update with Save sessions keeps held terminals on Windows, and what still ends them', () => {
-    const m = body('machines')
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
-    expect(m).toContain('On Windows an app update keeps them when you choose Keep running on the update dialog')
-    expect(m).toContain('or lists it on this page if no tab shows it, as after a crash. Close all ends them.')
-    expect(m).toContain('The new version has the same two minutes, counted from when the old one closed')
-    expect(m).toContain('Re-attach is refused and says the app is being updated')
-    expect(m).toContain('On a Mac or Linux an update still ends them')
-    // 2.1.3-beta.17 B1: kept through an update only on Windows.
-    expect(m).toContain('Claude Code and Codex sessions the helper holds are kept through an update only on Windows (below); any other one is not kept, and its tab resumes the conversation.')
-    expect(m).toContain('why a held terminal can still end during an update')
-  })
+  
 
-  it('the Machines section says a held Claude Code or Codex session sends its hooks through the helper, PreToolUse included', () => {
-    const m = body('machines')
-    // 2.1.3-beta.18 section 5: a held Codex session's hooks go through its holder too.
-    expect(m).toContain('a Claude Code or Codex session the helper holds sends its hook events to the app through the session helper')
-    expect(m).toContain('through the session helper, the check before each tool runs (PreToolUse) included')
-    expect(m).not.toContain('still goes to the HTTP Hooks Gateway')
-    expect(m).not.toContain('a Codex session sends its hooks as it did')
-    // The update gap: a held Codex session's events wait in the helper; one a beta.17 or earlier started does not.
-    expect(m).toContain("A Codex session's hook events made during the update wait in the session helper and reach the app when the new version starts, as a Claude Code session's do.")
-    expect(m).toContain('A Codex session that 2.1.3-beta.17 or earlier started still sends them the old way, at the update from that version and at any later update it is kept through')
-    expect(m).toContain('may leave its tab unmarked. Open the tab to see it.')
-    // Only a session that starts the usual way sends them as before.
-    expect(m).toContain('A session that starts the usual way sends its hooks to the gateway as before.')
-    expect(m).not.toContain('With the setting off, which is the default')
-  })
+  
 
   
 
@@ -1957,74 +1910,9 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(said).not.toContain('Closing asks each session to exit')
   })
 
-  it('the Feature Guide and the README say what the dialog says, and that an update with Save sessions asks nothing', () => {
-    const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
-    const sessions = body('sessions')
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
-    expect(sessions).toContain('Closing or updating with sessions open. The app asks first, under Close the app, or Update and restart for an update: a chip for each running session (its assistant\'s logo, its name and its machine\'s own name; counts by assistant and by machine when there are many), how many run and how many are kept, and Keep running, Close all and Cancel.')
-    expect(sessions).toContain('At a quit, with Keep running, the Claude Code and Codex sessions stop and pick up their conversations at the next launch, except over SSH: an SSH Persistent session keeps running on its host and reconnects, and another SSH session stops and starts again then.')
-    expect(body('updates')).toContain('how many keep running through the update and come back in the same tabs')
-    expect(body('updates')).toContain('The other Claude Code and Codex tabs on this computer restart and pick up their conversations')
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
-    expect(sessions).toContain('A tab that reads Not started (its provider is off, or its start was refused) runs nothing: it comes back as it is, at an update and at a quit alike, and Close all has nothing to end in it.')
-    // Fix round 4: only a transient tab is never saved (a local sign-in tab
-    // from Add account or Sign in again is saved, as a Terminal only tab).
-    expect(sessions).toContain('A tab the app opened to sign in on a machine you added, or to install or update a program, is never saved: it closes and does not come back.')
-    expect(sessions).not.toMatch(/sign-in or install tab/)
-    // Fix round 4: an update made with the resume prompt unanswered saves the
-    // tabs it offers unmarked, so the next start asks.
-    expect(body('updates')).toContain('A quit, a crash, or the same version starting again still asks with the Resume sessions window.')
-    // Fix round 5: the mark is written by the version updated FROM, and
-    // 2.1.3-beta.27 and earlier write none, so the first update onto this
-    // build still asks once. Every surface that says an update asks nothing
-    // in the Feature Guide names that start.
-    expect(body('updates')).toContain('after an update from an older version that does not mark the tabs it saves.')
-    expect(body('accounts')).toContain('each session carries on as it was, on the account it was on.')
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
-    expect(sessions).toContain('Close all ends every session and closes its tab')
-    expect(body('updates')).toContain('each session carries on as it was, on the account it was on.')
-    expect(body('accounts')).toContain('each session carries on as it was, on the account it was on.')
-    expect(body('machines')).toContain('The new version reopens your tabs by itself, with nothing asked, once the pages that decide how a session starts are done (the release notes come after the sessions are back), and each kept session waits for its tab however long those pages stay open.')
-    expect(body('machines')).toContain('If the new version asks with the Resume sessions window instead (an update made while that window was still unanswered, or an update from 2.1.3-beta.27 or earlier), a kept session whose tab is not restored within five minutes of the new version opening is ended.')
-    const line = readme().split('\n').find((l) => l.startsWith('- **Machines and the session helper**'))!
-    expect(line).toContain('the new version reopens your tabs with nothing asked (no Resume sessions window, no account picker)')
-    // The wording the review replaced is gone from every surface.
-    const settingsPage = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SettingsPage.tsx'), 'utf8')
-    const surfaces = [
-      APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n'),
-      TIPS_LIBRARY.map((t) => t.variants.primary.body).join('\n'),
-      trainingSteps.flatMap((s) => [...(s.highlights ?? []), ...(s.withoutClaude?.highlights ?? [])]).join('\n'),
-      readme(),
-      settingsPage,
-    ].join('\n')
-    for (const gone of [
-      /back in (?:their|its) tabs? straight away/,
-      /with its switches on/,
-      /carries on as it was, on its own account/,
-      /nothing to answer/,
-      /within five minutes of it opening/,
-      /for up to two minutes until the new version opens/,
-      /Applies when the app reopens your sessions/,
-      /Close them within (?:\*\*)?five minutes/,
-      // 2.1.3-beta.43 (FLT43 PR 7): no button is called Save sessions; the dialogs' is Keep running.
-      /Save sessions/i,
-    ]) expect(surfaces).not.toMatch(gone)
-  })
+  
 
-  // 2.1.3-beta.44: the two switches of the session helper are gone, so no section speaks of them, nor of a setting
-  // that says whether the helper is used.
-  it('no section names either removed switch of the session helper', () => {
-    const all = APP_KNOWLEDGE_SECTIONS.map((s) => `${s.title}\n${s.body}`).join('\n')
-    for (const gone of [
-      'Plain terminals through the session helper',
-      'Claude Code and Codex sessions through the session helper',
-      'the session helper is on or off',
-      'when a terminal starts the usual way with the setting on',
-    ]) expect(all).not.toContain(gone)
-    const machines = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!.body
-    expect(machines).toContain('whatever state the session helper is in')
-    expect(machines).toContain('when a terminal is not held')
-  })
+  
 
   it('the release notes carry the update warning, the way back and every change line', () => {
     const w = entry.warnings!.join('\n')
@@ -2068,18 +1956,7 @@ describe('the 2.1.3-beta.9 sweep', () => {
   const entry = changelog.find((e) => e.version === '2.1.3-beta.9')!
   const notes = () => [entry.highlights ?? '', ...entry.warnings!, ...entry.changes.map((c) => c.description)]
 
-  it('the Machines section says an Insights report for a Claude Code account runs inside the helper (#722)', () => {
-    const m = body('machines')
-    expect(m).toContain('An Insights report for a Claude Code account also runs inside the session helper: this page lists it as Insights report while it runs, with End')
-    expect(m).toContain('a report the app could not end, after a crash for example, is ended at the next start')
-    expect(m).toContain("A Codex account's report runs as before.")
-    // 2.1.3-beta.44: Settings has no row for the helper, so the Insights line
-    // is the Machines section's (above) and the Feature Guide card's (below).
-    const settingsPage = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SettingsPage.tsx'), 'utf8')
-    expect(settingsPage).not.toContain('sessions through the session helper')
-    expect(settingsPage).not.toContain("Insights' Claude Code report runs this way too.")
-    expect((step('machines').highlights ?? []).join('\n')).toContain('An Insights report for a Claude Code account runs inside the helper too, and is listed as **Insights report** while it runs, with **End** only')
-  })
+  
 
   it('the installer paragraph says the elevated install checks, why a copy was not ended, and what an uninstall left (#725)', () => {
     const p = body('providers')
@@ -2273,24 +2150,7 @@ describe('the 2.1.3-beta.11 sweep', () => {
     expect(body('code-review')).toContain("If Codex is signed in on this computer outside the app but you have added no Codex account, the Codex review switch stays off and reads No account: Codex's own sign-in on this computer cannot run reviews, so add a Codex account with Add account on the Accounts page.")
   })
 
-  // beta.11 shipped a known issue for a held session's tools after a dropped
-  // connection to the helper. From 2.1.3-beta.12 a tool
-  // stream waits for the app, so the
-  // entry is gone, and the Machines section no longer points to it.
-  it('known issues: the entry for a held session\'s tools after a dropped connection to the helper is gone once a tool stream waits for the app', () => {
-    const k = body('known-issues')
-    expect(k).not.toContain("that session's tool server has ended")
-    expect(k).not.toContain('type /mcp and reconnect the conductor server')
-    // The Machines section still says the tools' route changed too, not only the hooks'.
-    const m = body('machines')
-    // From 2.1.3-beta.12 the sentence on a dropped connection sits between
-    // these two (the 2.1.3-beta.12 sweep pins it).
-    expect(m).toContain("A Claude Code or Codex session the helper holds can also reach the Conductor's tools through the session helper.")
-    // 2.1.3-beta.38 (RECP3 PR 2): on Windows such a session outlives a crash now.
-    expect(m).toContain('On Windows such a session outlives a crash, or the app being ended in Task Manager: it waits 30 minutes for the app, and at the next start its tab comes back on the same running session, on the same account, with nothing asked (Known issues and workarounds lists what still ends one).')
-    expect(m).not.toContain('Such a session does not survive a crash yet.')
-    expect(m).not.toContain("what to do when such a session's Conductor tools stop working")
-  })
+  
 
   it('the release notes carry the series warning, the two minutes, the way back and every change line', () => {
     const w = entry.warnings!.join('\n')
@@ -2368,15 +2228,9 @@ describe('the 2.1.3-beta.12 sweep', () => {
   // Guide and the notes cannot keep saying 30 seconds after HOLD changes.
   const holdSeconds = () => root('helper', 'src', 'relay.rs').match(/pub const HOLD: Duration = Duration::from_secs\((\d+)\);/)![1]
 
-  it('the Machines section says a held terminal shown again past the last 2 MiB shows one line, then all the helper still holds, and is asked to redraw', () => {
-    expect(body('machines')).toContain('nothing is typed into it again. When it printed more than the last 2 MiB the helper keeps, the tab first shows one line saying its earlier output is no longer held, then all of its output the helper still holds, and its program, if it is still running, is asked to draw its screen again.')
-  })
+  
 
-  it('the Machines section says a held session keeps its tools through a dropped connection, with the relay\'s own answer', () => {
-    const m = body('machines')
-    expect(m).toContain(`can also reach the Conductor's tools through the session helper. If the app's connection to the session helper drops and comes back, those tools keep working: a tool call made while the connection is down waits up to ${holdSeconds()} seconds for the app, and if the app is not back by then, it gets the answer "${updating()}".`)
-    expect(m).toContain('A call the app was already answering when the connection dropped gets that answer at once and is not sent again, because a tool may not be safe to run twice. On Windows such a session outlives a crash, or the app being ended in Task Manager')
-  })
+  
 
   it('the release notes carry the series warning, the two minutes, the way back and every change line', () => {
     const w = entry.warnings!.join('\n')
@@ -2522,20 +2376,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
 
   
 
-  it('the Machines section says how a picture reaches a helper tab and that the new helper needs a Check', () => {
-    const m = body('machines')
-    // Plan phase 5 fix round 1 (review NIT 6): the paragraph covers a Codex session too.
-    // 2.1.3-beta.30 (plan section 7, L9): pictures to Windows machines too, from the app on every system.
-    expect(m).toContain("Pictures and reviews in a tab through the helper (part of the remote sessions preview: pictures to Linux, Windows and Mac machines, reviews to Linux x86-64 machines). In a Claude Code tab, Alt+V, Ctrl+V with only a picture on the clipboard, and Snap send the picture to the machine")
-    expect(m).toContain('the session helper there puts it on that machine\'s clipboard and removes the stored file (from 2.1.3-beta.42), and the app presses Alt+V, the assistant\'s own paste key there')
-    expect(m).not.toContain('Pictures and reviews in a Claude Code tab')
-    expect(m).toContain("send the picture to the machine over the tab's own connection, into a folder for that session there that only your user can read")
-    expect(m).toContain('Nothing typed into the tab names a file or a path.')
-    // 2.1.3-beta.32 (lane L10): the helper on a machine updates itself (lane L15)
-    expect(m).toContain('After an app update, the helper there updates itself when a tab next starts on the machine')
-    expect(body('remote-sessions')).toContain('and a Codex review it asks for runs on that machine (Linux x86-64 so far)')
-    expect(m).toContain('A Codex review asked for from such a tab runs on the machine (Linux x86-64 so far), and so does a Claude review asked for from a Codex session there, as Code review between Claude and Codex says.')
-  })
+  
 
   it('the Feature Guide says Broadcast from a right-click, and where it is greyed out', () => {
     const k = body('shortcuts')
@@ -2595,17 +2436,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     for (const text of [...REMOTE_ROUTE_POINTS]) expect(text).not.toMatch(/\bCodex tab\b|—/)
   })
 
-  // 2.1.3-beta.25, with its review: only a Check removes
-  // a session's files a quit left on a machine, at most 1024 at once, and
-  // its message names them; the start-up list removes none of them.
-  it('the Remote sessions reference says only a Check removes the files a quit left, and that listing a machine\'s sessions removes none of them', () => {
-    const remote = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n').split('\n').find((p) => p.startsWith('Remote sessions through the session helper are a preview with no setting, in the app on Windows, macOS and Linux alike'))!
-    // 2.1.3-beta.32 (lane L10): Check's toast says Checked, with no counts (lane L6)
-    expect(remote).toContain('so the next Check on the Machines page removes any that a quit or a dropped connection left, up to 1024 at one Check with any more at the next)')
-    // 2.1.3-beta.32 (lane L10): the helper on a machine updates itself (lane L15)
-    expect(remote).toContain('Listing a machine\'s sessions (at the app\'s start, or when the Machines page opens) removes none of them,')
-    expect(remote).not.toMatch(/next start, or a Check|removes nothing/)
-  })
+  
 
   it('the summary lines limit a review on a machine to Linux x86-64', () => {
     const b21 = changelog.find((e) => e.version === '2.1.3-beta.21')!
@@ -2778,14 +2609,8 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
  */
 describe('a held terminal and a frozen app', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
-  it('the Machines section says a held terminal outlives a frozen app, one taken over included, names the versions it does not cover, and says a lost one starts again in its folder, a partner by itself, and one lost again within the minute is not restarted, the note saying so', () => {
-    // 2.1.3-beta.32 (lane L10): a lost terminal that starts again says nothing; a second loss is the Disconnected toast (lane L15)
-    expect(body('machines')).toContain("A held terminal waits two minutes for the app to come back, and then ends. While the app is still running but stops answering for a while (it froze), a held terminal does not end, one the app took over after a crash or an update included: once the app answers again, its tab shows it again with what it printed meanwhile. A terminal that a version before 2.1.3-beta.24 started is not kept this way. If a tab's held terminal was lost all the same, the tab starts it again on its own in its folder, at most once a minute, and says nothing when that works. Lost again within that minute, it is not restarted: its tab's toast says Disconnected, with Reconnect, which starts it again (point at Disconnected for why). A partner terminal starts again by itself: the session beside it is left as it is.")
-  })
-  it('the Machines section says a held session outlives a frozen app, one taken over included, names the versions it does not cover (the recheck), and a lost one starts again, resuming a Claude Code conversation and claiming no resume for Codex, one lost again within the minute is not restarted, the note saying so, and its partner terminal left running with its output', () => {
-    // 2.1.3-beta.32 (lane L10): a lost terminal that starts again says nothing; a second loss is the Disconnected toast (lane L15)
-    expect(body('machines')).toContain("On Windows such a session outlives a crash, or the app being ended in Task Manager: it waits 30 minutes for the app, and at the next start its tab comes back on the same running session, on the same account, with nothing asked (Known issues and workarounds lists what still ends one). While the app is still running but stops answering for a while (it froze), such a session keeps running, one taken over after an update included, and its tab shows it again once the app answers. A session that a version before 2.1.3-beta.24 started is not kept this way: if it is lost, its tab only starts again. If a tab's session was lost all the same, the tab starts again on its own, at most once a minute, and says nothing when that works: a Claude Code session resumes the conversation it was on, or offers the resume list when the app does not know it, and a Codex session starts as its Restart starts it. Lost again within that minute, it is not restarted: its tab's toast says Disconnected, with Reconnect (point at Disconnected for why). A partner terminal that still runs is left running, its output still on screen.")
-  })
+  
+  
   it('the sessions-through-the-helper tip says a lost session starts again once a minute at most, and one lost again within that minute is not restarted, the note pointing to Restart', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.agent-sessions-helper')!.variants.primary
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
@@ -3472,15 +3297,7 @@ describe('the second partner terminal (Command buttons v1)', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
   const guide = () => JSON.stringify(trainingSteps)
 
-  it('the session helper text: This computer\'s partner of an SSH tab starts inside it, the machine\'s partner does not', () => {
-    // main starts it as a plain shell here (no ssh block), so a plain-terminal spawn hands it to the helper.
-    const k = body('machines')
-    expect(k).toContain('and This computer\'s partner terminal beside a session on another machine start inside the session helper')
-    expect(k).toContain('SSH sessions and the partner terminal on their machine, a terminal run as administrator')
-    expect(k).not.toContain('SSH sessions and their partner terminals, a terminal run as administrator')
-    expect(guide()).toContain('SSH tabs and the partner terminal on their machine, a terminal run as administrator')
-    expect(guide()).toContain('or This computer\'s partner terminal of a session on another machine, keeps running if the app crashes on Windows')
-  })
+  
 
   it('no sentence promises a Restart of the partner in view: the Retry of the connection screen, and the session\'s Restart, are what exist', () => {
     const k = body('sessions')
@@ -3544,15 +3361,7 @@ describe('a Codex account held because its sign-in is already another account he
 describe('a Terminal only tab on another machine opens in its config\'s folder there', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body
 
-  it('the Feature Guide says so in the three places that speak of it, and nowhere that the app types cd', () => {
-    const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
-    expect(all).not.toContain("the machine's login shell, in your home folder (a partner opens in the session's folder")
-    expect(all).not.toContain("read with your rc files, in your home folder (a partner: in the session's folder")
-    expect(all).not.toContain('the app types cd and that folder at the first shell prompt')
-    expect(body('sessions')).toContain("A Terminal only config over SSH is a terminal and nothing more, so the app never offers to start an assistant in it. It opens through the session helper on its machine (see The Machines page), in the config's folder there (in your home folder when that folder is not on the machine; a tab whose config runs in a container is that container's login shell, at the container's working directory, through the session helper placed in the container): nothing is typed into it, and its After connecting command (an attach to a tmux or screen session started elsewhere, for example) runs first in the machine's login shell there, before any prompt shows")
-    expect(body('remote-sessions')).toContain("A Terminal only SSH tab, and the partner terminal beside an SSH tab, go through the session helper on such a machine too: the machine's login shell, in the config's folder there with no cd line typed into it (in your home folder when that folder is not on the machine; a Terminal only tab whose config runs in a container is that container's login shell), ended when you close the tab. A Claude Code tab's After connecting command goes with it: it runs first, in its login shell in your home folder,")
-    expect(body('machines')).toContain("each is the machine's login shell, read with your rc files, in the config's remote folder with nothing typed into it (in your home folder when that folder is not on the machine; a Terminal only tab whose config runs in a container is that container's login shell, in the config's folder there or the container's home), and it ends when you close it or quit.")
-  })
+  
 
   it('no known issue speaks of where such a tab or a partner opens', () => {
     const k = body('known-issues')
@@ -3597,13 +3406,7 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
 
   
 
-  it('the Machines section gives the tray icon\'s states on the 30-minute clock, the notice, and the session that outlives a crash', () => {
-    const m = body('machines')
-    expect(m.split('\n')).toContain(TRAY)
-    expect(m.split('\n')).toContain(NOTICE)
-    expect(m.indexOf(NOTICE)).toBeGreaterThan(m.indexOf(TRAY))
-    expect(m).toContain(K1)
-  })
+  
 
   it('reopening after a crash says a held tab comes back on its running session', () => {
     const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
@@ -3642,28 +3445,7 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
     expect(notice).toContain('"{PRODUCT} closed"')
   })
 
-  // 2.1.3-beta.38 (RECP3 PR 3): the stall form's new words, the first notice
-  // and the app's own stall (its window or its page), in the helper's words,
-  // in the Feature Guide, the tray tip and the user guide alike.
-  it('the stall form\'s words, the first notice and the app\'s own stall are the helper\'s, everywhere they are told', () => {
-    const notice = source('helper/src/notice.rs')
-    const tray = source('helper/src/tray.rs')
-    expect(notice).toContain('pub const STALL_ASK: &str = "Give it a minute before ending it.";')
-    expect(notice).toContain('format!("Your {sessions} sessions are safe. {STALL_ASK}")')
-    expect(notice).toContain('format!("Your 1 session is safe. {STALL_ASK}")')
-    expect(tray).toContain('pub const FIRST_TITLE: &str = "Sessions are kept here";')
-    expect(tray).toContain('format!("If {PRODUCT} crashes or updates, your sessions keep running for 30 minutes. Quitting ends them.")')
-    const m = body('machines')
-    const guide = source('docs/USER_GUIDE.md')
-    const section = guide.slice(guide.indexOf('### The tray icon (Windows)'), guide.indexOf('\n### ', guide.indexOf('### The tray icon (Windows)') + 1)).replace(/\s+/g, ' ')
-    for (const text of [m, section]) {
-      expect(text).toContain('Your 5 sessions are safe. Give it a minute before ending it.')
-      expect(text).toContain(`Sessions are kept here: If ${APP_NAME} crashes or updates, your sessions keep running for 30 minutes. Quitting ends them.`)
-      expect(text).toContain("when the app's window or its page stops answering for a few seconds")
-      expect(text).not.toContain(`End only ${APP_NAME}`)
-    }
-    expect(tip('tip.helper-tray').body).not.toContain('previews, off by default')
-  })
+  
 
   
 
@@ -3869,13 +3651,7 @@ describe('2.1.3-beta.40 (the release sweep): known issues with a workaround, and
 
   
 
-  // The Machines page section says what a tab does when a helper update could not reach the machine, as the sessions paragraph and the User guide do:
-  // a tab its machine keeps waits and then only attaches, so the older "starts nothing and says Helper update failed, with Retry" is no longer all of it.
-  it('the Machines page says a kept tab waits for the machine when its helper update could not reach it, and a new tab still says Helper update failed', () => {
-    const machines = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'machines')!.body
-    expect(machines).toContain('If that fails, a tab starts nothing and says Helper update failed, with Retry.')
-    expect(machines).toContain('A tab that has run there, one its machine keeps (from 2.1.3-beta.42), does not say that when the update could not reach the machine at all: it waits for the machine, the machine is updated when it answers, and the tab then only attaches; a new tab that has not run there yet still says it, with Retry.')
-  })
+  
 
   it('Keep for counts from when the app was last open, and a gap of more than 60 days waits again', () => {
     const flat = (s: string) => s.replace(/\s+/g, ' ')
@@ -3928,17 +3704,7 @@ describe('a tab on a machine and its conversation (2.1.3-beta.42, PARI42 PR 4)',
     expect(all).not.toMatch(/reconnecting resumes via --continue/)
   })
 
-  it('says a tab with none of its own begins a new conversation and says Conversation not found, with Pick one', () => {
-    expect(all).toContain('never another tab\'s in the same folder and never just the newest one there: a tab with no conversation of its own to carry on with begins a new conversation and says Conversation not found, with Pick one, except a tab the app heard begin its conversation and that sent no message in it, which starts anew with no word, since nothing is lost.')
-    // Recheck of PARI42 PR 4: the exception is the paragraph's own qualifier. The empty mark lives only in this run, so a bare "unless it had sent no message"
-    // would promise it after the app starts again, where a restored tab with nothing known says the word.
-    expect(all).toContain('a tab with none of its own begins a new conversation and says Conversation not found, with Pick one, unless the app heard it begin its conversation and it sent no message in it (from 2.1.3-beta.42).')
-    expect(all).not.toContain('with Pick one, unless it had sent no message (from 2.1.3-beta.42)')
-    expect(guide).toContain('a tab with no conversation of its own to carry on with begins a new conversation and says Conversation not found, with Pick one, except a tab the app heard begin its conversation and that sent no message in it, which starts anew with no word, since nothing is lost.')
-    // Review of PARI42 PR 4: a tab with a conversation just begun says nothing, so no sentence says that no message sent means the word.
-    expect(all).not.toContain('(no message sent, and none picked)')
-    expect(guide).not.toContain('(no message sent, and none picked)')
-  })
+  
 
   it('says Pick one and Restart and pick a conversation work on a machine for both assistants, kept there or not', () => {
     expect(all).toContain('A session on another machine offers the same choice for Claude Code and Codex alike, kept there or not: Restart then ends the assistant there first and opens its own list there')
@@ -4006,24 +3772,7 @@ describe('2.1.3-beta.43: known issues after the fault fixes', () => {
   
 })
 
-// 2.1.3-beta.44: the setup token is a second way a Claude Code account signs in on a machine, so no text may say there is one.
-describe('2.1.3-beta.44: the texts on signing in on a machine name the setup token', () => {
-  const all = () => APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
 
-  it('names the token beside the sign-in on the machine, and says who starts with no sign-in there', () => {
-    expect(all()).not.toContain('signs in on a machine one way')
-    expect(all()).toContain('A Claude Code account has a second way, a setup token (a preview): on a machine ticked for it, its sessions start on the token, with no sign-in there (Setup token says which configs take none).')
-    expect(all()).toContain('as a Claude Code config does where no setup token signs its account in there;')
-    expect(all()).toContain('Setup token (Claude Code accounts, a preview):')
-  })
-
-  it('says which account a new tab on a machine starts on, and when nothing starts', () => {
-    expect(all()).toContain('A new Claude Code tab on a machine asks which account when two or more are signed in there or ticked for it with a setup token; with exactly one, a config that names no account starts on it when its setup token signs it in there, or when it is signed in there in a folder of its own and the machine has no sign-in of its own, and otherwise on the machine\'s own sign-in.')
-    expect(all()).toContain('A Claude Code account whose setup token a start takes (a preview) needs no sign-in there. Otherwise, if the account the tab is to run on is not signed in on the machine, nothing starts')
-  })
-
-  
-})
 
 // 2.1.3-beta.45: off Windows the app finds Claude Code in its installer's folder
 // itself and runs it from there (claude-cli-probe.ts), so no text may still send

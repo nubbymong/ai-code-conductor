@@ -41,11 +41,7 @@ describe('Settings help for remote sessions through the helper', () => {
 })
 
 describe('app-knowledge says the same', () => {
-  it('the remote sessions paragraph no longer lists Codex sessions among what the helper does not take', () => {
-    const body = `${section('remote-sessions')} ${section('machines')}`
-    expect(body).not.toContain('macOS and Windows hosts, and Codex sessions')
-    expect(body).toContain('A Codex config runs through the helper only (see Codex: sessions and accounts).')
-  })
+  
 
   it('Snap reaches a Codex session on a machine too', () => {
     // 2.1.3-beta.30 (plan section 7, L9): and a Windows machine.

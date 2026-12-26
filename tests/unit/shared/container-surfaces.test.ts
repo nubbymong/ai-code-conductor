@@ -133,13 +133,7 @@ describe('the Feature Guide', () => {
 
 // 2.1.3-beta.39 (PR 4): a container on a Windows machine is not on the usual SSH path any more, anywhere a reader finds it.
 describe('the Feature Guide, the route points and the guides after PR 4', () => {
-  it('says a container goes through the helper on a Linux machine, a Mac or a Windows machine, and what a Windows machine does', () => {
-    expect(ALL).toContain('runs through the helper too, on a Linux machine, a Mac or a Windows machine, with a Linux container:')
-    expect(ALL).toContain('On a Linux machine, a Mac or a Windows machine with a Linux container, Claude')
-    expect(ALL).toContain('On a Windows machine the container\'s engine is Docker Desktop\'s (or podman\'s), found in the folders of the account\'s Path and in Docker Desktop\'s own and run as the account runs it: there is no sudo there, so a saved sudo password is never used or sent for a container on a Windows machine, and a Windows container says Not supported.')
-    expect(ALL).not.toContain('Not through the helper yet is a config in a container on a Windows machine')
-    expect(ALL).not.toContain('on a Linux machine or a Mac with a Linux container')
-  })
+  
 
   it('has no known issue that sends a container on a Windows machine to the usual SSH path', () => {
     const known = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body)

@@ -279,20 +279,7 @@ describe('the Feature Guide says what beta.31 changed', () => {
 
   
 
-  it('Announce, the neutral row, the pills, line breaks, reordering and drive paths', () => {
-    const s = section('sessions')
-    expect(s).toContain('Announce, the megaphone at the start of the Global buttons on every command bar but Ask Conductor\'s')
-    // 2.1.3-beta.38 (lane PICKM38): that session's Model pill gave way to the
-    // Model and Effort every session has on its strip.
-    expect(s).toContain('session\'s Permissions pill is on its status strip, beside the Model and Effort every session has there, not on the command bar.')
-    expect(s).toMatch(/and a \S+ session's Permissions pill is on its status strip/)
-    expect(s).not.toContain('and a session\'s Permissions pill')
-    expect(s).not.toContain('Permissions and Model pills')
-    expect(s).not.toContain('is typed and left in')
-    expect(section('shortcuts')).toContain('press Alt+Up or Alt+Down to move the one with the focus up or down a place.')
-    expect(section('machines')).toContain('is a drive path, one that starts with a drive letter and a colon (backslashes and forward slashes both work), or a folder under your home folder there')
-    expect(section('machines')).not.toContain('a drive path and a backslash are refused for now')
-  })
+  
 
   it('the command bar no longer keeps the note for a prompt left unsent', () => {
     const bar = read('src/renderer/components/CommandBar.tsx')

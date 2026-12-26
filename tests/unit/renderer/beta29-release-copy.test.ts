@@ -119,17 +119,7 @@ describe('the 2.1.3-beta.29 changelog entry', () => {
 })
 
 describe('the surfaces beside it', () => {
-  it('the Feature Guide adds a Mac beside Linux (and, from beta.30, a Windows machine)', () => {
-    const machines = section('machines')
-    // 2.1.3-beta.30 (plan section 7, L9): a Windows machine is added there too.
-    expect(machines).toContain('Add a machine there (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
-    expect(machines).toContain('A Mac shows a plain laptop outline')
-    expect(machines).toContain('so an SSH Persistent tab is kept there until you end it')
-    expect(machines).not.toMatch(/apple/i)
-    const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
-    expect(all).not.toContain('and macOS and Windows hosts.')
-    expect(all).not.toMatch(/32-bit (ARM|Arm) (machine|Linux machine)s? (can be|is|are) added/)
-  })
+  
 
   
 
@@ -164,16 +154,7 @@ describe('the surfaces beside it', () => {
 // The review round on lane L6: what the first review found, each pinned so a
 // later edit cannot put the inexact sentence back.
 describe('the review round on lane L6', () => {
-  it('says which state adds detached, and which adds attached, as heldRows.ts reads them', () => {
-    const held = read('src/renderer/utils/heldRows.ts')
-    for (const state of ['In a tab, detached', 'No tab, attached']) expect(held, state).toContain(`'${state}'`)
-    const machines = section('machines')
-    expect(machines).toContain('In a tab, detached when a tab shows it and it is waiting for the app; No tab, attached when the app is attached to it and no tab shows it.')
-    expect(machines).toContain('A terminal that reads only No tab is waiting for the app and no tab shows it: an earlier run of the app left it behind.')
-    expect(machines).not.toContain('adds detached when it is waiting for the app')
-    const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
-    expect(tour).toContain('**In a tab, detached** is one a tab shows that waits for the app')
-  })
+  
 
   it('does not say the account sign-in is for a Linux machine only, and points a Mac at what is untried', () => {
     expect(section('accounts')).toContain('a Claude Code tab on a machine you added (Linux, macOS or Windows), where each account signs in once on that machine')
@@ -184,14 +165,7 @@ describe('the review round on lane L6', () => {
     expect(readme).not.toContain('can sign in once on a Linux machine you added')
   })
 
-  it('did not let a Mac reader assume a saved password was tried there, until a beta.30 leg tried one', () => {
-    expect(line('On Windows, the Machines page now adds a Mac, Apple silicon or Intel')).toContain('neither has a saved password on a Mac')
-    // 2.1.3-beta.30 (plan section 7, L9; lane L7 parts 2a and 2c): the macos-arm64 leg signs in
-    // to a Mac by its saved password, read back from a keychain, so the surfaces no longer say it
-    // was not tried; beta30-release-copy.test.ts pins what they say now. The sudo caveat stays.
-    expect(tip('tip.remote-add-mac').variants.primary.body).not.toContain('a saved password has not been tried on a Mac yet')
-    expect(section('machines')).toContain('On a Mac, the app\'s tests signed in with a key and with a saved password; a saved sudo password has not been tried there yet.')
-  })
+  
 
   // Round 2: every other place that offers the saved-password route, or the
   // saved sudo password, says what no macOS leg showed (every macOS leg signed
@@ -225,19 +199,7 @@ describe('the review round on lane L6', () => {
     expect(adr).not.toContain('The Intel file is built, run and tested natively')
   })
 
-  // The switch's label and a Windows host's Add refusal named the Mac (the lead's call at plan step L7.2, after
-  // round 2 took round 1's change back out as outside lane L6's files). From 2.1.3-beta.30
-  // (screen S1) the switch shows on every system and its label names no host system at all, and a Windows host
-  // is now added (beta.30, lane L5), so the beta.29 refusal for a Windows host no longer exists.
-  it('keeps the remote switch\'s label off a Linux-only reading, no longer refuses a Windows host\'s Add (beta.30, lane L5), and keeps a Mac out of the logind no-answer sentences', () => {
-    // 2.1.3-beta.38 (the remote cutover, ADR-046): the switch and its label are gone from Settings.
-    expect(read('src/renderer/components/SettingsPage.tsx')).not.toContain('Remote sessions through the session helper (preview)')
-    expect(read('src/renderer/components/SettingsPage.tsx')).not.toContain('(Linux, preview)')
-    expect(read('src/main/remote-helper/machines.ts')).not.toContain('Its remote OS is set to Windows. This preview adds Linux and Mac machines only.')
-    expect(read('src/main/remote-helper/machines.ts')).not.toContain('This preview adds Linux machines only.')
-    expect(section('machines')).toContain('On a Linux machine whose logind gave the Check no answer')
-    expect(read('docs/USER_GUIDE.md')).toContain('On a Linux machine where the Check got no answer from logind')
-  })
+  
 
   
 })

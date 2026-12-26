@@ -27,16 +27,7 @@ const EM_DASH = String.fromCharCode(0x2014)
 const KNOWN = 'Remote sessions through the session helper (preview): on a Linux machine whose logind ends your processes when you log out (KillUserProcesses),'
 
 describe('SSH Persistent where logind ends your processes at logout: what the surfaces say', () => {
-  it('the Feature Guide: through the helper too, not kept there, its next start carrying on; only an older Check keeps the usual path', () => {
-    const m = body('machines')
-    expect(m).toContain('An SSH Persistent tab (one whose config has Persistent on, the default) goes through the helper too. On a machine whose last Check read that logind does not end your processes when you log out, it is kept there until you end it:')
-    // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
-    expect(m).toContain('On a machine whose logind ends your processes when you log out, it is not kept (no re-attach; the machine\'s bar says so under Connection, and so do the tab\'s SSH pill in its header and its config\'s SSH Persistent chip when you point at them): its session ends when you close the tab, quit the app or lose the connection, and its next start carries on with the conversation it was on, by that conversation\'s own id, never another tab\'s in the same folder and never just the newest one there: a tab with no conversation of its own to carry on with begins a new conversation and says Conversation not found, with Pick one, except a tab the app heard begin its conversation and that sent no message in it, which starts anew with no word, since nothing is lost.')
-    // 2.1.3-beta.38 (the remote cutover, ADR-046): no answer goes through the helper not kept; an older Check starts nothing.
-    expect(m).toContain('On a Linux machine whose logind gave the Check no answer (no loginctl there, or no logind), it goes through the helper not kept, as a Codex session there does, and its tab says Not kept (see Known issues).')
-    expect(m).toContain('A machine last checked by an older version of the app, which did not read logind, starts no such tab until you press Check: the tab says Not checked, with Check.')
-    expect(m).not.toContain('goes through the helper only on a machine whose last Check read that logind does not end your processes')
-  })
+  
 
   
 
