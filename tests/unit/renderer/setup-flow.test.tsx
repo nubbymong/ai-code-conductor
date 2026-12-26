@@ -220,6 +220,26 @@ describe('the end of the setup', () => {
 
   const said = () => switched.mock.calls.map(([ids, ready, underWay]) => [ids, [...ready], [...(underWay ?? [])]])
 
+  it('says why on the last page where switching one on was refused, and Start tries the save again', async () => {
+    const WHY = 'That did not work; try again.'
+    switched.mockImplementationOnce(async () => ({ ok: false, message: WHY }) as any)
+    assistantRows = [{ ...OTHER, view: { state: 'missing', f1: 'Not installed', f2: '', lines: [], otherWays: [] } }, { ...readyOff, id: 'claude', name: 'Claude Code' }]
+    useAppMetaStore.setState({ meta: { setupPage: 'first' } })
+    await open()
+    const problem = () => container.querySelector('[data-testid="setup-first-problem"]')
+    const offered = () => container.querySelector('[data-testid="setup-pick-claude"]')
+    expect(problem()?.textContent).toBe(WHY)
+    expect(problem()?.getAttribute('role')).toBe('alert')
+    expect(offered()).toBeNull()
+    // Start is held, with no folder and no assistant: it tries the save again all the same.
+    switched.mockImplementationOnce(async () => { assistantRows = [assistantRows[0], { ...assistantRows[1], on: true }]; return { ok: true } })
+    await next()
+    expect(switched).toHaveBeenCalledTimes(2)
+    expect(offered()).not.toBeNull()
+    expect(problem()).toBeNull()
+    expect(launch).not.toHaveBeenCalled()
+  })
+
   it('saves who is on once more at Start, from what is ready then, before the first session starts', async () => {
     await toFirst()
     await next()
