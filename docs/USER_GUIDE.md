@@ -1,6 +1,6 @@
 # AI Code Conductor — User Guide
 
-A task-oriented manual: *how do I…* for everyday use. For the feature tour and
+A task-oriented manual: *how do I…* for everyday use. For what the app does and the
 install instructions see [`README.md`](../README.md); for running a dev build
 next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
 

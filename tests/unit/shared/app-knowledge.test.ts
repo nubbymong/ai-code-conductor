@@ -868,7 +868,7 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
   const privacy = fs.readFileSync(path.join(root, 'PRIVACY.md'), 'utf8').replace(/\s+/g, ' ')
 
   it('the Feature Guide filter is said where Ask Conductor reads it (review P411C-10, P411-2)', () => {
-    expect(body('providers')).toMatch(/The Feature Guide and its tour show the cards for the assistants you use: with Codex alone, the cards for features that need Claude Code \(Dynamic Workflows and Multiple Accounts\) and Code review are not shown, and with Claude Code alone, Code review is not shown, since it needs both\./)
+    expect(body('providers')).toMatch(/The Feature Guide shows the cards for the assistants you use: with Codex alone, the cards for features that need Claude Code \(Dynamic Workflows and Multiple Accounts\) and Code review are not shown, and with Claude Code alone, Code review is not shown, since it needs both\./)
   })
 
   it('Artifacts: shown for an SSH Claude session signed in as a local account too, not only a local one', () => {

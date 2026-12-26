@@ -196,7 +196,7 @@ export const trainingSteps: TrainingStep[] = [
   {
     // 2.1.3-beta.27: the Accounts page, one line
     // per account. Pinned at 2.1.3 for the reason the Machines card gives:
-    // nothing opens the tour by itself after an update, so the pin only sets
+    // nothing opens a card by itself after an update, so the pin only sets
     // the guide's "since 2.1" chip. Every line that names Claude names Codex
     // too, so the card reads as written with Codex alone.
     id: 'accounts',
