@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-25T23:28:44.464Z",
-  "head": "0f1f8d11a7291433c5a60c19615d2f132895d325",
-  "tree": "197133ac6efcbd90144e3a250627495ef113adb0",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-26T02:00:08.615Z",
+  "head": "759480884876571d2d87cdda9554b7167a8ef08c",
+  "tree": "e47c27bccf7fead86fa1e9950a1815fb4284d3ae",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6663,
+  "trackedFileCount": 6664,
   "excludedFileCount": 1217,
-  "scannedFileCount": 5446,
+  "scannedFileCount": 5447,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -11139,7 +11139,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 10
+      "lineCount": 11
     },
     {
       "path": "tests/unit/scripts/helper-probe-p3-p6.test.ts",
