@@ -339,7 +339,7 @@ describe.skipIf(!WIN)('Windows: an exclamation mark, by the Claude Code that wil
     h.bin = NPM
     h.files.settings = path.join(tmp, '100% mine.json')
     fs.writeFileSync(h.files.settings, '{}')
-    expect(() => spawnPty(fakeWin, SID, { cols: 100, rows: 30, cwd: tmp, startFrom: true, askPrompt: 'carry on' } as never)).toThrow(/npm launcher/)
+    expect(() => spawnPty(fakeWin, SID, { cols: 100, rows: 30, cwd: tmp, startFrom: true, askPrompt: 'carry on' } as never)).toThrow(/claude\.cmd or claude\.bat launcher/)
     expect(h.spawns).toHaveLength(0)
   })
 

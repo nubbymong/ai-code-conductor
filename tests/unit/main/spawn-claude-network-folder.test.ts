@@ -20,7 +20,7 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
   return { ...actual, findOnWindowsPath: (...a: Parameters<typeof actual.findOnWindowsPath>) => (a[0].length === 1 && a[0][0] === 'node.exe' ? 'C:\\nodejs\\node.exe' : actual.findOnWindowsPath(...a)) }
 })
 
-const SENTENCE = 'Cannot start Claude Code in a network folder through its npm launcher: open the folder from a mapped drive letter, or install the native Claude Code.'
+const SENTENCE = 'Cannot start Claude Code in a network folder through its claude.cmd or claude.bat launcher: open the folder from a mapped drive letter, or install the native Claude Code.'
 const NETWORK = ['\\\\srv\\share\\project', '//srv/share/project', '\\/srv\\share', '\\\\?\\C:\\project', '\\\\?\\UNC\\srv\\share\\project', '\\\\.\\C:\\project']
 const SHIM = 'C:\\npm\\claude.cmd'
 const EXE = 'C:\\native\\claude.exe'

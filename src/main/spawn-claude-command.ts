@@ -567,7 +567,7 @@ export function buildResumeTranscriptPath(
 const CMD_EXE_NETWORK_FOLDER_RE = /^[\\/]{2}/
 /** Why a launch through Claude Code's npm launcher in such a folder is
  *  refused (the resume picker says the same, scripts/resume-picker.js). */
-export const CLAUDE_NETWORK_FOLDER_REFUSAL = 'Cannot start Claude Code in a network folder through its npm launcher: open the folder from a mapped drive letter, or install the native Claude Code.'
+export const CLAUDE_NETWORK_FOLDER_REFUSAL = 'Cannot start Claude Code in a network folder through its claude.cmd or claude.bat launcher: open the folder from a mapped drive letter, or install the native Claude Code.'
 
 /**
  * The user's extra CLI arguments as a launch line carries them: each word
@@ -1125,7 +1125,7 @@ function argumentName(words: readonly LineWord[], i: number): string {
 }
 
 /** How a refusal of a line cmd.exe would read starts. */
-const NPM_LAUNCHER_REFUSAL = 'Cannot start Claude Code through its npm launcher'
+const NPM_LAUNCHER_REFUSAL = 'Cannot start Claude Code through its claude.cmd or claude.bat launcher'
 
 /** Why a Windows line that starts Claude Code through a program cmd.exe may
  *  read is refused, or null: the batch launcher's own path (`launcher`, when

@@ -423,7 +423,7 @@ Codex on another machine is a preview, tried only in part. It runs through the s
 
 On Windows, a PATH folder on a network share that does not answer can make Codex slow to start, and a new Claude session is refused after 20 seconds, saying a folder did not answer in time. Reconnect the share or take that folder out of PATH.
 
-On Windows, a session in a network folder, or a worktree reached through a link to one, cannot start through claude.cmd, claude.bat or another codex.cmd: the app says why. Open it from a mapped drive letter, or install the native Claude Code or standalone Codex.
+On Windows, a session in a network folder (a path that starts with two slashes, forward or back), or a worktree reached through a link to one, cannot start through claude.cmd, claude.bat or another codex.cmd: the app says why. Open it from a mapped drive letter, or install the native Claude Code or standalone Codex.
 
 On Windows, give a Claude config its folder as File Explorer shows it, with an upper-case drive letter. Another spelling, or a short 8.3 name such as PROGRA~1, can stop a restored tab or the resume list finding the conversation. Claude Code's /resume still lists it.
 

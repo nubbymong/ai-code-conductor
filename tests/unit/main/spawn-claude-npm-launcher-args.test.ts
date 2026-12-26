@@ -35,7 +35,7 @@ const PICKER = 'C:\\res\\scripts\\resume-picker.js'
 const q = (v: string): string => quoteArgForShell(v, true)
 const BASE = { platform: 'win32', cwd: 'C:\\work', claudeBin: CMD, extraFlags: '', agentsFlag: '', useResumePicker: false, pickerScript: null as string | null }
 const settings = (p: string): string => ` --settings ${q(p)}`
-const REFUSED = /^Cannot start Claude Code through its npm launcher: /
+const REFUSED = /^Cannot start Claude Code through its claude\.cmd or claude\.bat launcher: /
 
 const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
 beforeEach(() => {

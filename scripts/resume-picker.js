@@ -969,7 +969,7 @@ function refusedTemplateName(value) {
 }
 /** A folder cmd.exe cannot start in: a share or a device path. */
 const CMD_EXE_NETWORK_FOLDER_RE = /^[\\/]{2}/
-const NETWORK_FOLDER_REFUSAL = 'Cannot start Claude Code in a network folder through its npm launcher: open the folder from a mapped drive letter, or install the native Claude Code.'
+const NETWORK_FOLDER_REFUSAL = 'Cannot start Claude Code in a network folder through its claude.cmd or claude.bat launcher: open the folder from a mapped drive letter, or install the native Claude Code.'
 const isShim = (cmd) => /\.(cmd|bat)$/i.test(cmd)
 const inNetworkFolder = (cwd) => typeof cwd === 'string' && CMD_EXE_NETWORK_FOLDER_RE.test(cwd)
 function buildSpawnTarget(cmd, args, platform = os.platform(), env = process.env, cwd) {
