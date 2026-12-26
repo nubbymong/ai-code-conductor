@@ -347,13 +347,15 @@ jobs:
           test "${#packs[@]}" -gt 0
           node scripts/guide-walks/unpack.cjs "${packs[@]}" --pictures unpacked/pictures --text unpacked/text
 
+      # 90 days, not 7: a release takes its pictures from this run until its own zip holds them, and may be cut
+      # well after the take.
       - name: Upload the packs
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: guide-packs
           path: guide-packs
           if-no-files-found: error
-          retention-days: 7
+          retention-days: 90
 
       - name: Upload the sheets
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7

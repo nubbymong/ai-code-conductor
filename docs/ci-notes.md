@@ -826,7 +826,7 @@ session, and the page is photographed at 1100 by 700 and 1500 by 940, dark and
 light (the pictures are in the job's artifact).
 
 Reading another run's artifact needs `actions: read`; the job's token is given
-to that one step and to no other, and the job holds no secret. A pack is kept
-for 7 days: with none left for a case's walks the job fails at that step, and
+to that one step and to no other, and the job holds no secret. A run keeps its
+packs for 90 days: with none left for a case's walks the job fails at that step, and
 the recorder is run again. The release takes its pictures another way (GUIDE45 PR 10), so this
 job is evidence for a change and nothing waits for it.
