@@ -44,4 +44,18 @@ export const SETUP_FEATURES = [
       { id: 'setup.sessions.card', name: 'A session card', anchor: { testid: 'setup-card-part' }, kinds: ['status'], states: ['needs-you', 'working', 'idle', 'ended', 'disconnected'] },
     ],
   },
+  {
+    id: 'setup.keeps',
+    name: 'What the app keeps',
+    files: [R + 'setup/KeepsPage.tsx'],
+    knowledge: [],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'setup.keeps.folder', name: 'App data folder', anchor: { testid: 'setup-folder-input' }, kinds: ['input'] },
+      { id: 'setup.keeps.change', name: 'Change or Done', anchor: { testid: 'setup-folder-change' }, kinds: ['action'], does: 'Opens the data folder to change, then takes what was chosen; another folder restarts the app once' },
+      { id: 'setup.keeps.browse', name: 'Browse', anchor: { testid: 'setup-folder-browse' }, kinds: ['action'], does: 'Picks a folder into the field' },
+      { id: 'setup.keeps.problem', name: 'Why not this folder', anchor: { testid: 'setup-folder-error' }, kinds: ['notice'] },
+    ],
+  },
 ] as const satisfies readonly MapFeature[]

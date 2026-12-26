@@ -184,3 +184,39 @@
 .setup-root .setup-ad-own .setup-pmark { flex: none; width: 24px; height: 24px; border-radius: 6.5px; }
 .setup-root .setup-ad-own .setup-pmark svg { width: 14px; height: 14px; }
 .setup-root .setup-ad-own .setup-pmark + span:not(.setup-pmark) { margin-left: 4px; }
+
+/* Page 4: what the app keeps, and what can wait. */
+.setup-root .setup-yo { display: grid; gap: 14px; }
+.setup-root .setup-yo-kept { display: grid; grid-template-columns: auto minmax(0, 1fr); column-gap: 20px; align-items: start; padding: 20px 22px 22px; border-radius: 14px; background: var(--surface-raised); border: 1px solid var(--ob-line); box-shadow: 0 16px 44px -24px rgba(47,155,255,.6); }
+.setup-root .setup-yo-fold { display: grid; place-items: center; width: 68px; height: 68px; border-radius: 17px; color: var(--ob-bright); background: var(--ob-soft); }
+.setup-root .setup-yo-fold svg { display: block; width: 38px; height: 38px; }
+.setup-root .setup-yo-main { min-width: 0; display: grid; gap: 11px; }
+.setup-root .setup-yo-main h2 { font-size: 20px; line-height: 26px; font-weight: 700; letter-spacing: -.01em; color: var(--text-primary); }
+.setup-root .setup-yo-what { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 13.5px; line-height: 20px; color: var(--text-secondary); }
+.setup-root .setup-yo-chip { display: inline-flex; align-items: center; gap: 6px; height: 26px; padding: 0 10px 0 8px; border-radius: 8px; border: 1px solid var(--border-strong); font-size: 12.5px; font-weight: 600; color: var(--text-primary); white-space: nowrap; }
+.setup-root .setup-yo-chip svg { display: block; width: 13px; height: 13px; color: var(--text-secondary); }
+.setup-root .setup-yo-none { margin-left: 6px; }
+.setup-root .setup-srow { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; column-gap: 10px; min-height: 48px; margin-top: 3px; padding: 6px 6px 6px 14px; border-radius: 11px; border: 1px solid var(--border-strong); background: var(--field); }
+.setup-root .setup-srow.editing { padding-left: 6px; }
+.setup-root .setup-srow-v { grid-column: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-family: var(--setup-mono); font-size: 13px; line-height: 18px; color: var(--text-primary); }
+.setup-root .setup-ffield { grid-column: 1; width: 100%; min-width: 0; height: 34px; padding: 0 11px; border-radius: 8px; border: 1px solid var(--border-strong); background: var(--field); color: var(--text-primary); font-family: var(--setup-mono); font-size: 12px; }
+.setup-root .setup-ffield:focus-visible { outline-offset: 0; }
+.setup-root .setup-obtn { grid-column: 2; height: 34px; padding: 0 14px; border-radius: 8px; border: 1px solid var(--border-strong); background: none; font-size: 12.5px; font-weight: 600; color: var(--text-secondary); }
+.setup-root .setup-obtn:hover { color: var(--text-primary); }
+.setup-root .setup-chg { grid-column: 3; min-width: 84px; height: 34px; padding: 0 16px; border-radius: 9px; border: 1px solid var(--ob-line); background: color-mix(in srgb, var(--brand) 12%, transparent); font-size: 13px; font-weight: 650; color: var(--text-primary); }
+.setup-root .setup-chg:hover { background: color-mix(in srgb, var(--brand) 22%, transparent); }
+.setup-root .setup-srow-err { grid-column: 1 / -1; margin: 0; padding: 6px 0 3px 8px; font-size: 12.5px; line-height: 18px; color: var(--status-danger); }
+.setup-root .setup-yo-later { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14px; }
+.setup-root .setup-yo-l { position: relative; display: grid; align-content: start; gap: 4px; padding: 14px 18px 16px; border-radius: 14px; border: 1px dashed var(--border-strong); }
+.setup-root .setup-yo-tag { position: absolute; top: 14px; right: 16px; height: 22px; padding: 0 10px; border-radius: 999px; font-size: 11.5px; line-height: 22px; font-weight: 650; color: var(--text-secondary); background: color-mix(in srgb, var(--text-primary) 8%, transparent); }
+.setup-root .setup-yo-pic { display: flex; align-items: center; gap: 8px; height: 40px; margin-bottom: 4px; }
+.setup-root .setup-yo-gh { flex: none; display: block; width: 34px; height: 34px; color: var(--text-primary); }
+.setup-root .setup-yo-gh svg, .setup-root .setup-yo-os svg { display: block; width: 100%; height: 100%; }
+.setup-root .setup-yo-pr { display: inline-flex; align-items: center; gap: 4px; height: 22px; margin-left: 4px; padding: 0 8px; border-radius: 999px; border: 1px solid var(--border-strong); font-family: var(--setup-mono); font-size: 11px; line-height: 1; color: var(--text-secondary); }
+.setup-root .setup-yo-pr-n { margin-right: 3px; }
+.setup-root .setup-yo-pr i { display: block; width: 10px; height: 10px; color: var(--status-success); }
+.setup-root .setup-yo-pr i svg { display: block; width: 100%; height: 100%; }
+.setup-root .setup-yo-pr-r { width: 7px; height: 7px; margin-left: 3px; border-radius: 50%; background: var(--color-mauve); }
+.setup-root .setup-yo-os { flex: none; display: grid; place-items: center; width: 38px; height: 38px; padding: 9px; border-radius: 10px; color: var(--text-secondary); background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+.setup-root .setup-yo-l h2 { font-size: 15px; line-height: 21px; font-weight: 700; color: var(--text-primary); }
+.setup-root .setup-yo-l p { max-width: 46ch; font-size: 13px; line-height: 19px; color: var(--text-secondary); }
