@@ -404,10 +404,10 @@ async function takeOldAway(from: string, to: string, mark: Mark, ports: FirstRun
       await fs.rmdir(from)
     }
   } catch {
-    // What is still in it, by its first level, but for what stays by its name; the folder itself where that cannot be
-    // read.
+    // What is still in it, by its first level, but for what stays by its name and the note of the chosen folder (the
+    // caller takes that away); the folder itself where that cannot be read.
     const names = await fs.readdir(from).catch((): string[] => [])
-    left.push(...(names.length ? names.filter((name) => !left.includes(name) && !staying(name, ports, ports.platform ?? process.platform)) : ['.']))
+    left.push(...(names.length ? names.filter((name) => name !== FIRST_RUN_MOVE_PENDING && !left.includes(name) && !staying(name, ports, ports.platform ?? process.platform)) : ['.']))
   }
   for (const { rel } of mark.dirs) {
     const parts = rel.split(path.sep)
