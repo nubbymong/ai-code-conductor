@@ -821,6 +821,10 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   const confirmFor = folded ? submitFoldedConfirmMs(codePoints, readsAsKeys) : SUBMIT_EXACT_CONFIRM_MS
   /** When the text's longest wait ends; null again once it has waited for a turn instead. */
   let pressEnds: number | null = null
+  /** When the turn rule first wrote its "/" for this press. */
+  let firstSlashAt: number | null = null
+  /** When the press's longest wait ends, counted from its text or, before that, its first "/". */
+  const pressLatest = (): number => pressEnds ?? (firstSlashAt ?? deps.now()) + CODEX_TEXT_LONGEST_MS
   /** Whether this press has been waited for past its first clock: Codex is slow, at the Enter too. */
   let slow = false
   const textWait = (wroteAt: number, own: readonly string[], before: string) => {
@@ -858,13 +862,17 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
 
   /** #868: the screen read until it shows a prompt box to read, or a prompt
    *  of Codex's, for at most as long as a clear is waited for: a screen Codex
-   *  has only half drawn says nothing about the box. The last read; null once
-   *  the run has ended. */
-  const readBox = async (): Promise<Shot | null> => {
-    const until = deps.now() + SUBMIT_CLEAR_VERIFY_MS
+   *  has only half drawn says nothing about the box. `turn` (the turn rule's
+   *  take-backs): a read that gives no screen says nothing either, so that
+   *  clock starts at the first that gives one, and none is waited for past the
+   *  press's longest wait. The last read; null once the run has ended. */
+  const readBox = async (turn = false): Promise<Shot | null> => {
+    let until = turn ? null : deps.now() + SUBMIT_CLEAR_VERIFY_MS
     for (;;) {
       const shot = await read()
-      if (codexPromptBoxText(shot.lines, models) !== null || stateOf(shot) === 'blocked' || deps.now() >= until) return shot
+      if (shot.lines) until ??= deps.now() + SUBMIT_CLEAR_VERIFY_MS
+      else if (turn) deps.late?.()
+      if (codexPromptBoxText(shot.lines, models) !== null || stateOf(shot) === 'blocked' || deps.now() >= (until ?? pressLatest())) return shot
       await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
       if (!deps.live()) return null
     }
@@ -877,6 +885,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // `keys`: the user's keys as it was written.
   const takeBackText = async (t: { wroteAt: number; own: readonly string[]; entered: boolean; tallest: number; turn: boolean; keys: number; name?: string; slash?: boolean }): Promise<{ answer: ComposerSubmitResult; cleared: boolean }> => {
     const { wroteAt, own, entered, tallest, turn, keys } = t
+    /** The turn rule's own take-back: reads that give no screen say nothing, and its waits start at the first that does. */
+    const patient = t.slash === true
     const answer = (a: ComposerSubmitResult): { answer: ComposerSubmitResult; cleared: boolean } => ({ answer: a, cleared: false })
     const { rows } = deps.size()
     const reason: SubmitNotDeliveredReason = !entered && !folded && tallest >= rows - COMPOSER_ROW_MARGIN ? 'too-tall' : 'not-drawn'
@@ -891,7 +901,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     if (deps.now() < ingested) await deps.sleep(ingested - deps.now())
     if (!deps.live()) return answer(notDelivered('session-gone'))
     // #868: a screen Codex has half drawn is looked at again, for as long as a clear is waited for.
-    const before = await readBox()
+    const before = await readBox(patient)
     if (before === null) return answer(notDelivered('session-gone'))
     // ADR-009 round 2: no reading is no proof that no prompt is up; nothing is
     // taken back, and the text is reported not drawn.
@@ -983,7 +993,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     // more, a poll later, before a key that clears it.
     await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
     if (!deps.live()) return answer(notDelivered('session-gone'))
-    const again = await read()
+    const again = patient ? await readBox(true) : await read()
+    if (again === null) return answer(notDelivered('session-gone'))
     if (stateOf(again) === 'blocked') {
       log('the text was not confirmed and a prompt is up; nothing taken back')
       return answer(promptAfterWrite())
@@ -1001,7 +1012,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     // so a stall of the app's right after them costs none of the wait, and on
     // while the box still draws more or less of the text (Codex is still taking
     // it in), no longer than the text may take to draw.
-    const latest = deps.now() + submitFoldedConfirmMs(codePoints, readsAsKeys)
+    let latest = deps.now() + submitFoldedConfirmMs(codePoints, readsAsKeys)
     let until: number | null = null
     let cleared = false
     /** What the box held on the last read after the keys, and the last it could be read as. */
@@ -1011,8 +1022,17 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
       if (!deps.live()) return answer(notDelivered('session-gone'))
       const from = deps.now()
-      until ??= from + SUBMIT_CLEAR_VERIFY_MS
       const screen = await read()
+      if (until === null) {
+        // The turn rule's: a read with no screen says nothing and starts no clock.
+        if (patient && !screen.lines) {
+          deps.late?.()
+          if (from >= pressLatest()) break
+          continue
+        }
+        until = from + SUBMIT_CLEAR_VERIFY_MS
+        if (patient) latest = from + submitFoldedConfirmMs(codePoints, readsAsKeys)
+      }
       // Ready is ready AND empty (readyState).
       const state = stateOf(screen, turn)
       // For a first-prompt command, a box read empty under Codex's start-up row is cleared.
@@ -1045,35 +1065,37 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
    *  it was written (`atSlash`, their keys then). SLSH44: an empty composer is
    *  no proof the "/" has gone, as it may not be drawn yet, so the Backspace
    *  goes behind it all the same (Codex takes keys in the order they came),
-   *  unless one already stands there (`behind`). Whether the composer is clear
-   *  again. */
-  const removeSlash = async (atSlash: number, behind = false): Promise<boolean> => {
-    const shot = await readBox()
-    if (!shot?.lines || stateOf(shot) === 'blocked') return false
-    const held = codexPromptBoxText(shot.lines, models)
+   *  unless one already stands there (`behind`). Reads that give no screen are
+   *  waited out (readBox). `clear`: whether the composer is clear again;
+   *  `held`: what the read before the Backspace showed in the box. */
+  const removeSlash = async (atSlash: number, behind = false): Promise<{ clear: boolean; held: string | null }> => {
+    const shot = await readBox(true)
+    const held = shot?.lines ? codexPromptBoxText(shot.lines, models) : null
+    const not = { clear: false, held }
+    if (!shot?.lines || stateOf(shot) === 'blocked') return not
     // No composer on screen is not a clear one.
-    if (held !== '' && held !== '/') return false
+    if (held !== '' && held !== '/') return not
     if (userKeys() !== atSlash) {
       log('the user pressed a key since the "/" was written; no Backspace')
-      return false
+      return not
     }
-    if (held === '' && behind) { const now = stateOf(shot, true); return now === 'ready' || now === 'turn' }
+    if (held === '' && behind) { const now = stateOf(shot, true); return { clear: now === 'ready' || now === 'turn', held } }
     deps.write(TAKE_BACK_JOIN_KEY)
-    // The wait counts from the first read begun after the key, as a take-back's does (step 6).
+    // The wait counts from the first read begun after the key that gives a screen, as a take-back's does (step 6).
     let until: number | null = null
     for (;;) {
       await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
-      if (!deps.live()) return false
+      if (!deps.live()) return not
       const from = deps.now()
-      until ??= from + SUBMIT_CLEAR_VERIFY_MS
-      const state = stateOf(await read(), true)
-      if (state === 'ready' || state === 'turn') return true
-      if (state === 'blocked' || from >= until) return false
+      const after = await read()
+      if (after.lines) until ??= from + SUBMIT_CLEAR_VERIFY_MS
+      else deps.late?.()
+      const state = stateOf(after, true)
+      if (state === 'ready' || state === 'turn') return { clear: true, held }
+      if (state === 'blocked' || from >= (until ?? pressLatest())) return not
     }
   }
 
-  /** When the turn rule first wrote its "/" for this press. */
-  let firstSlashAt: number | null = null
   /** #853, #851: the turn rule. `atRest`: typed at a prompt that read ready,
    *  with no turn running. In the last two answers what it typed is taken back:
    *  'later', the text goes once the turn has ended (a "/" never read, or a
@@ -1106,6 +1128,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     /** When the read that showed the "/" began. */
     let slashAt = unseenAt
     let seen = false
+    /** What the last box read inside the "/" clock held: no "/", or the "/" not yet shown as typed. */
+    let looked: string | null = null
     for (;;) {
       await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
       if (!deps.live()) return notDelivered('session-gone')
@@ -1125,16 +1149,18 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
           return textAtPrompt('busy-timeout', false)
         }
         unseenAt = from
+        if (deps.now() <= until) looked = held
       }
       if (deps.now() >= until) break
     }
     if (!seen || deps.now() - slashAt > holdMs || (turned && (deps.now() - unseenAt > holdMs || deps.now() >= until)) || !wanted()) {
       // Clear here only after this call's Backspace, so only then is it said taken back.
-      const clear = await removeSlash(atSlash)
-      log(clear ? 'the "/" was not shown in time; taken back' : 'the "/" was not shown in time; not seen taken back')
+      const back = await removeSlash(atSlash)
+      log(back.clear ? 'the "/" was not shown in time; taken back' : 'the "/" was not shown in time; not seen taken back')
       if (!wanted()) return withdrawn()
-      if (!clear) return notDelivered('not-drawn')
-      return seen ? { again: notDelivered('not-drawn') } : 'later'
+      if (!back.clear) return notDelivered('not-drawn')
+      // A view that does not take the "/": missing on a box read in time, and the take-back read none either.
+      return !seen && looked === '' && back.held !== '/' ? 'later' : { again: notDelivered('not-drawn') }
     }
 
     // Then Backspace and the text as one paste; a long text's Backspace first
@@ -1179,12 +1205,12 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         if (codexPromptBoxText(shot.lines, models) === '/') stillAt = from
         if (deps.now() >= backAt + clock()) {
           log('the "/" was not shown gone in time; no text typed')
-          return (await removeSlash(atSlash, true)) ? { again: notDelivered('not-drawn') } : notDelivered('not-drawn')
+          return (await removeSlash(atSlash, true)).clear ? { again: notDelivered('not-drawn') } : notDelivered('not-drawn')
         }
       }
       if (deps.now() - goneAt > holdMs || deps.now() - stillAt > clock()) {
         log('the screen was read too long ago; no text typed')
-        return (await removeSlash(atSlash, true)) ? { again: notDelivered('not-drawn') } : notDelivered('not-drawn')
+        return (await removeSlash(atSlash, true)).clear ? { again: notDelivered('not-drawn') } : notDelivered('not-drawn')
       }
       if (!wanted(true)) return withdrawn()
       wroteAt = deps.now()
@@ -1369,7 +1395,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         }
         // Only the reads were late: it stays a text for this turn, and the tab says that it waits.
         tellWaiting()
-        againBy ??= pressEnds ?? (firstSlashAt ?? deps.now()) + CODEX_TEXT_LONGEST_MS
+        againBy ??= pressLatest()
         const pause = TURN_AGAIN_PAUSES_MS[Math.min(lateTries++, TURN_AGAIN_PAUSES_MS.length - 1)]
         log(`the reads were late; the text is tried again after a pause of ${pause} ms`)
         await pauseInTurn(Math.min(deps.now() + pause, againBy, readyBy), turnRan)
