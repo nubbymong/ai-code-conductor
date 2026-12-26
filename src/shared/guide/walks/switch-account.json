@@ -152,7 +152,7 @@
     },
     {
       "title": "A Codex session too",
-      "says": "A Codex session has the same list, with your Codex accounts. One with no reading yet shows a dash.",
+      "says": "A Codex session has the same list, with your Codex accounts.",
       "words": "codex accounts switch session other assistant",
       "view": [
         "all"
@@ -198,7 +198,7 @@
             {
               "file": "src/renderer/components/switch-account/SwitchMenu.tsx",
               "testid": "switch-row-acct-5ea51de0000000000000c0d2-week",
-              "has": "-"
+              "has": "7%"
             }
           ]
         }

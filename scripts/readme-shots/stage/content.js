@@ -270,7 +270,9 @@ const CODEX_ACCOUNTS = [
   { key: 'website', identityId: 'idn-5ea51de0000000000000c0d1', accountId: 'acct-5ea51de0000000000000c0d1', realmId: 'realm-5ea51de0000000000000c0d1',
     name: 'Website', colourKey: 'rose', label: 'sam.rivera@example.com', plan: 'Plus', reviewer: false, memories: true },
   { key: 'reviews', identityId: 'idn-5ea51de0000000000000c0d2', accountId: 'acct-5ea51de0000000000000c0d2', realmId: 'realm-5ea51de0000000000000c0d2',
-    name: 'Reviews', colourKey: 'orchid', label: 'jordan@example.co', plan: 'Pro', reviewer: true, memories: false },
+    name: 'Reviews', colourKey: 'orchid', label: 'jordan@example.co', plan: 'Pro', reviewer: true, memories: false,
+    // What its history says it has used. No sample session runs on it, so this is where its figure comes from.
+    limits: { planType: 'pro', fiveHourUsed: 3, weeklyUsed: 7, weeklyResetsInDays: 5 } },
 ]
 // Codex's own memory files (a heading, not frontmatter), for the first account.
 const CODEX_MEMORIES = {
@@ -301,10 +303,24 @@ function rolloutFile(startMs, id) {
   return `${d.getUTCFullYear()}/${two(d.getUTCMonth() + 1)}/${two(d.getUTCDate())}/rollout-${d.toISOString().replace(/[:.]/g, '-')}-${id}.jsonl`
 }
 
+/** The allowance the CLI writes beside each token count, of an account that says its `limits`: the 5 hour window
+ *  and the week that hold the count's time. The current week ends `weeklyResetsInDays` from `now`. */
+function codexAllowance(limits, { now, start, at }) {
+  let weekEnd = now + limits.weeklyResetsInDays * DAY
+  while (weekEnd - 7 * DAY > at) weekEnd -= 7 * DAY
+  return {
+    limit_id: 'codex', limit_name: null,
+    primary: { used_percent: limits.fiveHourUsed, window_minutes: 300, resets_at: Math.floor((start + 5 * HOUR) / 1000) },
+    secondary: { used_percent: limits.weeklyUsed, window_minutes: 10080, resets_at: Math.floor(weekEnd / 1000) },
+    credits: null, plan_type: limits.planType,
+  }
+}
+
 /** One entry of CODEX_HISTORY as the CLI writes it: its file below the account's sessions folder, its lines and when
  *  it ended. `id` and `rint` are the seed's own, so a run is the same each time. */
 function codexRollout(r, { now, id, rint }) {
   const start = now - r.daysAgo * DAY
+  const limits = (CODEX_ACCOUNTS.find((a) => a.key === r.account) || {}).limits
   const lines = [JSON.stringify({ timestamp: new Date(start).toISOString(), type: 'session_meta', payload: { id, timestamp: new Date(start).toISOString(), cwd: r.cwd, originator: 'codex_cli_rs', cli_version: '0.155.1', model: r.model } })]
   let ts = start
   const total = { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 0 }
@@ -314,7 +330,8 @@ function codexRollout(r, { now, id, rint }) {
     last.total_tokens = last.input_tokens + last.output_tokens
     for (const k of Object.keys(total)) total[k] += last[k]
     lines.push(JSON.stringify({ timestamp: new Date(ts).toISOString(), type: 'turn_context', payload: { cwd: r.cwd, model: r.model, approval_policy: 'on-request' } }))
-    lines.push(JSON.stringify({ timestamp: new Date(ts + 900).toISOString(), type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { ...total }, last_token_usage: last, model_context_window: 400000 } } }))
+    const allowance = limits ? { rate_limits: codexAllowance(limits, { now, start, at: ts + 900 }) } : {}
+    lines.push(JSON.stringify({ timestamp: new Date(ts + 900).toISOString(), type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { ...total }, last_token_usage: last, model_context_window: 400000 }, ...allowance } }))
   }
   return { file: rolloutFile(start, id), lines, endedAt: ts }
 }
