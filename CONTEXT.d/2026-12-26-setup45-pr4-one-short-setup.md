@@ -16,6 +16,8 @@ place of the old setup window and of the old setup pages, which are deleted. One
   not read yet.
 - A "Skip for now" link on the first page is built behind one constant, off as it stands.
 
+- A tab on this computer shows the computer's name in its header ("This computer" without one), as the approved
+  drawing shows it; the hover still says which computer that is.
 - During the first setup alone, a check for an assistant that has not been said yes to runs its version check, so the
   first page can show it as not installed or with its version before anything is pressed. Nothing else of it starts
   until the yes, and one switched off stays unlooked at. The walk on a computer never used found the need.
