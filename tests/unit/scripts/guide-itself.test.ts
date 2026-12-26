@@ -24,12 +24,14 @@ const itself = req('./guide-itself.cjs') as {
 const GUIDE: Guide = { names: ['one', 'two', 'later'], stillToCome: ['later'], themes: ['dark', 'light'] }
 const PACKS = new Map([['one-dark', new Set(['a.avif'])], ['two-dark', new Set(['b.avif'])]])
 
-interface Faults { keepsWhenLeft?: boolean; keepsWhenClosed?: boolean; showsAnother?: boolean; flat?: boolean; asks?: string; drawsLater?: boolean; drawsNone?: boolean }
+interface Faults { pinLost?: boolean; keepsWhenLeft?: boolean; keepsWhenClosed?: boolean; showsAnother?: boolean; flat?: boolean; asks?: string; drawsLater?: boolean; drawsNone?: boolean }
 
 /** The app as the check sees it: the feature open, and which page is on screen. */
 function fakeApp(faults: Faults = {}) {
   let open = 'one'
   let on: 'help' | 'other' | 'closed' = 'other'
+  // The one page tab: a page that is not pinned is given up when another opens.
+  let pinned = false
   let listener = (_r: { url: () => string }) => {}
   const done: string[] = []
   const pictures = () => {
@@ -42,8 +44,10 @@ function fakeApp(faults: Faults = {}) {
   const at = (css: string): Record<string, unknown> => ({
     filter: () => at(css),
     waitFor: async () => {},
-    click: async () => {
-      done.push(css)
+    click: async (how?: { button?: string }) => {
+      done.push(how?.button === 'right' ? `right ${css}` : css)
+      if (how?.button === 'right') return
+      if (css.includes('page-tab-menu-pin')) pinned = !faults.pinLost
       const name = /guide-name-([a-z]+)/.exec(css)?.[1]
       if (name) { open = name; if (faults.asks) listener({ url: () => faults.asks! }) }
       else if (css.includes('help-button')) on = 'help'
@@ -53,7 +57,7 @@ function fakeApp(faults: Faults = {}) {
     count: async () => {
       const name = /guide-name-([a-z]+)/.exec(css)?.[1]
       if (name) return name === open ? 1 : 0
-      return on === 'closed' ? 0 : 1
+      return on === 'closed' || (on === 'other' && !pinned) ? 0 : 1
     },
     screenshot: async () => Buffer.from('png'),
   })
@@ -81,6 +85,10 @@ describe('the guide checked in a built app', () => {
     expect(await itself.check(app.page, 'dark', PACKS, { guide: GUIDE, ms: 1 })).toBe(2)
     expect(app.done[0]).toBe('motion reduce')
     expect(app.done.filter((d) => d.includes('guide-name-')).map((d) => /guide-name-([a-z]+)/.exec(d)![1])).toEqual(['one', 'two', 'later', 'two'])
+    // The tab is pinned before the page is left, so the page left is one the app keeps.
+    const pin = app.done.findIndex((d) => d.includes('page-tab-menu-pin'))
+    expect(app.done[pin - 1]).toBe('right [data-testid="page-tab"][data-page="help"]')
+    expect(app.done[pin + 1]).toContain('nav-tokenomics')
     expect(app.done.at(-1)).toContain('page-tab-close')
   })
 
@@ -90,6 +98,7 @@ describe('the guide checked in a built app', () => {
     ['the picture is one colour', { flat: true }, /one \(dark\): the stage is 100 % one colour/],
     ['a feature still to come draws one', { drawsLater: true }, /later \(dark\), still to come/],
     ['the page left keeps its pictures', { keepsWhenLeft: true }, /the guide left \(dark\): 1 picture\(s\) are still/],
+    ['the page left is given up and so was never kept', { pinLost: true }, /the guide left \(dark\): the page left is not kept/],
     ['the page closed keeps its pictures', { keepsWhenClosed: true }, /the guide closed \(dark\)/],
     ['something is asked of the network', { asks: 'https://example.invalid/x?token=1' }, /asked the network for \d+ address\(es\), the first: https:\/\/example\.invalid\/x$/],
   ])('fails where %s', async (_what, faults, why) => {

@@ -128,9 +128,13 @@ async function check(page, theme, packs, { guide = guideNames(), ms = LOOK_MS } 
   const last = [...guide.names].reverse().find((n) => !guide.stillToCome.includes(n))
   await choose(page, last, ms)
   const pack = packs.get(`${last}-${theme}`)
-  // The page left: it is kept, and holds no picture.
+  // The page left. Its tab is pinned first: the app's one page tab would give the page up for the next, and the
+  // question is whether a page that is kept holds a picture.
+  await page.locator(`${test('page-tab')}[data-page="help"]`).click({ button: 'right' })
+  await page.locator(test('page-tab-menu-pin')).click()
   await page.locator('[data-tour="nav-tokenomics"]').click()
   await wait(drawsNothing(page), `the guide left (${theme})`)
+  await wait(async () => (await page.locator(test('guide-view')).count()) === 1 || 'the page left is not kept', `the guide left (${theme})`)
   // Back, its pictures are drawn again, so that none before was not for want of a picture.
   await openGuide(page)
   await wait(drawsOnly(page, pack), `the guide opened again (${theme})`)
