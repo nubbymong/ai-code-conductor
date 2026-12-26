@@ -13,9 +13,6 @@
   },
   "words": "restart reconnect resume conversation close reopen new conversation warning background tasks update",
   "sample": {
-    "states": {
-      "storefront": "working"
-    },
     "setup": [
       {
         "do": "press",
@@ -44,6 +41,32 @@
               "file": "src/renderer/components/RestoringCover.tsx",
               "testid": "restoring-cover"
             }
+          }
+        ]
+      },
+      {
+        "do": "type",
+        "target": {
+          "terminal": "accept edits on"
+        },
+        "text": "Check the promo code field once more",
+        "expect": {
+          "terminal": "Check the promo code field"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Enter",
+        "expect": [
+          {
+            "terminal": "Found 6 files"
+          },
+          {
+            "session": "storefront",
+            "attr": [
+              "data-state",
+              "working"
+            ]
           }
         ]
       }
@@ -196,8 +219,8 @@
       "rest": "after",
       "shows": [
         {
-          "file": "src/renderer/components/RestartControl.tsx",
-          "testid": "strip-restart"
+          "terminal": "Check the promo code field",
+          "through": "Found 6 files"
         }
       ],
       "acts": [
@@ -223,6 +246,16 @@
             },
             {
               "terminal": "accept edits on"
+            },
+            {
+              "terminal": "Found 6 files"
+            },
+            {
+              "session": "storefront",
+              "attr": [
+                "data-state",
+                "idle"
+              ]
             }
           ]
         }
