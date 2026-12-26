@@ -5359,3 +5359,22 @@ describe('2.1.3-beta.44: the texts on signing in on a machine name the setup tok
     expect(guide).toContain('without signing in on each one. It is a preview.')
   })
 })
+
+// 2.1.3-beta.45 (GUIDE45): what goes with a question answered in place, and what the assistant's own program adds to it.
+describe('2.1.3-beta.45: what goes with a question answered in place', () => {
+  it('says what the app gives the assistant, and what the assistant\'s own program adds', () => {
+    const body = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'ask-conductor')!.body
+    expect(body).toContain("The app gives the assistant only your question, the guide text picked for it, the app's version, your system and which assistants are on")
+    expect(body).toContain("The assistant's own program may add a short note of its own, such as the empty folder it runs in, and Codex also sends the AGENTS.md in its account's folder, if there is one.")
+    expect(body).not.toContain('With the question go only')
+  })
+
+  // The box answers one question from the guide: covering the assistant too is the session's.
+  it('says on the tour card, in both lists, that covering the assistant is what a session does', () => {
+    const card = trainingSteps.find((x) => x.id === 'ask-conductor')!
+    for (const lines of [card.highlights, card.withoutClaude!.highlights!]) {
+      expect(lines.filter((l) => l.startsWith('As a session it covers **both** the Conductor and the assistant it runs on'))).toHaveLength(1)
+      expect(lines.filter((l) => l.startsWith('Covers '))).toEqual([])
+    }
+  })
+})

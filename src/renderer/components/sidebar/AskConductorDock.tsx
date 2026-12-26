@@ -1,4 +1,4 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { useSessionBesidesFigures } from '../../lib/sessionsOn'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { useTipsStore, countUnseenTips } from '../../stores/tipsStore'
@@ -16,6 +16,7 @@ import HideDockFeatureDialog, { type DockFeature } from '../HideDockFeatureDialo
 import { HarnessPill, ProviderMark, harnessName } from './Badges'
 import { Cap } from '../ui/Cap'
 import { PagePortal } from '../ui/PagePortal'
+import { AskBox } from '../ask/AskBox'
 
 /**
  * The sidebar dock: Ask Conductor, and the tip of the day beneath it.
@@ -36,6 +37,11 @@ import { PagePortal } from '../ui/PagePortal'
  * Either row can be hidden from its own right-click menu. That turns the
  * FEATURE off, not just the row (see HideDockFeatureDialog), and Settings ->
  * General is the way back.
+ *
+ * 2.1.3-beta.45 (GUIDE45): a press on the Ask card opens a field under it and
+ * the answer stands there (components/ask/AskBox.tsx); Open as a session does
+ * what the card did before. The collapsed rail has no room for the box, so its
+ * mark still opens the session.
  *
  * 2.1.3-beta.33 lane SB: both are foot cards, as the approved "Sidebar and
  * title bar" mockup v8 draws them (canvas 5b62f2d2c19a90a247b94b0e, .fcard):
@@ -134,9 +140,22 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
   // tooltip there.
   const collapsedTitle = noticeLine ? `${askTitle}. ${noticeLine}` : askTitle
 
-  const open = () => {
+  // The card's box, under it. Closed, the cursor goes back to the card.
+  const [asking, setAsking] = useState(false)
+  const cardRef = useRef<HTMLButtonElement>(null)
+  const closeBox = () => {
+    setAsking(false)
+    cardRef.current?.focus()
+  }
+  // What the card did before it had a box: the Ask tab, the one open or a new one.
+  const openSession = () => {
     if (askBlocked) return
+    setAsking(false)
     void launchAskConductor().then((id) => { if (id) onOpened() })
+  }
+  const press = () => {
+    if (askBlocked) return
+    setAsking((was) => !was)
   }
   const sendAgain = () => {
     if (!keptForNotice || askBlocked) return
@@ -237,7 +256,7 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
           <button
             type="button"
             data-ux-id="sidebar-ask-pill"
-            onClick={open}
+            onClick={openSession}
             onContextMenu={openMenu('ask')}
             title={collapsedTitle}
             aria-label={collapsedTitle}
@@ -299,12 +318,15 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
       {showAsk && (
         <>
           <button
+            ref={cardRef}
             type="button"
             data-ux-id="sidebar-ask-pill"
-            onClick={open}
+            data-testid="sidebar-ask-card"
+            onClick={press}
             onContextMenu={openMenu('ask')}
             title={askTitle}
             aria-disabled={askBlocked || undefined}
+            aria-expanded={asking && !askBlocked}
             data-on={isActive ? '' : undefined}
             className={`ask fcard focus-ring${offStyle}`}
           >
@@ -320,6 +342,7 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
               />
             )}
           </button>
+          {asking && !askBlocked && <AskBox place="sidebar" autoFocus onClose={closeBox} onOpenSession={openSession} />}
           {/* `help:workspace` fails closed to null when the resources directory
               cannot be written. Every entry point routes through this one dock, so
               this is the single place a silent no-op becomes visible. */}

@@ -6964,6 +6964,16 @@
       "note": "created by 2.1.3-beta.28; pure"
     },
     {
+      "path": "tests/e2e/ask-in-place.spec.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (tests/e2e/ask-in-place.spec.ts): the built app answers a question on the sidebar card with the stand-in Codex, and Cancel ends that run; the Codex hits are the stand-in program and the account it is seeded with; no provider name compared by the app (WP1.68); tests/e2e/ask-in-place.spec.ts",
+      "note": "created by GUIDE45 PR 1"
+    },
+    {
       "path": "tests/e2e/cloud-agents.spec.ts",
       "predicates": [
         "P13"
@@ -8348,6 +8358,26 @@
       "note": "created by 2.1.3-beta.19 section 2"
     },
     {
+      "path": "tests/integration/ask-in-place-lib.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (tests/integration/ask-in-place-lib.ts): what the two real-program cases of the answer in place share: the question, the texts of a request and the files that hold a string; nothing is started; no provider name compared by the app (WP1.68); tests/integration/claude-ask-in-place.test.ts",
+      "note": "created by GUIDE45 PR 1"
+    },
+    {
+      "path": "tests/integration/claude-ask-in-place.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (tests/integration/claude-ask-in-place.test.ts): the real Claude Code answers a question in place against a loopback stand-in in its conformance job; no Codex code path; no provider name compared by the app (WP1.68); tests/integration/claude-ask-in-place.test.ts",
+      "note": "created by GUIDE45 PR 1"
+    },
+    {
       "path": "tests/integration/claude-conformance-ci.mjs",
       "predicates": [
         "P13"
@@ -8376,6 +8406,18 @@
       "disposition": "added",
       "evidence": "new ASK42 test (tests/integration/claude-question-attention.test.ts): the real Claude Code CLI asks and is answered, read by the app's rule; it names the shared terminal reader only (WP1.68); 2.1.3-beta.42 (ASK42, #861) (WP1.68): the screen says an answer no event does",
       "note": "created by ASK42 (#861)"
+    },
+    {
+      "path": "tests/integration/codex-ask-in-place.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (tests/integration/codex-ask-in-place.test.ts): the real Codex answers a question in place against a loopback stand-in in its conformance job: no file is written or read and no project instructions go along; it drives the Codex package's own review operations; no provider name compared by the app (WP1.68); tests/integration/codex-ask-in-place.test.ts",
+      "note": "created by GUIDE45 PR 1"
     },
     {
       "path": "tests/integration/codex-cli-compat-env.test.ts",
@@ -9364,6 +9406,26 @@
       "note": "session-state, pty-manager, hooks, logging and the debug logger are replaced by vi.mock; no Codex process; the P10 hit is a stand-in Codex session provider registered by its id for that registry answer, not an onboarding step"
     },
     {
+      "path": "tests/unit/main/ask-answer-process.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (tests/unit/main/ask-answer-process.test.ts): Cancel and the time limit end the whole process tree of a question's run; the program is a stand-in of the case's own; no provider name compared by the app (WP1.68); tests/unit/main/ask-answer-process.test.ts",
+      "note": "created by GUIDE45 PR 1"
+    },
+    {
+      "path": "tests/unit/main/ask-answer.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (tests/unit/main/ask-answer.test.ts): the runner of one question: what is sent, one at a time, the bound on unfinished runs, the reasons and what is let go; stand-in review operations; no provider name compared by the app (WP1.68); tests/unit/main/ask-answer.test.ts",
+      "note": "created by GUIDE45 PR 1"
+    },
+    {
       "path": "tests/unit/main/ask-conductor-handoff-ipc.test.ts",
       "predicates": [
         "P07",
@@ -9373,6 +9435,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.3 (row 53, fc460f8f) test: askConductor:handOff answers the app window's top frame only with a strict payload; the help folder is rebuilt in main before every Ask spawn of either assistant, last before the spawn, and a failed rebuild starts nothing (WP1.68); tests/unit/main/ask-conductor-handoff-ipc.test.ts; WP2 PR 4 P4.3 re-review (RASK-1, RASK-2, 56200cd5): the Ask spawn starts in the folder just rebuilt, and a failed rebuild is said in a fixed sentence (WP1.68); tests/unit/main/ask-conductor-handoff-ipc.test.ts; WP2 PR 4 ADR-009 round 1 (63968ba0): changed by the pass's fixes (WP1.68); tests/unit/main/ask-conductor-handoff-ipc.test.ts; WP2 PR 4 review fixes (758cb407): changed by those fixes (WP1.68); tests/unit/main/ask-conductor-handoff-ipc.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/main/ask-handlers.test.ts",
+      "predicates": [
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (tests/unit/main/ask-handlers.test.ts): ask:answer and ask:cancel answer the app window's own main frame only, and which assistant answers; providers are stand-ins registered by id; no provider name compared by the app (WP1.68); tests/unit/main/ask-handlers.test.ts",
+      "note": "created by GUIDE45 PR 1"
     },
     {
       "path": "tests/unit/main/ask-help-folder-runs.test.ts",
@@ -12247,6 +12320,16 @@
       "note": "created by lane HOOK43 PR 3 (ADR-061); real files in the test worker's temp folder, nothing is started"
     },
     {
+      "path": "tests/unit/providers/claude/analysis-run.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (tests/unit/providers/claude/analysis-run.test.ts): the Claude package's text-only analysis run through the review contract; no Codex code path; no provider name compared by the app (WP1.68); tests/unit/providers/claude/analysis-run.test.ts",
+      "note": "created by GUIDE45 PR 1"
+    },
+    {
       "path": "tests/unit/providers/claude/auth-operations.test.ts",
       "predicates": [
         "P13"
@@ -14054,6 +14137,17 @@
       "disposition": "retain",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json",
       "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/ask-box.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (tests/unit/renderer/ask-box.test.tsx): the ask box and the sidebar card that opens it: the press, the keys, the states and the words; its Codex mention is a settings fixture; no provider name compared by the app (WP1.68); tests/unit/renderer/ask-box.test.tsx",
+      "note": "created by GUIDE45 PR 1"
     },
     {
       "path": "tests/unit/renderer/ask-conductor-codex-handoff.test.ts",
@@ -17022,6 +17116,26 @@
       "disposition": "replace",
       "evidence": "existing test retained; its cases are unchanged; WP2 PR 3 P3.10 round 1 (S2): two cases added, the Session Watchdog guide covers Codex sessions under the one switch and says what differs, and Codex's one-time hooks review is explained (what to choose, what declining costs, how to trust later) (WP1.33); tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.10 round 2 (the round 1 re-review and the VM re-check) (WP1.33): cases added for the round's fixes; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.10 round 3 (the round 2 re-review and VM re-check) (WP1.33): cases added for the round's fixes; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.10 rounds 3b and 4 (the hook wrapper and the picker resolve their helpers from fixed locations; the hook folders prepared asynchronously and read back; approval pairing; the Watchdog episode) (WP1.35): the overload backoff wording; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.11 (row 62, extra CLI arguments; parity) (WP1.35): the Codex extra CLI arguments sentence; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.11 round 1 (the text) (WP1.35): the round-1 wording of the Codex extra CLI arguments sentence; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.35): the P3.12 sentences, and nothing still says Codex conversations are not indexed; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 (rows 70, 71) (WP1.35): the Alt+V tip and Feature Guide line, the Windows sandbox known issue and its tip; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.35): the scoped Alt+V, sandbox known-issue and tip texts, and the tip's platforms; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 2 (the round 1 spec, code-quality and ADR-009 pass 2 findings) (WP1.35): the command named, and that both supported CLIs list it in their slash popup; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 3 (the VM at 98455d52) (WP1.35): the known issue for a tab left open after Codex quits; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 4 (the rounds 2-3 reviews and the P3.16a ADR-009 lenses) (WP1.35): the sandbox command's scope and the stuck tab; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 P3.15 round 5 (the round 4 reviews) (WP1.35): the unanswered prompt and the close-the-tab advice, and no claim about a No; tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 fixer 9 (gate 3, spec item 3, F2, row 42): the Sentinel section says at most three analyses in all (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 fixer 11 (ADR-009 lens D round 2 finding 5, gate 3 F11, row 42): the Sentinel section and the What's New line on a downgrade are pinned (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 fixer 12 (gate 3 F14 and F15, row 42): the Sentinel section and the What's New line pinned as reworded (the newest one checked; Claude Code, with Codex working the same way) (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 3 fixer 13 (gate 3 F16, row 42): the Sentinel section and the What's New line pinned as reworded (once that analysis is done; Re-run again) (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 ADR-009 round 2 (29df3867): changed by the pass's fixes (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 VM checkpoint fixes (5e5d0478), review fixes (3e9ae9d6): changed by those fixes (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 review fixes (988e02a0, 1e06a073): changed by those fixes (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 P4.11 (4bf3d0ac, 103a5b7b): the P4.11 sweep's copy pins (WP1.36); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 P4.11 review (2cf39a0b, 1948b98a): the P4.11 review pins: the filter sentence, the 2.1.1 lines, the README image, the privacy reads (naming .codex/config.toml) and the first-launch known issue (WP1.36); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 (c1c34f1f): changed by those commits (WP1.36); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 P4.7 fix pass 2: the privacy policy's Run all paragraph pinned (WP1.36); tests/unit/shared/app-knowledge.test.ts; WP1.33 mapping: WP2 PR 4 surface sweep before the 2.1.1-beta.2 cut: the release record is held to saying the README images are not yet recaptured and await the owner's approval; WP1.33 mapping: the 2.1.1-beta.2 surfaces (WP1.35): five cases added (the entry lists each guarantee in plain ASCII; the review line and the handler line claim no more than their own flags and channels; the Claude Code extra CLI arguments rule and how to give a folder or a value; a Claude session whose account is gone; each new known issue carries its workaround), and the PR 4 What's New pin names Haiku 5.5; tests/unit/shared/app-knowledge.test.ts; 2.1.3-beta.40: the cases on the old SSH path's guide text and known issues went with that text, and cases that no entry carries it were added (WP1.33)",
       "note": ""
+    },
+    {
+      "path": "tests/unit/shared/ask-material.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (tests/unit/shared/ask-material.test.ts): which parts of the app's guide go with a question, within the bound, and the exact set of what a run is told; the provider names it holds are words of the guide's own text; no provider name compared by the app (WP1.68); tests/unit/shared/ask-material.test.ts",
+      "note": "created by GUIDE45 PR 1"
+    },
+    {
+      "path": "tests/unit/shared/ask-truths.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (tests/unit/shared/ask-truths.ts): the questions of a new person and what the picked guide text must say; words of the guide only; no provider name compared by the app (WP1.68); tests/unit/shared/ask-material.test.ts",
+      "note": "created by GUIDE45 PR 1"
     },
     {
       "path": "tests/unit/shared/claude-update-notice.test.ts",

@@ -7,6 +7,8 @@
 // row and Ask on Codex are built with row 53 (PR 4, P4.3); until the row
 // writes the key it reads as Claude Code (DEFAULT_SETTINGS holds 'claude'),
 // the decided default. The one reading of the saved key, for Ask Conductor.
+import type { ProviderId } from './providers'
+
 export type AskConductorProvider = 'claude' | 'codex'
 
 /** The saved key, as PR 4's Settings row writes it. */
@@ -27,6 +29,14 @@ export function askConductorProviderChoice(settings: unknown): AskConductorProvi
 export function askConductorProviderFor(claudeOn: boolean, codexOn: boolean, settings: unknown): AskConductorProvider | null {
   if (claudeOn && codexOn) return askConductorProviderChoice(settings)
   return claudeOn ? 'claude' : codexOn ? 'codex' : null
+}
+
+/** The same rule over the assistants that are on, as main holds them (the
+ *  answer in place, ask-conductor/answer.ts): the saved choice where it is one
+ *  of them, else the first that is on. Null with none. */
+export function askConductorProviderAmong(on: readonly ProviderId[], settings: unknown): ProviderId | null {
+  const choice = askConductorProviderChoice(settings)
+  return on.includes(choice) ? choice : on[0] ?? null
 }
 
 /** What Ask Conductor says when its help folder cannot be rebuilt before a

@@ -39,6 +39,9 @@ export interface ClaudeReviewPorts extends ClaudeCliPorts {
   holdProfile(profileId: string, maxAgeMs: number, signal?: AbortSignal): Promise<(() => void) | null>
   /** See ClaudeReviewDeps.recordPreflight. */
   recordPreflight(profileId: string, env: Readonly<Record<string, string>>): void
+  /** See ClaudeReviewDeps.transportEnv. Absent: a text-only run carries no
+   *  network settings of the account's settings file. */
+  transportEnv?(profileId: string): Promise<Readonly<Record<string, string>>>
   /** The executable the version probe would run (absolute), or null. */
   resolveExecutable(): Promise<string | null>
   /** ADR-025: the first start of `executable` this app run, off the main
@@ -196,6 +199,7 @@ export function createClaudeReviewLaunch(ports: ClaudeReviewPorts): {
       profileOf,
       holdProfile: (profileId, maxAgeMs, signal) => ports.holdProfile(profileId, maxAgeMs, signal),
       recordPreflight: (profileId, env) => { try { ports.recordPreflight(profileId, env) } catch { /* diagnostic only */ } },
+      transportEnv: async (profileId) => (await ports.transportEnv?.(profileId)) ?? {},
       commandLine: (e, a, p, s) => ports.commandLine(e, a, p, s),
       shellEnv: (e, p) => ports.shellEnv(e, p),
       run: (c, o) => ports.run(c, o),

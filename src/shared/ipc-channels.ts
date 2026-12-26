@@ -413,6 +413,10 @@ export const IPC = {
   // main for the Conductor MCP server's read-only app_state tool; main keeps
   // only the allowlist's fields (readAskAppState).
   ASK_CONDUCTOR_STATE: 'askConductor:state',      // renderer -> main: AskAppState -> boolean (kept)
+  // 2.1.3-beta.45 (GUIDE45): a question about the app, answered where it was
+  // asked (ask-conductor/answer.ts), one at a time; the app's own window only.
+  ASK_ANSWER: 'ask:answer',                       // renderer -> main: { question } -> AskAnswer
+  ASK_CANCEL: 'ask:cancel',                       // renderer -> main: () -> boolean
   // 2.1.3-beta.10 (#333): a command bar prompt button's text for the agent in
   // a session's main pane. Main types it by one rule for every session
   // (session-input submitPrompt) and reads the Send or Type it only setting

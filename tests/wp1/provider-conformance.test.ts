@@ -277,6 +277,23 @@ describe('composition roots (WP1.66)', () => {
   })
 })
 
+// Every package that claims reviews answers a text-only analysis
+// (ProviderReviewOperations.run, purpose 'analysis'), with its own form, or says
+// it cannot: Ask Conductor's answer in place runs through it, for any assistant.
+describe('a text-only analysis, as each package that claims reviews answers it', () => {
+  it('takes no model or effort of the caller\'s, and runs no review in its place', async () => {
+    composeProviders()
+    const reviewers = listProviderPackages().filter((p) => p.review)
+    expect(reviewers.length).toBeGreaterThan(0)
+    for (const p of reviewers) {
+      const out = await p.review!.run({ executable: join(tmpdir(), 'no-such-dir', 'no-such-program'), env: {}, cwd: tmpdir(), prompt: 'x', timeoutMs: 1000, purpose: 'analysis', model: 'x' })
+      expect(out.ok, p.displayName).toBe(false)
+      expect(!out.ok && out.code, p.displayName).toBe('not-started')
+      expect(!out.ok && out.message, p.displayName).toMatch(/model and effort/)
+    }
+  })
+})
+
 describe('Codex declares what it implements (WP1.17, WP1.18)', () => {
   it('discovery and install recipes are supported on every package; realm isolation stays unknown while no realms operation backs it', () => {
     const bare = createCodexPackage()

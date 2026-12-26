@@ -91,6 +91,8 @@ export const PLACES: readonly Place[] = [
   // 2.1.3-beta.42 (#825, WAIT42 PR 7): the cover every restored session comes back behind. Its 300 ms quiet is the run's (the cover is not drawn before it).
   P('Restoring cover', C + 'RestoringCover.tsx', 'cover', 'Restoring', 'restoring-wait', T + 'restoring-cover.test.tsx'),
   P('SSH connect', C + 'SshFlowOverlay.tsx', 'cover', null, 'ssh-flow-wait', HERE),
+  // 2.1.3-beta.45 (GUIDE45): the answer in place. A thin line on the lower edge of the answer while the assistant works it out.
+  P('Ask Conductor, a question being answered', C + 'ask/AskBox.tsx', 'edge', 'Asking', 'ask-wait', T + 'ask-box.test.tsx', { own: 'kept' }),
   // Pages and panels
   P('Git panel, local git', C + 'github/sections/LocalGitSection.tsx', 'edge', 'Loading', 'local-git-wait', A),
   P('Memory reading drawer', C + 'memory/MemoryReadingDrawer.tsx', 'column', 'Loading', 'memory-wait', A),
@@ -265,12 +267,12 @@ function proofGaps(p: Place, body: string): string[] {
 }
 
 describe('the places that wait: each mount of the part is one place, held by its id', () => {
-  it('names every one of the 62 mounts in 38 files, once (a mount nobody registered, or one that is gone, fails)', () => {
+  it('names every one of the 63 mounts in 39 files, once (a mount nobody registered, or one that is gone, fails)', () => {
     const mounts = allMounts()
-    expect(mounts.length).toBe(62)
-    expect(new Set(mounts.map((m) => m.file)).size).toBe(38)
-    expect(PLACES.length).toBe(62)
-    expect(new Set(PLACES.map((p) => p.file)).size).toBe(38)
+    expect(mounts.length).toBe(63)
+    expect(new Set(mounts.map((m) => m.file)).size).toBe(39)
+    expect(PLACES.length).toBe(63)
+    expect(new Set(PLACES.map((p) => p.file)).size).toBe(39)
     const problems: string[] = []
     for (const m of mounts) {
       if (m.testIds.length !== 1) problems.push(`${m.file}: a ${m.form} of the part with ${m.testIds.length} test ids (each mount names itself, once): ${m.words.join(' / ')}`)
