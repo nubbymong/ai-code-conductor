@@ -12,7 +12,7 @@ import {
   APP_DIRS,
   BETA29,
   BETA37,
-  BETA43,
+  BETA44,
   SHOWN_NAME,
   FORMER_NAME,
   linkProblems,
@@ -342,15 +342,15 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
       { path: 'beta.29 x64 to x64, started as the app does, all users', os: 'windows-2025', from: 'beta29', before: 'x64', arch: 'x64', scope: 'per-machine', updater: 'yes' },
       { path: 'beta.29 x64 to arm64, started as the app does, per user', os: 'windows-11-arm', from: 'beta29', before: 'x64', arch: 'arm64', scope: 'per-user', updater: 'yes' },
       { path: 'arm64 to arm64, started as the app does, all users', os: 'windows-11-arm', from: 'new', before: 'arm64', arch: 'arm64', scope: 'per-machine', updater: 'yes' },
-      // 2.1.3-beta.45 (the new name): from 2.1.2 and from beta.43, per user and for all users, the old app closed and open.
+      // 2.1.3-beta.45 (the new name): from 2.1.2 and from beta.44, per user and for all users, the old app closed and open.
       { path: 'new name, from 2.1.2, per user, app closed', os: 'windows-2025', from: 'stable212', before: 'x64', arch: 'x64', scope: 'per-user', updater: 'yes', seed: 'tests/fixtures/upgrade/stable-2.1.2' },
       { path: 'new name, from 2.1.2, per user, app open', os: 'windows-2025', from: 'stable212', before: 'x64', arch: 'x64', scope: 'per-user', updater: 'yes', open: 'yes' },
       { path: 'new name, from 2.1.2, all users, app closed, desktop link removed', os: 'windows-2025', from: 'stable212', before: 'x64', arch: 'x64', scope: 'per-machine', updater: 'yes', seed: 'tests/fixtures/upgrade/stable-2.1.2', removed: 'yes' },
       { path: 'new name, from 2.1.2, all users, app open', os: 'windows-2025', from: 'stable212', before: 'x64', arch: 'x64', scope: 'per-machine', updater: 'yes', open: 'yes' },
-      { path: 'new name, from beta.43, per user, app closed, then back', os: 'windows-2025', from: 'beta43', before: 'x64', arch: 'x64', scope: 'per-user', updater: 'yes', seed: 'tests/fixtures/upgrade/beta-latest', back: 'yes' },
-      { path: 'new name, from beta.43, per user, app open', os: 'windows-2025', from: 'beta43', before: 'x64', arch: 'x64', scope: 'per-user', updater: 'yes', seed: 'tests/fixtures/upgrade/beta-latest', open: 'yes' },
-      { path: 'new name, from beta.43, all users, app closed', os: 'windows-2025', from: 'beta43', before: 'x64', arch: 'x64', scope: 'per-machine', updater: 'yes', seed: 'tests/fixtures/upgrade/beta-latest' },
-      { path: 'new name, from beta.43, all users, app open, then back', os: 'windows-2025', from: 'beta43', before: 'x64', arch: 'x64', scope: 'per-machine', updater: 'yes', seed: 'tests/fixtures/upgrade/beta-latest', open: 'yes', back: 'yes' },
+      { path: 'new name, from beta.44, per user, app closed, then back', os: 'windows-2025', from: 'beta44', before: 'x64', arch: 'x64', scope: 'per-user', updater: 'yes', seed: 'tests/fixtures/upgrade/beta-latest', back: 'yes' },
+      { path: 'new name, from beta.44, per user, app open', os: 'windows-2025', from: 'beta44', before: 'x64', arch: 'x64', scope: 'per-user', updater: 'yes', seed: 'tests/fixtures/upgrade/beta-latest', open: 'yes' },
+      { path: 'new name, from beta.44, all users, app closed', os: 'windows-2025', from: 'beta44', before: 'x64', arch: 'x64', scope: 'per-machine', updater: 'yes', seed: 'tests/fixtures/upgrade/beta-latest' },
+      { path: 'new name, from beta.44, all users, app open, then back', os: 'windows-2025', from: 'beta44', before: 'x64', arch: 'x64', scope: 'per-machine', updater: 'yes', seed: 'tests/fixtures/upgrade/beta-latest', open: 'yes', back: 'yes' },
     ])
     const updRun = upd.steps.at(-1)!.run!
     expect(updRun).toContain(`/releases/download/v${BETA29.version}/${BETA29.file}`)
@@ -362,7 +362,7 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
     expect(updRun).toContain("if ($env:SCOPE) { $mode += @('--scope', $env:SCOPE) }")
     expect(updRun).toContain("if ($env:UPDATER -eq 'yes') { $mode += '--updater' }")
     // The two older installers, downloaded from their releases and refused unless their SHA-256 is the pinned one.
-    for (const old of [STABLE212, BETA37, BETA43]) {
+    for (const old of [STABLE212, BETA37, BETA44]) {
       expect(updRun).toContain(`/releases/download/v${old.version}/${old.file}`)
       expect(updRun).toContain(`$sum = '${old.sha256}'`)
     }
@@ -585,12 +585,12 @@ describe('windows-install-check: an update started as the app starts it (2.1.3-b
   })
 
   it('pins the published beta of the former name that the new-name legs start from and go back to', () => {
-    expect(BETA43).toEqual({ version: '2.1.3-beta.43', file: 'AI-Code-Conductor-2.1.3-beta.43.exe', sha256: '1c5da87d167ce70680022acc18e752ed1532e9ba930ae16221027970dd0d60a3' })
+    expect(BETA44).toEqual({ version: '2.1.3-beta.44', file: 'AI-Code-Conductor-2.1.3-beta.44.exe', sha256: 'e04ad01d47777974e45ea13c601cc7be68b3251303e4a269498a171ca16654c3' })
   })
 
   it('takes the new-name legs\' own flags on an update, and nowhere else', () => {
     const hex = 'a'.repeat(64)
-    const base = ['update', '--from', BETA43.file, '--from-sha256', hex, '--to', 'AI-Code-Conductor-2.1.3-beta.45.exe', '--before', 'x64', '--arch', 'x64', '--files', 'f.json']
+    const base = ['update', '--from', BETA44.file, '--from-sha256', hex, '--to', 'AI-Code-Conductor-2.1.3-beta.45.exe', '--before', 'x64', '--arch', 'x64', '--files', 'f.json']
     expect(parseArgs([...base, '--open', '--back', '--removed-desktop-link'])).toMatchObject({ open: true, back: true, 'removed-desktop-link': true })
     expect(parseArgs(['install', '--installer', 'n.exe', '--arch', 'x64', '--scope', 'per-user', '--files', 'f.json', '--open'])).toHaveProperty('problem')
   })
