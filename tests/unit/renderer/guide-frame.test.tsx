@@ -173,6 +173,101 @@ describe('the field in the page head', () => {
   })
 })
 
+describe('a second question while the first is being answered', () => {
+  const SECOND = 'what does the bell mean'
+  const shownQuestion = () => byId('ask-answer').querySelector('.askbox-q')?.textContent
+  const openSession = () => act(async () => { byId<HTMLButtonElement>('ask-open-session').click() })
+  /** The first answer is held back until the test lets it come. */
+  function held(): (text: string) => Promise<void> {
+    let give: (text: string) => void = () => {}
+    answer.mockImplementationOnce(() => new Promise((done) => { give = (text) => done({ ok: true, answer: text }) }))
+    return (text) => act(async () => { give(text) })
+  }
+
+  it('leaves the panel and the first question as they are, keeps the new words, and asks them once the answer is there', async () => {
+    const come = held()
+    await page()
+    await type(QUESTION)
+    await key('Enter')
+    const first = heading()
+    await type(SECOND)
+    await key('Enter')
+    expect(answer).toHaveBeenCalledExactlyOnceWith(QUESTION)
+    expect(shownQuestion()).toBe(`> ${QUESTION}`)
+    expect(field().value).toBe(SECOND)
+    expect(heading()).toBe(first)
+    await openSession()
+    expect(launchAskConductor, 'the question the panel shows').toHaveBeenLastCalledWith(QUESTION)
+
+    await come('Press New, then pick a folder.')
+    expect(byId('ask-answer').textContent).toContain('Press New, then pick a folder.')
+    expect(field().value, 'the new words are still there').toBe(SECOND)
+    await key('Enter')
+    expect(answer).toHaveBeenLastCalledWith(SECOND)
+    expect(answer).toHaveBeenCalledTimes(2)
+    expect(shownQuestion()).toBe(`> ${SECOND}`)
+    expect(heading()).toBe(GUIDE_WALKS[guideFind(SECOND)![0].name].name)
+  })
+
+  it('shows the panel again for an Enter while it is asking, whoever asked', async () => {
+    held()
+    await page()
+    await act(async () => { useAskAnswerStore.getState().ask(QUESTION) })
+    await type(SECOND)
+    expect(answerShown()).toBe('0')
+    await key('Enter')
+    expect(answerShown()).toBe('1')
+    expect(shownQuestion()).toBe(`> ${QUESTION}`)
+    expect(field().value).toBe(SECOND)
+    expect(answer).toHaveBeenCalledTimes(1)
+  })
+
+  it('Escape closes the panel and cancels the run this page started, and the next Enter asks', async () => {
+    const come = held()
+    const cancel = vi.fn()
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = { ask: { answer, cancel } }
+    await page()
+    await type(QUESTION)
+    await key('Enter')
+    await key('Escape')
+    expect(cancel).toHaveBeenCalledTimes(1)
+    expect(answerShown()).toBe('0')
+    await type(SECOND)
+    await key('Enter')
+    expect(answer).toHaveBeenLastCalledWith(SECOND)
+    expect(shownQuestion()).toBe(`> ${SECOND}`)
+    await come('an answer to the first, too late')
+    expect(byId('ask-answer').textContent).not.toContain('too late')
+    await openSession()
+    expect(launchAskConductor).toHaveBeenLastCalledWith(SECOND)
+  })
+
+  it('Escape leaves a run this page did not start', async () => {
+    held()
+    const cancel = vi.fn()
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = { ask: { answer, cancel } }
+    await page()
+    await act(async () => { useAskAnswerStore.getState().ask(QUESTION) })
+    await key('Escape')
+    expect(cancel).not.toHaveBeenCalled()
+    expect(useAskAnswerStore.getState().phase).toBe('asking')
+  })
+
+  it('Try again pressed here is a run this page started, so Escape cancels it too', async () => {
+    const cancel = vi.fn()
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = { ask: { answer, cancel } }
+    answer.mockImplementationOnce(async () => ({ ok: false, reason: 'no-answer' }) as never)
+    await page()
+    await type(QUESTION)
+    await key('Enter')
+    held()
+    await act(async () => { byId<HTMLButtonElement>('ask-again').click() })
+    expect(useAskAnswerStore.getState().phase).toBe('asking')
+    await key('Escape')
+    expect(cancel).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('a feature asked for from elsewhere', () => {
   it('is shown, and the ask is used up', async () => {
     const onCardShown = vi.fn()
