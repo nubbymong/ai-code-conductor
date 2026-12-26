@@ -175,4 +175,21 @@ describe('the walks the guide page check looks at', () => {
     expect(spec).not.toMatch(/pick\(\[/)
     for (const name of Object.keys(needs()).filter((k) => k !== '$comment')) expect(spec, name).toContain(`pick(NEEDS.${name})`)
   })
+
+  it('are all it needs pictures of: any other feature it opens is taken from those this build draws', () => {
+    const spec = readFileSync(join(REPO, 'tests', 'e2e', 'guide-page.spec.ts'), 'utf8').replace(/\r\n/g, '\n')
+    // What each call that opens a feature is given: a name written out, or a constant of the check.
+    const opened = [...spec.matchAll(/(?:openFeature|midStep)\(([^,():]+)[,)]/g)].map((m) => m[1])
+    // The one written out: its case presses the feature's button, which a feature without pictures has too.
+    expect(opened.filter((a) => a.startsWith("'"))).toEqual(["'command-buttons'"])
+    const constants = [...new Set(opened.filter((a) => !a.startsWith("'")))]
+    expect(constants.length).toBeGreaterThan(0)
+    // From the list, from the features that have pictures, or the one that is there to show a feature without.
+    const allowed = /^(?:pick\(NEEDS\.\w+\)$|\[\.\.\.pictured\]|GUIDE_NAMES\.find\(\(n\) => !pictured\.has\(n\)\)$)/
+    for (const constant of constants) {
+      const sources = [...spec.matchAll(new RegExp(`const (?:\\[${constant}\\b[^\\]]*\\]|${constant}) = (.+)`, 'g'))].map((m) => m[1])
+      expect(sources.length, constant).toBeGreaterThan(0)
+      for (const source of sources) expect(source, constant).toMatch(allowed)
+    }
+  })
 })
