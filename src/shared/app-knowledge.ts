@@ -58,11 +58,11 @@ On Windows, with Keep running, the Claude Code and Codex sessions the session he
 
 A session on another machine that is kept there (SSH Persistent) keeps running and reconnects; one its machine does not keep, and any other SSH session, restarts, and picks up its conversation where it has one.
 
-After an update where you chose Keep running, the new version reopens your tabs by itself, with nothing asked. The pages after an update stand in front of them while you read, and hold no session back. There is no Resume sessions window and no account picker, and each session carries on as it was, on the account it was on. Every session comes back behind one Restoring cover that counts them (Resume, the tabs after an update and the tabs after a crash do the same): the tab you were in first and alone, then the rest, three at a time.
+After an update the new version reopens your tabs by itself, with nothing asked. The pages after an update stand in front of them while you read, and hold no session back. There is no Resume sessions window and no account picker, and each session carries on as it was, on the account it was on. Every session comes back behind one Restoring cover that counts them (Resume, the tabs after an update and the tabs after a crash do the same): the tab you were in first and alone, then the rest, three at a time.
 
 A session that would ask you something (an account to choose, a sign-in to confirm) is kept, and starts when you open its tab. Where a machine asks for a password or a key passphrase, its tabs that are not back are kept, and the question comes once the cover has gone. A machine that does not answer is asked once, and its other tabs are kept at once, each marked No answer. A notice then names a session that stopped in the update because its session helper ended while the app was closed, and it restarts with its conversation.
 
-A quit, or the same version again, still asks; a crash asks only about sessions that ended. An update from 2.1.2, or 2.1.3-beta.27 or earlier, asks once as well. So does the start after an update made while the Resume sessions window was still unanswered.
+A quit, or the same version again, still asks; a crash asks only about sessions that ended. The first start of a new version asks nothing: an update from 2.1.2, or 2.1.3-beta.27 or earlier, brings your saved sessions back too, and so does one made while the Resume sessions window was still unanswered.
 
 A newer Mac download has a new file name, ending in macos13.dmg, that the updater in 2.1.0, 2.1.1-beta.1 and earlier versions does not look for, so such a Mac is not offered it in the app. On macOS 13 or later, download the newest .dmg from the Releases page on GitHub once by hand. On macOS 12, stay on 2.1.0.`
   },

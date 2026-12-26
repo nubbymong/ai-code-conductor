@@ -61,8 +61,8 @@ instance of it. You can run many sessions from the same config.
   conversation of this computer is on the **Transcripts** page (while Indexing
   is on), one of another machine stays on that machine (start its config and
   type `/resume` there), and a Terminal only one stays closed. **Don't open**
-  opens none; nothing is ended or deleted. After an update where you chose
-  **Keep running**, they come back with nothing asked.
+  opens none; nothing is ended or deleted. The first start of a new version
+  asks nothing: after an update they come back by themselves.
 - **Long tabs** (from 2.1.3-beta.43). A terminal keeps its newest 1,000 lines on
   screen, and scrolling to the top draws the earlier ones from a copy kept in
   memory only. A tab you leave gives back the graphics memory its terminal used
