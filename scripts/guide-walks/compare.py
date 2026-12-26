@@ -18,7 +18,7 @@ import sys
 import tempfile
 
 import numpy as np
-from PIL import Image, ImageDraw
+from PIL import Image, ImageDraw, ImageFont
 
 sys.dont_write_bytecode = True
 import pack  # noqa: E402
@@ -168,21 +168,75 @@ def write_out(out, found, new, old):
                   read_pack(os.path.join(new, name)), read_pack(os.path.join(old, name)))
 
 
-def made_up(folder, feature, theme, steps):
-    """A recording of made-up pictures: {title: picture}, packed by the packer itself; the pack's file."""
+def made_up(folder, feature, theme, steps, lossy=False):
+    """A recording of made-up pictures: {title: picture}, packed by the packer itself; the pack's file. `lossy` writes
+    each picture as the recorder does (WebP, quality 80)."""
     walk = os.path.join(folder, 'recording', feature, theme)
     os.makedirs(walk)
     recorded = []
     for n, (title, a) in enumerate(steps, 1):
-        Image.fromarray(a).save(os.path.join(walk, '%02d-after.webp' % n), 'WEBP', lossless=True)
+        Image.fromarray(a).save(os.path.join(walk, '%02d-after.webp' % n), 'WEBP', **({'quality': 80} if lossy else {'lossless': True}))
         recorded.append({'n': n, 'title': title, 'view': ['all'], 'acts': [], 'shows': [], 'after': '%02d-after.webp' % n})
     with open(os.path.join(walk, 'steps.json'), 'w', encoding='utf-8') as f:
-        json.dump({'feature': feature, 'theme': theme, 'name': feature, 'build': '0.0.0', 'window': {'width': 320, 'height': 200, 'scale': 2},
+        json.dump({'feature': feature, 'theme': theme, 'name': feature, 'build': '0.0.0',
+                   'window': {'width': steps[0][1].shape[1] // 2, 'height': steps[0][1].shape[0] // 2, 'scale': 2},
                    'views': {}, 'steps': recorded, 'toMap': []}, f)
     header, pictures = pack.pack_walk(walk)
     os.makedirs(os.path.join(folder, 'packs'), exist_ok=True)
     with open(os.path.join(folder, 'packs', '%s-%s.pack' % (feature, theme)), 'wb') as f:
         f.write(pack.pack_bytes(header, pictures))
+
+
+TEXT = ['> Now make the discount row animate in, and give expired codes their own message',
+        '  Update(src/hooks/usePromo.ts) with 9 additions and 1 removal', '  alex@example.dev   609k / 1.0m   61%   API eq $14.8300',
+        '  PASS src/checkout/__tests__/Summary.test.tsx  Tests: 25 passed', 'sam.rivera@example.com   Fable 5.2 MAX   79%',
+        '  + Add   Snap   Canvas   Transcripts   Browser   Artifacts', 'Baked for 2m 14s  (shift+tab to cycle)',
+        'the quick brown fox 0123456789', 'Session limit resets 4:03 pm', 'pipeline  Local  GPT-5.5']
+
+
+def screen_of_words(skip=(), word='Create', bar=False):
+    """A made-up screen at the app's size of text (26 pixels, at twice the window): lines of it, a button with `word`
+    on it and, with `bar`, a tall thin scroll bar."""
+    picture = Image.new('RGB', (1600, 1000), (24, 30, 40))
+    draw = ImageDraw.Draw(picture)
+    letters = ImageFont.load_default(size=26)
+    for i in range(20):
+        if i not in skip:
+            draw.text((24, 16 + i * 40), TEXT[i % len(TEXT)], font=letters,
+                      fill=[(200, 205, 215), (240, 180, 90), (90, 200, 140), (110, 170, 250)][i % 4])
+    draw.rounded_rectangle((1200, 880, 1400, 940), radius=12, fill=(40, 90, 160))
+    draw.text((1252, 896), word, font=letters, fill=(255, 255, 255))
+    if bar:
+        draw.rectangle((1572, 120, 1584, 520), fill=(66, 72, 84))
+    return np.asarray(picture)
+
+
+def words_test(folder):
+    """Two takes of a screen of text, the pictures lossy. A step reached another way in the second take is laid as a
+    patch where the first take laid it whole, so the same words come out of two encodings: it must not count. One word
+    of a button changes: named, among the small differences. A scroll bar comes: to look at again."""
+    old, new = os.path.join(folder, 'old'), os.path.join(folder, 'new')
+    made_up(old, 'words', 'dark', [('Reads', screen_of_words()), ('Says', screen_of_words()), ('Scrolls', screen_of_words())], lossy=True)
+    made_up(new, 'words', 'dark', [('Before', screen_of_words(skip=range(4))), ('Reads', screen_of_words()),
+                                   ('Says', screen_of_words(word='Launch')), ('Scrolls', screen_of_words(bar=True))], lossy=True)
+    a, b = read_pack(os.path.join(old, 'packs', 'words-dark.pack')), read_pack(os.path.join(new, 'packs', 'words-dark.pack'))
+    chain = pack.Chain(None)
+    chain.size = (1600, 1000)
+    reads = [chain.down(rest(taken, taken[0]['steps'][n]['still'], {})) for taken, n in ((a, 0), (b, 1))]
+    assert chain.rects(reads[0], reads[1], pack.T_FRAME), 'the made-up takes carry no noise: the case says nothing'
+    result = compare(os.path.join(new, 'packs'), os.path.join(old, 'packs'))
+    found, total = result[:2]
+    steps = {s['title']: s for s in found['words-dark.pack']}
+    assert 'Reads' not in steps, 'the same words laid two ways counted: %s' % steps['Reads']
+    assert sorted(steps) == ['Before', 'Says', 'Scrolls'], steps
+    assert steps['Says']['small'] and not steps['Scrolls'].get('small') and not steps['Before'].get('small'), steps
+    for x0, y0, x1, y1 in steps['Says']['parts']:
+        assert 1180 <= x0 < x1 <= 1420 and 860 <= y0 < y1 <= 960, steps['Says']
+    said = lines(*result)
+    again, small = said.index(AGAIN), said.index(SMALL)
+    assert again < said.index('words-dark: step 4 "Scrolls" differs in 1 part(s)') < small, said
+    assert any(re.match(r'words-dark: step 3 "Says" at 6\d\d,4\d\d \d+x\d+', line) for line in said[small:]), said
+    assert '2 step(s) to look at again, 1 with small differences only, 1 the same (of 4)' in said, said
 
 
 def self_test():
@@ -217,6 +271,7 @@ def self_test():
         assert sorted(os.listdir(out)) == ['differences.json', 'made-up-dark.png']
         with Image.open(os.path.join(out, 'made-up-dark.png')) as drawn:
             assert drawn.width == 2 * WIDTH + 10
+        words_test(os.path.join(folder, 'words'))
     print('self-test: ok')
 
 
