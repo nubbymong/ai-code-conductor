@@ -2068,3 +2068,66 @@ describe('reads that come late in a running turn', () => {
     expect(pastes(s.writes)).toBe(3)
   })
 })
+
+// CDXB45 review round, finding 1: a try counts only where the app looked in time and Codex did not show what it should.
+// Where no read gives a screen (a pane not drawn in time, a helper's read that fails), nothing was learned about Codex:
+// what was typed is taken back once a screen is read, and the text is typed again inside the turn.
+describe('reads that give no screen in a running turn', () => {
+  const PASTED = `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`
+  const LONG = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
+  /** No read gives a screen for `ms` from the first write `when` names. */
+  const noScreen = (s: ReturnType<typeof codex>, how: 'pane' | 'holder', when: (data: string) => boolean, ms: number): void => {
+    let until: number | null = null
+    const write = s.deps.write
+    s.deps.write = (d) => { if (until === null && when(d)) until = s.now + ms; write(d) }
+    const none = (): boolean => until !== null && s.now < until
+    if (how === 'pane') s.deps.settle = async () => !none()
+    else { const read = s.deps.readScreen; s.deps.readScreen = () => (none() ? null : read()) }
+  }
+  const slash = (d: string): boolean => d === '/'
+  const pasted = (d: string): boolean => d.includes(PASTE_START)
+  const backspace = (d: string): boolean => d === TAKE_BACK_JOIN_KEY
+
+  it.each([
+    ['after the "/", a pane not drawn for 5.6 s', 'pane', slash, 5_600],
+    ['after the "/", a pane not drawn for 20 s', 'pane', slash, 20_000],
+    ['after the "/", a helper read that fails for 5.6 s', 'holder', slash, 5_600],
+    ['after the "/", a helper read that fails for 20 s', 'holder', slash, 20_000],
+  ] as const)('%s: it goes into the turn once, before its end', async (_what, how, when, ms) => {
+    const s = codex({ turnEndsAt: 600_000 })
+    noScreen(s, how, when, ms)
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', PASTED, SEND])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+    expect(s.now).toBeLessThan(ms + 30_000)
+  })
+
+  it.each([['pane', 8_000], ['holder', 20_000]] as const)('after the text, a screen not read (%s) for %i ms: taken back once it is read, and it goes into the turn once', async (how, ms) => {
+    const s = codex({ turnEndsAt: 600_000 })
+    noScreen(s, how, pasted, ms)
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', PASTED, TAKE_BACK_KEY, '/', PASTED, SEND])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+    expect(s.now).toBeLessThan(ms + 30_000)
+  })
+
+  it('after a long text\'s own Backspace, a helper read that fails for 20 s: the "/" is seen gone once a screen is read, and it goes', async () => {
+    const s = codex({ turnEndsAt: 600_000 })
+    noScreen(s, 'holder', backspace, 20_000)
+    expect(await take(s, LONG, { paste: true })).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', TAKE_BACK_JOIN_KEY, paste(LONG), SEND])
+    expect(s.sent).toEqual([{ text: LONG, inTurn: true }])
+  })
+
+  // The last reads of the wait give no screen, and the take-back's own read shows the "/" Codex drew meanwhile.
+  it('a "/" the take-back reads standing was only read late: it goes into the turn, not after it', async () => {
+    const s = codex({ turnEndsAt: 600_000, slashTakes: [2_000] })
+    let wrote: number | null = null
+    const write = s.deps.write
+    s.deps.write = (d) => { if (wrote === null && d === '/') wrote = s.now; write(d) }
+    s.deps.settle = async () => wrote === null || s.now < wrote + 1_000 || s.now > wrote + 5_000
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', PASTED, SEND])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+})
