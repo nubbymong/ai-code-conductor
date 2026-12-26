@@ -45,6 +45,7 @@ export function claudeInstallRecipes(platform: CapabilityPlatform): readonly Ins
     {
       ...common, id: native.id, method: 'script', command: null, displayCommand: native.line, scriptUrl: native.url,
       mayElevate: false, autoRunAllowed: true, note: NATIVE_NOTE,
+      ...(platform === 'win32' ? { addsFolderToPath: true as const } : {}),
     },
     {
       ...common, id: 'claude-npm-install', method: 'package-manager',

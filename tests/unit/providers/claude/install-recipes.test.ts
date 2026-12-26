@@ -89,6 +89,11 @@ describe("Claude Code's install recipes", () => {
     }
   })
 
+  it('says that the app adds its folder to PATH after the run only for the Windows installer, which leaves PATH alone', () => {
+    const adds = platforms.flatMap((p) => claudeInstallRecipes(p).map((r) => installRecipeView(r, p)).filter((v) => v.addsFolderToPath).map((v) => `${p}:${v.id}`))
+    expect(adds).toEqual(['win32:claude-script-install-ps1'])
+  })
+
   it('with its CLI ports wired, the package offers them and declares install.recipes supported; registration accepts it', () => {
     const wired = createClaudePackage({ review: {} as never })
     expect(typeof wired.setup?.installRecipes).toBe('function')
