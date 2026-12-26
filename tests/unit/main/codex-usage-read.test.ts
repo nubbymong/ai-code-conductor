@@ -20,6 +20,9 @@
 // harness's fake CLI, whose scripted helper speaks the app-server protocol
 // through the runner's openStdin and onChunk seams. No process starts.
 import { describe, it, expect, vi } from 'vitest'
+import nodeFs from 'node:fs'
+import os from 'node:os'
+import path from 'node:path'
 import { harness, addCodexAccount, managedHome, EXT_HOME } from '../../wp1/accounts-harness'
 import type { Harness, CliRun, CliScript } from '../../wp1/accounts-harness'
 import { createCodexLiveUsage, createCodexUsageOperations, codexExecutableKey, CODEX_DEFAULT_LIMIT_ID } from '../../../src/main/providers/codex'
@@ -28,6 +31,9 @@ import { USAGE_READ_TRANSIENT_LIMIT } from '../../../src/main/providers/core'
 import { recordAuthCheck } from '../../../src/shared/providers'
 import type { ProviderAccountUsageView, ProviderPreference } from '../../../src/shared/providers'
 import type { AllowanceReading } from '../../../src/shared/usage-types'
+import { createAskAnswers } from '../../../src/main/ask-conductor/answer'
+
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0))
 async function until(cond: () => boolean, what: string): Promise<void> {
@@ -1457,7 +1463,7 @@ describe('the account\'s own model list (ADR-052)', () => {
 // 2.1.3-beta.45: what is held of an account's allowance, for Ask Conductor's "limit reached".
 describe('the readings held in memory', () => {
   const HOUR = 3_600_000
-  const report = (pct: number): AllowanceReading => ({ limits: [{ limitId: CODEX_DEFAULT_LIMIT_ID, limitName: null, readingAt: 5000, primary: { windowMinutes: 300, usedPercent: pct, resetsAt: null }, secondary: null }], planType: 'pro', readingAt: 5000 })
+  const report = (pct: number, resetsAt: number | null = null): AllowanceReading => ({ limits: [{ limitId: CODEX_DEFAULT_LIMIT_ID, limitName: null, readingAt: 5000, primary: { windowMinutes: 300, usedPercent: pct, resetsAt }, secondary: null }], planType: 'pro', readingAt: 5000 })
 
   it('gives the last one read, with nothing read or started, and none for an account that is not there', async () => {
     const t = await setup()
@@ -1485,6 +1491,111 @@ describe('the readings held in memory', () => {
     expect((await t.h.service.heldUsage(a)).map((r) => r.buckets[0].percent)).toEqual([88])
     expect(helperRuns(t.h)).toEqual([])
     expect(await t.h.service.setLifecycle({ accountId: a, lifecycle: 'inactive' })).toMatchObject({ ok: true })
+    expect(await t.h.service.heldUsage(a)).toEqual([])
+  })
+
+  /** A question answered on the real service: the assistant's run says the limit is reached. */
+  async function limitQuestion(t: T) {
+    const tmp = nodeFs.mkdtempSync(path.join(os.tmpdir(), 'ask-limit-'))
+    try {
+      return await createAskAnswers({
+        assistant: () => 'codex',
+        assistantsOn: () => ['Codex'],
+        review: () => ({ run: async () => ({ ok: false as const, code: 'failed' as const, message: 'You have hit your usage limit.' }) }),
+        accounts: () => t.h.service,
+        version: '1.0.0', system: 'Windows', tmp,
+      }).answer('How do I start another session?')
+    } finally {
+      nodeFs.rmSync(tmp, { recursive: true, force: true })
+    }
+  }
+
+  it('the question\'s own launch keeps the reading last read, so "limit reached" says when it resets, and the page shows it with its own time', async () => {
+    const t = await setup()
+    t.use(appServer({ percent: 100 }))
+    const a = await addCodexAccount(t.h, 'A')
+    expect(await t.h.service.backgroundUsageRead(a, 3 * HOUR)).toBe('ok')
+    await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
+    const [read] = await t.h.service.heldUsage(a)
+    expect(await limitQuestion(t)).toEqual({ ok: false, reason: 'limit-reached', resetsAt: read.buckets[0].resetsAt })
+    await until(() => t.h.leases.count(a) === 0, 'the question\'s lease to go')
+    expect(t.h.service.backgroundUsageLastAt(a)).toBe(read.readingAt)
+    expect(await t.h.service.readAccountUsage({ accountId: a })).toMatchObject({ ok: true, usage: { source: 'read', readingAt: read.readingAt } })
+  })
+
+  it('a reading seen from a session that has closed is kept through the question\'s launch too', async () => {
+    const t = await setup()
+    const a = await addCodexAccount(t.h, 'A')
+    const open = await t.h.service.openTabUsage({ accountId: a })
+    if (!open.ok) throw new Error('no tab')
+    const resetsAt = (Math.floor(Date.now() / 1000) + 3600) * 1000
+    open.tab.record(report(100, resetsAt))
+    await t.h.service.readAccountUsage({ accountId: a })
+    open.tab.close()
+    expect(await limitQuestion(t)).toEqual({ ok: false, reason: 'limit-reached', resetsAt: new Date(resetsAt).toISOString() })
+  })
+
+  /** An account with both kinds of reading held: one read in the background, and one seen from a session. */
+  async function bothHeld(t: T): Promise<string> {
+    const a = await addCodexAccount(t.h, 'A')
+    expect(await t.h.service.backgroundUsageRead(a, 3 * HOUR)).toBe('ok')
+    await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
+    const open = await t.h.service.openTabUsage({ accountId: a })
+    if (!open.ok) throw new Error('no tab')
+    open.tab.record(report(88))
+    await t.h.service.readAccountUsage({ accountId: a })
+    open.tab.close()
+    expect(await t.h.service.heldUsage(a)).toHaveLength(2)
+    return a
+  }
+
+  it('a sign-out drops both readings', async () => {
+    const t = await setup()
+    const a = await bothHeld(t)
+    expect(await t.h.service.logout({ accountId: a })).toEqual({ ok: true, state: 'signed-out' })
+    expect(await t.h.service.heldUsage(a)).toEqual([])
+  })
+
+  it('an account made inactive, then archived, keeps neither reading', async () => {
+    const t = await setup()
+    const a = await bothHeld(t)
+    expect(await t.h.service.setLifecycle({ accountId: a, lifecycle: 'inactive' })).toMatchObject({ ok: true })
+    expect(await t.h.service.heldUsage(a)).toEqual([])
+    expect(await t.h.service.setLifecycle({ accountId: a, lifecycle: 'archived' })).toMatchObject({ ok: true })
+    expect(await t.h.service.heldUsage(a)).toEqual([])
+  })
+
+  it('"This is still my account" drops both readings: the record may hold another sign-in from then on', async () => {
+    const t = await setup()
+    const a = await bothHeld(t)
+    const home = managedHome(realmOf(t.h, a)).toLowerCase()
+    t.h.signedIn.set(home, 'api-key')
+    await t.h.service.refreshStatus({ accountId: a })
+    expect(t.h.doc().accounts.find((x) => x.id === a)!.operationalState).toBe('blocked')
+    t.h.signedIn.set(home, 'chatgpt')
+    expect(await t.h.service.reconcileSignIn({ accountId: a })).toEqual({ ok: true, state: 'signed-in' })
+    expect(await t.h.service.heldUsage(a)).toEqual([])
+  })
+
+  it('a sign in again drops what was held, a reading the page noted while it ran too', async () => {
+    let armed = false
+    let release!: () => void
+    const held = new Promise<void>((r) => { release = r })
+    let started = false
+    const t: T = await setup({ script: { login: async (r) => {
+      if (armed) { started = true; await held }
+      t.h.signedIn.set(r.home.toLowerCase(), 'chatgpt')
+      return { exitCode: 0, stdout: 'Successfully logged in\n' }
+    } } })
+    const a = await bothHeld(t)
+    t.fs.rollout(sessionsOf(t.h, a), 100)
+    armed = true
+    const running = t.h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)
+    await until(() => started, 'the login to start')
+    await t.h.service.readAccountUsage({ accountId: a })
+    expect(await t.h.service.heldUsage(a)).toHaveLength(1)
+    release()
+    expect((await running).ok).toBe(true)
     expect(await t.h.service.heldUsage(a)).toEqual([])
   })
 })
