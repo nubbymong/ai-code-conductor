@@ -80,4 +80,16 @@ export const SETUP_FEATURES = [
       { id: 'setup.mac.act', name: 'Screen recording', anchor: { testid: 'setup-perm-act' }, kinds: ['action'], does: 'Asks macOS, opens its pane of System Settings, then quits and reopens the app' },
     ],
   },
+  {
+    id: 'setup.name',
+    name: 'Name this computer',
+    files: [R + 'setup/NamePage.tsx'],
+    knowledge: [],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'setup.name.field', name: 'This computer\'s name', anchor: { testid: 'setup-computer-name' }, kinds: ['input'] },
+      { id: 'setup.name.why', name: 'Type a name', anchor: { testid: 'setup-name-why' }, kinds: ['notice'] },
+    ],
+  },
 ] as const satisfies readonly MapFeature[]

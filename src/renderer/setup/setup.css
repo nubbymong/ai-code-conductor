@@ -278,3 +278,26 @@
 .setup-root .setup-prow-note { grid-column: 1 / -1; margin-top: 8px; font-size: 12.5px; line-height: 19px; color: var(--text-secondary); }
 .setup-root .setup-spill { --tone: var(--text-secondary); display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 999px; font-size: 11.5px; font-weight: 650; white-space: nowrap; color: var(--tone); background: color-mix(in srgb, var(--tone) 12%, transparent); }
 .setup-root .setup-spill[data-tone="warn"] { --tone: var(--status-warning); }
+
+/* Page 7: the name of this computer, and where it is shown. */
+.setup-root .setup-one { width: min(460px, 100%); margin: 0 auto; display: grid; gap: 10px; }
+.setup-root .setup-one label { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text-secondary); }
+.setup-root .setup-ffield.big { grid-column: auto; height: 46px; padding: 0 14px; font-family: inherit; font-size: 16px; }
+.setup-root .setup-why { font-size: 13px; line-height: 19px; color: var(--status-warning); }
+.setup-root .setup-nw { width: min(680px, 100%); margin: 26px auto 0; display: grid; grid-template-columns: 1.2fr 1fr; gap: 14px; }
+.setup-root .setup-nw-f { margin: 0; min-width: 0; display: grid; gap: 8px; }
+.setup-root .setup-nw-f figcaption { font-size: 13px; line-height: 18px; color: var(--text-secondary); text-align: center; }
+.setup-root .setup-nw-box { height: 64px; box-sizing: border-box; border: 1px solid var(--border-subtle); border-radius: 10px; background: var(--surface-panel); overflow: hidden; }
+.setup-root .setup-shead { display: flex; align-items: center; gap: 10px; padding: 0 14px; }
+.setup-root .setup-shead-dot { flex: none; width: 10px; height: 10px; border-radius: 50%; background: rgb(203,120,226); }
+.setup-root .setup-shead-name { font-size: 12.5px; line-height: 16px; font-weight: 600; color: var(--text-primary); white-space: nowrap; }
+.setup-root .setup-cap { display: inline-flex; align-items: center; gap: 5px; min-width: 0; height: 20px; padding: 0 8px; border-radius: 999px; font-size: 10.5px; line-height: 1; font-weight: 600; color: var(--text-secondary); background: color-mix(in srgb, var(--text-primary) 7%, transparent); white-space: nowrap; }
+.setup-root .setup-cap-ico { width: 12px; height: 12px; flex: none; }
+.setup-root .setup-cap-n { padding-left: 6px; border-left: 1px solid var(--border-strong); color: var(--text-primary); }
+.setup-root .setup-nw-card { display: flex; align-items: center; gap: 12px; padding: 0 14px; }
+.setup-root .setup-nw-os { flex: none; width: 34px; height: 34px; border-radius: 8px; display: grid; place-items: center; background: color-mix(in srgb, var(--text-primary) 5%, transparent); color: var(--text-secondary); }
+.setup-root .setup-nw-ico { width: 18px; height: 18px; }
+.setup-root .setup-nw-t { min-width: 0; display: grid; }
+.setup-root .setup-nw-t b { font-size: 14px; line-height: 19px; }
+.setup-root .setup-nw-t span { font-size: 12px; line-height: 16px; color: var(--text-secondary); }
+.setup-root .setup-nw .setup-nw-name { color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
