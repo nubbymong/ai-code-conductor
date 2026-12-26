@@ -3,7 +3,7 @@
 // through main's own doors (the first setup's channels and the provider accounts'), and nothing is told that main did
 // not answer.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import type { InstallRecipeView, PathHintView, ProviderId, ProviderInstallationView, SignInMethod } from '../../shared/providers'
+import type { AccountsResult, InstallRecipeView, KnownAuthState, PathHintView, ProviderId, ProviderInstallationView, SignInMethod } from '../../shared/providers'
 import type { AssistantRunOutcome, SignedInAs } from '../../shared/first-setup'
 import {
   accountDisplayName, newerInstallation, providerAccountActions, providerView, selectProviderAccounts, useProviderAccountsStore,
@@ -71,6 +71,10 @@ const api = () => window.electronAPI.firstSetup
 const DID_NOT_WORK = 'That did not work; try again.'
 const runnable = (recipes: InstallRecipeView[] | undefined, purpose: 'install' | 'update') => recipes?.find((r) => r.purpose === purpose && r.runLine !== undefined && !r.needsNode)
 
+/** The accounts of an assistant whose sign-in nobody has read: what is asked of its program, once each. */
+const unreadAccounts = (snapshot: ReturnType<typeof useProviderAccountsStore.getState>['snapshot'], id: ProviderId) =>
+  selectProviderAccounts(snapshot, id).filter((a) => a.lifecycle === 'active' && !a.external && !a.unverified && a.lastKnownAuthState === 'unknown')
+
 /** Whether main will run a check of this assistant's accounts: only one that is switched on. */
 const switchedOn = (snapshot: ReturnType<typeof useProviderAccountsStore.getState>['snapshot'], id: ProviderId) => providerView(snapshot, id)?.preference === 'on'
 
@@ -92,8 +96,9 @@ function accountOf(snapshot: ReturnType<typeof useProviderAccountsStore.getState
   }
   if (said) return { fact: { kind: 'signed-in', name: said.who.checked ? said.who.name : null }, accountId: said.accountId }
   const mine = selectProviderAccounts(snapshot, id).filter((a) => a.lifecycle === 'active' && !a.external && !a.unverified && a.operationalState !== 'blocked')
-  if (local.asking > 0 || (switchedOn(snapshot, id) && mine.some((a) => a.lastKnownAuthState === 'unknown' && !local.asked.includes(a.id)))) return { fact: { kind: 'checking' } }
-  return { fact: { kind: 'none' } }
+  const unread = mine.some((a) => a.lastKnownAuthState === 'unknown' && !local.asked.includes(a.id))
+  if (local.asking > 0 || (unread && switchedOn(snapshot, id))) return { fact: { kind: 'checking' } }
+  return { fact: { kind: unread ? 'unread' : 'none' } }
 }
 
 export function useAssistants(): Assistants {
@@ -127,8 +132,21 @@ export function useAssistants(): Assistants {
 
   useEffect(() => { void useProviderAccountsStore.getState().hydrate() }, [])
 
-  /** The accounts asked of their program, once each. */
-  const askedRef = useRef(new Set<string>())
+  /** The checks of accounts that are under way or done: one for each account. */
+  const askedRef = useRef(new Map<string, Promise<AccountsResult<{ state: KnownAuthState }>>>())
+  /** Asks an account of its program, or answers the check already made of it. */
+  const askAccount = useCallback((id: ProviderId, accountId: string) => {
+    const known = askedRef.current.get(accountId)
+    if (known) return known
+    patch(id, (l) => ({ asked: [...l.asked, accountId], asking: l.asking + 1 }))
+    // Main pushes the new state after it answers, so the list is read again before the row stops saying it is being
+    // looked at: a signed-in account is never shown as signed out in between.
+    const check = providerAccountActions.checkSignIn(accountId)
+      .then(async (r) => { await useProviderAccountsStore.getState().hydrate(); return r })
+      .finally(() => patch(id, (l) => ({ asking: Math.max(0, l.asking - 1) })))
+    askedRef.current.set(accountId, check)
+    return check
+  }, [patch])
   /** An install, an update or a PATH change that worked: what the program could not be asked before is asked again. */
   const askAgain = useCallback((id: ProviderId) => {
     for (const a of selectProviderAccounts(useProviderAccountsStore.getState().snapshot, id)) askedRef.current.delete(a.id)
@@ -164,19 +182,11 @@ export function useAssistants(): Assistants {
     for (const id of ids) {
       const local = locals[id] ?? EMPTY
       if (!switchedOn(snapshot, id) || !programThere(snapshot, id, local)) continue
-      for (const a of selectProviderAccounts(snapshot, id)) {
-        if (a.lifecycle !== 'active' || a.external || a.unverified || a.lastKnownAuthState !== 'unknown' || local.asked.includes(a.id)) continue
-        if (askedRef.current.has(a.id)) continue
-        askedRef.current.add(a.id)
-        patch(id, (l) => ({ asked: [...l.asked, a.id], asking: l.asking + 1 }))
-        // Main pushes the new state after it answers, so the list is read again before the row stops saying it is
-        // being looked at: a signed-in account is never shown as signed out in between.
-        void providerAccountActions.checkSignIn(a.id)
-          .then(() => useProviderAccountsStore.getState().hydrate())
-          .finally(() => patch(id, (l) => ({ asking: Math.max(0, l.asking - 1) })))
+      for (const a of unreadAccounts(snapshot, id)) {
+        if (!local.asked.includes(a.id)) void askAccount(id, a.id)
       }
     }
-  }, [ids, snapshot, locals, patch])
+  }, [ids, snapshot, locals, askAccount])
 
   const facts = (id: ProviderId): RowFacts => {
     const l = locals[id] ?? EMPTY
@@ -229,7 +239,17 @@ export function useAssistants(): Assistants {
   }, [])
 
   const signIn = useCallback(async (id: ProviderId) => {
+    // Accounts nobody has read (an assistant that is off is never asked) are read before anything is signed in.
+    const never = unreadAccounts(useProviderAccountsStore.getState().snapshot, id).filter((a) => !askedRef.current.has(a.id))
+    patch(id, { problem: undefined })
     if (!(await switchOn(id))) return
+    if (never.length > 0) {
+      const answers = await Promise.all(never.map((a) => askAccount(id, a.id)))
+      if (!mounted.current || signedInAccount(useProviderAccountsStore.getState().snapshot, id)) return
+      // Only a check that says it is not signed in starts a sign-in: one that could not tell leaves the row, with why.
+      const untold = answers.find((r) => !r.ok || (r.state !== 'signed-out' && r.state !== 'expired'))
+      if (untold) { if (!untold.ok) patch(id, { problem: untold.message }); return }
+    }
     patch(id, { signing: true, signInLines: [], signInEnded: false, problem: undefined })
     try {
       const r = await api().signIn(id)
@@ -245,7 +265,7 @@ export function useAssistants(): Assistants {
     } catch {
       patch(id, { signing: false, signInEnded: true, problem: DID_NOT_WORK })
     }
-  }, [patch, switchOn, readSignedIn])
+  }, [patch, switchOn, askAccount, readSignedIn])
 
   const run = useCallback(async (id: ProviderId, purpose: 'install' | 'update') => {
     const f = factsRef.current(id)

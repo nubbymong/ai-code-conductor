@@ -8,6 +8,8 @@ import { pathHintText } from '../onboarding/PathHintNotice'
 
 export type AccountFact =
   | { kind: 'none' }
+  /** Switched off, so its account was never read: nothing is said of who is signed in. */
+  | { kind: 'unread' }
   | { kind: 'checking' }
   /** name null: signed in, and the account was not read. */
   | { kind: 'signed-in'; name: string | null }
@@ -141,7 +143,7 @@ export function rowView(f: RowFacts): RowView {
     return { state: 'ready', f1: version, f2: f.account.name ? `Signed in as ${f.account.name}` : 'Signed in, account not checked', lines: [], otherWays: [] }
   }
   return view({
-    state: 'signin', f1: version, f2: 'Not signed in', action: { word: 'Sign in', do: 'sign-in', busy: false },
+    state: 'signin', f1: version, f2: f.account.kind === 'unread' ? '' : 'Not signed in', action: { word: 'Sign in', do: 'sign-in', busy: false },
     note: f.signInEnded ? SIGN_IN_ENDED_NOTE : undefined,
     otherWays: f.signInEnded ? otherSignInWays(v) : [],
   })
