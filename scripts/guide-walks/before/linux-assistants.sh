@@ -13,6 +13,15 @@
 set -euo pipefail
 
 refuse() { echo "linux-assistants: refusing: $*" >&2; exit 3; }
+
+# Every file of <folder> is what SHA256SUMS there says, or nothing goes on.
+check_files() {
+  ( cd "$1" && sha256sum --strict --quiet -c SHA256SUMS ) || refuse 'a file is not what SHA256SUMS says'
+}
+
+# Read by another bash (the test), it gives the functions above and does nothing.
+[ "${BASH_SOURCE[0]}" = "$0" ] || return 0
+
 [ "${GITHUB_ACTIONS:-}" = true ] || refuse 'not a GitHub Actions job'
 [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] || refuse 'not a GitHub-hosted runner'
 [ -d /mnt/c/hostedtoolcache ] || refuse 'the Windows drive has no tool cache of a hosted image'
@@ -22,7 +31,7 @@ grep -qi microsoft /proc/version 2>/dev/null || refuse 'not the Linux inside Win
 what=${1:-}
 from=${2:-}
 [ -n "$from" ] && [ -d "$from" ] || refuse 'no folder of files'
-( cd "$from" && sha256sum --strict --quiet -c SHA256SUMS ) || refuse 'a file is not what SHA256SUMS says'
+check_files "$from"
 
 # The account is outside /home.
 user=dev

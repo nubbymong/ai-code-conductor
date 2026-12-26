@@ -6,7 +6,9 @@
  *
  * Nothing is fetched and no Linux is started here: the download and the
  * commands are stand-ins that only note what they were asked. The script for
- * the Linux side runs only on a Linux or macOS machine, where it refuses.
+ * the Linux side is run or read by bash only on a Linux or macOS machine: run,
+ * it refuses at its first lines; read, one of its functions is called and none
+ * of its steps runs.
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import { execFileSync } from 'child_process'
@@ -139,22 +141,66 @@ describe('where the Linux machine may be made', () => {
 describe('the script that puts node and the stand-ins on the Linux machine', () => {
   const script = join(BEFORE, 'linux-assistants.sh')
   const text = readFileSync(script, 'utf8')
-  const code = text.split('\n').filter((l) => l.trim() && !l.trim().startsWith('#'))
+  const code = machine.forLinux(text).split('\n').filter((l) => l.trim() && !l.trim().startsWith('#'))
+  /** What the script does when it is run: its lines outside every function. */
+  const main: string[] = []
+  for (let i = 0; i < code.length; i++) {
+    if (/^\w+\(\) \{$/.test(code[i])) { while (i < code.length && code[i] !== '}') i++ } else if (!/^\w+\(\) \{.*\}$/.test(code[i])) main.push(code[i])
+  }
+  /** A line that ends the script, with its refusal, when its question is answered no. */
+  const ENDS_IN_REFUSAL = /\|\| refuse '[^']*'$/
+  const SIGNS = ['GITHUB_ACTIONS', 'RUNNER_ENVIRONMENT', '/mnt/c/hostedtoolcache', '/proc/version', 'id -u']
 
-  it('asks every sign before it does anything', () => {
-    const at = (needle: string) => code.findIndex((l) => l.includes(needle))
-    const firstAct = code.findIndex((l) => /^\s*(dpkg|tar|useradd|rm|pkill|mkdir|cp)\b/.test(l))
-    for (const sign of ['GITHUB_ACTIONS', 'RUNNER_ENVIRONMENT', '/mnt/c/hostedtoolcache', '/proc/version', 'id -u']) {
+  it('asks every sign, each ending in a refusal, before it does anything', () => {
+    const at = (needle: string) => main.findIndex((l) => l.includes(needle))
+    for (const sign of SIGNS) {
       expect(at(sign), sign).toBeGreaterThanOrEqual(0)
-      expect(at(sign), sign).toBeLessThan(firstAct)
+      expect(main[at(sign)], sign).toMatch(ENDS_IN_REFUSAL)
+    }
+    // Up to the last of them, the script does nothing but ask: its options, the
+    // line that leaves a script that is only read by the test, and the signs.
+    const last = Math.max(...SIGNS.map(at))
+    for (const line of main.slice(0, last + 1)) {
+      const asks = SIGNS.some((sign) => line.includes(sign))
+      expect(asks || line === 'set -euo pipefail' || line === '[ "${BASH_SOURCE[0]}" = "$0" ] || return 0', line).toBe(true)
     }
   })
 
-  it('checks each file by its SHA-256 before it uses one', () => {
-    const check = code.findIndex((l) => l.includes('sha256sum') && l.includes('-c'))
-    const use = code.findIndex((l) => /\b(dpkg|tar)\b/.test(l))
+  it('checks each file by its SHA-256, ending in a refusal, before it uses one', () => {
+    const sums = code.filter((l) => l.includes('sha256sum'))
+    expect(sums).toHaveLength(1)
+    expect(sums[0]).toContain('-c SHA256SUMS')
+    expect(sums[0].trim()).toMatch(ENDS_IN_REFUSAL)
+    const check = main.indexOf('check_files "$from"')
     expect(check).toBeGreaterThanOrEqual(0)
-    expect(check).toBeLessThan(use)
+    // Both steps come after it, and nothing that is fetched is named before it.
+    expect(check).toBeLessThan(main.indexOf('case $what in'))
+    expect(main.slice(0, check).filter((l) => /\b(dpkg|tar|install_machine|reset_account)\b/.test(l))).toEqual([])
+  })
+
+  /** The script read by a bash of the test's own, which calls one of its functions: none of its steps runs. */
+  const call = (body: string, ...args: string[]) => {
+    try {
+      const out = execFileSync('bash', ['-c', `source "$1"; shift; ${body}`, 'test', script, ...args], { env: { PATH: process.env.PATH || '' }, stdio: 'pipe' })
+      return { code: 0, out: String(out), said: '' }
+    } catch (e) {
+      const err = e as { status?: number; stdout?: Buffer; stderr?: Buffer }
+      return { code: err.status, out: String(err.stdout), said: String(err.stderr) }
+    }
+  }
+
+  // Linux only: the script is for one, and its sha256sum is the GNU one.
+  it.skipIf(process.platform !== 'linux')('refuses, with the code of a refusal, a folder with one file that is not what the list says', () => {
+    const dir = folder()
+    writeFileSync(join(dir, 'a'), 'right')
+    writeFileSync(join(dir, 'b'), 'right')
+    writeFileSync(join(dir, 'SHA256SUMS'), `${sha('right')}  a\n${sha('right')}  b\n`)
+    expect(call('check_files "$1"; echo checked', dir)).toMatchObject({ code: 0, out: 'checked\n' })
+    writeFileSync(join(dir, 'b'), 'wrong')
+    const got = call('check_files "$1"; echo checked', dir)
+    expect(got.code).toBe(3)
+    expect(got.out).not.toContain('checked')
+    expect(got.said).toContain("refusing: a file is not what SHA256SUMS says")
   })
 
   it('is handed to Linux with LF line ends, whatever the checkout gave it', () => {
