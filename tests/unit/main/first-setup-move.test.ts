@@ -9,7 +9,9 @@ import { dirname, join, relative } from 'node:path'
 
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {}, holdLogFile: async () => {}, releaseLogFile: () => {} }))
 
-const { finishWaitingFolderMove, folderMoveWaiting, savedFoldersStopLine } = await import('../../../src/main/first-setup-move')
+const { finishWaitingFolderMove, folderMoveWaiting, savedFoldersStopLine, helperInside, realMovePorts } = await import('../../../src/main/first-setup-move')
+const { helperRootDir } = await import('../../../src/main/session-helper/install')
+const { getDefaultDataDir } = await import('../../../src/main/data-paths')
 const { firstSetupFolder, chooseSetupFolder, realFolderPorts, noteFolderNotMoved } = await import('../../../src/main/first-setup-folder')
 const { folderUnusable } = await import('../../../src/main/data-paths')
 const { FIRST_RUN_MOVE_PENDING, FIRST_RUN_MOVE_MARK } = await import('../../../src/main/first-run-folder')
@@ -77,6 +79,7 @@ function worldOf(answers: Answers, o: { note?: string | null; settings?: (w: { f
     write: (name, value) => { seen.writes.push([name, value]); seen.order.push('write'); settings.set(name, value); return true },
     makePrivate: async (dir) => { mkdirSync(dir, { recursive: true }); return true },
     links: { realHome: join(root, 'home'), sharedRoot: join(root, 'home', '.claude'), sharedNames: [], mirrored: () => false },
+    stays: (dir) => helperInside(dir, join(dir, 'helper'), process.platform),
     throwaway: () => [],
     relink: () => { seen.order.push('relink') },
     holdLog: async () => { seen.order.push('hold') },
@@ -422,9 +425,41 @@ describe('the start of the app', () => {
   })
 })
 
+describe("the session helper's own folder", () => {
+  it.each<[NodeJS.Platform, string, string, string[]]>([
+    ['win32', 'C:\\Users\\u', 'C:\\Users\\u\\AppData\\Local\\AI Code Conductor', ['helper']],
+    ['darwin', '/Users/u', '/Users/u/Library/Application Support/AI Code Conductor', ['helper']],
+    ['linux', '/home/u', '/home/u/.ai-code-conductor/data', []],
+  ])('is left where it is when it lies in the default data folder (%s)', (platform, home, data, stays) => {
+    const root = helperRootDir({ platform, env: { LOCALAPPDATA: `${home}\\AppData\\Local` }, home, isPackaged: true })
+    expect(helperInside(data, root, platform)).toEqual(stays)
+  })
+
+  it('is what the app names to the move for its own default folder', () => {
+    vi.stubEnv('CCC_E2E_DATA_DIR', '')
+    try {
+      expect(realMovePorts.stays(getDefaultDataDir())).toEqual(process.platform === 'linux' ? [] : ['helper'])
+    } finally {
+      vi.unstubAllEnvs()
+    }
+  })
+
+  it('is neither copied nor taken away by a start that moves the folder', async () => {
+    const w = worldOf(STORES[0][1])
+    const program = join(w.from, 'helper', '1.0.0-abc', 'aicc-helper')
+    mkdirSync(dirname(program), { recursive: true })
+    writeFileSync(program, 'a program')
+
+    await w.run()
+
+    expect(holdsOf(w.to)).toEqual(w.files)
+    expect(holdsOf(w.from)).toEqual({ 'helper/1.0.0-abc/aicc-helper': 'a program' })
+    expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
+  })
+})
+
 describe("what the move takes from the assistants' packages", () => {
   it('is the folders each says its program makes for one run, and each installer folder is declared with them', async () => {
-    const { realMovePorts } = await import('../../../src/main/first-setup-move')
     const { installFolderOf } = await import('../../../src/main/assistant-install-folder')
     const { CODEX_THROWAWAY } = await import('../../../src/main/providers/codex/realm-paths')
     const { CODEX_INSTALL_FOLDER } = await import('../../../src/main/providers/codex/spawn')

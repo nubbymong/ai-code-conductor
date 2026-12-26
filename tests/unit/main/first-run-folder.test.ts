@@ -182,6 +182,42 @@ describe('what an assistant makes in an account home for one run', () => {
   })
 })
 
+describe('what stays in the old folder by its name', () => {
+  const STAYING = {
+    helper: '<folder>',
+    [join('helper', '1.0.0-abc')]: '<folder>',
+    [join('helper', '1.0.0-abc', 'aicc-helper')]: 'a program',
+  }
+  function withHelper(extra: Partial<FirstRunMovePorts> = {}) {
+    const w = world({ stays: ['helper'], ...extra })
+    mkdirSync(join(w.from, 'helper', '1.0.0-abc'), { recursive: true })
+    writeFileSync(join(w.from, 'helper', '1.0.0-abc', 'aicc-helper'), 'a program')
+    return w
+  }
+
+  it.each(['win32', 'darwin', 'linux'] as const)('is neither copied nor taken away, and is not counted as left behind (%s)', async (platform) => {
+    const w = withHelper({ platform })
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(existsSync(join(w.to, 'helper'))).toBe(false)
+    expect(holdsOf(w.from)).toEqual(STAYING)
+  })
+
+  it('may be written to while the folder is moved', async () => {
+    const w = withHelper()
+    w.ports.checkpoint = (step) => { if (step === 'copied') writeFileSync(join(w.from, 'helper', 'late'), 'late') }
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(readFileSync(join(w.from, 'helper', 'late'), 'utf8')).toBe('late')
+  })
+
+  it('stays when a later start takes the old folder away', async () => {
+    const w = withHelper({ checkpoint: crashAt('recorded') })
+    await expect(w.move()).rejects.toThrow(Crash)
+    delete w.ports.checkpoint
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(holdsOf(w.from)).toEqual(STAYING)
+  })
+})
+
 describe('refused before anything is written', () => {
   const untouched = async (w: ReturnType<typeof world>, why: string): Promise<void> => {
     const before = holdsOf(w.from)
