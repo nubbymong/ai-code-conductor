@@ -50,6 +50,27 @@ describe('a press while one waits for the turn', () => {
     expect(await two).toEqual({ outcome: 'sent' })
   })
 
+  it('the same text is dropped too while the first is still being typed, however long that takes; another text is not', async () => {
+    h.prompts.length = 0
+    let told = 0
+    const one = input.submitPrompt('s-typing', 'carry on', 'send', () => { told++ })
+    await after(input.PROMPT_REPEAT_WINDOW_MS + 100)
+    expect(await input.submitPrompt('s-typing', 'carry on', 'send')).toEqual({ outcome: 'dropped' })
+    const two = input.submitPrompt('s-typing', 'and then this', 'send')
+    h.prompts[0]!.answer({ outcome: 'sent' })
+    expect(await one).toEqual({ outcome: 'sent' })
+    await after(0)
+    expect(h.prompts.map((p) => p.text)).toEqual(['carry on', 'and then this'])
+    h.prompts[1]!.answer({ outcome: 'sent' })
+    expect(await two).toEqual({ outcome: 'sent' })
+    expect(told).toBe(0)
+    const again = input.submitPrompt('s-typing', 'carry on', 'send')
+    await after(0)
+    expect(h.prompts.length).toBe(3)
+    h.prompts[2]!.answer({ outcome: 'sent' })
+    expect(await again).toEqual({ outcome: 'sent' })
+  })
+
   it('once it has gone, the same text is a new press', async () => {
     h.prompts.length = 0
     const one = input.submitPrompt('s-again', 'carry on', 'send')
