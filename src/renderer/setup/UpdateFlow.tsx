@@ -5,18 +5,17 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppMetaStore } from '../stores/appMetaStore'
 import { useConfigStore } from '../stores/configStore'
-import { useSessionStore } from '../stores/sessionStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { PROVIDER_ANSWERED_SETTING, selectProviderAccounts, useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { switchAssistant } from '../onboarding/save-provider-choice'
-import { restartSessionNow } from '../hooks/useRestartSession'
+import { useMachineSetupStore } from '../stores/machineSetupStore'
 import { LOGGING_CONSENT_VERSION } from '../../shared/logging-consent-version'
 import type { ProviderId } from '../../shared/providers'
 import type { FirstSetupScreen } from '../../shared/first-setup'
 import { FinishPage, hasRows, type FinishRows } from './FinishPage'
 import { WhatsNewPage } from './WhatsNewPage'
 import { useAssistants } from './useAssistants'
-import { assistantDue, assistantsSettled, firstUserOf, machineRows, targetOf, type MachineRow, type WaitingSession } from './finish-rows'
+import { assistantDue, assistantsSettled, firstUserOf, machineRows, type WaitingSession } from './finish-rows'
 import { markDone, markShown, type UpdateDue } from './update-due'
 
 export interface UpdateFlowProps {
@@ -90,6 +89,8 @@ export function UpdateFlow({ due, current, sessions, onDone }: UpdateFlowProps) 
     logsBytes: facts?.logsBytes ?? 0,
     screen: facts?.screen ?? null,
   }), [facts, sessions, configs, assistants.rows])
+  // Each row's machine has its record from here on, kept as it is where there is one.
+  useEffect(() => { useMachineSetupStore.getState().know(rows.machines) }, [rows.machines])
 
   const finish = useCallback(() => {
     if (done.current) return
@@ -100,13 +101,6 @@ export function UpdateFlow({ due, current, sessions, onDone }: UpdateFlowProps) 
     void window.electronAPI.upgradeMove.answer({ kind: 'pass', notReached: [] }).catch(() => undefined)
     onDone()
   }, [current, onDone])
-
-  const onMachineDone = useCallback((row: MachineRow) => {
-    for (const tab of useSessionStore.getState().sessions) {
-      const t = targetOf(useConfigStore.getState().configs.find((c) => c.id === tab.configId))
-      if (t?.target === row.target) restartSessionNow(tab, undefined, { keepPartner: true })
-    }
-  }, [])
 
   // Shown page 2 on a later start with nothing left: the flow is over.
   const nothing = known && !hasRows(rows)
@@ -127,6 +121,6 @@ export function UpdateFlow({ due, current, sessions, onDone }: UpdateFlowProps) 
   }
   return (
     <FinishPage rows={rows} assistants={assistants} step={due.page === 'finish' ? 1 : 2} steps={due.page === 'finish' ? 1 : 2}
-      onBack={due.page === 'finish' ? undefined : () => setPage('new')} onOpen={finish} onMachineDone={onMachineDone} />
+      onBack={due.page === 'finish' ? undefined : () => setPage('new')} onOpen={finish} />
   )
 }

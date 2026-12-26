@@ -8,6 +8,8 @@ import { useSettingsStore } from '../stores/settingsStore'
 import type { FirstSetupScreen } from '../../shared/first-setup'
 import { AssistantRow } from './AssistantRow'
 import { MachineCard } from './MachineCard'
+import { useMachineSetupStore } from '../stores/machineSetupStore'
+import type { MachineState } from './machine-setup'
 import { SetupPage } from './SetupPage'
 import { LogsRow, NameRow, ScreenRow, TranscriptsRow } from './UpdateRows'
 import { firstUserOf, type MachineRow } from './finish-rows'
@@ -38,17 +40,15 @@ export interface FinishPageProps {
   onBack?: () => void
   /** The sessions come back: the typed name is kept first. */
   onOpen: () => void
-  /** A machine was set up: its waiting sessions can start. */
-  onMachineDone: (row: MachineRow) => void
 }
 
-export function FinishPage({ rows, assistants, step, steps, onBack, onOpen, onMachineDone }: FinishPageProps) {
+
+export function FinishPage({ rows, assistants, step, steps, onBack, onOpen }: FinishPageProps) {
   const saved = useSettingsStore((s) => s.settings.localMachineName)
   const configs = useConfigStore((s) => s.configs)
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
   const [name, setName] = useState(saved)
-  const [machineState, setMachineState] = useState<Record<string, string>>({})
-  const [signal, setSignal] = useState(0)
+  const records = useMachineSetupStore((s) => s.records)
 
   React.useEffect(() => {
     if (!rows.askName || name) return
@@ -60,27 +60,27 @@ export function FinishPage({ rows, assistants, step, steps, onBack, onOpen, onMa
   const keepName = useCallback(() => {
     if (rows.askName && name.trim()) void useSettingsStore.getState().updateSettings({ localMachineName: name.trim() })
   }, [rows.askName, name])
-  const onState = useCallback((target: string, state: string) => setMachineState((m) => (m[target] === state ? m : { ...m, [target]: state })), [])
-  const done = useCallback((row: MachineRow) => onMachineDone(row), [onMachineDone])
 
-  const open = rows.machines.filter((m) => (machineState[m.target] ?? 'open') === 'open')
-  const running = rows.machines.some((m) => machineState[m.target] === 'working')
+  const stateOf = (target: string): MachineState => records[target]?.state ?? { kind: 'ready' }
+  const open = rows.machines.filter((m) => !['working', 'done', 'unsupported'].includes(stateOf(m.target).kind))
+  const running = rows.machines.some((m) => stateOf(m.target).kind === 'working')
   const assistantRows = assistants.rows.filter((r) => rows.assistants.includes(r.id))
   const assistantsLeft = assistantRows.some((r) => r.view.state !== 'ready')
-  const machinesLeft = rows.machines.some((m) => machineState[m.target] !== 'done' && machineState[m.target] !== 'unsupported')
+  const machinesLeft = rows.machines.some((m) => !['done', 'unsupported'].includes(stateOf(m.target).kind))
   const settled = !machinesLeft && !assistantsLeft && (rows.machines.length > 0 || rows.assistants.length > 0)
   const all = open.length >= 2 ? (open.length === 2 ? SET_UP_BOTH : setUpAll(open.length)) : null
+  const setUpEvery = () => { for (const m of open) if (stateOf(m.target).kind === 'ready') void useMachineSetupStore.getState().run(m.target) }
 
   return (
     <SetupPage id="finish" heading={settled ? ALL_SET : FINISH_HEADING} step={step} steps={steps} wide
       onBack={onBack ? () => { keepName(); onBack() } : undefined}
       nextWord={OPEN_SESSIONS} quiet={machinesLeft || assistantsLeft}
       onNext={() => { keepName(); onOpen() }}
-      beforeNext={all && !running ? <button type="button" className="setup-cta up-main-cta" data-testid="finish-set-up-all" onClick={() => setSignal((n) => n + 1)}>{all}</button> : undefined}
+      beforeNext={all && !running ? <button type="button" className="setup-cta up-main-cta" data-testid="finish-set-up-all" onClick={setUpEvery}>{all}</button> : undefined}
     >
       <div className="up-fin" data-testid="update-finish">
         {rows.machines.map((m, i) => (
-          <MachineCard key={m.target} row={m} first={i === 0} primary={open.length === 1 && open[0].target === m.target} runSignal={signal} onDone={done} onState={onState} />
+          <MachineCard key={m.target} target={m.target} first={i === 0} primary={open.length === 1 && open[0].target === m.target} />
         ))}
         {assistantRows.map((row) => {
           const user = firstUserOf(row.id, configs)

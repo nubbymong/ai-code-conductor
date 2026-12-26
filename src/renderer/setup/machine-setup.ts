@@ -5,7 +5,8 @@ import type { UnsupportedSystem } from '../../shared/unsupported-machine'
 
 export type MachineState =
   | { kind: 'ready'; stopped?: true }
-  | { kind: 'working'; step: string }
+  /** `bringing`: the helper is in place and the waiting sessions are being brought back. */
+  | { kind: 'working'; step: string; bringing?: true }
   | { kind: 'password' }
   | { kind: 'key' }
   | { kind: 'silent' }

@@ -5,7 +5,7 @@ import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { $, click, install, mount, settle, text, type, unmount } from './update-mount'
 import { SetUpMachineDialog } from '../../../src/renderer/setup/SetUpMachineDialog'
-import { useSetUpMachineStore } from '../../../src/renderer/stores/setUpMachineStore'
+import { resetMachineSetup, useMachineSetupStore } from '../../../src/renderer/stores/machineSetupStore'
 import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useLaunchConfig } from '../../../src/renderer/hooks/useLaunchConfig'
@@ -26,13 +26,13 @@ beforeEach(() => {
     signInAnswer: vi.fn(async () => undefined),
   }
   install({ machines: { remote } })
-  useSetUpMachineStore.setState({ asks: [] })
+  resetMachineSetup()
   useHostAccountsStore.setState({ loaded: true, available: true, machines: [] })
 })
 afterEach(unmount)
 
 const ask = async (id: string) => {
-  await act(async () => { useSetUpMachineStore.getState().ask({ config: config(id), target: 'dev@staging.lan:22', then: () => { ran.push(id) } }) })
+  await act(async () => { useMachineSetupStore.getState().ask(config(id), () => { ran.push(id) }) })
   await settle()
 }
 
@@ -59,7 +59,8 @@ describe('set up this machine', () => {
     await ask('a')
     await click($('set-up-cancel'))
     expect(ran).toEqual([])
-    expect(useSetUpMachineStore.getState().asks).toEqual([])
+    expect(useMachineSetupStore.getState().windows).toEqual([])
+    expect(useMachineSetupStore.getState().records['dev@staging.lan:22'].starts).toEqual([])
     expect(remote.prepare).not.toHaveBeenCalled()
   })
 
@@ -84,7 +85,7 @@ describe('a saved remote config at its start', () => {
     await click($('start'))
     expect(got).toBe('')
     expect(useSessionStore.getState().sessions).toEqual([])
-    expect(useSetUpMachineStore.getState().asks.map((a) => a.target)).toEqual(['dev@staging.lan:22'])
+    expect(useMachineSetupStore.getState().windows).toEqual(['dev@staging.lan:22'])
   })
 
   // What is wrong with the config itself is said first, by the start's own door: no window for a config that cannot start.
@@ -100,7 +101,7 @@ describe('a saved remote config at its start', () => {
     }
     await mount(<Refused />)
     await click($('start'))
-    expect(useSetUpMachineStore.getState().asks).toEqual([])
+    expect(useMachineSetupStore.getState().windows).toEqual([])
     expect(got).not.toBe('')
     expect(useSessionStore.getState().sessions).toHaveLength(1)
   })
@@ -110,7 +111,7 @@ describe('a saved remote config at its start', () => {
     await mount(<Start machines={['m1']} />)
     await click($('start'))
     expect(got).not.toBe('')
-    expect(useSetUpMachineStore.getState().asks).toEqual([])
+    expect(useMachineSetupStore.getState().windows).toEqual([])
     expect(useSessionStore.getState().sessions).toHaveLength(1)
   })
 })

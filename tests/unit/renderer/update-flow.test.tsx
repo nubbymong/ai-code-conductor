@@ -13,6 +13,7 @@ import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useRemoteSignInStore } from '../../../src/renderer/stores/remoteSignInStore'
 import { usePasteHintStore } from '../../../src/renderer/stores/pasteHintStore'
 import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
+import { resetMachineSetup } from '../../../src/renderer/stores/machineSetupStore'
 import type { UpdateDue } from '../../../src/renderer/setup/update-due'
 
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
@@ -59,6 +60,7 @@ const open = async (d: UpdateDue = due(), sessions = SESSIONS) => {
 beforeEach(() => {
   onDone.mockReset()
   restart.mockReset()
+  resetMachineSetup()
   switched.mockClear()
   useAppMetaStore.setState({ meta: {}, isLoaded: true })
   useConfigStore.setState({ configs: [SERVER] as never })

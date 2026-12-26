@@ -13,7 +13,7 @@ import { isOneAtATimeBlocked, alreadyRunningCopy } from '../../shared/multi-spaw
 import { codexPreference } from '../onboarding/provider-choice'
 import { lastAccountFieldsNow } from '../stores/configAccountsStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
-import { useSetUpMachineStore } from '../stores/setUpMachineStore'
+import { useMachineSetupStore } from '../stores/machineSetupStore'
 import { targetOf } from '../setup/finish-rows'
 import { sessionMachine } from '../utils/hostAccounts'
 import { sshStartRefused } from '../../shared/remote-names'
@@ -392,7 +392,7 @@ export function useLaunchConfig(): (config: TerminalConfig, opening?: LaunchOpen
     const hosts = useHostAccountsStore.getState()
     // A config the start's own door refuses is never asked to set up a machine: its start says what is wrong with it.
     if (target && config.sshConfig && hosts.loaded && hosts.available && !sessionMachine(config, hosts.machines) && !sshStartRefused(config.sshConfig)) {
-      useSetUpMachineStore.getState().ask({ config, target: target.target, then: () => { launch(config, opening) } })
+      useMachineSetupStore.getState().ask(config, () => { launch(config, opening) })
       return ''
     }
     return launch(config, opening)

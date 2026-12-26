@@ -1,6 +1,7 @@
 // Which rows "Finish setting up" has (2.1.3-beta.45, the approved drawing), from what the app knows now. Pure. A
 // machine is set up when it is on the Machines page at its user, address and port, so a second config that names it
 // is never asked about. An assistant has a row only when something uses it and it is not ready.
+import { persistentTab } from '../../shared/ssh-persistent'
 import type { TerminalConfig } from '../stores/configStore'
 import { harnessOfConfig } from '../components/config-editor/draft'
 import type { ProviderId } from '../../shared/providers'
@@ -33,6 +34,11 @@ export function targetOf(config: Pick<TerminalConfig, 'sessionType' | 'sshConfig
   const s = config?.sessionType === 'ssh' ? config.sshConfig : undefined
   if (!s || !s.host || !s.username) return null
   return { target: `${s.username}@${s.host}:${s.port}`, user: s.username, host: s.host, port: s.port }
+}
+
+/** A saved config whose session is kept on its machine (SSH Persistent). */
+export function persistsThere(config: Pick<TerminalConfig, 'sshConfig' | 'shellOnly'> | undefined): boolean {
+  return !!config?.sshConfig && persistentTab(config.sshConfig, config.shellOnly === true)
 }
 
 /** The name a machine starts with: the first part of its address; for a bare number address, the config's own name. */

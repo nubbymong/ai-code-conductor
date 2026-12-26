@@ -22,7 +22,7 @@ const { sayRouteNote, appRouteActionDeps } = await import('../../../src/renderer
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
-const { useSetUpMachineStore } = await import('../../../src/renderer/stores/setUpMachineStore')
+const { resetMachineSetup, useMachineSetupStore } = await import('../../../src/renderer/stores/machineSetupStore')
 
 const ADD_LIST = [
   { target: 'ops@lab-host.lan:2222', host: 'lab-host.lan', user: 'ops', port: 2222, configs: [{ configId: 'cfg-lab', label: 'Lab host' }] },
@@ -53,15 +53,17 @@ describe('Set up and start on a tab whose machine is not set up', () => {
   it('opens the window that sets up that machine alone, and connects to nothing', async () => {
     const f = install({ remote: remoteState([], { addMachines: ADD_LIST as never }) })
     ;(f.remote as Record<string, unknown>).prepare = (await import('vitest')).vi.fn()
-    useSetUpMachineStore.setState({ asks: [] })
+    resetMachineSetup()
     // The tab's note, as main sends it, raised as its toast; its action pressed.
     let action: (() => void) | undefined
     let words: string[] = []
     usePasteHintStore.setState({ notify: (_id: string, n: { text: string; action?: { label: string; run: () => void } }) => { words = [n.text, n.action!.label]; action = n.action?.run }, resolve: () => {} } as never)
     expect(sayRouteNote('tab-1', routeNoteOf('notAdded', 'its machine is not added on the Machines page'), appRouteActionDeps())).toBe(true)
-    expect(words).toEqual(['Lab host is not set up', 'Set up and start'])
+    expect(words).toEqual(['lab-host is not set up', 'Set up and start'])
     await act(async () => { action!() })
-    expect(useSetUpMachineStore.getState().asks.map((a) => [a.config.id, a.target])).toEqual([['cfg-lab', 'ops@lab-host.lan:2222']])
+    const { windows, records } = useMachineSetupStore.getState()
+    expect(windows).toEqual(['ops@lab-host.lan:2222'])
+    expect(records[windows[0]].starts.map((x) => [x.config.id, x.tabId])).toEqual([['cfg-lab', 'tab-1']])
     // Nothing connected, prepared or installed: those wait for the window's own press.
     expect(f.remote.connect).not.toHaveBeenCalled()
     expect(f.remote.add).not.toHaveBeenCalled()

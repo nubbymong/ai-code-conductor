@@ -34,9 +34,10 @@ import { pressFarTab } from '../utils/keptLink'
 import { tabStanding } from '../stores/reachStore'
 import { LAUNCH_NOTE_MS } from './tab-toast-words'
 import { useConfigStore } from '../stores/configStore'
-import { useSetUpMachineStore } from '../stores/setUpMachineStore'
-import { targetOf } from '../setup/finish-rows'
-import { SET_UP_AND_START, notSetUp } from '../setup/update-words'
+import { useMachineSetupStore } from '../stores/machineSetupStore'
+import { persistsThere, startingName, targetOf } from '../setup/finish-rows'
+import { machineTabNotice, routeNoteOrigin } from '../setup/machine-tab'
+import { SET_UP_AND_START } from '../setup/update-words'
 import { terminalNoteLine } from '../utils/launchNote'
 
 /** The sidebar's door to a config's editor (Sidebar requestEditConfig). */
@@ -80,16 +81,11 @@ export function appRouteActionDeps(): RouteActionDeps {
     editConfig: (configId) => { window.dispatchEvent(new CustomEvent(EDIT_CONFIG_EVENT, { detail: { configId } })) },
     setUp: (configId, tabId) => {
       const config = useConfigStore.getState().configs.find((c) => c.id === configId)
-      const target = targetOf(config)
-      if (!config || !target) return false
-      useSetUpMachineStore.getState().ask({
-        config, target: target.target,
-        then: () => {
-          const tab = useSessionStore.getState().getSession(tabId)
-          if (tab) restartSessionNow(tab, undefined, { keepPartner: true })
-        },
-      })
-      return true
+      if (!config) return false
+      return useMachineSetupStore.getState().ask(config, () => {
+        const tab = useSessionStore.getState().getSession(tabId)
+        if (tab) restartSessionNow(tab, undefined, { keepPartner: true })
+      }, tabId)
     },
   }
 }
@@ -116,9 +112,22 @@ export function routeActionRun(action: RemoteRouteAction, ptyId: string, deps: R
   }
 }
 
-/** The giver of a terminal's route note: the start note's, so a newer note of
- *  the same terminal takes its place. */
-export const routeNoteOrigin = (ptyId: string): string => `start:${ptyId}`
+export { routeNoteOrigin }
+
+/** What a tab's machine that is not set up is said to be, from its set-up's record where there is one. Null when the
+ *  tab names no saved config's machine. */
+function machineNoticeOf(tab: Session): ReturnType<typeof machineTabNotice> {
+  const config = useConfigStore.getState().configs.find((c) => c.id === tab.configId)
+  const target = targetOf(config)
+  if (!config || !target) return null
+  const record = useMachineSetupStore.getState().records[target.target]
+  return machineTabNotice({
+    name: record?.name.trim() || record?.startingName || startingName(target.host, config.label),
+    state: record?.state.kind === 'done' ? { kind: 'ready' } : record?.state ?? { kind: 'ready' },
+    asks: record?.question?.kind ?? null,
+    persistent: persistsThere(config),
+  })
+}
 
 /**
  * Main's route note for terminal `ptyId` (a tab's or its partner's), raised as
@@ -135,18 +144,19 @@ export function sayRouteNote(ptyId: string, note: string, deps: RouteActionDeps 
   const tab = deps.getSession(tabId)
   if (!tab) return true
   const { state, action } = REMOTE_ROUTE_STATES[read.reason]
+  // A machine that was never set up: said of the machine, as its set-up's record says it.
+  const setUp = action === 'install' ? machineNoticeOf(tab) : null
   const started = routeNoteOfStartedTab(read.reason)
   const title = terminalNoteLine(read.sentence)
   const notice: TabNoticeInput = {
-    // A machine of a remote tab that was never set up: said of the machine, with the press that brings the tab back.
-    text: action === 'install' && tab.label ? notSetUp(tab.label) : state,
-    ...(title ? { title } : {}),
+    text: setUp ? setUp.text : state,
+    ...(setUp?.hint ? { hint: [setUp.hint], title: `${setUp.text}. ${setUp.hint}` } : title ? { title } : {}),
     tone: started ? 'info' : 'needs',
     ms: started ? LAUNCH_NOTE_MS : null,
     origin: routeNoteOrigin(ptyId),
     run: tabRunStamp(tab),
     ...(started ? { queue: true, untilSeen: true } : {}),
-    ...(action ? { action: { label: action === 'install' ? SET_UP_AND_START : REMOTE_ROUTE_ACTION_WORDS[action], run: routeActionRun(action, ptyId, deps) } } : {}),
+    ...(action && (!setUp || setUp.action) ? { action: { label: setUp?.action ?? (action === 'install' ? SET_UP_AND_START : REMOTE_ROUTE_ACTION_WORDS[action]), run: routeActionRun(action, ptyId, deps) } } : {}),
   }
   usePasteHintStore.getState().notify(tabId, notice)
   return true

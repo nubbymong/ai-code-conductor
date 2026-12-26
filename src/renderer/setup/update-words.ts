@@ -80,6 +80,13 @@ export const notSetUp = (name: string): string => `${name} is not set up`
 export const MAY_STILL_RUN = 'It may still be running there. Set up brings it back.'
 export const WINDOW_TITLE = 'Set up this machine'
 export const UNSUPPORTED_TITLE = 'This machine is not supported'
+// What the tab of a machine says while its set-up waits for the person or has failed (machine-tab.ts).
+export const tabAsksPassword = (name: string): string => `${name} asks for a password`
+export const tabAsksPassphrase = (name: string): string => `${name} asks for a key passphrase`
+export const tabNoKey = (name: string): string => `${name}: none of your keys was taken`
+export const tabNoAnswer = (name: string): string => `${name} does not answer`
+export const tabHelperFailed = (name: string): string => `${name}: the helper could not be put there`
+export const tabUnsupported = (name: string): string => `${name} is not supported`
 export const MACHINE_NAME_LABEL = 'Machine name'
 export const NAME_MAX = 40
 
@@ -109,6 +116,7 @@ export const LOGS_LINE = 'Recorded by older versions and no longer read.'
 export const DELETE = 'Delete'
 export const deleteSize = (size: string): string => `Delete ${size}`
 export const CANCEL = 'Cancel'
+export const CLOSE = 'Close'
 export const DELETED = 'Deleted'
 export const SCREEN_TITLE = 'Screen recording'
 export const SCREEN_LINE = 'Snap needs it to put a picture of your screen into a session.'
