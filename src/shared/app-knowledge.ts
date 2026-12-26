@@ -403,13 +403,13 @@ OpenAI says GPT-5.5 retired from Codex with ChatGPT sign-in on October 14, 2026.
 
 On a Codex older than 0.164.0, or on a machine whose last Check read no version, Model and Effort on the status line open Codex's own picker and the mode opens its /permissions menu. Pick there, or update Codex and Restart the session.
 
-From Codex 0.179.0 a session can show one warning under its prompt, that -c/--config is deprecated for an Effort or Permissions choice. Both still apply. F2 then Esc clears it. On this computer, writing the same value in the account's config.toml, or leaving both on Default, avoids it on a new conversation.
+From Codex 0.179.0 a session can show one warning under its prompt, that -c/--config is deprecated for an Effort or Permissions choice. Both still apply. To clear it, press F2 then Esc. On this computer, writing the same value in the account's config.toml, or leaving both on Default, avoids it on a new conversation.
 
 The first Codex session on each Codex account asks you to review the app's hooks: choose Trust all and continue. Without it Needs you does not light for approvals or finished turns, and Switch Account may start a conversation fresh. Trust them in a later session.
 
 On the Auto preset, Codex refuses most app tools (canvas render, Vision, in-app browser, Claude review), since it cannot ask before them; only canvas snapshot, review and inbox run. Use Standard or Unrestricted; changing to Auto needs a restart.
 
-On Windows the app picks Codex's sandbox. On the non-admin sandbox Codex asks before every edit on Standard, edits fail on Auto and PowerShell does not start. A toast saying Sandbox setup or Sandbox unavailable has its own button. Do not run the app as administrator.
+On Windows the app picks Codex's sandbox. On the non-admin sandbox Codex asks before every edit on Standard, edits fail on Auto and PowerShell does not start. On a toast saying Sandbox setup or Sandbox unavailable, press its button. Do not run the app as administrator.
 
 A Codex session on a Windows machine you added runs on the non-admin sandbox whatever is set up there, so it asks before every edit on Standard and edits fail on Auto. To use that machine's sandbox, run Codex in a terminal on it.
 
@@ -449,7 +449,7 @@ On Windows the app's window can rarely ignore every click and key after a start.
 
 On Windows, an install for everyone from a standard account may not see your running copy and fail on open files: quit the app first. After an uninstall that could not remove every file, restart Windows before installing there again.
 
-If you go back to 2.1.2 or an older test build, it may not read what this version saved: Codex accounts start nothing, Tokenomics can show a database error, and usage recorded meanwhile reads Not recorded. Nothing is lost: update again.
+If you go back to 2.1.2 or an older test build, that version may not read what this one saved: Codex accounts start nothing and Tokenomics can show a database error. Nothing is lost: update again. Codex usage recorded meanwhile then reads Not recorded.
 
 On a Mac, Snap can say it has no Screen Recording permission after you switched it on, until the app is quit and opened again. Quit it fully, open it and press Snap again. Check too that no policy on the Mac blocks it.
 
@@ -461,7 +461,7 @@ On a Mac or Linux, a crash ends the Claude Code and Codex sessions: at the next 
 
 On Windows, a terminal the helper keeps through an update waits two minutes for the new version, the installer's pages included; a Claude Code or Codex session waits 30. Finish the installer within two minutes, or let the program end first.
 
-A session kept from an earlier build keeps running as it started, or ends at the update and resumes: it may lack newer figures, status or a Services report until you Restart its tab.
+If you ran a test build, a session it left running may lack newer figures, status or a Services report: Restart its tab.
 
 A tab can say Not held: the session helper could not take that terminal, for example with a very large environment or as administrator, so it does not survive a crash or an update. Point at the toast for the reason, then press Restart.
 
@@ -505,7 +505,7 @@ On a Windows machine with very many PowerShell modules, each step can take 25 se
 
 The Machines page shown after an update signs no account in on a machine it adds: a config tied to an account starts nothing after the update until you press Sign in beside it, and one tied to none may use the machine's own sign-in.
 
-Containers are a preview, not tried on Docker Desktop or podman, and one that needs sudo needs a saved sudo password. A config's After connecting command runs first as its own step, so what it exports or leaves running does not reach the container.
+Containers are a preview, not tried on Docker Desktop or podman. For one that needs sudo, save its sudo password in the config. A config's After connecting command runs first as its own step, so what it exports or leaves running does not reach the container.
 
 Image paste to a machine is a preview. After an update, press Check for that machine so it gets the new session helper. If a paste never arrives, restart the tab, or copy the picture there another way and type its path.
 
@@ -533,7 +533,7 @@ Turning Indexing on after the app started with it off does nothing until you res
 
 A localhost or 127.0.0.1 link or page from a session on a machine opens nothing (On the other machine), since the address is that machine's. Forward the port (ssh -L 3000:localhost:3000) and open it here, or use the machine's own address.
 
-Setup token (preview) has not been tried with a real account. Claude Code opens the approval in your normal browser, so check the account named in the row before you approve. A machine may ask its first-run questions once.`,
+Setup token (preview): not tried in every login shell, nor with a real account. Claude Code opens the approval in your normal browser, so check the account the row names before approving. If a session fails with it, press Delete on the Setup token row and use Sign in on the machine. Claude Code may ask first-run questions once.`,
   },
 ]
 

@@ -137,6 +137,23 @@ describe('a known issue says what happens and what to do, briefly', () => {
       .map((p) => `${words(p)} words: ${p.slice(0, 50)}`)
     expect(long).toEqual([])
   })
+  // A way out is an action the reader can take, worded as one: at the start of a sentence or a clause,
+  // after "then" or "or", or after "until you" and "you can". An entry with none is named here.
+  const VERBS = 'add|allow|answer|ask|check|choose|close|copy|edit|end|finish|free|give|install|keep|load|look|make|move|open|pick|point|press|put|quit|reach|reconnect|remove|restart|run|save|select|set|sign|start|stop|switch|take|tick|try|turn|type|update|use|wait|write|forward|delete|leave|trust|shift\\+right-click|right-click'
+  const WAY_OUT = new RegExp(`(?:(?:^|[.;:]\\s+)(?:then\\s+)?(?:(?:if|on|when|after|before|for|with|to|in|without)\\b[^.;:]*?,\\s+)?|,\\s+(?:and|or|then|so)\\s+|\\b(?:until you|you can|or)\\s+)(?:${VERBS})\\b`, 'i')
+  // The Codex usage lane's words: its way out is the last sentence, Refresh reads that account now.
+  const NO_WAY_OUT = ['A Codex usage figure moves only when Codex reports one.']
+  it('each says what to do, but the ones named', () => {
+    const none = paragraphs('known-issues')
+      .filter((p) => !WAY_OUT.test(p) && !NO_WAY_OUT.some((o) => p.startsWith(o)))
+      .map((p) => p.slice(0, 80))
+    expect(none).toEqual([])
+  })
+  it('the setup token entry says what is not tried and the way back to a sign-in on the machine', () => {
+    const p = paragraphs('known-issues').find((x) => x.startsWith('Setup token'))
+    expect(p).toMatch(/not tried in every login shell/)
+    expect(p).toMatch(/press Delete on the Setup token row and use Sign in on the machine/)
+  })
   it('each of the other lane\'s openings still begins one paragraph', () => {
     for (const o of FROM_THE_USAGE_LANE) {
       expect(paragraphs('known-issues').filter((p) => p.startsWith(o)), o).toHaveLength(1)
