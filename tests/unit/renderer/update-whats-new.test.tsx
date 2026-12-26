@@ -7,6 +7,7 @@ import { $, all, click, install, mount, text, unmount } from './update-mount'
 import { WhatsNewPage } from '../../../src/renderer/setup/WhatsNewPage'
 import { fullListFor } from '../../../src/renderer/setup/FullListDialog'
 import { picksFor } from '../../../src/renderer/setup/update-words'
+import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
 import type { Road } from '../../../src/renderer/setup/update-due'
 
 const CURRENT = '2.1.3-beta.45'
@@ -46,6 +47,24 @@ describe('page 1', () => {
     expect($('update-old-name')).toBeNull()
     expect(text()).not.toContain(drawn.sub)
     expect(picksFor('beta', '2.1.3-beta.45')).toEqual([])
+  })
+
+  // The one thing the picture takes from the app is this computer's name, and nothing in it can be pressed.
+  it('the picture names this computer as it is named, a demo name where it is not, and has no control', async () => {
+    const before = useSettingsStore.getState().settings
+    try {
+      useSettingsStore.setState({ settings: { ...before, localMachineName: 'DESK' } })
+      await open('stable', '2.1.2')
+      expect($('update-picture')!.textContent).toContain('DESK')
+      expect($('update-picture')!.textContent).not.toContain('STUDIO-PC')
+      expect($('update-picture')!.querySelectorAll('button, input, select, textarea, [role="switch"]')).toHaveLength(0)
+      await unmount()
+      useSettingsStore.setState({ settings: { ...before, localMachineName: '  ' } })
+      await open('stable', '2.1.2')
+      expect($('update-picture')!.textContent).toContain('STUDIO-PC')
+    } finally {
+      useSettingsStore.setState({ settings: before })
+    }
   })
 
   it('a press on a line lifts its part in the picture, and one page goes straight on', async () => {

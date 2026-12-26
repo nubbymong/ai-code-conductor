@@ -605,7 +605,7 @@
     {
       "path": "tests/unit/renderer/onboarding-overflow.test.ts",
       "disposition": "delete",
-      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 replaced the old update pages, gates and modal with the two after-update pages; the frame whose overflow it pinned went with the old pages, covered by tests/unit/renderer/update-flow.test.tsx"
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 replaced the old update pages, gates and modal with the two after-update pages; the frame whose overflow it pinned went with the old pages; the frame both after-update pages use keeps the rule that its page area scrolls, pinned by tests/unit/renderer/setup-frame.test.tsx"
     },
     {
       "path": "tests/unit/renderer/whats-new-exactly-once.test.ts",
@@ -5600,7 +5600,7 @@
       ],
       "category": "ACCOUNT",
       "disposition": "added",
-      "evidence": "WP2 commit 6b add-account and sign-in-again dialogs for managed accounts (WP1.39, WP1.25: an expired sign-in is actionable); tests/unit/renderer/accounts-surface.test.tsx; WP2 commit 6e: opened from onboarding's Codex setup page at the chosen method, above the page (WP1.2); tests/unit/renderer/setup-assistants.test.tsx; WP2 reconfirm (owner decision 2026-09-26): adding an account of a provider the user has not answered for records the yes first (on, answered), and never adopts this computer's sign-in (WP1.39, WP1.43); tests/unit/renderer/update-flow.test.tsx; WP2 PR 3 fixer 9 (gate 3, S1 F1, row 11): the Sign in again account card heads with the name as its row shows it (this computer's own sign-in capitalised), and only the dialog's title uses the in-sentence name (WP1.39); tests/unit/renderer/accounts-surface.test.tsx",
+      "evidence": "WP2 commit 6b add-account and sign-in-again dialogs for managed accounts (WP1.39, WP1.25: an expired sign-in is actionable); tests/unit/renderer/accounts-surface.test.tsx; WP2 commit 6e: opened from onboarding's Codex setup page at the chosen method, above the page (WP1.2); tests/unit/renderer/setup-assistants.test.tsx; WP2 reconfirm (owner decision 2026-09-26): adding an account of a provider the user has not answered for records the yes first (on, answered), and never adopts this computer's sign-in (WP1.39, WP1.43); tests/unit/renderer/accounts-surface.test.tsx; WP2 PR 3 fixer 9 (gate 3, S1 F1, row 11): the Sign in again account card heads with the name as its row shows it (this computer's own sign-in capitalised), and only the dialog's title uses the in-sentence name (WP1.39); tests/unit/renderer/accounts-surface.test.tsx",
       "note": "the API key goes only through the one-way secret channel; nothing keeps it"
     },
     {
@@ -6209,7 +6209,7 @@
       ],
       "category": "UI-ONLY",
       "disposition": "added",
-      "evidence": "2.1.3-beta.45 after an update: the picture of page 1, drawn from the app's own parts with demo names; it reads no store and switches nothing (WP1.1); tests/unit/renderer/update-whats-new.test.tsx",
+      "evidence": "2.1.3-beta.45 after an update: the picture of page 1, drawn from the app's own parts with demo names; of the app's stores it reads this computer's name alone, and it has no control, so it switches nothing (WP1.1); tests/unit/renderer/update-whats-new.test.tsx",
       "note": "a picture only"
     },
     {

@@ -1,6 +1,6 @@
 // Page 1's picture (2.1.3-beta.45, the approved drawing): the app's own window drawn from its own parts (the session
-// card, the status strip), and the chosen line's part lifted out of it. Nothing here can be pressed and no store is
-// read: it is a picture, with demo names only.
+// card, the status strip), and the chosen line's part lifted out of it. Nothing here can be pressed: it is a picture,
+// with demo names only. The one thing it takes from the app is this computer's name, from the settings.
 import React from 'react'
 import SessionCardPart from '../parts/SessionCardPart'
 import StatusLinePart from '../parts/StatusLinePart'
