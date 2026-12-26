@@ -90,7 +90,7 @@ export function rowView(f: RowFacts): RowView {
 
   if (f.adding) return view({ state: 'adding', f1: version, f2: 'Not on your PATH', action: { word: 'Adding', do: 'add-path', busy: true }, note: addingPath, bar: {} })
   if (f.signing) {
-    return view({ state: 'signing-in', f1: version, f2: 'Not signed in', action: { word: 'Signing in', do: 'sign-in', busy: true }, note: SIGNING_IN_NOTE, lines: f.signInLines, bar: { stopWord: 'Cancel' }, otherWays: otherSignInWays(v) })
+    return view({ state: 'signing-in', f1: version, f2: 'Not signed in', action: { word: 'Signing in', do: 'sign-in', busy: true }, note: SIGNING_IN_NOTE, lines: f.signInLines.slice(-1), bar: { stopWord: 'Cancel' }, otherWays: otherSignInWays(v) })
   }
   if (f.run) {
     const recipe = f.run.purpose === 'update' ? f.updateRecipe : f.recipe

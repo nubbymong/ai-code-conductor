@@ -91,6 +91,7 @@
 .setup-root .setup-arow-run { padding: 0 15px 12px; display: grid; gap: 7px; }
 .setup-root .setup-run-note { font-size: 12px; line-height: 17px; color: var(--text-secondary); }
 .setup-root .setup-tbox { margin: 0; max-height: 92px; overflow: auto; padding: 9px 12px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--field); font-family: var(--setup-mono); font-size: 11.5px; line-height: 18px; color: var(--text-secondary); white-space: pre-wrap; overflow-wrap: anywhere; }
+.setup-root .setup-tbox.one { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .setup-root .setup-tbox b { font-weight: 500; color: var(--text-primary); }
 .setup-root .setup-tbox .pr { color: var(--ob); }
 .setup-root .setup-run-bar { display: flex; align-items: center; gap: 12px; }

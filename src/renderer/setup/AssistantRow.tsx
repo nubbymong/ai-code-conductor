@@ -49,7 +49,8 @@ export function AssistantRow({ row, provider, onPress, onStop, onWay }: Assistan
           {view.note && <div className="setup-run-note" role="status" data-testid={`assistant-note-${id}`}>{view.note}</div>}
           {view.extra && <div className="setup-run-note">{view.extra}</div>}
           {(view.command || view.lines.length > 0) && (
-            <pre className="setup-tbox" tabIndex={-1} data-testid={`assistant-output-${id}`}>
+            // A sign-in's address is one line, cut at its end: the text stays whole for selecting and copying.
+            <pre className={view.state === 'signing-in' ? 'setup-tbox one' : 'setup-tbox'} tabIndex={-1} data-testid={`assistant-output-${id}`}>
               {view.command && <><span className="pr">&gt;</span> <b>{view.command}</b></>}
               {view.lines.map((l, i) => `${i === 0 && !view.command ? '' : '\n'}${l}`).join('')}
             </pre>
