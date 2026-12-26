@@ -70,9 +70,16 @@ function pathWithout(names: readonly string[]): string[] {
   return (process.env.PATH ?? '').split(path.delimiter).filter((d) => d && !files.some((f) => fs.existsSync(path.join(d, f))))
 }
 
+/** The PATH a person's computer has: neither assistant on it, and on Windows the system's folder first. The job's own
+ *  shell puts Git's Unix tools before it, and an installer that runs `tar` would get theirs. */
+function personsPath(): string[] {
+  const rest = pathWithout(['claude', 'codex'])
+  return IS_WIN ? [path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32'), ...rest] : rest
+}
+
 /** An environment with neither assistant on PATH. */
 export function bareEnv(): Record<string, string> {
-  return { PATH: pathWithout(['claude', 'codex']).join(path.delimiter) }
+  return { PATH: personsPath().join(path.delimiter) }
 }
 
 /** Claude Code's stand-in: its version, its sign-in check and sign-in, an answer to a question, and a session that waits. */
@@ -149,7 +156,7 @@ export function installStandIns(dir: string, which: ReadonlyArray<'claude' | 'co
 
 /** The environment of a computer whose only assistants are the stand-ins in `dir`. */
 export function standInEnv(dir: string): Record<string, string> {
-  const env: Record<string, string> = { PATH: [dir, ...pathWithout(['claude', 'codex'])].join(path.delimiter) }
+  const env: Record<string, string> = { PATH: [dir, ...personsPath()].join(path.delimiter) }
   if (!IS_WIN) env.SHELL = path.join(dir, 'login-shell')
   return env
 }
