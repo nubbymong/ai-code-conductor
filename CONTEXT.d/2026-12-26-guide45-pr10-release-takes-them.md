@@ -50,6 +50,12 @@ Choices worth knowing:
 - A release's file is looked for under the tag `v<version>`.
 - The take for a release is made after the version and the changelog entry are
   set, and nothing of the app changes between the take and the release.
+- `docs/versioning.md` and `CONTRIBUTING.md` say so where they tell how a release
+  is cut. `AGENTS.md` ("Release Process") is edited elsewhere in this beta; the
+  line it needs: "Before `gh workflow run release.yml`, with the version and the
+  changelog set, record and accept the Feature Guide's pictures
+  (`scripts/guide-walks/README.md`); the release's gate refuses a cut without
+  them."
 
 Installer sizes, from two dry runs of the release (each builds, signs and checks,
 and makes no tag and no release): without pictures, and with the 58 packs of run
