@@ -104,6 +104,13 @@ describe('the guide checked in a built app', () => {
   ])('fails where %s', async (_what, faults, why) => {
     await expect(run(faults)).rejects.toThrow(why)
   })
+
+  it('says which press could not be made', async () => {
+    const app = fakeApp()
+    const inner = app.page.locator
+    app.page.locator = (css: string) => (css.includes('page-tab-menu-pin') ? { ...inner(css), click: async () => { throw new Error('locator.click: Timeout 30000ms exceeded.\nCall log:\n  - waiting') } } : inner(css))
+    await expect(itself.check(app.page, 'dark', PACKS, { guide: GUIDE, ms: 1 })).rejects.toThrow('Pin tab could not be pressed (dark): locator.click: Timeout 30000ms exceeded.')
+  })
 })
 
 describe('what it reads and counts', () => {

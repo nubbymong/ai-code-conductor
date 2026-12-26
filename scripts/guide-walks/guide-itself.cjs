@@ -104,6 +104,13 @@ async function choose(page, name, ms) {
 /** Everything asked of one theme's app. Returns how many features drew. */
 async function check(page, theme, packs, { guide = guideNames(), ms = LOOK_MS } = {}) {
   const wait = (ask, what) => until(ask, what, ms)
+  const press = async (locator, what, how) => {
+    try {
+      await locator.click(how)
+    } catch (e) {
+      throw new Error(`${what} could not be pressed (${theme}): ${String(e.message).split('\n')[0]}`)
+    }
+  }
   const asked = []
   page.context().on('request', (r) => asked.push(r.url()))
   page.on('websocket', (ws) => asked.push(ws.url()))
@@ -130,16 +137,16 @@ async function check(page, theme, packs, { guide = guideNames(), ms = LOOK_MS } 
   const pack = packs.get(`${last}-${theme}`)
   // The page left. Its tab is pinned first: the app's one page tab would give the page up for the next, and the
   // question is whether a page that is kept holds a picture.
-  await page.locator(`${test('page-tab')}[data-page="help"]`).click({ button: 'right' })
-  await page.locator(test('page-tab-menu-pin')).click()
-  await page.locator('[data-tour="nav-tokenomics"]').click()
+  await press(page.locator(`${test('page-tab')}[data-page="help"]`), 'the guide\u2019s tab', { button: 'right' })
+  await press(page.locator(test('page-tab-menu-pin')), 'Pin tab')
+  await press(page.locator('[data-tour="nav-tokenomics"]'), 'the Tokenomics button')
   await wait(drawsNothing(page), `the guide left (${theme})`)
   await wait(async () => (await page.locator(test('guide-view')).count()) === 1 || 'the page left is not kept', `the guide left (${theme})`)
   // Back, its pictures are drawn again, so that none before was not for want of a picture.
   await openGuide(page)
   await wait(drawsOnly(page, pack), `the guide opened again (${theme})`)
   // Closed: the page is gone, and so is every picture.
-  await page.locator('.tab[data-page="help"] [data-testid="page-tab-close"]').click()
+  await press(page.locator('.tab[data-page="help"] [data-testid="page-tab-close"]'), 'Close on the guide\u2019s tab')
   await wait(drawsNothing(page), `the guide closed (${theme})`)
   await wait(async () => (await page.locator(test('guide-view')).count()) === 0 || 'its view is still there', `the guide closed (${theme})`)
   const network = overNetwork(asked)
@@ -175,7 +182,8 @@ async function main() {
       const drew = await check(page, theme, packs)
       console.log(`guide itself (${theme}): ${drew} features drew their own pictures, none when left or closed, nothing asked of the network`)
     } catch (e) {
-      failures.push(`GUIDE FAILED (${theme}): ${String(e.message).split('\n')[0]}`)
+      // A press that timed out says in its next lines what it waited for.
+      failures.push(`GUIDE FAILED (${theme}): ${String(e.message).split('\n').slice(0, 4).join(' ').trim()}`)
     } finally {
       if (browser) await browser.close().catch(() => {})
       if (env) {
