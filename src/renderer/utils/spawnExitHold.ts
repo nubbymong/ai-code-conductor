@@ -15,8 +15,9 @@
 // however late it arrives (the answer to pty:spawn and the pty:exit event
 // travel on two separate pipes: neither is promised to arrive first).
 //
-// While the view's own spawn is pending or in flight an exit is HELD. When the
-// spawn settles:
+// While the view's own spawn is pending or in flight an exit is HELD, and one of
+// the session's current start is never replaced by one told after it, whether the
+// view made that start or adopts it. When the spawn settles:
 //   - it started a PTY: the held exit was the replaced run's, and is dropped,
 //     unless it names this very start (its run ended before the answer came);
 //   - it started nothing (main answered { started: false }, or the user
@@ -59,10 +60,9 @@ export interface SpawnExitHold {
   readonly state: SpawnHoldState
   /** The start the held exit names, when it names one. */
   readonly heldMark: string | undefined
-  /** An exit arrived: true = act on it now; false = it is held. */
-  exit(code: number, mark?: string): boolean
-  /** The mark of the start this view makes: a held exit of it is its own. */
-  name(mark: string): void
+  /** An exit arrived: true = act on it now; false = it is held. `current` is
+   *  the session's current token (ptyTracker.currentSpawnToken). */
+  exit(code: number, mark?: string, current?: number): boolean
   /** The view is calling pty:spawn. */
   begin(): void
   /** The view's own start ended. `end`: mark the session exited now (with
@@ -77,30 +77,33 @@ export function createSpawnExitHold(willSpawn: boolean): SpawnExitHold {
   let state: SpawnHoldState = willSpawn ? 'pending' : 'none'
   let held: number | null = null
   let heldMark: string | undefined
-  let own: string | undefined
-  /** The held exit is of the start this view made itself. */
-  const heldOwn = (): boolean => own !== undefined && heldMark === own
+  /** The held exit is of the session's current start. */
+  let heldCurrent = false
   return {
     get state() { return state },
     get heldMark() { return heldMark },
-    exit(code, mark) {
+    exit(code, mark, current) {
       if (state !== 'pending' && state !== 'in-flight') return true
-      // One of this view's own start is kept over a replaced run's told after it.
-      if (!heldOwn()) { held = code; heldMark = mark }
+      // One of the current start is kept over a replaced run's told after it.
+      if (!heldCurrent) {
+        held = code
+        heldMark = mark
+        heldCurrent = mark !== undefined && current !== undefined && mark === startMarkOf(current)
+      }
       return false
     },
-    name(mark) { own = mark },
     begin() {
       if (state === 'pending' || state === 'none') state = 'in-flight'
     },
     settle(outcome) {
       if (state === 'settled') return { end: false, code: null }
       const code = held
-      const ownEnded = heldOwn()
+      const currentEnded = heldCurrent
       state = 'settled'
       held = null
       heldMark = undefined
-      if (outcome === 'started') return ownEnded ? { end: true, code } : { end: false, code: null }
+      heldCurrent = false
+      if (outcome === 'started') return currentEnded ? { end: true, code } : { end: false, code: null }
       if (outcome === 'nothing-started') return { end: true, code }
       return { end: code !== null, code }
     },

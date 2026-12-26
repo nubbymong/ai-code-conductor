@@ -1672,7 +1672,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             const spawnToken = markSpawned(sessionId)
             // What main names the exit that ends this start by (utils/spawnExitHold.ts).
             const startMark = startMarkOf(spawnToken)
-            exitHold.name(startMark)
             // T8b (bug #5): app-relaunch ONLY. A restored session carries the
             // persisted exact-conversation target; pass it as `resume` so the
             // first spawn resumes THAT conversation (cwd-overridden in main).
@@ -2432,7 +2431,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // (utils/heldTerminalLost.ts), read at its exit whether this view
         // holds or drops the exit, so it never reaches a later one.
         const lost = takeLostExit(sessionId)
-        if (!exitHold.exit(exitCode, startMark)) return
+        if (!exitHold.exit(exitCode, startMark, currentSpawnToken(sessionId))) return
         // Starting again on its own: no line (its new view shows a note), and
         // the spawn tracker stays for that Restart's own kill.
         // Lane L15 review (MAJOR; the mockup's Restarting): the app starts it
