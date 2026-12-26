@@ -343,7 +343,10 @@ with New conversation each time, bound 150 s: 2.5 min) makes the checks 227, so 
 45 + 3.5 + 29 + 227 = 304.5, rounded up; 45 + 46.8 + 227 = 318.8, rounded up). The account view accessibility check
 (2.1.3-beta.44: one test bound 150 s, 2.5 min: a link in the account view pressed through UI Automation opens in the
 browser once, on a made-up account and a page of the spec's own) makes the checks 229.5, so 275, 307 and 322
-(45 + 229.5 = 274.5, rounded up; 45 + 3.5 + 29 + 229.5 = 307; 45 + 46.8 + 229.5 = 321.3, rounded up).
+(45 + 229.5 = 274.5, rounded up; 45 + 3.5 + 29 + 229.5 = 307; 45 + 46.8 + 229.5 = 321.3, rounded up). The window
+hears check (2.1.3-beta.44, #816: a start as a user makes it and a page that gets no key, each bound 90 s, and a window
+that never gets one, bound 120 s: 5 min) makes the checks 234.5, so 280, 312 and 327 (45 + 234.5 = 279.5, rounded up;
+45 + 3.5 + 29 + 234.5 = 312; 45 + 46.8 + 234.5 = 326.3, rounded up).
 tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
 specs.
 

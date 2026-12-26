@@ -52,7 +52,7 @@ Change.
   text has come and gone, or nothing of it has moved for 15 s, and only then
   types the next one. A question or a key of the user's ends the look.
 - The same button pressed again while its text is still being typed is not sent
-  a second time.
+  a second time, unless another was pressed in between, which is on purpose.
 - The app types on a fresh read of the screen only, at rest as in a turn.
 - The log says "taken back" only where the key went and the composer read clear
   after it.
@@ -67,6 +67,9 @@ the tab says so. A text taller than the composer cannot be confirmed on screen.
 ## Other surfaces
 
 - What is new: "A prompt button sends its text to Codex whole, also when the
-  computer is very busy." It is in the 2.1.3-beta.44 entry, under Fixed.
+  computer is busy. When Codex is far too slow to take it in, the app takes the
+  text back and says it was not sent." It is in the 2.1.3-beta.44 entry, under
+  Fixed. Proven at one busy program a processor core; at two a core the text
+  often does not go, and the app says so.
 - Feature Guide and Ask Conductor: no line. Nothing they say becomes untrue.
 - Tips, README: no line needed.

@@ -1,4 +1,4 @@
-import { ipcMain, dialog, BrowserWindow } from 'electron'
+import { ipcMain, dialog, BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import * as path from 'path'
 import * as fs from 'fs'
 import { homedir } from 'os'
@@ -245,8 +245,13 @@ export function killCliSetupPty(): void {
   logInfo('[setup] CLI setup PTY killed')
 }
 
-export function registerSetupHandlers(): void {
-  ipcMain.handle('setup:isComplete', async () => {
+/**
+ * `beforeFirstAnswer`: the app's page asks setup:isComplete at each start, and reads its config, saves it or opens a tab only after the
+ * answer. index.ts hands in the check that the window hears keys (window-hears.ts, issue 816), which the answer waits for.
+ */
+export function registerSetupHandlers(beforeFirstAnswer: (event: IpcMainInvokeEvent) => Promise<void> = async () => {}): void {
+  ipcMain.handle('setup:isComplete', async (event) => {
+    await beforeFirstAnswer(event)
     return isSetupComplete()
   })
 

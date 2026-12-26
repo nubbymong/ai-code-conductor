@@ -378,6 +378,8 @@ export async function launchIsolatedApp(opts?: {
     // so the wait could only ever time out.
     await page.waitForSelector('[data-tour="new-config"]', { timeout: 20000 })
     reach('shell')
+    // Again where the app loaded its page again at its start (#816, window-hears.ts); where it did not, the page has its watch and nothing is done.
+    await bounded(() => page.evaluate(installPageWatch), READING_LIMIT_MS)
     // Dismiss any first-run boot-gate surface (what's-new / training) the seed
     // didn't fully suppress, so its backdrop can't intercept clicks in tests.
     // By its own button (boot-surfaces.ts), and nothing when none stands: a
