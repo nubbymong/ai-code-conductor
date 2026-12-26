@@ -18,7 +18,7 @@ import { onPasswordSaved } from '../../utils/passwordSaved'
 import type { KeptRow } from '../../utils/keptRows'
 
 /** What an action said, for the toast: ok, or its reason. */
-export interface RemoteResult { ok: boolean; code?: MachineReasonCode; data?: string; did?: string; notAnswering?: boolean; again?: RemoteActionResult['again'] }
+export interface RemoteResult { ok: boolean; code?: MachineReasonCode; data?: string; did?: string; notAnswering?: boolean; again?: RemoteActionResult['again']; failure?: RemoteActionResult['failure'] }
 
 /** A result as the page draws it: its code's line and data, else its whole
  *  message as data. */
@@ -29,6 +29,7 @@ export function resultOf(r: RemoteActionResult): RemoteResult {
     ...(r.messageCode ? { code: r.messageCode } : {}),
     ...(r.messageData ? { data: r.messageData } : !r.messageCode && r.message ? { data: r.message } : {}),
     ...(r.notAnswering ? { notAnswering: true } : {}),
+    ...(r.failure ? { failure: r.failure } : {}),
     ...(r.again ? { again: r.again } : {}),
   }
 }

@@ -44,6 +44,8 @@ import { RightBarSection } from '../RightBar'
 import type { FillItem } from './model'
 import { targetOf } from './model'
 import { Dot, FormRow, ReasonLine } from './parts'
+import { UnsupportedNotice } from '../../setup/UnsupportedNotice'
+import type { UnsupportedSystem } from '../../../shared/unsupported-machine'
 import type { Reason } from './Bars'
 import type { RemoteResult } from './useRemoteMachines'
 import { ALREADY_ADDED_AS, INSTALL_ON, MACHINES_PAGE_WORDS as W } from './words'
@@ -193,6 +195,8 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
   const [ask, setAsk] = useState<RemoteConsentAsk | null>(null)
   const [dup, setDup] = useState<{ did: string; name?: string } | null>(null)
   const [reason, setReason] = useState<Reason | null>(null)
+  // A system the helper has no build for is a notice, not a failure.
+  const [unsupported, setUnsupported] = useState<UnsupportedSystem | null>(null)
   const [details, setDetails] = useState(false)
   // False only when the panel goes for good: a connect or an install the user
   // started goes on while its page is hidden (PageHost), and its answer is
@@ -234,7 +238,7 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
   // So does its sign-in (step L5.5): Connect's answer was signed in with the earlier one.
   const touch = <T,>(set: (v: T) => void) => (v: T) => {
     set(v)
-    setSeen(null); setAsk(null); setDup(null); setReason(null); setStep('form')
+    setSeen(null); setAsk(null); setDup(null); setReason(null); setUnsupported(null); setStep('form')
   }
   // Another address, user or port is not the filled config's machine: its saved password is not for it.
   const touchMachine = <T,>(set: (v: T) => void) => (v: T) => { setFromConfig(null); touch(set)(v) }
@@ -246,7 +250,7 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
     // Step L5.5: a config that keeps a password lends it to Connect (main reads it from the store).
     setFromConfig(saved ? it.configId : null)
     setKeyFile(''); setPassword('')
-    setSeen(null); setAsk(null); setReason(null); setStep('form')
+    setSeen(null); setAsk(null); setReason(null); setUnsupported(null); setStep('form')
     setDup(it.did ? { did: it.did } : null)
   }
 
@@ -265,11 +269,17 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
 
   const connect = async () => {
     setReason(null)
+    setUnsupported(null)
     setStep('connecting')
     const r = await onConnect(connectRequest({ host, user, port: portN, signIn, keyFile, password, fromConfig }))
     if (!mounted.current) return
     if (!r) { setReason({ code: 'no-answer' }); setStep('form'); return }
-    if (!r.ok) { setReason(r.messageCode ? { code: r.messageCode, data: r.messageData } : { text: r.message }); setStep('form'); return }
+    if (!r.ok) {
+      if (r.failure?.unsupported) setUnsupported(r.failure.unsupported)
+      else setReason(r.messageCode ? { code: r.messageCode, data: r.messageData } : { text: r.message })
+      setStep('form')
+      return
+    }
     if (r.kind === 'existing') {
       setSeen(r.seen ?? null)
       setDup({ did: r.existing.did, name: latest.current.nameOf(r.existing.did) ?? bareMachineName(r.existing.name) })
@@ -289,7 +299,8 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
     if (!mounted.current) return
     if (r.again) { setAsk(r.again); setStep('asking'); return }
     if (!r.ok) {
-      setReason(r.code ? { code: r.code, data: r.data } : { data: r.data })
+      if (r.failure?.unsupported) setUnsupported(r.failure.unsupported)
+      else setReason(r.code ? { code: r.code, data: r.data } : { data: r.data })
       setAsk(null)
       setStep('form')
       return
@@ -364,6 +375,7 @@ export function AddMachinePanel({ fill, passwordConfigs, addedAt, nameOf, onConn
             </span>
           </div>
         )}
+        {unsupported && <div className="mt-2 text-[12px] leading-4"><UnsupportedNotice machine={unsupported} lineClass="mb-2" /></div>}
         {shownReason && (
           <div className="flex items-center gap-2 min-h-7 mt-2" data-testid="machines-add-reason">
             <ReasonLine code={shownReason.code} data={shownReason.data} fallback={shownReason.text} tone="danger" />
