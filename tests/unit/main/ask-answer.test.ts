@@ -13,6 +13,13 @@ vi.mock('../../../src/main/debug-logger', () => {
   return { logInfo: take, logWarn: take, logError: take, logDebug: take }
 })
 
+/** The removal of a run's folder: held while `hold` is set, and counted once done. */
+const removal = vi.hoisted(() => ({ hold: null as Promise<void> | null, done: 0 }))
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const real = await importOriginal<typeof import('node:fs/promises')>()
+  return { ...real, rm: async (...args: Parameters<typeof real.rm>) => { await removal.hold; await real.rm(...args); removal.done += 1 } }
+})
+
 import { createAskAnswers, ASK_UNFINISHED_MAX, type AskAnswerDeps } from '../../../src/main/ask-conductor/answer'
 import { ASK_NOT_FOUND, ASK_RUN_MS } from '../../../src/shared/ask-answer'
 import { askMaterial } from '../../../src/shared/ask-material'
@@ -20,7 +27,7 @@ import type { ReviewRunInput, ReviewRunResult } from '../../../src/main/provider
 
 const QUESTION = 'How do I start another session?'
 let tmp: string
-beforeEach(() => { tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ask-answer-test-')); logged.length = 0 })
+beforeEach(() => { tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'ask-answer-test-')); logged.length = 0; removal.hold = null; removal.done = 0 })
 afterEach(() => { fs.rmSync(tmp, { recursive: true, force: true }) })
 
 /** A run that the test ends itself. */
@@ -195,7 +202,43 @@ describe('one question at a time, and Cancel', () => {
     expect(h.runs).toHaveLength(ASK_UNFINISHED_MAX)
     expect(h.release).not.toHaveBeenCalled()
     ends[0]()
+    await vi.waitFor(() => expect(removal.done).toBe(1))
+    await new Promise((r) => setImmediate(r))
+    expect(h.release).toHaveBeenCalledTimes(1)
+    const next = h.ask.answer(QUESTION)
+    await vi.waitFor(() => expect(h.runs).toHaveLength(ASK_UNFINISHED_MAX + 1))
+    h.ask.cancel()
+    await next
+    for (const end of ends) end()
+    await vi.waitFor(() => expect(fs.readdirSync(tmp)).toEqual([]))
+  })
+
+  it('counts a run among the unfinished until its launch is given back and its folder is gone', async () => {
+    const ends: Array<() => void> = []
+    const h = setup({
+      run: (input) => new Promise((resolve) => input.signal!.addEventListener('abort', () => {
+        const killSettled = new Promise<void>((done) => { ends.push(done) })
+        resolve({ ok: false, code: 'cancelled', message: 'x', killSettled })
+      })),
+    })
+    for (let i = 0; i < ASK_UNFINISHED_MAX; i++) {
+      const out = h.ask.answer(QUESTION)
+      await vi.waitFor(() => expect(h.runs).toHaveLength(i + 1))
+      h.ask.cancel()
+      await out
+    }
+    let remove!: () => void
+    removal.hold = new Promise<void>((r) => { remove = r })
+    ends[0]()
     await vi.waitFor(() => expect(h.release).toHaveBeenCalledTimes(1))
+    // The launch is back and the folder is still there: no room yet.
+    const early = h.ask.answer(QUESTION)
+    h.ask.cancel()
+    expect(await early).toEqual({ ok: false, reason: 'busy' })
+    remove()
+    removal.hold = null
+    await vi.waitFor(() => expect(removal.done).toBe(1))
+    await new Promise((r) => setImmediate(r))
     const next = h.ask.answer(QUESTION)
     await vi.waitFor(() => expect(h.runs).toHaveLength(ASK_UNFINISHED_MAX + 1))
     h.ask.cancel()
