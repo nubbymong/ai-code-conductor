@@ -52,25 +52,8 @@ macu42-release-copy 6 to 5; macu42-vision-copy 11 to 10.
 For the merge. These sentences are true of this base and change with other pull
 requests; each is named by how it opens.
 
-- With the one short setup (lane SET45, PR 4):
-  - providers: "It asks for no data or resources folder", "Setup's first step
-    saves two folders", "If either folder is empty", "A fresh install asks Which
-    assistants will you use?", "If Claude Code is not installed, the first setup
-    screen", "That screen also offers Use Codex only", "Choosing Codex during
-    setup".
-  - troubleshooting: "If the app stops during setup", "The page lists the install
-    commands", "On a Mac or Linux, Stop it and continue", "The setup screens where
-    you choose", "These screens and the pages after them", "If you only use
-    Codex", "First setup checks the version", and the words "first-run setup
-    terminal" in "This does not yet cover".
-  - shortcuts: the Title bar statuses page in "The pages that are new after your
-    version", and "the first-run setup shows it" (the Beta mark).
-  - services: "A setup page, Title bar statuses". codex: "Yes turns Codex on and
-    opens the Set up Codex page".
-  - known-issues: "Setup can say a folder could not be saved", and "right after
-    first setup" in the missing status line entry.
-  - first-run: the whole topic is written from that lane's branch; it is true once
-    that is merged. The user guide's first-start part is that lane's.
+- With the one short setup (lane SET45, PR 4): settled by the merge of the two
+  lanes.
 - With what an update shows (SET45, PR 5):
   - updates: "An update asks first", "Before you choose", and from "Every session
     comes back behind one Restoring cover" down to "A notice then names".
@@ -80,13 +63,7 @@ requests; each is named by how it opens.
     now signs in inside the app's own folder" (the 2.1.0 words).
   - machines: "At the first start after an update from 2.1.2". known-issues: "The
     Machines page shown after an update".
-- That setup branch says the Feature Guide hides cards by assistant; at this base
-  the guide has no cards. It is checked in that pull request's review.
 - The tested Codex version is this base's.
-- With the one short setup (SET45, PR 4): the tour (`training-steps.ts`) still
-  words several things as the topics did before. The user guide's and the
-  README's first-start, setup and tour sentences were not read against the topics
-  here.
 
 ADR-009 note: text, tips and tests, two refusal sentences and the word Folder in
 two more. No check, argument or launch line changed. An attacker should try: the
