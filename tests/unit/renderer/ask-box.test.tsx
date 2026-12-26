@@ -205,6 +205,29 @@ describe('asking', () => {
     expect(calls).toEqual([Q])
   })
 
+  it('a box that is given something to do for Enter on the empty field does it, and asks nothing', () => {
+    const onEnterEmpty = vi.fn()
+    act(() => { root.render(<AskBox place="setup" onEnterEmpty={onEnterEmpty} />) })
+    key(input(), 'Enter')
+    ask('   ')
+    expect(onEnterEmpty).toHaveBeenCalledTimes(2)
+    expect(calls).toEqual([])
+    ask(Q)
+    expect(calls).toEqual([Q])
+    expect(onEnterEmpty).toHaveBeenCalledTimes(2)
+  })
+
+  it('and not while a question is being answered', async () => {
+    const onEnterEmpty = vi.fn()
+    act(() => { root.render(<AskBox place="setup" onEnterEmpty={onEnterEmpty} />) })
+    ask(Q)
+    key(input(), 'Enter')
+    expect(onEnterEmpty).not.toHaveBeenCalled()
+    await end({ ok: true, answer: 'Press New.' })
+    key(input(), 'Enter')
+    expect(onEnterEmpty).toHaveBeenCalledTimes(1)
+  })
+
   it('Enter while an input method is still composing asks nothing', () => {
     render()
     click(card())

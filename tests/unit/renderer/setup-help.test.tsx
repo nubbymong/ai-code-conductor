@@ -61,6 +61,13 @@ describe('the page on where to ask', () => {
     expect(all('[data-testid^="ask-question-"]')).toHaveLength(3)
   })
 
+  it('Enter in the empty field goes on, as Next does', async () => {
+    await open()
+    await act(async () => { get('ask-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })) })
+    expect(onNext).toHaveBeenCalledTimes(1)
+    expect(ask.answer).not.toHaveBeenCalled()
+  })
+
   it('the card puts the cursor back in the field', async () => {
     await open()
     get<HTMLButtonElement>('setup-next').focus()
