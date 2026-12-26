@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T02:35:20.266Z",
-  "head": "d157315e0393e0e09859a64c12f77b18b484abe0",
-  "tree": "79ec0efdd17f9f901aa9cf998b8cf1b2b07fd6d5",
+  "generatedAt": "2026-12-26T04:16:43.811Z",
+  "head": "7e276c15ee4fabaa6d17dc22695ff5e3df9e3be2",
+  "tree": "3fb86763326d73496fddd93aa767115e4d4a3a7f",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -3452,7 +3452,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 19
+      "lineCount": 9
     },
     {
       "path": "src/renderer/components/sidebar/ConfigRow.tsx",
