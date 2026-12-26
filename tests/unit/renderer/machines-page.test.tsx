@@ -492,3 +492,27 @@ describe('This computer\'s accounts', () => {
     expect(seen).toEqual([{ providerId: 'claude', accountId: 'p1' }, null])
   })
 })
+
+describe('this computer\'s name on its card (2.1.3-beta.45)', () => {
+  const settings = async (localMachineName: string) => {
+    const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, localMachineName }, isLoaded: true })
+  }
+  afterEach(() => settings(''))
+
+  it('is the card\'s name, with This computer under it', async () => {
+    await settings('  STUDIO-PC ')
+    install()
+    await mount(page())
+    expect(visible($('machines-this-name'))).toBe('STUDIO-PC')
+    expect(visible($('machines-this-is'))).toBe('This computer')
+  })
+
+  it('leaves the card as it was where no name is given', async () => {
+    await settings('')
+    install()
+    await mount(page())
+    expect(visible($('machines-this-name'))).toBe('This computer')
+    expect($('machines-this-is')).toBeNull()
+  })
+})

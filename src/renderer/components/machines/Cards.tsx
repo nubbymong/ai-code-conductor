@@ -81,7 +81,9 @@ function Sessions({ rows, testId, reverse = false }: { rows: readonly RunningRow
 /** How a card's parts step back and come forward. */
 const STEP = `opacity ${MOTION}`
 
-export function ThisComputerCard({ kind, systemName, arch, tone, word, current, stepBack = false, rows, accounts, tools, toolsFailed, onOpen, onOpenAccounts }: {
+export function ThisComputerCard({ name, kind, systemName, arch, tone, word, current, stepBack = false, rows, accounts, tools, toolsFailed, onOpen, onOpenAccounts }: {
+  /** The name given to this computer, when one is. */
+  name?: string
   kind: MachineKind
   systemName: string
   arch?: string
@@ -112,11 +114,12 @@ export function ThisComputerCard({ kind, systemName, arch, tone, word, current, 
         <MachineMark kind={kind} />
         <div className={`${CARD_TEXT_EDGE} min-w-0 ${stepBackClass(stepBack)}`} style={{ transition: STEP }}>
           <div className="flex items-center gap-2 min-h-5">
-            <h2 className="m-0 min-w-0 truncate text-[14px] leading-5 font-medium" style={{ color: 'var(--text-primary)' }} data-testid="machines-this-name">{W.thisComputer}</h2>
+            <h2 className="m-0 min-w-0 truncate text-[14px] leading-5 font-medium" style={{ color: 'var(--text-primary)' }} data-testid="machines-this-name">{name || W.thisComputer}</h2>
             <StateTag tone={tone} word={word} testId="machines-state" />
             <span className="flex-1" />
             <Sessions rows={rows} testId="machines-this-sessions" reverse />
           </div>
+          {name && <p className="m-0 text-[12px] leading-4" style={{ color: 'var(--text-secondary)' }} data-testid="machines-this-is">{W.thisComputer}</p>}
           {systemName && (
             <Facts testId="machines-this-facts">
               <Fact strong testId="machines-system">{systemName}</Fact>
