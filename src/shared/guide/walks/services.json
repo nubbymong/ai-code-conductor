@@ -115,12 +115,7 @@
       ],
       "acts": [
         {
-          "do": "wait",
-          "expect": {
-            "file": "src/renderer/components/services/MachineCard.tsx",
-            "testid": "services-helper-local",
-            "within": "body:has([data-testid=\"services-helper-local\"] [data-part=\"cpu\"] b:text-matches(\"^[0-9][.][0-9]%$\"))"
-          }
+          "do": "wait"
         }
       ]
     },
