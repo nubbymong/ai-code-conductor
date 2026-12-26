@@ -382,7 +382,7 @@ export function goesOn(keptOrTaken: boolean, start: { readonly ssh?: unknown; re
 /** Asked once a spawn's take-over is decided and before it starts a process: where it goes on with no session (none
  *  taken over, and none on another machine to come back to), what the tab waited on (idleMarks), which the spawn's own
  *  kill may have left, is let go of. Before the start, so nothing the new run opens as it starts is let go with it (a
- *  Codex that asks about its folder before its first hook is heard only by the watch its run opens then). */
+ *  CLI that asks about its folder before its first hook is heard only by the watch its run opens then). */
 export function letGoAtNewRun(tabId: string, tookOver: boolean, start: Parameters<typeof goesOn>[1]): void {
   if (!goesOn(tookOver, start)) walkRow('idleMarks', () => letGo('idleMarks', tabId))
 }
