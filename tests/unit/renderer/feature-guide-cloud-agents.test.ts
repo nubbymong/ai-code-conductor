@@ -38,17 +38,7 @@ describe('the Feature Guide once cloud agents is retired', () => {
 
 const repo = (p: string) => readFileSync(resolve(__dirname, '../../..', p), 'utf8')
 
-describe('the card\'s screenshot and the feature request form', () => {
-  // The screenshot tool seeded demo agents into the data folder's
-  // cloud-agents.json and took step-cloud-agents.jpg for the card. The card is
-  // gone and the page is one line, so the tool writes no agents and takes no
-  // shot of it.
-  it('[host] the screenshot tool seeds no cloud agents and takes no shot of the page', () => {
-    const tool = repo('scripts/capture-training-screenshots.ts')
-    expect(tool).toMatch(/async function seedSampleData|seedSampleData\(/)
-    expect(tool.split('\n').filter((l) => /cloud.?agents?|SAMPLE_CLOUD|demo-agent-/i.test(l))).toEqual([])
-  })
-
+describe('the feature request form', () => {
   it('[host] the feature request form offers the page as the Orchestration preview, not as a working area', () => {
     const form = repo('.github/ISSUE_TEMPLATE/feature_request.yml')
     expect(form).toMatch(/^ {8}- Orchestration preview\r?$/m)

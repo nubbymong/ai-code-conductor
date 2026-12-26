@@ -8,8 +8,7 @@
  *
  * The seed is as close to first-launch-whats-new.spec.ts's as the case
  * allows. The ONE witness of 2.0.x is `lastRunVersion`: setupVersion and
- * onboardingAppVersion name the running build, so neither the CLI setup page
- * nor a crossed-line re-onboard can open anything. Without the #369 clamp the
+ * onboardingAppVersion name the running build. Without the #369 clamp the
  * launch would read "same version" and show nothing at all, so the notes
  * opening is itself the proof that the clamp decided it.
  *
@@ -20,7 +19,6 @@ import { test, expect, _electron as electron, ElectronApplication, Page } from '
 import path from 'path'
 import fs from 'fs'
 import os from 'os'
-import { STEPS, ONBOARDING_VERSION } from '../../src/renderer/onboarding/steps'
 import { emptyGitHubConfig } from '../../src/shared/github-constants'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 
@@ -56,8 +54,8 @@ test.beforeAll(async () => {
       lastRunVersion: LAST_RUN,
       hasCreatedFirstConfig: true,
       accountGateDecided: true,
-      completedSteps: Object.fromEntries(STEPS.map((s) => [s.id, APP_VERSION])),
-      onboardingCompletedVersion: ONBOARDING_VERSION,
+      // As an earlier version marked its own setup done.
+      onboardingCompletedVersion: '3',
       onboardingAppVersion: APP_VERSION,
     }),
   )

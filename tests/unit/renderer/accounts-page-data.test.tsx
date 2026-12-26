@@ -96,7 +96,8 @@ const { useSettingsStore } = settingsModule
 const DEFAULT_SETTINGS = { ...settingsModule.DEFAULT_SETTINGS, accountContext: { kind: 'all' as const } }
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
-const { choiceSettings } = await import('../../../src/renderer/onboarding/provider-choice')
+/** The two switches of Settings for the assistants in use. */
+const choiceSettings = (choice: 'claude' | 'codex' | 'both') => ({ claudeEnabled: choice !== 'codex', codexEnabled: choice !== 'claude' })
 const { TabOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 /** A live tab on this computer running on a Claude Code profile. */

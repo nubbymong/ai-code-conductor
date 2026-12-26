@@ -239,6 +239,8 @@ describe('contrast — #458: muted text and the status-pill recipe', () => {
       'components/TitleBar.tsx': (m) => [['--surface-panel', token('surface-panel', m)]],
       // The top bar has no fill of its own and sits clear of the page glow.
       'onboarding/OnboardingShell.tsx': (m) => [['--surface-base (the page)', token('surface-base', m)]],
+      // The short setup's top bar: no fill of its own either, and the page's glow does not reach the name's side of it.
+      'setup/SetupPage.tsx': (m) => [['--surface-base (the page)', token('surface-base', m)]],
     }
     const drawnIn = (fs.readdirSync(path.resolve(__dirname, '../../../src/renderer'), { recursive: true }) as string[])
       .map((f) => f.replace(/\\/g, '/'))

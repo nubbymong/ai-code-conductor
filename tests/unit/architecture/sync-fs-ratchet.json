@@ -52,7 +52,6 @@
   "src/main/ipc/notes-handlers.ts": 10,
   "src/main/ipc/paste-handlers.ts": 1,
   "src/main/ipc/remote-machines-handlers.ts": 1,
-  "src/main/ipc/setup-handlers.ts": 3,
   "src/main/ipc/update-handlers.ts": 6,
   "src/main/ipc/upgrade-move-handlers.ts": 4,
   "src/main/legacy-version-manager.ts": 11,

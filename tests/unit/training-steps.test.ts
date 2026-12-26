@@ -12,7 +12,7 @@ describe('training-steps', () => {
       // v1.5.12 added dynamic-workflows; permission-tray step removed with the
       // feature; v2-readiness added multi-account + sentinel steps (16 -> 18);
       // v2.0.0 added the ai-usage-meter step (18 -> 19); the Agent Canvas got
-      // an entry of its own (19 -> 20) -- FinishStep promises the Feature Guide
+      // an entry of its own (19 -> 20) -- the old setup's last page promised the Feature Guide
       // "explains every feature", and it was the one shipped feature missing.
       // Ask Conductor was the next one missing (20 -> 21): it shipped in 2.0 as
       // "Ask Command Center" and was renamed, but never got a card (#372).

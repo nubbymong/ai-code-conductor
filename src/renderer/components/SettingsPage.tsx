@@ -772,8 +772,7 @@ type BooleanStatusLineKey = {
   [K in keyof StatusLineSettings]: StatusLineSettings[K] extends boolean ? K : never
 }[keyof StatusLineSettings]
 
-// Labels shared verbatim with onboarding p4's element switches (StatusLineStep
-// ELEMS) so the same element carries the same name on both surfaces.
+// The status line's element switches, by the names the line's elements carry.
 const STATUS_LINE_TOGGLES: { key: BooleanStatusLineKey; label: string; description: string }[] = [
   { key: 'showModel', label: 'Model', description: 'Shows the active model' },
   { key: 'showEffort', label: 'Effort level', description: 'Active reasoning effort next to the model' },

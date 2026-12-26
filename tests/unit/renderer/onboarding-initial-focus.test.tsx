@@ -1,11 +1,10 @@
 // @vitest-environment jsdom
 /**
  * Each page's primary button has focus when the page opens (VM audit
- * 2026-09-25, item 2: focus was left on the page body on Welcome, the
- * assistants page and Set up Codex).
+ * 2026-09-25, item 2: focus was left on the page body; the page an update
+ * still opens with a primary control of its own is Set up Codex).
  *
  * Verifies:
- *   - Welcome: "Let's go"; the assistants page: Continue;
  *   - Set up Codex, per state: the first install command's button (Check
  *     again when none can take focus), the first sign-in method, the
  *     Recommended new account, Next once signed in, Skip for now with no
@@ -42,13 +41,10 @@ const pa = {
 }
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn() }))
 
-const { WelcomeStep } = await import('../../../src/renderer/onboarding/WelcomeStep')
-const { AssistantsStep } = await import('../../../src/renderer/onboarding/AssistantsStep')
 const { CodexSetupStep } = await import('../../../src/renderer/onboarding/CodexSetupStep')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
-const { resetProviderChoiceForTests } = await import('../../../src/renderer/onboarding/provider-choice')
 
 let container: HTMLDivElement
 let root: Root
@@ -61,7 +57,6 @@ beforeEach(() => {
   pa.discover.mockImplementation(async () => ({ ok: true, installation: useProviderAccountsStore.getState().snapshot!.providers[1] }))
   pa.installRecipes.mockClear()
   pa.installRecipes.mockResolvedValue(RECIPES)
-  resetProviderChoiceForTests()
   useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: true })
   useSessionStore.setState({ sessions: [], activeSessionId: null })
 })
@@ -74,18 +69,6 @@ afterEach(() => {
 const byTest = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
 const focused = () => (document.activeElement as HTMLElement | null)?.getAttribute('data-testid') ?? document.activeElement?.tagName ?? null
 
-/** A focused button that becomes disabled loses the focus in the browser
- *  (it falls to the page body). jsdom keeps it there, and ignores blur() on a
- *  disabled element, so the drop is made the way jsdom does honour: focus
- *  moves to an element that is then removed. */
-function dropFocusToBody() {
-  const tmp = document.createElement('input')
-  document.body.appendChild(tmp)
-  tmp.focus()
-  tmp.remove()
-  expect(document.activeElement).toBe(document.body)
-}
-
 async function flush() {
   for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve() })
 }
@@ -94,34 +77,6 @@ async function render(el: React.ReactElement) {
   await act(async () => { root.render(el) })
   await flush()
 }
-
-describe('Welcome and the assistants page', () => {
-  it('Welcome opens on "Let\'s go"', async () => {
-    await render(<WelcomeStep onNext={vi.fn()} />)
-    expect(focused()).toBe('welcome-next')
-  })
-
-  it('the assistants page opens on Continue', async () => {
-    await render(<AssistantsStep onNext={vi.fn()} onBack={vi.fn()} />)
-    expect(focused()).toBe('assistants-continue')
-  })
-
-  it('Continue has the focus again when saving the choice fails', async () => {
-    const onNext = vi.fn()
-    await render(<AssistantsStep onNext={onNext} onBack={vi.fn()} />)
-    let answer!: (v: unknown) => void
-    pa.setEnabled.mockImplementationOnce(() => new Promise((r) => { answer = r }) as never)
-    await act(async () => { byTest('assistants-continue')!.click() })
-    // Disabled while it saves: the browser drops the focus it had.
-    expect((byTest('assistants-continue') as HTMLButtonElement).disabled).toBe(true)
-    dropFocusToBody()
-    await act(async () => { answer({ ok: false, code: 'consumers', consumers: 2, message: 'in use' }) })
-    await flush()
-    expect(onNext).not.toHaveBeenCalled()
-    expect(byTest('assistants-error')).not.toBeNull()
-    expect(focused()).toBe('assistants-continue')
-  })
-})
 
 describe('Set up Codex: focus follows the page\'s primary control', () => {
   function codex(over: Partial<ProviderInstallationView> = {}): ProviderInstallationView {
@@ -134,8 +89,7 @@ describe('Set up Codex: focus follows the page\'s primary control', () => {
       ...over,
     })
   }
-  // Codex on, as main has it after the assistants choice (the fixtures
-  // onboarding-codex-setup.test.tsx uses).
+  // Codex on, as main has it (the fixtures onboarding-codex-setup.test.tsx uses).
   const notFoundHere = { externalDefaults: [{ providerId: 'codex' as const }] }
   const setupPage = () => <CodexSetupStep onNext={vi.fn()} onBack={vi.fn()} stepAside={vi.fn()} returns={0} />
 

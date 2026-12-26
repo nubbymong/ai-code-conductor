@@ -189,20 +189,15 @@ describe('the curated lines', () => {
     expect(lines.find((i) => i.title === 'claude.ai in the app.')?.needsClaude).toBe(true)
   })
 
-  it('P3.4 (row 14): a run that goes on with Codex only (setup found no Claude Code) reads it the same way', async () => {
-    const { noteClaudeMissingAtSetup, resetProviderChoiceForTests } = await import('../../../src/renderer/onboarding/provider-choice')
-    noteClaudeMissingAtSetup()
-    try {
-      render({ anchor: POST_RENAME })
-      expect(container.textContent).toContain('One row.') // the list is the page shown
-      expect(container.textContent).not.toContain('Working with Claude')
-      // WP2 PR 4, P4.1: the Agent Canvas line stays (the canvas works in Codex sessions).
-      expect(container.textContent).toContain('Agent Canvas.')
-      expect(container.textContent).not.toContain('SSH Persistent.')
-      expect(container.textContent).not.toContain('Left running.')
-    } finally {
-      resetProviderChoiceForTests()
-    }
+  it('P3.4 (row 14): with Claude Code off and Codex on, the list reads the same way', () => {
+    settingsState.settings = { updateChannel: 'stable', claudeEnabled: false, codexEnabled: true }
+    render({ anchor: POST_RENAME })
+    expect(container.textContent).toContain('One row.') // the list is the page shown
+    expect(container.textContent).not.toContain('Working with Claude')
+    // WP2 PR 4, P4.1: the Agent Canvas line stays (the canvas works in Codex sessions).
+    expect(container.textContent).toContain('Agent Canvas.')
+    expect(container.textContent).not.toContain('SSH Persistent.')
+    expect(container.textContent).not.toContain('Left running.')
   })
 })
 

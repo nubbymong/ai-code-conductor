@@ -28,8 +28,6 @@ import { act } from 'react'
 ;(globalThis as any).__APP_VERSION__ = '9.9.9-test'
 
 const { default: OAuthDeviceFlow } = await import('../../../src/renderer/components/github/config/OAuthDeviceFlow')
-const { GitHubStep } = await import('../../../src/renderer/onboarding/GitHubStep')
-const { OnboardingShell } = await import('../../../src/renderer/onboarding/OnboardingShell')
 const { useGitHubStore } = await import('../../../src/renderer/stores/githubStore')
 
 type Answer = { ok: boolean; profileId?: string; error?: string }
@@ -191,77 +189,3 @@ describe('under React StrictMode, as the app runs in development', () => {
   })
 })
 
-describe('on the setup step the card keeps Tab, inside the onboarding shell', () => {
-  /** The setup step's GitHub page as onboarding draws it, with the sign-in started from it. */
-  async function cardOnTheSetupStep() {
-    await render(<OnboardingShell phase={1}><GitHubStep onNext={() => {}} onBack={() => {}} /></OnboardingShell>)
-    await turns()
-    // The button that starts it, not the sign-in method chooser above it.
-    const start = [...document.body.querySelectorAll('button.run')].find((b) => (b.textContent ?? '').includes('Sign in with GitHub')) as HTMLButtonElement
-    await act(async () => { start.click() })
-    await turns()
-    expect(document.body.textContent, 'the code card is up').toContain('ABCD-1234')
-    expect(document.activeElement?.textContent, 'the card has focus on its own button').toBe('Open GitHub')
-  }
-
-  it('Tab from Open GitHub goes round to Copy, not out to the window controls behind the card', async () => {
-    await cardOnTheSetupStep()
-    expect(press('Tab'), 'the shell or the card takes the key').toBe(true)
-    expect(document.activeElement?.textContent, 'focus is on the card\'s first control').toBe('Copy')
-  })
-
-  it('Shift+Tab from Copy goes round to Open GitHub; a Tab between the card\'s controls is the browser\'s own', async () => {
-    await cardOnTheSetupStep()
-    act(() => { buttonNamed('Copy').focus() })
-    expect(press('Tab', true)).toBe(true)
-    expect(document.activeElement?.textContent, 'focus is on the card\'s last control').toBe('Open GitHub')
-    act(() => { buttonNamed('Cancel').focus() })
-    expect(press('Tab'), 'Cancel to Open GitHub is the browser\'s own move').toBe(false)
-  })
-})
-
-describe('the setup step\'s buttons while main answers: each draws the waiting part\'s line, at once, in place of its own words', () => {
-  const lineOf = (id: string) => document.body.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
-  const expectLine = (id: string, label: string) => {
-    const wait = lineOf(id)
-    expect(wait, id).not.toBeNull()
-    expect(wait!.getAttribute('data-wait-form')).toBe('edge')
-    expect(wait!.querySelector('.wt-light')).not.toBeNull()
-    // The button says its own word beside the line (it changes with the press), so the line says none.
-    expect(wait!.querySelector('output')).toBeNull()
-    expect(wait!.closest('button')!.textContent).toContain(label)
-  }
-  const buttonStarting = (text: string) => [...document.body.querySelectorAll('button.run')].find((b) => (b.textContent ?? '').includes(text)) as HTMLButtonElement
-
-  it('Sign in with GitHub: Starting', async () => {
-    github.oauthStart.mockImplementation(() => new Promise(() => {}))
-    await render(<OnboardingShell phase={1}><GitHubStep onNext={() => {}} onBack={() => {}} /></OnboardingShell>)
-    await turns()
-    await act(async () => { buttonStarting('Sign in with GitHub').click() })
-    expectLine('gh-step-start-wait', 'Starting')
-  })
-
-  it('Use the GitHub CLI login: Connecting', async () => {
-    github.ghcliDetect.mockResolvedValue({ ok: true, users: ['octo'] })
-    ;(github as unknown as Record<string, unknown>).adoptGhCli = vi.fn(() => new Promise(() => {}))
-    await render(<OnboardingShell phase={1}><GitHubStep onNext={() => {}} onBack={() => {}} /></OnboardingShell>)
-    await turns()
-    await act(async () => { buttonStarting('Use octo').click() })
-    expectLine('gh-step-connect-wait', 'Connecting')
-  })
-
-  it('Verify & save: Verifying', async () => {
-    ;(github as unknown as Record<string, unknown>).addPat = vi.fn(() => new Promise(() => {}))
-    await render(<OnboardingShell phase={1}><GitHubStep onNext={() => {}} onBack={() => {}} /></OnboardingShell>)
-    await turns()
-    const pick = [...document.body.querySelectorAll('button.opt')].find((b) => (b.textContent ?? '').includes('Paste a token')) as HTMLButtonElement
-    await act(async () => { pick.click() })
-    const field = document.body.querySelector('input.gh-input') as HTMLInputElement
-    await act(async () => {
-      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(field, 'ghp_example')
-      field.dispatchEvent(new Event('input', { bubbles: true }))
-    })
-    await act(async () => { buttonStarting('Verify').click() })
-    expectLine('gh-step-verify-wait', 'Verifying')
-  })
-})

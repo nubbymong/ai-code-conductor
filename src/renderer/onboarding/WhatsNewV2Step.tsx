@@ -5,7 +5,7 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { changelog, type ChangelogEntry } from '../changelog'
 import { entriesSince, newSince, releaseWarnings } from './upgrade-flow'
 import { RenamePageView } from './RenamePage'
-import { usesClaude, usesCodex, claudeWasMissingAtSetup } from './provider-choice'
+import { usesClaude, usesCodex } from './provider-choice'
 import { runningVersion } from './whats-new-gate'
 import { codexAnswered } from './codex-reconfirm-gate'
 
@@ -568,10 +568,9 @@ export function WhatsNewV2Step({
   seenVersion?: string
 }) {
   const current = runningVersion()
-  // P3.4 (row 14): with Claude Code off (or setup found no Claude Code and
-  // the run goes on with Codex only, as the Welcome page reads it) a line about
-  // something that needs Claude Code is not shown.
-  const withClaude = useSettingsStore((s) => usesClaude(s.settings)) && !claudeWasMissingAtSetup()
+  // P3.4 (row 14): with Claude Code off a line about something that needs it is
+  // not shown.
+  const withClaude = useSettingsStore((s) => usesClaude(s.settings))
   const withCodex = useSettingsStore((s) => usesCodex(s.settings))
   // Read as the run's last hint reads it (OnboardingHarness, notesRunEndHint):
   // answered means the one-time Codex question does not follow this run.

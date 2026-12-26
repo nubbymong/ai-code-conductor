@@ -136,14 +136,6 @@ describe('a check or a sign-in that waits on main', () => {
     expect(wait.querySelector('output')!.textContent).toBe('Still waiting for you to complete auth in the browser')
   })
 
-  it('Claude Code check of the first-run step: a column there at once (the step opens on the check, the wait is its first word)', async () => {
-    kit = startKit()
-    putApi({ cli: { check: () => new Promise(() => undefined) }, accountProfiles: { globalEmail: () => new Promise(() => undefined) } })
-    const { FindClaudeStep } = await import('../../../src/renderer/onboarding/FindClaudeStep')
-    await kit.draw(<FindClaudeStep onNext={() => undefined} onBack={() => undefined} />)
-    expectPart(kit.host, 'column', 'Checking for Claude Code', 'find-claude-wait')
-  })
-
   it('the note that is decrypted: a column in the box where the text will be, after 300 ms', async () => {
     kit = startKit()
     putApi({ notes: { load: () => new Promise(() => undefined) } })

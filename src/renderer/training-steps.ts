@@ -235,7 +235,7 @@ export const trainingSteps: TrainingStep[] = [
   },
   {
     // Shipped in 2.0 as "Ask Command Center" and renamed to "Ask Conductor",
-    // but it never had a card of its own -- FinishStep promises the Feature
+    // but it never had a card of its own -- the old setup's last page promised the Feature
     // Guide "explains every feature", and the help surface itself was the one
     // missing from it (#372).
     //

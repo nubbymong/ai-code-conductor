@@ -80,7 +80,11 @@ describe('the restoring turn', () => {
   it('the release notes wait for the start-up load of the saved sessions: the hold ends at its answer, at its failure, or after a bound', () => {
     expect(APP).toContain('savedSessionsUnread: !savedSessionsRead,')
     // The bound is set before the start-up's first await, so a step that never answers does not keep the notes from being read.
-    expect(APP).toMatch(/const notesHold = setTimeout\(\(\) => setSavedSessionsRead\(true\), SAVED_SESSIONS_HOLD_MAX_MS\)[\s\S]*?await cliSetupAtStart\(/)
+    const hold = APP.indexOf('const notesHold = setTimeout(() => setSavedSessionsRead(true), SAVED_SESSIONS_HOLD_MAX_MS)')
+    const firstAwait = APP.indexOf('await loadSavedStateAtStartup(', hold)
+    expect(hold, 'the bound').toBeGreaterThan(0)
+    expect(firstAwait, 'the load of the saved sessions comes after it').toBeGreaterThan(hold)
+    expect(APP.slice(hold, firstAwait).split('\n').filter((l) => !l.trim().startsWith('//') && /\bawait\b/.test(l))).toEqual([])
     // After the load's try and its catch, so a load that failed ends the hold as one that answered does.
     expect(APP).toMatch(/Failed to load saved sessions:', err\)[\s\S]*?\n      \}\r?\n\s*clearTimeout\(notesHold\)\r?\n\s*setSavedSessionsRead\(true\)/)
   })

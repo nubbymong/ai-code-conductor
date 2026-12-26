@@ -100,7 +100,7 @@ export function CodexReplacePage({ onDone }: {
   }
 
   return (
-    <OnboardingShell phase={0} showPhases={false}>
+    <OnboardingShell>
       <>
         <div className="p2" ref={rootRef} data-testid="codex-replace">
           <div className="p2-inner" style={{ width: 'min(640px, 100%)' }}>

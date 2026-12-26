@@ -144,11 +144,9 @@ export function decideUpgradeFlow(input: UpgradeFlowInput): UpgradeFlowDecision 
  * so `showTour` was false and the wall-of-text modal opened instead of the
  * page. Removing the arm removes the whole class.
  *
- * The two callers-supplied facts are unchanged: is the harness about to run
- * anyway (re-fired for this version, or deriveOnboarding says steps are due),
- * and would What's New show at all. Either one now opens the same surface —
- * whats-new-due ALONE runs the harness in its what's-new-only mode rather than
- * re-walking a flow the user has already completed.
+ * The two callers-supplied facts: is the harness about to run anyway
+ * (re-fired for this version), and would What's New show at all. Either one
+ * opens the same surface.
  */
 export function bootWhatsNewSurface(input: {
   tourWillRun: boolean

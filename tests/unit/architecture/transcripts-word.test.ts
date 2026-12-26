@@ -160,7 +160,6 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
     ['writes a log there', 'an assistant\'s own log file'],
   ],
   'src/renderer/components/github/config/github-feature-meta.tsx': [['Workflow runs, logs', 'a GitHub Actions run\'s logs']],
-  'src/renderer/onboarding/GitHubStep.tsx': [['Workflow runs and logs', 'a GitHub Actions run\'s logs']],
   'src/renderer/training-steps.ts': [['watch logs', 'a user\'s own logs, watched in a side shell'], ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME]],
   'src/shared/app-knowledge.ts': [
     ['sign-in log', 'an assistant\'s own log file'], ['its session log', 'an assistant\'s own log file'],

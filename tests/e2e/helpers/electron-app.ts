@@ -20,7 +20,6 @@ import os from 'os'
 import { execFileSync } from 'child_process'
 import { browserProcesses, endVisionLeftovers, lineKeeper, taskkillTree, visionLineKeeper, visionStarts } from './vision-leftover'
 import { emptyGitHubConfig } from '../../../src/shared/github-constants'
-import { STEPS, ONBOARDING_VERSION } from '../../../src/renderer/onboarding/steps'
 import { isolatedLaunchEnv } from './isolated-env'
 import { closeBootSurfaces } from './boot-surfaces'
 import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
@@ -187,10 +186,8 @@ export function seedCleanConfig(dataDir: string): void {
     path.join(config, 'settings.json'),
     JSON.stringify({ loggingConsentSeen: true, loggingConsentVersion: 2, localMachineName: 'e2e-host', codexAnswered: true }, null, 2),
   )
-  // setupVersion MUST exactly equal the build's __APP_VERSION__ (= package
-  // version): App.tsx gates the Claude CLI-setup wizard on
-  // `setupVersion !== __APP_VERSION__`, and a fresh dir would otherwise spawn a
-  // real `claude` to set up.
+  // setupVersion is this build's own version (= package version): an earlier
+  // version's CLI setup page was gated on it, and it is still stamped.
   //
   // lastSeenVersion is now compared against __APP_VERSION__ TOO (2026-08-21 —
   // it used to be compared against changelog[0].version, which is exactly the
@@ -211,14 +208,10 @@ export function seedCleanConfig(dataDir: string): void {
         lastSeenVersion: appVersion,
         hasCreatedFirstConfig: true,
         accountGateDecided: true,
-        // The v2 onboarding harness (bootGates priority 1.5) outranks every gate
-        // seeded above, so without these three keys it blocked EVERY e2e run and
-        // the suite became vacuous. Mark the flow finished: all steps completed,
-        // at the current ONBOARDING_VERSION, stamped with this app version so
-        // shouldReonboardForVersion() doesn't re-fire it on the beta channel.
-        // Derived from STEPS so a new step can't silently re-break the suite.
-        completedSteps: Object.fromEntries(STEPS.map((s) => [s.id, '2026-01-01T00:00:00.000Z'])),
-        onboardingCompletedVersion: ONBOARDING_VERSION,
+        // The one short setup (setup/due.ts, bootGates 'setup') is due only for
+        // a computer the app was never used on: this mark says it was finished,
+        // or it would cover the window of every e2e run.
+        setupDone: appVersion,
         onboardingAppVersion: appVersion,
       },
       null,

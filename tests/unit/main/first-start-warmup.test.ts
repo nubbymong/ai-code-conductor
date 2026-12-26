@@ -450,7 +450,6 @@ describe('who can start a first-start warm-up', () => {
     'src/main/claude-headless.ts',
     'src/main/cloud-agent-manager.ts',
     'src/main/insights-runner.ts',
-    'src/main/ipc/setup-handlers.ts',
     'src/main/providers/codex/index.ts',
     'src/main/providers/compose.ts',
   ]
@@ -476,8 +475,8 @@ describe('who can start a first-start warm-up', () => {
     const found = source().filter((f) => NAMES_A_CALL.test(readFileSync(join(ROOT, f), 'utf8')))
     expect(found.sort()).toEqual(CALLERS)
   })
-  it('no IPC handler but the setup terminal\'s names a warm-up call', () => {
-    for (const f of source().filter((x) => x.startsWith('src/main/ipc/') && x !== 'src/main/ipc/setup-handlers.ts')) {
+  it('no IPC handler names a warm-up call', () => {
+    for (const f of source().filter((x) => x.startsWith('src/main/ipc/'))) {
       expect(readFileSync(join(ROOT, f), 'utf8'), f).not.toMatch(NAMES_A_CALL)
     }
   })

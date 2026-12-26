@@ -117,7 +117,7 @@ describe('the one waiting part: every wait of src/renderer uses it', () => {
     expect(THE_EIGHT_THAT_STAY).toHaveLength(8)
   })
 
-  it('the part is mounted in exactly the places that were converted: 60 mounts in 38 files (one taken out, or one added, is seen)', () => {
+  it('the part is mounted in exactly the places that were converted: 56 mounts in 36 files (one taken out, or one added, is seen)', () => {
     const mounts = new Map<string, number>()
     for (const full of sourceFiles(RENDERER)) {
       if (!full.endsWith('.tsx')) continue
@@ -129,10 +129,10 @@ describe('the one waiting part: every wait of src/renderer uses it', () => {
     // 2.1.3-beta.42 (#825): the Restoring cover is a place (one WaitCover, the cover's own word). 2.1.3-beta.43: the old resume card's refresh went with it.
     // 2.1.3-beta.44: the setup token row waits on the browser (one WaitEdge).
     // 2.1.3-beta.45: Ask Conductor's answer in place, while it is being answered (one WaitEdge).
-    // 2.1.3-beta.45: the old setup window went, with its three waits (the one short setup draws none of them).
-    expect(mounts.size).toBe(38)
+    // 2.1.3-beta.45: the old setup window and pages went, with their seven waits (the one short setup draws none of them).
+    expect(mounts.size).toBe(36)
     const total = [...mounts.values()].reduce((a, b) => a + b, 0)
-    expect(total).toBe(60)
+    expect(total).toBe(56)
   })
 })
 

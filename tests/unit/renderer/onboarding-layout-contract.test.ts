@@ -69,13 +69,4 @@ describe('the page columns fit the space inside their scroll container', () => {
       expect(decl(rule(container), 'padding'), `${container} padding`).toMatch(/px/)
     }
   })
-
-  it('the assistants page and Hello Codex size their own columns to the space too (round 2)', () => {
-    for (const file of ['AssistantsStep.tsx']) {
-      const source = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/onboarding', file), 'utf-8')
-      const widths = [...source.matchAll(/width: '(min\([^']*\))'/g)].map((m) => m[1])
-      expect(widths.length, `${file} sets a column width inline`).toBeGreaterThan(0)
-      for (const w of widths) expect(w, `${file}: ${w}`).toMatch(/^min\(\d+px, 100%\)$/)
-    }
-  })
 })

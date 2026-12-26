@@ -22,7 +22,8 @@ const { default: SidebarNav } = await import('../../../src/renderer/components/s
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
-const { choiceSettings } = await import('../../../src/renderer/onboarding/provider-choice')
+/** The two switches of Settings for the assistants in use. */
+const choiceSettings = (choice: 'claude' | 'codex' | 'both') => ({ claudeEnabled: choice !== 'codex', codexEnabled: choice !== 'claude' })
 const { PAGE_TAB_META } = await import('../../../src/renderer/page-tab-meta')
 
 const profile = (id: string): AccountProfile => ({ id, name: id, accountEmail: `${id}@example.com`, createdAt: 0 })

@@ -27,20 +27,9 @@ import { resolve } from 'node:path'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 ;(globalThis as any).__APP_VERSION__ = '2.1.1-beta.1'
 
-vi.mock('../../../src/renderer/onboarding/WhatsNewV2Step', async () => ({ WhatsNewV2Step: (await import('./onboarding-flow-stubs')).WhatsNewStub }))
-vi.mock('../../../src/renderer/onboarding/WelcomeStep', async () => ({ WelcomeStep: (await import('./onboarding-flow-stubs')).stub('welcome') }))
-vi.mock('../../../src/renderer/onboarding/CommandBarStep', async () => ({ CommandBarStep: (await import('./onboarding-flow-stubs')).stub('commandBar') }))
-vi.mock('../../../src/renderer/onboarding/StatusesStep', async () => ({ StatusesStep: (await import('./onboarding-flow-stubs')).stub('statuses') }))
-vi.mock('../../../src/renderer/onboarding/FindClaudeStep', async () => ({ FindClaudeStep: (await import('./onboarding-flow-stubs')).stub('findClaude') }))
-vi.mock('../../../src/renderer/onboarding/CompatibilityStep', async () => ({ CompatibilityStep: (await import('./onboarding-flow-stubs')).stub('compatibility') }))
-vi.mock('../../../src/renderer/onboarding/AccountsStep', async () => ({ AccountsStep: (await import('./onboarding-flow-stubs')).stub('accounts') }))
-vi.mock('../../../src/renderer/onboarding/GitHubStep', async () => ({ GitHubStep: (await import('./onboarding-flow-stubs')).stub('github') }))
-vi.mock('../../../src/renderer/onboarding/StatusLineStep', async () => ({ StatusLineStep: (await import('./onboarding-flow-stubs')).stub('statusline') }))
-vi.mock('../../../src/renderer/onboarding/BuiltinToolsStep', async () => ({ BuiltinToolsStep: (await import('./onboarding-flow-stubs')).stub('builtinTools') }))
-vi.mock('../../../src/renderer/onboarding/TransparencyStep', async () => ({ TransparencyStep: (await import('./onboarding-flow-stubs')).stub('transparency') }))
-vi.mock('../../../src/renderer/onboarding/FinishStep', async () => ({ FinishStep: (await import('./onboarding-flow-stubs')).FinishStub }))
+vi.mock('../../../src/renderer/onboarding/WhatsNewV2Step', async () => ({ WhatsNewV2Step: (await import('./onboarding-flow-stubs')).stub('whatsNewV2') }))
 vi.mock('../../../src/renderer/onboarding/CodexSetupStep', async () => ({ CodexSetupStep: (await import('./onboarding-flow-stubs')).CodexSetupStub }))
-vi.mock('../../../src/renderer/onboarding/settle', () => ({ settleOnboardingFinish: vi.fn(), settleWhatsNewOnly: vi.fn() }))
+vi.mock('../../../src/renderer/onboarding/settle', () => ({ settleWhatsNewOnly: vi.fn() }))
 vi.mock('../../../src/renderer/utils/config-saver', () => ({
   saveConfigNow: vi.fn(() => Promise.resolve(true)),
   saveConfigDebounced: vi.fn(),
@@ -66,7 +55,6 @@ const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/render
 const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { usePaneOcclusionStore } = await import('../../../src/renderer/stores/paneOcclusionStore')
-const { resetProviderChoiceForTests } = await import('../../../src/renderer/onboarding/provider-choice')
 
 let container: HTMLDivElement
 let root: Root
@@ -78,7 +66,6 @@ beforeEach(() => {
   ;(window as any).matchMedia = (q: string) => ({
     matches: false, media: q, addEventListener() {}, removeEventListener() {}, addListener() {}, removeListener() {},
   })
-  resetProviderChoiceForTests()
   useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: true })
   useAppMetaStore.setState({ meta: {} })
   useProviderAccountsStore.setState({ snapshot: null, loaded: true })
@@ -121,7 +108,7 @@ function Around({ children }: { children: React.ReactNode }) {
 
 function Page({ hidden = false }: { hidden?: boolean }) {
   return h(Around, null,
-    h(OnboardingShell, { phase: 0, hidden },
+    h(OnboardingShell, { hidden },
       h('button', { type: 'button', 'data-testid': 'p-back' }, 'Back'),
       h('button', { type: 'button', 'data-testid': 'p-skipped', tabIndex: -1 }, 'Not a stop'),
       h('button', { type: 'button', 'data-testid': 'p-next' }, 'Next'),
@@ -184,7 +171,7 @@ describe('the onboarding shell keeps Tab on its pages', () => {
   it('nor while the shell is not on screen at all (inside something hidden)', async () => {
     await render(h(React.Fragment, null,
       h('button', { type: 'button', 'data-testid': 'outside-btn' }, 'Outside'),
-      h('div', { style: { display: 'none' } }, h(OnboardingShell, { phase: 0 }, h('button', { type: 'button' }, 'Next')))))
+      h('div', { style: { display: 'none' } }, h(OnboardingShell, {}, h('button', { type: 'button' }, 'Next')))))
     byTest('outside-btn')!.focus()
     expect(await tab()).toBe(false)
     expect(active()).toBe('outside-btn')

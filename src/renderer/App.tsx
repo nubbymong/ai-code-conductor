@@ -74,7 +74,6 @@ import { CodexReconfirmPage } from './onboarding/CodexReconfirmPage'
 import { decideCodexReconfirm, codexAnswered, codexReconfirmDue } from './onboarding/codex-reconfirm-gate'
 import { CodexReplacePage } from './onboarding/CodexReplacePage'
 import { decideCodexReplace } from './onboarding/codex-replace-gate'
-import { noteCodexChosenOnUpgrade } from './onboarding/provider-choice'
 import { harnessRun } from './onboarding/harness-run'
 import { bootWhatsNewSurface, lastRunVersionOf } from './onboarding/upgrade-flow'
 import { useAccountProfilesStore } from './stores/accountProfilesStore'
@@ -1443,16 +1442,15 @@ export default function App() {
         {bootGate === 'onboarding' && (
           <OnboardingRun
             run={harness}
-            whatsNewOnly={whatsNewOnly}
             bootSeenVersion={bootSeenVersion}
             codexSetupOnly={harness.codexSetupOnly}
             onAsideChange={setOnboardingAside}
             onComplete={() => {
               // The settle already stamped this run (the harness unmounts on
-              // this render). Clear the notes-only arm explicitly: unlike the
-              // full flow, nothing it writes is read back by deriveOnboarding,
-              // so the gate would otherwise stay open on this state alone.
-              // The Codex setup hand-off is cleared the same way: shown once.
+              // this render). Clear the arm explicitly: nothing the run writes
+              // is read back here, so the gate would otherwise stay open on
+              // this state alone. The Codex setup hand-off is cleared the same
+              // way: shown once.
               // 2.1.3-beta.42 (#825): a run clears only its own flag. The Codex page
               // and the notes are two runs, the page ahead of the sessions and the
               // notes after them: the page's end leaves the notes armed.
@@ -1488,10 +1486,7 @@ export default function App() {
           <CodexReconfirmPage
             onShown={() => setCodexReconfirmShown(true)}
             onAnswered={(usesCodex) => {
-              if (usesCodex) {
-                noteCodexChosenOnUpgrade()
-                setCodexSetupHandOff(true)
-              }
+              if (usesCodex) setCodexSetupHandOff(true)
               setCodexReconfirmArmed(false)
             }}
           />

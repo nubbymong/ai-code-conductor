@@ -39,7 +39,6 @@ import { randomBytes } from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
-import { STEPS, ONBOARDING_VERSION } from '../../src/renderer/onboarding/steps'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 import { withoutFields } from './helpers/log-line'
 import { closeIsolatedApp, keepAppLines, seedCleanConfig } from './helpers/electron-app'
@@ -107,9 +106,8 @@ function seed(dir: string): void {
   write('settings.json', { ...settings, updateChannel: 'stable', updateChannelChosen: true, gpuDefaultOnMigrated: true, terminal: { gpuRendering: false } })
   write('app-meta.json', {
     setupVersion: '2.1.2', lastSeenVersion: '2.1.2', hasCreatedFirstConfig: true, accountGateDecided: true,
-    // 2.1.2's own steps (the machines page is new since).
-    completedSteps: Object.fromEntries(STEPS.filter((s) => s.id !== 'machinesMove').map((s) => [s.id, '2.1.2'])),
-    onboardingCompletedVersion: ONBOARDING_VERSION, onboardingAppVersion: '2.1.2', multiSpawnIntroVersion: '2.1.2',
+    // As 2.1.2 marked its own setup done (the machines page is new since).
+    onboardingCompletedVersion: '3', onboardingAppVersion: '2.1.2', multiSpawnIntroVersion: '2.1.2',
   })
   write('command-bar-ui.json', { upgradeReviewVersion: 1 })
   const ssh = (host: string, extra: Record<string, unknown> = {}) => ({ host, port: hosts.port, username: hosts.user, remotePath: '~', ...(IS_WIN ? { remoteOs: 'windows' } : {}), ...extra })
@@ -304,8 +302,6 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     await rowOf(target('localhost')).locator('[data-testid="machines-move-skip"]').click()
     expect(await rowOf(target('localhost')).getAttribute('data-state')).toBe('skipped')
     await page.locator('[data-testid="machines-move-continue"]').click()
-    // 2.1.3-beta.40: the Title bar statuses page follows the machines page (new since 2.1.2); its Continue ends the run.
-    await page.locator('[data-testid="statuses-continue"]').click()
     await expect(page.locator('.ob-root')).toHaveCount(0, { timeout: 15_000 })
     await expect(page.locator('[data-tour="new-config"]')).toBeVisible({ timeout: 20_000 })
     const marks = mainLines.filter((l) => l.startsWith('[upgrade]'))

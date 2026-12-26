@@ -22,7 +22,9 @@ vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTh
 const { trainingSteps, stepsForAssistants, SECTION_LABELS } = await import('../../../src/renderer/training-steps')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
-const { choiceSettings, onlyAssistantInUse } = await import('../../../src/renderer/onboarding/provider-choice')
+const { onlyAssistantInUse } = await import('../../../src/renderer/onboarding/provider-choice')
+/** The two switches of Settings for the assistants in use. */
+const choiceSettings = (choice: 'claude' | 'codex' | 'both') => ({ claudeEnabled: choice !== 'codex', codexEnabled: choice !== 'claude' })
 const { default: FeatureGuidePage } = await import('../../../src/renderer/components/FeatureGuidePage')
 const { snapshot } = await import('./accounts-snapshot-harness')
 

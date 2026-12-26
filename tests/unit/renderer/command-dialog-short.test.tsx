@@ -718,7 +718,6 @@ describe('"this PC" is said nowhere', () => {
     'src/renderer/components/ui/NoticeDialogParts.tsx',
     'src/renderer/tips-library.ts',
     'src/renderer/training-steps.ts',
-    'src/renderer/onboarding/CommandBarStep.tsx',
   ]
   for (const f of EDITED) {
     it(f, () => {

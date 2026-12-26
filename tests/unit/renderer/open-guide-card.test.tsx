@@ -22,7 +22,8 @@ vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTh
 
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
-const { choiceSettings } = await import('../../../src/renderer/onboarding/provider-choice')
+/** The two switches of Settings for the assistants in use. */
+const choiceSettings = (choice: 'claude' | 'codex' | 'both') => ({ claudeEnabled: choice !== 'codex', codexEnabled: choice !== 'claude' })
 const { default: FeatureGuidePage } = await import('../../../src/renderer/components/FeatureGuidePage')
 const { OPEN_GUIDE_EVENT, openGuideCard, guideCardOf } = await import('../../../src/renderer/utils/openGuide')
 const { MACHINES_GUIDE_CARD } = await import('../../../src/renderer/components/RemoteMachinesSection')

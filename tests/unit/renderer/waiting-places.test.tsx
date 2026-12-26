@@ -116,12 +116,8 @@ export const PLACES: readonly Place[] = [
   P('Browser pane, page loading', C + 'WebviewPane.tsx', 'edge', 'loading', 'browser-loading-wait', T + 'webview-pane-browser.test.tsx'),
   P('Browser pane, waiting for the page', C + 'WebviewPane.tsx', 'edge', 'waiting for the page', 'browser-watch-wait', T + 'webview-pane-browser.test.tsx', { once: 'status' }),
   // Setup and onboarding
-  P('Find Claude, checking', O + 'FindClaudeStep.tsx', 'column', 'Checking for Claude Code', 'find-claude-wait', A, { once: 'step' }),
   P('Codex setup, checking', O + 'CodexSetupStep.tsx', 'column', 'Checking for the Codex CLI', 'codex-setup-checking-wait', T + 'onboarding-codex-setup.test.tsx', { once: 'step' }),
   P('Codex setup, Check again', O + 'CodexSetupStep.tsx', 'edge', 'Checking', 'codex-check-again-wait', T + 'onboarding-codex-setup.test.tsx', { once: 'press', own: 'changed' }),
-  P('GitHub step, connect', O + 'GitHubStep.tsx', 'edge', 'Connecting', 'gh-step-connect-wait', T + 'github-sign-in-card.test.tsx', { once: 'press', own: 'changed' }),
-  P('GitHub step, start', O + 'GitHubStep.tsx', 'edge', 'Starting', 'gh-step-start-wait', T + 'github-sign-in-card.test.tsx', { once: 'press', own: 'changed' }),
-  P('GitHub step, verify', O + 'GitHubStep.tsx', 'edge', 'Verifying', 'gh-step-verify-wait', T + 'github-sign-in-card.test.tsx', { once: 'press', own: 'changed' }),
   P('GitHub device sign-in', C + 'github/config/OAuthDeviceFlow.tsx', 'column', 'Waiting for you to complete auth in the browser', 'gh-device-wait', A, { once: 'press', user: true }),
   // Accounts
   P('Add account, sign-in status', C + 'settings/accounts/AddProviderAccountDialog.tsx', 'column', 'Waiting for the sign-in to finish', '${…}-status', T + 'accounts-dialogs.test.tsx', { ids: ['add-account-status', 'sign-in-again-status'], once: 'press', user: true }),
@@ -264,12 +260,12 @@ function proofGaps(p: Place, body: string): string[] {
 }
 
 describe('the places that wait: each mount of the part is one place, held by its id', () => {
-  it('names every one of the 60 mounts in 38 files, once (a mount nobody registered, or one that is gone, fails)', () => {
+  it('names every one of the 56 mounts in 36 files, once (a mount nobody registered, or one that is gone, fails)', () => {
     const mounts = allMounts()
-    expect(mounts.length).toBe(60)
-    expect(new Set(mounts.map((m) => m.file)).size).toBe(38)
-    expect(PLACES.length).toBe(60)
-    expect(new Set(PLACES.map((p) => p.file)).size).toBe(38)
+    expect(mounts.length).toBe(56)
+    expect(new Set(mounts.map((m) => m.file)).size).toBe(36)
+    expect(PLACES.length).toBe(56)
+    expect(new Set(PLACES.map((p) => p.file)).size).toBe(36)
     const problems: string[] = []
     for (const m of mounts) {
       if (m.testIds.length !== 1) problems.push(`${m.file}: a ${m.form} of the part with ${m.testIds.length} test ids (each mount names itself, once): ${m.words.join(' / ')}`)
@@ -340,7 +336,7 @@ describe('how each place is held: at once, a long late point for the user\'s own
     // The reasons are the three of the plan's rule, and the presses are the most of them.
     const by = { press: 0, status: 0, step: 0 }
     for (const p of PLACES) if (p.once) by[p.once]++
-    expect(by).toEqual({ press: 19, status: 8, step: 2 })
+    expect(by).toEqual({ press: 16, status: 8, step: 1 })
   })
 
   it('a wait the user is doing is late after a minute, not five seconds, and no other place sets its own late point', () => {

@@ -49,14 +49,9 @@ export const WAIT_EXCEPTIONS: readonly WaitException[] = [
   button(C + 'tokenomics/GitHubCopilotCard.tsx', 'Refreshing', 1, 'Refresh, while the GitHub usage is read again'),
   button(C + 'SettingsPage.tsx', 'Checking...', 1, 'Check now, while an update check runs'),
   button(C + 'SettingsPage.tsx', 'Installing...', 1, 'Install now; the window then closes behind the Updating cover'),
-  button(O + 'AssistantsStep.tsx', 'Saving...'),
   button(O + 'CodexReconfirmPage.tsx', 'Saving...'),
   button(O + 'CodexSetupStep.tsx', 'Checking...', 1, 'Check again; the page also draws the line on the button\'s edge'),
-  button(O + 'GitHubStep.tsx', 'Connecting…', 1, 'Use the signed-in gh account; the page also draws the line on the button\'s edge'),
-  button(O + 'GitHubStep.tsx', 'Starting…', 1, 'Sign in with GitHub; the page also draws the line on the button\'s edge'),
-  button(O + 'GitHubStep.tsx', 'Verifying…', 1, 'Verify and save; the page also draws the line on the button\'s edge'),
   button(O + 'PathHintNotice.tsx', 'Adding…'),
-  button(O + 'VersionConsentCard.tsx', 'Checking…', 1, 'Run it for me, while the version is read'),
 
   // ── A hover or an accessible name of the control beside it ────────────────
   { file: C + 'AgentCanvasButton.tsx', text: 'Returning to the terminal…', count: 1, kind: 'HOVER', why: 'the hover of the button that was pressed' },

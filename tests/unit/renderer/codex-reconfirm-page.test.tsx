@@ -329,7 +329,7 @@ describe('App wiring', () => {
     expect(at).toBeGreaterThan(-1)
     const site = APP.slice(at, APP.indexOf('/>', APP.indexOf('<CodexReconfirmPage', at)) + 2)
     expect(site).toContain('onShown={() => setCodexReconfirmShown(true)}')
-    expect(site).toMatch(/if \(usesCodex\) \{\s*noteCodexChosenOnUpgrade\(\)\s*setCodexSetupHandOff\(true\)\s*\}\s*setCodexReconfirmArmed\(false\)/)
+    expect(site).toMatch(/if \(usesCodex\) setCodexSetupHandOff\(true\)\s*setCodexReconfirmArmed\(false\)/)
   })
 })
 

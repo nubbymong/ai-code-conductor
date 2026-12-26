@@ -26,6 +26,9 @@ describe('nothing opens by itself', () => {
   it('the boot gates are exactly the ones a start can need an answer from', () => {
     expect(gates()).toEqual([
       'logsWipe',
+      // The one short setup (2.1.3-beta.45, the approved drawing): a computer the app was never used on. It takes the place
+      // of the old setup window and its pages.
+      'setup',
       'onboarding',
       'guidedConfig',
       'codexReconfirm',
@@ -47,6 +50,9 @@ const sources = (readdirSync(renderer, { recursive: true }) as string[]).filter(
 describe('what a page that went had stored as seen', () => {
   it('is read by nothing in the window, so no mark, dot or count can come from it', () => {
     expect(sources.length).toBeGreaterThan(200)
-    expect(sources.filter((f) => SEEN.test(readFileSync(resolve(renderer, f), 'utf8')))).toEqual([])
+    // setup/due.ts reads two of them only to know that an older app was in use on this computer, so that no setup is
+    // shown to it. It makes no mark, dot or count.
+    const found = sources.filter((f) => SEEN.test(readFileSync(resolve(renderer, f), 'utf8'))).map((f) => f.replace(/\\/g, '/'))
+    expect(found).toEqual(['setup/due.ts'])
   })
 })

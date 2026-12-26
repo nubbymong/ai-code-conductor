@@ -47,7 +47,8 @@ const fetchAll = vi.fn(async () => [])
 }
 
 const { default: SettingsPage } = await import('../../../src/renderer/components/SettingsPage')
-const { choiceSettings } = await import('../../../src/renderer/onboarding/provider-choice')
+/** The two switches of Settings for the assistants in use. */
+const choiceSettings = (choice: 'claude' | 'codex' | 'both') => ({ claudeEnabled: choice !== 'codex', codexEnabled: choice !== 'claude' })
 
 let container: HTMLDivElement
 let root: Root

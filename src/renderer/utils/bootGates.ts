@@ -98,8 +98,7 @@ export interface BootGateState {
   logsWipeBytes: number | null
   /** The one short setup is due (setup/due.ts). Optional: absent === false. */
   setupDue?: boolean
-  /** The harness is due: deriveOnboarding(...).due, a forced re-onboard, OR a
-   *  release-notes-only run. Optional: absent === false. */
+  /** The harness is due: a release-notes run or the Codex sign-in page. Optional: absent === false. */
   onboardingDue?: boolean
   /** The harness run that is due only brings the release notes (harnessRun: kind 'notes', not ahead): it waits behind the restore. A full
    *  flow, the Codex sign-in page and a notes run that carries the machines page are not behind. Optional: absent === false. */
