@@ -2097,8 +2097,8 @@ export class AccountsService {
     const signed = await this.signIn({ accountId, method: 'browser' }, run.senderId, say)
     if (!signed.ok) return dropped(run.controller.signal.aborted ? 'given-up' : 'failed')
     const taken = new Set((this.currentStore()?.current()?.identities ?? []).map((i) => i.colourKey))
-    const colourKey = IDENTITY_COLOR_KEYS.find((k) => !taken.has(k)) ?? IDENTITY_COLOR_KEYS[0]
-    const done = await this.completeSetup({ accountId, identity: { mode: 'new', colourKey } })
+    const free = IDENTITY_COLOR_KEYS.find((k) => !taken.has(k)) ?? IDENTITY_COLOR_KEYS[0]
+    const done = await this.completeSetup({ accountId, identity: { mode: 'new', colourKey: free } })
     if (!done.ok) {
       if (done.code === 'not-signed-in') return dropped(run.controller.signal.aborted ? 'given-up' : 'failed')
       // Signed in, and not recorded: the setup is kept, and Settings can finish it.
