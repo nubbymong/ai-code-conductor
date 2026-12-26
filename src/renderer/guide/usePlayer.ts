@@ -48,7 +48,9 @@ export function usePlayer(plans: readonly StepPlan[] | null, { active, calm, ope
   if (now.active !== active) now = { ...now, active, state: !active && now.state && now.plans ? rest(now.plans, now.state.step) : now.state }
   if (now !== held) setHeld(now)
 
-  const playing = active && !!now.state?.playing
+  // The clock runs only while there is a picture to move: not while another
+  // theme's pictures are still coming.
+  const playing = active && !!plans && !!now.state?.playing
   useEffect(() => {
     if (!playing) return
     let last: number | null = null
@@ -96,7 +98,8 @@ export function useGuide(open: Open, theme: GuideTheme, active: boolean) {
   const chosen = picked?.n === open.n ? picked.step : open.step
   const player = usePlayer(plans, { active, calm, open: { step: chosen, through: open.through, n: open.n } })
   const last = Math.max(0, walk.steps.length - 1)
-  const step = Math.min(last, Math.max(0, plans && player.state ? player.state.step : chosen))
+  // The player's own step where it has one (it keeps it while pictures come), and the one chosen where it has none.
+  const step = Math.min(last, Math.max(0, player.state ? player.state.step : chosen))
   const { press: playStep } = player
   const press = useCallback((next: number) => {
     const to = Math.min(last, Math.max(0, next))
