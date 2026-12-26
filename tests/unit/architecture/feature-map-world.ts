@@ -1,6 +1,6 @@
 // What the feature map's judge reads (2.1.3-beta.42, lane FMAP): the map, the
 // renderer scan, and every list of the app the map is held against (menus,
-// settings, pages, shortcuts, harness items, usage ids, guide entries, tour steps,
+// settings, pages, shortcuts, harness items, usage ids, guide entries,
 // knowledge sections, tips), read from the code. The judge (feature-map.test.ts)
 // holds rules over it; the page (tests/release/feature-map-page.ts) draws it.
 // It reads text; nothing is started.
@@ -23,7 +23,7 @@ import { ROOT, parseSource, scanRenderer, walk, type Anchor as SiteAnchor, type 
 import { MENUS } from './menu-inventory'
 
 /** The lists the map is held against, each by the name its ceiling has. */
-export type ListName = 'menus' | 'settings' | 'pages' | 'shortcuts' | 'harnessItems' | 'usageIds' | 'guideEntries' | 'tourSteps' | 'knowledgeSections' | 'tips'
+export type ListName = 'menus' | 'settings' | 'pages' | 'shortcuts' | 'harnessItems' | 'usageIds' | 'guideEntries' | 'knowledgeSections' | 'tips'
 
 /** Tables of words the map names as "<file>#<TABLE>". A table a layer names is added here. */
 export const TABLES: Record<string, Record<string, string>> = {
@@ -49,7 +49,6 @@ export interface World {
     harnessItems: string[]
     usageIds: string[]
     guideEntries: string[]
-    tourSteps: string[]
     knowledge: Record<string, string>
     tips: Array<{ id: string; map?: string }>
     providers: string[]
@@ -80,12 +79,6 @@ export function unionMembers(file: string, name: string): string[] {
   })
   return out
 }
-/** The tour's steps. The tour went in SET45, so there are none; the list, its
- *  ceiling and the elements' `tour` field leave with the guide's next pass. */
-export function tourSteps(): Array<{ id: string; title: string }> {
-  return []
-}
-
 export function loadWorld(): World {
   const scan = new Map<string, Pick<FileScan, 'sites' | 'testIds' | 'handed' | 'functions'>>()
   for (const [file, s] of scanRenderer()) scan.set(file, { sites: s.sites, testIds: s.testIds, handed: s.handed, functions: s.functions })
@@ -112,7 +105,6 @@ export function loadWorld(): World {
       harnessItems: HARNESS_ITEMS.map((i) => i.id),
       usageIds: [...knownFeatureIds()],
       guideEntries: [...GUIDE_NAMES],
-      tourSteps: tourSteps().map((s) => s.id),
       knowledge: Object.fromEntries(APP_KNOWLEDGE_SECTIONS.map((s) => [s.id, s.body])),
       tips: TIPS_LIBRARY.map((t) => ({ id: t.id, map: t.map })),
       providers: [...PROVIDER_IDS, 'terminal'],
@@ -200,10 +192,9 @@ export function rests(w: World): Record<ListName, string[]> {
   const settings = claimed((a) => ('setting' in a ? a.setting : undefined))
   const pages = claimed((a) => ('page' in a ? a.page : undefined))
   const shortcuts = claimed((a) => ('shortcut' in a ? a.shortcut : undefined))
-  const explained = (pick: (e: { guide?: readonly string[]; tour?: readonly string[]; knowledge?: readonly unknown[] }) => readonly string[]): Set<string> =>
+  const explained = (pick: (e: { guide?: readonly string[]; knowledge?: readonly unknown[] }) => readonly string[]): Set<string> =>
     new Set([...features.flatMap((f) => pick(f.feature)), ...elements.flatMap((e) => pick(e.el.explainedBy ?? {}))])
   const guide = explained((e) => e.guide ?? [])
-  const tour = explained((e) => e.tour ?? [])
   const sections = explained((e) => (e.knowledge ?? []).map((k) => (typeof k === 'string' ? k : (k as { section: string }).section)))
   const harness = new Set(features.flatMap((f) => f.feature.harnessItems ?? []))
   const usage = new Set(features.flatMap((f) => f.feature.usage ?? []))
@@ -216,7 +207,6 @@ export function rests(w: World): Record<ListName, string[]> {
     harnessItems: missing(w.all.harnessItems, harness),
     usageIds: missing(w.all.usageIds, usage),
     guideEntries: missing(w.all.guideEntries, guide),
-    tourSteps: missing(w.all.tourSteps, tour),
     knowledgeSections: missing(Object.keys(w.all.knowledge), sections),
     tips: w.all.tips.filter((t) => !t.map).map((t) => t.id),
   }

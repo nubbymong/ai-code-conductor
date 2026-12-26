@@ -2,10 +2,9 @@
  * [host] The Feature Guide and the app, held to each other on every push (2.1.3-beta.45, GUIDE45). Four rules, each
  * with its red case below:
  *
- *   1. every feature of the feature map has a guide entry, unless it is something nobody opens (each with its reason)
- *      or on the short list of features with no entry yet, which is exact and only gets shorter; and a feature names
- *      an entry only where the entry's walk shows or presses something of it (an element of the feature, or a part in
- *      one of its files);
+ *   1. every feature of the feature map has a guide entry, unless it is on the short list of features no entry is
+ *      written for (each with its reason); and a feature names an entry only where the entry's walk shows or presses
+ *      something of it (an element of the feature, or a part in one of its files);
  *   2. every page of the app has a guide entry whose button opens it;
  *   3. a walk names no part that the map or the file it names no longer has;
  *   4. a step keeps the rules of a step.
@@ -20,33 +19,31 @@ import { GUIDE_NAMES, GUIDE_WALKS, STILL_TO_COME, type GuideName, type Walk } fr
 import { MAP, faults, mapIdOf, parts, stepFaults } from '../../helpers/guide-walk-rules'
 import { flat, unionMembers } from './feature-map-world'
 
-/** Features nobody opens, each with why. */
+/** Features no guide entry is written for, each with why: what a person does not open as a feature, or a walk cannot
+ *  show. A new feature is given an entry in the guide; it is not added here to pass. */
 const NOBODY_OPENS: Readonly<Record<string, string>> = {
   'waiting.part': 'the line a part shows while it waits for what does not answer',
-}
-
-/** Features no guide entry explains yet, each with why. A feature names an entry only where a step of it shows or
- *  presses something of the feature. Exact: one that gets an entry leaves this list, and a new feature is not added to it. */
-const WITHOUT_ENTRY: Readonly<Record<string, string>> = {
-  'tab-strip.more-tabs': 'no entry shows the count of the tabs out of sight',
-  'sidebar.toggle': 'no entry says what the button that shows or hides the left panel does',
-  'status-strip.mode': 'no step of The status line shows the mode',
-  'terminal.earlier-lines': 'no step of Transcripts shows the row above a terminal\'s earlier lines',
-  'accounts.launch-notice': 'no step of Accounts shows the notice after a launch',
-  'accounts.setup-token': 'no step of Accounts shows the setup token',
-  'app.key-store': 'no step of What is kept shows the question before a secret is saved',
-  'machines.setup': 'no step of Your other computers or Sessions on another machine shows the Setup section of a machine',
-  'tab-strip.page-tab': 'no step says what a page tab is or what its menu holds',
-  'app.crash': 'no entry shows the page after a crash',
+  'command-row.artifacts': "opens claude.ai with the person's own sign-in there, which no sample data has, and a picture of a sign-in page explains nothing",
+  'terminal.view': "the app's main view: every entry about a session shows it",
   'guide.page': 'it is the guide itself: every entry is read on it',
-  'setup.frame': 'no walk shows the setup, which a new install walks once: its Back and Next',
-  'setup.assistants': 'no walk shows the setup: its first page, the assistants',
-  'setup.sessions': 'no walk shows the setup: its page of saved configs and running sessions',
-  'setup.keeps': 'no walk shows the setup: its page of what the app keeps, with the data folder',
-  'setup.help': 'no walk shows the setup: its page of where to ask',
-  'setup.mac': 'no walk shows the setup: its page of the Mac permissions',
-  'setup.name': 'no walk shows the setup: its page that names this computer',
-  'setup.first': 'no walk shows the setup: its last page, the first session',
+  'tab-strip.page-tab': "a page's own tab: it opens with its page and closes with it, and its menu says what it does",
+  'tab-strip.more-tabs': 'shows only when more tabs are open than fit, and lists them by name',
+  'sidebar.toggle': 'one button that folds the left panel away and brings it back, and its hover says so',
+  'status-strip.mode': "shows the assistant's own mode and changes it for the session: what the modes are is the assistant's to explain",
+  'terminal.earlier-lines': "a row that shows only over a terminal with earlier lines, and says what it opens",
+  'accounts.launch-notice': 'shows only after a launch that could not be given what it should, and says what to do',
+  'accounts.setup-token': 'made for a machine that cannot sign in through a browser, and read in the details of its account',
+  'app.key-store': 'a question asked only on a computer with no key store, before a secret is saved',
+  'machines.setup': 'shows only while a machine still lacks something, and says what to do about it',
+  'app.crash': 'the page shown only after a crash',
+  'setup.frame': 'the setup is walked once by a new install, before the guide can be opened: its Back and Next',
+  'setup.assistants': 'the setup is walked once by a new install: its first page, the assistants',
+  'setup.sessions': 'the setup is walked once by a new install: its page of saved configs and running sessions',
+  'setup.keeps': 'the setup is walked once by a new install: its page of what the app keeps, with the data folder',
+  'setup.help': 'the setup is walked once by a new install: its page of where to ask',
+  'setup.mac': 'the setup is walked once by a new install: its page of the Mac permissions',
+  'setup.name': 'the setup is walked once by a new install: its page that names this computer',
+  'setup.first': 'the setup is walked once by a new install: its last page, the first session',
 }
 
 /** The sessions view is the app itself, and Help is the guide. */
@@ -58,7 +55,6 @@ interface GuideWorld {
   pages: string[]
   walks: Record<string, Walk>
   nobodyOpens: Record<string, string>
-  withoutEntry: Record<string, string>
 }
 
 const load = (): GuideWorld => ({
@@ -73,7 +69,6 @@ const load = (): GuideWorld => ({
   pages: unionMembers('src/renderer/types/views.ts', 'ViewType').filter((p) => !NOT_A_PAGE.has(p)),
   walks: { ...GUIDE_WALKS },
   nobodyOpens: { ...NOBODY_OPENS },
-  withoutEntry: { ...WITHOUT_ENTRY },
 })
 
 const unmapped = (): string => `This rule sees only what is on the map: ${Object.values(NOT_YET.elements).reduce((a, b) => a + b, 0)} elements in ${Object.keys(NOT_YET.elements).length} files are not mapped, and it is silent about them.`
@@ -82,14 +77,13 @@ const unmapped = (): string => `This rule sees only what is on the map: ${Object
 function featuresWithoutEntry(w: GuideWorld): string[] {
   const out: string[] = []
   for (const f of w.features) {
-    const listed = f.id in w.nobodyOpens || f.id in w.withoutEntry
+    const listed = f.id in w.nobodyOpens
     if (!f.entries.length && !listed) out.push(`Feature "${f.name}" (${f.id}, ${f.file}) has no guide entry. Name one in its guide list in src/shared/feature-map. ${unmapped()}`)
-    if (f.entries.length && f.id in w.withoutEntry) out.push(`Feature "${f.name}" (${f.id}) has a guide entry: take it off WITHOUT_ENTRY in tests/unit/architecture/guide-walks.test.ts.`)
+    if (f.entries.length && listed) out.push(`Feature "${f.name}" (${f.id}) has a guide entry: take it off NOBODY_OPENS in tests/unit/architecture/guide-walks.test.ts.`)
   }
   const known = new Set(w.features.map((f) => f.id))
-  for (const id of [...Object.keys(w.nobodyOpens), ...Object.keys(w.withoutEntry)]) if (!known.has(id)) out.push(`${id} is listed and is no feature of the map: take it off the list in tests/unit/architecture/guide-walks.test.ts.`)
+  for (const id of Object.keys(w.nobodyOpens)) if (!known.has(id)) out.push(`${id} is listed and is no feature of the map: take it off the list in tests/unit/architecture/guide-walks.test.ts.`)
   for (const [id, why] of Object.entries(w.nobodyOpens)) if (!why.trim()) out.push(`${id} is listed as something nobody opens, with no reason.`)
-  for (const [id, why] of Object.entries(w.withoutEntry)) if (!why.trim()) out.push(`${id} is listed as a feature with no entry yet, with no reason.`)
   return out
 }
 
@@ -181,13 +175,12 @@ describe('each rule bites', () => {
     w.features.push({ id: 'new.thing', name: 'New thing', file: 'src/renderer/components/New.tsx', files: ['src/renderer/components/New.tsx'], ids: [], entries: [] })
     expect(featuresWithoutEntry(w)).toEqual([expect.stringMatching(/^Feature "New thing" \(new\.thing, src\/renderer\/components\/New\.tsx\) has no guide entry\..* silent about them\.$/)])
     w.features.at(-1)!.entries.push('tips')
-    w.withoutEntry['new.thing'] = 'no entry shows it'
-    expect(featuresWithoutEntry(w)).toEqual([expect.stringContaining('take it off WITHOUT_ENTRY')])
+    w.nobodyOpens['new.thing'] = 'no entry shows it'
+    expect(featuresWithoutEntry(w)).toEqual([expect.stringContaining('take it off NOBODY_OPENS')])
     const gone = copy()
-    gone.withoutEntry['no.such.feature'] = 'gone'
+    gone.nobodyOpens['no.such.feature'] = 'gone'
     gone.nobodyOpens['waiting.part'] = ' '
-    gone.withoutEntry['app.crash'] = ''
-    expect(featuresWithoutEntry(gone)).toEqual([expect.stringContaining('no.such.feature is listed and is no feature of the map'), expect.stringContaining('waiting.part is listed as something nobody opens, with no reason'), expect.stringContaining('app.crash is listed as a feature with no entry yet, with no reason')])
+    expect(featuresWithoutEntry(gone)).toEqual([expect.stringContaining('no.such.feature is listed and is no feature of the map'), expect.stringContaining('waiting.part is listed as something nobody opens, with no reason')])
   })
 
   it('1: a feature that names an entry which shows nothing of it', () => {

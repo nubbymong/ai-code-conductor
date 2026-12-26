@@ -88,6 +88,7 @@ function WindowControlButtons({ className, onClose }: { className?: string; onCl
       </button>
       <button
         type="button"
+        data-testid="window-close"
         onClick={onClose ?? (() => window.electronAPI.window.close())}
         className={`${BUTTON} hover:bg-red`}
         aria-label="Close window"

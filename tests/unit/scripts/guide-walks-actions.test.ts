@@ -100,7 +100,7 @@ describe('closing the app and starting it again', () => {
   }
 
   it('goes by the window’s own Close button, answers its question, and starts only after the app has ended', async () => {
-    expect(CLOSE.label).toBe('Close window')
+    expect(CLOSE.testid).toBe('window-close')
     expect(await run({ testid: 'close-dialog-save' }, false)).toEqual(['press Close window', 'press close-dialog-save', 'ended', 'start'])
   })
 

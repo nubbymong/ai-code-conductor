@@ -8,7 +8,7 @@
 //     file exists.
 //  2. Coverage (nothing ships without a place): every menu, setting, page,
 //     shortcut, harness item and usage id is on exactly one node; every guide
-//     card, tour step and knowledge section on at least one; every tip names a
+//     card and knowledge section on at least one; every tip names a
 //     node; every site the renderer scan finds is on exactly one element or
 //     counted, per file, in NOT_YET. What is not mapped yet is read from the
 //     code (the rest of each list), held at a ceiling that only goes down.
@@ -47,15 +47,12 @@ import type { Site } from './renderer-scan'
 const CEILINGS = {
   menus: 34,
   settings: 80,
-  pages: 11,
+  pages: 0,
   shortcuts: 5,
   harnessItems: 19,
   usageIds: 29,
-  guideEntries: 14,
-  tourSteps: 0,
-  // 16 to 19: the three topics GUIDE45 PR 2 added (names, first-run, updates) are about the app as a whole,
-  // not about one screen, so no feature of the map carries them.
-  knowledgeSections: 19,
+  guideEntries: 0,
+  knowledgeSections: 0,
   tips: 128,
 } satisfies Record<ListName, number>
 
@@ -288,9 +285,8 @@ function links(w: World): string[] {
 
 /** Whitespace squeezed to one space, so a line break in the text does not hide a phrase. */
 const squeeze = (s: string): string => s.replace(/\s+/g, ' ').trim()
-function explainersProblems(w: World, at: string, e: { guide?: readonly string[]; tour?: readonly string[]; knowledge?: readonly (string | { section: string; starts: string; covers: string })[] }, out: string[]): void {
+function explainersProblems(w: World, at: string, e: { guide?: readonly string[]; knowledge?: readonly (string | { section: string; starts: string; covers: string })[] }, out: string[]): void {
   for (const g of e.guide ?? []) if (!w.all.guideEntries.includes(g)) out.push(`${at}: guide entry ${g} does not exist`)
-  for (const t of e.tour ?? []) if (!w.all.tourSteps.includes(t)) out.push(`${at}: tour step ${t} does not exist`)
   for (const k of e.knowledge ?? []) {
     const section = typeof k === 'string' ? k : k.section
     const body = w.all.knowledge[section]
@@ -416,7 +412,6 @@ describe('the feature map holds on the real map', () => {
     expect(world.scan.size).toBeGreaterThan(250)
     expect(world.all.settings.length).toBeGreaterThan(60)
     expect(world.all.pages).toContain('sessions')
-    expect(world.all.tourSteps).toEqual([])
     expect(world.all.guideEntries.length).toBeGreaterThanOrEqual(32)
     expect(world.all.tips.length).toBeGreaterThan(100)
     expect(world.all.usageIds.length).toBeGreaterThan(20)

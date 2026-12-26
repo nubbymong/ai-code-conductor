@@ -24,7 +24,6 @@ export const TAB_STRIP_FEATURES = [
     files: [TAB_BAR, R + 'components/CanvasDecisionNotices.tsx', R + 'stores/tabLinkStore.ts', 'src/shared/extra-args-marks.ts'],
     knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'a tab that needs you lights in its own colour, an alert wears its mark at the tab' }],
     guide: ['session-marks'],
-    tour: [],
     elements: [
       {
         id: 'tab-strip.session-tab.tab', name: '[data]', anchor: { testid: 'session-tab' }, kinds: ['action', 'hover', 'context'], states: ['open', 'sleeping', 'ended'],
@@ -79,10 +78,9 @@ export const TAB_STRIP_FEATURES = [
   {
     id: 'tab-strip.page-tab',
     name: 'Page tab',
-    files: [TAB_BAR, R + 'page-tabs.ts', R + 'page-tab-meta.tsx'],
+    files: [TAB_BAR, R + 'page-tabs.ts', R + 'page-tab-meta.tsx', R + 'components/PageFrame.tsx'],
     knowledge: [{ section: 'pages', starts: 'A page from the left rail opens in the page tab', covers: 'Right-click a page tab for its menu' }],
     guide: [],
-    tour: [],
     elements: [
       {
         id: 'tab-strip.page-tab.tab', name: 'Page tab', anchor: { testid: 'page-tab' }, kinds: ['action', 'hover', 'context'], states: ['open', 'pinned'],
@@ -99,6 +97,7 @@ export const TAB_STRIP_FEATURES = [
           { id: 'tab-strip.page-tab.menu.close', name: 'Close', anchor: { menu: 43, item: 'close' }, kinds: ['action'], does: 'Closes the page and goes back to your sessions' },
         ],
       },
+      { id: 'tab-strip.page-tab.close-page', name: 'Close', anchor: { testid: 'page-close' }, kinds: ['action', 'hover'], does: "Closes the page's tab", hover: 'What it does' },
     ],
   },
   {
@@ -107,7 +106,6 @@ export const TAB_STRIP_FEATURES = [
     files: [TAB_BAR],
     knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'a button at its end counts the tabs out of sight, in the colour of the one that most needs you, and lists them' }],
     guide: [],
-    tour: [],
     elements: [
       {
         id: 'tab-strip.more-tabs.button', name: 'More tabs', anchor: { testid: 'tab-over' }, kinds: ['action', 'hover'],
@@ -141,7 +139,6 @@ export const TAB_STRIP_FEATURES = [
     files: [R + 'hooks/useKeyboardShortcuts.ts', R + 'utils/shortcuts.ts', R + 'components/Sidebar.tsx', R + 'components/SettingsPage.tsx'],
     knowledge: [{ section: 'shortcuts', starts: 'Ctrl+T creates a new config.', covers: "Ctrl+Tab switches sessions and pages, in the strip's order" }],
     guide: ['tips'],
-    tour: [],
     elements: [
       { id: 'tab-strip.tab-keys.next-tab', name: 'Next session', anchor: { shortcut: 'nextSession' }, kinds: ['key'], does: "Next tab: sessions and pages, in the strip's order" },
       { id: 'tab-strip.tab-keys.previous-tab', name: 'Previous session', anchor: { shortcut: 'prevSession' }, kinds: ['key'], does: "Previous tab, in the strip's order" },

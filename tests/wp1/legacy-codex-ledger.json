@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "9c0bda2aed6edbb099f98b1f5b26f9df1c76eecd3018e813d78885fc3d4f8817",
-  "manifestHead": "3805b4512a09b6863673a36257960554bc2dd2f5",
+  "manifestPathDigest": "19b90a58af1abb55a5345645305a696ef74ada3635571925fe22f9bccf39d617",
+  "manifestHead": "ae054f0c5ef8ef848d75e3997b67d56a115c62c6",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -6731,6 +6731,26 @@
       "disposition": "added",
       "evidence": "new WP2 PR 3 P3.11 round 1 module (src/shared/extra-args.ts): the extra CLI arguments rules for both assistants, pure, so the session dialog, the pty:spawn schema, the restore sanitizer and the Codex launch builder read one rule; the shared cap, charset and trailing-backslash guard; the Codex rule refuses every alias the supported CLIs give a refused flag and --worktree (WP1.68, WP1.42); tests/unit/main/codex-extra-args-guard.test.ts, session-dialog-codex-extra-args.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/shared/extra-args.test.ts)",
       "note": "created by WP2 PR 3 P3.11 round 1; moved out of sanitize-restored-spawn-options.ts, which re-exports it"
+    },
+    {
+      "path": "src/shared/feature-map/accounts.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3 lane GUIDE45 PR 9: the Accounts page's parts are on the feature map, and its link to the app's guide quotes the paragraph that begins with the second assistant's name (its own sign-in folder for each account); words of a link only, no provider name is compared and no Codex code path is added (WP1.68); tests/unit/architecture/feature-map.test.ts",
+      "note": "words of a link only; nothing here starts or reads Codex"
+    },
+    {
+      "path": "src/shared/feature-map/agent-tools.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3 lane GUIDE45 PR 9 file: the Agent tools, Sentinel and orchestration preview parts of the feature map; a link to the app's guide quotes the words that name the second assistant's review; words of a link only, no provider name is compared and no Codex code path is added (WP1.68); tests/unit/architecture/feature-map.test.ts",
+      "note": "words of a link only; nothing here starts or reads Codex"
     },
     {
       "path": "src/shared/feature-map/browser.ts",

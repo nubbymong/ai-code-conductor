@@ -9,10 +9,9 @@ export const SIDEBAR_FEATURES = [
   {
     id: 'sidebar.lists',
     name: 'Saved and Running lists',
-    files: [R + 'components/sidebar/ListEdges.tsx', R + 'components/Sidebar.tsx', R + 'components/sidebar/LeftRunningSection.tsx', R + 'components/sidebar/SessionContextMenu.tsx', R + 'components/sidebar/sidebarMenus.tsx'],
-    knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'while there is more above or below, a chevron shows at that edge' }],
+    files: [R + 'components/sidebar/ListEdges.tsx', R + 'components/Sidebar.tsx', R + 'components/sidebar/LeftRunningSection.tsx', R + 'components/sidebar/SessionContextMenu.tsx', R + 'components/sidebar/sidebarMenus.tsx', R + 'components/sidebar/EntryRow.tsx', R + 'components/sidebar/GroupHeader.tsx'],
+    knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'while there is more above or below, a chevron shows at that edge' }, 'overview'],
     guide: ['saved-configs', 'first-config'],
-    tour: [],
     elements: [
       { id: 'sidebar.lists.scroll-up', name: 'Scroll up', anchor: { testid: 'list-edge-up' }, kinds: ['action'], does: 'Moves the list up a page less a card; holding it goes on' },
       { id: 'sidebar.lists.scroll-down', name: 'Scroll down', anchor: { testid: 'list-edge-down' }, kinds: ['action'], does: 'Moves the list down a page less a card; holding it goes on' },
@@ -51,6 +50,14 @@ export const SIDEBAR_FEATURES = [
           { id: 'sidebar.lists.group-menu.delete', name: 'Delete', anchor: { menu: 48, item: 'delete' }, kinds: ['action'], does: 'Deletes the group and keeps its configs' },
         ],
       },
+      { id: 'sidebar.lists.saved-tab', name: 'Saved', anchor: { testid: 'panel-tab-saved' }, kinds: ['action'], does: 'Lists your saved configs' },
+      { id: 'sidebar.lists.running-tab', name: 'Running', anchor: { testid: 'panel-tab-running' }, kinds: ['action'], does: 'Lists the sessions that are open' },
+      { id: 'sidebar.lists.saved-list', name: 'Saved list', anchor: { testid: 'saved-list' }, kinds: ['status'], states: ['shown'] },
+      { id: 'sidebar.lists.config-row', name: '[data]', anchor: { testid: 'config-row' }, kinds: ['action', 'context'], does: 'Starts the config, or opens its session' },
+      { id: 'sidebar.lists.config-menu', name: 'Config menu', anchor: { testid: 'config-menu' }, kinds: ['status'], states: ['open'] },
+      { id: 'sidebar.lists.config-start', name: 'Start', anchor: { testid: 'ctx-start' }, kinds: ['action'], does: 'Starts the config' },
+      { id: 'sidebar.lists.config-edit', name: 'Edit', anchor: { testid: 'ctx-edit' }, kinds: ['action'], does: 'Opens the config window on it' },
+      { id: 'sidebar.lists.group-header', name: '[data]', anchor: { testid: 'group-header-*' }, kinds: ['action'], does: 'Opens or closes the group, or starts it all' },
     ],
   },
   {
@@ -59,7 +66,6 @@ export const SIDEBAR_FEATURES = [
     files: [R + 'components/ask/AskBox.tsx', R + 'components/sidebar/AskConductorDock.tsx'],
     knowledge: [{ section: 'ask-conductor', starts: 'Ask Conductor answers your questions about the app', covers: 'a press opens a field under it, Enter asks, and the answer stands under the field' }],
     guide: ['ask'],
-    tour: [],
     elements: [
       { id: 'sidebar.ask.card', name: 'Ask Conductor', anchor: { testid: 'sidebar-ask-card' }, kinds: ['action', 'context', 'hover'], does: 'Opens the field under the card, and closes it', hover: 'What a press does, or why it cannot' },
       { id: 'sidebar.ask.field', name: 'Ask a question', anchor: { testid: 'ask-input' }, kinds: ['input'] },
@@ -76,7 +82,6 @@ export const SIDEBAR_FEATURES = [
     files: [R + 'components/sidebar/Badges.tsx', R + 'components/sidebar/SessionRow.tsx'],
     knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'A number beside that mark says how many agents, shells or watchers the session runs' }],
     guide: ['session-marks'],
-    tour: [],
     elements: [
       {
         id: 'sidebar.cards.card', name: '[data]', anchor: { testid: 'session-card' }, kinds: ['action', 'hover', 'context', 'drag'],
@@ -97,7 +102,6 @@ export const SIDEBAR_FEATURES = [
     files: [R + 'components/sidebar/SidebarNav.tsx'],
     knowledge: [],
     guide: ['transcripts', 'machines'],
-    tour: [],
     elements: [
       { id: 'sidebar.pages.page', name: '[data]', anchor: { testid: 'nav-*' }, kinds: ['action'], does: 'Opens its page, such as Transcripts or Machines' },
     ],
@@ -108,9 +112,21 @@ export const SIDEBAR_FEATURES = [
     files: [R + 'components/TitleBar.tsx'],
     knowledge: [],
     guide: [],
-    tour: [],
     elements: [
       { id: 'sidebar.toggle.button', name: '[data]', anchor: { testid: 'sidebar-toggle' }, kinds: ['action', 'hover'], does: 'Shows or hides the left panel', hover: '[data]' },
+    ],
+  },
+  {
+    id: 'sidebar.tips',
+    name: 'Tips',
+    files: [R + 'components/sidebar/AskConductorDock.tsx', R + 'components/TipCard.tsx'],
+    knowledge: [],
+    guide: ['tips'],
+    elements: [
+      { id: 'sidebar.tips.pill', name: '[data]', anchor: { testid: 'sidebar-tip-pill' }, kinds: ['action', 'hover', 'context'], does: 'Opens the tip', hover: 'The tip whole' },
+      { id: 'sidebar.tips.next', name: 'Next tip', anchor: { testid: 'sidebar-tip-next' }, kinds: ['action', 'hover'], does: 'Shows the next tip', hover: 'What the arrow does' },
+      { id: 'sidebar.tips.card', name: 'Tip card', anchor: { testid: 'tip-card' }, kinds: ['status'], states: ['shown'] },
+      { id: 'sidebar.tips.do', name: '[data]', anchor: { testid: 'tip-card-primary' }, kinds: ['action', 'hover'], does: 'Goes where the tip points', hover: 'Where it goes' },
     ],
   },
 ] as const satisfies readonly MapFeature[]

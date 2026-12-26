@@ -9,9 +9,8 @@ export const APP_FEATURES = [
     id: 'app.minute',
     name: 'Minute line',
     files: ['src/main/log-minute.ts', R + 'components/SettingsPage.tsx'],
-    knowledge: ['services'],
+    knowledge: ['services', { section: 'troubleshooting', starts: 'A freeze, when the app stops answering for a moment', covers: 'The app records each one' }],
     guide: ['kept-and-sent'],
-    tour: [],
     elements: [
       {
         id: 'app.minute.open-logs', name: 'Open logs folder', anchor: { testid: 'settings-open-logs' }, kinds: ['action'],
@@ -25,7 +24,6 @@ export const APP_FEATURES = [
     files: [R + 'components/NoKeyStoreAsk.tsx'],
     knowledge: [{ section: 'privacy', starts: 'On a Linux computer with no key store', covers: 'you save it or stop' }],
     guide: [],
-    tour: [],
     elements: [
       { id: 'app.key-store.question', name: 'Before a secret is saved', anchor: { testid: 'no-key-store' }, kinds: ['notice'] },
       { id: 'app.key-store.accepted', name: 'Saved without a key store', anchor: { setting: 'noKeyStoreAccepted' }, kinds: ['choice'], states: ['ticked', 'unticked'], does: 'Set by Save in that question, which is then not asked again' },
@@ -34,27 +32,31 @@ export const APP_FEATURES = [
   {
     id: 'app.close',
     name: 'Close the app, and Update and restart',
-    files: [R + 'components/KeepRunningDialog.tsx', R + 'components/SessionChips.tsx', R + 'components/CloseSessionRow.tsx'],
-    knowledge: [{ section: 'sessions', starts: 'Closing or updating with sessions open', covers: 'a chip for each running session' }],
+    files: [R + 'components/KeepRunningDialog.tsx', R + 'components/SessionChips.tsx', R + 'components/CloseSessionRow.tsx', R + 'components/WindowControls.tsx'],
+    knowledge: [{ section: 'sessions', starts: 'Closing or updating with sessions open', covers: 'a chip for each running session' }, { section: 'updates', starts: 'An update asks first when sessions are open', covers: 'Keep running, Close all or Cancel' }],
     guide: ['remote-sessions'],
-    tour: [],
     elements: [
       { id: 'app.close.session-chip', name: '[data]', anchor: { testid: 'keep-running-chip' }, kinds: ['hover'], hover: '[data]' },
       { id: 'app.close.assistant-mark', name: 'Assistant mark', anchor: { testid: 'harness-pill' }, kinds: ['hover'], hover: '[data]' },
       { id: 'app.close.session-row', name: '[data]', anchor: { testid: 'keep-running-row' }, kinds: ['hover'], hover: '[data]' },
       { id: 'app.close.tell', name: 'Tell session', anchor: { testid: 'keep-running-row-tell' }, kinds: ['action'], does: 'Types the closing heads-up into the session' },
       { id: 'app.close.go-to-tab', name: 'Go to tab', anchor: { testid: 'keep-running-row-goto' }, kinds: ['action'], does: 'Puts the dialog away and shows the tab' },
+      { id: 'app.close.keep', name: 'Keep running', anchor: { testid: 'close-dialog-save' }, kinds: ['action'], does: 'Closes the app and leaves the sessions running' },
+      { id: 'app.close.window-close', name: 'Close window', anchor: { testid: 'window-close' }, kinds: ['action'], does: 'Closes the app; it asks first when sessions are open' },
     ],
   },
   {
     id: 'app.resume',
     name: 'Resume sessions, at a start',
-    files: [R + 'components/ResumeWindow.tsx'],
+    files: [R + 'components/ResumeWindow.tsx', R + 'components/RestoringCover.tsx'],
     knowledge: [{ section: 'sessions', starts: 'Resume sessions. When the app opens again', covers: 'Press a chip to leave that session out' }],
     guide: ['coming-back'],
-    tour: [],
     elements: [
       { id: 'app.resume.chip', name: '[data]', anchor: { testid: 'resume-chip' }, kinds: ['choice', 'hover'], states: ['ticked', 'unticked'], hover: 'Whether it attaches or opens its conversation, or stays running or in history' },
+      { id: 'app.resume.window', name: 'Sessions to resume', anchor: { testid: 'resume-window' }, kinds: ['notice'] },
+      { id: 'app.resume.resume', name: 'Resume', anchor: { testid: 'resume-window-resume' }, kinds: ['action'], does: 'Resumes the ticked sessions' },
+      { id: 'app.resume.cover', name: 'Restoring', anchor: { testid: 'restoring-cover' }, kinds: ['status'], states: ['shown'] },
+      { id: 'app.resume.overlay', name: 'Restoring, over the window', anchor: { testid: 'restoring-overlay' }, kinds: ['status'], states: ['shown'] },
     ],
   },
   {
@@ -63,7 +65,6 @@ export const APP_FEATURES = [
     files: [R + 'components/ErrorBoundary.tsx'],
     knowledge: [],
     guide: [],
-    tour: [],
     elements: [
       { id: 'app.crash.page', name: 'Something went wrong', anchor: { testid: 'crash-page' }, kinds: ['notice'] },
     ],
