@@ -1099,7 +1099,7 @@ Claude and Codex.
 ### Managed Codex accounts and this computer's own sign-in
 
 **Managed accounts** are the ones you add with **Add account** on the
-**Accounts** page (or **Add Codex account** on the Set up Codex page):
+**Accounts** page (or with **Sign in** on the Codex row while the app is set up):
 
 - CCC creates a sign-in folder for each one inside its resources folder
   (`codex-realms/`), and Codex signs in there, so sessions never mix
@@ -1129,8 +1129,8 @@ Claude and Codex.
 `~/.codex`, or the folder `CODEX_HOME` pointed at when CCC started.
 
 - CCC does not use it for sign-in. Since 2.1.1-beta.3 a Codex account is
-  always one you add in CCC, as a Claude account is: the Set up Codex page
-  and the Accounts page offer only adding a Codex account. (CCC does read the
+  always one you add in CCC, as a Claude account is: the Accounts page and
+  the Codex row of a setup offer only adding a Codex account. (CCC does read the
   conversation files Codex writes there for Tokenomics; see
   [PRIVACY.md](../PRIVACY.md).)
 - Only 2.1.1-beta.2 offered **Use this sign-in**. If you chose it, that
@@ -1385,9 +1385,10 @@ update, each saying which install it updates.
 
 ### Installing from setup
 
-The same commands, run the same way, are on the **Set up Codex** page and in
-the CLI help at the foot of the window (a new install's setup installs from the
-row of each assistant on **Your assistants**, with its lines and **Stop**).
+The same commands are in the CLI help at the foot of the window, and the app's
+setup installs from the row of each assistant (on **Your assistants** in a new
+install, and on **Finish setting up** after an update), with its lines and
+**Stop**.
 Claude Code's come from Anthropic's setup page:
 the native installer first (`irm https://claude.ai/install.ps1 | iex` in
 PowerShell, `curl -fsSL https://claude.ai/install.sh | bash` on macOS and
@@ -1401,13 +1402,9 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   with administrator rights; a system-wide npm on macOS or Linux may ask for
   them itself.
 - The line ends its terminal when the command ends, also when it fails (and,
-  on Windows, when you press Ctrl+C), and CCC checks again then: once the tool
-  is found, the page carries on. **Check again** works while the command runs
-  too. If that check finds the tool while the command still runs, CCC leaves
-  the command to finish, says so, and carries on when it ends; on macOS and
-  Linux, **Stop it and continue** ends a terminal left at a prompt. On
-  Windows, **Back** stops a running install. On Windows each check first
-  reads the PATH Windows now gives new
+  on Windows, when you press Ctrl+C), and CCC checks again then. **Check again**
+  works while the command runs too. On Windows each check first reads the PATH
+  Windows now gives new
   programs, so a tool installed while CCC was open is found without
   restarting it.
 - Anthropic's installer puts Claude Code in `%USERPROFILE%\.local\bin` on
