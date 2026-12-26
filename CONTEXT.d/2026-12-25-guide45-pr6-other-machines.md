@@ -26,7 +26,12 @@ starts (`scripts/guide-walks/before/`):
   this computer does.
 
 `remote-sessions` closes the app while its session works and starts it again,
-and opens a plain terminal on the machine beside the session.
+and opens a plain terminal on the machine, in the session’s place.
+
+`switch-account` opens Accounts before its first step: the list shows a Codex
+account’s week only once that page has read it. The sample Claude Code reports
+the account of the home it is started with, so after the switch the strip shows
+the new account’s own limits.
 
 **ADR-009 note.** New code runs on a hosted runner only: it downloads pinned
 files, imports a Linux, writes the runner's hosts file and an ssh key, stops
