@@ -24,8 +24,19 @@ const NOBODY_OPENS: Readonly<Record<string, string>> = {
   'app.minute': 'the line the app writes to its own log each minute, and the button that opens the log folder',
 }
 
-/** Features with no guide entry yet. Exact: one that gets an entry leaves it, and a new feature is not added to it. */
-const WITHOUT_ENTRY: readonly string[] = ['tab-strip.more-tabs', 'app.crash', 'sidebar.toggle']
+/** Features no guide entry explains yet, each with why. A feature names an entry only where the entry shows it or
+ *  says it. Exact: one that gets an entry leaves this list, and a new feature is not added to it. */
+const WITHOUT_ENTRY: Readonly<Record<string, string>> = {
+  'tab-strip.more-tabs': 'no entry shows the count of the tabs out of sight',
+  'sidebar.toggle': 'no entry shows the button that shows or hides the left panel',
+  'status-strip.mode': 'no step of The status line shows the mode',
+  'terminal.earlier-lines': 'no step of Transcripts shows the row above a terminal\'s earlier lines',
+  'accounts.launch-notice': 'no step of Accounts shows the notice after a launch',
+  'accounts.setup-token': 'no step of Accounts shows the setup token',
+  'app.key-store': 'no step of What is kept shows the question before a secret is saved',
+  'app.close': 'the entry about sessions after an update does not show the window that closes the app',
+  'app.crash': 'no entry shows the page after a crash',
+}
 
 /** The sessions view is the app itself, and Help is the guide. */
 const NOT_A_PAGE = new Set(['sessions', 'help'])
@@ -36,7 +47,7 @@ interface GuideWorld {
   pages: string[]
   walks: Record<string, Walk>
   nobodyOpens: Record<string, string>
-  withoutEntry: string[]
+  withoutEntry: Record<string, string>
 }
 
 const load = (): GuideWorld => ({
@@ -49,7 +60,7 @@ const load = (): GuideWorld => ({
   pages: unionMembers('src/renderer/types/views.ts', 'ViewType').filter((p) => !NOT_A_PAGE.has(p)),
   walks: { ...GUIDE_WALKS },
   nobodyOpens: { ...NOBODY_OPENS },
-  withoutEntry: [...WITHOUT_ENTRY],
+  withoutEntry: { ...WITHOUT_ENTRY },
 })
 
 const unmapped = (): string => `This rule sees only what is on the map: ${Object.values(NOT_YET.elements).reduce((a, b) => a + b, 0)} elements in ${Object.keys(NOT_YET.elements).length} files are not mapped, and it is silent about them.`
@@ -58,13 +69,14 @@ const unmapped = (): string => `This rule sees only what is on the map: ${Object
 function featuresWithoutEntry(w: GuideWorld): string[] {
   const out: string[] = []
   for (const f of w.features) {
-    const listed = f.id in w.nobodyOpens || w.withoutEntry.includes(f.id)
+    const listed = f.id in w.nobodyOpens || f.id in w.withoutEntry
     if (!f.entries.length && !listed) out.push(`Feature "${f.name}" (${f.id}, ${f.file}) has no guide entry. Name one in its guide list in src/shared/feature-map. ${unmapped()}`)
-    if (f.entries.length && w.withoutEntry.includes(f.id)) out.push(`Feature "${f.name}" (${f.id}) has a guide entry: take it off WITHOUT_ENTRY in tests/unit/architecture/guide-walks.test.ts.`)
+    if (f.entries.length && f.id in w.withoutEntry) out.push(`Feature "${f.name}" (${f.id}) has a guide entry: take it off WITHOUT_ENTRY in tests/unit/architecture/guide-walks.test.ts.`)
   }
   const known = new Set(w.features.map((f) => f.id))
-  for (const id of [...Object.keys(w.nobodyOpens), ...w.withoutEntry]) if (!known.has(id)) out.push(`${id} is listed and is no feature of the map: take it off the list in tests/unit/architecture/guide-walks.test.ts.`)
+  for (const id of [...Object.keys(w.nobodyOpens), ...Object.keys(w.withoutEntry)]) if (!known.has(id)) out.push(`${id} is listed and is no feature of the map: take it off the list in tests/unit/architecture/guide-walks.test.ts.`)
   for (const [id, why] of Object.entries(w.nobodyOpens)) if (!why.trim()) out.push(`${id} is listed as something nobody opens, with no reason.`)
+  for (const [id, why] of Object.entries(w.withoutEntry)) if (!why.trim()) out.push(`${id} is listed as a feature with no entry yet, with no reason.`)
   return out
 }
 
@@ -137,12 +149,13 @@ describe('each rule bites', () => {
     w.features.push({ id: 'new.thing', name: 'New thing', file: 'src/renderer/components/New.tsx', entries: [] })
     expect(featuresWithoutEntry(w)).toEqual([expect.stringMatching(/^Feature "New thing" \(new\.thing, src\/renderer\/components\/New\.tsx\) has no guide entry\..* silent about them\.$/)])
     w.features.at(-1)!.entries.push('tips')
-    w.withoutEntry.push('new.thing')
+    w.withoutEntry['new.thing'] = 'no entry shows it'
     expect(featuresWithoutEntry(w)).toEqual([expect.stringContaining('take it off WITHOUT_ENTRY')])
     const gone = copy()
-    gone.withoutEntry.push('no.such.feature')
+    gone.withoutEntry['no.such.feature'] = 'gone'
     gone.nobodyOpens['app.minute'] = ' '
-    expect(featuresWithoutEntry(gone)).toEqual([expect.stringContaining('no.such.feature is listed and is no feature of the map'), expect.stringContaining('app.minute is listed as something nobody opens, with no reason')])
+    gone.withoutEntry['app.crash'] = ''
+    expect(featuresWithoutEntry(gone)).toEqual([expect.stringContaining('no.such.feature is listed and is no feature of the map'), expect.stringContaining('app.minute is listed as something nobody opens, with no reason'), expect.stringContaining('app.crash is listed as a feature with no entry yet, with no reason')])
   })
 
   it('2: a page no button opens', () => {
