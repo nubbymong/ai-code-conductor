@@ -175,6 +175,12 @@
         "rowmenu"
       ],
       "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "label": "Config"
+        }
+      ],
       "acts": [
         {
           "do": "press",
