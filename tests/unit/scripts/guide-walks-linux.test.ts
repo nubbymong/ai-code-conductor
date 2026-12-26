@@ -13,7 +13,7 @@
 import { describe, it, expect, afterEach } from 'vitest'
 import { execFileSync } from 'child_process'
 import { createHash } from 'crypto'
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { copyFileSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { createRequire } from 'module'
@@ -245,5 +245,33 @@ describe('the script that puts node and the stand-ins on the Linux machine', () 
       expect(got.code, JSON.stringify(env)).toBe(3)
       expect(got.said, JSON.stringify(env)).toMatch(/refusing/)
     }
+  })
+})
+
+describe('the status line a session on the Linux machine sends', () => {
+  const STAGE_DIR = join(REPO, 'scripts', 'readme-shots', 'stage')
+
+  it('names a model as the stand-in does: its table is read, never copied', () => {
+    // A stand-in whose table says another name, as the next model will.
+    const dir = folder()
+    const table = readFileSync(join(STAGE_DIR, 'fake-guide.js'), 'utf8')
+    const raised = table.replace(/label: 'Opus [^']+', id: '[^']+'/, "label: 'Opus 9.9', id: 'claude-opus-9-9'")
+    expect(raised).not.toBe(table)
+    writeFileSync(join(dir, 'fake-guide.js'), raised)
+    for (const f of ['content.js', 'fake-mode.js']) copyFileSync(join(STAGE_DIR, f), join(dir, f))
+    copyFileSync(join(BEFORE, 'linux-statusline.js'), join(dir, 'linux-statusline.js'))
+    writeFileSync(join(dir, 'settings.json'), JSON.stringify({ statusLine: { command: '/srv/guide/aicc-helper status --store /srv/guide/store' } }))
+    // The session helper is a stand-in too: what it is given is printed, and nothing is started.
+    writeFileSync(join(dir, 'run.js'), `
+      const path = require('path')
+      let sent = ''
+      require('child_process').spawn = () => ({ on() {}, stdin: { on() {}, end(s) { sent = s } } })
+      process.env.HOME = '/srv/guide'
+      process.argv.push('--settings', path.join(__dirname, 'settings.json'), '--model', 'opus[1m]')
+      require('./linux-statusline.js')
+      setTimeout(() => { process.stdout.write(sent) }, 2000)
+    `)
+    const out = execFileSync(process.execPath, [join(dir, 'run.js')], { cwd: dir, env: { PATH: process.env.PATH || '', CCC_E2E_DATA_DIR: join(dir, 'data'), HOME: dir, USERPROFILE: dir, APPDATA: join(dir, 'appdata'), LOCALAPPDATA: join(dir, 'localappdata') }, stdio: 'pipe', timeout: 15000 })
+    expect((JSON.parse(String(out)) as { model: unknown }).model).toEqual({ id: 'claude-opus-9-9', display_name: 'Opus 9.9' })
   })
 })

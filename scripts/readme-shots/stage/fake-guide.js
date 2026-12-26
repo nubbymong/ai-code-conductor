@@ -25,6 +25,10 @@ function modelOf(text) {
   const want = String(text || '').replace(/\[1m\]$/i, '')
   return MODELS.find((m) => m.alias === want || m.id === want) || null
 }
+// The same table for what stands in for Claude Code on the walks' Linux machine
+// (scripts/guide-walks/before/linux-statusline.js).
+exports.MODELS = MODELS
+exports.modelOf = modelOf
 
 exports.run = function run({ argv, STAGE }) {
   const argAfter = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 1] : undefined }

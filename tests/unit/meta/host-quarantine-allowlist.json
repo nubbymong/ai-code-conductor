@@ -7,7 +7,7 @@
     },
     {
       "path": "tests/unit/scripts/guide-walks-linux.test.ts",
-      "reason": "Its one process is bash on the walk's Linux script, on Linux and macOS only (those cases are skipped on Windows). Run, the script refuses at its first lines anywhere but a hosted runner's own Linux inside Windows; read by the test's bash, it gives its functions and stops before any step, and the one that ends processes is called with stand-ins for the programs it runs, the one that checks files on a temp folder. The rest reads files and calls the module with stand-ins for the download and the commands, in temp folders of its own."
+      "reason": "Its one process is bash on the walk's Linux script, on Linux and macOS only (those cases are skipped on Windows). Run, the script refuses at its first lines anywhere but a hosted runner's own Linux inside Windows; read by the test's bash, it gives its functions and stops before any step, and the one that ends processes is called with stand-ins for the programs it runs, the one that checks files on a temp folder. One case runs node on a copy of the status line loader with a stand-in in place of the program it would start. The rest reads files and calls the module with stand-ins for the download and the commands, in temp folders of its own."
     },
     {
       "path": "tests/unit/cloud-agent-start-steps-wait.test.ts",

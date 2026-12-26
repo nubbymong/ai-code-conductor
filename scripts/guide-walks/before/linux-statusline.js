@@ -16,10 +16,10 @@ if (at > 0 && process.argv[at + 1]) start(process.argv[at + 1])
 function start(settingsFile) {
   const M = require(path.join(__dirname, 'fake-mode.js'))
   const C = require(path.join(__dirname, 'content.js'))
+  const G = require(path.join(__dirname, 'fake-guide.js'))
   const home = process.env.HOME || ''
   const after = (name) => { const i = process.argv.indexOf(name); return i > 0 ? process.argv[i + 1] : '' }
-  const models = { fable: ['claude-fable-5-2', 'Fable 5.2'], opus: ['claude-opus-5-6', 'Opus 5.6'], sonnet: ['claude-sonnet-5-6', 'Sonnet 5.6'], haiku: ['claude-haiku-5-5', 'Haiku 5.5'] }
-  const [modelId, modelName] = models[String(after('--model')).replace(/\[1m\]$/i, '')] || models.fable
+  const model = G.modelOf(after('--model')) || G.MODELS[0]
   const effort = after('--effort') || 'high'
   const account = C.ACCOUNTS[0]
   const began = Date.now()
@@ -37,7 +37,7 @@ function start(settingsFile) {
     if (!words) return
     const soon = (seconds) => Math.floor(Date.now() / 1000 + seconds)
     const status = {
-      model: { id: modelId, display_name: modelName },
+      model: { id: model.id, display_name: model.label },
       version: '2.1.290',
       cwd: process.cwd(),
       workspace: { current_dir: process.cwd(), project_dir: process.cwd() },
