@@ -16,8 +16,8 @@ export interface GuideFieldProps {
   onText: (text: string) => void
   /** A question entered. */
   onAsk: (question: string) => void
-  /** Open as a session; absent, none is offered. */
-  onOpenSession?: () => void
+  /** Open as a session, with the question this page asked; absent, none is offered. */
+  onOpenSession?: (question: string) => void
   /** Why nothing can be asked; with it, Enter finds and asks nothing. */
   off?: string
   /** Down from the field: to the list of features. */
@@ -93,7 +93,7 @@ export function GuideField({ onText, onAsk, onOpenSession, off, onDown }: GuideF
     >
       <AskBox
         place="guide"
-        onOpenSession={onOpenSession}
+        onOpenSession={onOpenSession && (() => onOpenSession(kept?.words ?? ''))}
         onClose={() => { setShown(false); setKept(null); write(inputOf(box.current), '') }}
       />
       {off && shown && <p className="fg-ask-off" data-testid="guide-ask-off" aria-live="polite">{off}</p>}

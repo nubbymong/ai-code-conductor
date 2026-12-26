@@ -137,13 +137,13 @@ describe('the field in the page head', () => {
     expect(document.activeElement?.getAttribute('data-testid')).toMatch(/^guide-name-/)
   })
 
-  it('Open as a session starts the Ask tab and shows the sessions', async () => {
+  it('Open as a session starts the Ask tab with the question asked here, and shows the sessions', async () => {
     const onNavigateToSessions = vi.fn()
     await page({ onNavigateToSessions })
     await type(QUESTION)
     await key('Enter')
     await act(async () => { byId<HTMLButtonElement>('ask-open-session').click() })
-    expect(launchAskConductor).toHaveBeenCalledExactlyOnceWith()
+    expect(launchAskConductor).toHaveBeenCalledExactlyOnceWith(QUESTION)
     expect(onNavigateToSessions).toHaveBeenCalledTimes(1)
   })
 

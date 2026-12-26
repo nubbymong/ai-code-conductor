@@ -66,7 +66,7 @@ export default function FeatureGuidePage({ onNavigateToSessions, onClose, openCa
               const hit = guideFind(words)?.[0]
               if (hit) show(hit.name, hit.step ?? 0, false)
             }}
-            onOpenSession={askOff ? undefined : () => { void launchAskConductor().then((id) => { if (id) onNavigateToSessions() }) }}
+            onOpenSession={askOff ? undefined : (question) => { void launchAskConductor(question).then((id) => { if (id) onNavigateToSessions() }) }}
             off={askOff ? ASK_CLAUDE_OFF : undefined}
             onDown={() => page.current?.querySelector<HTMLElement>('[data-testid^="guide-name-"]')?.focus()}
           />
