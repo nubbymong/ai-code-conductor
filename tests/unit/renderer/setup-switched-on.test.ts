@@ -53,6 +53,23 @@ describe('leaving the page of assistants', () => {
     expect(asked()).toEqual(['made-up:true', 'claude:false', 'codex:false'])
   })
 
+  it('one with something under way is kept on, after the ready ones', async () => {
+    await saveSwitchedOn(both as never, new Set(['claude']) as never, new Set(['codex']) as never)
+    expect(asked()).toEqual(['claude:true', 'codex:true'])
+  })
+
+  it('with none ready nothing is saved, whatever is under way', async () => {
+    expect(await saveSwitchedOn(both as never, new Set() as never, new Set(['codex']) as never)).toEqual({ ok: true })
+    expect(asked()).toEqual([])
+  })
+
+  it('a switch-off refused because something of it runs is no failure: it stays on, the rest is saved', async () => {
+    setEnabled.mockImplementation(async (id: string, on: boolean) => (id === 'codex' && !on ? { ok: false, code: 'consumers', message: 'Sessions or operations are using this account.' } : { ok: true }))
+    expect(await run(['claude', 'codex', 'made-up'], ['claude'])).toEqual({ ok: true })
+    expect(asked()).toEqual(['claude:true', 'codex:false', 'made-up:false'])
+    expect(saved().codexEnabled).not.toBe(false)
+  })
+
   it('a refused save stops there and answers it', async () => {
     setEnabled.mockResolvedValueOnce({ ok: false, code: 'internal', message: 'No.' })
     const r = await run(both, ['codex'])

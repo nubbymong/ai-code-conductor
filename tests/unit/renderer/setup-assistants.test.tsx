@@ -436,6 +436,37 @@ describe('leaving page 1', () => {
   })
 })
 
+describe('leaving page 1 while something of the other assistant is under way', () => {
+  const signedIn = { id: 'a1', providerId: 'claude', identityId: 'i1', lifecycle: 'active', isProviderDefault: true, isReviewerDefault: false, authMethod: 'browser', providerLabel: 'jane@example.com', lastKnownAuthState: 'signed-in', operationalState: 'ready', identityAssurance: 'user-asserted', realmLifecycle: 'active', external: false, unverified: false, legacyLinked: false }
+  beforeEach(() => {
+    nowIs('claude', found('claude'))
+    accounts = [signedIn]
+  })
+
+  it('an install: it is not switched off, so what it installs can be used', async () => {
+    await open()
+    await press('assistant-action-codex')
+    expect(state('codex')).toBe('installing')
+    providerAccounts.setEnabled.mockClear()
+    await press('setup-next')
+    expect(providerAccounts.setEnabled.mock.calls).toEqual([['claude', true], ['codex', true]])
+    expect(onNext).toHaveBeenCalledTimes(1)
+  })
+
+  it('a sign-in: Next goes on, and says nothing of sessions or operations', async () => {
+    nowIs('codex', found('codex'))
+    providerAccounts.setEnabled.mockImplementation((async (id: Id, enabled: boolean) => (id === 'codex' && !enabled ? { ok: false, code: 'consumers', message: 'Sessions or operations are using this account.' } : { ok: true })) as any)
+    await open()
+    await press('assistant-action-codex')
+    expect(state('codex')).toBe('signing-in')
+    providerAccounts.setEnabled.mockClear()
+    await press('setup-next')
+    expect(providerAccounts.setEnabled.mock.calls).toEqual([['claude', true], ['codex', true]])
+    expect(get('setup-assistants-problem')).toBeNull()
+    expect(onNext).toHaveBeenCalledTimes(1)
+  })
+})
+
 describe('Skip for now', () => {
   it('is off as it stands', async () => {
     const real = await vi.importActual<typeof import('../../../src/renderer/setup/skip-for-now')>('../../../src/renderer/setup/skip-for-now')

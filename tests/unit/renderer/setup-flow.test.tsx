@@ -34,8 +34,8 @@ let assistantRows: any[] = [READY, OTHER]
 vi.mock('../../../src/renderer/setup/useAssistants', () => ({
   useAssistants: () => ({ rows: assistantRows, ready: assistantRows.filter((r) => r.view.state === 'ready').map((r) => r.id), dialog: null, closeDialog() {}, press() {}, stop() {}, way() {} }),
 }))
-const switched = vi.fn(async (_ids: string[], _ready: Set<string>) => ({ ok: true }))
-vi.mock('../../../src/renderer/onboarding/save-provider-choice', () => ({ saveSwitchedOn: (ids: string[], ready: Set<string>) => switched(ids, ready) }))
+const switched = vi.fn(async (_ids: string[], _ready: Set<string>, _underWay?: Set<string>): Promise<{ ok: boolean }> => { order.push('switched'); return { ok: true } })
+vi.mock('../../../src/renderer/onboarding/save-provider-choice', () => ({ saveSwitchedOn: (ids: string[], ready: Set<string>, underWay?: Set<string>) => switched(ids, ready, underWay) }))
 const launch = vi.fn((_config: any) => { order.push('launch'); return 'session-1' })
 vi.mock('../../../src/renderer/hooks/useLaunchConfig', async (actual) => ({ ...(await actual<object>()), useLaunchConfig: () => launch }))
 
@@ -142,7 +142,41 @@ describe('the end of the setup', () => {
     const [config] = useConfigStore.getState().configs
     expect(config).toMatchObject({ label: 'checkout-flow', workingDirectory: '/work/checkout-flow', sessionType: 'local', provider: 'claude' })
     expect(launch).toHaveBeenCalledWith(expect.objectContaining({ id: config.id }))
-    expect(order).toEqual(['launch', 'finished', 'done'])
+    expect(order).toEqual(['switched', 'launch', 'finished', 'done'])
+  })
+
+  const said = () => switched.mock.calls.map(([ids, ready, underWay]) => [ids, [...ready], [...(underWay ?? [])]])
+
+  it('saves who is on once more at Start, from what is ready then, before the first session starts', async () => {
+    await toFirst()
+    await next()
+    expect(said()).toEqual([[['claude', 'codex'], ['claude'], []]])
+    expect(order.indexOf('switched')).toBeLessThan(order.indexOf('launch'))
+  })
+
+  it('keeps one still installing on at the end', async () => {
+    assistantRows = [READY, { ...OTHER, view: { state: 'installing', f1: '', f2: '', lines: [], otherWays: [] } }]
+    await toFirst()
+    await next()
+    expect(said()).toEqual([[['claude', 'codex'], ['claude'], ['codex']]])
+  })
+
+  it('saves who is on at the end of a setup with no first session, too', async () => {
+    useAppMetaStore.setState({ meta: { setupPage: 'name', setupSkipped: true } })
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, localMachineName: 'STUDIO-PC' }, isLoaded: true })
+    await open()
+    await next()
+    expect(said()).toEqual([[['claude', 'codex'], ['claude'], []]])
+    expect(onDone).toHaveBeenCalledTimes(1)
+    expect(launch).not.toHaveBeenCalled()
+  })
+
+  it('a save that fails at the end holds nothing: the session starts and the setup is done', async () => {
+    switched.mockImplementationOnce(async () => ({ ok: false }))
+    await toFirst()
+    await next()
+    expect(launch).toHaveBeenCalledTimes(1)
+    expect(onDone).toHaveBeenCalledTimes(1)
   })
 
   it('writes the marks in one write, with what an earlier version reads, so it opens no setup either', async () => {
