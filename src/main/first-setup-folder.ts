@@ -8,7 +8,7 @@ import * as path from 'path'
 import { atomicWriteFileSync } from './atomic-write'
 import { folderUnusable, getDataDirectory, getDefaultDataDir, getResourcesDirectory, isDevOrE2eRun, type SavedFolderNotUsed } from './data-paths'
 import { FIRST_RUN_MOVE_PENDING, newFolderRefusal } from './first-run-folder'
-import { newSetupUnderWay, type FirstSetupFolder, type FolderChoiceAnswer } from '../shared/first-setup'
+import { newSetupUnderWay, type FirstSetupFolder, type FolderChoiceAnswer, type FolderMoveFailure } from '../shared/first-setup'
 
 export interface FirstSetupFolderPorts {
   platform: NodeJS.Platform
@@ -71,9 +71,15 @@ async function canChange(ports: FirstSetupFolderPorts): Promise<boolean> {
     && setupUnderWay(dir)
 }
 
+/** Why this start's move of the chosen folder was not made, for the page that shows the folder. */
+let notMoved: FolderMoveFailure | undefined
+export function noteFolderNotMoved(why: FolderMoveFailure | undefined): void {
+  notMoved = why
+}
+
 export async function firstSetupFolder(ports: FirstSetupFolderPorts = realFolderPorts): Promise<FirstSetupFolder> {
   const dir = ports.dataDirectory()
-  return { dir, isDefault: sameFolder(dir, ports.defaultDataDirectory(), ports.platform), canChange: await canChange(ports) }
+  return { dir, isDefault: sameFolder(dir, ports.defaultDataDirectory(), ports.platform), canChange: await canChange(ports), ...(notMoved ? { notMoved } : {}) }
 }
 
 /** `dir` chosen as the data folder: refused by the move's own rules, or saved for the next start. */

@@ -208,6 +208,7 @@ import { accountAliasesOf } from './remote-helper/host-accounts'
 import { canonicaliseEmail } from '../shared/account-chip-color'
 import { APP_NAME } from '../shared/app-name'
 import { startFolderLine } from './first-setup-folder'
+import { finishWaitingFolderMove, folderMoveWaiting } from './first-setup-move'
 import { stopAssistantRun, runSignInTerminal, stopSignInTerminals } from './assistant-run'
 
 // Install global error handlers that log to file
@@ -649,7 +650,13 @@ if (!gotTheLock) {
   // #872: the spelling check fetches no dictionary, in any session (spell-check.ts).
   app.on('session-created', (made) => keepSpellCheckLocal(made))
 
-  app.whenReady().then(() => {
+  // 2.1.3-beta.45: a data folder the setup chose is moved to now, before anything opens a file. With none waiting,
+  // nothing of it runs.
+  let movingFolder = folderMoveWaiting()
+  const folderMoved = (movingFolder ? finishWaitingFolderMove() : Promise.resolve())
+    .catch((err) => logError('[first-setup] the waiting folder move failed:', err))
+    .finally(() => { movingFolder = false })
+  void folderMoved.then(() => app.whenReady().then(() => {
     // 2.1.3-beta.36: the data and resources folders, before anything reads or
     // writes them. When the Windows registry did not answer for either, on a
     // second and longer try too (registry.ts readRegistry), the start stops
@@ -1919,7 +1926,7 @@ if (!gotTheLock) {
         `Startup hit an error and some features may not work. Please restart the app.\n\n${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
       )
     } catch { /* dialog unavailable (very early failure) */ }
-  })
+  }))
 
   // rc.14 review F2: on macOS, Cmd+Q emits before-quit
   // BEFORE any window close, so this body used to run -- every PTY, MCP,
@@ -2045,7 +2052,7 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
 
   // On macOS, re-create the window when the dock icon is clicked and no windows exist
   app.on('activate', () => {
-    if (BrowserWindow.getAllWindows().length === 0) {
+    if (!movingFolder && BrowserWindow.getAllWindows().length === 0) {
       createWindow()
     }
   })

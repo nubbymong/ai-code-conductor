@@ -1,0 +1,222 @@
+// The move the setup asked for, at the next start (src/main/first-setup-move.ts): when it runs, what it records, and
+// what a start that was cut off leaves for the next one. Real files in folders this file makes; the saved settings are
+// a map, and no folder's rights are touched.
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import * as fsp from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { dirname, join, relative } from 'node:path'
+
+vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {}, holdLogFile: async () => {}, releaseLogFile: () => {} }))
+
+const { finishWaitingFolderMove, folderMoveWaiting } = await import('../../../src/main/first-setup-move')
+const { firstSetupFolder, realFolderPorts, noteFolderNotMoved } = await import('../../../src/main/first-setup-folder')
+const { folderUnusable } = await import('../../../src/main/data-paths')
+const { FIRST_RUN_MOVE_PENDING } = await import('../../../src/main/first-run-folder')
+type Ports = import('../../../src/main/first-setup-move').WaitingMovePorts
+
+const made: string[] = []
+afterEach(() => {
+  noteFolderNotMoved(undefined)
+  for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true })
+})
+
+function holdsOf(root: string, dir = root): Record<string, string> {
+  const out: Record<string, string> = {}
+  if (!existsSync(dir)) return out
+  for (const e of readdirSync(dir, { withFileTypes: true })) {
+    const full = join(dir, e.name)
+    if (e.isDirectory()) Object.assign(out, holdsOf(root, full))
+    else out[relative(root, full).replace(/\\/g, '/')] = readFileSync(full, 'utf8')
+  }
+  return out
+}
+
+class Crash extends Error {}
+
+/** A first run's default folder with a note of the folder chosen, the saved settings, and the ports over them. */
+function world(o: { note?: string | null; settings?: (w: { from: string; to: string }) => Record<string, string> } = {}) {
+  const root = mkdtempSync(join(tmpdir(), 'ccc-setup-move-'))
+  made.push(root)
+  const [from, to] = [join(root, 'default'), join(root, 'chosen')]
+  const files: Record<string, string> = {
+    'resources/CONFIG/app-meta.json': JSON.stringify({ setupPage: 'folder' }),
+    'debug/app.log': 'a line',
+    'transcripts.db': 'database',
+  }
+  for (const [rel, text] of Object.entries(files)) {
+    mkdirSync(dirname(join(from, rel)), { recursive: true })
+    writeFileSync(join(from, rel), text)
+  }
+  const note = join(from, FIRST_RUN_MOVE_PENDING)
+  if (o.note !== null) writeFileSync(note, o.note ?? JSON.stringify({ to }))
+  const settings = new Map<string, string>(Object.entries(o.settings?.({ from, to }) ?? {}))
+  const seen = { order: [] as string[], writes: [] as Array<[string, string]> }
+  const ports: Ports = {
+    platform: process.platform,
+    devRun: () => false,
+    defaultDataDirectory: () => from,
+    pathProblem: (dir) => folderUnusable(dir),
+    read: (name) => settings.get(name) || null,
+    write: (name, value) => { seen.writes.push([name, value]); seen.order.push('write'); settings.set(name, value); return true },
+    makePrivate: async (dir) => { mkdirSync(dir, { recursive: true }); return true },
+    links: { realHome: join(root, 'home'), sharedRoot: join(root, 'home', '.claude'), sharedNames: [], mirrored: () => false },
+    throwaway: () => [],
+    relink: () => { seen.order.push('relink') },
+    holdLog: async () => { seen.order.push('hold') },
+    releaseLog: () => { seen.order.push('release') },
+    forgetFolders: () => { seen.order.push('forget') },
+    copy: async (a, b) => { seen.order.push('copy'); await fsp.copyFile(a, b) },
+  }
+  const saved = (): [string | null, string | null] => [ports.read('DataDirectory'), ports.read('ResourcesDirectory')]
+  const notMoved = async (): Promise<string | undefined> => (await firstSetupFolder({
+    ...realFolderPorts, devRun: () => false, defaultDataDirectory: () => from, dataDirectory: () => from, resourcesDirectory: () => join(from, 'resources'),
+  })).notMoved
+  return { root, from, to, note, files, settings, seen, ports, saved, notMoved, run: () => finishWaitingFolderMove(ports) }
+}
+
+describe('a start with no folder chosen', () => {
+  it('does nothing at all', async () => {
+    const w = world({ note: null })
+    expect(folderMoveWaiting(w.ports)).toBe(false)
+    await w.run()
+    expect(w.seen).toEqual({ order: [], writes: [] })
+    expect(holdsOf(w.from)).toEqual(w.files)
+  })
+
+  it('is what a dev run is, whatever its folder holds', () => {
+    const w = world()
+    expect(folderMoveWaiting(w.ports)).toBe(true)
+    expect(folderMoveWaiting({ ...w.ports, devRun: () => true })).toBe(false)
+  })
+})
+
+describe('a start with a folder chosen', () => {
+  it('moves the folder, records both folders, and takes the note away', async () => {
+    const w = world()
+    await w.run()
+    expect(holdsOf(w.to)).toEqual(w.files)
+    expect(existsSync(w.from)).toBe(false)
+    expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
+    expect(await w.notMoved()).toBeUndefined()
+  })
+
+  it('holds the log file from before the first copy until the move is over', async () => {
+    const w = world()
+    await w.run()
+    expect(w.seen.order[0]).toBe('hold')
+    expect(w.seen.order.at(-1)).toBe('release')
+    expect(w.seen.order.indexOf('copy')).toBeLessThan(w.seen.order.indexOf('write'))
+  })
+
+  it('moves a default folder that is saved by name too', async () => {
+    const w = world({ settings: ({ from }) => ({ DataDirectory: from, ResourcesDirectory: join(from, 'resources') }) })
+    await w.run()
+    expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
+  })
+
+  it('leaves everything where folders were saved as something else since', async () => {
+    const elsewhere = join(tmpdir(), 'ccc-somewhere-else')
+    const w = world({ settings: () => ({ ResourcesDirectory: elsewhere }) })
+    await w.run()
+    expect(w.seen.writes).toEqual([])
+    expect(holdsOf(w.from)).toEqual(w.files)
+    expect(existsSync(w.to)).toBe(false)
+  })
+
+  it('takes away a note that does not read, and moves nothing', async () => {
+    for (const note of ['{ not json', '{}', '{"to":5}']) {
+      const w = world({ note })
+      await w.run()
+      expect(existsSync(w.note), note).toBe(false)
+      expect(holdsOf(w.from)).toEqual(w.files)
+      expect(w.seen.writes).toEqual([])
+    }
+  })
+
+  it('keeps the note for the next start while the saved settings do not read', async () => {
+    const w = world()
+    w.ports.read = () => { throw new Error('no answer') }
+    await w.run()
+    expect(existsSync(w.note)).toBe(true)
+    expect(existsSync(w.to)).toBe(false)
+  })
+
+  it('leaves everything where it was on a full disk, and says why', async () => {
+    const w = world()
+    w.ports.copy = async () => { throw Object.assign(new Error('no space'), { code: 'ENOSPC' }) }
+    await w.run()
+    expect(holdsOf(w.from)).toEqual(w.files)
+    expect(existsSync(w.to)).toBe(false)
+    expect(w.seen.writes).toEqual([])
+    expect(await w.notMoved()).toBe('copy-failed')
+  })
+
+  it('puts both settings back when only one could be saved, and says why', async () => {
+    const w = world()
+    const write = w.ports.write
+    w.ports.write = (name, value) => (name === 'ResourcesDirectory' && value.startsWith(w.to) ? false : write(name, value))
+    await w.run()
+    expect(w.saved()).toEqual([null, null])
+    expect(holdsOf(w.from)).toEqual(w.files)
+    expect(existsSync(w.to)).toBe(false)
+    expect(await w.notMoved()).toBe('record-failed')
+  })
+})
+
+describe('a start after one that was cut off', () => {
+  it.each(['marked', 'copied', 'recorded'] as const)('cut off after "%s": the next one finishes the move', async (step) => {
+    const w = world()
+    w.ports.checkpoint = (at) => { if (at === step) throw new Crash() }
+    await w.run()
+    delete w.ports.checkpoint
+    await w.run()
+    expect(holdsOf(w.to)).toEqual(w.files)
+    expect(existsSync(w.from)).toBe(false)
+    expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
+  })
+
+  it.each(['DataDirectory', 'ResourcesDirectory'])('cut off with only %s saved: it is put back, and the move is made', async (only) => {
+    const w = world()
+    // The process ends between the two writes: the copy is made, one setting is saved and the other is not.
+    w.ports.checkpoint = (at) => {
+      if (at !== 'copied') return
+      w.settings.set(only, only === 'DataDirectory' ? w.to : join(w.to, 'resources'))
+      throw new Crash()
+    }
+    await w.run()
+    expect(w.saved().filter(Boolean)).toHaveLength(1)
+
+    delete w.ports.checkpoint
+    await w.run()
+
+    expect(holdsOf(w.to)).toEqual(w.files)
+    expect(existsSync(w.from)).toBe(false)
+    expect(w.saved()).toEqual([w.to, join(w.to, 'resources')])
+  })
+
+  it('takes away quietly a note left after a finished move', async () => {
+    const w = world()
+    await w.run()
+    mkdirSync(w.from, { recursive: true })
+    writeFileSync(w.note, JSON.stringify({ to: w.to }))
+    await w.run()
+    expect(existsSync(w.from)).toBe(false)
+    expect(holdsOf(w.to)).toEqual(w.files)
+    expect(await w.notMoved()).toBeUndefined()
+  })
+})
+
+describe('the start of the app', () => {
+  const index = readFileSync(join(__dirname, '..', '..', '..', 'src', 'main', 'index.ts'), 'utf8')
+
+  it('makes a waiting move before the app is ready for anything that opens a file', () => {
+    expect(index).toMatch(/let movingFolder = folderMoveWaiting\(\)\s+const folderMoved = \(movingFolder \? finishWaitingFolderMove\(\) : Promise\.resolve\(\)\)/)
+    expect(index.indexOf('folderMoved')).toBeLessThan(index.indexOf('app.whenReady().then(() => {'))
+    expect(index).toMatch(/folderMoved[\s\S]{0,400}app\.whenReady\(\)\.then\(\(\) => \{/)
+  })
+
+  it('makes no window of its own while the move is under way', () => {
+    expect(index).toMatch(/app\.on\('activate', \(\) => \{\s*if \(!movingFolder && BrowserWindow\.getAllWindows\(\)\.length === 0\)/)
+  })
+})
