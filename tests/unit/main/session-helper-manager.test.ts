@@ -28,7 +28,8 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => {
 // functions that switch never calls: a stub with none of them.
 vi.mock('../../../src/main/conductor-mcp-server', () => ({}))
 
-import { createRequire } from 'module'
+import nodeFs from 'node:fs'
+import { createRequire, syncBuiltinESMExports } from 'module'
 import { HELPER_SENTENCES, HOLD_TIMEOUT_MS, HookFeedLog, SessionHelperManager, AGENT_AWAY_SECS, execResultOf, holdFailureReason, nodePtyCommandLine, setSessionHelper, spawnAgentPty, spawnPlainPty, spawnRunPty, whenHeldKnown, type ExecResult, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
 import { switchMcpConfigToHelper } from '../../../src/main/hooks/per-session-settings'
 import type { HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay } from '../../../src/main/providers/types'
@@ -903,6 +904,26 @@ describe('2.1.3-beta.44: a quiet status reads the held terminals with no program
     expect(lists()).toBe(at)
     await m.status()
     expect(lists()).toBe(at + 1)
+  })
+
+  it('reads them without holding the main process: a disk that does not answer stops this read alone', async () => {
+    const m = await started(makeManager({ processGone: () => false }))
+    setSessionHelper(m)
+    spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef23' }, SHELL, [], opts())
+    const sid = heldSessionId('abcdef0123456789abcdef23')
+    await until(() => !!helper.holders.get(sid)?.attached, 'attached')
+    const store = join(root, 'store')
+    expect(readdirSync(store)).toContain(`${sid}.json`)
+    const held: string[] = []
+    const own = { readdirSync: nodeFs.readdirSync, readFileSync: nodeFs.readFileSync }
+    for (const name of ['readdirSync', 'readFileSync'] as const) {
+      const real = own[name] as (...a: unknown[]) => unknown
+      Object.assign(nodeFs, { [name]: (...a: unknown[]) => { if (String(a[0]).startsWith(store)) held.push(name); return real(...a) } })
+    }
+    syncBuiltinESMExports()
+    onTestFinished(() => { Object.assign(nodeFs, own); syncBuiltinESMExports() })
+    expect((await m.status(true)).sessions.map((x) => x.id)).toEqual([sid])
+    expect(held).toEqual([])
   })
 })
 
