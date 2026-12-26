@@ -185,3 +185,19 @@ version the app does not know.
   last turn outside the mode, else the saved tab's), and `/persistent` only
   where none is known, because Codex remembers the level before only while it
   runs. A level the menu does not hold has a ticked row by its own name.
+
+## Added 2026-12-26 (2.1.3-beta.45): on a busy computer the turn still takes the text
+
+Type unless something is in the way: slow reads are not in the way. Each key of
+the turn typing still goes only on a read made no longer ago than the hold, so a
+computer that answers reads late gets what was typed taken back. Where that is
+the only reason, the text now stays a text for the turn: the run's keys are
+given up for a pause (1, 2, 4, 8, then 15 seconds), and it is typed again inside
+the turn, or at the prompt where the turn has ended meanwhile. It stops only for
+something true (a question, a list, the user's own text, the session gone, the
+press taken back) or at the end of its longest wait, and then says why. The tab
+reads that it waits for Codex from the first take-back on. Nothing of the safety
+moved: the same hold and the same take-back, no Enter on a text not read, no
+retyping unless the prompt was read clear, and none once an Enter has gone. The
+count of tries is kept for a "/" that was never read (a view that does not take
+it): after two the text waits for the turn's end, as before.
