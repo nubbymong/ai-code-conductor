@@ -301,7 +301,8 @@ def pack_file(folder):
 def pack_all(source, out, jobs=None):
     """Every walk under `source`, packed into `out`, `jobs` walks at a time, each in a process of its own: one for each
     processor the machine has. The files, their bytes, the lines and their order are those of one walk after the other.
-    A walk that cannot be packed is named, and nothing from it on is written."""
+    A walk that cannot be packed is named, and nothing from it on is written. A process ended from outside is said so:
+    it breaks the whole pool, so which walk it held is not known."""
     os.makedirs(out, exist_ok=True)
     folders = walks_of(source)
     jobs = min(jobs or os.cpu_count() or 1, len(folders))
@@ -314,6 +315,8 @@ def pack_all(source, out, jobs=None):
         for folder, waiting in zip(folders, ahead):
             try:
                 name, data, line = waiting.result() if waiting else pack_file(folder)
+            except BrokenProcessPool as e:
+                raise ValueError('a packing process was ended from outside, so the walk it held is not known: %s' % e) from e
             except Exception as e:
                 raise ValueError('the walk %s could not be packed: %s' % (os.path.relpath(folder, source).replace(os.sep, '/'), e)) from e
             with open(os.path.join(out, name), 'wb') as f:
