@@ -97,9 +97,9 @@ class StartStops extends Error {
 }
 
 /** Makes the move that waits, or gives it up with everything where it was. Never throws. Answers null where the start
- *  goes on, else the short error it stops with, where the saved folders cannot be read, a half saved record cannot be
- *  put back, or the recorded folder is away: the note and both folders are then left for a later start, and the log
- *  stays held, so no file is written and no folder made. */
+ *  goes on, else the short error it stops with, where the note or the saved folders cannot be read, a half saved record
+ *  cannot be put back, or the recorded folder is away: the note and both folders are then left for a later start, and
+ *  the log stays held, so no file is written and no folder made. */
 export async function finishWaitingFolderMove(ports: WaitingMovePorts = realMovePorts): Promise<string | null> {
   if (!folderMoveWaiting(ports)) return null
   await ports.holdLog()
@@ -139,11 +139,19 @@ async function move(ports: WaitingMovePorts): Promise<void> {
     await fs.promises.rmdir(from).catch(() => {})
   }
 
+  let text: string
+  try {
+    text = await fs.promises.readFile(note, 'utf8')
+  } catch (err) {
+    // It is there and does not read just now: it is kept for a later start, and this one goes no further.
+    throw new StartStops(DATA_FOLDER_NOT_READ, `the note of a chosen data folder cannot be read: ${said(err)}`)
+  }
   let to: unknown
-  try { to = (JSON.parse(await fs.promises.readFile(note, 'utf8')) as { to?: unknown } | null)?.to } catch { to = undefined }
+  try { to = (JSON.parse(text) as { to?: unknown } | null)?.to } catch { to = undefined }
   if (typeof to !== 'string' || !to) {
-    logWarn('[first-setup] the note of a chosen data folder does not read: nothing is moved')
+    logWarn('[first-setup] the note of a chosen data folder names no folder: nothing is moved')
     await fs.promises.rm(note, { force: true })
+    noteFolderNotMoved('folder-refused')
     return
   }
   const target = to
