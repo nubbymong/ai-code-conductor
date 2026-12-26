@@ -63,22 +63,23 @@ export function askTokens(question: string): string[] {
   return out.slice(0, WORDS_MAX)
 }
 
-/** Words a person says for a word the guide uses. */
-const ALSO: Readonly<Record<string, readonly string[]>> = {
-  computer: ['machine'],
-  machine: ['computer'],
-  quit: ['close'],
-  closing: ['quit', 'close'],
-  old: ['past'],
-  past: ['old'],
-  conversation: ['transcript'],
-  picture: ['image', 'screenshot'],
-  image: ['picture'],
-  draw: ['sketch', 'excalidraw'],
-  sketch: ['draw', 'excalidraw'],
-  limit: ['usage'],
-  full: ['filled', 'context'],
-}
+/** Words a person says for a word the guide uses. A Map: a question's word such
+ *  as constructor must not find a property every object carries. */
+const ALSO: ReadonlyMap<string, readonly string[]> = new Map([
+  ['computer', ['machine']],
+  ['machine', ['computer']],
+  ['quit', ['close']],
+  ['closing', ['quit', 'close']],
+  ['old', ['past']],
+  ['past', ['old']],
+  ['conversation', ['transcript']],
+  ['picture', ['image', 'screenshot']],
+  ['image', ['picture']],
+  ['draw', ['sketch', 'excalidraw']],
+  ['sketch', ['draw', 'excalidraw']],
+  ['limit', ['usage']],
+  ['full', ['filled', 'context']],
+])
 
 interface Part {
   /** The guide heading it stands under. */
@@ -159,7 +160,7 @@ export function askMaterial(question: string): string | null {
   const tokens = askTokens(question)
   if (tokens.length === 0) return null
   const all = guideParts()
-  const forms = tokens.map((t) => [t, ...(ALSO[t] ?? [])])
+  const forms = tokens.map((t) => [t, ...(ALSO.get(t) ?? [])])
   const inBody = forms.map((f) => all.map((p) => holdsAny(p.set, f)))
   const inHead = forms.map((f) => all.map((p) => holdsAny(p.headWords, f)))
   const weight = forms.map((_, j) => {
