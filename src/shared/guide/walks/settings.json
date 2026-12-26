@@ -63,11 +63,6 @@
           "file": "src/renderer/components/SettingsPage.tsx",
           "testid": "status-line-preview-row",
           "nth": 0
-        },
-        {
-          "file": "src/renderer/components/SettingsPage.tsx",
-          "testid": "status-line-preview-row",
-          "nth": 1
         }
       ],
       "pad": 24
