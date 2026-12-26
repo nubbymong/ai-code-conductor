@@ -15,7 +15,7 @@
     {
       "title": "Open it from the session",
       "says": "Press the account under the terminal. The list opens right there.",
-      "words": "open account pill strip list",
+      "words": "open account pill strip list switch different",
       "view": [
         "all"
       ],

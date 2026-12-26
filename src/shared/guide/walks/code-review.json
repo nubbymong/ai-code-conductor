@@ -46,7 +46,7 @@
     {
       "title": "Ask for a review",
       "says": "In a Claude Code session, ask for it in your own words.",
-      "words": "ask request prompt second opinion review my changes",
+      "words": "ask request prompt second opinion review my changes another assistant give",
       "view": [
         "talk"
       ],

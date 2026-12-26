@@ -2,6 +2,7 @@
   "name": "Ask a question",
   "group": "start",
   "line": "Ask in plain words. It answers from this app's own guide.",
+  "words": "ask question help guide how",
   "button": {
     "label": "Ask a question",
     "opens": {

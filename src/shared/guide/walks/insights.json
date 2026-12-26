@@ -92,7 +92,7 @@
     {
       "title": "Open Insights",
       "says": "Insights reads your recent sessions and writes a report on how you work.",
-      "words": "insights open report",
+      "words": "insights open",
       "view": [
         "nav"
       ],
@@ -194,7 +194,7 @@
     {
       "title": "Run it anew",
       "says": "New run writes another report. It can take a few minutes.",
-      "words": "new run again refresh report",
+      "words": "new run again refresh insights report",
       "view": [
         "head"
       ],

@@ -86,7 +86,7 @@
     {
       "title": "What each model used",
       "says": "Press This month, by model for each model's credits, and what was covered and billed.",
-      "words": "models breakdown covered billed total month",
+      "words": "breakdown covered billed total month",
       "view": [
         "usage"
       ],

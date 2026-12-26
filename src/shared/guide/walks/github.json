@@ -128,7 +128,7 @@
     {
       "title": "Its checks",
       "says": "CI / Actions lists each workflow once, with its latest result. Re-run runs a failed one again.",
-      "words": "checks ci actions workflow failed passing rerun",
+      "words": "checks ci actions workflow failed passing pass pull request rerun",
       "view": [
         "panel"
       ],

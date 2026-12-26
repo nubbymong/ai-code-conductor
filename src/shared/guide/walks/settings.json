@@ -154,7 +154,7 @@
     {
       "title": "Dark or light",
       "says": "Theme, under General, is dark, light or your system's own choice.",
-      "words": "theme dark light appearance colours",
+      "words": "theme dark light mode appearance colours switch",
       "view": [
         "theme"
       ],

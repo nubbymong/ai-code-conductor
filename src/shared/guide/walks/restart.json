@@ -324,7 +324,7 @@
     {
       "title": "Resume it",
       "says": "Open it, press Resume and then Launch, and it goes on where it was.",
-      "words": "resume launch back reopen",
+      "words": "resume launch back reopen conversation again",
       "view": [
         "page",
         "term"
