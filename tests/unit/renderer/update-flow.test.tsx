@@ -195,6 +195,26 @@ describe('a machine to set up', () => {
     expect(remote.add).not.toHaveBeenCalled()
   })
 
+  // Nothing is written on the machine while it is looked at, so Stop holds there; once the helper is being put there it is not offered.
+  it('Stop while connecting adds nothing and the row is ready again; no Stop while the helper is added', async () => {
+    world()
+    let answered: (v: unknown) => void = () => {}
+    remote.prepare.mockReturnValue(new Promise((res) => { answered = res }))
+    await open(due({ page: 'finish' }))
+    await click($('machine-set-up'))
+    await click($('machine-stop'))
+    await act(async () => { answered({ ok: true, token: 't1' }) })
+    await settle()
+    expect(remote.add).not.toHaveBeenCalled()
+    expect(text()).toContain('Stopped. Set up goes on from here.')
+    remote.prepare.mockResolvedValue({ ok: true, token: 't2' })
+    remote.add.mockReturnValue(new Promise(() => {}))
+    await click($('machine-set-up'))
+    expect(remote.add).toHaveBeenCalledWith('t2')
+    expect($('machine-step')!.textContent).toBe('Adding the helper')
+    expect($('machine-stop')).toBeNull()
+  })
+
   it('no key taken: a key file is asked for and used', async () => {
     world({ add: { ok: false, message: 'denied', failure: { reach: 'sign-in' } } })
     await open(due({ page: 'finish' }))
