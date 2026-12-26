@@ -231,7 +231,12 @@ export interface Run {
   readonly ended: Promise<boolean>
   /** The window of the spawn that started it: its output and its exit go there. */
   readonly window: BrowserWindow
-  /** What that window named its start, sent back with the exit that ends it (public issue 908); none where it named none. */
+  /** What that window named its start, sent back with the pty:exit that ends it (public issue 908). Who sends which:
+   *   - a run that ends by itself, or a replaced one that ends before the next start is asked for: its own start's;
+   *   - a replaced run that ends while a start waits or once one runs: no exit (a waiting start is handed its end);
+   *   - a start that came to nothing: its own, on the end it was handed, else on a -1 of its own; refused while the
+   *     replaced process has still to end, it sends none and names that end (nameEndingRuns);
+   *   - a start the window did not name: the exit carries the code alone. */
   readonly startMark?: string
   /** The agent CLI it runs, or null for a plain shell (WP2: a provider
    *  switch-off must see running sessions). */

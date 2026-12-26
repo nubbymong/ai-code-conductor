@@ -23,6 +23,18 @@ taken over. A start that came to nothing still ends its tab once, and a new run
 that ends before its start is answered is now marked ended (it was not). The
 restart walk waits for the idle card after Restart again.
 
+Who sends pty:exit with which mark:
+
+- a run that ends by itself, or a replaced one that ends before the next start
+  is asked for: its own start's;
+- a replaced run that ends while a start waits or once one runs: no exit;
+- a start that came to nothing: its own, on the replaced run's end it was
+  handed (a parked end), else on a -1 of its own; refused while the replaced
+  process has still to end, it sends none and names that end.
+
+That last one had no name at first: the window had been told the start was
+started, so a Restart refused after a wait left the tab reading as running.
+
 Public issue 906, a take-over after an app update let go of what the session
 waited on. Every spawn opens with a kill of what it replaces, and that walk let
 go of the armed waiting mark, the questions and the open calls, also when the
@@ -52,14 +64,17 @@ ADR-009: pty:exit now carries, after the exit code, the short mark the same
 window put on its own pty:spawn (checked there: 1 to 40 letters, digits and
 dots). Main keeps it with that start and sends it back on the tab's own exit
 channel. Its one use is that the window ignores the end of a replaced start;
-main decides nothing by it, and only main sends pty:exit. The other two changes
+main decides nothing by it, and only main sends pty:exit. A start refused after a
+wait may have its mark put on the replaced process's exit, still to come, for
+the same window. The other two changes
 add no channel and no input. For an attacker to try: a mark outside that shape
 (the spawn's schema refuses it), and a mark dressed as a later start's (at most
 the window that wrote it misses the end of its own tab).
 
 src/main/pty-manager.ts (on the live SSH matrix's path list): changed are the
 start's mark (spawn options, the pending start, the adopted run, the session's
-end and the parked and cancelled ends), the exit senders moved to
+end, the parked and cancelled ends and a refused start's outstanding one), the
+exit senders moved to
 sessions/exit-notice.ts, the spawn's own kill leaving one release row where the
 start goes on with its session, the take-over asked for on its own line before
 the branches that start a process, and the call that lets go of the row there.
