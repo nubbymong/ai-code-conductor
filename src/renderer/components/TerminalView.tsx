@@ -2368,8 +2368,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
 
       // Whether THIS view will start the session's PTY, decided as it starts
       // listening: a view that remounts onto a PTY that is already running
-      // acts on every exit; one that is about to spawn holds exits until its
-      // own start settles (utils/spawnExitHold.ts).
+      // acts on every exit, bar one of a start that a later one has taken over;
+      // one that is about to spawn holds exits until its own start settles
+      // (utils/spawnExitHold.ts).
       exitHold = createSpawnExitHold(!hasSpawned(sessionId))
       // A start this view adopted (remounted without a Restart) that the torn-
       // down view saw end with nothing started: say it here, and end the session.
