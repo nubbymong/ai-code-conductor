@@ -191,6 +191,7 @@ import { startConductorMcpServer, stopConductorMcpServer, isMcpServerRunning, ge
 import { createMcpKeeper } from './services/mcp-relaunch'
 import { loadWindowState, clampToVisibleDisplay, saveWindowStateFor } from './window-state'
 import { createWindowHome, canPlaceWindows, type WindowHome, type HomeScreen, type HomeWindow } from './window-home'
+import { windowHearing } from './window-hears'
 import { registerWindowSettledHandler } from './ipc/window-settled-handlers'
 import { registerCredentialHandlers } from './ipc/credentials-handlers'
 import { resolveConductorMcpPort } from '../shared/mcp-ports'
@@ -1083,7 +1084,8 @@ if (!gotTheLock) {
     // A GitHubRepo the registry could not give rejects it (registry.ts
     // RegistryUnreadableError); nothing is written, and the line says why.
     void adoptRenamedRepoIfLive().catch((err) => logWarn(`[github-update] renamed-repo check skipped: ${(err as Error)?.message ?? err}`))
-    registerSetupHandlers()
+    // Its first question waits until the window has heard a key (window-hears.ts, issue 816): on Windows, now and then, a window hears none.
+    registerSetupHandlers(windowHearing(() => mainWindow))
     // getConfigDir, asked at each use: a read that ends after a Resources
     // folder is chosen at first-run setup keeps its copy in the chosen
     // folder's CONFIG.

@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "0c11322bfdba77ab918956172343cc62ae83d60a8ab86df2e9c232c8c8c12f51",
-  "manifestHead": "e60f812a57deb65585d15687fd47ecbbc7782aa3",
+  "manifestPathDigest": "231077c20efea59235045adacdab2aee6481834b3b80f897b5d9f73b19800399",
+  "manifestHead": "1e0b7cb3bd3a58a17dfb62622a184932fbb16053",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -9139,6 +9139,16 @@
       "disposition": "replace",
       "evidence": "WP2 PR 4 P4.7 (row 68; 9c4f219e): every kpis.json and report.json the insights runner writes, a Codex report's included, goes through the atomic helper with mode 0600 (WP1.33); tests/unit/credential-file-mode-hardening.test.ts; WP2 PR 4 P4.7 fix pass 6 (d4c9fcb2): the fifth kpis.json writer, a roll-up kept as numbers only, pinned atomic and 0600 (WP1.33); tests/unit/credential-file-mode-hardening.test.ts; 2.1.1-beta.2 (WP1.33): a run's files have one writer, the atomic helper with mode 0600, and Claude Code's report and its facets are copied through it, never by a plain copy; tests/unit/credential-file-mode-hardening.test.ts; 2.1.3-beta.40: its five cases on the files the old SSH path's setup script wrote on a host went with that script (WP1.33)",
       "note": ""
+    },
+    {
+      "path": "tests/unit/e2e-config-editor-presses.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "the 2.1.3-beta.43 test now loads the Codex e2e helper too (tests/unit/e2e-config-editor-presses.test.ts): its openSession makes both presses through clickOrRead, so a window that takes no input does not decide a Codex spec (WP1.60); tests/unit/e2e-config-editor-presses.test.ts",
+      "note": "the file predates the row; it names Codex from 2.1.3-beta.44, where it imports the helper; no app, browser or process"
     },
     {
       "path": "tests/unit/e2e-isolated-env.test.ts",

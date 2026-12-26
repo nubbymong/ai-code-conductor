@@ -31,7 +31,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - While the app says Claude Code is installed but not yet usable, the footer's CLI help no longer offers to install it again or asks whether it is already installed, also while it is checking.
 - The title bar says Slow only while the app is slow.
 
-## [2.1.3-beta.44] - 2026-12-25
+## [2.1.3-beta.44] - 2026-12-26
 
 ### Warnings
 - If you go back to 2.1.3-beta.43, its Tokenomics counts the usage copied from your other machines as this computer's, its Transcripts shows those conversations under a long code in place of the machine's name, and your sections are drawn again; a section's own configs may then be in a group of its name.
@@ -64,8 +64,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The app asks for your Claude usage under its own name, AI Dev Conductor.
 
 ### Fixed
+- On Windows, a window that takes no click and no key after a start is found by the app itself and loaded again before anything is open.
 - A prompt that starts with a folder path such as /home/me/notes is no longer lost on its way into Codex.
 - On Codex, a prompt button that starts with / is now sent.
+- A prompt button sends its text to Codex whole, also when the computer is busy. When Codex is far too slow to take it in, the app takes the text back and says it was not sent.
 - On Codex, an open panel such as /status is no longer read as text at your prompt.
 - A terminal whose width gets out of step is put right by the app. If that does not do it, the tab says so, and Restart puts it right.
 - The app no longer starts the session helper's program again and again while it is open.

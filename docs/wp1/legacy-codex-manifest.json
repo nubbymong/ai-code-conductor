@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T07:40:25.232Z",
-  "head": "e60f812a57deb65585d15687fd47ecbbc7782aa3",
-  "tree": "81a37f6dbba56d85e67a60e1f263b1a9e52d2028",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-26T08:38:38.822Z",
+  "head": "1e0b7cb3bd3a58a17dfb62622a184932fbb16053",
+  "tree": "4e44a474851e2ae8aa951057e71344bcc414a4ef",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6778,
-  "excludedFileCount": 1237,
-  "scannedFileCount": 5541,
+  "trackedFileCount": 6789,
+  "excludedFileCount": 1244,
+  "scannedFileCount": 5545,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1497,
-  "pathDigest": "0c11322bfdba77ab918956172343cc62ae83d60a8ab86df2e9c232c8c8c12f51",
+  "matchedPathCount": 1498,
+  "pathDigest": "231077c20efea59235045adacdab2aee6481834b3b80f897b5d9f73b19800399",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2342,7 +2342,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 189
+      "lineCount": 210
     },
     {
       "path": "src/main/providers/codex/conversation-carry.ts",
@@ -5588,7 +5588,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 502,
+      "lineCount": 507,
       "truncated": true
     },
     {
@@ -5983,6 +5983,13 @@
     },
     {
       "path": "tests/unit/credential-file-mode-hardening.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 3
+    },
+    {
+      "path": "tests/unit/e2e-config-editor-presses.test.ts",
       "predicates": [
         "P13"
       ],
@@ -6505,7 +6512,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 264
+      "lineCount": 265
     },
     {
       "path": "tests/unit/main/codex-composer-turn.test.ts",
@@ -6513,7 +6520,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 176
+      "lineCount": 232
     },
     {
       "path": "tests/unit/main/codex-effort-allowlist.test.ts",
@@ -6735,7 +6742,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 183
+      "lineCount": 200
     },
     {
       "path": "tests/unit/main/codex-session-turn.test.ts",
@@ -6770,7 +6777,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 169
+      "lineCount": 174
     },
     {
       "path": "tests/unit/main/codex-user-keys.test.ts",

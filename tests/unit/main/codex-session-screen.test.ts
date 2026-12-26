@@ -560,3 +560,66 @@ describe('CXSB: the sink of a launch', () => {
     d.noteCodexProven({ state: 'missing', checkedAt: 0, compatibility: 'unknown' })
   })
 })
+
+// SLSH44 (R2): a text still coming holds the run's keys for as long as Codex takes it in. A submission with a limit of
+// its own (`readyBy`, the Watchdog's retry) asked behind it does not lose that time.
+describe('behind a text Codex is slow to take in', () => {
+  const LATE = 'carry on please and keep the change small, then run the tests'
+
+  /** A Codex that takes one key every `ms`, all of them in the order they came. */
+  function slowCodex(sessionId: string, ms: number) {
+    const submitted: string[] = []
+    const keys: string[] = []
+    let composer = ''
+    let busy = false
+    let pumping = false
+    const redraw = (): void => screen.feedCodexScreen(sessionId, busy
+      ? CLEAR + ['\u2022 Working (1s \u2022 esc to interrupt)', `${P} ${DIM('Ask Codex to do anything')}`, '', FOOTER].join('\r\n')
+      : composer ? draw(`${P} ${composer}`) : READY)
+    const pump = (): void => {
+      const k = keys.shift()
+      if (k === undefined) { pumping = false; return }
+      if (k === '\r') { if (composer) submitted.push(composer); composer = '' }
+      else composer = k === TAKE_BACK_KEY ? '' : composer + k
+      redraw()
+      setTimeout(pump, ms)
+    }
+    screen.openCodexScreen(sessionId, {
+      cols: 100, rows: 30, current: () => true, clamp: clampAnsiChunk,
+      write: (data) => { keys.push(...data); if (!pumping) { pumping = true; setTimeout(pump, ms) } },
+    })
+    redraw()
+    return { submitted, turn: (running: boolean) => { busy = running; redraw() } }
+  }
+
+  it('a retry asked behind it is typed once it has gone, not refused for the time it waited for the keys', async () => {
+    vi.useFakeTimers()
+    try {
+      const codex = slowCodex(SID, 100)
+      await vi.advanceTimersByTimeAsync(100)
+      const first = screen.submitCodexText(SID, LATE, { readyWaitMs: 5_000 })
+      const retry = screen.submitCodexText(SID, 'continue', { readyWaitMs: 5_000, readyBy: Date.now() + 5_000 })
+      await vi.advanceTimersByTimeAsync(60_000)
+      expect(await first).toEqual({ delivered: true })
+      expect(await retry).toEqual({ delivered: true })
+      expect(codex.submitted).toEqual([LATE, 'continue'])
+    } finally { vi.useRealTimers() }
+  })
+
+  it('one asked behind a text that was only waiting for its prompt keeps its own limit', async () => {
+    vi.useFakeTimers()
+    try {
+      const codex = slowCodex(SID, 1)
+      codex.turn(true)
+      await vi.advanceTimersByTimeAsync(100)
+      const first = screen.submitCodexText(SID, LATE, { readyWaitMs: 30_000 })
+      const retry = screen.submitCodexText(SID, 'continue', { readyWaitMs: 5_000, readyBy: Date.now() + 5_000 })
+      await vi.advanceTimersByTimeAsync(8_000)
+      codex.turn(false)
+      await vi.advanceTimersByTimeAsync(30_000)
+      expect(await first).toEqual({ delivered: true })
+      expect(await retry).toEqual({ delivered: false, reason: 'busy-timeout' })
+      expect(codex.submitted).toEqual([LATE])
+    } finally { vi.useRealTimers() }
+  })
+})

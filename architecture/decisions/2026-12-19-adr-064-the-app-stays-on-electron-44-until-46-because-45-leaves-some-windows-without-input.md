@@ -1,6 +1,6 @@
 # ADR-064: The app stays on Electron 44 until 46, because 45 leaves some windows without input
 
-- Status: Accepted (2.1.3-beta.40, lane ELEC40)
+- Status: Accepted (2.1.3-beta.40, lane ELEC40); point 3 amended 26 December 2026 (2.1.3-beta.44)
 - Date: 2026-12-19
 - Related: issue #816 (the fault and its measurements); CONTEXT.d/2026-12-09-b33-db-dependency-bumps.md
   (the move to 45 in beta.33); CONTEXT.d/2026-12-19-b40-electron-44.md (what was run, and its
@@ -54,12 +54,16 @@ Windows x64 together: 1 of 7,159.
 
 A move to 46 is made by showing the same two things again: the rate of windows without input over at
 least 1,500 starts of each build on the same runners, and a data folder opened both ways. A rate as low
-as 44's needs several thousand starts to be seen at all.
+as 2.1.3-beta.40's needs several thousand starts to be seen at all; what later builds gave is under
+Consequences and in the amendment.
 
 ## Consequences
 
-- A user can still meet a window without input, on Windows, about once in some thousands of starts instead of
-  a few times in a thousand. 2.1.2, on 44.5.1, was not measured.
+- A user can still meet a window without input, on Windows. At 2.1.3-beta.40 it was about once in some thousands
+  of starts instead of a few times in a thousand; later builds on the same Electron met it more often.
+  2.1.3-beta.44's, without the look at its start, gave 12 of 5,118, 37 of 5,751 and 21 of 1,643 starts in
+  three runs: 70 of 12,512, all but one on Windows on Arm (the amendment below). 2.1.2, on 44.5.1, was not
+  measured.
 - The end-to-end checks that now fail on it can, very rarely, go red for this cause and no other. Their
   message names it.
 - A data folder of beta.33 to beta.39 opens on 44.13.3 with everything in it, on Windows, macOS and
@@ -71,3 +75,41 @@ as 44's needs several thousand starts to be seen at all.
   Dependabot pull request, as before.
 - If a later Chromium raises the version of one of its own databases so that an older one refuses it,
   this way back is closed for that move. It has to be read before the next major is taken, not after.
+
+## Amendment, 26 December 2026 (2.1.3-beta.44, #816): the app asks its own window at each start, and loads its page again
+
+Point 3 was decided on one case in some thousands of starts. Before 2.1.3-beta.44 went out the two builds were started in turns on ten
+hosted Windows machines for 50 minutes each: 2.1.3-beta.43 gave 3 windows without input in 5,148 starts, the beta.44 candidate 12 in
+5,118. A person who meets one can only close the app from the taskbar and start it again.
+
+Two more runs ended afterwards. With the check below, the candidate gave no window without input, 0 of 5,757 starts against 37 of 5,751
+without it, in turns on ten machines (run 51892665221). And seven states of the code between the two betas, started in turns, show the
+fault becoming about twice as often from the change with which the session helper holds every terminal on this computer: 14 of 3,285
+starts before it, 73 of 8,266 from it on (run 51890834554). What causes it inside the browser engine is not known.
+
+**On Windows, the question the page asks before it reads its config (`setup:isComplete`) waits until the page has heard a key.** Main sends one that has
+no meaning (F24, down and up) with `sendInputEvent` and asks the page, in an isolated world of its own, whether one came. A page
+that is drawn, visible and answering, in a window that is shown, and that got none of ten keys, each with 100 ms of its own, is loaded
+again; twice in a row at most. Anything else (a page that has not drawn, that does not answer, an error) is not judged, and the page
+has its answer five seconds after its question at the latest. The code is src/main/window-hears.ts.
+
+Why this is not what point 3 refused:
+
+- **It asks before anything is open.** The first question comes before the page has read its config, so nothing has been saved, no tab is
+  open and none is starting. A page loaded again there loses nothing. The net point 3 refused would have acted later, over open tabs.
+- **It does not guess from silence.** A window without input gets none of the keys main sends it (8 of 8 with every kind of press),
+  and a healthy one got every one of them (4,334 of 4,334). A page that hangs or has not drawn is told apart: it is not counted.
+- **It costs a healthy start little.** Over 5,713 healthy starts the check held the answer 8 ms at the median, over 100 ms in 119
+  (2 in 100) and 475 ms at most; the start as a whole was not slower (run 51892665221).
+- **It is for Windows alone**, where the fault is.
+
+What it does not do: it does not mend the fault, which is Chromium's, and it does not look at a window later in its life. No channel and
+nothing in the preload was added.
+
+Who else meets the key. In the page it goes no further than the check's own listener, which is gone a second after the first key. One listener
+of the app is set up before that one and hears the key first: the keyboard shortcuts' capture listener on the window (useKeyboardShortcuts). It
+has no shortcut for F24, and at a start the user's own shortcuts are not read yet. In main, window-home.ts watches the window's input too; it
+acts on input only while the window's own screen is gone.
+
+A move to Electron 46 still needs the two readings named above. The first is then read with the check taken out, or from the check's own
+line in the log, which says each time a page was loaded again.

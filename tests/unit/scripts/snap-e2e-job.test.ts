@@ -410,17 +410,22 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect({ hooks: accessibility.hooks, tests: accessibility.tests, own: accessibility.own }, 'the account view accessibility spec: one test with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 1, own: [150_000] })
     expect(accessibility.ms / MIN).toBe(2.5)
 
+    // 2.1.3-beta.44 (#816): the window hears check, three tests with bounds of their own (90, 90 and 120 s) and no hooks.
+    const windowHears = slots('tests/e2e/window-hears.spec.ts')
+    expect({ hooks: windowHears.hooks, tests: windowHears.tests, own: windowHears.own }, 'the window hears spec: three tests, each with a bound of its own, and no hooks').toEqual({ hooks: 0, tests: 3, own: [90_000, 90_000, 120_000] })
+    expect(windowHears.ms / MIN).toBe(5)
+
     // 2.1.3-beta.45: the Ask in place check, its start hook, two tests and close hook, each with a bound of its own.
     const askInPlace = slots('tests/e2e/ask-in-place.spec.ts')
     expect({ hooks: askInPlace.hooks, tests: askInPlace.tests, own: askInPlace.own }, 'the Ask in place spec: both hooks and its two tests, each with a bound of its own').toEqual({ hooks: 2, tests: 2, own: [150_000, 60_000, 90_000, 90_000] })
     expect(askInPlace.ms / MIN).toBe(6.5)
 
-    const checks = accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms + firstLaunch.ms + upgradeQuestion.ms + stampedAhead.ms + rightPress.ms + startMeasure.ms + accessibility.ms + askInPlace.ms
-    expect(checks / MIN).toBe(236)
+    const checks = windowHears.ms + accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms + firstLaunch.ms + upgradeQuestion.ms + stampedAhead.ms + rightPress.ms + startMeasure.ms + accessibility.ms + askInPlace.ms
+    expect(checks / MIN).toBe(241)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([281, 314, 328])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([286, 319, 333])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })
@@ -634,6 +639,35 @@ describe('ci.yml: the Snap e2e dispatch also runs the forced splash spec', () =>
     expect(spec).toContain("CCC_FORCE_SPLASH: '1'")
     expect(spec).toContain('E2E_HEADLESS: undefined')
     for (const f of ['accounts-page', 'window-motion', 'tab-toast', 'sidebar-refresh', 'logs-page', 'agent-tools']) expect(read(`tests/e2e/${f}.spec.ts`), f).not.toContain("CCC_FORCE_SPLASH: '1'")
+  })
+})
+
+// 2.1.3-beta.44 (#816): the same dispatch runs the spec of the check that the app's window hears a key at its start, after the forced splash check, with
+// retries off, and fails on a retried or flaky test as they do.
+describe('ci.yml: the Snap e2e dispatch also runs the window hears spec', () => {
+  const RUN = 'Run the window hears check'
+  const CHECK = 'Fail a window hears run Playwright retried or reported flaky'
+
+  it('runs that one spec with retries off and one worker, after the forced splash check, whatever the checks before it answered', () => {
+    const run = step(RUN)
+    const cmd = String(run.run).trim()
+    expect(cmd.startsWith('npx playwright test tests/e2e/window-hears.spec.ts '), cmd).toBe(true)
+    expect(cmd.split(/\s+/)).toContain('--retries=0')
+    expect(cmd.split(/\s+/)).toContain('--workers=1')
+    expect(cmd).not.toMatch(/--repeat-each|--last-failed|\|\|/)
+    expect(run.if).toBe('${{ !cancelled() }}')
+    expect(names().indexOf('Fail a forced splash run Playwright retried or reported flaky')).toBeLessThan(names().indexOf(RUN))
+  })
+
+  it('fails the job when its report shows a retried, flaky or failed test, and keeps its report in the uploaded folder', () => {
+    const run = step(RUN)
+    const check = step(CHECK)
+    expect(String(check.run).trim()).toBe('node scripts/ci/playwright-no-retry.mjs "$REPORT"')
+    expect(check.if).toBe('${{ !cancelled() }}')
+    expect(check.env?.REPORT).toBe(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME)
+    expect(String(run.env?.PLAYWRIGHT_JSON_OUTPUT_NAME).startsWith(`${String(step('Run the Snap end-to-end check').env?.SNAP_E2E_OUT)}/`)).toBe(true)
+    expect(names().indexOf(RUN)).toBeLessThan(names().indexOf(CHECK))
+    expect(names().indexOf(CHECK)).toBeLessThan(names().indexOf('Upload the readings and the report'))
   })
 })
 

@@ -17,6 +17,7 @@ import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers
 import { seedCodexAccount, fakeDirOf, createCodexConfig, openSession, activeSessionId, ptyWrite } from './helpers/codex-mode'
 import { fakeCodexEnv } from './helpers/fake-codex'
 import { createLocalTerminalConfig } from './helpers/config-editor'
+import { clickOrRead } from './helpers/launch-stall'
 import { sessionLines } from './helpers/kept-sessions'
 import { APP_HELPER, moveAsideAppHelper } from './helpers/app-helper'
 import { partnerPtyIdOf } from '../../src/shared/multi-spawn-rule'
@@ -109,9 +110,9 @@ for (const broken of BROKEN) {
 
       // The partner's note is the parent tab's: read once the assistant's own has gone.
       await expect(note(page, assistant), 'the assistant\'s note goes').toHaveCount(0, { timeout: 30_000 })
-      await page.locator('[data-testid="partner-toggle"]:visible').first().click()
       const partner = partnerPtyIdOf(assistant)
-      await expect.poll(() => screen(page, partner), { timeout: 30_000, message: 'the partner terminal did not open' }).not.toBe('')
+      await clickOrRead(page.locator('[data-testid="partner-toggle"]:visible').first(), 'the partner toggle', () =>
+        expect.poll(() => screen(page, partner), { timeout: 30_000, message: 'the partner terminal did not open' }).not.toBe(''))
       await saysSo(page, dataDir, assistant, partner)
     } finally {
       await closeIsolatedApp(ctx)

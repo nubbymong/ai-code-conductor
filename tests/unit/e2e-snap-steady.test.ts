@@ -896,10 +896,12 @@ describe('the two specs use them (read as text: they run only in the dispatched 
     const helper = read('../e2e/helpers/config-editor.ts')
     const open = code(helper.slice(helper.indexOf('export async function openNewConfigEditor('), helper.indexOf('export async function pickEditorHarness(')))
     expect(open.length).toBeGreaterThan(0)
-    expect(helper).toContain("import { clickOrRead } from './launch-stall'")
+    expect(helper).toContain("import { clickOrRead, fillOrRead } from './launch-stall'")
     // Cancel of an editor left open, the Saved tab, New, Config.
     expect(open).not.toMatch(/\.click\(/)
     expect(open.match(/await clickOrRead\(/g)).toHaveLength(4)
+    // 2.1.3-beta.44: no field is typed outside fillOrRead.
+    expect(code(helper)).not.toMatch(/\.fill\(/)
   })
 
   it('hang-record: its comment says what the quit numbers are and where each bound is judged', () => {

@@ -226,9 +226,9 @@ function standInServer(events: Event[], writes: Map<string, { cmd: string; held:
 const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms))
 
 /** How long after its end was asked a run's programs may still run. */
-const GONE_MS = 20_000
+export const GONE_MS = 20_000
 /** A time as Windows gives a process its start: 100 ns units since 1601. */
-const fileTime = (ms: number): number => (ms + 11_644_473_600_000) * 10_000
+export const fileTime = (ms: number): number => (ms + 11_644_473_600_000) * 10_000
 
 /** The process list, read without holding this process's loop. */
 function readProcesses(): Promise<Proc[]> {
@@ -243,14 +243,14 @@ function readProcesses(): Promise<Proc[]> {
 
 /** The launcher of a run and every program under it. On Windows Codex is started through its Node launcher, which runs the
  *  native program under it; `startedAt` stands for a launcher that has already ended. */
-async function programsOfRun(launcher: number, startedAt: number, ended: boolean): Promise<Proc[]> {
+export async function programsOfRun(launcher: number, startedAt: number, ended: boolean): Promise<Proc[]> {
   const all = await readProcesses()
   const own = (ended ? undefined : all.find((p) => p.pid === launcher)) ?? { pid: launcher, ppid: 0, name: 'node.exe', born: startedAt }
   return [own, ...processesUnder([own, ...all.filter((p) => p.pid !== launcher)], launcher)]
 }
 
 /** Waits until each of them is gone, at most GONE_MS from `asked`; those that still run past it. */
-async function stillThere(run: readonly Proc[], asked: number): Promise<Proc[]> {
+export async function stillThere(run: readonly Proc[], asked: number): Promise<Proc[]> {
   const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
   let listed = asked
   for (;;) {

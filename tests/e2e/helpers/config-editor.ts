@@ -11,9 +11,13 @@
  * runner can leave a mouse input unanswered, for one press or for several in a
  * row. Such a press is read once and made through the DOM; its effect is
  * asserted either way, so a press that did nothing still fails.
+ *
+ * 2.1.3-beta.44: every field goes through fillOrRead the same way, as typing
+ * takes the same input path: a fill that is not answered is read once and set
+ * through the DOM, and the field must then hold the value.
  */
 import { expect, type Locator, type Page } from '@playwright/test'
-import { clickOrRead } from './launch-stall'
+import { clickOrRead, fillOrRead } from './launch-stall'
 
 export type EditorHarness = 'claude' | 'codex' | 'terminal'
 export type EditorGroup = 'permissions' | 'secrets' | 'startup' | 'session' | 'organise'
@@ -47,13 +51,18 @@ export async function pickEditorHarness(page: Page, harness: EditorHarness, time
   await clickOrRead(tab, `config editor: the ${harness} tab`, () => expect(tab).toHaveAttribute('aria-checked', 'true', { timeout }))
 }
 
+async function fillField(page: Page, selector: string, value: string, label: string): Promise<void> {
+  const field = page.locator(selector)
+  await fillOrRead(field, value, label, () => expect(field).toHaveValue(value))
+}
+
 export async function fillEditorName(page: Page, label: string): Promise<void> {
-  await page.locator('[data-testid="config-editor-name"]').fill(label)
+  await fillField(page, '[data-testid="config-editor-name"]', label, 'config editor: Name')
 }
 
 /** The Folder row: the folder on This computer, or the remote folder when a machine is picked. */
 export async function fillEditorFolder(page: Page, folder: string): Promise<void> {
-  await page.locator('#config-editor-folder').fill(folder)
+  await fillField(page, '#config-editor-folder', folder, 'config editor: Folder')
 }
 
 /** The More fold open (it starts shut on a new config). */
@@ -97,7 +106,7 @@ export async function createLocalTerminalConfig(page: Page, o: { label: string; 
   if (o.folder) await fillEditorFolder(page, o.folder)
   if (o.command) {
     await openEditorGroup(page, 'startup')
-    await page.locator('[data-testid="terminal-command"]').fill(o.command)
+    await fillField(page, '[data-testid="terminal-command"]', o.command, 'config editor: the terminal command')
   }
   await fillEditorName(page, o.label)
   await saveEditor(page, timeout)
