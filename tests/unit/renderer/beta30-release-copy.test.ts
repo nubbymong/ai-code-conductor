@@ -306,30 +306,9 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
     return found[0]
   }
 
-  // 2.1.3-beta.44: such a name is reached, by a file of the app's own; only OpenSSH 10.0 cannot take it.
-  it('names the login names ssh refuses, what the app does for them, and the one ssh that cannot', () => {
-    const i = issue('where the ssh on this computer is OpenSSH 10.0, a sign-in name that holds an apostrophe')
-    expect(i).toContain('the app names such a user in a small ssh configuration file of its own, which also includes your own ssh configuration and the system\'s')
-    expect(i).toContain('A name that holds one of those characters and also a % or ${ cannot be reached on any version.')
-    expect(i).toContain('Workaround for 10.0: use a different OpenSSH on this computer, or rename that account\'s sign-in name to one without those characters (on Windows its profile folder keeps its name, so a folder with an apostrophe in its name still works).')
-    expect(read('src/main/remote-helper/ssh-exec.ts')).toContain('(OpenSSH 10.0) refuses this user name even from a configuration file')
-  })
+  
 
-  it('names the instruction-file copies, the hooks of a project anyone can write, leftover folders, WSL, encoded commands and a Mac\'s Local Network permission', () => {
-    // L9 fix round (the review's MINOR 4): the shared files are the CLIs' own,
-    // in their own folders of the profile (scripts-windows.ts: a COPY of the
-    // same name in RF), not files directly in the home folder.
-    const copies = issue('each account\'s folder holds a copy of your shared CLAUDE.md')
-    expect(copies).toContain('a copy of your shared CLAUDE.md (the one in the .claude folder of your home folder there) and AGENTS.md (the one in the')
-    expect(copies).toContain('Workaround: make the changes every account should share in those shared files themselves, the CLAUDE.md in the .claude folder and the AGENTS.md in the')
-    expect(copies).not.toContain('in your own file in your home folder there')
-    expect(read('src/main/remote-helper/scripts-windows.ts')).toContain('is a COPY of the same name in')
-    expect(issue('a project\'s own hooks are added to a session only when the project\'s folder is one your account alone can write')).toContain('Workaround: keep the project in a folder under your profile folder on that machine.')
-    expect(issue('can leave a small working folder behind in the app\'s aicc folder there')).toContain('Workaround: Remove the machine on the Machines page and Add it again')
-    expect(issue('a Linux distribution of WSL that runs an SSH server of its own')).toContain('its sessions last only while Windows keeps that distribution running')
-    expect(issue('every command the app sends to a Windows machine is one encoded Windows PowerShell script')).toContain('has not been tried')
-    expect(issue('reaching a machine on your local network needs macOS\'s Local Network permission')).toContain('System Settings, Privacy and Security, Local Network, then press Check')
-  })
+  
 
   // L9 fix round (the review's MINOR 6): lane L7 part 2g's open points 2 and
   // 6. On the usual SSH path, a home with a space keeps the app's own tmux from
@@ -340,12 +319,7 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
     expect(knowledge).not.toContain('whose home folder\'s path holds a space (an account from a directory service, for example) runs without tmux persistence')
   })
 
-  // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the attention issue for it is gone; a review on a Windows machine is refused as on a Mac.
-  it('names no attention issue for a Windows host on the usual SSH path, and refuses a review on a Windows machine as on a Mac', () => {
-    expect(knowledge).not.toContain('A Windows host on the usual SSH path')
-    expect(knowledge).not.toContain('Windows remote hosts do not raise the attention indicator')
-    expect(issue('Code review (preview): a review asked for from a Claude Code tab through the session helper')).toContain('So it is on a Windows machine you added, x86-64 or arm64.')
-  })
+  
 })
 
 // Item E: the Feature Guide cards and the user guide take

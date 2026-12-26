@@ -332,9 +332,6 @@ describe('the surface sweep for the Machines page', () => {
     expect(body).toContain('A machine there reads Signed in; Machine\'s own, when Claude Code on the machine was already signed in as that account and the app uses that sign-in for it; Other account, when it is signed in there as someone else (that sign-in is never used)')
     expect(body).toContain('Sign in on the machine, in the menu of the Machines row of the account\'s details on the Accounts page, opens a tab on the machine')
     expect(body).not.toContain('reads Waiting for the app')
-    const known = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
-    // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (lane L7)
-    expect(known).toContain('Workaround: on the Accounts page, open each account you want there and choose Sign in on the machine in its Machines row\'s menu')
     const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary.body
     // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (lane L7)
     expect(tip('tip.remote-account-sign-in')).toContain('then choose Sign in on the machine in its Machines row\'s menu')

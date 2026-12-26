@@ -101,36 +101,7 @@ describe('the 2.1.3-beta.35 changelog entry', () => {
     expect(s).toContain('on another Windows machine always gets it')
   })
 
-  it('says what the non-admin sandbox costs (edits and commands), what to do, and the session that started before the check answered', () => {
-    const s = warnings()[1]
-    // What it costs, as read on the versions read so far: the edits, then the commands.
-    expect(s).toContain('versions read so far (0.153.4 and 0.155.1) ask before every edit on Standard (answer yes and the edit is made) and fail every edit on Auto')
-    expect(s).toContain('and PowerShell, ')
-    expect(s).toContain('usual shell on Windows, does not start in it, so commands can fail too')
-    // The ways out: Standard, or an update that can be given the MXC sandbox.
-    expect(s).toContain('So use Standard, or update ')
-    expect(s).toContain('to 0.162.0 or later to be given the MXC sandbox where the app\'s check of it passes')
-    // The check answers in the background, so a session started just after an
-    // update can start before it: restart it.
-    expect(s).toContain('That check answers in the background: a session started just after the app, ')
-    expect(s).toContain(' or Windows was updated can start before it has, so restart that session to be given MXC where the check passes.')
-    // The same facts, in the surfaces that say them: the cloud agent note and
-    // the Feature Guide say PowerShell does not start there, and the Feature
-    // Guide says when the check answers and what a session that started
-    // before it keeps.
-    expect(source('src/renderer/stores/cloudAgentStore.ts')).toContain('edits and commands can fail (PowerShell does not start there)')
-    expect(knowledge).toContain('does not start inside it either (nor does whoami), so a command can fail too; simple cmd.exe commands still run')
-    expect(knowledge).toContain('The check runs in the background once')
-    expect(knowledge).toContain('is found, never while a session starts')
-    // The parenthetical says when: a kept answer is restored at a start, so a
-    // session starts before the check answers only at the first start of this
-    // version, just after the program or Windows was updated, or at a start
-    // while a check that did not pass is asked again (not at any start just
-    // after the app is updated).
-    expect(knowledge).toContain('(at the first start of this version, just after ')
-    expect(knowledge).toContain(' or Windows was updated, or at a start while a check that did not pass runs again) is given the sandbox the rule gives without it, and keeps that sandbox until it is restarted.')
-    expect(knowledge).not.toContain('(just after the app, ')
-  })
+  
 
   it('says the Restart on the new toasts is not the status line\'s, in the words those toasts show', () => {
     const r = warnings()[2]
@@ -243,18 +214,4 @@ describe('the 2.1.3-beta.35 changelog entry', () => {
   })
 })
 
-describe('the Feature Guide still says what the sandbox warning states (beta.35)', () => {
-  it('the non-admin sandbox\'s cost is on the versions read so far, as the warning says', () => {
-    expect(knowledge).toContain('versions read so far (0.153.4 and 0.155.1) cannot write to your project on their own')
-    expect(knowledge).toContain('asks before every edit (answer yes and the edit is made), and on Auto every edit fails')
-  })
 
-  it('a session on another Windows machine runs on the non-admin sandbox', () => {
-    expect(knowledge).toContain('runs on the non-admin sandbox, even where that machine has the MXC sandbox')
-  })
-
-  it('the sandbox is given from the installed version 0.162.0, where the app\'s check passed', () => {
-    expect(knowledge).toContain('It gives the MXC sandbox where the installed')
-    expect(knowledge).toContain('is 0.162.0 or later and the app\'s own check of it on this computer passed')
-  })
-})

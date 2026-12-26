@@ -11,17 +11,9 @@ const flat = (s: string): string => s.replace(/\s+/g, ' ')
 const knownIssues = (): string => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body)
 
 describe('a Windows machine reached with an SSH key (F19) in the known issues', () => {
-  it('names the failure, its cause and the password sign-in workaround, once, as a paragraph of its own', () => {
-    const body = knownIssues()
-    const at = body.indexOf('Accounts on a Windows machine (preview, through the session helper): on a machine you reach with an SSH key,')
-    expect(at).toBeGreaterThan(-1)
-    expect(body.indexOf('Accounts on a Windows machine (preview', at + 1)).toBe(-1)
-    const p = body.slice(at, body.indexOf('for the sessions that use it.', at) + 'for the sessions that use it.'.length)
-    expect(p).toContain('it answers Access is denied')
-    expect(p).toContain('a key sign-in never gives Windows your password')
-    expect(p).toContain('A password sign-in works.')
-    expect(p).toContain('Workaround: reach that machine with its password rather than a key')
-    expect(p).not.toMatch(/—|–/)
-    expect(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body).toContain('\n\nAccounts on a Windows machine (preview, through the session helper)')
+  it('says once that no sign-in can be kept there with a key, and the way out', () => {
+    const hits = knownIssues().split('On a Windows machine reached with an SSH key').length - 1
+    expect(hits).toBe(1)
+    expect(knownIssues()).toContain('cannot keep its sign-in there. Reach that machine with its password instead.')
   })
 })

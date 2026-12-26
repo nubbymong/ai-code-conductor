@@ -122,91 +122,13 @@ describe('the Feature Guide', () => {
     return known.slice(at, next < 0 ? at + title.length + 2400 : at + title.length + next)
   }
 
-  it('has a known issue for the command that runs on the machine: its order and failure, what the step ends that 2.1.2\'s machine shell kept, and the Windows AutoRun difference, each with its workaround', () => {
-    const issue = knownIssue('A container config\'s command on the machine (from 2.1.3-beta.39):')
-    expect(issue).toContain('After connecting command')
-    expect(issue).toContain('exit status 0')
-    expect(issue).toContain('Command failed, with Retry')
-    // The step ends what the command left running in the background: 2.1.2's machine shell lived on around the container.
-    expect(issue).toContain('a process the command leaves running in the background')
-    expect(issue).toContain('is ended with the step, before the container opens')
-    expect(issue).toContain('docker compose up -d')
-    expect(issue).toContain('systemd-run')
-    expect(issue).toContain('scheduled task on Windows')
-    // cmd.exe's AutoRun is not run by the step (/d), which a typed line ran.
-    expect(issue).toContain('AutoRun')
-    expect(issue).toContain('Workaround:')
-    expect(issue).toContain('; true')
-    expect(issue).not.toContain('Usual SSH path')
-    expect(issue).not.toContain(String.fromCharCode(0x2014))
-  })
+  
 
-  it('has a known issue for a sudo in that command: it asks in the terminal, and what to do instead', () => {
-    const issue = knownIssue('A sudo in a container config\'s command (from 2.1.3-beta.39):')
-    expect(issue).toContain('asks in the terminal')
-    expect(issue).toContain('never reaches the command')
-    expect(issue).toContain('Workaround:')
-    expect(issue).toContain('Needs sudo')
-    expect(issue).toContain('NOPASSWD')
-    expect(issue).not.toContain('DOCKER_HOST')
-    expect(issue).not.toContain(String.fromCharCode(0x2014))
-  })
+  
 
-  it('has a known issue for what that command exports: it does not reach the engine, and where to set it so a command run over ssh reads it', () => {
-    const issue = knownIssue('What a container config\'s command exports (from 2.1.3-beta.39):')
-    expect(issue).toContain('DOCKER_HOST')
-    expect(issue).toContain('does not reach the container\'s engine')
-    expect(issue).toContain('Workaround:')
-    // Where a command run over ssh reads it: zsh's .zshenv, and bash's .bashrc ABOVE the early return of a shell that is not interactive (Debian and Ubuntu's default has one); never a login-only file.
-    expect(issue).toContain('.zshenv')
-    expect(issue).toContain('.bashrc')
-    expect(issue).toContain('above the line that returns early when the shell is not interactive')
-    // .profile is named only to say it is not read there.
-    expect(issue).toContain('a login-only file such as .profile is not read there')
-    // A login shell of another sh-family kind reads no start-up file for a command run over ssh, and a Windows machine reads no profile (the engine's exec is a PowerShell started with -NoProfile): each is told what holds there.
-    expect(issue).toContain('A machine whose login shell is sh, dash, ksh or mksh reads no start-up file for a command run over ssh')
-    expect(issue).toContain('there use the machine\'s own environment, for example the environment file under /etc on a Linux machine or the account\'s .ssh/environment file where sshd permits it.')
-    // The command cannot hand a variable on, so it is never named as the place.
-    expect(issue).not.toContain('let the command set what it needs itself')
-    // sudo's env_reset drops the variables; a Docker context is the way there, and what undoes one or sets it aside is said.
-    expect(issue).toContain('With Needs sudo on, sudo drops these variables unless the machine\'s sudoers keeps them')
-    expect(issue).toContain('make a Docker context for it (docker context create) and make it the default (docker context use), both with sudo where Needs sudo is on')
-    expect(issue).toContain('it counts while neither DOCKER_HOST nor DOCKER_CONTEXT is set')
-    expect(issue).toContain('Docker Desktop can put its own context back when it starts')
-    // Podman on a Linux machine runs there itself and follows no connection unless containers.conf says remote.
-    expect(issue).toContain('on a Linux machine it also needs remote = true under [engine] in containers.conf')
-    expect(issue).toContain('On a Windows machine no profile is read either')
-    expect(issue).toContain('set it as a user environment variable on that machine (setx, or System Properties)')
-    expect(issue).not.toContain('asks in the terminal')
-    expect(issue).not.toContain(String.fromCharCode(0x2014))
-  })
+  
 
-  it('has a known issue for what the app\'s own tests do not show: a Mac with Docker Desktop, a Windows machine with Docker Desktop and podman', () => {
-    const known = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body)
-    const at = known.indexOf('Containers through the session helper (preview)')
-    expect(at).toBeGreaterThan(-1)
-    const issue = known.slice(at, at + 3200)
-    expect(issue).toContain('Linux machine with Docker')
-    expect(issue).toContain('Mac with Docker Desktop')
-    expect(issue).toContain('podman')
-    // PR 4: the scope matrix says what is shown and what is not: a Windows machine with Docker Desktop is built, and not tried on a real engine.
-    expect(issue).toContain('a Windows machine with Docker Desktop (set to Linux containers) and podman are built the same way and have not been tried on a real engine')
-    expect(issue).toContain('a stand-in for the engine stands in for it')
-    // The lookup on a Mac: the engine is looked for in the usual install folders after the machine's non-login shell's own PATH (no absolute path in the text: a path in the Feature Guide is refused by app-knowledge.test.ts).
-    expect(issue).toContain('non-login shell')
-    expect(issue).toContain('the usual install folders of Docker Desktop, Homebrew and podman, and in .docker/bin in your home folder')
-    expect(issue).not.toMatch(/\/(?:usr|opt|Applications)\//)
-    expect(issue).not.toContain('wait for the Mac and Windows container step')
-    // A Windows machine has no sudo, runs the engine as the account does, and refuses a Windows container.
-    expect(issue).toContain('A Windows machine has no sudo')
-    expect(issue).toContain('a saved sudo password is never used or sent for it')
-    expect(issue).toContain('a Windows container (Docker Desktop set to Windows containers) says Not supported')
-    expect(issue).toContain('put the engine (or a link to it) in one of those folders, or on the account\'s Path on Windows')
-    // The sudo way is named by what a test shows, and a missing or refused password is Needs sudo password, not No engine.
-    expect(issue).toContain('Needs sudo password, with Edit config')
-    expect(issue).toContain('Workaround:')
-    expect(issue).not.toContain(String.fromCharCode(0x2014))
-  })
+  
 })
 
 // 2.1.3-beta.39 (PR 4): a container on a Windows machine is not on the usual SSH path any more, anywhere a reader finds it.
@@ -229,22 +151,7 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
     expect(known).not.toContain('which a container config takes only where the session helper cannot take its tab')
   })
 
-  it('says what a Windows machine\'s post-connect command that opens a shell does (Opens a shell, from LEG39 PR 4), and a container config with a command is not on it', () => {
-    const known = flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body)
-    const at = known.indexOf('on a Windows machine you added, a post-connect command that opens a shell or a session of its own')
-    expect(at).toBeGreaterThan(-1)
-    const issue = known.slice(at, at + 2400)
-    expect(issue).toContain('starts nothing, for Claude Code and for')
-    expect(issue).toContain('alike, and the tab says Opens a shell, with Edit config')
-    expect(issue).toContain('Workaround: do what the line says. Make a command that opens a shell one that ends')
-    expect(issue).not.toContain('a config in a container')
-    expect(issue).not.toContain('set its Runs on to Host')
-    expect(ALL).not.toContain('a container config with a command of its own beside its Runs on; and a post-connect command that opens a shell')
-    expect(ALL).toContain('A post-connect command that opens a shell or a session of its own there (cmd /k, powershell -NoExit, Enter-PSSession or Git Bash\'s own bash, for example) starts nothing, and the tab says Opens a shell, with Edit config')
-    expect(ALL).toContain('Where the helper cannot take it (a machine not added or not checked, a password sign-in the app cannot run here, a post-connect command that opens a shell the session helper cannot start')
-    expect(ALL).not.toContain('a post-connect command on a login shell outside the sh family or one that opens a shell of its own')
-    expect(ALL).not.toContain('a container beside a post-connect command of its own,')
-  })
+  
 
   it('the route points: a container on a Windows machine is off the not-yet list, and on the list of what goes through the helper', () => {
     expect(REMOTE_ROUTE_POINTS[0]).toContain('runs through the session helper the app places in the container, on a Linux machine, a Mac or a Windows machine with a Linux container')

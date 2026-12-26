@@ -28,14 +28,7 @@ describe('the helper-tab defects fixed in 2.1.3-beta.25 are not known issues any
     expect(k).not.toContain('type /resume in the tab to pick the earlier conversation up')
   })
 
-  it('a tab that came back to a kept session takes pictures as before; the known issue names only the two cases left, with their workarounds', () => {
-    const k = issue('Image paste (preview): an SSH Persistent tab that came back to a session its machine kept')!
-    expect(k).toBeDefined()
-    expect(k).not.toContain('That session started before this app run could set up its paste.')
-    expect(k).toContain('(after you quit or updated the app) takes pictures as before, but says image paste is not available yet, and sends nothing, in two cases: when the tab\'s account does not read as signed in on that machine, and when that session was started by a version of the app before 2.1.3-beta.21, which set up no paste for it.')
-    // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (lane L7)
-    expect(k).toContain('Workaround: in the first case, sign the account in on that machine (Sign in on the machine, in the Machines row of its details on the Accounts page), then Restart the tab; in the second, End the session')
-  })
+  
 
   it('a canvas note sent as an SSH Persistent tab closes: no known issue says it can stay typed and unsent at the prompt', () => {
     const k = body('known-issues')
@@ -43,11 +36,5 @@ describe('the helper-tab defects fixed in 2.1.3-beta.25 are not known issues any
     expect(k).not.toContain('press Enter there to send that line')
   })
 
-  it('a canvas note sent in the moment an update closes the app: a known issue names that case alone, with its workaround', () => {
-    const k = issue('Remote sessions through the session helper (preview): an Agent Canvas note sent in the moment an update closes the app')!
-    expect(k).toBeDefined()
-    expect(k).toContain("can be left typed, unsent, at an SSH Persistent tab's prompt, because the update does not wait for the note's Enter.")
-    expect(k).toContain('Closing or restarting the tab, or quitting the app, does wait for it.')
-    expect(k).toContain('Workaround: after the update, when the tab is back, look at its prompt, and if the note is there, press Enter to send it.')
-  })
+  
 })

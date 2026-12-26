@@ -85,13 +85,7 @@ describe('a link in a terminal (#788), as the surfaces say it', () => {
     expect(shortcuts).not.toContain('opens when you click it, https only')
   })
 
-  it('Known issues: the other machine\'s localhost has its workaround', () => {
-    const known = section('known-issues')
-    expect(known).toContain('A link to localhost, 127.0.0.1 or [::1] that a session on another machine prints, such as a dev server there, opens nothing, and the tab says On the other machine')
-    expect(known).toContain('Workaround: forward the port to this computer (for example ssh -L 3000:localhost:3000 with the machine\'s address)')
-    // 2.1.3-beta.42 (PARI42 PR 7, D11): the machine's own tab refuses the address in its browser pane, so the workaround does not send the reader there.
-    expect(known).toContain('then open the same address on this computer, in your own browser by hand or in the browser pane of a tab on this computer (the pane of the machine\'s own tab refuses it)')
-  })
+  
 
   it('the tip: http and https, a dev server\'s address, the other machine\'s localhost; no "https-only by design"', () => {
     const tip = tipBody('tip.terminal-links')

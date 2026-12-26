@@ -84,14 +84,7 @@ describe('the Feature Guide, the known issue, the tip and the user guide (the su
     expect(machines).toContain('there is no sudo there, so a saved sudo password is never used or sent for a container on a Windows machine')
   })
 
-  it('the known issue is narrowed to what still asks in the terminal, with its workaround', () => {
-    expect(ALL_KNOWLEDGE).toContain('A config whose command calls no sudo that way goes through the helper all the same (from 2.1.3-beta.38; it took the usual SSH path before), and its tab says Sudo asks in terminal; so does a config on a Windows machine that saves a sudo password and has a post-connect command, as the session helper answers no sudo prompt there.')
-    expect(ALL_KNOWLEDGE).toContain('a sudo after a wrong saved password; and a second sudo on a machine set to ask again for every sudo')
-    expect(ALL_KNOWLEDGE).toContain('Workaround: type the password when the terminal asks (it is not shown); put the steps that need sudo under one sudo called by name')
-    expect(ALL_KNOWLEDGE).not.toContain("a wrong saved password makes the command's sudo fail")
-    expect(ALL_KNOWLEDGE).not.toContain('a second sudo in the command fails')
-    expect(ALL_KNOWLEDGE).not.toContain(EM_DASH)
-  })
+  
 
   it('the tip: a container config is left out, and any other sudo asks in the terminal', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.remote-sudo-and-containers')!

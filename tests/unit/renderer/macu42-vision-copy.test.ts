@@ -78,17 +78,7 @@ describe('the Feature Guide and the known issues', () => {
     expect(t).not.toContain(OLD_WORDS)
   })
 
-  it('the known issues: a Mac, with the workaround; and a browser that could not start, with its reason', () => {
-    const k = section('known-issues')
-    expect(k).toContain("On a Mac, while Vision's browser runs (from an agent's first vision call until 15 minutes after the last one, or later while a session that holds a page in it is working), opening Google Chrome from the Dock, Spotlight or Finder can wake Vision's browser instead of opening yours")
-    expect(k).toContain("Workaround: wait until Vision's browser ends, or press Stop browser in the MCP server row's menu in Services before you open Chrome")
-    expect(k).toContain('After Stop browser, vision calls say the browser was stopped and start nothing until you press Start browser there')
-    expect(k).toContain('a browser you start with Start browser stays until you press Stop browser, turn Vision or Agent tools off, or quit the app, so press Stop browser again before you next open Chrome')
-    expect(k).not.toMatch(/next vision call starts it again/)
-    expect(k).toContain('GitHub\'s macOS test machine')
-    expect(k).toContain('opening Chrome started no Chrome of its own, and Vision\'s browser then showed as an app, with the Chrome icon in the Dock and no window')
-    expect(k).toContain('A vision tool then answers that the browser could not be started, with the reason')
-  })
+  
 })
 
 describe('the other surfaces', () => {

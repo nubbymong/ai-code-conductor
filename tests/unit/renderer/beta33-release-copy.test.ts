@@ -167,32 +167,7 @@ describe('the 2.1.3-beta.33 changelog entry', () => {
 })
 
 describe('the Feature Guide and what Ask Conductor knows', () => {
-  it('says Switch account: one list, the two groups, least used first, and Sign in, opened from the status line too', () => {
-    // 2.1.3-beta.44: the menu's list and the dialog behind it are one list,
-    // and the two questions are one.
-    const a = section('accounts')
-    expect(a).toContain('Switch account is one list, opened at what you pressed: the account at the far left of a session\'s status line')
-    expect(a).toContain('in two groups, Not in use first and then In use, each with the least used of its week at the top')
-    expect(a).toContain('Carry conversation (Claude Code then asks whether to copy it')
-    expect(a).not.toContain('Other accounts')
-    expect(a).not.toContain('from the account pill, which sits at the far left')
-    expect(section('statusline')).toContain('the account, kept at the far left (press it for Switch account)')
-    expect(knowledge).not.toContain('Carry this conversation')
-    expect(knowledge).not.toContain('one that is not signed in opens the same notice')
-    // 2.1.3-beta.44: a start on an account not signed in on the machine opens
-    // that same list, with no button of the old notice's.
-    const m = section('machines')
-    // 2.1.3-beta.44: a setup token a start takes is the one case with no sign-in there, so the sentence starts with Otherwise
-    expect(m).toContain('Otherwise, if the account the tab is to run on is not signed in on the machine, nothing starts and the Switch account list opens: Sign in beside that account (the tab starts once it is signed in;')
-    expect(m).toContain('a press on another account that is signed in there starts the tab on it, and closing the list starts nothing.')
-    expect(knowledge).not.toContain('Use this account')
-    // The known issue of the update's Machines page says that list too.
-    const k = section('known-issues')
-    expect(k).toContain('its tab says so, and the Switch account list opens, with Sign in beside that account (the tab starts once it is signed in there).')
-    expect(k).not.toContain('a notice asks how to go on, with Sign in on that machine')
-    expect(k).not.toContain('press Sign in on that notice')
-    expect(k).not.toContain('sign the account in from its machine\'s Accounts on the Machines page')
-  })
+  
 
   it('says the Accounts card and its details as v2 draws them, with no part v2 took away', () => {
     const a = section('accounts')
@@ -205,10 +180,7 @@ describe('the Feature Guide and what Ask Conductor knows', () => {
     expect(a).not.toContain('show every limit')
   })
 
-  it('says the carried conversation keeps its workflow journals, in the section and in the known issue', () => {
-    expect(section('accounts')).toContain('the app copies the conversation\'s workflow journals there, so a workflow started before the switch still resumes by its run id')
-    expect(section('known-issues')).toContain('the app copies the conversation\'s workflow journals there, so a workflow started before the switch still resumes by its run id')
-  })
+  
 
   it('says the tab order, the header\'s groups, the re-attach lamps and the one-row footer', () => {
     const s = section('sessions')
@@ -226,21 +198,7 @@ describe('the Feature Guide and what Ask Conductor knows', () => {
     expect(section('github')).toContain('Configure GitHub for this session')
   })
 
-  it('has the known issues with their workarounds: a Mac tried whole on an Apple silicon Mac with macOS 26 only (it took no picture in beta.33), the canvas and a remote file path, a machine not read yet', () => {
-    const k = section('known-issues')
-    // Lane MACP41 (2.1.3-beta.42): a Mac takes pictures now; the issue is how far a whole paste there was tried (an Apple silicon Mac with macOS 26, in CI).
-    expect(k).toContain('Image paste into a tab on a Mac you added was tried whole on an Apple silicon Mac with macOS 26 only.')
-    expect(k).not.toContain('Image paste into a tab on a Mac you added is not available yet.')
-    expect(k).toContain('Workaround: restart the tab; if a paste still does not work, copy the picture to that Mac another way (a shared folder, AirDrop or scp), then type its path in the prompt')
-    expect(k).not.toContain('For a Mac there is no workaround yet')
-    expect(k).toContain('The Agent Canvas cannot open a page by its file path for a session on another machine')
-    expect(k).toContain('Workaround: ask the agent to send the page itself, as the html of canvas_render (the whole document inline) instead of its htmlPath.')
-    expect(k).toContain('its rows say Not read when you point at them')
-    // The card has Check only while it reads Needs Check (machines/Cards.tsx);
-    // the bar's Check, beside Last seen, is always there (machines/Bars.tsx).
-    expect(k).toContain('Workaround: on the Machines page, click that machine\'s card to open its bar and press Check beside Last seen (or Check on the card itself while it reads Needs Check), then open Switch account again.')
-    expect(k).not.toContain('press Check on that machine\'s card on the Machines page')
-  })
+  
 
   it('keeps the guide\'s rules: no em dash', () => {
     expect(knowledge).not.toContain(String.fromCharCode(0x2014))

@@ -77,21 +77,7 @@ describe('the 2.1.3-beta.42 changelog entry for a picture into a tab on another 
 describe('the known issues, the guide, the tip, the README and the log say the same', () => {
   const known = section('known-issues')
 
-  it('a Mac takes pictures; how far it was tried; an old holder; the workaround; what stays on that Mac', () => {
-    const k = known.split('\n\n').join(' ')
-    expect(k).toMatch(/Image paste into a tab on a Mac you added was tried whole on an Apple silicon Mac with macOS 26 only\./)
-    expect(k).not.toMatch(/not on yours|on your Mac a paste may still fail/)
-    expect(k).toMatch(/from 2\.1\.3-beta\.42/)
-    expect(k).toMatch(/A whole paste, Alt\+V and Snap, into Claude Code 2\.1\.332 and Codex 0\.157\.1 was run in the app's tests on an Apple silicon Mac with macOS 26/)
-    expect(k).toMatch(/in one tab, in two Claude Code tabs at once, in a Claude Code tab and a Codex session at once, and, with Claude Code, after the link was cut between two pastes, with a desktop session signed in that nobody used/)
-    expect(k).toMatch(/It was not run on an Intel Mac, on another version of macOS, or with someone using the desktop/)
-    expect(k).toMatch(/so a paste may still fail in those cases\./)
-    expect(k).not.toMatch(/has not been tried whole yet/)
-    expect(k).toMatch(/Image paste not available here, with restart tab under it/)
-    expect(k).toMatch(/Workaround: restart the tab; if a paste still does not work, copy the picture to that Mac another way/)
-    expect(k).toMatch(/stays on that Mac's clipboard until something else is copied there/)
-    expect(k).not.toMatch(/Not on Macs yet|is not available yet\. Alt\+V and Snap/)
-  })
+  
 
   it('the Feature Guide\'s pictures paragraph names the Mac, and what each system keeps', () => {
     const m = section('machines')

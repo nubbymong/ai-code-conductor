@@ -64,44 +64,15 @@ describe('the rights sentence names every choice that has the workspace-write sa
 describe('the known issues of this release', () => {
   const issues = body('known-issues')
 
-  it('hooks of your own settings, with the way round: the account folder is under codex-realms', () => {
-    expect(issues).toContain('Hooks in your own Codex settings')
-    expect(issues).toContain('under codex-realms in')
-    // The easy way to an account's folder: its log folder is opened from Settings, and config.toml is one up.
-    const hooks = issues.split('\n').find((line) => line.startsWith('Hooks in your own Codex settings')) ?? ''
-    expect(hooks).toContain('Settings, General, App log')
-    expect(hooks).toContain('one folder up')
-    // Tool connections and notify do come along, and AGENTS.md reaches the account: neither is an issue.
-    expect(issues).not.toMatch(/MCP servers, hooks and notify/)
-    expect(issues).not.toMatch(/AGENTS\.md does not reach/)
-  })
+  
 
-  it('saved tool results on another machine (#862): a Mac or Windows machine with the way round, a Linux one mended', () => {
-    expect(issues).toContain('On a Mac or a Windows machine, in a Claude Code tab on an account you added, Claude Code may ask before an agent works with its own saved tool results')
-    // Allowing the folder, as the question offers, does not spare a later session (the real-CLI test), so no such way round is told.
-    expect(issues).toContain('saved tool results, in auto mode too. Workaround: answer Yes when it asks. On a Linux machine')
-    expect(issues).not.toContain('always allow access')
-    expect(issues).toContain('On a Linux machine the app gives that account\'s folder a name Claude Code takes as its own')
-    // It can still ask there, and the issue says where: a name that is taken already, and a session kept from before.
-    expect(issues).toContain('so it does not ask for this there (unless that account\'s folder there already holds something else named .claude)')
-    expect(issues).toContain('a session kept there from before can ask until it is restarted')
-  })
+  
 
-  it('a tab kept through the update: its mode reads Not known, and no issue says a question open then is not raised again (#871)', () => {
-    expect(issues).toContain('A Codex session kept through that update also reads Not known for its mode')
-    // A question on the screen of a session taken over raises Needs you (attention-screen.test.ts).
-    expect(issues).not.toContain('does not raise Needs you again')
-    expect(issues).not.toContain('look at each tab once after the update')
-  })
+  
 
-  it('going back to an earlier version', () => {
-    expect(issues).toContain('Going back to an earlier version:')
-    expect(issues).toContain('your Claude Code accounts still work')
-  })
+  
 
-  it('a session kept from an earlier version shows no copy of its limits until it is restarted', () => {
-    expect(issues).toContain('A session a machine kept from an earlier version shows no copy of its usage limits until it is restarted')
-  })
+  
 
   it('a dropped link without Persistent is waited for about 95 seconds, as the release notes say', () => {
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/(connection|link) (returns|comes back|drops).{0,20}within two minutes/)

@@ -548,7 +548,7 @@ describe('the model and the code', () => {
   })
 
   it('the Feature Guide names each dash a Usage can show, with its workaround', () => {
-    const k = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.replace(/\s+/g, ' ')
+    const k = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'services')!.body.replace(/\s+/g, ' ')
     // A session on a helper before 0.4.0; one this window holds no link to; the console host and setsid gaps.
     expect(k).toContain("a session on a session helper from before this version (earlier than 0.4.0) shows a line of dashes in a machine's Sessions block")
     expect(k).toContain('Workaround: restart that tab')

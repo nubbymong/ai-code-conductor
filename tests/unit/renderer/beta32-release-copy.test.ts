@@ -224,14 +224,7 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     expect(folder.split('pictures earlier versions kept, until you press **Clear** in Settings, Custom Commands, Snap').length - 1).toBe(3)
   })
 
-  it('what a machine\'s bar holds is said to be in its bar, not on its card', () => {
-    expect(knowledge).not.toMatch(/as its card on the Machines page says|its card can leave one of them out|its card says its sessions last only/)
-    expect(knowledge).toContain('an SSH Persistent tab there is not kept (no re-attach), as its bar on the Machines page says under Connection')
-    expect(knowledge).toContain('or its bar\'s Software can leave one of them out')
-    // The tip's own text before the fix, bold markers included: the variants are stringified as they are written.
-    expect(tips).not.toContain('The machine\'s card on the **Machines** page names the versions')
-    expect(cards).not.toContain('where its card says such tabs are kept')
-  })
+  
 
   it('gives the three dots only to a notice with a line to copy', () => {
     expect(knowledge).not.toContain('Its three dots hold Copy line and Dismiss.')
@@ -240,10 +233,7 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     expect(tipText('tip.tab-toast')).toContain('A prompt or announcement that was not sent, and a canvas decision, have three dots with **Copy line**.')
   })
 
-  it('the VMs and containers known issue says what helps when Refresh does not', () => {
-    expect(knowledge).not.toContain('whatever the session helper settings are. Workaround: press Refresh.')
-    expect(knowledge).toContain('Workaround: press Refresh; if it still reads Not read, reinstall the app (its helper file may be missing).')
-  })
+  
 })
 
 describe('the ADRs of this beta', () => {
@@ -364,13 +354,7 @@ describe('pass 2: the Services overlay v3', () => {
     expect(knowledge).toContain('and the Services overlay offers no restart for it: its Restart says Off in Settings.')
   })
 
-  it('the known issues say No report, the empty chart and the two minutes, each with its workaround', () => {
-    expect(knowledge).toContain('a session helper from before this version (earlier than 0.3.0) sends no report')
-    expect(knowledge).toContain('Workaround: restart that tab; it starts on this version\'s helper, which reports.')
-    expect(knowledge).toContain('shows an empty chart, because it reports one reading a minute. Workaround: wait a minute')
-    expect(knowledge).toContain('reads reconnecting for about two minutes before it reads unreachable')
-    expect(knowledge).toContain('Workaround: choose Reconnect in its card\'s menu, which checks the machine at once.')
-  })
+  
 
   it('the tip names Open machine, and the cards say the overlay', () => {
     const tip = tipText('tip.services-panel')

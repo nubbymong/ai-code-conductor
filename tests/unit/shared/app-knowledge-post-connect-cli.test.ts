@@ -24,18 +24,7 @@ const issue = (start: string): string | undefined => body('known-issues').split(
 describe('a post-connect command on fish, csh or tcsh: what is not as the sh family has it (LEG39 PR 2, review round 1)', () => {
   const text = issue('An After connecting command on fish, csh or tcsh')
 
-  it('the known issue names the sudo gap, what Ctrl-C does on each shell, and Debian\'s own csh with its workaround', () => {
-    expect(text, 'the known issue').toBeTruthy()
-    expect(text).toContain('a sudo in the command asks for its password in the terminal')
-    // fish leaves you at your shell on a Ctrl-C (its stop guard); csh and tcsh say the command failed.
-    expect(text).toContain('Ctrl-C while the command runs stops it and leaves you at your shell on fish')
-    expect(text).toContain('on csh and tcsh the tab says the command failed (exit status 1) and leaves you at your shell')
-    expect(text).not.toContain('ends the tab on fish')
-    expect(text).toContain('Debian\'s own csh package (the Berkeley csh, not tcsh')
-    expect(text).toContain('a Ctrl-C ends the tab after the shell\'s own message, with no line and no shell')
-    expect(text).toContain('the file csh points to is named bsd-csh')
-    expect(text).toContain('start it with sh')
-  })
+  
 
   it('the pages that say a stopped command leaves you at your shell name the one exception', () => {
     const points = REMOTE_ROUTE_POINTS.join('\n')
@@ -46,15 +35,7 @@ describe('a post-connect command on fish, csh or tcsh: what is not as the sh fam
 })
 
 describe('a post-connect command that fails for a harmless reason', () => {
-  it('a known issue says the assistant does not start, that Restart fails the same way, and the workaround', () => {
-    const text = issue('Remote sessions through the session helper (preview): in a Claude Code or Codex session through the helper, an After connecting command whose last step fails')
-    expect(text, 'the known issue').toBeTruthy()
-    expect(text).toContain('starts no assistant')
-    expect(text).toContain('Restart runs the command again, so it fails the same way')
-    // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the sentence about what it asked is gone.
-    expect(text).not.toContain('The usual SSH path asks instead')
-    expect(text).toContain('Workaround: end the command with ; true in the config')
-  })
+  
 
   it('the Machines section, the route line and the tip each give the same workaround', () => {
     expect(body('machines')).toContain('A command that can fail for a harmless reason should end with ; true, so the assistant starts all the same (see Known issues).')

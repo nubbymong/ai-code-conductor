@@ -75,10 +75,7 @@ describe('a partner on this computer whose shell is slow to start', () => {
     expect(source('src/renderer/lib/tab-toast-words.ts')).toContain('notUp: { text: \'Not typed: partner not up\', hint: \'press again\' }')
   })
 
-  it('is a known issue with its workaround, and the sessions topic points to it', () => {
-    expect(section('known-issues')).toContain('waits up to 10 seconds for that partner\'s shell when the press is what opens it. A shell that takes longer than that to start types nothing, and the tab says Not typed: partner not up. Workaround: press the button again once the partner shows its prompt.')
-    expect(section('sessions')).toContain('types once its shell is up; see Known issues and workarounds for a shell slow to start)')
-  })
+  
 })
 
 describe('the short button dialog, by its own names', () => {

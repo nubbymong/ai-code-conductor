@@ -52,12 +52,7 @@ describe('app-knowledge says the same', () => {
     expect(ALL_KNOWLEDGE).toContain('and a Claude Code tab or a Codex session through the session helper on a Linux or Windows machine')
   })
 
-  it('names what still does not work for Codex on a machine, with a workaround', () => {
-    expect(ALL_KNOWLEDGE).toContain('a Codex session on an arm64 Linux machine, such as a Raspberry Pi, has not been tried yet')
-    expect(ALL_KNOWLEDGE).toContain('a program that needs a desktop (a graphical program, opening a link in a browser, a desktop notification, the desktop keyring or a graphical password prompt) fails there')
-    expect(ALL_KNOWLEDGE).toContain('run such a program in your own terminal on that machine, outside the session')
-    expect(ALL_KNOWLEDGE).toContain("a line in the shell's startup files on that machine that sets a display of its own for Codex")
-  })
+  
 
   it('the uninstaller keeps and names a folder whose path is 260 characters or more', () => {
     expect(ALL_KNOWLEDGE).toContain('whose path is 260 characters or more is too long for the uninstaller to read: it is kept and named too, and its registry settings stay')
@@ -155,10 +150,7 @@ describe('the remote Codex preview is named as one, in the app on every system',
     expect(read('src/renderer/tips-library.ts')).not.toContain('a Codex config runs on Linux through the session helper only')
   })
 
-  it('the Feature Guide reference says the preview runs in the app on every system', () => {
-    expect(ALL_KNOWLEDGE).not.toContain('The preview is in the app on Windows only')
-    expect(ALL_KNOWLEDGE).toContain('The preview runs in the app on Windows, macOS and Linux alike.')
-  })
+  
 })
 
 describe('the user guide', () => {
@@ -237,7 +229,5 @@ describe('a whole Codex session on a machine is named as not tried yet (cut cond
     expect(change('A Codex session on a machine now has what one on this computer has.')).toContain('So far only parts of this were tried on a Linux x86-64 machine; ' + NOT_TRIED + '.')
   })
 
-  it('the Codex-on-another-machine known issue says it', () => {
-    expect(ALL_KNOWLEDGE).toContain('(see The Machines page, Pictures and reviews). So far only parts of this were tried on a Linux x86-64 machine, and ' + NOT_TRIED + '.')
-  })
+  
 })

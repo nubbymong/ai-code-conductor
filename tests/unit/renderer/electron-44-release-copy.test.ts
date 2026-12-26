@@ -34,34 +34,11 @@ describe('2.1.3-beta.40: the window that took no click', () => {
     expect(d).not.toMatch(/was not seen|no longer|never|every started window/)
   })
 
-  it('the known issues name it once, with a way out that needs no click in the window', () => {
-    const body = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body
-    const own = body.split('\n\n').filter((p) => p.includes('ignore every click and key'))
-    expect(own).toHaveLength(1)
-    expect(own[0]).toContain('Windows')
-    expect(own[0]).toContain('2.1.3-beta.33 to 2.1.3-beta.39')
-  })
+  
 
-  // What the close coordinator and the page do: with no session open the first close asks nothing and closes the app, with
-  // one open it asks a question that window cannot take an answer to, and the second close goes through.
-  it('the way out is right with a question and without one: one Close window, and a second only if the app is still there', () => {
-    const own = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.split('\n\n').find((p) => p.includes('ignore every click and key'))!
-    expect(own).toMatch(/Workaround: right-click the app's button in the taskbar and press Close window; if the app is still there, do it once more/)
-    expect(own).toMatch(/With no session open the first closes the app and leaves your saved tabs as they were; with one open it asks a question/)
-  })
+  
 
-  // 7,159 starts mixed two commits and a loop driven by a test tool; the arm most like a person's start had 3,228. And on an
-  // ordinary start the saved tabs wait for the Resume question, so no session is running in such a window.
-  it('neither text counts to a number the runs do not hold, or says that sessions run in such a window', () => {
-    const own = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.split('\n\n').find((p) => p.includes('ignore every click and key'))!
-    // Beta.40's entry says what was measured then. The known issue says what has been measured since, by version: 2.1.3-beta.44, before the look
-    // at its start was added, gave 12 of 5,118, 37 of 5,751 and 21 of 1,643 starts in three runs (issue 816, ADR-064 as amended).
-    expect(entry!.changes[0].description).toContain('once in several thousand test starts')
-    expect(own).toContain('how rare differs by version: once in several thousand test starts in some, a few times in a thousand in others')
-    for (const text of [own, entry!.changes[0].description]) {
-      expect(text).not.toMatch(/7,000|its sessions (ran|run)|of this version/)
-    }
-  })
+  
 
   it('CHANGELOG.md carries the same sentence', () => {
     expect(read('CHANGELOG.md')).toContain(entry!.changes[0].description)

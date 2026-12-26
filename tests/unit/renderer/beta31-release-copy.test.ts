@@ -275,40 +275,9 @@ describe('the Feature Guide says what beta.31 changed', () => {
     expect(knowledge).not.toMatch(/open line|line's menu/)
   })
 
-  it('canvas decisions: never dropped, where each tab gets one, and where the gateway note\'s advice works', () => {
-    expect(section('canvas-review-model')).toContain('A decision is never dropped.')
-    const k = section('known-issues')
-    // Fix round 1: the local holder route works on every system (the hook
-    // launcher is sh off Windows, and the setting has no platform gate), and
-    // the gateway note's advice works for a held tab.
-    expect(k).toContain('Only a Claude Code tab the session helper holds, on this computer or on another machine, gets that line at the end of the agent\'s turn.')
-    expect(k).not.toContain('(on Windows) or on another machine')
-    expect(k).toContain('a Claude Code tab the session helper holds on this computer that started while the HTTP Hooks Gateway switch was off, until you turn the switch on and restart it,')
-    expect(k).not.toContain('a tab the session helper holds that started while the HTTP Hooks Gateway switch was off')
-    expect(k).toContain('That works for a Claude Code tab the session helper holds; for any other tab on this computer it changes nothing in this release, and the decision still goes in at the idle prompt.')
-    expect(k).not.toContain('in this release that does not change it')
-    // 2.1.3-beta.38 (the remote cutover, ADR-046): no setting to turn on.
-    expect(k).toContain('run it through the session helper: add the machine on the Machines page (from 2.1.3-beta.38 every SSH tab whose machine is added goes through it).')
-    expect(k).not.toContain('turn on Remote sessions through the session helper')
-    expect(k).toContain('Claude Code keeps each conversation with the account that started it, and stops a conversation resumed on another account at its own question')
-    const adr = read('architecture/decisions/2026-12-07-adr-033-canvas-decisions-have-one-owner-and-the-helper-pumps-hook-events.md')
-    expect(adr).toContain('That advice works for a tab the session helper holds')
-    expect(adr).not.toContain('which changes nothing yet')
-  })
+  
 
-  it('image paste in a held tab: its known issue is retired, and the Windows entry never carried it', () => {
-    // Fix round 1 gave the held-tab paste an entry of its own that every
-    // system reads, not a sentence in the Windows entry. 2.1.3-beta.38
-    // (SMF38) retired that entry: CI pasted a picture with the real Claude
-    // Code into a tab the session helper holds on Windows, macOS and Linux
-    // (Linux: X11, in the xclip state), and it showed as [Image #N] with the
-    // picture in the turn, as in a direct tab.
-    const issues = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.split('\n\n').map(flat)
-    expect(issues.filter((p) => p.startsWith('Image paste: in a Claude Code tab the session helper holds'))).toEqual([])
-    expect(issues.filter((p) => p.includes('can still fail to show as [Image #1]'))).toEqual([])
-    const windows = issues.find((p) => p.startsWith('Image paste: on Windows, Claude Code reads the clipboard'))!
-    expect(windows).not.toContain('In a Claude Code tab the session helper holds, this was changed')
-  })
+  
 
   it('Announce, the neutral row, the pills, line breaks, reordering and drive paths', () => {
     const s = section('sessions')

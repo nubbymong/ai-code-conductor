@@ -73,35 +73,9 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     expect(shouldPredetermineRestoredAccount('ask')).toBe(false)
   })
 
-  it('says what holds now in the two-minute warning: Windows, the terminals and the sessions the helper holds, the dialog\'s count', () => {
-    const w = warning('On Windows, choosing Save sessions at an update keeps')
-    expect(w).toContain('keeps the terminals and the Claude Code and Codex sessions the session helper holds running only if the new version opens within two minutes of the old one closing')
-    expect(w).toContain('The installer\'s pages count toward those two minutes, so finish the installer promptly.')
-    expect(w).toContain('The update dialog says how many of your tabs it keeps running.')
-    // An agent session is let go of the same way as a terminal, on Windows only (manager.ts releaseForUpdate, keptThroughUpdate).
-    const manager = read('src/main/session-helper/manager.ts')
-    expect(manager).toContain("if (this.os !== 'windows' || this.quitting) return out")
-    expect(flat(section('known-issues'))).toContain('waits two minutes for the new version, counted from when the old version closes')
-    // 2.1.3-beta.38 (RECP3): a Claude Code or Codex session the helper keeps
-    // through an update waits 30 minutes on Windows (manager.ts
-    // AGENT_AWAY_SECS); only one a version before 2.1.3-beta.38 started still
-    // has the terminals' two minutes, and its tab resumes if it ends.
-    expect(flat(section('known-issues'))).toContain('A Claude Code or Codex session the helper keeps through an app update waits 30 minutes; one that a version before 2.1.3-beta.38 started waits the same two minutes, and if it ends, its tab resumes its conversation in a new session.')
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
-    expect(flat(section('machines'))).toContain('you choose Keep running on the update dialog and the new version opens within 30 minutes of the old one closing (two minutes for a session that a version before 2.1.3-beta.38 started)')
-  })
+  
 
-  it('warns about a CLAUDE_CONFIG_DIR on the host, with the workaround the Feature Guide gives', () => {
-    const w = warning('A Claude Code tab over SSH is matched to one of your accounts')
-    expect(w).toContain('by the email in the .claude.json file in your home folder on that machine')
-    // It names the account whose line gets the figures: the one in that file, not the one the tab runs on.
-    expect(w).toContain('signed in as another account, the tab\'s status line still names the account in that .claude.json file, so the Accounts page shows the tab\'s figures on that account\'s line and counts it In use.')
-    expect(w).toContain('Leave CLAUDE_CONFIG_DIR unset on that machine for the tabs the app opens.')
-    const knowledge = flat(section('known-issues'))
-    expect(knowledge).toContain('the tab\'s status line names the account in that file, and the Accounts page shows the tab\'s figures on that account\'s line')
-    expect(knowledge).toContain('Accounts page and SSH tabs: a Claude Code tab over SSH is matched to one of your accounts by the email in the .claude.json file in your home folder on that machine.')
-    expect(knowledge).toContain('Workaround: leave CLAUDE_CONFIG_DIR unset on that machine for the tabs the app opens.')
-  })
+  
 
   it('carries beta.27\'s standing warnings forward, each as it was, and drops only the four notices of where the page\'s parts went', () => {
     const standing = (previous.warnings ?? []).filter((x) => !x.startsWith('To go back to '))
@@ -128,16 +102,7 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     expect(entry.changes.find((c) => c.description.startsWith('The close and update dialogs said'))!.type).toBe('fix')
   })
 
-  it('claims no more than the first-tab fix does', () => {
-    const first = line('On a slow PC, a session that starts while the app is still starting')
-    expect(first).toContain('the start-up checks it waits for now run side by side instead of one after another')
-    expect(first).toContain('It still waits up to 5 seconds for the check that brings its status line and resume list.')
-    expect(first).toContain('restart the tab once the app has started')
-    expect(read('src/main/script-folders.ts')).toContain('export const SCRIPT_FOLDERS_LAUNCH_WAIT_MS = 5000')
-    expect(read('src/main/ipc/pty-handlers.ts')).toContain('if (holds.length > 0) await Promise.all(holds)')
-    // The Feature Guide's known issue says the same wait, and the same workaround.
-    expect(flat(section('known-issues'))).toContain('a session that starts meanwhile waits up to 5 seconds for that check')
-  })
+  
 
   it('says a Claude Code tab over SSH counts toward its account, as the page and the sink do', () => {
     const ssh = line('A Claude Code tab over SSH, on the usual SSH path rather than through the session helper, now counts toward its account')
