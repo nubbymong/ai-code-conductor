@@ -14,7 +14,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
 // Never a real terminal: every case hands its own.
 vi.mock('node-pty', () => ({ spawn: () => { throw new Error('no real terminal in this file') } }))
 
-const { startAssistantRun, stopAssistantRun, assistantRunUnderWay, installerCommand, endTree, _resetAssistantRunForTest, STOPPED_WAIT_MS } = await import('../../../src/main/assistant-run')
+const { startAssistantRun, stopAssistantRun, assistantRunUnderWay, installerCommand, endTree, _resetAssistantRunForTest, STOPPED_WAIT_MS, runSignInTerminal, stopSignInTerminals, SIGN_IN_WAIT_MS } = await import('../../../src/main/assistant-run')
 type Ports = import('../../../src/main/assistant-run').AssistantRunPorts
 type Command = import('../../../src/main/assistant-run').RunCommand
 type Recipe = import('../../../src/main/providers/core').InstallRecipe
@@ -371,5 +371,84 @@ describe('how it ends', () => {
     w.ports.open = () => { throw new Error('no terminal') }
     expect(startAssistantRun(REQUEST, w.listener, w.ports)).toEqual({ started: false, reason: 'not-started' })
     expect(assistantRunUnderWay()).toBe(false)
+  })
+})
+
+describe('the terminal of a first sign-in', () => {
+  const COMMAND = { file: '/usr/bin/tool', args: ['auth', 'login'] as readonly string[], env: { HOME: '/home/u' } }
+  const signIn = (w: ReturnType<typeof world>, signal = new AbortController().signal, lines: string[] = []) =>
+    runSignInTerminal(COMMAND, ID, { signal, onLine: (t) => lines.push(t) }, w.ports)
+
+  it('runs the program as the package built it, in the home folder, hands its lines on, answers nothing and ends when it ends', async () => {
+    const w = world()
+    const lines: string[] = []
+    const running = signIn(w, undefined, lines)
+    const address = `https://example.test/authorize?${'x'.repeat(900)}`
+    w.say(`\x1b[1mOpen this address:\x1b[0m\r\n${address}\r\n${QUESTION}\r\n`)
+    w.end()
+
+    expect(await running).toBe('ended')
+    expect(w.seen.commands).toEqual([{ file: '/usr/bin/tool', args: ['auth', 'login'], env: { HOME: '/home/u' }, cwd: expect.any(String), assistant: ID, cols: expect.any(Number) }])
+    expect(w.seen.commands[0].cols, 'wide, so an address stays one line').toBeGreaterThan(address.length / 3)
+    expect(lines).toEqual(['Open this address:', address, QUESTION])
+    expect(w.seen.answers).toEqual([])
+    expect(logged.join('\n')).not.toContain('example.test')
+  })
+
+  it('is stopped, its whole tree with it, and told once the tree is gone', async () => {
+    const w = world({ lingering: true })
+    const giveUp = new AbortController()
+    let told: string | undefined
+    void signIn(w, giveUp.signal).then((end) => { told = end })
+    giveUp.abort()
+    w.end()
+    await settled()
+    expect([w.seen.ends, w.seen.atOnce, told]).toEqual([1, [false], undefined])
+
+    w.treeGone()
+    await settled()
+    expect(told).toBe('stopped')
+  })
+
+  it('is not opened for a sign-in already given up, and is not started where the program cannot be', async () => {
+    const w = world()
+    const giveUp = new AbortController()
+    giveUp.abort()
+    expect(await signIn(w, giveUp.signal)).toBe('stopped')
+    expect(w.seen.commands).toEqual([])
+
+    w.ports.open = () => { throw new Error('no such program') }
+    expect(await signIn(w)).toBe('not-started')
+  })
+
+  it('does not wait for a terminal that never reports the end of a stop', async () => {
+    vi.useFakeTimers()
+    const w = world({ lingering: true })
+    const giveUp = new AbortController()
+    let told: string | undefined
+    void signIn(w, giveUp.signal).then((end) => { told = end })
+    giveUp.abort()
+    await vi.advanceTimersByTimeAsync(STOPPED_WAIT_MS)
+    expect(told).toBe('stopped')
+  })
+
+  it('ends a sign-in nobody finishes, and the program\'s own answer then decides', async () => {
+    vi.useFakeTimers()
+    const w = world()
+    let told: string | undefined
+    void signIn(w).then((end) => { told = end })
+    await vi.advanceTimersByTimeAsync(SIGN_IN_WAIT_MS)
+    w.end()
+    await vi.advanceTimersByTimeAsync(0)
+    expect([w.seen.ends, told]).toEqual([1, 'ended'])
+  })
+
+  it('is ended by force at a quit', async () => {
+    const w = world()
+    const running = signIn(w)
+    stopSignInTerminals(true)
+    w.end()
+    expect(await running).toBe('stopped')
+    expect(w.seen.atOnce).toEqual([true])
   })
 })

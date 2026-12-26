@@ -39,6 +39,9 @@ import {
   MANAGED_PATH_REF_PREFIX, CLAUDE_PROFILE_PATH_REF_PREFIX, EXTERNAL_DEFAULT_PATH_REF, SIGN_IN_METHODS, SIGN_IN_CAPABILITY, providerOffMessage, providerStateUnknownMessage,
   providerNotSetUpMessage, unknownUsageKind,
 } from '../../../shared/providers'
+import { IDENTITY_COLOR_KEYS } from '../../../shared/identity-colors'
+import { stripSpoofableText } from '../../../shared/safe-text'
+import type { FirstSignInAnswer, SignedInAs } from '../../../shared/first-setup'
 import type { ServedModels } from '../../../shared/model-registry'
 import type {
   ProviderId, ProviderRegistryDoc, RegistryResult, AuthMethod, KnownAuthState, AccountLifecycle, SessionBinding,
@@ -48,7 +51,7 @@ import type {
   ResolveConflictRequest, SetReviewerDefaultRequest, SetSettingsChoiceRequest, ReviewerChoice, ReviewRefusalView, ReviewReadinessView, ProviderLaunchRefusal,
   ProviderAccountUsageView, ProviderUsageStreamResult, AuthRealm, SignInAgainResult, SignInPhase, ProviderAccount, ProviderUsageAllowance,
 } from '../../../shared/providers'
-import type { ProviderPackage, DiscoveryResult, AuthCredentialKind, AuthOperationResult, AuthLoginInput, InstallRecipe, InstalledCli, ExternalDefaultRealmSpec, RealmRef, TabUsageSession, UsageReading, UsageReadOutcome, ModelCatalogueResult, ProviderAccountFolders, ProviderSettingsPart, SettingsChoice } from './package'
+import type { ProviderPackage, DiscoveryResult, AuthCredentialKind, AuthOperationResult, AuthLoginInput, InstallRecipe, InstalledCli, ExternalDefaultRealmSpec, RealmRef, TabUsageSession, UsageReading, UsageReadOutcome, ModelCatalogueResult, ProviderAccountFolders, ProviderSettingsPart, SettingsChoice, FirstSignInCommand, FirstSignInResult, FirstSignInRun } from './package'
 import type { AccountRegistryStore, StoreResult } from './account-registry-store'
 import type { ConsumerLeaseRegistry, AccountLease, LaunchLeaseKind } from './consumer-leases'
 import { LAUNCH_LEASE_KINDS } from './consumer-leases'
@@ -81,6 +84,10 @@ export interface AccountsServiceDeps {
   /** Push an identity edit to the legacy store that mirrors it (Claude's
    *  profiles.json) now, rather than at the next start. */
   reconcileLegacy?: (providerId: ProviderId) => Promise<void>
+  /** 2.1.3-beta.45: runs an assistant's own sign-in program in a terminal main owns, for its first sign-in on this
+   *  computer (ProviderSetupOperations.firstSignIn), until it ends or `signal` aborts ('stopped'). Its lines go to
+   *  `onLine` alone. Absent: the package is told its program did not start. */
+  signInTerminal?: (providerId: ProviderId, command: FirstSignInCommand, opts: { signal: AbortSignal; onLine: (line: string) => void }) => Promise<'ended' | 'stopped' | 'not-started'>
   /** How much of a provider runs holding no account lease -- Claude's
    *  sessions, until its launch path takes one, and whatever else runs its
    *  CLI without one (the composition root decides what counts): a
@@ -294,6 +301,21 @@ const FAIL_MESSAGES: Partial<Record<AccountsFailureCode, string>> = {
 /** A package's platform review rule for one realm (see reviewRefusalOf). */
 type PlatformReviewRule = { kind: 'allowed' } | { kind: 'refused'; message: string } | { kind: 'unknown' }
 
+/** A first sign-in under way: `own` when the package signs in its own way, `accountId` for the account the app made
+ *  for one without. */
+interface FirstSignInRunning {
+  controller: AbortController
+  senderId: number
+  own: boolean
+  accountId?: string
+}
+
+/** The account a first sign-in names, or that none was read. */
+function signedInAs(name: string | undefined): SignedInAs {
+  const clean = typeof name === 'string' ? stripSpoofableText(name, 200).trim() : ''
+  return clean ? { checked: true, name: clean } : { checked: false }
+}
+
 function failure(code: AccountsFailureCode, message?: string, extra: { consumers?: number; sessions?: string[]; unnamed?: number; state?: KnownAuthState } = {}): AccountsFailure {
   return { ok: false, code, message: message ?? FAIL_MESSAGES[code] ?? 'That did not work.', ...extra }
 }
@@ -435,6 +457,7 @@ export class AccountsService {
   private readonly lastSaved = new Map<ProviderId, ProviderPreference>()
   private readonly installations = new Map<ProviderId, DiscoveryResult>()
   private readonly signIns = new Map<string, SignInRun>()
+  private readonly firstSignIns = new Map<ProviderId, FirstSignInRunning>()
   /** Accounts whose latest sign in again ran and did not sign them in
    *  (AccountView.signInFailed). In memory only. */
   private readonly failedSignIns = new Set<string>()
@@ -1069,7 +1092,10 @@ export class AccountsService {
   private providerInUse(providerId: ProviderId): number {
     let unleased = 0
     try { unleased = this.deps.unleasedSessions?.(providerId) ?? 0 } catch { unleased = 1 }
-    return this.deps.leases.countForProvider(providerId) + (Number.isSafeInteger(unleased) && unleased > 0 ? unleased : 0)
+    // A first sign-in holds no lease while it runs the package's own way, or between the steps of the app's.
+    const first = this.firstSignIns.get(providerId)
+    const signingIn = first && !(first.accountId !== undefined && this.signIns.has(first.accountId)) ? 1 : 0
+    return this.deps.leases.countForProvider(providerId) + (Number.isSafeInteger(unleased) && unleased > 0 ? unleased : 0) + signingIn
   }
 
   /** After a switch-off refused because the provider is in use: what runs
@@ -1980,6 +2006,107 @@ export class AccountsService {
       release()
       this.changed()
     }
+  }
+
+  // -------------------------------------------------------------------------
+  // The first sign-in on this computer (2.1.3-beta.45, the one short setup)
+  // -------------------------------------------------------------------------
+
+  /** The one door an assistant is signed in by while the app holds no account of it: a package with a way of its own
+   *  signs in on this computer, in a terminal the app owns (deps.signInTerminal); for one without, the app makes an
+   *  account of its own and signs it in as Settings does. The answer names the account that signed in, read after the
+   *  sign-in. One at a time for each assistant. */
+  async firstSignIn(input: { providerId: ProviderId }, senderId: number, onOutput?: (text: string) => void): Promise<AccountsResult<{ signIn: FirstSignInAnswer }>> {
+    const p = this.pkg(input.providerId)
+    const own = !!p?.setup?.firstSignIn
+    if (!p || (!own && !this.managesAccounts(p))) return failure('unsupported')
+    const notNow = this.cliRefusal(p.id)
+    if (notNow) return notNow
+    if (!own) {
+      const refused = this.methodAllowed(p, 'browser')
+      if (refused) return refused
+    }
+    if (this.firstSignIns.has(p.id)) return failure('busy')
+    // Claimed before any await: a second call is busy, and a window that goes away gives this one up.
+    const run: FirstSignInRunning = { controller: new AbortController(), senderId, own }
+    this.firstSignIns.set(p.id, run)
+    this.changed()
+    const say = (text: string): void => { try { onOutput?.(text) } catch { /* display only */ } }
+    try {
+      return own ? await this.signInItsOwnWay(p, run, say) : await this.signInAnAccount(p, run, say)
+    } finally {
+      this.firstSignIns.delete(p.id)
+      this.changed()
+    }
+  }
+
+  /** The window that asked gives its first sign-in up. */
+  cancelFirstSignIn(input: { providerId: ProviderId }, senderId: number): AccountsResult {
+    const run = this.firstSignIns.get(input.providerId)
+    if (!run || run.senderId !== senderId) return failure('not-found')
+    this.giveUp(run)
+    return { ok: true }
+  }
+
+  /** Every first sign-in under way is given up: the app is quitting. */
+  stopFirstSignIns(): void {
+    for (const run of this.firstSignIns.values()) this.giveUp(run)
+  }
+
+  private giveUp(run: FirstSignInRunning): void {
+    run.controller.abort()
+    if (run.accountId !== undefined) this.signIns.get(run.accountId)?.controller.abort()
+  }
+
+  private async signInItsOwnWay(p: ProviderPackage, run: FirstSignInRunning, say: (text: string) => void): Promise<AccountsResult<{ signIn: FirstSignInAnswer }>> {
+    const door: FirstSignInRun = {
+      terminal: async (command) => this.deps.signInTerminal
+        ? this.deps.signInTerminal(p.id, command, { signal: run.controller.signal, onLine: say })
+        : 'not-started',
+    }
+    let result: FirstSignInResult
+    try {
+      result = await p.setup!.firstSignIn!(door)
+    } catch (e) {
+      this.log(`the first sign-in of ${p.id} failed (${e instanceof Error ? e.message : String(e)})`)
+      result = { outcome: 'failed' }
+    }
+    if (result.outcome !== 'signed-in') return { ok: true, signIn: { outcome: result.outcome } }
+    // The account the package's way left on the app's own list is taken into the registry before the answer.
+    await this.writeThroughProviders([p.id])
+    return { ok: true, signIn: { outcome: 'signed-in', who: signedInAs(result.account) } }
+  }
+
+  private async signInAnAccount(p: ProviderPackage, run: FirstSignInRunning, say: (text: string) => void): Promise<AccountsResult<{ signIn: FirstSignInAnswer }>> {
+    const ready = this.ready()
+    if ('ok' in ready) return ready
+    if (ready.doc.accounts.some((a) => a.providerId === p.id && a.lifecycle !== 'archived')) {
+      return failure('already-signed-in', 'This app already has an account of this assistant. Sign in to it in Settings, Accounts.')
+    }
+    const begun = await this.beginSetup({ providerId: p.id, method: 'browser' })
+    if (!begun.ok) return begun
+    const accountId = begun.accountId
+    run.accountId = accountId
+    /** Nothing was signed in: the setup goes, and Settings shows it if it could not. */
+    const dropped = async (outcome: 'given-up' | 'failed'): Promise<AccountsResult<{ signIn: FirstSignInAnswer }>> => {
+      const gone = await this.abandonSetup({ accountId })
+      if (!gone.ok) this.log(`a first sign-in's setup of ${p.id} was kept (${gone.code})`)
+      return { ok: true, signIn: { outcome } }
+    }
+    if (run.controller.signal.aborted) return dropped('given-up')
+    const signed = await this.signIn({ accountId, method: 'browser' }, run.senderId, say)
+    if (!signed.ok) return dropped(run.controller.signal.aborted ? 'given-up' : 'failed')
+    const taken = new Set((this.currentStore()?.current()?.identities ?? []).map((i) => i.colourKey))
+    const colourKey = IDENTITY_COLOR_KEYS.find((k) => !taken.has(k)) ?? IDENTITY_COLOR_KEYS[0]
+    const done = await this.completeSetup({ accountId, identity: { mode: 'new', colourKey } })
+    if (!done.ok) {
+      if (done.code === 'not-signed-in') return dropped(run.controller.signal.aborted ? 'given-up' : 'failed')
+      // Signed in, and not recorded: the setup is kept, and Settings can finish it.
+      this.log(`a first sign-in of ${p.id} was not completed (${done.code})`)
+      return { ok: true, signIn: { outcome: 'failed' } }
+    }
+    const account = this.currentStore()?.current()?.accounts.find((a) => a.id === accountId)
+    return { ok: true, signIn: { outcome: 'signed-in', who: signedInAs(account?.providerLabel) } }
   }
 
   // -------------------------------------------------------------------------
@@ -4064,6 +4191,7 @@ export class AccountsService {
 
   /** A renderer went away: stop what it started, release what it held. */
   releaseRenderer(senderId: number): void {
+    for (const run of this.firstSignIns.values()) if (run.senderId === senderId) this.giveUp(run)
     for (const run of this.signIns.values()) if (run.senderId === senderId) run.controller.abort()
     // A run that is still stopping holds its account until its process has
     // actually ended: its own finally releases that lease.

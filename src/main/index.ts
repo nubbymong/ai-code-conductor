@@ -206,6 +206,7 @@ import { logNamesChanged, setLogNames } from './log-facts'
 import { accountAliasesOf } from './remote-helper/host-accounts'
 import { canonicaliseEmail } from '../shared/account-chip-color'
 import { APP_NAME } from '../shared/app-name'
+import { stopAssistantRun, runSignInTerminal, stopSignInTerminals } from './assistant-run'
 
 // Install global error handlers that log to file
 installGlobalErrorHandlers()
@@ -703,6 +704,7 @@ if (!gotTheLock) {
     // hard-exit teardown (hard-exit.ts) runs before the exit, as on an update.
     // The normal quit ends the file threads and writes the usage saves that wait for one (quitTeardown);
     // an update install and SIGTERM skip it, so they run the same two steps last (FRZ40 review round).
+    onHardExit(() => { stopAssistantRun(true); stopSignInTerminals(true) })
     onHardExit(() => {
       try { shutdownFileThreads() } catch { /* never started */ }
       try { flushConfigSavesAtQuit() } catch { /* best-effort */ }
@@ -765,6 +767,8 @@ if (!gotTheLock) {
         // or archived through the accounts service either (the sessions-only
         // check the profile handlers' Make inactive makes).
         legacyRecordInUse: (id, legacyId) => id === 'claude' && sessionsOnProfile(legacyId).length > 0,
+        // An assistant's own first sign-in runs in a terminal main owns (assistant-run.ts).
+        signInTerminal: (providerId, command, opts) => runSignInTerminal(command, providerId, opts),
       })
       getAccountsService()?.subscribe(logNamesChanged)
       // #849: a sign-in and a sign-out are marks of the app log's minute line.
@@ -1951,6 +1955,11 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     // Kill any GUI-subsystem tool still being captured (#379). Its stdio is
     // piped to us, so leaving it running orphans a process nobody can see.
     try { stopAllCapturedRuns() } catch { /* never started */ }
+    // An installer or a first sign-in the setup left running is ended at once,
+    // its whole tree with it. The terminals first, so the force is not late.
+    try { stopAssistantRun(true) } catch { /* none running */ }
+    try { stopSignInTerminals(true) } catch { /* none running */ }
+    try { getAccountsService()?.stopFirstSignIns() } catch { /* no accounts service */ }
     // Usage track MP8: a fresh usage read under way is stopped first, so the
     // flush below kills its helper too, and none starts again.
     try { getAccountsService()?.stopUsageReads() } catch { /* no accounts service */ }

@@ -1,10 +1,17 @@
-// One installer run, for the window that asked (2.1.3-beta.45): ONE recipe of ONE assistant's package, named by the
+// The programs of an assistant's that main runs in a terminal it owns for the setup (2.1.3-beta.45): an installer, and
+// an assistant's own sign-in.
+//
+// One installer run, for the window that asked: ONE recipe of ONE assistant's package, named by the
 // assistant's id, the recipe's id and its method, never by a line or a program the window names. Main builds the line
 // (providers/core/recipe-run-line.ts), runs it in a pseudo terminal it owns, hands cleaned lines to that window alone
 // and answers only the questions the recipe itself names, each once. Whether it worked is told by looking for the
 // program again (the package's discovery), never by the exit code; an update is judged by the version found, so that
-// version is read before its installer starts. No line of output is written to the log: an installer may print an
-// address or a code.
+// version is read before its installer starts.
+//
+// A sign-in's program is the one its package built (ProviderSetupOperations.firstSignIn); nothing is typed into it, and
+// its end says nothing of who is signed in, which the package asks the assistant.
+//
+// No line of either is written to the log: a program may print an address or a code.
 import { execFile } from 'child_process'
 import * as os from 'os'
 import * as pty from 'node-pty'
@@ -12,7 +19,7 @@ import type { IPty } from 'node-pty'
 import type { ProviderId, CapabilityPlatform } from '../shared/providers'
 import { stripSpoofableText } from '../shared/safe-text'
 import { tryGetProviderPackage, recipeRunLine } from './providers/core'
-import type { InstallRecipe, ProviderPackage } from './providers/core'
+import type { FirstSignInCommand, InstallRecipe, ProviderPackage } from './providers/core'
 import { stripCompleteAnsi } from './ansi-strip'
 import { logInfo, logWarn } from './debug-logger'
 import { shFamilyLoginShell, withLoginShellFolders, WINDOWS_POWERSHELL } from './login-shell'
@@ -53,7 +60,7 @@ export interface RunTerminal {
    *  gone, or has been ended by force. */
   end(now?: boolean): Promise<void>
 }
-export interface RunCommand { file: string; args: string[]; env: Record<string, string>; cwd: string; assistant: ProviderId }
+export interface RunCommand { file: string; args: readonly string[] | string; env: Record<string, string>; cwd: string; assistant: ProviderId; cols?: number }
 
 export interface AssistantRunPorts {
   platform: NodeJS.Platform
@@ -75,6 +82,11 @@ const LINE_MAX = 500
 const REST_MAX = 4_000
 /** Unfinished text that has stood still this long is shown, so a question or a progress line is not held back. */
 const STILL_MS = 2_000
+/** How long a sign-in waits for the person before its program is ended. */
+export const SIGN_IN_WAIT_MS = 16 * 60_000
+/** A sign-in prints an address to open: kept whole, in a terminal wide enough for it. */
+const SIGN_IN_LINE_MAX = 2_000
+const SIGN_IN_COLS = 500
 /** A terminal that repaints moves the cursor where a program ended a line, and may write a space as a move to the
  *  right: the first ends a line here, the second is the spaces it stands for. */
 // eslint-disable-next-line no-control-regex
@@ -95,9 +107,69 @@ export function installerCommand(line: string, platform: NodeJS.Platform, env: R
   return { file: shFamilyLoginShell(env, platform), args: ['-l', '-c', line], env: withLoginShellFolders(env, platform) }
 }
 
-function cleaned(text: string): string {
+function cleaned(text: string, max = LINE_MAX): string {
   // eslint-disable-next-line no-control-regex
-  return stripSpoofableText(stripCompleteAnsi(text).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ''), LINE_MAX).trimEnd()
+  return stripSpoofableText(stripCompleteAnsi(text).replace(/[\x00-\x08\x0b-\x1f\x7f]/g, ''), max).trimEnd()
+}
+
+/** A terminal's output as lines: cleaned, a repaint read as a line's end, a line said once, and an unfinished one shown
+ *  once it has stood still. `whole` hears every whole line, for a question an installer asks. */
+function lineReader(hand: (text: string) => void, max: number, whole?: (line: string) => void) {
+  let rest = ''
+  let last = ''
+  /** The unfinished line as it stands, and what of it has been shown already. */
+  let pending = ''
+  let shown = ''
+  let still: ReturnType<typeof setTimeout> | undefined
+  let closed = false
+
+  /** Hands on what of a line has not been shown yet. */
+  const show = (text: string, sent: string): void => {
+    const more = sent && text.startsWith(sent) ? text.slice(sent.length).trimStart() : text
+    if (more) hand(more)
+  }
+  const say = (part: string): void => {
+    const text = cleaned(part, max)
+    const sent = shown
+    shown = ''
+    if (!text || text === last) return
+    last = text
+    whole?.(text)
+    show(text, sent)
+  }
+  /** The unfinished text is watched: unchanged for STILL_MS, it is shown once. */
+  const watchRest = (): void => {
+    const now = cleaned(rest, max)
+    if (now === pending) return
+    pending = now
+    clearTimeout(still)
+    if (!now) return
+    still = setTimeout(() => {
+      if (closed) return
+      show(now, shown)
+      shown = now
+    }, STILL_MS)
+  }
+  return {
+    feed(data: string): void {
+      const parts = repainted(rest + data).split(/\r\n|\n|\r/)
+      rest = parts.pop() ?? ''
+      parts.forEach(say)
+      if (rest.length > REST_MAX) { say(rest); rest = '' }
+      watchRest()
+    },
+    unfinished: (): string => cleaned(rest, max),
+    /** The program ended: what is left is a line. */
+    end(): void {
+      clearTimeout(still)
+      say(rest)
+      rest = ''
+    },
+    close(): void {
+      closed = true
+      clearTimeout(still)
+    },
+  }
 }
 
 /** SIGTERM to the process group `pid` leads, then SIGKILL for what is still in it after the grace, or SIGKILL at
@@ -149,8 +221,8 @@ export const REAL_PORTS: AssistantRunPorts = {
   platform: process.platform,
   env: () => ({ ...process.env }) as Record<string, string>,
   packageOf: (id) => tryGetProviderPackage(id) ?? undefined,
-  open: ({ file, args, env, cwd, assistant }) => {
-    const proc = timedStart(file, () => watchPtyStart({ start: 'run', assistant }, () => pty.spawn(file, args, { name: 'xterm-256color', cols: 100, rows: 30, cwd, env })))
+  open: ({ file, args, env, cwd, assistant, cols }) => {
+    const proc = timedStart(file, () => watchPtyStart({ start: 'run', assistant }, () => pty.spawn(file, typeof args === 'string' ? args : [...args], { name: 'xterm-256color', cols: cols ?? 100, rows: 30, cwd, env })))
     guardPtyIo(proc, (side, err) => logWarn(`[setup] assistant run: the installer's terminal ${side} failed: ${err.code ?? err.message}`))
     let heard: (data: string) => void = () => {}
     return {
@@ -217,13 +289,8 @@ export function startAssistantRun(request: AssistantRunRequest, listener: Assist
   let terminal: RunTerminal | undefined
   const update = recipe.purpose === 'update' ? { before: undefined as string | undefined } : undefined
   const answers = [...(recipe.answers ?? [])]
-  let rest = ''
   let seen = ''
-  let last = ''
-  /** The unfinished line as it stands, and what of it has been shown already. */
-  let pending = ''
-  let shown = ''
-  let stillTimer: ReturnType<typeof setTimeout> | undefined
+  const lines = lineReader((text) => listener.line(text), LINE_MAX, (text) => { seen = `${seen}${text}\n`.slice(-REST_MAX) })
   let stopped = false
   let exited = false
   let told = false
@@ -231,36 +298,9 @@ export function startAssistantRun(request: AssistantRunRequest, listener: Assist
   /** Settles when the tree a Stop ended is gone. */
   let gone: Promise<void> = Promise.resolve()
 
-  /** Hands on what of a line has not been shown yet. */
-  const show = (text: string, sent: string): void => {
-    const more = sent && text.startsWith(sent) ? text.slice(sent.length).trimStart() : text
-    if (more) listener.line(more)
-  }
-  const say = (part: string): void => {
-    const text = cleaned(part)
-    const sent = shown
-    shown = ''
-    if (!text || text === last) return
-    last = text
-    seen = `${seen}${text}\n`.slice(-REST_MAX)
-    show(text, sent)
-  }
-  /** The unfinished text is watched: unchanged for STILL_MS, it is shown once. */
-  const watchRest = (): void => {
-    const now = cleaned(rest)
-    if (now === pending) return
-    pending = now
-    clearTimeout(stillTimer)
-    if (!now) return
-    stillTimer = setTimeout(() => {
-      if (told) return
-      show(now, shown)
-      shown = now
-    }, STILL_MS)
-  }
   const reply = (): void => {
     if (!answers.length || exited || stopped) return
-    const shown = seen + cleaned(rest)
+    const shown = seen + lines.unfinished()
     for (const answer of [...answers]) {
       if (!shown.includes(answer.when)) continue
       answers.splice(answers.indexOf(answer), 1)
@@ -272,7 +312,7 @@ export function startAssistantRun(request: AssistantRunRequest, listener: Assist
     if (told) return
     told = true
     if (stopTimer) clearTimeout(stopTimer)
-    clearTimeout(stillTimer)
+    lines.close()
     if (current === run) current = null
     logInfo(`[setup] assistant run: ${what}: ${outcome}`)
     listener.ended(outcome)
@@ -297,19 +337,13 @@ export function startAssistantRun(request: AssistantRunRequest, listener: Assist
   const listen = (running: RunTerminal): void => {
     running.onData((data) => {
       if (told) return
-      const parts = repainted(rest + data).split(/\r\n|\n|\r/)
-      rest = parts.pop() ?? ''
-      parts.forEach(say)
-      if (rest.length > REST_MAX) { say(rest); rest = '' }
-      watchRest()
+      lines.feed(data)
       reply()
     })
     running.onExit(() => {
       if (exited) return
       exited = true
-      clearTimeout(stillTimer)
-      say(rest)
-      rest = ''
+      lines.end()
       if (stopped) { void gone.then(() => tell('stopped')); return }
       void cameTo(request.providerId, ports, update).then(
         (outcome) => tell(stopped ? 'stopped' : outcome),
@@ -346,7 +380,81 @@ export function startAssistantRun(request: AssistantRunRequest, listener: Assist
   return { started: true }
 }
 
+export type SignInTerminalEnd = 'ended' | 'stopped' | 'not-started'
+
+/** The sign-in terminals open now, for a quit. */
+const signIns = new Set<(now: boolean) => void>()
+
+/** Every sign-in terminal is ended, its whole tree with it. `now`: the app is quitting, so by force at once. */
+export function stopSignInTerminals(now = false): void {
+  for (const stop of [...signIns]) stop(now)
+}
+
+/** An assistant's own sign-in, in a terminal of the app's: its lines to `onLine` alone, nothing typed into it, ended by
+ *  `signal`, by a quit, or after SIGN_IN_WAIT_MS. 'stopped': the person gave up. */
+export function runSignInTerminal(
+  command: FirstSignInCommand,
+  assistant: ProviderId,
+  opts: { signal: AbortSignal; onLine: (line: string) => void },
+  ports: Pick<AssistantRunPorts, 'open'> = REAL_PORTS,
+): Promise<SignInTerminalEnd> {
+  if (opts.signal.aborted) return Promise.resolve('stopped')
+  if (quitHold<never>('an assistant sign-in')) return Promise.resolve('not-started')
+  const what = `[setup] sign-in: ${assistant}`
+  let terminal: RunTerminal
+  try {
+    terminal = ports.open({ file: command.file, args: command.args, env: { ...command.env }, cwd: os.homedir(), assistant, cols: SIGN_IN_COLS })
+  } catch (err) {
+    logWarn(`${what}: not started: ${err instanceof Error ? err.message : String(err)}`)
+    return Promise.resolve('not-started')
+  }
+  logInfo(`${what}: started`)
+  return new Promise((resolve) => {
+    const lines = lineReader((text) => opts.onLine(text), SIGN_IN_LINE_MAX)
+    let stopping: SignInTerminalEnd | undefined
+    let exited = false
+    let done = false
+    let unheard: ReturnType<typeof setTimeout> | undefined
+    const finish = (end: SignInTerminalEnd): void => {
+      if (done) return
+      done = true
+      clearTimeout(tooLong)
+      clearTimeout(unheard)
+      lines.close()
+      signIns.delete(quit)
+      opts.signal.removeEventListener('abort', giveUp)
+      logInfo(`${what}: ${end}`)
+      resolve(end)
+    }
+    const stop = (as: SignInTerminalEnd, now: boolean): void => {
+      if (done) return
+      if (stopping) {
+        if (now && !exited) void terminal.end(true)
+        return
+      }
+      stopping = as
+      if (exited) { finish(as); return }
+      // A terminal that never reports its end does not hold the sign-in.
+      unheard = setTimeout(() => finish(as), STOPPED_WAIT_MS)
+      void terminal.end(now).then(() => finish(as))
+    }
+    const giveUp = (): void => stop('stopped', false)
+    const quit = (now: boolean): void => stop('stopped', now)
+    const tooLong = setTimeout(() => stop('ended', false), SIGN_IN_WAIT_MS)
+    signIns.add(quit)
+    opts.signal.addEventListener('abort', giveUp, { once: true })
+    terminal.onData((data) => { if (!done) lines.feed(data) })
+    terminal.onExit(() => {
+      if (exited) return
+      exited = true
+      lines.end()
+      if (!stopping) finish('ended')
+    })
+  })
+}
+
 /** Test seam: forget a run a case left under way. */
 export function _resetAssistantRunForTest(): void {
   current = null
+  signIns.clear()
 }

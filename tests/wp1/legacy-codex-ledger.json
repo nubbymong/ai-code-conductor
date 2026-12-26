@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "b2cf2938413a3dc214d767c13b357fd9ed6daa9c73dad1b35baf9bac376061c6",
-  "manifestHead": "0ce2450312ee39e73be294b3a4d99b5eec5189cd",
+  "manifestPathDigest": "772b1a663135ce03569c38ee0f68c151ae8657aa6eb999e404fb4f92e8026ed5",
+  "manifestHead": "ee90839e4876f88a9f61ca6ad2d92b5c54d5bd5c",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -9315,6 +9315,17 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "2.1.3-beta.43: an account whose sign-in failed is marked so in the accounts view (Sign out is then offered); it drives the shared accounts service on the real Codex package against a fake CLI (tests/unit/main/accounts-failed-sign-in.test.ts). No legacy Codex surface (WP1.68)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/main/accounts-first-sign-in.test.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45: an assistant's first sign-in on this computer, one door on the accounts service; the cases for a package without a way of its own drive the real Codex package against a fake CLI (tests/unit/main/accounts-first-sign-in.test.ts). No legacy Codex surface (WP1.68)",
       "note": ""
     },
     {
