@@ -1,7 +1,7 @@
 import React, { useRef } from 'react'
 import { useSessionStore, type Session } from '../../stores/sessionStore'
 import { CARD_ALERTS, CardHarnessPill, CardStatePill, harnessName, rgbChannels, useHarnessFit, useSinceLabel, useWatchdogLeft } from './Badges'
-import { cardConnOf, cardRunOf, cardStateOf, cardWorking } from './cardState'
+import { cardConnOf, cardMeterClass, cardRunOf, cardStateOf, cardWorking } from './cardState'
 import { tryGetRendererProvider } from '../../providers/core'
 import { containerNameOf } from './transportBadge'
 import { isAsleep, useSleepStore } from '../../stores/sleepStore'
@@ -89,12 +89,6 @@ function ExtraArgsRowMark({ marks }: { marks: ExtraArgsMarks | null }) {
       )}
     </span>
   )
-}
-
-function meterClass(pct: number): string {
-  if (pct > 85) return 'meter-danger'
-  if (pct >= 70) return 'meter-warn'
-  return 'meter-neutral'
 }
 
 /**
@@ -342,7 +336,7 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
         {!plain && (
           <span className="cd-bar" data-testid="card-line2">
             <span className="cd-track" data-testid="context-meter-row">
-              <span className={`meter-fill ${meterClass(shownPct)}`} style={{ width: meterWidth(pct) }} data-testid="context-meter-fill" />
+              <span className={`meter-fill ${cardMeterClass(shownPct)}`} style={{ width: meterWidth(pct) }} data-testid="context-meter-fill" />
             </span>
             <span className="cd-pct meta" data-testid="card-percent">{contextPercent != null ? `${shownPct}%` : ''}</span>
           </span>
