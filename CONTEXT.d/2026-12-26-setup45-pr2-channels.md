@@ -15,7 +15,7 @@ What is in it:
   back.
 - The move at that start (`src/main/first-setup-move.ts`), before anything opens a file: the log is held in memory, both
   saved folders are recorded or neither, a record saved in half is put back first, and a move that is given up says why.
-  A start that cannot read the saved folders, cannot put a half saved record back, or finds the recorded folder away
+  A start that cannot read the saved folders, cannot put a half saved record back, or finds the recorded folder away or empty
   ends with a short error, with both folders as they are for the next start.
 - The session helper's own folder, which the default data folder holds on Windows and macOS, stays where it is.
 - Codex's package declares its installer folder and the folders its program makes in an account home for one run.

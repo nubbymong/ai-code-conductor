@@ -159,13 +159,18 @@ async function move(ports: WaitingMovePorts): Promise<void> {
     DataDirectory: is(data, target) ? (unset ? '' : from) : data ?? '',
     ResourcesDirectory: is(resources, resourcesIn(target)) ? (unset ? '' : resourcesIn(from)) : resources ?? '',
   }
-  /** The names in the chosen folder; one that cannot be listed stops the start. */
+  /** The names in the chosen folder. One that cannot be listed stops the start, and so does one with nothing in it: a
+   *  recorded move left files there, so an empty folder stands where the chosen one should (a drive's mount point, the
+   *  drive away). */
   const inChosen = async (): Promise<string[]> => {
+    let names: string[]
     try {
-      return await fs.promises.readdir(target)
+      names = await fs.promises.readdir(target)
     } catch (err) {
       throw new StartStops(DATA_FOLDER_NOT_READ, `the chosen data folder cannot be read: ${said(err)}`)
     }
+    if (names.every((name) => name === '.DS_Store')) throw new StartStops(DATA_FOLDER_NOT_READ, 'the chosen data folder has nothing in it')
+    return names
   }
   /** Both settings as they were. A record left half saved stops the start until it can be put back. */
   const putBack = (): void => {

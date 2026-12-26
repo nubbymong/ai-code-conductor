@@ -152,8 +152,9 @@ installer another way, through main, and these rules hold for it:
   goes away or the app quits.
 - **A start that cannot go on says so.** Where a chosen data folder waits and
   that start cannot read the saved folder settings, cannot put a half saved
-  record back, or finds the recorded folder away, the person sees a short error
-  and the app closes, with both folders as they are for the next start.
+  record back, or finds the recorded folder away or with nothing in it, the
+  person sees a short error and the app closes, with both folders as they are for
+  the next start.
 - **The session helper's own folder is not moved.** It lies in the default data
   folder on Windows and macOS, and stays where the app looks for it: it is
   neither copied nor taken away.
