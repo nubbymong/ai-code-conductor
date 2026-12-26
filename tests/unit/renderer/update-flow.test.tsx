@@ -4,6 +4,8 @@ import React from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { $, all, click, install, mount, settle, text, type, unmount } from './update-mount'
 import { act } from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 import { UpdateFlow } from '../../../src/renderer/setup/UpdateFlow'
 import { useAppMetaStore } from '../../../src/renderer/stores/appMetaStore'
 import { useConfigStore } from '../../../src/renderer/stores/configStore'
@@ -460,5 +462,118 @@ describe('the assistants\' rows', () => {
     expect(text()).toContain('This app lists your conversations so you can search them.')
     await click($('setup-next'))
     expect(useSettingsStore.getState().settings.loggingConsentVersion).toBe(LOGGING_CONSENT_VERSION)
+  })
+})
+
+// The reads start with the app, not with the page: page 1 says what it knows, and page 2 is never empty.
+describe('page 1 while the reads are open', () => {
+  /** The reads of main that the test lets answer when it says so. */
+  const held = () => {
+    let answer: (v: unknown) => void = () => {}
+    const p = new Promise((res) => { answer = res })
+    return { p, answer: (v: unknown) => answer(v) }
+  }
+  const wait = async (ms: number) => { await act(async () => { await vi.advanceTimersByTimeAsync(ms) }); await settle() }
+  beforeEach(() => { useSessionStore.setState({ sessions: [] }) })
+  afterEach(() => { vi.useRealTimers() })
+
+  const withHeld = (name = 'DESK') => {
+    useSettingsStore.setState((s) => ({ settings: { ...s.settings, localMachineName: name } }))
+    const state = held()
+    const logs = held()
+    return { state, logs, install: (opts: Parameters<typeof world>[0] = {}) => {
+      world(opts)
+      remote.state.mockReturnValue(state.p)
+      ;(window.electronAPI as unknown as { logsWipe: { detect: ReturnType<typeof vi.fn> } }).logsWipe.detect.mockReturnValue(logs.p)
+    } }
+  }
+
+  it('says Continue while a read is open; a press shows the button busy and goes to the sessions when nothing is found', async () => {
+    const h = withHeld()
+    h.install()
+    await open()
+    expect($('setup-next')!.textContent).toBe('Continue')
+    await click($('setup-next'))
+    expect($('setup-next')!.getAttribute('aria-busy')).toBe('true')
+    expect($('update-finish')).toBeNull()
+    expect(onDone).not.toHaveBeenCalled()
+    await act(async () => { h.state.answer({ machines: [{ target: 'dev@build.lan:22' }] }); h.logs.answer({ present: false }) })
+    await settle()
+    expect($('update-finish')).toBeNull()
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('says Open my sessions once every read has answered and nothing is due', async () => {
+    const h = withHeld()
+    h.install({ setUp: ['dev@build.lan:22'] })
+    await open()
+    await act(async () => { h.state.answer({ machines: [{ target: 'dev@build.lan:22' }] }); h.logs.answer({ present: false }) })
+    await settle()
+    expect($('setup-next')!.textContent).toBe('Open my sessions')
+  })
+
+  it('waits two seconds at most: then page 2 if a row is in hand', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const h = withHeld('')
+    h.install()
+    await open()
+    await click($('setup-next'))
+    await wait(1900)
+    expect($('update-finish')).toBeNull()
+    await wait(200)
+    expect($('finish-row-name')).not.toBeNull()
+    expect(onDone).not.toHaveBeenCalled()
+  })
+
+  it('waits two seconds at most: then the sessions if no row is in hand', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const h = withHeld()
+    h.install()
+    await open()
+    await click($('setup-next'))
+    await wait(2100)
+    expect($('update-finish')).toBeNull()
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('a later start on page 2 draws nothing until a row is in hand, and ends when every read has answered nothing', async () => {
+    const h = withHeld()
+    h.install({ setUp: ['dev@build.lan:22'] })
+    await open(due({ page: 'finish', again: true }))
+    expect($('setup')).toBeNull()
+    expect(onDone).not.toHaveBeenCalled()
+    await act(async () => { h.state.answer({ machines: [{ target: 'dev@build.lan:22' }] }); h.logs.answer({ present: false }) })
+    await settle()
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('a row found after page 2 has opened comes in below the others and moves nothing that stands', async () => {
+    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
+    const h = withHeld('')
+    h.install({ logs: 5 * 1024 * 1024 })
+    await open()
+    await click($('setup-next'))
+    await wait(2100)
+    const name = $('finish-row-name')!
+    expect($('machine-row')).toBeNull()
+    await act(async () => { h.state.answer({ machines: [] }); h.logs.answer({ present: true, totalBytes: 5 * 1024 * 1024 }) })
+    await settle()
+    expect(name.compareDocumentPosition($('machine-row')!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect($('finish-row-name')).toBe(name)
+  })
+
+  it('reads before it shows: nothing is drawn or marked while the splash stands', async () => {
+    world()
+    await mount(<UpdateFlow due={due()} current={CURRENT} sessions={SESSIONS} onDone={onDone} shown={false} />)
+    await settle()
+    expect($('setup')).toBeNull()
+    expect(remote.state).toHaveBeenCalled()
+    expect(meta().updateFlow).toBeUndefined()
+  })
+
+  it('App mounts it as soon as the update turn stands, shown once the page is drawn', () => {
+    const APP = readFileSync(resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8')
+    expect(APP).toContain("{turnGate === 'update' && updateRun && (")
+    expect(APP).toContain("shown={bootGate === 'update'}")
   })
 })
