@@ -69,7 +69,6 @@ describe('appReadyWord: false for every screen that needs the user', () => {
     ['the Multi Spawn page', { multiSpawnIntroDue: true }],
     ['the Codex replace page', { codexReplaceDue: true }],
     ['the Codex introduction', { helloCodexOpen: true }],
-    ['the guided tour', { tourActive: true }],
     ['the training', { showTraining: true }],
     ['the first-config editor', { showGuidedConfig: true }],
     ['the GitHub page', { showGitHubOnboarding: true }],

@@ -23,7 +23,7 @@ export function WhatsNewStub(props: Nav & { fresh?: boolean }) {
 }
 
 /** The finish page ends the run through its own buttons. */
-export function FinishStub({ onSkip }: { onTour: () => void; onSkip: () => void }) {
+export function FinishStub({ onSkip }: { onSkip: () => void }) {
   return (
     <div data-testid="page" data-page="finish">
       <button type="button" data-testid="stub-finish" onClick={onSkip}>Finish</button>

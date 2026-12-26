@@ -192,10 +192,10 @@ describe('Sidebar panel tabs (two-mode left panel)', () => {
     expect(tabs().running!.getAttribute('aria-selected')).toBe('true')
   })
 
-  it('the tour anchor [data-tour="new-config"] resolves while the DEFAULT (Running) tab is active', () => {
+  it('the anchor [data-tour="new-config"] resolves while the DEFAULT (Running) tab is active', () => {
     render()
-    // GuidedTour.available() silently skips a step whose selector misses; the
-    // anchor therefore lives on the always-mounted Saved tab button.
+    // The end-to-end specs press it from the Running tab, so it lives on the
+    // always-mounted Saved tab button.
     const anchor = container.querySelector('[data-tour="new-config"]')
     expect(anchor).toBeTruthy()
     expect(anchor).toBe(tabs().saved)

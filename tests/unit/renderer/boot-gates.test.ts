@@ -27,7 +27,6 @@ function makeState(overrides: Partial<BootGateState> = {}): BootGateState {
     onboardingDue: false,
     showTraining: false,
     showTrainingAll: false,
-    tourActive: false,
     showGuidedConfig: false,
     showGitHubOnboarding: false,
     loggingConsentSeen: true,
@@ -38,21 +37,13 @@ function makeState(overrides: Partial<BootGateState> = {}): BootGateState {
   }
 }
 
-// #609: a gate this returns MUST render. The resume prompt kept the
-// `!tourActive` condition it needed back when it rendered OUTSIDE the chain,
-// while GuidedTour required `bootGate === null` -- so a boot with saved sessions
-// AND a chained tour selected 'resume', rendered neither surface, and stranded
-// pendingRestore along with every gate below it.
-describe('pickBootGate — the tour and the first-config dialog own turns (#609)', () => {
-  it('a chained tour outranks the resume prompt instead of deadlocking with it', () => {
-    expect(pickBootGate(makeState({ tourActive: true, resumePending: true }))).toBe('guidedTour')
-  })
-
-  it('the resume prompt follows as soon as the tour closes', () => {
-    expect(pickBootGate(makeState({ tourActive: false, resumePending: true }))).toBe('resume')
-  })
-
-  it('the first-config dialog outranks resume too, rather than suppressing it', () => {
+// #609: a gate this returns MUST render. The resume prompt kept a condition it
+// needed back when it rendered OUTSIDE the chain, while an overlay required
+// `bootGate === null` -- so a boot with saved sessions AND that overlay selected
+// 'resume', rendered neither surface, and stranded pendingRestore along with
+// every gate below it. The first-config dialog is an input of the chain too.
+describe('pickBootGate — the first-config dialog owns a turn (#609)', () => {
+  it('the first-config dialog outranks resume, rather than suppressing it', () => {
     expect(pickBootGate(makeState({ showGuidedConfig: true, resumePending: true }))).toBe('guidedConfig')
   })
 
@@ -61,25 +52,19 @@ describe('pickBootGate — the tour and the first-config dialog own turns (#609)
     expect(pickBootGate(makeState({ showGuidedConfig: true, loggingConsentSeen: true }))).toBe('guidedConfig')
   })
 
-  it('the tour outranks the dialog it can open', () => {
-    expect(pickBootGate(makeState({ tourActive: true, showGuidedConfig: true }))).toBe('guidedTour')
-  })
-
-  it('both wait behind the release-notes harness', () => {
-    expect(pickBootGate(makeState({ tourActive: true, onboardingDue: true }))).toBe('onboarding')
+  it('it waits behind the release-notes harness', () => {
     expect(pickBootGate(makeState({ showGuidedConfig: true, onboardingDue: true }))).toBe('onboarding')
   })
 
-  it('neither is starved by a pending boot timer', () => {
-    // They are opened by a user action that has ALREADY happened, so unlike the
-    // one-time notices they must not wait on the *Due short-circuit.
-    expect(pickBootGate(makeState({ tourActive: true, whatsNewDue: true }))).toBe('guidedTour')
+  it('it is not starved by a pending boot timer', () => {
+    // It is opened by a user action that has ALREADY happened, so unlike the
+    // one-time notices it must not wait on the *Due short-circuit.
     expect(pickBootGate(makeState({ showGuidedConfig: true, githubOnboardingDue: true }))).toBe('guidedConfig')
   })
 
-  it('both are absent === false, like the other optional gates', () => {
-    const { tourActive, showGuidedConfig, ...without } = makeState({ tourActive: true, showGuidedConfig: true })
-    expect(tourActive && showGuidedConfig).toBe(true)
+  it('it is absent === false, like the other optional gates', () => {
+    const { showGuidedConfig, ...without } = makeState({ showGuidedConfig: true })
+    expect(showGuidedConfig).toBe(true)
     expect(pickBootGate(without as BootGateState)).toBeNull()
   })
 
@@ -88,11 +73,11 @@ describe('pickBootGate — the tour and the first-config dialog own turns (#609)
     // combination and assert the result is always a real gate or null; a new
     // input that can produce an unknown value fails here.
     const known = new Set([
-      'logsWipe', 'onboarding', 'training', 'guidedTour', 'guidedConfig',
+      'logsWipe', 'onboarding', 'training', 'guidedConfig',
       'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'restoring', 'resume', 'multiSpawnIntro', 'codexReplace', 'helloCodex',
     ])
     const flags = [
-      'onboardingDue', 'showTraining', 'showTrainingAll', 'tourActive', 'showGuidedConfig',
+      'onboardingDue', 'showTraining', 'showTrainingAll', 'showGuidedConfig',
       'showGitHubOnboarding', 'codexReconfirmDue', 'loggingConsentSeen', 'resumePending',
       'multiSpawnIntroDue', 'codexReplaceDue', 'helloCodexOpen', 'whatsNewDue', 'githubOnboardingDue', 'restoring', 'onboardingBehind', 'savedSessionsUnread',
     ] as const
@@ -264,7 +249,7 @@ describe('pickBootGate: the Codex introduction takeover', () => {
 
   it('waits for every gate above it, the Multi Spawn page included', () => {
     for (const over of [
-      { onboardingDue: true }, { showTraining: true }, { tourActive: true }, { showGuidedConfig: true },
+      { onboardingDue: true }, { showTraining: true }, { showGuidedConfig: true },
       { showGitHubOnboarding: true }, { codexReconfirmDue: true }, { loggingConsentSeen: false }, { resumePending: true }, { multiSpawnIntroDue: true },
       { codexReplaceDue: true },
     ] as Partial<BootGateState>[]) {
@@ -300,7 +285,7 @@ describe('pickBootGate: the one-time replace page for the retired Codex sign-in'
 
   it('waits for every gate above it, the resume prompt and the Multi Spawn page included', () => {
     for (const over of [
-      { onboardingDue: true }, { showTraining: true }, { tourActive: true }, { showGuidedConfig: true },
+      { onboardingDue: true }, { showTraining: true }, { showGuidedConfig: true },
       { showGitHubOnboarding: true }, { codexReconfirmDue: true }, { loggingConsentSeen: false }, { resumePending: true }, { multiSpawnIntroDue: true },
     ] as Partial<BootGateState>[]) {
       const gate = pickBootGate(makeState({ codexReplaceDue: true, ...over }))
@@ -369,7 +354,6 @@ describe('pickBootGate: the restoring turn and the resume turn come before the r
   })
 
   it('the pages a user opened keep their turn ahead of the run (nothing opens one under the cover)', () => {
-    expect(pickBootGate(T(r({ restoring: true, tourActive: true })))).toBe('guidedTour')
     expect(pickBootGate(T(r({ restoring: true, showGuidedConfig: true })))).toBe('guidedConfig')
     expect(pickBootGate(T(r({ restoring: true, showTraining: true })))).toBe('training')
     expect(pickBootGate(T(r({ restoring: true, showGitHubOnboarding: true })))).toBe('githubOnboarding')
@@ -411,7 +395,7 @@ describe('launchDialogsSuppressed: the restoring turn and the Resume sessions wi
     expect(launchDialogsSuppressed('restoring' as never)).toBe(true)
     expect(launchDialogsSuppressed('resume')).toBe(true)
     expect(launchDialogsSuppressed(null)).toBe(false)
-    for (const gate of ['logsWipe', 'onboarding', 'training', 'guidedTour', 'guidedConfig', 'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'multiSpawnIntro', 'codexReplace', 'helloCodex'] as const) {
+    for (const gate of ['logsWipe', 'onboarding', 'training', 'guidedConfig', 'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'multiSpawnIntro', 'codexReplace', 'helloCodex'] as const) {
       expect(launchDialogsSuppressed(gate), gate).toBe(true)
     }
   })

@@ -248,7 +248,7 @@ describe('upgraders are never asked', () => {
     await next()
     // The last page's CTA ends the run.
     expect(settle.settleWhatsNewOnly).toHaveBeenCalledTimes(1)
-    expect(onComplete).toHaveBeenCalledWith(false)
+    expect(onComplete).toHaveBeenCalledWith()
   })
 
   it('from 2.1.0, the notes run is the notes and the Title bar statuses page, and nothing else', async () => {
@@ -260,7 +260,7 @@ describe('upgraders are never asked', () => {
     expect(page()).toBe('statuses')
     expect(onComplete).not.toHaveBeenCalled()
     await next()
-    expect(onComplete).toHaveBeenCalledWith(false)
+    expect(onComplete).toHaveBeenCalledWith()
   })
 })
 
@@ -283,7 +283,7 @@ describe('an upgrader who chose "Use Codex only" on the version-change setup scr
     expect(byTest('stub-back')).toBeNull()
     expect(newBadge()).toBeNull()
     await next()
-    expect(onComplete).toHaveBeenCalledWith(false)
+    expect(onComplete).toHaveBeenCalledWith()
     expect(settle.settleWhatsNewOnly).not.toHaveBeenCalled()
     expect(settle.settleOnboardingFinish).not.toHaveBeenCalled()
   })
@@ -297,7 +297,7 @@ describe('an upgrader who chose "Use Codex only" on the version-change setup scr
     expect(page()).toBe('codexSetup')
     expect(newBadge()).toBeNull()
     await next()
-    expect(onComplete).toHaveBeenCalledWith(false)
+    expect(onComplete).toHaveBeenCalledWith()
     expect(settle.settleWhatsNewOnly).not.toHaveBeenCalled()
     onComplete.mockClear()
     // App clears the hand-off; the notes are still armed and nothing restores between them, so the same gate renders the next run on the same
@@ -307,7 +307,7 @@ describe('an upgrader who chose "Use Codex only" on the version-change setup scr
     await next()
     expect(page()).toBe('statuses')
     await next()
-    expect(onComplete).toHaveBeenCalledWith(false)
+    expect(onComplete).toHaveBeenCalledWith()
     expect(settle.settleWhatsNewOnly).toHaveBeenCalledTimes(1)
   })
 
@@ -328,7 +328,7 @@ describe('an upgrader who chose "Use Codex only" on the version-change setup scr
     await next()
     expect(page()).toBe('statuses')
     await next()
-    expect(onComplete).toHaveBeenCalledWith(false)
+    expect(onComplete).toHaveBeenCalledWith()
     act(() => { root.unmount() })
     root = createRoot(container)
     const seen = await (async () => { await mount(); return walk() })()
@@ -344,7 +344,7 @@ describe('an upgrader who chose "Use Codex only" on the version-change setup scr
     await next()
     expect(page()).toBe('statuses')
     await next()
-    expect(onComplete).toHaveBeenCalledWith(false)
+    expect(onComplete).toHaveBeenCalledWith()
   })
 
   it('a fresh install is unchanged: the assistants page, then Codex setup', async () => {
@@ -370,7 +370,7 @@ describe('an upgrader who answered Yes on the one-time "Do you use Codex?" page'
     expect(page()).toBe('codexSetup')
     expect(byTest('stub-back')).toBeNull()
     await next()
-    expect(onComplete).toHaveBeenCalledWith(false)
+    expect(onComplete).toHaveBeenCalledWith()
     expect(settle.settleOnboardingFinish).not.toHaveBeenCalled()
   })
 
@@ -393,7 +393,7 @@ describe('an upgrader who answered Yes on the one-time "Do you use Codex?" page'
     await mount(false, true)
     await next()
     expect(byTest('hello-codex')).toBeNull()
-    expect(onComplete).toHaveBeenCalledWith(false)
+    expect(onComplete).toHaveBeenCalledWith()
   })
 
   it('with the release notes due: the notes run holds no Codex page (the page was its own run before the sessions); never the assistants page', async () => {
@@ -405,7 +405,7 @@ describe('an upgrader who answered Yes on the one-time "Do you use Codex?" page'
     expect(page()).toBe('statuses')
     await next()
     expect(page()).not.toBe('codexSetup')
-    expect(onComplete).toHaveBeenCalledWith(false)
+    expect(onComplete).toHaveBeenCalledWith()
   })
 
   it('a later start (the in-memory Yes is gone) is not handed the Codex pages', async () => {
@@ -415,7 +415,7 @@ describe('an upgrader who answered Yes on the one-time "Do you use Codex?" page'
     await next()
     expect(page()).toBe('statuses')
     await next()
-    expect(onComplete).toHaveBeenCalledWith(false)
+    expect(onComplete).toHaveBeenCalledWith()
   })
 })
 

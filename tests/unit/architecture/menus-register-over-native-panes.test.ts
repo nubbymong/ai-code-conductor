@@ -160,8 +160,6 @@ const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
     'Ctrl+/ toggles the GitHub panel, an app-wide shortcut the tips library documents as working from anywhere in the app' },
   'src/renderer/components/TipCard.tsx#TipCard': { listeners: 1, why:
     'the tip card: a window-level card App draws outside every tab' },
-  'src/renderer/components/GuidedTour.tsx#GuidedTour': { listeners: 1, why:
-    'the guided tour: a window-level overlay App draws outside every tab' },
   'src/renderer/components/SshEndNoticeDialog.tsx#SshEndNoticeDialog': { listeners: 1, why:
     'the End notice: a window-level dialog App draws outside every tab, above every other dialog' },
   'src/renderer/components/NoKeyStoreAsk.tsx#NoKeyStoreAsk': { listeners: 1, why:
@@ -207,7 +205,6 @@ const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
 const DRAWN_FROM: Record<string, string[]> = {
   'src/renderer/components/Sidebar.tsx#Sidebar': ['src/renderer/App.tsx'],
   'src/renderer/components/TipCard.tsx#TipCard': ['src/renderer/App.tsx'],
-  'src/renderer/components/GuidedTour.tsx#GuidedTour': ['src/renderer/App.tsx'],
   'src/renderer/components/SshEndNoticeDialog.tsx#SshEndNoticeDialog': ['src/renderer/App.tsx'],
   'src/renderer/components/NoKeyStoreAsk.tsx#NoKeyStoreAsk': ['src/renderer/App.tsx'],
   // the dock is the sidebar's: App draws the Sidebar, the Sidebar the dock, the dock this
@@ -568,7 +565,6 @@ describe('menus, popovers and backdrops register over the native panes', () => {
     for (const k of [
       'src/renderer/components/ui/ItemMenu.tsx#ItemMenu',
       'src/renderer/components/RestartControl.tsx#RestartWarning',
-      'src/renderer/components/GuidedTour.tsx#GuidedTour',
       'src/renderer/components/command-bar/menus.tsx#ConfirmCard',
       'src/renderer/components/command-bar/ArgsPopover.tsx#ArgsPopover',
     ]) expect(keys.has(k), k).toBe(true)

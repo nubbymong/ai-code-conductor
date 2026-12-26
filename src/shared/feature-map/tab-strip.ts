@@ -82,7 +82,7 @@ export const TAB_STRIP_FEATURES = [
     files: [TAB_BAR, R + 'page-tabs.ts', R + 'page-tab-meta.tsx'],
     knowledge: [{ section: 'pages', starts: 'A page from the left rail opens in the page tab', covers: 'Right-click a page tab for its menu' }],
     guide: ['tips'],
-    tour: ['rail'],
+    tour: [],
     elements: [
       {
         id: 'tab-strip.page-tab.tab', name: 'Page tab', anchor: { testid: 'page-tab' }, kinds: ['action', 'hover', 'context'], states: ['open', 'pinned'],

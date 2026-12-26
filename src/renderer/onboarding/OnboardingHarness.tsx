@@ -51,16 +51,16 @@ interface OnboardingCtx {
   requestCodexSession: () => void
 }
 
-/** What a run hands back beyond the tour choice. Only ever passed when set. */
+/** What a run hands back. Only ever passed when set. */
 export interface OnboardingCompleteExtra {
   /** Open New config with the Codex card chosen (Hello Codex). */
   startCodexSession?: boolean
 }
 
 interface StepDone {
-  /** Called from the finish page. startTour=true launches the live-app guided
-   *  tour after the harness dismisses; false reveals the app directly. */
-  finish: (startTour: boolean) => void
+  /** Ends the run: from the finish page, or from the last page of a run that
+   *  has no finish page. */
+  finish: () => void
 }
 
 interface BuiltStep {
@@ -309,7 +309,7 @@ const PAGES: BuiltStep[] = [
     id: 'finish',
     phase: 3,
     render: (_nav, _ctx, done) => (
-      <FinishStep onTour={() => done.finish(true)} onSkip={() => done.finish(false)} />
+      <FinishStep onSkip={done.finish} />
     ),
   },
 ]
@@ -343,7 +343,7 @@ export function OnboardingHarness({
   bootSeenVersion,
   onAsideChange,
 }: {
-  onComplete: (startTour: boolean, extra?: OnboardingCompleteExtra) => void
+  onComplete: (extra?: OnboardingCompleteExtra) => void
   whatsNewOnly?: boolean
   codexSetupOnly?: boolean
   /** The version the user had seen the notes for, read by App from the
@@ -413,7 +413,7 @@ export function OnboardingHarness({
   const isLast = nextId === undefined
   const isFirst = !pages.slice(0, idx).some(applicable)
   const done: StepDone = {
-    finish: (startTour) => {
+    finish: () => {
       // Stamp completion + retire legacy popups, THEN hand control back to App.
       // The appMeta write flips deriveOnboarding to due:false; App's reactive
       // gate unmounts this harness on the next render.
@@ -425,8 +425,8 @@ export function OnboardingHarness({
       if (codexSetupOnly) { /* nothing to stamp */ }
       else if (whatsNewOnly) settleWhatsNewOnly()
       else settleOnboardingFinish()
-      if (codexSessionRequested.current) onComplete(startTour, { startCodexSession: true })
-      else onComplete(startTour)
+      if (codexSessionRequested.current) onComplete({ startCodexSession: true })
+      else onComplete()
     },
   }
   const nav: StepNav = {
@@ -439,7 +439,7 @@ export function OnboardingHarness({
       // calls onNext — so this arm belongs to the notes run, where the last
       // page is the notes themselves (or the last new setting) and its CTA has
       // to be what ends the run. Without it that button is simply dead.
-      done.finish(false)
+      done.finish()
     },
     onBack: () => {
       for (let i = idx - 1; i >= 0; i--) {

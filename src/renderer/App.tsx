@@ -46,7 +46,6 @@ import NewAccountPrompt from './components/NewAccountPrompt'
 import { useAddAccount } from './hooks/useAddAccount'
 import TrainingWalkthrough from './components/TrainingWalkthrough'
 import ConfigEditor from './components/ConfigEditor'
-import GuidedTour from './components/GuidedTour'
 import { OPEN_GUIDE_EVENT, guideCardOf, type GuideCardRequest } from './utils/openGuide'
 import { useMachineFocus } from './components/machines/useMachineFocus'
 import TipCard from './components/TipCard'
@@ -367,10 +366,6 @@ export default function App() {
     setGuidedConfigProvider('codex')
     setShowGuidedConfig(true)
   }
-  // Live-app guided tour that follows the onboarding finish step (or the
-  // Feature Guide button). Anchored coach-marks over the real UI, ending by
-  // opening the first-config dialog.
-  const [tourActive, setTourActive] = useState(false)
   // The Feature Guide is a page tab (ViewType 'help'), opened from the sidebar ?
   // button — it opens in the main tab strip like any other page, no longer a
   // portal modal that covered whatever page was open.
@@ -1635,7 +1630,6 @@ export default function App() {
     logsWipeBytes,
     showTraining,
     showTrainingAll,
-    tourActive,
     showGuidedConfig,
     showGitHubOnboarding,
     loggingConsentSeen: !loggingConsentDueNow,
@@ -1691,7 +1685,7 @@ export default function App() {
             bootSeenVersion={bootSeenVersion}
             codexSetupOnly={harness.codexSetupOnly}
             onAsideChange={setOnboardingAside}
-            onComplete={(startTour, extra) => {
+            onComplete={(extra) => {
               // The settle already stamped this run (the harness unmounts on
               // this render). Clear the notes-only arm explicitly: unlike the
               // full flow, nothing it writes is read back by deriveOnboarding,
@@ -1702,22 +1696,10 @@ export default function App() {
               // notes after them: the page's end leaves the notes armed.
               if (harness.kind !== 'notes') setCodexSetupHandOff(false)
               if (harness.kind !== 'handoff') setWhatsNewOnly(false)
-              // Launch the live-app tour if chosen.
-              if (startTour) setTourActive(true)
               // Hello Codex's "Start a Codex session": New saved config with
-              // Codex chosen, after the tour when one was chosen too (the
-              // tour outranks the dialog in pickBootGate), and after the
-              // Resume sessions window when saved sessions are waiting (held).
+              // Codex chosen, after the Resume sessions window when saved
+              // sessions are waiting (held).
               if (extra?.startCodexSession) requestCodexSession()
-            }}
-          />
-        )}
-        {bootGate === 'guidedTour' && (
-          <GuidedTour
-            onClose={() => setTourActive(false)}
-            onCreateConfig={() => {
-              setTourActive(false)
-              setShowGuidedConfig(true)
             }}
           />
         )}
@@ -1738,10 +1720,8 @@ export default function App() {
           />
         )}
 
-        {/* Suppressed under the guided tour and the first-config dialog too:
-            the tour's centered steps paint a click-capturing full-viewport dim
-            (z-60) over these (z-40/z-50), stranding a real decision prompt
-            underneath. State is kept, so they surface once the overlay closes. */}
+        {/* Suppressed while any boot gate is up, the first-config dialog
+            included. State is kept, so they surface once the gate closes. */}
         {/* darwin: multi-account is Windows-only (Keychain token can't be
             isolated per profile), so never offer to capture a second account. */}
         {newAccountDetected && window.electronPlatform !== 'darwin' && bootGate === null && !splashUp && (
@@ -1899,8 +1879,8 @@ export default function App() {
             mode={showTrainingAll ? 'help' : 'first-run'}
           />
         )}
-        {/* First-config creation (from the onboarding tour, the sidebar
-            FirstRunCard, or the empty-state button). The REAL config editor over
+        {/* First-config creation (from the sidebar FirstRunCard or the
+            empty-state button). The REAL config editor over
             the live app — same create + launch path as the sidebar's New Session,
             so there is no behaviour drift and no dead controls (retires the old
             GuidedConfigView). */}

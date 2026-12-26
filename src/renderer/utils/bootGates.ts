@@ -18,10 +18,8 @@
  *                          *Due short-circuit below.
  *   3. training          — the live-app guided walkthrough (chained from the
  *                          harness finish; also the user-invoked help tour).
- *   4. guidedTour        — the GuidedTour overlay, armed by the harness
- *                          finishing with startTour.
  *   5. guidedConfig      — the first-config editor, opened from the
- *                          tour, the sidebar FirstRunCard or the empty state.
+ *                          sidebar FirstRunCard or the empty state.
  *                          It launches a session, so a due loggingConsent
  *                          notice (8) is shown before it.
  *   6. githubOnboarding  — opened by its own effect 120ms after the gates
@@ -90,19 +88,18 @@
  * — selecting a gate here while its render site ALSO tests something else — can
  * pick a surface that then paints nothing, and a chain that stops at a surface
  * nobody can answer never advances. That is exactly what happened: `resume` kept
- * the `!tourActive` condition it needed back when it rendered outside the chain,
- * while GuidedTour required `bootGate === null`, so a boot with saved sessions
- * AND a chained tour rendered neither and stranded `pendingRestore` — taking
- * every gate below it down too. The fix is the rule this module already states:
- * one authority. `tourActive` and `showGuidedConfig` are inputs now, not extra
- * conditions bolted onto a render site.
+ * a condition it needed back when it rendered outside the chain, while an
+ * overlay required `bootGate === null`, so a boot with saved sessions AND that
+ * overlay rendered neither and stranded `pendingRestore` — taking every gate
+ * below it down too. The fix is the rule this module already states: one
+ * authority. `showGuidedConfig` is an input, not an extra condition bolted onto
+ * a render site.
  */
 
 export type BootGate =
   | 'logsWipe'
   | 'onboarding'
   | 'training'
-  | 'guidedTour'
   | 'guidedConfig'
   | 'githubOnboarding'
   | 'codexReconfirm'
@@ -137,8 +134,6 @@ export interface BootGateState {
   restoring?: boolean
   showTraining: boolean
   showTrainingAll: boolean
-  /** The GuidedTour overlay is up. Optional: absent === false. */
-  tourActive?: boolean
   /** The first-config editor is up. Optional: absent === false. */
   showGuidedConfig?: boolean
   showGitHubOnboarding: boolean
@@ -173,9 +168,8 @@ export function pickBootGate(s: BootGateState): BootGate | null {
   // page. The run that only brings the release notes waits behind the restore (onboardingBehind, below).
   if (s.onboardingDue && !s.onboardingBehind) return 'onboarding'
   if (s.showTraining || s.showTrainingAll) return 'training'
-  // Above the *Due short-circuit below: both are opened by a user action that
-  // has already happened, so they must never be starved by a pending timer.
-  if (s.tourActive) return 'guidedTour'
+  // Above the *Due short-circuit below: opened by a user action that has
+  // already happened, so it must never be starved by a pending timer.
   // P3.12 round 2 (W9): the first-config dialog launches a session, so a
   // conversation indexing notice that is due comes first.
   if (s.showGuidedConfig) return s.loggingConsentSeen ? 'guidedConfig' : 'loggingConsent'

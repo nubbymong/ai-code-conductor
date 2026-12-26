@@ -1399,10 +1399,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           onClick={() => selectPanelTab('saved')}
           className={PANEL_TAB_CLASS}
           data-testid="panel-tab-saved"
-          /* The tour's "Saved configs live here" anchor: on the always-mounted
-             tab, NOT the "+ New" button inside the Saved body — the
-             panel defaults to Running, and an unresolvable selector makes
-             GuidedTour.available() silently skip the step. */
+          /* The end-to-end specs' anchor for the Saved tab: on the
+             always-mounted tab, NOT the "+ New" button inside the Saved body,
+             which is not drawn while the panel is on Running (its default). */
           data-tour="new-config"
         >
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className={PANEL_TAB_ICON_CLASS} aria-hidden>

@@ -18,7 +18,6 @@ const SURFACES = [
   'src/renderer/training-steps.ts',
   'src/renderer/onboarding/AssistantsStep.tsx',
   'src/renderer/onboarding/CodexReconfirmPage.tsx',
-  'src/renderer/components/GuidedTour.tsx',
   'src/renderer/onboarding/hello-codex.ts',
   'src/renderer/onboarding/showcase-pages.ts',
   'src/shared/app-knowledge.ts',

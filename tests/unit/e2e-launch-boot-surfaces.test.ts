@@ -134,10 +134,6 @@ const DRAWN: Record<string, { html: string; file: string; marks: string[] }> = {
     html: '<div role="dialog" aria-label="Welcome walkthrough"><button aria-label="Expand walkthrough"></button><button data-own aria-label="Close walkthrough">x</button></div>',
     file: 'components/TrainingWalkthrough.tsx', marks: ['role="dialog"', "'Welcome walkthrough'", 'aria-label="Close walkthrough"'],
   },
-  'the app tour': {
-    html: '<div role="dialog" aria-label="App tour"><button data-own>Skip tour</button><button>Next</button></div>',
-    file: 'components/GuidedTour.tsx', marks: ['role="dialog"', 'aria-label="App tour"', 'Skip tour'],
-  },
   'the Codex introduction': {
     html: '<div><button data-own data-testid="hc-skip">Skip</button><button>Next</button></div>',
     file: 'onboarding/HelloCodex.tsx', marks: ['data-testid="hc-skip"'],
@@ -187,11 +183,11 @@ describe('closeStandingSurface, in the page', () => {
   })
 
   it('takes one surface at a time, and passes one whose button it does not find', () => {
-    const clicked = draw('the conversation indexing notice', 'the app tour')
+    const clicked = draw('the conversation indexing notice', 'the Codex replacement page')
     expect(closeStandingSurface(BOOT_SURFACES)).toBe('the conversation indexing notice')
     expect(clicked).toEqual(['own'])
     document.querySelector('[aria-labelledby="logging-consent-heading"]')?.replaceChildren()
-    expect(closeStandingSurface(BOOT_SURFACES)).toBe('the app tour')
+    expect(closeStandingSurface(BOOT_SURFACES)).toBe('the Codex replacement page')
     expect(clicked).toEqual(['own', 'own'])
   })
 })

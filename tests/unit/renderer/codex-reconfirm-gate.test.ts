@@ -76,7 +76,7 @@ describe('codexReconfirmDue: while armed and unanswered, and once shown until an
 function state(over: Partial<BootGateState> = {}): BootGateState {
   return {
     configLoaded: true, logsWipeBytes: 0, onboardingDue: false, showTraining: false, showTrainingAll: false,
-    tourActive: false, showGuidedConfig: false, showGitHubOnboarding: false, loggingConsentSeen: true,
+    showGuidedConfig: false, showGitHubOnboarding: false, loggingConsentSeen: true,
     resumePending: false, whatsNewDue: false, githubOnboardingDue: false,
     ...over,
   }

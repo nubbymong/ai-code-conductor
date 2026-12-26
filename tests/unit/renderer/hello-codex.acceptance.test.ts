@@ -292,7 +292,7 @@ describe('Hello Codex: when it shows', () => {
       await click('stub-next')
       expect(page()).toBe('helloCodex')
       await click('hc-skip')
-      expect(onComplete).toHaveBeenCalledWith(false)
+      expect(onComplete).toHaveBeenCalledWith()
     })
 
     // 2.1.3-beta.42 (#825): the Codex page is a run of its own, ahead of the sessions (it decides how a session starts); the release notes are another,
@@ -307,7 +307,7 @@ describe('Hello Codex: when it shows', () => {
       await click('stub-next')
       expect(page()).toBe('statuses')
       await click('stub-next')
-      expect(onComplete).toHaveBeenCalledWith(false)
+      expect(onComplete).toHaveBeenCalledWith()
     })
 
     it('an upgrader is never re-walked for it: not in the notes run, not in a full re-walk', async () => {
@@ -319,7 +319,7 @@ describe('Hello Codex: when it shows', () => {
       await click('stub-next')
       expect(page()).toBe('statuses')
       await click('stub-next')
-      expect(onComplete).toHaveBeenCalledWith(false)
+      expect(onComplete).toHaveBeenCalledWith()
       remount()
       await mount()
       expect(await walk('both')).not.toContain('helloCodex')
@@ -628,7 +628,7 @@ describe('Hello Codex: the pages', () => {
     await click('stub-next')
     await click('hc-dot-5')
     await click('hc-primary')
-    expect(onComplete).toHaveBeenCalledWith(false, { startCodexSession: true })
+    expect(onComplete).toHaveBeenCalledWith({ startCodexSession: true })
     remount()
 
     // The editor App opens for it: New config, the Codex tab chosen.

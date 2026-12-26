@@ -889,17 +889,6 @@ describe('contrast: text on an onboarding gradient, at every stop and between th
     }
   })
 
-  it("the guided tour's Next button draws the .cta gradient and label, so the check above covers it", () => {
-    const tour = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components/GuidedTour.tsx'), 'utf8')
-    const found = [...tour.matchAll(/background: '((?:linear|radial|conic)-gradient\([^']*\))', color: '([^']*)'/g)]
-    expect(found, 'one gradient button in the tour').toHaveLength(1)
-    // The hex after a token's comma is a fallback, used only where the token is undefined.
-    const bare = (s: string) => s.replace(/var\((--[a-z0-9-]+),[^()]*\)/g, 'var($1)')
-    const cta = ruleOf(OB_CSS_TEXT, '.ob-root .cta')
-    expect(bare(found[0][1])).toBe(background(cta))
-    expect(bare(found[0][2])).toBe(bare(prop(cta, 'color')!))
-  })
-
   it('the background reader: stops, the stretches between, layers, washes, and what it refuses', () => {
     // Black to white over anything: both ends and the grey between.
     const bw = backgroundColours('linear-gradient(90deg, #000000, #ffffff)', '#123456', 0)
