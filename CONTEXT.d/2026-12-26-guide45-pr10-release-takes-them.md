@@ -18,8 +18,10 @@ it. That is the point of the list.
     release file; with no such release the gate stops;
   - one pack is missing: the gate stops and names it;
   - one file of the app differs from the recorded commit (the version and the
-    changelog are files of the app): the gate stops and names it, with the guide
-    entries it touches;
+    changelog are files of the app): the gate stops and names the file. It names
+    a guide entry only where a walk file differs; for the other files it prints
+    the command that lists the entries where the packages are installed
+    (`used-by.mjs`), as the gate installs none;
   - a document differs, or a test, or the list itself: the release goes on.
 - Each walk now ends by opening the guide at its own entry and pressing its
   button; what the walk says the button opens must be on the screen
