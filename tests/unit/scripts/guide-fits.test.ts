@@ -6,13 +6,14 @@
  * version and the changelog stop a release, and a document or the list of
  * pictures itself does not. Pictures never accepted stop it as well.
  *
- * git and used-by are functions of this file, but for two tests at the end that
+ * git and used-by are functions of this file, but for the tests at the end that
  * ask this checkout's own git, read only, and run used-by.mjs, so the real
- * answers have the form the gate reads.
+ * answers have the form the gate reads: one of them in a copy of the tools with
+ * no packages installed, where used-by cannot load what it needs.
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import { execFileSync } from 'child_process'
-import { mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { dirname, join, resolve } from 'path'
 import { createRequire } from 'module'
@@ -157,5 +158,32 @@ describe('the real answers the gate reads', () => {
     expect(lines.length).toBeGreaterThan(0)
     for (const line of lines) expect(line).toMatch(/^[a-z-]+: (step \d+ "|setup \d+|view )/)
     expect(lines.some((l) => l.startsWith('canvas: '))).toBe(true)
+  }, 60_000)
+
+  it('used-by’s answer for a file no walk uses is none, not a failure', () => {
+    expect(gate().usedByLines(['src/main/index.ts'])).toEqual([])
+  }, 60_000)
+
+  it('where the packages are not installed used-by cannot say, and the gate says so and names no entry as unused', () => {
+    // A copy of the tools in a checkout of its own with no node_modules: the real used-by.mjs, which cannot load
+    // esbuild there.
+    const bare = realpathSync.native(mkdtempSync(join(tmpdir(), 'guide-fits-bare-')))
+    made.push(bare)
+    const tools = join(bare, 'scripts', 'guide-walks')
+    mkdirSync(join(tools, 'lib'), { recursive: true })
+    for (const file of ['fits.cjs', 'used-by.mjs', 'unpack.cjs', 'lib/made-of.cjs', 'lib/recorded.cjs', 'lib/walk-hash.cjs', 'lib/map.cjs']) {
+      copyFileSync(join(REPO, 'scripts', 'guide-walks', file), join(tools, file))
+    }
+    mkdirSync(join(bare, 'src', 'shared', 'guide'), { recursive: true })
+    copyFileSync(join(REPO, 'src', 'shared', 'guide', 'types.ts'), join(bare, 'src', 'shared', 'guide', 'types.ts'))
+    const copy = createRequire(join(tools, 'fits.cjs'))(join(tools, 'fits.cjs')) as ReturnType<typeof gate>
+    expect(copy.usedByLines(['src/renderer/components/AgentCanvasButton.tsx'])).toBeNull()
+
+    const root = checkout()
+    const said: string[] = []
+    const changed = { ...BASE, 'src/renderer/App.tsx': '100644 other' }
+    const code = copy.fits({ repo: root, git: { tree: (c) => new Map(Object.entries(c === COMMIT ? BASE : changed)) }, print: (line) => said.push(line) })
+    expect(code).toBe(1)
+    expect(said.join('\n')).toContain('Which steps press the other files could not be asked here')
   }, 60_000)
 })
