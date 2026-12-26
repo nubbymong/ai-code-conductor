@@ -190,14 +190,10 @@ export default function App() {
    *  against. Captured once in postConfigInit; undefined on a fresh install,
    *  and until then (the harness then reads the live, still unstamped, meta). */
   const [bootSeenVersion, setBootSeenVersion] = useState<string | undefined>(undefined)
-  /** WP2: a setup screen in this run (the first-run or the version-change
-   *  one) ended with "Use Codex only". Upgraders (including a new computer
-   *  pointed at an existing resources folder, on the first-run screen) never
-   *  see the fresh-install assistants and Codex setup pages, so the harness
-   *  hands them the Codex setup page once, now: alone when nothing else is
-   *  due, or inside the run that is; a fresh install meets it in the full
-   *  flow anyway. In memory only, so a later start never shows it again.
-   *  Cleared when the harness completes. */
+  /** WP2: this run's "Yes" to "Do you use Codex?". The harness hands the user
+   *  the Codex setup page once, now, in a run of its own, ahead of the
+   *  sessions (harnessRun: 'handoff'). In memory only, so a later start never
+   *  shows it again. Cleared when that run completes. */
   const [codexSetupHandOff, setCodexSetupHandOff] = useState(false)
   /** "Do you use Codex?", asked once of everyone who updates (owner decision
    *  2026-09-26; onboarding/codex-reconfirm-gate.ts). Armed ONCE in
@@ -393,9 +389,8 @@ export default function App() {
   // P3.12 round 1 (B5): the conversation-indexing notice is due (never seen,
   // or once more for a Codex user who saw only the earlier notice).
   const loggingConsentDueNow = useSettingsStore((s) => loggingConsentDue(s.settings))
-  // Whether "do you use Codex?" has been answered, live: an answer given
-  // before the one-time page's turn (a setup screen's "Use Codex only") means
-  // it never shows.
+  // Whether "do you use Codex?" has been answered, live: an answer saved
+  // before the one-time page's turn means it never shows.
   const codexAnsweredNow = useSettingsStore((s) => codexAnswered(s.settings))
   // Reactive onboarding-gate input. MUST be a top-level hook (above the
   // Loading early return) — the reactive subscription is what lets the setup's

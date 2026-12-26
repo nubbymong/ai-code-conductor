@@ -10,7 +10,7 @@ REM
 REM   ccc                     start dev (reuse existing dev data), vision ON
 REM   ccc --seed              copy PROD's CONFIG only into the dev data dir first
 REM   ccc --seed-accounts     copy PROD's signed-in account credentials into dev
-REM   ccc --clean             wipe the dev data dir first (fresh; wizard skipped)
+REM   ccc --clean             wipe the dev data dir first (fresh; first-start setup opens)
 REM   ccc -nv | --no-vision   Vision held off for the run (your saved switch is not changed)
 REM Flags combine, e.g.  ccc --clean --seed --seed-accounts -nv
 REM
