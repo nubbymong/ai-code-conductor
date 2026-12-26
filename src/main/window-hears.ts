@@ -5,8 +5,8 @@
  * no key and no click ever reaches the page. They are lost inside Chromium, between the browser process and the page's. Only loading the page again
  * frees such a window.
  *
- * WHAT IS DONE: the page's first question to main (setup:isComplete) waits for this check, so nothing of the app has been asked for yet and no tab is
- * open or starting: a page loaded again here loses nothing. Main sends the page a key that has no meaning (F24, down and up) and asks the page,
+ * WHAT IS DONE: the page's first question to main (setup:isComplete) waits for this check, so the page has read no config yet and no tab is open or
+ * starting: a page loaded again here loses nothing. Main sends the page a key that has no meaning (F24, down and up) and asks the page,
  * in a world of its own that the app's code cannot see, whether one came. The answer is there within milliseconds of the page's first frame.
  * Only a page that is drawn, visible and answering, and that got none of ROUNDS_TO_BE_SURE keys, each with its own time to come, is loaded again,
  * at most MAX_RELOADS times in a row. In every other case (a page that has not drawn, that does not answer, an error) nothing is judged, and the

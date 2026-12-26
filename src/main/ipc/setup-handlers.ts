@@ -246,7 +246,7 @@ export function killCliSetupPty(): void {
 }
 
 /**
- * `beforeFirstAnswer`: setup:isComplete is the first thing the app's page asks at each start, and what it reads, saves or opens all comes after the
+ * `beforeFirstAnswer`: the app's page asks setup:isComplete at each start, and reads its config, saves it or opens a tab only after the
  * answer. index.ts hands in the check that the window hears keys (window-hears.ts, issue 816), which the answer waits for.
  */
 export function registerSetupHandlers(beforeFirstAnswer: (event: IpcMainInvokeEvent) => Promise<void> = async () => {}): void {
