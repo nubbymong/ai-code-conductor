@@ -63,6 +63,8 @@ function deps(over: Partial<InstallFolderDeps> & { entries?: Record<string, Entr
     appendUserPath,
     loginShell: () => '/bin/zsh',
     exists: () => false,
+    // As both assistants' packages declare it.
+    installFolder: (id: string) => ({ program: id, folders: { darwin: ['.local', 'bin'], linux: ['.local', 'bin'] } }),
     log,
     ...over,
   }
@@ -355,6 +357,21 @@ describe('what a check that found nothing says (macOS and Linux): the line and t
       kind: 'shell-profile', folder: '~/.local/bin', file: '~/.profile', line: appendTo('$HOME/.profile'),
     })
     expect(await pathHintFor('claude', posix('/bin/zsh', 'darwin', []))).toBeUndefined()
+  })
+
+  it("the program and its folder come from the assistant's own package: none declared, or a folder the lines do not add, is no hint", async () => {
+    const at = (installFolder: InstallFolderDeps['installFolder'], files: string[]) => deps({
+      platform: 'linux', home: '/home/u', env: { PATH: '/usr/bin' }, files, loginShell: () => '/bin/bash', installFolder,
+    }).d
+    // The package's program name is the file looked for, whatever the assistant is called.
+    const named = () => ({ program: 'tool', folders: { linux: ['.local', 'bin'] } })
+    expect(await pathHintFor('claude', at(named, ['/home/u/.local/bin/tool']))).toMatchObject({ kind: 'shell-profile', folder: '~/.local/bin' })
+    expect(await pathHintFor('claude', at(named, ['/home/u/.local/bin/claude']))).toBeUndefined()
+    // An assistant whose package declares no folder is looked for in none.
+    expect(await pathHintFor('claude', at(() => undefined, ['/home/u/.local/bin/claude']))).toBeUndefined()
+    // The lines to copy add ~/.local/bin, so another folder is not offered them.
+    const elsewhere = () => ({ program: 'tool', folders: { linux: ['opt', 'bin'] } })
+    expect(await pathHintFor('claude', at(elsewhere, ['/home/u/opt/bin/tool']))).toBeUndefined()
   })
 
   it('the file a login shell reads: zsh .zprofile; bash the first of .bash_profile, .bash_login, .profile; fish its config', () => {
