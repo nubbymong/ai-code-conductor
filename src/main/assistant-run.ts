@@ -392,7 +392,7 @@ export function runSignInTerminal(
   command: FirstSignInCommand,
   assistant: ProviderId,
   opts: { signal: AbortSignal; onLine: (line: string) => void },
-  ports: Pick<AssistantRunPorts, 'open'> = REAL_PORTS,
+  ports: Pick<AssistantRunPorts, 'open' | 'platform'> = REAL_PORTS,
 ): Promise<SignInTerminalEnd> {
   if (opts.signal.aborted) return Promise.resolve('stopped')
   if (quitHold<never>('an assistant sign-in')) return Promise.resolve('not-started')
@@ -425,7 +425,8 @@ export function runSignInTerminal(
     const stop = (as: SignInTerminalEnd, now: boolean): void => {
       if (done) return
       if (stopping) {
-        if (now && !exited) void terminal.end(true)
+        // A quit inside the grace: the force goes out at once (the installer's rule, above).
+        if (now && (!exited || ports.platform !== 'win32')) void terminal.end(true)
         return
       }
       stopping = as
