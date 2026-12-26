@@ -7,7 +7,8 @@
 import { describe, expect, it } from 'vitest'
 import { EventEmitter } from 'events'
 import { PassThrough } from 'stream'
-import { win32 } from 'path'
+import { readFileSync } from 'fs'
+import { join, win32 } from 'path'
 import { FrameReader, SID_RE, encodeJsonFrame, encodeRawFrame } from '../../../src/main/session-helper/protocol'
 import { helperRootDir, versionFolderName } from '../../../src/main/session-helper/install'
 import {
@@ -23,6 +24,8 @@ import {
 const ENV = { LOCALAPPDATA: 'C:\\Users\\r\\AppData\\Local', SystemRoot: 'C:\\Windows', PATH: 'C:\\Windows', Path: 'C:\\Windows' }
 const OLD = 'C:\\old\\AI Code Conductor'
 const NEW = 'C:\\new\\AI Code Conductor'
+/** How long a local tab's holder waits for the app, read from the app's own source (manager.ts). */
+const APP_AWAY = /^export const AGENT_AWAY_SECS = (\d+)$/m.exec(readFileSync(join(__dirname, '../../../src/main/session-helper/manager.ts'), 'utf8').replace(/\r\n/g, '\n'))?.[1]
 
 type Message = Record<string, unknown>
 type Holder = {
@@ -49,7 +52,7 @@ function machine(opts: { replay?: (ring: string) => string } = {}) {
   ])
   const record = (h: Holder) => ({
     v: 1, session: h.sid, label: 'install-check', pid: h.pid, endpoint: '\\\\.\\pipe\\x', nonce: h.nonce, helper: '0.7.0',
-    started: 1, away: null, lifetime: 'until-ended', attached: false, child: h.programPid === null ? 'waiting' : fault.programExited ? 'exited' : 'running', code: null,
+    started: 1, away: Number(APP_AWAY), attached: false, child: h.programPid === null ? 'waiting' : fault.programExited ? 'exited' : 'running', code: null,
   })
 
   function bridge(exe: string, sid: string) {
@@ -156,13 +159,14 @@ describe('where the former app keeps the helper it holds with', () => {
     expect(() => helperRootOf({})).toThrow(/LOCALAPPDATA/)
   })
 
-  it('holds from a copy of the old install\'s helper in that folder, named as the app names it, with a session id a holder takes', async () => {
+  it('holds from a copy of the old install\'s helper in that folder, named as the app names it, as a local tab is held', async () => {
+    expect(APP_AWAY).toBe('1800')
     const m = machine()
     const held = await hold(m)
     const copy = win32.join(helperRootOf(ENV), versionFolderName('0.7.0', 'a'.repeat(64)), 'aicc-helper.exe')
     expect(held.helper.exe).toBe(copy)
     expect(held.sid).toMatch(SID_RE)
-    expect(m.calls.find((c) => c.includes(' hold '))).toBe(`${copy} hold --store ${win32.join(helperRootOf(ENV), 'store')} --session ${held.sid} --label install-check --until-ended --detach`)
+    expect(m.calls.find((c) => c.includes(' hold '))).toBe(`${copy} hold --store ${win32.join(helperRootOf(ENV), 'store')} --session ${held.sid} --label install-check --away ${APP_AWAY} --detach`)
   })
 })
 
