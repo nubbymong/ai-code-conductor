@@ -158,7 +158,7 @@ export function createWindowHearing(deps: HearingDeps): WindowHearing {
     }
     if (win.isDestroyed() || page.isDestroyed()) return false
     reloads++
-    deps.warn(`[window] the page is drawn and heard none of ${sent} keys in ${took} ms: it is loaded again (${reloads} of ${MAX_RELOADS})`)
+    deps.warn(`[window] the page is drawn and heard none of ${sure} keys in ${took} ms: it is loaded again (${reloads} of ${MAX_RELOADS})`)
     page.reload()
     return true
   }
