@@ -220,3 +220,50 @@
 .setup-root .setup-yo-os { flex: none; display: grid; place-items: center; width: 38px; height: 38px; padding: 9px; border-radius: 10px; color: var(--text-secondary); background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
 .setup-root .setup-yo-l h2 { font-size: 15px; line-height: 21px; font-weight: 700; color: var(--text-primary); }
 .setup-root .setup-yo-l p { max-width: 46ch; font-size: 13px; line-height: 19px; color: var(--text-secondary); }
+
+/* Page 5: ask a question first, browse the guide second. */
+.setup-root .setup-hl { display: grid; grid-template-columns: minmax(0, 592fr) minmax(0, 394fr); gap: 14px; align-items: stretch; }
+.setup-root .setup-hl-ask, .setup-root .setup-hl-guide { display: flex; flex-direction: column; min-width: 0; padding: 14px 16px 16px; border-radius: 14px; }
+.setup-root .setup-hl-ask { background: var(--surface-raised); border: 1px solid var(--ob-line); box-shadow: 0 16px 44px -24px rgba(47,155,255,.6); }
+.setup-root .setup-hl-guide { border: 1px solid var(--border-subtle); background: color-mix(in srgb, var(--surface-raised) 50%, transparent); }
+.setup-root .setup-hl-head { display: flex; align-items: center; gap: 10px; min-height: 44px; }
+.setup-root .setup-hl-dock { flex: 0 1 266px; min-width: 0; display: block; padding: 7px; border-radius: 12px; background: var(--surface-panel); box-shadow: 0 0 0 1px var(--color-surface1), 0 8px 18px -10px rgba(0,0,0,.8); }
+.setup-root .setup-hl-dock .ask.fcard { --edge: var(--own); background-color: var(--card-surface-hover); }
+.setup-root .setup-hl-dock .ask-t { color: var(--text-primary); }
+.setup-root .setup-hl-where { flex: none; margin-left: auto; display: inline-flex; align-items: center; gap: 8px; font-size: 12px; line-height: 16px; color: var(--text-secondary); white-space: nowrap; }
+.setup-root .setup-hl-map { flex: none; display: block; width: 54px; height: 38px; }
+.setup-root .setup-hl-map .m-win { fill: var(--surface-panel); stroke: var(--border-strong); stroke-width: 1.5; }
+.setup-root .setup-hl-map .m-line { fill: none; stroke: var(--border-strong); stroke-width: 1; }
+.setup-root .setup-hl-ask .m-lit { fill: var(--brand); }
+.setup-root .setup-hl-guide .m-lit { fill: var(--accent); }
+.setup-root .setup-hl-verb { margin-top: 12px; font-size: 22px; line-height: 28px; font-weight: 700; letter-spacing: -.01em; color: var(--text-primary); }
+.setup-root .setup-hl-guide .setup-hl-verb { font-size: 18px; line-height: 26px; }
+.setup-root .setup-hl-what { margin-top: 1px; font-size: 13.5px; line-height: 20px; color: var(--text-secondary); }
+.setup-root .setup-hl-box { display: flex; flex-direction: column; flex: 1; min-height: 0; margin-top: 12px; }
+.setup-root .setup-hl-box .askbox { flex: 1; gap: 10px; padding: 0; }
+.setup-root .setup-hl-box .askbox .askbox-field { height: 42px; font-size: 14.5px; }
+.setup-root .setup-hl-box .askbox .askbox-go { height: 42px; width: 80px; font-size: 14px; }
+.setup-root .setup-hl-box .askbox-chip { height: 28px; padding: 0 13px; font-size: 12.5px; border-color: var(--ob-line); }
+.setup-root .setup-hl-box .askbox-answer { flex: 1; display: flex; flex-direction: column; min-height: 148px; }
+.setup-root .setup-hl-box .askbox-pane { flex: 1; max-height: none; min-height: 148px; padding: 10px 12px; }
+.setup-root .setup-hl-box .askbox-text { font-size: 12px; line-height: 18px; }
+.setup-root .setup-hl-gbtn { flex: none; display: grid; place-items: center; width: 44px; height: 40px; border-radius: 10px; color: var(--accent); background: color-mix(in srgb, var(--color-surface0) 60%, var(--surface-chrome)); box-shadow: 0 0 0 1px var(--color-surface1), 0 0 0 5px var(--surface-chrome); margin: 2px 5px; }
+.setup-root .setup-hl-gbtn svg { display: block; }
+.setup-root .setup-hl-gname { font-size: 13px; line-height: 20px; font-weight: 600; color: var(--text-primary); white-space: nowrap; }
+.setup-root .setup-hl-cards { display: grid; gap: 8px; margin-top: 12px; }
+.setup-root .setup-fgc { display: grid; grid-template-columns: 60px minmax(0, 1fr); border-radius: 10px; overflow: hidden; background: var(--surface-raised); border: 1px solid var(--border-subtle); }
+.setup-root .setup-fgc-shot { display: grid; place-items: center; min-height: 54px; background: var(--surface-base); border-right: 1px solid var(--border-subtle); }
+.setup-root .setup-fgc-shot svg { display: block; width: 60px; height: 54px; }
+.setup-root .setup-fgc-m { display: grid; align-content: center; gap: 1px; min-width: 0; padding: 7px 12px 8px; }
+.setup-root .setup-fgc-t { display: flex; align-items: center; gap: 8px; }
+.setup-root .setup-fgc-t b { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text-primary); white-space: nowrap; }
+.setup-root .setup-fgc-t em { flex: none; padding: 0 7px; border-radius: 999px; font-style: normal; font-size: 10px; line-height: 16px; font-weight: 600; white-space: nowrap; color: var(--accent); background: color-mix(in srgb, var(--brand) 16%, transparent); }
+.setup-root .setup-fgc-s { font-size: 12px; line-height: 17px; color: var(--text-secondary); text-wrap: balance; }
+.setup-root .t-b { fill: var(--surface-raised); stroke: var(--border-strong); stroke-width: 1; }
+.setup-root .t-f { fill: var(--text-secondary); }
+.setup-root .t-l { fill: var(--border-strong); }
+.setup-root .t-brand { fill: var(--brand); }
+.setup-root .t-peach { fill: var(--color-peach); }
+.setup-root .t-ok { fill: var(--status-success); }
+.setup-root .t-crop { fill: color-mix(in srgb, var(--accent) 14%, transparent); stroke: var(--accent); stroke-width: 1; stroke-dasharray: 2.5 2; }
+.setup-root .t-acc { fill: none; stroke: var(--accent); stroke-width: 1.4; stroke-linecap: round; }

@@ -58,4 +58,15 @@ export const SETUP_FEATURES = [
       { id: 'setup.keeps.problem', name: 'Why not this folder', anchor: { testid: 'setup-folder-error' }, kinds: ['notice'] },
     ],
   },
+  {
+    id: 'setup.help',
+    name: 'Where to ask',
+    files: [R + 'setup/HelpPage.tsx'],
+    knowledge: [],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'setup.help.ask-card', name: 'Ask Conductor', anchor: { testid: 'setup-help-ask-card' }, kinds: ['action'], does: 'Puts the cursor in the question field' },
+    ],
+  },
 ] as const satisfies readonly MapFeature[]
