@@ -250,15 +250,17 @@
       "shows": [
         {
           "file": "src/renderer/components/accounts/bar/AccountDetails.tsx",
-          "testid": "accounts-bar-usage"
-        },
-        {
-          "file": "src/renderer/components/accounts/bar/AccountDetails.tsx",
-          "testid": "accounts-bar-sign-in"
-        },
-        {
-          "file": "src/renderer/components/accounts/bar/AccountDetails.tsx",
-          "testid": "accounts-bar-running"
+          "testid": "accounts-bar-usage",
+          "with": [
+            {
+              "file": "src/renderer/components/accounts/bar/AccountDetails.tsx",
+              "testid": "accounts-bar-sign-in"
+            },
+            {
+              "file": "src/renderer/components/accounts/bar/AccountDetails.tsx",
+              "testid": "accounts-bar-running"
+            }
+          ]
         }
       ],
       "acts": [
