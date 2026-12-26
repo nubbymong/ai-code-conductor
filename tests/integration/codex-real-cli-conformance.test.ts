@@ -161,7 +161,8 @@ import { CODEX_LOGIN_BROWSER_PROVEN } from '../../src/main/providers/codex/cli-e
 import { bringAccountSettings, bringSettingsAtStart } from '../../src/main/account-settings'
 import { CODEX_SETTINGS, CODEX_SETTINGS_MARK } from '../../src/main/providers/codex/settings'
 import { recorderSource, recorderBrowserValue, browserLaunchVerdict, browserExpectation, printedHttpsLink } from './browser-recorder-lib'
-import { describeCodexRights } from './codex-rights-conformance'
+import { describeCodexRights, fileTime, GONE_MS, programsOfRun, stillThere } from './codex-rights-conformance'
+import type { Proc } from '../helpers/processes-under'
 
 // The attention source pushes to a window; here its pushes are read by the case.
 vi.mock('../../src/main/ipc/channel-handlers', () => ({ pushAttention: () => {} }))
@@ -2031,7 +2032,8 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     turnContexts(): Array<Record<string, unknown>>
     /** A turn of this run was stopped: Codex says so on screen, or its record does. */
     stopped(): boolean
-    stop(): Promise<void>
+    /** Ends the run, and returns once its programs are gone; what still ran past the bound, or null. Never throws. */
+    stop(): Promise<string | null>
   }
 
   /** The last rows drawn, for a reading. */
@@ -2049,6 +2051,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     let title: string | null = null
     let exited: number | null = null
     term.onTitleChange((t) => { title = t })
+    const startedAt = fileTime(Date.now() - 1_000)
     const child: IPty = startTerminal(spawnPty, file, argv, { name: 'xterm-256color', cols, rows: F6_ROWS, cwd: work, env, ...f6PtyOptions().options })
     term.onData((d) => { child.write(d) })
     // The title as the app reads it for a wait (codex-screen.ts): a spinner frame left standing is no turn.
@@ -2082,9 +2085,26 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
         .flatMap((line) => { try { const o = JSON.parse(line) as { type?: string; payload?: Record<string, unknown> }; return o.type === 'turn_context' && o.payload ? [o.payload] : [] } catch { return [] } }),
       stopped: () => /Conversation interrupted/i.test(tui.shown()) || rolloutFiles().filter((f) => !before.has(f)).some((f) => fs.readFileSync(f, 'utf8').includes('"turn_aborted"')),
       async stop() {
+        // As the rights suite ends a run (codex-rights-conformance.ts): on Windows the launcher runs the native Codex, which can outlive it and still hold
+        // this CODEX_HOME's database when the next run starts on it (a disk I/O error there). So the run's programs are read before its end is asked for,
+        // and each of them is gone before the run is over.
+        let left: string | null = null
+        let run: Proc[] = []
+        if (process.platform === 'win32') {
+          try { run = await programsOfRun(child.pid, startedAt, exited !== null) } catch (err) { left = `the programs of this run could not be read (${(err as Error).name})` }
+        }
+        const asked = Date.now()
         try { child.kill() } catch { /* ended */ }
         await sleep(500)
         try { term.dispose() } catch { /* gone */ }
+        if (run.length > 0) {
+          try {
+            const there = await stillThere(run, asked)
+            if (there.length > 0) left = `still running ${GONE_MS / 1000} s after the end was asked for: ${there.map((p) => p.name).join(', ')}`
+          } catch (err) { left = `the programs of this run could not be read (${(err as Error).name})` }
+        }
+        if (left !== null) record({ case: 'end of a run', left })
+        return left
       },
     }
     const answered = new Map<string, number>()
@@ -2197,7 +2217,15 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   /** One Codex for `body`, stopped after it; in `folder` where one is named. */
   async function withTui(body: (tui: Tui) => Promise<void>, folder?: 'short' | 'long'): Promise<void> {
     const tui = await launch(folder ? dirs[folder] : dirs.work)
-    try { await body(tui) } finally { await tui.stop() }
+    let done = false
+    try {
+      await body(tui)
+      done = true
+    } finally {
+      // A program of the run that is still there fails the test, and never takes the place of the test's own failure.
+      const left = await tui.stop()
+      if (left !== null && done) throw new Error(left)
+    }
   }
 
   it('(a) a one-line text typed into a held turn is in the next request of the same turn, once', () => withTui(async (tui) => {
