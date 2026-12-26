@@ -53,19 +53,6 @@
       ],
       "max": 1
     },
-    "general": {
-      "parts": [
-        {
-          "file": "src/renderer/components/SettingsPage.tsx",
-          "button": "General"
-        },
-        {
-          "file": "src/renderer/components/SettingsPage.tsx",
-          "testid": "settings-statuses"
-        }
-      ],
-      "pad": 40
-    },
     "line": {
       "parts": [
         {
@@ -118,6 +105,19 @@
         }
       ],
       "pad": 260
+    },
+    "theme": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "testid": "settings-statuses"
+        },
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "uxid": "settings-ask-conductor-runs-on"
+        }
+      ],
+      "pad": 60
     }
   },
   "steps": [
@@ -148,7 +148,7 @@
       "says": "Theme, under General, is dark, light or your system's own choice.",
       "words": "theme dark light appearance colours",
       "view": [
-        "general"
+        "theme"
       ],
       "cut": true,
       "acts": [
