@@ -93,6 +93,8 @@ interface Options {
   drawnShort?: number
   /** SLSH44: the `count` reads after a write of exactly `after` each take `ms` (the clock moves within the call). */
   slowReads?: { after: string; count: number; ms: number }
+  /** CDXB45: a busy computer: a read takes `ms` wherever `when` says so, told what has been written. */
+  lateReads?: { ms: number; when: (writes: readonly string[]) => boolean }
   /** SLSH44: Codex takes in this many keys a second and no more, all of them in one queue in the order they arrive: the
    *  "/", the Backspace, each character of a paste, Ctrl+U, Delete and Enter (a busy computer). */
   keysPerSecond?: number
@@ -150,6 +152,7 @@ function codex(o: Options = {}) {
   const readScreen = (): ScreenLine[] => {
     if (slowRead && o.slow) { slowRead = false; t += o.slow.ms }
     if (slowLeft > 0 && o.slowReads) { slowLeft--; t += o.slowReads.ms }
+    if (o.lateReads?.when(writes)) t += o.lateReads.ms
     settle()
     if (o.half && writes.length === o.half.write + 1) {
       halfReads++
@@ -1953,5 +1956,113 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
     const note = atRest({ drawsLong: (c) => c })
     expect(await plainWay(note, LONG)).toEqual({ delivered: true })
     expect(note.writes).toEqual([paste(LONG), ENTER])
+  })
+})
+
+// CDXB45 (2.1.3-beta.45): a text taken back only because the reads came late stays a text for this turn. It is tried
+// again inside the turn, with a pause that grows, until it goes, something true stops it or its longest wait is over.
+describe('reads that come late in a running turn', () => {
+  const PASTED = `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`
+  const pastes = (writes: readonly string[]): number => writes.filter((w) => w.includes(PASTE_START)).length
+  /** Late while the text of one of the first `times` tries stands written and not taken back. */
+  const lateText = (times: number) => (writes: readonly string[]): boolean => !!writes.at(-1)?.includes(PASTE_START) && pastes(writes) <= times
+  /** Late while the "/" of one of the first `times` tries stands written. */
+  const lateSlash = (times: number) => (writes: readonly string[]): boolean => writes.at(-1) === '/' && writes.filter((w) => w === '/').length <= times
+  /** The text's first take-back, and `act` as it is written. */
+  const atTakeBack = (s: ReturnType<typeof codex>, act: () => void, nth = 1): void => {
+    const write = s.deps.write
+    let n = 0
+    s.deps.write = (d) => { write(d); if (d === TAKE_BACK_KEY && ++n === nth) act() }
+  }
+
+  it.each([
+    ['the "/"', lateSlash, ['/', TAKE_BACK_JOIN_KEY, '/', TAKE_BACK_JOIN_KEY, '/', PASTED, SEND], 2],
+    ['the text', lateText, ['/', PASTED, TAKE_BACK_KEY, '/', PASTED, TAKE_BACK_KEY, '/', PASTED, SEND], 3],
+  ] as const)('%s read late twice, then quickly: it goes into the turn, once, and the tab is told once', async (_what, late, writes, atFirstTakeBack) => {
+    // The turn's end is a backstop: the text goes long before it.
+    const s = codex({ turnEndsAt: 600_000, lateReads: { ms: 900, when: late(2) } })
+    const told: number[] = []
+    expect(await take(s, TEXT, { onWaiting: () => told.push(s.writes.length) })).toEqual({ delivered: true })
+    expect(s.writes).toEqual(writes)
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+    expect(told).toEqual([atFirstTakeBack])
+  })
+
+  it('a command line behaves as a prompt does', async () => {
+    const line = '/model --reasoning=high'
+    const s = codex({ turnEndsAt: 600_000, lateReads: { ms: 900, when: lateText(2) } })
+    let told = 0
+    expect(await take(s, line, { command: true, onWaiting: () => { told++ } })).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text: line, inTurn: true }])
+    expect([pastes(s.writes), told]).toEqual([3, 1])
+  })
+
+  it.each([['the "/"', lateSlash], ['the text', lateText]] as const)('%s read late for the whole of its longest wait: said not sent, the composer empty, no Enter written', async (_what, late) => {
+    const s = codex({ turnEndsAt: 900_000, lateReads: { ms: 900, when: late(Number.POSITIVE_INFINITY) } })
+    /** How long each pause was, and whether it was asked for as a pause. */
+    const pauses: Array<[number, unknown]> = []
+    const whileWaiting = async (over: () => Promise<boolean>, pause?: boolean): Promise<void> => {
+      const from = s.now
+      while (!(await over())) await s.deps.sleep(250)
+      pauses.push([s.now - from, pause])
+    }
+    expect(await take(s, TEXT, {}, { whileWaiting })).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(s.composer).toBe('')
+    expect(s.writes.filter((w) => w.includes(ENTER))).toEqual([])
+    expect(s.sent).toEqual([])
+    expect(s.now).toBeGreaterThan(CODEX_TEXT_LONGEST_MS - 20_000)
+    expect(s.now).toBeLessThan(CODEX_TEXT_LONGEST_MS + 20_000)
+    // The pause grows to 15 s and stays there; each gives the run's keys up.
+    expect(pauses.slice(0, 5).map(([ms]) => Math.round(ms / 1_000))).toEqual([1, 2, 4, 8, 15])
+    expect(Math.max(...pauses.map(([ms]) => ms))).toBeLessThanOrEqual(15_250)
+    expect(pauses.every(([, pause]) => pause === true)).toBe(true)
+  })
+
+  it('the turn ends while it pauses: it goes once, at the prompt', async () => {
+    const s = codex({ turnEndsAt: 600_000, lateReads: { ms: 900, when: lateText(2) } })
+    atTakeBack(s, () => s.endTurnAt(s.now + 500), 2)
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+    expect(pastes(s.writes)).toBe(3)
+    expect(s.now).toBeLessThan(60_000)
+  })
+
+  it('a question comes up in the pause: nothing is typed until it is gone', async () => {
+    const s = codex({ turnEndsAt: 600_000, lateReads: { ms: 900, when: lateText(1) } })
+    let asked = 0
+    let answered = 0
+    atTakeBack(s, () => { asked = s.now + 500; answered = asked + 3_000; s.asksAt(asked); s.userPresses('y', answered) })
+    const at: number[] = []
+    const write = s.deps.write
+    s.deps.write = (d) => { at.push(s.now); write(d) }
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(at.filter((when) => when >= asked && when < answered)).toEqual([])
+    expect(s.writes).toEqual(['/', PASTED, TAKE_BACK_KEY, '/', PASTED, SEND])
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+
+  it('the user types in the pause: their text is left alone and nothing more is typed', async () => {
+    const s = codex({ turnEndsAt: 600_000, lateReads: { ms: 900, when: lateText(1) } })
+    atTakeBack(s, () => s.userPresses('hm', s.now + 500))
+    expect(await take(s)).toEqual({ delivered: false, reason: 'busy-timeout', why: 'text-at-prompt' })
+    expect(s.composer).toBe('hm')
+    expect(s.writes).toEqual(['/', PASTED, TAKE_BACK_KEY])
+    expect(s.now).toBeLessThan(30_000)
+  })
+
+  it('the press is taken back in the pause: nothing more is typed', async () => {
+    const s = codex({ turnEndsAt: 600_000, lateReads: { ms: 900, when: lateText(1) } })
+    let withdrawnAt = Number.POSITIVE_INFINITY
+    atTakeBack(s, () => { withdrawnAt = s.now + 500 })
+    expect(await take(s, TEXT, { stillWanted: () => s.now < withdrawnAt })).toEqual({ delivered: false, reason: 'session-gone' })
+    expect(s.writes).toEqual(['/', PASTED, TAKE_BACK_KEY])
+    expect(s.now).toBeLessThan(10_000)
+  })
+
+  it('at a prompt at rest too: read late twice, then quickly, it goes once', async () => {
+    const s = codex({ turnEndsAt: 0, lateReads: { ms: 900, when: lateText(2) } })
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+    expect(pastes(s.writes)).toBe(3)
   })
 })
