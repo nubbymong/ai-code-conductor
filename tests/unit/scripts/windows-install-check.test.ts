@@ -6,6 +6,7 @@ import { Script } from 'vm'
 // js-yaml comes in with electron-builder and is pinned in package.json's
 // overrides; nothing is installed for this test.
 import yaml from 'js-yaml'
+import { APP_NAME } from '../../../src/shared/app-name'
 import { buildPe } from './pe-image'
 import {
   APP_DIRS,
@@ -122,7 +123,9 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
 
   it('reads the boot line the app writes (src/main/index.ts) and a SQLite file\'s header', () => {
     const index = readFileSync(join(ROOT, 'src', 'main', 'index.ts'), 'utf8')
-    expect(index).toContain('logInfo(`[boot] AI Code Conductor ${app.getVersion()} running as ${process.platform}-${process.arch}`)')
+    // The name is the package's (src/shared/app-name.ts), and the check looks for the same one.
+    expect(index).toContain('logInfo(`[boot] ${APP_NAME} ${app.getVersion()} running as ${process.platform}-${process.arch}`)')
+    expect(bootLine('1.0.0', 'x64')).toBe(`[boot] ${APP_NAME} 1.0.0 running as win32-x64`)
     expect(bootLine('2.1.3-beta.30', 'arm64')).toBe('[boot] AI Code Conductor 2.1.3-beta.30 running as win32-arm64')
     expect(isSqliteHeader(Buffer.from('SQLite format 3\0\x10\x00', 'latin1'))).toBe(true)
     expect(isSqliteHeader(Buffer.alloc(16))).toBe(false)

@@ -20,4 +20,10 @@ describe('the name the app shows', () => {
     // One define of it per target: main, preload, renderer.
     expect(config.match(/__APP_NAME__:\s*JSON\.stringify\(pkg\.build\.productName\)/g)).toHaveLength(3)
   })
+
+  it('is not written out in the main process\'s start file: its titles, its dialogs and its boot line use the constant', () => {
+    const index = read('src/main/index.ts')
+    expect(index).not.toContain(productName)
+    expect(index).toMatch(/import \{[^}]*\bAPP_NAME\b[^}]*\} from '\.\.\/shared\/app-name'/)
+  })
 })

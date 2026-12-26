@@ -205,6 +205,7 @@ import { trackIpcCalls, watchIpcMessages } from './ipc-call-tracking'
 import { logNamesChanged, setLogNames } from './log-facts'
 import { accountAliasesOf } from './remote-helper/host-accounts'
 import { canonicaliseEmail } from '../shared/account-chip-color'
+import { APP_NAME } from '../shared/app-name'
 
 // Install global error handlers that log to file
 installGlobalErrorHandlers()
@@ -598,7 +599,7 @@ function createWindow(): void {
   // unmistakable next to a running prod window. Guard page-title-updated so the
   // renderer's <title> can't overwrite it. No-op in prod.
   if (!app.isPackaged) {
-    const devTitle = 'AI Code Conductor — DEV'
+    const devTitle = `${APP_NAME} — DEV`
     mainWindow.on('page-title-updated', (e) => { e.preventDefault(); mainWindow?.setTitle(devTitle) })
     mainWindow.setTitle(devTitle)
   }
@@ -655,7 +656,7 @@ if (!gotTheLock) {
     const foldersUnreadable = dataFoldersUnreadable()
     if (foldersUnreadable) {
       logError(`[main] ${foldersUnreadable}`)
-      dialog.showErrorBox('AI Code Conductor cannot start', foldersUnreadable)
+      dialog.showErrorBox(`${APP_NAME} cannot start`, foldersUnreadable)
       app.exit(1)
       return
     }
@@ -729,7 +730,7 @@ if (!gotTheLock) {
       composeProviders()
     } catch (err) {
       console.error('[main] composeProviders failed:', err)
-      dialog.showErrorBox('AI Code Conductor cannot start', `Provider registration failed:\n\n${String(err)}`)
+      dialog.showErrorBox(`${APP_NAME} cannot start`, `Provider registration failed:\n\n${String(err)}`)
       app.exit(1)
       return
     }
@@ -1113,7 +1114,7 @@ if (!gotTheLock) {
     // carries an x64 app and an arm64 app, so the app says which build it is
     // and the architecture it runs as. The release install job reads this
     // line from app.log on the Windows on Arm runner, and a field log shows it.
-    try { logInfo(`[boot] AI Code Conductor ${app.getVersion()} running as ${process.platform}-${process.arch}`) } catch { /* start-up goes on */ }
+    try { logInfo(`[boot] ${APP_NAME} ${app.getVersion()} running as ${process.platform}-${process.arch}`) } catch { /* start-up goes on */ }
     registerAccountProfilesHandlers(getWindow)
     // 2.1.3-beta.31 (#534): the Accounts dashboard's channels.
     registerAccountsHandlers(getWindow)
@@ -1899,7 +1900,7 @@ if (!gotTheLock) {
     logError('[boot] startup failed -- the app may be partially initialised:', err)
     try {
       dialog.showErrorBox(
-        'AI Code Conductor failed to start cleanly',
+        `${APP_NAME} failed to start cleanly`,
         `Startup hit an error and some features may not work. Please restart the app.\n\n${err instanceof Error ? (err.stack ?? err.message) : String(err)}`,
       )
     } catch { /* dialog unavailable (very early failure) */ }
