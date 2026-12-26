@@ -102,8 +102,9 @@ async function walkToName(page: Page, name?: string): Promise<void> {
   else await expect(byId(page, 'setup-computer-name')).not.toHaveValue('', { timeout: 20_000 })
 }
 
-/** The last page: a project folder, the assistant, Start, and the session it starts. */
-async function firstSession(walk: Walk, assistant: string): Promise<void> {
+/** The last page: a project folder, the assistant, Start, and the session it starts. `wholeWalk` names a walk that takes
+ *  no pictures and presses only what a person would: its presses and its time are the whole setup's figures. */
+async function firstSession(walk: Walk, assistant: string, wholeWalk?: string): Promise<void> {
   const { page, computer: c } = walk
   const project = path.join(c.home, 'projects', 'checkout-flow')
   fs.mkdirSync(project, { recursive: true })
@@ -115,8 +116,9 @@ async function firstSession(walk: Walk, assistant: string): Promise<void> {
   await expect(page.locator('[data-testid="session-tab"]')).toHaveCount(1, { timeout: 90_000 })
   await expect(byId(page, 'session-header').first()).toBeVisible({ timeout: 60_000 })
   note('first session: Start to the session, ms', Date.now() - from)
-  note('presses, first window to first session', pressCount())
-  note('first window to first session, ms', Date.now() - walk.openedAt)
+  if (!wholeWalk) return
+  note(`presses, first window to first session (${wholeWalk})`, pressCount())
+  note(`first window to first session, ms (${wholeWalk})`, Date.now() - walk.openedAt)
 }
 
 function filesUnder(dir: string): string[] {
@@ -368,6 +370,7 @@ test('a computer with Codex only: its first session, Claude Code off and nowhere
   const c = computer()
   const bin = installStandIns(path.join(c.dir, 'stand-ins'), ['codex'])
   const env = standInEnv(bin)
+  startPresses()
   let walk = await openApp(c, env)
   try {
     const { page } = walk
@@ -378,7 +381,7 @@ test('a computer with Codex only: its first session, Claude Code off and nowhere
     await walkToName(page)
     await nextTo(page, 'first')
     await expect(byId(page, 'setup-pick-claude')).toHaveCount(0)
-    await firstSession(walk, 'codex')
+    await firstSession(walk, 'codex', 'a computer with Codex only')
     const settings = readConfig<{ claudeEnabled?: boolean; codexEnabled?: boolean; codexAnswered?: boolean }>(defaultDataDir(c), 'settings.json')
     expect(settings).toMatchObject({ claudeEnabled: false, codexEnabled: true, codexAnswered: true })
     await closeApp(walk)
@@ -394,6 +397,7 @@ test('a computer with Claude Code only: its first session, Codex off and never a
   const c = computer()
   const bin = installStandIns(path.join(c.dir, 'stand-ins'), ['claude'])
   const env = standInEnv(bin)
+  startPresses()
   let walk = await openApp(c, env)
   try {
     const { page } = walk
@@ -404,7 +408,7 @@ test('a computer with Claude Code only: its first session, Codex off and never a
     await walkToName(page)
     await nextTo(page, 'first')
     await expect(byId(page, 'setup-pick-codex')).toHaveCount(0)
-    await firstSession(walk, 'claude')
+    await firstSession(walk, 'claude', 'a computer with Claude Code only')
     const settings = readConfig<{ claudeEnabled?: boolean; codexEnabled?: boolean; codexAnswered?: boolean }>(defaultDataDir(c), 'settings.json')
     expect(settings).toMatchObject({ codexEnabled: false, codexAnswered: true })
     expect(settings.claudeEnabled).not.toBe(false)
