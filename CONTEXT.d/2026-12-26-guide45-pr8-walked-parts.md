@@ -13,3 +13,48 @@ what it shows, a test id and its file), the six walks name 54.
   row, the Running list, the Weekly and Fable limits, the title bar's "Show sidebar".
 
 The map takes both sets, so nothing that was counted on 25 Dec is left behind.
+
+### What changed
+
+- Light theme: the command button window, the note window and the delete question dim the
+  app with the veil that knows the theme, and + Add on the command bar takes the brand's
+  token for words. A test computes the contrast (4.5 to 1 at least) and fails on a window
+  that writes its own black.
+- Settings: an empty Tokenomics list says "No account recorded yet", and the status line
+  preview names the model a new session starts with, read from the assistants.
+- The map holds the parts the walks name, in four new layers (Agent Canvas, Command row,
+  Config window, Transcripts) and three old ones. Unmapped elements 1239 to 1200; menus
+  not on the map 38 to 34.
+- The judge reads a menu's row function, a menu entry's own test id and an id a file hands
+  to a shared control, and reads the guide from its walks.
+- `tests/unit/architecture/guide-walks.test.ts`: every feature has a guide entry (or is on
+  a list with why), every page is opened by one, no walk names a part that is gone, every
+  step keeps the rules. 14 entries are claimed by no feature yet.
+- The Dynamic workflows walk, four steps, with a stand-in that runs on the recorder's stage
+  only. A running workflow counts as one thing on the card, as the app counts it.
+
+### ADR-009
+
+No pass needed: no IPC or preload change, no MCP server, no PTY argument, no credential
+code, no web preference, no runtime dependency. The renderer changes are test ids, two
+colours and two sentences.
+
+### Lines for the beta.45 entry
+
+- In the light theme, three windows no longer turn the app nearly black, and + Add on the
+  command bar can be read.
+
+No change to app-knowledge, tips or README: none of their lines became untrue.
+
+### Left for PR 9
+
+- The parts the three walks of PR 6 name that are not in a file this change touched.
+- `first-config.json` and `session-marks.json` still name some parts by their UX id; those
+  parts have a test id and a place on the map now (config groups, machine field, assistant
+  tabs and colour), so the walks can name the test id.
+- Features with no guide entry yet: the More tabs count, the crash page, the left panel's
+  show or hide button.
+- The older sketch pad and the Artifacts button are on no map, so they are not on the list
+  of things nobody opens.
+- Pale blue words in the note window and the Notes tool may be hard to read in the light
+  theme; this change does not touch them.
