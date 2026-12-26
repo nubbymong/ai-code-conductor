@@ -1,7 +1,7 @@
 {
   "name": "Saved configs and sessions",
   "group": "start",
-  "line": "A saved config starts a session with one press.",
+  "line": "A saved config starts a session on the account you choose.",
   "button": {
     "label": "Show Saved",
     "opens": {
@@ -11,5 +11,438 @@
       }
     }
   },
-  "steps": []
+  "words": "saved configs config start launch group move menu notes note right click all terminal",
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "list": {
+      "parts": [
+        {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "testid": "panel-tab-saved"
+        },
+        {
+          "file": "src/renderer/components/sidebar/EntryRow.tsx",
+          "testid": "config-row",
+          "text": "scratch"
+        }
+      ],
+      "pad": 8
+    },
+    "rowmenu": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/EntryRow.tsx",
+          "testid": "config-row",
+          "text": "notes"
+        },
+        {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "label": "Config"
+        }
+      ],
+      "pad": 16
+    },
+    "running": {
+      "parts": [
+        {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "testid": "panel-tab-running"
+        },
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "notes"
+        },
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "auth-service"
+        }
+      ],
+      "pad": 16
+    },
+    "all": {
+      "parts": [
+        "window"
+      ]
+    },
+    "notes": {
+      "parts": [
+        {
+          "file": "src/renderer/components/command-bar/NotesTool.tsx",
+          "testid": "notes-tool"
+        },
+        {
+          "file": "src/renderer/components/command-bar/NotesTool.tsx",
+          "testid": "notes-popover"
+        }
+      ],
+      "pad": 24
+    }
+  },
+  "steps": [
+    {
+      "title": "Open Saved",
+      "says": "Saved lists your configs: a folder, what runs in it and how, ready to start.",
+      "words": "saved list configs",
+      "view": [
+        "list"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/Sidebar.tsx",
+            "testid": "panel-tab-saved"
+          },
+          "expect": {
+            "file": "src/renderer/components/sidebar/EntryRow.tsx",
+            "testid": "config-row",
+            "text": "scratch"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Start one with a press",
+      "says": "Press a config, then Launch on the account shown. A plain terminal just starts.",
+      "words": "start launch press one account",
+      "view": [
+        "all"
+      ],
+      "cut": true,
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/EntryRow.tsx",
+            "testid": "config-row",
+            "text": "auth-service"
+          },
+          "expect": {
+            "file": "src/renderer/components/AccountLaunchGate.tsx",
+            "testid": "account-launch-confirm"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/AccountLaunchGate.tsx",
+            "testid": "account-launch-confirm"
+          },
+          "expect": [
+            {
+              "gone": {
+                "file": "src/renderer/components/AccountLaunchGate.tsx",
+                "testid": "account-launch-confirm"
+              }
+            },
+            {
+              "map": "tab-strip.session-tab.tab",
+              "text": "auth-service",
+              "attr": [
+                "aria-current",
+                "true"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Its menu",
+      "says": "Right click a config for its menu: start, pin, edit, duplicate, delete or move it.",
+      "words": "right click menu edit duplicate delete pin",
+      "view": [
+        "rowmenu"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "label": "Config"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/Sidebar.tsx",
+            "testid": "panel-tab-saved"
+          },
+          "expect": {
+            "file": "src/renderer/components/sidebar/EntryRow.tsx",
+            "testid": "config-row",
+            "text": "notes"
+          }
+        },
+        {
+          "do": "right-press",
+          "target": {
+            "file": "src/renderer/components/sidebar/EntryRow.tsx",
+            "testid": "config-row",
+            "text": "notes"
+          },
+          "expect": {
+            "file": "src/renderer/components/sidebar/sidebarMenus.tsx",
+            "testid": "ctx-start"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Move it to a group",
+      "says": "To move a config, right click it and choose a group under Move to group.",
+      "words": "move group",
+      "view": [
+        "rowmenu"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "label": "Config"
+        }
+      ],
+      "acts": [
+        {
+          "do": "key",
+          "key": "End"
+        },
+        {
+          "do": "key",
+          "key": "ArrowUp"
+        },
+        {
+          "do": "key",
+          "key": "ArrowUp"
+        },
+        {
+          "do": "key",
+          "key": "ArrowUp"
+        }
+      ]
+    },
+    {
+      "title": "Start the whole group",
+      "says": "Start all, on a group heading, starts what is in the group and not running yet.",
+      "words": "start all group whole",
+      "view": [
+        "list"
+      ],
+      "acts": [
+        {
+          "do": "key",
+          "key": "Enter",
+          "expect": [
+            {
+              "gone": {
+                "file": "src/renderer/components/sidebar/sidebarMenus.tsx",
+                "testid": "ctx-start"
+              }
+            },
+            {
+              "file": "src/renderer/components/sidebar/EntryRow.tsx",
+              "testid": "config-row",
+              "text": "notes",
+              "within": ".grp-block[data-group-id=\"grp-platform\"]"
+            }
+          ]
+        },
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/sidebar/GroupHeader.tsx",
+            "testid": "group-header-name",
+            "text": "Platform"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/GroupHeader.tsx",
+            "testid": "group-header-start-all",
+            "within": ".grp-head:has(.grp-name[title=\"Platform\"])"
+          },
+          "expect": {
+            "file": "src/renderer/components/AccountLaunchGate.tsx",
+            "testid": "account-launch-confirm"
+          }
+        }
+      ]
+    },
+    {
+      "title": "What you started",
+      "says": "What you start is listed under Running, each with a card of its own.",
+      "words": "running cards sessions",
+      "view": [
+        "all"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "auth-service",
+          "view": "running"
+        },
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "notes",
+          "view": "running"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/AccountLaunchGate.tsx",
+            "testid": "account-launch-confirm"
+          },
+          "expect": [
+            {
+              "gone": {
+                "file": "src/renderer/components/AccountLaunchGate.tsx",
+                "testid": "account-launch-confirm"
+              }
+            },
+            {
+              "map": "tab-strip.session-tab.tab",
+              "text": "notes",
+              "attr": [
+                "aria-current",
+                "true"
+              ]
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Keep a note with it",
+      "says": "Under the terminal, the lock holds notes, encrypted, for this config or for all.",
+      "words": "notes note lock secret encrypted runbook",
+      "view": [
+        "all"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/command-bar/NotesTool.tsx",
+          "testid": "notes-popover",
+          "view": "notes"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/command-bar/NotesTool.tsx",
+            "testid": "notes-tool"
+          },
+          "expect": {
+            "file": "src/renderer/components/command-bar/NotesTool.tsx",
+            "testid": "notes-add"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/command-bar/NotesTool.tsx",
+            "testid": "notes-add"
+          },
+          "expect": {
+            "file": "src/renderer/components/NoteDialog.tsx",
+            "testid": "note-label"
+          }
+        },
+        {
+          "do": "type",
+          "target": {
+            "file": "src/renderer/components/NoteDialog.tsx",
+            "testid": "note-label"
+          },
+          "text": "Release checklist",
+          "aim": "type"
+        },
+        {
+          "do": "type",
+          "target": {
+            "file": "src/renderer/components/NoteDialog.tsx",
+            "testid": "note-content"
+          },
+          "text": "Tag the release, then run the smoke tests.",
+          "aim": "type"
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/NoteDialog.tsx",
+            "testid": "note-scope-config"
+          },
+          "expect": {
+            "file": "src/renderer/components/NoteDialog.tsx",
+            "testid": "note-scope-config",
+            "attr": [
+              "aria-checked",
+              "true"
+            ]
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/NoteDialog.tsx",
+            "testid": "note-save"
+          },
+          "expect": {
+            "gone": {
+              "file": "src/renderer/components/NoteDialog.tsx",
+              "testid": "note-label"
+            }
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/command-bar/NotesTool.tsx",
+            "testid": "notes-tool"
+          },
+          "expect": {
+            "file": "src/renderer/components/command-bar/NotesTool.tsx",
+            "testid": "notes-row"
+          }
+        }
+      ]
+    }
+  ]
 }

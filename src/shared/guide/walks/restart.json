@@ -11,5 +11,468 @@
       }
     }
   },
-  "steps": []
+  "words": "restart reconnect resume conversation close reopen new conversation warning background tasks update",
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "type",
+        "target": {
+          "terminal": "accept edits on"
+        },
+        "text": "Check the promo code field once more",
+        "expect": {
+          "terminal": "Check the promo code field"
+        }
+      },
+      {
+        "do": "key",
+        "key": "Enter",
+        "expect": [
+          {
+            "terminal": "Found 6 files"
+          },
+          {
+            "session": "storefront",
+            "attr": [
+              "data-state",
+              "working"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "strip": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        },
+        {
+          "file": "src/renderer/components/RestartControl.tsx",
+          "testid": "strip-restart"
+        }
+      ],
+      "pad": 110
+    },
+    "warn": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        },
+        {
+          "file": "src/renderer/components/RestartControl.tsx",
+          "testid": "strip-restart"
+        },
+        {
+          "file": "src/renderer/components/RestartControl.tsx",
+          "testid": "restart-warning"
+        }
+      ],
+      "pad": 24
+    },
+    "tabs": {
+      "parts": [
+        {
+          "map": "tab-strip.session-tab.tab",
+          "text": "api-gateway"
+        },
+        {
+          "file": "src/renderer/components/TabBar.tsx",
+          "label": "Close promo codes"
+        }
+      ],
+      "pad": 24
+    },
+    "page": {
+      "parts": [
+        {
+          "file": "src/renderer/components/Sidebar.tsx",
+          "testid": "panel-tab-running"
+        },
+        {
+          "file": "src/renderer/components/logs/ConversationList.tsx",
+          "testid": "logs-list"
+        },
+        {
+          "file": "src/renderer/components/logs/OpenConversation.tsx",
+          "testid": "logs-conversation"
+        }
+      ],
+      "min": 0.65,
+      "pad": 3
+    },
+    "term": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        },
+        {
+          "file": "src/renderer/components/RestartControl.tsx",
+          "testid": "strip-restart"
+        }
+      ],
+      "pad": 8
+    },
+    "all": {
+      "parts": [
+        "window"
+      ]
+    },
+    "dlg": {
+      "parts": [
+        {
+          "file": "src/renderer/components/ConfigEditor.tsx",
+          "uxid": "dialog"
+        }
+      ],
+      "max": 1,
+      "min": 0.6
+    }
+  },
+  "steps": [
+    {
+      "title": "Restart under the terminal",
+      "says": "Restart is at the right of the status line, under the terminal. Press it.",
+      "words": "restart button under terminal",
+      "view": [
+        "strip"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/RestartControl.tsx",
+            "testid": "strip-restart"
+          },
+          "expect": {
+            "file": "src/renderer/components/RestartControl.tsx",
+            "testid": "restart-warning"
+          }
+        }
+      ]
+    },
+    {
+      "title": "It asks first",
+      "says": "The warning says what the session is doing. Tell session asks it to wrap up first.",
+      "words": "warning working background tasks tell before",
+      "view": [
+        "warn"
+      ],
+      "cut": true,
+      "shows": [
+        {
+          "file": "src/renderer/components/RestartControl.tsx",
+          "testid": "restart-warning"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
+        }
+      ]
+    },
+    {
+      "title": "The conversation goes on",
+      "says": "Restart ends the assistant and starts it again on the same conversation.",
+      "words": "same conversation goes on resume again",
+      "view": [
+        "term"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "terminal": "Check the promo code field",
+          "through": "Found 6 files"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/RestartControl.tsx",
+            "testid": "restart-warning-restart"
+          },
+          "expect": [
+            {
+              "gone": {
+                "file": "src/renderer/components/RestartControl.tsx",
+                "testid": "restart-warning"
+              }
+            },
+            {
+              "gone": {
+                "file": "src/renderer/components/RestartControl.tsx",
+                "testid": "strip-restart",
+                "text": "Restarting"
+              }
+            },
+            {
+              "terminal": "accept edits on"
+            },
+            {
+              "terminal": "Found 6 files"
+            },
+            {
+              "gone": {
+                "terminal": "esc to interrupt"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Close it",
+      "says": "Closing the tab ends the session. Its conversation is kept.",
+      "words": "close tab end session",
+      "view": [
+        "tabs"
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/TabBar.tsx",
+            "label": "Close promo codes"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/TabBar.tsx",
+            "label": "Close promo codes"
+          },
+          "expect": {
+            "gone": {
+              "map": "tab-strip.session-tab.tab",
+              "text": "promo codes"
+            }
+          }
+        }
+      ]
+    },
+    {
+      "title": "Find it again",
+      "says": "Transcripts lists the conversations of your sessions, this one included.",
+      "words": "find transcripts history closed",
+      "view": [
+        "page"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/logs/ConversationList.tsx",
+          "testid": "log-conversation",
+          "text": "promo",
+          "nth": 0
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+            "tour": "nav-logs"
+          },
+          "expect": {
+            "file": "src/renderer/components/logs/ConversationList.tsx",
+            "testid": "log-conversation",
+            "text": "promo",
+            "nth": 0
+          },
+          "leave": true
+        }
+      ]
+    },
+    {
+      "title": "Resume it",
+      "says": "Open it, press Resume and then Launch, and it goes on where it was.",
+      "words": "resume launch back reopen",
+      "view": [
+        "page",
+        "term"
+      ],
+      "cut": true,
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/logs/ConversationList.tsx",
+            "testid": "log-conversation",
+            "text": "promo",
+            "nth": 0
+          },
+          "expect": {
+            "file": "src/renderer/components/logs/ConversationButtons.tsx",
+            "testid": "logs-resume"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/logs/ConversationButtons.tsx",
+            "testid": "logs-resume"
+          },
+          "expect": {
+            "file": "src/renderer/components/AccountLaunchGate.tsx",
+            "testid": "account-launch-confirm"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/AccountLaunchGate.tsx",
+            "testid": "account-launch-confirm"
+          },
+          "expect": [
+            {
+              "gone": {
+                "file": "src/renderer/components/AccountLaunchGate.tsx",
+                "testid": "account-launch-confirm"
+              }
+            },
+            {
+              "terminal": "accept edits on"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "A plain terminal",
+      "says": "A plain terminal's Restart starts the shell again, with no conversation to go on with.",
+      "words": "plain terminal shell restart",
+      "view": [
+        "all"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/RestartControl.tsx",
+          "testid": "strip-restart"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "map": "tab-strip.session-tab.tab",
+            "text": "infra"
+          },
+          "expect": {
+            "map": "tab-strip.session-tab.tab",
+            "text": "infra",
+            "attr": [
+              "aria-current",
+              "true"
+            ]
+          }
+        }
+      ]
+    },
+    {
+      "title": "Or start afresh each time",
+      "says": "In a config, New conversation each time makes every start and Restart begin afresh.",
+      "words": "new conversation each time setting config",
+      "view": [
+        "dlg"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/config-editor/groups.tsx",
+          "uxid": "session-new-conversation"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/Sidebar.tsx",
+            "testid": "panel-tab-saved"
+          },
+          "expect": {
+            "file": "src/renderer/components/sidebar/EntryRow.tsx",
+            "testid": "config-row",
+            "text": "storefront"
+          }
+        },
+        {
+          "do": "right-press",
+          "target": {
+            "file": "src/renderer/components/sidebar/EntryRow.tsx",
+            "testid": "config-row",
+            "text": "storefront"
+          },
+          "expect": {
+            "file": "src/renderer/components/sidebar/sidebarMenus.tsx",
+            "testid": "ctx-edit"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sidebar/sidebarMenus.tsx",
+            "testid": "ctx-edit"
+          },
+          "expect": {
+            "file": "src/renderer/components/config-editor/groups.tsx",
+            "uxid": "group-session"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/config-editor/groups.tsx",
+            "uxid": "group-session"
+          },
+          "expect": {
+            "file": "src/renderer/components/config-editor/groups.tsx",
+            "uxid": "session-new-conversation"
+          }
+        },
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/config-editor/groups.tsx",
+            "uxid": "session-new-conversation"
+          }
+        }
+      ]
+    }
+  ]
 }

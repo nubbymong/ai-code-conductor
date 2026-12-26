@@ -8,5 +8,214 @@
       "popover": "sentinel"
     }
   },
-  "steps": []
+  "words": "sentinel release notes changelog update breaking warning check checks version claude codex",
+  "sample": {
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "pill": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sentinel/SentinelDot.tsx",
+          "testid": "sentinel-cap"
+        }
+      ],
+      "pad": 60
+    },
+    "panel": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
+          "testid": "sentinel-panel"
+        }
+      ],
+      "pad": 6
+    },
+    "menu": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
+          "testid": "sentinel-panel"
+        },
+        {
+          "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
+          "testid": "services-menu"
+        }
+      ],
+      "pad": 6
+    }
+  },
+  "steps": [
+    {
+      "title": "Its light",
+      "says": "Sentinel's light at the top of the window says how its last check went. Press it.",
+      "words": "sentinel light dot title bar open",
+      "view": [
+        "pill"
+      ],
+      "rest": "after",
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sentinel/SentinelDot.tsx",
+            "testid": "sentinel-cap"
+          },
+          "expect": {
+            "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
+            "testid": "sentinel-row-claude"
+          },
+          "leave": true
+        }
+      ]
+    },
+    {
+      "title": "What it checked",
+      "says": "An assistant's row opens what it found, then its version and model checks.",
+      "words": "checks version models found tested assistant row",
+      "view": [
+        "panel"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
+          "testid": "sentinel-row-claude-findings"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
+            "testid": "sentinel-row-claude-toggle"
+          },
+          "expect": {
+            "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
+            "testid": "sentinel-row-claude-findings"
+          }
+        }
+      ]
+    },
+    {
+      "title": "One release",
+      "says": "A finding says where the app meets a change, since which version, and quotes the changelog.",
+      "words": "finding release warning breaking notes details",
+      "view": [
+        "panel"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
+          "testid": "sentinel-finding"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
+            "testid": "sentinel-finding-open"
+          },
+          "expect": {
+            "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
+            "testid": "sentinel-finding-evidence"
+          }
+        }
+      ]
+    },
+    {
+      "title": "The report",
+      "says": "Copy report, under the three dots, puts the whole result on the clipboard.",
+      "words": "report copy clipboard share",
+      "view": [
+        "menu",
+        "panel"
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
+            "testid": "sentinel-panel-menu"
+          },
+          "expect": {
+            "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
+            "testid": "services-menu"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
+            "testid": "services-menu"
+          },
+          "expect": {
+            "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
+            "testid": "sentinel-note",
+            "has": "Copied"
+          },
+          "at": [
+            0.5,
+            0.28
+          ]
+        }
+      ]
+    },
+    {
+      "title": "Check again",
+      "says": "Re-run checks each assistant again now.",
+      "words": "check again re-run now",
+      "view": [
+        "panel"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
+          "testid": "sentinel-rerun"
+        }
+      ],
+      "acts": [
+        {
+          "do": "rest",
+          "target": {
+            "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
+            "testid": "sentinel-rerun"
+          }
+        }
+      ]
+    }
+  ]
 }

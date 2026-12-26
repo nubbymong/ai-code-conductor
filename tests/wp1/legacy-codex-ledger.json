@@ -2403,6 +2403,16 @@
       "note": "created by the Feature Guide walk files (GUIDE45)"
     },
     {
+      "path": "scripts/guide-walks/states/sentinel.cjs",
+      "predicates": [
+        "P14"
+      ],
+      "category": "SCRIPTS",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (scripts/guide-walks/states/sentinel.cjs): the sample state of the Sentinel walk, on the recorder's own stage only: it turns Sentinel on and writes a saved state file with made-up version marks for both assistants and one made-up finding; no Codex code path of the app, no provider name compared by the app (WP1.68); tests/unit/scripts/walk-files.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
+    },
+    {
       "path": "scripts/lib/codex-resume-picker-lib.js",
       "predicates": [
         "P01",
@@ -6758,6 +6768,26 @@
       "note": "newly names Codex in WP2 PR 3 P3.12 round 1"
     },
     {
+      "path": "src/shared/guide/walks/accounts.json",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (src/shared/guide/walks/accounts.json): the Feature Guide walk of accounts: its steps name Claude and Codex accounts; data read by the guide and by scripts/guide-walks, no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-pick.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
+    },
+    {
+      "path": "src/shared/guide/walks/agent-tools.json",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (src/shared/guide/walks/agent-tools.json): the Feature Guide walk of Agent tools: one step names the review switch of each assistant; data read by the guide and by scripts/guide-walks, no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-pick.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
+    },
+    {
       "path": "src/shared/guide/walks/assistants.json",
       "predicates": [
         "P14"
@@ -6788,6 +6818,16 @@
       "note": "created by the Feature Guide walk files (GUIDE45)"
     },
     {
+      "path": "src/shared/guide/walks/sentinel.json",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 file (src/shared/guide/walks/sentinel.json): the Feature Guide walk of Sentinel: it opens the row of an assistant in the panel; data read by the guide and by scripts/guide-walks, no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-pick.test.ts",
+      "note": "created by the Feature Guide walk files (GUIDE45)"
+    },
+    {
       "path": "src/shared/guide/walks/status-line.json",
       "predicates": [
         "P14"
@@ -6814,7 +6854,7 @@
       ],
       "category": "UI-ONLY",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.45 file (src/shared/guide/walks/tokenomics.json): the Feature Guide walk of Tokenomics: its line names Claude Code and Codex; no steps yet; data read by the guide and by scripts/guide-walks, no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-pick.test.ts",
+      "evidence": "new 2.1.3-beta.45 file (src/shared/guide/walks/tokenomics.json): the Feature Guide walk of Tokenomics: its line and first step name Claude Code and Codex; data read by the guide and by scripts/guide-walks, no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-pick.test.ts",
       "note": "created by the Feature Guide walk files (GUIDE45)"
     },
     {
