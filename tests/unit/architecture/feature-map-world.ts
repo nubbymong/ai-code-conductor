@@ -37,7 +37,7 @@ export const TABLES: Record<string, Record<string, string>> = {
 export interface World {
   map: readonly MapLayer[]
   notYet: { elements: Readonly<Record<string, number>> }
-  scan: Map<string, Pick<FileScan, 'sites' | 'testIds' | 'functions'>>
+  scan: Map<string, Pick<FileScan, 'sites' | 'testIds' | 'handed' | 'functions'>>
   texts: Record<string, string | null>
   vocabulary: Readonly<Record<string, { word: string; means: string }>>
   tables: Record<string, Record<string, string>>
@@ -87,8 +87,8 @@ export function tourSteps(): Array<{ id: string; title: string }> {
 }
 
 export function loadWorld(): World {
-  const scan = new Map<string, Pick<FileScan, 'sites' | 'testIds' | 'functions'>>()
-  for (const [file, s] of scanRenderer()) scan.set(file, { sites: s.sites, testIds: s.testIds, functions: s.functions })
+  const scan = new Map<string, Pick<FileScan, 'sites' | 'testIds' | 'handed' | 'functions'>>()
+  for (const [file, s] of scanRenderer()) scan.set(file, { sites: s.sites, testIds: s.testIds, handed: s.handed, functions: s.functions })
   const texts: Record<string, string | null> = {}
   for (const l of FEATURE_MAP) for (const f of l.features) {
     for (const file of f.files) texts[file] = readFile(file)

@@ -31,8 +31,9 @@ export type Anchor =
   | { testid: string }
   /** A whole menu, by its number in the menu inventory; testid: its mount's own. */
   | { menu: number; testid?: string }
-  /** One menu entry, by its menu and its entry id; item "*" for rows the data draws. */
-  | { menu: number; item: string }
+  /** One menu entry, by its menu and its entry id; item "*" for rows the data draws. testid: the one its row is
+   *  written with, where a walk names the row. */
+  | { menu: number; item: string; testid?: string }
   /** A rebindable shortcut (a DEFAULT_SHORTCUTS action). */
   | { shortcut: string }
   /** A fixed key and the file that handles it. */

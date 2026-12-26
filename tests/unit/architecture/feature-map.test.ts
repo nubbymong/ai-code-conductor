@@ -309,14 +309,19 @@ const SHOWN_BY_SITE: readonly string[] = ['action', 'choice', 'input', 'hover', 
 function kinds(w: World): string[] {
   const out: string[] = []
   for (const { feature: f, el } of everyElement(w)) {
-    const tid = testIdOf(el.anchor)
+    // A menu entry is held by the menu rules: it is drawn by the part that draws every menu, so its own row's id is no site.
+    const tid = 'item' in el.anchor ? undefined : testIdOf(el.anchor)
     if (tid !== undefined) {
       const derived = new Set<Kind>()
-      for (const file of f.files) for (const site of w.scan.get(file)?.sites ?? []) if (site.anchors.some((a) => patternTakes(tid, a))) site.kinds.forEach((k) => derived.add(k))
+      let sited = false
+      for (const file of f.files) for (const site of w.scan.get(file)?.sites ?? []) if (site.anchors.some((a) => patternTakes(tid, a))) { sited = true; site.kinds.forEach((k) => derived.add(k)) }
+      // An id a file only hands on (testId) is drawn by a shared part, in that part's file: what the control does
+      // cannot be read where it is named, so the element says it.
+      const handed = !sited && f.files.some((file) => (w.scan.get(file)?.handed ?? []).some((t) => (tid.endsWith('*') ? t.value.startsWith(tid.slice(0, -1)) : !t.prefix && t.value === tid)))
       for (const k of derived) if (!(el.kinds as readonly string[]).includes(k)) out.push(`${el.id}: its site shows the kind ${k} and the element does not carry it`)
       // And the other way: a kind a site can show is declared only where a site shows it. Key and notice are declared and
       // backed otherwise; a status, or a drag, may be one the site cannot show (a mark drawn by a part, a window's edge).
-      for (const k of el.kinds) if (SHOWN_BY_SITE.includes(k) && !derived.has(k)) out.push(`${el.id}: the element says ${k} and no site of ${tid} shows it`)
+      if (!handed) for (const k of el.kinds) if (SHOWN_BY_SITE.includes(k) && !derived.has(k)) out.push(`${el.id}: the element says ${k} and no site of ${tid} shows it`)
     }
     const isKey = (el.kinds as readonly string[]).includes('key')
     const backed = 'shortcut' in el.anchor || 'chord' in el.anchor || (el.keys?.length ?? 0) > 0

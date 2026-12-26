@@ -169,7 +169,7 @@ export interface Site {
   emptyTitle: boolean
 }
 export interface MenuFn { name: string; line: number; entries: string[] }
-export interface FileScan { read: Read; sites: Site[]; testIds: Anchor[]; functions: MenuFn[] }
+export interface FileScan { read: Read; sites: Site[]; testIds: Anchor[]; handed: Anchor[]; functions: MenuFn[] }
 
 /** The shared parts a site is one mount of, and the kinds a mount derives. */
 export const PARTS: Readonly<Record<string, readonly SiteKind[]>> = {
@@ -381,26 +381,44 @@ function entriesOf(fn: N): string[] {
   return ids
 }
 
-/** The functions that name the part's entry types as their return type, with the entries each writes. */
-function menuFunctions(program: N): MenuFn[] {
-  const out: MenuFn[] = []
-  walk(program, (n) => {
-    if (n.type === 'FunctionDeclaration' && n.id && namesEntryType(n.returnType)) out.push({ name: n.id.name, line: n.loc?.start.line ?? 0, entries: entriesOf(n) })
-    else if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.init && (n.init.type === 'ArrowFunctionExpression' || n.init.type === 'FunctionExpression') && namesEntryType(n.init.returnType)) {
-      out.push({ name: n.id.name, line: n.loc?.start.line ?? 0, entries: entriesOf(n.init) })
-    }
-  })
-  return out
+/** The names a function calls, by name. */
+function calledIn(fn: N): string[] {
+  const names: string[] = []
+  walk(fn.body ?? fn, (n) => { if (n.type === 'CallExpression' && n.callee?.type === 'Identifier') names.push(n.callee.name) })
+  return names
 }
 
-/** Every test id a file writes: a data-testid or testId attribute, or a testId key of an object. */
-function testIdsOf(program: N): Anchor[] {
+/** The functions that name the part's entry types as their return type, with the entries each writes: its own, and
+ *  those of a function of the same file it calls (a row function is how a menu draws the rows the data decides). */
+function menuFunctions(program: N): MenuFn[] {
+  const found: Array<MenuFn & { calls: string[] }> = []
+  const add = (name: string, line: number, fn: N) => found.push({ name, line, entries: entriesOf(fn), calls: calledIn(fn) })
+  walk(program, (n) => {
+    if (n.type === 'FunctionDeclaration' && n.id && namesEntryType(n.returnType)) add(n.id.name, n.loc?.start.line ?? 0, n)
+    else if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.init && (n.init.type === 'ArrowFunctionExpression' || n.init.type === 'FunctionExpression') && namesEntryType(n.init.returnType)) {
+      add(n.id.name, n.loc?.start.line ?? 0, n.init)
+    }
+  })
+  const byName = new Map(found.map((f) => [f.name, f]))
+  const all = (f: MenuFn & { calls: string[] }, seen: ReadonlySet<string>): string[] => [
+    ...f.entries,
+    ...f.calls.flatMap((name) => (byName.has(name) && !seen.has(name) ? all(byName.get(name)!, new Set([...seen, name])) : [])),
+  ]
+  return found.map((f) => ({ name: f.name, line: f.line, entries: all(f, new Set([f.name])) }))
+}
+
+/** The one prop a file hands a test id to another component by; data-testid is written on the file's own element. */
+const HANDED = 'testId'
+
+/** Every test id a file writes: a data-testid or testId attribute, or a testId key of an object. With `names`, only
+ *  those written under one of them. */
+function testIdsOf(program: N, names: ReadonlySet<string> = TEST_ID_ATTRS): Anchor[] {
   const out: Anchor[] = []
   walk(program, (n, parent) => {
-    if (n.type === 'JSXAttribute' && n.name?.type === 'JSXIdentifier' && TEST_ID_ATTRS.has(n.name.name)) out.push(...anchorsOf(n.value).anchors)
+    if (n.type === 'JSXAttribute' && n.name?.type === 'JSXIdentifier' && names.has(n.name.name)) out.push(...anchorsOf(n.value).anchors)
     else if (n.type === 'ObjectProperty' && parent?.type === 'ObjectExpression') {
       const k = keyName(n.key)
-      if (k && TEST_ID_ATTRS.has(k)) out.push(...anchorsOf(n.value).anchors)
+      if (k && names.has(k)) out.push(...anchorsOf(n.value).anchors)
     }
   })
   return out
@@ -423,7 +441,7 @@ export function scanFile(code: string, file: string): FileScan {
     const site = siteOf(n, file, lookupIn(objects, within))
     if (site) sites.push(site)
   })
-  return { read: readMenus(program), sites, testIds: testIdsOf(program), functions: menuFunctions(program) }
+  return { read: readMenus(program), sites, testIds: testIdsOf(program), handed: testIdsOf(program, new Set([HANDED])), functions: menuFunctions(program) }
 }
 
 /** What one source file holds of menus: each by its line. */
