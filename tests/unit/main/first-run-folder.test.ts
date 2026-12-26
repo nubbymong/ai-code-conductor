@@ -339,6 +339,15 @@ describe('a start after a crash', () => {
     expect(readFileSync(join(w.from, 'transcripts.db'), 'utf8')).toBe('database, and more')
   })
 
+  it('a start cut off while the note itself was being written leaves a folder that is still taken', async () => {
+    const w = world()
+    mkdirSync(w.to)
+    writeFileSync(join(w.to, `${FIRST_RUN_MOVE_MARK}.tmp`), '{ half')
+    const before = holdsOf(w.from)
+    expect(await w.move()).toEqual({ moved: true, left: [] })
+    expect(holdsOf(w.to)).toEqual(before)
+  })
+
   it('a copy left half made is made again', async () => {
     const w = world({ checkpoint: crashAt('copied') })
     await expect(w.move()).rejects.toThrow(Crash)

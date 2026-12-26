@@ -324,7 +324,8 @@ async function targetState(from: string, to: string, platform: NodeJS.Platform, 
   } catch {
     return { is: 'unusable' }
   }
-  if (names.length === 0) return { is: 'empty' }
+  // A folder that holds only the app's half written note is one a start was cut off in: nothing was copied yet.
+  if (names.length === 0 || (names.length === 1 && names[0] === MARK_TMP)) return { is: 'empty' }
   const mark = await readMark(to)
   if (!mark || spelling(mark.from, platform) !== spelling(from, platform)) return { is: 'used' }
   // Recorded, or noted as recorded: what becomes of it is the caller's, and it is no half made copy.
