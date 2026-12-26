@@ -1278,7 +1278,7 @@ if (!gotTheLock) {
       freezes: () => freezesToday(),
       // The last run's hang (2.1.3-beta.37): every build (freeze-watchdog.ts).
       hang: () => lastHang(),
-      // The week's causes (2.1.3-beta.40; freeze-week.ts): read on every build, raised on betas.
+      // The week's causes (2.1.3-beta.40; freeze-week.ts): read on every build.
       week: () => freezeWeekNow(),
       // 2.1.3-beta.44: the terminals whose width the app could not put right (the monitor made below).
       outOfStep: () => getPtyIntegrityMonitor()?.outOfStep() ?? [],

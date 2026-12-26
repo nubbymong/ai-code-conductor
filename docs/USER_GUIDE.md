@@ -644,16 +644,12 @@ helper measured meanwhile.
   with its report; with nothing in flight, **App**, **PC busy** or **Not
   tracked** says whose a freeze was. A freeze that is slow now (20 s or more, or
   three of 5 s or more within 10 minutes) makes **Services** in the title bar
-  say **Slow**, never a toast; press it to open Advanced at that line. On a
-  beta, the week's causes also list a background process of the app over 5
-  percent of a core for six hours in a row, counted since the app started. A
-  cause the version you are running has had 3 times or for 60 s in the week, or
-  such a process in this version, makes **Services** in the title bar say
-  **Slow**, once for each cause until the line
-  has been on show (opening **Services** in Simple does not show it); press it
-  to open Advanced at that line. Freezes of an older version are counted and
-  never make it say **Slow**. A stable build also shows the next start's **Not
-  responding**.
+  say **Slow**, never a toast; press it to open Advanced at that line. The word
+  goes 10 minutes after the last such freeze: a cause that keeps coming back
+  over the week puts nothing on the title bar. On a beta, the week's causes
+  also list a background process of the app over 5 percent of a core for six
+  hours in a row, counted since the app started. A stable build also shows the
+  next start's **Not responding**.
 
 ### The tray icon (Windows)
 

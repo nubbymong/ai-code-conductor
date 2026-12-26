@@ -396,45 +396,33 @@ describe('service registry: today\'s freezes', () => {
   })
 })
 
-// 2.1.3-beta.40 (FRZ40 PR 4): the week's causes and what repeats ride the same
-// snapshot, on betas only (main's freeze-week.ts gives none on a stable build).
+// 2.1.3-beta.40 (FRZ40 PR 4): the week's causes ride the same snapshot.
 describe('service registry: the week', () => {
   const row = (cause: string) => ({ cause, times: 3, ms: 9_000 })
-  it('rows and raised causes are carried; an empty one, none or a source that throws leaves each out, and the rows still arrive', () => {
-    const both = createServiceRegistry(sources({ week: () => ({ week: [row('a'), row('b')], raise: ['a'] }) })).snapshot()
+  it('rows are carried; none, an empty one or a source that throws leaves them out', () => {
+    const both = createServiceRegistry(sources({ week: () => ({ week: [row('a'), row('b')] }) })).snapshot()
     expect(both.week).toEqual([row('a'), row('b')])
-    expect(both.raise).toEqual(['a'])
-    const quiet = createServiceRegistry(sources({ week: () => ({ week: [row('a')], raise: [] }) })).snapshot()
-    expect(quiet.week).toEqual([row('a')])
-    expect('raise' in quiet).toBe(false)
-    // Until the week's files were read whole at the start, the snapshot does not say so; after it, it does (a quiet week too).
-    expect('weekRead' in both).toBe(false)
-    expect('weekRead' in quiet).toBe(false)
-    const whole = createServiceRegistry(sources({ week: () => ({ week: [row('a')], raise: [], read: true }) })).snapshot()
-    expect(whole.weekRead).toBe(true)
-    expect('raise' in whole).toBe(false)
     expect('week' in createServiceRegistry(sources()).snapshot()).toBe(false)
     expect('week' in createServiceRegistry(sources({ week: () => null })).snapshot()).toBe(false)
-    expect('week' in createServiceRegistry(sources({ week: () => ({ week: [], raise: [] }) })).snapshot()).toBe(false)
+    expect('week' in createServiceRegistry(sources({ week: () => ({ week: [] }) })).snapshot()).toBe(false)
     const thrown = createServiceRegistry(sources({ week: () => { throw new Error('x') } })).snapshot()
-    expect('week' in thrown || 'raise' in thrown).toBe(false)
+    expect('week' in thrown).toBe(false)
     expect(thrown.services.length).toBe(createServiceRegistry(sources()).snapshot().services.length)
   })
 
   it('the week\'s total rides beside the rows, with none of them too; null when it could not be read, absent while it is read', () => {
-    const quiet = createServiceRegistry(sources({ week: () => ({ week: [], raise: [], total: { times: 0, ms: 0 } }) })).snapshot()
+    const quiet = createServiceRegistry(sources({ week: () => ({ week: [], total: { times: 0, ms: 0 } }) })).snapshot()
     expect(quiet.weekTotal).toEqual({ times: 0, ms: 0 })
     expect('week' in quiet).toBe(false)
-    expect(createServiceRegistry(sources({ week: () => ({ week: [row('a')], raise: [], total: null }) })).snapshot().weekTotal).toBeNull()
-    expect('weekTotal' in createServiceRegistry(sources({ week: () => ({ week: [row('a')], raise: [] }) })).snapshot()).toBe(false)
+    expect(createServiceRegistry(sources({ week: () => ({ week: [row('a')], total: null }) })).snapshot().weekTotal).toBeNull()
+    expect('weekTotal' in createServiceRegistry(sources({ week: () => ({ week: [row('a')] }) })).snapshot()).toBe(false)
     expect('weekTotal' in createServiceRegistry(sources({ week: () => null })).snapshot()).toBe(false)
   })
 
-  it('no more than 8 rows and 8 raised causes leave, whatever the source sends', () => {
+  it('no more than 8 rows leave, whatever the source sends', () => {
     const many = Array.from({ length: 12 }, (_, i) => row(`c${i}`))
-    const snap = createServiceRegistry(sources({ week: () => ({ week: many, raise: many.map((r) => r.cause) }) })).snapshot()
+    const snap = createServiceRegistry(sources({ week: () => ({ week: many }) })).snapshot()
     expect(snap.week).toHaveLength(8)
-    expect(snap.raise).toHaveLength(8)
   })
 })
 

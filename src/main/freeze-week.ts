@@ -10,8 +10,10 @@
 // six hours in a row (the usage index's worker used 9.3 % for 30 hours before
 // anything showed it), fed once an hour by the minute reading (log-minute.ts)
 // and counted from the app's start. Services, Advanced says the week's total
-// in one line (This week, 2.1.3-beta.43) whose Copy carries the rows, and on a
-// beta the Services part of the title bar says Slow for a raised cause.
+// in one line (This week, 2.1.3-beta.43) whose Copy carries the rows. On a beta
+// a cause that repeats (is raised) keeps its place when the rows are cut to fit.
+// Since 2.1.3-beta.45 nothing on the title bar reads it: Slow there is the app
+// being slow now (the renderer's lib/services-slow.ts).
 //
 // What a row may say: a label is the name of one of the app's own files or
 // programs (a fixed list below), an IPC channel or a name in the app's own code,
@@ -24,7 +26,7 @@
 // wrote it (app), and an hour's processes are the running build's. A row counts the week's freezes of every
 // build, so the rows still list what an older build did; the raise counts the running build's alone
 // (its 3 freezes or 60 s, its six hot hours in a row), because a cause an update has fixed would else
-// keep the Services part saying Slow until the week had run out. A record with no app is an older one:
+// keep its place in the rows until the week had run out. A record with no app is an older one:
 // its row, never the raise. A freeze or an hour that arrives after the start is the running build's.
 //
 // Never raised: a window freeze (Window), a freeze whose cause is the PC being
@@ -326,8 +328,7 @@ export interface FreezeWeekDeps {
   /** The running build's version, from the one place the freeze record's own `app` field comes from (index.ts): a record
    *  or an hour that names it can raise; every other is listed and never raises. */
   version: string
-  /** Whether a cause can be raised (a beta). Every build reads the week; one that raises none says no cause and no
-   *  whole read, so the title bar's seen list is left as it was. */
+  /** Whether a cause can be raised (a beta). Every build reads the week. */
   raise: boolean
   wallNow?: () => number
   /** The last `maxBytes` of a file (through the async file API); null when it is not there. */

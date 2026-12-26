@@ -24,7 +24,7 @@ import { createInitialHealth, type DiagnosticsSnapshot } from '../../../src/shar
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { DEFAULT_SETTINGS, useSettingsStore, type AppSettings } from '../../../src/renderer/stores/settingsStore'
 import { useTitleStatusStore } from '../../../src/renderer/stores/titleStatusStore'
-import { requestWeekFocus, takeWeekFocus } from '../../../src/renderer/lib/week-raise'
+import { requestWeekFocus, takeWeekFocus } from '../../../src/renderer/lib/services-slow'
 import { SERVICES_CSS } from '../../../src/renderer/components/services/servicesCss'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -93,7 +93,7 @@ const WEEK = [
 const snap = (over_: Partial<DiagnosticsSnapshot> = {}): DiagnosticsSnapshot => ({
   capturedAt: 1,
   services: [{ ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' }],
-  log: [], week: WEEK, raise: [WEEK[0].cause], weekRead: true, weekTotal: { times: 17, ms: 197_000 },
+  log: [], week: WEEK, weekTotal: { times: 17, ms: 197_000 },
   ...over_,
 })
 const view = (did: string): RemoteMachineView => ({
@@ -166,7 +166,7 @@ async function growFromTheTop(): Promise<void> {
   await grow()
 }
 
-beforeEach(() => { takeWeekFocus(); useTitleStatusStore.setState({ weekDrawn: [] }); layItOut() })
+beforeEach(() => { takeWeekFocus(); layItOut() })
 afterEach(async () => {
   if (root) await act(async () => { root!.unmount() })
   container?.remove()
@@ -280,98 +280,5 @@ describe('opened from Slow, the week line comes into sight and stays there while
     expect(scrolled).toEqual([])
     expect(layout.top).toBe(0)
     expect(document.activeElement).not.toBe(line())
-  })
-})
-
-// A raised cause is seen only when the line that stands for it was on show: inside the box, on a panel that is
-// shown. The panel tells the title bar's store which causes that is (weekDrawn), and the part marks those.
-describe('a raised cause is seen only when the week line is inside the box', () => {
-  const CAUSES = WEEK.map((w) => w.cause)
-  const drawn = () => useTitleStatusStore.getState().weekDrawn
-  /** Every value told to the store, from here on: nothing told for a moment is missed. */
-  function told(): { all: () => string[]; stop: () => void } {
-    const seen: string[] = []
-    const stop = useTitleStatusStore.subscribe((s, p) => { if (s.weekDrawn !== p.weekDrawn) seen.push(...s.weekDrawn) })
-    return { all: () => seen, stop }
-  }
-  async function scrollTo(top: number): Promise<void> {
-    layout.top = top
-    await act(async () => { $('svc-main-scroll').dispatchEvent(new Event('scroll')) })
-    await settle()
-  }
-
-  it('opened by hand in Advanced with the line pushed below the box: never counted, not even before the cards arrived', async () => {
-    const w = told()
-    await mount({ ask: false, view: 'advanced' })
-    await arrive()
-    expect(lineInBox()).toBe(false)
-    expect(w.all()).toEqual([])
-    expect(drawn()).toEqual([])
-    w.stop()
-  })
-
-  it('a line in the box, the reads answered, is counted; shutting the panel takes it back', async () => {
-    await mount({ ask: false, view: 'advanced', late: false })
-    expect(lineInBox()).toBe(true)
-    expect(drawn()).toEqual(CAUSES)
-    await show(false)
-    expect(drawn()).toEqual([])
-  })
-
-  it('scrolled out of sight it is not counted; scrolled back into the box it is', async () => {
-    await mount({ ask: false, view: 'advanced' })
-    await arrive()
-    expect(drawn()).toEqual([])
-    await scrollTo(contentHeight() - BOX)
-    expect(lineInBox()).toBe(true)
-    expect(drawn()).toEqual(CAUSES)
-    await scrollTo(0)
-    expect(lineInBox()).toBe(false)
-    expect(drawn()).toEqual([])
-  })
-
-  it('a line cut by the lower edge of the box is not counted; whole inside it, it is', async () => {
-    await mount({ ask: false, view: 'advanced' })
-    await arrive()
-    await scrollTo(lineAt() + LINE - BOX - 10)
-    // Its top edge is in the box, its foot is under it.
-    expect(lineAt() - layout.top).toBeLessThan(BOX)
-    expect(lineInBox()).toBe(false)
-    expect(drawn()).toEqual([])
-    await scrollTo(lineAt() + LINE - BOX)
-    expect(drawn()).toEqual(CAUSES)
-  })
-
-  it('a line scrolled out above the box is not counted', async () => {
-    layout.below = 400
-    await mount({ ask: false, view: 'advanced' })
-    await arrive()
-    const w = told()
-    await scrollTo(lineAt() + LINE + 5)
-    expect(lineAt() + LINE - layout.top).toBeLessThan(0)
-    expect(drawn()).toEqual([])
-    expect(w.all()).toEqual([])
-    w.stop()
-  })
-
-  it('opened from Slow, the line kept in sight is counted once the cards are there', async () => {
-    await mount()
-    await arrive()
-    expect(lineInBox()).toBe(true)
-    expect(drawn()).toEqual(CAUSES)
-  })
-
-  it('while a row is still unfolding above it, the line is not counted yet; it is when the unfolding ends', async () => {
-    const sliding = { on: true }
-    over(Element.prototype, 'getAnimations', { writable: true, value(this: Element) { return isScroller(this) && sliding.on ? [{ transitionProperty: 'grid-template-rows', playState: 'running' }] : [] } })
-    await mount({ ask: false, view: 'advanced', late: false })
-    expect(lineInBox()).toBe(true)
-    expect(drawn()).toEqual([])
-    sliding.on = false
-    await act(async () => {
-      for (const name of ['transitionend', 'webkitTransitionEnd']) $('svc-main-scroll').dispatchEvent(Object.assign(new Event(name, { bubbles: true }), { propertyName: 'grid-template-rows' }))
-    })
-    await settle()
-    expect(drawn()).toEqual(CAUSES)
   })
 })
