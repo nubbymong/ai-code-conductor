@@ -2441,6 +2441,25 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
+    id: 'tip.account-models',
+    map: 'status-strip.effort',
+    category: 'sessions',
+    complexity: 'simple',
+    priority: 57,
+    requires: ['sessions.create-config'],
+    variants: {
+      primary: {
+        shortText: 'Which models an account can use',
+        title: 'The models your account can use',
+        body: "The **Model** menu, on a session's status line and in the config editor, offers what that account is served. A Codex account shows its own list once the app has read it. A Claude model that only some accounts get is listed once a session on the account has had an answer from it.",
+        actionLabel: 'Go to your sessions',
+        actionTarget: 'sessions',
+        focusHint: "A session's status line",
+      },
+    },
+  },
+
+  {
     id: 'tip.codex-credits',
     category: 'tokenomics',
     complexity: 'simple',
