@@ -817,7 +817,7 @@ repository's own recorder that was recorded from the walk file of the tree it
 checks (a pack holds that file's SHA-256), names the walks with none in its
 summary (the page shows them without pictures), and fails only where a case of
 the check has no walk to look at
-(scripts/guide-walks/newest-fit.cjs, guide-page-walks.json). It lays them out with
+(scripts/guide-walks/newest-fit.cjs, tests/e2e/guide-page-walks.json). It lays them out with
 scripts/guide-walks/unpack.cjs (which refuses a pack that is not whole, a name
 that leaves its folder, or a pack of another walk), builds the app and runs
 tests/e2e/guide-page.spec.ts: the guide opens, a feature is found by typing, a

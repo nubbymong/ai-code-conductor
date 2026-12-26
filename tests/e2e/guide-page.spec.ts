@@ -7,7 +7,7 @@
  * The build must hold recorded pictures (scripts/guide-walks/unpack.cjs lays
  * them out before `npm run build`; the guide-page job of ci.yml takes them from
  * the recorder's green runs; the walks each case looks at stand in
- * scripts/guide-walks/guide-page-walks.json, which the job reads too). A fake Codex answers the field's question
+ * guide-page-walks.json beside this file, which the job reads too). A fake Codex answers the field's question
  * (helpers/fake-codex.ts), and the session is a plain terminal.
  *
  * With GUIDE_PAGE_OUT set, the last test also saves what the page looks like at
@@ -38,7 +38,7 @@ const pictured = new Set<GuideName>(GUIDE_NAMES.filter((n) => walkOf(n).steps.le
   return fs.existsSync(file) && readJson(file).steps.length === walkOf(n).steps.length
 })))
 /** The walks each case looks at, which the job's choice of recordings reads too (newest-fit.cjs). */
-const NEEDS = readJson(path.join(ROOT, 'scripts', 'guide-walks', 'guide-page-walks.json')) as unknown as Record<string, ReadonlyArray<readonly [GuideName, number]>>
+const NEEDS = readJson(path.join(__dirname, 'guide-page-walks.json')) as unknown as Record<string, ReadonlyArray<readonly [GuideName, number]>>
 /** The first of these that has pictures and that step. */
 function pick(choices: ReadonlyArray<readonly [GuideName, number]>): readonly [GuideName, number] {
   const found = choices.find(([name, step]) => pictured.has(name) && walkOf(name).steps.length >= step)

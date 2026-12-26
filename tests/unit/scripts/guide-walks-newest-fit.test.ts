@@ -4,7 +4,7 @@
  * that was recorded from the walk file of this tree, never one of another walk
  * with the same number of steps, and it names the walks that have none, in the
  * job's summary too. It fails only where a case of that check
- * (scripts/guide-walks/guide-page-walks.json) has no walk to look at, and then
+ * (tests/e2e/guide-page-walks.json) has no walk to look at, and then
  * says how to record one.
  *
  * The runs, the walks and the packs are folders of each test's own.

@@ -13,7 +13,7 @@
 //
 // The run folders hold one run's packs each, the newest first. It installs
 // nothing. It ends with 1 only where a case of the check has no walk to look at
-// (guide-page-walks.json), and says how to record one.
+// (tests/e2e/guide-page-walks.json), and says how to record one.
 'use strict'
 
 const fs = require('fs')
@@ -23,7 +23,7 @@ const { lists } = require('./lib/pick.cjs')
 const { WALKS } = require('./lib/walk-hash.cjs')
 
 /** The walks the check's cases look at. */
-const NEEDS = path.join(__dirname, 'guide-page-walks.json')
+const NEEDS = path.join(__dirname, '..', '..', 'tests', 'e2e', 'guide-page-walks.json')
 
 /** The cases with no walk to look at: none of its walks has a recording that
  *  fits in both themes and as many steps as the case takes. */
