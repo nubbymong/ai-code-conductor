@@ -35,8 +35,10 @@ NAME = re.compile(r'^[a-z0-9-]+-(dark|light)\.pack$')
 WIDTH, LABEL, MARK = 640, 26, (255, 64, 64)
 # Both pictures come out of lossy files, and often out of two encodings (one take lays a step whole, the other as a
 # patch), so the comparison has a threshold of its own and not the packer's for the frames of one take (10). Measured on
-# two whole recordings of one app: where only the codec differs, the mean of a block differs by 12.7 at most. At 14 a
-# change of one digit in faint small print can go unnamed; a word does not.
+# two whole recordings of one app: where the words are the same, the mean of a block differs by 13.5 at most, from
+# another smoothing of the same text on top of the codec. So at 14 the faintest small print can hide a change: in the
+# app's faint label colour (overlay0) a digit, and at 10 px in the dark theme a whole word from one time in five to two
+# in five, by how it is measured. Words in the text and subtext colours are all but always named.
 T_LOSSY = 14
 # A difference is small where no part is taller than a line of text with the margin the packer's rectangles carry (64 of
 # the picture's pixels, 32 of the window's) and the parts together cover less than a hundredth of the picture. In the two
