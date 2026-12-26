@@ -100,13 +100,13 @@ describe('closing the app and starting it again', () => {
   }
 
   it('goes by the window’s own Close button, answers its question, and starts only after the app has ended', async () => {
-    expect(CLOSE.testid).toBe('window-close')
-    expect(await run({ testid: 'close-dialog-save' }, false)).toEqual(['press window-close', 'press close-dialog-save', 'ended', 'start'])
+    expect(CLOSE.testid).toBe('window-close-button')
+    expect(await run({ testid: 'close-dialog-save' }, false)).toEqual(['press window-close-button', 'press close-dialog-save', 'ended', 'start'])
   })
 
   it('answers a question that is already open without pressing Close again, and closes with no question', async () => {
     expect(await run({ testid: 'close-dialog-save' }, true)).toEqual(['press close-dialog-save', 'ended', 'start'])
-    expect(await run(undefined, false)).toEqual(['press window-close', 'ended', 'start'])
+    expect(await run(undefined, false)).toEqual(['press window-close-button', 'ended', 'start'])
   })
 })
 

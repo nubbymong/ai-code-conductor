@@ -78,7 +78,7 @@ afterEach(() => {
 })
 
 const byTest = (id: string) => document.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
-const active = () => (document.activeElement as HTMLElement | null)?.getAttribute('data-testid') ?? document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.tagName ?? null
+const active = () => (document.activeElement as HTMLElement | null)?.getAttribute('aria-label') ?? document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.tagName ?? null
 /** The shell's first stop on Windows: the window's minimize. */
 const FIRST = 'Minimize window'
 
@@ -157,7 +157,7 @@ describe('the onboarding shell keeps Tab on its pages', () => {
   it('tabindex -1 and disabled controls are not stops', async () => {
     await render(h(Page))
     const shell = document.querySelector('.ob-root')!
-    expect(tabStops(shell).map((el) => el.getAttribute('data-testid') ?? el.getAttribute('aria-label')))
+    expect(tabStops(shell).map((el) => el.getAttribute('aria-label') ?? el.getAttribute('data-testid')))
       .toEqual(['Minimize window', 'Maximize window', 'Close window', 'p-back', 'p-next'])
   })
 

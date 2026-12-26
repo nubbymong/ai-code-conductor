@@ -42,7 +42,7 @@ export const APP_FEATURES = [
       { id: 'app.close.tell', name: 'Tell session', anchor: { testid: 'keep-running-row-tell' }, kinds: ['action'], does: 'Types the closing heads-up into the session' },
       { id: 'app.close.go-to-tab', name: 'Go to tab', anchor: { testid: 'keep-running-row-goto' }, kinds: ['action'], does: 'Puts the dialog away and shows the tab' },
       { id: 'app.close.keep', name: 'Keep running', anchor: { testid: 'close-dialog-save' }, kinds: ['action'], does: 'Closes the app and leaves the sessions running' },
-      { id: 'app.close.window-close', name: 'Close window', anchor: { testid: 'window-close' }, kinds: ['action'], does: 'Closes the app; it asks first when sessions are open' },
+      { id: 'app.close.window-close', name: 'Close window', anchor: { testid: 'window-close-button' }, kinds: ['action'], does: 'Closes the app; it asks first when sessions are open' },
     ],
   },
   {

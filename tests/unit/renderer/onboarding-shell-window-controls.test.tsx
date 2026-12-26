@@ -115,7 +115,7 @@ async function tab(shift = false): Promise<boolean> {
   await act(async () => { target.dispatchEvent(ev) })
   return ev.defaultPrevented
 }
-const active = () => document.activeElement?.getAttribute('data-testid') ?? document.activeElement?.getAttribute('aria-label') ?? null
+const active = () => document.activeElement?.getAttribute('aria-label') ?? document.activeElement?.getAttribute('data-testid') ?? null
 
 describe('the onboarding shell has the window controls', () => {
   for (const platform of ['win32', 'linux']) {
@@ -177,7 +177,7 @@ describe('the onboarding shell has the window controls', () => {
   it('the controls are tab stops inside the trap, in order, before the page', async () => {
     await render(h(Page))
     const shell = document.querySelector('.ob-root')!
-    expect(tabStops(shell).map((el) => el.getAttribute('data-testid') ?? el.getAttribute('aria-label')))
+    expect(tabStops(shell).map((el) => el.getAttribute('aria-label') ?? el.getAttribute('data-testid')))
       .toEqual([...LABELS, 'p-back', 'p-next'])
   })
 
