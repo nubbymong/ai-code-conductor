@@ -179,6 +179,7 @@ describe('the toast: the state and the action by key, the sentence on its title'
     restart: (id: string) => { calls.push(`restart ${id}`); return true },
     end: async (id: string) => { calls.push(`end ${id}`) },
     openMachines: (d: { addConfig?: string }) => { calls.push(`machines ${d.addConfig ?? ''}`) },
+    setUp: (configId: string) => { calls.push(`set up ${configId}`); return true },
     editConfig: (id: string) => { calls.push(`edit ${id}`) },
   })
 
@@ -220,8 +221,9 @@ describe('the toast: the state and the action by key, the sentence on its title'
       await new Promise((r) => setTimeout(r, 0))
       return n.action!.label
     }
-    expect(await press('notAdded')).toBe('Install')
-    expect(calls).toEqual(['machines cfgA'])
+    // 2.1.3-beta.45: the window for this machine, not the whole Add a machine form.
+    expect(await press('notAdded')).toBe('Set up and start')
+    expect(calls).toEqual(['set up cfgA'])
     calls = []
     expect(await press('notChecked')).toBe('Check')
     expect(calls).toEqual(['check did-1', 'restart tab-1'])

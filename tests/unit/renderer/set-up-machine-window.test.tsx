@@ -1,0 +1,98 @@
+// @vitest-environment jsdom
+// An older remote config at its first start: the window that sets its machine up, and the start that follows by itself.
+import React from 'react'
+import { act } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { $, click, install, mount, settle, text, type, unmount } from './update-mount'
+import { SetUpMachineDialog } from '../../../src/renderer/setup/SetUpMachineDialog'
+import { useSetUpMachineStore } from '../../../src/renderer/stores/setUpMachineStore'
+import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
+import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
+import { useLaunchConfig } from '../../../src/renderer/hooks/useLaunchConfig'
+
+vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
+
+const config = (id: string) => ({ id, label: `Staging ${id}`, sessionType: 'ssh', sshConfig: { host: 'staging.lan', port: 22, username: 'dev', remotePath: '/w' } }) as never
+let remote: Record<string, ReturnType<typeof vi.fn>>
+const ran: string[] = []
+
+beforeEach(() => {
+  ran.length = 0
+  remote = {
+    state: vi.fn(async () => ({ available: true, machines: [] })),
+    prepare: vi.fn(async () => ({ ok: true, token: 't1' })),
+    add: vi.fn(async () => ({ ok: true, message: '', did: 'm1' })),
+    rename: vi.fn(async () => ({ ok: true, message: '' })),
+    signInAnswer: vi.fn(async () => undefined),
+  }
+  install({ machines: { remote } })
+  useSetUpMachineStore.setState({ asks: [] })
+  useHostAccountsStore.setState({ loaded: true, available: true, machines: [] })
+})
+afterEach(unmount)
+
+const ask = async (id: string) => {
+  await act(async () => { useSetUpMachineStore.getState().ask({ config: config(id), target: 'dev@staging.lan:22', then: () => { ran.push(id) } }) })
+  await settle()
+}
+
+describe('set up this machine', () => {
+  it('nothing connects before the press; one press sets it up and every config that waited starts by itself', async () => {
+    await mount(<SetUpMachineDialog />)
+    expect($('set-up-machine')).toBeNull()
+    await ask('a')
+    await ask('b')
+    expect(text()).toContain('Set up this machine')
+    expect(text()).toContain('Adds a helper there that keeps your sessions running.')
+    expect(remote.prepare).not.toHaveBeenCalled()
+    await type($('set-up-name'), 'Staging box')
+    await click($('machine-set-up'))
+    await settle()
+    expect(remote.prepare).toHaveBeenCalledWith('a')
+    expect(remote.rename).toHaveBeenCalledWith('m1', 'Staging box')
+    expect(ran).toEqual(['a', 'b'])
+    expect($('set-up-machine')).toBeNull()
+  })
+
+  it('Cancel starts nothing and asks no more', async () => {
+    await mount(<SetUpMachineDialog />)
+    await ask('a')
+    await click($('set-up-cancel'))
+    expect(ran).toEqual([])
+    expect(useSetUpMachineStore.getState().asks).toEqual([])
+    expect(remote.prepare).not.toHaveBeenCalled()
+  })
+
+  it('waits while another page stands', async () => {
+    await mount(<SetUpMachineDialog suppressed />)
+    await ask('a')
+    expect($('set-up-machine')).toBeNull()
+  })
+})
+
+describe('a saved remote config at its start', () => {
+  let got = 'unset'
+  function Start({ machines }: { machines: string[] }) {
+    const launch = useLaunchConfig()
+    void machines
+    return <button type="button" data-testid="start" onClick={() => { got = launch(config('a')) }}>Start</button>
+  }
+  beforeEach(() => { got = 'unset'; useSessionStore.setState({ sessions: [], activeSessionId: null }) })
+
+  it('asks to set the machine up first when it is not set up, and starts nothing', async () => {
+    await mount(<Start machines={[]} />)
+    await click($('start'))
+    expect(got).toBe('')
+    expect(useSessionStore.getState().sessions).toEqual([])
+    expect(useSetUpMachineStore.getState().asks.map((a) => a.target)).toEqual(['dev@staging.lan:22'])
+  })
+
+  it('starts at once on a machine set up under that address, also when another config named it', async () => {
+    useHostAccountsStore.setState({ machines: [{ did: 'm1', target: 'dev@staging.lan:22' }] as never })
+    await mount(<Start machines={['m1']} />)
+    await click($('start'))
+    expect(got).not.toBe('')
+    expect(useSetUpMachineStore.getState().asks).toEqual([])
+    expect(useSessionStore.getState().sessions).toHaveLength(1)
+  })
+})

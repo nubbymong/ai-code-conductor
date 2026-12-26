@@ -89,6 +89,8 @@ import { setupActiveListeners } from './stores/activeStore'
 import { setupSessionsAtWorkPush } from './lib/sessionsAtWork'
 import LoggingConsentPrompt from './components/LoggingConsentPrompt'
 import { UpdateFlow } from './setup/UpdateFlow'
+import { SetUpMachineDialog } from './setup/SetUpMachineDialog'
+import { useHostAccountsStore } from './stores/hostAccountsStore'
 import { updateDue, type UpdateDue } from './setup/update-due'
 import type { WaitingSession } from './setup/finish-rows'
 import { changelog } from './changelog'
@@ -701,6 +703,8 @@ export default function App() {
       useConductorMcpStore.getState().loadConfig()
       useConductorMcpStore.getState().fetchStatus()
       useAccountProfilesStore.getState().hydrate()
+      // The added machines: a remote config of one that is not set up asks for it at its start.
+      void useHostAccountsStore.getState().load().catch(() => undefined)
       // WP2: the provider Accounts snapshot. Its change subscription is
       // armed here once and lives for the renderer's lifetime.
       useProviderAccountsStore.getState().hydrate().catch((err) => console.warn('[provider-accounts] hydrate failed:', err))
@@ -1481,6 +1485,7 @@ export default function App() {
             window: a password field under any of them could not be seen and would take the keyboard. Not held at the launch turns: the Machines page
             asks here. */}
         <RemoteSignInDialog suppressed={splashUp || turnGate === 'restoring' || turnGate === 'resume'} />
+        <SetUpMachineDialog suppressed={launchDialogsHeld(turnGate, splashUp)} />
         {/* 2.1.3-beta.34: the app's state for Ask Conductor's read-only app_state tool, while it runs on Claude Code. */}
         <AskAppStatePublisher />
         {/* WP2: the per-launch confirm for an unverified sign-in (a

@@ -67,3 +67,6 @@
 .setup-root .up-ask-half { margin: 0; font-size: 14px; color: var(--text-secondary); text-align: center; }
 .setup-root .up-steps { display: grid; justify-items: end; gap: 6px; max-width: 320px; }
 .setup-root .up-steps .up-note, .setup-root .up-steps .up-field { justify-self: stretch; }
+/* The "Set up this machine" window: the pages' own controls, without their full window. */
+.setup-root.up-window { position: static; inset: auto; z-index: auto; display: grid; gap: 8px; background: none; min-height: 0; }
+.setup-root.up-window .up-steps { justify-items: stretch; max-width: none; }
