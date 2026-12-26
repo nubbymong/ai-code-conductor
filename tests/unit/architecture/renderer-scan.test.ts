@@ -297,7 +297,15 @@ describe('the test ids a file writes', () => {
       'const A = () => <><button data-testid="own" /><NdButton testId="given" /><Dots items={[{ testId: `dot-${k}` }]} /></>',
       'src/renderer/components/Fixture.tsx',
     )
-    expect(handed).toEqual([{ value: 'given', prefix: false }, { value: 'dot-', prefix: true }])
+    expect(handed).toEqual([{ value: 'given', prefix: false, titled: false }, { value: 'dot-', prefix: true, titled: false }])
+  })
+
+  it('says whether a title is written beside a handed id, the hover of the control it is handed to', () => {
+    const read = (code: string) => scanFile(code, 'src/renderer/components/Fixture.tsx').handed.map((h) => (h.titled ? `${h.value} titled` : h.value))
+    expect(read('const A = () => <><NdButton title={held} testId="a" /><NdButton testId="b" /><NdButton title="" testId="c" /></>')).toEqual(['a titled', 'b', 'c'])
+    expect(read('const A = () => <Dots items={[{ testId: `d-${k}`, title: t.held }, { testId: "e" }]} />')).toEqual(['d- titled', 'e'])
+    // A heading a part draws is no hover: its words are read on the page.
+    expect(read('const A = () => <><Section title="Sentinel" testId="f" /><RightBar title="Machines" testId="g" /></>')).toEqual(['f', 'g'])
   })
 
   it('a data-testid attribute, a testId prop, and a testId key of an entry (a literal or a template start)', () => {

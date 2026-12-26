@@ -619,11 +619,11 @@ const MUTANTS: Mutant[] = [
 describe('what the judge cannot read at a call site', () => {
   const TAB = 'src/renderer/components/TabBar.tsx'
   /** An element on the session tab, with its file's scan holding the id as given. */
-  const added = (w: World, anchor: Anchor, kinds: readonly Kind[], handed: boolean): string[] => {
+  const added = (w: World, anchor: Anchor, kinds: readonly Kind[], handed: boolean, titled = false): string[] => {
     const id = 'testid' in anchor ? anchor.testid! : ''
     const scan = w.scan.get(TAB)!
     scan.testIds.push({ value: id, prefix: false })
-    if (handed) scan.handed.push({ value: id, prefix: false })
+    if (handed) scan.handed.push({ value: id, prefix: false, titled })
     feature(w, 'tab-strip.session-tab').elements.push({ id: 'tab-strip.session-tab.given', name: 'Given', anchor, kinds, does: 'Does it' })
     return kinds_(w).filter((line) => line.startsWith('tab-strip.session-tab.given'))
   }
@@ -631,6 +631,11 @@ describe('what the judge cannot read at a call site', () => {
 
   it('an id a file hands on to a shared part (testId) is drawn there, so what it does is the element\'s to say', () => {
     expect(added(clone(world), { testid: 'tab-given' }, ['action'], true)).toEqual([])
+  })
+
+  it('a title written beside the handed id is a hover the element must say', () => {
+    expect(added(clone(world), { testid: 'tab-given' }, ['action'], true, true)).toEqual(['tab-strip.session-tab.given: its call site writes a title beside tab-given and the element does not carry hover'])
+    expect(added(clone(world), { testid: 'tab-given' }, ['action', 'hover'], true, true)).toEqual([])
   })
 
   it('an id the file writes itself still needs a site that shows what the element says', () => {
