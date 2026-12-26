@@ -2,8 +2,9 @@
 // the words the Feature Guide's field and Ask Conductor's guide text compare,
 // and the step a typed question opens. The questions are the approved page's.
 import { describe, it, expect } from 'vitest'
-import { guideFind, askTokens, holds, wordsOf, formsOf } from '../../../src/shared/guide/search'
+import { guideFind, askTokens, holds, holdsAny, wordsOf, formsOf } from '../../../src/shared/guide/search'
 import { GUIDE_NAMES, GUIDE_WALKS } from '../../../src/shared/guide'
+import type { GuideName } from '../../../src/shared/guide/types'
 
 /** The feature and the title of the step a question opens. */
 function opens(question: string): [string, string | null] | null {
@@ -71,6 +72,29 @@ describe('a typed question opens the step that answers it', () => {
     expect(hits.length).toBeGreaterThan(1)
     expect(hits[0].name).toBe('transcripts')
     expect([...hits].sort((a, b) => b.score - a.score)).toEqual(hits)
+  })
+})
+
+describe('a question as a person types it', () => {
+  /** Whether the feature holds, in its name, its line or its steps, every word of the question that says something. */
+  function holdsAll(name: GuideName, question: string): boolean {
+    const walk = GUIDE_WALKS[name]
+    const words = new Set(wordsOf([walk.name, walk.line, walk.words, ...walk.steps.flatMap((x) => [x.title, x.says, x.words ?? ''])].join(' ')))
+    return askTokens(question).every((token) => holdsAny(words, formsOf(token)))
+  }
+
+  it.each([
+    ['How do I start another session?', 'first-config'],
+    ['How do I use another computer?', 'machines'],
+    ['What does Needs you mean?', 'session-marks'],
+    ['When does my limit reset?', 'status-line'],
+    ['How can I change the colour?', 'first-config'],
+    ['Where are my old conversations?', 'transcripts'],
+  ] as const)('%s', (question, feature) => {
+    const hits = guideFind(question)!
+    expect(hits[0]?.name).toBe(feature)
+    if (GUIDE_WALKS[feature].steps.length) expect(hits[0].step, 'a feature with steps opens one').not.toBeNull()
+    for (const hit of hits) expect(holdsAll(hit.name, question), `${hit.name} is left without all of the question`).toBe(true)
   })
 })
 
