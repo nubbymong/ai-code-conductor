@@ -36,7 +36,7 @@ export function pathHintText(hint: PathHintView, toolName: string): string {
     case 'add-to-path':
       return `${toolName} is installed in ${hint.folder}, but that folder is not on your PATH yet, so this app and your terminals cannot find it. Add it to PATH for me adds that one folder to the end of your PATH for your Windows account; nothing else in it changes.`
     case 'shell-profile':
-      return `${toolName} is installed in ${hint.folder}, but the PATH your login shell builds does not include that folder, so this app cannot find it. Run this once in a terminal. It adds the folder to ${hint.file}, which the app reads through your login shell; then press Check again. An installer may name ~/.zshrc or ~/.bashrc instead, which the app does not read.`
+      return `${toolName} is installed in ${hint.folder}, but the PATH your login shell builds does not include that folder, so your own terminals do not find it. Run this once in a terminal. It adds the folder to ${hint.file}, which the app reads through your login shell; then press Check again. An installer may name ~/.zshrc or ~/.bashrc instead, which the app does not read.`
     case 'restart':
       return hint.unresolved
         ? `Your PATH in Windows also names a folder through a variable set after this app started (such as nvm-windows' NVM_SYMLINK), which the app cannot look in until it starts again. If you installed ${toolName} there, quit AI Code Conductor and start it again.`
