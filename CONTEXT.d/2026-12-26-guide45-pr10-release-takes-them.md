@@ -74,8 +74,8 @@ ADR-009 note (a release path). What holds, in the code as it is:
 
 - A pack from somewhere else: packs are asked of the one run the list names, in
   this repository, or of the release file of the list's version. Each is held to
-  the list's size and SHA-256 before a byte of it is read, in the gate and again
-  in every build.
+  the list's size and SHA-256 before it is opened, in the gate and again in
+  every build.
 - A changed list: it is a file of the repository, changed by a reviewed commit.
   Its form is checked whole (run number, a 40-hex commit, a version, names of
   the guide's features, sizes within the limits), and the commit is the only
