@@ -158,6 +158,12 @@ installer another way, through main, and these rules hold for it:
 - **The session helper's own folder is not moved.** It lies in the default data
   folder on Windows and macOS, and stays where the app looks for it: it is
   neither copied nor taken away.
+- **On macOS and Linux no line has to be added for an installed tool to be
+  found.** When the login shell and `which` name no Claude Code, the app looks
+  in the installer's folder itself and runs the program it finds there by its
+  full path. The line for a shell file is shown only where the program is there
+  and still cannot be used. This replaces what the first point under
+  Consequences says about macOS and Linux.
 
 ## Consequences
 

@@ -9,8 +9,8 @@ next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
 ## Getting started
 
 1. Install (see README → Getting started) and launch. On first run, CCC picks a data
-   directory and checks that the `claude` CLI is on your PATH. If it is not
-   there, the screen lists Claude Code's install commands with **Run it for me**
+   directory and checks that Claude Code is installed. If it is not, the
+   screen lists Claude Code's install commands with **Run it for me**
    and **Copy** (see [Installing from setup](#installing-from-setup)), and has
    **Check again**; or choose **Use Codex only** if you only use Codex. The
    screens where you choose CCC's folders and install and set up Claude Code
@@ -1979,8 +1979,8 @@ until the system clears it.
 - **CLI not found:** the CLI indicator at the foot of the window is grey while
   the app checks, green when Claude Code is found, and red when it is not.
   Click the red indicator to install
-  Claude Code (see [Installing from setup](#installing-from-setup)), ensure
-  `claude` is on your PATH (Onboarding → *Find Claude*), or choose
+  Claude Code (see [Installing from setup](#installing-from-setup)), make sure
+  Claude Code is installed (Onboarding → *Find Claude*), or choose
   **Use Codex only** if you do not use Claude Code. For Codex, see
   [Installing or updating Codex](#installing-or-updating-codex).
 - **The Claude CLI Setup screen comes back after an update:** it is offered
