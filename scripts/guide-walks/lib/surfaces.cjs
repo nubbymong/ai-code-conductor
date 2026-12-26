@@ -35,6 +35,10 @@ async function webPageOf(page) {
     const el = document.querySelector(css)
     if (!el || !el.checkVisibility()) return null
     const r = el.getBoundingClientRect()
+    // Anything of the app's over the pane takes the view away under it (the
+    // view would paint over it otherwise), so what is on top there is the screen.
+    const top = document.elementFromPoint(r.x + r.width / 2, r.y + r.height / 2)
+    if (top && !el.contains(top)) return null
     return r.width > 1 && r.height > 1 ? { x: r.x, y: r.y, width: r.width, height: r.height } : null
   }, VIEWPORT)
   if (!box) return null

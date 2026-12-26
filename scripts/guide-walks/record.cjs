@@ -43,6 +43,8 @@ const STILL_FRAMES = 4
 const FILM_MS = 2000
 const MAX_FRAMES = 24
 const WAIT_MS = 30000
+/** How long another page of the app has to give its picture. */
+const OTHER_MS = 4000
 /** How long the app is waited for to end after it was closed. */
 const END_MS = 60000
 const PORT = 9335
@@ -318,7 +320,7 @@ const expectWords = (expect) => [].concat(expect || []).map((w) => (w.gone ? `${
 /** Two ways to take the screen: `still` for the pictures before and after (WebP
  *  80), `quick` for the ones taken while it changes (a fast JPEG, turned into
  *  WebP when the step is done, so that about twelve a second can be taken). */
-async function camera(page, zone, { ownScale = false } = {}) {
+async function camera(page, zone, { ownScale = false, otherMs = OTHER_MS } = {}) {
   const cdp = await page.context().newCDPSession(page)
   // For a walk that asks: the hours the page shows are those of this zone
   // (lib/clock.cjs).
@@ -330,8 +332,14 @@ async function camera(page, zone, { ownScale = false } = {}) {
   await cdp.send('Emulation.setDeviceMetricsOverride', { width: WINDOW.width, height: WINDOW.height, deviceScaleFactor: ownScale ? WINDOW.scale : 0, mobile: false })
   const took = []
   const shoot = async (how) => (await cdp.send('Page.captureScreenshot', how)).data
-  /** A picture of another page, or null where that page closed while it was taken. */
-  const shotOfOther = (other, how) => surfaces.shotOf(page, other, how).catch((e) => { if (!/closed|detached|no target/i.test(String(e.message))) throw e; return null })
+  /** A picture of another page, or null where that page closed while it was
+   *  taken, or gave none: a view the app has just taken away never answers. */
+  const shotOfOther = async (other, how) => {
+    const shot = surfaces.shotOf(page, other, how).catch((e) => { if (!/closed|detached|no target/i.test(String(e.message))) throw e; return null })
+    let timer
+    const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), otherMs) })
+    try { return await Promise.race([shot, late]) } finally { clearTimeout(timer) }
+  }
   /** The screen as it shows: Snap's page while it covers it, else the window
    *  with the session's web page laid into its pane. */
   const screen = async (how) => {
