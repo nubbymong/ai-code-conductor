@@ -130,11 +130,13 @@
       "shows": [
         {
           "file": "src/renderer/components/services/MachineCard.tsx",
-          "testid": "svc-helper-this-computer-usage"
-        },
-        {
-          "file": "src/renderer/components/ConductorServicesPanel.tsx",
-          "testid": "services-rows"
+          "testid": "svc-helper-this-computer-usage",
+          "with": [
+            {
+              "file": "src/renderer/components/ConductorServicesPanel.tsx",
+              "testid": "services-rows"
+            }
+          ]
         }
       ],
       "varies": [
