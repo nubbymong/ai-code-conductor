@@ -14,6 +14,9 @@ import { useRemoteSignInStore } from '../../../src/renderer/stores/remoteSignInS
 import { usePasteHintStore } from '../../../src/renderer/stores/pasteHintStore'
 import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
 import { resetMachineSetup } from '../../../src/renderer/stores/machineSetupStore'
+import { composeRendererProviders } from '../../../src/renderer/providers'
+import { provider, snapshot } from './accounts-snapshot-harness'
+import { LOGGING_CONSENT_VERSION } from '../../../src/shared/logging-consent-version'
 import type { UpdateDue } from '../../../src/renderer/setup/update-due'
 
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
@@ -390,5 +393,62 @@ describe('the name, the passphrase and Set up all', () => {
     expect($('machine-hint')!.textContent).toBe('Type the passphrase first.')
     done({ ok: true, message: '', did: 'm1' })
     await settle()
+  })
+})
+
+describe('the assistants\' rows', () => {
+  const HERE = { id: 'c9', label: 'Local API', provider: 'codex', sessionType: 'local' }
+  let on: boolean
+  let looks: boolean[]
+  beforeEach(() => {
+    composeRendererProviders()
+    on = false
+    looks = []
+    switched.mockImplementation(async () => {
+      on = true
+      useSettingsStore.setState((s) => ({ settings: { ...s.settings, codexAnswered: true, codexEnabled: true } }))
+      return { ok: true }
+    })
+    useConfigStore.setState({ configs: [HERE] as never })
+  })
+  afterEach(() => { switched.mockImplementation(async () => ({ ok: true })) })
+
+  /** A computer with no Codex yet; its look is refused while Codex is not switched on. */
+  const withCodex = () => {
+    world()
+    const missing = provider({ providerId: 'codex', displayName: 'Codex CLI', preference: 'undecided', discoveryState: 'not-found', version: undefined })
+    Object.assign((window.electronAPI as unknown as { providerAccounts: Record<string, unknown> }).providerAccounts, {
+      snapshot: vi.fn(async () => snapshot({ providers: [missing], accounts: [] })),
+      discover: vi.fn(async () => {
+        looks.push(on)
+        return on ? { ok: true, installation: missing } : { ok: false, code: 'refused', message: 'Codex is not set up yet, so it was not checked. Turn it on first.' }
+      }),
+      installRecipes: vi.fn(async () => []),
+      checkSignIn: vi.fn(async () => ({ ok: true, state: 'signed-out' })),
+    })
+  }
+
+  it('one a saved config uses and nobody answered for is switched on first and looked at after', async () => {
+    withCodex()
+    await open(due({ page: 'finish' }), [])
+    expect(switched).toHaveBeenCalledWith('codex', true)
+    expect(looks).toEqual([true])
+    expect(text()).not.toContain('Turn it on first')
+  })
+
+  it('its row says what uses it, also when its program is not there', async () => {
+    withCodex()
+    await open(due({ page: 'finish' }), [])
+    expect(text()).toContain('Not installed')
+    expect(text()).toContain('Local API uses it.')
+  })
+
+  it('a person whose notice of Transcripts is older, with Codex in use, is told on page 2', async () => {
+    useSettingsStore.setState((s) => ({ settings: { ...s.settings, loggingConsentSeen: true, loggingConsentVersion: LOGGING_CONSENT_VERSION - 1, loggingEnabled: true } }))
+    withCodex()
+    await open(due({ page: 'finish' }), [])
+    expect(text()).toContain('This app lists your conversations so you can search them.')
+    await click($('setup-next'))
+    expect(useSettingsStore.getState().settings.loggingConsentVersion).toBe(LOGGING_CONSENT_VERSION)
   })
 })

@@ -1,6 +1,7 @@
 // Which rows "Finish setting up" has, and what a machine's row says after a refused step. Pure.
-import { describe, expect, it } from 'vitest'
-import { assistantDue, assistantsSettled, machineRows, sizeText, startingName } from '../../../src/renderer/setup/finish-rows'
+import { beforeAll, describe, expect, it } from 'vitest'
+import { assistantDue, assistantsSettled, firstUserOf, machineRows, offOnPurpose, sizeText, startingName } from '../../../src/renderer/setup/finish-rows'
+import { composeRendererProviders } from '../../../src/renderer/providers'
 import { failedState } from '../../../src/renderer/setup/machine-setup'
 import { unsupportedIssueUrl, unsupportedLine, unsupportedSystemOf } from '../../../src/shared/unsupported-machine'
 
@@ -62,6 +63,38 @@ describe('assistant rows', () => {
     expect(sizeText(212 * 1024 * 1024)).toBe('212 MB')
     expect(sizeText(1.5 * 1024 ** 3)).toBe('1.5 GB')
     expect(sizeText(10)).toBe('1 MB')
+  })
+})
+
+describe('only what this computer needs', () => {
+  beforeAll(() => { composeRendererProviders() })
+  const there = [{ id: 'x', label: 'Staging API', provider: 'codex', sessionType: 'ssh', sshConfig: { host: 'build.lan' } }] as never
+  const here = [{ id: 'y', label: 'Local API', provider: 'codex', sessionType: 'local' }, { id: 'z', label: 'Docs', sessionType: 'local' }] as never
+
+  it('an assistant only a config on another machine uses has no row here', () => {
+    expect(firstUserOf('codex', there)).toBeNull()
+    expect(assistantDue({ id: 'codex', view: { state: 'missing' } }, there, {})).toBe(false)
+    expect(firstUserOf('codex', here)).toBe('Local API')
+    expect(firstUserOf('claude', here)).toBe('Docs')
+  })
+
+  it('a program too old only for several accounts has no row for one account, and has one for two', () => {
+    const claude = { id: 'claude' as const, view: { state: 'update' as const }, tooOld: true }
+    expect(assistantDue(claude, here, {}, 1)).toBe(false)
+    expect(assistantDue(claude, here, {}, 2)).toBe(true)
+    expect(assistantDue({ id: 'codex', view: { state: 'update' }, tooOld: true }, here, {}, 0)).toBe(true)
+  })
+
+  it('a program that is not read, or not supported, still has its row', () => {
+    expect(assistantDue({ id: 'claude', view: { state: 'update' }, tooOld: false }, here, {}, 1)).toBe(true)
+  })
+
+  it('left off on purpose, by the switch of any assistant, with no name in the rule', () => {
+    expect(offOnPurpose('claude', { claudeEnabled: false })).toBe(true)
+    expect(offOnPurpose('claude', {})).toBe(false)
+    expect(offOnPurpose('codex', {})).toBe(false)
+    expect(offOnPurpose('codex', { codexAnswered: true })).toBe(true)
+    expect(offOnPurpose('codex', { codexAnswered: true, codexEnabled: true })).toBe(false)
   })
 })
 
