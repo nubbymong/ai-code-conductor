@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "611705695a6bf5657221e465724980e0d5df892f40a15d6c682d9b78cd5a19f3",
-  "manifestHead": "40f5444a10e60e380f5a4035648cba07906f1f67",
+  "manifestPathDigest": "de18ac2041a746967dfced6f399275154bbc7336793409a9acc6f665a5627c5f",
+  "manifestHead": "89ebbefb39464e4b034e5c15562cb88c6cd9a032",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -6193,6 +6193,37 @@
       ]
     },
     {
+      "path": "src/renderer/setup/UpdateFlow.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "category": "SETUP",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 after an update: the turn of the two pages; a ready Codex is switched on once when a saved config uses it and nobody answered, and never when it was switched off (WP1.34, WP1.60); tests/unit/renderer/update-flow.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "src/renderer/setup/UpdatePicture.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 after an update: the picture of page 1, drawn from the app's own parts with demo names; it reads no store and switches nothing (WP1.1); tests/unit/renderer/update-whats-new.test.tsx",
+      "note": "a picture only"
+    },
+    {
+      "path": "src/renderer/setup/finish-rows.ts",
+      "predicates": [
+        "P05",
+        "P11"
+      ],
+      "category": "SETUP",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 after an update: which rows are left to finish, from the saved configs, the saved tabs and what main answers; a switched-off assistant has no row (WP1.34, WP1.60); tests/unit/renderer/update-finish-rows.test.ts",
+      "note": ""
+    },
+    {
       "path": "src/renderer/setup/finish.ts",
       "predicates": [
         "P05",
@@ -6204,6 +6235,16 @@
       "note": "step ids of earlier versions are data"
     },
     {
+      "path": "src/renderer/setup/release-summary.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 after an update: the words of the full list for a person who comes from the last stable release (WP1.1); tests/unit/renderer/update-whats-new.test.tsx",
+      "note": "words only"
+    },
+    {
       "path": "src/renderer/setup/setup.css",
       "predicates": [
         "P11"
@@ -6212,6 +6253,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.45 one short setup: styles of the setup, which mark each assistant by its id (WP1.33); tests/unit/renderer/setup-assistants.test.tsx",
       "note": "style only"
+    },
+    {
+      "path": "src/renderer/setup/update-words.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 after an update: every word on the two pages, held to the approved drawing (WP1.1); tests/unit/renderer/update-whats-new.test.tsx",
+      "note": "words only"
     },
     {
       "path": "src/renderer/stores/appMetaStore.ts",
@@ -7279,6 +7330,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.18 section 7.5: part two presses Snap, Rectangle and Whole screen, into a real Codex 0.157.1 tab while Codex shows its warning count, on the GitHub Windows runner in the snap-e2e job only; one managed Codex account, the loopback model stand-in, the 9.2 rules (WP1.60, WP1.2); tests/unit/scripts/snap-e2e-job.test.ts; 2.1.3-beta.22 (ADR-032): GATE C2's path-route group and the launch's test switch deleted with the path route; the clipboard route's C2 and C4 groups unchanged (WP1.2); tests/unit/scripts/snap-e2e-job.test.ts",
       "note": "P04: CODEX_HOME is the spec's own empty folder in its data dir for the app, and the account folder for the CLI's made-up-key sign-in (isolation, not a resolver)"
+    },
+    {
+      "path": "tests/e2e/update-flow.spec.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 after an update: the upgrade row of the mode matrix, a saved Codex config nobody was asked about is used with no question (WP1.5, WP1.60); tests/e2e/update-flow.spec.ts",
+      "note": ""
     },
     {
       "path": "tests/e2e/update-keeps-sessions.spec.ts",
@@ -14867,6 +14928,16 @@
       "note": "fixture only; example.com names"
     },
     {
+      "path": "tests/unit/renderer/fixtures/update-drawing-words.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 after an update: the words read from the approved drawing by a script, which the word tests hold the pages to (WP1.1); tests/unit/renderer/update-whats-new.test.tsx",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/footer-hidden-buckets-migration.test.ts",
       "predicates": [
         "P13"
@@ -16421,6 +16492,29 @@
       "note": "created by UNKN43"
     },
     {
+      "path": "tests/unit/renderer/update-finish-rows.test.ts",
+      "predicates": [
+        "P05",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 after an update: the rows left to finish, an assistant switched off among them (WP1.34, WP1.60); tests/unit/renderer/update-finish-rows.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/update-flow.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 after an update: the pages as one turn, the machine rows, and an assistant switched on only where it was used and never answered (WP1.5, WP1.34, WP1.60); tests/unit/renderer/update-flow.test.tsx",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/update-from-beta41-saved-tabs.test.ts",
       "predicates": [
         "P07",
@@ -17538,100 +17632,6 @@
       "disposition": "added",
       "evidence": "new WP2 P3 usage track MP12 (owner decisions 2026-09-26, Q1.4 and Q1.5; the approved canvas \"Tokenomics with two providers\", option A) test (tests/unit/tokenomicsStore-mp12.test.ts): the store's provider and account filters, the accounts the usage has, and the account-sorting progress (WP1.2)",
       "note": "created by WP2 usage track MP12"
-    },
-    {
-      "path": "src/renderer/setup/UpdateFlow.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "category": "SETUP",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.45 after an update: the turn of the two pages; a ready Codex is switched on once when a saved config uses it and nobody answered, and never when it was switched off (WP1.34, WP1.60); tests/unit/renderer/update-flow.test.tsx",
-      "note": ""
-    },
-    {
-      "path": "src/renderer/setup/UpdatePicture.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "category": "UI-ONLY",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.45 after an update: the picture of page 1, drawn from the app's own parts with demo names; it reads no store and switches nothing (WP1.1); tests/unit/renderer/update-whats-new.test.tsx",
-      "note": "a picture only"
-    },
-    {
-      "path": "src/renderer/setup/finish-rows.ts",
-      "predicates": [
-        "P05",
-        "P11"
-      ],
-      "category": "SETUP",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.45 after an update: which rows are left to finish, from the saved configs, the saved tabs and what main answers; a switched-off assistant has no row (WP1.34, WP1.60); tests/unit/renderer/update-finish-rows.test.ts",
-      "note": ""
-    },
-    {
-      "path": "src/renderer/setup/release-summary.ts",
-      "predicates": [
-        "P11"
-      ],
-      "category": "UI-ONLY",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.45 after an update: the words of the full list for a person who comes from the last stable release (WP1.1); tests/unit/renderer/update-whats-new.test.tsx",
-      "note": "words only"
-    },
-    {
-      "path": "src/renderer/setup/update-words.ts",
-      "predicates": [
-        "P11"
-      ],
-      "category": "UI-ONLY",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.45 after an update: every word on the two pages, held to the approved drawing (WP1.1); tests/unit/renderer/update-whats-new.test.tsx",
-      "note": "words only"
-    },
-    {
-      "path": "tests/e2e/update-flow.spec.ts",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.45 after an update: the upgrade row of the mode matrix, a saved Codex config nobody was asked about is used with no question (WP1.5, WP1.60); tests/e2e/update-flow.spec.ts",
-      "note": ""
-    },
-    {
-      "path": "tests/unit/renderer/fixtures/update-drawing-words.json",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.45 after an update: the words read from the approved drawing by a script, which the word tests hold the pages to (WP1.1); tests/unit/renderer/update-whats-new.test.tsx",
-      "note": ""
-    },
-    {
-      "path": "tests/unit/renderer/update-finish-rows.test.ts",
-      "predicates": [
-        "P05",
-        "P10",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.45 after an update: the rows left to finish, an assistant switched off among them (WP1.34, WP1.60); tests/unit/renderer/update-finish-rows.test.ts",
-      "note": ""
-    },
-    {
-      "path": "tests/unit/renderer/update-flow.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.45 after an update: the pages as one turn, the machine rows, and an assistant switched on only where it was used and never answered (WP1.5, WP1.34, WP1.60); tests/unit/renderer/update-flow.test.tsx",
-      "note": ""
     }
   ]
 }
