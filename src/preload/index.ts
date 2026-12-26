@@ -55,8 +55,8 @@ import type {
   ResolveConflictRequest, SetReviewerDefaultRequest, SetSettingsChoiceRequest, ProviderAccountUsageView, ProviderUsageStreamResult,
 } from '../shared/providers'
 
-function onChannel<T>(channel: string, cb: (data: T) => void): () => void {
-  const handler = (_: unknown, data: T) => cb(data)
+function onChannel<T, More extends unknown[] = []>(channel: string, cb: (data: T, ...more: More) => void): () => void {
+  const handler = (_: unknown, data: T, ...more: More) => cb(data, ...more)
   ipcRenderer.on(channel, handler)
   return () => ipcRenderer.removeListener(channel, handler)
 }
@@ -1491,12 +1491,7 @@ const electronAPI: ElectronAPI = {
     tabShown: (sessionId) => ipcRenderer.send(IPC.PTY_TAB_SHOWN, sessionId),
     onData: (sessionId, callback) => onChannel(ptyDataChannel(sessionId), callback),
     // Its second word names the start the exit ends, where that start named itself.
-    onExit: (sessionId, callback) => {
-      const channel = ptyExitChannel(sessionId)
-      const handler = (_: unknown, ...sent: [exitCode: number, startMark?: string]) => callback(...sent)
-      ipcRenderer.on(channel, handler)
-      return () => ipcRenderer.removeListener(channel, handler)
-    },
+    onExit: (sessionId, callback) => onChannel(ptyExitChannel(sessionId), callback),
     onReplayAtHolderSize: (sessionId, callback) => onChannel(ptyReplayAtHolderSizeChannel(sessionId), callback),
     onPlanModeNote: (sessionId, callback) => onChannel(ptyPlanModeNoteChannel(sessionId), (why: unknown) => {
       if (typeof why === 'string' && (PLAN_MODE_WHYS as readonly string[]).includes(why)) callback(why as PlanModeWhy)
