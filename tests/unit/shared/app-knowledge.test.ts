@@ -314,7 +314,7 @@ describe('app knowledge and tips after P3.15', () => {
     expect(all).toContain('A program in a terminal can also copy for you, by sending the text to the terminal (OSC 52).')
     expect(all).toContain('only from the tab in front of its focused window, and only within two seconds of your own click or right press there that the program is given, or of Ctrl+C or, in a Codex session, Ctrl+O: text only, at most 100,000 bytes')
     expect(all).toContain('A program is given your clicks only while it uses the mouse, and never a press with Shift (Option on a Mac), which selects in the app. A right-click counts, also where it opens the app\'s menu, unless Shift is held or text is selected in the app.')
-    expect(all).toContain('It never lets a program read your clipboard.')
+    expect(all).toContain('No program can read your clipboard this way.')
     expect(all).toContain('a tab on another machine then says Copy not taken, once')
     // What telling Codex it is reached over the network also changes, where a
     // user can meet it.
@@ -2382,7 +2382,7 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
 
   it('the Feature Guide says Broadcast from a right-click, and where it is greyed out', () => {
     const k = body('shortcuts')
-    expect(k).toContain('right-click it and choose Broadcast: it works for any prompt button with no arguments that is not set to send to every session, a Global one or one that belongs to a single config, and asks in the same way, on All.')
+    expect(k).toContain('right-click it and choose Broadcast: it works for any prompt button with no arguments that is not set to send to every session, whichever configs it shows in, and asks in the same way, on All.')
     expect(k).toContain('Where it cannot send, for example for a button with arguments or in Ask Conductor, the item is greyed out, with its reason under it.')
     const tipText = TIPS_LIBRARY.find((x) => x.id === 'tip.command-broadcast-shift-click')!.variants.primary
     expect(tipText.body).toContain('right-click one that is not set to send to every session and choose Broadcast')
