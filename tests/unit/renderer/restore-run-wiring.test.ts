@@ -77,6 +77,12 @@ describe('the restoring turn', () => {
     expect(APP).toContain("{bootGate === 'restoring' && restoreView !== null && <RestoringCover view={restoreView} />}")
   })
 
+  it('the sidebar holds the colour notice for the whole of a start that shows those pages', () => {
+    expect(APP).toContain('if (updateNow !== null) setStartedAfterUpdate(true)')
+    expect(APP).toMatch(/<Sidebar [^\n]*afterUpdate=\{startedAfterUpdate\}/)
+    expect(read('src/renderer/components/Sidebar.tsx')).toMatch(/<ColourMigrationNotice\s+held=\{afterUpdate\}/)
+  })
+
   it('the pages after an update are decided before anything stamps, and get the sessions about to come back once they are read', () => {
     const decided = APP.indexOf('const updateNow = useConfigWriteLockStore.getState().lockedReason !== null ? null : updateDue({')
     const stamp = APP.indexOf('useAppMetaStore.getState().update({ lastRunVersion: __APP_VERSION__ })')
