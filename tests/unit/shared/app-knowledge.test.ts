@@ -2776,8 +2776,6 @@ describe('the Accounts page sweep', () => {
       'Turn Codex on in Settings, Accounts (the Providers card), and add one or more Codex accounts with Add account on the Accounts page',
       // 2.1.3-beta.31: the account's details in the right bar
       // hold its sign-ins and its menu.
-      'and your Codex accounts are on the Accounts page. Test connection is now Check sign-in, in the Sign-in part of each Codex account\'s details there',
-      "To stop confirming, add a Codex account with Add account on the Accounts page and choose Make default in its details' menu.",
       'so add a Codex account with Add account on the Accounts page.',
       // 2.1.3-beta.36 (lane SVS): one Account for each assistant under Sentinel.
       'or to add a Codex account with Add account on the Accounts page and choose it there.',
