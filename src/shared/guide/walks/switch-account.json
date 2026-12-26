@@ -88,7 +88,8 @@
             "testid": "switch-ask"
           }
         }
-      ]
+      ],
+      "rest": "after"
     },
     {
       "title": "The session goes on",
@@ -182,7 +183,8 @@
             "testid": "switch-list"
           }
         }
-      ]
+      ],
+      "rest": "after"
     }
   ],
   "words": "switch account accounts change another limit usage week move conversation",

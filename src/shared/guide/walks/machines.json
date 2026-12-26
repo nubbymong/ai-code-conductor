@@ -242,12 +242,24 @@
     },
     {
       "title": "Its accounts",
-      "says": "Accounts, in the machine’s details, lists who a session there may start on.",
-      "words": "accounts signed in sign login machine",
+      "says": "Check looks again at what is there. Open Accounts to see who is signed in on it.",
+      "words": "accounts signed in sign check login machine",
       "view": [
         "bar"
       ],
       "acts": [
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/machines/Bars.tsx",
+            "testid": "machines-bar-check"
+          },
+          "expect": {
+            "file": "src/renderer/components/machines/BarParts.tsx",
+            "testid": "machines-bar-accounts-count",
+            "has": "1 signed in"
+          }
+        },
         {
           "do": "press",
           "target": {
@@ -256,11 +268,7 @@
           },
           "expect": {
             "file": "src/renderer/components/machines/BarParts.tsx",
-            "testid": "machines-bar-accounts-toggle",
-            "attr": [
-              "aria-expanded",
-              "true"
-            ]
+            "testid": "machines-bar-accounts-list"
           }
         }
       ]
