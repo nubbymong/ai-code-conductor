@@ -64,10 +64,10 @@ beforeEach(() => { for (const name of ['seen.json', 'child.pid', 'stop']) fs.rmS
 afterAll(async () => {
   // Nothing is ended by number (a freed pid may be another program's by now): each is asked through its stop file.
   const stopFile = path.join(dir, 'stop')
-  for (const pid of started) await askToStop({ pid, stopFile, image: path.basename(process.execPath) })
+  for (const pid of started.filter(alive)) await askToStop({ pid, stopFile, image: path.basename(process.execPath) })
   await flushPendingCodexKills()
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
-})
+}, 30_000)
 
 const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
 const seen = () => JSON.parse(fs.readFileSync(path.join(dir, 'seen.json'), 'utf8')) as { argv: string[]; stdin: string; cwd: string; files: string[]; pid: number }
