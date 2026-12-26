@@ -21,6 +21,12 @@ Services is unchanged.
 ADR-009: none (deletions in the window; the window no longer receives two
 diagnostics fields that only the removed rule read).
 
+A closing round after review changed nothing a user sees: code with no reader
+left (the session type badge and the three it wrapped, the config editor's
+harness chosen up front, two fields of the week's answer), comments that still
+spoke of the pages that went were mended, and the test that holds the old seen
+marks unread now names the first run card's two. No changelog line for it.
+
 ### Lines for the beta.45 entry
 
 What is new:
