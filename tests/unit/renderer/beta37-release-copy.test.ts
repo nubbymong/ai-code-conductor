@@ -122,11 +122,14 @@ describe('what the app reads of a ChatGPT sign-in', () => {
     // The accounts bullet and the Account isolation row.
     expect(readme.split('the app decodes only who a ChatGPT sign-in\'s ID token names').length - 1).toBe(2)
     // A sign-in as another ChatGPT account is caught only once the app has
-    // that account's sign-in on record (the Feature Guide's known issues).
+    // that account's sign-in on record (the Feature Guide's field answers it).
     expect(readme).not.toContain('so a sign-in as another ChatGPT account is caught. ')
-    expect(readme).toContain('so a sign-in as another ChatGPT account is caught once the app has read that account\'s sign-in (see Known issues in the Feature Guide).')
+    expect(readme).toContain('so a sign-in as another ChatGPT account is caught once the app has read that account\'s sign-in (ask about it in the Feature Guide).')
     expect(readme).not.toContain('that ends as another account is caught. ')
-    expect(readme).toContain(' one once the app has read that account\'s sign-in; see Known issues in the Feature Guide).')
+    expect(readme).toContain(' one once the app has read that account\'s sign-in; ask about it in the Feature Guide).')
+    // The page has no list of known issues and no page of another inside it.
+    expect(readme).not.toContain('Known issues in the Feature Guide')
+    expect(readme).not.toContain('inside the Feature Guide')
     expect(readme).toContain('the app decodes only who a ChatGPT sign-in\'s ID token names (the ChatGPT user, the ChatGPT account and the email address) and keeps and sends no token')
     const privacy = source('PRIVACY.md')
     expect(privacy).not.toContain('reads no sign-in file at all')
