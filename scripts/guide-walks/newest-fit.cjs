@@ -2,12 +2,14 @@
 // theme, the newest pack that was recorded from the walk file of this tree (its
 // SHA-256 is in the pack; lib/walk-hash.cjs). A pack of another walk is passed
 // over, however new, and however many steps it has. The walks left without one
-// are named, with why.
+// are named, with why, in the log and in the job's summary (GITHUB_STEP_SUMMARY),
+// and the page shows them without pictures, as the app does.
 //
 //   node scripts/guide-walks/newest-fit.cjs <out folder> [<run folder> ...]
 //
 // The run folders hold one run's packs each, the newest first. It installs
-// nothing. It ends with 1 where no pack of any walk fits.
+// nothing. It ends with 1 only where a case of the check has no walk to look at
+// (guide-page-walks.json), and says how to record one.
 'use strict'
 
 const fs = require('fs')
@@ -16,9 +18,21 @@ const { checkPack, THEMES } = require('./lib/recorded.cjs')
 const { lists } = require('./lib/pick.cjs')
 const { WALKS } = require('./lib/walk-hash.cjs')
 
-function newestFit({ out, runs, walks = WALKS, print = console.log }) {
+/** The walks the check's cases look at. */
+const NEEDS = path.join(__dirname, 'guide-page-walks.json')
+
+/** The cases with no walk to look at: none of its walks has a recording that
+ *  fits in both themes and as many steps as the case takes. */
+function unmet(needs, fitting, walks) {
+  const steps = (walk) => JSON.parse(fs.readFileSync(path.join(walks, `${walk}.json`), 'utf8')).steps.length
+  return Object.entries(needs).filter(([name, choices]) => name !== '$comment'
+    && !choices.some(([walk, step]) => THEMES.every((theme) => fitting.has(`${walk}-${theme}`)) && steps(walk) >= step))
+}
+
+function newestFit({ out, runs, walks = WALKS, needs = JSON.parse(fs.readFileSync(NEEDS, 'utf8')), summary, print = console.log }) {
   const wanted = lists(walks).whole.flatMap((walk) => THEMES.map((theme) => `${walk}-${theme}`))
-  let taken = 0
+  const fitting = new Set()
+  const without = []
   for (const name of wanted) {
     const file = `${name}.pack`
     let why = 'no run holds it'
@@ -37,14 +51,26 @@ function newestFit({ out, runs, walks = WALKS, print = console.log }) {
       fs.mkdirSync(out, { recursive: true })
       fs.writeFileSync(path.join(out, file), data)
       print(`${file}: of the run ${path.basename(run)}`)
-      taken += 1
+      fitting.add(name)
       found = true
       break
     }
-    if (!found) print(`no recording fits: ${name} (${why})`)
+    if (!found) {
+      without.push(`${name} (${why})`)
+      print(`no recording fits: ${without[without.length - 1]}`)
+    }
   }
-  print(`${taken} of ${wanted.length} walk pictures have a recording that fits this tree`)
-  return taken ? 0 : 1
+  const count = `${fitting.size} of ${wanted.length} walk pictures have a recording that fits this tree`
+  print(count)
+  const red = unmet(needs, fitting, walks)
+  const cases = red.map(([name, choices]) => `"${name}" (${choices.map(([walk]) => walk).join(' or ')})`).join(', ')
+  const why = `the guide-page check cannot run: no recording fits a walk of its case ${cases}. To record it, push this commit to a branch guide-walks/all (or guide-walks/<walk>) and run this job again once that run ends green.`
+  if (red.length) print(why)
+  if (summary) {
+    const shown = without.length ? ['Shown without their pictures, as in the app:', '', ...without.map((w) => `- ${w}`)] : []
+    fs.appendFileSync(summary, ['### The Feature Guide\'s recorded pictures', '', `${count}.`, '', ...shown, '', ...(red.length ? [why, ''] : [])].join('\n'))
+  }
+  return red.length ? 1 : 0
 }
 
 module.exports = { newestFit }
@@ -55,5 +81,5 @@ if (require.main === module) {
     console.error('usage: node scripts/guide-walks/newest-fit.cjs <out folder> [<run folder> ...]')
     process.exit(64)
   }
-  process.exit(newestFit({ out: path.resolve(out), runs: runs.map((r) => path.resolve(r)) }))
+  process.exit(newestFit({ out: path.resolve(out), runs: runs.map((r) => path.resolve(r)), summary: process.env.GITHUB_STEP_SUMMARY }))
 }

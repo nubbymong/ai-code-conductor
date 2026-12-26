@@ -814,8 +814,9 @@ running sum is unchanged). The guide shows recorded pictures, which are not in
 git: the recorder (guide-walks.yml) leaves them as artifacts of its runs. The
 job takes, of each walk and theme, the newest pack of a green run that was
 recorded from the walk file of the tree it checks (a pack holds that file's
-SHA-256), and names the walks with none
-(scripts/guide-walks/newest-fit.cjs). It lays them out with
+SHA-256), names the walks with none in its summary (the page shows them without
+pictures), and fails only where a case of the check has no walk to look at
+(scripts/guide-walks/newest-fit.cjs, guide-page-walks.json). It lays them out with
 scripts/guide-walks/unpack.cjs (which refuses a pack that is not whole, a name
 that leaves its folder, or a pack of another walk), builds the app and runs
 tests/e2e/guide-page.spec.ts: the guide opens, a feature is found by typing, a
@@ -825,6 +826,6 @@ light (the pictures are in the job's artifact).
 
 Reading another run's artifact needs `actions: read`; the job's token is given
 to that one step and to no other, and the job holds no secret. A pack is kept
-for 7 days: with none left that fits any walk the job fails at that step, and
+for 7 days: with none left for a case's walks the job fails at that step, and
 the recorder is run again. The release takes its pictures another way (GUIDE45 PR 10), so this
 job is evidence for a change and nothing waits for it.

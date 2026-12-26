@@ -6,7 +6,8 @@
  *
  * The build must hold recorded pictures (scripts/guide-walks/unpack.cjs lays
  * them out before `npm run build`; the guide-page job of ci.yml takes them from
- * the recorder's green runs). A fake Codex answers the field's question
+ * the recorder's green runs; the walks each case looks at stand in
+ * scripts/guide-walks/guide-page-walks.json, which the job reads too). A fake Codex answers the field's question
  * (helpers/fake-codex.ts), and the session is a plain terminal.
  *
  * With GUIDE_PAGE_OUT set, the last test also saves what the page looks like at
@@ -36,6 +37,8 @@ const pictured = new Set<GuideName>(GUIDE_NAMES.filter((n) => walkOf(n).steps.le
   const file = path.join(TEXTS, `${n}-${t}.json`)
   return fs.existsSync(file) && readJson(file).steps.length === walkOf(n).steps.length
 })))
+/** The walks each case looks at, which the job's choice of recordings reads too (newest-fit.cjs). */
+const NEEDS = readJson(path.join(ROOT, 'scripts', 'guide-walks', 'guide-page-walks.json')) as unknown as Record<string, ReadonlyArray<readonly [GuideName, number]>>
 /** The first of these that has pictures and that step. */
 function pick(choices: ReadonlyArray<readonly [GuideName, number]>): readonly [GuideName, number] {
   const found = choices.find(([name, step]) => pictured.has(name) && walkOf(name).steps.length >= step)
@@ -114,7 +117,7 @@ test('the guide opens with all the features listed and the first one drawn in it
   // The page's tab takes the room its name needs.
   const tabName = page.locator('[data-testid="page-tab"][data-page="help"] .tab-nm')
   expect(await tabName.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the tab cuts its name').toBe(true)
-  const [name] = pick([['canvas', 1], ['first-config', 1], ['session-marks', 1]])
+  const [name] = pick(NEEDS.opens)
   await openFeature(name)
   const box = await id('guide-stage').boundingBox()
   expect(box && box.width > 300 && box.height > 200, `the stage is ${JSON.stringify(box)}`).toBeTruthy()
@@ -133,7 +136,7 @@ test('typing finds a feature, and a step goes by the keys', async () => {
   expect(await names().count(), 'the list holds only what fits').toBeLessThan(GUIDE_NAMES.length)
   await field().press('Escape')
   await expect(names()).toHaveCount(GUIDE_NAMES.length)
-  const [name] = pick([['canvas', 3], ['first-config', 3], ['command-buttons', 3]])
+  const [name] = pick(NEEDS.keys)
   await openFeature(name)
   await id(`guide-name-${name}`).focus()
   await page.keyboard.press('ArrowRight')
@@ -145,7 +148,7 @@ test('typing finds a feature, and a step goes by the keys', async () => {
 test('a button opens its page, and the pictures of the guide leave with it', async () => {
   test.setTimeout(90_000)
   // A feature drawn here whose button opens a page, so there are pictures to leave behind.
-  const [name] = pick([['code-review', 1], ['transcripts', 1]])
+  const [name] = pick(NEEDS.leaves)
   await openFeature(name)
   await id('guide-open-real').click()
   await expect(page.locator('[data-testid="page-tab"]').filter({ hasText: name === 'code-review' ? 'Agent tools' : 'Transcripts' })).toBeVisible()
@@ -194,15 +197,15 @@ test('what the page looks like at two sizes in both themes', async () => {
   }
   await sizePage(SIZES[1])
   await openGuide()
-  const [first] = pick([['session-marks', 1], ['first-config', 1], ['canvas', 1]])
+  const [first] = pick(NEEDS.firstShot)
   await openFeature(first)
   await save('opens')
 
-  const [inWindow, windowStep] = pick([['first-config', 5], ['canvas', 4]])
+  const [inWindow, windowStep] = pick(NEEDS.inAWindow)
   await midStep(inWindow, windowStep)
   await save('step-in-a-window')
 
-  const [onCard, cardStep] = pick([['session-marks', 2], ['first-config', 12]])
+  const [onCard, cardStep] = pick(NEEDS.ofACard)
   await midStep(onCard, cardStep)
   await save('step-of-a-card')
 

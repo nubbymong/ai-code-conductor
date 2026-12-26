@@ -61,15 +61,16 @@ const memory = (theme: 'dark' | 'light') => packOf({ feature: 'memory', theme, w
 describe('the newest recording that fits', () => {
   it('passes over a newer one of another walk with as many steps, and takes the older one of this walk', () => {
     const fits = canvas(NOW, 'fits')
-    const got = world({ 'canvas-dark.pack': canvas(BEFORE, 'newer') }, { 'canvas-dark.pack': fits }, { 'canvas-dark.pack': canvas(NOW, 'older') })
+    const got = world({ 'canvas-dark.pack': canvas(BEFORE, 'newer') }, { 'canvas-dark.pack': fits }, { 'canvas-dark.pack': canvas(NOW, 'older'), 'canvas-light.pack': canvas(NOW, 'older', 'light') })
     expect(got.code).toBe(0)
-    expect(got.taken).toEqual(['canvas-dark.pack'])
+    expect(got.taken).toEqual(['canvas-dark.pack', 'canvas-light.pack'])
     expect(readFileSync(join(got.out, 'canvas-dark.pack')).equals(fits)).toBe(true)
   })
 
   it('says which walks had none, by name, with both values where one was recorded from another walk', () => {
     const got = world({ 'canvas-dark.pack': canvas(NOW, 'x'), 'canvas-light.pack': canvas(BEFORE, 'x', 'light'), 'memory-dark.pack': memory('dark') })
-    expect(got.code).toBe(0)
+    // Neither canvas nor memory is whole, so the case has nothing to look at.
+    expect(got.code).toBe(1)
     expect(got.taken).toEqual(['canvas-dark.pack', 'memory-dark.pack'])
     expect(got.said).toMatch(new RegExp(`no recording fits: canvas-light .*${walkValue(NOW)}.*${walkValue(BEFORE)}`))
     expect(got.said).toMatch(/no recording fits: memory-light \(no run holds it\)/)
