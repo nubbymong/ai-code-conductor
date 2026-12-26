@@ -176,7 +176,9 @@ function reader(page) {
     // window's (lib/surfaces.cjs).
     const beside = []
     for (const p of surfaces.others(now)) {
-      if (await p.evaluate(() => document.visibilityState === 'visible').catch(() => false)) beside.push(...p.frames())
+      let shows = false
+      try { shows = await p.evaluate(() => document.visibilityState === 'visible') } catch { unread.add('a page over the window could not be asked whether it shows') }
+      if (shows) beside.push(...p.frames())
     }
     for (const frame of [...now.frames(), ...beside]) {
       let got
