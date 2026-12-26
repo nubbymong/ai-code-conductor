@@ -10,6 +10,7 @@
 
 const fs = require('fs')
 const path = require('path')
+const { swap } = require('../lib/swap.cjs')
 
 // Long enough for the picture of the review running to be taken first.
 const ANSWER_MS = 12000
@@ -26,13 +27,6 @@ const CODEX = {
   asks: /\bclaude( code)?\b.*\breview\b/i,
   first: 'I am asking Claude Code to review the uncommitted changes.',
   then: 'Claude Code found one thing. In openapi/gateway.yaml the new limit has no example, and POST /v1/keys does not list the 429 reply.',
-}
-
-/** `text` with `from` replaced by `to`, which has to be there exactly once. */
-function swap(text, from, to, what) {
-  const parts = text.split(from)
-  if (parts.length !== 2) throw new Error(`the sample CLI does not read as expected: ${what}`)
-  return parts.join(to)
 }
 
 /** The turn, as code for the copy: the first line, then the answer. */

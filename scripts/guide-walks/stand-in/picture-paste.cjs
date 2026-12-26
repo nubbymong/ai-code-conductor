@@ -8,15 +8,9 @@
 
 const fs = require('fs')
 const path = require('path')
+const { swap } = require('../lib/swap.cjs')
 
 const FILE = 'fake-guide.js'
-
-/** `text` with `from` replaced by `to`, which has to be there exactly once. */
-function swap(text, from, to, what) {
-  const parts = text.split(from)
-  if (parts.length !== 2) throw new Error(`the sample CLI does not read as expected: ${what}`)
-  return parts.join(to)
-}
 
 /** The copy with the paste key read. */
 function copy(text) {

@@ -1,7 +1,4 @@
-// The GitHub panel walk: GitHub's answers on the runner come from a stand-in
-// (../stand-in/github-api.cjs), which refuses every other machine.
+// The GitHub panel walk has the same stand-in for GitHub as the credits walk.
 'use strict'
 
-const standIn = require('../stand-in/github-api.cjs')
-
-module.exports = ({ env }) => standIn.install(env)
+module.exports = require('./credits.cjs')
