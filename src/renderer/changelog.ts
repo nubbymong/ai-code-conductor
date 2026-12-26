@@ -70,7 +70,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'In the light theme, three windows no longer turn the app nearly black, and + Add on the command bar can be read.' },
       { type: 'fix', description: 'A Codex account with no session open is read again in the background with newer Codex versions too.' },
       { type: 'fix', description: '/resume from a command button is no longer said to be not sent when Codex has opened its list of conversations.' },
-      { type: 'fix', description: 'Ask Conductor says when a limit is over for an account with no session open.' },
+      { type: 'fix', description: 'Ask Conductor also says when a limit is over for an account with no session open, where the app has its last reading.' },
     ],
   },
   {

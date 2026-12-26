@@ -40,7 +40,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - In the light theme, three windows no longer turn the app nearly black, and + Add on the command bar can be read.
 - A Codex account with no session open is read again in the background with newer Codex versions too.
 - /resume from a command button is no longer said to be not sent when Codex has opened its list of conversations.
-- Ask Conductor says when a limit is over for an account with no session open.
+- Ask Conductor also says when a limit is over for an account with no session open, where the app has its last reading.
 
 ## [2.1.3-beta.44] - 2026-12-26
 
