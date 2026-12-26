@@ -13,7 +13,8 @@ import type { ClaudeLegacyAccountsIo, ClaudeReviewPorts, ClaudeAuthPorts, Claude
 import { createCodexPackage, cliCommandLine, codexShellEnv, runCodexCli, defaultCodexRunDeps, flushPendingCodexKills, codexMxcFileStore } from './codex'
 import type { CodexRealmSource, CodexCommand, CodexRunOptions, CodexRunResult } from './codex'
 import { findRealm, realmOperable } from '../../shared/providers'
-import { readProfilesStrict, updateProfilesStrict, mkdirSecure, profileRealmLaunch, profileReviewRefusal, recordProfileReviewPreflight } from '../account-profiles'
+import { readProfilesStrict, updateProfilesStrict, mkdirSecure, profileRealmLaunch, profileReviewRefusal, recordProfileReviewPreflight, getProfileConfigDir } from '../account-profiles'
+import { claudeSettingsTransportEnv } from '../sentinel/sentinel-analysis'
 import { holdProfileForRun } from '../profile-consumers'
 import { setClaudeUsageRead, liveUsageFigure, lastSeenUsageFigure } from '../usage/account-usage'
 import { readClaudeCliAuth, logoutClaudeCli, readComputerClaudeAuth, computerClaudeLoginCommand } from '../account-web/claude-cli-auth'
@@ -90,6 +91,10 @@ export const claudeReviewPorts: ClaudeReviewPorts = {
   // order), then a fresh hold for the run; a cancel during the wait lets go.
   holdProfile: holdProfileForRun,
   recordPreflight: (profileId, env) => recordProfileReviewPreflight(profileId, env),
+  // A text-only run loads no settings file: the network settings of the
+  // account's own, as Sentinel's run reads them. On macOS a review runs on the
+  // computer's own sign-in, whose settings are the shared folder's.
+  transportEnv: (profileId) => claudeSettingsTransportEnv(process.platform === 'darwin' ? null : getProfileConfigDir(profileId)),
   resolveExecutable: () => resolveClaudeExecutable(),
   commandLine: (executable, args, platform, env) => cliCommandLine(executable, args, platform, env, 'Claude Code'),
   shellEnv: (env, platform) => codexShellEnv(env, platform),
