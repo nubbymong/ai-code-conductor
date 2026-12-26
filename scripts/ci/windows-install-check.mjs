@@ -66,7 +66,8 @@
 // folder, so whether it reads the file is not shown. When the old and the
 // new installer are the same file, the new build over itself stands in for a
 // later build (none exists when this one is made), and the line says so. A
-// session kept across the update is not held by this job; its reading says so.
+// session kept across the update is held only with --held (below); without it
+// the job's reading says that none is.
 // With --updater (2.1.3-beta.42, WAIT42 PR 5, #823) the new build is started as the app's own updater starts it: silent, with the one flag the
 // updater passes (--ccc-update; src/main/installer-arguments.ts, held equal by a test) and no kind of install, over an old install made for
 // this user or, with --scope per-machine, for every user. Before the app is started it proves the update (1) landed in the folder of the install
@@ -75,6 +76,9 @@
 // A silent Setup draws no wizard: that its Welcome page and the question of who the install is for are skipped, that the install-location page
 // shows once, and that the app starts by itself at the end, is read only in build/installer.nsh's guard test, and by the owner on the first real update after
 // 2.1.3-beta.42; the job's line says so (wizard: NOT DRAWN).
+// With --held (with --open) the old install's session helper holds a terminal before the update, and after it the new
+// install's helper lists it, finds the same processes, shows its earlier output and types into it
+// (scripts/ci/held-session.mjs). The app is not driven: that it takes the terminal back into a tab is not shown.
 // With --seed <folder> (2.1.3-beta.38, the upgrade migration), the old app is
 // started once on a data folder seeded from that folder, then the updated app
 // on the SAME folder (not a fresh one): its counts line of the old configs is
@@ -99,6 +103,7 @@ import { fileURLToPath } from 'node:url'
 import { isEntryPoint, machineName } from '../check-pe-imports.mjs'
 import { ELEVATE, MACHINE_OF_ARCH, filesUnder, packageMachineProblems, peMachineOf } from '../verify-native-unpack.mjs'
 import { bundledHelperProblems, cargoVersion } from '../verify-bundled-helper.mjs'
+import { endHeld, holdTerminal, readHeld } from './held-session.mjs'
 
 const PACKAGE = JSON.parse(readFileSync(new URL('../../package.json', import.meta.url), 'utf8'))
 /** The program's file name (build.win.executableName): the exe, its uninstaller, the install folder and the data folder. It does not change with the name. */
@@ -133,7 +138,7 @@ export const ENV_KEEP = Object.freeze(['SystemRoot', 'SystemDrive', 'windir', 'C
 const USAGE = [
   'usage: node scripts/ci/windows-install-check.mjs files --dist <dist> --out <json>',
   '       node scripts/ci/windows-install-check.mjs install --installer <exe> --arch x64|arm64 --scope per-user|per-machine --files <json>',
-  '       node scripts/ci/windows-install-check.mjs update --from <old.exe> --from-sha256 <hex> --to <new.exe> --before x64|arm64 --arch x64|arm64 --files <json> [--seed <folder>] [--scope per-user|per-machine] [--updater] [--open] [--back] [--removed-desktop-link]',
+  '       node scripts/ci/windows-install-check.mjs update --from <old.exe> --from-sha256 <hex> --to <new.exe> --before x64|arm64 --arch x64|arm64 --files <json> [--seed <folder>] [--scope per-user|per-machine] [--updater] [--open] [--back] [--removed-desktop-link] [--held]',
 ].join('\n')
 
 /** The arguments of one command; `{ problem }` for any it does not take. */
@@ -142,7 +147,7 @@ export function parseArgs(argv) {
   const takes = {
     files: { values: ['dist', 'out'], flags: [] },
     install: { values: ['installer', 'arch', 'scope', 'files'], flags: [] },
-    update: { values: ['from', 'from-sha256', 'to', 'before', 'arch', 'files'], flags: ['updater', 'open', 'back', 'removed-desktop-link'], optional: ['seed', 'scope'] },
+    update: { values: ['from', 'from-sha256', 'to', 'before', 'arch', 'files'], flags: ['updater', 'open', 'back', 'removed-desktop-link', 'held'], optional: ['seed', 'scope'] },
   }[command]
   if (!takes) return { problem: `the command is files, install or update, not ${JSON.stringify(command ?? null)}` }
   const out = { command }
@@ -161,6 +166,7 @@ export function parseArgs(argv) {
     out[key] = v
   }
   for (const key of takes.values) if (!(key in out)) return { problem: `${command} needs --${key}` }
+  if (out.held && !out.open) return { problem: '--held needs --open: the terminal is held while the old app runs' }
   for (const key of ['arch', 'before']) if (key in out && !ARCHS.includes(out[key])) return { problem: `--${key} takes ${ARCHS.join(' or ')}, not ${JSON.stringify(out[key])}` }
   if ('scope' in out && !SCOPES.includes(out.scope)) return { problem: `--scope takes ${SCOPES.join(' or ')}, not ${JSON.stringify(out.scope)}` }
   if ('from-sha256' in out && !/^[0-9a-f]{64}$/.test(out['from-sha256'])) return { problem: '--from-sha256 takes a SHA-256 in lower-case hex' }
@@ -1187,16 +1193,33 @@ async function update(args, log) {
   const valuesBefore = readFolderValues().values
   const markers = plantSignInMarkers(valuesBefore.ResourcesDirectory, log)
   const mode = { scope, updater, before, former, linksBefore, valuesBefore, markers, openPids: null }
+  let held = null
   try {
     if (open) {
       const data = seeded ? seeded.data : mkdtempSync(join(tmpdir(), 'aicc-update-open-'))
       problems.push(...(await startOld(before.folder, data, versionOfInstaller(from), log, true)))
       mode.openPids = processesUnder(before.folder).map(([pid]) => pid)
     }
+    // A terminal the old install's helper holds while the old app runs, as a person has one.
+    if (args.held) {
+      try {
+        held = await holdTerminal({ installDir: before.folder, env: cleanEnv(process.env), log })
+      } catch (err) {
+        problems.push(`held: the old install's helper did not hold a terminal: ${err.message}`)
+      }
+    }
     problems.push(...(await updateOnto(args.to, args.arch, read.lists[args.arch], planted, log, seeded, mode)))
+    if (held) {
+      try {
+        problems.push(...(await readHeld({ held, installDir: readInstallRecord()?.folder ?? before.folder, env: cleanEnv(process.env), log })))
+      } catch (err) {
+        problems.push(`held: the terminal could not be read after the update: ${err.message}`)
+      }
+    }
     if (args['removed-desktop-link']) log(`the desktop link the person had removed: after the update ${linkWords(linksInto(scope, before.folder).filter((l) => l.place === 'Desktop'))}`)
     if (args.back) problems.push(...(await goBack(from, args.arch, log, seeded, mode)))
   } finally {
+    if (held) endHeld({ held })
     unplantFolderValues(folderPlants.planted)
   }
   if (seeded) {
@@ -1207,7 +1230,9 @@ async function update(args, log) {
     problems.push(...countsLineProblems(seeded.counts))
     rmSync(seeded.data, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 })
   }
-  log('kept session: NOT SHOWN here. This job holds no session across the update; the Update keeps sessions job (ci.yml, the update_from dispatch input) reads that on a published build.')
+  log(held
+    ? 'kept session: the terminal the old install\'s helper held is read above with the new install\'s helper. That the new app shows it in a tab again is NOT SHOWN here; the Update keeps sessions job (ci.yml, the update_from dispatch input) reads that on a published build.'
+    : 'kept session: NOT SHOWN here. This job holds no session across the update; the Update keeps sessions job (ci.yml, the update_from dispatch input) reads that on a published build.')
   return problems
 }
 

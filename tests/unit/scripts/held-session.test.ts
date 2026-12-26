@@ -7,7 +7,7 @@
 import { describe, expect, it } from 'vitest'
 import { EventEmitter } from 'events'
 import { PassThrough } from 'stream'
-import { join } from 'path'
+import { win32 } from 'path'
 import { FrameReader, SID_RE, encodeJsonFrame, encodeRawFrame } from '../../../src/main/session-helper/protocol'
 import { helperRootDir, versionFolderName } from '../../../src/main/session-helper/install'
 import {
@@ -42,8 +42,8 @@ function machine(opts: { replay?: (ring: string) => string } = {}) {
   const launches: Message[] = []
   const stopped: number[] = []
   const helpers = new Map<string, string>([
-    [join(OLD, 'resources', 'helper', 'aicc-helper.exe'), 'a'.repeat(64)],
-    [join(NEW, 'resources', 'helper', 'aicc-helper.exe'), 'b'.repeat(64)],
+    [win32.join(OLD, 'resources', 'helper', 'aicc-helper.exe'), 'a'.repeat(64)],
+    [win32.join(NEW, 'resources', 'helper', 'aicc-helper.exe'), 'b'.repeat(64)],
   ])
   const record = (h: Holder) => ({
     v: 1, session: h.sid, label: 'install-check', pid: h.pid, endpoint: '\\\\.\\pipe\\x', nonce: h.nonce, helper: '0.7.0',
@@ -63,9 +63,9 @@ function machine(opts: { replay?: (ring: string) => string } = {}) {
       h.ring += s
       if (attached) child.stdout.write(encodeRawFrame(Buffer.from(s)))
     }
-    child.kill = () => child.emit('exit', 1)
+    child.kill = () => child.emit('close', 1)
     child.stdin = {
-      end: () => { setImmediate(() => child.emit('exit', 0)) },
+      end: () => { setImmediate(() => child.emit('close', 0)) },
       write: (bytes: Buffer) => {
         for (const frame of reader.push(bytes)) {
           if (frame.kind === 1) {
@@ -117,6 +117,8 @@ function machine(opts: { replay?: (ring: string) => string } = {}) {
     processStart: (pid: number) => processes.get(pid) ?? null,
     stopTree: (pid: number) => { stopped.push(pid); processes.delete(pid) },
     folder: () => 'C:\\t\\held',
+    // A wait that is to fail ends at once; nothing here waits on a real program.
+    stepMs: 250,
     sleep: async () => {},
   }
   return { system, holders, processes, calls, launches, stopped, helpers }
@@ -153,10 +155,10 @@ describe('where the former app keeps the helper it holds with', () => {
   it('holds from a copy of the old install\'s helper in that folder, named as the app names it, with a session id a holder takes', async () => {
     const m = machine()
     const held = await hold(m)
-    const copy = join(helperRootOf(ENV), versionFolderName('0.7.0', 'a'.repeat(64)), 'aicc-helper.exe')
+    const copy = win32.join(helperRootOf(ENV), versionFolderName('0.7.0', 'a'.repeat(64)), 'aicc-helper.exe')
     expect(held.helper.exe).toBe(copy)
     expect(held.sid).toMatch(SID_RE)
-    expect(m.calls.find((c) => c.includes(' hold '))).toBe(`${copy} hold --store ${join(helperRootOf(ENV), 'store')} --session ${held.sid} --label install-check --until-ended --detach`)
+    expect(m.calls.find((c) => c.includes(' hold '))).toBe(`${copy} hold --store ${win32.join(helperRootOf(ENV), 'store')} --session ${held.sid} --label install-check --until-ended --detach`)
   })
 })
 
@@ -177,8 +179,8 @@ describe('a terminal held before an update and read back after it', () => {
     const held = await hold(m)
     const said: string[] = []
     expect(await read(m, held, said)).toEqual([])
-    const newCopy = join(helperRootOf(ENV), versionFolderName('0.7.0', 'b'.repeat(64)), 'aicc-helper.exe')
-    expect(m.calls).toContain(`list ${newCopy} ${join(helperRootOf(ENV), 'store')}`)
+    const newCopy = win32.join(helperRootOf(ENV), versionFolderName('0.7.0', 'b'.repeat(64)), 'aicc-helper.exe')
+    expect(m.calls).toContain(`list ${newCopy} ${win32.join(helperRootOf(ENV), 'store')}`)
     expect(m.calls).toContain(`bridge ${newCopy}`)
     expect(m.holders.size).toBe(0)
     expect(said.join('\n')).toContain('the same process')
