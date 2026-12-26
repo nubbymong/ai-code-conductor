@@ -13,10 +13,12 @@
   three fills go through it. The Codex helper's `openSession` and the spec's
   partner toggle, the unguarded presses the same start would have met next, go
   through `clickOrRead`.
-- Tests only; the cause stays open (issue 816's class) and no app code changes.
-  Unit tests were red first (`tests/unit/e2e-config-editor-presses.test.ts`).
-- The Settings card said the session helper holds every terminal on this
-  computer; it now names the three it does not (3f20545e6).
+- The fill is tests only; the cause stays open (issue 816's class) and no app
+  code changes for it. Unit tests were red first
+  (`tests/unit/e2e-config-editor-presses.test.ts`).
+- One change of words in the app went with it: the Settings card said the
+  session helper holds every terminal on this computer; it now names the three
+  it does not (3f20545e6).
 - The forced splash check (`tests/e2e/splash-forced.spec.ts`) now reads the
   splash's time from main's own clock, from its show to its close. It counted
   from the page's first paint, which a slow runner draws later than main begins
