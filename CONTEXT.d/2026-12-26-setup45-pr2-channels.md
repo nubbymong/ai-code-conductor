@@ -11,12 +11,16 @@ What is in it:
   the two reads (the computer's name, whether a typed folder is there). Each asked channel has a strict schema and
   answers only the app's own window. ADR-024 says how a run is confirmed and what the window may send.
 - The data folder the setup shows and a choice of another one (`src/main/first-setup-folder.ts`). A choice is saved as a
-  note in the folder there is, and the app starts again.
+  note in the folder there is, and the app starts again. Choosing the folder already in use takes an earlier choice
+  back.
 - The move at that start (`src/main/first-setup-move.ts`), before anything opens a file: the log is held in memory, both
   saved folders are recorded or neither, a record saved in half is put back first, and a move that is given up says why.
+  A start that cannot read the saved folders, cannot put a half saved record back, or finds the recorded folder away
+  ends with a short error, with both folders as they are for the next start.
+- The session helper's own folder, which the default data folder holds on Windows and macOS, stays where it is.
 - Codex's package declares its installer folder and the folders its program makes in an account home for one run.
 - One line at start when a saved folder cannot be used, naming the folder used instead.
-- Quit stops an installer run and a first sign-in.
+- Quit stops an installer run and a first sign-in, and so does the exit that installs an update or follows a signal.
 - The footer help's heading reads "Claude Code needs one more step" above a notice that says it is installed. The help
   and the user guide say what is done for an install left off PATH on a Mac and on Linux.
 
@@ -44,5 +48,6 @@ Lines for the beta.45 entry:
 
 - What is new: nothing yet for a person, apart from the two help texts; the setup's own line comes with its pages.
 - app-knowledge (with the pages): the app names the folder it uses when a saved one cannot be used; how the setup
-  changes the data folder, and that the app starts again once to do it.
+  changes the data folder, that the app starts again once to do it, and that a start which cannot read the chosen
+  folder says so and closes.
 - Tips and README: nothing from this pass.
