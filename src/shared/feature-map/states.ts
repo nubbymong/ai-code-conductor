@@ -36,6 +36,7 @@ export const STATES = {
   'ready': { word: 'ready', means: 'installed, supported and signed in' },
   'not-installed': { word: 'not installed', means: 'the program is not on this computer' },
   'not-signed-in': { word: 'not signed in', means: 'no account is signed in' },
+  'held': { word: 'held', means: 'a button waits for what the page still needs' },
   'signing-in': { word: 'signing in', means: 'a sign-in of the account is open in a tab' },
 } as const satisfies Readonly<Record<string, { word: string; means: string }>>
 

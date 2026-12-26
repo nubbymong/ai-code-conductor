@@ -301,3 +301,21 @@
 .setup-root .setup-nw-t b { font-size: 14px; line-height: 19px; }
 .setup-root .setup-nw-t span { font-size: 12px; line-height: 16px; color: var(--text-secondary); }
 .setup-root .setup-nw .setup-nw-name { color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+/* Page 8: the first session. */
+.setup-root .setup-fs { display: grid; gap: 16px; padding: 18px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--surface-raised); }
+.setup-root .setup-fs-row { display: grid; grid-template-columns: 118px minmax(0, 1fr); align-items: center; column-gap: 12px; }
+.setup-root .setup-fs-l { font-size: 13px; line-height: 18px; font-weight: 600; color: var(--text-secondary); }
+.setup-root .setup-fs-c { display: flex; gap: 10px; min-width: 0; }
+.setup-root .setup-fs .setup-ffield { flex: 1; height: 38px; }
+.setup-root .setup-fs .setup-obtn { height: 38px; }
+.setup-root .setup-pick { flex: 1 1 0; min-width: 0; display: flex; align-items: center; gap: 11px; height: 54px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--field); text-align: left; }
+.setup-root .setup-pick .setup-pmark { width: 30px; height: 30px; flex: none; }
+.setup-root .setup-pick .setup-pmark svg { width: 18px; height: 18px; }
+.setup-root .setup-pick-t { min-width: 0; display: grid; }
+.setup-root .setup-pick-t b { font-size: 13.5px; line-height: 19px; font-weight: 600; color: var(--text-primary); }
+.setup-root .setup-pick-t span { font-size: 12px; line-height: 17px; color: var(--text-secondary); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setup-root .setup-tick { flex: none; margin-left: auto; display: grid; place-items: center; width: 22px; height: 22px; border-radius: 50%; border: 1.5px solid var(--border-strong); color: transparent; }
+.setup-root .setup-tick svg { display: block; width: 11px; height: 11px; }
+.setup-root .setup-pick[aria-checked="true"] .setup-tick { border-color: transparent; background: color-mix(in srgb, var(--status-success) 16%, transparent); color: var(--status-success); }
+.setup-root .setup-fs-why { margin-top: 12px; text-align: center; min-height: 19px; font-size: 13px; line-height: 19px; color: var(--text-secondary); }

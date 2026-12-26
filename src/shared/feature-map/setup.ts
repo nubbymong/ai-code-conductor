@@ -92,4 +92,18 @@ export const SETUP_FEATURES = [
       { id: 'setup.name.why', name: 'Type a name', anchor: { testid: 'setup-name-why' }, kinds: ['notice'] },
     ],
   },
+  {
+    id: 'setup.first',
+    name: 'Your first session',
+    files: [R + 'setup/FirstSessionPage.tsx'],
+    knowledge: [],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'setup.first.folder', name: 'Project folder', anchor: { testid: 'setup-project-folder' }, kinds: ['input'] },
+      { id: 'setup.first.browse', name: 'Browse', anchor: { testid: 'setup-project-browse' }, kinds: ['action'], does: 'Picks the project folder' },
+      { id: 'setup.first.assistant', name: 'Assistant', anchor: { testid: 'setup-pick-*' }, kinds: ['choice'], states: ['chosen', 'not-chosen'] },
+      { id: 'setup.first.why', name: 'What Start waits for', anchor: { testid: 'setup-first-why' }, kinds: ['status', 'notice'], states: ['held'] },
+    ],
+  },
 ] as const satisfies readonly MapFeature[]
