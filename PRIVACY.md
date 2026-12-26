@@ -61,11 +61,11 @@ to, and none of it ever reaches the developer of this app.
 ## What the app stores, and where
 
 Apart from what a machine you added holds (below), it is all on your own
-computer: ordinary files in the data and resources folders you choose in Setup
-on Windows, or at first run on a Mac or Linux (and can change later in
-Settings), and in the app's own folder in your user's application data, which
-holds the in-app browser's sign-ins and caches and this computer's record of
-each machine you added. On Windows a registry key keeps the app's settings.
+computer: ordinary files in the data and resources folders, which are the app's
+default folders unless you chose others when you set it up, and in the app's own
+folder in your user's application data, which holds the in-app browser's
+sign-ins and caches and this computer's record of each machine you added. On
+Windows a registry key keeps the app's settings.
 
 - your saved session configurations, command buttons, and app settings
 - the list of your Claude and Codex accounts: the names, colours and groups

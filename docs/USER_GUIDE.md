@@ -1021,8 +1021,9 @@ row per provider:
 - when Codex is missing or too old, the commands to install or update it (see
   [Installing or updating Codex](#installing-or-updating-codex)).
 
-A fresh install asks **Which assistants will you use?** during setup. You can
-change the answer at any time on the Providers card.
+A fresh install's setup begins with **Your assistants**: the ones that are ready
+when you go on from that page are switched on, and the others off. You can
+change this at any time on the Providers card.
 
 Coming from an earlier version? After updating, before your sessions come
 back, CCC asks you once **Do you use Codex?**: **Yes, set up Codex** or **No,
