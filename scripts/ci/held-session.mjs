@@ -1,14 +1,15 @@
 // A terminal the former install's session helper holds across an update, read back with the new install's helper
 // (scripts/ci/windows-install-check.mjs update --held).
 //
-// The update to the new name must not end what a person has running. The check does with the helper's own commands what the
-// app does with them (docs/remote/helper-protocol.md section 15): each build's helper is copied to the per-user folder the
-// app runs its holders from, the former one starts a holder (`hold --until-ended --detach`), cmd.exe is launched in it over
-// one `bridge` connection and typed into, and the connection is left. After the update the NEW helper lists the holder,
-// the holder and its program are the same processes (by id and creation time), a `bridge` of the new helper shows the
-// terminal's earlier output and the terminal answers again, and the session is ended.
+// The update to the new name must not end what a person has running. The check uses the helper's own commands
+// (docs/remote/helper-protocol.md section 15): each build's helper is copied to the per-user folder the app runs its holders
+// from, the former one starts a holder as the app starts a local tab's (`hold --away 1800 --detach`), cmd.exe is launched
+// in it over one `bridge` connection and typed into, and the connection is left. After the update the NEW helper lists the
+// holder, the holder and its program are the same processes (by id and creation time), a `bridge` of the new helper shows
+// the terminal's earlier output and the terminal answers again, and the session is ended.
 //
-// The app itself is not driven: that it takes the terminal back into a tab is not shown here.
+// The app itself is not driven. On this computer it connects to a holder's endpoint itself, where this check goes through
+// `bridge`, and that it takes the terminal back into a tab is not shown here.
 import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { createHash, randomBytes } from 'node:crypto'
 import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readFileSync } from 'node:fs'
@@ -18,6 +19,9 @@ import { dirname, join, win32 } from 'node:path'
 const HELPER_EXE = 'aicc-helper.exe'
 /** The longest one step of a connection may take. A holder closes a connection with no frame from the app for 60 s. */
 const STEP_MS = 45_000
+/** How long the holder waits for an app once none is attached, in seconds: what the app gives a local tab's holder
+ *  (src/main/session-helper/manager.ts AGENT_AWAY_SECS). */
+const AWAY_S = 1800
 
 // ── the frames (protocol section 6): 4 bytes of length of the rest, 1 kind, 4 bytes of channel, the payload ──
 
@@ -176,7 +180,7 @@ export async function holdTerminal({ installDir, env, log, system = SYSTEM }) {
   const helper = placeHelper(installDir, root, env, system)
   const store = win32.join(root, 'store')
   const sid = `installcheck-${randomBytes(6).toString('hex')}`
-  const record = JSON.parse(system.hold(helper.exe, ['hold', '--store', store, '--session', sid, '--label', 'install-check', '--until-ended', '--detach'], env).trim().split(/\r?\n/)[0])
+  const record = JSON.parse(system.hold(helper.exe, ['hold', '--store', store, '--session', sid, '--label', 'install-check', '--away', String(AWAY_S), '--detach'], env).trim().split(/\r?\n/)[0])
   const held = { sid, store, record, helper, word: `A-${randomBytes(4).toString('hex')}`, programPid: null, holderStarted: system.processStart(record.pid), programStarted: null }
   try {
     const link = openLink(system.bridge(helper.exe, store, sid, env), record, system.stepMs)
