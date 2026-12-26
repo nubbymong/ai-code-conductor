@@ -384,7 +384,19 @@ describe('what the parts of main that act on an event still get: it whole, redac
 
   for (const path of ['the gateway', 'the session helper'] as const) {
     for (const c of CASES) {
-      
+      it(`${path}: ${c.reader}`, async () => {
+        const seenByMain: HookEvent[] = []
+        onHookEvent((e) => { seenByMain.push(e) })
+        const body = { session_id: 'cc', cwd: 'C:\\work', ...c.body, secret_note: `use ${SK} for the push` }
+        if (path === 'the gateway') expect((await viaGateway(SID, secret, body)).status).toBe(200)
+        else helperHookEvent(SID, { kind: String(c.body.hook_event_name), payload: structuredClone(body) })
+        expect(seenByMain).toHaveLength(1)
+        const e = seenByMain[0]
+        expect(e.event).toBe(c.body.hook_event_name)
+        expect(c.field(e.payload)).toEqual(c.want)
+        // The redaction is first in line: the consumers never see the secret.
+        expect(JSON.stringify(e), 'a secret reached a consumer').not.toContain(SK)
+      })
     }
   }
 
@@ -416,5 +428,10 @@ describe('what the change leaves in the types, the options and the Feature Guide
     expect(src).not.toMatch(/this\.emit\?\./)
   })
 
-  
+  it('the Feature Guide does not tell a user that a session keeps a hook history: nothing keeps one', () => {
+    const guide = appKnowledgeMarkdown()
+    expect(guide).not.toMatch(/hook history/i)
+    // What is still true of a kept session's tab, said without it.
+    expect(guide).toContain('its tab comes back on that same session at the next start.')
+  })
 })
