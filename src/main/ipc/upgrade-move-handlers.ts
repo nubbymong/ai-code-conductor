@@ -2,35 +2,29 @@
  * The upgrade migration's doors (2.1.3-beta.38): two channels, from the app
  * window only, each request schema-checked.
  *
- * - UPGRADE_MOVE_PLAN: the update flow's machines page, read with the
- *   config load before the flow fixes its pages. While the mark is absent
- *   main logs its one counts line; with nothing to ask it writes the mark.
- * - UPGRADE_MOVE_ANSWER: the page passed (each row's answer becomes the
- *   mark), or the End of a session an older build left under tmux (the
- *   user's press; the ender runs through the session helper path's ssh).
+ * - UPGRADE_MOVE_PLAN: read by the pages after an update. While the mark is
+ *   absent main logs its one counts line; with nothing to ask it writes the
+ *   mark.
+ * - UPGRADE_MOVE_ANSWER: the pages were passed (each row's answer becomes the
+ *   mark).
  *
- * Machines are added only through the Machines page's existing PREPARE and
- * ADD (remote-machines-handlers.ts), whose consent this page shows as the
- * Add panel shows it. Registered from registerRemoteMachinesHandlers, which
- * owns the machines list and its ssh runner.
+ * Neither reaches a machine. Machines are added only through the Machines
+ * page's existing PREPARE and ADD (remote-machines-handlers.ts). Registered
+ * from registerRemoteMachinesHandlers, which owns the machines list.
  */
 import { ipcMain, type IpcMainInvokeEvent } from 'electron'
 import { existsSync, readFileSync, renameSync, writeFileSync } from 'fs'
 import { dirname, join } from 'path'
 import { IPC } from '../../shared/ipc-channels'
-import { reasonDataText } from '../../shared/machine-reason-words'
 import { upgradeMoveRequestOf, type UpgradeMovePlan, type UpgradeMoveResult } from '../../shared/upgrade/move-types'
 import { readConfigChecked } from '../config-manager'
 import type { RemoteMachines } from '../remote-helper/machines'
-import { newNonce, type SshRunner } from '../remote-helper/ssh-exec'
-import { endLeftTmux } from '../upgrade/end-left-tmux'
 import { moveEngine, type MoveFiles } from '../upgrade/move-engine'
 import { MOVE_RECORD_FILE } from '../upgrade/move-record'
 
 export interface UpgradeMoveDeps {
   trusted: (event: IpcMainInvokeEvent) => boolean
   machines: () => RemoteMachines | null
-  runner: SshRunner
   /** remote-machines.json's path; the mark is written beside it. */
   recordsFile: string
   /** The app version, read when the mark is written. */
@@ -100,15 +94,7 @@ export function registerUpgradeMoveHandlers(deps: UpgradeMoveDeps): void {
     const r = upgradeMoveRequestOf(req)
     if (!r) return { kind: 'refused' }
     try {
-      if (r.kind === 'pass') return { kind: 'passed', ok: engine.pass(r.notReached) }
-      const found = engine.leftRow(r.sessionId)
-      const m = deps.machines()
-      if (!found || !m) return { kind: 'moved' }
-      const ssh = found.config.ssh!
-      const windows = ssh.system === 'windows' || m.findByTarget({ host: ssh.host, port: ssh.port, username: ssh.user })?.flavour === 'windows'
-      const out = await endLeftTmux({ runner: deps.runner, nonce: newNonce }, found.left, found.config, windows)
-      deps.log(`[upgrade] a session left under tmux: End ${out.kind}`)
-      return out.kind === 'notReached' ? { kind: 'notReached', why: reasonDataText(out.why) } : out
+      return { kind: 'passed', ok: engine.pass(r.notReached) }
     } catch (err) {
       deps.log(`[upgrade] the answer failed (${(err as Error).message})`)
       return { kind: 'refused' }

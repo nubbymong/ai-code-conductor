@@ -11,7 +11,6 @@
  *   nothing and writes no mark.
  * - `pass(notReached)`: the page was passed (Continue, or its last page's
  *   Next): the mark, each row's answer as the machines list reads now.
- * - `leftRow(sessionId)`: a session the plan offers to end, and its config.
  *
  * 2.1.3-beta.39 (containers under machines): the containers pass. The
  * containers the old configs name (shared/upgrade/container-map.ts) are
@@ -26,7 +25,7 @@
  */
 import type { ContainerEntry } from '../../shared/container-entries'
 import { containerMap } from '../../shared/upgrade/container-map'
-import { readOldData, type OldConfig, type OldData } from '../../shared/upgrade/old-data'
+import { readOldData, type OldData } from '../../shared/upgrade/old-data'
 import { movePlan, type MoveLeftRow, type MoveMachines, type MovePlan, type MoveRow } from './move-plan'
 import { moveCountsLine, moveRecordOf, moveRecordRead, moveRecordText, moveStartOf, type MoveRecord, type MoveStart } from './move-record'
 
@@ -62,7 +61,6 @@ export interface MovePlanAnswer {
 export interface MoveEngine {
   plan(): MovePlanAnswer
   pass(notReached: readonly string[]): boolean
-  leftRow(sessionId: string): { row: MoveLeftRow; config: OldConfig; left: ReturnType<typeof readOldData>['leftRunning'][number] } | null
 }
 
 const NOT_DUE: MovePlanAnswer = { due: false, rows: [], left: [] }
@@ -170,16 +168,6 @@ export function moveEngine(deps: MoveEngineDeps): MoveEngine {
       const ok = markWritten(moveRecordOf(plan, addedOn(machines), notReached, deps.version(), deps.now(), true))
       if (!ok) deps.log('[upgrade] the mark could not be written; asked again at the next start')
       return ok
-    },
-    leftRow(sessionId) {
-      if (deps.mark.present()) return null
-      const { plan, files } = read()
-      const row = plan?.left.find((l) => l.sessionId === sessionId)
-      if (!row) return null
-      const old = readOldData(files)
-      const config = old.configs.find((c) => c.id === row.configId)
-      const left = old.leftRunning.find((l) => l.sessionId === sessionId && l.old)
-      return config && left ? { row, config, left } : null
     },
   }
 }

@@ -405,7 +405,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     logNamesChanged()
     // 2.1.3-beta.44: the versions its last Check read go into Sentinel's own comparison, now and at every change of the list.
     setSentinelMachines(() => machines?.list().map((m) => ({ did: m.did, name: m.label, versions: { claude: m.claudeVersion, codex: m.codex?.version ?? undefined } })) ?? [])
-    registerUpgradeMoveHandlers({ trusted, machines: () => machines, runner, recordsFile, version: () => app.getVersion(), log: logInfo })
+    registerUpgradeMoveHandlers({ trusted, machines: () => machines, recordsFile, version: () => app.getVersion(), log: logInfo })
     // 2.1.3-beta.20 section 3.1.6: each read of a machine's accounts reaches the renderer as it lands.
     setHostAccountsListener((m) => {
       const win = getWindow()

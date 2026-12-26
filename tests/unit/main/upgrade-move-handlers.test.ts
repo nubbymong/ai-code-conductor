@@ -8,7 +8,6 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
-import type { ChildProcess } from 'child_process'
 
 const h = vi.hoisted(() => ({ handlers: new Map<string, (...a: unknown[]) => unknown>(), reads: {} as Record<string, { value: unknown; outcome: string }> }))
 vi.mock('electron', () => ({ ipcMain: { handle: (ch: string, fn: (...a: unknown[]) => unknown) => { h.handlers.set(ch, fn) } } }))
@@ -23,10 +22,8 @@ import { IPC } from '../../../src/shared/ipc-channels'
 import { moveRecordPath, registerUpgradeMoveHandlers, storeFiles } from '../../../src/main/ipc/upgrade-move-handlers'
 import { upgradeMoveRequestOf, type UpgradeMovePlan, type UpgradeMoveResult } from '../../../src/shared/upgrade/move-types'
 import type { MoveRecord } from '../../../src/main/upgrade/move-record'
-import type { SshRunner } from '../../../src/main/remote-helper/ssh-exec'
 import { seedFolder } from '../../fixtures/upgrade/shapes'
 import { fleet, machinesOver, memoryStore } from '../upgrade/harness'
-import { FakeChild } from '../remote-helper/fake-ssh'
 
 const APP = { sender: 'app' }
 const OTHER = { sender: 'other' }
@@ -40,33 +37,8 @@ function seedReads(): void {
   }
 }
 
-function endRunner(): SshRunner & { commands: string[]; pressed: string[] } {
-  const commands: string[] = []
-  // The sign-in's press marks (askpass.ts retry and asking): the user is at that machine.
-  const pressed: string[] = []
-  return {
-    commands,
-    pressed,
-    signIn: {
-      problem: () => null,
-      lease: async () => null,
-      retry: (t) => { pressed.push(`retry ${t.user}@${t.host}:${t.port}`) },
-      asking: (t) => { pressed.push(`asking ${t.user}@${t.host}:${t.port}`) },
-      close: async () => {},
-    },
-    sshPath: () => 'ssh', env: () => ({}), version: async () => [9, 5],
-    spawn: ((_f: string, args: readonly string[]) => {
-      commands.push(args[args.length - 1])
-      const child = new FakeChild(53000 + commands.length)
-      child.stdin.on('finish', () => setImmediate(() => child.finish(0)))
-      return child as unknown as ChildProcess
-    }) as SshRunner['spawn'],
-  }
-}
-
 let dir = ''
 let logs: string[] = []
-let runner: ReturnType<typeof endRunner>
 let ssh: ReturnType<typeof fleet>
 const plan = (e = APP) => h.handlers.get(IPC.UPGRADE_MOVE_PLAN)!(e) as UpgradeMovePlan
 const answer = (req: unknown, e = APP) => h.handlers.get(IPC.UPGRADE_MOVE_ANSWER)!(e, req) as Promise<UpgradeMoveResult>
@@ -76,10 +48,9 @@ beforeEach(() => {
   seedReads()
   dir = mkdtempSync(join(tmpdir(), 'upgrade-doors-'))
   logs = []
-  runner = endRunner()
   ssh = fleet()
   const m = machinesOver(ssh, memoryStore())
-  registerUpgradeMoveHandlers({ trusted: (e) => (e as unknown) === APP, machines: () => m, runner, recordsFile: join(dir, 'remote-machines.json'), version: () => '2.1.3-beta.38', log: (l) => { logs.push(l) } })
+  registerUpgradeMoveHandlers({ trusted: (e) => (e as unknown) === APP, machines: () => m, recordsFile: join(dir, 'remote-machines.json'), version: () => '2.1.3-beta.38', log: (l) => { logs.push(l) } })
 })
 afterEach(() => { rmSync(dir, { recursive: true, force: true }) })
 
@@ -93,7 +64,6 @@ describe('the upgrade migration\'s doors', () => {
     expect(await answer({ kind: 'pass', notReached: [] }, OTHER as never)).toEqual({ kind: 'refused' })
     expect(await answer({ kind: 'end', sessionId: 'tab-l1-left' }, OTHER as never)).toEqual({ kind: 'refused' })
     expect(readdirSync(dir)).toEqual([])
-    expect(runner.commands).toEqual([])
     expect(ssh.calls).toEqual([])
   })
 
@@ -107,9 +77,6 @@ describe('the upgrade migration\'s doors', () => {
     // Nothing reaches a machine later either (a run started by the plan would show by now).
     await new Promise((r) => setTimeout(r, 50))
     expect(ssh.calls).toEqual([])
-    expect(runner.commands).toEqual([])
-    // Nor is it a press: no sign-in may ask the user for it.
-    expect(runner.pressed).toEqual([])
   })
 
   it('passing writes the mark beside remote-machines.json, and nothing else', async () => {
@@ -127,8 +94,6 @@ describe('the upgrade migration\'s doors', () => {
   it('a request to end a session left under tmux is refused, and nothing runs', async () => {
     plan()
     expect(await answer({ kind: 'end', sessionId: 'tab-l1-left' })).toEqual({ kind: 'refused' })
-    expect(runner.commands).toEqual([])
-    expect(runner.pressed).toEqual([])
     expect(ssh.calls).toEqual([])
   })
 
