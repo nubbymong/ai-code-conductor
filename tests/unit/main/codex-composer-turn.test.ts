@@ -1585,7 +1585,7 @@ describe('SLSH44: a press that ends unsent leaves none of its text at the prompt
 
 // SLSH44 (R2): on a busy computer Codex takes its keys in a few a second, or one. The app waits as long as its text is
 // still coming: each read that finds more of it in the box starts the confirm step's clock again, up to a longest wait
-// for the press. At a prompt at rest the "/" has that clock too; before the Enter, and in a running turn, the turn's hold
+// for the text, 5 s and 1 s for each of its code points and never more than 5 minutes. At a prompt at rest the "/" has that clock too; before the Enter, and in a running turn, the turn's hold
 // stands as it was.
 describe('SLSH44: the app waits as long as its text is still coming', () => {
   const words = (n: number): string => `${'carry on please and keep the change small '.repeat(12).slice(0, n - 1)}z`
@@ -1605,7 +1605,7 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
   describe.each([['Windows', true], ['the other systems', false]] as const)('%s', (_where, textReadsAsKeys) => {
     const slow = (o: Options) => { const s = atRest(o); s.deps.textReadsAsKeys = textReadsAsKeys; return s }
 
-    it.each([['8 a second, 86 characters', 8, 86], ['2 a second, 86 characters', 2, 86], ['8 a second, 300 characters', 8, 300]] as const)('%s: sent once, whole', async (_what, keysPerSecond, n) => {
+    it.each([['8 a second, 86 characters', 8, 86], ['2 a second, 86 characters', 2, 86], ['8 a second, 300 characters', 8, 300], ['1 a second, 86 characters', 1, 86], ['2 a second, 300 characters', 2, 300]] as const)('%s: sent once, whole', async (_what, keysPerSecond, n) => {
       const s = slow({ keysPerSecond })
       expect(await press(s, words(n))).toEqual({ outcome: 'sent' })
       expect(s.writes).toEqual(['/', withSlash(words(n)), SEND])
@@ -1613,20 +1613,31 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
       expect(s.sent).toEqual([{ text: words(n), inTurn: false }])
     })
 
-    it('1 a second, 86 characters: ends at the longest wait, not sent, and the box is empty once Codex has taken everything in', async () => {
-      const s = slow({ keysPerSecond: 1 })
+    it('one key every 2 seconds, 86 characters: ends at the longest wait, not sent, and the box is empty once Codex has taken everything in', async () => {
+      const s = slow({ keysPerSecond: 0.5 })
       expect(await press(s, TEXT86)).toEqual(UNSENT)
       expect(s.writes).toEqual(['/', withSlash(TEXT86), TAKE_BACK_KEY])
-      expect(s.now).toBeGreaterThan(60_000)
-      expect(s.now).toBeLessThan(75_000)
+      expect(s.now).toBeGreaterThan(91_000)
+      expect(s.now).toBeLessThan(105_000)
       expect(await drained(s)).toBe('')
       expect(s.sent).toEqual([])
     })
   })
 
-  // At 1.4 keys a second all but the last few characters are in when the longest wait ends: the take-back is read clear.
-  it('no second try once the longest wait of the press is over: taken back, and answered as not sent', async () => {
-    const s = atRest({ keysPerSecond: 1.4 })
+  it('the longest wait is never more than five minutes', async () => {
+    const text = `carry on ${'abcdefghij '.repeat(55).trimEnd()}`
+    const s = atRest({ keysPerSecond: 1.5 })
+    expect(await press(s, text)).toEqual(UNSENT)
+    expect(s.writes).toEqual(['/', withSlash(text), TAKE_BACK_KEY])
+    expect(s.now).toBeGreaterThan(300_000)
+    expect(s.now).toBeLessThan(320_000)
+    expect(await drained(s)).toBe('')
+    expect(s.sent).toEqual([])
+  })
+
+  // At 0.93 keys a second all but the last few characters are in when the longest wait ends: the take-back is read clear.
+  it('no second try once the longest wait of the text is over: taken back, and answered as not sent', async () => {
+    const s = atRest({ keysPerSecond: 0.93 })
     expect(await press(s, TEXT86)).toEqual({ outcome: 'not-sent', reason: 'not-drawn' })
     expect(s.writes).toEqual(['/', withSlash(TEXT86), TAKE_BACK_KEY])
     expect(await drained(s)).toBe('')
@@ -1734,11 +1745,11 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
       expect(s.sent).toEqual([{ text: TEXT86, inTurn: false }])
     })
 
-    it('1 a second: not sent at the longest wait, and nothing is left', async () => {
-      const s = atRest({ keysPerSecond: 1 })
+    it('one key every 2 seconds: not sent at the longest wait, and nothing is left', async () => {
+      const s = atRest({ keysPerSecond: 0.5 })
       expect(await plainWay(s, TEXT86)).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
       expect(s.writes).toEqual([TEXT86, TAKE_BACK_KEY])
-      expect(s.now).toBeGreaterThan(60_000)
+      expect(s.now).toBeGreaterThan(91_000)
       expect(await drained(s)).toBe('')
       expect(s.sent).toEqual([])
     })
