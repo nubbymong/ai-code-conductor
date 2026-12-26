@@ -25,7 +25,6 @@ import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
-import { trainingSteps } from '../../../src/renderer/training-steps'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\s+/g, ' ')
@@ -148,8 +147,6 @@ describe('the surfaces beside it', () => {
     expect(t.variants.primary.actionTarget).toBe('machines')
     expect(t.variants.primary.shortText.length).toBeLessThan(60)
     expect(t.variants.primary.body).toContain('Turn on **Remote Login** on the Mac')
-    const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
-    expect(tour).toContain('the Macs and the Windows machines (x86-64 or arm64) you added')
   })
 
   it('still said: a tip says how to add a Mac (on Windows until beta.30, on every system since), and points at the Machines page', () => {
@@ -174,12 +171,11 @@ describe('the review round on lane L6', () => {
   // saved sudo password, says what no macOS leg showed (every macOS leg signed
   // in by key, and none of them ran a sudo check). From 2.1.3-beta.30 a macOS
   // leg signs in by a saved password, so only the sudo caveat stays.
-  it('says in README, the tips, the tour and the user guide that a Mac has not tried a saved sudo password', () => {
+  it('says in README, the tips and the user guide that a Mac has not tried a saved sudo password', () => {
     expect(read('README.md')).toContain('and a saved sudo password has not been tried there yet')
     expect(read('README.md')).not.toContain('a saved password and a saved sudo password have not been tried there yet')
     expect(tip('tip.remote-sessions-helper').variants.primary.body).not.toContain('a saved password has not been tried on a Mac yet')
     expect(tip('tip.remote-sudo-and-containers').variants.primary.body).toContain('On a Mac, a saved sudo password has not been tried yet.')
-    expect(trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')).not.toContain('a saved password has not been tried on a Mac yet')
     const guide = read('docs/USER_GUIDE.md')
     expect(guide).toContain('Mac, the app\'s tests signed in with a key and with a saved password.')
     expect(guide).toContain('On a Mac, a saved sudo password has not been tried yet.')
@@ -203,9 +199,6 @@ describe('the review round on lane L6', () => {
   it('still said elsewhere: says which state adds detached, and which adds attached, as heldRows.ts reads them', () => {
     const held = read('src/renderer/utils/heldRows.ts')
     for (const state of ['In a tab, detached', 'No tab, attached']) expect(held, state).toContain(`'${state}'`)
-    const machines = section('machines')
-    const tour = trainingSteps.find((s) => s.id === 'machines')!.highlights.join('\n')
-    expect(tour).toContain('**In a tab, detached** is one a tab shows that waits for the app')
   })
 
   it('still said elsewhere: did not let a Mac reader assume a saved password was tried there, until a beta.30 leg tried one', () => {

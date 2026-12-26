@@ -6,8 +6,8 @@
 // in "artefact", the never-loses-notes caption, the two W46 terminology
 // sentences in place rather than in a glossary), no raw internal ids in copy,
 // and accessible diagrams (every SVG either labelled or explicitly
-// decorative). The training step and app-knowledge section that ship with the
-// page are checked in the same file because the three land as one unit.
+// decorative). The app-knowledge section that ships with the
+// page is checked in the same file because the two land as one unit.
 
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import React from 'react'
@@ -15,7 +15,6 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import CanvasExplainedPage from '../../../src/renderer/components/CanvasExplainedPage'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
-import { trainingSteps, SECTION_LABELS } from '../../../src/renderer/training-steps'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -180,26 +179,5 @@ describe('app-knowledge: the canvas review model section', () => {
       expect(s.body, `em/en dash in app-knowledge section '${s.id}'`).not.toMatch(/[–—]/)
       expect(s.title, `em/en dash in app-knowledge title '${s.id}'`).not.toMatch(/[–—]/)
     }
-  })
-})
-
-describe('training step: canvas-explained', () => {
-  const step = trainingSteps.find((s) => s.id === 'canvas-explained')
-
-  it('is well-formed: unique id, valid section, screenshot present, rc.10 version', () => {
-    expect(step).toBeTruthy()
-    expect(trainingSteps.filter((s) => s.id === 'canvas-explained')).toHaveLength(1)
-    expect(step!.section && step!.section in SECTION_LABELS).toBe(true)
-    // The file's convention is a real screenshot on every step (a stand-in
-    // from the nearest surface when no dedicated capture exists yet).
-    expect(typeof step!.screenshotFilename).toBe('string')
-    expect(step!.screenshotFilename.length).toBeGreaterThan(0)
-    expect(step!.sinceVersion).toBe('2.1.0-rc.10')
-  })
-
-  it('names BOTH routes in: the front-page card and the guide embed', () => {
-    const triggers = (step!.howToTrigger ?? []).map((t) => t.value).join(' ')
-    expect(triggers).toContain('Canvas Explained card')
-    expect(triggers).toContain('View Canvas Explained')
   })
 })

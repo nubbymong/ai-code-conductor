@@ -259,7 +259,7 @@ describe('in the sidebar: present only while the list overflows (mockup v8)', ()
 // search and one for the compact view, the Feature Guide's line, and no tip
 // left that sends the reader to a part v8 took away (the pencil on a config
 // row, the Quick Start header's Select, the bar along the bottom).
-describe('the words that say it (tips, the Feature Guide, the tour)', () => {
+describe('the words that say it (tips and the Feature Guide)', () => {
   it('a tip for the search and one for the compact view', async () => {
     const { TIPS_LIBRARY } = await import('../../../src/renderer/tips-library')
     const body = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)?.variants.primary.body ?? ''
@@ -275,14 +275,12 @@ describe('the words that say it (tips, the Feature Guide, the tour)', () => {
     expect(sessions).toContain('A click on it starts it, or opens its session while one runs')
   })
 
-  it('no tip, card or guide line sends the reader to a part v8 took away', async () => {
+  it('no tip or guide line sends the reader to a part v8 took away', async () => {
     const { TIPS_LIBRARY } = await import('../../../src/renderer/tips-library')
     const { APP_KNOWLEDGE_SECTIONS } = await import('../../../src/shared/app-knowledge')
-    const { trainingSteps } = await import('../../../src/renderer/training-steps')
     const all = [
       ...TIPS_LIBRARY.map((t) => JSON.stringify(t.variants)),
       ...APP_KNOWLEDGE_SECTIONS.map((s) => s.body),
-      ...trainingSteps.map((s) => JSON.stringify(s)),
     ].join('\n')
     for (const gone of ['the pencil on a saved', 'Hover a config', 'Quick Start header', 'a bar along the bottom counts', 'swaps the play button', 'Ask Conductor pill', 'one-click **Start**']) {
       expect(all, gone).not.toContain(gone)

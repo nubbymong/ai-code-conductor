@@ -49,6 +49,11 @@ post-connect-cli 5 to 4; remote-sudo-surfaces 8 to 6; remote-logind-surfaces 5 t
 disconnected-reconnect-copy 6 to 5; macp41-picture-copy 11 to 9;
 macu42-release-copy 6 to 5; macu42-vision-copy 11 to 10.
 
+The counts above are the lane's own. At the merge the old Feature Guide's card
+data (`training-steps.ts`) went, as no screen drew it any more, with the tests
+and checks that only read it; a test that also held another text kept that
+half.
+
 For the merge. These sentences are true of this base and change with other pull
 requests; each is named by how it opens.
 

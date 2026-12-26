@@ -17,7 +17,6 @@ import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
-import { trainingSteps } from '../../../src/renderer/training-steps'
 import { REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
 
 const ROOT = resolve(__dirname, '../../..')
@@ -270,44 +269,9 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
   })
 })
 
-// Item E: the Feature Guide cards and the user guide take
-// a Windows machine, and no longer place the remote preview in the Windows app.
-describe('the tour cards and the user guide: a Windows machine, and the preview on every system', () => {
-  const card = (id: string): string => {
-    const s = trainingSteps.find((c) => c.id === id)!
-    return flat([s.summary ?? '', ...(s.highlights ?? []), ...(s.bullets ?? []), ...(s.howToTrigger ?? []).map((h) => `${h.label}: ${h.value}`), s.proTip ?? ''].join('\n'))
-  }
-
-  it('the Machines card lists Windows machines, says what Add asks and puts there, and what its card shows', () => {
-    const m = card('machines')
-    expect(m).toContain('The Machines page also lists, under **Other machines**, the Linux machines (x86-64 or arm64, a Raspberry Pi included), the Macs and the Windows machines (x86-64 or arm64) you added for remote sessions through the session helper (preview, in the app on every system)')
-    // 2.1.3-beta.32 (lane L10): Add a machine takes the machine itself, and looks at it first (plan D38)
-    expect(m).toContain('Add looks at the machine first and writes nothing there: **Already added as** its name, with **Open**, or **Install helper on** the machine, then **Added**. So it knows a Windows machine before it asks.')
-    expect(m).toContain('gets the session helper and its two console files in an aicc folder in your local application data there, put there by one fixed Windows PowerShell script')
-    // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
-    expect(m).toContain('and its bar its **SSH shell** (cmd.exe, Windows PowerShell, PowerShell 7 or Git Bash) and, under **Connection**, whether SSH Persistent tabs are kept there')
-    // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
-    expect(m).toContain('the few the helper cannot run there start nothing, and the tab says its state in a toast out of its status line')
-    expect(m).toContain('On a Windows machine you added, a picture goes onto that machine\'s clipboard instead')
-    // 2.1.3-beta.32 (lane L10): an account signs in on a machine from its Machines row on the Accounts page (lane L7)
-    expect(m).toContain('Accounts: The Accounts page -> an account -> Machines')
-    expect(m).not.toMatch(/On Windows, the Machines page also lists|On Windows, each machine|from the Windows app|On Windows: Machines/)
-  })
-
-  // The second assistant's own card is pinned in beta25-release-copy.test.ts,
-  // beside its other pins, so this file names no assistant but Claude Code.
-  it('the Code review and Settings cards place the preview on every system and name a Windows machine', () => {
-    expect(card('code-review')).toContain('on a Linux machine (a preview) can ask for a')
-    expect(card('code-review')).toContain('Linux x86-64 machines so far (a Mac or a Windows machine is not offered it)')
-    // 2.1.3-beta.38 (the remote cutover, ADR-046): no switch to name as a third preview.
-    expect(card('settings')).toContain('Remote sessions have no switch: a Claude Code SSH tab, or a ')
-    expect(card('settings')).not.toContain('A third preview, **Remote sessions through the session helper**')
-    expect(card('settings')).toContain('config\'s tab, to a Linux machine, a Mac or a Windows machine you added')
-    // 2.1.3-beta.32 (lane L10 fix round 1): SSH Persistent's row is in the bar's Connection (lane L6).
-    expect(card('settings')).toContain('(on a Windows machine, where its bar\'s **Connection** says such tabs are kept)')
-    for (const id of ['code-review', 'settings', 'machines']) expect(card(id), id).not.toMatch(/\(a preview, Windows\)|On Windows a third preview/)
-  })
-
+// Item E: the user guide takes a Windows machine,
+// and no longer places the remote preview in the Windows app.
+describe('the user guide: a Windows machine, and the preview on every system', () => {
   it('the user guide has a bullet for a Windows machine, with the folder rule, the refused names and the password for account sign-in', () => {
     const g = read('docs/USER_GUIDE.md')
     const w = g.split('- **A Windows machine.**')[1]?.split('- **SSH Persistent where logind')[0] ?? ''
@@ -446,12 +410,11 @@ describe('the ADRs and the helper protocol record the Windows host as built', ()
 // spawn door take a drive path only for a config that names Windows. So no
 // user surface may tell a user to set it, or promise a drive-path folder.
 describe('no surface promises a Remote OS setting or a drive-path folder the app cannot reach', () => {
-  it('the changelog entry, the Feature Guide, the tips, the tour cards, the user guide and README', () => {
+  it('the changelog entry, the Feature Guide, the tips, the user guide and README', () => {
     const said = [
       everything,
       knowledge,
       ...TIPS_LIBRARY.map((t) => flat(t.variants.primary.body)),
-      ...trainingSteps.flatMap((c) => (c.highlights ?? []).map(flat)),
       read('docs/USER_GUIDE.md'),
       read('README.md'),
     ].join('\n')
@@ -472,14 +435,14 @@ function read(file: string): string {
 }
 
 describe('a saved password on a Mac: tried in beta.30, a saved sudo password still not', () => {
-  it('still said elsewhere: the tips, the tour card, the user guide and README say so', () => {
+  it('still said elsewhere: the tips, the user guide and README say so', () => {
     expect(tip('tip.remote-add-mac').variants.primary.body).toContain('then press Add a machine on the Machines page and give its address, user and sign-in.')
     expect(tip('tip.remote-sessions-helper').variants.primary.body).toContain('and **Add a machine** accepts it at the machine\'s first connection)')
     expect(tip('tip.remote-sudo-and-containers').variants.primary.body).toContain('On a Mac, a saved sudo password has not been tried yet.')
     expect(section('sessions')).toContain('(on a Mac, a saved sudo password has not been tried yet)')
     expect(read('docs/USER_GUIDE.md')).toContain('On a Mac, the app\'s tests signed in with a key and with a saved password. For a saved password')
     expect(read('README.md')).toContain('signing a Claude Code account in there has not been tried with a real account, and a saved sudo password has not been tried there yet.')
-    const said = [knowledge, ...TIPS_LIBRARY.map((t) => flat(t.variants.primary.body)), ...trainingSteps.flatMap((c) => (c.highlights ?? []).map(flat)), read('docs/USER_GUIDE.md'), read('README.md')].join('\n')
+    const said = [knowledge, ...TIPS_LIBRARY.map((t) => flat(t.variants.primary.body)), read('docs/USER_GUIDE.md'), read('README.md')].join('\n')
     expect(said).not.toMatch(/saved password has not been tried on a Mac|a saved password, and a saved sudo password, have not|a saved password and a saved sudo password have not/)
   })
 })

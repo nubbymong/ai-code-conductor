@@ -11,7 +11,6 @@ import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
-import { trainingSteps } from '../../../src/renderer/training-steps'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\r\n/g, '\n').replace(/\s+/g, ' ')
@@ -78,7 +77,7 @@ describe('the lost machine, Not reporting and Copy report, said right on every s
   })
 })
 
-describe('the Feature Guide, Ask Conductor, the tips, the tour card, the README and the user guide', () => {
+describe('the Feature Guide, Ask Conductor, the tips, the README and the user guide', () => {
   it('Services says the lost machine part, Slow, the 10 s wait and the keepers', () => {
     const s = section('services')
     for (const w of [
@@ -99,12 +98,9 @@ describe('the Feature Guide, Ask Conductor, the tips, the tour card, the README 
     expect(t).not.toContain('shows Froze N s')
   })
 
-  it('the freeze tip and the Settings card say it too, and none says Froze', () => {
+  it('the freeze tip says it too, and does not say Froze', () => {
     expect(tipText('tip.freeze-report')).toContain('says Slow when it is slow now; press it to open that line')
     expect(tipText('tip.freeze-report')).not.toContain('Froze 8 s')
-    const settings = flat(JSON.stringify(trainingSteps.find((c) => c.id === 'settings')))
-    expect(settings).toContain('a freeze that is slow now makes the part say **Slow**')
-    expect(settings).not.toContain('**Froze**')
   })
 
   it('the What\'s New row for the freeze record says Slow and no Froze toast: the toast is gone on every build', () => {

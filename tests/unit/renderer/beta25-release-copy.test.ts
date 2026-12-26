@@ -8,8 +8,7 @@
 //     Codex there uses only the machine's own sign-in (Codex accounts sign in on
 //     a machine since plan phase 4);
 //   - a Check names the ended sessions' files it removes;
-//   - the tips library gains a Codex-on-a-machine tip and a right-click tip,
-//     and the Feature Guide cards carry both;
+//   - the tips library gains a Codex-on-a-machine tip and a right-click tip;
 //   - release review: the remote sessions preview is in the app on Windows
 //     only (Settings draws its switch there alone), so every surface a Mac or
 //     Linux user also reads names Codex on a Linux machine as a Windows
@@ -22,7 +21,6 @@ import { resolve } from 'node:path'
 import { REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
-import { trainingSteps } from '../../../src/renderer/training-steps'
 import { changelog } from '../../../src/renderer/changelog'
 
 const ROOT = resolve(__dirname, '../../..')
@@ -88,30 +86,6 @@ describe('the tips library', () => {
   })
 })
 
-describe('the Feature Guide cards', () => {
-  const text = (id: string) => flat(JSON.stringify(trainingSteps.find((s) => s.id === id)!))
-
-  it("the Machines card says a Codex session takes pictures and a Check removes and names ended sessions' files", () => {
-    const m = text('machines')
-    expect(m).toContain('A **Codex session** there takes pictures the same way')
-    expect(m).toContain('and the files of ended sessions')
-  })
-
-  it('the Code review card says both directions run on a machine', () => {
-    expect(text('code-review')).toContain('so can a Codex session there ask for a Claude review')
-  })
-
-  it('the Codex card says what a Codex session on a machine has and the one step it asks for', () => {
-    const c = text('codex-provider')
-    expect(c).toContain('On a Linux machine, a Codex session has its terminal')
-    expect(c).toContain('**Trust all and continue**')
-    expect(c).toContain('choose **Trust all and continue**. If Codex then offers a newer model, **Try new model** moves the session to it and **Use existing model** keeps the model the config names')
-    // 2.1.3-beta.30 (plan section 7, L9; lane L7 part 1): Codex starts on a Windows machine too,
-    // and a whole session there is not tried; pinned here beside the card's other lines.
-    expect(c).toContain('On a Windows machine you added, a Codex session starts through the helper the same way, but a whole session there has not been tried yet')
-  })
-})
-
 // 2.1.3-beta.30 (plan section 7, L9): the remote preview runs in the app on every
 // system, and a Windows machine is taken, so each sentence below names it as a
 // preview, off by default, on another machine; the Windows limit these pins held
@@ -121,7 +95,6 @@ describe('the remote Codex preview is named as one, in the app on every system',
   // Each sentence that tells every user, on any system, where Codex runs.
   const PINS: Array<[string, string]> = [
     ['src/renderer/onboarding/CodexReconfirmPage.tsx', 'or on another machine through the session helper (a preview).'],
-    ['src/renderer/training-steps.ts', 'as a preview, on another machine through the session helper, on its Codex account'],
     // 2.1.3-beta.30 (plan section 7, L9): the preview runs in the app on every system, and a Codex
     // config runs on a Mac or a Windows machine you added too, so README says so.
     // 2.1.3-beta.39: every remote session does, so one sentence names the three kinds it runs.
@@ -135,7 +108,7 @@ describe('the remote Codex preview is named as one, in the app on every system',
   }
 
   it('no surface still says the preview is in the app on Windows only, or that Codex there runs on Linux only', () => {
-    for (const file of ['src/renderer/onboarding/CodexReconfirmPage.tsx', 'src/renderer/training-steps.ts', 'src/renderer/tips-library.ts']) {
+    for (const file of ['src/renderer/onboarding/CodexReconfirmPage.tsx', 'src/renderer/tips-library.ts']) {
       expect(read(file), file).not.toMatch(/a preview in the app on Windows|in a Windows preview|\(Windows preview\)|In the app on Windows, SSH|\(Windows, a preview|\*\*off by default\*\* \(Windows\)/)
     }
     expect(read('src/renderer/tips-library.ts')).not.toContain('a Codex config runs on Linux through the session helper only')
