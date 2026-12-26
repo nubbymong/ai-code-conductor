@@ -667,9 +667,15 @@ describe("the installer's own icon", () => {
   })
 })
 
-/** Every place `src` sets a user agent header, with the value it sets. */
+/** Every place `src` sets a user agent header (a header member, setHeader, or headers by index), with the value it sets. */
 function userAgentSets(src: string): string[] {
-  return [...src.matchAll(/['"]user-agent['"]\s*:\s*([^,}\n]+)/gi)].map((m) => m[1].trim())
+  const forms = [
+    /['"]user-agent['"]\s*:\s*([^,}\n]+)/gi,
+    /setHeader\(\s*['"]user-agent['"]\s*,\s*([^\n]*?)\)\s*;?\s*$/gim,
+    // Set, not compared: one `=` alone.
+    /\[\s*['"]user-agent['"]\s*\]\s*=(?!=)\s*([^;\n]+)/gi,
+  ]
+  return forms.flatMap((form) => [...src.matchAll(form)].map((m) => m[1].trim()))
 }
 
 describe('the name the app gives itself in a request', () => {
