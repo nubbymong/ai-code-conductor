@@ -104,6 +104,7 @@ export const SETUP_FEATURES = [
       { id: 'setup.first.browse', name: 'Browse', anchor: { testid: 'setup-project-browse' }, kinds: ['action'], does: 'Picks the project folder' },
       { id: 'setup.first.assistant', name: 'Assistant', anchor: { testid: 'setup-pick-*' }, kinds: ['choice'], states: ['chosen', 'not-chosen'] },
       { id: 'setup.first.why', name: 'What Start waits for', anchor: { testid: 'setup-first-why' }, kinds: ['status', 'notice'], states: ['held'] },
+      { id: 'setup.first.problem', name: 'Why it did not save', anchor: { testid: 'setup-first-problem' }, kinds: ['notice'] },
     ],
   },
 ] as const satisfies readonly MapFeature[]
