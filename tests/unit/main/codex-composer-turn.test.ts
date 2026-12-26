@@ -340,6 +340,20 @@ describe('a text that may go while Codex works', () => {
     expect(s.sent).toEqual([{ text: '/model --reasoning=high', inTurn: true }])
   })
 
+  // The list of conversations has its key hints on two rows (resume_picker.rs at rust-v0.180.0).
+  it('a command that opens the list of conversations is delivered, the command still at the prompt on the first read', async () => {
+    const s = codex()
+    const list = ['    3m ago      p11 probe hold-late-1 go', '  \u2193 more', `${String.fromCharCode(0x2500).repeat(40)} 1 / 25 ${DOT} 100% ${String.fromCharCode(0x2500)}`,
+      ' enter resume   \u2303a archive   esc exit   \u2303c exit   tab focus', ' \u2303o comfy   \u2303t preview   \u2303e exp   \u2191/\u2193 browse'].map(plain)
+    let held: ScreenLine[] | null = null
+    let reads = 0
+    const write = (data: string): void => { if (data === SEND) held = s.deps.readScreen(); s.deps.write(data) }
+    const readScreen = () => (held ? (reads++ === 0 ? held : list) : s.deps.readScreen())
+    expect(await take(s, '/resume', { command: true }, { write, readScreen })).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste('/resume')}`, SEND])
+    expect(reads).toBe(2)
+  })
+
   it('a command that Codex asks to confirm as it runs is delivered; another question after it is not', async () => {
     const full = codex({ asksOnEnter: 'full access' })
     expect(await take(full, '/permissions :danger-full-access', { command: true })).toEqual({ delivered: true })
