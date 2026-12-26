@@ -2055,9 +2055,8 @@ button.sc-chip:focus-visible { outline: 1px dashed color-mix(in srgb, var(--acce
    progress signals (the pending meter, the nav dot, the browser button's
    loading pulses) are not named: a chip, a moon or a tint that appears while
    the user watches from another window is seen, and a signal that already ran
-   is not started again. The loops: the host-check dot, Tailwind's endless
-   utilities (the one use left is the field that waits for a shortcut key) and
-   two loops of art that nothing draws now (onboarding.css). The waiting part's
+   is not started again. The loops: the host-check dot and Tailwind's endless
+   utilities (the one use left is the field that waits for a shortcut key). The waiting part's
    two loops are in none of it: they run
    for as long as the window is shown. tests/unit/renderer/window-motion.test.ts holds the two
    rules and motion-census.test.ts every animation they can reach. */
@@ -2070,8 +2069,6 @@ html[data-window-motion='unfocused'] .rr-host-check,
 html[data-window-motion='unfocused'] .animate-pulse,
 html[data-window-motion='unfocused'] .animate-ping,
 html[data-window-motion='unfocused'] .animate-spin,
-html[data-window-motion='unfocused'] .ob-root .sv-wd-dot,
-html[data-window-motion='unfocused'] .ob-root .sv-caret,
 html[data-window-motion='unfocused'] .attention-pulse-bg,
 html[data-window-motion='unfocused'] .footer-update-pulse,
 html[data-window-motion='unfocused'] .tab-toast-beat,

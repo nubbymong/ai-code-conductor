@@ -402,14 +402,6 @@
 .ob-root .sl-offnote b { font-size: 14px; color: var(--text-primary); }
 .ob-root .sl-offnote span { display: block; font-size: 12.5px; color: var(--text-muted); margin-top: 3px; line-height: 1.5; }
 
-/* Two loops that nothing draws since 2.1.3-beta.45. They stay while
-   windowMotion.ts and styles.css name them (motion-census and window-motion
-   hold the three together), and leave with those entries. */
-.ob-root .sv-wd-dot { width: 7px; height: 7px; border-radius: 999px; background: var(--status-success); animation: sv-pulse 2s infinite; }
-.ob-root .sv-caret { display: inline-block; width: 7px; height: 13px; background: var(--status-success); vertical-align: -2px; animation: sv-pulse 1s infinite; }
-@keyframes sv-pulse { 50% { opacity: .35; } }
-@media (prefers-reduced-motion: reduce) { .ob-root .sv-wd-dot, .ob-root .sv-caret { animation: none; } }
-
 /* The rename/roadmap page (#525, canvas-designed v6 2026-08-26): brand
    lockup over the labelled roadmap band. Tokens only; .rn- namespace. */
 .ob-root .rn-page { width: min(1060px, 100%); max-width: 100%; text-align: center; }
