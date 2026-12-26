@@ -210,7 +210,8 @@ describe('the config editor helper on a window that takes no typing either', () 
 
   it('a fill that waits for its field to take text is not read as a stall: its timeout is thrown as it came', async () => {
     const app = fakeApp({ fillError: FILL_WAITS })
-    vi.spyOn(Date, 'now').mockReturnValueOnce(0).mockReturnValue(3_600_000)
+    let clock = 0
+    vi.spyOn(Date, 'now').mockImplementation(() => (clock += 30_000))
     await expect(createLocalTerminalConfig(app.page, RECIPE)).rejects.toThrow('element is not enabled')
     expect(app.filled).toEqual([])
   })
