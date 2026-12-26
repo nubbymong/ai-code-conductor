@@ -251,11 +251,9 @@
               "terminal": "Found 6 files"
             },
             {
-              "session": "storefront",
-              "attr": [
-                "data-state",
-                "idle"
-              ]
+              "gone": {
+                "terminal": "esc to interrupt"
+              }
             }
           ]
         }
