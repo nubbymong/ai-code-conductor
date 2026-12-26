@@ -1,5 +1,6 @@
 import { z } from 'zod'
 import { GITHUB_API_BASE } from '../../shared/github-constants'
+import { REQUEST_NAME } from '../../shared/app-name'
 import type { AiUsageReport, AiUsageItem, AiUsageStatus } from '../../shared/github-types'
 import { redactTokens } from './security/token-redactor'
 
@@ -30,7 +31,7 @@ import { redactTokens } from './security/token-redactor'
  * accounts (org-only API), so the cap is a user setting (copilotIncludedCredits).
  */
 
-const UA = 'ClaudeCommandCenter'
+const UA = REQUEST_NAME
 
 // --- Raw GitHub response schema (the on-the-wire shape) ---------------------
 // Coerce numerics: GitHub returns them as JSON numbers, but coercion guards

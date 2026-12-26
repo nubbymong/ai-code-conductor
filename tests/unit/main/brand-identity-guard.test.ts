@@ -666,3 +666,28 @@ describe("the installer's own icon", () => {
     expect(at).toBeLessThan(code.findIndex((l) => l.startsWith('!include "MUI2.nsh"')))
   })
 })
+
+describe('the name the app gives itself in a request', () => {
+  const root = join(__dirname, '../../..')
+  const read = (rel: string): string => readFileSync(join(root, rel), 'utf-8').split('\r\n').join('\n')
+  const sources = (): string[] => readdirSync(join(root, 'src/main'), { recursive: true, encoding: 'utf-8' })
+    .filter((f) => f.endsWith('.ts')).map((f) => 'src/main/' + f.split('\\').join('/'))
+
+  it('every user agent the app sets in src/main is made from REQUEST_NAME, and there is no other', () => {
+    const found = sources().flatMap((file) => {
+      const src = read(file)
+      return [...src.matchAll(/['"]user-agent['"]\s*:\s*([^,}\n]+)/gi)].map((m) => ({ file, src, value: m[1].trim() }))
+    })
+    // The updater's two, the GitHub features' five, the model list, the three update-note reads and the two Claude usage reads.
+    expect(found.length).toBeGreaterThanOrEqual(13)
+    const made = ({ src, value }: { src: string; value: string }): boolean => value.includes('REQUEST_NAME')
+      || (value === 'UA' && /^const UA = REQUEST_NAME$/m.test(src))
+      || (value === 'requestAgent()' && /^const requestAgent = .*REQUEST_NAME/m.test(src))
+    expect(found.filter((f) => !made(f)).map((f) => `${f.file}: ${f.value}`)).toEqual([])
+  })
+
+  it('the name is AI-Dev-Conductor, the shown name written for a header', () => {
+    expect(read('src/shared/app-name.ts')).toContain("export const REQUEST_NAME = 'AI-Dev-Conductor'")
+    expect(pkg.build.productName.split(' ').join('-')).toBe('AI-Dev-Conductor')
+  })
+})

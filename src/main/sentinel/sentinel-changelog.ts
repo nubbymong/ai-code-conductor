@@ -5,6 +5,7 @@ import { logInfo } from '../debug-logger'
 import { readPublicText, type PublicTextFetch } from '../public-text-read'
 import { compareSemver } from './sentinel-version'
 import { cutNotes } from './sentinel-quote'
+import { REQUEST_NAME } from '../../shared/app-name'
 
 /** PR 4 (owner answers, the Sentinel chase): the longest the changelog read
  *  takes in all, so unread notes are said promptly. */
@@ -23,7 +24,7 @@ export async function fetchChangelog(
     outsideReason: 'redirected out of its repository',
     maxBytes: CHANGELOG_MAX_BYTES,
     timeoutMs,
-    headers: { accept: 'text/markdown, text/plain;q=0.9, */*;q=0.1', 'user-agent': 'ai-code-conductor-sentinel' },
+    headers: { accept: 'text/markdown, text/plain;q=0.9, */*;q=0.1', 'user-agent': `${REQUEST_NAME}-sentinel` },
   })
   if (got.ok) return got.text
   logInfo(`[sentinel] the Claude Code changelog could not be read: ${got.reason}`)
