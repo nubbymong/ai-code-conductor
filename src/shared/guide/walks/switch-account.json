@@ -292,8 +292,8 @@
       {
         "do": "press",
         "target": {
-          "file": "src/renderer/components/TabBar.tsx",
-          "testid": "page-tab-close"
+          "file": "src/renderer/components/PageFrame.tsx",
+          "label": "Close"
         },
         "expect": {
           "gone": {
