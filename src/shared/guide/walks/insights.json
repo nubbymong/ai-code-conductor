@@ -74,10 +74,18 @@
       ],
       "pad": 16
     },
-    "all": {
+    "report": {
       "parts": [
-        "window"
-      ]
+        {
+          "map": "tab-strip.session-tab.tab",
+          "text": "api-gateway"
+        },
+        {
+          "file": "src/renderer/components/InsightsPage.tsx",
+          "testid": "insights-run-all"
+        }
+      ],
+      "pad": 40
     }
   },
   "steps": [
@@ -131,7 +139,7 @@
       "says": "A report opens with At a glance. Beside it: what improved and what got worse.",
       "words": "findings summary glance improvements regressions",
       "view": [
-        "all"
+        "report"
       ],
       "cut": true,
       "acts": [
@@ -145,7 +153,7 @@
       "says": "Further down, the report names things to try, beside the Suggestions column.",
       "words": "suggestions try next ideas advice features",
       "view": [
-        "all"
+        "report"
       ],
       "rest": "after",
       "cut": true,
@@ -162,7 +170,7 @@
           ],
           "by": [
             0,
-            620
+            880
           ]
         }
       ]
