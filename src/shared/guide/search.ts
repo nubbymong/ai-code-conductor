@@ -1,8 +1,10 @@
 // The one way of finding (2.1.3-beta.45, GUIDE45): the words the Feature
 // Guide's field and the guide text Ask Conductor sends compare, and the step a
-// typed question opens. Words that say nothing by themselves are left out, a
-// word that many steps share weighs little, and a step is taken only when it
-// holds at least half of what was asked.
+// typed question opens. Words that say nothing by themselves are left out. A
+// feature stays only when its name, its line or its steps hold every word that
+// is left; among those, a word that many steps share weighs little, a word
+// written whole counts for more than one that only starts another, and a step
+// is taken only when it holds at least half of what was asked.
 //
 // Only the walks and these word rules, so it compiles for the main process and
 // the renderer alike.
@@ -96,7 +98,7 @@ interface Entry {
 const set = (...text: (string | undefined)[]): ReadonlySet<string> => new Set(wordsOf(text.filter(Boolean).join(' ')))
 
 let entries: Entry[] | null = null
-/** What each feature says of itself: its name, its line and its words. */
+/** All each feature says: its name, its line, its words and its steps. */
 let whole: ReadonlyMap<GuideName, ReadonlySet<string>> | null = null
 
 function index(): { steps: Entry[]; features: ReadonlyMap<GuideName, ReadonlySet<string>> } {
@@ -107,9 +109,16 @@ function index(): { steps: Entry[]; features: ReadonlyMap<GuideName, ReadonlySet
     if (walk.steps.length === 0) return [{ name, step: null, feature, title: set(), keys: set(walk.words), says: set(walk.line) }]
     return walk.steps.map((s, i) => ({ name, step: i, feature, title: set(s.title), keys: set(s.words), says: set(s.says) }))
   })
-  whole ??= new Map(GUIDE_NAMES.map((name) => [name, set(GUIDE_WALKS[name].name, GUIDE_WALKS[name].line, GUIDE_WALKS[name].words)]))
+  whole ??= new Map(GUIDE_NAMES.map((name) => {
+    const walk = GUIDE_WALKS[name]
+    return [name, set(walk.name, walk.line, walk.words, ...walk.steps.flatMap((s) => [s.title, s.says, s.words]))]
+  }))
   return { steps: entries, features: whole }
 }
+
+/** How much a set of words holds one of a question: whole, only as the start of another, or not at all. */
+const much = (words: ReadonlySet<string>, forms: readonly string[]): number =>
+  (forms.some((f) => words.has(f)) ? 1 : holdsAny(words, forms) ? 0.6 : 0)
 
 /** The features and steps that answer what is typed, best first; null where nothing is typed. */
 export function guideFind(query: string): GuideHit[] | null {
@@ -119,8 +128,13 @@ export function guideFind(query: string): GuideHit[] | null {
   const { steps: all, features } = index()
   const forms = tokens.map(formsOf)
   const seen = forms.map((f) => Math.max(1, all.filter((e) => holdsAny(e.title, f) || holdsAny(e.keys, f) || holdsAny(e.says, f)).length))
+  // The features that hold every word asked about: the rest are not answers.
+  const fits = new Set([...features].filter(([, words]) => forms.every((f) => holdsAny(words, f))).map(([name]) => name))
   const out: (GuideHit & { places: number })[] = []
   for (const e of all) {
+    if (!fits.has(e.name)) continue
+    // A name that holds all of the question counts for more than one that holds a part.
+    const wholeName = forms.every((f) => holdsAny(e.feature, f))
     const first = e.step === null || e.step === 0
     let score = 0
     let got = 0
@@ -128,22 +142,20 @@ export function guideFind(query: string): GuideHit[] | null {
     let places = 0
     forms.forEach((f, j) => {
       const [title, keys, says] = [holdsAny(e.title, f), holdsAny(e.keys, f), holdsAny(e.says, f)]
-      const here = title ? 3 : keys ? 2.6 : says ? 1.3 : 0
+      const here = Math.max(3 * much(e.title, f), 2.6 * much(e.keys, f), 1.3 * much(e.says, f))
       const named = holdsAny(e.feature, f) ? 1 : 0
       if (here || named) got++
       if (here) own++
       places += Number(title) + Number(keys) + Number(says)
-      score += here / Math.sqrt(seen[j]) + named * (first ? 1.2 : 0.4)
+      const inName = wholeName ? (first ? 1.2 : 0.4) : first ? 1.2 / Math.sqrt(seen[j]) : 0
+      score += here / Math.sqrt(seen[j]) + named * inName
     })
     // A step answers only when the words are its own; a feature's name alone opens its first.
     if (score > 0 && got * 2 >= tokens.length && (own > 0 || first)) out.push({ name: e.name, step: e.step, score, places })
   }
-  // A feature none of whose steps answers is still found by what it says of itself, after those that do.
+  // A feature that holds it all with no step that answers is still found, after those that have one.
   const found = new Set(out.map((h) => h.name))
-  for (const [name, words] of features) {
-    const got = forms.filter((f) => holdsAny(words, f)).length
-    if (!found.has(name) && got > 0 && got * 2 >= tokens.length) out.push({ name, step: null, score: got / 1000, places: 0 })
-  }
+  for (const name of fits) if (!found.has(name)) out.push({ name, step: null, score: 0.001, places: 0 })
   // Of two that score the same, the one that says it in more places, then the earlier step.
   out.sort((a, b) => b.score - a.score || b.places - a.places || (a.step ?? 0) - (b.step ?? 0))
   return out.map(({ name, step, score }) => ({ name, step, score }))
