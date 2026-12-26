@@ -6,7 +6,8 @@ A picture of a step is "the layers up to number k". A step's picture at rest is 
 also has the pictures it goes through, and one that only rests the pointer has none of its own.
 
     python pack.py <recording folder> --out <folder>      one <feature>-<theme>.pack for each steps.json found
-    python pack.py --self-test                            packs two made-up pictures and reads them back
+    python pack.py --self-test                            packs made-up pictures, reads them back, and compares walks
+                                                          packed side by side with one after the other
 
 A pack: the eight bytes AICCGPK1, the length of the header as four bytes (little end first), the header as JSON in
 UTF-8, then each picture's bytes in the order the header names them. unpack.cjs lays it out.
@@ -16,11 +17,13 @@ import contextlib
 import hashlib
 import io
 import json
+import multiprocessing
 import os
 import re
 import struct
 import sys
 import tempfile
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 from PIL import Image
@@ -280,22 +283,46 @@ def walks_of(folder):
     return sorted(root for root, _, files in os.walk(folder) if 'steps.json' in files)
 
 
-def pack_all(source, out):
+def pack_file(folder):
+    """One walk, packed: its pack's name, the pack's bytes and the line to print of it. It reads and gives back only,
+    so that it can run in a process of its own."""
+    header, pictures = pack_walk(folder)
+    data = pack_bytes(header, pictures)
+    name = '%s-%s.pack' % (header['feature'], header['theme'])
+    if not re.match(r'^[a-z0-9-]+-(dark|light)\.pack$', name):
+        raise ValueError('a walk with a name no pack takes: %r' % name)
+    steps = len(header['steps'])
+    line = ('%-32s %2d steps %3d layers %3d pictures %7.0f KB (%.0f KB a step)'
+            % (name, steps, len(header['layers']), len(header['images']), len(data) / 1024, len(data) / 1024 / max(1, steps)))
+    return name, data, line
+
+
+def pack_all(source, out, jobs=None):
+    """Every walk under `source`, packed into `out`, `jobs` walks at a time, each in a process of its own: one for each
+    processor the machine has. The files, their bytes, the lines and their order are those of one walk after the other.
+    A walk that cannot be packed is named, and nothing from it on is written."""
     os.makedirs(out, exist_ok=True)
+    folders = walks_of(source)
+    jobs = min(jobs or os.cpu_count() or 1, len(folders))
+    # Each process starts afresh, on every system alike. The encoder keeps its own number of threads in each, as a
+    # picture's bytes go by it.
+    pool = ProcessPoolExecutor(max_workers=jobs, mp_context=multiprocessing.get_context('spawn')) if jobs > 1 else None
     total = 0
-    for folder in walks_of(source):
-        header, pictures = pack_walk(folder)
-        data = pack_bytes(header, pictures)
-        name = '%s-%s.pack' % (header['feature'], header['theme'])
-        if not re.match(r'^[a-z0-9-]+-(dark|light)\.pack$', name):
-            raise ValueError('a walk with a name no pack takes: %r' % name)
-        with open(os.path.join(out, name), 'wb') as f:
-            f.write(data)
-        total += len(data)
-        steps = len(header['steps'])
-        print('%-32s %2d steps %3d layers %3d pictures %7.0f KB (%.0f KB a step)'
-              % (name, steps, len(header['layers']), len(header['images']), len(data) / 1024, len(data) / 1024 / max(1, steps)))
-    print('%d pack(s), %.0f KB' % (len(walks_of(source)), total / 1024))
+    try:
+        ahead = [pool.submit(pack_file, folder) if pool else None for folder in folders]
+        for folder, waiting in zip(folders, ahead):
+            try:
+                name, data, line = waiting.result() if waiting else pack_file(folder)
+            except Exception as e:
+                raise ValueError('the walk %s could not be packed: %s' % (os.path.relpath(folder, source).replace(os.sep, '/'), e)) from e
+            with open(os.path.join(out, name), 'wb') as f:
+                f.write(data)
+            total += len(data)
+            print(line)
+    finally:
+        if pool:
+            pool.shutdown(cancel_futures=True)
+    print('%d pack(s), %.0f KB' % (len(folders), total / 1024))
 
 
 def self_test():
