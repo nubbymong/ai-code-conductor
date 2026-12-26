@@ -51,7 +51,7 @@
     },
     {
       "title": "Draw on it",
-      "says": "Choose the rectangle and drag round what you mean: here, the promo code field.",
+      "says": "Choose the rectangle and red, then drag round what you mean: here, the promo code field.",
       "words": "draw rectangle annotate mark",
       "view": [
         "whole"
@@ -63,6 +63,13 @@
           "target": {
             "file": "src/renderer/components/ExcalidrawModal.tsx",
             "sketch": "rectangle"
+          }
+        },
+        {
+          "do": "press",
+          "target": {
+            "file": "src/renderer/components/ExcalidrawModal.tsx",
+            "sketch": "red"
           }
         },
         {

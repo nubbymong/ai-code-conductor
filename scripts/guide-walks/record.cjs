@@ -163,7 +163,9 @@ function locate(page, t) {
   else if (t.tour) css = `[data-tour="${t.tour}"]`
   else if (t.label) css = `[aria-label="${t.label}"]`
   else if (t.section) css = `[data-section-id="${t.section}"]`
-  // The drawing tool is a library's: its canvas, and a tool by the label round its own test id.
+  // The drawing tool is a library's: its canvas, a tool by the label round its own test id, and
+  // its quick pick of red (the stroke's: the background's red is another value).
+  else if (t.sketch === 'red') css = '.excalidraw [data-testid="color-top-pick-#e03131"]'
   else if (t.sketch) css = t.sketch === 'canvas' ? '.excalidraw canvas.interactive' : `.excalidraw label:has(> [data-testid="toolbar-${t.sketch}"])`
   if (t.dataValue) css += `[data-value="${t.dataValue}"]`
   let found

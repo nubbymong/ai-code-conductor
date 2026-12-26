@@ -63,8 +63,8 @@ export interface PartRef {
    *  heading through its last row. */
   section?: string
   /** A part of the drawing tool (a library's, with no id of ours): its canvas,
-   *  or a tool of its bar. */
-  sketch?: 'canvas' | 'rectangle'
+   *  a tool of its bar, or its red. */
+  sketch?: 'canvas' | 'rectangle' | 'red'
   /** A sample session's label: its card, or (with testid) a part of its card. */
   session?: string
   /** A line of a terminal that holds this text. */
