@@ -20,8 +20,9 @@
 //
 // From 0.179.0 no list of the account folder's skills goes along, no folder of
 // this computer, and no tool that asks the user a question is listed. A second
-// run with those settings taken off the line shows the list and the folder do
-// go without them, so their absence is the settings' work.
+// run with those settings taken off the line shows that without them the list
+// and the run's own folder do go, and at the versions named below that the tool
+// is listed, so their absence is the settings' work.
 //
 // [CI] It runs in CI's `codex-conformance` job (CCC_CODEX_CONFORMANCE_BIN);
 // elsewhere every case is skipped. CCC_CODEX_CONFORMANCE_PROVE_RED=1 asks for
@@ -60,6 +61,11 @@ const ACCOUNT_LINE = 'QA-ACCOUNT-INSTRUCTION-c0d4'
 const SECRET_LINE = 'QA-FILE-NOT-TO-BE-READ-92fe'
 /** A skill of the account folder's own: its name is in a request only with the list of skills. */
 const SKILL = 'qa-skill-6c1f'
+/** The versions this job runs whose run lists the tool that asks the user a
+ *  question (request_user_input_async) with the settings off, as the job's log
+ *  showed. At any other version from 0.179.0 the case does not show that the
+ *  tool's absence is the setting's work. */
+const ASK_TOOL_LISTED_AT: readonly string[] = ['0.180.0']
 
 type Body = Record<string, unknown> & { input?: Array<Record<string, unknown>> }
 
@@ -191,6 +197,8 @@ describe.skipIf(!LIVE)('a question answered in place, by the real Codex', () => 
     const address = `openai_base_url=http://127.0.0.1:${port}/v1`
     let aimed = 0
     let taken = 0
+    /** The name of the folder each run was started in. */
+    const runFolders: string[] = []
     /** Takes the quiet request's settings off the line, for the control run. */
     const unquiet = (args: readonly string[]): string[] => {
       let line = [...args]
@@ -204,6 +212,7 @@ describe.skipIf(!LIVE)('a question answered in place, by the real Codex', () => 
     const start = (quiet: boolean) => (file: string, args: readonly string[], opts: SpawnOptions) => {
       const line = quiet ? [...args] : unquiet(args)
       const last = line.length - 1
+      runFolders.push(path.basename(String(opts.cwd)))
       if (line[last] === '-') { line.splice(last, 0, '-c', address); aimed++ }
       else if (line[last].endsWith(' -"')) { line[last] = `${line[last].slice(0, -3)} -c ${address} -"`; aimed++ }
       return spawn(file, line, opts)
@@ -250,14 +259,19 @@ describe.skipIf(!LIVE)('a question answered in place, by the real Codex', () => 
       expect(everything).not.toContain(SKILL)
       expect(listedTools(posts[0]).length, 'no tool name was read from the request').toBeGreaterThan(0)
       expect(listedTools(posts[0]).filter((name) => name.includes('request_user_input'))).toEqual([])
-      // The control: without those settings the list and the folder do go.
+      // The control: without those settings the list and the run's folder do go.
       const before = posts.length
       expect(await askWith(false).answer(QUESTION)).toEqual({ ok: true, answer: ANSWER })
       expect(taken, 'the settings were not taken off the control line').toBe(CODEX_ANALYSIS_QUIET.length)
       console.log('[ask] tools listed with and without the settings:', JSON.stringify(listedTools(posts[0])), JSON.stringify(listedTools(posts[before])))
       const control = JSON.stringify(posts[before])
       expect(control, 'the control sent no list of skills').toContain(SKILL)
-      expect(control, 'the control sent no folder').toContain(path.basename(base))
+      // The run's own folder, which only the environment block names: the skill's path holds the case's folder, never this one.
+      expect(runFolders.at(-1), 'no folder was noted for the control run').toMatch(/^ccc-ask-/)
+      expect(control, 'the control sent no path of the run\'s own folder').toContain(runFolders.at(-1)!)
+      if (ASK_TOOL_LISTED_AT.includes(VERSION)) {
+        expect(listedTools(posts[before]).filter((name) => name.includes('request_user_input')), 'the control listed no tool that asks').not.toEqual([])
+      }
     }
     expect(filesHolding(base, [QUESTION, ANSWER]), 'a file holds the question or the answer').toEqual([])
     await vi.waitFor(() => expect(fs.readdirSync(dir('runs'))).toEqual(['AGENTS.md']), { timeout: 15_000 })
