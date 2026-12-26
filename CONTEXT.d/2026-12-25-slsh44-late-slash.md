@@ -34,7 +34,8 @@ Change.
   the computer lets it (measured in the built app with one busy process a core:
   about 8 characters a second on Windows 11, about 1 on Windows Server). Each
   read that finds more of the text in the composer starts the 5 s clock again,
-  no longer than 60 s from when the text first went. A key of the user's ends
+  no longer than 5 s and 1 s for each character (5 minutes at most) from when
+  the text first went. A key of the user's ends
   the longer wait.
 - At a prompt at rest a "/" shown within 5 s is soon enough; the turn's shorter
   hold counts once a read shows a turn running. The hold before the Enter is as

@@ -9,7 +9,7 @@
 // holds the app's side of the rule: what it writes, in which order, and when
 // it writes nothing more.
 import { describe, it, expect, beforeAll, vi } from 'vitest'
-import { submitToCodexComposer, submitIngestionWindowMs, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, SUBMIT_CLEAR_VERIFY_MS, SUBMIT_EXACT_CONFIRM_MS, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
+import { submitToCodexComposer, submitIngestionWindowMs, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, SUBMIT_CLEAR_VERIFY_MS, SUBMIT_EXACT_CONFIRM_MS, codexTextLongestMs, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
 import { codexDoorMembers } from '../../../src/main/providers/codex/run-screen-doors'
 import type { ScreenLine } from '../../../src/shared/codex-screen'
 
@@ -1588,6 +1588,10 @@ describe('SLSH44: a press that ends unsent leaves none of its text at the prompt
 // for the text, 5 s and 1 s for each of its code points and never more than 5 minutes. At a prompt at rest the "/" has that clock too; before the Enter, and in a running turn, the turn's hold
 // stands as it was.
 describe('SLSH44: the app waits as long as its text is still coming', () => {
+  it('the longest wait for a text: 5 s and 1 s for each code point, 5 minutes at most', () => {
+    expect([0, 86, 294, 295, 4_000, Number.NaN].map(codexTextLongestMs)).toEqual([5_000, 91_000, 299_000, 300_000, 300_000, 5_000])
+  })
+
   const words = (n: number): string => `${'carry on please and keep the change small '.repeat(12).slice(0, n - 1)}z`
   const TEXT86 = words(86)
   const LONG = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`

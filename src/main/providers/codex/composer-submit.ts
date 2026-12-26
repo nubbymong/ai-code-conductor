@@ -97,12 +97,15 @@ export const SUBMIT_EXACT_MAX_CODE_POINTS = 1000
  *  not drawn at 0.4 s), and, SLSH44, how long nothing of a text still coming
  *  may move before it is given up. */
 export const SUBMIT_EXACT_CONFIRM_MS = 5_000
-/** SLSH44: the longest one press's text is waited for, counted from when it
- *  first went. Codex takes keys in as fast as the machine lets it. Measured in
- *  the built app with one busy process a core: about 8 characters a second on
- *  Windows 11 and about 1 on Windows Server, so a text of 81 to 89 characters
- *  takes 11 s on the one and over a minute on the other. */
-export const CODEX_TEXT_LONGEST_MS = 60_000
+/** SLSH44: the longest one text is waited for, counted from when it first
+ *  went: 5 s and 1 s for each of its code points, never more than 5 minutes.
+ *  Codex takes keys in as fast as the machine lets it. Measured in the built
+ *  app, over all presses: Windows 11 takes 0.4 s a character with one busy
+ *  process a core and 2 s with two, Windows Server 0.9 s and 5 s. */
+export function codexTextLongestMs(codePoints: number): number {
+  const n = Number.isFinite(codePoints) && codePoints > 0 ? codePoints : 0
+  return Math.min(5_000 + 1_000 * n, 300_000)
+}
 /** How long the folded mode waits for the placeholder where Codex takes a
  *  paste as one (Linux and macOS): 6 s. Measured there, 8,000 code points
  *  were drawn after 0.2 s (run 51127835755: Linux at 0.153.4, 0.155.1 and
@@ -610,7 +613,7 @@ function stillHolds(draft: string, own: readonly string[], folded: boolean): boo
  *    submitFoldedConfirmMs (longer where Codex reads a paste as keys).
  *    SLSH44: past that clock the wait goes on, in both rules, while each read
  *    finds more of the text in the box (textWait), no longer than
- *    CODEX_TEXT_LONGEST_MS; a key of the user's then ends it. Neither confirms
+ *    codexTextLongestMs; a key of the user's then ends it. Neither confirms
  *    while a turn
  *    runs (its row, or B2 the title's spinner). A prompt appearing meanwhile
  *    stops it with no further key. 2.1.3-beta.31 (#538, F6, plan D24): a paste
@@ -784,19 +787,20 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   // SLSH44: the wait for a text written at the prompt. Its first clock is the
   // confirm step's own; past it the wait goes on while each read finds the box
   // holding another piece of the text (each starts SUBMIT_EXACT_CONFIRM_MS
-  // again), no longer than CODEX_TEXT_LONGEST_MS from the press's first write,
+  // again), no longer than codexTextLongestMs from the text's first write,
   // and not once the user has pressed a key: one Codex has not taken yet is on
   // no read, and the Enter would send it with the text. A question that comes
   // up while the text is still coming gets what was written before it in any
   // case: the longer wait adds no key to that.
   const confirmFor = folded ? submitFoldedConfirmMs(codePoints, readsAsKeys) : SUBMIT_EXACT_CONFIRM_MS
-  /** When the press's longest wait ends; null again once it has waited for a turn instead. */
+  const longestMs = Math.max(codexTextLongestMs(codePoints), confirmFor)
+  /** When the text's longest wait ends; null again once it has waited for a turn instead. */
   let pressEnds: number | null = null
   const textWait = (wroteAt: number, own: readonly string[], before: string) => {
     let box = before
     let first = wroteAt + confirmFor
     let until = first
-    pressEnds ??= wroteAt + Math.max(CODEX_TEXT_LONGEST_MS, confirmFor)
+    pressEnds ??= wroteAt + longestMs
     return {
       /** What a read found in the box. */
       found(held: string | null): void {
@@ -817,7 +821,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       /** A text held for a turn: its clocks start again. */
       restart(): void {
         first = until = deps.now() + confirmFor
-        pressEnds = deps.now() + Math.max(CODEX_TEXT_LONGEST_MS, confirmFor)
+        pressEnds = deps.now() + longestMs
       },
     }
   }
@@ -1171,7 +1175,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       log('the text was not shown in time; no Enter')
       const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true, keys, slash: true })
       if (!back.cleared) return { ...back.answer, typed: true } as ComposerSubmitResult
-      // SLSH44: no second try once the press's longest wait is over.
+      // SLSH44: no second try once the text's longest wait is over.
       return pressEnds !== null && deps.now() >= pressEnds ? back.answer : 'later'
     }
 
