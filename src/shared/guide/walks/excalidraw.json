@@ -101,7 +101,7 @@
     },
     {
       "title": "Copy your sketch",
-      "says": "Copy to clipboard copies the picture with your drawing on it.",
+      "says": "Copy to clipboard copies the picture with your drawing on it; closing Excalidraw drops the drawing.",
       "words": "copy clipboard",
       "view": [
         "whole"
@@ -128,7 +128,7 @@
     },
     {
       "title": "Paste it into the session",
-      "says": "Close Excalidraw, which drops the drawing, and the page. Then press Alt+V: your sketch is in the prompt.",
+      "says": "Close Excalidraw and the page. Click in the terminal and press Alt+V: your sketch is in the prompt.",
       "words": "paste alt v prompt send",
       "view": [
         "whole"
