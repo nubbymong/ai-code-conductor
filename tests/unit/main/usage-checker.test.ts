@@ -25,6 +25,8 @@ interface Rig {
   candidates: { value: string[] }
   /** When each account's sign-in was last written (epoch ms). */
   signIns: Map<string, number>
+  /** The run each check was asked for, in order (undefined: none). */
+  asked: Array<number | undefined>
 }
 
 function rig(ids: string[], opts: { checkMs?: number } = {}): Rig {
@@ -34,12 +36,14 @@ function rig(ids: string[], opts: { checkMs?: number } = {}): Rig {
   const outcome: Rig['outcome'] = { value: () => 'ok' }
   const candidates = { value: [...ids] }
   const signIns = new Map<string, number>()
+  const asked: Rig['asked'] = []
   const checker = new UsageChecker({
     candidates: () => candidates.value,
     lastReadingAt: (id) => readings.get(id) ?? null,
     signInChangedSince: (id, at) => (signIns.get(id) ?? -Infinity) > at,
     pausedUntil: (id) => (pausedUntil.byId.has(id) ? pausedUntil.byId.get(id) ?? null : pausedUntil.value),
-    check: async (id) => {
+    check: async (id, ranAt) => {
+      asked.push(ranAt)
       starts.push({ id, at: Date.now() })
       if (opts.checkMs) await new Promise((r) => setTimeout(r, opts.checkMs))
       const o = await outcome.value(id)
@@ -47,7 +51,7 @@ function rig(ids: string[], opts: { checkMs?: number } = {}): Rig {
       return o
     },
   })
-  return { checker, starts, readings, pausedUntil, outcome, candidates, signIns }
+  return { checker, starts, readings, pausedUntil, outcome, candidates, signIns, asked }
 }
 
 beforeEach(() => { vi.useFakeTimers({ now: T0 }) })
@@ -541,6 +545,21 @@ describe('a run of the app\'s own ended', () => {
     await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS + 1_000)
     checker.stop()
     expect(seen.filter((x) => x !== undefined)).toEqual([ended])
+  })
+
+  it('is spent once a newer reading is held: the later check is not asked for the run, and does not go ahead for it', async () => {
+    const r = await idleWith(5 * MIN, ['old', 'a'])
+    r.readings.set('old', Date.now() - 4 * MIN)
+    r.checker.markRan('a')
+    await vi.advanceTimersByTimeAsync(2 * MIN)
+    // A session's reading, newer than the run.
+    r.readings.set('a', Date.now())
+    const later = r.checker.queueNow(Date.now() + 4 * HOUR)
+    expect(later.get('old')!.nextCheckAt).toBeLessThan(later.get('a')!.nextCheckAt)
+    await vi.advanceTimersByTimeAsync(4 * HOUR)
+    expect(r.starts.map((x) => x.id)).toEqual(['old', 'a'])
+    expect(r.asked).toEqual([undefined, undefined])
+    r.checker.stop()
   })
 
   it('a run that ended before the first turn does not bring it forward', async () => {

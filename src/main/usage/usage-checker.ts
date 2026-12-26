@@ -118,7 +118,8 @@ export interface CheckSchedule {
 
 export class UsageChecker {
   private readonly attempts = new Map<string, Attempt>()
-  /** When a run of the app's own last ended on an account not read since. */
+  /** When a run of the app's own last ended on an account with no reading
+   *  newer than it. */
   private readonly ran = new Map<string, number>()
   private timer: unknown = null
   /** When the timer fires (epoch ms), or null with none. */
@@ -153,7 +154,10 @@ export class UsageChecker {
       due = Math.max(due, cleared ? a.afterSignIn : a.retryAt)
     }
     const ran = this.ran.get(id)
-    if (ran === undefined || a?.held || (reading !== null && reading > ran)) return due
+    if (ran === undefined) return due
+    // A reading newer than the run shows its use: the mark is spent.
+    if (reading !== null && reading > ran) { this.ran.delete(id); return due }
+    if (a?.held) return due
     // Used since its reading: due now, but not within the spacing of that
     // reading or of the last read of it.
     return Math.min(due, Math.max(ran, reading === null ? ran : reading + CHECK_SPACING_MS, a ? a.at + CHECK_SPACING_MS : ran))
