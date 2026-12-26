@@ -29,7 +29,7 @@ const NONE: string[] = []
 
 /** 2.1.3-beta.34 (TK9): the account list's label, and its states. */
 export const TK_SETTINGS_LEAVE_OUT = 'Leave out of figures'
-export const TK_SETTINGS_NO_ACCOUNTS = 'No accounts yet'
+export const TK_SETTINGS_NO_ACCOUNTS = 'No account recorded yet'
 export const TK_SETTINGS_OFF = 'Off'
 
 /** The provider an account key names, or null. */
