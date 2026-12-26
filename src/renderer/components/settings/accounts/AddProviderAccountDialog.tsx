@@ -722,7 +722,7 @@ export function SignInAgainDialog({ provider, account, name, nameInSentence, onC
   // refused when it is already another account here; with no account on
   // record (one set up before this version whose own sign-in named nobody
   // or another account here), another account not already here is taken as
-  // this one, so the hint points to the Feature Guide's known issue. Where
+  // this one, so the hint sends them to ask in the Feature Guide. Where
   // it is not (signed out, expired, not yet checked), main signs in again in
   // its own folder and holds a sign-in as an account other than the one on
   // record for the user to confirm in Accounts, which cannot confirm one
@@ -736,7 +736,7 @@ export function SignInAgainDialog({ provider, account, name, nameInSentence, onC
   const sameHint = keyAccount
     ? 'A different kind of sign-in waits for you to confirm it in Accounts; another key is taken as this account.'
     : signedInNow
-      ? 'A different kind of sign-in waits for you to confirm it in Accounts; another account becomes a new account, or is refused when it is already one here (for an account set up before this version, see Known issues in the Feature Guide).'
+      ? 'A different kind of sign-in waits for you to confirm it in Accounts; another account becomes a new account, or is refused when it is already one here (for an account set up before this version, ask about it in the Feature Guide).'
       : 'A different kind of sign-in, or an account other than the one on record, waits for you to confirm it in Accounts; one that is already another account here cannot be confirmed.'
 
   // Every run carries the user's answer: it runs only once they have chosen

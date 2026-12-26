@@ -867,8 +867,10 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
   // The policy wraps its lines, so phrases are matched with the wrapping undone.
   const privacy = fs.readFileSync(path.join(root, 'PRIVACY.md'), 'utf8').replace(/\s+/g, ' ')
 
-  it('the Feature Guide filter is said where Ask Conductor reads it (review P411C-10, P411-2)', () => {
-    expect(body('providers')).toMatch(/The Feature Guide shows the cards for the assistants you use: with Codex alone, the cards for features that need Claude Code \(Dynamic Workflows and Multiple Accounts\) and Code review are not shown, and with Claude Code alone, Code review is not shown, since it needs both\./)
+  // 2.1.3-beta.45 (GUIDE45): the page lists every feature; it filters none by assistant.
+  it('what the Feature Guide lists is said where Ask Conductor reads it', () => {
+    expect(body('providers')).toContain('The Feature Guide lists every feature, whichever assistants you use.')
+    expect(body('providers')).not.toContain('The Feature Guide shows the cards')
   })
 
   it('Artifacts: shown for an SSH Claude session signed in as a local account too, not only a local one', () => {
@@ -4697,7 +4699,7 @@ describe('a Codex account held because its sign-in is already another account he
   it('the tip, the training step, the guide and the changelog say the same', () => {
     expect(tip()).toContain('nothing runs on it until you confirm it with Still my account.')
     expect(step()).toContain('checks it again and confirms it, unless that sign-in is already another account here (see Known issues in the Feature Guide)')
-    expect(guide()).toContain('records the new sign-in; that is the only way to clear it, and it refuses a sign-in that is already another account here (the way out is under *Known issues and workarounds* in the Feature Guide).')
+    expect(guide()).toContain('records the new sign-in; that is the only way to clear it, and it refuses a sign-in that is already another account here (ask about the way out in the Feature Guide).')
     expect(row()).toContain('is held until you confirm it (a sign-in that is already another account here cannot be confirmed: see Known issues in the Feature Guide).')
     expect(row()).toContain('that first reading is taken as the account, unless it is already another account here: Check sign-in then holds the account, and Sign in again goes by the new sign-in.')
     expect(row()).not.toContain('or held when it is already another account here')
@@ -4718,7 +4720,7 @@ describe('a Codex account held because its sign-in is already another account he
   })
 
   it('the guide\'s still-signed-in bullet of Sign in again names what a sign-in as another ChatGPT account does', () => {
-    expect(guide()).toContain('A sign-in that fails or is cancelled leaves the account with the sign-in it had; so does one that turns out to be another ChatGPT account, which is added as a new account for you to name, or refused when it is already another account here (for an account set up before this version, see *Known issues and workarounds* in the Feature Guide).')
+    expect(guide()).toContain('A sign-in that fails or is cancelled leaves the account with the sign-in it had; so does one that turns out to be another ChatGPT account, which is added as a new account for you to name, or refused when it is already another account here (for an account set up before this version, ask about it in the Feature Guide).')
   })
 })
 
