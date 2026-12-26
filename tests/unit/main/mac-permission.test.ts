@@ -16,7 +16,13 @@ let dialogGate: Promise<void> | null = null
 /** The warnings logged. */
 const warned: string[] = []
 
+/** What macOS answers about the screen, and the requests made of it. */
+let screenStatus = 'granted'
+let screenRequests = 0
+
 vi.mock('electron', () => ({
+  systemPreferences: { getMediaAccessStatus: () => screenStatus },
+  desktopCapturer: { getSources: async () => { screenRequests++; return [] } },
   app: { getPath: () => userData },
   dialog: { showMessageBox: async (...args: unknown[]) => { shown.push(args[args.length - 1] as never); if (dialogGate) await dialogGate; return { response: choose } } },
   shell: { openExternal: async (url: string) => { opened.push(url) } },
@@ -351,5 +357,61 @@ describe('the permissions page of the setup', () => {
     const f = screen('denied', true)
     await mac.openScreenSettings(f.deps)
     expect(f.calls).toEqual([`open: ${mac.SCREEN_RECORDING_SETTINGS_URL}`])
+  })
+})
+
+// 2.1.3-beta.45 (a rest of beta.44): somebody who left Screen Recording out on the permissions page is told before
+// macOS asks, at the first Snap, as for a folder and the local network.
+describe('Snap on a Mac, with the real reading of Screen Recording', () => {
+  const realPlatform = process.platform
+  beforeEach(() => {
+    Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
+    userData = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-mac-'))
+    shown.length = 0
+    screenStatus = 'denied'
+    screenRequests = 0
+    mac.forgetMacNoticesForTest()
+  })
+  afterEach(() => {
+    Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true })
+    fs.rmSync(userData, { recursive: true, force: true })
+  })
+
+  const snap = () => mac.screenCaptureAllowed({ ...mac.snapScreenDeps(null), settle: async () => {} })
+
+  it('says its words first, lets macOS ask, and ends the press with nothing over macOS\'s own question', async () => {
+    expect(await snap()).toBe(false)
+    expect(shown.map((s) => s.detail)).toEqual([mac.SCREEN_RECORDING_BEFORE_MESSAGE])
+    expect(screenRequests).toBe(1)
+    expect(mac.SCREEN_RECORDING_BEFORE_MESSAGE).toMatch(/record your screen/)
+  })
+
+  it('the next press, still refused, says what is needed and no more words before', async () => {
+    await snap()
+    shown.length = 0
+    expect(await snap()).toBe(false)
+    expect(shown.map((s) => s.detail)).toEqual([mac.SCREEN_RECORDING_NEEDED_MESSAGE])
+  })
+
+  it('granted: nothing is said and nothing asked', async () => {
+    screenStatus = 'granted'
+    expect(await snap()).toBe(true)
+    expect(shown).toEqual([])
+    expect(screenRequests).toBe(0)
+  })
+
+  it('asked on the permissions page already: no words again, what is needed at once', async () => {
+    await mac.askScreenPermission(mac.realScreenDeps())
+    shown.length = 0
+    expect(await snap()).toBe(false)
+    expect(shown.map((s) => s.detail)).toEqual([mac.SCREEN_RECORDING_NEEDED_MESSAGE])
+  })
+
+  it('a system that has not decided after the words: the capture may try, and macOS asks there', async () => {
+    await snap()
+    shown.length = 0
+    screenStatus = 'not-determined'
+    expect(await snap()).toBe(true)
+    expect(shown).toEqual([])
   })
 })

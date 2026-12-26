@@ -17,6 +17,8 @@ export type MacKind = 'screen' | 'folder' | 'network'
 export const SCREEN_RECORDING_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_ScreenCapture'
 export const FILES_SETTINGS_URL = 'x-apple.systempreferences:com.apple.preference.security?Privacy_FilesAndFolders'
 
+export const SCREEN_RECORDING_BEFORE_MESSAGE =
+  'macOS may ask whether AI Code Conductor can record your screen. Choose Open System Settings, switch it on, then quit and reopen the app. Snap needs it to take a picture.'
 export const SCREEN_RECORDING_NEEDED_MESSAGE =
   'Snap needs permission to record your screen, and this app does not have it yet. Open System Settings, Privacy and Security, Screen Recording, switch on AI Code Conductor, then quit and reopen the app and press Snap again.'
 export const SCREEN_RECORDING_RESTRICTED_MESSAGE =
@@ -25,11 +27,15 @@ export const FOLDER_BEFORE_MESSAGE = 'macOS may ask whether AI Code Conductor ca
 export const FOLDER_REFUSED_MESSAGE = 'AI Code Conductor cannot open this folder. In System Settings, Privacy and Security, Files and Folders, switch it on for AI Code Conductor.'
 export const NETWORK_BEFORE_MESSAGE = 'macOS may ask whether AI Code Conductor can use your local network. Choose Allow to reach a machine on it.'
 
-/* Said before macOS asks, once it has refused (none where its answer cannot be read), and where a policy blocks it. */
-interface KindWords { before?: { title: string; message: string }; refused?: { title: string; message: string; settings: string }; restricted?: string }
+/* Said before macOS asks, once it has refused (none where its answer cannot be read), and where a policy blocks it.
+ * `askedApart`: macOS asks in a window of its own and does not wait for the answer, so the press that asked ends
+ * there, and a refusal gets one more request, which puts the app in macOS's list. */
+interface KindWords { before?: { title: string; message: string }; refused?: { title: string; message: string; settings: string }; restricted?: string; askedApart?: true }
 
 const KINDS: Record<MacKind, KindWords> = {
   screen: {
+    askedApart: true,
+    before: { title: 'macOS may ask about your screen', message: SCREEN_RECORDING_BEFORE_MESSAGE },
     refused: { title: 'Snap needs Screen Recording permission', message: SCREEN_RECORDING_NEEDED_MESSAGE, settings: SCREEN_RECORDING_SETTINGS_URL },
     restricted: SCREEN_RECORDING_RESTRICTED_MESSAGE,
   },
@@ -59,12 +65,12 @@ const defaultSettle = (ms: number): Promise<void> => new Promise((resolve) => se
 
 const errorName = (err: unknown): string => (err instanceof Error ? err.name : 'error')
 
-/** Whether the app may go on: false only on a refusal that stands, which gets the message and
- *  the page of System Settings. A kind with no notice makes one request on a denial first, so
- *  the app is in macOS's list. A failed read stops nothing, and it never throws. */
+/** Whether the app may go on: false on a refusal that stands, which gets the message and the
+ *  page of System Settings, and while a question macOS does not wait for has just been asked.
+ *  A failed read stops nothing, and it never throws. */
 export async function macAllowed(kind: MacKind, deps: MacPermissionDeps): Promise<boolean> {
   if (deps.platform !== 'darwin') return true
-  const { before, refused, restricted } = KINDS[kind]
+  const { before, refused, restricted, askedApart } = KINDS[kind]
   const quietly = async (what: string, run: () => unknown): Promise<void> => {
     try { await run() } catch (err) { logWarn(`[mac-permission] ${kind}: ${what} (${errorName(err)})`) }
   }
@@ -79,7 +85,9 @@ export async function macAllowed(kind: MacKind, deps: MacPermissionDeps): Promis
     await quietly('the notice could not be shown', () => deps.tell?.(before.message, before.title))
     await quietly('the request could not be made', () => deps.prompt())
     status = await read()
-  } else if (status === 'denied' && !before) {
+    // Nothing is put over macOS's own question.
+    if (askedApart && (status === 'denied' || status === 'not-determined')) return false
+  } else if (status === 'denied' && askedApart) {
     await quietly('the request could not be made', async () => {
       await deps.prompt()
       await (deps.settle ?? defaultSettle)(PROMPT_SETTLE_MS)
@@ -260,6 +268,25 @@ export function realScreenDeps(): ScreenPermissionDeps {
     open: (url) => shell.openExternal(url),
     asked: () => wasSaid('screen'),
     noteAsked: () => noteSaid('screen'),
+  }
+}
+
+/** Snap's reading of Screen Recording. macOS cannot tell a refusal from a question nobody answered, so until the words
+ *  before it were said here (at a Snap, or by the permissions page's Allow) it reads as not asked. */
+export function snapScreenDeps(win: BrowserWindow | null): MacPermissionDeps {
+  const real = realScreenDeps()
+  return {
+    platform: real.platform,
+    status: async () => {
+      const now = await real.status()
+      if (now !== 'denied' && now !== 'not-determined') return now
+      if (await noticeDue('screen')) return 'not-determined'
+      // Asked, and macOS has not decided: the capture itself may bring its question.
+      return now === 'not-determined' ? 'unknown' : now
+    },
+    tell: (message, title) => sayOnce('screen', win, title, message),
+    ...macDialogs(win),
+    prompt: real.prompt,
   }
 }
 
