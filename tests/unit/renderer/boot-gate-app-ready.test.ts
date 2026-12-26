@@ -10,8 +10,6 @@ import type { BootGateState } from '../../../src/renderer/utils/bootGates'
 const loaded: BootGateState = {
   configLoaded: true,
   logsWipeBytes: 0,
-  showTraining: false,
-  showTrainingAll: false,
   showGitHubOnboarding: false,
   loggingConsentSeen: true,
   whatsNewDue: false,
@@ -69,7 +67,6 @@ describe('appReadyWord: false for every screen that needs the user', () => {
     ['the Multi Spawn page', { multiSpawnIntroDue: true }],
     ['the Codex replace page', { codexReplaceDue: true }],
     ['the Codex introduction', { helloCodexOpen: true }],
-    ['the training', { showTraining: true }],
     ['the first-config editor', { showGuidedConfig: true }],
     ['the GitHub page', { showGitHubOnboarding: true }],
   ])('%s', (_name, boot) => {

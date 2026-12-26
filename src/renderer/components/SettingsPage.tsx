@@ -1,7 +1,6 @@
 import React, { useState, useEffect, useRef } from 'react'
 import WhatsNewModal from './WhatsNewModal'
 import { markWhatsNewSeen } from '../onboarding/whats-new-gate'
-import TrainingWalkthrough from './TrainingWalkthrough'
 import { useSettingsStore, writePinsChoice, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel } from '../stores/settingsStore'
 import type { AppSettings, StatusLineSettings, TerminalSettings, CursorStyle, ThemeMode, UiFontFamily, TypographyRegionKey, TypographySettings, RegionTypography } from '../stores/settingsStore'
 import { familyCss } from '../utils/typography'
@@ -199,7 +198,6 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
     codex: sentinelCodexAccountChoices(providerSnapshot).map((a) => ({ id: a.id, name: accountDisplayName(providerSnapshot, a) })),
   }
   const [showWhatsNew, setShowWhatsNew] = useState(false)
-  const [showTraining, setShowTraining] = useState(false)
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? 'general')
 
   // useState's initializer only reads initialTab once on mount. If a parent
@@ -745,13 +743,6 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                   >
                     View full changelog
                   </button>
-                  <span className="text-[11px] text-[var(--text-muted)]">|</span>
-                  <button
-                    onClick={() => setShowTraining(true)}
-                    className="text-[11px] text-blue hover:text-blue/80 transition-colors"
-                  >
-                    Replay Training
-                  </button>
                 </div>
               </div>
             </Section>
@@ -766,13 +757,6 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
             setShowWhatsNew(false)
           }}
           showAllVersions
-        />
-      )}
-      {showTraining && (
-        <TrainingWalkthrough
-          onClose={() => setShowTraining(false)}
-          showAll
-          mode="help"
         />
       )}
     </>

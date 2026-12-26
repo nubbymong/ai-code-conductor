@@ -4131,7 +4131,7 @@ describe('the Accounts page sweep', () => {
     expect(page).not.toContain('**Not in use**')
     expect(page).not.toContain('Open two lines at once')
     expect(page).not.toContain('one line is open at a time')
-    // Its place in the Feature tour: after the Providers and Accounts card.
+    // Its place in the Feature Guide: after the Providers and Accounts card.
     const ids = trainingSteps.map((s) => s.id)
     expect(ids.indexOf('accounts')).toBe(ids.indexOf('provider-accounts') + 1)
   })

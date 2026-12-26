@@ -26,7 +26,6 @@ import fs from 'fs'
 import os from 'os'
 import { STEPS, ONBOARDING_VERSION } from '../../src/renderer/onboarding/steps'
 import { emptyGitHubConfig } from '../../src/shared/github-constants'
-import { currentTrainingVersion } from '../../src/renderer/training-steps'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 
 const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
@@ -44,7 +43,6 @@ function seed(settings: Record<string, unknown>): string {
   fs.writeFileSync(path.join(config, 'app-meta.json'), JSON.stringify({
     setupVersion: APP_VERSION,
     lastSeenVersion: PREV_VERSION,
-    lastTrainingVersion: currentTrainingVersion(),
     hasCreatedFirstConfig: true,
     accountGateDecided: true,
     completedSteps: Object.fromEntries(STEPS.map((s) => [s.id, PREV_VERSION])),

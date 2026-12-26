@@ -467,7 +467,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   // on `claude-running` → focus falls back to <body> → the trust-this-
   // folder prompt's Enter goes to nothing. Subscribe to the flow state
   // here and pull focus into xterm the moment Claude is up. Skipped
-  // when a modal is open so the walkthrough's focus trap wins.
+  // when a modal is open so the modal's focus trap wins.
   // SSH tmux enhancement (items 8/9/10): persistence status + remote account,
   // pushed by main. Merged into the session store so the sidebar icon + header
   // pills reflect them for the session's whole life (this TerminalView stays

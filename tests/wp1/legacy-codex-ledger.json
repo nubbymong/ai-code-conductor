@@ -16285,16 +16285,6 @@
       "note": ""
     },
     {
-      "path": "tests/unit/renderer/training-walkthrough-empty.test.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "added",
-      "evidence": "new WP2 PR 4 VM final test (59dd48c7): the walkthrough with no card to draw closes, so the boot chain goes on (WP1.68); tests/unit/renderer/training-walkthrough-empty.test.tsx",
-      "note": ""
-    },
-    {
       "path": "tests/unit/renderer/transient-terminal.test.tsx",
       "predicates": [
         "P13"

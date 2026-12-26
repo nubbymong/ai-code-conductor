@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
  * [host] P4.11 (row 14, Codex-only mode with no Claude noise; PR 3 gate 6's
- * observation): the Feature Guide and the Feature tour show the cards for the
- * assistants in use, each with its copy for that mode.
+ * observation): the Feature Guide shows the cards for the assistants in use,
+ * each with its copy for that mode.
  *
  * Verifies:
  *   - a card about something only Claude Code has in this release (Dynamic
@@ -14,8 +14,7 @@
  *   - with Codex alone, no line a shown card holds names Claude unless it
  *     names Codex too (a line about both assistants), and the cards that hold
  *     Claude-only lines show their copy for that mode;
- *   - the guide page's sections, rail counts and search follow the filter, and
- *     so does the Feature tour;
+ *   - the guide page's sections, rail counts and search follow the filter;
  *   - the Ask card names the assistant Ask runs on.
  */
 import React from 'react'
@@ -33,7 +32,6 @@ const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/render
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
 const { default: FeatureGuidePage } = await import('../../../src/renderer/components/FeatureGuidePage')
-const { default: TrainingWalkthrough } = await import('../../../src/renderer/components/TrainingWalkthrough')
 const { snapshot } = await import('./accounts-snapshot-harness')
 
 const { choiceSettings, onlyAssistantInUse } = await import('../../../src/renderer/onboarding/provider-choice')
@@ -132,7 +130,7 @@ afterEach(() => {
 })
 
 const guide = async () => {
-  await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} onStartTour={() => {}} />) })
+  await act(async () => { root.render(<FeatureGuidePage onNavigateToSessions={() => {}} />) })
 }
 const railCount = (id: string) => container.querySelector(`[data-ux-id="rail-${id}"]`)?.textContent ?? ''
 const cardShown = (id: string) => container.querySelector(`[data-ux-id="card-${id}"]`) !== null
@@ -214,13 +212,3 @@ describe('the Feature Guide page', () => {
   })
 })
 
-describe('the Feature tour', () => {
-  it('Codex alone: the tour steps through the cards for Codex only', async () => {
-    setProviders(CODEX_ONLY)
-    useAppMetaStore.setState({ meta: { ...useAppMetaStore.getState().meta, lastTrainingVersion: '0.0.0' } } as never)
-    await act(async () => { root.render(<TrainingWalkthrough onClose={() => {}} showAll mode="help" />) })
-    const expected = shownFor(CODEX_ONLY).length
-    expect(expected).toBeLessThan(trainingSteps.length)
-    expect(document.body.textContent).toContain(`step 1 of ${expected}`)
-  })
-})

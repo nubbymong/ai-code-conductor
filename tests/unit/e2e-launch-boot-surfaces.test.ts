@@ -130,10 +130,6 @@ const DRAWN: Record<string, { html: string; file: string; marks: string[] }> = {
     html: '<div aria-labelledby="github-onboarding-title"><button data-own> Later </button><button>Set up now</button></div>',
     file: 'components/github/onboarding/OnboardingModal.tsx', marks: ['labelledBy="github-onboarding-title"', 'Later'],
   },
-  'the welcome walkthrough': {
-    html: '<div role="dialog" aria-label="Welcome walkthrough"><button aria-label="Expand walkthrough"></button><button data-own aria-label="Close walkthrough">x</button></div>',
-    file: 'components/TrainingWalkthrough.tsx', marks: ['role="dialog"', "'Welcome walkthrough'", 'aria-label="Close walkthrough"'],
-  },
   'the Codex introduction': {
     html: '<div><button data-own data-testid="hc-skip">Skip</button><button>Next</button></div>',
     file: 'onboarding/HelloCodex.tsx', marks: ['data-testid="hc-skip"'],

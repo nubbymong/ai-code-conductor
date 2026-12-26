@@ -52,7 +52,6 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
-import { currentTrainingVersion } from '../../src/renderer/training-steps'
 import {
   SENTINEL_HARNESS_NAME, SENTINEL_PROVIDERS,
   type SentinelFinding, type SentinelHarnessRecord, type SentinelStateSnapshot,
@@ -86,7 +85,7 @@ function seedUpgrade(dataDir: string): void {
   write('settings.json', { ...read('settings.json'), ...on, sentinelEnabled: true, updateChannel: 'stable', updateChannelChosen: true })
   write('app-meta.json', {
     ...read('app-meta.json'),
-    lastSeenVersion: '2.1.2', lastTrainingVersion: currentTrainingVersion(), multiSpawnIntroVersion: '2.1.2',
+    lastSeenVersion: '2.1.2', multiSpawnIntroVersion: '2.1.2',
     [`hello${SENTINEL_HARNESS_NAME[B]}SeenVersion`]: '2.1.2',
   })
   write('command-bar-ui.json', { upgradeReviewVersion: 1 })

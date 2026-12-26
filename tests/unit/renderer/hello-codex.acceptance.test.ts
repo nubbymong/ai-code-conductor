@@ -148,7 +148,7 @@ async function renderArmed(el: React.ReactElement) {
 // App's wiring, through the same bootChain App calls: the host's two
 // answers come from it, and the takeover renders on its own turn.
 const BASE = {
-  configLoaded: true, logsWipeBytes: 0, showTraining: false, showTrainingAll: false, showGitHubOnboarding: false,
+  configLoaded: true, logsWipeBytes: 0, showGitHubOnboarding: false,
   loggingConsentSeen: true, whatsNewDue: false, githubOnboardingDue: false,
 }
 function AppLike({ over = {}, onStartSession }: { over?: Record<string, unknown>; onStartSession: () => void }) {
@@ -446,7 +446,7 @@ describe('Hello Codex: seen once, replayable', () => {
     // account is ready.
     const guideLink = () => container.querySelector('[data-ux-id="card-codex-provider"] [data-ux-id="show-codex-intro"]') as HTMLElement | null
     useProviderAccountsStore.setState({ snapshot: withCodex({}, []), loaded: true })
-    await render(h(FeatureGuidePage, { onNavigateToSessions: vi.fn(), onStartTour: vi.fn() }))
+    await render(h(FeatureGuidePage, { onNavigateToSessions: vi.fn() }))
     await act(async () => { (container.querySelector('[data-ux-id="rail-integrations"]') as HTMLElement).click() })
     expect(container.querySelector('[data-ux-id="card-codex-provider"]')).not.toBeNull()
     expect(guideLink()).toBeNull()
@@ -790,7 +790,7 @@ describe('Hello Codex: presentation and copy', () => {
     for (const [what, s] of STATEMENTS) expect(flat(codex!.body), `app-knowledge: ${what}`).toContain(s)
 
     // The Feature Guide: the Codex card under Integrations, as it renders.
-    await render(h(FeatureGuidePage, { onNavigateToSessions: vi.fn(), onStartTour: vi.fn() }))
+    await render(h(FeatureGuidePage, { onNavigateToSessions: vi.fn() }))
     await act(async () => { (container.querySelector('[data-ux-id="rail-integrations"]') as HTMLElement).click() })
     const card = flat(container.querySelector('[data-ux-id="card-codex-provider"]')?.textContent ?? '')
     for (const [what, s] of STATEMENTS) expect(card, `the Feature Guide Codex card: ${what}`).toContain(s)

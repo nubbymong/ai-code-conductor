@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach } from 'vitest'
-import { useAppMetaStore } from '../../../src/renderer/stores/appMetaStore'
+import { useAppMetaStore, type AppMeta } from '../../../src/renderer/stores/appMetaStore'
 
 describe('appMetaStore', () => {
   beforeEach(() => {
@@ -32,24 +32,14 @@ describe('appMetaStore', () => {
     })
   })
 
-  describe('lastTrainingVersion', () => {
-    it('hydrates with lastTrainingVersion', () => {
-      useAppMetaStore.getState().hydrate({ lastTrainingVersion: '1.0.0' })
-      expect(useAppMetaStore.getState().meta.lastTrainingVersion).toBe('1.0.0')
-    })
-
-    it('updates lastTrainingVersion independently', () => {
-      useAppMetaStore.getState().hydrate({ setupVersion: '1.2.0', lastSeenVersion: '1.2.0' })
-      useAppMetaStore.getState().update({ lastTrainingVersion: '1.0.0' })
-      const meta = useAppMetaStore.getState().meta
-      expect(meta.lastTrainingVersion).toBe('1.0.0')
-      expect(meta.setupVersion).toBe('1.2.0')
-      expect(meta.lastSeenVersion).toBe('1.2.0')
-    })
-
-    it('is undefined by default', () => {
-      useAppMetaStore.getState().hydrate({})
-      expect(useAppMetaStore.getState().meta.lastTrainingVersion).toBeUndefined()
+  // SET45: the walkthrough went, and with it the only reader of the mark it
+  // kept. A meta file that still has it is read as before, and a later write
+  // keeps it: going back to an earlier build must find it.
+  describe('a mark an earlier build wrote', () => {
+    it('is kept by a later write', () => {
+      useAppMetaStore.getState().hydrate({ lastSeenVersion: '2.1.3-beta.44', lastTrainingVersion: '2.1.3' } as AppMeta)
+      useAppMetaStore.getState().update({ lastSeenVersion: '2.1.3-beta.45' })
+      expect(useAppMetaStore.getState().meta).toMatchObject({ lastTrainingVersion: '2.1.3', lastSeenVersion: '2.1.3-beta.45' })
     })
   })
 

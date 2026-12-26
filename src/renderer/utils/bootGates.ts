@@ -16,8 +16,6 @@
  *                          harness in its what's-new-only mode). Timer-free
  *                          pure appMeta predicate, so it needs no entry in the
  *                          *Due short-circuit below.
- *   3. training          — the live-app guided walkthrough (chained from the
- *                          harness finish; also the user-invoked help tour).
  *   5. guidedConfig      — the first-config editor, opened from the
  *                          sidebar FirstRunCard or the empty state.
  *                          It launches a session, so a due loggingConsent
@@ -99,7 +97,6 @@
 export type BootGate =
   | 'logsWipe'
   | 'onboarding'
-  | 'training'
   | 'guidedConfig'
   | 'githubOnboarding'
   | 'codexReconfirm'
@@ -132,8 +129,6 @@ export interface BootGateState {
   /** A restore run is due or under way, and its cover stands (App: an unasked restore waiting, or the run, its hold included). Optional:
    *  absent === false. */
   restoring?: boolean
-  showTraining: boolean
-  showTrainingAll: boolean
   /** The first-config editor is up. Optional: absent === false. */
   showGuidedConfig?: boolean
   showGitHubOnboarding: boolean
@@ -167,17 +162,12 @@ export function pickBootGate(s: BootGateState): BootGate | null {
   // The harness runs that decide how a session starts: the full first-run flow, the Codex sign-in page, a notes run that carries the machines
   // page. The run that only brings the release notes waits behind the restore (onboardingBehind, below).
   if (s.onboardingDue && !s.onboardingBehind) return 'onboarding'
-  if (s.showTraining || s.showTrainingAll) return 'training'
   // Above the *Due short-circuit below: opened by a user action that has
   // already happened, so it must never be starved by a pending timer.
   // P3.12 round 2 (W9): the first-config dialog launches a session, so a
   // conversation indexing notice that is due comes first.
   if (s.showGuidedConfig) return s.loggingConsentSeen ? 'guidedConfig' : 'loggingConsent'
   if (s.showGitHubOnboarding) return 'githubOnboarding'
-  // No tour-due wait (PR 4 VM final): nothing opens the tour by itself since
-  // the onboarding page replaced its auto-open (2026-08-21), so waiting on an
-  // unseen tour card held every gate below, the question about saved sessions included, for
-  // good. The tour opens from the Feature Guide only, as the training gate.
   // Ahead of the sessions, as pages that decide how one starts (#825): the Codex question, then the indexing notice.
   if (s.codexReconfirmDue) return 'codexReconfirm'
   if (!s.loggingConsentSeen) return 'loggingConsent'

@@ -5,8 +5,7 @@ import type { BootGateState } from '../../../src/renderer/utils/bootGates'
 const base: BootGateState = {
   configLoaded: true,
   logsWipeBytes: 0,
-  showTraining: false,
-  showTrainingAll: false,
+  showGuidedConfig: false,
   showGitHubOnboarding: false,
   loggingConsentSeen: true,
   resumePending: false,
@@ -15,8 +14,8 @@ const base: BootGateState = {
 }
 
 describe('pickBootGate — onboarding', () => {
-  it('returns onboarding when onboardingDue, above training', () => {
-    expect(pickBootGate({ ...base, onboardingDue: true, showTraining: true })).toBe('onboarding')
+  it('returns onboarding when onboardingDue, above the first-config editor', () => {
+    expect(pickBootGate({ ...base, onboardingDue: true, showGuidedConfig: true })).toBe('onboarding')
   })
 
   it('logsWipe still outranks onboarding', () => {
@@ -29,10 +28,10 @@ describe('pickBootGate — onboarding', () => {
   })
 
   it('onboardingDue false -> the next gate down takes its turn', () => {
-    expect(pickBootGate({ ...base, onboardingDue: false, showTraining: true })).toBe('training')
+    expect(pickBootGate({ ...base, onboardingDue: false, showGuidedConfig: true })).toBe('guidedConfig')
   })
 
   it('onboardingDue omitted (optional) -> falsy, unchanged', () => {
-    expect(pickBootGate({ ...base, showTraining: true })).toBe('training')
+    expect(pickBootGate({ ...base, showGuidedConfig: true })).toBe('guidedConfig')
   })
 })

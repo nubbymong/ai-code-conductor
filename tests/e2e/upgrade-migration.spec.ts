@@ -40,7 +40,6 @@ import fs from 'fs'
 import os from 'os'
 import path from 'path'
 import { STEPS, ONBOARDING_VERSION } from '../../src/renderer/onboarding/steps'
-import { currentTrainingVersion } from '../../src/renderer/training-steps'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 import { withoutFields } from './helpers/log-line'
 import { closeIsolatedApp, keepAppLines, seedCleanConfig } from './helpers/electron-app'
@@ -107,7 +106,7 @@ function seed(dir: string): void {
   const settings = JSON.parse(fs.readFileSync(path.join(config, 'settings.json'), 'utf8')) as Record<string, unknown>
   write('settings.json', { ...settings, updateChannel: 'stable', updateChannelChosen: true, gpuDefaultOnMigrated: true, terminal: { gpuRendering: false } })
   write('app-meta.json', {
-    setupVersion: '2.1.2', lastSeenVersion: '2.1.2', lastTrainingVersion: currentTrainingVersion(), hasCreatedFirstConfig: true, accountGateDecided: true,
+    setupVersion: '2.1.2', lastSeenVersion: '2.1.2', hasCreatedFirstConfig: true, accountGateDecided: true,
     // 2.1.2's own steps (the machines page is new since).
     completedSteps: Object.fromEntries(STEPS.filter((s) => s.id !== 'machinesMove').map((s) => [s.id, '2.1.2'])),
     onboardingCompletedVersion: ONBOARDING_VERSION, onboardingAppVersion: '2.1.2', multiSpawnIntroVersion: '2.1.2',

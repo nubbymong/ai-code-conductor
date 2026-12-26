@@ -23,7 +23,6 @@ import fs from 'fs'
 import os from 'os'
 import { STEPS, ONBOARDING_VERSION } from '../../src/renderer/onboarding/steps'
 import { emptyGitHubConfig } from '../../src/shared/github-constants'
-import { currentTrainingVersion } from '../../src/renderer/training-steps'
 import { isolatedLaunchEnv } from './helpers/isolated-env'
 
 const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
@@ -72,7 +71,6 @@ test.beforeAll(async () => {
       lastSeenVersion: APP_VERSION,
       // The witness: what actually ran last.
       lastRunVersion: LAST_RUN,
-      lastTrainingVersion: currentTrainingVersion(),
       hasCreatedFirstConfig: true,
       accountGateDecided: true,
       completedSteps: Object.fromEntries(STEPS.map((s) => [s.id, APP_VERSION])),

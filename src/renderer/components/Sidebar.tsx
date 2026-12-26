@@ -87,11 +87,6 @@ interface Props {
   onShowFirstRun?: () => void
   /** Raise the tip modal. The trigger lives in the dock, under Ask Conductor. */
   onShowTip?: () => void
-  // Suppresses the FirstRunCard while the training/walkthrough is
-  // open — clicking "Create Config" otherwise opens the first-config dialog
-  // behind the tour, which the user can't see and which doesn't
-  // dismiss the tour. macOS and Windows both affected.
-  tourActive?: boolean
 }
 
 /** #315: the Saved/Running tab row has to fit the 200px sidebar floor at any
@@ -133,7 +128,7 @@ function dragStaysInside(e: React.DragEvent): boolean {
   return to instanceof Node && e.currentTarget.contains(to)
 }
 
-export default function Sidebar({ currentView, onViewChange, collapsed, onShowFirstRun, onShowTip, tourActive }: Props) {
+export default function Sidebar({ currentView, onViewChange, collapsed, onShowFirstRun, onShowTip }: Props) {
   const launchConfig = useLaunchConfig()
   const sideType = useRegionTypography('sidebar')
   // The list without the figures of the moment (lib/sessionsOn.ts): each card reads its own record, so a status tick draws
@@ -158,7 +153,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // the app). Nothing is probed from here, and no count of entries starts a read.
   const detachedEntries = useDetachedRemotesStore((s) => s.entries)
   useEffect(() => { listenForReach() }, [])
-  const showFirstRunCard = configs.length === 0 && !appMeta.hasCreatedFirstConfig && !appMeta.firstRunCardDismissed && !tourActive
+  const showFirstRunCard = configs.length === 0 && !appMeta.hasCreatedFirstConfig && !appMeta.firstRunCardDismissed
   const insightsStatus = useInsightsStore((s) => s.status)
   const insightsMessage = useInsightsStore((s) => s.statusMessage)
   const tokenomicsIndexComplete = useTokenomicsStore((s) => s.indexJustCompleted)

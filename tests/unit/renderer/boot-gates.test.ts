@@ -16,8 +16,6 @@
  * release-notes surface, so a notes launch arrives here as `onboardingDue`.
  */
 import { describe, it, expect } from 'vitest'
-import * as fs from 'fs'
-import * as path from 'path'
 import { bootChain, pickBootGate, pageDueNotDrawn, type BootGateState } from '../../../src/renderer/utils/bootGates'
 
 function makeState(overrides: Partial<BootGateState> = {}): BootGateState {
@@ -25,8 +23,6 @@ function makeState(overrides: Partial<BootGateState> = {}): BootGateState {
     configLoaded: true,
     logsWipeBytes: 0,
     onboardingDue: false,
-    showTraining: false,
-    showTrainingAll: false,
     showGuidedConfig: false,
     showGitHubOnboarding: false,
     loggingConsentSeen: true,
@@ -73,11 +69,11 @@ describe('pickBootGate — the first-config dialog owns a turn (#609)', () => {
     // combination and assert the result is always a real gate or null; a new
     // input that can produce an unknown value fails here.
     const known = new Set([
-      'logsWipe', 'onboarding', 'training', 'guidedConfig',
+      'logsWipe', 'onboarding', 'guidedConfig',
       'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'restoring', 'resume', 'multiSpawnIntro', 'codexReplace', 'helloCodex',
     ])
     const flags = [
-      'onboardingDue', 'showTraining', 'showTrainingAll', 'showGuidedConfig',
+      'onboardingDue', 'showGuidedConfig',
       'showGitHubOnboarding', 'codexReconfirmDue', 'loggingConsentSeen', 'resumePending',
       'multiSpawnIntroDue', 'codexReplaceDue', 'helloCodexOpen', 'whatsNewDue', 'githubOnboardingDue', 'restoring', 'onboardingBehind', 'savedSessionsUnread',
     ] as const
@@ -103,7 +99,6 @@ describe('pickBootGate', () => {
     const state = makeState({
       logsWipeBytes: 12345,
       onboardingDue: true,
-      showTraining: true,
       showGitHubOnboarding: true,
       loggingConsentSeen: false,
       resumePending: true,
@@ -115,10 +110,9 @@ describe('pickBootGate', () => {
     expect(pickBootGate(makeState({ onboardingDue: true, loggingConsentSeen: false }))).toBe('onboarding')
   })
 
-  it('the harness outranks training, GitHub onboarding and resume', () => {
+  it('the harness outranks GitHub onboarding and resume', () => {
     const state = makeState({
       onboardingDue: true,
-      showTraining: true,
       showGitHubOnboarding: true,
       resumePending: true,
     })
@@ -146,37 +140,8 @@ describe('pickBootGate', () => {
     expect(pickBootGate(makeState({ resumePending: true, githubOnboardingDue: true }))).toBe('resume')
   })
 
-  // [host] PR 4 VM final: nothing opens the tour by itself any more (the
-  // onboarding page replaced its auto-open, ba6b0df9, 2026-08-21), so a tour
-  // card the user has not seen must hold no gate below it. It held them all
-  // (trainingDue in the *Due short-circuit): a boot whose tour version read as
-  // older than a card never showed the resume prompt, the consent notice, the
-  // Codex question, the Multi Spawn page or Hello Codex.
-  it('an unseen tour card holds nothing below it: every gate takes its turn', () => {
-    const unseen = { trainingDue: true } as unknown as Partial<BootGateState>
-    expect(pickBootGate(makeState({ ...unseen, resumePending: true }))).toBe('resume')
-    expect(pickBootGate(makeState({ ...unseen, loggingConsentSeen: false }))).toBe('loggingConsent')
-    expect(pickBootGate(makeState({ ...unseen, codexReconfirmDue: true }))).toBe('codexReconfirm')
-    expect(pickBootGate(makeState({ ...unseen, multiSpawnIntroDue: true }))).toBe('multiSpawnIntro')
-    expect(pickBootGate(makeState({ ...unseen, helloCodexOpen: true }))).toBe('helloCodex')
-  })
-
-  it('[host] App feeds the chain no tour-due input, and the GitHub page does not wait on the tour either', () => {
-    const app = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'App.tsx'), 'utf8')
-    expect(app).not.toMatch(/trainingDue/)
-    expect(app).not.toMatch(/shouldShowTraining\(\)|isFirstInstall\(\)/)
-  })
-
   it('the one-time consent notice goes before the every-boot resume prompt', () => {
     expect(pickBootGate(makeState({ resumePending: true, loggingConsentSeen: false }))).toBe('loggingConsent')
-  })
-
-  it('training outranks GitHub onboarding', () => {
-    expect(pickBootGate(makeState({ showTraining: true, showGitHubOnboarding: true }))).toBe('training')
-  })
-
-  it('help-mode tour (showTrainingAll) counts as the training gate', () => {
-    expect(pickBootGate(makeState({ showTraining: true, showTrainingAll: true }))).toBe('training')
   })
 
   it('GitHub onboarding shows when nothing above it is pending', () => {
@@ -249,7 +214,7 @@ describe('pickBootGate: the Codex introduction takeover', () => {
 
   it('waits for every gate above it, the Multi Spawn page included', () => {
     for (const over of [
-      { onboardingDue: true }, { showTraining: true }, { showGuidedConfig: true },
+      { onboardingDue: true }, { showGuidedConfig: true },
       { showGitHubOnboarding: true }, { codexReconfirmDue: true }, { loggingConsentSeen: false }, { resumePending: true }, { multiSpawnIntroDue: true },
       { codexReplaceDue: true },
     ] as Partial<BootGateState>[]) {
@@ -285,7 +250,7 @@ describe('pickBootGate: the one-time replace page for the retired Codex sign-in'
 
   it('waits for every gate above it, the resume prompt and the Multi Spawn page included', () => {
     for (const over of [
-      { onboardingDue: true }, { showTraining: true }, { showGuidedConfig: true },
+      { onboardingDue: true }, { showGuidedConfig: true },
       { showGitHubOnboarding: true }, { codexReconfirmDue: true }, { loggingConsentSeen: false }, { resumePending: true }, { multiSpawnIntroDue: true },
     ] as Partial<BootGateState>[]) {
       const gate = pickBootGate(makeState({ codexReplaceDue: true, ...over }))
@@ -355,7 +320,6 @@ describe('pickBootGate: the restoring turn and the resume turn come before the r
 
   it('the pages a user opened keep their turn ahead of the run (nothing opens one under the cover)', () => {
     expect(pickBootGate(T(r({ restoring: true, showGuidedConfig: true })))).toBe('guidedConfig')
-    expect(pickBootGate(T(r({ restoring: true, showTraining: true })))).toBe('training')
     expect(pickBootGate(T(r({ restoring: true, showGitHubOnboarding: true })))).toBe('githubOnboarding')
   })
 

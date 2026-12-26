@@ -117,7 +117,7 @@ describe('the gate', () => {
   })
 
   it('has its own turn in the boot chain: after the Multi Spawn page, before the Codex introduction', () => {
-    const base = { configLoaded: true, logsWipeBytes: 0, showTraining: false, showTrainingAll: false, showGitHubOnboarding: false, loggingConsentSeen: true, whatsNewDue: false, githubOnboardingDue: false }
+    const base = { configLoaded: true, logsWipeBytes: 0, showGitHubOnboarding: false, loggingConsentSeen: true, whatsNewDue: false, githubOnboardingDue: false }
     expect(pickBootGate({ ...base, codexReplaceDue: true })).toBe('codexReplace')
     expect(pickBootGate({ ...base, codexReplaceDue: true, helloCodexOpen: true })).toBe('codexReplace')
     expect(pickBootGate({ ...base, codexReplaceDue: true, multiSpawnIntroDue: true })).toBe('multiSpawnIntro')

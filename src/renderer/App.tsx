@@ -44,7 +44,6 @@ import LaunchAckConfirm from './components/LaunchAckConfirm'
 import { grantLaunchAcknowledgement } from './stores/launchAckStore'
 import NewAccountPrompt from './components/NewAccountPrompt'
 import { useAddAccount } from './hooks/useAddAccount'
-import TrainingWalkthrough from './components/TrainingWalkthrough'
 import ConfigEditor from './components/ConfigEditor'
 import { OPEN_GUIDE_EVENT, guideCardOf, type GuideCardRequest } from './utils/openGuide'
 import { useMachineFocus } from './components/machines/useMachineFocus'
@@ -243,8 +242,6 @@ export default function App() {
    *  page mounts after the migration has already written `true`, at which point
    *  a stored `true` no longer says who set it. */
   const [multiSpawnAutoEnabled, setMultiSpawnAutoEnabled] = useState<string[]>([])
-  const [showTraining, setShowTraining] = useState(false)
-  const [showTrainingAll, setShowTrainingAll] = useState(false)
   const [showGitHubOnboarding, setShowGitHubOnboarding] = useState(false)
   const [newAccountDetected, setNewAccountDetected] = useState<{ sessionId: string; profileId: string; email: string } | null>(null)
   const addAccount = useAddAccount()
@@ -898,14 +895,11 @@ export default function App() {
       useSentinelStore.getState().hydrate().catch((err) => console.warn('[sentinel] hydrate failed:', err))
 
       // NOTE (v2): the legacy first-run auto-popups — the 800ms machine-name
-      // prompt, and the 500ms What's-New / training-tour arm — are intentionally
-      // GONE. The onboarding harness is their single replacement: it collects the
-      // machine name (Transparency step), and its finish step stamps
-      // lastSeenVersion + lastTrainingVersion so neither the What's-New modal nor
-      // the tour auto-fire this release. The tour remains reachable on demand via
-      // the Feature Guide button, and What's-New via a future changelog bump for
-      // ALREADY-onboarded users. Machine-name / training-due state is no longer
-      // armed here.
+      // prompt and the 500ms What's-New arm — are intentionally GONE. The
+      // onboarding harness is their single replacement: it collects the machine
+      // name (Transparency step), and its finish step stamps lastSeenVersion, so
+      // What's-New shows again only with a later version, for an
+      // already-onboarded user.
 
       // Pick a tip for this session (one per app launch). Gated on the setting:
       // hiding tips switches the FEATURE off, so with it off nothing is picked
@@ -937,8 +931,7 @@ export default function App() {
   // Decides whether github onboarding is due right now. Reads persistent
   // config state plus the session dismissal ref and component `needsCliSetup`
   // — NOT a pure persistent-state read, but stable across React render
-  // timing in a way that `showWhatsNew` / `showTraining` are not (those flip
-  // after a 500ms postConfigInit timer).
+  // timing.
   const isGitHubOnboardingDue = (): boolean =>
     isGitHubOnboardingDuePredicate({
       githubConfig,
@@ -948,9 +941,9 @@ export default function App() {
     })
 
   // Single source of truth for when the GitHub onboarding modal opens. The
-  // previous design also had handleWhatsNewClose / handleTrainingClose
-  // scheduling setShowGitHubOnboarding(true) via setTimeout — but this effect
-  // already re-runs when showWhatsNew/showTraining flip to false, which meant
+  // previous design also had the pages before it scheduling
+  // setShowGitHubOnboarding(true) via setTimeout — but this effect already
+  // re-runs when the notes run ends, which meant
   // the effect opened onboarding immediately and the handler's delay was
   // bypassed (a double setState with the first one winning). Keep the 120ms
   // gap here in the effect so it applies uniformly regardless of which
@@ -965,16 +958,14 @@ export default function App() {
     // could arm in the background mid-flow and then surface the instant
     // onboarding completes.
     if (deriveOnboarding(useAppMetaStore.getState().meta, {}).due) return
-    if (whatsNewOnly || showTraining || showTrainingAll) return
-    // Not on the tour: nothing opens it by itself, so waiting on an unseen
-    // card would never arm this page and hold the boot chain (PR 4 VM final).
+    if (whatsNewOnly) return
     if (shouldShowWhatsNew()) return
     // 2.1.3-beta.42 (#825): the sessions and the indexing notice come first. Not while a restore is offered or under way (its cover), and not while the
     // notice is due: this page's config is read after the saved sessions, and armed then it would take the screen from the window, the run or the notice.
     if (pendingRestore !== null || restoreRunOn || loggingConsentDueNow) return
     const t = setTimeout(() => setShowGitHubOnboarding(true), 120)
     return () => clearTimeout(t)
-  }, [githubConfig, logsWipeBytes, whatsNewOnly, showTraining, showTrainingAll, needsCliSetup, pendingRestore, restoreRunOn, loggingConsentDueNow])
+  }, [githubConfig, logsWipeBytes, whatsNewOnly, needsCliSetup, pendingRestore, restoreRunOn, loggingConsentDueNow])
 
   // useCallback: passed to OnboardingModal as `onClose`, which forwards it
   // to useFocusTrap. Without stable identity, the focus-trap effect re-runs
@@ -1137,7 +1128,6 @@ export default function App() {
     onLogsSessionConsumed: () => setPendingLogsSessionId(null),
     onUpdateRequested: handleUpdateRequested,
     onGuideCardShown: () => setGuideCard(null),
-    onStartTour: () => { setShowTrainingAll(true); setShowTraining(true) },
   }), [setView, closePageTab, machineFocus.open, handleUpdateRequested])
 
   // Sessions are ALWAYS rendered (kept alive) but hidden when another view is
@@ -1491,13 +1481,6 @@ export default function App() {
     })} />
   }
 
-  const handleTrainingClose = () => {
-    setShowTraining(false)
-    setShowTrainingAll(false)
-    // Onboarding is handled by the useEffect above; no need to schedule it
-    // here.
-  }
-
   // The restore of the saved set: the Resume sessions window's Resume, and
   // (`afterUpdate`) the restore after an app update the
   // user chose Save sessions for, which asks nothing and carries each tab on
@@ -1628,8 +1611,6 @@ export default function App() {
     savedSessionsUnread: !savedSessionsRead,
     restoring: unaskedRestore || restoreRunOn,
     logsWipeBytes,
-    showTraining,
-    showTrainingAll,
     showGuidedConfig,
     showGitHubOnboarding,
     loggingConsentSeen: !loggingConsentDueNow,
@@ -1815,7 +1796,7 @@ export default function App() {
         <div className="contents" inert={appCovered} data-drag-stays={bootGate === 'resume' || undefined} data-testid="app-behind">
           <TitleBar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} onOpenMachine={machineFocus.open} />
           <div className="flex flex-1 overflow-hidden">
-            <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} tourActive={showTraining || showTrainingAll} onShowFirstRun={() => setShowGuidedConfig(true)} onShowTip={() => setShowTipCard((v) => !v)} />
+            <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} onShowFirstRun={() => setShowGuidedConfig(true)} onShowTip={() => setShowTipCard((v) => !v)} />
             <main className="flex-1 flex flex-col overflow-hidden titlebar-no-drag">
               {/* One tab strip for the whole main window: the session tabs, then the
                   page tabs at its right end (the pinned pages, and the one page tab
@@ -1872,13 +1853,6 @@ export default function App() {
             <BottomBar currentView={view} onViewChange={setView} onUpdateRequested={handleUpdateRequested} />
           </div>
         </div>
-        {bootGate === 'training' && (
-          <TrainingWalkthrough
-            onClose={handleTrainingClose}
-            showAll={showTrainingAll}
-            mode={showTrainingAll ? 'help' : 'first-run'}
-          />
-        )}
         {/* First-config creation (from the sidebar FirstRunCard or the
             empty-state button). The REAL config editor over
             the live app — same create + launch path as the sidebar's New Session,
