@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "0eaa55188ada0faa7055d063088871082a659b65a8096c41d920d0520f4ec0d6",
-  "manifestHead": "f8336159773165494e1b6cb8226e60470aa572ad",
+  "manifestPathDigest": "f630a4f2411e2808f9e04e9f04c0fb2f1af12abcecb22992200120c3c7f196ed",
+  "manifestHead": "0261d8ca6e699f52cdd3df643dbb12766ea98498",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -571,6 +571,16 @@
       "path": "tests/unit/renderer/whatsnew-showcase.test.tsx",
       "disposition": "replace",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 deleted this baseline test with the showcase of pages; every rule of the What's New list it held is in tests/unit/renderer/whats-new-lines.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/onboarding-commandbar-step.test.tsx",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 one short setup: the command row page went with the old setup; tests/unit/renderer/setup-flow.test.tsx holds the pages the one short setup has"
+    },
+    {
+      "path": "tests/unit/renderer/setup-cli-hard-stop.test.tsx",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 one short setup: the dialog that stopped the old setup without Claude Code went; the one short setup stays on its first page until one assistant is ready, tests/unit/renderer/setup-assistants.test.tsx"
     }
   ],
   "entries": [
@@ -5862,17 +5872,6 @@
       "note": "session/logs/sidebar surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope"
     },
     {
-      "path": "src/renderer/lib/log-index-text.ts",
-      "predicates": [
-        "P04",
-        "P11"
-      ],
-      "category": "UI-ONLY",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 one short setup: only the old Transparency page used it; deleted with that page (WP1.35); tests/unit/renderer/setup-flow.test.tsx",
-      "note": "created by WP2 PR 3 P3.12; pure"
-    },
-    {
       "path": "src/renderer/lib/remoteHelperAccountText.ts",
       "predicates": [
         "P11"
@@ -5922,16 +5921,6 @@
       "disposition": "added",
       "evidence": "new beta.40 module (src/renderer/lib/sessionSign.ts, the close dialog and the Restart warning, issue 809): what the app can say of a session before it is ended or restarted, asked of the harness descriptor (turnOnScreen, backgroundTasksOnScreen) with the provider id as a key, never a name compared; the one mention is its comment that a Codex session shows working only, as it draws no background tasks. No legacy Codex surface (WP1.68); tests/unit/renderer/session-sign.test.ts",
       "note": "P11: a comment names Codex; renderer module, pure but for the screen and activity reads"
-    },
-    {
-      "path": "src/renderer/onboarding/AssistantsStep.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "category": "SETUP",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup, whose pages the one short setup replaces (WP1.1, WP1.33); tests/unit/renderer/setup-flow.test.tsx",
-      "note": "Which assistants will you use?"
     },
     {
       "path": "src/renderer/onboarding/BuiltinToolsStep.tsx",
@@ -6140,16 +6129,6 @@
       "disposition": "added",
       "evidence": "WP2 commit 6e saves the provider choice through main and settings (WP1.6); tests/unit/renderer/setup-switched-on.test.ts; WP2 commit 6e review fix: only registry-unavailable counts as no answer; an internal failure is returned (WP1.6); tests/unit/renderer/setup-switched-on.test.ts; WP2 final fixes: a save that does not land returns persist-failed and the page does not move on, whether main agreed or could not answer (WP1.6); tests/unit/renderer/setup-switched-on.test.ts; WP2 reconfirm (owner decision 2026-09-26): saveCodexAnswer, the one-time question's answer through main, then the saved setting, with the same no-answer fallback (WP1.6); tests/unit/renderer/codex-reconfirm-page.test.tsx",
       "note": ""
-    },
-    {
-      "path": "src/renderer/onboarding/setup-handoff.ts",
-      "predicates": [
-        "P11"
-      ],
-      "category": "SETUP",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup, whose pages the one short setup replaces (WP1.1, WP1.33); tests/unit/renderer/setup-flow.test.tsx",
-      "note": "pure wiring App routes through"
     },
     {
       "path": "src/renderer/onboarding/steps.ts",
@@ -7151,6 +7130,18 @@
       "note": ""
     },
     {
+      "path": "tests/e2e/first-start.spec.ts",
+      "predicates": [
+        "P04",
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: the walk of the setup in the built app; tests/e2e/first-start.spec.ts (WP1.33)",
+      "note": ""
+    },
+    {
       "path": "tests/e2e/helper-not-started.spec.ts",
       "predicates": [
         "P13"
@@ -7226,6 +7217,16 @@
       "disposition": "added",
       "evidence": "WP2 visual fixes (VM audit 2026-09-25), round 2: the e2e fake Codex CLI, the observable contract of the wp1 fake (tests/wp1/fake-cli.test.ts) cut to --version at the pinned version and login status, behind the same npm .cmd shim; put first on the app instance's PATH with every real Codex taken off it, so the adapted e2e never depends on the host's Codex (WP1.58, WP1.2); tests/e2e/codex-session-creation.spec.ts; WP2 P3 usage track MP7 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md, the scoped WP1.41 exception; ADR-022): the fake answers an app-server usage read (WP1.41); tests/unit/providers/codex/app-server-read.test.ts; WP2 P3 usage track MP7 round-1 review fixes (the scoped WP1.41 exception; ADR-022): the fake helper names its version in its user agent, as the real one does (WP1.41); tests/e2e/helpers/fake-codex.ts; WP2 P3 usage track MP8 round 2 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): the fake helper answers to the new argv (WP1.41); tests/e2e/helpers/fake-codex.ts; WP2 P3 usage track MP8 round 3 (VM walk and review fixes; the scoped WP1.41 exception; ADR-022): the fake helper answers to the constant argv again (WP1.41); tests/e2e/helpers/fake-codex.ts; WP2 PR 4 P4.5 (row 57): an exec --json mode for a Cloud Agent run; P4.9 (row 67): a session launch stands in for Codex's TUI and records itself, for the mode-matrix specs (WP1.60); tests/e2e/cloud-agents.spec.ts, tests/e2e/codex-mode-restart.spec.ts",
       "note": "P04: the instance gets a CODEX_HOME of its own, never ~/.codex; P09: the fake refuses an ambient OPENAI_API_KEY, as the wp1 fake does"
+    },
+    {
+      "path": "tests/e2e/helpers/first-start.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: what the walk of the setup needs of the computer it runs on; tests/e2e/helpers/first-start.ts (WP1.33)",
+      "note": ""
     },
     {
       "path": "tests/e2e/helpers/isolated-env.ts",
@@ -14382,17 +14383,6 @@
       "note": ""
     },
     {
-      "path": "tests/unit/renderer/claude-off-onboarding.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup it tested (WP1.33); tests/unit/renderer/setup-flow.test.tsx",
-      "note": "created by WP2 PR 3 P3.4; the P05 hits are the Codex-only settings fixture (codexEnabled)"
-    },
-    {
       "path": "tests/unit/renderer/claude-web-targets.test.ts",
       "predicates": [
         "P13"
@@ -15372,27 +15362,6 @@
       "note": "P13: a case hands harnessRun its codexSetupHandOff flag (false); no Codex code path, nothing here starts Codex"
     },
     {
-      "path": "tests/unit/renderer/onboarding-assistants-radiogroup.test.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup it tested (WP1.33); tests/unit/renderer/setup-flow.test.tsx",
-      "note": ""
-    },
-    {
-      "path": "tests/unit/renderer/onboarding-assistants-step.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup it tested (WP1.33); tests/unit/renderer/setup-flow.test.tsx",
-      "note": ""
-    },
-    {
       "path": "tests/unit/renderer/onboarding-codex-setup.test.tsx",
       "predicates": [
         "P01",
@@ -15471,29 +15440,7 @@
       "note": ""
     },
     {
-      "path": "tests/unit/renderer/onboarding-review-tools.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup it tested (WP1.33); tests/unit/renderer/setup-flow.test.tsx",
-      "note": "Codex appears as the provider a review tool needs"
-    },
-    {
       "path": "tests/unit/renderer/onboarding-transparency-recap.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup it tested (WP1.33); tests/unit/renderer/setup-flow.test.tsx",
-      "note": ""
-    },
-    {
-      "path": "tests/unit/renderer/onboarding-welcome-copy.test.tsx",
       "predicates": [
         "P05",
         "P13"
@@ -16171,28 +16118,6 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "2.1.3-beta.45 one short setup: new test of the setup: the rows of each assistant; tests/unit/renderer/setup-assistants.test.tsx (WP1.33)",
-      "note": ""
-    },
-    {
-      "path": "tests/unit/renderer/setup-cli-install.test.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup it tested (WP1.33); tests/unit/renderer/setup-flow.test.tsx",
-      "note": "host-safe: jsdom, electronAPI stand-ins"
-    },
-    {
-      "path": "tests/unit/renderer/setup-codex-only.test.tsx",
-      "predicates": [
-        "P01",
-        "P05",
-        "P13"
-      ],
-      "category": "TEST",
-      "disposition": "delete",
-      "evidence": "2.1.3-beta.45 one short setup: deleted with the old setup it tested (WP1.33); tests/unit/renderer/setup-flow.test.tsx",
       "note": ""
     },
     {

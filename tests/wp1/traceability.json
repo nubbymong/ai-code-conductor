@@ -379,14 +379,15 @@
         "tests/wp1/install-recipes.test.ts",
         "tests/unit/renderer/onboarding-codex-setup.test.tsx",
         "tests/unit/renderer/providers-card-install-commands.test.tsx",
-        "tests/unit/renderer/setup-cli-install.test.tsx"
+        "tests/unit/main/assistant-run.test.ts",
+        "tests/unit/renderer/setup-assistants.test.tsx"
       ],
       "evidence": [
         "docs/wp1/owner-decisions-2026-10-13.md"
       ],
       "status": "evidenced",
       "currentTests": [
-        "tests/unit/renderer/setup-cli-hard-stop.test.tsx"
+        "tests/unit/renderer/setup-assistants.test.tsx"
       ]
     },
     {
@@ -695,13 +696,14 @@
       "title": "Onboarding registry/version-gate tests prove fresh-install and upgrade steps appear exactly once",
       "kind": "automated",
       "tests": [
-        "tests/unit/renderer/onboarding-provider-flow.test.tsx"
+        "tests/unit/renderer/onboarding-provider-flow.test.tsx",
+        "tests/unit/renderer/setup-flow.test.tsx"
       ],
       "evidence": [],
       "status": "evidenced",
       "currentTests": [
-        "tests/unit/renderer/onboarding-registry.test.ts",
-        "tests/unit/renderer/onboarding-gate.test.ts",
+        "tests/unit/renderer/setup-due.test.ts",
+        "tests/unit/renderer/harness-run.test.ts",
         "tests/unit/renderer/whats-new-exactly-once.test.ts"
       ]
     },

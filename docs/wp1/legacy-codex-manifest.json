@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T08:50:50.542Z",
-  "head": "c801328d933e2b179d0def0d5e0945939000837a",
-  "tree": "7a871e944f7ff3d23cb8dcb251307f95170d1d85",
-  "scannedWorkingTree": false,
+  "generatedAt": "2026-12-26T11:23:02.892Z",
+  "head": "0261d8ca6e699f52cdd3df643dbb12766ea98498",
+  "tree": "3df302564a4c4c554c7fc354325b8c40fb3af023",
+  "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6787,
+  "trackedFileCount": 6778,
   "excludedFileCount": 1242,
-  "scannedFileCount": 5545,
+  "scannedFileCount": 5536,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1498,
-  "pathDigest": "231077c20efea59235045adacdab2aee6481834b3b80f897b5d9f73b19800399",
+  "matchedPathCount": 1493,
+  "pathDigest": "f630a4f2411e2808f9e04e9f04c0fb2f1af12abcecb22992200120c3c7f196ed",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -149,7 +149,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 292
+      "lineCount": 282
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -1382,16 +1382,7 @@
         "P05",
         "P14"
       ],
-      "lineCount": 41
-    },
-    {
-      "path": "scripts/capture-training-screenshots.ts",
-      "predicates": [
-        "P04",
-        "P07",
-        "P14"
-      ],
-      "lineCount": 54
+      "lineCount": 42
     },
     {
       "path": "scripts/ccc-codex-hook.cmd",
@@ -1934,7 +1925,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 13
+      "lineCount": 12
     },
     {
       "path": "src/main/install-secret.ts",
@@ -3101,7 +3092,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 71
+      "lineCount": 63
     },
     {
       "path": "src/renderer/codex-models.ts",
@@ -3262,13 +3253,6 @@
         "P11"
       ],
       "lineCount": 45
-    },
-    {
-      "path": "src/renderer/components/SetupDialog.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 16
     },
     {
       "path": "src/renderer/components/Sidebar.tsx",
@@ -3678,14 +3662,6 @@
       "lineCount": 1
     },
     {
-      "path": "src/renderer/lib/log-index-text.ts",
-      "predicates": [
-        "P04",
-        "P11"
-      ],
-      "lineCount": 8
-    },
-    {
       "path": "src/renderer/lib/remoteHelperAccountText.ts",
       "predicates": [
         "P11"
@@ -3722,20 +3698,6 @@
       "lineCount": 1
     },
     {
-      "path": "src/renderer/onboarding/AssistantsStep.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 8
-    },
-    {
-      "path": "src/renderer/onboarding/BuiltinToolsStep.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 31
-    },
-    {
       "path": "src/renderer/onboarding/CodexReconfirmPage.tsx",
       "predicates": [
         "P01",
@@ -3761,47 +3723,18 @@
       "lineCount": 60
     },
     {
-      "path": "src/renderer/onboarding/CommandBarStep.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 1
-    },
-    {
       "path": "src/renderer/onboarding/OnboardingHarness.tsx",
       "predicates": [
-        "P05",
         "P11"
       ],
-      "lineCount": 49
-    },
-    {
-      "path": "src/renderer/onboarding/RenamePage.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 4
-    },
-    {
-      "path": "src/renderer/onboarding/TransparencyStep.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 9
-    },
-    {
-      "path": "src/renderer/onboarding/WelcomeStep.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 4
+      "lineCount": 24
     },
     {
       "path": "src/renderer/onboarding/WhatsNewV2Step.tsx",
       "predicates": [
         "P11"
       ],
-      "lineCount": 58
+      "lineCount": 57
     },
     {
       "path": "src/renderer/onboarding/codex-reconfirm-gate.ts",
@@ -3821,11 +3754,11 @@
       "lineCount": 20
     },
     {
-      "path": "src/renderer/onboarding/gate.ts",
+      "path": "src/renderer/onboarding/harness-run.ts",
       "predicates": [
         "P11"
       ],
-      "lineCount": 1
+      "lineCount": 10
     },
     {
       "path": "src/renderer/onboarding/onboarding.css",
@@ -3840,37 +3773,14 @@
         "P05",
         "P11"
       ],
-      "lineCount": 45
+      "lineCount": 19
     },
     {
       "path": "src/renderer/onboarding/save-provider-choice.ts",
       "predicates": [
-        "P05",
         "P11"
       ],
-      "lineCount": 12
-    },
-    {
-      "path": "src/renderer/onboarding/settle.ts",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 1
-    },
-    {
-      "path": "src/renderer/onboarding/setup-handoff.ts",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 19
-    },
-    {
-      "path": "src/renderer/onboarding/steps.ts",
-      "predicates": [
-        "P05",
-        "P11"
-      ],
-      "lineCount": 7
+      "lineCount": 4
     },
     {
       "path": "src/renderer/provider-names.ts",
@@ -3929,6 +3839,28 @@
         "P11"
       ],
       "lineCount": 31
+    },
+    {
+      "path": "src/renderer/setup/HelpPage.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 1
+    },
+    {
+      "path": "src/renderer/setup/finish.ts",
+      "predicates": [
+        "P05",
+        "P11"
+      ],
+      "lineCount": 3
+    },
+    {
+      "path": "src/renderer/setup/setup.css",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 1
     },
     {
       "path": "src/renderer/stores/appMetaStore.ts",
@@ -4076,7 +4008,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 22
+      "lineCount": 23
     },
     {
       "path": "src/renderer/utils/cliSignIn.ts",
@@ -4535,6 +4467,15 @@
       "lineCount": 2
     },
     {
+      "path": "tests/e2e/first-start.spec.ts",
+      "predicates": [
+        "P04",
+        "P05",
+        "P13"
+      ],
+      "lineCount": 14
+    },
+    {
       "path": "tests/e2e/helper-not-started.spec.ts",
       "predicates": [
         "P13"
@@ -4588,7 +4529,14 @@
         "P09",
         "P13"
       ],
-      "lineCount": 51
+      "lineCount": 53
+    },
+    {
+      "path": "tests/e2e/helpers/first-start.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 7
     },
     {
       "path": "tests/e2e/helpers/isolated-env.ts",
@@ -7836,7 +7784,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 86
+      "lineCount": 87
     },
     {
       "path": "tests/unit/main/session-input-prompt.test.ts",
@@ -9474,9 +9422,10 @@
     {
       "path": "tests/unit/renderer/accounts-page-data.test.tsx",
       "predicates": [
+        "P05",
         "P13"
       ],
-      "lineCount": 77
+      "lineCount": 79
     },
     {
       "path": "tests/unit/renderer/accounts-page.test.tsx",
@@ -9684,7 +9633,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 28
+      "lineCount": 29
     },
     {
       "path": "tests/unit/renderer/canvas-pane-inbound-wiring.test.tsx",
@@ -9707,14 +9656,6 @@
         "P13"
       ],
       "lineCount": 85
-    },
-    {
-      "path": "tests/unit/renderer/claude-off-onboarding.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "lineCount": 26
     },
     {
       "path": "tests/unit/renderer/claude-web-targets.test.ts",
@@ -10073,16 +10014,18 @@
     {
       "path": "tests/unit/renderer/feature-guide-provider-filter.test.tsx",
       "predicates": [
+        "P05",
         "P13"
       ],
-      "lineCount": 39
+      "lineCount": 41
     },
     {
       "path": "tests/unit/renderer/feature-guide-summary-rich.test.tsx",
       "predicates": [
+        "P05",
         "P13"
       ],
-      "lineCount": 3
+      "lineCount": 5
     },
     {
       "path": "tests/unit/renderer/fixtures/accounts-page-seeds.ts",
@@ -10101,9 +10044,17 @@
     {
       "path": "tests/unit/renderer/footer-identity-pills.test.tsx",
       "predicates": [
+        "P05",
         "P13"
       ],
-      "lineCount": 110
+      "lineCount": 112
+    },
+    {
+      "path": "tests/unit/renderer/harness-run.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 8
     },
     {
       "path": "tests/unit/renderer/header-cli-sign-in.test.tsx",
@@ -10382,21 +10333,6 @@
       "lineCount": 1
     },
     {
-      "path": "tests/unit/renderer/onboarding-assistants-radiogroup.test.tsx",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 15
-    },
-    {
-      "path": "tests/unit/renderer/onboarding-assistants-step.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "lineCount": 47
-    },
-    {
       "path": "tests/unit/renderer/onboarding-codex-setup.test.tsx",
       "predicates": [
         "P01",
@@ -10421,69 +10357,27 @@
       "lineCount": 8
     },
     {
-      "path": "tests/unit/renderer/onboarding-gate.test.ts",
-      "predicates": [
-        "P05",
-        "P10",
-        "P13"
-      ],
-      "lineCount": 57
-    },
-    {
       "path": "tests/unit/renderer/onboarding-initial-focus.test.tsx",
       "predicates": [
         "P13"
       ],
-      "lineCount": 43
-    },
-    {
-      "path": "tests/unit/renderer/onboarding-layout-contract.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 1
+      "lineCount": 42
     },
     {
       "path": "tests/unit/renderer/onboarding-provider-flow.test.tsx",
       "predicates": [
         "P05",
-        "P10",
         "P13"
       ],
-      "lineCount": 79
+      "lineCount": 18
     },
     {
-      "path": "tests/unit/renderer/onboarding-registry.test.ts",
-      "predicates": [
-        "P05",
-        "P10",
-        "P13"
-      ],
-      "lineCount": 21
-    },
-    {
-      "path": "tests/unit/renderer/onboarding-review-tools.test.tsx",
+      "path": "tests/unit/renderer/open-guide-card.test.tsx",
       "predicates": [
         "P05",
         "P13"
       ],
-      "lineCount": 49
-    },
-    {
-      "path": "tests/unit/renderer/onboarding-transparency-recap.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "lineCount": 34
-    },
-    {
-      "path": "tests/unit/renderer/onboarding-welcome-copy.test.tsx",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "lineCount": 6
+      "lineCount": 2
     },
     {
       "path": "tests/unit/renderer/orchestration-preview/scenario.test.ts",
@@ -10812,9 +10706,18 @@
     {
       "path": "tests/unit/renderer/settings-footer-bars.test.tsx",
       "predicates": [
+        "P05",
         "P13"
       ],
-      "lineCount": 27
+      "lineCount": 29
+    },
+    {
+      "path": "tests/unit/renderer/settings-sentinel-accounts.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/renderer/settings-sentinel-codex.test.tsx",
@@ -10826,6 +10729,14 @@
       "lineCount": 42
     },
     {
+      "path": "tests/unit/renderer/settings-statuses-row.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "tests/unit/renderer/settings-terminal-reach.test.tsx",
       "predicates": [
         "P05",
@@ -10834,20 +10745,69 @@
       "lineCount": 14
     },
     {
-      "path": "tests/unit/renderer/setup-cli-install.test.tsx",
+      "path": "tests/unit/renderer/setup-adds.test.tsx",
+      "predicates": [
+        "P10",
+        "P13"
+      ],
+      "lineCount": 8
+    },
+    {
+      "path": "tests/unit/renderer/setup-assistants.test.tsx",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "lineCount": 21
+    },
+    {
+      "path": "tests/unit/renderer/setup-due.test.ts",
       "predicates": [
         "P13"
       ],
       "lineCount": 1
     },
     {
-      "path": "tests/unit/renderer/setup-codex-only.test.tsx",
+      "path": "tests/unit/renderer/setup-first-session.test.tsx",
       "predicates": [
-        "P01",
+        "P10",
+        "P13"
+      ],
+      "lineCount": 6
+    },
+    {
+      "path": "tests/unit/renderer/setup-flow.test.tsx",
+      "predicates": [
+        "P05",
+        "P10",
+        "P13"
+      ],
+      "lineCount": 10
+    },
+    {
+      "path": "tests/unit/renderer/setup-help.test.tsx",
+      "predicates": [
         "P05",
         "P13"
       ],
-      "lineCount": 61
+      "lineCount": 5
+    },
+    {
+      "path": "tests/unit/renderer/setup-switched-on.test.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 23
+    },
+    {
+      "path": "tests/unit/renderer/setup-words.test.tsx",
+      "predicates": [
+        "P05",
+        "P10",
+        "P13"
+      ],
+      "lineCount": 11
     },
     {
       "path": "tests/unit/renderer/sidebar-config-edit-guard-entry-points.test.tsx",
@@ -10874,9 +10834,10 @@
     {
       "path": "tests/unit/renderer/sidebar-nav-usage-rule.test.tsx",
       "predicates": [
+        "P05",
         "P13"
       ],
-      "lineCount": 14
+      "lineCount": 16
     },
     {
       "path": "tests/unit/renderer/sidebar-ungrouped-configs-header.test.ts",
@@ -10926,9 +10887,10 @@
       "path": "tests/unit/renderer/statusline-banner-codex.test.ts",
       "predicates": [
         "P01",
+        "P05",
         "P13"
       ],
-      "lineCount": 17
+      "lineCount": 19
     },
     {
       "path": "tests/unit/renderer/strip-mode-control.test.ts",
@@ -11048,6 +11010,14 @@
         "P13"
       ],
       "lineCount": 37
+    },
+    {
+      "path": "tests/unit/renderer/titlebar-harness-mark.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/renderer/titlebar-provider-status.test.tsx",
@@ -11197,14 +11167,14 @@
         "P05",
         "P13"
       ],
-      "lineCount": 114
+      "lineCount": 109
     },
     {
       "path": "tests/unit/renderer/whatsnew-anchor-harness.test.tsx",
       "predicates": [
         "P13"
       ],
-      "lineCount": 15
+      "lineCount": 7
     },
     {
       "path": "tests/unit/renderer/wheel-reports-xterm.test.ts",
@@ -11233,7 +11203,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 10
+      "lineCount": 8
     },
     {
       "path": "tests/unit/scripts/capture-seed.test.ts",
