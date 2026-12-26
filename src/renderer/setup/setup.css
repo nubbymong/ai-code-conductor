@@ -303,7 +303,7 @@
 .setup-root .setup-nw-t { min-width: 0; display: grid; }
 .setup-root .setup-nw-t b { font-size: 14px; line-height: 19px; }
 .setup-root .setup-nw-t span { font-size: 12px; line-height: 16px; color: var(--text-secondary); }
-.setup-root .setup-nw .setup-nw-name { color: var(--accent); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.setup-root .setup-nw .setup-nw-name { color: var(--text-on-brand-wash); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 /* Page 8: the first session. */
 .setup-root .setup-fs { display: grid; gap: 16px; padding: 18px; border: 1px solid var(--border-subtle); border-radius: 12px; background: var(--surface-raised); }
