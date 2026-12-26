@@ -257,21 +257,27 @@ test.describe('the Accounts page\'s cards (mockup v2)', () => {
       expect(b.top > a.top || (b.top === a.top && b.left > a.left), `card ${i} after card ${i - 1}: ${JSON.stringify([a, b])}`).toBe(true)
     }
     expect(boxes.some((b, i) => i > 0 && b.top === boxes[i - 1].top), 'two cards share a row').toBe(true)
-    // A card whose sign-in has ended holds the mockup's "sign in" button, a
-    // real button as the mockup draws it (review F2): Tab stops on it, then
-    // goes on to the next card. The seed has one, so the step is walked.
-    const signInNow = '[data-testid="accounts-card-sign-in-now"]'
-    expect(await cards.locator(signInNow).count(), 'a card with an ended sign-in shows its button').toBeGreaterThan(0)
+    // A card may hold one real button: the mockup's "sign in" where its
+    // sign-in has ended (review F2), or Refresh on an old reading (#904). Tab
+    // stops on it, then goes on to the next card. The seed has a card with
+    // each, so both steps are walked.
+    const signInNow = 'accounts-card-sign-in-now'
+    const refreshNow = 'accounts-card-refresh'
+    expect(await cards.locator(`[data-testid="${signInNow}"]`).count(), 'a card with an ended sign-in shows its button').toBeGreaterThan(0)
+    expect(await cards.locator(`[data-testid="${refreshNow}"]`).count(), 'the one card with an old reading shows Refresh').toBe(1)
+    const walked = new Set<string | null>()
     await cards.first().focus()
     for (let i = 1; i < n; i++) {
-      const own = cards.nth(i - 1).locator(signInNow)
+      const own = cards.nth(i - 1).locator(`[data-testid="${signInNow}"], [data-testid="${refreshNow}"]`)
       if (await own.count()) {
         await page.keyboard.press('Tab')
-        expect(await own.evaluate((el) => el === document.activeElement), `Tab after card ${i - 1} lands on its sign in`).toBe(true)
+        expect(await own.evaluate((el) => el === document.activeElement), `Tab after card ${i - 1} lands on its button`).toBe(true)
+        walked.add(await own.getAttribute('data-testid'))
       }
       await page.keyboard.press('Tab')
       expect(await cards.nth(i).evaluate((el) => el === document.activeElement), `Tab lands on card ${i}`).toBe(true)
     }
+    expect([...walked].sort(), 'both buttons were walked').toEqual([refreshNow, signInNow])
   })
 
   test(`the page from 800 to 1600 px: one column under ${CARD_TWO_COLUMNS_PAGE_PX} px, two from it, never stretched; nothing cut; the bar moves no card`, async () => {
