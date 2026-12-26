@@ -12,7 +12,14 @@ import {
   APP_DIRS,
   BETA29,
   BETA37,
+  BETA43,
+  SHOWN_NAME,
   FORMER_NAME,
+  linkProblems,
+  markerProblems,
+  pictureDistance,
+  iconProblems,
+  SAME_ICON,
   RECORD_NAME_TEST,
   shownNameOf,
   MACHINES_PAGE_NOT_SHOWN,
@@ -335,6 +342,15 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
       { path: 'beta.29 x64 to x64, started as the app does, all users', os: 'windows-2025', from: 'beta29', before: 'x64', arch: 'x64', scope: 'per-machine', updater: 'yes' },
       { path: 'beta.29 x64 to arm64, started as the app does, per user', os: 'windows-11-arm', from: 'beta29', before: 'x64', arch: 'arm64', scope: 'per-user', updater: 'yes' },
       { path: 'arm64 to arm64, started as the app does, all users', os: 'windows-11-arm', from: 'new', before: 'arm64', arch: 'arm64', scope: 'per-machine', updater: 'yes' },
+      // 2.1.3-beta.45 (the new name): from 2.1.2 and from beta.43, per user and for all users, the old app closed and open.
+      { path: 'new name, from 2.1.2, per user, app closed', os: 'windows-2025', from: 'stable212', before: 'x64', arch: 'x64', scope: 'per-user', updater: 'yes', seed: 'tests/fixtures/upgrade/stable-2.1.2' },
+      { path: 'new name, from 2.1.2, per user, app open', os: 'windows-2025', from: 'stable212', before: 'x64', arch: 'x64', scope: 'per-user', updater: 'yes', open: 'yes' },
+      { path: 'new name, from 2.1.2, all users, app closed, desktop link removed', os: 'windows-2025', from: 'stable212', before: 'x64', arch: 'x64', scope: 'per-machine', updater: 'yes', seed: 'tests/fixtures/upgrade/stable-2.1.2', removed: 'yes' },
+      { path: 'new name, from 2.1.2, all users, app open', os: 'windows-2025', from: 'stable212', before: 'x64', arch: 'x64', scope: 'per-machine', updater: 'yes', open: 'yes' },
+      { path: 'new name, from beta.43, per user, app closed, then back', os: 'windows-2025', from: 'beta43', before: 'x64', arch: 'x64', scope: 'per-user', updater: 'yes', seed: 'tests/fixtures/upgrade/beta-latest', back: 'yes' },
+      { path: 'new name, from beta.43, per user, app open', os: 'windows-2025', from: 'beta43', before: 'x64', arch: 'x64', scope: 'per-user', updater: 'yes', seed: 'tests/fixtures/upgrade/beta-latest', open: 'yes' },
+      { path: 'new name, from beta.43, all users, app closed', os: 'windows-2025', from: 'beta43', before: 'x64', arch: 'x64', scope: 'per-machine', updater: 'yes', seed: 'tests/fixtures/upgrade/beta-latest' },
+      { path: 'new name, from beta.43, all users, app open, then back', os: 'windows-2025', from: 'beta43', before: 'x64', arch: 'x64', scope: 'per-machine', updater: 'yes', seed: 'tests/fixtures/upgrade/beta-latest', open: 'yes', back: 'yes' },
     ])
     const updRun = upd.steps.at(-1)!.run!
     expect(updRun).toContain(`/releases/download/v${BETA29.version}/${BETA29.file}`)
@@ -346,11 +362,12 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
     expect(updRun).toContain("if ($env:SCOPE) { $mode += @('--scope', $env:SCOPE) }")
     expect(updRun).toContain("if ($env:UPDATER -eq 'yes') { $mode += '--updater' }")
     // The two older installers, downloaded from their releases and refused unless their SHA-256 is the pinned one.
-    for (const old of [STABLE212, BETA37]) {
+    for (const old of [STABLE212, BETA37, BETA43]) {
       expect(updRun).toContain(`/releases/download/v${old.version}/${old.file}`)
       expect(updRun).toContain(`$sum = '${old.sha256}'`)
     }
-    expect(upd.steps.at(-1)!.env).toMatchObject({ SEED: '${{ matrix.seed }}' })
+    expect(upd.steps.at(-1)!.env).toMatchObject({ SEED: '${{ matrix.seed }}', OPEN: '${{ matrix.open }}', BACK: '${{ matrix.back }}', REMOVED: '${{ matrix.removed }}' })
+    for (const flag of ["'--open'", "'--back'", "'--removed-desktop-link'"]) expect(updRun).toContain(`$mode += ${flag}`)
     for (const job of [ciInst, upd]) expect(JSON.stringify(job)).not.toMatch(/secrets\.|GH_TOKEN/)
     // The installer job prints the size beside 2.1.3-beta.29's, after packaging and before the upload.
     const steps = ci['release-windows-installer'].steps
@@ -515,17 +532,14 @@ describe('windows-install-check: an update started as the app starts it (2.1.3-b
     valuesBefore: { DataDirectory: 'D:\\data', ResourcesDirectory: 'D:\\res' },
     valuesAfter: { DataDirectory: 'D:\\data', ResourcesDirectory: 'D:\\res' },
     foldersAfter: { DataDirectory: true, ResourcesDirectory: true },
-    shortcutsBefore: { 'C:\\Users\\Public\\Desktop\\AI Code Conductor.lnk': true, 'C:\\ProgramData\\Start\\AI Code Conductor.lnk': true },
-    shortcutsAfter: { 'C:\\Users\\Public\\Desktop\\AI Code Conductor.lnk': true, 'C:\\ProgramData\\Start\\AI Code Conductor.lnk': true },
   }
 
-  it('passes an update that stayed in its folder, left one uninstall record, left the recorded data and resources folders and the shortcuts as they were', () => {
+  it('passes an update that stayed in its folder, left one uninstall record and left the recorded data and resources folders as they were', () => {
     expect(updaterLegProblems(same)).toEqual([])
-    // A shortcut that was not there before is not asked for after.
-    expect(updaterLegProblems({ ...same, shortcutsBefore: { 'x.lnk': false }, shortcutsAfter: { 'x.lnk': false } })).toEqual([])
   })
 
-  it('names each thing that went wrong: another folder, a second or no uninstall record, a folder value changed or its folder gone, a shortcut gone', () => {
+  it('names each thing that went wrong: another folder or registry key, a second or no uninstall record, a folder value changed or its folder gone', () => {
+    expect(updaterLegProblems({ ...same, before: { ...same.before, PSPath: 'HKCU:\\a' }, after: { ...same.after, PSPath: 'HKCU:\\b' } }).join('\n')).toMatch(/registry key changed/)
     expect(updaterLegProblems({ ...same, after: { folder: 'C:\\Users\\r\\AppData\\Local\\Programs\\AI Code Conductor' } }).join('\n')).toMatch(/not in the folder of the install it replaced/)
     expect(updaterLegProblems({ ...same, after: { folder: null } }).join('\n')).toMatch(/not in the folder of the install it replaced/)
     expect(updaterLegProblems({ ...same, records: 2 }).join('\n')).toMatch(/2 uninstall records/)
@@ -533,7 +547,52 @@ describe('windows-install-check: an update started as the app starts it (2.1.3-b
     expect(updaterLegProblems({ ...same, valuesAfter: { ...same.valuesAfter, DataDirectory: 'C:\\other' } }).join('\n')).toMatch(/DataDirectory registry value was changed/)
     expect(updaterLegProblems({ ...same, valuesAfter: { ...same.valuesAfter, ResourcesDirectory: null } }).join('\n')).toMatch(/ResourcesDirectory registry value was changed/)
     expect(updaterLegProblems({ ...same, foldersAfter: { DataDirectory: false, ResourcesDirectory: true } }).join('\n')).toMatch(/DataDirectory folder .* is gone/)
-    expect(updaterLegProblems({ ...same, shortcutsAfter: { 'C:\\Users\\Public\\Desktop\\AI Code Conductor.lnk': false, 'C:\\ProgramData\\Start\\AI Code Conductor.lnk': true } }).join('\n')).toMatch(/Desktop\\AI Code Conductor.lnk was there before the update and is gone/)
+  })
+
+  const at = (place: string, name: string) => ({ place, name: `${name}.lnk` })
+  const old = [at('Desktop', FORMER_NAME), at('Programs', FORMER_NAME)]
+
+  it('wants one link under the new name in each place that had one, and none under the former one', () => {
+    expect(linkProblems(old, [at('Desktop', SHOWN_NAME), at('Programs', SHOWN_NAME)], SHOWN_NAME, FORMER_NAME)).toEqual([])
+    // A place that had none is not asked for one (a desktop link the person had removed).
+    expect(linkProblems([at('Programs', FORMER_NAME)], [at('Desktop', SHOWN_NAME), at('Programs', SHOWN_NAME)], SHOWN_NAME, FORMER_NAME)).toEqual([])
+    expect(linkProblems(old, [at('Desktop', FORMER_NAME), at('Desktop', SHOWN_NAME), at('Programs', SHOWN_NAME)], SHOWN_NAME, FORMER_NAME).join('\n')).toMatch(/Desktop holds .* and .*not .* alone[\s\S]*is left in Desktop/)
+    expect(linkProblems(old, [at('Programs', SHOWN_NAME)], SHOWN_NAME, FORMER_NAME)).toEqual([`Desktop holds no link to the app, not ${SHOWN_NAME}.lnk alone`])
+    expect(linkProblems(old, old, SHOWN_NAME, FORMER_NAME).length).toBeGreaterThan(1)
+    // Going back asks the same the other way round; an update that keeps the name asks only for the one link.
+    expect(linkProblems([at('Programs', SHOWN_NAME)], [at('Programs', FORMER_NAME)], FORMER_NAME, SHOWN_NAME)).toEqual([])
+    expect(linkProblems(old, old, FORMER_NAME, FORMER_NAME)).toEqual([])
+  })
+
+  it('wants each stand-in for a sign-in byte for byte', () => {
+    const markers = [{ file: 'a', bytes: Buffer.from('1') }, { file: 'b', bytes: Buffer.from('2') }]
+    const read = (kept: Record<string, string>) => (file: string) => (file in kept ? Buffer.from(kept[file]) : null)
+    expect(markerProblems(markers, read({ a: '1', b: '2' }))).toEqual([])
+    expect(markerProblems(markers, read({ a: '1' }))).toEqual(['b is gone or changed'])
+    expect(markerProblems(markers, read({ a: '9', b: '2' }))).toEqual(['a is gone or changed'])
+  })
+
+  it('tells one icon from another by how far their pictures are apart', () => {
+    const app = Buffer.alloc(4096, 100)
+    const nearly = Buffer.alloc(4096, 100 + SAME_ICON)
+    const other = Buffer.alloc(4096, 100 + SAME_ICON + 1)
+    expect(pictureDistance(app, app)).toBe(0)
+    expect(pictureDistance(app, Buffer.alloc(16))).toBe(Infinity)
+    expect(iconProblems([app, nearly, other])).toEqual([])
+    expect(iconProblems([app, other, other])).toEqual(["the uninstaller does not show the app's icon"])
+    expect(iconProblems([app, app, nearly])).toEqual(["the installer shows the app's icon, not its own"])
+    expect(iconProblems([app, undefined as unknown as Buffer, undefined as unknown as Buffer])).toHaveLength(2)
+  })
+
+  it('pins the published beta of the former name that the new-name legs start from and go back to', () => {
+    expect(BETA43).toEqual({ version: '2.1.3-beta.43', file: 'AI-Code-Conductor-2.1.3-beta.43.exe', sha256: '1c5da87d167ce70680022acc18e752ed1532e9ba930ae16221027970dd0d60a3' })
+  })
+
+  it('takes the new-name legs\' own flags on an update, and nowhere else', () => {
+    const hex = 'a'.repeat(64)
+    const base = ['update', '--from', BETA43.file, '--from-sha256', hex, '--to', 'AI-Code-Conductor-2.1.3-beta.45.exe', '--before', 'x64', '--arch', 'x64', '--files', 'f.json']
+    expect(parseArgs([...base, '--open', '--back', '--removed-desktop-link'])).toMatchObject({ open: true, back: true, 'removed-desktop-link': true })
+    expect(parseArgs(['install', '--installer', 'n.exe', '--arch', 'x64', '--scope', 'per-user', '--files', 'f.json', '--open'])).toHaveProperty('problem')
   })
 
   it('every update keeps both folder values and their folders, however Setup was started', () => {
@@ -546,8 +605,9 @@ describe('windows-install-check: an update started as the app starts it (2.1.3-b
     const body = source.slice(source.indexOf('async function update(args, log)'), source.indexOf('async function main('))
     // Planted before the leg's own branch, so the seeded updates from a published installer hold it too.
     expect(body.indexOf('plantFolderValues(log)')).toBeGreaterThan(-1)
-    expect(body.indexOf('plantFolderValues(log)')).toBeLessThan(body.indexOf('if (updater)'))
-    expect(source.slice(source.indexOf('async function updateOnto('), source.indexOf('async function update(args, log)'))).toContain('keptFolderProblems(')
+    expect(body.indexOf('plantFolderValues(log)')).toBeLessThan(body.indexOf('if (open)'))
+    expect(source.slice(source.indexOf('async function updateOnto('), source.indexOf('async function update(args, log)'))).toContain('updaterLegProblems(')
+    expect(source.slice(source.indexOf('export function updaterLegProblems('), source.indexOf('export function linkProblems('))).toContain('keptFolderProblems(')
   })
 
   it('a fresh install saves no data or resources folder; each value it did save is named', () => {

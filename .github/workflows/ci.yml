@@ -1464,6 +1464,80 @@ jobs:
             arch: arm64
             scope: per-machine
             updater: 'yes'
+          # 2.1.3-beta.45 (the program's new name): from 2.1.2 and from beta.43, for this user and for every user, with the old app closed and
+          # open, each started the way the app starts it: one entry in the Apps list under the new name, one link under the new name in each
+          # place that had one and none under the former one, the folder and the registry key as they were, the sign-in stand-ins and the
+          # seeded data still there. "then back" runs the former installer over the new build (beta.43 stands in for beta.44, whose installer
+          # has no published sum yet).
+          - path: new name, from 2.1.2, per user, app closed
+            os: windows-2025
+            from: stable212
+            before: x64
+            arch: x64
+            scope: per-user
+            updater: 'yes'
+            seed: tests/fixtures/upgrade/stable-2.1.2
+          - path: new name, from 2.1.2, per user, app open
+            os: windows-2025
+            from: stable212
+            before: x64
+            arch: x64
+            scope: per-user
+            updater: 'yes'
+            open: 'yes'
+          - path: new name, from 2.1.2, all users, app closed, desktop link removed
+            os: windows-2025
+            from: stable212
+            before: x64
+            arch: x64
+            scope: per-machine
+            updater: 'yes'
+            seed: tests/fixtures/upgrade/stable-2.1.2
+            removed: 'yes'
+          - path: new name, from 2.1.2, all users, app open
+            os: windows-2025
+            from: stable212
+            before: x64
+            arch: x64
+            scope: per-machine
+            updater: 'yes'
+            open: 'yes'
+          - path: new name, from beta.43, per user, app closed, then back
+            os: windows-2025
+            from: beta43
+            before: x64
+            arch: x64
+            scope: per-user
+            updater: 'yes'
+            seed: tests/fixtures/upgrade/beta-latest
+            back: 'yes'
+          - path: new name, from beta.43, per user, app open
+            os: windows-2025
+            from: beta43
+            before: x64
+            arch: x64
+            scope: per-user
+            updater: 'yes'
+            seed: tests/fixtures/upgrade/beta-latest
+            open: 'yes'
+          - path: new name, from beta.43, all users, app closed
+            os: windows-2025
+            from: beta43
+            before: x64
+            arch: x64
+            scope: per-machine
+            updater: 'yes'
+            seed: tests/fixtures/upgrade/beta-latest
+          - path: new name, from beta.43, all users, app open, then back
+            os: windows-2025
+            from: beta43
+            before: x64
+            arch: x64
+            scope: per-machine
+            updater: 'yes'
+            seed: tests/fixtures/upgrade/beta-latest
+            open: 'yes'
+            back: 'yes'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     permissions:
@@ -1498,6 +1572,9 @@ jobs:
           SEED: ${{ matrix.seed }}
           SCOPE: ${{ matrix.scope }}
           UPDATER: ${{ matrix.updater }}
+          OPEN: ${{ matrix.open }}
+          BACK: ${{ matrix.back }}
+          REMOVED: ${{ matrix.removed }}
         run: |
           $ErrorActionPreference = 'Stop'
           $exe = @(Get-ChildItem installer -File -Filter 'AI-Code-Conductor-*.exe')
@@ -1518,6 +1595,11 @@ jobs:
             $from = Join-Path (Resolve-Path old) 'AI-Code-Conductor-2.1.3-beta.37.exe'
             Invoke-WebRequest -UseBasicParsing -Uri "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/v2.1.3-beta.37/AI-Code-Conductor-2.1.3-beta.37.exe" -OutFile $from
             $sum = '4ee37924f32d3faf94099a560baa2a4b694581f96adbc6bdf85269393d51b633'
+          } elseif ($env:FROM -eq 'beta43') {
+            New-Item -ItemType Directory -Force -Path old | Out-Null
+            $from = Join-Path (Resolve-Path old) 'AI-Code-Conductor-2.1.3-beta.43.exe'
+            Invoke-WebRequest -UseBasicParsing -Uri "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/v2.1.3-beta.43/AI-Code-Conductor-2.1.3-beta.43.exe" -OutFile $from
+            $sum = '1c5da87d167ce70680022acc18e752ed1532e9ba930ae16221027970dd0d60a3'
           } else {
             $from = $to
             $sum = (Get-FileHash -Algorithm SHA256 -LiteralPath $to).Hash.ToLowerInvariant()
@@ -1527,6 +1609,9 @@ jobs:
           $mode = @()
           if ($env:SCOPE) { $mode += @('--scope', $env:SCOPE) }
           if ($env:UPDATER -eq 'yes') { $mode += '--updater' }
+          if ($env:OPEN -eq 'yes') { $mode += '--open' }
+          if ($env:BACK -eq 'yes') { $mode += '--back' }
+          if ($env:REMOVED -eq 'yes') { $mode += '--removed-desktop-link' }
           node scripts/ci/windows-install-check.mjs update --from $from --from-sha256 $sum --to $to --before $env:BEFORE --arch $env:ARCH --files app-files/windows-app-files.json @seed @mode
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
