@@ -230,7 +230,8 @@ test('every page from a stand-in for the account, the held buttons, the first se
     await shot(walk, 'adds')
 
     await nextTo(page, 'yours')
-    await expect(byId(page, 'setup-folder-value')).toContainText('AI Code Conductor')
+    // The folder a new install keeps: each system spells it its own way.
+    await expect(byId(page, 'setup-folder-value')).toContainText(path.relative(c.home, defaultDataDir(c)))
     await shot(walk, 'yours')
     await press(byId(page, 'setup-folder-change'))
     await shot(walk, 'yours-editing')
