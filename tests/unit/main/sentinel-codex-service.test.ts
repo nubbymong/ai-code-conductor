@@ -305,7 +305,7 @@ describe('the Codex checks at start (rows 39, 42)', () => {
     expect(ids(s).filter((i) => i.startsWith('codex-version:'))).toEqual(['codex-version:too-old:0.150.0'])
     const old = s.getSentinelState()!.snapshot().findings.find((x) => x.id === 'codex-version:too-old:0.150.0')!
     expect(old).toMatchObject({ severity: 'high', provider: 'codex', status: 'open' })
-    expect(old.evidence).toContain('AI Code Conductor needs Codex 0.153.4 or newer.')
+    expect(old.evidence).toContain('The app needs Codex 0.153.4 or newer.')
   })
 
   // 2.1.3-beta.37 (SENTVER): a newer-than-tested finding an earlier version
@@ -350,8 +350,8 @@ describe('the Codex checks at start (rows 39, 42)', () => {
   // start-up check and a Re-run close it; a muted or dismissed one is kept.
   const storedOld = (version: string, status: string) => ({
     id: `codex-version:too-old:${version}`, kind: 'compat', severity: 'high', provider: 'codex', status, createdAt: 1,
-    title: `Codex ${version} is older than AI Code Conductor supports`, affectedFeature: 'sessions',
-    evidence: `The installed Codex CLI reports version ${version}. AI Code Conductor needs Codex 0.153.4 or newer.`, badgeText: `Needs Codex 0.153.4 or newer, currently ${version}`,
+    title: `Codex ${version} is older than the app supports`, affectedFeature: 'sessions',
+    evidence: `The installed Codex CLI reports version ${version}. The app needs Codex 0.153.4 or newer.`, badgeText: `Needs Codex 0.153.4 or newer, currently ${version}`,
   })
 
   it('a Codex updated past the minimum closes its too-old finding at the next Re-run, in the panel and on disk', async () => {
