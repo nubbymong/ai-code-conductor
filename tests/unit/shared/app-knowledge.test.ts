@@ -1096,7 +1096,8 @@ describe('app knowledge after the 2.1.1-beta.3 sweep', () => {
     const c = body('codex')
     expect(c).not.toMatch(/can be used too, but the app never takes it in on its own/)
     expect(c).toMatch(/a Codex account is always one you add in the app/)
-    expect(c).toMatch(/An account listed as This computer's Codex uses that sign-in and keeps working: a sign-in this app did not create must be confirmed at each launch/)
+    // Said as the exception it is, after "does not use": an account of an older version's, which no screen adds now.
+    expect(c).toMatch(/The one exception is an account listed as This computer's Codex, which cannot be added any more: it uses that sign-in and keeps working\. A sign-in this app did not create must be confirmed at each launch/)
     expect(c).not.toMatch(/An older version offered|If you chose it/)
     expect(c).toMatch(/Replace this sign-in with a Codex account/)
     expect(c).toMatch(/Sign in again is not offered on it\./)
