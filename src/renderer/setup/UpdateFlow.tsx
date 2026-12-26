@@ -10,6 +10,7 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { PROVIDER_ANSWERED_SETTING, selectProviderAccounts, useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { switchAssistant } from '../onboarding/save-provider-choice'
 import { restartSessionNow } from '../hooks/useRestartSession'
+import { LOGGING_CONSENT_VERSION } from '../../shared/logging-consent-version'
 import type { ProviderId } from '../../shared/providers'
 import type { FirstSetupScreen } from '../../shared/first-setup'
 import { FinishPage, hasRows, type FinishRows } from './FinishPage'
@@ -57,6 +58,7 @@ export function UpdateFlow({ due, current, sessions, onDone }: UpdateFlowProps) 
   const atStart = useRef({ askName: !computer.trim(), askTold: !useSettingsStore.getState().settings.loggingConsentSeen })
   const seenDue = useRef<Set<string>>(new Set())
   const done = useRef(false)
+  const pageTwoSeen = useRef(false)
 
   useEffect(() => {
     useAppMetaStore.getState().update(markShown(current, due.page, due.again))
@@ -92,6 +94,8 @@ export function UpdateFlow({ due, current, sessions, onDone }: UpdateFlowProps) 
   const finish = useCallback(() => {
     if (done.current) return
     done.current = true
+    // A person who was on page 2 with the Transcripts row has been told, pressed or not: no window says it again.
+    if (pageTwoSeen.current && atStart.current.askTold) void useSettingsStore.getState().updateSettings({ loggingConsentSeen: true, loggingConsentVersion: LOGGING_CONSENT_VERSION })
     useAppMetaStore.getState().update(markDone(current))
     void window.electronAPI.upgradeMove.answer({ kind: 'pass', notReached: [] }).catch(() => undefined)
     onDone()
@@ -110,6 +114,7 @@ export function UpdateFlow({ due, current, sessions, onDone }: UpdateFlowProps) 
   useEffect(() => { if (opened.current === 'finish' && nothing) finish() }, [nothing, finish])
 
   const two = !nothing
+  if (page === 'finish' && !nothing) pageTwoSeen.current = true
   if (page === 'new') {
     return (
       <WhatsNewPage road={due.road} seen={due.seen} current={current} step={1} steps={two ? 2 : 1}

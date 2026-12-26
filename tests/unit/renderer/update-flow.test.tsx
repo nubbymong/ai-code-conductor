@@ -238,3 +238,17 @@ describe('an assistant after an update (WP1.5, WP1.34)', () => {
     expect(switched).not.toHaveBeenCalled()
   })
 })
+
+describe('the Transcripts line', () => {
+  const unseen = () => useSettingsStore.setState((s) => ({ settings: { ...s.settings, loggingConsentSeen: false } }))
+
+  it('a person who left page 2 without OK has been told: no window says it again', async () => {
+    world()
+    unseen()
+    await open(due(), [])
+    await click($('setup-next'))
+    await click($('setup-next'))
+    expect(onDone).toHaveBeenCalled()
+    expect(useSettingsStore.getState().settings.loggingConsentSeen).toBe(true)
+  })
+})
