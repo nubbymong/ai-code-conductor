@@ -175,6 +175,8 @@ export default function App() {
    *  is nothing to show. `updateSessions` are the saved sessions about to come back (null until they are read). */
   const [updateRun, setUpdateRun] = useState<UpdateDue | null | undefined>(undefined)
   const [updateSessions, setUpdateSessions] = useState<WaitingSession[] | null>(null)
+  /** Set by a start that shows those pages, and kept for as long as the app runs. */
+  const [startedAfterUpdate, setStartedAfterUpdate] = useState(false)
   const [newAccountDetected, setNewAccountDetected] = useState<{ sessionId: string; profileId: string; email: string } | null>(null)
   const addAccount = useAddAccount()
   // Deep-link the Settings page to a specific tab the next time it opens.
@@ -595,6 +597,7 @@ export default function App() {
         meta: appMeta, current: __APP_VERSION__, releases: changelog, savedConfigs: useConfigStore.getState().configs.length,
       })
       setUpdateRun(updateNow)
+      if (updateNow !== null) setStartedAfterUpdate(true)
 
       // Record that THIS build ran — AFTER the decision above has read the
       // previous value, which is the whole point of it. It is the witness
@@ -1364,7 +1367,7 @@ export default function App() {
         <div className="contents" inert={appCovered} data-drag-stays={bootGate === 'resume' || undefined} data-testid="app-behind">
           <TitleBar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} onOpenMachine={machineFocus.open} />
           <div className="flex flex-1 overflow-hidden">
-            <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} onShowTip={() => setShowTipCard((v) => !v)} />
+            <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} onShowTip={() => setShowTipCard((v) => !v)} afterUpdate={startedAfterUpdate} />
             <main className="flex-1 flex flex-col overflow-hidden titlebar-no-drag">
               {/* One tab strip for the whole main window: the session tabs, then the
                   page tabs at its right end (the pinned pages, and the one page tab

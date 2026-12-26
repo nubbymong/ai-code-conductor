@@ -84,6 +84,8 @@ interface Props {
   collapsed?: boolean
   /** Raise the tip modal. The trigger lives in the dock, under Ask Conductor. */
   onShowTip?: () => void
+  /** This start showed the pages after an update: nothing else asks for attention at it. */
+  afterUpdate?: boolean
 }
 
 /** #315: the Saved/Running tab row has to fit the 200px sidebar floor at any
@@ -125,7 +127,7 @@ function dragStaysInside(e: React.DragEvent): boolean {
   return to instanceof Node && e.currentTarget.contains(to)
 }
 
-export default function Sidebar({ currentView, onViewChange, collapsed, onShowTip }: Props) {
+export default function Sidebar({ currentView, onViewChange, collapsed, onShowTip, afterUpdate }: Props) {
   const launchConfig = useLaunchConfig()
   const sideType = useRegionTypography('sidebar')
   // The list without the figures of the moment (lib/sessionsOn.ts): each card reads its own record, so a status tick draws
@@ -1759,6 +1761,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowTi
             edit dialog ConfigRow.onEdit uses (requestEditConfig → the #54 guard
             for a running SSH config, else the editor directly). */}
         <ColourMigrationNotice
+          held={afterUpdate}
           onOpenConfigEditor={(configId) => {
             const cfg = configs.find((c) => c.id === configId)
             if (cfg) requestEditConfig(cfg)
