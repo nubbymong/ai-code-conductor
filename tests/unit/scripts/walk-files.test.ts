@@ -275,3 +275,20 @@ describe('a part of the drawing tool', () => {
     expect(faults({ file: 'src/renderer/components/CommandBar.tsx', sketch: 'canvas' })).toEqual(['src/renderer/components/CommandBar.tsx draws no sketch canvas'])
   })
 })
+
+describe('the last step of Your first config', () => {
+  // The words name the new tab, its card and the strip under the terminal, so the picture it rests on holds them all, at
+  // a small size of the page's stage as much as at a large one.
+  it('rests with everything it rings in one view, which is taken however small the stage is', () => {
+    const walk = GUIDE_WALKS['first-config']
+    const last = walk.steps[walk.steps.length - 1]
+    expect(last.says).toMatch(/tab and card\. The strip/)
+    const shows = last.shows ?? []
+    expect(shows.length).toBeGreaterThan(2)
+    expect(shows.filter((t) => t.view), 'a ring with a view of its own moves the picture off the others').toEqual([])
+    const wide = walk.views![last.view[last.view.length - 1]]
+    expect(wide.min, 'the last view named is the one taken where the whole window is too small').toBe(0)
+    const ringed = shows.flatMap((t) => [t, ...(t.with ?? [])]).map(({ view: _view, with: _with, ...part }) => part)
+    for (const part of ringed) expect(wide.parts).toContainEqual(part)
+  })
+})
