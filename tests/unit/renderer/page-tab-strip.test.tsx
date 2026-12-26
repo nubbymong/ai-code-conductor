@@ -648,25 +648,24 @@ describe('the stylesheet', () => {
     expect(rule).not.toMatch(/max-width: 60%/)
   })
 
-  // Review round 2, finding 5: one width for every page tab (136px) made a pinned
-  // "Logs" as wide as "Orchestration preview". Measured in headless Chrome against
-  // this stylesheet (a strip of 1100px, two pins and the page tab): Logs 83px,
-  // Insights 97px, the page tab 136px; at 540px the pins shrink (65.5 and 56) and
-  // the page tab stays 136.
-  it('the page tab alone has a fixed width; a pinned tab is as wide as its name and shrinks to its icon first', () => {
+  // The page tab is at least 136px, so opening a page with a short name moves nothing,
+  // and it takes the room a longer name needs while the row has it. Measured in headless
+  // Chrome against this stylesheet: Memory, Transcripts, Tokenomics and Agent tools
+  // 136px, Feature Guide 141px, Orchestration preview 188px, each name whole; squeezed
+  // to 120px the name ends in an ellipsis, and at 100px and under it goes under the clip.
+  it('the page tab is at least 136px and as wide as a longer name; a pinned tab is as wide as its name and shrinks to its icon first', () => {
     const tab = /\n\.tab-pages > \.tab \{([^}]*)\}/.exec(CSS)![1]
-    expect(tab, 'a pinned tab: its name decides its width').not.toMatch(/width: 136px/)
+    expect(tab, 'a pinned tab: its name decides its width').not.toMatch(/(?<![-\w])width:/)
     expect(tab).toMatch(/flex: 0 1 auto/)
     expect(tab, 'down to the icon').toMatch(/min-width: 56px/)
-    expect(tab, 'a size container takes the size of its content away').not.toMatch(/container/)
     const page = /\n\.tab-pages > \.tab:not\(\[data-pinned\]\) \{([^}]*)\}/.exec(CSS)![1]
-    expect(page).toMatch(/width: 136px/)
+    expect(page, 'no fixed width: a long name is shown whole').not.toMatch(/(?<![-\w])width:|container/)
     // It gives way last: a shrink factor of almost nothing, so the pinned tabs go first.
     expect(page).toMatch(/flex: 0 0\.001 auto/)
-    // Named, and ONLY the page tab: a size container on a pinned tab would make it zero wide.
-    expect(page).toMatch(/container: pagetab \/ inline-size/)
-    expect(CSS).toMatch(/@container pagetab \(max-width: 99px\) \{ \.tab-pages \.tab-tx \{ display: none; \} \}/)
-    expect(CSS).not.toMatch(/\.tab-pages > \.tab \{[^}]*container-type/)
+    expect(page).toMatch(/flex-direction: column/)
+    // The floor: 134px and the two borders.
+    expect(CSS).toMatch(/\.tab-pages > \.tab:not\(\[data-pinned\]\)::after \{ content: ''; flex: none; width: 134px; height: 0; \}/)
+    expect(CSS).not.toMatch(/pagetab \/|@container pagetab|\.tab-pages > \.tab \{[^}]*container-type/)
   })
 
   // The first Snap shot of round 2 at a strip of 540px showed the Insights pin at
@@ -679,8 +678,10 @@ describe('the stylesheet', () => {
     expect(CSS).toMatch(/\.tab-pages > \.tab\[data-pinned\] \.tab-main \{ flex-wrap: wrap; align-content: flex-start; overflow: hidden; \}/)
     expect(CSS).toMatch(/\.tab-pages > \.tab\[data-pinned\] \.tab-ico \{ height: 100%; \}/)
     expect(CSS).toMatch(/\.tab-pages > \.tab\[data-pinned\] \.tab-tx \{ flex: 0 0 auto; \}/)
-    // Only the pinned tabs: the page tab's name is cut by an ellipsis at its fixed width, and hidden by its container.
-    expect(CSS).not.toMatch(/\.tab-pages > \.tab:not\(\[data-pinned\]\) \.tab-main \{[^}]*flex-wrap/)
+    // The page tab's name gives way first, to an ellipsis, and goes under the clip only when less than 40px is left for it.
+    expect(CSS).toMatch(/\.tab-pages > \.tab:not\(\[data-pinned\]\) \.tab-main \{ flex: 1 1 auto; min-height: 0; flex-wrap: wrap; align-content: flex-start; overflow: hidden; \}/)
+    expect(CSS).toMatch(/\.tab-pages > \.tab:not\(\[data-pinned\]\) \.tab-ico \{ height: 100%; \}/)
+    expect(CSS).toMatch(/\.tab-pages > \.tab:not\(\[data-pinned\]\) \.tab-tx \{ flex: 1 1 40px; \}/)
     expect(CSS).not.toMatch(/\.tab-pages > \.tab \.tab-main \{[^}]*flex-wrap/)
   })
 
