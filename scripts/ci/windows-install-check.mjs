@@ -602,36 +602,49 @@ function checkProbe(installDir, arch, log) {
   return problems
 }
 
+/** What the start check does on the machine; a test gives its own, with a clock of its own. */
+export const SYSTEM = Object.freeze({
+  start: (exe, data) => {
+    const child = spawn(exe, [], { stdio: 'ignore', windowsHide: false, env: cleanEnv(process.env, { CCC_E2E_DATA_DIR: data }) })
+    let exited = null
+    child.on('exit', (code) => { exited = code })
+    return { pid: child.pid, exited: () => exited }
+  },
+  stopTree,
+  processesUnder,
+  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  now: () => Date.now(),
+})
+
 /** Check 6: the app starts, says its version and architecture, and opens its log database. */
 /**
  * `seeded` (2.1.3-beta.38, the upgrade migration): the app starts on that
  * data folder instead of a fresh one, which is kept, and once it is up its
  * counts line of the old configs is read from its log (`seeded.counts`).
  */
-async function checkAppStarts(installDir, arch, version, log, seeded = null, name = SHOWN_NAME) {
+export async function checkAppStarts(installDir, arch, version, log, seeded = null, name = SHOWN_NAME, system = SYSTEM) {
   const data = seeded ? seeded.data : mkdtempSync(join(tmpdir(), 'aicc-install-data-'))
   const appLog = join(data, 'debug', 'app.log')
   const db = join(data, 'transcripts.db')
   const want = bootLine(version, arch, name)
-  const child = spawn(join(installDir, APP_EXE), [], { stdio: 'ignore', windowsHide: false, env: cleanEnv(process.env, { CCC_E2E_DATA_DIR: data }) })
-  let exited = null
-  child.on('exit', (code) => { exited = code })
-  const started = Date.now()
+  const app = system.start(join(installDir, APP_EXE), data)
+  const started = system.now()
   let line = null
   let dbOk = false
-  while (Date.now() - started < 180_000 && exited === null && !(line && dbOk)) {
-    await new Promise((r) => setTimeout(r, 2000))
+  while (system.now() - started < 180_000 && app.exited() === null && !(line && dbOk)) {
+    await system.sleep(2000)
     if (!line && existsSync(appLog)) line = readFileSync(appLog, 'utf8').split(/\r?\n/).find((l) => l.includes(want)) ?? null
     if (!dbOk && existsSync(db)) { try { dbOk = isSqliteHeader(readFileSync(db).subarray(0, 16)) } catch { dbOk = false } }
   }
-  if (seeded && line && exited === null) {
-    while (Date.now() - started < 270_000 && exited === null && seeded.counts === null) {
-      await new Promise((r) => setTimeout(r, 2000))
+  if (seeded && line && app.exited() === null) {
+    while (system.now() - started < 270_000 && app.exited() === null && seeded.counts === null) {
+      await system.sleep(2000)
       try { seeded.counts = countsLineOf(readFileSync(appLog, 'utf8')) } catch { seeded.counts = null }
     }
     log(`app: the counts line: ${seeded.counts ?? 'none'}`)
   }
-  const seconds = Math.round((Date.now() - started) / 1000)
+  const exited = app.exited()
+  const seconds = Math.round((system.now() - started) / 1000)
   log(`app: ${line ? `app.log says: ${line.trim()}` : `no line "${want}" in ${appLog}`} (after ${seconds} s)`)
   log(`app: ${dbOk ? `the log database ${db} is a SQLite file` : `the log database ${db} is ${existsSync(db) ? 'not a SQLite file' : 'missing'}`}`)
   const problems = []
@@ -642,11 +655,11 @@ async function checkAppStarts(installDir, arch, version, log, seeded = null, nam
     const tail = existsSync(appLog) ? readFileSync(appLog, 'utf8').trim().split(/\r?\n/).slice(-15) : []
     for (const l of tail) log(`app: app.log | ${l}`)
   }
-  if (exited === null) stopTree(child.pid)
-  await new Promise((r) => setTimeout(r, 3000))
-  for (const [pid, p] of processesUnder(installDir)) {
+  if (app.exited() === null) system.stopTree(app.pid)
+  await system.sleep(3000)
+  for (const [pid, p] of system.processesUnder(installDir)) {
     log(`app: stopping ${p} (${pid}), left after the app`)
-    stopTree(pid)
+    system.stopTree(pid)
   }
   if (!seeded) rmSync(data, { recursive: true, force: true, maxRetries: 5, retryDelay: 1000 })
   return problems
