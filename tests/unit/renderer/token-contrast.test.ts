@@ -219,7 +219,7 @@ describe('contrast — #458: muted text and the status-pill recipe', () => {
   it('the Beta / RC chip beside the app name clears 4.5:1 on every surface it is drawn on, both themes', () => {
     // One component (PrereleaseChip), drawn in the title bar (--surface-panel,
     // in every state since 2.1.3-beta.33 lane V3: the approved mockup v8 draws
-    // no status tint of the bar) and in the walkthrough's top bar (the page,
+    // no status tint of the bar) and in the setup's top bar (the page,
     // --surface-base). The chip's colour and fill are READ from the component,
     // and the title bar's surface from its source, so editing either is what
     // moves this. Every file that draws the chip is listed with what is behind

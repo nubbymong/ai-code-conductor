@@ -1,6 +1,6 @@
 // Keyboard focus for the surfaces that cover the whole window: the onboarding
-// pages, and the one-time introduction takeover and its replay, which are
-// rendered in the same onboarding shell (OnboardingShell). While one is
+// pages and the one-time Codex pages, which are drawn in the same onboarding
+// shell (OnboardingShell). While one is
 // showing, Tab and Shift+Tab stay inside it: without this they walked out to
 // the title bar and sidebar hidden underneath (VM audit, 2026-09-25). The app
 // behind is also made inert (App.tsx); this is the keyboard half, and it holds
@@ -75,9 +75,8 @@ export const CONTAIN_ATTR = 'data-contain-focus'
  *  place rather than portalled (the GitHub sign-in card on the setup step,
  *  inside the onboarding shell) paints above the page and keeps its own Tab:
  *  the innermost trap wins. otherDialogOpen does not see it, because a dialog
- *  inside `own` counts there as part of `own` (the introduction's own page is
- *  a modal inside the shell). Only a surface that keeps its own Tab counts here,
- *  so giving way to it never lets Tab walk out. */
+ *  inside `own` counts there as part of `own`. Only a surface that keeps its
+ *  own Tab counts here, so giving way to it never lets Tab walk out. */
 function innerTrapOpen(own: Element): boolean {
   return Array.from(own.querySelectorAll(`[${CONTAIN_ATTR}]`)).some((el) => el !== own && rendered(el))
 }
@@ -97,14 +96,14 @@ export interface ContainFocusOptions {
  * puts focus on its primary button when it opens.
  *
  * It gives way while another dialog is open above the surface (otherDialogOpen:
- * the close dialogs over the introduction takeover, the add-account dialog
- * over a setup page): that dialog traps its own keys. A `topmost` surface is
+ * the close dialogs over the onboarding pages, the add-account dialog over a
+ * setup page): that dialog traps its own keys. A `topmost` surface is
  * above all of those, so it gives way only to a later topmost one. Either
  * kind gives way to a trap on a surface drawn inside it (innerTrapOpen: the
  * GitHub sign-in card on the setup step). It listens
- * in the bubble phase, so the introduction's key guard (capture phase, which
- * swallows every key while the takeover is arming) still comes first, and a
- * key a control has already handled (defaultPrevented) is left alone.
+ * in the bubble phase, so a page's own key guard (capture phase: the one-time
+ * Codex pages take Escape there) still comes first, and a key a control has
+ * already handled (defaultPrevented) is left alone.
  */
 export function useContainFocus(ref: RefObject<HTMLElement | null>, active: boolean, options: ContainFocusOptions = {}): void {
   const topmost = !!options.topmost

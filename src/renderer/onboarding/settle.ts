@@ -5,11 +5,9 @@ import { markWhatsNewSeen } from './whats-new-gate'
 
 declare const __APP_VERSION__: string
 
-// Atomic finish: mark the whole flow complete AND retire every legacy first-run
-// popup in one pass. After this, deriveOnboarding returns due:false (every step
-// is in completedSteps and onboardingCompletedVersion matches), and the legacy
-// what's-new / GitHub-onboarding gates are pre-satisfied so neither fires this
-// release — the onboarding flow is their single replacement.
+// Atomic finish: mark the whole flow complete and stamp What's New as seen in
+// one pass. After this, deriveOnboarding returns due:false (every step is in
+// completedSteps and onboardingCompletedVersion matches).
 export function settleOnboardingFinish(): void {
   const appVersion = __APP_VERSION__
   const completedSteps: Record<string, string> = {}
@@ -22,7 +20,8 @@ export function settleOnboardingFinish(): void {
     onboardingAppVersion: appVersion,
   })
   markWhatsNewSeen()
-  // Retire the legacy GitHub onboarding modal (same field its own dismiss uses).
+  // Nothing in this build reads this stamp. An earlier build does: with it
+  // written, its GitHub window stays away after going back.
   void useGitHubStore.getState().updateConfig({ seenOnboardingVersion: appVersion }).catch(() => {})
 }
 

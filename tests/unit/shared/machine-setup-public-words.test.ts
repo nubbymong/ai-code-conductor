@@ -1,6 +1,6 @@
 /**
  * 2.1.3-beta.42 (lane MACP41, stage 8, #814): what the public texts about the Machines page's Setup section say (the Feature Guide
- * paragraph Ask Conductor reads, the changelog line, the guided tour's highlight, the lane's fragment). Each says only what the page
+ * paragraph Ask Conductor reads, the changelog line, the Feature Guide card's highlight, the lane's fragment). Each says only what the page
  * does, in the page's words. PURE: reads the texts.
  */
 import fs from 'node:fs'
@@ -10,7 +10,7 @@ import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 
 const ROOT = path.resolve(__dirname, '../../..')
 const read = (file: string): string => fs.readFileSync(path.join(ROOT, file), 'utf8')
-/** The line of a file that holds a sentence (one line of the changelog, of the guided tour). */
+/** The line of a file that holds a sentence (one line of the changelog, of the Feature Guide's cards). */
 const lineWith = (file: string, sentence: string): string => {
   const hits = read(file).split(/\r?\n/).filter((l) => l.includes(sentence))
   if (hits.length !== 1) throw new Error(`${file}: ${hits.length} lines hold "${sentence}"`)

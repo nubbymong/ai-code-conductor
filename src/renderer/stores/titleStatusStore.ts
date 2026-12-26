@@ -16,7 +16,6 @@ import { worstService, type Reading } from '../lib/services-reading'
  *  - `machines`: the machine parts that are news now (a link lost while a session is open on the machine), as the fold
  *    reads them: only what it needs, so a change of a session's own state renders nothing here.
  *  - `sentinel`: the same for the Sentinel part.
-
  */
 
 /** The Services part, as it reads now: its reading, and whether it says Slow. */

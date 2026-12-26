@@ -141,7 +141,7 @@ export function isSecretConfigFileName(name: string): boolean {
  * written CONFIG. This used to keep the first answer for the life of the
  * process, so that first session's settings, app-meta, onboarding record and
  * lastSeenVersion all went to the default folder, and every later start read
- * the chosen folder's empty CONFIG: the walkthrough again, no What's New, and
+ * the chosen folder's empty CONFIG: the first setup again, no What's New, and
  * the update check back on the stable channel. getResourcesDirectory keeps its
  * own cache and updates it when the folder is set, so asking it each time costs
  * nothing and always names the folder in use. What was written to the old

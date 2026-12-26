@@ -109,10 +109,10 @@ export function isPrerelease(version: string): boolean {
 /**
  * Did the user cross into a different release line?
  *
- * This is the question the first-run tour turns on: 2.0.x → 2.1.0 is a new line
+ * This is the question running setup again turns on: 2.0.x → 2.1.0 is a new line
  * and worth walking someone through again; 2.1.0-beta.13 → 2.1.0-beta.14 is
  * not. An unparseable "from" counts as a crossing, because we cannot show that
- * it was not one and the tour is the safer thing to get wrong.
+ * it was not one and setup is the safer thing to get wrong.
  */
 export function crossedReleaseLine(from: string, to: string): boolean {
   const a = releaseLine(from)

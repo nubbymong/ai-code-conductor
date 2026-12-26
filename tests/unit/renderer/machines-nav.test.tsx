@@ -200,7 +200,7 @@ describe('the expanded rail fits the sidebar (Machines made it one button longer
   })
 
   // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2), and from beta.39 its
-  // button reads Orchestration preview (the view id and the tour anchor keep the
+  // button reads Orchestration preview (the view id and the data-tour anchor keep the
   // old name). Nothing runs, so the button carries no running dot, no blue and no
   // count, even when a caller still hands it one (the prop a build before this had).
   it('the Orchestration preview button shows no agent running, whatever it is handed', () => {
@@ -273,7 +273,7 @@ describe('the surface sweep for the Machines page', () => {
 
   // 2.1.3-beta.23: what the page shows of each machine,
   // and how its list filters and sorts, in the Feature Guide (Ask Conductor
-  // answers from it), the tips and the guided tour. Nothing still names the
+  // answers from it), the tips and the guide's cards. Nothing still names the
   // boxes each card had before (How accounts sign in here, Accounts here).
   it('the Feature Guide, the tips and the tour say what each card shows now, and how the list filters and sorts', async () => {
     const { trainingSteps } = await import('../../../src/renderer/training-steps')
@@ -315,7 +315,7 @@ describe('the surface sweep for the Machines page', () => {
   })
 
   // Review of the build: the rows are the approved mockup's one-line rows,
-  // and the guide, the tips and the tour say their words. A card's account
+  // and the guide and the tips say their words. A card's account
   // row says Sign in (the card is the machine's own); the not-signed-in
   // notice and the Usage page's account cards still say Sign in on that machine.
   it('the Feature Guide, the tips and the tour say the rows\' words: In a tab or No tab, Signed in or Unknown, Sign in on a row, Self-test passed', async () => {

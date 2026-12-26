@@ -29,8 +29,8 @@
  *     specificity, then source order) to a rendered page and the real title
  *     bar, since jsdom has no regions of its own; and every region in the
  *     renderer goes through the two classes, so the rule covers them all.
- * The introduction takeover, drawn in the same shell, is covered by
- * onboarding-focus-trap.test.tsx (Tab goes round to the window controls).
+ * The one-time Codex pages are drawn in the same shell; its Tab order is held
+ * by onboarding-focus-trap.test.tsx (Tab goes round to the window controls).
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'

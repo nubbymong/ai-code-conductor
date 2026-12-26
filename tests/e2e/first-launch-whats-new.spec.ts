@@ -71,10 +71,6 @@ test.beforeAll(async () => {
     JSON.stringify({
       setupVersion: APP_VERSION,
       lastSeenVersion: PREV_VERSION,
-      // Derived, not hardcoded: this spec is about the What's-New / resume
-      // priority chain, so the training walkthrough must stay suppressed. A
-      // literal goes stale the moment any card is added above it (#372), which
-      // would arm the tour and change what this spec is actually testing.
       hasCreatedFirstConfig: true,
       accountGateDecided: true,
       completedSteps: Object.fromEntries(STEPS.map((s) => [s.id, PREV_VERSION])),
@@ -103,9 +99,8 @@ test.beforeAll(async () => {
       codexAnswered: true,
     }),
   )
-  // Retire the legacy GitHub onboarding modal. It comes after the Resume sessions window
-  // (and after the notes), so left armed it would stand over the app the last
-  // test hands over to.
+  // A GitHub config as an install that finished on an earlier build holds it,
+  // with that build's GitHub window marked seen; this build reads no such mark.
   fs.writeFileSync(
     path.join(config, 'github-config.json'),
     JSON.stringify({ ...emptyGitHubConfig(), seenOnboardingVersion: 'permanent' }),

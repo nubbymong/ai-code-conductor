@@ -1,8 +1,8 @@
 /**
  * Boot-gate sequencing unit tests.
  *
- * First-launch gates (LogsWipe, the onboarding harness, training tour, GitHub
- * onboarding, logging consent, resume) each have an independent trigger, so
+ * First-launch gates (LogsWipe, the onboarding harness, logging consent,
+ * resume) each have an independent trigger, so
  * without a shared priority they mount simultaneously and stack (VM finding #1,
  * 2026-06-13: consent dialog painted on top of the What's New modal; and
  * 2026-08-21: release notes, the resume prompt and the Sentinel panel all at

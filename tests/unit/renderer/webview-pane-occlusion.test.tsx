@@ -7,7 +7,7 @@
  * Settings opened as a page tab -- and the artifacts view sat in front of
  * Settings, because the pane's visibility keyed off "is my session the active
  * session" alone, and opening a page tab does not change the active session.
- * The same held for the ordinary browser view and for any dialog or tour
+ * The same held for the ordinary browser view and for any dialog
  * over the session area. `paneOcclusionStore` is the one answer to "may a
  * native pane paint"; this file proves the pane obeys it on every path:
  * hide, re-show, and park-an-open-until-it-may-show.

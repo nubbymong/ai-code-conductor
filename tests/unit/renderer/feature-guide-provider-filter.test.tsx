@@ -39,7 +39,7 @@ const { choiceSettings, onlyAssistantInUse } = await import('../../../src/render
 const CODEX_ONLY = choiceSettings('codex')
 const CLAUDE_ONLY = choiceSettings('claude')
 const BOTH = choiceSettings('both')
-/** The cards shown for the switches `s`, as the guide and the tour read them. */
+/** The cards shown for the switches `s`, as the guide reads them. */
 const shownFor = (s: typeof BOTH) => stepsForAssistants(trainingSteps, onlyAssistantInUse(s))
 
 const ids = (s: { id: string }[]) => s.map((x) => x.id)

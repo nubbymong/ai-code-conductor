@@ -686,7 +686,7 @@ export default function App() {
       // in place by the render that mounts the harness.
       setBootSeenVersion(seenVersionOf(appMeta))
 
-      // Re-fire the first-run tour when the VERSION warrants it: an
+      // Re-fire the first-run setup when the VERSION warrants it: an
       // ONBOARDING_VERSION bump, or a crossed release line (2.0.x → 2.1.x) on
       // any channel — see shouldReonboardForVersion; a beta bump alone no
       // longer does (2026-08-21). Clearing completedSteps +

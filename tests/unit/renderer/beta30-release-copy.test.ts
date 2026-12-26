@@ -348,7 +348,7 @@ describe('the known issues beta.30 adds, each with its workaround', () => {
   })
 })
 
-// Item E: the Feature Guide cards (the tour's own cards) and the user guide take
+// Item E: the Feature Guide cards and the user guide take
 // a Windows machine, and no longer place the remote preview in the Windows app.
 describe('the tour cards and the user guide: a Windows machine, and the preview on every system', () => {
   const card = (id: string): string => {

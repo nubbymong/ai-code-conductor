@@ -138,7 +138,7 @@ describe('shouldReonboardForVersion', () => {
   it('does NOT re-walk the whole flow for a beta bump (2026-08-21)', () => {
     // Reversed deliberately. The beta channel used to re-walk all twelve pages
     // on every build so testers saw the current flow; the cost was that a
-    // routine beta bump — usually one page of notes — opened the entire tour.
+    // routine beta bump — usually one page of notes — opened the entire setup.
     // Beta now takes the ordinary upgrade route: the harness opens in
     // what's-new-only mode (notes + any page new in the build), which is
     // decided by bootWhatsNewSurface and stepsNewSince, not here.
@@ -154,7 +154,7 @@ describe('shouldReonboardForVersion', () => {
   })
 
   it('re-fires on a crossed release line even on stable', () => {
-    // The owner's ask: a 2.0 user walks the tour again when they land on 2.1.
+    // The owner's ask: a 2.0 user walks setup again when they land on 2.1.
     expect(shouldReonboardForVersion(done('2.0.4'), '2.1.0', 'stable')).toBe(true)
   })
 

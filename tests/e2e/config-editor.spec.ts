@@ -67,7 +67,7 @@ function record(key: string, value: unknown): void {
   fs.writeFileSync(path.join(OUT, 'config-editor-readings.json'), JSON.stringify(readings, null, 2))
 }
 
-/** The machine record, two saved configs (one on This computer with set values, one on the machine), and the multi spawn page marked as offered. */
+/** The machine record and two saved configs (one on This computer with set values, one on the machine). */
 function seed(dataDir: string): void {
   const work = path.join(dataDir, 'work')
   fs.mkdirSync(work, { recursive: true })
@@ -96,8 +96,6 @@ function seed(dataDir: string): void {
     },
   ]
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify(configs, null, 2))
-  // The Allow Multi Spawn page is shown once over the whole app when a start
-  // finds saved configs; marked as offered, as command-buttons.spec.ts does.
   // Codex on and answered, as codex-session-creation.spec.ts seeds it: the
   // editor holds the Codex tab while Codex is not set up, whatever the machine.
   // The held tab is checked in codex-settings-section.spec.ts.

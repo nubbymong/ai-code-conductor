@@ -180,8 +180,8 @@ export function GitHubStep({ onNext, onBack }: { onNext: () => void; onBack: () 
     }
   }
 
-  // Advancing stamps seenOnboardingVersion (this step replaces the legacy
-  // GitHub onboarding modal, which keys off the same field) and persists the
+  // Advancing stamps seenOnboardingVersion (nothing in this build reads it; an
+  // earlier build keeps its GitHub window away by it) and persists the
   // displayed master state. Since the display initialises FROM the stored
   // value, this is a no-op for an untouched upgrader (no clobber), and it
   // guarantees Settings shows exactly what this page showed.

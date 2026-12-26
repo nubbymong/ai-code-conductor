@@ -54,7 +54,7 @@ interface Props {
    * relying on bounds=0 (which has flicker + reliability issues).
    *
    * Session-level ONLY. Whether something else is on top of the session area
-   * -- a page tab such as Settings, a dialog, the tour -- comes from
+   * -- a page tab such as Settings, a dialog -- comes from
    * `paneOcclusionStore`; the two are folded into `shown` below.
    */
   isActive: boolean
@@ -177,7 +177,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
 
   // May the native view paint? The session must be the active tab AND nothing
   // may be on top of the session area: a page tab (Settings, Tokenomics, ...),
-  // a dialog, the tour, a menu -- `paneOcclusionStore`. Native views ignore CSS
+  // a dialog, a menu -- `paneOcclusionStore`. Native views ignore CSS
   // stacking, so this one flag is what parks an open and what hides a view.
   const cover = useNativePaneCover()
   const shown = isActive && cover === 'none'

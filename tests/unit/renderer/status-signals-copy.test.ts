@@ -1,6 +1,6 @@
 // 2.1.3-beta.40 (lane STAT40, PR 1): what the user-facing surfaces say of the title bar's
 // status signals. Only CHANGELOG.md is guarded by CI; the Feature Guide, what Ask Conductor
-// knows, the tips, the guided tour's Settings card, the README and the user guide drift
+// knows, the tips, the guide's Settings card, the README and the user guide drift
 // silently. This pins that each says the same five things (a lost machine is a part of the
 // bar only while a tab is open there, Slow is on every build with its thresholds, a wrong
 // service waits 10 s, Freezes today is listed on every build, the card names the tabs its

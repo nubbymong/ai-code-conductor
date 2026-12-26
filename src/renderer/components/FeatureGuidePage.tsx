@@ -385,7 +385,7 @@ function FeatureCard({ step, onOpenExplained }: { step: TrainingStep; onOpenExpl
 
 // ── A feature section (hero + its cards) ─────────────────────────────────────
 /** A blurb that names an assistant takes the one in use when only one is
- *  (onlyAssistantInUse, as the guided tour does; P3.4 follow-up, row 14). */
+ *  (onlyAssistantInUse; P3.4 follow-up, row 14). */
 type SectionBlurb = string | ((only: OnlyAssistant) => string)
 
 const SECTION_BLURB: Record<TrainingSection, { title: string; blurb: SectionBlurb }> = {

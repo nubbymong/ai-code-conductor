@@ -8,7 +8,7 @@
 //   - the remote session helper's lines say which shapes still keep the usual
 //     SSH path, and a Codex session on a machine whose logind gave no answer
 //     goes through the helper, not kept;
-//   - the Feature Guide reference, the Machines tour step, the user guide and the
+//   - the Feature Guide reference, the Machines card, the user guide and the
 //     README say where the context meter, the cost and the limit bars come from,
 //     that a GitHub sign-in ends with its window (#504),
 //     that a hidden Agent Canvas hears no keys (#505), and what the helper now

@@ -41,7 +41,7 @@ const CLI_NAMES = ['claude', 'claude.exe', 'claude.cmd', 'claude.bat', 'claude.p
 
 type Choice = 'claude' | 'codex' | 'both'
 
-/** A fresh data dir: past the indexing notice and the GitHub modal only. */
+/** A fresh data dir: past the indexing notice only (its GitHub config holds an earlier build's seen mark, which nothing reads). */
 function seedFresh(): string {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-e2e-onboarding-'))
   const config = path.join(dataDir, 'resources', 'CONFIG')

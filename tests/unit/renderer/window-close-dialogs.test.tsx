@@ -15,7 +15,7 @@
  *     or above it; App renders them after the covering surfaces, and the two
  *     close dialogs in a fixed order (same layer: the later paints above);
  *   - focus: each keeps Tab and Shift+Tab inside itself, on its own and over
- *     the onboarding pages and the takeover; each keeps the focus it opens
+ *     the onboarding pages; each keeps the focus it opens
  *     with (Keep running; Leave running, not the destructive first button);
  *     a Tab from outside comes back in; with both open, the later one has
  *     the keys;

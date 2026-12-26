@@ -1316,7 +1316,7 @@ describe('installing from setup, in What\'s New (2.1.1-beta.2) and the Feature G
 
 // The PATH finding of the first-run test (2026-10-10; ADR-024): Anthropic's
 // installer leaves Claude Code in its own folder, off PATH. What's New, the
-// Feature Guide, the tour, the tips and Known issues say what the app does
+// Feature Guide, the tips and Known issues say what the app does
 // then, in the words it shows, and none still says the commands are only to
 // copy.
 describe("an installer's folder off PATH, in What's New, the Feature Guide, the tour, the tips and Known issues", () => {
@@ -2766,7 +2766,7 @@ describe('the 2.1.3-beta.9 sweep', () => {
     expect(m).toContain('a report the app could not end, after a crash for example, is ended at the next start')
     expect(m).toContain("A Codex account's report runs as before.")
     // 2.1.3-beta.44: Settings has no row for the helper, so the Insights line
-    // is the Machines section's (above) and the tour's (below).
+    // is the Machines section's (above) and the Feature Guide card's (below).
     const settingsPage = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'components', 'SettingsPage.tsx'), 'utf8')
     expect(settingsPage).not.toContain('sessions through the session helper')
     expect(settingsPage).not.toContain("Insights' Claude Code report runs this way too.")
@@ -4773,7 +4773,7 @@ describe('sessions outlive the app and the helper says so (2.1.3-beta.38)', () =
   const UPDATE_TIP = 'With **Claude Code and Codex sessions through the session helper** on as well, a Claude Code or Codex session is kept too, and waits **30 minutes** for the new version: the new version reopens your tabs by itself'
   // Review finding 10: the notice's buttons and a screen reader, with the way round.
   const READER = "On Windows, a screen reader reads the session helper's notice's Open app and Close as named items, not as buttons, and the keyboard cannot reach them, because the notice never takes the keyboard from what you are typing in. Workaround: open the tray icon's menu from the keyboard (Windows key+B, then the arrow keys to the AI Code Conductor icon, and Enter): Open AI Code Conductor there does what Open app does, and the notice goes by itself once the app is back."
-  // Review finding 7: the guided tour's Machines card says the same.
+  // Review finding 7: the Feature Guide's Machines card says the same.
   const TOUR_CRASH = 'On Windows a Claude Code or Codex session outlives a crash too: it waits 30 minutes for the app, and the next start takes it back in its tab; on macOS and Linux it is ended after a crash, and its tab resumes the conversation.'
   const TOUR_TRAY = 'green while the app runs, amber when it has sent its sessions nothing for over a minute or has closed while Claude Code or Codex sessions are held, with how long until they end, and red once the first of them ends within 5 minutes'
   const TOUR_HELD = 'A Claude Code or Codex session has **End** only. After a crash on Windows it waits 30 minutes for the app, and the next start takes it back in its tab; on macOS and Linux it is ended, reading **No tab, ending** until it is gone, and its tab resumes the conversation.'

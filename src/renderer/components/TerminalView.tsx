@@ -1415,7 +1415,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // keyboard focus into xterm. Without this, the very first prompt
       // (Claude's "trust this folder?" in SSH, shell PS1) silently
       // eats keystrokes that hit the body element instead of the
-      // terminal. Skipped while a modal is up so the tour / config
+      // terminal. Skipped while a modal is up so the config and other
       // dialogs keep their focus trap.
       // Whether the tab is active NOW, not when this effect began: a tab
       // restored behind another waits here for a size until it is first

@@ -7,8 +7,7 @@ import type { ViewType } from '../types/views'
  *
  * The browser pane and the claude.ai account pane are WebContentsViews: the
  * main process paints them above every pixel of HTML, so no CSS stacking can
- * put anything over them -- not a page tab, not a dialog, not the guided tour,
- * not a menu. The renderer therefore hides the view (main detaches it)
+ * put anything over them -- not a page tab, not a dialog, not a menu. The renderer therefore hides the view (main detaches it)
  * whenever something must sit on top, and this store is the ONE place that
  * says when that is:
  *
@@ -18,8 +17,9 @@ import type { ViewType } from '../types/views'
  *    2026-09-05 report: artifacts opened in the pane, then Settings opened as
  *    a tab, and the artifacts view sat in front of it.
  *  - `overlays` counts the window-level overlays mounted right now -- the
- *    shared dialog backdrop, the guided tour -- each held for exactly as long
- *    as it is mounted. Zero means nothing is on top.
+ *    shared dialog backdrop, a dialog or drawer with a backdrop of its own --
+ *    each held for exactly as long as it is mounted. Zero means nothing is on
+ *    top.
  *  - `menus` counts the menus, context menus and popovers open right now (the
  *    sidebar's session menu with Switch Account on it, the command bar's
  *    popovers, every "..." row menu). The 2026-12-02 report: the session menu

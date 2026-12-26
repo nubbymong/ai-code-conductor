@@ -2,7 +2,7 @@
 /**
  * Each page's primary button has focus when the page opens (VM audit
  * 2026-09-25, item 2: focus was left on the page body on first-run setup,
- * Welcome, the assistants page and Set up Codex; Hello Codex already did it).
+ * Welcome, the assistants page and Set up Codex).
  *
  * Verifies:
  *   - first-run setup: Continue on the folders screen, Retry on the "Claude

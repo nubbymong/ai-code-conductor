@@ -36,7 +36,7 @@ describe('training-steps', () => {
         expect(step.title).toBeTruthy()
         // Prerelease suffixes are legal since canvas-explained shipped on the
         // rc.10 line; compareVersions ignores the suffix, so '2.1.0-rc.10'
-        // ranks as 2.1.0 for tour-resurfacing purposes.
+        // ranks as 2.1.0 where versions are compared.
         expect(step.sinceVersion).toMatch(/^\d+\.\d+\.\d+(?:-[0-9A-Za-z.]+)?$/)
         expect(step.bullets.length).toBeGreaterThan(0)
         expect(step.screenshotFilename).toMatch(/\.jpg$/)
