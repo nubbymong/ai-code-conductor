@@ -394,6 +394,12 @@ test('a computer with Codex only: its first session, Claude Code off and nowhere
     await nextTo(page, 'first')
     await expect(byId(page, 'setup-pick-claude')).toHaveCount(0)
     await firstSession(walk, 'codex', 'a computer with Codex only')
+    // The session is on the account the setup signed in and named: the saved config holds that one.
+    const registry = JSON.parse(fs.readFileSync(path.join(defaultDataDir(c), 'resources', 'providers', 'registry.json'), 'utf8')) as { accounts: Array<{ id: string; providerId: string; lifecycle: string; lastKnownAuthState: string }> }
+    const signedIn = registry.accounts.filter((a) => a.providerId === 'codex' && a.lifecycle === 'active' && a.lastKnownAuthState === 'signed-in')
+    expect(signedIn).toHaveLength(1)
+    const configs = readConfig<Array<{ provider?: string; providerAccountId?: string }>>(defaultDataDir(c), 'configs.json')
+    expect(configs).toEqual([expect.objectContaining({ provider: 'codex', providerAccountId: signedIn[0].id })])
     const settings = readConfig<{ claudeEnabled?: boolean; codexEnabled?: boolean; codexAnswered?: boolean }>(defaultDataDir(c), 'settings.json')
     expect(settings).toMatchObject({ claudeEnabled: false, codexEnabled: true, codexAnswered: true })
     await closeApp(walk)
