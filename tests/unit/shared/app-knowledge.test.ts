@@ -5364,3 +5364,13 @@ describe('2.1.3-beta.44: the texts on signing in on a machine name the setup tok
     expect(guide).toContain('without signing in on each one. It is a preview.')
   })
 })
+
+// 2.1.3-beta.45 (GUIDE45): what goes with a question answered in place, and what the assistant's own program adds to it.
+describe('2.1.3-beta.45: what goes with a question answered in place', () => {
+  it('says what the app gives the assistant, and what the assistant\'s own program adds', () => {
+    const body = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'ask-conductor')!.body
+    expect(body).toContain("The app gives the assistant only your question, the guide text picked for it, the app's version, your system and which assistants are on")
+    expect(body).toContain("The assistant's own program may add a short note of its own, such as the empty folder it runs in, and Codex also sends the AGENTS.md in its account's folder, if there is one.")
+    expect(body).not.toContain('With the question go only')
+  })
+})
