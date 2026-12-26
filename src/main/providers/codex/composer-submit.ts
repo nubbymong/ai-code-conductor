@@ -1167,7 +1167,9 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     if (!sent || deps.now() - unseenAt > holdMs) {
       log('the text was not shown in time; no Enter')
       const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true, keys, slash: true })
-      return back.cleared ? 'later' : { ...back.answer, typed: true } as ComposerSubmitResult
+      if (!back.cleared) return { ...back.answer, typed: true } as ComposerSubmitResult
+      // SLSH44: no second try once the press's longest wait is over.
+      return pressEnds !== null && deps.now() >= pressEnds ? back.answer : 'later'
     }
 
     // Then Delete and Enter. Delivered only once the composer reads without
