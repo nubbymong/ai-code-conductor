@@ -21,6 +21,9 @@ export const IS_WIN = process.platform === 'win32'
 export const IS_MAC = process.platform === 'darwin'
 const REPO_ROOT = path.resolve(__dirname, '../../..')
 const REGISTRY_KEY = 'HKCU\\Software\\AI Code Conductor'
+const USER_ENV_KEY = 'HKCU\\Environment'
+/** Every computer's own folder starts with this, so what one added to the PATH is told apart. */
+const COMPUTER_PREFIX = 'ccc-first-'
 const PROXY_KEY = 'HKCU\\Software\\Microsoft\\Windows\\CurrentVersion\\Internet Settings'
 /** A port nothing listens on: a proxy that refuses. */
 const REFUSING = '127.0.0.1:9'
@@ -38,14 +41,28 @@ function reg(args: string[]): void {
   try { execFileSync('reg', args, { stdio: 'ignore', windowsHide: true, timeout: 20_000 }) } catch { /* not there */ }
 }
 
+/** The user's PATH without the folders an earlier computer of this run added to it. */
+function forgetAddedFolders(): void {
+  let out = ''
+  try { out = execFileSync('reg', ['query', USER_ENV_KEY, '/v', 'Path'], { encoding: 'utf8', windowsHide: true, timeout: 20_000 }) } catch { return }
+  const saved = /\sPath\s+(REG_[A-Z_]+)[ \t]+([^\r\n]*)/i.exec(out)
+  if (!saved) return
+  const kept = saved[2].split(';').filter((d) => d && !d.includes(COMPUTER_PREFIX))
+  reg(['add', USER_ENV_KEY, '/v', 'Path', '/t', saved[1], '/d', kept.join(';'), '/f'])
+}
+
 /** A computer the app was never used on: a home of its own with nothing in it. */
 export interface Computer { dir: string; home: string }
 
 export function newComputer(): Computer {
   guard()
-  // The folders an earlier scenario saved: a computer never used has none.
-  if (IS_WIN) reg(['delete', REGISTRY_KEY, '/f'])
-  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-first-'))
+  // The folders an earlier scenario saved, and what its installers added to the user's PATH: a computer never used has
+  // neither. (An earlier computer's real claude.exe on that PATH would be found before this one's stand-in.)
+  if (IS_WIN) {
+    reg(['delete', REGISTRY_KEY, '/f'])
+    forgetAddedFolders()
+  }
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), COMPUTER_PREFIX))
   return { dir, home: isolatedHomeDir(dir) }
 }
 
