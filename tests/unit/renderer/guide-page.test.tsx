@@ -38,10 +38,16 @@ function packOf(name: GuideName, theme: 'dark' | 'light' = 'dark'): GuidePack {
 }
 
 let less = false
+/** Tells the stage its size, as the window's observer does. */
+let resize: (width: number, height: number) => Promise<void> = async () => {}
 function environment(): void {
   vi.stubGlobal('ResizeObserver', class {
     constructor(private readonly heard: (entries: unknown[]) => void) {}
-    observe() { this.heard([{ contentRect: { width: 948, height: 618 } }]) }
+    observe(el: Element) {
+      const tell = (width: number, height: number) => this.heard([{ contentRect: { width, height } }])
+      if (el.getAttribute('data-testid') === 'guide-stage') resize = async (width, height) => { await act(async () => { tell(width, height) }) }
+      tell(948, 618)
+    }
     unobserve() {}
     disconnect() {}
   })
@@ -172,6 +178,28 @@ describe('the playing', () => {
     expect(caption()).toBe(at)
   })
 
+  it('keeps the step and the moment when the window changes size while it plays', async () => {
+    const second = `Step 2 of ${first.steps.length}`
+    await open()
+    let whole = 0
+    while (caption() !== second && whole < 30_000) {
+      await run(100)
+      whole += 100
+    }
+    expect(caption()).toBe(second)
+    await act(async () => { root.unmount() })
+    root = createRoot(container)
+    await open()
+    await run(whole - 1_000)
+    const before = byId('guide-screen').style.transform
+    await resize(576, 400)
+    expect(byId('guide-screen').style.transform).not.toBe(before)
+    expect(caption()).toBe(`Step 1 of ${first.steps.length}`)
+    expect(button('Pause')).not.toBeNull()
+    await run(1_200)
+    expect(caption()).toBe(second)
+  })
+
   it('pauses and goes on', async () => {
     await open()
     await press('guide-play')
@@ -204,6 +232,23 @@ describe('the keys', () => {
     expect(byId('guide-play').getAttribute('aria-label')).toBe('Pause')
     await key('/')
     expect(onFocusField).toHaveBeenCalled()
+  })
+
+  it('none while a menu is open or with Ctrl, Alt or Meta held, and Space on a button presses only that button', async () => {
+    await open()
+    const release = usePaneOcclusionStore.getState().acquireMenu()
+    await key('ArrowRight')
+    release()
+    for (const held of ['ctrlKey', 'altKey', 'metaKey']) {
+      await act(async () => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', [held]: true, bubbles: true, cancelable: true })) })
+      expect(caption(), held).toBe(`Step 1 of ${first.steps.length}`)
+    }
+    expect(caption()).toBe(`Step 1 of ${first.steps.length}`)
+    // Playing: Space on a button is that button's own, and does not pause.
+    await key(' ', byId('guide-step-session-marks-1'))
+    expect(button('Pause')).not.toBeNull()
+    await key(' ')
+    expect(button('Play')).not.toBeNull()
   })
 
   it('none while a dialog is open, another field has the focus or the page is not shown', async () => {

@@ -289,10 +289,13 @@ describe('a feature asked for from elsewhere', () => {
     expect(onCardShown).toHaveBeenCalledTimes(2)
   })
 
-  it('that the guide does not have leaves it as it was', async () => {
+  it('that the guide does not have leaves what is open as it was', async () => {
     const onCardShown = vi.fn()
+    await page({ onCardShown })
+    // Another feature than the first, so that going back to the first would show.
+    await act(async () => { byId<HTMLButtonElement>('guide-name-first-config').click() })
     await page({ openCard: { id: 'no-such-thing' }, onCardShown })
-    expect(heading()).toBe(GUIDE_WALKS['session-marks'].name)
+    expect(heading()).toBe(GUIDE_WALKS['first-config'].name)
     expect(onCardShown).toHaveBeenCalledTimes(1)
   })
 })
