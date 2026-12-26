@@ -229,6 +229,32 @@ describe('the lists open in a step’s picture at rest', () => {
   }, 20000)
 })
 
+// A step that scrolls moves its parts: its view is measured where the acts leave
+// them, and a part of a view that names one of several is that one.
+describe('the views of a step that scrolls', () => {
+  it('are measured after the acts only, of the part the view names by its place', async () => {
+    let scrolled = false
+    const rowAt = (i: number) => ({
+      waitFor: async () => {},
+      evaluate: async (fn: { name: string }) => (fn.name === 'wordsOfRow' ? null : /disabled/.test(String(fn)) ? '' : { name: 'Open logs folder', title: '' }),
+      boundingBox: async () => ({ x: 100 + 200 * i, y: scrolled ? 700 : 900, width: 50, height: 20 }),
+    })
+    const rows = { count: async () => 2, first: () => rowAt(0), nth: (i: number) => rowAt(i), filter: () => rows }
+    const ctx = window_()
+    const lists = ctx.page.locator
+    ctx.page.locator = ((css: string) => (css.startsWith('[data-testid=') ? rows : lists(css))) as typeof lists
+    Object.assign(ctx.page, { mouse: { move: async () => {}, wheel: async () => { scrolled = true } } })
+    const run = setUp()
+    const walk = {
+      name: 'Made up',
+      views: { log: { parts: [{ testid: 'box', nth: 1 }], pad: 8 } },
+      steps: [{ title: 'One', says: 'It is there.', view: ['log'], rest: 'after', acts: [{ do: 'scroll', target: { testid: 'box', nth: 1 }, by: [0, 100] }] }],
+    }
+    const out = (await recordWalk({ ...ctx, aside: run.aside }, walk, run.dir)) as unknown as { views: Record<string, { b: Box }> }
+    expect(out.views.log.b).toEqual([300, 700, 50, 20])
+  }, 20000)
+})
+
 // A panel's section has no test id: a walk rings the whole of one by the id the
 // section carries (data-section-id).
 describe('a part that is a section of a panel', () => {

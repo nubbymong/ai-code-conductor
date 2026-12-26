@@ -673,7 +673,8 @@ async function shownNow(page, wanted, before) {
 }
 
 /** Widen each view a step names by the parts of it that stand on the screen now:
- *  one box for a view, the same for every step that looks through it. */
+ *  one box for a view, the same for every step that looks through it. A part
+ *  that names one of several (`nth`) is that one. */
 async function lookAt(page, walk, step, views) {
   const names = new Set([...step.view, ...(step.shows || []).map((s) => s.view).filter(Boolean)])
   for (const name of names) {
@@ -682,7 +683,7 @@ async function lookAt(page, walk, step, views) {
     for (const part of view.parts) {
       let box = null
       if (part === 'window') box = [0, 0, WINDOW.width, WINDOW.height]
-      else if (await visibleCount(page, part)) box = rounded(await boxOfPart(page, part, locate(page, part).filter({ visible: true }).first()))
+      else if ((await visibleCount(page, part)) > (part.nth || 0)) box = rounded(await boxOfPart(page, part, locate(page, part).filter({ visible: true }).nth(part.nth || 0)))
       if (!box) continue
       const was = views[name]
       if (!was) { views[name] = box; continue }
@@ -723,12 +724,16 @@ async function recordWalk(ctx, walk, dir) {
         for (const part of partsOf(t)) was.push((await visibleCount(ctx.page, part)) ? await describe(ctx.page, part) : null)
         shownBefore.push(was)
       }
-      await lookAt(ctx.page, walk, step, views)
+      // A step that scrolls moves its parts across the window: its views are
+      // measured where its acts leave them, or they would hold both places.
+      const scrolls = step.acts.some((a) => a.do === 'scroll')
+      if (!scrolls) await lookAt(ctx.page, walk, step, views)
       const record = { n, title: step.title, says: step.says, view: step.view, ...(step.cut ? { cut: true } : {}), ...(step.rest ? { rest: step.rest } : {}), ...(step.words ? { words: step.words } : {}), acts: [] }
       for (const [j, act] of step.acts.entries()) {
         record.acts.push(await recordAct(ctx, act, step, dir, `${pad(n)}-${j + 1}`, picture, write))
-        await lookAt(ctx.page, walk, step, views)
+        if (!scrolls) await lookAt(ctx.page, walk, step, views)
       }
+      if (scrolls) await lookAt(ctx.page, walk, step, views)
       // The names and boxes of what is shown have to fit the picture, and a
       // terminal can move a line between the two: taken again until nothing
       // has moved.
