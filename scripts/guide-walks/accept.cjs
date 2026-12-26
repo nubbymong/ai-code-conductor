@@ -83,7 +83,10 @@ function wholeSteps(headers, files, walks) {
   const records = new Map()
   for (const file of files.filter((f) => path.basename(f) === 'steps.json')) {
     const dir = path.dirname(file)
-    records.set(`${path.basename(path.dirname(dir))} ${path.basename(dir)}`, dir)
+    const walk = `${path.basename(path.dirname(dir))} ${path.basename(dir)}`
+    // Two takes of one walk in a folder: which text belongs to the pack would be chance.
+    if (records.has(walk)) no(`${walk}: steps.json stands twice in the folder`)
+    records.set(walk, dir)
   }
   for (const header of headers.values()) {
     const walk = `${header.feature} ${header.theme}`
