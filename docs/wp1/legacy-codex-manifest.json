@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T12:59:37.796Z",
-  "head": "131c712e163eac2ae01fa7542a6af0abd1761102",
-  "tree": "3fd156ef0dc9f979188a84c17af3f18ae5ce3be0",
+  "generatedAt": "2026-12-26T13:12:33.740Z",
+  "head": "21a5a581cd0354ccb7dd3f744644fd9d9411ea23",
+  "tree": "c36f16abdc987ff96ca0457b59911e714fce9f40",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -4536,7 +4536,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 7
+      "lineCount": 6
     },
     {
       "path": "tests/e2e/helpers/isolated-env.ts",
