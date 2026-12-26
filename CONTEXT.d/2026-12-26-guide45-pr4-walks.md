@@ -45,6 +45,7 @@ under `src/renderer/components/` unless a path is given:
 
 - AccountLaunchGate.tsx: account-launch-confirm
 - AgentToolsPage.tsx: tool-canvas, tool-claude-review, tool-codex-review, tool-vision, tool-vision-switch, tools-master-switch
+- BuildIdentityLine.tsx: build-identity-line
 - ConductorHealthPill.tsx: status-bar-services
 - ConductorServicesPanel.tsx: services-rows, services-view-advanced, services-view-simple
 - InsightsPage.tsx: insights-account-picker, insights-new-run, insights-run-picker
@@ -52,14 +53,14 @@ under `src/renderer/components/` unless a path is given:
 - NoteDialog.tsx: note-content, note-label, note-save, note-scope-config
 - RestartControl.tsx: restart-warning, restart-warning-restart, strip-restart
 - SettingsPage.tsx: buttons "About", "Font & Size", "Shortcuts", "Status Line" and "View full changelog", labels "Panels size" and "Size", settings-statuses, status-line-preview-row
-- Sidebar.tsx: panel-tab-saved
+- Sidebar.tsx: label "Config", panel-tab-saved
 - TabBar.tsx: the close button of a tab
 - TipCard.tsx: tip-card, tip-card-primary
 - accounts/AccountCard.tsx: accounts-card-reset, accounts-card-role, accounts-line-figure, accounts-row
 - accounts/AccountsPage.tsx: button "Add account"
 - accounts/bar/AccountDetails.tsx: accounts-bar-running, accounts-bar-sign-in, accounts-bar-usage
 - accounts/bar/AddAccount.tsx: accounts-add-sign-in
-- command-bar/NotesTool.tsx: notes-add, notes-row, notes-tool
+- command-bar/NotesTool.tsx: notes-add, notes-popover, notes-row, notes-tool
 - config-editor/groups.tsx: group-session, session-new-conversation
 - logs/ConversationButtons.tsx: logs-resume
 - logs/ConversationList.tsx: log-conversation
@@ -79,7 +80,7 @@ under `src/renderer/components/` unless a path is given:
 - src/renderer/utils/shortcuts.ts: the keys of New config
 - tokenomics/CostOverTimeChart.tsx: tk-chart-title
 - tokenomics/FilterBar.tsx: button "30d", tk-account-filter
-- tokenomics/KpiRow.tsx: tk-kpi-tokens-7d, tk-kpi-tokens-life
+- tokenomics/KpiRow.tsx: tk-kpi-split, tk-kpi-tokens-7d, tk-kpi-tokens-life
 - tokenomics/SessionDetailDrawer.tsx: label "Session detail"
 - tokenomics/SessionsTable.tsx: tk-session-account
 
