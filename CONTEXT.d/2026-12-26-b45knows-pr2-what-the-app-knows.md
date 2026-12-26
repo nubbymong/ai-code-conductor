@@ -20,19 +20,31 @@ What changed:
 - The two refusals for a `claude.cmd` or `claude.bat` launch name those files, not
   "npm launcher"; the refusals for extra arguments say Folder, as the field does.
 - `tests/unit/shared/knowledge-rules.test.ts` holds the rules: size ceilings, gone
-  words, known-issue length, a way out in every known issue but those it names.
+  words, known-issue length, a way out in every known issue but those it names,
+  read from the sentences after the first.
+- The user guide, the README and two tips say the sentences the topics changed.
+  Cloud agents is replaced in "a later version", with no number.
+- Two facts people ask about are said: a review is stopped after 5 minutes unless
+  the assistant sets 30 to 900 seconds, and an Ask Conductor answer counts on its
+  reviewer account's allowance.
+- The paragraphs on quitting and on a card's Restart open with the words of the
+  question. Restart is found sooner (place 7 to 4); quitting stays at place 28 of
+  the text picked, as "quit" is its only word that counts.
 
 Tests. A test that pinned a sentence that went was removed or moved to the new
-one; a check of another text or of code inside such a test stayed. Counted by a
-run of each changed file as it was beside the file as it is: 2,171 tests before,
-2,016 after, in 51 files; `knowledge-rules.test.ts` adds 92. Files with fewer:
-app-knowledge 346 to 251; the release-copy files of betas 25, 26, 29 to 33, 35
-and 36: 28 to 24, 24 to 23, 26 to 21, 35 to 32, 28 to 25, 36 to 30, 25 to 22,
-13 to 10, 14 to 13; container-surfaces 27 to 21; codex-settings-words 18 to 13;
+one; a check of another text or of code inside such a test stayed. Where a removed
+test also held words that still stand, those checks are back under their old
+blocks (30 tests, 88 checks): the 84 sentences were altered at once, then put
+back, and each was noticed. Counted by a run of each changed file as it was beside
+the file as it is: 2,193 tests before, 2,072 after, in 53 files;
+`knowledge-rules.test.ts` adds 93. Files with fewer: app-knowledge 346 to 277;
+the release-copy files of betas 25, 26, 29 to 33, 35 and 36: 28 to 24, 24 to 23,
+26 to 22, 35 to 34, 28 to 27, 36 to 30, 25 to 24, 13 to 10, 14 to 13;
+container-surfaces 27 to 21; codex-settings-words 18 to 13;
 post-connect-opens-surfaces 8 to 4; electron-44-release-copy 7 to 5;
-machines-nav 17 to 16; post-connect-cli 5 to 4; remote-sudo-surfaces 8 to 6;
-remote-logind-surfaces 5 to 3; helper-tab-defects 4 to 2; password-sign-in 4 to
-2; disconnected-reconnect-copy 6 to 5; macp41-picture-copy 11 to 9;
+post-connect-cli 5 to 4; remote-sudo-surfaces 8 to 6; remote-logind-surfaces 5 to
+3; helper-tab-defects 4 to 2; password-sign-in 4 to 2;
+disconnected-reconnect-copy 6 to 5; macp41-picture-copy 11 to 9;
 macu42-release-copy 6 to 5; macu42-vision-copy 11 to 10.
 
 For the merge. These sentences are true of this base and change with other pull
@@ -69,6 +81,10 @@ requests; each is named by how it opens.
 - That setup branch says the Feature Guide hides cards by assistant; at this base
   the guide has no cards. It is checked in that pull request's review.
 - The tested Codex version is this base's.
+- With the one short setup (SET45, PR 4): the tour (`training-steps.ts`) still
+  words several things as the topics did before. The user guide's and the
+  README's first-start, setup and tour sentences were not read against the topics
+  here.
 
 ADR-009 note: text, tips and tests, two refusal sentences and the word Folder in
 two more. No check, argument or launch line changed. An attacker should try: the
@@ -80,5 +96,6 @@ tells how a protection is passed.
 - What is new: "Ask Conductor and the guide's texts were read again, sentence by
   sentence, against this version."
 - App knowledge: changed in this lane.
-- Tips: one new, on which models an account can use.
-- README: nothing from this lane.
+- Tips: one new, on which models an account can use; two put right (a config's
+  arguments, remote sessions).
+- README: the sentences the topics changed.
