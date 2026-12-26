@@ -1876,8 +1876,9 @@ if (!gotTheLock) {
     setLiveUsageSessionReports((sid) => !sessionLaunchedWithoutAppStatusLine(sid))
     // #509: the one reader of idle accounts' usage, Claude Code's from
     // Anthropic and Codex's through Codex itself: one account at a time, ten
-    // minutes apart, three hours per account, waiting out rate limits and
-    // failures. Never started by a page. Stopped in before-quit.
+    // minutes apart, three hours per account (or 10 minutes after its last
+    // reading once a run of the app's own used it), waiting out rate limits
+    // and failures. Never started by a page. Stopped in before-quit.
     setProviderUsageSource({
       candidates: () => getAccountsService()?.backgroundUsageCandidates() ?? [],
       lastReadingAt: (id) => getAccountsService()?.backgroundUsageLastAt(id) ?? null,
