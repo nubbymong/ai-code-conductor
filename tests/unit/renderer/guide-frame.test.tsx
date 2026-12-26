@@ -253,6 +253,19 @@ describe('a second question while the first is being answered', () => {
     expect(useAskAnswerStore.getState().phase).toBe('asking')
   })
 
+  it('Escape leaves a run another place started, with an earlier question of this page still in the field', async () => {
+    const cancel = vi.fn()
+    ;(window as unknown as { electronAPI: unknown }).electronAPI = { ask: { answer, cancel } }
+    await page()
+    await type(QUESTION)
+    await key('Enter')
+    held()
+    await act(async () => { useAskAnswerStore.getState().ask(SECOND) })
+    await key('Escape')
+    expect(cancel).not.toHaveBeenCalled()
+    expect(useAskAnswerStore.getState().phase).toBe('asking')
+  })
+
   it('Try again pressed here is a run this page started, so Escape cancels it too', async () => {
     const cancel = vi.fn()
     ;(window as unknown as { electronAPI: unknown }).electronAPI = { ask: { answer, cancel } }

@@ -4,13 +4,14 @@
 // the question in the field and asks it, and the answer stands under the field.
 // While a question is being answered Enter changes nothing, as in the sidebar's
 // box: the field keeps the new words for the next Enter. Escape empties the
-// field, puts the answer away and cancels a question this page asked. With no
+// field, puts the answer away and cancels the question this page asked. With no
 // assistant switched on, Enter still finds, nothing is asked, and why stands
 // where the answer would.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { AskBox } from '../components/ask/AskBox'
 import { useAskAnswerStore } from '../stores/askAnswerStore'
 import { useOnChangeLayout } from '../stores/paneOcclusionStore'
+import { askQuestionOf } from '../../shared/ask-material'
 
 export const FIELD_WORDS = 'Type to find a feature. Press Enter to ask.'
 export const FIELD_NAME = 'Find a feature or ask'
@@ -42,14 +43,6 @@ export function GuideField({ onText, onAsk, onOpenSession, off, onDown }: GuideF
   /** The question entered on this page; `n` counts them. */
   const [kept, setKept] = useState<{ words: string; n: number } | null>(null)
   const [shown, setShown] = useState(false)
-  // Which question of the store this page started (its turn), to cancel that one alone.
-  const mine = useRef<number | null>(null)
-  const turnBefore = useRef(0)
-  const noteTurn = () => { turnBefore.current = useAskAnswerStore.getState().turn }
-  const claimTurn = () => {
-    const now = useAskAnswerStore.getState()
-    if (now.turn !== turnBefore.current && now.phase === 'asking') mine.current = now.turn
-  }
 
   // The box takes no words of a page's own: written once it is drawn, and left
   // alone from then on, since what React gave never changes.
@@ -80,11 +73,8 @@ export function GuideField({ onText, onAsk, onOpenSession, off, onDown }: GuideF
       data-answer={shown && !idle && !off ? '1' : '0'}
       onInput={(e) => onText((e.target as HTMLInputElement).value)}
       onFocus={() => { if (kept) setShown(true) }}
-      onClickCapture={noteTurn}
-      onClick={claimTurn}
       // The box would send it: with nothing to ask, or while a question is being answered, the key stops here.
       onKeyDownCapture={(e) => {
-        noteTurn()
         const input = e.target as HTMLInputElement
         if (input !== inputOf(box.current) || e.key !== 'Enter' || e.nativeEvent.isComposing) return
         const asking = useAskAnswerStore.getState().phase === 'asking'
@@ -96,7 +86,6 @@ export function GuideField({ onText, onAsk, onOpenSession, off, onDown }: GuideF
         if (!asking) onAsk(input.value)
       }}
       onKeyDown={(e) => {
-        claimTurn()
         const input = e.target as HTMLInputElement
         if (input !== inputOf(box.current)) return
         if (e.key === 'ArrowDown') { e.preventDefault(); onDown() }
@@ -113,9 +102,9 @@ export function GuideField({ onText, onAsk, onOpenSession, off, onDown }: GuideF
         // The question the panel shows, whoever asked it.
         onOpenSession={onOpenSession && (() => onOpenSession(useAskAnswerStore.getState().question))}
         onClose={() => {
+          // The run this page started is the one asking the question it keeps (Try again asks that one too).
           const now = useAskAnswerStore.getState()
-          if (now.phase === 'asking' && now.turn === mine.current) now.cancel()
-          mine.current = null
+          if (kept && now.question === askQuestionOf(kept.words)) now.cancel()
           setShown(false)
           setKept(null)
           write(inputOf(box.current), '')
