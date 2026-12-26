@@ -73,6 +73,23 @@ describe('the sample CLI and a pasted picture', () => {
   })
 })
 
+describe('what two walks share is written once', () => {
+  it('the change a stand-in makes to a sample CLI: in one place, where the words stand exactly once', () => {
+    const { swap } = require(join(WALKS, 'lib/swap.cjs')) as { swap: (text: string, from: string, to: string, what: string) => string }
+    expect(swap('a b c', 'b', 'x', 'the middle')).toBe('a x c')
+    for (const text of ['a c', 'a b b c']) expect(() => swap(text, 'b', 'x', 'the middle')).toThrow('the sample CLI does not read as expected: the middle')
+    for (const name of ['picture-paste', 'review-turn']) {
+      const source = readFileSync(join(WALKS, `stand-in/${name}.cjs`), 'utf8')
+      expect(source, name).toContain("require('../lib/swap.cjs')")
+      expect(source, name).not.toContain('function swap')
+    }
+  })
+
+  it('the GitHub walk’s hook is the credits walk’s', () => {
+    expect(require(join(WALKS, 'before/github.cjs'))).toBe(require(join(WALKS, 'before/credits.cjs')))
+  })
+})
+
 // The status line's walk and the credits walk leave the same figures off the
 // strip and differ only in its reset times.
 // The drawing tool starts in black, which its dark theme turns into a pale
