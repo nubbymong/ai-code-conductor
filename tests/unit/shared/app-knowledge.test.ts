@@ -257,7 +257,7 @@ describe('app knowledge after P3.14', () => {
   })
   it('says a conversation moved with Switch Account shows none of the earlier account\'s limits, plan or credits on the new account\'s card until it reports', () => {
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
-    expect(body('accounts')).toMatch(/A conversation you move to another Codex account with Switch Account brings the earlier account's history with it, so the new account's card counts only what that account reports after the move/)
+    expect(body('accounts')).toMatch(/A conversation you move to another Codex account with Switch account brings the earlier account's history with it, so the new account's card counts only what that account reports after the move/)
     expect(body('accounts')).toMatch(/until its session reports, the card shows none of the earlier account's limits, plan or credits/)
     // Round 3: while that note cannot be read or written, the move and Sign in again still go on.
     // The VM saw the earlier account's figures for the whole run with the note unreadable
@@ -403,7 +403,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     // account's line on the Accounts page, no longer from a chip in Settings.
     // 2.1.3-beta.31 (#534): the editor opens from Group and links in the
     // account's details, in the dashboard's right bar.
-    expect(a).toMatch(/Group and links, which opens its editor/)
+    expect(a).toMatch(/Group and links opens its editor/)
     expect(a).not.toMatch(/with Edit, which opens its editor/)
     expect(a).not.toMatch(/round chip/)
     expect(a).not.toMatch(/All \/ Active \/ Inactive/)
@@ -2734,7 +2734,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     // A Codex account's menu holds Make default, Make reviewer, Sign out and
     // Archive; it has no Sign in again now. Since 2.1.3-beta.31 (#534) the
     // menu is the details' menu, not a line's.
-    expect(a).toContain("Sign in again, in a Claude Code account's details menu, resets its forced sign-in countdown and opens a terminal for it.")
+    expect(a).toContain("Sign in again, in its details' menu, opens a tab for it, and Claude Code starts in that tab")
     expect(a).not.toContain('a Codex card has no menu.')
     expect(body('privacy')).toContain('the app\'s slow background check of idle accounts can ask Codex to run its own usage check in that account\'s folder')
     expect(body('privacy')).toContain(`That happens for each account ${PACE}.`)
