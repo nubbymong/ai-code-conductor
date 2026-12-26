@@ -2,7 +2,7 @@
 // Recording can be allowed now, through the one permission module of the app; the others are asked when first needed.
 // macOS answers allowed, not allowed, or blocked by a policy: it cannot tell a refusal from a question nobody answered.
 import React, { useEffect, useRef, useState } from 'react'
-import { APP_NAME } from '../../shared/app-name'
+import { MAC_FILE_NAME } from '../../shared/app-name'
 import type { FirstSetupScreen } from '../../shared/first-setup'
 import { SetupPage } from './SetupPage'
 
@@ -12,7 +12,7 @@ const BLOCKED_NOTE = 'A policy on this Mac blocks it. Whoever manages this Mac c
 
 /** macOS 13 names the pane Screen Recording; from 14 it is Screen & System Audio Recording. */
 const howTo = (older: boolean) =>
-  `Switch on ${APP_NAME} under ${older ? 'Screen Recording' : 'Screen & System Audio Recording'}, then quit and reopen the app. Setup comes back to this page.`
+  `Switch on ${MAC_FILE_NAME} under ${older ? 'Screen Recording' : 'Screen & System Audio Recording'}, then quit and reopen the app. Setup comes back to this page.`
 
 const Row = ({ kind, name, what, children, note }: { kind: string; name: string; what: string; children: React.ReactNode; note?: string }) => (
   <div className="setup-prow" data-testid={`setup-perm-${kind}`}>

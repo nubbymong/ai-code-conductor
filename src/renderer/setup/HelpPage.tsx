@@ -95,7 +95,7 @@ export function HelpPage({ step, steps, onNext, onBack }: HelpPageProps) {
           </div>
           <h2 className="setup-hl-verb" id="setup-guide-title">Browse every feature</h2>
           <p className="setup-hl-what">Each one shown in steps.</p>
-          <div className="setup-hl-cards" role="img" aria-label={`Four of its cards: ${cards.map((c) => c.title).join(', ')}`}>
+          <div className="setup-hl-cards" role="img" aria-label={`Four of its features: ${cards.map((c) => c.title).join(', ')}`}>
             {cards.map((c) => (
               <span key={c.title} className="setup-fgc">
                 <span className="setup-fgc-shot"><svg viewBox="0 0 60 54" aria-hidden="true" focusable="false">{c.shot}</svg></span>
