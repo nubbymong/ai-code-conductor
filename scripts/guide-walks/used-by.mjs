@@ -5,6 +5,10 @@
 //
 // A path matches the file a step names itself, and the "files" of the map
 // feature behind a step's map id. A map id matches itself and what is under it.
+//
+// It ends with 0 when it lists uses, 20 when no walk uses anything asked (its
+// own code, so that a crash, which ends with 1, is not read as "none") and 2 on
+// a bad call.
 
 import { readdirSync, readFileSync } from 'node:fs'
 import { createRequire } from 'node:module'
@@ -14,6 +18,8 @@ import { fileURLToPath } from 'node:url'
 const here = dirname(fileURLToPath(import.meta.url))
 const { loadMap } = createRequire(import.meta.url)('./lib/map.cjs')
 
+/** fits.cjs reads this code as "no walk uses it". */
+const NO_USE = 20
 const asked = process.argv.slice(2)
 if (!asked.length) {
   console.error('usage: node scripts/guide-walks/used-by.mjs <path or map id> [...]')
@@ -59,4 +65,4 @@ for (const raw of asked) {
   for (const line of lines) console.log(line)
   if (found.length) none = false
 }
-process.exit(none ? 1 : 0)
+process.exit(none ? NO_USE : 0)

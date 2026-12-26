@@ -6,20 +6,24 @@ A picture of a step is "the layers up to number k". A step's picture at rest is 
 also has the pictures it goes through, and one that only rests the pointer has none of its own.
 
     python pack.py <recording folder> --out <folder>      one <feature>-<theme>.pack for each steps.json found
-    python pack.py --self-test                            packs two made-up pictures and reads them back
+    python pack.py --self-test                            packs made-up pictures, reads them back, and compares walks
+                                                          packed side by side with one after the other
 
 A pack: the eight bytes AICCGPK1, the length of the header as four bytes (little end first), the header as JSON in
 UTF-8, then each picture's bytes in the order the header names them. unpack.cjs lays it out.
 """
 import argparse
+import contextlib
 import hashlib
 import io
 import json
+import multiprocessing
 import os
 import re
 import struct
 import sys
 import tempfile
+from concurrent.futures import ProcessPoolExecutor
 
 import numpy as np
 from PIL import Image
@@ -261,6 +265,8 @@ def pack_walk(folder):
         steps.append(step)
     header = {
         'v': 1, 'feature': record['feature'], 'theme': record['theme'], 'name': record['name'], 'build': record.get('build'),
+        # The walk file this was recorded from (lib/walk-hash.cjs): what lays a pack out refuses another's.
+        'walkSha256': record.get('walkSha256'),
         'window': pick(record['window'], ['width', 'height']), 'views': record['views'],
         'images': chain.images, 'layers': chain.layers, 'steps': steps,
     }
@@ -277,22 +283,46 @@ def walks_of(folder):
     return sorted(root for root, _, files in os.walk(folder) if 'steps.json' in files)
 
 
-def pack_all(source, out):
+def pack_file(folder):
+    """One walk, packed: its pack's name, the pack's bytes and the line to print of it. It reads and gives back only,
+    so that it can run in a process of its own."""
+    header, pictures = pack_walk(folder)
+    data = pack_bytes(header, pictures)
+    name = '%s-%s.pack' % (header['feature'], header['theme'])
+    if not re.match(r'^[a-z0-9-]+-(dark|light)\.pack$', name):
+        raise ValueError('a walk with a name no pack takes: %r' % name)
+    steps = len(header['steps'])
+    line = ('%-32s %2d steps %3d layers %3d pictures %7.0f KB (%.0f KB a step)'
+            % (name, steps, len(header['layers']), len(header['images']), len(data) / 1024, len(data) / 1024 / max(1, steps)))
+    return name, data, line
+
+
+def pack_all(source, out, jobs=None):
+    """Every walk under `source`, packed into `out`, `jobs` walks at a time, each in a process of its own: one for each
+    processor the machine has. The files, their bytes, the lines and their order are those of one walk after the other.
+    A walk that cannot be packed is named, and nothing from it on is written."""
     os.makedirs(out, exist_ok=True)
+    folders = walks_of(source)
+    jobs = min(jobs or os.cpu_count() or 1, len(folders))
+    # Each process starts afresh, on every system alike. The encoder keeps its own number of threads in each, as a
+    # picture's bytes go by it.
+    pool = ProcessPoolExecutor(max_workers=jobs, mp_context=multiprocessing.get_context('spawn')) if jobs > 1 else None
     total = 0
-    for folder in walks_of(source):
-        header, pictures = pack_walk(folder)
-        data = pack_bytes(header, pictures)
-        name = '%s-%s.pack' % (header['feature'], header['theme'])
-        if not re.match(r'^[a-z0-9-]+-(dark|light)\.pack$', name):
-            raise ValueError('a walk with a name no pack takes: %r' % name)
-        with open(os.path.join(out, name), 'wb') as f:
-            f.write(data)
-        total += len(data)
-        steps = len(header['steps'])
-        print('%-32s %2d steps %3d layers %3d pictures %7.0f KB (%.0f KB a step)'
-              % (name, steps, len(header['layers']), len(header['images']), len(data) / 1024, len(data) / 1024 / max(1, steps)))
-    print('%d pack(s), %.0f KB' % (len(walks_of(source)), total / 1024))
+    try:
+        ahead = [pool.submit(pack_file, folder) if pool else None for folder in folders]
+        for folder, waiting in zip(folders, ahead):
+            try:
+                name, data, line = waiting.result() if waiting else pack_file(folder)
+            except Exception as e:
+                raise ValueError('the walk %s could not be packed: %s' % (os.path.relpath(folder, source).replace(os.sep, '/'), e)) from e
+            with open(os.path.join(out, name), 'wb') as f:
+                f.write(data)
+            total += len(data)
+            print(line)
+    finally:
+        if pool:
+            pool.shutdown(cancel_futures=True)
+    print('%d pack(s), %.0f KB' % (len(folders), total / 1024))
 
 
 def self_test():
@@ -309,7 +339,7 @@ def self_test():
         act = {'do': 'press', 'before': '01-1-before.webp', 'after': '01-after.webp', 'frames': [], 'target': {'name': 'Launch', 'box': [1, 2, 3, 4], 'anchor': {}}}
         step = {'n': 1, 'title': 'Launch it', 'says': 'Launch starts it.', 'view': ['all'], 'acts': [act], 'shows': [], 'after': '01-after.webp'}
         with open(os.path.join(walk, 'steps.json'), 'w', encoding='utf-8') as f:
-            json.dump({'feature': 'made-up', 'theme': 'dark', 'name': 'Made up', 'build': '0.0.0', 'window': {'width': 160, 'height': 96, 'scale': 2},
+            json.dump({'feature': 'made-up', 'theme': 'dark', 'name': 'Made up', 'build': '0.0.0', 'walkSha256': 'a' * 64, 'window': {'width': 160, 'height': 96, 'scale': 2},
                        'views': {'all': {'b': [0, 0, 160, 96]}}, 'steps': [step], 'toMap': []}, f)
         out = os.path.join(folder, 'packs')
         pack_all(folder, out)
@@ -319,6 +349,7 @@ def self_test():
     length = struct.unpack('<I', data[8:12])[0]
     header = json.loads(data[12:12 + length].decode('utf-8'))
     assert len(data) == 12 + length + sum(i['bytes'] for i in header['images'])
+    assert header['walkSha256'] == 'a' * 64, header
     assert [l.get('plate') for l in header['layers']] == [1, None], header['layers']
     plate, patch = header['layers']
     assert (plate['x'], plate['y'], plate['w'], plate['h']) == (0, 0, 160, 96)
@@ -331,7 +362,67 @@ def self_test():
         picture = Image.open(io.BytesIO(data[at:at + image['bytes']]))
         assert picture.format == 'AVIF'
         at += image['bytes']
+    with tempfile.TemporaryDirectory() as folder:
+        side_by_side_test(folder)
     print('self-test: ok')
+
+
+def made_walk(recording, feature, theme, pictures):
+    """A walk of made-up pictures as the recorder leaves one, one picture a step, in <recording>/<feature>/<theme>."""
+    walk = os.path.join(recording, feature, theme)
+    os.makedirs(walk)
+    steps = []
+    for n, a in enumerate(pictures, 1):
+        name = '%02d-after.webp' % n
+        Image.fromarray(a).save(os.path.join(walk, name), 'WEBP', lossless=True)
+        steps.append({'n': n, 'title': 'Step %d' % n, 'view': ['all'], 'acts': [], 'shows': [], 'after': name})
+    window = {'width': pictures[0].shape[1] // 2, 'height': pictures[0].shape[0] // 2, 'scale': 2}
+    with open(os.path.join(walk, 'steps.json'), 'w', encoding='utf-8') as f:
+        json.dump({'feature': feature, 'theme': theme, 'name': feature, 'window': window, 'views': {}, 'steps': steps, 'toMap': []}, f)
+
+
+def side_by_side_test(folder):
+    """Walks packed by processes side by side: the same files, byte for byte, and the same lines in the same order as one
+    after the other; and a walk that cannot be packed is named. The first walk is by far the largest, so it ends last."""
+    recording = os.path.join(folder, 'recording')
+    blocks = np.random.default_rng(45).integers(0, 255, (96, 128, 3), dtype=np.uint8).repeat(8, axis=0).repeat(8, axis=1)
+    other = blocks.copy()
+    other[96:160, 160:320] = 40
+    made_walk(recording, 'alpha', 'dark', [blocks, other, blocks])
+    small = np.zeros((192, 320, 3), dtype=np.uint8) + 40
+    for feature, theme, shade in (('alpha', 'light', 90), ('beta', 'dark', 140), ('beta', 'light', 190)):
+        changed = small.copy()
+        changed[32:96, 32:160] = shade
+        made_walk(recording, feature, theme, [small, changed])
+
+    def packed_by(jobs):
+        out = os.path.join(folder, 'by-%d' % jobs)
+        said = io.StringIO()
+        with contextlib.redirect_stdout(said):
+            pack_all(recording, out, jobs=jobs)
+        files = {}
+        for name in sorted(os.listdir(out)):
+            with open(os.path.join(out, name), 'rb') as f:
+                files[name] = f.read()
+        return files, said.getvalue().splitlines()
+
+    (one, one_said), (three, three_said) = packed_by(1), packed_by(3)
+    names = ['alpha-dark.pack', 'alpha-light.pack', 'beta-dark.pack', 'beta-light.pack']
+    assert sorted(one) == names and sorted(three) == names, (sorted(one), sorted(three))
+    assert three == one, 'other bytes side by side: %s' % [n for n in names if three[n] != one[n]]
+    assert three_said == one_said and [line.split()[0] for line in one_said[:-1]] == names, (one_said, three_said)
+
+    os.remove(os.path.join(recording, 'alpha', 'light', '01-after.webp'))
+    out = os.path.join(folder, 'broken')
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            pack_all(recording, out, jobs=3)
+    except ValueError as e:
+        assert 'alpha' in str(e) and 'light' in str(e), e
+    else:
+        raise AssertionError('a walk with a picture missing was packed')
+    # As one after the other: what stands before it is written, nothing from it on.
+    assert os.listdir(out) == ['alpha-dark.pack'], os.listdir(out)
 
 
 def main(argv):

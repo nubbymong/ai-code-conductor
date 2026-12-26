@@ -1,0 +1,9 @@
+{
+  "$comment": "The walks the cases of the guide-page check look at (tests/e2e/guide-page.spec.ts, ci.yml's guide-page job). A case takes the first of its walks that the build has pictures of, in both themes, with at least that many steps. newest-fit.cjs fails the job only where a case has none.",
+  "opens": [["canvas", 1], ["first-config", 1], ["session-marks", 1]],
+  "keys": [["canvas", 3], ["first-config", 3], ["command-buttons", 3]],
+  "leaves": [["code-review", 1], ["transcripts", 1]],
+  "inAWindow": [["first-config", 5], ["canvas", 4]],
+  "ofACard": [["session-marks", 2], ["first-config", 12]],
+  "firstShot": [["session-marks", 1], ["first-config", 1], ["canvas", 1]]
+}

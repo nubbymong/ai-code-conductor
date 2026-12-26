@@ -812,16 +812,21 @@ artifact.
 that it neither waits for the Snap job's hours nor adds to them (that job's
 running sum is unchanged). The guide shows recorded pictures, which are not in
 git: the recorder (guide-walks.yml) leaves them as artifacts of its runs. The
-job takes the packs of the green runs, oldest first, lays them out with
-scripts/guide-walks/unpack.cjs (which refuses a pack that is not whole or a
-name that leaves its folder), builds the app and runs
+job takes, of each walk and theme, the newest pack of a green run of this
+repository's own recorder that was recorded from the walk file of the tree it
+checks (a pack holds that file's SHA-256), names the walks with none in its
+summary (the page shows them without pictures), and fails only where a case of
+the check has no walk to look at
+(scripts/guide-walks/newest-fit.cjs, tests/e2e/guide-page-walks.json). It lays them out with
+scripts/guide-walks/unpack.cjs (which refuses a pack that is not whole, a name
+that leaves its folder, or a pack of another walk), builds the app and runs
 tests/e2e/guide-page.spec.ts: the guide opens, a feature is found by typing, a
 step goes by the keys, one button opens a page, another rings a part of a
 session, and the page is photographed at 1100 by 700 and 1500 by 940, dark and
 light (the pictures are in the job's artifact).
 
 Reading another run's artifact needs `actions: read`; the job's token is given
-to that one step and to no other, and the job holds no secret. A pack is kept
-for 7 days: with none left the job fails at `unpack.cjs`, and the recorder is
-run again. The release takes its pictures another way (GUIDE45 PR 10), so this
+to that one step and to no other, and the job holds no secret. A run keeps its
+packs for 90 days: with none left for a case's walks the job fails at that step, and
+the recorder is run again. The release takes its pictures another way (GUIDE45 PR 10), so this
 job is evidence for a change and nothing waits for it.

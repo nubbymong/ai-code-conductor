@@ -10,7 +10,7 @@
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import { execFileSync } from 'child_process'
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { createRequire } from 'module'
@@ -19,8 +19,9 @@ const WALKS = resolve(__dirname, '..', '..', '..', 'scripts', 'guide-walks')
 const req = createRequire(join(WALKS, 'unpack.cjs'))
 const U = req('./unpack.cjs') as {
   readPack: (data: Buffer) => { header: Record<string, unknown>; pictures: Map<string, Buffer> }
-  unpack: (data: Buffer, to: { pictures: string; text: string }) => number
+  unpack: (data: Buffer, to: { pictures: string; text: string; walks?: string }) => number
 }
+const { walkSha256 } = req('./lib/walk-hash.cjs') as { walkSha256: (text: string) => string }
 
 const made: string[] = []
 afterEach(() => { for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -37,8 +38,11 @@ function pack(header: Record<string, unknown> = {}, pictures: Buffer[] = [Buffer
 describe('a pack laid out', () => {
   it('its pictures as plain files and one small text that says what lies where', () => {
     const d = folder()
-    const to = { pictures: join(d, 'public'), text: join(d, 'text') }
-    expect(U.unpack(pack(), to)).toBe(1)
+    const walks = join(d, 'walks')
+    mkdirSync(walks)
+    writeFileSync(join(walks, 'canvas.json'), '{}')
+    const to = { pictures: join(d, 'public'), text: join(d, 'text'), walks }
+    expect(U.unpack(pack({ walkSha256: walkSha256('{}') }), to)).toBe(1)
     expect(readFileSync(join(to.pictures, NAME)).toString()).toBe('not really a picture')
     expect(readdirSync(to.text)).toEqual(['canvas-dark.json'])
     expect(JSON.parse(readFileSync(join(to.text, 'canvas-dark.json'), 'utf8'))).toMatchObject({ feature: 'canvas', theme: 'dark', images: [{ name: NAME }] })

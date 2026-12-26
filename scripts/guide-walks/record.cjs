@@ -28,6 +28,7 @@ const actions = require('./lib/actions.cjs')
 const surfaces = require('./lib/surfaces.cjs')
 const again = require('./lib/again.cjs')
 const privateText = require('./lib/private-text.cjs')
+const { walkSha256 } = require('./lib/walk-hash.cjs')
 const boxes = require('./lib/boxes.cjs')
 const clock = require('./lib/clock.cjs')
 
@@ -831,6 +832,12 @@ function removePictures(dir) {
   for (const name of fs.readdirSync(dir)) if (/\.(webp|png|jpe?g)$/i.test(name)) fs.rmSync(path.join(dir, name), { force: true })
 }
 
+/** What a walk's steps.json holds. `source` is the walk file's text: the pack
+ *  made from this file carries its SHA-256 and is used for that walk only. */
+function stepsFile({ feature, source, theme, build, views, steps, toMap }) {
+  return { feature, name: JSON.parse(source).name, theme, build, walkSha256: walkSha256(source), window: WINDOW, views, steps, toMap }
+}
+
 async function main() {
   if (!EXE || !VERSION) throw new Error('--exe and --app-version are needed')
   fs.mkdirSync(OUT, { recursive: true })
@@ -842,7 +849,8 @@ async function main() {
   const terms = [...privateText.runnerNames(), ...privateText.listTerms()]
   for (const theme of THEMES) {
     for (const file of files) {
-      const walk = JSON.parse(fs.readFileSync(file, 'utf8'))
+      const source = fs.readFileSync(file, 'utf8')
+      const walk = JSON.parse(source)
       const id = path.basename(file, '.json')
       const dir = path.join(OUT, id, theme)
       const aside = heldDirOf(OUT, id, theme)
@@ -877,7 +885,7 @@ async function main() {
         if (!wrong.length) recorded.set(id, { ...(recorded.get(id) || {}), [theme]: { walk, steps, views } })
         const unmapped = toMap(steps)
         // The names, titles and words the file holds are public too.
-        const file = { feature: id, name: walk.name, theme, build: VERSION, window: WINDOW, views, steps, toMap: unmapped }
+        const file = stepsFile({ feature: id, source, theme, build: VERSION, views, steps, toMap: unmapped })
         const told = privateText.judge('steps.json', JSON.stringify(file, null, 2), terms, privateText.stringsOf(file))
         // A walk the view rules fail is written apart: its sheet is drawn, and nothing packs it.
         fs.writeFileSync(path.join(dir, wrong.length ? 'steps-failed.json' : 'steps.json'), `${told.text}\n`)
@@ -916,7 +924,7 @@ async function main() {
   process.exit(0)
 }
 
-module.exports = { camera, recordWalk, heldDirOf, locate, nameOfRef, met, stageEnv }
+module.exports = { camera, recordWalk, stepsFile, heldDirOf, locate, nameOfRef, met, stageEnv }
 
 // Run as a program, it refuses before anything else: the app starts only on a
 // GitHub-hosted Windows runner.

@@ -6,6 +6,14 @@
       "reason": "Its processes are node on the guide's Claude Code stand-in, copied with its sample data into a temp folder of the test's own, with a home, app data and data folder of the test's own and no settings file, so it runs no hook, opens no connection and writes only there. Each is ended before the folders are removed."
     },
     {
+      "path": "tests/unit/scripts/guide-fits.test.ts",
+      "reason": "Its processes are read-only git against this checkout (ls-tree, cat-file) and node on scripts/guide-walks/used-by.mjs, which reads the walk files and bundles the feature map in a temp folder it removes, and on a copy of it in a temp folder with no packages, where it stops at loading. It writes only in temp folders of its own, makes no link, changes no access list and connects to nothing."
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-compare.test.ts",
+      "reason": "Starts only Python, to ask whether it has Pillow and numpy and to run compare.py --self-test, which packs made-up pictures in a temp folder of its own and removes it. No link, no access list, no other program, no connection."
+    },
+    {
       "path": "tests/unit/scripts/guide-walks-linux.test.ts",
       "reason": "Its one process is bash on the walk's Linux script, on Linux and macOS only (those cases are skipped on Windows). Run, the script refuses at its first lines anywhere but a hosted runner's own Linux inside Windows; read by the test's bash, it gives its functions and stops before any step, and the one that ends processes is called with stand-ins for the programs it runs, the one that checks files on a temp folder. One case runs node on a copy of the status line loader with a stand-in in place of the program it would start. The rest reads files and calls the module with stand-ins for the download and the commands, in temp folders of its own."
     },
