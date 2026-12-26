@@ -12,7 +12,7 @@ import { useLaunchConfig } from '../../../src/renderer/hooks/useLaunchConfig'
 
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
 
-const config = (id: string) => ({ id, label: `Staging ${id}`, sessionType: 'ssh', sshConfig: { host: 'staging.lan', port: 22, username: 'dev', remotePath: '/w' } }) as never
+const config = (id: string, ssh: Record<string, unknown> = {}) => ({ id, label: `Staging ${id}`, sessionType: 'ssh', sshConfig: { host: 'staging.lan', port: 22, username: 'dev', remotePath: '/w', ...ssh } }) as never
 let remote: Record<string, ReturnType<typeof vi.fn>>
 const ran: string[] = []
 
@@ -85,6 +85,24 @@ describe('a saved remote config at its start', () => {
     expect(got).toBe('')
     expect(useSessionStore.getState().sessions).toEqual([])
     expect(useSetUpMachineStore.getState().asks.map((a) => a.target)).toEqual(['dev@staging.lan:22'])
+  })
+
+  // What is wrong with the config itself is said first, by the start's own door: no window for a config that cannot start.
+  it.each([
+    ['a folder the door refuses', { remotePath: '/w&x' }],
+    ['a user name the door refuses', { username: 'dev\tops' }],
+    ['a host the door refuses', { host: '-oProxyCommand=x' }],
+    ['a port the door refuses', { port: 70000 }],
+  ])('goes to the start itself for %s, and no window asks to set the machine up', async (_what, ssh) => {
+    function Refused() {
+      const launch = useLaunchConfig()
+      return <button type="button" data-testid="start" onClick={() => { got = launch(config('a', ssh)) }}>Start</button>
+    }
+    await mount(<Refused />)
+    await click($('start'))
+    expect(useSetUpMachineStore.getState().asks).toEqual([])
+    expect(got).not.toBe('')
+    expect(useSessionStore.getState().sessions).toHaveLength(1)
   })
 
   it('starts at once on a machine set up under that address, also when another config named it', async () => {
