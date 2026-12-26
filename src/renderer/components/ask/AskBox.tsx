@@ -14,7 +14,8 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { useAskAnswerStore } from '../../stores/askAnswerStore'
 import { ASK_QUESTION_MAX } from '../../../shared/ask-material'
-import { ASK_FAIL_WORDS } from '../../../shared/ask-answer'
+import { ASK_FAIL_WORDS, ASK_LIMIT_OWN } from '../../../shared/ask-answer'
+import { resetTitle } from '../accounts/UsageCell'
 import { WaitEdge } from '../ui/Waiting'
 import { ListEdges } from '../sidebar/ListEdges'
 
@@ -41,6 +42,7 @@ export function AskBox({ place, onClose, onOpenSession, autoFocus }: AskBoxProps
   const question = useAskAnswerStore((s) => s.question)
   const answer = useAskAnswerStore((s) => s.answer)
   const reason = useAskAnswerStore((s) => s.reason)
+  const resetsAt = useAskAnswerStore((s) => s.resetsAt)
   const ask = useAskAnswerStore((s) => s.ask)
   const cancel = useAskAnswerStore((s) => s.cancel)
   const [text, setText] = useState('')
@@ -53,7 +55,10 @@ export function AskBox({ place, onClose, onOpenSession, autoFocus }: AskBoxProps
   const asking = phase === 'asking'
   // A sign-in that asks at each launch cannot ask here: a session can, so the box says so and offers no Try again.
   const confirm = reason === 'unverified'
-  const words = phase === 'failed' && reason ? ASK_FAIL_WORDS[reason] + (confirm && onOpenSession ? ' Open as a session to confirm it.' : '') : ''
+  // A limit whose end is known is said as the Accounts page says a used-up window's: "Back Today 16:00".
+  const back = reason === 'limit-reached' && resetsAt ? resetTitle({ resetsAt }, Date.now(), true) : ''
+  const failure = back ? `${ASK_LIMIT_OWN} ${back}.` : reason ? ASK_FAIL_WORDS[reason] + (confirm && onOpenSession ? ' Open as a session to confirm it.' : '') : ''
+  const words = phase === 'failed' ? failure : ''
   const whole = phase === 'answered' ? answer : words
 
   useEffect(() => { if (autoFocus) field.current?.focus() }, [autoFocus])

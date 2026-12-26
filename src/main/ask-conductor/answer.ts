@@ -17,7 +17,8 @@
 import { mkdtemp, rm } from 'node:fs/promises'
 import * as path from 'node:path'
 import type { ProviderId } from '../../shared/providers'
-import type { AccountsService, ProviderReviewOperations, ReviewRunResult } from '../providers/core'
+import type { AccountsService, ProviderReviewOperations, ReviewRunResult, UsageReading } from '../providers/core'
+import { isModelBucket, usedNow } from '../../shared/usage-labels'
 import { askMaterial, askPrompt, askQuestionOf } from '../../shared/ask-material'
 import { ASK_ANSWER_MAX, ASK_NOT_FOUND, ASK_RUN_MS, type AskAnswer, type AskFail } from '../../shared/ask-answer'
 import { removeSpoofableText } from '../../shared/safe-text'
@@ -31,7 +32,7 @@ export interface AskAnswerDeps {
   assistantsOn(): readonly string[]
   /** The assistant's review operations, or null when it claims none. */
   review(providerId: ProviderId): ProviderReviewOperations | null
-  accounts(): Pick<AccountsService, 'prepareLaunch' | 'snapshot'> | null
+  accounts(): Pick<AccountsService, 'prepareLaunch' | 'snapshot' | 'heldUsage'> | null
   /** The app's version and the system it runs on, as the run is told them. */
   version: string
   system: string
@@ -78,6 +79,16 @@ function runReason(message: string): AskFail {
   if (said?.rateLimited) return 'limit-reached'
   if (said?.signIn) return 'not-signed-in'
   return 'no-answer'
+}
+
+/** When the account's limit is over: the latest reset still ahead of its
+ *  windows that are used up, each as it was last read. A limit of one model
+ *  is not the account's. Undefined where the readings held do not say. */
+function limitEnds(readings: readonly UsageReading[], now: number): string | undefined {
+  const byAge = [...readings].sort((a, b) => (a.readingAt ?? 0) - (b.readingAt ?? 0))
+  const windows = new Map(byAge.flatMap((r) => r.buckets.map((w) => [w.key, w] as const)))
+  const ends = [...windows.values()].filter((w) => !isModelBucket(w) && (usedNow(w, now) ?? 0) >= 100).map((w) => Date.parse(w.resetsAt)).filter((at) => at > now)
+  return ends.length ? new Date(Math.max(...ends)).toISOString() : undefined
 }
 
 /** Settles with null when `signal` aborts, or at once when it already has. */
@@ -139,7 +150,12 @@ export function createAskAnswers(deps: AskAnswerDeps): AskAnswers {
         purpose: 'analysis',
       })
       if (out.killSettled instanceof Promise) pending = out.killSettled
-      if (!out.ok) return failed(out.code === 'timed-out' ? 'no-answer' : out.code === 'cancelled' ? 'cancelled' : runReason(out.message))
+      if (!out.ok) {
+        const result = failed(out.code === 'timed-out' ? 'no-answer' : out.code === 'cancelled' ? 'cancelled' : runReason(out.message))
+        if (result.ok || result.reason !== 'limit-reached') return result
+        const resetsAt = limitEnds(await accounts.heldUsage(prepared.binding.providerAccountId).catch(() => []), Date.now())
+        return resetsAt ? { ...result, resetsAt } : result
+      }
       if (stop.signal.aborted) return failed('cancelled')
       const answer = answerText(out.text)
       return answer ? { ok: true, answer } : failed('no-answer')

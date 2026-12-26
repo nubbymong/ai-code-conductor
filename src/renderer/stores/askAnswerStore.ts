@@ -14,6 +14,8 @@ interface AskAnswerState {
   question: string
   answer: string
   reason: AskFail | null
+  /** When a limit reached is over, or '' where that is not known. */
+  resetsAt: string
   /** Counts the questions: a reply for an earlier one is not shown. */
   turn: number
   ask: (value: string) => void
@@ -21,7 +23,7 @@ interface AskAnswerState {
   reset: () => void
 }
 
-const IDLE = { phase: 'idle' as AskPhase, question: '', answer: '', reason: null as AskFail | null }
+const IDLE = { phase: 'idle' as AskPhase, question: '', answer: '', reason: null as AskFail | null, resetsAt: '' }
 
 export const useAskAnswerStore = create<AskAnswerState>((set, get) => ({
   ...IDLE,
@@ -36,12 +38,12 @@ export const useAskAnswerStore = create<AskAnswerState>((set, get) => ({
       return
     }
     set({ turn, question, phase: 'asking', answer: '', reason: null })
-    const failed = (reason: AskFail) => { if (get().turn === turn) set({ phase: 'failed', reason }) }
+    const failed = (reason: AskFail, resetsAt = '') => { if (get().turn === turn) set({ phase: 'failed', reason, resetsAt }) }
     void window.electronAPI.ask.answer(question).then((out) => {
       if (get().turn !== turn) return
       if (out.ok) set({ phase: 'answered', answer: out.answer })
       else if (out.reason === 'cancelled') set({ ...IDLE })
-      else failed(out.reason)
+      else failed(out.reason, out.resetsAt)
     }, () => failed('no-answer'))
   },
   cancel: () => {
