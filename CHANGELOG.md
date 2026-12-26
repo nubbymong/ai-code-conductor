@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - When Windows does not announce a PATH change, the app says to quit it and open it again.
 - While the app says Claude Code is installed but not yet usable, the footer's CLI help no longer offers to install it again or asks whether it is already installed, also while it is checking.
 - The title bar says Slow only while the app is slow.
+- In the light theme, three windows no longer turn the app nearly black, and + Add on the command bar can be read.
 
 ## [2.1.3-beta.44] - 2026-12-26
 

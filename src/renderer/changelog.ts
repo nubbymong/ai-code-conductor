@@ -64,6 +64,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'When Windows does not announce a PATH change, the app says to quit it and open it again.' },
       { type: 'fix', description: 'While the app says Claude Code is installed but not yet usable, the footer\'s CLI help no longer offers to install it again or asks whether it is already installed, also while it is checking.' },
       { type: 'fix', description: 'The title bar says Slow only while the app is slow.' },
+      { type: 'fix', description: 'In the light theme, three windows no longer turn the app nearly black, and + Add on the command bar can be read.' },
     ],
   },
   {

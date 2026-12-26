@@ -11,7 +11,7 @@ export const BROWSER_FEATURES = [
     name: 'Page',
     files: ['src/main/webview-manager.ts', 'src/main/browser-store/door.ts', R + 'components/WebviewPane.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['web-page'],
     tour: [],
     elements: [
       {

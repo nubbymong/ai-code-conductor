@@ -1,12 +1,197 @@
 {
   "name": "Dynamic workflows",
   "group": "work",
-  "line": "Claude Code runs many agents from one script.",
+  "line": "Claude Code runs many agents from one script. Claude Code only.",
   "button": {
     "label": "Show a Claude Code session",
     "opens": {
       "session": "terminal"
     }
   },
-  "steps": []
+  "steps": [
+    {
+      "title": "Ask for one in a prompt",
+      "says": "Ask for a job and say workflow: Claude Code writes a script that shares it between agents.",
+      "words": "workflow ask prompt agents script job",
+      "view": [
+        "talk"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "terminal": "Run a workflow"
+        }
+      ],
+      "acts": [
+        {
+          "do": "type",
+          "target": {
+            "terminal": "accept edits on"
+          },
+          "text": "Run a workflow that checks the promo code change.",
+          "aim": "type",
+          "expect": {
+            "terminal": "Run a workflow"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Claude Code writes it",
+      "says": "Press Enter. Claude Code writes the script and starts it in the background.",
+      "words": "enter starts background runs",
+      "view": [
+        "talk"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "terminal": "I started a workflow"
+        }
+      ],
+      "acts": [
+        {
+          "do": "key",
+          "key": "Enter",
+          "expect": {
+            "terminal": "I started a workflow"
+          }
+        }
+      ]
+    },
+    {
+      "title": "The card counts it",
+      "says": "The session's card goes on working and counts what still runs: a workflow counts as one.",
+      "words": "card running count background still working",
+      "view": [
+        "card"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "storefront"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait",
+          "expect": {
+            "file": "src/renderer/components/sidebar/Badges.tsx",
+            "testid": "card-run-count",
+            "session": "storefront"
+          }
+        }
+      ]
+    },
+    {
+      "title": "The answer comes back",
+      "says": "When the last agent is done, the answer comes back into the same session.",
+      "words": "result answer done finished",
+      "view": [
+        "talk"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "terminal": "The check is done"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait",
+          "expect": {
+            "terminal": "The check is done"
+          }
+        }
+      ]
+    }
+  ],
+  "words": "dynamic workflows agents script background parallel count",
+  "sample": {
+    "states": {
+      "storefront": "idle"
+    },
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "file": "src/renderer/components/ResumeWindow.tsx",
+          "testid": "resume-window-resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "file": "src/renderer/components/ResumeWindow.tsx",
+              "testid": "resume-window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-overlay"
+            }
+          },
+          {
+            "gone": {
+              "file": "src/renderer/components/RestoringCover.tsx",
+              "testid": "restoring-cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes"
+        },
+        "expect": {
+          "map": "tab-strip.session-tab.tab",
+          "text": "promo codes",
+          "attr": [
+            "aria-current",
+            "true"
+          ]
+        }
+      }
+    ]
+  },
+  "views": {
+    "talk": {
+      "parts": [
+        {
+          "terminal": "Run a workflow"
+        },
+        {
+          "terminal": "I am writing a workflow"
+        },
+        {
+          "terminal": "I started a workflow"
+        },
+        {
+          "terminal": "The check is done"
+        },
+        {
+          "terminal": "accept edits on"
+        }
+      ],
+      "min": 0.6,
+      "pad": 16
+    },
+    "card": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "storefront"
+        }
+      ],
+      "max": 1.25,
+      "min": 0.6,
+      "pad": 48
+    }
+  }
 }

@@ -37,7 +37,7 @@ export const STRIP_FEATURES = [
     name: 'Switch account',
     files: [R + 'components/SessionStatusStrip.tsx', R + 'components/switch-account/SwitchMenu.tsx', R + 'components/SessionHeader.tsx', R + 'components/sidebar/SessionContextMenu.tsx', R + 'components/LaunchAckConfirm.tsx'],
     knowledge: [{ section: 'accounts', starts: 'On Windows and Linux you can run each local session', covers: 'Switch account is one list, opened at what you pressed' }],
-    guide: ['multi-account'],
+    guide: ['switch-account', 'status-line'],
     tour: [],
     elements: [
       {
@@ -46,7 +46,7 @@ export const STRIP_FEATURES = [
       },
       // The header's account: a shared part draws its button, so the scan sees
       // no press of its own here; a press opens the same list.
-      { id: 'status-strip.account.header', name: '[data]', anchor: { testid: 'session-pill-account' }, kinds: ['status'], states: ['on-account'], opens: 'status-strip.account.list' },
+      { id: 'status-strip.account.header', name: '[data]', anchor: { testid: 'session-pill-account' }, kinds: ['status', 'hover'], states: ['on-account'], hover: '[data]', opens: 'status-strip.account.list' },
       {
         id: 'status-strip.account.launch-menu', name: 'More', anchor: { menu: 39 }, kinds: [],
         items: [
@@ -77,15 +77,63 @@ export const STRIP_FEATURES = [
   },
   {
     id: 'status-strip.effort',
-    name: 'Effort',
-    files: [R + 'components/strip/ModelEffortControls.tsx'],
+    name: 'Model and effort',
+    // The config window draws the two menus again, beside a config's own model and effort.
+    files: [R + 'components/strip/ModelEffortControls.tsx', R + 'components/config-editor/ModelEffortFields.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['status-line', 'first-config'],
     tour: [],
     elements: [
       {
         id: 'status-strip.effort.pill', name: '[data]', anchor: { testid: 'strip-effort' }, kinds: ['action', 'hover'],
         does: 'Change effort', hover: '[data]',
+      },
+      {
+        id: 'status-strip.effort.model-pill', name: '[data]', anchor: { testid: 'strip-model' }, kinds: ['action', 'hover'],
+        does: 'Change model', hover: 'Model', opens: 'status-strip.effort.model-menu',
+      },
+      {
+        id: 'status-strip.effort.model-menu', name: 'Model menu', anchor: { menu: 15, testid: 'model-menu' }, kinds: [],
+        items: [
+          { id: 'status-strip.effort.model-menu.model', name: '[data]', anchor: { menu: 15, item: '*', testid: 'model-menu-item' }, kinds: ['choice'], states: ['chosen', 'not-chosen'] },
+          { id: 'status-strip.effort.model-menu.more', name: 'More versions', anchor: { menu: 15, item: 'model-more', testid: 'model-menu-more' }, kinds: ['action'], does: 'Shows the older models' },
+        ],
+      },
+      {
+        id: 'status-strip.effort.effort-menu', name: 'Effort menu', anchor: { menu: 42, testid: 'effort-menu' }, kinds: [],
+        items: [
+          { id: 'status-strip.effort.effort-menu.level', name: '[data]', anchor: { menu: 42, item: '*', testid: 'effort-menu-item' }, kinds: ['choice'], states: ['chosen', 'not-chosen'] },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'status-strip.context',
+    name: 'Context',
+    files: [R + 'components/SessionStatusStrip.tsx'],
+    knowledge: [],
+    guide: ['status-line', 'first-config'],
+    tour: [],
+    elements: [
+      {
+        id: 'status-strip.context.meter', name: 'Context', anchor: { testid: 'strip-context' }, kinds: [],
+        items: [
+          { id: 'status-strip.context.meter.figure', name: '[data]', anchor: { testid: 'strip-context-figure' }, kinds: ['hover'], hover: '[data]' },
+        ],
+      },
+    ],
+  },
+  {
+    id: 'status-strip.limits',
+    name: 'Usage limits',
+    files: [R + 'components/terminal/RateLimitBar.tsx'],
+    knowledge: [],
+    guide: ['status-line'],
+    tour: [],
+    elements: [
+      {
+        id: 'status-strip.limits.meter', name: '[data]', anchor: { testid: 'limit-meter-*' }, kinds: ['status', 'hover'], states: ['shown'],
+        hover: 'The figure used, when it was read and when it resets',
       },
     ],
   },

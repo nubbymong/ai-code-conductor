@@ -51,7 +51,7 @@ export const APP_FEATURES = [
     name: 'Resume sessions, at a start',
     files: [R + 'components/ResumeWindow.tsx'],
     knowledge: [{ section: 'sessions', starts: 'Resume sessions. When the app opens again', covers: 'Press a chip to leave that session out' }],
-    guide: [],
+    guide: ['coming-back'],
     tour: [],
     elements: [
       { id: 'app.resume.chip', name: '[data]', anchor: { testid: 'resume-chip' }, kinds: ['choice', 'hover'], states: ['ticked', 'unticked'], hover: 'Whether it attaches or opens its conversation, or stays running or in history' },

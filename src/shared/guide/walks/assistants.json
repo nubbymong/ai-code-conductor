@@ -53,7 +53,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-            "label": "Accounts"
+            "testid": "nav-accounts"
           },
           "expect": [
             {
@@ -331,7 +331,7 @@
         "do": "press",
         "target": {
           "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-          "label": "Settings"
+          "testid": "nav-settings"
         },
         "expect": {
           "file": "src/renderer/components/SettingsPage.tsx",
@@ -403,7 +403,7 @@
       "parts": [
         {
           "file": "src/renderer/components/ConfigEditor.tsx",
-          "uxid": "dialog"
+          "testid": "config-editor-window"
         }
       ],
       "max": 1,

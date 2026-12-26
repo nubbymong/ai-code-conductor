@@ -148,7 +148,7 @@ describe('names are escaped, and nothing is fetched', () => {
 describe('every explainer link resolves inside the page', () => {
   const html = renderFeatureMapPage(input())
 
-  it('a tip, a knowledge section, a guide card, a tour step and an opens each link to a node the page has', () => {
+  it('a tip, a knowledge section, a guide entry, a tour step and an opens each link to a node the page has', () => {
     const doc = parse(html)
     const links = [...doc.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')].map((a) => a.getAttribute('href')!.slice(1))
     expect(links.length).toBeGreaterThan(6)

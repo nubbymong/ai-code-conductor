@@ -369,7 +369,7 @@ export function Groups(p: GroupsProps) {
         const state = groupProblem(problems, g) ?? p.notes.find((n) => groupOf(n.row) === g)
         return (
           <details key={g} className="ce-grp" data-ux-id={`group-${g}`}>
-            <summary>
+            <summary data-testid={`config-group-${g}`}>
               <span className="ce-gn">{GROUP_NAMES[g]}</span>
               <span className="ce-gs"><Line parts={p.lines[g]} /></span>
               {state && <span className="nd-state" data-tone={toneOf(state)} title={state.title} data-ux-id={`group-${g}-state`}>{state.word}</span>}

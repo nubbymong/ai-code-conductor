@@ -11,7 +11,7 @@ export const SERVICES_FEATURES = [
     name: 'Services overlay',
     files: [R + 'components/ConductorServicesPanel.tsx', R + 'components/services/ServicesParts.tsx', R + 'components/services/MachineCard.tsx'],
     knowledge: ['services'],
-    guide: [],
+    guide: ['services'],
     tour: [],
     elements: [
       {

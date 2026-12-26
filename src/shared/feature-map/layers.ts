@@ -15,6 +15,10 @@ export const LAYERS = [
   { id: 'browser', name: 'Browser', where: "the built-in browser, in the place of a session's terminal" },
   { id: 'sidebar', name: 'Left panel', where: 'the panel at the left of the window: Saved and Running' },
   { id: 'guide', name: 'Feature Guide', where: 'the page the ? at the top of the left panel opens' },
+  { id: 'canvas', name: 'Agent Canvas', where: "the canvas in the place of a session's terminal, and the notes beside it" },
+  { id: 'command-row', name: 'Command row', where: "the row of command buttons and tools under a session's terminal" },
+  { id: 'config-window', name: 'Config window', where: 'the window New and Edit open for a saved config' },
+  { id: 'transcripts', name: 'Transcripts', where: 'the Transcripts page' },
 ] as const
 
 export type LayerId = (typeof LAYERS)[number]['id']

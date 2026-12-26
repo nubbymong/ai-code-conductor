@@ -111,6 +111,11 @@
   /* Text sitting ON a --brand fill (primary dialog buttons). Dark on the bright
      dark-theme blue; flipped light in the light theme, whose brand is deeper. */
   --text-on-brand: #0a0e13;
+  /* Words standing on a pale wash of --brand (+ Add on the command row, "Add
+     note", the chosen chip of the note window). Paler than --brand in the dark
+     theme; --brand's own value in the light one, where a paler blue cannot be
+     read. */
+  --text-on-brand-wash: #5cb0ff;
   /* The modal backdrop wash. Dialogs used to dim with `bg-base/80`, which is
      theme-aware, so the light theme faded to a soft near-white rather than to
      black. One token instead of the three hand-rolled scrims (bg-black/50,
@@ -293,6 +298,7 @@
      clears 4.5:1 there and raises the --text-on-brand pair. */
   --brand: #104c8f;
   --text-on-brand: #f6f8fb;
+  --text-on-brand-wash: #104c8f;
   /* The light theme washes toward its own substrate, not to black -- this is
      the `bg-base/80` behaviour dialogs had before #360. */
   --scrim: #d6d4d0;

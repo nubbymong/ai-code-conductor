@@ -16,11 +16,17 @@
  * can wrap, whose values do not break inside themselves, with no fixed width or
  * overflow of its own.
  */
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, afterEach } from 'vitest'
 import { renderToStaticMarkup } from 'react-dom/server'
-import React from 'react'
+import { createRoot } from 'react-dom/client'
+import React, { act } from 'react'
+import '../../../src/renderer/providers/compose-at-load'
 import { StatusLinePreview } from '../../../src/renderer/components/SettingsPage'
 import { DEFAULT_STATUS_LINE } from '../../../src/renderer/stores/settingsStore'
+import { useRegistryStore } from '../../../src/renderer/stores/registryStore'
+import { resolveModelInfo, type ModelRegistry } from '../../../src/shared/model-registry'
+
+;(globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
 function previewDom(): HTMLElement {
   const host = document.createElement('div')
@@ -47,5 +53,37 @@ describe('Settings, Status Line: the Live Preview (P3.16a, U3)', () => {
       // Nothing that would fix the row's width or hide what overflows it.
       expect(classes.filter((c) => /^(w-|min-w-|max-w-|overflow-|truncate$|shrink-0$)/.test(c)), row.className).toEqual([])
     }
+  })
+})
+
+// The preview named a model the app does not offer ("Claude 4 Sonnet"), typed in. It takes the name of the model a new
+// Claude session starts with out of the app's own list, so it follows the list and cannot go old again.
+describe('Settings, Status Line: the model the preview names', () => {
+  const initial = useRegistryStore.getState().registry
+  afterEach(() => { useRegistryStore.setState({ registry: initial }) })
+
+  /** The first row of the preview as it is on screen, under one model list. */
+  function firstRow(registry: ModelRegistry): string {
+    useRegistryStore.setState({ registry })
+    const host = document.createElement('div')
+    const root = createRoot(host)
+    act(() => { root.render(<StatusLinePreview sl={DEFAULT_STATUS_LINE} />) })
+    const text = host.querySelector('[data-testid="status-line-preview-row"]')!.textContent ?? ''
+    act(() => { root.unmount() })
+    return text
+  }
+
+  it('is the name the list gives the alias a new session starts with', () => {
+    const label = resolveModelInfo(initial, 'opus').label
+    expect(label, 'the list names it').not.toBe('opus')
+    expect(firstRow(initial)).toContain(label)
+    expect(firstRow(initial)).not.toContain('Claude 4 Sonnet')
+  })
+
+  it('follows the list when the list says another name', () => {
+    const later = JSON.parse(JSON.stringify(initial)) as ModelRegistry
+    const entry = later.models.find((m) => m.aliases?.includes('opus'))!
+    entry.label = 'Opus 99'
+    expect(firstRow(later)).toContain('Opus 99')
   })
 })
