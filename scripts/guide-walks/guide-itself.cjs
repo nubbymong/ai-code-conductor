@@ -165,8 +165,9 @@ async function main() {
       const got = await attach()
       browser = got.browser
       const page = got.page
-      await page.locator(test('resume-window-resume')).click({ timeout: LOOK_MS })
-      for (const gone of ['resume-window', 'restoring-overlay', 'restoring-cover']) await page.locator(test(gone)).waitFor({ state: 'hidden', timeout: LOOK_MS })
+      // No session is opened: the guide needs none, and this build holds no session helper.
+      await page.locator(test('resume-sessions-dont-open')).click({ timeout: LOOK_MS })
+      await page.locator(test('resume-window')).waitFor({ state: 'hidden', timeout: LOOK_MS })
       const drew = await check(page, theme, packs)
       console.log(`guide itself (${theme}): ${drew} features drew their own pictures, none when left or closed, nothing asked of the network`)
     } catch (e) {
