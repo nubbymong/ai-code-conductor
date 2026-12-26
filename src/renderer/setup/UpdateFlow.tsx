@@ -9,7 +9,7 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { PROVIDER_ANSWERED_SETTING, selectProviderAccounts, useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { switchAssistant } from '../onboarding/save-provider-choice'
 import { useMachineSetupStore } from '../stores/machineSetupStore'
-import { LOGGING_CONSENT_VERSION } from '../../shared/logging-consent-version'
+import { LOGGING_CONSENT_VERSION, loggingConsentDue } from '../utils/logging-consent'
 import type { ProviderId } from '../../shared/providers'
 import type { FirstSetupScreen } from '../../shared/first-setup'
 import { FinishPage, hasRows, type FinishRows } from './FinishPage'
@@ -49,12 +49,25 @@ async function readFacts(): Promise<Facts> {
 export function UpdateFlow({ due, current, sessions, onDone }: UpdateFlowProps) {
   const configs = useConfigStore((s) => s.configs)
   const computer = useSettingsStore((s) => s.settings.localMachineName)
-  const assistants = useAssistants()
+  // An assistant that was never answered for, and that this computer uses, is on: what was working goes on working,
+  // and the question of an earlier build is not asked. Switched on first, looked at after.
+  const switchOnIfUsed = useCallback(async (id: ProviderId) => {
+    const answered = PROVIDER_ANSWERED_SETTING[id]
+    if (!answered || useSettingsStore.getState().settings[answered] === true) return
+    const snapshot = useProviderAccountsStore.getState().snapshot
+    const used = firstUserOf(id, useConfigStore.getState().configs) !== null || selectProviderAccounts(snapshot, id).some((a) => a.lifecycle === 'active')
+    if (used) await switchAssistant(id, true)
+  }, [])
+  const assistants = useAssistants(switchOnIfUsed)
+  const toldDue = useSettingsStore((s) => loggingConsentDue(s.settings))
   const listRead = useProviderAccountsStore((s) => s.snapshot !== null)
   const [facts, setFacts] = useState<Facts | null>(null)
   const [page, setPage] = useState<'new' | 'finish'>(due.page)
   // What the rows are decided on is taken once: a row that is done keeps its place with its tick.
-  const atStart = useRef({ askName: !computer.trim(), askTold: !useSettingsStore.getState().settings.loggingConsentSeen })
+  const atStart = useRef({ askName: !computer.trim() })
+  // Once the notice is due it stays a row of this page, pressed or not; it becomes due when an assistant is switched on.
+  const askTold = useRef(false)
+  askTold.current ||= toldDue
   const seenDue = useRef<Set<string>>(new Set())
   const done = useRef(false)
   const pageTwoSeen = useRef(false)
@@ -66,26 +79,15 @@ export function UpdateFlow({ due, current, sessions, onDone }: UpdateFlowProps) 
     void window.electronAPI.upgradeMove.plan().catch(() => undefined)
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
-  // An assistant that was never answered for, and that a saved config or a saved sign-in uses, is on: what was
-  // working goes on working, and the question of an earlier build is not asked.
-  useEffect(() => {
-    if (!listRead) return
-    const settings = useSettingsStore.getState().settings
-    const snapshot = useProviderAccountsStore.getState().snapshot
-    for (const [id, answered] of Object.entries(PROVIDER_ANSWERED_SETTING) as Array<[ProviderId, 'codexAnswered']>) {
-      const used = firstUserOf(id, configs) !== null || selectProviderAccounts(snapshot, id).some((a) => a.lifecycle === 'active')
-      if (settings[answered] !== true && used) void switchAssistant(id, true)
-    }
-  }, [listRead]) // eslint-disable-line react-hooks/exhaustive-deps
-
   const settings = useSettingsStore.getState().settings
-  for (const r of assistants.rows) if (assistantDue(r, configs, settings)) seenDue.current.add(r.id)
+  const accountsOf = (id: ProviderId) => selectProviderAccounts(useProviderAccountsStore.getState().snapshot, id).filter((a) => a.lifecycle === 'active').length
+  for (const r of assistants.rows) if (assistantDue(r, configs, settings, accountsOf(r.id))) seenDue.current.add(r.id)
   const known = facts !== null && sessions !== null && assistantsSettled(listRead, assistants.rows, configs)
   const rows: FinishRows = useMemo(() => ({
     machines: facts && sessions ? machineRows(sessions, configs, facts.setUp) : [],
     assistants: [...seenDue.current],
     askName: atStart.current.askName,
-    askTold: atStart.current.askTold,
+    askTold: askTold.current,
     logsBytes: facts?.logsBytes ?? 0,
     screen: facts?.screen ?? null,
   }), [facts, sessions, configs, assistants.rows])
@@ -96,7 +98,7 @@ export function UpdateFlow({ due, current, sessions, onDone }: UpdateFlowProps) 
     if (done.current) return
     done.current = true
     // A person who was on page 2 with the Transcripts row has been told, pressed or not: no window says it again.
-    if (pageTwoSeen.current && atStart.current.askTold) void useSettingsStore.getState().updateSettings({ loggingConsentSeen: true, loggingConsentVersion: LOGGING_CONSENT_VERSION })
+    if (pageTwoSeen.current && askTold.current) void useSettingsStore.getState().updateSettings({ loggingConsentSeen: true, loggingConsentVersion: LOGGING_CONSENT_VERSION })
     useAppMetaStore.getState().update(markDone(current))
     void window.electronAPI.upgradeMove.answer({ kind: 'pass', notReached: [] }).catch(() => undefined)
     onDone()

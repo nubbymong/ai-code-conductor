@@ -3142,6 +3142,13 @@
    "asks": "config.sshConfig",
    "entry": "K13",
    "why": "Only a start on another machine asks about that machine: a config the start would refuse says so first instead of opening a set-up window for it."
+  },
+  {
+   "file": "src/renderer/setup/finish-rows.ts",
+   "in": "firstUserOf",
+   "asks": "c.sessionType !== 'ssh'",
+   "entry": "K13",
+   "why": "Only a saved config that runs on this computer makes this computer need the assistant: one on another machine uses the program there."
   }
  ]
 }

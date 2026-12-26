@@ -190,6 +190,10 @@ export interface RendererProviderDescriptor {
    *  signInTabStartsClaude). Main asks its own registry the same
    *  (SessionProvider.localSignInTab). Absent: such a tab is a plain shell. */
   readonly localSignInTab?: true
+  /** 2.1.3-beta.45: from how many accounts on this computer a too old program is too old for use: below that nothing
+   *  the person does needs the newer version (Claude Code's floor holds for running more than one account). Absent: the
+   *  floor holds for any use. */
+  readonly versionFloorFromAccounts?: number
   /** 2.1.3-beta.25 phase 2: a session of this provider
    *  on another machine runs through the session helper there only, never on
    *  the usual SSH path, so never under tmux (session-persistence.ts asks

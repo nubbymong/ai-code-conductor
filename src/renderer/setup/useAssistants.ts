@@ -52,6 +52,8 @@ export interface AssistantRowModel {
   accountId?: string
   /** Whether it is switched on. */
   on: boolean
+  /** Its program is there and older than this app runs. */
+  tooOld: boolean
   /** Its last look did not answer at all. */
   lookFailed?: boolean
 }
@@ -105,7 +107,8 @@ function accountOf(snapshot: ReturnType<typeof useProviderAccountsStore.getState
   return { fact: { kind: unread ? 'unread' : 'none' } }
 }
 
-export function useAssistants(): Assistants {
+/** `prepare` runs once for each assistant before its first look: a look at one that is not switched on is refused. */
+export function useAssistants(prepare?: (id: ProviderId) => Promise<void>): Assistants {
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
   const ids = useMemo(() => (snapshot?.providers ?? []).map((p) => p.providerId), [snapshot])
   const [locals, setLocals] = useState<Partial<Record<ProviderId, Local>>>({})
@@ -158,11 +161,13 @@ export function useAssistants(): Assistants {
   }, [patch])
 
   const started = useRef(new Set<ProviderId>())
+  const prepareRef = useRef(prepare)
+  prepareRef.current = prepare
   useEffect(() => {
     for (const id of ids) {
       if (started.current.has(id)) continue
       started.current.add(id)
-      void look(id)
+      void Promise.resolve(prepareRef.current?.(id)).catch(() => undefined).then(() => look(id))
     }
   }, [ids, look])
 
@@ -217,7 +222,7 @@ export function useAssistants(): Assistants {
 
   const rows: AssistantRowModel[] = ids.map((id) => {
     const f = facts(id)
-    return { id, name: f.name, publisher: locals[id]?.recipes?.[0]?.publisher, view: rowView(f), signedInAs: f.account.kind === 'signed-in' ? f.account.name : null, accountId: accountOf(snapshot, id, locals[id] ?? EMPTY).accountId, on: switchedOn(snapshot, id), lookFailed: locals[id]?.lookFailed }
+    return { id, name: f.name, publisher: locals[id]?.recipes?.[0]?.publisher, view: rowView(f), signedInAs: f.account.kind === 'signed-in' ? f.account.name : null, accountId: accountOf(snapshot, id, locals[id] ?? EMPTY).accountId, on: switchedOn(snapshot, id), tooOld: f.installation?.compatibility === 'too-old', lookFailed: locals[id]?.lookFailed }
   })
   const factsRef = useRef(facts)
   factsRef.current = facts

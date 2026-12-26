@@ -16,6 +16,7 @@ import { firstUserOf, type MachineRow } from './finish-rows'
 import type { Assistants } from './useAssistants'
 import { ALL_SET, FINISH_HEADING, OPEN_SESSIONS, SET_UP_BOTH, TOO_OLD_FOR_TWO, setUpAll, usesIt } from './update-words'
 import { useConfigStore } from '../stores/configStore'
+import { tryGetRendererProvider } from '../providers/core'
 import './update.css'
 
 export interface FinishRows {
@@ -89,8 +90,9 @@ export function FinishPage({ rows, assistants, step, steps, onBack, onOpen }: Fi
         {assistantRows.map((row) => {
           const user = firstUserOf(row.id, configs)
           const twoOrMore = selectProviderAccounts(snapshot, row.id).filter((a) => a.lifecycle === 'active').length >= 2
-          const view = row.view.state === 'signin' && user ? { ...row.view, extra: usesIt(user) }
-            : row.view.state === 'update' && twoOrMore ? { ...row.view, f2: TOO_OLD_FOR_TWO } : row.view
+          // What uses it is said on the row whatever it asks; a too old program says for what, where only several accounts need it.
+          const said = row.view.state !== 'ready' && user ? { ...row.view, extra: [row.view.extra, usesIt(user)].filter(Boolean).join(' ') } : row.view
+          const view = said.state === 'update' && twoOrMore && (tryGetRendererProvider(row.id)?.versionFloorFromAccounts ?? 0) > 1 ? { ...said, f2: TOO_OLD_FOR_TWO } : said
           return (
             <AssistantRow key={row.id} row={{ ...row, view }} provider={providerView(snapshot, row.id)}
               onPress={() => { if (view.action) assistants.press(row.id, view.action.do) }} onStop={() => assistants.stop(row.id)} onWay={(m) => assistants.way(row.id, m)} />

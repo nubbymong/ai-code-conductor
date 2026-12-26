@@ -225,16 +225,26 @@ describe('the other rows', () => {
 // uses, is switched on without a question, and one that was switched off on purpose stays off.
 describe('an assistant after an update (WP1.5, WP1.34)', () => {
   const USED = [{ id: 'x1', label: 'Staging API', sessionType: 'local', provider: 'codex' }] as never
+  /** A computer whose list of assistants names Codex, as main's does. */
+  const listed = () => {
+    world()
+    Object.assign((window.electronAPI as unknown as { providerAccounts: Record<string, unknown> }).providerAccounts, {
+      snapshot: vi.fn(async () => snapshot({ providers: [provider({ providerId: 'codex', displayName: 'Codex CLI', preference: 'undecided' })], accounts: [] })),
+      discover: vi.fn(async () => ({ ok: true, installation: provider({ providerId: 'codex', displayName: 'Codex CLI' }) })),
+      installRecipes: vi.fn(async () => []),
+      checkSignIn: vi.fn(async () => ({ ok: true, state: 'signed-out' })),
+    })
+  }
 
   it('never answered for, and a saved config uses it: switched on once, with no question', async () => {
-    world()
+    listed()
     useConfigStore.setState({ configs: USED })
     await open(due(), [])
     expect(switched.mock.calls).toEqual([['codex', true]])
   })
 
   it('switched off on purpose: it stays off', async () => {
-    world()
+    listed()
     useConfigStore.setState({ configs: USED })
     useSettingsStore.setState((s) => ({ settings: { ...s.settings, codexAnswered: true, codexEnabled: false } }))
     await open(due(), [])
@@ -242,7 +252,7 @@ describe('an assistant after an update (WP1.5, WP1.34)', () => {
   })
 
   it('never answered for and used by nothing: left alone', async () => {
-    world()
+    listed()
     useSettingsStore.setState((s) => ({ settings: { ...s.settings, codexAnswered: undefined, codexEnabled: undefined } }))
     await open(due(), [])
     expect(switched).not.toHaveBeenCalled()

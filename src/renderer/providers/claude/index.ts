@@ -38,6 +38,8 @@ export const claudeDescriptor: RendererProviderDescriptor = {
   // Main starts Claude Code in a sign-in tab, so
   // the user only signs in, when it asks or with /login.
   localSignInTab: true,
+  // Main's floor is that of the managed launch, which is how a second account runs.
+  versionFloorFromAccounts: 2,
   // 2.1.3-beta.42 (PARI42 PR 4, D28): on another machine its launch opens its own list for a pick (main's package: resumeArgs).
   remoteConversationList: true,
   // #875: the four Terminal switches reach its sessions (main's package reads each one at a launch).

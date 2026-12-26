@@ -1,11 +1,13 @@
 // Which rows "Finish setting up" has (2.1.3-beta.45, the approved drawing), from what the app knows now. Pure. A
 // machine is set up when it is on the Machines page at its user, address and port, so a second config that names it
-// is never asked about. An assistant has a row only when something uses it and it is not ready.
+// is never asked about. An assistant has a row only when something on this computer uses it and it is not ready; what
+// differs between two assistants is a field of its package or a setting the shared tables name for it.
 import { persistentTab } from '../../shared/ssh-persistent'
 import type { TerminalConfig } from '../stores/configStore'
 import { harnessOfConfig } from '../components/config-editor/draft'
 import type { ProviderId } from '../../shared/providers'
-import { PROVIDER_ANSWERED_SETTING } from '../stores/providerAccountsStore'
+import { PROVIDER_ANSWERED_SETTING, PROVIDER_ENABLED_SETTING, savedOff } from '../stores/providerAccountsStore'
+import { tryGetRendererProvider } from '../providers/core'
 import type { AppSettings } from '../stores/settingsStore'
 import type { RowState } from './assistant-row'
 
@@ -63,19 +65,27 @@ export function machineRows(sessions: readonly WaitingSession[], configs: readon
 
 const NOT_DUE: readonly RowState[] = ['ready', 'looking', 'unchecked']
 
-/** The label of the first saved config that uses `id`, or null when nothing uses it. */
+/** The label of the first saved config on this computer that uses `id`, or null: one on another machine uses the
+ *  program there, not here. */
 export function firstUserOf(id: string, configs: readonly TerminalConfig[]): string | null {
-  return configs.find((c) => harnessOfConfig(c) === id)?.label ?? null
+  return configs.find((c) => c.sessionType !== 'ssh' && harnessOfConfig(c) === id)?.label ?? null
 }
 
 /** The person was asked about this assistant and left it off. */
 export function offOnPurpose(id: ProviderId, settings: Partial<AppSettings>): boolean {
   const answered = PROVIDER_ANSWERED_SETTING[id]
-  return !!answered && settings[answered] === true && settings.codexEnabled !== true
+  return answered ? settings[answered] === true && settings[PROVIDER_ENABLED_SETTING[id]] !== true : savedOff(settings, id)
 }
 
-/** Whether the assistant has a row: something uses it, it is not ready and it was not left off on purpose. */
-export function assistantDue(row: { id: ProviderId; view: { state: RowState } }, configs: readonly TerminalConfig[], settings: Partial<AppSettings>): boolean {
+/** Whether the floor of its program matters for this many accounts: its package says from how many. */
+export function floorMatters(id: ProviderId, accounts: number): boolean {
+  return accounts >= (tryGetRendererProvider(id)?.versionFloorFromAccounts ?? 0)
+}
+
+/** Whether the assistant has a row: something here uses it, it is not ready and it was not left off on purpose. A
+ *  program that is only too old for what this computer does not do has none. */
+export function assistantDue(row: { id: ProviderId; view: { state: RowState }; tooOld?: boolean }, configs: readonly TerminalConfig[], settings: Partial<AppSettings>, accounts = 0): boolean {
+  if (row.view.state === 'update' && row.tooOld && !floorMatters(row.id, accounts)) return false
   return !NOT_DUE.includes(row.view.state) && firstUserOf(row.id, configs) !== null && !offOnPurpose(row.id, settings)
 }
 
