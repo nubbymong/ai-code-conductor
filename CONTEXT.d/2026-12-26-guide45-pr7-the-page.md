@@ -58,8 +58,9 @@ What is new:
 - The Feature Guide shows the app itself, step by step, in your theme.
 - Each feature's button opens the thing itself: its page, its Settings tab or
   its place in the sidebar or the session.
-- A page's tab shows its whole name, "Feature Guide" and "Orchestration
-  preview" included.
+
+A page's tab now shows its whole name too, "Feature Guide" and "Orchestration
+preview" included; it has no line of its own in the entry.
 
 App knowledge (changed here): the guide lists every feature whichever
 assistants you use; How it works opens its Machines entry; its field asks in
