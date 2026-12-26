@@ -3928,3 +3928,15 @@ describe('2.1.3-beta.44: the texts on signing in on a machine name the setup tok
     expect(all()).toContain('signed in on that machine from the Accounts page (see The Machines page, Accounts on a machine); a config with no account starts on the one account ticked or signed in there where that account is what would sign it in, asks which when there are two or more, and otherwise uses the machine\'s own sign-in.')
   })
 })
+
+describe('the sessions paragraphs on quitting and on Restart open with the words a person asks with', () => {
+  const s = () => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'sessions')!.body
+
+  it('quitting: the opening asks what happens when you quit the app', () => {
+    expect(s()).toContain('Quitting the app. What happens when you quit the app: it closes down each Claude Code or Codex session it started on this computer')
+  })
+
+  it('a card\'s Restart: the opening names the Restart session warning', () => {
+    expect(s()).toContain('A session card\'s right-click menu has Restart too: the same Restart session warning as the status line\'s Restart')
+  })
+})
