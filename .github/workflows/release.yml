@@ -1551,15 +1551,6 @@ jobs:
       - name: Package Linux AppImage
         run: npx electron-builder --linux --publish never
 
-      # The menu entry and the app's first log line name the program as
-      # package.json's productName does.
-      - name: Check the name Linux shows
-        run: |
-          set -euo pipefail
-          sudo apt-get update -q && sudo apt-get install -y -q xvfb
-          images=(dist/*.AppImage)
-          xvfb-run -a node scripts/ci/shown-name-check.mjs linux --appimage "${images[0]}"
-
       - name: Verify native modules unpacked
         run: npm run verify:package
 
@@ -1571,6 +1562,15 @@ jobs:
       # package missing any of them fails here.
       - name: Verify the session helper is packaged
         run: npm run verify:helper
+
+      # The menu entry and the app's first log line name the program as
+      # package.json's productName does.
+      - name: Check the name Linux shows
+        run: |
+          set -euo pipefail
+          sudo apt-get update -q && sudo apt-get install -y -q xvfb
+          images=(dist/*.AppImage)
+          xvfb-run -a node scripts/ci/shown-name-check.mjs linux --appimage "${images[0]}"
 
       - name: Upload Linux artifact
         uses: actions/upload-artifact@v7
