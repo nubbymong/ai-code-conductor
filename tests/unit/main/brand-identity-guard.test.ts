@@ -1,9 +1,10 @@
 import { describe, it, expect } from 'vitest'
-import { readFileSync } from 'fs'
+import { createHash } from 'crypto'
+import { readFileSync, readdirSync } from 'fs'
 import { join } from 'path'
 
 /**
- * Rename-safety tripwires for the "AI Code Conductor" display rename.
+ * Rename-safety tripwires for the program's display names, "AI Dev Conductor" since 2.1.3 ("AI Code Conductor" before it).
  *
  * The display name lives ONLY in build.productName. Everything filename- and
  * identity-shaped is deliberately frozen to the legacy values so existing
@@ -131,9 +132,16 @@ const classifyExeNaming = (nsh: string): string[] => macroCodeLines(nsh, 'Classi
 const classifyOtherProbes = (nsh: string): string[] => macroCodeLines(nsh, 'ClassifyUninstallRecord').filter((l) => CLASSIFY_BANNED_PROBES.test(l))
 
 describe('brand identity guard', () => {
-  it('display name is AI Code Conductor, set only under build', () => {
-    expect(pkg.build.productName).toBe('AI Code Conductor')
+  it('the program is called AI Dev Conductor: the name is set once, under build, and every name made from it follows', () => {
+    expect(pkg.build.productName).toBe('AI Dev Conductor')
+    // No top-level productName: Electron's app.name would follow it (the names that stay, below).
     expect(Object.prototype.hasOwnProperty.call(pkg, 'productName')).toBe(false)
+    // The shortcuts and the Store's display name take the product name by the packager's own default, the volume's title and the Apps
+    // list entry by its macro, so no second copy of the name can drift from it.
+    expect(pkg.build.nsis.shortcutName).toBeUndefined()
+    expect(pkg.build.appx.displayName).toBeUndefined()
+    expect(pkg.build.dmg.title).toBe('${productName}')
+    expect(pkg.build.nsis.uninstallDisplayName).toBe('${productName}')
   })
 
   it('exe and .app bundle carry the current brand, so a fresh install has no legacy name', () => {
@@ -555,9 +563,8 @@ describe('brand identity guard', () => {
     expect(titleMatch).not.toBeNull()
     const prodTitle = titleMatch![1]
 
-    const filterMatch = capture.match(/!s\.name\.includes\('([^']+)'\)/)
-    expect(filterMatch).not.toBeNull()
-    const filter = filterMatch![1]
+    // The filter is the app's name itself (shared/app-name.ts), not a copy of it.
+    expect(capture).toContain('!s.name.includes(APP_NAME)')
 
     // The dev title is made of the app's name (shared/app-name.ts, the build's own productName).
     const devTitleMatch = mainIndex.match(/const devTitle = `([^`]+)`/)
@@ -565,7 +572,74 @@ describe('brand identity guard', () => {
     expect(devTitleMatch![1]).toContain('${APP_NAME}')
     const devTitle = devTitleMatch![1].replace('${APP_NAME}', pkg.build.productName)
 
-    expect(prodTitle).toContain(filter)
-    expect(devTitle).toContain(filter)
+    expect(prodTitle).toBe(pkg.build.productName)
+    expect(devTitle).toContain(pkg.build.productName)
+  })
+})
+
+// The new name is a display name only. What an install already out there, its updater, or a sign-in it kept is tied to is written out
+// here value by value: changing one of them is a migration that somebody makes on purpose, never a by-product of a name.
+describe('the names the new name leaves as they are', () => {
+  const read = (rel: string): string => readFileSync(join(__dirname, '../../..', rel), 'utf-8').split('\r\n').join('\n')
+  const mainSources = (): string[] => readdirSync(join(__dirname, '../../../src/main'), { recursive: true, encoding: 'utf-8' })
+    .filter((f) => f.endsWith('.ts')).map((f) => 'src/main/' + f.split('\\').join('/'))
+
+  it("Electron's app.name stays claude-conductor: the userData folder and the kept sign-ins' keys are tied to it", () => {
+    expect(pkg.name).toBe('claude-conductor')
+    expect(pkg.productName).toBeUndefined()
+    // ...and no code renames it while the app runs.
+    const sources = mainSources()
+    expect(sources.length).toBeGreaterThan(100)
+    expect(sources.filter((f) => /\bapp\.setName\s*\(|\bapp\.name\s*=(?!=)/.test(read(f)))).toEqual([])
+  })
+
+  it('the install identity: the app id, the program files and the install folder', () => {
+    expect(pkg.build.appId).toBe('com.claudeconductor.app')
+    // The Apps list entry's key is made from the app id: no key of its own.
+    expect(pkg.build.nsis.guid).toBeUndefined()
+    // An assisted install takes its folder from the program's file name.
+    expect(pkg.build.nsis.oneClick).toBe(false)
+    expect(pkg.build.win.executableName).toBe('AI Code Conductor')
+    expect(pkg.build.mac.executableName).toBe('AI Code Conductor')
+    expect(pkg.build.executableName).toBeUndefined()
+    // With none of its own, the Linux program takes the npm name, claude-conductor.
+    expect(pkg.build.linux.executableName).toBeUndefined()
+  })
+
+  it('the published file names and the Store identity', () => {
+    expect(pkg.build.nsis.artifactName).toBe('AI-Code-Conductor-${version}.${ext}')
+    expect(pkg.build.mac.artifactName).toBe('AICodeConductor-${version}-macos13.${ext}')
+    expect(pkg.build.linux.artifactName).toBe('AI-Code-Conductor-${version}-linux-${arch}.${ext}')
+    expect(pkg.build.appx.artifactName).toBe('AI-Code-Conductor-${version}-store.${ext}')
+    expect(pkg.build.appx.identityName).toBe('nicholas-moger.AICodeConductor')
+    expect(pkg.build.appx.applicationId).toBe('AICodeConductor')
+  })
+
+  it('what the updater takes, letter by letter: the installers of every name the program has had', () => {
+    const updater = read('src/main/github-update.ts')
+    expect(/^const INSTALLER_PREFIXES = \[([^\]]*)\]$/m.exec(updater)?.[1]).toBe("'ClaudeCommandCenter-', 'AI-Code-Conductor-', 'AI-Dev-Conductor-'")
+    expect(/^const MAC_FLOORED_DMG = (.+)$/m.exec(updater)?.[1]).toBe('/^(AICodeConductor|AIDevConductor)-[0-9A-Za-z.+-]+-macos(\\d{1,3})\\.dmg$/')
+  })
+
+  it('the data folder, the session helper folder and the settings key in the registry', () => {
+    const paths = read('src/main/data-paths.ts')
+    expect(paths).toContain("brand: path.join(appSupport, 'AI Code Conductor')")
+    expect(paths).toContain("brand: path.join(localAppData, 'AI Code Conductor')")
+    expect(paths).toContain("brand: path.join(homedir(), '.ai-code-conductor', 'data')")
+    const helper = read('src/main/session-helper/install.ts')
+    expect(helper).toContain("join(local, 'AI Code Conductor', 'helper')")
+    expect(helper).toContain("join(home, 'Library', 'Application Support', 'AI Code Conductor', 'helper')")
+    expect(helper).toContain("join(home, '.ai-code-conductor', 'helper')")
+    expect(read('src/main/registry.ts')).toContain("const BRAND_KEY = 'Software\\\\AI Code Conductor'")
+  })
+
+  it('the app icon and the tray icons, byte for byte', () => {
+    const sum = (rel: string): string => createHash('sha256').update(readFileSync(join(__dirname, '../../..', rel))).digest('hex')
+    expect(sum('build/icon.png')).toBe('5f67fabec7f78e126d1ab0fa089f24ad6d487d5264c0f8a77529415cb38f55ea')
+    expect(sum('helper/assets/tray/amber.ico')).toBe('d4585d3b22ca02525f43efb3d8605ac87d3fc667392ca7ff984dfa77def90188')
+    expect(sum('helper/assets/tray/green.ico')).toBe('1ca1ee8e593e5b06ac3c8197958b76b5b4f2cdfb79fabb06a32ac7d230de7841')
+    expect(sum('helper/assets/tray/grey.ico')).toBe('0d3ab8ecd1fb6c4ca4a0ad04256dab0df8c3ad6a4c3907c55c8b3805da4c132b')
+    expect(sum('helper/assets/tray/key.ico')).toBe('db4c93f05c6e43f1c4efe1aea03ecc6a35d3c0c4ac2770da8c8d5a6a2b942203')
+    expect(sum('helper/assets/tray/red.ico')).toBe('05c6fbe9ffd517d81eece9a9711ff9361a5c6960c22a5ebba613e962e13a41fa')
   })
 })
