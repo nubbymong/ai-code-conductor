@@ -148,7 +148,7 @@ export const SETUP_FEATURES = [
     elements: [
       { id: 'setup.update-machines.name', name: 'Machine name', anchor: { testid: 'machine-name' }, kinds: ['input'] },
       { id: 'setup.update-machines.set-up', name: 'Set up', anchor: { testid: 'machine-set-up' }, kinds: ['action'], does: 'Connects, installs the session helper, keeps the name and lets the sessions come back' },
-      { id: 'setup.update-machines.stop', name: 'Stop', anchor: { testid: 'machine-stop' }, kinds: ['action'], does: 'Gives up the sign-in that is being asked for' },
+      { id: 'setup.update-machines.stop', name: 'Stop', anchor: { testid: 'machine-stop' }, kinds: ['action'], does: 'Stops a set-up while the machine is only looked at, or gives up the sign-in that is asked for' },
       { id: 'setup.update-machines.secret', name: 'Password or key file', anchor: { testid: 'machine-secret' }, kinds: ['input'] },
       { id: 'setup.update-machines.step', name: 'What is happening', anchor: { testid: 'machine-step' }, kinds: ['status'], states: ['shown'] },
       { id: 'setup.update-machines.note', name: 'Why it did not work', anchor: { testid: 'machine-note' }, kinds: ['status'], states: ['shown'] },
