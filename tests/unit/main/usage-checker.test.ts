@@ -595,6 +595,21 @@ describe('a run of the app\'s own ended', () => {
     r.checker.stop()
   })
 
+  // A Refresh that read nothing (a session opened in the middle of it) is told as a check that read nothing: the marked
+  // account is due a spacing after that, not at once, and no read starts before then.
+  it('after a Refresh that read nothing, a marked account is due a spacing later, not at once', async () => {
+    const r = await idleWith(HOUR)
+    r.checker.markRan('a')
+    const asked = Date.now()
+    r.checker.noteCheck('a', 'skipped', asked)
+    expect(r.checker.dueAt('a')).toBe(asked + CHECK_SPACING_MS)
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS - 1)
+    expect(r.starts).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(2 * MIN)
+    expect(r.starts).toHaveLength(1)
+    r.checker.stop()
+  })
+
   it('a run that ended before the first turn does not bring it forward', async () => {
     const r = rig(['a'])
     r.readings.set('a', Date.now() - HOUR)
