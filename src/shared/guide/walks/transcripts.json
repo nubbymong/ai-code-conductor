@@ -136,7 +136,7 @@
   "steps": [
     {
       "title": "Open Transcripts",
-      "says": "Transcripts keeps your sessions' conversations, to search, read and go back to.",
+      "says": "Transcripts keeps your sessions' conversations. Open it in the left panel, or with Transcripts under a session.",
       "words": "transcripts transcript history conversations conversation past old earlier logs",
       "view": [
         "nav"

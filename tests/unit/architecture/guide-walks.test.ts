@@ -165,6 +165,12 @@ describe('the Feature Guide and the app', () => {
   it('4: every step keeps the rules of a step', () => {
     expect(stepsOutsideTheRules(world)).toEqual([])
   })
+
+  it('the Transcripts walk says both ways in: the left panel, and the button under a session', () => {
+    const [first] = GUIDE_WALKS.transcripts.steps
+    expect(first.says).toContain('in the left panel')
+    expect(first.says).toContain('Transcripts under a session')
+  })
 })
 
 describe('each rule bites', () => {
