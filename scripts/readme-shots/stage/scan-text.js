@@ -30,7 +30,7 @@ const GENERIC = [
   // Bounded as an address is (RFC 5321: a local part of up to 64, labels of up
   // to 63, a name of up to 253, so at most 127 labels), so a long token with no
   // space costs the same at every start position instead of rescanning to its end.
-  { name: 'e-mail outside the example domains', re: /[A-Za-z0-9._%+-]{1,64}@(?!example\.(?:dev|com|co)(?![A-Za-z0-9-]|\.[A-Za-z0-9]))[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,125}\.[A-Za-z]{2,63}/g },
+  { name: 'e-mail outside the example domains', re: /[A-Za-z0-9._%+-]{1,64}@(?!example\.(?:dev|com|co)(?![A-Za-z0-9_-]|\.[A-Za-z0-9_]))[A-Za-z0-9-]{1,63}(?:\.[A-Za-z0-9-]{1,63}){0,125}\.[A-Za-z]{2,63}/g },
 ]
 
 /** The deny list: one literal term per line (matched case-insensitively
