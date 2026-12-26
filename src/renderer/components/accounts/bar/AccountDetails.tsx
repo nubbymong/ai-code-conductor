@@ -336,8 +336,9 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
   const layerProps: SignInLayersProps = {
     item, data, actions, providerName, signIn, blocked, parked, busy, onSignInAgain: (k) => { setMessage(null); actions.signInAgain(k) }, run: run('sign-in'),
   }
-  // Refresh (owner, 12 Dec 2026): offered only while the account says No
-  // reading since reset; its answer, when not a reading, said in the section.
+  // Refresh: offered where cards.ts canRefresh says (a reading more than 6
+  // hours old, or No reading since reset); its answer, when not a reading,
+  // said in the section.
   const refreshBusy = data.refreshing?.has(refreshKeyOf(item.account)) ?? false
   const refresh = {
     offered: canRefresh(item, now, refreshBusy),

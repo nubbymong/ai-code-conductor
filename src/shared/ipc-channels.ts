@@ -718,9 +718,9 @@ export const IPC = {
   ACCOUNTS_CONFIG_ACCOUNTS_CHANGED: 'accounts:config-accounts-changed',
   /** renderer -> main: (req: UsageRefreshRequest) -> UsageRefreshResult
    *  (shared/usage-types.ts): one account's usage read now, on the user's
-   *  Refresh, only while its held reading says No reading since reset
-   *  (usage/account-usage.ts readUsageOnAsk). Ids and figures only;
-   *  never a sign-in renewal. */
+   *  Refresh, only while its held reading is more than 6 hours old or says No
+   *  reading since reset (usage/account-usage.ts readUsageOnAsk). Ids and
+   *  figures only; never a sign-in renewal. */
   ACCOUNTS_USAGE_REFRESH: 'accounts:usage-refresh',
   // 2.1.3-beta.44: the setup token (setup-token.ts). No request carries a token and no answer does: Copy puts it on the
   // clipboard in main, while the window that shows it once is open.

@@ -244,8 +244,8 @@ export interface ElectronAPI {
     forgetConfigAccount: (req: import('../shared/account-types').ForgetConfigAccountRequest) => Promise<boolean>
     /** The record after each change. */
     onConfigAccountsChanged: (cb: (list: import('../shared/account-types').ConfigAccountEntry[]) => void) => () => void
-    /** Refresh: one account's usage read now, only while it says No reading
-     *  since reset. Ids and figures only. */
+    /** Refresh: one account's usage read now, only while its reading is more
+     *  than 6 hours old or says No reading since reset. Ids and figures only. */
     refreshUsage: (req: import('../shared/usage-types').UsageRefreshRequest) => Promise<import('../shared/usage-types').UsageRefreshResult>
     /** 2.1.3-beta.44: the setup token for other machines. No answer carries a token. */
     setupToken: import('../shared/setup-token').SetupTokenBridge
@@ -977,8 +977,8 @@ export interface ElectronAPI {
      *  on a private per-call channel; nothing for a provider that is off.
      *  The stream starts no read: what it shows is what
      *  main holds, and an idle account is read by main's background check,
-     *  or on the user's Refresh (accounts.refreshUsage, on one account that
-     *  says No reading since reset). */
+     *  or on the user's Refresh (accounts.refreshUsage, on one account whose
+     *  reading is more than 6 hours old or says No reading since reset). */
     usageStream: (providerId: ProviderId, onResult: (view: ProviderAccountUsageView) => void) => Promise<ProviderUsageStreamResult>
     usageStreamStop: (providerId: ProviderId) => Promise<AccountsResult>
     usageOne: (accountId: string) => Promise<AccountsResult<{ usage: ProviderAccountUsageView }>>

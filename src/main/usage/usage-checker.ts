@@ -3,8 +3,8 @@
 // What reads an idle account's usage in the
 // background. The Accounts page shows what main already holds (account-usage.ts
 // accountUsageNow), and asks for a read only through Refresh, on one account
-// whose judged window is past its reset (account-usage.ts readUsageOnAsk;
-// owner, 12 Dec 2026). An account a session uses
+// whose reading is more than 6 hours old or whose judged window is past its
+// reset (account-usage.ts readUsageOnAsk). An account a session uses
 // reads live from that session's status line, and an idle account's usage
 // does not grow, so its last reading stands, with each window past its reset
 // not known (No reading since reset, never 0%). This checker reads idle accounts in the background only to

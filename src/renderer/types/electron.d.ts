@@ -1352,8 +1352,8 @@ export interface ElectronAPI {
      *  on a private per-call channel; nothing for a provider that is off.
      *  The stream starts no read: what it shows is what
      *  main holds, and an idle account is read by main's background check,
-     *  or on the user's Refresh (accounts.refreshUsage, on one account that
-     *  says No reading since reset). */
+     *  or on the user's Refresh (accounts.refreshUsage, on one account whose
+     *  reading is more than 6 hours old or says No reading since reset). */
     usageStream: (providerId: ProviderAccountsProviderId, onResult: (view: ProviderAccountUsageView) => void) => Promise<ProviderUsageStreamResult>
     /** Usage track MP8: the page closed; its stream for the provider stops,
      *  a fresh read under way included. */
