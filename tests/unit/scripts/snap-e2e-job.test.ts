@@ -321,7 +321,7 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(crashKeepers.ms / MIN).toBe(28)
     // Three more specs the job runs, which the sum left out (found by the merge check of the title bar statuses fold):
     // the title bar statuses shots (2.1.3-beta.40, STAT40 PR 2: a start hook of 150 s, eight tests and a close hook, the
-    // last ten at the describe's bound of 90 s; PR 3 adds two tests, the setup page's second start of the app with 240 s and
+    // last ten at the describe's bound of 90 s; PR 3 adds two tests, a second start of the app as an upgrader with 240 s and
     // the Settings row with 120 s, so ten tests, three bounds of its own and nine slots at the describe's), the Agent tools page shots (a start hook of 180 s, a close hook of
     // 120 s, five tests of 120 s) and the strip layout check at 1280 (two hooks and nine tests, seven of them
     // with a bound of their own: six of 60 s and one of 120 s; the other four slots take the config's).
@@ -993,8 +993,9 @@ describe('ci.yml: the Snap e2e dispatch also runs the title bar statuses spec', 
     expect(spec).toContain("'title-bar-statuses-readings.json'")
     expect(spec).toContain("'title-bar-statuses-1600.png'")
     for (const prefix of ['statuses-rest', 'statuses-flyout', 'statuses-pinned', 'statuses-provider', 'statuses-sentinel']) expect(spec, prefix).toContain(`'${prefix}'`)
-    // PR 3: the setup page's frames and the Settings row's shots (dark, light, and with a mix of pins).
-    for (const shot of ['statuses-setup-in-1600.png', 'statuses-setup-out-1600.png', 'statuses-setup-out-light-1600.png', 'statuses-settings-row-1600.png', 'statuses-settings-row-light-1600.png', 'statuses-settings-row-mix-1600.png']) expect(spec, shot).toContain(`'${shot}'`)
+    // PR 3: the Settings row's shots (dark, light, and with a mix of pins). 2.1.3-beta.45: the setup page that asked the
+    // choice went with the old setup's pages, and its frames with it.
+    for (const shot of ['statuses-settings-row-1600.png', 'statuses-settings-row-light-1600.png', 'statuses-settings-row-mix-1600.png']) expect(spec, shot).toContain(`'${shot}'`)
     // The row follows the groups the bar has: every group un-pinned over an Always shown default reads Hidden, every group pinned
     // over a Hidden default reads Always shown (the built app's fly-out, not only the unit test's).
     expect(rowDrivesAllPins(spec)).toEqual({ unPinAll: true, pinAll: true })

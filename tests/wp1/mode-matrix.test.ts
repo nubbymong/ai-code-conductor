@@ -190,6 +190,13 @@ const CELLS: Cell[] = [
   { cell: 'Minimum real launch', items: ['WP1.60', 'WP1.2'], specs: ['tests/e2e/codex-real-launch.spec.ts'] },
 ]
 
+// A spec the record names that has since gone with the pages it walked. The record stays as it was taken (it is pinned by
+// its sha256, at the head it names); the cell is walked today by the spec named beside it.
+const RETIRED: Record<string, string> = {
+  // 2.1.3-beta.45: the onboarding it walked gave way to the one short setup.
+  'tests/e2e/onboarding-provider-select.spec.ts': 'tests/e2e/first-start.spec.ts',
+}
+
 /** The rows of the record's "The mode matrix" table: the cell, its items and
  *  the specs named (in backticks) in its spec column. */
 function matrixTable(record: string): Cell[] {
@@ -228,12 +235,20 @@ function tableDiff(rows: Cell[], cells: Cell[]): string[] {
 
 describe('the matrix and its evidence (WP1.60)', () => {
   const record = readFileSync(resolve(ROOT, 'docs/wp1/evidence/mode-matrix.md'), 'utf8')
-  const missing = (cells: Cell[]) => cells.flatMap((c) => c.specs.flatMap((s) => (existsSync(resolve(ROOT, s)) ? [] : [`${c.cell}: ${s} does not exist`])))
+  const missing = (cells: Cell[]) => cells.flatMap((c) => c.specs.flatMap((s) => (existsSync(resolve(ROOT, RETIRED[s] ?? s)) ? [] : [`${c.cell}: ${RETIRED[s] ?? s} does not exist`])))
 
   it('every cell has its e2e spec', () => {
     expect(missing(CELLS), missing(CELLS).join('\n')).toEqual([])
     // Verify the verifier: a spec that does not exist is caught.
     expect(missing([{ cell: 'x', items: ['WP1.60'], specs: ['tests/e2e/no-such-mode.spec.ts'] }])).toEqual(['x: tests/e2e/no-such-mode.spec.ts does not exist'])
+  })
+
+  it('a retired spec is gone, a cell still names it, and what walks the cell today is there', () => {
+    for (const [gone, now] of Object.entries(RETIRED)) {
+      expect(existsSync(resolve(ROOT, gone)), gone).toBe(false)
+      expect(existsSync(resolve(ROOT, now)), now).toBe(true)
+      expect(CELLS.some((c) => c.specs.includes(gone)), `${gone} is named by no cell`).toBe(true)
+    }
   })
 
   it("the record's matrix table says every cell, with the same items and specs, and nothing else", () => {

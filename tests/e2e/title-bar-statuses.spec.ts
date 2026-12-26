@@ -22,16 +22,15 @@
  * - statuses-flyout-services-1600.png: Services pressed in the fly-out opens its overlay, the fly-out closes, and Escape
  *   gives focus back to the Statuses button (the part is folded, so there is nothing else to give it to).
  *
- * - statuses-setup-in-<w>.png, statuses-setup-out-<w>.png and statuses-setup-out-light-1600.png (PR 3, in the last two
- *   tests, on a second start of the app as an upgrader from 2.1.2): the setup page that follows the notes. It opens on
- *   Always shown (the migrated pins), its strip plays by itself (every group inside, then the lost-machine part slides
- *   out of the app's group, then it goes back), each frame shot once it has settled and only if it is still that frame
- *   after the shot; Hidden then Continue saves the one default and the bar is folded.
+ * - update-2.1.2-whats-new-open-<theme>.png and -closed-<theme>.png (the last two tests, on a second start of the app as
+ *   an upgrader from 2.1.2): the release notes and then the app. No page asks about the statuses (2.1.3-beta.45: the old
+ *   setup's pages are gone), and the person keeps the bar they know, every group on it, saved once.
  * - statuses-settings-row-1600.png, statuses-settings-row-light-1600.png and statuses-settings-row-mix-1600.png: Settings,
- *   General, Defaults, the Title bar statuses row under Theme with Hidden pressed (dark, then light); Always shown puts the
- *   app's group on the bar and is saved; a pin pressed in the fly-out leaves neither pressed; every group un-pinned in the
- *   fly-out reads Hidden (over a default that still says Always shown) and pinned again reads Always shown; Hidden gives the
- *   mix up and folds the bar again; every group pinned in the fly-out reads Always shown (over a default that says Hidden).
+ *   General, Defaults, the Title bar statuses row under Theme. It opens with Always shown pressed for that upgrader;
+ *   Hidden folds the bar (shot dark, then light); Always shown puts the app's group on the bar and is saved; a pin pressed
+ *   in the fly-out leaves neither pressed; every group un-pinned in the fly-out reads Hidden (over a default that still
+ *   says Always shown) and pinned again reads Always shown; Hidden gives the mix up and folds the bar again; every group
+ *   pinned in the fly-out reads Always shown (over a default that says Hidden).
  *
  * The lost-machine part is shot by services-sentinel-v4.spec.ts, the step before this one in the same job: on the PINNED bar
  * (that spec's app starts as an upgrader, which the seed reads as one: statuses-lost-*.png, dark and light, each at 1600 and
@@ -71,7 +70,7 @@ function seed(dataDir: string): void {
   fs.writeFileSync(settingsFile, JSON.stringify({ ...settings, ...on, sentinelEnabled: true, statusPins: { '*': false } }, null, 2))
 }
 
-/** The same app as an upgrader from 2.1.2 (as upgrade-migration.spec.ts seeds one): the notes lead, then the pages that are new since,
+/** The same app as an upgrader from 2.1.2 (as upgrade-migration.spec.ts seeds one): the notes lead, then what an update still shows,
  *  and no pin is saved, so the migration gives them the bar they know ({'*': true}). Both assistants and Sentinel on, as above. */
 function seedUpgrade(dataDir: string): void {
   const config = path.join(dataDir, 'resources', 'CONFIG')
@@ -497,32 +496,9 @@ test.describe('The title bar statuses: the button, its fly-out and the fold (bet
   })
 
   // PR 3: a second start of the app, as an upgrader (the first one's data is closed and left; this one has its own folder).
-  const setupHeading = (): Locator => page().locator('[data-ux-id="statuses-heading"]')
-  const strip = (): Locator => page().locator('[data-testid="statuses-strip"]')
-  const choice = (id: 'hidden' | 'shown'): Locator => page().locator(`[data-testid="statuses-choice-${id}"]`)
   const rowChoice = (id: 'hidden' | 'shown'): Locator => page().locator(`[data-testid="settings-statuses-${id}"]`)
 
-  /** The strip's frame (in: every group inside; out: the machine part is on the bar): wait for it, let its ease finish, shoot the page, and keep the
-   *  shot only if the strip is still in that frame (it changes by itself every second or two). */
-  async function setupFrame(at: 'in' | 'out', name: string): Promise<void> {
-    for (let attempt = 0; attempt < 5; attempt++) {
-      await expect(strip()).toHaveAttribute('data-at', at, { timeout: 15_000 })
-      await page().waitForTimeout(500)
-      if ((await strip().getAttribute('data-at')) !== at) continue
-      const capsule = strip().locator('.cap-aicc')
-      const width = (await capsule.boundingBox())?.width ?? 0
-      await away()
-      const file = path.join(OUT, name)
-      await page().screenshot({ path: file })
-      if ((await strip().getAttribute('data-at')) !== at) continue
-      if (at === 'in') expect(width, 'the capsule is shut while all is inside').toBeLessThan(1)
-      else expect(width, 'the capsule is out while a part is news').toBeGreaterThan(10)
-      return
-    }
-    throw new Error(`the strip never held the ${at} frame still long enough to shoot`)
-  }
-
-  test('the setup page: an upgrader reaches it after the notes, it opens on Always shown, and its strip plays and goes back (dark and light)', async () => {
+  test('an update from 2.1.2: the notes and then the app, no page asks about the statuses, and the bar the person knows is kept', async () => {
     test.setTimeout(240_000)
     await closeIsolatedApp(ctx)
     ctx = undefined
@@ -536,54 +512,38 @@ test.describe('The title bar statuses: the button, its fly-out and the fold (bet
     await expect(root).toBeVisible({ timeout: 30_000 })
     await expect(root.locator('h2').first()).toContainText('What\'s new since', { timeout: 15_000 })
     await shootBothThemes('update-2.1.2-whats-new-open')
-    // The notes lead; the pages that are new since follow them.
-    for (let i = 0; i < 12 && !(await setupHeading().isVisible().catch(() => false)); i++) {
+    // The notes lead; what an update still shows follows them, and none of it is about the statuses.
+    for (let i = 0; i < 12 && (await root.count()) > 0; i++) {
+      await expect(page().getByTestId('statuses-strip')).toHaveCount(0)
       await root.locator('.cta').click()
       await page().waitForTimeout(400)
     }
-    await expect(setupHeading()).toHaveText('Title bar statuses')
-    // No paragraph: the title, the strip and the two choices.
-    expect(await page().locator('.ob-root .p2-inner p').count()).toBe(0)
-    expect(await page().locator('.ob-root .p2-inner').evaluate((el) => Array.from(el.children).map((c) => c.getAttribute('data-ux-id')))).toEqual(['statuses-heading', 'statuses-strip', 'statuses-choices'])
-    await expect(strip()).toHaveAttribute('data-play', 'true')
-    // The migration gave an upgrader the bar they know, written once; the page opens on it.
-    await expect(choice('shown')).toHaveAttribute('aria-checked', 'true')
-    await expect(choice('hidden')).toHaveAttribute('aria-checked', 'false')
+    await expect(root).toHaveCount(0, { timeout: 15_000 })
+    // The migration gave an upgrader the bar they know, written once.
     await expect.poll(() => savedPins(), { timeout: 15_000 }).toEqual({ '*': true })
-    record('setup-page', { heading: await setupHeading().textContent(), choices: await page().locator('[data-testid="statuses-choices"] [role="radio"]').allInnerTexts(), pins: savedPins() })
-    await setupFrame('in', 'statuses-setup-in-1600.png')
-    await setupFrame('out', 'statuses-setup-out-1600.png')
-    // The same frame in the light theme (the attribute the app stamps on the document; the tokens flip).
-    await page().evaluate(() => { document.documentElement.dataset.theme = 'light' })
-    await setupFrame('out', 'statuses-setup-out-light-1600.png')
-    await page().evaluate(() => { document.documentElement.dataset.theme = 'dark' })
-    await size(1280, 720)
-    await setupFrame('out', 'statuses-setup-out-1280.png')
-    await size(1600, 1000)
+    await expect(button()).toBeVisible({ timeout: 30_000 })
+    await expectOut('aicc')
+    record('update', { pins: savedPins() })
+    await shootBothThemes('update-2.1.2-whats-new-closed')
   })
 
-  test('Hidden, then Continue: the one default is saved and the bar is folded; Settings has the row, Always shown puts the bar back, a pin leaves neither, Hidden gives the mix up', async () => {
+  test('Settings has the row: Hidden folds the bar, Always shown puts it back, a pin leaves neither pressed, Hidden gives the mix up', async () => {
     test.setTimeout(120_000)
-    await choice('hidden').click()
-    await expect(choice('hidden')).toHaveAttribute('aria-checked', 'true')
-    await expect(choice('shown')).toHaveAttribute('aria-checked', 'false')
-    await page().getByTestId('statuses-continue').click()
-    await expect(page().locator('.ob-root')).toHaveCount(0, { timeout: 15_000 })
-    await expect.poll(() => savedPins(), { timeout: 15_000 }).toEqual({ '*': false })
-    await expect(button()).toBeVisible({ timeout: 30_000 })
-    for (const id of ['aicc', A, B]) await expectFolded(id)
-    await shootBothThemes('update-2.1.2-whats-new-closed')
-
     // Settings, General, Defaults: the row under Theme.
     await page().locator('aside [data-tour="nav-settings"]').click()
     await expect(page().locator('[data-testid="page-tab"][data-page="settings"][aria-current="page"]')).toBeVisible({ timeout: 10_000 })
-    await expect(rowChoice('hidden')).toBeVisible({ timeout: 10_000 })
-    await expect(rowChoice('hidden')).toHaveAttribute('aria-pressed', 'true')
-    await expect(rowChoice('shown')).toHaveAttribute('aria-pressed', 'false')
+    await expect(rowChoice('shown')).toBeVisible({ timeout: 10_000 })
+    await expect(rowChoice('shown')).toHaveAttribute('aria-pressed', 'true')
+    await expect(rowChoice('hidden')).toHaveAttribute('aria-pressed', 'false')
     const card = page().locator('.settings-card').filter({ hasText: 'Default Working Directory' })
     expect(await card.locator('label').allInnerTexts()).toContain('Title bar statuses')
     const labels = await card.locator('label').allInnerTexts()
     expect(labels.indexOf('Title bar statuses')).toBe(labels.indexOf('Theme') + 1)
+    // Hidden: every group folded, and the one default saved alone.
+    await rowChoice('hidden').click()
+    await expect(rowChoice('hidden')).toHaveAttribute('aria-pressed', 'true')
+    await expect.poll(() => savedPins(), { timeout: 15_000 }).toEqual({ '*': false })
+    for (const id of ['aicc', A, B]) await expectFolded(id)
     await away()
     await page().waitForTimeout(500)
     await card.screenshot({ path: path.join(OUT, 'statuses-settings-row-1600.png') })

@@ -423,7 +423,7 @@ import { REFERENCE_FRAMES, REFERENCE_TRIES, pictureUntil, referenceFrames } from
 import { withoutFields } from './helpers/log-line'
 
 /** A Claude Code the app supports (CLAUDE_MIN_MANAGED_CLI_VERSION, as
- *  onboarding-provider-select.spec.ts's stand-in answers). */
+ *  the first start walk's stand-in answers). */
 const CLAUDE_MIN_MANAGED_CLI_VERSION = '2.1.278'
 const OUT = process.env.SNAP_E2E_OUT ?? path.resolve(__dirname, '../../test-results/snap-e2e')
 const HELPER = process.env.SNAP_E2E_HELPER ?? ''

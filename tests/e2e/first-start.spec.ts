@@ -12,6 +12,8 @@
  *   G  a computer with Codex only
  *   H  macOS and Linux: a login shell whose PATH lacks the installers' folder
  *
+ * And one more: a computer with Claude Code only (WP1.1, a cell of the WP1 mode matrix).
+ *
  * The pictures (each page, dark and light, at two sizes) and the readings go up with the job.
  */
 import { test, expect, type Page } from '@playwright/test'
@@ -374,6 +376,33 @@ test('a computer with Codex only: its first session, Claude Code off and nowhere
     await firstSession(walk, 'codex')
     const settings = readConfig<{ claudeEnabled?: boolean; codexEnabled?: boolean; codexAnswered?: boolean }>(defaultDataDir(c), 'settings.json')
     expect(settings).toMatchObject({ claudeEnabled: false, codexEnabled: true, codexAnswered: true })
+    await closeApp(walk)
+    walk = await openApp(c, env)
+    await expect(walk.page.locator('[data-tour="new-config"]')).toBeVisible({ timeout: 90_000 })
+    await expect(byId(walk.page, 'setup')).toHaveCount(0)
+    await expect(walk.page.getByText('Do you use Codex')).toHaveCount(0)
+  } finally { await closeApp(walk) }
+})
+
+test('a computer with Claude Code only: its first session, Codex off and never asked about (WP1.1)', async () => {
+  test.setTimeout(15 * 60_000)
+  const c = computer()
+  const bin = installStandIns(path.join(c.dir, 'stand-ins'), ['claude'])
+  const env = standInEnv(bin)
+  let walk = await openApp(c, env)
+  try {
+    const { page } = walk
+    await onPage(page, 'assistants', 90_000)
+    await waitRow(page, 'codex', ['missing'], 120_000)
+    await waitRow(page, 'claude', ['signin'], 120_000)
+    await signIn(page, 'claude')
+    await walkToName(page)
+    await nextTo(page, 'first')
+    await expect(byId(page, 'setup-pick-codex')).toHaveCount(0)
+    await firstSession(walk, 'claude')
+    const settings = readConfig<{ claudeEnabled?: boolean; codexEnabled?: boolean; codexAnswered?: boolean }>(defaultDataDir(c), 'settings.json')
+    expect(settings).toMatchObject({ codexEnabled: false, codexAnswered: true })
+    expect(settings.claudeEnabled).not.toBe(false)
     await closeApp(walk)
     walk = await openApp(c, env)
     await expect(walk.page.locator('[data-tour="new-config"]')).toBeVisible({ timeout: 90_000 })
