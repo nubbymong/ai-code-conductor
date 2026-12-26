@@ -89,12 +89,20 @@
     "details": {
       "parts": [
         {
-          "file": "src/renderer/components/accounts/AccountsPage.tsx",
-          "testid": "accounts-bar-host"
+          "file": "src/renderer/components/accounts/bar/AccountDetails.tsx",
+          "testid": "accounts-bar-usage"
+        },
+        {
+          "file": "src/renderer/components/accounts/bar/AccountDetails.tsx",
+          "testid": "accounts-bar-sign-in"
+        },
+        {
+          "file": "src/renderer/components/accounts/bar/AccountDetails.tsx",
+          "testid": "accounts-bar-running"
         }
       ],
       "max": 1,
-      "pad": 3
+      "pad": 8
     }
   },
   "steps": [
@@ -260,7 +268,8 @@
               "file": "src/renderer/components/accounts/bar/AccountDetails.tsx",
               "testid": "accounts-bar-running"
             }
-          ]
+          ],
+          "view": "details"
         }
       ],
       "acts": [
