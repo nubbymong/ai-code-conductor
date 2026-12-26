@@ -2,6 +2,10 @@
   "$comment": "Exceptions for host-quarantine-headers.test.ts. hostSafe: suites the rules flag that are safe on the owner's machine by design. headerRequired: suites the rules cannot see that stay off the host anyway, most of them because they reach icacls, a real CLI or reg.exe through app code (each reason says what a run on the test VM recorded). Every entry needs a reason. A path may use * for part of one path segment, and must then match exactly one file.",
   "hostSafe": [
     {
+      "path": "tests/unit/scripts/fake-guide-account.test.ts",
+      "reason": "Its processes are node on the guide's Claude Code stand-in, copied with its sample data into a temp folder of the test's own, with a home, app data and data folder of the test's own and no settings file, so it runs no hook, opens no connection and writes only there. Each is ended before the folders are removed."
+    },
+    {
       "path": "tests/unit/scripts/guide-walks-linux.test.ts",
       "reason": "Its one process is bash on the walk's Linux script, on Linux and macOS only (those cases are skipped on Windows). Run, the script refuses at its first lines anywhere but a hosted runner's own Linux inside Windows; read by the test's bash, it gives its functions and stops before any step, and the one that ends processes is called with stand-ins for the programs it runs, the one that checks files on a temp folder. The rest reads files and calls the module with stand-ins for the download and the commands, in temp folders of its own."
     },
