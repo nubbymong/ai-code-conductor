@@ -315,7 +315,7 @@ describe('a start that waits for the check of its program', () => {
       spawn.mockImplementationOnce(() => new Promise((r) => { answer = r }))
       await mounted()
       act(() => { usualPathCb?.('cli-check-waiting') })
-      expect(hintNotes.list.map((n) => [n.id, n.text, n.origin, (n as { ms?: unknown }).ms])).toEqual([['s-1', 'Waiting for Claude Code', 'cli-check', null]])
+      expect(hintNotes.list.map((n) => [n.id, n.text, n.origin, (n as { ms?: unknown }).ms])).toEqual([['s-1', 'Waiting for Claude Code', 'cli-check', 90_000]])
       hintNotes.resolved.length = 0
       await act(async () => { answer({ started: true }); await microtasks() })
       expect(hintNotes.resolved).toContainEqual(['s-1', 'cli-check'])

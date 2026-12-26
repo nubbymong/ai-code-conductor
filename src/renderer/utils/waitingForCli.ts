@@ -11,6 +11,12 @@ import { tabRunStamp } from '../components/TabToast'
 
 /** The giver of the toast: what takes it down names it. */
 export const CLI_CHECK_ORIGIN = 'cli-check'
+/** The longest the toast stays by itself. The start's answer takes it down long before; this is for a word that
+ *  reached the window after that answer. */
+export const CLI_CHECK_SAID_LONGEST_MS = 90_000
+
+// The tabs told they wait: a start takes down only what was put up.
+const told = new Set<string>()
 
 /** Tab `tabId`'s start waits for its program's check: its toast says so. Nothing where the tab, or the name of its
  *  assistant, is not known. */
@@ -19,10 +25,12 @@ export function sayWaitingForCli(tabId: string): void {
   if (!tab?.provider) return
   const name = providerView(useProviderAccountsStore.getState().snapshot, tab.provider)?.displayName
   if (!name) return
-  usePasteHintStore.getState().notify(tabId, { text: waitingFor(name), tone: 'info', ms: null, origin: CLI_CHECK_ORIGIN, run: tabRunStamp(tab) })
+  told.add(tabId)
+  usePasteHintStore.getState().notify(tabId, { text: waitingFor(name), tone: 'info', ms: CLI_CHECK_SAID_LONGEST_MS, origin: CLI_CHECK_ORIGIN, run: tabRunStamp(tab) })
 }
 
 /** The start answered, one way or the other: the toast goes. */
 export function endWaitingForCli(tabId: string): void {
+  if (!told.delete(tabId)) return
   usePasteHintStore.getState().resolve(tabId, CLI_CHECK_ORIGIN)
 }
