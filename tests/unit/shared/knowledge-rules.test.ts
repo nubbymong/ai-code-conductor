@@ -199,6 +199,20 @@ describe('a sentence that points at Known issues has its entry', () => {
   })
 })
 
+// A fact with a way out that left the known issues stands in its topic, held here by its words.
+const FACTS: ReadonlyArray<readonly [string, string, RegExp]> = [
+  // scripts-windows.ts, the account script: on a Windows machine the shared instruction files are copies.
+  ['a Windows machine keeps copies of the instruction files', 'machines', /On a Windows machine CLAUDE\.md and AGENTS\.md are copies[^.]*each start[^.]*the machine's own file/],
+]
+
+describe('a fact that left the known issues stands in its topic', () => {
+  for (const [what, id, words] of FACTS) {
+    it(what, () => {
+      expect(topic(id).body).toMatch(words)
+    })
+  }
+})
+
 describe('the three topics that were missing', () => {
   it('are there', () => {
     expect(topics.map((s) => s.id)).toEqual(expect.arrayContaining(['first-run', 'updates', 'names']))
