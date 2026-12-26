@@ -69,6 +69,14 @@ const runnable = (recipes: InstallRecipeView[] | undefined, purpose: 'install' |
 /** Whether main will run a check of this assistant's accounts: only one that is switched on. */
 const switchedOn = (snapshot: ReturnType<typeof useProviderAccountsStore.getState>['snapshot'], id: ProviderId) => providerView(snapshot, id)?.preference === 'on'
 
+/** Whether this page's own look has answered that the assistant's program is there and one the app runs: only then is
+ *  anything asked of it. */
+function programThere(snapshot: ReturnType<typeof useProviderAccountsStore.getState>['snapshot'], id: ProviderId, local: Local): boolean {
+  if (!local.looked) return false
+  const v = newerInstallation(providerView(snapshot, id), local.answer)
+  return v?.discoveryState === 'found' && (v.compatibility === 'supported' || v.compatibility === 'too-new')
+}
+
 function accountOf(snapshot: ReturnType<typeof useProviderAccountsStore.getState>['snapshot'], id: ProviderId, local: Local): AccountFact {
   if (local.signedIn) return { kind: 'signed-in', name: local.signedIn.checked ? local.signedIn.name : null }
   const mine = selectProviderAccounts(snapshot, id).filter((a) => a.lifecycle === 'active' && !a.external && !a.unverified && a.operationalState !== 'blocked')
@@ -109,6 +117,14 @@ export function useAssistants(): Assistants {
 
   useEffect(() => { void useProviderAccountsStore.getState().hydrate() }, [])
 
+  /** The accounts asked of their program, once each. */
+  const askedRef = useRef(new Set<string>())
+  /** An install, an update or a PATH change that worked: what the program could not be asked before is asked again. */
+  const askAgain = useCallback((id: ProviderId) => {
+    for (const a of selectProviderAccounts(useProviderAccountsStore.getState().snapshot, id)) askedRef.current.delete(a.id)
+    patch(id, { asked: [] })
+  }, [patch])
+
   const started = useRef(new Set<ProviderId>())
   useEffect(() => {
     for (const id of ids) {
@@ -122,6 +138,7 @@ export function useAssistants(): Assistants {
     const offLine = api().onRunLine(({ providerId, line }) => patch(providerId, (l) => ({ lines: [...l.lines, line].slice(-LINES_KEPT) })))
     const offEnded = api().onRunEnded(({ providerId, outcome }: { providerId: ProviderId; outcome: AssistantRunOutcome }) => {
       patch(providerId, (l) => ({ run: null, ran: outcome === 'stopped' || !l.run ? null : { purpose: l.run.purpose, outcome } }))
+      if (outcome === 'installed') askAgain(providerId)
       void look(providerId)
     })
     const offSignIn = api().onSignInLine(({ providerId, line }) => {
@@ -129,15 +146,14 @@ export function useAssistants(): Assistants {
       if (found) patch(providerId, (l) => ({ signInLines: [...new Set([...l.signInLines, ...found])].slice(-3) }))
     })
     return () => { offLine(); offEnded(); offSignIn() }
-  }, [patch, look])
+  }, [patch, look, askAgain])
 
-  const askedRef = useRef(new Set<string>())
   // An account the list holds and whose state nobody has read yet: asked once, so a signed-in one is shown as ready.
   // One of an assistant that is off is asked once it is switched on.
   useEffect(() => {
     for (const id of ids) {
       const local = locals[id] ?? EMPTY
-      if (local.signedIn || !switchedOn(snapshot, id)) continue
+      if (local.signedIn || !switchedOn(snapshot, id) || !programThere(snapshot, id, local)) continue
       for (const a of selectProviderAccounts(snapshot, id)) {
         if (a.lifecycle !== 'active' || a.external || a.unverified || a.lastKnownAuthState !== 'unknown' || local.asked.includes(a.id)) continue
         if (askedRef.current.has(a.id)) continue
@@ -223,8 +239,8 @@ export function useAssistants(): Assistants {
     patch(id, { adding: true, problem: undefined })
     const r = await providerAccountActions.addToPath(id)
     patch(id, r.ok ? { adding: false, looked: true, answer: r.installation, pathHint: r.pathHint } : { adding: false, problem: r.message })
-    if (r.ok) void look(id)
-  }, [patch, look, switchOn])
+    if (r.ok) { askAgain(id); void look(id) }
+  }, [patch, look, switchOn, askAgain])
 
   /** The assistants whose press is being carried out, taken at the press itself: the row is busy before anything is
    *  awaited, so a second press starts nothing. */
