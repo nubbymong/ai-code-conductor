@@ -880,16 +880,20 @@ input[type="radio"] { color-scheme: dark; }
    page tab has no colour of its own: it takes the accent. */
 .tab-strip { position: relative; z-index: 2; flex: none; display: flex; align-items: flex-end; height: 38px; padding: 0 8px 0 5px; background: var(--strip-surface); box-shadow: inset 0 1px 0 rgba(0,0,0,.3), inset 0 -1px 0 var(--border-subtle); user-select: none; }
 /* The page tabs (One page tab): the pinned pages, then the one page tab, in a block of their own at the strip's right edge, after More tabs. It does not scroll, and the row of session tabs takes what is left. A page tab takes the accent (.tab[data-page]).
-   The page tab alone has a fixed width (136px), so opening another page moves nothing; a pinned tab is as wide as its name (a short name is a short tab). The block takes half the strip at most; past that the pinned tabs shrink first, down to their icon (56px), the page tab last (it gives up its name at 99px and under, named container pagetab), and if even that does not fit, the pinned tabs give way at the left and the page tab, the last, stays. The page tab is the one that is replaced by the next page, so its name is italic (.tab-nm); a pinned one is upright. */
+   The page tab alone is at least 136px wide, so opening a page with a short name moves nothing, and takes the room a longer name needs; a pinned tab is as wide as its name (a short name is a short tab). The block takes half the strip at most; past that the pinned tabs shrink first, down to their icon (56px), the page tab last (its name ends in an ellipsis, and goes under the clip when less than 40px is left for it), and if even that does not fit, the pinned tabs give way at the left and the page tab, the last, stays. The page tab is the one that is replaced by the next page, so its name is italic (.tab-nm); a pinned one is upright. */
 .tab-pages { flex: 0 1 auto; min-width: 0; max-width: 50%; align-self: stretch; display: flex; justify-content: flex-end; align-items: flex-end; gap: 3px; margin-left: 6px; overflow-x: clip; }
 .tab-pages > .tab { flex: 0 1 auto; min-width: 56px; }
-.tab-pages > .tab:not([data-pinned]) { flex: 0 0.001 auto; width: 136px; container: pagetab / inline-size; }
+.tab-pages > .tab:not([data-pinned]) { flex: 0 0.001 auto; flex-direction: column; }
+/* The floor under the page tab's width: 136px with its two borders. As a column, the tab is as wide as this or its name. */
+.tab-pages > .tab:not([data-pinned])::after { content: ''; flex: none; width: 134px; height: 0; }
+.tab-pages > .tab:not([data-pinned]) .tab-main { flex: 1 1 auto; min-height: 0; flex-wrap: wrap; align-content: flex-start; overflow: hidden; }
+.tab-pages > .tab:not([data-pinned]) .tab-ico { height: 100%; }
+.tab-pages > .tab:not([data-pinned]) .tab-tx { flex: 1 1 40px; }
 .tab-pages > .tab:not([data-pinned]) .tab-nm { font-style: italic; }
 /* A pinned tab shows its name whole or not at all: the name is a flex item that wraps to a second line, under the tab's clip, when the tab is narrower than icon and name, so there is never a sliver of it (the first line is the icon's, as tall as the tab). */
 .tab-pages > .tab[data-pinned] .tab-main { flex-wrap: wrap; align-content: flex-start; overflow: hidden; }
 .tab-pages > .tab[data-pinned] .tab-ico { height: 100%; }
 .tab-pages > .tab[data-pinned] .tab-tx { flex: 0 0 auto; }
-@container pagetab (max-width: 99px) { .tab-pages .tab-tx { display: none; } }
 /* The tabs that do not fit (mockup v7 .tabs and .over): the strip scrolls,
    by a plain wheel too, and has no bar; it fades at an end with more behind
    it (TabBar.tsx measureTabRow), and the button at its end counts and lists

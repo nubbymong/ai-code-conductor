@@ -111,6 +111,9 @@ test('the guide opens with all the features listed and the first one drawn in it
   expect(pictured.size, 'the build holds no recorded pictures').toBeGreaterThan(0)
   await openGuide()
   await expect(names()).toHaveCount(GUIDE_NAMES.length)
+  // The page's tab takes the room its name needs.
+  const tabName = page.locator('[data-testid="page-tab"][data-page="help"] .tab-nm')
+  expect(await tabName.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the tab cuts its name').toBe(true)
   const [name] = pick([['canvas', 1], ['first-config', 1], ['session-marks', 1]])
   await openFeature(name)
   const box = await id('guide-stage').boundingBox()

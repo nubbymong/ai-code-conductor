@@ -88,10 +88,11 @@ instance of it. You can run many sessions from the same config.
   then empty until you open another page); **Close**, the tab's ✕, the ✕ in the
   page's own header, or `Ctrl+W`, closes the tab and goes back to your sessions.
   A pinned tab's menu is **Close** alone. Page tabs are never in the scrolling
-  row of session tabs and never in **More tabs**; the page tab has one width, a
-  pinned tab is as wide as its name, and together they take no more than half
-  the strip (the pinned tabs shrink to their icons first). Pages are not saved:
-  after a restart the app opens on your sessions.
+  row of session tabs and never in **More tabs**; the page tab is never narrower
+  than a set width and takes more for a long name, a pinned tab is as wide as its
+  name, and together they take no more than half the strip (the pinned tabs
+  shrink to their icons first). Pages are not saved: after a restart the app opens
+  on your sessions.
 - **One conversation, one tab.** After a relaunch, a Claude Code conversation
   is resumed in one tab only. If you open a conversation in a second tab with
   `/resume` while the first tab's Claude Code has ended on it, the tab you
