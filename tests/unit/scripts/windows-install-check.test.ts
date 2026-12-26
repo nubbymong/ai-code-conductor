@@ -348,7 +348,7 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
       { path: 'new name, from 2.1.2, all users, app closed, desktop link removed', os: 'windows-2025', from: 'stable212', before: 'x64', arch: 'x64', scope: 'per-machine', updater: 'yes', seed: 'tests/fixtures/upgrade/stable-2.1.2', removed: 'yes' },
       { path: 'new name, from 2.1.2, all users, app open', os: 'windows-2025', from: 'stable212', before: 'x64', arch: 'x64', scope: 'per-machine', updater: 'yes', open: 'yes' },
       { path: 'new name, from beta.44, per user, app closed, then back', os: 'windows-2025', from: 'beta44', before: 'x64', arch: 'x64', scope: 'per-user', updater: 'yes', seed: 'tests/fixtures/upgrade/beta-latest', back: 'yes' },
-      { path: 'new name, from beta.44, per user, app open', os: 'windows-2025', from: 'beta44', before: 'x64', arch: 'x64', scope: 'per-user', updater: 'yes', seed: 'tests/fixtures/upgrade/beta-latest', open: 'yes' },
+      { path: 'new name, from beta.44, per user, app open', os: 'windows-2025', from: 'beta44', before: 'x64', arch: 'x64', scope: 'per-user', updater: 'yes', seed: 'tests/fixtures/upgrade/beta-latest', open: 'yes', held: 'yes' },
       { path: 'new name, from beta.44, all users, app closed', os: 'windows-2025', from: 'beta44', before: 'x64', arch: 'x64', scope: 'per-machine', updater: 'yes', seed: 'tests/fixtures/upgrade/beta-latest' },
       { path: 'new name, from beta.44, all users, app open, then back', os: 'windows-2025', from: 'beta44', before: 'x64', arch: 'x64', scope: 'per-machine', updater: 'yes', seed: 'tests/fixtures/upgrade/beta-latest', open: 'yes', back: 'yes' },
     ])
@@ -367,7 +367,9 @@ describe('windows-install-check: the install job and the update paths (L10.5, L1
       expect(updRun).toContain(`$sum = '${old.sha256}'`)
     }
     expect(upd.steps.at(-1)!.env).toMatchObject({ SEED: '${{ matrix.seed }}', OPEN: '${{ matrix.open }}', BACK: '${{ matrix.back }}', REMOVED: '${{ matrix.removed }}' })
-    for (const flag of ["'--open'", "'--back'", "'--removed-desktop-link'"]) expect(updRun).toContain(`$mode += ${flag}`)
+    for (const flag of ["'--open'", "'--back'", "'--removed-desktop-link'", "'--held'"]) expect(updRun).toContain(`$mode += ${flag}`)
+    expect(upd.steps.at(-1)!.env).toMatchObject({ HELD: '${{ matrix.held }}' })
+    expect(updRun).toContain("if ($env:HELD -eq 'yes') { $mode += '--held' }")
     for (const job of [ciInst, upd]) expect(JSON.stringify(job)).not.toMatch(/secrets\.|GH_TOKEN/)
     // The installer job prints the size beside 2.1.3-beta.29's, after packaging and before the upload.
     const steps = ci['release-windows-installer'].steps
@@ -593,6 +595,20 @@ describe('windows-install-check: an update started as the app starts it (2.1.3-b
     const base = ['update', '--from', BETA44.file, '--from-sha256', hex, '--to', 'AI-Code-Conductor-2.1.3-beta.45.exe', '--before', 'x64', '--arch', 'x64', '--files', 'f.json']
     expect(parseArgs([...base, '--open', '--back', '--removed-desktop-link'])).toMatchObject({ open: true, back: true, 'removed-desktop-link': true })
     expect(parseArgs(['install', '--installer', 'n.exe', '--arch', 'x64', '--scope', 'per-user', '--files', 'f.json', '--open'])).toHaveProperty('problem')
+  })
+
+  it('--held holds a terminal across the update, and needs the old app left open', () => {
+    const hex = 'a'.repeat(64)
+    const base = ['update', '--from', BETA44.file, '--from-sha256', hex, '--to', 'AI-Code-Conductor-2.1.3-beta.45.exe', '--before', 'x64', '--arch', 'x64', '--files', 'f.json']
+    expect(parseArgs([...base, '--open', '--held'])).toMatchObject({ open: true, held: true })
+    expect(parseArgs([...base, '--held'])).toHaveProperty('problem')
+    const source = readFileSync(join(ROOT, 'scripts/ci/windows-install-check.mjs'), 'utf8')
+    const body = source.slice(source.indexOf('async function update(args, log)'), source.indexOf('async function main('))
+    // Held while the old app runs and before the new build is installed; read back after it, and ended whatever happened.
+    expect(body.indexOf('holdTerminal(')).toBeGreaterThan(body.indexOf('if (open)'))
+    expect(body.indexOf('holdTerminal(')).toBeLessThan(body.indexOf('updateOnto('))
+    expect(body.indexOf('readHeld(')).toBeGreaterThan(body.indexOf('updateOnto('))
+    expect(body.indexOf('endHeld(')).toBeGreaterThan(body.indexOf('} finally {'))
   })
 
   it('every update keeps both folder values and their folders, however Setup was started', () => {
