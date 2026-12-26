@@ -14,6 +14,7 @@ import { join } from 'node:path'
 import { createRequire } from 'node:module'
 import { Script } from 'node:vm'
 import { afterEach, describe, expect, it } from 'vitest'
+import { claudeImagePasteKey } from '../../../src/main/providers/claude/clipboard-paste'
 
 const require = createRequire(import.meta.url)
 const { findPrivate } = require('../../../scripts/guide-walks/lib/private-text.cjs') as { findPrivate: (text: string, terms: string[]) => unknown[] }
@@ -59,6 +60,12 @@ describe('the sample CLI and a pasted picture', () => {
     expect(copy).toContain('[Image #1] ')
     expect(() => new Script(copy.replace(/^#!.*/, ''))).not.toThrow()
     expect(readFileSync(join(STAGE, 'fake-guide.js'), 'utf8')).toBe(before)
+  })
+
+  it('reads the key the app presses for an image paste on Windows, and nothing else of it reaches the prompt', () => {
+    const handler = /process\.stdin\.on\('data', \(d\) => \{([\s\S]*?)\r?\n {2}\}\)/.exec(made())![1]
+    const typed = new Function('d', 'process', 'submit', 'drawBlock', `let input = ''\n${handler}\nreturn input`) as (...given: unknown[]) => string
+    expect(typed(claudeImagePasteKey('win32', null).bytes, { exit: () => {} }, () => {}, () => {})).toBe('[Image #1] ')
   })
 
   it('stops when the sample CLI no longer reads as expected', () => {
