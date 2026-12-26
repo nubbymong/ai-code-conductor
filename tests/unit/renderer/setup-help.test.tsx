@@ -11,6 +11,14 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 const ask = { answer: vi.fn(async () => ({ ok: true, answer: 'Press New.' })), cancel: vi.fn() }
 ;(globalThis as any).window.electronAPI = { ask, window: { isMaximized: () => Promise.resolve(false), onMaximizedChanged: () => () => {}, minimize() {}, maximize() {}, close() {} } }
 
+/** The words the guide's files give a feature, changed here for one test. */
+const changed = vi.hoisted(() => ({ canvas: null as null | { name: string; since: string; small: string } }))
+vi.mock('../../../src/shared/guide', async (actual) => {
+  const real = await actual<typeof import('../../../src/shared/guide')>()
+  return { ...real, GUIDE_WALKS: new Proxy(real.GUIDE_WALKS, { get: (walks, key: keyof typeof real.GUIDE_WALKS) => (key === 'canvas' && changed.canvas ? { ...walks.canvas, ...changed.canvas } : walks[key]) }) }
+})
+
+const { GUIDE_WALKS } = await import('../../../src/shared/guide')
 const { HelpPage } = await import('../../../src/renderer/setup/HelpPage')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useAskAnswerStore } = await import('../../../src/renderer/stores/askAnswerStore')
@@ -20,6 +28,7 @@ let container: HTMLDivElement
 let root: Root
 const onNext = vi.fn()
 beforeEach(() => {
+  changed.canvas = null
   onNext.mockClear()
   ask.answer.mockClear()
   useAskAnswerStore.getState().reset()
@@ -45,7 +54,7 @@ describe('the page on where to ask', () => {
     expect(container.querySelector('h1')!.textContent).toBe('There is a lot more')
     expect(get('setup-line').textContent).toBe('You do not have to learn it. Ask.')
     expect(all('.setup-hl-verb').map((e) => e.textContent)).toEqual(['Ask a question', 'Browse every feature'])
-    expect(all('.setup-hl-what').map((e) => e.textContent)).toEqual(["It answers from this app's own guide.", 'One card for each.'])
+    expect(all('.setup-hl-what').map((e) => e.textContent)).toEqual(["It answers from this app's own guide.", 'Each one shown in steps.'])
     expect(all('.setup-hl-where').map((e) => e.textContent)).toEqual(['Foot of the sidebar', 'Top of the sidebar'])
     expect(get<HTMLInputElement>('ask-input').placeholder).toBe('Ask anything about this app')
     expect(document.activeElement).toBe(get('ask-input'))
@@ -74,11 +83,27 @@ describe('the page on where to ask', () => {
     expect(container.querySelector('.ask-h')).toBeNull()
   })
 
-  it('shows four of the guide\'s cards, with the version each came in', async () => {
+  it('shows four of the guide\'s features, with the version each came in', async () => {
     await open()
     expect(all('.setup-fgc-t b').map((e) => e.textContent)).toEqual(['Agent Canvas', 'Machines', 'Snap Screenshot', 'Tokenomics'])
     expect(all('.setup-fgc-t em').map((e) => e.textContent)).toEqual(['since 2.1', 'since 2.1', 'since 1.4', 'since 1.5'])
     await act(async () => { get<HTMLButtonElement>('setup-next').click() })
     expect(onNext).toHaveBeenCalledTimes(1)
+  })
+
+  it('takes each one\'s words and version from the guide\'s own files, with two titles worded as drawn', async () => {
+    await open()
+    const four = (['canvas', 'machines', 'snap', 'tokenomics'] as const).map((n) => GUIDE_WALKS[n])
+    expect(all('.setup-fgc-s').map((e) => e.textContent)).toEqual(four.map((w) => w.small))
+    expect(all('.setup-fgc-t em').map((e) => e.textContent)).toEqual(four.map((w) => `since ${w.since}`))
+    expect(all('.setup-fgc-t b').map((e) => e.textContent)).toEqual([four[0].name, 'Machines', 'Snap Screenshot', four[3].name])
+  })
+
+  it('says what the guide\'s files say now, not a copy of it', async () => {
+    changed.canvas = { name: 'Another name', since: '9.9', small: 'Other words.' }
+    await open()
+    expect(all('.setup-fgc-t b')[0].textContent).toBe('Another name')
+    expect(all('.setup-fgc-t em')[0].textContent).toBe('since 9.9')
+    expect(all('.setup-fgc-s')[0].textContent).toBe('Other words.')
   })
 })

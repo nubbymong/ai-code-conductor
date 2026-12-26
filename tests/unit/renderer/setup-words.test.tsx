@@ -134,7 +134,8 @@ const DRAWN: Record<string, readonly string[]> = {
     "Feature Guide",
     "Top of the sidebar",
     "Browse every feature",
-    "One card for each.",
+    // The guide has no cards, so this line is not the drawing's "One card for each.".
+    "Each one shown in steps.",
     "Four of its cards: Agent Canvas, Machines, Snap Screenshot, Tokenomics",
     "Agent Canvas",
     "since 2.1",
