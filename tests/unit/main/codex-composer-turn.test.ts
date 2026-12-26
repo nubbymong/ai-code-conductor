@@ -9,7 +9,7 @@
 // holds the app's side of the rule: what it writes, in which order, and when
 // it writes nothing more.
 import { describe, it, expect, beforeAll, vi } from 'vitest'
-import { submitToCodexComposer, submitIngestionWindowMs, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, SUBMIT_CLEAR_VERIFY_MS, SUBMIT_EXACT_CONFIRM_MS, codexTextLongestMs, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
+import { submitToCodexComposer, submitIngestionWindowMs, PASTE_START, PASTE_END, TAKE_BACK_KEY, TAKE_BACK_JOIN_KEY, SUBMIT_CLEAR_VERIFY_MS, SUBMIT_EXACT_CONFIRM_MS, CODEX_TEXT_LONGEST_MS, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
 import { codexDoorMembers } from '../../../src/main/providers/codex/run-screen-doors'
 import type { ScreenLine } from '../../../src/shared/codex-screen'
 
@@ -1585,11 +1585,11 @@ describe('SLSH44: a press that ends unsent leaves none of its text at the prompt
 
 // SLSH44 (R2): on a busy computer Codex takes its keys in a few a second, or one. The app waits as long as its text is
 // still coming: each read that finds more of it in the box starts the confirm step's clock again, up to a longest wait
-// for the text, 5 s and 1 s for each of its code points and never more than 5 minutes. At a prompt at rest the "/" has that clock too; before the Enter, and in a running turn, the turn's hold
-// stands as it was.
+// for the text, five minutes whatever its length: only a stop for a box that never comes to rest. At a prompt at rest the
+// "/" has that clock too; before the Enter, and in a running turn, the turn's hold stands as it was.
 describe('SLSH44: the app waits as long as its text is still coming', () => {
-  it('the longest wait for a text: 5 s and 1 s for each code point, 5 minutes at most', () => {
-    expect([0, 86, 294, 295, 4_000, Number.NaN].map(codexTextLongestMs)).toEqual([5_000, 91_000, 299_000, 300_000, 300_000, 5_000])
+  it('the longest wait for a text is five minutes', () => {
+    expect(CODEX_TEXT_LONGEST_MS).toBe(300_000)
   })
 
   const words = (n: number): string => `${'carry on please and keep the change small '.repeat(12).slice(0, n - 1)}z`
@@ -1609,7 +1609,7 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
   describe.each([['Windows', true], ['the other systems', false]] as const)('%s', (_where, textReadsAsKeys) => {
     const slow = (o: Options) => { const s = atRest(o); s.deps.textReadsAsKeys = textReadsAsKeys; return s }
 
-    it.each([['8 a second, 86 characters', 8, 86], ['2 a second, 86 characters', 2, 86], ['8 a second, 300 characters', 8, 300], ['1 a second, 86 characters', 1, 86], ['2 a second, 300 characters', 2, 300]] as const)('%s: sent once, whole', async (_what, keysPerSecond, n) => {
+    it.each([['8 a second, 86 characters', 8, 86], ['2 a second, 86 characters', 2, 86], ['8 a second, 300 characters', 8, 300], ['1 a second, 86 characters', 1, 86], ['2 a second, 300 characters', 2, 300], ['1 every 2 seconds, 86 characters', 0.5, 86]] as const)('%s: sent once, whole', async (_what, keysPerSecond, n) => {
       const s = slow({ keysPerSecond })
       expect(await press(s, words(n))).toEqual({ outcome: 'sent' })
       expect(s.writes).toEqual(['/', withSlash(words(n)), SEND])
@@ -1617,12 +1617,12 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
       expect(s.sent).toEqual([{ text: words(n), inTurn: false }])
     })
 
-    it('one key every 2 seconds, 86 characters: ends at the longest wait, not sent, and the box is empty once Codex has taken everything in', async () => {
-      const s = slow({ keysPerSecond: 0.5 })
+    it('one key every 4 seconds, 86 characters: ends at the longest wait, not sent, and the box is empty once Codex has taken everything in', async () => {
+      const s = slow({ keysPerSecond: 0.25 })
       expect(await press(s, TEXT86)).toEqual(UNSENT)
       expect(s.writes).toEqual(['/', withSlash(TEXT86), TAKE_BACK_KEY])
-      expect(s.now).toBeGreaterThan(91_000)
-      expect(s.now).toBeLessThan(105_000)
+      expect(s.now).toBeGreaterThan(300_000)
+      expect(s.now).toBeLessThan(320_000)
       expect(await drained(s)).toBe('')
       expect(s.sent).toEqual([])
     })
@@ -1639,11 +1639,11 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
     expect(s.sent).toEqual([])
   })
 
-  // At 0.93 keys a second all but the last few characters are in when the longest wait ends: the take-back is read clear.
+  // All but the last few of 301 characters are in when the longest wait ends: the take-back is read clear.
   it('no second try once the longest wait of the text is over: taken back, and answered as not sent', async () => {
-    const s = atRest({ keysPerSecond: 0.93 })
-    expect(await press(s, TEXT86)).toEqual({ outcome: 'not-sent', reason: 'not-drawn' })
-    expect(s.writes).toEqual(['/', withSlash(TEXT86), TAKE_BACK_KEY])
+    const s = atRest({ keysPerSecond: 1 })
+    expect(await press(s, words(301))).toEqual({ outcome: 'not-sent', reason: 'not-drawn' })
+    expect(s.writes).toEqual(['/', withSlash(words(301)), TAKE_BACK_KEY])
     expect(await drained(s)).toBe('')
     expect(s.sent).toEqual([])
   })
@@ -1749,11 +1749,11 @@ describe('SLSH44: the app waits as long as its text is still coming', () => {
       expect(s.sent).toEqual([{ text: TEXT86, inTurn: false }])
     })
 
-    it('one key every 2 seconds: not sent at the longest wait, and nothing is left', async () => {
-      const s = atRest({ keysPerSecond: 0.5 })
+    it('one key every 4 seconds: not sent at the longest wait, and nothing is left', async () => {
+      const s = atRest({ keysPerSecond: 0.25 })
       expect(await plainWay(s, TEXT86)).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
       expect(s.writes).toEqual([TEXT86, TAKE_BACK_KEY])
-      expect(s.now).toBeGreaterThan(91_000)
+      expect(s.now).toBeGreaterThan(300_000)
       expect(await drained(s)).toBe('')
       expect(s.sent).toEqual([])
     })
