@@ -1692,11 +1692,13 @@ describe('ci.yml: the Snap e2e dispatch also runs the Feature Guide page, in a j
 
   it('takes only the packs of green recorder runs, lays them out with the unpacker before the build, then runs the one spec with retries off', () => {
     const take = String(stepOf('Take the recorded pictures').run)
-    expect(take).toContain('--workflow guide-walks.yml --status success')
+    // The green runs of the recorder, of which only this repository's own are taken.
+    expect(take).toContain('gh api "repos/$GITHUB_REPOSITORY/actions/workflows/guide-walks.yml/runs?status=success&per_page=60"')
+    expect(take).toContain('node scripts/guide-walks/newest-fit.cjs --own-runs "$RUNNER_TEMP/guide-walks-runs.json" "$GITHUB_REPOSITORY"')
+    expect(take).not.toContain('gh run list')
     expect(take).toContain('-R "$GITHUB_REPOSITORY"')
     expect(take).toContain('-n guide-packs')
-    // Newest first, and of each walk and theme only a pack recorded from the walk file of this tree (newest-fit.cjs).
-    expect(take).toContain("--jq 'sort_by(.createdAt) | reverse | .[].databaseId'")
+    // Of each walk and theme only a pack recorded from the walk file of this tree (newest-fit.cjs).
     expect(take).toContain('node scripts/guide-walks/newest-fit.cjs "$RUNNER_TEMP/guide-packs" "${taken[@]}"')
     expect(take).not.toMatch(/\bcp\b/)
     expect(String(stepOf('Lay the pictures out for the build').run)).toBe('node scripts/guide-walks/unpack.cjs "$RUNNER_TEMP"/guide-packs/*.pack --pictures src/renderer/public/guide-pictures --text src/renderer/guide/pictures')

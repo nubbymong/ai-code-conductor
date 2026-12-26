@@ -18,7 +18,10 @@ import { packOf, walkText, walkValue } from '../../helpers/guide-packs'
 
 const req = createRequire(resolve(__dirname, '..', '..', '..', 'scripts', 'guide-walks', 'newest-fit.cjs'))
 type Needs = Record<string, Array<[string, number]>>
-const tool = () => req('./newest-fit.cjs') as { newestFit: (of: { out: string; runs: string[]; walks: string; needs: Needs; summary?: string; print: (line: string) => void }) => number }
+const tool = () => req('./newest-fit.cjs') as {
+  newestFit: (of: { out: string; runs: string[]; walks: string; needs: Needs; summary?: string; print: (line: string) => void }) => number
+  ownRuns: (answer: unknown, repository: string) => number[]
+}
 
 const made: string[] = []
 afterEach(() => { for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true }) })
@@ -121,6 +124,25 @@ describe('the choice between a red job and a page without pictures', () => {
     expect(line).toContain('canvas')
     expect(line).toContain('push this commit to a branch guide-walks/all')
     expect(got.summary).toContain(line)
+  })
+})
+
+describe('the runs recordings are taken from', () => {
+  const run = (id: number, at: string, repository: string | null) => ({ id, created_at: at, head_repository: repository === null ? null : { full_name: repository } })
+
+  it('are this repository’s own, newest first', () => {
+    const answer = {
+      workflow_runs: [
+        run(1, '2026-12-01T00:00:00Z', 'owner/app'), run(2, '2026-12-03T00:00:00Z', 'someone/app'),
+        run(3, '2026-12-04T00:00:00Z', 'owner/app'), run(4, '2026-12-05T00:00:00Z', null), run(5, '2026-12-02T00:00:00Z', 'owner/app'),
+      ],
+    }
+    expect(tool().ownRuns(answer, 'owner/app')).toEqual([3, 5, 1])
+  })
+
+  it('are none where the answer lists none', () => {
+    expect(tool().ownRuns({}, 'owner/app')).toEqual([])
+    expect(tool().ownRuns({ workflow_runs: [] }, 'owner/app')).toEqual([])
   })
 })
 
