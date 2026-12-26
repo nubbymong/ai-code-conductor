@@ -1641,10 +1641,18 @@ button.grp-tw:hover { color: var(--text-primary); }
    field and Ask, the questions to try, and the answer in a pane that scrolls in
    itself, with the app's own chevrons over its edges (.ledges) and no bar. In a
    low window the pane gives way before the lists above it do. */
-.askbox { display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 4px 0 2px; }
+.askbox { container: askbox / inline-size; display: flex; flex-direction: column; gap: 6px; min-width: 0; padding: 4px 0 2px; }
 .askbox-row { display: flex; gap: 6px; min-width: 0; }
-.askbox-field { flex: 1; min-width: 0; height: 30px; }
-.askbox-go { flex: none; height: 30px; min-width: 0; padding: 0 12px; font-size: 12px; }
+/* Two classes: the shared .cb-input and .kr-btn rules come later in this file. */
+.askbox .askbox-field { flex: 1; min-width: 0; height: 30px; }
+/* One width for Ask and Cancel, so the field does not move under the pointer. */
+.askbox .askbox-go { flex: none; width: 52px; height: 30px; min-width: 0; padding: 0; font-size: 12px; }
+/* In a narrow panel the button stands under the field, so the field's words are whole. */
+@container askbox (width < 216px) {
+  .askbox-row { flex-wrap: wrap; }
+  .askbox .askbox-field { flex-basis: 100%; }
+  .askbox .askbox-go { flex: 1; }
+}
 .askbox-chips { display: flex; flex-wrap: wrap; gap: 4px; }
 .askbox-chip { padding: 3px 9px; border-radius: 999px; border: 1px solid var(--border-subtle); background: color-mix(in srgb, var(--brand) 10%, transparent); font-size: 11px; line-height: 15px; font-weight: 600; color: var(--text-primary); text-align: left; cursor: pointer; }
 .askbox-chip:hover { background: color-mix(in srgb, var(--brand) 24%, transparent); }
