@@ -755,8 +755,8 @@ export const trainingSteps: TrainingStep[] = [
       ],
     },
     // 2.1.3-beta.34 (lane MB): step-memory.jpg shows the Memory dashboard this
-    // beta replaced, so the neutral shell shot stands in until a recapture
-    // (scripts/capture-training-screenshots.ts step-memory.jpg).
+    // beta replaced, so the neutral shell shot stands in: nothing captures this
+    // one again now.
     screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
@@ -981,8 +981,8 @@ export const trainingSteps: TrainingStep[] = [
     ],
     // step-tips.jpg shows the old Settings rail, which still lists the Codex
     // page a release retired, and a shortcut list from before two more
-    // shortcuts were added, so the neutral shell shot stands in until a
-    // recapture (scripts/capture-training-screenshots.ts writes step-tips.jpg).
+    // shortcuts were added, so the neutral shell shot stands in: nothing
+    // captures this one again now.
     screenshotFilename: 'v2-shell-hero.jpg',
   },
   {
@@ -1014,8 +1014,8 @@ export const trainingSteps: TrainingStep[] = [
       'Conductor: **Disable Claude Code dynamic workflows** in Settings -> Security if you want it off',
     ],
     // step-dynamic-workflows.jpg shows Settings with the Built-in Tools section
-    // and a Codex page, both gone; the shell shot stands in until it is captured
-    // again (scripts/capture-training-screenshots.ts).
+    // and a Codex page, both gone; the shell shot stands in: nothing captures
+    // this one again now.
     screenshotFilename: 'v2-shell-hero.jpg',
   },
   {

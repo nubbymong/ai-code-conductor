@@ -27,10 +27,9 @@ export interface AppMeta {
    *  create has been removed from Saved Configs. See retireAskConfig. */
   askConfigRetired?: boolean
   accountWizardDismissed?: boolean
-  accountGateDecided?: boolean      // user explicitly chose Enable or No in the gate
   lastSeenGlobalAccount?: string    // global ~/.claude.json oauth email at last launch
   completedSteps?: Record<string, string>   // onboarding: stepId -> app version at completion (presence = settled)
-  onboardingCompletedVersion?: string       // onboarding: set once at the finish step; compared to ONBOARDING_VERSION
+  onboardingCompletedVersion?: string       // written at the finish of the setup before 2.1.3-beta.45: read to tell a computer that was set up (shared/first-setup.ts)
   onboardingAppVersion?: string             // app version at last onboarding finish; a crossed release line is read from it
   /** 2.1.3-beta.45: the page the one short setup is on, so a start after a close, a crash or the restart of a chosen
    *  data folder comes back to it (setup/due.ts, shared/first-setup.ts newSetupUnderWay). */

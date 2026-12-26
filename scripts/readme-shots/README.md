@@ -137,14 +137,12 @@ The app itself is not network-isolated: the dead proxy reaches the processes it 
 on Windows its Electron and its Vision browser (started at boot) follow the system's proxy
 settings, so their own background requests are not stopped. Nothing shown depends on them.
 
-## Why not the old capture-training script
+## The pictures in the training assets
 
-`scripts/capture-training-screenshots.ts` launches a **dev build** via Playwright's Electron
-driver at 1280×800 and writes static JPEGs into the training assets. The images it names are
-now also made here, from the *installed* app on the VM (`guide-images.json`, same size and
-JPEG quality): a dev build launched by that script runs wherever it is started, and these
-images must come from the shipped app and never from the owner's machine. The README wants
-the same shipped app, animated, larger.
+The pictures in `src/renderer/assets/training/` that `stage/guide-images.json` names are made
+here, from the *installed* app on the VM: they must come from the shipped app and never from
+the owner's machine. The older tool, which launched a dev build to write them, is gone; a
+picture the list does not name is not captured again by anything.
 
 ## Trap: ad-hoc builds and `__APP_VERSION__`
 
