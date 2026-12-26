@@ -35,7 +35,7 @@ What is new:
 - Remote sessions from an older version set up their machine in one press.
 
 Changed in this lane already: app-knowledge (the pages after an update, a machine that is not set up, the Codex
-question that is no longer asked), the Feature Guide tip and the remote-sessions tip, the tour's Machines lines,
-README and docs/USER_GUIDE.md.
+question that is no longer asked), the Feature Guide tip and the remote-sessions tip, README and
+docs/USER_GUIDE.md. Public issues 906 and 908 are mended by the first pass, so no known-issues entry is added.
 
 Left for later: the changelog entry and the version number, which belong to the beta.45 branch; the app's new name.
