@@ -32,8 +32,8 @@ export const MORE_VERSIONS = 'More versions'
 export const NOT_ON_THIS_MODEL = 'Not on this model'
 
 /** One row of either menu: ticked when it is the one `ticked` names. */
-function row(prefix: string, id: string, label: string, ticked: boolean, pick: (id: string) => void, end?: string): MenuItem {
-  return { id: `${prefix}-${id}`, label, tick: ticked, run: () => pick(id), ...(end ? { end } : {}), testId: `${prefix}-menu-item`, attrs: { value: id } }
+function row(prefix: 'model' | 'effort', id: string, label: string, ticked: boolean, pick: (id: string) => void, end?: string): MenuItem {
+  return { id: `${prefix}-${id}`, label, tick: ticked, run: () => pick(id), ...(end ? { end } : {}), testId: prefix === 'model' ? 'model-menu-item' : 'effort-menu-item', attrs: { value: id } }
 }
 
 /** 15 the Model menu: Default first while the choice is for the next start,

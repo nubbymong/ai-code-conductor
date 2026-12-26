@@ -137,7 +137,7 @@
         "do": "press",
         "target": {
           "file": "src/renderer/components/TitleBar.tsx",
-          "button": "Hide sidebar"
+          "testid": "sidebar-toggle"
         },
         "expect": [
           {
@@ -210,7 +210,7 @@
         {
           "file": "src/renderer/components/terminal/RateLimitBar.tsx",
           "within": "[data-strip]",
-          "label": "5h rate limit used",
+          "testid": "limit-meter-5h",
           "titled": true
         }
       ],
@@ -229,7 +229,7 @@
         {
           "file": "src/renderer/components/terminal/RateLimitBar.tsx",
           "within": "[data-strip]",
-          "label": "5h rate limit used",
+          "testid": "limit-meter-5h",
           "titled": true
         },
         {
@@ -276,19 +276,19 @@
             {
               "file": "src/renderer/components/terminal/RateLimitBar.tsx",
               "within": "[data-strip]",
-              "label": "5h rate limit used",
+              "testid": "limit-meter-5h",
               "titled": true
             },
             {
               "file": "src/renderer/components/terminal/RateLimitBar.tsx",
               "within": "[data-strip]",
-              "label": "Weekly rate limit used",
+              "testid": "limit-meter-weekly",
               "titled": true
             },
             {
               "file": "src/renderer/components/terminal/RateLimitBar.tsx",
               "within": "[data-strip]",
-              "label": "Fable rate limit used",
+              "testid": "limit-meter-fable",
               "titled": true
             },
             {
@@ -344,19 +344,19 @@
         {
           "file": "src/renderer/components/terminal/RateLimitBar.tsx",
           "within": "[data-strip]",
-          "label": "5h rate limit used",
+          "testid": "limit-meter-5h",
           "titled": true
         },
         {
           "file": "src/renderer/components/terminal/RateLimitBar.tsx",
           "within": "[data-strip]",
-          "label": "Weekly rate limit used",
+          "testid": "limit-meter-weekly",
           "titled": true
         },
         {
           "file": "src/renderer/components/terminal/RateLimitBar.tsx",
           "within": "[data-strip]",
-          "label": "Fable rate limit used",
+          "testid": "limit-meter-fable",
           "titled": true
         }
       ],
@@ -366,7 +366,7 @@
           "target": {
             "file": "src/renderer/components/terminal/RateLimitBar.tsx",
             "within": "[data-strip]",
-            "label": "5h rate limit used",
+            "testid": "limit-meter-5h",
             "titled": true
           },
           "aim": "under"
@@ -517,21 +517,21 @@
         {
           "file": "src/renderer/components/terminal/RateLimitBar.tsx",
           "within": "[data-strip]",
-          "label": "5h rate limit used",
+          "testid": "limit-meter-5h",
           "titled": true,
           "uncut": true
         },
         {
           "file": "src/renderer/components/terminal/RateLimitBar.tsx",
           "within": "[data-strip]",
-          "label": "Weekly rate limit used",
+          "testid": "limit-meter-weekly",
           "titled": true,
           "uncut": true
         },
         {
           "file": "src/renderer/components/terminal/RateLimitBar.tsx",
           "within": "[data-strip]",
-          "label": "Fable rate limit used",
+          "testid": "limit-meter-fable",
           "titled": true,
           "uncut": true
         }
@@ -542,7 +542,7 @@
           "target": {
             "file": "src/renderer/components/terminal/RateLimitBar.tsx",
             "within": "[data-strip]",
-            "label": "5h rate limit used",
+            "testid": "limit-meter-5h",
             "titled": true
           },
           "aim": "under",
@@ -574,7 +574,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/TitleBar.tsx",
-            "button": "Show sidebar"
+            "testid": "sidebar-toggle"
           },
           "expect": {
             "file": "src/renderer/components/Sidebar.tsx",

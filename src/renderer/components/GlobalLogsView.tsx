@@ -375,6 +375,7 @@ export default function GlobalLogsView({ initialSessionId, onInitialSessionConsu
           value={query}
           placeholder="Search"
           aria-label="Search conversations"
+          data-testid="logs-search"
           spellCheck={false}
           onChange={(e) => setQuery(e.target.value)}
           onKeyDown={(e) => {

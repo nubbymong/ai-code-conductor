@@ -112,7 +112,7 @@
         },
         {
           "file": "src/renderer/components/CommandDialog.tsx",
-          "uxid": "cb-dialog"
+          "testid": "command-dialog-window"
         },
         {
           "file": "src/renderer/components/command-bar/chips.tsx",
@@ -127,7 +127,7 @@
       "parts": [
         {
           "file": "src/renderer/components/CommandDialog.tsx",
-          "uxid": "cb-dialog"
+          "testid": "command-dialog-window"
         }
       ]
     },

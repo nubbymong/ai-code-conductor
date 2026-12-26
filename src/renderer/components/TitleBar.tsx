@@ -401,6 +401,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
           onClick={onToggleSidebar}
           className="p-1.5 rounded hover:bg-surface0 text-overlay1 hover:text-text transition-colors focus-ring"
           title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+          data-testid="sidebar-toggle"
         >
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
             <rect x="1" y="2" width="14" height="12" rx="1" stroke="currentColor" strokeWidth="1.2" />

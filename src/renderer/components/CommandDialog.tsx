@@ -793,6 +793,7 @@ export default function CommandDialog({ onConfirm, onCancel, initial, configId, 
         aria-modal="true"
         aria-labelledby={titleId}
         data-ux-id="cb-dialog"
+        data-testid="command-dialog-window"
       >
         <NdTitle
           id={titleId}
