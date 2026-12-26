@@ -19,19 +19,21 @@ export const CODEX_PINNED_CLI_VERSION = '0.155.1'
  *  owner's call of 13 Dec over design 8.4): no notice of its own; Sentinel's
  *  Checks show the version against this one and the analysis of its release
  *  notes says whether it breaks anything, and the Restart warning names an
- *  update past it. The closed-account usage read still runs on `supported`
- *  only (auth-operations.ts readUsage). It is
+ *  update past it. The closed-account reads (usage, model list) run on it
+ *  too (2.1.3-beta.45: discovery.ts codexCompatibilityAllowsUse). It is
  *  the newest release run through every real-CLI conformance check on
- *  Windows, macOS and Linux with all of them green (0.177.1: CI run
- *  49077551487, attempt 1, on the head c7a98160b, 2.1.3-beta.37's Codex
- *  0.177.1 lane; 0.172.0 before it, CI run 45756034358, on the two-row footer
+ *  Windows, macOS and Linux with all of them green (0.180.0: CI run
+ *  51901741958, attempt 1, on the head 5a1f0c6cd, 2.1.3-beta.44's
+ *  integration branch; 0.177.1 before it, CI run 49077551487, on the head
+ *  c7a98160b, 2.1.3-beta.37's Codex 0.177.1 lane; 0.172.0 before that, CI run
+ *  45756034358, on the two-row footer
  *  head cefc6d15, 2.1.3-beta.19 section 4; 0.171.0 before that, CI run
  *  44688602365, on the code that made 0.170.0 tested; 0.170.0 before that,
  *  CI run 44547276658, after it was red in CI run 44530368458 and both
  *  causes were fixed; 0.157.1 before that, CI run 44530382595; nothing
  *  between these was run;
  *  docs/wp1/evidence/codex-tested-range-2026-11-19.md). */
-export const CODEX_MAX_TESTED_VERSION = '0.177.1'
+export const CODEX_MAX_TESTED_VERSION = '0.180.0'
 
 /** From this release Codex holds a question back, as it holds an approval, for a second after a key at its prompt
  *  (delayed_user_input, codex-rs/tui; read at the release tags). */

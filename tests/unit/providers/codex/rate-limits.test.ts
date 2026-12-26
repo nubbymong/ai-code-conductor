@@ -162,7 +162,7 @@ describe('normaliseCodexRateLimits from the app-server read (camelCase)', () => 
 
   // The normaliser reads exactly these protocol names. Each must exist in the
   // committed schema of every checked CLI, so a rename there fails here first.
-  it.each(['0.153.4', '0.155.1', '0.157.1'])('reads only fields the %s schema defines', (v) => {
+  it.each(['0.153.4', '0.155.1', '0.157.1', '0.180.0'])('reads only fields the %s schema defines', (v) => {
     const s = schema(v)
     const d = s.rateLimitsReadResponse.definitions
     expect(Object.keys(s.rateLimitsReadResponse.message.properties)).toEqual(expect.arrayContaining(['rateLimits', 'rateLimitsByLimitId']))
@@ -806,7 +806,7 @@ describe('credits (P3.14, ADR-023)', () => {
   })
 
   it('the schema excerpts declare exactly the three credits fields this code reads, with no unit', () => {
-    for (const v of ['0.153.4', '0.155.1', '0.157.1']) {
+    for (const v of ['0.153.4', '0.155.1', '0.157.1', '0.180.0']) {
       const c = schema(v).rateLimitsReadResponse.definitions.CreditsSnapshot
       expect(Object.keys(c.properties).sort(), v).toEqual(['balance', 'hasCredits', 'unlimited'])
       expect([...c.required].sort(), v).toEqual(['hasCredits', 'unlimited'])

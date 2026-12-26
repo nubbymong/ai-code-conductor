@@ -2213,11 +2213,11 @@ describe('2.1.1: the stable entry and its known issues', () => {
     // the npm update recipe's note and a header comment.
     const guide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8')
     expect(guide).not.toContain('still runs, with a note saying so')
-    expect(guide).toContain('(0.177.1) runs with no notice')
+    expect(guide).toContain('(0.180.0) runs with no notice')
     // The README's requirements row says the same (2.1.3-beta.37 merge check).
     const readme = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8')
     expect(readme).not.toContain('a newer one still runs, with a notice')
-    expect(readme).toContain("tested up to 0.177.1 (a newer one runs with no notice; Sentinel's Codex row shows the version found against the newest tested)")
+    expect(readme).toContain("tested up to 0.180.0 (a newer one runs with no notice; Sentinel's Codex row shows the version found against the newest tested)")
     expect(src('main', 'providers', 'codex', 'install-recipes.ts')).not.toContain('checked against the tested range afterwards')
     expect(src('main', 'ipc', 'program-update-handlers.ts')).not.toContain('as the supported range warns at launch')
     const row = rows().find((d) => d.startsWith('Known issue: with a Codex newer than'))
@@ -2226,7 +2226,7 @@ describe('2.1.1: the stable entry and its known issues', () => {
     const entry = paraStarting('This release is tested with Codex up to version')
     expect(entry).toContain("A newer Codex runs with no notice, as a newer Claude Code does; Sentinel (when it is on) shows it in Codex's row, whose version check reads newer, or untested until Sentinel has checked that version.")
     expect(entry).not.toMatch(/Providers card|Set up Codex|will still be used/)
-    expect(entry).toContain("A closed Codex account's line on the Accounts page then shows its last reading (see the entry below on a closed account's allowance).")
+    expect(entry).toContain("A closed Codex account's allowance is read on a newer Codex too: an answer the app cannot read gives no figure, and the account keeps the last one, with its age.")
     expect(section('sentinel')).toContain('A newer version of either assistant raises no finding by itself: the analysis of its release notes says whether it breaks anything. A Codex older than the app supports is a breaking finding (Codex sessions will not start with it); it closes once Codex is updated and Sentinel checks again.')
     expect(section('sentinel')).not.toContain('newer than it was tested with')
     expect(section('providers')).toContain('Codex needs version 0.153.4 or newer. ')
