@@ -795,7 +795,7 @@ describe('the read: the route of each -c key the app sets, at four Codex version
 // holds each file's count of them exactly as recorded.
 // ---------------------------------------------------------------------------
 const { codexRemoteArgs } = await import('../../../../src/main/providers/codex/remote-launch')
-const { codexCommandLine, codexReviewArgs, codexReviewCommandLine } = await import('../../../../src/main/providers/codex/cli-runner')
+const { codexCommandLine, codexReviewArgs, codexReviewCommandLine, CODEX_ANALYSIS_QUIET_FROM } = await import('../../../../src/main/providers/codex/cli-runner')
 const { codexRemoteReview } = await import('../../../../src/main/providers/codex/remote-review')
 const { codexAgentArgs } = await import('../../../../src/main/providers/codex/agent-run')
 const { codexDenyProfileArgs, codexLoopbackToolEntries, codexRelayEntries } = await import('../../../../src/main/providers/codex/session-flags')
@@ -920,10 +920,11 @@ function launchKindEntries(): Record<string, string[]> {
     ]
     const analysis = [
       ...appEntries(asList(codexCommandLine(WIN_EXE, 'analysis', 'win32', SHELL_ENV))),
-      // And as a release the read covers is given it: the keys a text-only
-      // analysis also gets from 0.179.0 (CODEX_ANALYSIS_QUIET) join this scan,
-      // and so need their rows, when the newest tested release reaches it.
+      // And as the newest tested release is given it (its flags take some keys'
+      // place), and as a release the quiet request reaches is given it: the keys
+      // a text-only analysis also gets from there are on -c, so they need rows.
       ...appEntries(asList(codexCommandLine(WIN_EXE, 'analysis', 'win32', SHELL_ENV, CODEX_MAX_TESTED_VERSION))),
+      ...appEntries(asList(codexCommandLine(WIN_EXE, 'analysis', 'win32', SHELL_ENV, CODEX_ANALYSIS_QUIET_FROM))),
       ...appEntries(asList(codexCommandLine('/opt/codex/bin/codex', 'insights', 'linux', {}))),
     ]
     const agent = appEntries(codexAgentArgs({ model: 'gpt-5.5', effort: 'high', sandbox: 'workspace-write', windowsSandbox: 'mxc' }) as string[])
