@@ -17,13 +17,14 @@ looked up on the map by file and test id):
   goes to) is inside the picture at every size of the window. The view is picked as before and moves
   by the least that brings it in; where the thing is larger than the stage the size goes down, never
   under half. One rule in `guide/view.ts`, the recorder's copy in `lib/boxes.cjs` held equal by a
-  test, and the recorder now judges every walk at the large stage and at the smallest one.
+  test, and the recorder now judges every walk at the large stage and at the smallest one; a view
+  with no smallest size of its own (the whole window) is judged at the size it is picked at there.
 - Tokenomics: the two cost cards are ringed whole, and the Range buttons say which span is chosen
   (`aria-pressed`). Services: the figures of the app's own processes in these pictures are sample
   figures given to the recorder alone, and the walk's note says so. The recorder measures a scrolled
   step's view after its acts and finds a numbered part of a view by its place.
 - Every part the walks name has a test id and stands on the map, with no word, colour, order or size
-  of a screen changed (the window's close button gained `window-close`). The walks name their parts
+  of a screen changed (the window's close button is `window-close-button`). The walks name their parts
   by those ids, and a few steps gained a ring the recorder could not place before.
 - On the map, against this base: pages off the map 11 to 0, guide entries 14 to 0, help topics 19 to
   0; the tour field and its ceiling are gone; elements off the map 1131 in 221 files to 1044 in 211.
