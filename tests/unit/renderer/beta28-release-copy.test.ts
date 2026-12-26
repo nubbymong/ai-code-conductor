@@ -197,7 +197,7 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
   })
 
   it('every surface that says an update with Save sessions asks nothing says an update from beta.27 or earlier still asks once', () => {
-    // GUIDE45: the README names 2.1.2 as the page below does; the tour keeps the older sentence until its own lane.
+    // GUIDE45: the README names 2.1.2 as the page below does.
     expect(read('README.md')).toContain('even a tab you open later. An update from 2.1.2, or 2.1.3-beta.27 or earlier, asks once.')
     expect(flat(section('updates'))).toContain('An update from 2.1.2, or 2.1.3-beta.27 or earlier, asks once as well.')
   })

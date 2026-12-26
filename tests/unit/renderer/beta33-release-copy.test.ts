@@ -263,7 +263,7 @@ describe('the README and the strays', () => {
     expect(r).toContain('<!-- Screenshot owed (2.1.3-beta.33 surface sweep): shot-sidebar.png shows the beta.32 sidebar.')
   })
 
-  it('names Services one way: no Services pill in a tip, a card, the Feature Guide, the README or the user guide', () => {
+  it('names Services one way: no Services pill in a tip, the Feature Guide, the README or the user guide', () => {
     const p = TIPS_LIBRARY.find((t) => t.id === 'tip.services-panel')!.variants.primary
     expect(p.shortText).toBe('Services shows what runs in the background')
     expect(p.shortText.length).toBeLessThan(60)

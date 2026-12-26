@@ -297,7 +297,6 @@ describe('app knowledge and tips after P3.15', () => {
     // 2.1.3-beta.39: every SSH tab runs through the session helper, so the fetch request over the connection is no way in any more.
     expect(t.body).not.toMatch(/does not run through the session helper|fetch the image over the connection/)
     expect(t.body).not.toMatch(/saves the image and sends it|types a line with the image's path/)
-    // The card without Claude Code says the same for Codex.
   })
 
   // #854 (ADR-069): a program's copy from another machine is taken, by one rule
