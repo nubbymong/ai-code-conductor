@@ -224,6 +224,25 @@ describe('the other rows', () => {
     await click($('setup-next'))
     expect(useSettingsStore.getState().settings.localMachineName).toBe('Study')
   })
+
+  // A person who came from 2.1.2 was never asked: the name alone is enough for page 2, and a name of their own is never asked again.
+  it('the name is the only thing due: page 2 comes for it from page 1; with a name already given there is no page 2', async () => {
+    world({ setUp: ['dev@build.lan:22'] })
+    useSettingsStore.setState((s) => ({ settings: { ...s.settings, localMachineName: '' } }))
+    await open()
+    expect($('setup-next')!.textContent).toBe('Continue')
+    await click($('setup-next'))
+    expect($('finish-name')).not.toBeNull()
+    expect($('machine-set-up')).toBeNull()
+    await unmount()
+    onDone.mockClear()
+    useSettingsStore.setState((s) => ({ settings: { ...s.settings, localMachineName: 'Study' } }))
+    await open()
+    expect($('setup-next')!.textContent).toBe('Open my sessions')
+    await click($('setup-next'))
+    expect($('finish-name')).toBeNull()
+    expect(onDone).toHaveBeenCalled()
+  })
 })
 
 // WP1.5, WP1.34: an update keeps what was working: an assistant nobody was ever asked about, that a saved config
