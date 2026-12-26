@@ -732,11 +732,11 @@ describe('the take-back key needs a reading of the screen (ADR-009 round 2)', ()
     expect(logs).toContain('a prompt came up as the text was taken back; no further key sent')
   })
 
-  it('a prompt that comes up as the text is taken back, after the composer was read empty: not drawn, no typed', async () => {
+  it('a prompt that comes up as the text is taken back, after the composer was read empty: not drawn, and typed, its Enter having gone', async () => {
     const { deps, keys } = takeBackMeetsPrompt(true)
     const logs: string[] = []
     const r = await submitToCodexComposer(MARKER, { ...deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000 })
-    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
     expect(keys).toEqual([MARKER, ENTER, TAKE_BACK_KEY.repeat(3)])
     expect(logs).toContain('a prompt came up as the text was taken back; no further key sent')
   })
@@ -1272,7 +1272,7 @@ describe('CODEX177 round 3: Enter past the paste burst\'s window, and delivered 
     const text = `p11 probe ann-door-emoji-1 party done${LF}second line`
     const s = sim({ enterBreaksLine: true })
     const r = await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })
-    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
     expect(s.submitted).toEqual([])
     expect(s.composer).toBe('')
     expect(s.writes[0].data).toBe(paste(text))
@@ -1285,7 +1285,7 @@ describe('CODEX177 round 3: Enter past the paste burst\'s window, and delivered 
     const text = `p11 probe ann-door-folded-1 ${'a long first line '.repeat(10).trim()}${LF}${'x'.repeat(1_100)}`
     const s = sim({ enterBreaksLine: true })
     const r = await submitToCodexComposer(text, s.deps, { readyWaitMs: 10_000, paste: true })
-    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
     expect(s.submitted).toEqual([])
     expect(s.composer).toBe('')
   })
@@ -1336,7 +1336,7 @@ describe('CODEX177 round 4: the check after Enter decides on the last readable r
     const r = await submitToCodexComposer(MARKER, { ...deps, log: (m) => logs.push(m) }, { readyWaitMs: 10_000 })
     expect(a.sinceEnter()).toBeGreaterThanOrEqual(2_000)
     expect(reads).toBeGreaterThan(20)
-    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
     expect(s.submitted).toEqual([])
     expect(s.composer).toBe('')
     expect(s.writes[0].data).toBe(MARKER)
@@ -1492,7 +1492,7 @@ describe('CODEX177 round 4: a command that opens a picker, checked after its Ent
   it('a command taken as a line break still holds the text: not delivered, not cut short by the picker rule', async () => {
     const s = sim({ enterBreaksLine: true })
     const r = await submitToCodexComposer('/model', s.deps, { readyWaitMs: 10_000, command: true })
-    expect(r).toEqual({ delivered: false, reason: 'not-drawn' })
+    expect(r).toEqual({ delivered: false, reason: 'not-drawn', typed: true })
     expect(s.submitted).toEqual([])
     expect(s.now - s.writes[1].at).toBeGreaterThanOrEqual(2_000)
   })

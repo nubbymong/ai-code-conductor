@@ -121,6 +121,9 @@ interface RunScreen {
    *  the keys and have not had them yet; a text held at the prompt for a turn
    *  gives the keys up to them. */
   queued: number
+  /** SLSH44: when a text of this run was last still waited for past its first
+   *  clock (ComposerSubmitDeps.late); 0: never. */
+  lateAt: number
   /** #853: what may be typed into a turn of this run (ComposerSubmitDeps). */
   turn: { textReadsAsKeys: boolean; startedVersion?: () => string | null | undefined }
   /** #853: the latest of each command line asked for, by its first word: one
@@ -301,7 +304,7 @@ export function openCodexScreen(sessionId: string, opts: { cols: number; rows: n
   const sink = remote && typeof remote.sandbox === 'function' ? remote.sandbox : undefined
   // #853: Codex on Windows reads a paste as keys; another machine says whether it is Windows.
   const textReadsAsKeys = remote ? remote.system === 'windows' : process.platform === 'win32'
-  runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, keys: line(), afterTurn: line(), queued: 0, turn: { textReadsAsKeys, startedVersion: opts.startedVersion }, latest: new Map(), cols, rows, source, title: createCodexTitleWatch(), ...(remote ? { models: remote.models } : {}), ...(sink ? { sandboxSink: (_id: string, state: CodexSandboxState | null) => sink(state ? { kind: state.kind, since: state.since } : null) } : {}) })
+  runs.set(sessionId, { clamp: opts.clamp, write: opts.write, current: opts.current, keys: line(), afterTurn: line(), queued: 0, lateAt: 0, turn: { textReadsAsKeys, startedVersion: opts.startedVersion }, latest: new Map(), cols, rows, source, title: createCodexTitleWatch(), ...(remote ? { models: remote.models } : {}), ...(sink ? { sandboxSink: (_id: string, state: CodexSandboxState | null) => sink(state ? { kind: state.kind, since: state.since } : null) } : {}) })
   tellRun(sessionId, true)
 }
 
@@ -566,7 +569,7 @@ export async function readCodexQuestion(sessionId: string): Promise<ScreenQuesti
  * text (submitCodexText) and, since 2.1.3-beta.21, a clipboard paste
  * (submitCodexClipboard), so one never lands between the other's keys.
  */
-function onRun<T>(sessionId: string, tag: string, gone: T, body: (deps: ComposerSubmitDeps, screen: ScreenReader) => Promise<T>, turn?: ComposerSubmitOptions['whileWorking']): Promise<T> {
+function onRun<T>(sessionId: string, tag: string, gone: T, body: (deps: ComposerSubmitDeps, screen: ScreenReader, heldUp: number) => Promise<T>, turn?: ComposerSubmitOptions['whileWorking']): Promise<T> {
   // The run's record, which holds the raw writer the PTY manager handed in.
   const pane = runs.get(sessionId)
   if (!pane) return Promise.resolve(gone)
@@ -575,8 +578,11 @@ function onRun<T>(sessionId: string, tag: string, gone: T, body: (deps: Composer
     // The run's keys are this submission's until it is done, or gives them up
     // to wait for a turn; its place among the ones that wait, then, too.
     if (turn !== 'after') pane.queued++
+    const asked = Date.now()
     let leaveKeys = await pane.keys()
     if (turn !== 'after') pane.queued--
+    // SLSH44: behind a text that was still coming, the time waited for the keys is not counted against a limit of the asker's.
+    const heldUp = pane.lateAt >= asked ? Date.now() - asked : 0
     const waited: { leave?: () => void } = {}
     try {
       // One that waits for a turn never types past an earlier one: that one may
@@ -606,6 +612,7 @@ function onRun<T>(sessionId: string, tag: string, gone: T, body: (deps: Composer
         log: (msg, own) => logInfo(`[${own ?? tag}] ${sessionId}: ${msg}`),
         ...pane.turn,
         keysWanted: () => pane.queued > 0,
+        late: () => { pane.lateAt = Date.now() },
         whileWaiting: async (over) => {
           // One with no rule for a turn takes no place among those that wait
           // for one (it would stand behind them until the reply ends): it
@@ -621,7 +628,7 @@ function onRun<T>(sessionId: string, tag: string, gone: T, body: (deps: Composer
             if (turn === undefined) pane.queued--
           }
         },
-      }, screen)
+      }, screen, heldUp)
     } finally {
       leaveKeys()
       waited.leave?.()
@@ -691,9 +698,9 @@ export function submitCodexText(sessionId: string, text: string, asked: Composer
 
 /** One submission of `text` as it is (submitCodexText). */
 function submitNow(sessionId: string, text: string, opts: ComposerSubmitOptions): Promise<ComposerSubmitResult> {
-  return onRun<ComposerSubmitResult>(sessionId, 'codex-submit', { delivered: false, reason: 'session-gone' }, async (deps, screen) => {
+  return onRun<ComposerSubmitResult>(sessionId, 'codex-submit', { delivered: false, reason: 'session-gone' }, async (deps, screen, heldUp) => {
     try {
-      const result = await submitToCodexComposer(text, deps, opts)
+      const result = await submitToCodexComposer(text, deps, opts.readyBy !== undefined && heldUp > 0 ? { ...opts, readyBy: opts.readyBy + heldUp } : opts)
       const said = !result.delivered ? `not delivered (${result.reason})`
         : 'leftOut' in result ? `delivered without the ${result.leftOut} character(s) the composer dropped` : 'delivered'
       logInfo(`[codex-submit] ${sessionId}: ${said}, ${[...text].length} code points; ${readFrom(screen)}`)

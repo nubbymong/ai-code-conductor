@@ -30,15 +30,31 @@ Change.
   meaning. A text of several lines gets the key a counted number of times, only
   where the composer holds nothing but that text.
 - The take-back waits while Codex is still drawing or removing that text.
+- The app waits while its text is still coming. Codex takes keys in as fast as
+  the computer lets it (measured in the built app with one busy process a core:
+  about 8 characters a second on Windows 11, about 1 on Windows Server). Each
+  read that finds more of the text in the composer starts the 5 s clock again,
+  no longer than 60 s from when the text first went. A key of the user's ends
+  the longer wait.
+- At a prompt at rest a "/" shown within 5 s is soon enough; the turn's shorter
+  hold counts once a read shows a turn running. The hold before the Enter is as
+  it was.
+- After the Enter the composer gets 5 s to empty (it had 2 s). A text not seen
+  gone by then is answered as one that may have been sent, and is never typed
+  again by itself.
+- A long text that Codex draws as itself, taken in too slowly to be seen as one
+  paste, is confirmed and sent.
+- A Watchdog retry queued behind a text still coming is not dropped for the time
+  it waited.
 - The log says "taken back" only where the key went and the composer read clear
   after it.
 - Tests: the unit tests' composer draws the "/" and the text late, in pieces or
-  never. The real CLI check (fact F6) reads the screen 900 ms late at a ready
-  prompt and in a held turn, and once reads nothing new past the wait for the
-  "/".
+  never, and takes keys in at a set rate. The real CLI check (fact F6) reads
+  the screen 900 ms late at a ready prompt and in a held turn, and once reads
+  nothing new past the wait for the "/".
 
-Not changed: a text that Codex draws later than the app waits for it is not
-sent. It is taken back, and the tab says so.
+Not changed: a text not drawn in that time is not sent. It is taken back, and
+the tab says so. A text taller than the composer cannot be confirmed on screen.
 
 ## Lines for the beta.44 entry
 

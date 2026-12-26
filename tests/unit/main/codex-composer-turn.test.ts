@@ -451,11 +451,11 @@ describe('when the screen is slow, or the user types', () => {
   })
 
   it.each([
-    // A long text's take-back waits out its draw, past the late Enter.
-    ['seen gone before anything is taken back', 'x'.repeat(8_000), { delivered: true }],
-    ['seen gone only after the take-back key', TEXT, { delivered: false, reason: 'not-drawn', typed: true }],
-  ] as const)('an Enter Codex acts on late (%s) sends the text once: never typed again', async (_name, text, want) => {
-    const s = codex({ enterTakes: 2_600, turnEndsAt: 60_000 })
+    // Past the wait after the Enter: read gone at the take-back's second look, or only once its key has gone.
+    ['seen gone before anything is taken back', 'x'.repeat(8_000), { delivered: true }, 5_050],
+    ['seen gone only after the take-back key', TEXT, { delivered: false, reason: 'not-drawn', typed: true }, 5_600],
+  ] as const)('an Enter Codex acts on late (%s) sends the text once: never typed again', async (_name, text, want, enterTakes) => {
+    const s = codex({ enterTakes, turnEndsAt: 60_000 })
     expect(await take(s, text)).toEqual(want)
     expect(s.writes.filter((w) => w.includes(PASTE_START))).toHaveLength(1)
     expect(s.sent).toEqual([{ text, inTurn: true }])
@@ -1568,10 +1568,10 @@ describe('SLSH44: a press that ends unsent leaves none of its text at the prompt
     expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
   })
 
-  it('a box still drawing the button\'s own text is a prompt at work: the clear is waited for while it draws, and the text goes', async () => {
+  it('a box still drawing the button\'s own text is a prompt at work: waited for while it draws, and the text goes at the first try', async () => {
     const s = codex({ turnEndsAt: 0, pasteInPieces: { pieces: 8, every: 1_000 } })
     expect(await press(s, TEXT)).toEqual({ outcome: 'sent' })
-    expect(s.writes).toEqual(['/', withSlash(TEXT), TAKE_BACK_KEY, '/', withSlash(TEXT), SEND])
+    expect(s.writes).toEqual(['/', withSlash(TEXT), SEND])
     expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
   })
   it('the Backspace behind the "/" is waited for from the first read after it as well, and the text then goes', async () => {
