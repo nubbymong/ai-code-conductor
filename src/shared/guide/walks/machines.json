@@ -296,7 +296,8 @@
         {
           "do": "press",
           "target": {
-            "map": "machines.transcripts.menu.remove"
+            "file": "src/renderer/components/machines/machineMenus.ts",
+            "testid": "machines-bar-menu-remove"
           },
           "expect": {
             "file": "src/renderer/components/machines/Bars.tsx",

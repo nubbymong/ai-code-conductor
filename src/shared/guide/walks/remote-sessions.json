@@ -234,7 +234,7 @@
     },
     {
       "title": "Choose the folder there",
-      "says": "Type the folder on that machine. The session starts in it.",
+      "says": "The folder starts at your home there, ~. Add the rest; the session starts in it.",
       "words": "folder directory path there",
       "view": [
         "dlg"
@@ -252,8 +252,13 @@
             "file": "src/renderer/components/ConfigEditor.tsx",
             "testid": "config-editor-folder"
           },
-          "text": "~/projects/site",
-          "aim": "type"
+          "text": "/projects/site",
+          "aim": "type",
+          "expect": {
+            "file": "src/renderer/components/ConfigEditor.tsx",
+            "testid": "config-editor-folder",
+            "value": "~/projects/site"
+          }
         }
       ]
     },
@@ -299,6 +304,17 @@
         }
       ],
       "acts": [
+        {
+          "do": "scroll",
+          "target": {
+            "file": "src/renderer/components/sidebar/SessionRow.tsx",
+            "session": "pipeline"
+          },
+          "by": [
+            0,
+            600
+          ]
+        },
         {
           "do": "type",
           "target": {
