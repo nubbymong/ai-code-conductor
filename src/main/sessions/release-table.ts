@@ -120,7 +120,8 @@ export const RELEASE_ROWS = [
   { row: 'telemetry', block: 'cleanup' },
   /** A turn's pending idle mark goes with the run it was for (P3.10 Q1), with the approval and the open call. Held:
    *  the attention source says so where it sets each (attention-source.ts routeAttentionEvent). The kill a spawn opens
-   *  with leaves it where the start may go on with the same session (goesOn); letGoAtNewRun lets go where it did not. */
+   *  with leaves it where the start may go on with the same session (goesOn); letGoAtNewRun lets go of it, before the new
+   *  process is started, where it does not. */
   { row: 'idleMarks', block: 'cleanup', held: true },
   /** The windows the status line script last read for a local tab, kept to be drawn under its live figures (PARI42
    *  D24): they are the run's, an account's, so the next run of the id (a Restart, a Switch account) starts without
@@ -377,8 +378,10 @@ export function goesOn(keptOrTaken: boolean, start: { readonly ssh?: unknown; re
   return keptOrTaken || (start?.ssh !== undefined && start.remoteVia === 'helper')
 }
 
-/** A spawn's process runs: where it goes on with no session after all (a take-over that was refused), what the tab
- *  waited on (idleMarks), which the spawn's own kill left, is let go of now. */
+/** Asked once a spawn's take-over is decided and before it starts a process: where it goes on with no session (none
+ *  taken over, and none on another machine to come back to), what the tab waited on (idleMarks), which the spawn's own
+ *  kill may have left, is let go of. Before the start, so nothing the new run opens as it starts is let go with it (a
+ *  Codex that asks about its folder before its first hook is heard only by the watch its run opens then). */
 export function letGoAtNewRun(tabId: string, tookOver: boolean, start: Parameters<typeof goesOn>[1]): void {
   if (!goesOn(tookOver, start)) walkRow('idleMarks', () => letGo('idleMarks', tabId))
 }

@@ -1489,14 +1489,15 @@ function spawnPtyResolved(
     input.pending.length = 0
   }
 
+  try { takenOver = localLaunch ? takeOverKeptLaunch({ win, sessionId, launch: localLaunch, resolvedCwd, cols, rows, codexLaunch: options?.codexLaunch, profileId: options?.profileId, isAsk: options?.isAsk === true }) : null } finally { letGoAtNewRun(sessionId, takenOver !== null, options) } // asked before a branch starts a process: none taken over (a throw too), what the tab waited on goes before the new run opens its own
   if (options?.ssh) {
     // Every tab on another machine goes through the session helper, or starts nothing and says why (remote-helper/index.ts).
     // 2.1.3-beta.40 (lane LEG39, PR 6): the old SSH path that stood here is deleted.
     ptyProcess = remoteHelperPty(win, sessionId, options, cols, rows)
-  } else if (localLaunch && (takenOver = takeOverKeptLaunch({ win, sessionId, launch: localLaunch, resolvedCwd, cols, rows, codexLaunch: options?.codexLaunch, profileId: options?.profileId, isAsk: options?.isAsk === true }))) {
+  } else if (takenOver) {
     ({ ptyProcess, launchCwd: effectiveLaunchCwd, conversation: resumeUuidForBind, reportsMoves, profileId: resolvedProfileId, since: claudeLaunchedAt } = takenOver); codexLaunchedAt = claudeLaunchedAt
     sayLaunch(sessionId, { route: 'local-helper', designatedWorktree: launchWorktree(resolvedCwd, sessionId) }) // S2.8: the helper hands its kept session back
-    if (options?.provider === undefined) options = { ...options, provider: localLaunch.id } // as the Claude Code branch does: its options name the provider looked up
+    if (localLaunch && options?.provider === undefined) options = { ...options, provider: localLaunch.id } // as the Claude Code branch does: its options name the provider looked up
   } else if (localLaunch?.local) {
     // 2.1.3-beta.19 section 2: a provider whose CLI is the
     // terminal's own program starts by its package's local launch group
@@ -1912,7 +1913,6 @@ function spawnPtyResolved(
   const launchAgent = options?.provider ?? 'claude'
   run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : launchAgent, appStartedCli: localLaunch !== null, startMark: options?.startMark, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) }, launchWriteScheduled)
   if (!takenOver) dropResumeAtFreshStart(sessionId, options) // a new conversation: the old one is let go of now a process runs, not while the start was held
-  letGoAtNewRun(sessionId, takenOver !== null, options) // and what the tab waited on, where this process went on with none
   const exiting = run // S2.6 H3: its exit point armed first; a throw before the live mark ends it as `failed`, then the session
   try {
     armSessionExit(exiting, (exitCode) => runExited(exiting, exitCode))

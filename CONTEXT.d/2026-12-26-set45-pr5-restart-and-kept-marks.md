@@ -29,9 +29,13 @@ go of the armed waiting mark, the questions and the open calls, also when the
 spawn then took over the session the update had kept. Where the start goes on
 with that session (kept for the tab's take-over, or on another machine whose
 helper keeps it), the kill now leaves them (release table row idleMarks), and
-letGoAtNewRun lets go where the take-over was refused. A Restart, a close and a
-new launch let go as before. No condition names an assistant; a plain terminal
-waits on nothing of this kind.
+letGoAtNewRun lets go of them once the take-over is decided and before a process
+is started, where the start goes on with none. It must be before: a Codex opens
+the watch of its run's start as it starts (it is how its question about its
+folder, before its first hook, is heard), and letting go after the start took
+that watch with it. A take-over that fails after it attached lets go too. A
+Restart, a close and a new launch let go as before. No condition names an
+assistant; a plain terminal waits on nothing of this kind.
 
 A Left running card whose saved config now points elsewhere. For a session the
 session helper keeps, its dialog named a tmux command that ends nothing there,
@@ -51,9 +55,10 @@ src/main/pty-manager.ts (on the live SSH matrix's path list): changed are the
 start's mark (spawn options, the pending start, the adopted run, the session's
 end and the parked and cancelled ends), the exit senders moved to
 sessions/exit-notice.ts, the spawn's own kill leaving one release row where the
-start goes on with its session, and the call that lets go of it after the
-adoption. The SSH branch, the sentinel
-parsers and the status line routing did not change. The line cap came down.
+start goes on with its session, the take-over asked for on its own line before
+the branches that start a process, and the call that lets go of the row there.
+The SSH branch's own lines, the sentinel parsers and the status line routing did
+not change. The line cap came down.
 
 ### Lines for the beta.45 entry
 

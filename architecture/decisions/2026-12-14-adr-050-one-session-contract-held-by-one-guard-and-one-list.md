@@ -7,7 +7,9 @@
   (`goesOn`: one an app update kept for the tab's take-over, or one another
   machine's helper keeps), its own kill leaves the held row `idleMarks`
   (`walkRunEnd`, `end.leaves`), so what that session waits on stays.
-  `letGoAtNewRun` lets go of the row where the start went on with none.
+  `letGoAtNewRun` lets go of the row once the take-over is decided and before a
+  process is started, where the start goes on with none, so nothing the new run
+  opens as it starts is let go with it.
 - Related: ADR-009 (adversarial review; tabled to the round before stable),
   ADR-030 (the pty-manager.ts line cap), ADR-045 (the harness contract),
   ADR-046 (one remote path), ADR-048 (a held agent session outlives the app),
