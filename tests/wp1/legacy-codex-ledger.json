@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "321e0ded7de942ae2af6875b48e3cbe50648af6039d56cda210b64a2634cee39",
-  "manifestHead": "9b79c7b33a3d1fac44313852fe852c265f4ee906",
+  "manifestPathDigest": "9199d4c2f8944081bcb0e137174ba6be8b6bd77e0881f18a5b5e4cb4543ba4fe",
+  "manifestHead": "05f4b43ae49816eeab77dc5e06a37cd1ff807a60",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
