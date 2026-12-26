@@ -415,7 +415,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     const c = body('codex')
     expect(c).toMatch(/listed in Settings, Accounts under Archived, each with Restore/)
     expect(c).toMatch(/still signed in signs in again inside a new folder/)
-    expect(c).toMatch(/moves there only once the new sign-in is verified/)
+    expect(c).toMatch(/moves there, with its earlier conversations, only once the new sign-in is verified/)
     // The kept old sign-in shows after a move that worked, and the account can
     // still be used; only one signed in a different way or as another account is held back.
     // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover
@@ -1497,7 +1497,7 @@ describe('surfaces for the Codex review fix and the last 2.1.1-beta.3 text', () 
     expect(cr).toContain('The session that asks for a review can choose the model and the effort it runs on, from the models and levels that reviewer offers')
     expect(cr).toContain('Any other choice is refused with the list of what it can choose, and nothing runs.')
     // Review round 1 (M1): a Codex review left unset names no model, as before.
-    expect(cr).toContain("Left unset, a Codex review runs on the reviewer account's default Codex model, as before, at medium effort.")
+    expect(cr).toContain("Left unset, a Codex review runs on the reviewer account's default Codex model at medium effort.")
     expect(cr).not.toMatch(/first model your installed Codex lists/)
     expect(cr).toContain("A Claude review left unset runs on Claude Code's own default model and effort for the reviewer account, or on the ones ANTHROPIC_MODEL and CLAUDE_CODE_EFFORT_LEVEL set in the app's environment; while CLAUDE_CODE_EFFORT_LEVEL is set, a chosen effort is refused, because Claude Code would not use it.")
     expect(cr).toContain("Every review ends with a line that names the model and the effort it ran on, and where each came from: the asking session's choice, the default, or the app's environment.")
