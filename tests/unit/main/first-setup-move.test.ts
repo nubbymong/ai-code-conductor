@@ -293,6 +293,11 @@ describe.each(STORES)('with the saved settings as %s answers them', (_system, an
       ['its drive is not there', () => {}],
       ['an empty folder is where its drive was', (disk) => mkdirSync(disk)],
       ['a file is where its drive was', (disk) => writeFileSync(disk, 'x')],
+      ['an empty folder is at the chosen place itself', (disk) => mkdirSync(join(disk, 'chosen'), { recursive: true })],
+      ['a folder with only Finder\'s own file is at the chosen place', (disk) => {
+        mkdirSync(join(disk, 'chosen'), { recursive: true })
+        writeFileSync(join(disk, 'chosen', '.DS_Store'), 'x')
+      }],
     ])('when %s, stops, keeps the note and makes nothing there, and finishes once the folder is back', async (_how, leave) => {
       const w = world({ note: null })
       const disk = join(w.root, 'disk')
@@ -305,10 +310,13 @@ describe.each(STORES)('with the saved settings as %s answers them', (_system, an
       renameSync(disk, `${disk}-away`)
       leave(disk)
       w.seen.order.length = 0
+      /** What is at the chosen place: null where nothing is. */
+      const there = (): string[] | null => (existsSync(to) ? readdirSync(to) : null)
+      const left = there()
 
       expect(await w.run()).toBe(NOT_READ)
 
-      expect(existsSync(to)).toBe(false)
+      expect(there()).toEqual(left)
       expect(holdsOf(w.from)).toEqual(asChosen({ files: w.files, to }))
       expect(w.saved()).toEqual([to, join(to, 'resources')])
       expect(w.seen.order).not.toContain('release')
@@ -318,6 +326,21 @@ describe.each(STORES)('with the saved settings as %s answers them', (_system, an
       expect(await w.run()).toBeNull()
       expect(existsSync(w.from)).toBe(false)
       expect(holdsOf(to)).toEqual(w.files)
+    })
+
+    it('stops at an empty folder there also when the old folder no longer has the setup\'s mark', async () => {
+      const w = world()
+      w.ports.checkpoint = (at) => { if (at === 'recorded') throw new Crash() }
+      await w.run()
+      delete w.ports.checkpoint
+      rmSync(join(w.from, 'resources'), { recursive: true })
+      renameSync(w.to, `${w.to}-away`)
+      mkdirSync(w.to)
+
+      expect(await w.run()).toBe(NOT_READ)
+
+      expect(existsSync(w.note)).toBe(true)
+      expect(readdirSync(w.to)).toEqual([])
     })
 
     it('keeps the note while the chosen folder still holds a note of the move', async () => {
