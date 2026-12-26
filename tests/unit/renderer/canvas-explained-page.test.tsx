@@ -203,7 +203,3 @@ describe('training step: canvas-explained', () => {
     expect(triggers).toContain('View Canvas Explained')
   })
 })
-
-// ── The alternate route (owner request): the guide EMBEDS the page ───────────
-// The front-page card exists only inside an open session's canvas pane; the
-// Feature Guide is global and must open the same page with zero sessions open.

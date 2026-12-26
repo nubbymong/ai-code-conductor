@@ -36,7 +36,7 @@
 .fg-rings { position: absolute; inset: 0; pointer-events: none; }
 .fg-ring { position: absolute; border-radius: calc(6px + 3px * var(--u, 1)); box-shadow: 0 0 0 calc(2px * var(--u, 1)) var(--accent), 0 0 0 calc(6px * var(--u, 1)) color-mix(in srgb, var(--accent) 26%, transparent); pointer-events: none; }
 .fg-rip { position: absolute; left: 0; top: 0; width: 34px; height: 34px; margin: -17px 0 0 -17px; border-radius: 50%; border: 2px solid var(--accent); pointer-events: none; }
-.fg-ptr { position: absolute; left: 0; top: 0; width: 22px; height: 22px; transform-origin: 0 0; pointer-events: none; filter: drop-shadow(0 1px 2px rgb(0 0 0 / .45)); }
+.fg-ptr { position: absolute; left: 0; top: 0; width: 22px; height: 22px; transform-origin: 0 0; pointer-events: none; filter: drop-shadow(0 1px 2px rgb(var(--shade) / calc(.45 * var(--shade-k)))); }
 .fg-ptr svg { display: block; width: 22px; height: 22px; fill: var(--guide-pointer); stroke: var(--guide-pointer-edge); stroke-width: 1.4; }
 
 .fg-cap { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 16px; align-items: start; height: 84px; }
@@ -78,6 +78,6 @@
 .fg-ask .askbox .askbox-go { flex: none; height: 26px; }
 .fg-ask .askbox-go[data-testid="ask-go"], .fg-ask .askbox-chips { display: none; }
 .fg-ask[data-answer="0"] :is(.askbox-answer, .askbox-actions) { display: none; }
-.fg-ask .askbox-answer { box-shadow: 0 14px 30px -12px color-mix(in srgb, black 60%, transparent); }
+.fg-ask .askbox-answer { box-shadow: 0 14px 30px -12px rgb(var(--shade) / calc(.6 * var(--shade-k))); }
 .fg-ask .askbox-actions { padding: 6px 10px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--surface-overlay); }
 .fg-ask-off { position: absolute; z-index: 30; top: 32px; right: 0; width: 100%; margin: 0; box-sizing: border-box; padding: 8px 10px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--surface-overlay); font-size: 12px; line-height: 17px; color: var(--text-primary); }
