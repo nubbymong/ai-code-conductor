@@ -318,7 +318,10 @@ const expectWords = (expect) => [].concat(expect || []).map((w) => (w.gone ? `${
 // ── pictures ─────────────────────────────────────────────────────────────────
 /** Two ways to take the screen: `still` for the pictures before and after (WebP
  *  80), `quick` for the ones taken while it changes (a fast JPEG, turned into
- *  WebP when the step is done, so that about twelve a second can be taken). */
+ *  WebP when the step is done, so that about twelve a second can be taken). A
+ *  page beside the window that is still there and gives no picture fails both,
+ *  for its pane would show empty. Asked for a frame of a move ({ frame: true }),
+ *  `quick` gives null instead, and the frame is left out. */
 async function camera(page, zone, { otherMs = OTHER_MS } = {}) {
   const cdp = await page.context().newCDPSession(page)
   // For a walk that asks: the hours the page shows are those of this zone
@@ -339,26 +342,31 @@ async function camera(page, zone, { otherMs = OTHER_MS } = {}) {
   }
   /** The screen as it shows: the window, with the session's web page laid into
    *  its pane. */
-  const screen = async (how) => {
+  const screen = async (how, frame) => {
     const web = await surfaces.webPageOf(page)
     if (!web) return Buffer.from(await shoot(how), 'base64')
     const quick = how.format === 'jpeg'
     const under = await shoot(quick ? how : { format: 'png' })
     const shot = await shotOfOther(web.page, quick ? how : { format: 'png' })
-    // The page went: the window as it stands now.
-    if (!shot) return Buffer.from(await shoot(how), 'base64')
+    if (!shot) {
+      // It gave none. Gone or hidden meanwhile, the window as it stands now is
+      // what the screen shows; still there, that would show an empty pane.
+      if (!(await surfaces.webPageOf(page))) return Buffer.from(await shoot(how), 'base64')
+      if (frame) return null
+      throw new Error('the page beside the window gave no picture')
+    }
     const layer = { data: shot, x: Math.round(web.box.x * WINDOW.scale), y: Math.round(web.box.y * WINDOW.scale) }
     return surfaces.laid(page, under, [layer], quick ? 'image/jpeg' : 'image/webp')
   }
-  const timed = async (how) => {
+  const timed = async (how, frame) => {
     const t0 = Date.now()
-    const out = await screen(how)
-    took.push(Date.now() - t0)
+    const out = await screen(how, frame)
+    if (out) took.push(Date.now() - t0)
     return out
   }
   return {
     still: () => timed({ format: 'webp', quality: 80 }),
-    quick: () => timed({ format: 'jpeg', quality: 92, optimizeForSpeed: true }),
+    quick: ({ frame = false } = {}) => timed({ format: 'jpeg', quality: 92, optimizeForSpeed: true }, frame),
     meanMs: () => Math.round(took.reduce((a, b) => a + b, 0) / Math.max(1, took.length)),
   }
 }
@@ -375,19 +383,22 @@ async function film(page, cam, action, expect, { base, hashFrame = hashOf, read 
   let last = base ? await hashFrame(base) : ''
   let prior = ''
   let same = 0
+  let left = 0
   let metAt = null
   for (;;) {
     const started = Date.now()
-    const data = await cam.quick()
-    const h = await hashFrame(data)
-    // A blinking caret alternates between two pictures: that is a still screen.
-    if (h !== last && h !== prior) {
-      frames.push({ ms: started - t0, data })
-      same = 0
-      // Every picture's text is read, for what must be in none of them.
-      if (read) await read()
-    } else same++
-    if (h !== last) { prior = last; last = h }
+    const data = await cam.quick({ frame: true })
+    if (data) {
+      const h = await hashFrame(data)
+      // A blinking caret alternates between two pictures: that is a still screen.
+      if (h !== last && h !== prior) {
+        frames.push({ ms: started - t0, data })
+        same = 0
+        // Every picture's text is read, for what must be in none of them.
+        if (read) await read()
+      } else same++
+      if (h !== last) { prior = last; last = h }
+    } else left++
     if (metAt === null && done && (failed || (await met(page, expect)))) metAt = Date.now() - t0
     if (metAt !== null && (failed || same >= STILL_FRAMES || Date.now() - t0 - metAt >= FILM_MS)) break
     if (metAt === null && Date.now() - t0 > WAIT_MS) throw new Error(`waited ${WAIT_MS / 1000} s for ${expectWords(expect) || 'the action'}`)
@@ -395,6 +406,7 @@ async function film(page, cam, action, expect, { base, hashFrame = hashOf, read 
   }
   await doing
   if (failed) throw failed
+  if (left) console.log(`  note: ${left} frame(s) left out: the page beside the window gave no picture`)
   const tookMs = frames.length ? frames[frames.length - 1].ms : 0
   const kept = frames.length <= MAX_FRAMES ? frames : Array.from({ length: MAX_FRAMES }, (_, i) => frames[Math.round((i * (frames.length - 1)) / (MAX_FRAMES - 1))])
   return { frames: kept, tookMs }
@@ -739,7 +751,7 @@ async function recordWalk(ctx, walk, dir) {
       if (!e.privateText) {
         try {
           let shot = null
-          try { shot = await ctx.cam.still() } catch { /* The window is gone. */ }
+          try { shot = await ctx.cam.still() } catch { /* The window is gone, or a page beside it gives no picture. */ }
           await ctx.read()
           keepText(ctx, writeText, n)
           if (shot) write(`${pad(n)}-FAILED.webp`, shot)
@@ -854,9 +866,10 @@ async function main() {
           try { await runAct(ctx, act) } catch (e) {
             fs.mkdirSync(dir, { recursive: true })
             await ctx.read()
-            const shot = await ctx.cam.still()
+            let shot = null
+            try { shot = await ctx.cam.still() } catch { /* No picture: the failure below still says which act. */ }
             await ctx.read()
-            if (!privateText.judge('setup', ctx.screen.text(), terms, ctx.screen.joined()).rules.length) fs.writeFileSync(path.join(dir, 'setup-FAILED.webp'), shot)
+            if (shot && !privateText.judge('setup', ctx.screen.text(), terms, ctx.screen.joined()).rules.length) fs.writeFileSync(path.join(dir, 'setup-FAILED.webp'), shot)
             throw new Error(`WALK FAILED ${walk.name}: setup ${i + 1}: ${String(e.message).split('\n')[0]}`)
           }
         }
