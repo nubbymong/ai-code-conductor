@@ -354,6 +354,19 @@ describe('what still ends a tab', () => {
     expect(session().ptyExited).toBe(true)
   })
 
+  it('the new run of a Restart that ends before the answer to its start arrives', async () => {
+    await running()
+    const start = heldStart()
+    restart()
+    await settle()
+    mainSaysExit('s-1', 1, markOf(1))
+    mainSaysExit('s-1', 0, markOf(0))
+    await act(async () => { start.answer({ started: true }) })
+    await settle()
+    expect(session().ptyExited, 'an ended session reads as running').toBe(true)
+    expect(said('[Process exited with code 1]')).toBe(1)
+  })
+
   it('a start that answered and then failed, told by its own exit', async () => {
     await running()
     restart()
