@@ -39,7 +39,9 @@
 //    2.1.3-beta.45), ahead of accounts that are only old, but never within
 //    CHECK_SPACING_MS of its reading or its last read, never sooner than a
 //    read that gave no reading allows, and by every rule above. Many runs in
-//    a row give one read after the spacing. It uses the checker's one timer.
+//    a row give one read after the spacing. A check for it that reads nothing
+//    is tried again at the spacing while the newest reading is older than the
+//    run, and no longer goes ahead. It uses the checker's one timer.
 //
 // Pure but for its dependencies, all injected, so the tests run it on fake
 // timers.
@@ -118,9 +120,9 @@ export interface CheckSchedule {
 
 export class UsageChecker {
   private readonly attempts = new Map<string, Attempt>()
-  /** When a run of the app's own last ended on an account with no reading
-   *  newer than it. */
-  private readonly ran = new Map<string, number>()
+  /** A run of the app's own on an account with no reading newer than it:
+   *  when it ended, and when a check for it last read nothing. */
+  private readonly ran = new Map<string, { at: number; skippedAt: number | null }>()
   private timer: unknown = null
   /** When the timer fires (epoch ms), or null with none. */
   private timerAt: number | null = null
@@ -156,26 +158,27 @@ export class UsageChecker {
     const ran = this.ran.get(id)
     if (ran === undefined) return due
     // A reading newer than the run shows its use: the mark is spent.
-    if (reading !== null && reading > ran) { this.ran.delete(id); return due }
+    if (reading !== null && reading > ran.at) { this.ran.delete(id); return due }
     if (a?.held) return due
     // Used since its reading: due now, but not within the spacing of that
-    // reading or of the last read of it.
-    return Math.min(due, Math.max(ran, reading === null ? ran : reading + CHECK_SPACING_MS, a ? a.at + CHECK_SPACING_MS : ran))
+    // reading, of the last read of it, or of a check that read nothing.
+    return Math.min(due, Math.max(ran.at, reading === null ? ran.at : reading + CHECK_SPACING_MS, a ? a.at + CHECK_SPACING_MS : ran.at, ran.skippedAt === null ? ran.at : ran.skippedAt + CHECK_SPACING_MS))
   }
 
   /** A run of the app's own that used the account ended (at `at`): it is due
    *  for a read, and the checker's timer comes forward for it. */
   markRan(id: string, at: number = this.now()): void {
-    this.ran.set(id, at)
+    this.ran.set(id, { at, skippedAt: null })
     if (!this.started || this.running) return
     const spaced = this.lastStartAt === null ? -Infinity : this.lastStartAt + CHECK_SPACING_MS
     const when = Math.max(this.dueAt(id), this.now(), this.startedAt + FIRST_CHECK_DELAY_MS, spaced)
     if (Number.isFinite(when) && (this.timerAt === null || when < this.timerAt)) this.schedule(when - this.now())
   }
 
-  /** Whether a due account goes ahead of those that are only old. */
+  /** Whether a due account goes ahead of those that are only old: not once
+   *  a check for its run read nothing, so it holds no other account back. */
   private usedSince(id: string, due: number, now: number): boolean {
-    return this.ran.has(id) && due <= now
+    return this.ran.get(id)?.skippedAt === null && due <= now
   }
 
   /** Start the turns (the first after FIRST_CHECK_DELAY_MS). Again is nothing. */
@@ -255,7 +258,7 @@ export class UsageChecker {
     this.running = true
     this.lastStartAt = now
     let outcome: CheckOutcome
-    try { outcome = await this.deps.check(id, this.ran.get(id)) } catch { outcome = 'failed' }
+    try { outcome = await this.deps.check(id, this.ran.get(id)?.at) } catch { outcome = 'failed' }
     this.record(id, outcome, now)
     this.running = false
     this.schedule(CHECK_SPACING_MS)
@@ -263,8 +266,14 @@ export class UsageChecker {
 
   private record(id: string, outcome: CheckOutcome, at: number): void {
     // A run that ended before this check began has had its turn (a pause
-    // leaves it waiting; a run since the check began waits for the next).
-    if (outcome !== 'paused' && (this.ran.get(id) ?? Infinity) <= at) this.ran.delete(id)
+    // leaves it waiting; a run since the check began waits for the next). A
+    // check that read nothing leaves it, so the run's use is still read
+    // (dueAt drops it once a newer reading is held).
+    const ran = this.ran.get(id)
+    if (outcome !== 'paused' && ran !== undefined && ran.at <= at) {
+      if (outcome === 'skipped') this.ran.set(id, { at: ran.at, skippedAt: at })
+      else this.ran.delete(id)
+    }
     // Nothing went out: the account was not checked.
     if (outcome === 'paused' || outcome === 'skipped') return
     // Refused for its sign-in: the same sign-in would be refused again, so

@@ -562,6 +562,39 @@ describe('a run of the app\'s own ended', () => {
     r.checker.stop()
   })
 
+  // A session opened on the account in the middle of the read, and closed with no turn: nothing was read, so the run's use is
+  // still not shown.
+  it('keeps the mark of a read that read nothing while the reading is older than the run, and tries again only at the spacing', async () => {
+    const r = await idleWith(HOUR)
+    let skip = true
+    r.outcome.value = () => (skip ? 'skipped' : 'ok')
+    const ended = Date.now()
+    r.checker.markRan('a')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(r.starts).toHaveLength(1)
+    // Skipped again and again: one try a spacing, never a loop.
+    await vi.advanceTimersByTimeAsync(3 * CHECK_SPACING_MS)
+    expect(r.starts).toHaveLength(4)
+    for (let i = 1; i < r.starts.length; i++) expect(r.starts[i].at - r.starts[i - 1].at).toBe(CHECK_SPACING_MS)
+    skip = false
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS)
+    expect(r.asked).toEqual([ended, ended, ended, ended, ended])
+    // Read at last: the mark is spent.
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(r.starts).toHaveLength(5)
+    r.checker.stop()
+  })
+
+  it('a marked account whose read reads nothing takes its place in the queue after that, and holds no other back', async () => {
+    const r = await idleWith(30 * HOUR, ['a', 'old', 'older'])
+    r.readings.set('a', Date.now() - HOUR)
+    r.outcome.value = (id) => (id === 'a' ? 'skipped' : 'ok')
+    r.checker.markRan('a')
+    await vi.advanceTimersByTimeAsync(1_000 + 3 * CHECK_SPACING_MS)
+    expect(r.starts.map((x) => x.id)).toEqual(['a', 'old', 'older', 'a'])
+    r.checker.stop()
+  })
+
   it('a run that ended before the first turn does not bring it forward', async () => {
     const r = rig(['a'])
     r.readings.set('a', Date.now() - HOUR)
