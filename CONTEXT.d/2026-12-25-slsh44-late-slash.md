@@ -64,9 +64,9 @@ Change.
 Not changed: a text not drawn in that time is not sent. It is taken back, and
 the tab says so. A text taller than the composer cannot be confirmed on screen.
 
-## Lines for the beta.44 entry
+## Other surfaces
 
 - What is new: "A prompt button sends its text to Codex whole, also when the
-  computer is very busy."
+  computer is very busy." It is in the 2.1.3-beta.44 entry, under Fixed.
 - Feature Guide and Ask Conductor: no line. Nothing they say becomes untrue.
 - Tips, README: no line needed.

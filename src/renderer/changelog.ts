@@ -44,7 +44,7 @@ export interface ChangelogEntry {
 export const changelog: ChangelogEntry[] = [
   {
     version: '2.1.3-beta.44',
-    date: '2026-12-25',
+    date: '2026-12-26',
     highlights: 'Switch account is one list, and after a sign-in the session goes on to that account by itself. The left panel has groups only and no scrollbar, a card shows what its session is running, and the conversations of your tabs on other machines are in Transcripts and Tokenomics.',
     warnings: [
       'If you go back to 2.1.3-beta.43, its Tokenomics counts the usage copied from your other machines as this computer\'s, its Transcripts shows those conversations under a long code in place of the machine\'s name, and your sections are drawn again; a section\'s own configs may then be in a group of its name.',
@@ -73,6 +73,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'The app asks for your Claude usage under its own name, AI Dev Conductor.' },
       { type: 'fix', description: 'A prompt that starts with a folder path such as /home/me/notes is no longer lost on its way into Codex.' },
       { type: 'fix', description: 'On Codex, a prompt button that starts with / is now sent.' },
+      { type: 'fix', description: 'A prompt button sends its text to Codex whole, also when the computer is very busy.' },
       { type: 'fix', description: 'On Codex, an open panel such as /status is no longer read as text at your prompt.' },
       { type: 'fix', description: 'A terminal whose width gets out of step is put right by the app. If that does not do it, the tab says so, and Restart puts it right.' },
       { type: 'fix', description: 'The app no longer starts the session helper\'s program again and again while it is open.' },

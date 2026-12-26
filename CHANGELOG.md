@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
-## [2.1.3-beta.44] - 2026-12-25
+## [2.1.3-beta.44] - 2026-12-26
 
 ### Warnings
 - If you go back to 2.1.3-beta.43, its Tokenomics counts the usage copied from your other machines as this computer's, its Transcripts shows those conversations under a long code in place of the machine's name, and your sections are drawn again; a section's own configs may then be in a group of its name.
@@ -44,6 +44,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ### Fixed
 - A prompt that starts with a folder path such as /home/me/notes is no longer lost on its way into Codex.
 - On Codex, a prompt button that starts with / is now sent.
+- A prompt button sends its text to Codex whole, also when the computer is very busy.
 - On Codex, an open panel such as /status is no longer read as text at your prompt.
 - A terminal whose width gets out of step is put right by the app. If that does not do it, the tab says so, and Restart puts it right.
 - The app no longer starts the session helper's program again and again while it is open.
