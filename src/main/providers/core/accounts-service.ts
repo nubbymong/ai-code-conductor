@@ -555,12 +555,16 @@ export class AccountsService {
 
   constructor(private readonly deps: AccountsServiceDeps) {
     this.currentStore()
-    deps.leases.subscribe(() => this.changed())
-    deps.leases.subscribeReleased((lease) => {
-      if (lease.kind !== 'review' && lease.kind !== 'background') return
-      const profileId = this.currentStore()?.current()?.legacyLinks.find((l) => l.accountId === lease.accountId)?.legacyId
-      this.deps.runEnded?.({ accountId: lease.accountId, ...(profileId !== undefined ? { profileId } : {}) })
+    deps.leases.subscribe((_id, released) => {
+      this.changed()
+      if (released?.kind === 'review' || released?.kind === 'background') this.tellRunEnded(released.accountId)
     })
+  }
+
+  /** A review or background run ended: its account's usage is due for a read (#904). */
+  private tellRunEnded(accountId: string): void {
+    const profileId = this.currentStore()?.current()?.legacyLinks.find((l) => l.accountId === accountId)?.legacyId
+    this.deps.runEnded?.({ accountId, ...(profileId !== undefined ? { profileId } : {}) })
   }
 
   /** The registry for the current resources directory, subscribed once per
