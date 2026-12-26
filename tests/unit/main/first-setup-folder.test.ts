@@ -121,6 +121,19 @@ describe('a choice of folder', () => {
     mkdirSync(w.note)
     expect(await chooseSetupFolder(join(w.root, 'chosen'), w.ports)).toEqual({ ok: false, why: 'not-saved' })
   })
+
+  it('of the folder there is takes back one made before', async () => {
+    const w = world()
+    expect(await chooseSetupFolder(join(w.root, 'chosen'), w.ports)).toEqual({ ok: true, restart: true })
+    expect(await chooseSetupFolder(w.from, w.ports)).toEqual({ ok: true, restart: false })
+    expect(existsSync(w.note)).toBe(false)
+  })
+
+  it('that was made before and cannot be taken back says so', async () => {
+    const w = world()
+    mkdirSync(w.note)
+    expect(await chooseSetupFolder(w.from, w.ports)).toEqual({ ok: false, why: 'not-saved' })
+  })
 })
 
 describe('the two reads of the setup', () => {

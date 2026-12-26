@@ -10,7 +10,7 @@ import { dirname, join, relative } from 'node:path'
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {}, holdLogFile: async () => {}, releaseLogFile: () => {} }))
 
 const { finishWaitingFolderMove, folderMoveWaiting, savedFoldersStopLine } = await import('../../../src/main/first-setup-move')
-const { firstSetupFolder, realFolderPorts, noteFolderNotMoved } = await import('../../../src/main/first-setup-folder')
+const { firstSetupFolder, chooseSetupFolder, realFolderPorts, noteFolderNotMoved } = await import('../../../src/main/first-setup-folder')
 const { folderUnusable } = await import('../../../src/main/data-paths')
 const { FIRST_RUN_MOVE_PENDING, FIRST_RUN_MOVE_MARK } = await import('../../../src/main/first-run-folder')
 type Ports = import('../../../src/main/first-setup-move').WaitingMovePorts
@@ -155,6 +155,20 @@ describe.each(STORES)('with the saved settings as %s answers them', (_system, an
         expect(holdsOf(w.from)).toEqual(w.files)
         expect(w.seen.writes).toEqual([])
       }
+    })
+
+    it('moves nothing after a choice was taken back by choosing the folder already in use', async () => {
+      const w = world({ note: null })
+      const folderPorts = { ...realFolderPorts, devRun: () => false, defaultDataDirectory: () => w.from, dataDirectory: () => w.from, resourcesDirectory: () => join(w.from, 'resources') }
+      expect(await chooseSetupFolder(w.to, folderPorts)).toEqual({ ok: true, restart: true })
+      expect(await chooseSetupFolder(w.from, folderPorts)).toEqual({ ok: true, restart: false })
+
+      expect(folderMoveWaiting(w.ports)).toBe(false)
+      await w.run()
+
+      expect(holdsOf(w.from)).toEqual(w.files)
+      expect(existsSync(w.to)).toBe(false)
+      expect(w.seen.writes).toEqual([])
     })
 
     it('keeps the note for the next start while the saved settings do not read, and goes no further', async () => {
