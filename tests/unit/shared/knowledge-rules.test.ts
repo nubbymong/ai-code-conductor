@@ -74,14 +74,15 @@ describe('nothing that is gone is named', () => {
 })
 
 // Bounds, not targets: a topic may get shorter, and growing one past its bound is a choice to make here.
+// accounts and services took sentences that were known issues before (a refusal's own words, the dashes).
 const AT_MOST: Readonly<Record<string, number>> = {
   overview: 1000,
   sessions: 47000,
   'remote-sessions': 21000,
-  accounts: 30500,
+  accounts: 31200,
   'settings-scope': 7700,
   'session-watchdog': 4000,
-  services: 14100,
+  services: 14200,
   github: 2000,
   statusline: 9300,
   tools: 3600,
@@ -95,7 +96,7 @@ const AT_MOST: Readonly<Record<string, number>> = {
   draw: 4000,
   'canvas-review-model': 4600,
   sentinel: 7500,
-  privacy: 8000,
+  privacy: 8200,
   shortcuts: 14400,
   troubleshooting: 11400,
   'known-issues': 30000,

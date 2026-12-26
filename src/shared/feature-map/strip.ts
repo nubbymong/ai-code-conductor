@@ -36,7 +36,7 @@ export const STRIP_FEATURES = [
     id: 'status-strip.account',
     name: 'Switch account',
     files: [R + 'components/SessionStatusStrip.tsx', R + 'components/switch-account/SwitchMenu.tsx', R + 'components/SessionHeader.tsx', R + 'components/sidebar/SessionContextMenu.tsx', R + 'components/LaunchAckConfirm.tsx'],
-    knowledge: [{ section: 'accounts', starts: 'On Windows and Linux you can run each local session', covers: 'Switch account is one list, opened at what you pressed' }],
+    knowledge: [{ section: 'accounts', starts: 'Claude Code and Codex each have accounts of their own', covers: 'Switch account is one list, opened at what you pressed' }],
     guide: ['switch-account', 'status-line'],
     tour: [],
     elements: [
