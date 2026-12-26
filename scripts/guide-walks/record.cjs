@@ -24,6 +24,7 @@ const { execFileSync } = require('child_process')
 const { hostedRunnerRefusal } = require('../perf/lib/guard.cjs')
 const { REPO, loadMap, selectorOf, mapIdOf } = require('./lib/map.cjs')
 const hooks = require('./lib/hooks.cjs')
+const mainProcess = require('./lib/main-process.cjs')
 const actions = require('./lib/actions.cjs')
 const surfaces = require('./lib/surfaces.cjs')
 const again = require('./lib/again.cjs')
@@ -500,6 +501,7 @@ async function restart(ctx, act, pressAnswer) {
     start: async () => {
       await ctx.browser.close().catch(() => {})
       script(ctx.env, 'launch.js', LAUNCH_ARGS)
+      await ctx.running?.()
       await ctx.attach()
     },
   })
@@ -867,8 +869,10 @@ async function main() {
         ctx.page = got.page
         ctx.cam = await camera(got.page, ctx.zone)
       }
+      ctx.running = () => hooks.run('running', id, { id, theme, env: ctx.env, main: mainProcess.inMain })
       try {
         ctx.env = await startApp(id, walk, theme)
+        await ctx.running()
         await ctx.attach()
         for (const [i, act] of ((walk.sample || {}).setup || []).entries()) {
           try { await runAct(ctx, act) } catch (e) {
