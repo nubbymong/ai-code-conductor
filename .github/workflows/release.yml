@@ -1681,19 +1681,19 @@ jobs:
           # checksums step above for why the legacy duplicate is gone.
           case "$CHANNEL" in
             stable)
-              RELEASE_NAME="AI Code Conductor"
+              RELEASE_NAME="AI Dev Conductor"
               LABEL="**Stable Release**"
               ;;
             beta)
-              RELEASE_NAME="AI Code Conductor Beta"
+              RELEASE_NAME="AI Dev Conductor Beta"
               LABEL="**Beta Release** (pre-release)"
               ;;
             dev)
-              RELEASE_NAME="AI Code Conductor Dev"
+              RELEASE_NAME="AI Dev Conductor Dev"
               LABEL="**Dev Release** (experimental)"
               ;;
             *)
-              RELEASE_NAME="AI Code Conductor ${CHANNEL}"
+              RELEASE_NAME="AI Dev Conductor ${CHANNEL}"
               LABEL="**${CHANNEL} Release**"
               ;;
           esac

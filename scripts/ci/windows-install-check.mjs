@@ -41,7 +41,7 @@
 //      database, and node-screenshots loads (an arm64 program cannot load an
 //      x64 module, so loading proves the module's architecture);
 //   6. the app itself starts (with a fresh data folder, CCC_E2E_DATA_DIR),
-//      writes "[boot] AI Code Conductor <version> running as win32-<arch>" to
+//      writes "[boot] AI Dev Conductor <version> running as win32-<arch>" to
 //      its app.log and creates its log database (transcripts.db, a SQLite
 //      file), and is then stopped;
 //   7. the silent install recorded no data or resources folder;
