@@ -9,7 +9,7 @@
     }
   },
   "words": "services health helper machine status running cpu memory log logs problem",
-  "note": "The CPU and memory figures of the app itself in these pictures are sample figures, given to the recorder alone (scripts/guide-walks/running/services.cjs): the recording machine draws without a graphics card.",
+  "note": "These pictures show a quiet app: the app's own CPU and memory are sample figures, and the recording machine's stalls, freezes and This week are left out, for the recorder alone (scripts/guide-walks/running/services.cjs): that machine draws without a graphics card.",
   "sample": {
     "setup": [
       {
