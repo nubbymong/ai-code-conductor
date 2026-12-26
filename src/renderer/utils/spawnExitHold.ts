@@ -3,19 +3,22 @@
 // WP2 commit 6 (docs/wp2/plan.md, "For commit 6 (renderer)"): which pty:exit
 // events a terminal view may act on while it is starting the session's PTY.
 //
-// pty:exit is keyed by session id only, so a view that is about to start the
-// session's next PTY also hears the end of the run it replaces: the old PTY's
-// late exit (killPty dropped its entry before the process ended), or the
-// synthetic exit killPty sends for a replaced spawn that was still being
-// prepared. Acted on, either marked the LIVE session exited.
+// pty:exit is keyed by session id only, so a view also hears the end of the
+// run its start replaces: the old PTY's late exit (killPty dropped its entry
+// before the process ended), or the synthetic exit killPty sends for a replaced
+// spawn that was still being prepared. Acted on, either marked the LIVE session
+// exited (public issue 908).
 //
-// A genuine exit of the PTY a view starts can only arrive AFTER its pty:spawn
-// has resolved: main creates that PTY inside the handler just before it
-// returns (a deferred start acts only after it returned), node-pty reports an
-// exit on a later turn, and the handler's reply and pty:exit travel the same
-// ordered IPC channel. So while the view's own spawn is pending or in flight
-// an exit is HELD. When the spawn settles:
-//   - it started a PTY: the held exit was the replaced run's, and is dropped;
+// So an exit NAMES the start it ends: the view sends a mark with its pty:spawn
+// and main sends that mark back with the exit that ends that start. A view that
+// is done starting drops an exit of a start that a later one has taken over,
+// however late it arrives (the answer to pty:spawn and the pty:exit event
+// travel on two separate pipes: neither is promised to arrive first).
+//
+// While the view's own spawn is pending or in flight an exit is HELD. When the
+// spawn settles:
+//   - it started a PTY: the held exit was the replaced run's, and is dropped,
+//     unless it names this very start (its run ended before the answer came);
 //   - it started nothing (main answered { started: false }, or the user
 //     declined the launch): the session has no PTY, so it ends;
 //   - this view started nothing but might not be the only one (a spawn that
@@ -35,10 +38,31 @@ export type SpawnOutcome =
    *  another path): a held exit is the session's. */
   | 'no-spawn-here'
 
+/** This window's own part of a start's mark: a reload counts its starts from
+ *  the first again, and main may still end one the window before it made. */
+const WINDOW_MARK = Math.random().toString(36).slice(2, 10)
+
+/** The mark of the start holding `token` (ptyTracker.markSpawned), as sent with
+ *  its pty:spawn. */
+export function startMarkOf(token: number): string {
+  return `${WINDOW_MARK}.${token}`
+}
+
+/** Whether an exit that names `mark` is of a start a later one of the session
+ *  has taken over; `current` is the session's current token. Unknown either
+ *  way (an exit that names none, a session with no start on record): no. */
+export function isEarlierStartExit(mark: string | undefined, current: number | undefined): boolean {
+  return mark !== undefined && current !== undefined && mark !== startMarkOf(current)
+}
+
 export interface SpawnExitHold {
   readonly state: SpawnHoldState
+  /** The start the held exit names, when it names one. */
+  readonly heldMark: string | undefined
   /** An exit arrived: true = act on it now; false = it is held. */
-  exit(code: number): boolean
+  exit(code: number, mark?: string): boolean
+  /** The mark of the start this view makes: a held exit of it is its own. */
+  name(mark: string): void
   /** The view is calling pty:spawn. */
   begin(): void
   /** The view's own start ended. `end`: mark the session exited now (with
@@ -52,21 +76,31 @@ export interface SpawnExitHold {
 export function createSpawnExitHold(willSpawn: boolean): SpawnExitHold {
   let state: SpawnHoldState = willSpawn ? 'pending' : 'none'
   let held: number | null = null
+  let heldMark: string | undefined
+  let own: string | undefined
+  /** The held exit is of the start this view made itself. */
+  const heldOwn = (): boolean => own !== undefined && heldMark === own
   return {
     get state() { return state },
-    exit(code) {
-      if (state === 'pending' || state === 'in-flight') { held = code; return false }
-      return true
+    get heldMark() { return heldMark },
+    exit(code, mark) {
+      if (state !== 'pending' && state !== 'in-flight') return true
+      // One of this view's own start is kept over a replaced run's told after it.
+      if (!heldOwn()) { held = code; heldMark = mark }
+      return false
     },
+    name(mark) { own = mark },
     begin() {
       if (state === 'pending' || state === 'none') state = 'in-flight'
     },
     settle(outcome) {
       if (state === 'settled') return { end: false, code: null }
       const code = held
+      const ownEnded = heldOwn()
       state = 'settled'
       held = null
-      if (outcome === 'started') return { end: false, code: null }
+      heldMark = undefined
+      if (outcome === 'started') return ownEnded ? { end: true, code } : { end: false, code: null }
       if (outcome === 'nothing-started') return { end: true, code }
       return { end: code !== null, code }
     },

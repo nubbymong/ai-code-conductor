@@ -54,7 +54,7 @@ import { designatedWorktreeDir } from './canvas/canvas-worktree'
 import { CANVAS_CONFIG_ID_RE } from '../shared/canvas'
 import { forgetSessionForCanvas, setCanvasCodexConversationLookup } from './canvas/canvas-session-link'
 import { disposeSession as disposeCodexReviewUsage } from './codex-review-usage'
-import { getProfileConfigDir, setupProfileLinks, getPrimaryProfileId, isValidProfileId, backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal, withProfileHome, checkProfileCredentialFolders, assertAccountActive, MANAGED_LAUNCH_REFUSAL, refusalSentenceOrMessage } from './account-profiles'
+import { getProfileConfigDir, setupProfileLinks, getPrimaryProfileId, isValidProfileId, backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal, withProfileHome, checkProfileCredentialFolders, assertAccountActive, MANAGED_LAUNCH_REFUSAL } from './account-profiles'
 export { withProfileHome } from './account-profiles'
 import { gateManagedLaunchDirs, gatePickerSiblingDirs, recordManagedLaunchPreflight, displayPath } from './managed-launch-diagnostics'
 import { stripSpoofableText, describePathForLog } from '../shared/safe-text'
@@ -68,6 +68,8 @@ import { readConfig, getConfigDir } from './config-manager'
 import { getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { getWatchdogManager } from './watchdog/watchdog-manager'
 import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, type RunOutputRoute } from './session-output'
+import { emitDeferredSpawnFailure, sendSessionExit, writeDeferredSpawnFailureReason } from './sessions/exit-notice'
+export { emitDeferredSpawnFailure, writeDeferredSpawnFailureReason }
 import { walkingEnd, adoptRun, clearPendingStart, currentRun, currentRuns, dropRun, dropSpawnClaims, awaitedEndOf, indexedOf, indexedSessions, isCurrent, keyHeldByNewer, spawnSeq, takeKey, isLiveOrStarting, markRestart, openSession, runFolders, setIndexed, setNotIndexed, setRunFolder, pendingStart, pendingStarts, closeSessionKeys, runningIds, setAccount, holdProfile, takeProfileHold, setPendingStart, takeRestart, beginLaunch, sayLaunch, type LaunchOwnFacts, type ParkedEnd, type PendingStart, type Run, type RunInput } from './sessions/session-directory'
 import { repeatOf } from './sessions/run-input'
 import { walkCleanup, walkRunEnd, walkSessionEnd, type CleanupCalls, type RunEndCalls, type SessionEndCalls } from './sessions/release-table'
@@ -725,70 +727,6 @@ type SpawnPtyOptions = NonNullable<Parameters<typeof spawnPtyResolved>[2]>
  * else would end the session the carried teardown was for, so it runs here,
  * once, before the error goes on to the caller.
  */
-/**
- * Tell the renderer, readably, that a DEFERRED spawn failed.
- *
- * The synchronous path rejects the `pty:spawn` invoke and the renderer renders
- * an error. A deferred spawn's invoke has already resolved, so its only signal
- * was `pty:exit -1`, which renders as a generic grey "[Process exited with code
- * -1]". The same fault -- including a refused account-isolation control --
- * therefore surfaced at two different severities depending only on whether a
- * credential refresh happened to be in flight (adversarial review, MAJOR 7).
- *
- * Writing the reason to the terminal first is what makes the two paths match:
- * the message is the error's own text, and for the refusal it names the host
- * control that was not applied. Exported so it has a test without standing up a
- * real PTY.
- */
-export function emitDeferredSpawnFailure(
-  win: Pick<BrowserWindow, 'isDestroyed'> & { webContents: Pick<BrowserWindow['webContents'], 'send'> },
-  sessionId: string,
-  err: unknown,
-): void {
-  if (win.isDestroyed()) return
-  writeDeferredSpawnFailureReason(win, sessionId, err)
-  win.webContents.send(`pty:exit:${sessionId}`, -1)
-}
-
-/**
- * The reason line of a DEFERRED spawn that failed, on its own: the red line
- * emitDeferredSpawnFailure writes, without the exit that follows it there.
- * For a failed launch whose session is ended by something else (the teardown
- * of the process it replaced, or that process's own end still to come), so
- * the terminal says why first and the window is still told of one exit.
- */
-export function writeDeferredSpawnFailureReason(
-  win: Pick<BrowserWindow, 'isDestroyed'> & { webContents: Pick<BrowserWindow['webContents'], 'send'> },
-  sessionId: string,
-  err: unknown,
-): void {
-  // CONTROL CHARACTERS OUT. On the refusal path the text is this app's own; on
-  // the deferred path `err` is whatever the spawn threw, and a node-pty error
-  // embeds argv and cwd -- so a directory name containing ESC would write raw
-  // escape sequences into a terminal the user is reading as program output, and
-  // into the session transcript with it (adversarial round 4). The message is
-  // prose either way, so nothing legitimate is lost.
-  //
-  // C1 AS WELL AS C0. The first version of this stripped 0x00-0x1F and DEL and
-  // stopped there, which closes the 7-bit door and leaves the 8-bit one open:
-  // U+009B is CSI, U+009D is OSC and U+009C is ST as single code points, NTFS
-  // permits all three in a file name, and xterm parses them. A directory named
-  // with an OSC 8 sequence would have rendered a clickable link of the
-  // attacker's choosing in the terminal and the transcript (adversarial round 5).
-  //
-  // ...and the Unicode characters that are not controls at all but spoof just
-  // as well: the bidi overrides and isolates (U+202A-202E, U+2066-2069), which
-  // make the text DISPLAY in a different order from its content, and the line
-  // and paragraph separators (U+2028/2029), which let a path fake a second,
-  // separate message on its own line. Cosmetic rather than control-sequence
-  // injection, so a smaller blast radius -- and the same one-line fix.
-  const raw = refusalSentenceOrMessage((err as Error)?.message ?? String(err))
-  const why = stripSpoofableText(raw, 500)
-  // Red, and bracketed so it cannot be mistaken for program output. Main's own
-  // line (session-output.ts MAIN_LINE): sent, never counted or fed.
-  emitSessionOutput(win, sessionId, `\r\n\x1b[31m${why}\x1b[0m\r\n`, MAIN_LINE)
-}
-
 /** What a Claude session naming an account that is no longer set up here is
  *  told (no id, no path): it starts nothing rather than run on another one. */
 export const REMOVED_ACCOUNT_REFUSAL = 'This session\'s Claude account is no longer set up here. Choose an account for it and start it again.'
@@ -1092,6 +1030,7 @@ function deferSpawnUntil<T>(
   why: string,
   next: (settled: T) => SpawnPtyOptions,
   agent: 'claude' | 'codex' | null = 'claude',
+  startMark?: string,
 ): void {
   const release = acquireProfileConsumer(profileId, { maxAgeMs: Infinity })
   let cancelled = false
@@ -1110,6 +1049,7 @@ function deferSpawnUntil<T>(
     parkedEnd, seq: spawnSeq(sessionId),
     window: win,
     agent,
+    startMark,
   })
   logInfo(`[profiles] session ${sessionId}: ${why}`)
   // A failed re-entry, or a wait that itself failed, with no PTY registered:
@@ -1134,7 +1074,7 @@ function deferSpawnUntil<T>(
     if (failed.sessionEnded) { writeDeferredSpawnFailureReason(win, sessionId, err); return }
     if (wait?.parkedEnd) {
       writeDeferredSpawnFailureReason(win, sessionId, err)
-      finishParkedEnd(wait.parkedEnd)
+      finishParkedEnd(wait.parkedEnd, startMark)
     } else if (!win.isDestroyed()) {
       // ADR-009 round 3 (Codex finding 3): a FRESH deferred spawn has no
       // predecessor teardown. Its pty:spawn IPC already resolved, so without
@@ -1155,7 +1095,7 @@ function deferSpawnUntil<T>(
       // review, MAJOR 7). The text is the error's own, which on the
       // refusal path names the settings file and key that refused the
       // launch -- never a value.
-      emitDeferredSpawnFailure(win, sessionId, err)
+      emitDeferredSpawnFailure(win, sessionId, err, startMark)
     }
   }
   void pending.then((settled) => {
@@ -1167,7 +1107,7 @@ function deferSpawnUntil<T>(
     // the session its predecessor's exit deferred, release the hold, and stop.
     if (win.isDestroyed()) {
       logInfo(`[profiles] session ${sessionId}: window destroyed during the wait -- not spawning`)
-      if (wait?.parkedEnd) finishParkedEnd(wait.parkedEnd)
+      if (wait?.parkedEnd) finishParkedEnd(wait.parkedEnd, startMark)
       release()
       return
     }
@@ -1216,7 +1156,7 @@ function deferSpawnUntil<T>(
     clearPendingStart(sessionId)
     logError(`[profiles] session ${sessionId}: the wait before the spawn failed (${errorKind(err)})`)
     try {
-      if (win.isDestroyed()) { if (wait?.parkedEnd) finishParkedEnd(wait.parkedEnd) }
+      if (win.isDestroyed()) { if (wait?.parkedEnd) finishParkedEnd(wait.parkedEnd, startMark) }
       else failWithoutPty(wait, err)
     } finally {
       release()
@@ -1250,7 +1190,7 @@ export interface SpawnPreparation {
  *  preparation still got its PTY -- a Codex one holding its account lease
  *  until the app quit -- and the older of two spawns could win (ADR-009 pass
  *  on WP2 commit 4). */
-export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, agent: 'claude' | 'codex' | null): SpawnPreparation {
+export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, agent: 'claude' | 'codex' | null, startMark?: string): SpawnPreparation {
   const superseded = pendingStart(sessionId)
   const parkedEnd = superseded?.parkedEnd
   if (superseded) {
@@ -1266,6 +1206,7 @@ export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, age
     parkedEnd, seq: spawnSeq(sessionId),
     window: win,
     agent,
+    startMark,
   }
   setPendingStart(sessionId, entry)
   const isNewest = (): boolean => !cancelled && pendingStart(sessionId) === entry && !win.isDestroyed()
@@ -1282,7 +1223,7 @@ export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, age
         dropSpawnClaims(sessionId) // S2.6 H1: a failure before the adoption leaves no claim (none after it: adopted)
         if (parked && !currentRun(sessionId) && !failed.sessionEnded) {
           logInfo(`[pty] Session ${sessionId}: the prepared spawn failed before it had a PTY -- ending the session its predecessor's exit was told to leave alone`)
-          finishParkedEnd(parked)
+          finishParkedEnd(parked, entry.startMark)
         }
         throw err
       }
@@ -1291,7 +1232,7 @@ export function beginSpawnPreparation(win: BrowserWindow, sessionId: string, age
       if (pendingStart(sessionId) !== entry) return
       clearPendingStart(sessionId)
       cancelled = true
-      if (entry.parkedEnd) finishParkedEnd(entry.parkedEnd)
+      if (entry.parkedEnd) finishParkedEnd(entry.parkedEnd, entry.startMark)
     },
   }
 }
@@ -1315,7 +1256,7 @@ export function spawnPty(win: BrowserWindow, sessionId: string, options?: SpawnP
     dropSpawnClaims(sessionId) // S2.6 H1: a failure before the adoption leaves no claim (none after it: adopted)
     if (parkedEnd && !currentRun(sessionId) && !failed.sessionEnded) { // a throw after the adoption ended it itself (H3)
       logInfo(`[pty] Session ${sessionId}: the superseding spawn failed before it had a PTY -- ending the session its predecessor's exit was told to leave alone`)
-      finishParkedEnd(parkedEnd)
+      finishParkedEnd(parkedEnd, options?.startMark)
     }
     throw err
   }
@@ -1376,6 +1317,8 @@ function spawnPtyResolved(
      *  badge-less surface. */
     isAsk?: boolean
     startFrom?: boolean // the Logs page's Start from this: a tab that keeps askPrompt as an Ask launch does, and is no Ask session
+    /** What the window named this start (pty:spawn): sent back with the pty:exit that ends it. */
+    startMark?: string
     elevated?: boolean
     configLabel?: string
     /** Config id that owns the session. Stamped onto the session-log row for per-config filtering. */
@@ -1678,7 +1621,7 @@ function spawnPtyResolved(
         deferSpawnUntil(win, sessionId, resolvedProfileId, parkedEnd, pending,
           `profile ${resolvedProfileId} is mid-refresh -- holding the spawn until it settles`,
           () => ({ ...options, refreshAwaited: true }),
-          heldAgent)
+          heldAgent, options?.startMark)
         return
       }
     }
@@ -1746,7 +1689,7 @@ function spawnPtyResolved(
       deferSpawnUntil(win, sessionId, resolvedProfileId, parkedEnd, pending,
         `checking the project settings in ${gateDirs.map(describePathForLog).join(' and ')}${managedPickerLaunch(options) ? ' and every worktree the resume picker may open' : ''} before the managed launch`,
         ({ verdict, dirs }) => ({ ...options, refreshAwaited: true, projectGate: verdict, projectGateDirs: dirs }),
-        heldAgent)
+        heldAgent, options?.startMark)
       return
     }
     // Home selection (Bug 2): EVERY session of an account -- shell-only (plain
@@ -1968,7 +1911,7 @@ function spawnPtyResolved(
   // makes it count as the provider it starts in use while it is open
   // (Run.signInProvider).
   const launchAgent = options?.provider ?? 'claude'
-  run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : launchAgent, appStartedCli: localLaunch !== null, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) }, launchWriteScheduled)
+  run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : launchAgent, appStartedCli: localLaunch !== null, startMark: options?.startMark, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) }, launchWriteScheduled)
   if (!takenOver) dropResumeAtFreshStart(sessionId, options) // a new conversation: the old one is let go of now a process runs, not while the start was held
   const exiting = run // S2.6 H3: its exit point armed first; a throw before the live mark ends it as `failed`, then the session
   try {
@@ -2269,6 +2212,8 @@ interface SessionEnd {
   readonly run: Run
   readonly exitCode: number
   readonly exitCodeKnown: boolean
+  /** The start this end is said of: the run's own, or the start that came to nothing and left the session to it. */
+  readonly startMark: string | undefined
   profileId: string | undefined
 }
 
@@ -2296,20 +2241,20 @@ const SESSION_END_ROWS: SessionEndCalls<SessionEnd> = {
   canvasLink: ({ id }) => forgetSessionForCanvas(id),
   captureTime: ({ id }) => forgetCaptureSlot(id),
   sessionKeys: ({ id }) => closeSessionKeys(id),
-  exitNotice: ({ id, run, exitCode }) => {
+  exitNotice: ({ id, run, exitCode, startMark }) => {
     if (run.window.isDestroyed()) {
       logInfo(`[pty] Window already destroyed, skipping exit notification for ${id}`)
       return
     }
-    run.window.webContents.send(`pty:exit:${id}`, exitCode)
+    sendSessionExit(run.window, id, exitCode, startMark)
   },
 }
 
 /** The session's end (T5): every session-end row of the release table once, in its order, with the cleanup rows walked
  *  again at T3's place. Reads the window and the logging run from the run whose exit it is. */
-function finishSession(run: Run, exitCode: number): void {
+function finishSession(run: Run, exitCode: number, startMark: string | undefined = run.startMark): void {
   const exitCodeKnown = typeof exitCode === 'number' && Number.isFinite(exitCode)
-  walkingEnd(run, () => walkSessionEnd(SESSION_END_ROWS, CLEANUP_ROWS, { id: run.session.id, run, exitCode, exitCodeKnown, profileId: undefined }))
+  walkingEnd(run, () => walkSessionEnd(SESSION_END_ROWS, CLEANUP_ROWS, { id: run.session.id, run, exitCode, exitCodeKnown, startMark, profileId: undefined }))
 }
 
 /** S2.6 H1: the keys the runs a parked end carries (its own, and the later exits it did not keep) still hold, each run's
@@ -2323,10 +2268,10 @@ function letGoOfParkedKeys(parked: ParkedEnd): void {
 
 /** The session's end a start that did not land hands to its parked end (S2.5.2): its carried runs' keys first, then the
  *  end of the run whose exit was parked, once. */
-function finishParkedEnd(parked: ParkedEnd): void {
+function finishParkedEnd(parked: ParkedEnd, startMark: string | undefined): void {
   for (const run of parked.later?.splice(0) ?? []) letGoOfRunKeys(run)
   // #849: the parked run's work, inside the start that did not land.
-  forRun(parked.run, () => finishSession(parked.run, parked.exitCode))
+  forRun(parked.run, () => finishSession(parked.run, parked.exitCode, startMark))
 }
 
 /** P3.16a round 2 (Q5): a session a Restart killed whose next process has not
@@ -2356,7 +2301,7 @@ export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
     // The replaced PTY's exit, if it already arrived, was left to this spawn to
     // supersede; with the spawn cancelled it ends the session now (once).
     if (waiting.parkedEnd) {
-      finishParkedEnd(waiting.parkedEnd)
+      finishParkedEnd(waiting.parkedEnd, waiting.startMark)
     } else if (!waiting.window.isDestroyed()) {
       // ADR-009 round 2 (Lens C2): a FRESH parked wait (no predecessor PTY) has
       // no teardown to run, so nothing tells the renderer its card is done. On a
@@ -2365,7 +2310,7 @@ export function killPty(sessionId: string, opts: KillPtyOptions = {}): void {
       // Emit a synthetic exit so it always resolves. Not reached on the supersede
       // path (the entry is deleted before killPty) or the destroyed-window path.
       logInfo(`[pty] Session ${sessionId}: parked spawn cancelled with no PTY -- notifying the renderer the start ended`)
-      waiting.window.webContents.send(`pty:exit:${sessionId}`, -1)
+      sendSessionExit(waiting.window, sessionId, -1, waiting.startMark)
     }
   }
   // #849: a run's end is that run's work, often inside a newer start's.

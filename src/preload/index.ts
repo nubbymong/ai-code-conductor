@@ -343,6 +343,8 @@ export interface ElectronAPI {
       askPrompt?: string
       /** The Logs page's Start from this: `askPrompt` is the opening text of a new conversation, not a question. */
       startFrom?: boolean
+      /** What this start is named by: main sends it back with the pty:exit that ends it (renderer utils/spawnExitHold.ts). */
+      startMark?: string
       /** Session kind: an Ask Conductor one-shot. Keeps a watchdog off it (#266). */
       isAsk?: boolean
       resume?: { uuid: string; cwd: string }
@@ -400,7 +402,7 @@ export interface ElectronAPI {
     tabsComingBack: (sessionIds: string[]) => void
     tabShown: (sessionId: string) => void
     onData: (sessionId: string, callback: (data: string) => void) => () => void
-    onExit: (sessionId: string, callback: (exitCode: number) => void) => () => void
+    onExit: (sessionId: string, callback: (exitCode: number, startMark?: string) => void) => () => void
     /** The tab's next output chunk is its restored replay,
      *  made at its holder's size (shared/replay-at-holder-size.ts; the tab
      *  reads the notice with readReplayAtHolderSize). */
@@ -1488,7 +1490,13 @@ const electronAPI: ElectronAPI = {
     tabsComingBack: (sessionIds) => ipcRenderer.send(IPC.PTY_TABS_COMING_BACK, sessionIds),
     tabShown: (sessionId) => ipcRenderer.send(IPC.PTY_TAB_SHOWN, sessionId),
     onData: (sessionId, callback) => onChannel(ptyDataChannel(sessionId), callback),
-    onExit: (sessionId, callback) => onChannel(ptyExitChannel(sessionId), callback),
+    // Its second word names the start the exit ends, where that start named itself.
+    onExit: (sessionId, callback) => {
+      const channel = ptyExitChannel(sessionId)
+      const handler = (_: unknown, exitCode: number, startMark?: string) => callback(exitCode, startMark)
+      ipcRenderer.on(channel, handler)
+      return () => ipcRenderer.removeListener(channel, handler)
+    },
     onReplayAtHolderSize: (sessionId, callback) => onChannel(ptyReplayAtHolderSizeChannel(sessionId), callback),
     onPlanModeNote: (sessionId, callback) => onChannel(ptyPlanModeNoteChannel(sessionId), (why: unknown) => {
       if (typeof why === 'string' && (PLAN_MODE_WHYS as readonly string[]).includes(why)) callback(why as PlanModeWhy)

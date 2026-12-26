@@ -231,6 +231,8 @@ export interface Run {
   readonly ended: Promise<boolean>
   /** The window of the spawn that started it: its output and its exit go there. */
   readonly window: BrowserWindow
+  /** What that window named its start, sent back with the exit that ends it (public issue 908); none where it named none. */
+  readonly startMark?: string
   /** The agent CLI it runs, or null for a plain shell (WP2: a provider
    *  switch-off must see running sessions). */
   readonly agent: ProviderId | null
@@ -378,6 +380,8 @@ export interface PendingStart {
    *  on a failed installer launch). Not on the supersede path, which clears
    *  the start before killPty runs, or with the window destroyed. */
   readonly window: BrowserWindow
+  /** What the window named this start: the exit that says it came to nothing names it (Run.startMark). */
+  readonly startMark?: string
   /** The agent the start will run (null: a plain shell), so turning a
    *  provider off sees a start that has not landed yet. */
   readonly agent?: ProviderId | null
@@ -570,7 +574,7 @@ function leave(r: Slots, run: RunSlots): void {
  *  registration), with the launch line's hold when one is queued behind it.
  *  A run it replaces in place is `ending`, as a killed one, and lets go of
  *  its input. */
-export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' | 'agent' | 'appStartedCli' | 'signInProvider'>, launchPending = false): Run {
+export function adoptRun(id: string, fields: Pick<Run, 'ptyProcess' | 'window' | 'agent' | 'appStartedCli' | 'signInProvider' | 'startMark'>, launchPending = false): Run {
   const r = slots(id)
   const end = processEnd(fields.ptyProcess)
   let settleEnded!: (reported: boolean) => void

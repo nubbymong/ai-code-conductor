@@ -142,7 +142,7 @@ vi.mock('../../../src/main/provider-accounts', () => ({
 }))
 
 const consumers = await import('../../../src/main/profile-consumers')
-const { spawnPty, killPty, isSessionWritable } = await import('../../../src/main/pty-manager')
+const { spawnPty, killPty, isSessionWritable, beginSpawnPreparation } = await import('../../../src/main/pty-manager')
 const { isPtySessionLive } = await import('../../../src/main/session-registry')
 const { PROVIDER_IDS, providerOffMessage } = await import('../../../src/shared/providers')
 const { registerFakeClaudePackage } = await import('../../helpers/claude-package')
@@ -153,8 +153,11 @@ const OFF: Refusal = { code: 'provider-off', providerId: CLAUDE, message: provid
 const SHELL = 'stand-in-shell'
 
 const payloads: Array<[string, unknown]> = []
+/** Every send with all it carried. */
+const words: Array<[string, unknown[]]> = []
+const carried = (channel: string): unknown[][] => words.filter(([c]) => c === channel).map(([, w]) => w)
 const win = {
-  webContents: { send: (channel: string, payload?: unknown) => { payloads.push([channel, payload]) } },
+  webContents: { send: (channel: string, payload?: unknown, ...rest: unknown[]) => { payloads.push([channel, payload]); words.push([channel, [payload, ...rest]]) } },
   isDestroyed: () => false,
 } as never
 const sent = (channel: string): unknown[] => payloads.filter(([c]) => c === channel).map(([, p]) => p)
@@ -167,7 +170,7 @@ const until = async (cond: () => boolean, why: string): Promise<void> => {
 /** Long enough for a held launch whose wait has ended to have run. */
 const aMoment = async (): Promise<void> => { for (let i = 0; i < 20; i++) await new Promise((r) => setTimeout(r, 5)) }
 
-const ids = ['replaced-exit-first', 'replaced-exit-later', 'replaced-gate', 'replaced-gate-later', 'replaced-lands', 'never-ran', 'held-then-refused']
+const ids = ['replaced-exit-first', 'replaced-exit-later', 'replaced-gate', 'replaced-gate-later', 'replaced-lands', 'never-ran', 'held-then-refused', 'named']
 let project = ''
 let seq = 0
 
@@ -198,7 +201,7 @@ beforeEach(() => {
   project = path.join(h.root, 'project')
   fs.mkdirSync(project, { recursive: true })
   consumers._resetProfileConsumersForTest()
-  h.ptys.length = 0; h.otherChildren.length = 0; payloads.length = 0
+  h.ptys.length = 0; h.otherChildren.length = 0; payloads.length = 0; words.length = 0
   h.refusal = null
   h.folderCheck = null
   h.gate = { status: 'clean' }
@@ -347,5 +350,87 @@ describe('what is unchanged', () => {
     expect(terminal('never-ran')).toContain(OFF.message)
     expect(payloads.findIndex(([c]) => c === 'pty:data:never-ran')).toBeLessThan(payloads.findIndex(([c]) => c === 'pty:exit:never-ran'))
     expect(sent('pty:exit:never-ran')).toEqual([-1])
+  })
+})
+
+// Public issue 908: the window keeps one channel per tab, so an exit says which start it ends.
+describe('the start an exit names', () => {
+  const marked = async (profileId: string): Promise<StandInPty> => {
+    spawnPty(win, 'named', { profileId, cwd: project, startMark: 'w.1' })
+    await until(() => h.ptys.length === 1, 'the first start')
+    return h.ptys[0]
+  }
+
+  it('a process that ends by itself: its own start', async () => {
+    const old = await marked(account())
+    old.exit(3)
+    expect(carried('pty:exit:named')).toEqual([[3, 'w.1']])
+  })
+
+  it('the process a Restart ended, reporting before the next start is asked for: its own start, not the next', async () => {
+    const old = await marked(account())
+    killPty('named', { reason: 'restart' })
+    old.exit(1)
+    expect(carried('pty:exit:named')).toEqual([[1, 'w.1']])
+  })
+
+  it('a start that lands: the replaced process says nothing, and the new one names the new start', async () => {
+    const id = account()
+    const old = await marked(id)
+    const refreshDone = refreshUnderWay(id)
+    spawnPty(win, 'named', { profileId: id, cwd: project, startMark: 'w.2' })
+    refreshDone()
+    await until(() => h.ptys.length === 2, 'the held launch to start')
+    old.exit(0)
+    h.ptys[1].exit(0)
+    expect(carried('pty:exit:named')).toEqual([[0, 'w.2']])
+  })
+
+  it('a held launch refused after the replaced process ended: the one exit names the start that came to nothing', async () => {
+    const id = account()
+    const old = await marked(id)
+    const refreshDone = refreshUnderWay(id)
+    spawnPty(win, 'named', { profileId: id, cwd: project, startMark: 'w.2' })
+    old.exit(0)
+    h.refusal = OFF
+    refreshDone()
+    await until(() => carried('pty:exit:named').length > 0, 'the refused launch to end the session')
+    await aMoment()
+    expect(carried('pty:exit:named')).toEqual([[0, 'w.2']])
+  })
+
+  it('a prepared start that is abandoned: the replaced end it was handed names that start', async () => {
+    const old = await marked(account())
+    killPty('named', { reason: 'restart' })
+    const preparation = beginSpawnPreparation(win, 'named', 'claude', 'w.2')
+    old.exit(0)
+    expect(carried('pty:exit:named')).toEqual([])
+    preparation.abandon()
+    expect(carried('pty:exit:named')).toEqual([[0, 'w.2']])
+  })
+
+  it('a first start refused when its wait ends, and one cancelled while it waits: each names itself', async () => {
+    const id = account()
+    const refreshDone = refreshUnderWay(id)
+    spawnPty(win, 'named', { profileId: id, cwd: project, startMark: 'w.1' })
+    h.refusal = OFF
+    refreshDone()
+    await until(() => carried('pty:exit:named').length > 0, 'the refused launch to say it did not start')
+    expect(carried('pty:exit:named')).toEqual([[-1, 'w.1']])
+    words.length = 0
+    h.refusal = null
+    const second = account()
+    const secondDone = refreshUnderWay(second)
+    spawnPty(win, 'named', { profileId: second, cwd: project, startMark: 'w.2' })
+    killPty('named')
+    secondDone()
+    expect(carried('pty:exit:named')).toEqual([[-1, 'w.2']])
+  })
+
+  it('a start the window did not name sends the code alone', async () => {
+    const id = account()
+    const old = await running('named', id)
+    old.exit(0)
+    expect(carried('pty:exit:named')).toEqual([[0]])
   })
 })
