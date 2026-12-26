@@ -540,3 +540,44 @@ describe('a look that failed', () => {
     expect(get(`assistant-note-${id}`)).toBeNull()
   })
 })
+
+describe.each<Id>(['claude', 'codex'])('two presses on the button of %s before its switch is saved', (id) => {
+  /** The switch is saved only when the test says so. */
+  const slowSwitch = () => {
+    const waiting: Array<() => void> = []
+    providerAccounts.setEnabled.mockImplementation((() => new Promise((r) => { waiting.push(() => r({ ok: true })) })) as any)
+    return async () => { await act(async () => { for (const done of waiting.splice(0)) done() }); await flush() }
+  }
+  const twice = async () => {
+    await act(async () => { (get(`assistant-action-${id}`) as HTMLButtonElement).click() })
+    await act(async () => { (get(`assistant-action-${id}`) as HTMLButtonElement).click() })
+  }
+
+  it('starts one sign-in', async () => {
+    nowIs(id, found(id))
+    await open()
+    const saveNow = slowSwitch()
+    await twice()
+    await saveNow()
+    expect(firstSetup.signIn).toHaveBeenCalledTimes(1)
+    expect(providerAccounts.setEnabled).toHaveBeenCalledTimes(1)
+  })
+
+  it('starts one install', async () => {
+    await open()
+    const saveNow = slowSwitch()
+    await twice()
+    await saveNow()
+    expect(firstSetup.runInstaller).toHaveBeenCalledTimes(1)
+    expect(state(id)).toBe('installing')
+  })
+
+  it('adds the folder to PATH once', async () => {
+    pathHint[id] = { kind: 'add-to-path', folder: '%USERPROFILE%\\bin' }
+    await open()
+    const saveNow = slowSwitch()
+    await twice()
+    await saveNow()
+    expect(providerAccounts.addToPath).toHaveBeenCalledTimes(1)
+  })
+})
