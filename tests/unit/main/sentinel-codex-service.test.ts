@@ -378,6 +378,22 @@ describe('the Codex checks at start (rows 39, 42)', () => {
     expect(versionStatuses(t)).toEqual({ 'codex-version:too-old:0.151.0': 'open' })
   })
 
+  it('a finding beta.44 stored under the former name takes the words of the check in hand, in the panel and on disk', async () => {
+    svc.installation = { discoveryState: 'found', version: '0.150.0', compatibility: 'too-old' }
+    const beta44 = {
+      ...storedOld('0.150.0', 'open'),
+      title: 'Codex 0.150.0 is older than AI Code Conductor supports',
+      evidence: 'The installed Codex CLI reports version 0.150.0. AI Code Conductor needs Codex 0.153.4 or newer.',
+    }
+    const s = await sentinel({ findings: [beta44] })
+    await s.sentinelStartupCheck()
+    const [kept] = s.getSentinelState()!.snapshot().findings.filter((f) => f.id === beta44.id)
+    expect(kept.title).toBe('Codex 0.150.0 is older than the app supports')
+    expect(kept.evidence).toContain('The app needs Codex 0.153.4 or newer.')
+    expect(kept.status).toBe('open')
+    expect(fs.readFileSync(path.join(dir, 'sentinel', 'sentinel-state.json'), 'utf8')).not.toContain('AI Code Conductor')
+  })
+
   it('a Codex that was not found or whose version could not be read closes nothing (it cannot be told whether the cause is gone)', async () => {
     svc.installation = { discoveryState: 'missing', compatibility: 'unknown' }
     svc.catalogue = { ok: false, code: 'not-proven', detail: 'x' }
