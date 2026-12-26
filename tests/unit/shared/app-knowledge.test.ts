@@ -2376,6 +2376,11 @@ describe('the 2.1.3-beta.6 sweep', () => {
     for (const id of ['settings', 'combined-mode']) expect(card(id), id).not.toContain('through the session helper**')
   })
 
+  it('the Settings card names what the session helper does not hold, beside what it does', () => {
+    const line = card('settings').split('\n').find((l) => l.startsWith('Session helper -- '))!
+    expect(line).toContain('it holds every terminal on this computer (not a terminal run as administrator, the partner terminal of a tab on another machine, or the tabs the app opens for a sign-in or to install or update a program), so on Windows')
+  })
+
   it('the release warning names what stays outside the helper, the job case and the way back', () => {
     const w = entry.warnings!.join('\n')
     expect(w).toContain('is a preview and is off by default')
