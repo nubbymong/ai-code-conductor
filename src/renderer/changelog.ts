@@ -71,6 +71,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'A conversation that is not copied says why in its Transcripts pane.' },
       { type: 'improvement', description: 'The config editor checks the host and user name when you save.' },
       { type: 'improvement', description: 'The app asks for your Claude usage under its own name, AI Dev Conductor.' },
+      { type: 'fix', description: 'On Windows, a window that takes no click and no key after a start is found by the app itself and loaded again before anything is open.' },
       { type: 'fix', description: 'A prompt that starts with a folder path such as /home/me/notes is no longer lost on its way into Codex.' },
       { type: 'fix', description: 'On Codex, a prompt button that starts with / is now sent.' },
       { type: 'fix', description: 'A prompt button sends its text to Codex whole, also when the computer is very busy.' },

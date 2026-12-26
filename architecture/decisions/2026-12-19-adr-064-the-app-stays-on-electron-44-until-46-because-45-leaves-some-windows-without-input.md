@@ -1,6 +1,6 @@
 # ADR-064: The app stays on Electron 44 until 46, because 45 leaves some windows without input
 
-- Status: Accepted (2.1.3-beta.40, lane ELEC40)
+- Status: Accepted (2.1.3-beta.40, lane ELEC40); point 3 amended 26 December 2026 (2.1.3-beta.44)
 - Date: 2026-12-19
 - Related: issue #816 (the fault and its measurements); CONTEXT.d/2026-12-09-b33-db-dependency-bumps.md
   (the move to 45 in beta.33); CONTEXT.d/2026-12-19-b40-electron-44.md (what was run, and its
@@ -71,3 +71,31 @@ as 44's needs several thousand starts to be seen at all.
   Dependabot pull request, as before.
 - If a later Chromium raises the version of one of its own databases so that an older one refuses it,
   this way back is closed for that move. It has to be read before the next major is taken, not after.
+
+## Amendment, 26 December 2026 (2.1.3-beta.44, #816): the app asks its own window at each start, and loads its page again
+
+Point 3 was decided on one case in some thousands of starts. Before 2.1.3-beta.44 went out the two builds were started in turns on ten
+hosted Windows machines for 50 minutes each: 2.1.3-beta.43 gave 3 windows without input in 5,148 starts, the beta.44 candidate 12 in
+5,118. A person who meets one can only close the app from the taskbar and start it again.
+
+**On Windows, the page's first question to main (`setup:isComplete`) waits until the page has heard a key.** Main sends one that has
+no meaning (F24, down and up) with `sendInputEvent` and asks the page, in an isolated world of its own, whether one came. A page
+that is drawn, visible and answering, in a window that is shown, and that got none of ten keys, each with 100 ms of its own, is loaded
+again; twice in a row at most. Anything else (a page that has not drawn, that does not answer, an error) is not judged, and the page
+has its answer five seconds after its question at the latest. The code is src/main/window-hears.ts.
+
+Why this is not what point 3 refused:
+
+- **It asks before anything is open.** The first question comes before the page has read its config, so nothing has been saved, no tab is
+  open and none is starting. A page loaded again there loses nothing. The net point 3 refused would have acted later, over open tabs.
+- **It does not guess from silence.** A window without input gets none of the keys main sends it (8 of 8 with every kind of press),
+  and a healthy one got every one of them (4,334 of 4,334). A page that hangs or has not drawn is told apart: it is not counted.
+- **It costs a healthy start a few milliseconds** (3 to 14 in the built app on both hosted Windows versions).
+- **It is for Windows alone**, where the fault is.
+
+What it does not do: it does not mend the fault, which is Chromium's, and it does not look at a window later in its life. The key ends at the
+check's own listener, before any code of the app, and that listener is gone a second after the first key. No channel and nothing in the
+preload was added.
+
+A move to Electron 46 still needs the two readings named above. The first is then read with the check taken out, or from the check's own
+line in the log, which says each time a page was loaded again.
