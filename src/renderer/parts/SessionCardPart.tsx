@@ -42,6 +42,7 @@ export default function SessionCardPart({ name, state, conn, machine, harness, c
       data-alert={CARD_ALERTS.has(state) ? 'true' : undefined}
       data-asleep={state === 'sleeping' ? 'true' : undefined}
       data-ux-id={uxId}
+      data-testid="setup-card-part"
     >
       {attention && <span className="cd-need attention-pulse-bg" aria-hidden="true" data-testid="card-need-glow" />}
       <span className="cd-rows">

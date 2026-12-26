@@ -27,43 +27,43 @@ export function AssistantRow({ row, provider, onPress, onStop, onWay }: Assistan
           {publisher && <div className="setup-arow-kind">{publisher}&apos;s coding assistant</div>}
         </div>
         <div className="setup-facts">
-          <span data-testid={`assistant-${id}-version`} className={/^\d/.test(view.f1) ? 'ver' : undefined}>{view.f1}</span>
-          <span data-testid={`assistant-${id}-account`}>{view.f2}</span>
+          <span data-testid={`assistant-version-${id}`} className={/^\d/.test(view.f1) ? 'ver' : undefined}>{view.f1}</span>
+          <span data-testid={`assistant-account-${id}`}>{view.f2}</span>
         </div>
         <div className="setup-arow-act">
           {view.action && (
             <button
               type="button" className="setup-act" aria-describedby={nameId} aria-disabled={view.action.busy ? true : undefined}
-              data-testid={`assistant-${id}-action`} onClick={() => { if (!view.action?.busy) onPress() }}
+              data-testid={`assistant-action-${id}`} onClick={() => { if (!view.action?.busy) onPress() }}
             >{view.action.word}</button>
           )}
           {view.state === 'ready' && (
-            <span className="setup-badge" role="img" aria-label="Ready" data-testid={`assistant-${id}-ready`}>
+            <span className="setup-badge" role="img" aria-label="Ready" data-testid={`assistant-ready-${id}`}>
               <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" strokeWidth="3" strokeLinecap="round" strokeLinejoin="round" d="M4.5 12.5l5 5 10-11" /></svg>
             </span>
           )}
         </div>
       </div>
       {under && (
-        <div className="setup-arow-run" data-testid={`assistant-${id}-run`}>
-          {view.note && <div className="setup-run-note" role="status" data-testid={`assistant-${id}-note`}>{view.note}</div>}
+        <div className="setup-arow-run" data-testid={`assistant-run-${id}`}>
+          {view.note && <div className="setup-run-note" role="status" data-testid={`assistant-note-${id}`}>{view.note}</div>}
           {view.extra && <div className="setup-run-note">{view.extra}</div>}
           {(view.command || view.lines.length > 0) && (
-            <pre className="setup-tbox" tabIndex={-1} data-testid={`assistant-${id}-output`}>
+            <pre className="setup-tbox" tabIndex={-1} data-testid={`assistant-output-${id}`}>
               {view.command && <><span className="pr">&gt;</span> <b>{view.command}</b></>}
               {view.lines.map((l, i) => `${i === 0 && !view.command ? '' : '\n'}${l}`).join('')}
             </pre>
           )}
           {view.bar && (
             <div className="setup-run-bar">
-              <span className="setup-pline" data-testid={`assistant-${id}-progress`}><i style={{ '--f': view.lines.length / (view.lines.length + 3) } as CSSProperties} /></span>
-              {view.bar.stopWord && <button type="button" className="setup-stopb" data-testid={`assistant-${id}-stop`} onClick={onStop}>{view.bar.stopWord}</button>}
+              <span className="setup-pline" data-testid={`assistant-progress-${id}`}><i style={{ '--f': view.lines.length / (view.lines.length + 3) } as CSSProperties} /></span>
+              {view.bar.stopWord && <button type="button" className="setup-stopb" data-testid={`assistant-stop-${id}`} onClick={onStop}>{view.bar.stopWord}</button>}
             </div>
           )}
           {view.otherWays.length > 0 && provider && (
             <div className="setup-run-bar">
               {view.otherWays.map((m) => (
-                <button key={m} type="button" className="setup-stopb" data-testid={`assistant-${id}-way-${m}`} onClick={() => onWay(m)}>{methodCopy(provider, m).title}</button>
+                <button key={m} type="button" className="setup-stopb" data-testid={`assistant-way-${m}-${id}`} onClick={() => onWay(m)}>{methodCopy(provider, m).title}</button>
               ))}
             </div>
           )}

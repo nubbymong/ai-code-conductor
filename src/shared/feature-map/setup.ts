@@ -1,0 +1,46 @@
+// Layer: Setup (2.1.3-beta.45): the one short setup a new install walks through, page by page.
+import type { MapFeature } from './types'
+
+const R = 'src/renderer/'
+
+export const SETUP_FEATURES = [
+  {
+    id: 'setup.frame',
+    name: 'Back and Next',
+    files: [R + 'setup/SetupPage.tsx'],
+    knowledge: [],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'setup.frame.back', name: 'Back', anchor: { testid: 'setup-back' }, kinds: ['action'], does: 'Goes to the page before' },
+      { id: 'setup.frame.next', name: 'Next', anchor: { testid: 'setup-next' }, kinds: ['action'], does: 'Goes to the next page, or starts the first session; held until the page has what it needs' },
+    ],
+  },
+  {
+    id: 'setup.assistants',
+    name: 'Your assistants',
+    files: [R + 'setup/AssistantsPage.tsx', R + 'setup/AssistantRow.tsx'],
+    knowledge: [],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'setup.assistants.action', name: 'Row button', anchor: { testid: 'assistant-action-*' }, kinds: ['action'], does: 'Installs, updates, adds to PATH or signs in, after saving that the assistant is used' },
+      { id: 'setup.assistants.ready', name: 'Ready', anchor: { testid: 'assistant-ready-*' }, kinds: ['status'], states: ['ready'] },
+      { id: 'setup.assistants.stop', name: 'Stop or Cancel', anchor: { testid: 'assistant-stop-*' }, kinds: ['action'], does: 'Stops the install, or gives the sign-in up' },
+      { id: 'setup.assistants.other-way', name: 'Another way in', anchor: { testid: 'assistant-way-*' }, kinds: ['action'], does: 'Opens the add-account dialog with a device code or an API key' },
+      { id: 'setup.assistants.note', name: 'Why or what next', anchor: { testid: 'assistant-note-*' }, kinds: ['status'], states: ['not-installed', 'not-signed-in', 'signing-in'] },
+      { id: 'setup.assistants.problem', name: 'Why it did not save', anchor: { testid: 'setup-assistants-problem' }, kinds: ['notice'] },
+    ],
+  },
+  {
+    id: 'setup.sessions',
+    name: 'Your sessions',
+    files: [R + 'parts/SessionCardPart.tsx'],
+    knowledge: [],
+    guide: [],
+    tour: [],
+    elements: [
+      { id: 'setup.sessions.card', name: 'A session card', anchor: { testid: 'setup-card-part' }, kinds: ['status'], states: ['needs-you', 'working', 'idle', 'ended', 'disconnected'] },
+    ],
+  },
+] as const satisfies readonly MapFeature[]

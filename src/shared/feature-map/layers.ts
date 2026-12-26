@@ -14,6 +14,7 @@ export const LAYERS = [
   { id: 'app', name: 'App', where: 'behind the screens; the app log, in Settings, General, App log' },
   { id: 'browser', name: 'Browser', where: "the built-in browser, in the place of a session's terminal" },
   { id: 'sidebar', name: 'Left panel', where: 'the panel at the left of the window: Saved and Running' },
+  { id: 'setup', name: 'Setup', where: 'the pages a new install walks through once, over the whole window' },
 ] as const
 
 export type LayerId = (typeof LAYERS)[number]['id']
