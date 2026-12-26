@@ -6,7 +6,10 @@
 - Changed: 2026-12-26 (#906): where a start goes on with the session before it
   (`goesOn`: one an app update kept for the tab's take-over, or one another
   machine's helper keeps), its own kill leaves the held row `idleMarks`
-  (`walkRunEnd`, `end.leaves`), so what that session waits on stays.
+  (`walkRunEnd`, `end.leaves`), so what that session waits on stays. On another
+  machine that covers a start with no kill or exit before it (a reload of the
+  window) alone; after an app update this computer holds nothing for such a tab,
+  and what it missed comes from its holder.
   `letGoAtNewRun` lets go of the row once the take-over is decided and before a
   process is started, where the start goes on with none, so nothing the new run
   opens as it starts is let go with it.

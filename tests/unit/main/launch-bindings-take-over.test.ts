@@ -1266,7 +1266,7 @@ describe('what a session waits on stays where its run goes on, and goes where a 
     expect(h.pushed).toEqual([])
   })
 
-  it('a session on another machine that comes back to its helper keeps what it waits on', () => {
+  it('a session on another machine, started again with no kill or exit before it (a reload of the window), keeps what it waits on', () => {
     event(CODEX_SID, 'codex', 'Stop')
     remoteStart(CODEX_SID, { provider: 'codex', remoteVia: 'helper' })
     waitPasses()

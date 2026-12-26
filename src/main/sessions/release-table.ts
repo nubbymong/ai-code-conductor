@@ -373,7 +373,8 @@ export function walkRunEnd<E extends { readonly id: string; readonly leaves?: He
 
 /** Whether a start goes on with the session before it, rather than starting a new one: a session kept for this tab, to
  *  be taken over or already taken over (`keptOrTaken`: an app update kept it running), or one on another machine that it
- *  comes back to (the session helper there keeps it). What that session asked, and the mark its last turn armed, stay. */
+ *  comes back to (the session helper there keeps it). What that session asked, and the mark its last turn armed, stay.
+ *  On another machine only a reload of the window reaches this: a Restart, a Reconnect and an exit let go before. */
 export function goesOn(keptOrTaken: boolean, start: { readonly ssh?: unknown; readonly remoteVia?: string } | undefined): boolean {
   return keptOrTaken || (start?.ssh !== undefined && start.remoteVia === 'helper')
 }

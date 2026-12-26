@@ -37,6 +37,12 @@ that watch with it. A take-over that fails after it attached lets go too. A
 Restart, a close and a new launch let go as before. No condition names an
 assistant; a plain terminal waits on nothing of this kind.
 
+What the remote half covers: a tab on another machine started again with no
+kill or exit before it, which is a reload of the window. A Restart, a Reconnect
+and an exit have let go of those marks by the time the next start is asked for,
+and after an app update this computer holds nothing for such a tab: what it
+missed comes from its holder, in the hook events the holder queued.
+
 A Left running card whose saved config now points elsewhere. For a session the
 session helper keeps, its dialog named a tmux command that ends nothing there,
 and Remove only forgot the card. The dialog's Remove is now the menu's: it ends
