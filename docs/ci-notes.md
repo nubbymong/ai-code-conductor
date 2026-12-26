@@ -350,6 +350,8 @@ that never gets one, bound 120 s: 5 min) makes the checks 234.5, so 280, 312 and
 The Ask in place check (2.1.3-beta.45: a start hook bound 150 s, a close hook bound 60 s and two tests bound 90 s each: 6.5
 min) makes the checks 241, so 286, 319 and 333 (45 + 241 = 286; 45 + 3.5 + 29 + 241 = 318.5, rounded up; 45 + 46.8 + 241 =
 332.8, rounded up).
+The stamped-ahead notes spec has three tests since 2.1.3-beta.45 (the page on the old rename is gone, and its test with
+it): 4 min, so the checks make 240.5 and the probe 318 (45 + 3.5 + 29 + 240.5 = 318); 286 and 333 stand.
 tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
 specs.
 
@@ -805,3 +807,13 @@ the helper loses output or changes an exit code, or a program or shell is not le
 for a time. The 20,000 lines are asserted on macOS and Linux; on Windows they are only recorded, as
 its console redraws rather than passing bytes on. The readings, with their spread, are in the job summary and the `plain-terminal-limits-*`
 artifact.
+
+## first-start: the one short setup walked whole
+
+The dispatch input `first_start` (off, walk; it took the place of the beta.32 capture run's input, so ci.yml holds no more inputs than before) starts the job `first-start` on windows-2025, macos-15 and ubuntu-latest. It runs one spec, tests/e2e/first-start.spec.ts, with AICC_FIRST_START=1; without it the spec skips, and its helpers refuse to run outside CI, because it installs programs from the network, writes the registry and sets a proxy.
+
+The app is the packaged one (electron-builder --dir, unsigned): a dev run keeps a data folder of its own and never changes it, so the setup's page of the data folder could not be walked in one. On Windows the built session helper is put where the package reads it.
+
+No account, no key and no prompt to a provider: the installers run for real, each real sign-in is started as far as its address and cancelled, and from there on a stand-in answers for the assistant's account. The pictures (each page, dark and light, at two sizes) and the readings (how long each page took, the presses, the processes of a sign-in) are uploaded as first-start-<os> and summed up in the job summary.
+
+It is no required check, is not in release.yml and is not read by scripts/release-gate.mjs. tests/unit/scripts/first-start-job.test.ts evaluates its condition and holds its steps.

@@ -353,14 +353,14 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(firstLaunch.ms / MIN).toBe(3.5)
     // 2.1.3-beta.42, WAIT42 PR 7: the two other specs that read the start-up pages of an update in their new order (the question about
     // Codex first, then the release notes), which no job ran either. The upgrade's question: three groups, each a start hook and a close
-    // hook at the config's timeout around one test bound 120 s. The stamped-ahead notes: a start hook bound 120 s, a close hook and four
+    // hook at the config's timeout around one test bound 120 s. The stamped-ahead notes: a start hook bound 120 s, a close hook and three
     // tests.
     const upgradeQuestion = slots('tests/e2e/codex-reconfirm-upgrade.spec.ts')
     expect({ hooks: upgradeQuestion.hooks, tests: upgradeQuestion.tests, own: upgradeQuestion.own }, 'the upgrade question spec: three groups, each its two hooks and one test with a bound of its own').toEqual({ hooks: 6, tests: 3, own: [120_000, 120_000, 120_000] })
     expect(upgradeQuestion.ms / MIN).toBe(9)
     const stampedAhead = slots('tests/e2e/whats-new-stamped-ahead.spec.ts')
-    expect({ hooks: stampedAhead.hooks, tests: stampedAhead.tests, own: stampedAhead.own }, 'the stamped-ahead notes spec: its start hook with a bound of its own, its close hook and four tests').toEqual({ hooks: 2, tests: 4, own: [120_000] })
-    expect(stampedAhead.ms / MIN).toBe(4.5)
+    expect({ hooks: stampedAhead.hooks, tests: stampedAhead.tests, own: stampedAhead.own }, 'the stamped-ahead notes spec: its start hook with a bound of its own, its close hook and three tests').toEqual({ hooks: 2, tests: 3, own: [120_000] })
+    expect(stampedAhead.ms / MIN).toBe(4)
 
     // Part three (the paste part) is read from snap-windows.spec.ts: its
     // constants, and the expressions that use them, which must still be there.
@@ -421,11 +421,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect(askInPlace.ms / MIN).toBe(6.5)
 
     const checks = windowHears.ms + accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms + firstLaunch.ms + upgradeQuestion.ms + stampedAhead.ms + rightPress.ms + startMeasure.ms + accessibility.ms + askInPlace.ms
-    expect(checks / MIN).toBe(241)
+    expect(checks / MIN).toBe(240.5)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([286, 319, 333])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([286, 318, 333])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })

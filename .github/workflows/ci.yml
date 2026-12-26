@@ -31,7 +31,7 @@ on:
   # the helper jobs it needs and its install and update-path jobs when
   # windows_installer is set (plan 2.1.3-beta.30, steps L10.5 to L10.7), and
   # the Helper job too when the `helper` input is set; every other job's
-  # condition skips it.
+  # condition skips it. The first-start job runs when first_start is walk.
   # The inputs reach a step through env, never a shell line.
   #
   # The daily upstream CLI watch (.github/workflows/upstream-cli-watch.yml)
@@ -131,6 +131,13 @@ on:
         type: boolean
         required: false
         default: false
+      # 2.1.3-beta.45: the first start job (first-start). Off unless a dispatch asks for the walk.
+      first_start:
+        description: 'walk: on windows-2025, macos-15 and ubuntu-latest the packaged app, on a computer it was never used on, walks the whole new setup (tests/e2e/first-start.spec.ts): the real installers, each real sign-in as far as its address, then a stand-in for the account; pictures and timings are uploaded'
+        type: choice
+        options: ['off', 'walk']
+        required: false
+        default: 'off'
       # 2.1.3-beta.38, lane SD38: the Escape stall stress experiment (the
       # escape-stall-stress job). Off unless a dispatch sets it.
       escape_stall_stress:
@@ -2071,7 +2078,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 333 || inputs.snap_e2e_paste == 'probe' && 319 || 286 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 333 || inputs.snap_e2e_paste == 'probe' && 318 || 286 }}
     permissions:
       contents: read
     strategy:
@@ -3343,6 +3350,166 @@ jobs:
             ${{ runner.temp }}/escape-stress/results/**/launch-stall-*.json
           if-no-files-found: warn
           retention-days: 30
+
+  # The first start (2.1.3-beta.45, the one short setup), only on a `first_start: walk` dispatch.
+  # docs/ci-notes.md, "first-start: the one short setup walked whole".
+  first-start:
+    if: github.event_name == 'workflow_dispatch' && inputs.first_start == 'walk'
+    name: First start (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-latest]
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Install Python setuptools
+        run: pip install setuptools
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Rebuild native modules (macOS and Linux)
+        if: runner.os == 'macOS' || runner.os == 'Linux'
+        shell: bash
+        run: |
+          node scripts/node-pty-close-on-exec.mjs
+          node -e "
+          const { rebuild } = require('@electron/rebuild');
+          rebuild({
+            buildPath: process.cwd(),
+            electronVersion: require('./node_modules/electron/package.json').version,
+            onlyModules: ['node-pty', 'better-sqlite3']
+          }).then(() => console.log('rebuild done')).catch(e => { console.error(e); process.exit(1) })
+          "
+
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Build the session helper (release, Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        working-directory: helper
+        run: cargo build --locked --release --bin aicc-helper
+
+      - name: Check the helper carries its own C runtime
+        if: runner.os == 'Windows'
+        run: node scripts/check-pe-imports.mjs helper/target/release/aicc-helper.exe
+
+      - name: Put the Windows helper where the package reads it
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p helper/target/app-win-x64
+          cp helper/target/release/aicc-helper.exe helper/target/app-win-x64/aicc-helper.exe
+
+      - name: Build the session helper (release, macOS and Linux)
+        if: runner.os == 'macOS' || runner.os == 'Linux'
+        shell: bash
+        working-directory: helper
+        run: cargo build --locked --release --bin aicc-helper
+
+      - name: Build the app
+        run: npm run build
+
+      # The packaged app: a dev run keeps a data folder of its own, so the setup's folder page needs this one.
+      - name: Package the app, unsigned
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) target=--win ;;
+            macOS) target=--mac ;;
+            *) target=--linux ;;
+          esac
+          npx electron-builder "$target" --dir --publish never --config.npmRebuild=false
+
+      - name: Give the desktop a full size (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: Let Electron's sandbox run (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Install Xvfb (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb
+
+      - name: Walk the first start (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          AICC_FIRST_START: '1'
+          AICC_FIRST_START_APP: dist/win-unpacked/AI Code Conductor.exe
+          FIRST_START_OUT: ${{ runner.temp }}/first-start
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/first-start/report.json
+        run: npx playwright test tests/e2e/first-start.spec.ts --retries=0 --workers=1 --reporter=list,json
+
+      - name: Walk the first start (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          AICC_FIRST_START: '1'
+          AICC_FIRST_START_APP: dist/mac-arm64/AI Code Conductor.app/Contents/MacOS/AI Code Conductor
+          FIRST_START_OUT: ${{ runner.temp }}/first-start
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/first-start/report.json
+        run: npx playwright test tests/e2e/first-start.spec.ts --retries=0 --workers=1 --reporter=list,json
+
+      - name: Walk the first start (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          AICC_FIRST_START: '1'
+          AICC_FIRST_START_APP: dist/linux-unpacked/claude-conductor
+          FIRST_START_OUT: ${{ runner.temp }}/first-start
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/first-start/report.json
+        run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npx playwright test tests/e2e/first-start.spec.ts --retries=0 --workers=1 --reporter=list,json
+
+      - name: Fail a first start run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/first-start/report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      - name: Upload the first start pictures and readings
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: first-start-${{ matrix.os }}
+          path: ${{ runner.temp }}/first-start
+          if-no-files-found: warn
+          retention-days: 14
 
   # The performance harness (scripts/perf), only on a `perf_measure` dispatch. docs/ci-notes.md, "perf-plan, perf-measure and perf-report: the performance harness".
   perf-plan:
