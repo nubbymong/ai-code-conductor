@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T08:50:50.542Z",
-  "head": "c801328d933e2b179d0def0d5e0945939000837a",
-  "tree": "7a871e944f7ff3d23cb8dcb251307f95170d1d85",
+  "generatedAt": "2026-12-26T10:07:53.781Z",
+  "head": "f710090f848c550badaca03cbadab33e70fcb56b",
+  "tree": "8905963e99401831745946b09934909565c35559",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6787,
-  "excludedFileCount": 1242,
-  "scannedFileCount": 5545,
+  "trackedFileCount": 6800,
+  "excludedFileCount": 1246,
+  "scannedFileCount": 5554,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
