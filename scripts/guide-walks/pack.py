@@ -23,7 +23,8 @@ import re
 import struct
 import sys
 import tempfile
-from concurrent.futures import ProcessPoolExecutor
+from concurrent.futures import Future, ProcessPoolExecutor
+from concurrent.futures.process import BrokenProcessPool
 
 import numpy as np
 from PIL import Image
@@ -423,6 +424,36 @@ def side_by_side_test(folder):
         raise AssertionError('a walk with a picture missing was packed')
     # As one after the other: what stands before it is written, nothing from it on.
     assert os.listdir(out) == ['alpha-dark.pack'], os.listdir(out)
+    ended_from_outside_test(recording, os.path.join(folder, 'ended'))
+
+
+def ended_from_outside_test(recording, out):
+    """A packing process ended from outside (killed, or out of memory) breaks the whole pool, so which walk it held is
+    not known: none is named. The pool here is a stand-in whose every walk ends that way; no process is started."""
+    class Ended:
+        def __init__(self, **_):
+            pass
+
+        def submit(self, *_):
+            waiting = Future()
+            waiting.set_exception(BrokenProcessPool('A process in the process pool was terminated abruptly'))
+            return waiting
+
+        def shutdown(self, **_):
+            pass
+
+    real = globals()['ProcessPoolExecutor']
+    globals()['ProcessPoolExecutor'] = Ended
+    try:
+        with contextlib.redirect_stdout(io.StringIO()):
+            pack_all(recording, out, jobs=3)
+    except ValueError as e:
+        assert 'ended from outside' in str(e) and 'alpha' not in str(e), e
+    else:
+        raise AssertionError('a pool that had broken packed its walks')
+    finally:
+        globals()['ProcessPoolExecutor'] = real
+    assert os.listdir(out) == [], os.listdir(out)
 
 
 def main(argv):
