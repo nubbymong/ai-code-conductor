@@ -143,6 +143,12 @@ function guideParts(): Part[] {
   return out
 }
 
+/** The guide's opening topic, which says what the app is. */
+function opening(): string {
+  const head = APP_KNOWLEDGE_SECTIONS[0].title
+  return guideParts().filter((p) => p.head === head).map((p) => `## ${head}\n${p.text}`).join('\n\n').slice(0, ASK_MATERIAL_MAX)
+}
+
 /** Whether a set of words holds the word: itself, or one that starts the other
  *  when both are longer than three letters (run and running). */
 function holds(set: ReadonlySet<string>, word: string): boolean {
@@ -158,7 +164,8 @@ const holdsAny = (set: ReadonlySet<string>, forms: readonly string[]): boolean =
  *  matches it: at most ASK_MATERIAL_MAX characters, best first. */
 export function askMaterial(question: string): string | null {
   const tokens = askTokens(question)
-  if (tokens.length === 0) return null
+  // Words that say nothing by themselves, and no others ("What is this?"), ask about the app itself.
+  if (tokens.length === 0) return wordsOf(question).length > 0 ? opening() : null
   const all = guideParts()
   const forms = tokens.map((t) => [t, ...(ALSO.get(t) ?? [])])
   const inBody = forms.map((f) => all.map((p) => holdsAny(p.set, f)))
