@@ -83,7 +83,7 @@ export function HelpPage({ step, steps, onNext, onBack }: HelpPageProps) {
           </div>
           <h2 className="setup-hl-verb" id="setup-ask-title">Ask a question</h2>
           <p className="setup-hl-what">It answers from this app&apos;s own guide.</p>
-          <div ref={askRef} className="setup-hl-box"><AskBox place="setup" /></div>
+          <div ref={askRef} className="setup-hl-box"><AskBox place="setup" onEnterEmpty={onNext} /></div>
         </section>
         <section className="setup-hl-guide" aria-labelledby="setup-guide-title">
           <div className="setup-hl-head">
