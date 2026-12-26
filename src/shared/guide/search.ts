@@ -2,9 +2,11 @@
 // Guide's field and the guide text Ask Conductor sends compare, and the step a
 // typed question opens. Words that say nothing by themselves are left out. A
 // feature stays only when its name, its line or its steps hold every word that
-// is left; among those, a word that many steps share weighs little, a word
-// written whole counts for more than one that only starts another, and a step
-// is taken only when it holds at least half of what was asked.
+// is left; where no feature holds them all, those that hold the most of them
+// stay, and never fewer than half. Among those, a word that many steps share
+// weighs little, a word written whole counts for more than one that only starts
+// another, and a step is taken only when it holds at least half of what was
+// asked.
 //
 // Only the walks and these word rules, so it compiles for the main process and
 // the renderer alike.
@@ -128,8 +130,11 @@ export function guideFind(query: string): GuideHit[] | null {
   const { steps: all, features } = index()
   const forms = tokens.map(formsOf)
   const seen = forms.map((f) => Math.max(1, all.filter((e) => holdsAny(e.title, f) || holdsAny(e.keys, f) || holdsAny(e.says, f)).length))
-  // The features that hold every word asked about: the rest are not answers.
-  const fits = new Set([...features].filter(([, words]) => forms.every((f) => holdsAny(words, f))).map(([name]) => name))
+  // The features that hold every word asked about, or where none does, those
+  // that hold the most of them, never fewer than half: the rest are not answers.
+  const held = [...features].map(([name, words]) => [name, forms.filter((f) => holdsAny(words, f)).length] as const)
+  const most = Math.max(...held.map(([, n]) => n))
+  const fits = new Set(most * 2 < tokens.length ? [] : held.filter(([, n]) => n === most).map(([name]) => name))
   const out: (GuideHit & { places: number })[] = []
   for (const e of all) {
     if (!fits.has(e.name)) continue
@@ -153,7 +158,7 @@ export function guideFind(query: string): GuideHit[] | null {
     // A step answers only when the words are its own; a feature's name alone opens its first.
     if (score > 0 && got * 2 >= tokens.length && (own > 0 || first)) out.push({ name: e.name, step: e.step, score, places })
   }
-  // A feature that holds it all with no step that answers is still found, after those that have one.
+  // A feature that is kept with no step that answers is still found, after those that have one.
   const found = new Set(out.map((h) => h.name))
   for (const name of fits) if (!found.has(name)) out.push({ name, step: null, score: 0.001, places: 0 })
   // Of two that score the same, the one that says it in more places, then the earlier step.

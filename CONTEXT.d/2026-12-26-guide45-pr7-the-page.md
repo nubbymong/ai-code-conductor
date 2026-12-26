@@ -9,8 +9,10 @@ that answers and asks the question there. The new parts are in
 frame. The cards, Overview, Reference, the search over every topic and the
 release history are gone from the page. The field and Ask Conductor compare
 words one way (`shared/guide/search.ts`); the field keeps a feature only when
-its name, line or steps hold every word asked about. While a question is being
-answered a second one waits in the field, and Escape cancels the one asked here.
+its name, line or steps hold every word asked about, and where no feature holds
+them all, those that hold the most of them, never fewer than half. While a
+question is being answered a second one waits in the field, and Escape cancels
+the one asked here.
 
 Choices worth knowing:
 
