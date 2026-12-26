@@ -20,6 +20,14 @@
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
 
+; Setup has its own icon (build/installerIcon.ico, which electron-builder gives to
+; both programs). The uninstaller keeps the app's: the icon electron-builder makes
+; from build/icon.png while it packs the app, before this script is compiled.
+!ifdef MUI_UNICON
+  !undef MUI_UNICON
+!endif
+!define MUI_UNICON "${PROJECT_DIR}\dist\.icon-ico\icon.ico"
+
 ; ============================================================
 ; SHARED PREDICATES
 ; ============================================================

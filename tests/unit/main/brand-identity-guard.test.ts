@@ -643,3 +643,26 @@ describe('the names the new name leaves as they are', () => {
     expect(sum('helper/assets/tray/red.ico')).toBe('05c6fbe9ffd517d81eece9a9711ff9361a5c6960c22a5ebba613e962e13a41fa')
   })
 })
+
+describe("the installer's own icon", () => {
+  const root = join(__dirname, '../../..')
+  const sum = (rel: string): string => createHash('sha256').update(readFileSync(join(root, rel))).digest('hex')
+
+  it('Setup takes build/installerIcon.ico, the picture given for it, byte for byte', () => {
+    expect(sum('build/installerIcon.ico')).toBe('d39d32e1ae9e45da655edfea333bd7bef28324b630d13c12fc79f6f4a538998b')
+    // The default place electron-builder reads it from: the setting that would name another is not given.
+    expect(pkg.build.nsis.installerIcon).toBeUndefined()
+  })
+
+  it("the uninstaller keeps the app's icon, which the installer's own would otherwise replace", () => {
+    expect(readdirSync(join(root, 'build'))).not.toContain('uninstallerIcon.ico')
+    expect(pkg.build.nsis.uninstallerIcon).toBeUndefined()
+    expect(pkg.build.directories.output).toBe('dist')
+    const code = readNsh().split(/\r?\n/).filter((l) => !l.trim().startsWith(';'))
+    const at = code.indexOf('!ifdef MUI_UNICON')
+    expect(at, 'the override is there, at file scope').toBeGreaterThan(-1)
+    expect(code.slice(at, at + 4)).toEqual(['!ifdef MUI_UNICON', '  !undef MUI_UNICON', '!endif', '!define MUI_UNICON "${PROJECT_DIR}\\dist\\.icon-ico\\icon.ico"'])
+    // Before the first thing that reads it: the header of the installer, ahead of the pages.
+    expect(at).toBeLessThan(code.findIndex((l) => l.startsWith('!include "MUI2.nsh"')))
+  })
+})
