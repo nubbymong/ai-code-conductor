@@ -185,7 +185,9 @@ exports.run = function run({ argv, STAGE }) {
   function writeStatus() {
     if (!CCC_SESSION || !STATUS_DIR) return
     try {
-      const session = { ...base, effort, status: { ...base.status, model: model.label, modelId: model.id } }
+      // The account of the home this start was given, not the one the sample
+      // session was first started on: after a switch the limits are its own.
+      const session = { ...base, accountKey: account.key, effort, status: { ...base.status, model: model.label, modelId: model.id } }
       const data = C.statusFor(session, Date.now(), HOME, { seconds: Math.round((Date.now() - t0) / 1000), ctxPlus: 0 })
       data.sessionId = CCC_SESSION
       data.transcriptPath = transcriptPath()
