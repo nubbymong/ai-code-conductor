@@ -1,6 +1,5 @@
 import { useId } from 'react'
 import { ChangelogEntry } from '../changelog'
-import { releaseWarnings } from '../onboarding/upgrade-flow'
 
 // Shared renderer for the What's New changelog, used by BOTH surfaces so they
 // never drift: the full-screen WhatsNewModal shown after install/upgrade, and
@@ -27,6 +26,22 @@ export function formatChangelogDate(dateStr: string): string {
   if (!m) return dateStr
   const day = new Date(Date.UTC(Number(m[1]), Number(m[2]) - 1, Number(m[3])))
   return day.toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric', timeZone: 'UTC' })
+}
+
+/**
+ * The warnings of one release (`ChangelogEntry.warnings`), ready to show: one
+ * line each, with line breaks and runs of spaces folded and blank ones
+ * dropped, in the order they were written. Empty when the release has none.
+ *
+ * scripts/gen-changelog.js folds them the same way for CHANGELOG.md and the
+ * GitHub release notes, so the app and the notes say the same sentences.
+ *
+ * It lives with the entries' renderer, not in changelog.ts, because the caller
+ * supplies the entry: a test hands it a history of its own without loading the
+ * real changelog.
+ */
+export function releaseWarnings(entry: { warnings?: readonly string[] }): string[] {
+  return (entry.warnings ?? []).map((w) => w.replace(/\s+/g, ' ').trim()).filter((w) => w.length > 0)
 }
 
 /**

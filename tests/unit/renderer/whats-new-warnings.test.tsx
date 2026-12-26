@@ -55,7 +55,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
 
 const { WhatsNewEntries, formatChangelogDate } = await import('../../../src/renderer/components/WhatsNewEntries')
 const { default: WhatsNewModal } = await import('../../../src/renderer/components/WhatsNewModal')
-const { releaseWarnings } = await import('../../../src/renderer/onboarding/upgrade-flow')
+const { releaseWarnings } = await import('../../../src/renderer/components/WhatsNewEntries')
 
 let container: HTMLDivElement
 let root: Root
