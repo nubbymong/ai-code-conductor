@@ -128,6 +128,7 @@ import { endLeftoverConsoleHostsAtStart } from './console-host-leftovers'
 import { createServiceRegistry, createServiceStateLog, createServicesPublisher } from './services/service-registry'
 import { PtyIntegrityMonitor, setPtyIntegrityMonitor, getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { registerProviderAccountsHandlers } from './ipc/provider-accounts-handlers'
+import { registerFirstSetupHandlers } from './ipc/first-setup-handlers'
 import { registerProgramUpdateHandlers } from './ipc/program-update-handlers'
 import { registerCodexReviewHandlers } from './ipc/codex-review-handlers'
 import { registerExeHandlers, stopAllCapturedRuns } from './ipc/exe-handlers'
@@ -1181,6 +1182,8 @@ if (!gotTheLock) {
     holdVisionOffForDevRun(process.env, app.isPackaged)
     registerVisionHandlers(getWindow)
     registerProviderAccountsHandlers(getWindow, getAccountsService)
+    // The one short setup: a chosen data folder is moved to at the next start, so the app ends and starts again.
+    registerFirstSetupHandlers({ getWindow, getService: getAccountsService, restart: () => { askRelaunch(); app.quit() } })
     // 2.1.3-beta.34 (Restart session v2): the harnesses' update readings and a restart's install step.
     registerProgramUpdateHandlers(getWindow, getAccountsService)
     registerCodexReviewHandlers()

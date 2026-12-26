@@ -31,19 +31,9 @@ import { noteKilledOutside } from './sessions/process-gone'
 import { quitHold } from './quit-hold'
 import { refreshWindowsPath } from './windows-path-refresh'
 import { addToolFolderToPath } from './install-folder-path'
+import type { AssistantRunRequest, AssistantRunOutcome, AssistantRunStart } from '../shared/first-setup'
 
-/** What the window asks for: which assistant, which of its recipes, and that recipe's method. */
-export interface AssistantRunRequest {
-  providerId: ProviderId
-  recipeId: string
-  method: InstallRecipe['method']
-}
-/** not-updated: an update after which the same version is there, still too old. */
-export type AssistantRunOutcome = 'installed' | 'not-found' | 'not-updated' | 'stopped'
-export type AssistantRunStart =
-  | { started: true }
-  /** busy: a run is under way. unknown: no such assistant or recipe. not-allowed: the app only shows this one. */
-  | { started: false; reason: 'busy' | 'unknown' | 'not-allowed' | 'not-started' }
+export type { AssistantRunRequest, AssistantRunOutcome, AssistantRunStart }
 /** Who hears of one run: the window that asked, and no other. */
 export interface AssistantRunListener {
   line(text: string): void

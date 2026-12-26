@@ -30,7 +30,7 @@ export const realFolderPorts: FirstSetupFolderPorts = {
   pathProblem: (dir) => folderUnusable(dir),
 }
 
-export const rulesOf = (platform: NodeJS.Platform): path.PlatformPath => (platform === 'win32' ? path.win32 : path.posix)
+export const rulesOf = (platform: NodeJS.Platform): typeof path.posix => (platform === 'win32' ? path.win32 : path.posix)
 
 /** Whether two spellings name one folder, by the system's own rules. */
 export function sameFolder(a: string, b: string, platform: NodeJS.Platform): boolean {
@@ -43,9 +43,9 @@ export function sameFolder(a: string, b: string, platform: NodeJS.Platform): boo
 
 /** Whether the setup of the install whose data is in `dataDir` is under way (shared/first-setup.ts). A file that is not
  *  there or does not read is no. */
-export function setupUnderWay(dataDir: string): boolean {
+export async function setupUnderWay(dataDir: string): Promise<boolean> {
   try {
-    return newSetupUnderWay(JSON.parse(fs.readFileSync(path.join(dataDir, 'resources', 'CONFIG', 'app-meta.json'), 'utf8')))
+    return newSetupUnderWay(JSON.parse(await fs.promises.readFile(path.join(dataDir, 'resources', 'CONFIG', 'app-meta.json'), 'utf8')))
   } catch {
     return false
   }
@@ -63,7 +63,7 @@ export function chosenFolderRefusal(dir: string, ports: Pick<FirstSetupFolderPor
 
 /** The setup can move the data folder: it is the app's default one with its resources folder inside it (a person who
  *  chose two keeps two), and the setup is under way. */
-function canChange(ports: FirstSetupFolderPorts): boolean {
+async function canChange(ports: FirstSetupFolderPorts): Promise<boolean> {
   if (ports.devRun()) return false
   const dir = ports.dataDirectory()
   return sameFolder(dir, ports.defaultDataDirectory(), ports.platform)
@@ -71,14 +71,14 @@ function canChange(ports: FirstSetupFolderPorts): boolean {
     && setupUnderWay(dir)
 }
 
-export function firstSetupFolder(ports: FirstSetupFolderPorts = realFolderPorts): FirstSetupFolder {
+export async function firstSetupFolder(ports: FirstSetupFolderPorts = realFolderPorts): Promise<FirstSetupFolder> {
   const dir = ports.dataDirectory()
-  return { dir, isDefault: sameFolder(dir, ports.defaultDataDirectory(), ports.platform), canChange: canChange(ports) }
+  return { dir, isDefault: sameFolder(dir, ports.defaultDataDirectory(), ports.platform), canChange: await canChange(ports) }
 }
 
 /** `dir` chosen as the data folder: refused by the move's own rules, or saved for the next start. */
 export async function chooseSetupFolder(dir: string, ports: FirstSetupFolderPorts = realFolderPorts): Promise<FolderChoiceAnswer> {
-  if (!canChange(ports)) return { ok: false, why: 'not-in-setup' }
+  if (!(await canChange(ports))) return { ok: false, why: 'not-in-setup' }
   if (ports.pathProblem(dir) !== null) return { ok: false, why: 'not-full-path' }
   const from = ports.dataDirectory()
   if (sameFolder(dir, from, ports.platform)) return { ok: true, restart: false }

@@ -1,5 +1,19 @@
 // What the one short setup asks of main, and what main answers (2.1.3-beta.45), with the one rule main and the window
 // share: whether the new setup of this install is under way.
+import type { InstallRecipeView, ProviderId } from './providers'
+
+/** What the window asks to have run: which assistant, which of its recipes, and that recipe's method. */
+export interface AssistantRunRequest {
+  providerId: ProviderId
+  recipeId: string
+  method: InstallRecipeView['method']
+}
+/** not-updated: an update after which the same version is there, still too old. */
+export type AssistantRunOutcome = 'installed' | 'not-found' | 'not-updated' | 'stopped'
+export type AssistantRunStart =
+  | { started: true }
+  /** busy: a run is under way. unknown: no such assistant or recipe. not-allowed: the app only shows this one. */
+  | { started: false; reason: 'busy' | 'unknown' | 'not-allowed' | 'not-started' }
 
 /** Who an assistant's first sign-in on this computer signed in, as read after it. A browser the program opens by itself
  *  can hold another account's sign-in, so the answer names the account, or says that it was not read. */

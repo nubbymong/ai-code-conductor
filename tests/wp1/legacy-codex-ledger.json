@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "772b1a663135ce03569c38ee0f68c151ae8657aa6eb999e404fb4f92e8026ed5",
-  "manifestHead": "ee90839e4876f88a9f61ca6ad2d92b5c54d5bd5c",
+  "manifestPathDigest": "8e27846102c145126ae53ce4fab49c9c9bc6346ece8c3f82a3a41288b30f7cd1",
+  "manifestHead": "7b74b02612327a0a6abbdd2da022a1dbb2bde5a5",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -10374,6 +10374,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.45 SET45 test (tests/unit/main/first-run-folder.test.ts): the move of the first run's data folder with real files, the folders Codex makes in an account home for one run among them, not copied and taken away with the old folder (WP1.2)",
       "note": "created by SET45 PR 2"
+    },
+    {
+      "path": "tests/unit/main/first-setup-handlers.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45: the channels of the one short setup: each answers the app's own window alone and takes what its schema names; an assistant's first sign-in asked by id goes to the accounts service, a stand-in here (tests/unit/main/first-setup-handlers.test.ts). No legacy Codex surface (WP1.68)",
+      "note": ""
     },
     {
       "path": "tests/unit/main/first-start-routing.test.ts",

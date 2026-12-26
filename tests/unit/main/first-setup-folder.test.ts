@@ -1,7 +1,7 @@
 // The setup's data folder (src/main/first-setup-folder.ts): which folder it is, whether it can be moved, and what a
 // choice of another one saves. Real files in folders this file makes; the folders the app would ask for are the ports'.
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join, parse } from 'node:path'
 
@@ -36,9 +36,9 @@ function world(meta: unknown = UNDER_WAY, over: Partial<Ports> = {}) {
 }
 
 describe('the folder as the setup shows it', () => {
-  it('is the app\'s data folder, and can be moved while the setup is under way', () => {
+  it('is the app\'s data folder, and can be moved while the setup is under way', async () => {
     const w = world()
-    expect(firstSetupFolder(w.ports)).toEqual({ dir: w.from, isDefault: true, canChange: true })
+    expect(await firstSetupFolder(w.ports)).toEqual({ dir: w.from, isDefault: true, canChange: true })
   })
 
   it.each<[string, unknown]>([
@@ -48,16 +48,16 @@ describe('the folder as the setup shows it', () => {
     ['an install that saw a release\'s notes', { setupPage: 'folder', lastSeenVersion: '2.1.2' }],
     ['marks that do not read', '{ not json'],
     ['a page that names nothing', { setupPage: '' }],
-  ])('cannot be moved with %s', (_what, meta) => {
-    expect(firstSetupFolder(world(meta).ports).canChange).toBe(false)
+  ])('cannot be moved with %s', async (_what, meta) => {
+    expect((await firstSetupFolder(world(meta).ports)).canChange).toBe(false)
   })
 
-  it('cannot be moved when a person chose the folders, or in a dev run', () => {
+  it('cannot be moved when a person chose the folders, or in a dev run', async () => {
     const chosen = world(UNDER_WAY, { defaultDataDirectory: () => join(tmpdir(), 'another-default') })
-    expect(firstSetupFolder(chosen.ports)).toMatchObject({ isDefault: false, canChange: false })
+    expect(await firstSetupFolder(chosen.ports)).toMatchObject({ isDefault: false, canChange: false })
     const apart = world(UNDER_WAY, { resourcesDirectory: () => join(tmpdir(), 'their-resources') })
-    expect(firstSetupFolder(apart.ports).canChange).toBe(false)
-    expect(firstSetupFolder(world(UNDER_WAY, { devRun: () => true }).ports).canChange).toBe(false)
+    expect((await firstSetupFolder(apart.ports)).canChange).toBe(false)
+    expect((await firstSetupFolder(world(UNDER_WAY, { devRun: () => true }).ports)).canChange).toBe(false)
   })
 })
 
@@ -92,13 +92,12 @@ describe('a choice of folder', () => {
     expect(existsSync(w.note)).toBe(false)
   })
 
-  it('that is a whole drive, inside the folder there is, or a link, is refused', async () => {
+  it('that is a whole drive, a file, or inside the folder there is, is refused', async () => {
     const w = world()
-    expect(await chooseSetupFolder(parse(w.root).root, w.ports)).toEqual({ ok: false, why: 'not-usable' })
-    expect(await chooseSetupFolder(join(w.from, 'inside'), w.ports)).toEqual({ ok: false, why: 'not-usable' })
-    mkdirSync(join(w.root, 'behind'))
-    symlinkSync(join(w.root, 'behind'), join(w.root, 'link'), 'junction')
-    expect(await chooseSetupFolder(join(w.root, 'link'), w.ports)).toEqual({ ok: false, why: 'not-usable' })
+    writeFileSync(join(w.root, 'a-file'), 'x')
+    for (const to of [parse(w.root).root, join(w.root, 'a-file'), join(w.from, 'inside')]) {
+      expect(await chooseSetupFolder(to, w.ports), to).toEqual({ ok: false, why: 'not-usable' })
+    }
     expect(existsSync(w.note)).toBe(false)
   })
 
