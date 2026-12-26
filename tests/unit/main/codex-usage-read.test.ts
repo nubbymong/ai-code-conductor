@@ -894,6 +894,24 @@ describe('settling an account (#49): what is kept, what is bounded', () => {
     expect(helperRuns(t.h)).toHaveLength(2)
   })
 
+  // A launch keeps what is held, but a reading still landing as it settles is not taken.
+  it('a reading that lands while a launch settles the account is not kept, and the one held before still is', async () => {
+    const t = await setup()
+    const a = await addCodexAccount(t.h, 'A')
+    t.use(appServer({ percent: 30 }))
+    expect(await t.h.service.readAccountUsage({ accountId: a }, READ)).toMatchObject({ ok: true, usage: { source: 'read' } })
+    await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
+    let letExit: () => void = () => {}
+    t.use(appServer({ percent: 60, exitGate: new Promise<void>((r) => { letExit = r }) }))
+    const retry = t.h.service.readAccountUsage({ accountId: a }, READ)
+    await until(() => t.helper().seen[0]?.stdinClosed === true, 'the read to be answered')
+    const launch = t.h.service.prepareLaunch({ kind: 'session', providerId: 'codex', providerAccountId: a, ownerId: 'sess-1' })
+    expect(await retry).toMatchObject({ ok: true, usage: { source: 'read' } })
+    letExit()
+    expect((await launch).ok).toBe(true)
+    expect((await t.h.service.heldUsage(a)).map((r) => r.buckets[0].percent)).toEqual([30])
+  })
+
   it('a package read that never answers, even when stopped, never holds a launch forever', async () => {
     const t = await setup({ settleMaxMs: 60 })
     const a = await addCodexAccount(t.h, 'A')
@@ -1508,7 +1526,11 @@ describe('the readings held in memory', () => {
   it('gives the last one read, with nothing read or started, and none for an account that is not there', async () => {
     const t = await setup()
     const a = await addCodexAccount(t.h, 'A')
+    const disk = vi.spyOn(t.h.codex.usage!, 'lastSeen')
     expect(await t.h.service.heldUsage(a)).toEqual([])
+    // Codex's last-seen reading is in its session files, so none of this reads it.
+    expect(disk).not.toHaveBeenCalled()
+    disk.mockRestore()
     expect(await t.h.service.backgroundUsageRead(a, 3 * HOUR)).toBe('ok')
     await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
     const runs = t.h.runs.length

@@ -3342,15 +3342,18 @@ export class AccountsService {
   }
 
   /** The readings of an account's allowance held in memory now: the last one
-   *  read, the newest one shown from its sessions and what its open sessions
-   *  report (Ask Conductor's "limit reached"). Nothing is read or started. */
+   *  read, the newest one shown from its sessions, what its open sessions
+   *  report and, where the package holds it in memory, its last-seen one
+   *  (Ask Conductor's "limit reached"). Nothing is read or started. */
   async heldUsage(accountId: string): Promise<UsageReading[]> {
     const ready = this.ready()
     const a = 'ok' in ready ? undefined : findAccount(ready.doc, accountId)
     const p = a ? this.usagePackage(a.providerId) : null
     if (!a || !p) return []
-    const live = await p.usage.live({ authRealmId: a.authRealmId }).catch(() => null)
-    return [this.usageFresh.get(a.id)?.reading, this.usageSeen.get(a.id), live?.ok ? live.reading : null].filter((r): r is UsageReading => !!r)
+    const ref = { authRealmId: a.authRealmId }
+    const live = await p.usage.live(ref).catch(() => null)
+    const kept = p.usage.lastSeenHeld ? await p.usage.lastSeen(ref).catch(() => null) : null
+    return [this.usageFresh.get(a.id)?.reading, this.usageSeen.get(a.id), live?.ok ? live.reading : null, kept?.ok ? kept.reading : null].filter((r): r is UsageReading => !!r)
   }
 
   /** The accounts the background check may read now: of a provider that is

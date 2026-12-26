@@ -24,6 +24,7 @@ import { createAskAnswers, ASK_UNFINISHED_MAX, type AskAnswerDeps } from '../../
 import { ASK_NOT_FOUND, ASK_RUN_MS } from '../../../src/shared/ask-answer'
 import { askMaterial } from '../../../src/shared/ask-material'
 import type { ReviewRunInput, ReviewRunResult } from '../../../src/main/providers/core'
+import { harness, claudeSnapshot } from '../../wp1/accounts-harness'
 
 const QUESTION = 'How do I start another session?'
 let tmp: string
@@ -406,6 +407,34 @@ describe('what is written down', () => {
     const all = logged.join('\n')
     for (const word of ['secret-word-of-mine', answer, 'Guide text']) expect(all).not.toContain(word)
     expect(fs.readdirSync(tmp)).toEqual([])
+  })
+})
+
+// 2.1.3-beta.45: Claude Code's reading of an account with no session open is in memory too (its `lastSeen`).
+describe('a limit reached on an assistant whose last reading is held in memory, with no session open', () => {
+  it('carries the time the account is back, from the real service and package', async () => {
+    const PROFILE = 'profile-a1b2-ff'
+    const resetsAt = new Date(Date.now() + 3 * 3_600_000).toISOString()
+    let h!: Awaited<ReturnType<typeof harness>>
+    h = await harness({
+      claude: [claudeSnapshot(PROFILE, { isDefault: true })],
+      claudeUsage: {
+        lookupRealm: async (ref) => {
+          const realm = h.doc().realms.find((r) => r.id === ref.authRealmId)
+          return realm ? { ok: true, realm } : { ok: false }
+        },
+        liveFigure: () => undefined,
+        lastSeenFigure: (id) => (id === PROFILE ? { fetchedAt: Date.now() - 1_000, buckets: [{ key: 'five_hour', label: '5h', group: 'session', percent: 100, resetsAt, severity: 'critical' }] } : undefined),
+      },
+    })
+    const account = h.doc().legacyLinks.find((l) => l.legacyId === PROFILE)!.accountId
+    expect(await h.service.heldUsage(account)).toHaveLength(1)
+    const q = setup({
+      assistant: () => 'claude',
+      run: async () => ({ ok: false, code: 'failed', message: 'Claude Code could not review: You\'ve hit your limit \u00b7 resets 4am.' }),
+      held: () => h.service.heldUsage(account),
+    })
+    expect(await q.ask.answer(QUESTION)).toEqual({ ok: false, reason: 'limit-reached', resetsAt })
   })
 })
 
