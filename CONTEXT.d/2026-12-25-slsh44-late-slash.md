@@ -67,6 +67,9 @@ the tab says so. A text taller than the composer cannot be confirmed on screen.
 ## Other surfaces
 
 - What is new: "A prompt button sends its text to Codex whole, also when the
-  computer is very busy." It is in the 2.1.3-beta.44 entry, under Fixed.
+  computer is busy. When Codex is far too slow to take it in, the app takes the
+  text back and says it was not sent." It is in the 2.1.3-beta.44 entry, under
+  Fixed. Proven at one busy program a processor core; at two a core the text
+  often does not go, and the app says so.
 - Feature Guide and Ask Conductor: no line. Nothing they say becomes untrue.
 - Tips, README: no line needed.

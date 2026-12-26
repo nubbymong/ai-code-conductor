@@ -45,7 +45,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - On Windows, a window that takes no click and no key after a start is found by the app itself and loaded again before anything is open.
 - A prompt that starts with a folder path such as /home/me/notes is no longer lost on its way into Codex.
 - On Codex, a prompt button that starts with / is now sent.
-- A prompt button sends its text to Codex whole, also when the computer is very busy.
+- A prompt button sends its text to Codex whole, also when the computer is busy. When Codex is far too slow to take it in, the app takes the text back and says it was not sent.
 - On Codex, an open panel such as /status is no longer read as text at your prompt.
 - A terminal whose width gets out of step is put right by the app. If that does not do it, the tab says so, and Restart puts it right.
 - The app no longer starts the session helper's program again and again while it is open.
