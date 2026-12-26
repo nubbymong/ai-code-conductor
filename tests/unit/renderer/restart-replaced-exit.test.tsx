@@ -87,6 +87,7 @@ vi.mock('../../../src/renderer/utils/resumePicker', () => ({ shouldUseResumePick
 
 // What main says of an exit, by who listens.
 const exitListeners = new Set<{ id: string; cb: (code: number, startMark?: string) => void }>()
+const dataListeners = new Set<{ id: string; cb: (data: string) => void }>()
 function subscribe<T>(set: Set<T>, item: T): () => void { set.add(item); return () => { set.delete(item) } }
 
 const spawn = vi.fn(async (_id: string, _opts: Record<string, unknown>): Promise<unknown> => ({ started: true }))
@@ -99,7 +100,7 @@ const spawn = vi.fn(async (_id: string, _opts: Record<string, unknown>): Promise
     kill: vi.fn(),
     resize: vi.fn(),
     spawn,
-    onData: vi.fn(() => () => {}),
+    onData: (id: string, cb: (data: string) => void) => subscribe(dataListeners, { id, cb }),
     onExit: (id: string, cb: (code: number, startMark?: string) => void) => subscribe(exitListeners, { id, cb }),
     onPlanModeNote: vi.fn(() => () => {}),
     onUsualPathNote: vi.fn(() => () => {}),
@@ -192,6 +193,8 @@ const markOf = (n: number): string | undefined => spawn.mock.calls[n][1].startMa
 const mainSaysExit = (id: string, code: number, startMark: string | undefined): void => {
   act(() => { for (const l of [...exitListeners]) if (l.id === id) l.cb(code, startMark) })
 }
+/** Main writes a line of its own into the tab's terminal. */
+const mainWrites = (id: string, data: string): void => { act(() => { for (const l of [...dataListeners]) if (l.id === id) l.cb(data) }) }
 const session = () => useSessionStore.getState().getSession('s-1')!
 const said = (part: string): number => H.written.filter((w) => w.includes(part)).length
 
@@ -211,6 +214,7 @@ beforeEach(() => {
   spawn.mockImplementation(async () => ({ started: true }))
   H.written.length = 0
   exitListeners.clear()
+  dataListeners.clear()
   mounts = 0
   partnerShown = false
   clearSpawned('s-1')
@@ -332,6 +336,20 @@ describe('what still ends a tab', () => {
     expect(session().ptyExited).toBe(true)
     expect(said('Not started.')).toBe(1)
     expect(said('Process exited'), 'the tab is ended a second time').toBe(0)
+  })
+
+  // Main answers the start as started and refuses it after a wait: it writes why, and the one exit that follows, the
+  // replaced process's, names the refused start.
+  it('a Restart whose new start is refused after it was answered: once, its reason on screen', async () => {
+    await running()
+    restart()
+    await settle()
+    mainWrites('s-1', 'The assistant is off.')
+    mainSaysExit('s-1', 3, markOf(1))
+    await settle()
+    expect(session().ptyExited, 'a refused start reads as running').toBe(true)
+    expect(said('The assistant is off.')).toBe(1)
+    expect(said('[Process exited with code 3]')).toBe(1)
   })
 
   it('a Restart whose new start fails, the old end told first', async () => {

@@ -142,7 +142,7 @@ vi.mock('../../../src/main/provider-accounts', () => ({
 }))
 
 const consumers = await import('../../../src/main/profile-consumers')
-const { spawnPty, killPty, isSessionWritable, beginSpawnPreparation } = await import('../../../src/main/pty-manager')
+const { spawnPty, killPty, isSessionWritable, beginSpawnPreparation, REMOVED_ACCOUNT_REFUSAL } = await import('../../../src/main/pty-manager')
 const { isPtySessionLive } = await import('../../../src/main/session-registry')
 const { PROVIDER_IDS, providerOffMessage } = await import('../../../src/shared/providers')
 const { registerFakeClaudePackage } = await import('../../helpers/claude-package')
@@ -397,6 +397,29 @@ describe('the start an exit names', () => {
     await until(() => carried('pty:exit:named').length > 0, 'the refused launch to end the session')
     await aMoment()
     expect(carried('pty:exit:named')).toEqual([[0, 'w.2']])
+  })
+
+  // The start was answered as started before its wait ended, so the window knows of no refusal: the one exit still to
+  // come, the replaced process's, is the only thing that can end the tab, and it has to name the refused start.
+  const REFUSALS: Array<[string, string, (id: string) => void]> = [
+    ['its assistant was switched off during the wait', OFF.message, () => { h.refusal = OFF }],
+    ['the project\'s own settings refuse the account', 'settings.json: apiKeyHelper', () => { h.gate = { status: 'refused', keys: ['settings.json: apiKeyHelper'] } }],
+    ['its account was removed during the wait', REMOVED_ACCOUNT_REFUSAL, (id) => { fs.rmSync(path.join(h.root, 'profiles', id), { recursive: true, force: true }) }],
+  ]
+  it.each(REFUSALS)('a held launch refused while the replaced process has still to end (%s): that end names the start that came to nothing', async (_why, reason, refuse) => {
+    const id = account()
+    const old = await marked(id)
+    killPty('named', { reason: 'restart' })
+    const refreshDone = refreshUnderWay(id)
+    spawnPty(win, 'named', { profileId: id, cwd: project, startMark: 'w.2' })
+    refuse(id)
+    refreshDone()
+    await until(() => terminal('named').includes(reason), 'the refusal to be written')
+    await aMoment()
+    expect(carried('pty:exit:named'), 'no exit of its own: the replaced process has still to end').toEqual([])
+    old.exit(3)
+    await aMoment()
+    expect(carried('pty:exit:named')).toEqual([[3, 'w.2']])
   })
 
   it('a prepared start that is abandoned: the replaced end it was handed names that start', async () => {
