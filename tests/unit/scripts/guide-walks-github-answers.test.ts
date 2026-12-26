@@ -84,6 +84,64 @@ describe('the stand-in’s clean-up', () => {
   })
 })
 
+// The clean-up is registered with the process as soon as the run's folder is
+// made, so a set-up that stops half way is undone too. Every part of the
+// machine is a fake; only the process's own registration is watched.
+describe('the stand-in’s clean-up is registered with the recorder’s process', () => {
+  const HOSTS = 'C:\\Windows\\System32\\drivers\\etc\\hosts'
+  const old = '127.0.0.1 localhost\r\n'
+
+  /** A copy of the file with no set-up of its own yet, the machine as fakes,
+   *  and what it registers to run when the process ends. */
+  function setUp(change: Record<string, unknown> = {}) {
+    delete req.cache[req.resolve('./github-api.cjs')]
+    const fresh = req('./github-api.cjs') as typeof api
+    const done: string[][] = []
+    const deps = {
+      facts: () => runner,
+      makeFolder: () => 'run-folder',
+      exec: () => {},
+      readFile: (file: string) => Buffer.from(file === HOSTS ? old : 'key'),
+      writeFile: (file: string, text: string) => { done.push(['write', file, text]) },
+      remove: (folder: string) => { done.push(['remove', folder]) },
+      listen: async () => ({}),
+      ...change,
+    }
+    const atEnd: (() => void)[] = []
+    const real = process.on.bind(process)
+    const on = vi.spyOn(process, 'on').mockImplementation(((event: string, fn: () => void) => (event === 'exit' ? (atEnd.push(fn), process) : real(event, fn))) as typeof process.on)
+    return { install: (env: Record<string, string>) => fresh.install(env, deps) as Promise<void>, atEnd, done, restore: () => on.mockRestore() }
+  }
+
+  it('runs after a set-up that failed, and writes no hosts file that was never changed', async () => {
+    const run = setUp({ exec: () => { throw new Error('no openssl here') } })
+    try {
+      await expect(run.install({})).rejects.toThrow('no openssl here')
+      expect(run.atEnd).toHaveLength(1)
+      run.done.length = 0
+      run.atEnd[0]()
+      expect(run.done).toEqual([['remove', 'run-folder']])
+    } finally {
+      run.restore()
+    }
+  })
+
+  it('puts the hosts file back and takes the folder away after a whole set-up', async () => {
+    const run = setUp()
+    try {
+      const env: Record<string, string> = {}
+      await run.install(env)
+      expect(env.NODE_EXTRA_CA_CERTS).toBe(join('run-folder', 'ca.pem'))
+      expect(run.atEnd).toHaveLength(1)
+      run.done.length = 0
+      run.atEnd[0]()
+      expect(run.done).toEqual([['write', HOSTS, old], ['remove', 'run-folder']])
+    } finally {
+      run.restore()
+    }
+  })
+})
+
 describe('what it answers', () => {
   const now = Date.UTC(2026, 11, 20, 12, 0, 0)
 
