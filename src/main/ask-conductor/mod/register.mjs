@@ -1,4 +1,4 @@
-// AI Code Conductor's Ask Conductor mod: the hooks module.
+// The Ask Conductor mod: the hooks module.
 // (2.1.3-beta.34, the approved "Ask Conductor with mods" v2, canvas 5811407c.)
 //
 // Loaded for the Ask Conductor session alone: the app hands Claude Code this
@@ -6,7 +6,7 @@
 // no other session's; nothing is written to the user's Claude Code folder.
 //
 // What it changes, all read only:
-//  - the welcome: the AICC mark in cells, and Ask Conductor's lines beside it;
+//  - the welcome: the app's mark in cells, and Ask Conductor's lines beside it;
 //  - the spinner's word (Conducting) and the empty prompt's placeholder
 //    (Ask Conductor);
 //  - a band above the prompt: machines online, helpers healthy or needing a
@@ -21,7 +21,7 @@
 // under the prompt and leaves the hint line alone (view.mjs says why). The
 // app's version for the welcome is written with the mod (app.mjs), so the
 // welcome names it before the first read answers.
-import { APP_VERSION } from './app.mjs'
+import { APP_NAME, APP_VERSION } from './app.mjs'
 import {
   LIVE_MS, MARK_CELLS, MARK_COLUMNS, MARK_ROWS, PLACEHOLDER, REFRESH_MS, SPINNER_WORD,
   accountsRows, bandRows, machinesRows, stateOf, toolResultRow, welcomeLines,
@@ -142,7 +142,7 @@ export const register = (on) => {
     // A copy of the header (the resume preview, an export) keeps the engine's.
     if (!e.props || e.props.isLive !== true) return next(e)
     const T = $.ui.resolve(e)
-    const lines = welcomeLines(e.props, APP_VERSION || (s.held ? s.held.app : ''))
+    const lines = welcomeLines(e.props, APP_VERSION || (s.held ? s.held.app : ''), APP_NAME)
     return T.Box({
       flexDirection: 'row',
       paddingLeft: 1,

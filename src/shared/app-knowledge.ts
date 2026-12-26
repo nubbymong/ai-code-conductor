@@ -540,7 +540,7 @@ Setup token (preview): not tried in every login shell, nor with a real account. 
 /** The full knowledge as one markdown document (for the ask-session workspace). */
 export function appKnowledgeMarkdown(): string {
   return [
-    '# AI Code Conductor: user guide',
+    `# ${APP_NAME}: user guide`,
     '',
     ...APP_KNOWLEDGE_SECTIONS.flatMap((s) => [`## ${s.title}`, '', s.body, '']),
   ].join('\n')

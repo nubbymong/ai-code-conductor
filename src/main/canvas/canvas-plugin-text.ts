@@ -15,7 +15,7 @@ export const STAGED_SKILL_MARK = '.ai-code-conductor-skill'
 export const STAGED_SKILL_MARK_TEXT = 'AI Code Conductor staged this skill folder. It rewrites the folder before each session while its built-in tools are on, and removes it when they, or the switch for this skill, are turned off. With Codex turned off in the app it removes it from your own Codex folder, and from a machine\'s at a Check there; removing a machine from the app removes it there too.\n'
 
 /** Bump when the manifest or skill content changes meaningfully. */
-export const PLUGIN_VERSION = '1.5.1'
+export const PLUGIN_VERSION = '1.5.2'
 
 /** How a page is given to the canvas: a path of a file the app can read ('path'), or the page's own text ('text'). */
 export type PluginPage = 'path' | 'text'
@@ -112,7 +112,7 @@ const PLUGIN_MANIFEST = {
   name: 'agent-canvas',
   version: PLUGIN_VERSION,
   description:
-    "AI Code Conductor's Agent Canvas workflow: render designs, plans and built sites for anchored visual review, and act on the user's submitted reviews.",
+    "The Agent Canvas workflow: render designs, plans and built sites for anchored visual review, and act on the user's submitted reviews.",
 }
 
 const skillMd = (w: PageWords): string => `---
@@ -130,7 +130,7 @@ description: >
 
 # Agent Canvas — the review loop
 
-The Agent Canvas is a per-session surface in AI Code Conductor where the user
+The Agent Canvas is a per-session surface in the app where the user
 reviews what you built by pointing at parts of it and writing anchored notes,
 then submits them all as ONE review carrying ONE decision. You render; they
 decide; you act on the whole round in one pass.
@@ -599,7 +599,7 @@ description: >
 
 # Conductor Vision — the browser you already have
 
-AI Code Conductor gives this session a real Chrome the vision_* tools drive
+The app gives this session a real Chrome the vision_* tools drive
 over CDP. It renders JavaScript, passes many walls that block a bare HTTP
 fetch, and can hand you a page as PLAIN TEXT — so a blocked WebFetch is not a
 dead end, and a screenshot is not the default.

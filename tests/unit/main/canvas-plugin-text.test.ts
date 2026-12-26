@@ -2,7 +2,7 @@
  * 2.1.3-beta.42 (lane PARI42, PR 6, D45): the Agent Canvas plugin's text is built in one pure file (canvas/canvas-plugin-text.ts)
  * from one value, how a page is given to the canvas: a path of a file the app can read ('path', this computer), or the page's own
  * text ('text', a session on another machine, whose files the app cannot read). The app's own plugin folder is made of the 'path'
- * text byte for byte as it was before the move (pinned below by the SHA-256 of each file); the 'text' form differs only in the
+ * text (pinned below by the SHA-256 of each file); the 'text' form differs only in the
  * passages that say how a page is given.
  */
 import { describe, it, expect } from 'vitest'
@@ -14,13 +14,14 @@ import { SESSION_FILE_NAME_RE } from '../../../src/main/remote-helper/session-fi
 
 const sha = (s: string): string => createHash('sha256').update(s, 'utf8').digest('hex')
 
-/** The SHA-256 of each file's text as the app's plugin folder held it before the text moved (beta.41); the manifest's is that of
- *  version 1.5.1 (PARI42 PR 8: the form for a session on another machine no longer tells it to render a built site). */
+/** The SHA-256 of each file's text (beta.41's, when the text moved, but for what was changed on purpose since); the manifest's is that of
+ *  version 1.5.2 (PARI42 PR 8: the form for a session on another machine no longer tells it to render a built site; NAME45:
+ *  the three texts that named the app by a former name say "the app" or need no name). */
 const PATH_HASHES: Record<string, string> = {
-  '.claude-plugin/plugin.json': '286147e6ebd96392fcfc42a512016a92646f0afe1fe883a08f2c8a8989de2951',
-  'skills/agent-canvas/SKILL.md': '2e342ee8c4b4f98424e26062929c830457e999391a8bdbbe0c677ea4b6ead67a',
+  '.claude-plugin/plugin.json': '6943ffbc066e3dff8ebea297f3c4ccc153f7251297418c32a6c481df64845be9',
+  'skills/agent-canvas/SKILL.md': '2a7ff2ddfc0811cbf20076a094858761539468f06305f4bebda9773a1a45cde3',
   'skills/canvas-plan/SKILL.md': '880c66af645b0b954e7c912320ca3d51e9a3e1d1f3b71593d2b6482ac0f164fc',
-  'skills/conductor-vision/SKILL.md': '7fd25149fa2601f4817b12efbbfef11ec0d2566fa54f18dfc980b3a8691aa43d',
+  'skills/conductor-vision/SKILL.md': '0f042ef11bacff73d0e5978106d9f31b7a4278d15972696f9fe21b409cb010d0',
 }
 
 describe('the plugin\'s files: one list, one builder', () => {
@@ -29,7 +30,7 @@ describe('the plugin\'s files: one list, one builder', () => {
     for (const page of ['path', 'text'] as const) expect(pluginFileTexts(page).map(([rel]) => rel), page).toEqual([...PLUGIN_FILE_RELS])
   })
 
-  it('the form with a path is, byte for byte, what the app\'s plugin folder held before the text moved', () => {
+  it('the form with a path is, byte for byte, what is pinned here', () => {
     for (const [rel, text] of pluginFileTexts('path')) expect(sha(text), rel).toBe(PATH_HASHES[rel])
   })
 
