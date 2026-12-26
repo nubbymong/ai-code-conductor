@@ -16,8 +16,8 @@
  *                          harness in its what's-new-only mode). Timer-free
  *                          pure appMeta predicate, so it needs no entry in the
  *                          *Due short-circuit below.
- *   5. guidedConfig      — the first-config editor, opened from the
- *                          sidebar FirstRunCard or the empty state.
+ *   5. guidedConfig      — the first-config editor, opened from the empty
+ *                          state.
  *                          It launches a session, so a due loggingConsent
  *                          notice (8) is shown before it.
  *   6. githubOnboarding  — opened by its own effect 120ms after the gates

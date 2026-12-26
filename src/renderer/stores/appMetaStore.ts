@@ -38,8 +38,6 @@ export interface AppMeta {
   /** Set once the saved config the RETIRED "Ask the Conductor" path used to
    *  create has been removed from Saved Configs. See retireAskConfig. */
   askConfigRetired?: boolean
-  hasCreatedFirstConfig?: boolean
-  firstRunCardDismissed?: boolean
   accountWizardDismissed?: boolean
   accountGateDecided?: boolean      // user explicitly chose Enable or No in the gate
   lastSeenGlobalAccount?: string    // global ~/.claude.json oauth email at last launch

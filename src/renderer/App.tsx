@@ -417,8 +417,7 @@ export default function App() {
   // sessions the user already closed. Resume still reads pendingRestore in-memory.
   useSessionAutosave()
   // onCreateConfigFromStage: App owns the first-config dialog via showGuidedConfig.
-  // Sidebar receives onShowFirstRun={() => setShowGuidedConfig(true)}, so we use the
-  // same setter here to open the real create dialog from the stage empty state.
+  // The setter here opens the real create dialog from the stage empty state.
   const onCreateConfigFromStage = () => setShowGuidedConfig(true)
   // P3.12 round 1 (B5): the conversation-indexing notice is due (never seen,
   // or once more for a Codex user who saw only the earlier notice).
@@ -1796,7 +1795,7 @@ export default function App() {
         <div className="contents" inert={appCovered} data-drag-stays={bootGate === 'resume' || undefined} data-testid="app-behind">
           <TitleBar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} onOpenMachine={machineFocus.open} />
           <div className="flex flex-1 overflow-hidden">
-            <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} onShowFirstRun={() => setShowGuidedConfig(true)} onShowTip={() => setShowTipCard((v) => !v)} />
+            <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} onShowTip={() => setShowTipCard((v) => !v)} />
             <main className="flex-1 flex flex-col overflow-hidden titlebar-no-drag">
               {/* One tab strip for the whole main window: the session tabs, then the
                   page tabs at its right end (the pinned pages, and the one page tab
@@ -1853,8 +1852,8 @@ export default function App() {
             <BottomBar currentView={view} onViewChange={setView} onUpdateRequested={handleUpdateRequested} />
           </div>
         </div>
-        {/* First-config creation (from the sidebar FirstRunCard or the
-            empty-state button). The REAL config editor over
+        {/* First-config creation (from the empty-state button). The REAL config
+            editor over
             the live app — same create + launch path as the sidebar's New Session,
             so there is no behaviour drift and no dead controls (retires the old
             GuidedConfigView). */}
@@ -1867,7 +1866,6 @@ export default function App() {
               const config = { ...data, id: generateId() }
               useConfigStore.getState().addConfig(config)
               const notSaved = await saveConfigSecrets(config.id, { password, sudoPassword, argSecret })
-              useAppMetaStore.getState().update({ hasCreatedFirstConfig: true })
               trackUsage('sessions.create-config')
               setShowGuidedConfig(false)
               setGuidedConfigProvider(undefined)
