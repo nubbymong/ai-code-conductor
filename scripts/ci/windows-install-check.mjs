@@ -122,8 +122,8 @@ export const APP_DIRS = Object.freeze({ x64: 'win-unpacked', arm64: 'win-arm64-u
 /** 2.1.3-beta.38 (the upgrade migration): the published 2.1.2 and 2.1.3-beta.37 installers the seeded update entries start from, by their pinned SHA-256. */
 export const STABLE212 = Object.freeze({ version: '2.1.2', file: 'AI-Code-Conductor-2.1.2.exe', sha256: 'bde4e97c9282891ddae3d1070bcc0d6950207c6858c9d242ff14b9f68c2e2049' })
 export const BETA37 = Object.freeze({ version: '2.1.3-beta.37', file: 'AI-Code-Conductor-2.1.3-beta.37.exe', sha256: '4ee37924f32d3faf94099a560baa2a4b694581f96adbc6bdf85269393d51b633' })
-/** 2.1.3-beta.45 (the new name): the last published beta of the former name, which the update legs start from and go back to. */
-export const BETA43 = Object.freeze({ version: '2.1.3-beta.43', file: 'AI-Code-Conductor-2.1.3-beta.43.exe', sha256: '1c5da87d167ce70680022acc18e752ed1532e9ba930ae16221027970dd0d60a3' })
+/** 2.1.3-beta.45 (the new name): the last published beta of the former name, which the update legs start from and go back to. Its SHA-256 is the release's own (CHECKSUMS.txt). */
+export const BETA44 = Object.freeze({ version: '2.1.3-beta.44', file: 'AI-Code-Conductor-2.1.3-beta.44.exe', sha256: 'e04ad01d47777974e45ea13c601cc7be68b3251303e4a269498a171ca16654c3' })
 /** The last build before the two-architecture installer (2.1.3-beta.29): its installer's name, size and SHA-256 (fact F23's baseline). */
 export const BETA29 = Object.freeze({ version: '2.1.3-beta.29', file: 'AI-Code-Conductor-2.1.3-beta.29.exe', bytes: 197430704, sha256: '9a429b84d3862c1e395378dcdc79d4354aba424affaefb0d2639cb788f4c6df5' })
 const SQLITE_HEADER = Buffer.from('SQLite format 3\0', 'latin1')
