@@ -32,7 +32,8 @@
  * A figure needs a window length the normaliser reads (2.1.3-beta.45: the
  * read runs on a Codex newer than any tested here): a window with none in the
  * account's own limit is no reading at all, so the account keeps the last one
- * it had, with its age; in a further limit that window alone is left out.
+ * it had, with its age; in a further limit that window alone is left out. A
+ * share below 0, in any limit, is no reading at all either.
  *
  * The verdict, once, fails closed: `unsupported` (sticky for that CLI until it
  * changes; only an answer about the CLI's version or protocol: method not
@@ -152,6 +153,16 @@ function readResultOk(r: unknown): boolean {
   return Object.keys(byId).every((k) => snapshotOk(byId[k]))
 }
 
+/** A window of any limit that says less than nothing is used: a broken
+ *  answer, never an empty allowance, so it is no reading at all. A share over
+ *  100 stands as 100 (the normaliser's clamp): past the limit is used up. */
+function shareBelowZero(r: unknown): boolean {
+  const below = (s: unknown): boolean => isPlain(s) && [own(s, 'primary'), own(s, 'secondary')].some((w) => isPlain(w) && (own(w, 'usedPercent') as number) < 0)
+  if (!isPlain(r)) return false
+  const byId = own(r, 'rateLimitsByLimitId')
+  return below(own(r, 'rateLimits')) || (isPlain(byId) && Object.keys(byId).some((k) => below(byId[k])))
+}
+
 /** The reading with no window under a guessed name (readingToBuckets would
  *  name one with no known length 5h or Weekly): see the header. */
 function knownWindows(r: AllowanceReading | null): AllowanceReading | null {
@@ -229,6 +240,7 @@ export function createAppServerUsageClient(deps: AppServerClientDeps): AppServer
       return
     }
     if (!readResultOk(result)) { fail('schema'); return }
+    if (shareBelowZero(result)) { fail('no-reading'); return }
     let now = Date.now()
     try { const n = deps.now(); if (Number.isFinite(n)) now = n } catch { /* the wall clock */ }
     let reading: AllowanceReading | null = null

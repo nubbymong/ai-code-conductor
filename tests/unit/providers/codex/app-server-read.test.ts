@@ -682,6 +682,17 @@ describe('readUsage: an answer from a newer Codex gives a true figure or none', 
     }
   })
 
+  // A share below nothing is a broken answer, not an empty allowance: no figure at all, so the account keeps the last one it
+  // had, with its age. Past the limit is used up, and stays so.
+  it('gives nothing for a share below 0, alone or beside a good window, and shows a share over 100 as 100', async () => {
+    for (const usedPercent of [-1, -100]) {
+      expect(await read({ rateLimits: { limitId: 'codex', primary: win({ usedPercent }), secondary: week() } }), String(usedPercent)).toEqual({ ok: false, kind: 'transient', reason: 'no-reading' })
+      expect(await figures({ rateLimits: { limitId: 'codex', primary: win(), secondary: week({ usedPercent }) } }), `the week beside a good window ${usedPercent}`).toBe('no-reading')
+      expect(await figures({ rateLimits: { limitId: 'codex', primary: win(), secondary: week() }, rateLimitsByLimitId: { codex_other: { limitId: 'codex_other', limitName: 'Other', primary: win({ usedPercent }) } } }), `a further limit ${usedPercent}`).toBe('no-reading')
+    }
+    expect(await figures({ rateLimits: { limitId: 'codex', primary: win({ usedPercent: 101 }), secondary: week({ usedPercent: 0 }) } })).toEqual(['codex 300 100', 'codex 10080 0'])
+  })
+
   it('a further limit\'s window of no known length is not drawn, and the account\'s own figures stand', async () => {
     const rateLimits = { limitId: 'codex', primary: win(), secondary: week() }
     const other = { limitId: 'codex_other', limitName: 'Other', primary: win({ usedPercent: 99, windowDurationMins: null }), secondary: week({ usedPercent: 5 }) }
