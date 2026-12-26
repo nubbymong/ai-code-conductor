@@ -60,15 +60,6 @@
         }
       ],
       "max": 1
-    },
-    "list": {
-      "parts": [
-        {
-          "file": "src/renderer/components/MachinesPage.tsx",
-          "testid": "machines-list"
-        }
-      ],
-      "max": 1
     }
   },
   "steps": [
@@ -217,7 +208,7 @@
       "says": "Each machine has a card: whether it answers, its system and its processor.",
       "words": "card state reachable system processor",
       "view": [
-        "list"
+        "bar"
       ],
       "shows": [
         {
@@ -271,6 +262,13 @@
             "testid": "machines-bar-accounts-list"
           }
         }
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/machines/BarParts.tsx",
+          "testid": "machines-bar-accounts-list"
+        }
       ]
     },
     {
@@ -290,6 +288,13 @@
           "expect": {
             "map": "machines.transcripts.menu"
           }
+        }
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/MachinesPage.tsx",
+          "testid": "machines-bar-menu-menu"
         }
       ]
     },
