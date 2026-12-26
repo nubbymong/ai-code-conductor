@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "f630a4f2411e2808f9e04e9f04c0fb2f1af12abcecb22992200120c3c7f196ed",
-  "manifestHead": "0261d8ca6e699f52cdd3df643dbb12766ea98498",
+  "manifestPathDigest": "b6bd528d46bd0ee26780a9672441c3f0613653273a8bd31d4959ac19b7d3b032",
+  "manifestHead": "fe0ce9b6c6df8efd292666425e9e637cd7fcb469",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -8374,6 +8374,48 @@
       "note": "its limit id is the Codex one"
     },
     {
+      "path": "tests/fixtures/upgrade/beta-43/app-meta.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: app-meta.json as beta.43 left it, for the upgrade test of the one short setup (WP1.33); tests/unit/renderer/setup-upgrade.test.ts",
+      "note": "step ids are data"
+    },
+    {
+      "path": "tests/fixtures/upgrade/beta-43/settings.json",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: settings as beta.43 left them, for the upgrade test of the one short setup (WP1.33); tests/unit/renderer/setup-upgrade.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/upgrade/beta-44/app-meta.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: app-meta.json as beta.44 left it, for the upgrade test of the one short setup (WP1.33); tests/unit/renderer/setup-upgrade.test.ts",
+      "note": "step ids are data"
+    },
+    {
+      "path": "tests/fixtures/upgrade/beta-44/settings.json",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: settings as beta.44 left them, for the upgrade test of the one short setup (WP1.33); tests/unit/renderer/setup-upgrade.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/helpers/codex-paste-shown.ts",
       "predicates": [
         "P01",
@@ -16173,6 +16215,16 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "2.1.3-beta.45 one short setup: new test of the setup: which assistants are saved as on; tests/unit/renderer/setup-switched-on.test.ts (WP1.33)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/setup-upgrade.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 one short setup: new test of the setup: no setup for a person who updates; tests/unit/renderer/setup-upgrade.test.ts (WP1.33)",
       "note": ""
     },
     {
