@@ -4,7 +4,7 @@
  * line. A clock and an app of the test's own; the log files are real files in a folder of the test's own.
  */
 import { afterEach, describe, expect, it } from 'vitest'
-import { appendFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'fs'
+import { appendFileSync, existsSync, mkdirSync, mkdtempSync, renameSync, rmSync, statSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join } from 'path'
 import { APP_UP_MS, FORMER_NAME, bootLine, checkAppStarts, countsLineOf } from '../../../scripts/ci/windows-install-check.mjs'
@@ -90,13 +90,17 @@ describe('the install check: only what this start wrote counts', () => {
   it('reads a log that rotated during the start: the lines that went into app.log.1 and the new app.log, and none of the older copies', async () => {
     const { data, appLog } = dataFolder()
     writeFileSync(`${appLog}.1`, line('07:00:00.000', WANT) + line('07:00:01.000', counts(7)))
+    // The new app.log outgrows every file there was before, with the boot line at its start: only its first bytes, not
+    // its length, tell it from them.
+    const rest = Array.from({ length: 20 }, (_, i) => line(`07:34:57.${String(i).padStart(3, '0')}`, 'more of this start')).join('')
+    const before = Math.max(statSync(appLog).size, statSync(`${appLog}.1`).size)
     const app = fake(() => [{
       at: 4000,
       run: () => {
         appendFileSync(appLog, line('07:34:55.000', counts(9)))
         renameSync(`${appLog}.1`, `${appLog}.2`)
         renameSync(appLog, `${appLog}.1`)
-        writeFileSync(appLog, line('07:34:56.000', WANT))
+        writeFileSync(appLog, line('07:34:56.000', WANT) + rest)
       },
     }])
     const { problems, seeded, said } = await run(data, app.system)
@@ -104,6 +108,7 @@ describe('the install check: only what this start wrote counts', () => {
     expect(seeded.counts).toBe(countsLineOf(line('07:34:55.000', counts(9))))
     expect(said.find((l) => l.startsWith('app: app.log says:'))).toContain('07:34:56.000')
     expect(existsSync(`${appLog}.2`)).toBe(true)
+    expect(statSync(appLog).size).toBeGreaterThan(before + line('07:34:55.000', counts(9)).length)
   })
 
   it('fails an app that ends within ten seconds of its own boot line', async () => {
