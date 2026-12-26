@@ -63,6 +63,11 @@
           "file": "src/renderer/components/SettingsPage.tsx",
           "testid": "status-line-preview-row",
           "nth": 0
+        },
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "testid": "status-line-preview-row",
+          "nth": 1
         }
       ],
       "pad": 24
@@ -169,7 +174,14 @@
         {
           "file": "src/renderer/components/SettingsPage.tsx",
           "testid": "status-line-preview-row",
-          "nth": 0
+          "nth": 0,
+          "with": [
+            {
+              "file": "src/renderer/components/SettingsPage.tsx",
+              "testid": "status-line-preview-row",
+              "nth": 1
+            }
+          ]
         }
       ],
       "acts": [
