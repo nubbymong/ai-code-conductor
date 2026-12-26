@@ -59,6 +59,9 @@ export function SetupFlow({ onDone }: { onDone: () => void }) {
     return r
   }
 
+  // A refusal's words belong to the visit of the page it was made on.
+  useEffect(() => { setSaveProblem(undefined) }, [page])
+
   // The last page offers only an assistant that is ready and on: one that became ready after page one saved who is on
   // is switched on when the page is reached.
   const readyAndOff = page === 'first' && assistants.rows.some((r) => r.view.state === 'ready' && !r.on)
