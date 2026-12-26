@@ -1,0 +1,82 @@
+## 2026-12-26 -- GUIDE45: walks of the app's own pages
+
+**What landed.** Walks of thirteen of the app's own features, recorded from the
+built app on the hosted runners, dark and light: saved configs and sessions,
+what is kept and sent, tips and shortcuts, restart, Tokenomics, Insights,
+Memory, Sentinel, accounts, services, agent tools, settings and the
+orchestration preview. Restart is written whole and leaves the list of walks
+still to come.
+
+**Sample states.** Two walks need more than the sample data, each in its own
+file under `scripts/guide-walks/states`: tips (tips are on and the others are
+already seen, so the walk's own tips show in order) and Sentinel (it is on, the
+installed versions count as checked so nothing runs at the start, and it holds
+one made-up warning, worded as the app's own tests word it). Everything on
+screen is made up: the accounts, sessions, usage figures, reports, memory files,
+the note and the finding.
+
+**Where the words differ from the plan.** The line of "What is kept, what is
+sent" says where configs, transcripts and usage figures are kept, and does not
+say they stay on this computer: what an assistant, or Insights, sends to its
+provider goes with its use. The last step of the agent tools walk says what a
+switch changes, which is the tools of the next session started.
+
+**Seen on the way.** The one-row difference once seen between the two themes of
+the session marks walk comes from the app's terminal after a resume, not from
+the recorder. Neither was changed here.
+
+**ADR-009 note.** Walk data, one list in `src/shared/guide/types.ts` and two
+state files that only run on the recorder's own stage on a hosted runner. No
+app code, no screen and no file of the recorder is changed.
+
+**Parts the feature map does not have yet**, as the recorder lists them, by file
+under `src/renderer/components/` unless a path is given:
+
+- AccountLaunchGate.tsx: account-launch-confirm
+- AgentToolsPage.tsx: tool-canvas, tool-claude-review, tool-codex-review, tool-vision, tool-vision-switch, tools-master-switch
+- ConductorHealthPill.tsx: status-bar-services
+- ConductorServicesPanel.tsx: services-rows, services-view-advanced, services-view-simple
+- InsightsPage.tsx: insights-account-picker, insights-new-run, insights-run-picker
+- MemoryPage.tsx: memory-search-input
+- NoteDialog.tsx: note-content, note-label, note-save, note-scope-config
+- RestartControl.tsx: restart-warning, restart-warning-restart, strip-restart
+- SettingsPage.tsx: buttons "About", "Font & Size", "Shortcuts", "Status Line" and "View full changelog", labels "Panels size" and "Size", settings-statuses, status-line-preview-row
+- Sidebar.tsx: panel-tab-saved
+- TabBar.tsx: the close button of a tab
+- TipCard.tsx: tip-card, tip-card-primary
+- accounts/AccountCard.tsx: accounts-card-reset, accounts-card-role, accounts-line-figure, accounts-row
+- accounts/AccountsPage.tsx: button "Add account"
+- accounts/bar/AccountDetails.tsx: accounts-bar-running, accounts-bar-sign-in, accounts-bar-usage
+- accounts/bar/AddAccount.tsx: accounts-add-sign-in
+- command-bar/NotesTool.tsx: notes-add, notes-row, notes-tool
+- config-editor/groups.tsx: group-session, session-new-conversation
+- logs/ConversationButtons.tsx: logs-resume
+- logs/ConversationList.tsx: log-conversation
+- memory/MemoryTree.tsx: the row, meter, note and note actions of a project
+- orchestration-preview/scenario.ts: label "Walkthrough chapters"
+- sentinel/SentinelDot.tsx: sentinel-cap
+- sentinel/SentinelPanel.tsx: sentinel-finding, sentinel-finding-open, sentinel-panel-menu, sentinel-rerun, sentinel-row-claude-findings, sentinel-row-claude-toggle, services-menu
+- services/MachineCard.tsx: svc-helper-this-computer-usage
+- settings/LogsSettings.tsx: settings-logs-row-keep, settings-logs-row-size
+- settings/TokenomicsSettings.tsx: settings-tokenomics
+- sidebar/AskConductorDock.tsx: sidebar-tip-next, sidebar-tip-pill
+- sidebar/EntryRow.tsx: config-row
+- sidebar/GroupHeader.tsx: group-header-name, group-header-start-all
+- sidebar/SessionRow.tsx: the card of a session (data-session-id)
+- sidebar/SidebarNav.tsx: the nav buttons of accounts, cloud agents, insights, transcripts, memory, settings, Tokenomics and vision
+- sidebar/sidebarMenus.tsx: ctx-edit
+- src/renderer/utils/shortcuts.ts: the keys of New config
+- tokenomics/CostOverTimeChart.tsx: tk-chart-title
+- tokenomics/FilterBar.tsx: button "30d", tk-account-filter
+- tokenomics/KpiRow.tsx: tk-kpi-tokens-7d, tk-kpi-tokens-life
+- tokenomics/SessionDetailDrawer.tsx: label "Session detail"
+- tokenomics/SessionsTable.tsx: tk-session-account
+
+**Left for later pull requests.** The guide's page; accepting a run's packs into
+the build; the walks of the other groups and of Snap and dynamic workflows; the
+answers and the app's own knowledge.
+
+## Lines for the beta.45 entry
+
+- What is new: nothing a user sees yet.
+- App knowledge, tips, README: nothing is made untrue by this change.
