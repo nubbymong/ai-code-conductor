@@ -415,7 +415,7 @@ describe('the start of the app', () => {
 
   it('ends there with the line the move answers, before anything reads the folders', () => {
     expect(index).toMatch(/void folderMoved\.then\(\(folderStop\) => app\.whenReady\(\)\.then\(\(\) => \{/)
-    expect(index).toMatch(/const foldersUnreadable = folderStop \?\? dataFoldersUnreadable\(\)\s+if \(foldersUnreadable\) \{[\s\S]{0,300}app\.exit\(1\)/)
+    expect(index).toMatch(/const foldersUnreadable = dataFoldersUnreadable\(\) \?\? folderStop\s+if \(foldersUnreadable\) \{[\s\S]{0,300}app\.exit\(1\)/)
     // And makes no window of its own on the way there.
     expect(index).toMatch(/\.then\(\(stop\) => \{ movingFolder = stop !== null; return stop \}\)/)
   })

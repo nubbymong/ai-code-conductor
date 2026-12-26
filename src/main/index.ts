@@ -664,7 +664,7 @@ if (!gotTheLock) {
     // here with a short error: read as "not set", the data folder would show
     // first-run setup over the user's data, and the resources folder would
     // put CONFIG in another folder. No window has been made yet.
-    const foldersUnreadable = folderStop ?? dataFoldersUnreadable()
+    const foldersUnreadable = dataFoldersUnreadable() ?? folderStop
     if (foldersUnreadable) {
       logError(`[main] ${foldersUnreadable}`)
       dialog.showErrorBox(`${APP_NAME} cannot start`, foldersUnreadable)
