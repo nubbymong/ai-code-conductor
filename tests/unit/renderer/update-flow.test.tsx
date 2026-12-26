@@ -15,7 +15,7 @@ import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useRemoteSignInStore } from '../../../src/renderer/stores/remoteSignInStore'
 import { usePasteHintStore } from '../../../src/renderer/stores/pasteHintStore'
 import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
-import { resetMachineSetup } from '../../../src/renderer/stores/machineSetupStore'
+import { resetMachineSetup, useMachineSetupStore } from '../../../src/renderer/stores/machineSetupStore'
 import { useDetachedRemotesStore } from '../../../src/renderer/stores/detachedRemotesStore'
 import { readOldData } from '../../../src/shared/upgrade/old-data'
 import { composeRendererProviders } from '../../../src/renderer/providers'
@@ -213,6 +213,17 @@ describe('a machine to set up', () => {
     expect(remote.add).toHaveBeenCalledWith('t2')
     expect($('machine-step')!.textContent).toBe('Adding the helper')
     expect($('machine-stop')).toBeNull()
+  })
+
+  it('the store picks a key file through the app\'s own file door; a pick that fails or is left is nothing', async () => {
+    world()
+    const pick = vi.fn(async (): Promise<string | null> => '/home/me/.ssh/id_rack')
+    remote.pickKeyFile = pick
+    expect(await useMachineSetupStore.getState().browseKey()).toBe('/home/me/.ssh/id_rack')
+    pick.mockResolvedValueOnce(null)
+    expect(await useMachineSetupStore.getState().browseKey()).toBeNull()
+    pick.mockRejectedValueOnce(new Error('no window'))
+    expect(await useMachineSetupStore.getState().browseKey()).toBeNull()
   })
 
   it('no key taken: a key file is asked for and used', async () => {
