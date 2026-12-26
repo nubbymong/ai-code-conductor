@@ -12,6 +12,7 @@ import { existsSync, mkdtempSync, mkdirSync, readFileSync, readdirSync, rmSync }
 import { tmpdir } from 'os'
 import { isAbsolute, join, relative, resolve } from 'path'
 import { createRequire } from 'module'
+import { captureLaunchEnv } from '../../../scripts/capture-env'
 
 const WALKS = resolve(__dirname, '..', '..', '..', 'scripts', 'guide-walks')
 const req = createRequire(join(WALKS, 'record.cjs'))
@@ -294,5 +295,64 @@ describe('a part of the drawing tool', () => {
     locate({ locator: (c: string) => { asked.push(c); return {} } }, { file, sketch })
     expect(asked).toEqual([css])
     expect(nameOfRef({ file, sketch })).toBe(`${file}: sketch ${sketch}`)
+  })
+})
+
+// The app shows paths of the folder it was recorded in (the Memory page): one plain folder for both themes.
+describe("a walk's folder and the sample person's home", () => {
+  const { rootOf, stageEnv, clearRoot } = req('./record.cjs') as {
+    rootOf: (id: string) => string
+    stageEnv: (root: string) => Record<string, string>
+    clearRoot: (root: string) => Promise<void>
+  }
+  const STAGE = createRequire(join(WALKS, 'record.cjs'))('../readme-shots/stage/stage-root.js') as {
+    ensureMarker: (root: string, o: { create: boolean }) => string
+    resolveStage: (env: Record<string, string>) => unknown
+  }
+  const LAUNCH = createRequire(join(WALKS, 'record.cjs'))('../readme-shots/stage/launch.js') as {
+    planLaunch: (env: Record<string, string>, capture: typeof captureLaunchEnv) => { env: Record<string, string> }
+  }
+
+  it('is one folder for a walk in both themes, with a home in it named for the sample person', () => {
+    expect(rootOf('memory')).toBe('C:\\guide\\memory')
+    expect(stageEnv(rootOf('memory')).CCC_STAGE_HOME).toBe(join(rootOf('memory'), 'alex'))
+  })
+
+  it('the app is started with that home, so what it shows of its own folders reads as the sample person\'s', () => {
+    const root = mkdtempSync(join(tmpdir(), 'guide-home-'))
+    made.push(root)
+    const home = join(root, 'alex')
+    const DATA = join(root, 'data')
+    // The stage's folders, resolved by hand: the real rules ask the registry, and nothing is started here.
+    const resolved = vi.spyOn(STAGE, 'resolveStage').mockReturnValue({ ROOT: root, DATA, HOME: home, RUNNER: join(root, 'runner'), NPM_BIN: join(DATA, 'fake-bin'), RES: join(DATA, 'resources') })
+    const marked = vi.spyOn(STAGE, 'ensureMarker').mockReturnValue('present')
+    try {
+      const plan = LAUNCH.planLaunch({ CCC_STAGE_ROOT: root, CCC_STAGE_HOME: home }, captureLaunchEnv)
+      expect(plan.env.USERPROFILE).toBe(home)
+      expect(plan.env.HOME).toBe(home)
+      expect(plan.env.LOCALAPPDATA).toBe(join(home, 'AppData', 'Local'))
+      expect(plan.env.APPDATA).toBe(join(home, 'AppData', 'Roaming'))
+      for (const folder of ['.claude', join('AppData', 'Local'), join('AppData', 'Roaming')]) expect(existsSync(join(home, folder)), folder).toBe(true)
+      // With no home asked for, the capture's own (the README shots and the performance harness).
+      expect(LAUNCH.planLaunch({ CCC_STAGE_ROOT: root }, captureLaunchEnv).env.USERPROFILE).toBe(join(DATA, 'home'))
+    } finally {
+      resolved.mockRestore()
+      marked.mockRestore()
+    }
+  })
+
+  it("is cleared of the other theme's recording before a start, and only when the stage made it", async () => {
+    const stood = mkdtempSync(join(tmpdir(), 'guide-root-'))
+    made.push(stood)
+    STAGE.ensureMarker(stood, { create: true })
+    mkdirSync(join(stood, 'data', 'left'), { recursive: true })
+    await clearRoot(stood)
+    expect(existsSync(stood)).toBe(false)
+    await clearRoot(stood)
+    const other = mkdtempSync(join(tmpdir(), 'guide-other-'))
+    made.push(other)
+    mkdirSync(join(other, 'kept'))
+    await expect(clearRoot(other)).rejects.toThrow(/no staging marker/)
+    expect(existsSync(join(other, 'kept'))).toBe(true)
   })
 })
