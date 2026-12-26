@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T19:44:56.966Z",
-  "head": "81f2c0036b92a42894a786754a79644554813d62",
-  "tree": "1be28b2552ed8e672ae0d2bbe84c22297395d241",
+  "generatedAt": "2026-12-26T19:55:26.270Z",
+  "head": "097c4a6b1f235dba2fa739e1372c8c5846bf8775",
+  "tree": "a0b31e597275afa271cc205e31ef11ccad6b2ce9",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6800,
+  "trackedFileCount": 6798,
   "excludedFileCount": 1211,
-  "scannedFileCount": 5589,
+  "scannedFileCount": 5587,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1479,
-  "pathDigest": "1e6d83546833c942c1cc983a927adf1a464fb6b84e95b97e214d23f27911ab70",
+  "matchedPathCount": 1478,
+  "pathDigest": "7de492e584acba96c341df8d6b3417848e890c6fa7638910510d72c0db607d7e",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -149,7 +149,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 282
+      "lineCount": 277
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -4380,16 +4380,6 @@
       "lineCount": 56
     },
     {
-      "path": "tests/e2e/codex-reconfirm-upgrade.spec.ts",
-      "predicates": [
-        "P01",
-        "P04",
-        "P05",
-        "P13"
-      ],
-      "lineCount": 62
-    },
-    {
       "path": "tests/e2e/codex-right-press.spec.ts",
       "predicates": [
         "P01",
@@ -4422,13 +4412,6 @@
         "P13"
       ],
       "lineCount": 21
-    },
-    {
-      "path": "tests/e2e/first-launch-whats-new.spec.ts",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 2
     },
     {
       "path": "tests/e2e/first-start.spec.ts",
@@ -4555,6 +4538,13 @@
       "lineCount": 261
     },
     {
+      "path": "tests/e2e/update-flow.spec.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
+    },
+    {
       "path": "tests/e2e/update-keeps-sessions.spec.ts",
       "predicates": [
         "P04",
@@ -4569,14 +4559,6 @@
         "P13"
       ],
       "lineCount": 4
-    },
-    {
-      "path": "tests/e2e/whats-new-stamped-ahead.spec.ts",
-      "predicates": [
-        "P05",
-        "P13"
-      ],
-      "lineCount": 3
     },
     {
       "path": "tests/fixtures/codex-rollouts/malformed.jsonl",
@@ -10995,6 +10977,14 @@
       "lineCount": 13
     },
     {
+      "path": "tests/unit/renderer/update-flow.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 8
+    },
+    {
       "path": "tests/unit/renderer/update-from-beta41-saved-tabs.test.ts",
       "predicates": [
         "P07",
@@ -11310,7 +11300,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 29
+      "lineCount": 23
     },
     {
       "path": "tests/unit/scripts/update-keeps-sessions-job.test.ts",
