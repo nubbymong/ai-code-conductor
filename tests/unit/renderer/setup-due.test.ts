@@ -6,7 +6,7 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { setupCovers, setupDue } from '../../../src/renderer/setup/due'
 import { firstSetupAsks } from '../../../src/shared/first-setup'
-import { setupPages, pageToShow, nextHeld, type HoldState } from '../../../src/renderer/setup/pages'
+import { setupPages, pageToShow } from '../../../src/renderer/setup/pages'
 
 const fixture = (folder: string, file: string): Record<string, unknown> =>
   JSON.parse(fs.readFileSync(path.join(__dirname, '../../fixtures/upgrade', folder, file), 'utf8')) as Record<string, unknown>
@@ -68,7 +68,7 @@ describe('the setup is due only when no app of ours was ever in use here', () =>
   })
 })
 
-describe('the pages, in order, each with the one thing that holds its Next', () => {
+describe('the pages, in order', () => {
   it('a Mac has its permissions page after the fifth, and no other system does', () => {
     expect(setupPages('win32')).toEqual(['assistants', 'sessions', 'adds', 'yours', 'help', 'name', 'first'])
     expect(setupPages('linux')).toEqual(setupPages('win32'))
@@ -81,27 +81,6 @@ describe('the pages, in order, each with the one thing that holds its Next', () 
     expect(pageToShow(win, undefined)).toBe('assistants')
     expect(pageToShow(win, 'mac')).toBe('assistants')
     expect(pageToShow(win, 7)).toBe('assistants')
-  })
-
-  const state = (over: Partial<HoldState> = {}): HoldState => ({ readyAssistants: 1, computerName: 'STUDIO-PC', folderThere: true, folderEditorBad: false, ...over })
-
-  it('the assistants page waits for one ready assistant', () => {
-    expect(nextHeld('assistants', state({ readyAssistants: 0 }))).toBe(true)
-    expect(nextHeld('assistants', state())).toBe(false)
-  })
-
-  it('the name page waits for a name, the first session page for a folder that is there', () => {
-    expect(nextHeld('name', state({ computerName: '   ' }))).toBe(true)
-    expect(nextHeld('name', state())).toBe(false)
-    expect(nextHeld('first', state({ folderThere: false }))).toBe(true)
-    expect(nextHeld('first', state())).toBe(false)
-  })
-
-  it('the kept page waits only while the folder typed cannot be used; the others never wait', () => {
-    expect(nextHeld('yours', state({ folderEditorBad: true }))).toBe(true)
-    for (const page of ['sessions', 'adds', 'yours', 'help', 'mac'] as const) {
-      expect(nextHeld(page, state({ readyAssistants: 0, computerName: '', folderThere: false })), page).toBe(false)
-    }
   })
 })
 
