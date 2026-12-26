@@ -40,8 +40,7 @@ export interface TrainingStep {
   /** Optional callout shown below "How to open" -- pull-quote style. */
   proTip?: string
   /** P4.11 (row 14): the card is about something only Claude Code has in this
-   *  release, so it is not shown while Codex is the only assistant in use (as
-   *  WhatsNewV2Step's needsClaude hides a line). The phase that brings the
+   *  release, so it is not shown while Codex is the only assistant in use. The phase that brings the
    *  feature to Codex lifts it (Insights: P4.7). */
   needsClaude?: boolean
   /** P4.11: the card is about something that needs Codex as well (Code

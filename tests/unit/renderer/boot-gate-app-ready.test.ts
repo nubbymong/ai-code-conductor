@@ -11,7 +11,6 @@ const loaded: BootGateState = {
   configLoaded: true,
   logsWipeBytes: 0,
   loggingConsentSeen: true,
-  whatsNewDue: false,
 }
 const state = (over: Partial<AppReadyState> & { boot?: Partial<BootGateState> } = {}): AppReadyState => ({
   restoring: false,
@@ -35,14 +34,11 @@ describe('appReadyWord: false for every screen that needs the user', () => {
   it('the delete of old transcripts', () => {
     expect(appReadyWord(state({ boot: { logsWipeBytes: 4096 } }))).toBe(false)
   })
-  it('the full first-run flow', () => {
-    expect(appReadyWord(state({ boot: { onboardingDue: true } }))).toBe(false)
+  it('the pages after an update', () => {
+    expect(appReadyWord(state({ boot: { updateDue: true } }))).toBe(false)
   })
-  it('the Codex question', () => {
-    expect(appReadyWord(state({ boot: { codexReconfirmDue: true } }))).toBe(false)
-  })
-  it('its sign-in page (the Codex set-up page is the harness, alone)', () => {
-    expect(appReadyWord(state({ boot: { onboardingDue: true, codexReconfirmDue: false } }))).toBe(false)
+  it('while it is not yet decided whether those pages are due', () => {
+    expect(appReadyWord(state({ restoring: true, boot: { updateUndecided: true } }))).toBe(false)
   })
   it('the indexing notice', () => {
     expect(appReadyWord(state({ boot: { loggingConsentSeen: false } }))).toBe(false)
@@ -50,27 +46,22 @@ describe('appReadyWord: false for every screen that needs the user', () => {
   it('the prompt for saved sessions', () => {
     expect(appReadyWord(state({ boot: { resumePending: true } }))).toBe(false)
   })
-  it.each([
-    ['the Codex replace page', { codexReplaceDue: true }],
-    ['the first-config editor', { showGuidedConfig: true }],
-  ])('%s', (_name, boot) => {
-    expect(appReadyWord(state({ boot }))).toBe(false)
+  it('the first-config editor', () => {
+    expect(appReadyWord(state({ boot: { showGuidedConfig: true } }))).toBe(false)
   })
 })
 
 describe('appReadyWord: the restoring turn (#825)', () => {
   const turn = { restoring: true } as unknown as Partial<BootGateState>
-  it('the turn that stands, with its run under way: true, even while the release notes are due (they come after the sessions)', () => {
-    expect(appReadyWord(state({ restoring: true, boot: { ...turn, whatsNewDue: true } }))).toBe(true)
-    expect(appReadyWord(state({ restoring: true, boot: { ...turn, onboardingDue: true, onboardingBehind: true, whatsNewDue: true } as unknown as Partial<BootGateState> }))).toBe(true)
+  it('the turn that stands, with its run under way: true', () => {
+    expect(appReadyWord(state({ restoring: true, boot: turn }))).toBe(true)
   })
   it('the turn that stands, its run ended and the cover held a while longer: false at once', () => {
     expect(appReadyWord(state({ restoring: false, boot: turn }))).toBe(false)
   })
   it('a page that needs the user, ahead of the run, says false: the plain fade, not the glide to a cover that is not there', () => {
     expect(appReadyWord(state({ restoring: true, boot: { ...turn, loggingConsentSeen: false } }))).toBe(false)
-    expect(appReadyWord(state({ restoring: true, boot: { ...turn, codexReconfirmDue: true } }))).toBe(false)
-    expect(appReadyWord(state({ restoring: true, boot: { ...turn, onboardingDue: true } }))).toBe(false)
+    expect(appReadyWord(state({ restoring: true, boot: { ...turn, updateDue: true } }))).toBe(false)
   })
   it('the prompt for the rest is the turn after a run: false', () => {
     expect(appReadyWord(state({ restoring: false, boot: { resumePending: true } }))).toBe(false)
@@ -86,7 +77,7 @@ describe('appReadyWord: nothing to restore, and a restore under way', () => {
   })
   it('a restore under way never outranks a screen that needs the user', () => {
     expect(appReadyWord(state({ restoring: true, boot: { logsWipeBytes: 1 } }))).toBe(false)
-    expect(appReadyWord(state({ restoring: true, boot: { onboardingDue: true } }))).toBe(false)
+    expect(appReadyWord(state({ restoring: true, boot: { updateDue: true } }))).toBe(false)
     expect(appReadyWord(state({ restoring: true, boot: { setupDue: true } }))).toBe(false)
   })
   it('a restore that ended is false again the moment it ends', () => {

@@ -214,9 +214,6 @@ describe('a sign-in link in a private window', () => {
     expect(accounts).toContain(' browser sign-in on Windows and macOS opens your normal browser; where no private window could open, the tab or dialog says **Normal window**, with the reason on hover')
   })
 
-  it('is qualified on the update screen', () => {
-    expect(source('src/renderer/onboarding/WhatsNewV2Step.tsx')).toContain('title: \'Sign-in in a private window.\', desc: \'Most sign-in links the app opens go to a private window of your default browser.\'')
-  })
 })
 
 describe('the lines brought up to date', () => {

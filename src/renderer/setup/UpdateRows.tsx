@@ -4,6 +4,7 @@
 import React, { useState } from 'react'
 import { MAC_FILE_NAME } from '../../shared/app-name'
 import { LOGGING_CONSENT_VERSION } from '../../shared/logging-consent-version'
+import { WaitEdge } from '../components/ui/Waiting'
 import type { FirstSetupScreen } from '../../shared/first-setup'
 import { useSettingsStore } from '../stores/settingsStore'
 import { sizeText } from './finish-rows'
@@ -73,7 +74,12 @@ export function LogsRow({ bytes }: { bytes: number }) {
           <button type="button" className="setup-stopb" data-testid="finish-logs-cancel" onClick={() => setStep('ask')}>{CANCEL}</button>
         </>
       )}
-      {step === 'busy' && <span className="up-note" role="status">Deleting</span>}
+      {step === 'busy' && (
+        <button type="button" className="setup-act relative overflow-hidden" disabled>
+          {'Deleting…'}
+          <WaitEdge word="Deleting" lineOnly appearAfterMs={0} testId="finish-logs-wait" />
+        </button>
+      )}
       {step === 'done' && <Tick label={DELETED} />}
     </Line>
   )

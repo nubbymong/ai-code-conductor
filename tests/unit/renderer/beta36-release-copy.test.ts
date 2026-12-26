@@ -110,12 +110,10 @@ describe('the short button dialog, by its own names', () => {
   })
 })
 
-describe('the update screen\'s Sentinel line', () => {
+describe('where Sentinel is turned on', () => {
   it('says Sentinel is off until it is turned on, and where: Settings, General', () => {
     // Sentinel is off by default, and while it is off its title-bar part is a
     // ring with nothing to press, so the line starts with where to turn it on.
-    expect(source('src/renderer/onboarding/WhatsNewV2Step.tsx')).toContain('title: \'Sentinel beside Services.\', desc: \'Turn it on in Settings, General: one row for each assistant, and a count on its group in the title bar.\'')
-    expect(source('src/renderer/onboarding/WhatsNewV2Step.tsx')).not.toContain('it never opens by itself')
     expect(source('src/renderer/components/SettingsPage.tsx')).toContain('Enable Sentinel')
   })
 })

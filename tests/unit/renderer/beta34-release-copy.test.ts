@@ -236,9 +236,9 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
   })
 
   it('no onboarding page, card or guide names the Restart menu or the update pill as there, or Restart and pick a conversation', () => {
-    const onboarding = readdirSync(resolve(ROOT, 'src/renderer/onboarding'))
+    const onboarding = ['src/renderer/onboarding', 'src/renderer/setup'].flatMap((dir) => readdirSync(resolve(ROOT, dir))
       .filter((f) => /\.(ts|tsx)$/.test(f))
-      .map((f) => ['src/renderer/onboarding/' + f, read('src/renderer/onboarding/' + f)] as const)
+      .map((f) => [`${dir}/${f}`, read(`${dir}/${f}`)] as const))
     const surfaces: Array<readonly [string, string]> = [
       ...onboarding,
       ['training-steps', flat(JSON.stringify(trainingSteps))],

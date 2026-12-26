@@ -116,8 +116,6 @@ const HOOKS = new Set(['useOccludesNativePanes', 'useMenuOccludesNativePanes'])
 const ALLOWED: Record<string, string> = {
   'src/renderer/components/command-bar/chips.tsx#ReservedLabel':
     'an invisible measuring span parked off-screen (left: -9999) to read a label width; nothing is ever drawn there',
-  'src/renderer/onboarding/OnboardingHarness.tsx#BackToSetup':
-    'a status card that stays up for as long as setup steps aside for a terminal (minutes, not a menu); holding the flag would freeze any pane as a still image for all that time',
   'src/renderer/components/tokenomics/SessionDetailDrawer.tsx#SessionDetailDrawer':
     'draws only the drawer scrim; DrawerContent, rendered under the same `selected` check, draws the panel and holds the flag for exactly as long as the drawer is mounted',
 }
@@ -170,12 +168,8 @@ const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
     "the footer's account overflow: the footer is outside every tab and always on screen" },
   'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx#ConfigLoadFailedRailIndicator': { listeners: 1, why:
     "the sidebar rail's config-load notice: the rail is outside every tab and always on screen" },
-  'src/renderer/onboarding/CodexReconfirmPage.tsx#CodexReconfirmPage': { listeners: 1, why:
-    'a window-level onboarding page App draws outside every tab' },
-  'src/renderer/onboarding/CodexReplacePage.tsx#CodexReplacePage': { listeners: 1, why:
-    'a window-level onboarding page App draws outside every tab' },
   'src/renderer/onboarding/contain-focus.ts#useContainFocus': { listeners: 1, why:
-    'Tab containment for the window-level dialogs and onboarding pages (KeepRunningDialog, SshCloseDialog, the End notice, the crash page, OnboardingShell), and for the GitHub sign-in card (OAuthDeviceFlow, drawn in the Settings tab, which also passes its own on-screen check); a surface that is not on screen has no tab stops and traps nothing' },
+    'Tab containment for the window-level dialogs and onboarding pages (KeepRunningDialog, SshCloseDialog, the End notice, the crash page, the frame of the setup and update pages), and for the GitHub sign-in card (OAuthDeviceFlow, drawn in the Settings tab, which also passes its own on-screen check); a surface that is not on screen has no tab stops and traps nothing' },
   'src/renderer/components/terminal/terminalKeybindings.ts#installTerminalKeybindings': { listeners: 1, why:
     "the terminal's copy and paste chords: each terminal acts only while it is the active, shown one (opts.isActive) and no modal is open" },
   'src/renderer/snap-overlay/overlay-page.ts#startOverlayPage': { listeners: 1, why:
@@ -210,8 +204,6 @@ const DRAWN_FROM: Record<string, string[]> = {
   // the footer's: App draws the BottomBar, which draws the account statusline
   'src/renderer/components/MultiAccountStatusline.tsx#IdentityOverflow': ['src/renderer/App.tsx', 'src/renderer/components/BottomBar.tsx', 'src/renderer/components/MultiAccountStatusline.tsx'],
   'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx#ConfigLoadFailedRailIndicator': ['src/renderer/App.tsx', 'src/renderer/components/Sidebar.tsx'],
-  'src/renderer/onboarding/CodexReconfirmPage.tsx#CodexReconfirmPage': ['src/renderer/App.tsx'],
-  'src/renderer/onboarding/CodexReplacePage.tsx#CodexReplacePage': ['src/renderer/App.tsx'],
 }
 
 /**

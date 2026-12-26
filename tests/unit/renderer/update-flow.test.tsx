@@ -186,6 +186,17 @@ describe('the other rows', () => {
     expect($('row-done')).not.toBeNull()
   })
 
+  it('while the old logs go, the row says it is Deleting (finish-logs-wait)', async () => {
+    world({ setUp: ['dev@build.lan:22'], logs: 1024 })
+    ;(window.electronAPI.logsWipe as unknown as { confirm: unknown }).confirm = vi.fn(() => new Promise(() => {}))
+    await open(due({ page: 'finish' }))
+    await click($('finish-logs-delete'))
+    await click($('finish-logs-sure'))
+    const wait = $('finish-logs-wait')!
+    expect(wait.getAttribute('data-wait-form')).toBe('edge')
+    expect(text()).toContain('Deleting')
+  })
+
   it('this computer with no name: the field starts with its own name and the typed one is kept on the way on', async () => {
     world({ setUp: ['dev@build.lan:22'] })
     useSettingsStore.setState((s) => ({ settings: { ...s.settings, localMachineName: '' } }))

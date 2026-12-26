@@ -126,10 +126,6 @@ const DRAWN: Record<string, { html: string; file: string; marks: string[] }> = {
     html: '<div aria-labelledby="logging-consent-heading"><button>Skip indexing</button><button data-own>Keep indexing</button></div>',
     file: 'components/LoggingConsentPrompt.tsx', marks: ['labelledBy="logging-consent-heading"', 'Keep indexing'],
   },
-  'the Codex replacement page': {
-    html: '<div><button data-own data-testid="codex-replace-not-now">Not now</button><button>Add a Codex account</button></div>',
-    file: 'onboarding/CodexReplacePage.tsx', marks: ['data-testid="codex-replace-not-now"'],
-  },
   'the new account prompt': {
     html: '<div aria-labelledby="new-account-heading"><button aria-label="Dismiss"></button><button data-own>Not now</button><button>Add account</button></div>',
     file: 'components/NewAccountPrompt.tsx', marks: ['labelledBy="new-account-heading"', 'Not now'],
@@ -171,11 +167,11 @@ describe('closeStandingSurface, in the page', () => {
   })
 
   it('takes one surface at a time, and passes one whose button it does not find', () => {
-    const clicked = draw('the conversation indexing notice', 'the Codex replacement page')
+    const clicked = draw('the conversation indexing notice', 'the new account prompt')
     expect(closeStandingSurface(BOOT_SURFACES)).toBe('the conversation indexing notice')
     expect(clicked).toEqual(['own'])
     document.querySelector('[aria-labelledby="logging-consent-heading"]')?.replaceChildren()
-    expect(closeStandingSurface(BOOT_SURFACES)).toBe('the Codex replacement page')
+    expect(closeStandingSurface(BOOT_SURFACES)).toBe('the new account prompt')
     expect(clicked).toEqual(['own', 'own'])
   })
 })

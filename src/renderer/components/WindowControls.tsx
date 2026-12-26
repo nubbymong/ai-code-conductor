@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
  * has there. macOS keeps its native traffic lights (titleBarStyle
  * 'hiddenInset'), so nothing is rendered on a Mac.
  *
- * Shown by the title bar, by the onboarding shell (OnboardingShell), and by
+ * Shown by the title bar, by the setup's frame (setup/SetupPage.tsx), and by
  * WindowDragStrip on the other pages that cover the whole window: those
  * pages cover the title bar too, and without their own copy a page had no
  * minimize, maximize or close button.

@@ -79,6 +79,7 @@ export const PLACES: readonly Place[] = [
   P('Logs: Tools and Files', C + 'logs/ConversationParts.tsx', 'column', 'Loading', 'logs-part-wait', A),
   P('Logs: delete', C + 'logs/DeleteDialog.tsx', 'edge', 'Deleting', 'logs-delete-wait', A, { once: 'press', own: 'kept' }),
   P('Logs: the one-time reset', C + 'LogsWipeModal.tsx', 'edge', 'Deleting', 'logs-wipe-wait', A, { once: 'press', own: 'changed' }),
+  P('After an update: the old logs', 'src/renderer/setup/UpdateRows.tsx', 'edge', 'Deleting', 'finish-logs-wait', T + 'update-flow.test.tsx', { once: 'press', own: 'changed' }),
   P('Settings, Transcripts export', C + 'settings/LogsSettings.tsx', 'edge', 'Exporting', 'settings-logs-export-wait', T + 'settings-logs.test.tsx', { once: 'press', own: 'kept' }),
   P('Settings, Transcripts reclaim', C + 'settings/LogsSettings.tsx', 'edge', 'Reclaiming', 'settings-logs-reclaim-wait', T + 'settings-logs.test.tsx', { once: 'press' }),
   P('Settings, Transcripts size, restarting', C + 'settings/LogsSettings.tsx', 'edge', 'Restarting', 'settings-logs-restarting-wait', T + 'settings-logs.test.tsx', { once: 'status' }),
@@ -116,8 +117,6 @@ export const PLACES: readonly Place[] = [
   P('Browser pane, page loading', C + 'WebviewPane.tsx', 'edge', 'loading', 'browser-loading-wait', T + 'webview-pane-browser.test.tsx'),
   P('Browser pane, waiting for the page', C + 'WebviewPane.tsx', 'edge', 'waiting for the page', 'browser-watch-wait', T + 'webview-pane-browser.test.tsx', { once: 'status' }),
   // Setup and onboarding
-  P('Codex setup, checking', O + 'CodexSetupStep.tsx', 'column', 'Checking for the Codex CLI', 'codex-setup-checking-wait', T + 'onboarding-codex-setup.test.tsx', { once: 'step' }),
-  P('Codex setup, Check again', O + 'CodexSetupStep.tsx', 'edge', 'Checking', 'codex-check-again-wait', T + 'onboarding-codex-setup.test.tsx', { once: 'press', own: 'changed' }),
   P('GitHub device sign-in', C + 'github/config/OAuthDeviceFlow.tsx', 'column', 'Waiting for you to complete auth in the browser', 'gh-device-wait', A, { once: 'press', user: true }),
   // Accounts
   P('Add account, sign-in status', C + 'settings/accounts/AddProviderAccountDialog.tsx', 'column', 'Waiting for the sign-in to finish', '${…}-status', T + 'accounts-dialogs.test.tsx', { ids: ['add-account-status', 'sign-in-again-status'], once: 'press', user: true }),
@@ -260,11 +259,11 @@ function proofGaps(p: Place, body: string): string[] {
 }
 
 describe('the places that wait: each mount of the part is one place, held by its id', () => {
-  it('names every one of the 56 mounts in 36 files, once (a mount nobody registered, or one that is gone, fails)', () => {
+  it('names every one of the 55 mounts in 36 files, once (a mount nobody registered, or one that is gone, fails)', () => {
     const mounts = allMounts()
-    expect(mounts.length).toBe(56)
+    expect(mounts.length).toBe(55)
     expect(new Set(mounts.map((m) => m.file)).size).toBe(36)
-    expect(PLACES.length).toBe(56)
+    expect(PLACES.length).toBe(55)
     expect(new Set(PLACES.map((p) => p.file)).size).toBe(36)
     const problems: string[] = []
     for (const m of mounts) {
@@ -336,7 +335,7 @@ describe('how each place is held: at once, a long late point for the user\'s own
     // The reasons are the three of the plan's rule, and the presses are the most of them.
     const by = { press: 0, status: 0, step: 0 }
     for (const p of PLACES) if (p.once) by[p.once]++
-    expect(by).toEqual({ press: 16, status: 8, step: 1 })
+    expect(by).toEqual({ press: 16, status: 8, step: 0 })
   })
 
   it('a wait the user is doing is late after a minute, not five seconds, and no other place sets its own late point', () => {

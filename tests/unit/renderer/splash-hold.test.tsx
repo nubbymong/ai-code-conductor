@@ -373,7 +373,7 @@ describe('App wires it (source)', () => {
     // hand-over) under the splash, and starts once; the window is the resume turn, drawn only at the word.
     expect(APP).toMatch(/\{turnGate === 'resume' && pendingRestore && \(\s*\n\s*bootGate === 'resume' && <ResumeWindow/)
     expect(APP).not.toMatch(/\{bootGate === 'resume' && pendingRestore/)
-    expect(APP).toMatch(/if \(turnGate !== 'restoring' \|\| restoreStartedRef\.current \|\| !pendingRestore\) return/)
+    expect(APP).toMatch(/if \(\(turnGate !== 'restoring' && turnGate !== 'update'\) \|\| restoreStartedRef\.current \|\| !pendingRestore\) return/)
     expect(shownGate('restoring', true), 'the Restoring cover is drawn under the splash').toBe('restoring')
     expect(shownGate('resume', true)).toBeNull()
   })

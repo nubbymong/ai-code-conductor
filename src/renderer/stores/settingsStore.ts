@@ -235,8 +235,8 @@ export interface AppSettings {
   /** The user has answered whether they use Codex, in this model (owner
    *  decision 2026-09-26): written with `codexEnabled` by every way of
    *  answering. Absent on every install that updated from a build before
-   *  it: those users are asked again, once (onboarding/codex-reconfirm-gate.ts),
-   *  and nothing carries over from the earlier setting. */
+   *  it: the earlier setting does not carry over. What uses Codex switches it on
+   *  again after the update (setup/UpdateFlow.tsx). */
   codexAnswered?: boolean
   /** Claude Code on/off, saved (main reads it as the Claude package's
    *  enablement key). Absent = on: Claude-only users change nothing. */

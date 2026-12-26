@@ -1,8 +1,7 @@
 import { useId } from 'react'
 import { ChangelogEntry } from '../changelog'
 
-// Renderer for the What's New changelog, used by the full-screen WhatsNewModal
-// shown after an install or an upgrade.
+// Renderer for the What's New changelog, used by the full list (setup/FullListDialog.tsx).
 
 const TYPE_COLORS: Record<string, string> = {
   feature: 'text-green',

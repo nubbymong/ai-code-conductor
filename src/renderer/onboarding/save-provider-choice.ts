@@ -47,11 +47,3 @@ export async function saveSwitchedOn(ids: readonly ProviderId[], ready: Readonly
   }
   return { ok: true }
 }
-
-/**
- * Save the one-time "Do you use Codex?" answer after an update
- * (codex-reconfirm-gate.ts): Codex alone. Claude Code is left as it is.
- */
-export async function saveCodexAnswer(usesCodex: boolean): Promise<AccountsResult> {
-  return switchAssistant('codex', usesCodex)
-}

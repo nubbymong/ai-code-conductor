@@ -16,7 +16,6 @@ const ROOT = resolve(__dirname, '../../..')
 const SURFACES = [
   'src/renderer/tips-library.ts',
   'src/renderer/training-steps.ts',
-  'src/renderer/onboarding/CodexReconfirmPage.tsx',
   'src/shared/app-knowledge.ts',
   'docs/USER_GUIDE.md',
   'README.md',
@@ -42,12 +41,10 @@ describe('no user-facing text says Codex runs on this computer only', () => {
     })
   }
 
-  it('the onboarding pages, the tips library and the Feature Guide say where Codex runs now', () => {
+  it('the tips library and the Feature Guide say where Codex runs now', () => {
     const read = (file: string) => readFileSync(resolve(ROOT, file), 'utf8').replace(/\s+/g, ' ')
     // 2.1.3-beta.30 (plan section 7, L9): the remote preview runs in the app on every system, and on a Windows machine too.
     // 2.1.3-beta.38 (the remote cutover, ADR-046): no remote sessions setting, so no "off by default"; the words below are the cutover's.
-    const NOTE = 'Codex sessions run on this computer, or on another machine through the session helper (a preview).'
-    expect(read('src/renderer/onboarding/CodexReconfirmPage.tsx')).toContain(NOTE)
     expect(read('src/renderer/tips-library.ts')).toContain('As a preview, add the machine on the **Machines** page, install Codex there')
     expect(read('src/renderer/training-steps.ts')).toContain('Codex sessions run on this computer, and, as a preview, on another machine through the session helper')
     expect(read('docs/USER_GUIDE.md')).toContain('A Codex session never takes the usual SSH path')

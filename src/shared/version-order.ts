@@ -89,7 +89,7 @@ export function releaseLine(version: string): string | null {
  *
  * What's New keys its content to the final release (owner rule 2026-10-11):
  * every prerelease of 2.1.1 shows the 2.1.1 story, and none of them counts as
- * having seen it. See `whatsNewAnchorFor` in renderer/onboarding/upgrade-flow.ts.
+ * having seen it. See `seenVersionFor` in renderer/setup/update-due.ts.
  */
 export function finalRelease(version: string): string | null {
   const p = parse(version)

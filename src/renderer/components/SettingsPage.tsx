@@ -1,6 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
-import WhatsNewModal from './WhatsNewModal'
-import { markWhatsNewSeen } from '../onboarding/whats-new-gate'
+import { FullListDialog, fullListFor } from '../setup/FullListDialog'
 import { useSettingsStore, writePinsChoice, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel } from '../stores/settingsStore'
 import type { AppSettings, StatusLineSettings, TerminalSettings, CursorStyle, ThemeMode, UiFontFamily, TypographyRegionKey, TypographySettings, RegionTypography } from '../stores/settingsStore'
 import { familyCss } from '../utils/typography'
@@ -188,7 +187,6 @@ interface SettingsPageProps {
 export default function SettingsPage({ initialTab, initialSection, tabRequest, onNavigateToSessions, onUpdateRequested, updateBusy }: SettingsPageProps = {}) {
   const settings = useSettingsStore((s) => s.settings)
   const updateSettings = useSettingsStore((s) => s.updateSettings)
-  const updateAppMeta = useAppMetaStore((s) => s.update)
   const sentinelAccountProfiles = useAccountProfilesStore((s) => s.profiles)
   // 2.1.3-beta.36 (lane SVS): Sentinel checks each assistant in use on its
   // own account, so it has an Account select for each: Auto first (stored as
@@ -633,17 +631,6 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                 <AccountLogFoldersPanel />
               </Section>
 
-              <Section title="Advanced" icon={<path d="M8 2v3M8 11v3M2 8h3M11 8h3M4 4l2 2M10 10l2 2M4 12l2-2M10 6l2-2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />}>
-                <p className="text-[11px] text-[var(--text-muted)] mb-2 leading-relaxed">
-                  Re-display the account attribution banner on the Tokenomics page if you previously dismissed it.
-                </p>
-                <button
-                  onClick={() => updateAppMeta({ accountWizardDismissed: false })}
-                  className="px-3 py-1.5 text-sm bg-surface1 hover:bg-surface2 rounded transition-colors"
-                >
-                  Re-run account attribution wizard
-                </button>
-              </Section>
             </>
           )}
 
@@ -753,13 +740,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
       </PageFrame>
 
       {showWhatsNew && (
-        <WhatsNewModal
-          onClose={() => {
-            markWhatsNewSeen()
-            setShowWhatsNew(false)
-          }}
-          showAllVersions
-        />
+        <FullListDialog list={fullListFor({ road: 'stable', current: __APP_VERSION__, all: true })} onClose={() => setShowWhatsNew(false)} />
       )}
     </>
   )

@@ -1172,12 +1172,10 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
     expect(tip('tip.resume-list-needs-node').body).toMatch(/Without Node\.js the session starts Claude Code or Codex directly instead/)
     expect(tip('tip.claude-powershell-profile').body).toMatch(/restart the app so it looks again/)
   })
-  it('the partner card says an SSH session\'s partner runs on the host, and the What\'s New marks line names SSH by its kind', () => {
+  it('the partner card says an SSH session\'s partner runs on the host', () => {
     const card = JSON.stringify(trainingSteps.find((s) => s.id === 'combined-mode')!)
     expect(card).not.toMatch(/at home over SSH/)
     expect(card).toContain("on an SSH session it runs on the host, in the config's folder there")
-    const src = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'onboarding', 'WhatsNewV2Step.tsx'), 'utf8')
-    expect(src).not.toMatch(/Plain SSH, persistent and container sessions/)
   })
 })
 
@@ -2439,11 +2437,6 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   it('the summary lines limit a review on a machine to Linux x86-64', () => {
     const b21 = changelog.find((e) => e.version === '2.1.3-beta.21')!
     expect(b21.highlights).toContain('and a Codex review asked for from it runs on that machine (Linux x86-64 so far).')
-    const whatsNew = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/onboarding/WhatsNewV2Step.tsx'), 'utf8')
-    // 2.1.3-beta.38 release sweep: remote sessions are no longer a Windows
-    // preview behind a setting, so the line names neither.
-    // 2.1.3-beta.43: a tab on a Mac or a Windows machine takes pictures too (since beta.42); only the review is Linux's own.
-    expect(whatsNew).toContain('Remote sessions: a tab takes pictures; on a Linux machine its Codex review runs there too (x86-64 so far).')
     expect(TIPS_LIBRARY.find((x) => x.id === 'tip.review-on-machine')!.variants.primary.shortText).toBe('A review from a Linux x86-64 tab runs there')
   })
 
