@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T16:07:54.898Z",
-  "head": "718002b117889d8d5f25a1ba8afd2fbfd20447d5",
-  "tree": "6994b917d696d6962990eae23408ad9733d62e47",
+  "generatedAt": "2026-12-26T17:39:46.931Z",
+  "head": "d17aa1625a7dbe9ce69a7264be699b9e979f9f8a",
+  "tree": "b3e026fad3359d5f25ffbf88bb3c3f8a307e63e5",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6798,
-  "excludedFileCount": 1210,
-  "scannedFileCount": 5588,
+  "trackedFileCount": 6795,
+  "excludedFileCount": 1209,
+  "scannedFileCount": 5586,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -3428,7 +3428,7 @@
       "predicates": [
         "P11"
       ],
-      "lineCount": 9
+      "lineCount": 5
     },
     {
       "path": "src/renderer/components/settings/AccountLogFoldersPanel.tsx",
@@ -3846,7 +3846,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 3
+      "lineCount": 4
     },
     {
       "path": "src/renderer/setup/setup.css",
@@ -10569,7 +10569,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 33
+      "lineCount": 27
     },
     {
       "path": "tests/unit/renderer/services-panel-reads-while-open.test.tsx",
@@ -10815,7 +10815,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 50
+      "lineCount": 60
     },
     {
       "path": "tests/unit/renderer/setup-due.test.ts",
@@ -10839,7 +10839,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 19
+      "lineCount": 25
     },
     {
       "path": "tests/unit/renderer/setup-help.test.tsx",
@@ -10855,7 +10855,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 31
+      "lineCount": 39
     },
     {
       "path": "tests/unit/renderer/setup-upgrade.test.ts",
