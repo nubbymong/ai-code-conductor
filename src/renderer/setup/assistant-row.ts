@@ -45,6 +45,12 @@ export type RowDo = 'install' | 'update' | 'add-path' | 'sign-in' | 'look'
 const UNDER_WAY: readonly RowState[] = ['installing', 'updating', 'adding', 'signing-in']
 export const underWayIds = <Id,>(rows: ReadonlyArray<{ id: Id; view: { state: RowState } }>): Set<Id> => new Set(rows.filter((r) => UNDER_WAY.includes(r.view.state)).map((r) => r.id))
 
+/** The states in which no look has answered: it still runs, or it could not be done. */
+const UNANSWERED: readonly RowState[] = ['looking', 'unchecked']
+/** The assistants that have not answered, a look that failed among them: nothing is switched off on one of these. */
+export const unansweredIds = <Id,>(rows: ReadonlyArray<{ id: Id; view: { state: RowState }; lookFailed?: boolean }>): Set<Id> =>
+  new Set(rows.filter((r) => r.lookFailed === true || UNANSWERED.includes(r.view.state)).map((r) => r.id))
+
 export interface RowView {
   state: RowState
   /** The version, or the word for not installed. */
@@ -120,7 +126,7 @@ export function rowView(f: RowFacts): RowView {
     }
     const said = v.discoveryState === 'invalid' ? 'Did not run' : v.discoveryState === 'error' ? 'Could not be checked' : 'Not installed'
     return view({
-      state: 'missing', f1: said, f2: '',
+      state: v.discoveryState === 'error' ? 'unchecked' : 'missing', f1: said, f2: '',
       ...(recipe ? { action: { word: 'Install', do: 'install' as const, busy: false }, note: runNote(recipe, 'install'), command: recipe.displayCommand } : {}),
       extra,
     })

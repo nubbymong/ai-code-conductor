@@ -29,16 +29,18 @@ export async function switchAssistant(providerId: ProviderId, enabled: boolean):
 /**
  * 2.1.3-beta.45: what the setup saves of who is on, on leaving its page of
  * assistants and once more at its end. Every assistant that is ready, or has an
- * install or a sign-in under way, is switched on and every other one off, both
- * as answers, by the same rule for every package. On comes before off, because
- * main refuses to turn off the last provider that is on. One main will not turn
- * off because something of it runs stays as it is: one ready assistant is
- * enough to go on. With none ready there is nothing to say and nothing is saved.
+ * install or a sign-in under way, is switched on, and every other one that has
+ * answered off, both as answers, by the same rule for every package. Only an
+ * answer switches one off: one whose look still runs, or could not be done, stays
+ * as it was saved. On comes before off, because main refuses to turn off the
+ * last provider that is on. One main will not turn off because something of it
+ * runs stays as it is: one ready assistant is enough to go on. With none ready
+ * there is nothing to say and nothing is saved.
  */
-export async function saveSwitchedOn(ids: readonly ProviderId[], ready: ReadonlySet<ProviderId>, underWay: ReadonlySet<ProviderId> = new Set()): Promise<AccountsResult> {
+export async function saveSwitchedOn(ids: readonly ProviderId[], ready: ReadonlySet<ProviderId>, underWay: ReadonlySet<ProviderId> = new Set(), unanswered: ReadonlySet<ProviderId> = new Set()): Promise<AccountsResult> {
   if (ready.size === 0) return { ok: true }
   const on = (id: ProviderId) => ready.has(id) || underWay.has(id)
-  const order = [...ids.filter(on), ...ids.filter((id) => !on(id))]
+  const order = [...ids.filter(on), ...ids.filter((id) => !on(id) && !unanswered.has(id))]
   for (const id of order) {
     const r = await switchAssistant(id, on(id))
     if (!r.ok && !(r.code === 'consumers' && !on(id))) return r

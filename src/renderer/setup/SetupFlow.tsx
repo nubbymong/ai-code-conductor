@@ -10,7 +10,7 @@ import { useAppMetaStore, type AppMeta } from '../stores/appMetaStore'
 import { saveConfigNow } from '../utils/config-saver'
 import { AddsPage } from './AddsPage'
 import { AssistantsPage } from './AssistantsPage'
-import { underWayIds } from './assistant-row'
+import { unansweredIds, underWayIds } from './assistant-row'
 import { finishShortSetup } from './finish'
 import { firstSessionConfig } from './first-session-config'
 import { FirstSessionPage } from './FirstSessionPage'
@@ -50,7 +50,7 @@ export function SetupFlow({ onDone }: { onDone: () => void }) {
   const savePage = useCallback(() => saveSetupPage(page), [page])
 
   /** Who is on, from what is ready now. */
-  const saveWho = () => saveSwitchedOn(assistants.rows.map((x) => x.id), new Set(assistants.ready), underWayIds(assistants.rows))
+  const saveWho = () => saveSwitchedOn(assistants.rows.map((x) => x.id), new Set(assistants.ready), underWayIds(assistants.rows), unansweredIds(assistants.rows))
 
   // The last page offers only an assistant that is ready and on: one that became ready after page one saved who is on
   // is switched on when the page is reached.
@@ -58,7 +58,7 @@ export function SetupFlow({ onDone }: { onDone: () => void }) {
   useEffect(() => { if (readyAndOff) void saveWho() }, [readyAndOff])
 
   const end = async () => {
-    await finishShortSetup(__APP_VERSION__)
+    await finishShortSetup(__APP_VERSION__, unansweredIds(assistants.rows))
     onDone()
   }
   // The last press saves who is on once more, from what is ready then; a save that fails holds nothing.

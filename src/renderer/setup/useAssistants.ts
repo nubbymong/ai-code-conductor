@@ -19,6 +19,8 @@ const ADDRESS = /https:\/\/[^\s"'<>]+/g
 
 interface Local {
   looked: boolean
+  /** The last look did not answer at all. */
+  lookFailed?: boolean
   answer?: ProviderInstallationView
   pathHint?: PathHintView
   recipes?: InstallRecipeView[]
@@ -50,6 +52,8 @@ export interface AssistantRowModel {
   accountId?: string
   /** Whether it is switched on. */
   on: boolean
+  /** Its last look did not answer at all. */
+  lookFailed?: boolean
 }
 
 export interface Assistants {
@@ -125,7 +129,7 @@ export function useAssistants(): Assistants {
   /** Looks for the program (main reads PATH again first) and for the lines the app may run. */
   const look = useCallback(async (id: ProviderId) => {
     const r = await providerAccountActions.discover(id)
-    patch(id, r.ok ? { looked: true, answer: r.installation, pathHint: r.pathHint } : { looked: true, pathHint: undefined, problem: r.message })
+    patch(id, r.ok ? { looked: true, lookFailed: false, answer: r.installation, pathHint: r.pathHint } : { looked: true, lookFailed: true, pathHint: undefined, problem: r.message })
     const recipes = await providerAccountActions.installRecipes(id)
     if (recipes) patch(id, { recipes })
   }, [patch])
@@ -212,7 +216,7 @@ export function useAssistants(): Assistants {
 
   const rows: AssistantRowModel[] = ids.map((id) => {
     const f = facts(id)
-    return { id, name: f.name, publisher: locals[id]?.recipes?.[0]?.publisher, view: rowView(f), signedInAs: f.account.kind === 'signed-in' ? f.account.name : null, accountId: accountOf(snapshot, id, locals[id] ?? EMPTY).accountId, on: switchedOn(snapshot, id) }
+    return { id, name: f.name, publisher: locals[id]?.recipes?.[0]?.publisher, view: rowView(f), signedInAs: f.account.kind === 'signed-in' ? f.account.name : null, accountId: accountOf(snapshot, id, locals[id] ?? EMPTY).accountId, on: switchedOn(snapshot, id), lookFailed: locals[id]?.lookFailed }
   })
   const factsRef = useRef(facts)
   factsRef.current = facts
@@ -284,7 +288,7 @@ export function useAssistants(): Assistants {
     if (!(await switchOn(id))) return
     patch(id, { adding: true, problem: undefined })
     const r = await providerAccountActions.addToPath(id)
-    patch(id, r.ok ? { adding: false, looked: true, answer: r.installation, pathHint: r.pathHint } : { adding: false, problem: r.message })
+    patch(id, r.ok ? { adding: false, looked: true, lookFailed: false, answer: r.installation, pathHint: r.pathHint } : { adding: false, problem: r.message })
     if (r.ok) { askAgain(id); void look(id) }
   }, [patch, look, switchOn, askAgain])
 
