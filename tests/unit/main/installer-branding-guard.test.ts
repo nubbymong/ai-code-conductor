@@ -5755,10 +5755,10 @@ describe('installer: an update the app started skips the pages it has no need of
   })
 
   it('the pinned electron-builder: the updated flag makes Setup keep the shortcuts it finds instead of making them again (its own way of updating)', () => {
-    // Said here so it is read, not found: the app's update has never passed the flag and still does not, so Setup makes the shortcuts again
-    // every time, as it always did. With it, a shortcut the user moved or removed would stay as they left it, and one still named for an
-    // older brand would be renamed: the taskbar-pin fault is decided with the rename, so the update path does not change it now. This file
-    // holds no shortcut instruction of its own (below), so none of that is ours to change.
+    // Said here so it is read, not found: the app does not pass the flag, so Setup makes both shortcuts again at every update, under the
+    // name the app has now. With the flag, a shortcut the user moved or removed would stay as they left it, and one still named for an
+    // older brand would be renamed. What making them again does to a taskbar pin is shown by no test. This file holds no shortcut
+    // instruction of its own (below), so none of that is ours to change.
     const util = tpl(join('include', 'installUtil.nsh'))
     expect(around(util, '!macro setIsTryToKeepShortcuts', 8)).toEqual([
       '!macro setIsTryToKeepShortcuts',
