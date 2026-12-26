@@ -30,11 +30,12 @@ function held() {
   return { promise, end }
 }
 
-function setup(over: Partial<AskAnswerDeps> & { run?: (input: ReviewRunInput) => Promise<ReviewRunResult>; refuse?: { code: string; message: string }; installation?: { discoveryState: string; compatibility: string } } = {}) {
+function setup(over: Partial<AskAnswerDeps> & { run?: (input: ReviewRunInput) => Promise<ReviewRunResult>; refuse?: { code: string; message: string }; installation?: { discoveryState: string; compatibility: string }; held?: () => Promise<unknown[]> } = {}) {
   const runs: ReviewRunInput[] = []
   const folders: Array<{ cwd: string; emptyAtStart: boolean }> = []
   const release = vi.fn()
   const prepared: Array<Record<string, unknown>> = []
+  const heldFor = vi.fn(async (_accountId: string) => (await (over.held?.() ?? Promise.resolve([]))) as never)
   const run = over.run ?? (async () => ({ ok: true as const, text: 'Press the New button.' }))
   const deps: AskAnswerDeps = {
     assistant: () => 'codex',
@@ -47,6 +48,7 @@ function setup(over: Partial<AskAnswerDeps> & { run?: (input: ReviewRunInput) =>
       },
     }),
     accounts: () => ({
+      heldUsage: heldFor,
       snapshot: () => ({ providers: over.installation ? [{ providerId: 'codex', ...over.installation }] : [] }) as never,
       prepareLaunch: async (req: Record<string, unknown>) => {
         prepared.push(req)
@@ -59,7 +61,7 @@ function setup(over: Partial<AskAnswerDeps> & { run?: (input: ReviewRunInput) =>
     tmp,
     ...over,
   }
-  return { ask: createAskAnswers(deps), runs, folders, release, prepared }
+  return { ask: createAskAnswers(deps), runs, folders, release, prepared, heldFor }
 }
 
 describe('what a question runs on and with', () => {
@@ -361,5 +363,51 @@ describe('what is written down', () => {
     const all = logged.join('\n')
     for (const word of ['secret-word-of-mine', answer, 'Guide text']) expect(all).not.toContain(word)
     expect(fs.readdirSync(tmp)).toEqual([])
+  })
+})
+
+describe('a limit reached, with the time it is over where the app already holds it', () => {
+  const limit = async (): Promise<ReviewRunResult> => ({ ok: false, code: 'failed', message: 'Codex exited with code 1: 429 rate limit reached' })
+  const inHours = (h: number) => new Date(Date.now() + h * 3_600_000).toISOString()
+  const used = (key: string, percent: number, resetsAt: string) => ({ key, label: key, group: key.split(':')[0], percent, resetsAt, severity: 'normal' })
+  const reading = (readingAt: number, ...buckets: unknown[]) => ({ buckets, readingAt, planLabel: null })
+  const plain = { ok: false, reason: 'limit-reached' }
+
+  it('says when, from the readings of the account that was asked', async () => {
+    const ends = inHours(2)
+    const h = setup({ run: limit, held: async () => [reading(1, used('session', 100, ends), used('weekly', 40, inHours(50)))] })
+    expect(await h.ask.answer(QUESTION)).toEqual({ ...plain, resetsAt: ends })
+    expect(h.heldFor.mock.calls).toEqual([['acct-1']])
+  })
+
+  it('takes the latest reset of the windows used up, each window as it was last read', async () => {
+    const week = inHours(70)
+    const both = setup({ run: limit, held: async () => [reading(1, used('session', 100, inHours(2)), used('weekly', 100, week))] })
+    expect(await both.ask.answer(QUESTION)).toEqual({ ...plain, resetsAt: week })
+    const session = inHours(3)
+    const newer = setup({ run: limit, held: async () => [reading(2, used('weekly', 10, week), used('session', 100, session)), reading(1, used('weekly', 100, week))] })
+    expect(await newer.ask.answer(QUESTION)).toEqual({ ...plain, resetsAt: session })
+  })
+
+  it.each([
+    ['nothing is held', () => []],
+    ['no window is used up', () => [reading(1, used('session', 99.4, inHours(2)))]],
+    ['the used-up window is past its reset', () => [reading(1, used('session', 100, inHours(-1)))]],
+    ['only the limit of one model is used up', () => [reading(1, used('weekly:Opus', 100, inHours(5)))]],
+    ['its reset is not known', () => [reading(1, used('session', 100, ''))]],
+  ])('keeps the two words where %s', async (_, held) => {
+    const h = setup({ run: limit, held: async () => held() })
+    expect(await h.ask.answer(QUESTION)).toEqual(plain)
+  })
+
+  it('keeps the two words where the readings cannot be had', async () => {
+    const h = setup({ run: limit, held: async () => { throw new Error('gone') } })
+    expect(await h.ask.answer(QUESTION)).toEqual(plain)
+  })
+
+  it('asks for no reading for any other ending', async () => {
+    const h = setup({ run: async () => ({ ok: false, code: 'failed', message: 'something else went wrong' }) })
+    expect(await h.ask.answer(QUESTION)).toEqual({ ok: false, reason: 'no-answer' })
+    expect(h.heldFor).not.toHaveBeenCalled()
   })
 })

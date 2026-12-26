@@ -26,6 +26,7 @@ const { useSessionStore } = await import('../../../src/renderer/stores/sessionSt
 const { useAskAnswerStore } = await import('../../../src/renderer/stores/askAnswerStore')
 const { AskBox } = await import('../../../src/renderer/components/ask/AskBox')
 const { ASK_NOT_FOUND } = await import('../../../src/shared/ask-answer')
+const { resetTitle } = await import('../../../src/renderer/components/accounts/UsageCell')
 
 let container: HTMLDivElement
 let root: Root
@@ -221,6 +222,22 @@ describe('asking', () => {
     expect(calls).toEqual([Q, Q])
     await end({ ok: false, reason: 'not-signed-in' })
     expect(pane()).toContain('Not signed in')
+  })
+
+  it('a limit with a known end says whose it is and when it ends, in the words of the Accounts page', async () => {
+    const resetsAt = new Date(Date.now() + 2 * 3_600_000).toISOString()
+    render()
+    click(card())
+    ask(Q)
+    await end({ ok: false, reason: 'limit-reached', resetsAt })
+    const words = `This account's limit is reached. ${resetTitle({ resetsAt }, Date.now(), true)}.`
+    expect(words).toMatch(/\. Back (Today|Tomorrow) \d\d:\d\d\.$/)
+    expect(pane()).toBe(`> ${Q}\n\n${words}`)
+    expect(said()).toBe(words)
+    // The next one, with nothing known of its end, says the two words again.
+    click(t('ask-again')!)
+    await end({ ok: false, reason: 'limit-reached' })
+    expect(pane()).toBe(`> ${Q}\n\nLimit reached`)
   })
 
   it.each([
