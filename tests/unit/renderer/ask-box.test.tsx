@@ -156,6 +156,24 @@ describe('asking', () => {
     expect(t('ask-answer')!.getAttribute('aria-live')).toBeNull()
   })
 
+  it('shows something on the press itself, then the app\'s waiting line, which says Asking to a reader', async () => {
+    vi.useFakeTimers()
+    try {
+      render()
+      click(card())
+      ask(Q)
+      expect(pane()).toBe(`> ${Q}`)
+      expect(t('ask-cancel')).not.toBeNull()
+      await act(async () => { vi.advanceTimersByTime(400) })
+      const part = t('ask-wait')!
+      expect(part.getAttribute('data-wait-form')).toBe('edge')
+      expect(part.querySelector('.wt-light')).not.toBeNull()
+      expect(part.querySelector('output')!.textContent).toBe('Asking')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('one of the questions to try asks itself', () => {
     render()
     click(card())

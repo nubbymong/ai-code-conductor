@@ -17,6 +17,7 @@ import { createAskAnswers } from '../../../src/main/ask-conductor/answer'
 import { createClaudeReviewOperations } from '../../../src/main/providers/claude'
 import { cliCommandLine, codexShellEnv, runCodexCli, defaultCodexRunDeps, flushPendingCodexKills } from '../../../src/main/providers/codex'
 import { askMaterial } from '../../../src/shared/ask-material'
+import { askToStop, stopWhen } from '../../helpers/started-processes'
 
 const QUESTION = 'How do I start another session?'
 const WIN = process.platform === 'win32'
@@ -35,9 +36,13 @@ process.stdin.on('end', () => {
     process.stdout.write(JSON.stringify({ type: 'result', subtype: 'success', is_error: false, result: 'STAND-IN ANSWER' }) + '\\n')
     return
   }
-  const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
+  // Both wait on until the run is ended. Each also ends by itself: when the test
+  // makes the stop file, and after two minutes whatever happens.
+  const stop = at('stop')
+  const child = spawn(process.execPath, ['-e', ${JSON.stringify(`${stopWhen(1)}; setTimeout(() => process.exit(0), 120000)`)}, stop], { stdio: 'ignore' })
   fs.writeFileSync(at('child.pid'), String(child.pid))
-  setInterval(() => {}, 1000)
+  setInterval(() => { if (fs.existsSync(stop)) process.exit(0) }, 100)
+  setTimeout(() => process.exit(0), 120000)
 })
 `
 
@@ -55,9 +60,11 @@ beforeAll(() => {
   executable = path.join(dir, WIN ? 'stand-in.cmd' : 'stand-in')
   fs.writeFileSync(executable, WIN ? `@"${process.execPath}" "${script}" %*\r\n` : `#!/bin/sh\nexec "${process.execPath}" "${script}" "$@"\n`, { mode: 0o755 })
 })
-beforeEach(() => { for (const name of ['seen.json', 'child.pid']) fs.rmSync(path.join(dir, name), { force: true }) })
+beforeEach(() => { for (const name of ['seen.json', 'child.pid', 'stop']) fs.rmSync(path.join(dir, name), { force: true }) })
 afterAll(async () => {
-  for (const pid of started) { try { process.kill(pid) } catch { /* already gone */ } }
+  // Nothing is ended by number (a freed pid may be another program's by now): each is asked through its stop file.
+  const stopFile = path.join(dir, 'stop')
+  for (const pid of started) await askToStop({ pid, stopFile, image: path.basename(process.execPath) })
   await flushPendingCodexKills()
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 })
