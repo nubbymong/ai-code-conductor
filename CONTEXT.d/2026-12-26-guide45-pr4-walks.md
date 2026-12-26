@@ -75,8 +75,9 @@ under `src/renderer/components/` unless a path is given:
 - tokenomics/SessionsTable.tsx: tk-session-account
 
 **Left for later pull requests.** The guide's page; accepting a run's packs into
-the build; the walks of the other groups and of Snap and dynamic workflows; the
-answers and the app's own knowledge.
+the build; the walks still to come (ask, snap, dynamic-workflows,
+switch-account, coming-back, machines, remote-sessions); the answers and the
+app's own knowledge.
 
 ## Lines for the beta.45 entry
 
