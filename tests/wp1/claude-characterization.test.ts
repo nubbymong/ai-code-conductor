@@ -1,16 +1,15 @@
 // HOST QUARANTINE: changes ACLs on temp folders (through the app's own folder hardening); starts real processes (read-only git). [CI] [VM] only -- never run on the owner's machine.
 // WP1.54 Gate 0 characterization of CURRENT Claude account/setup behaviour
 // that WP1 touches and that had no behavioural test on the base (gaps C1, C5,
-// C6, C7, C8 in docs/wp1/baseline-2026-09-19.md). Observable inputs, outputs,
+// C6, C8 in docs/wp1/baseline-2026-09-19.md). Observable inputs, outputs,
 // persisted state and child-process environment only; no private layout.
 //
 // The load-bearing fact for the whole work package is C1: a local Claude
 // session is isolated by USERPROFILE (and HOME on Linux) pointing at the
 // profile home, never by CLAUDE_CONFIG_DIR. WP1's provider-neutral launch
-// handoff (WP1.38) must keep exactly this env shape for Claude. One C7
-// assertion is scheduled to be inverted by WP1 (marked below): the setup PTY
-// inherits the raw parent environment, which the design's allowlist rule for
-// install/login processes replaces (design 12, decision D3).
+// handoff (WP1.38) must keep exactly this env shape for Claude. C7 (the CLI
+// setup terminal and its readiness check) went with that terminal in
+// 2.1.3-beta.45, when the one short setup took the old setup window's place.
 //
 // WP1.4: these characterizations are the ordinary Claude operation an existing
 // Claude-only install keeps across the upgrade (C1 profile isolation, C5 the
@@ -434,114 +433,5 @@ describe('C5: accountProfiles handlers sequencing on the base', () => {
     const r = await invoke(IPC.ACCOUNT_PROFILES_DELETE, { id: 'work' })
     expect(r).toEqual({ ok: false, error: 'file locked' })
     expect(order[order.length - 1]).toBe('teardown:work')
-  })
-})
-
-// ---------------------------------------------------------------------------
-// C7: setup handlers: isCliReady folder matching and the CLI-setup PTY shape.
-// ---------------------------------------------------------------------------
-describe('C7: setup:isCliReady and setup:spawnCliSetup on the base', () => {
-  let home = ''
-  let installPath = ''
-  const ptyCalls: Array<{ cmd: string; args: string[]; opts: any; pty: FakePty }> = []
-  beforeEach(async () => {
-    home = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-vitest-wp1-c7-'))
-    installPath = path.join(home, 'proj')
-    fs.mkdirSync(installPath)
-    ptyCalls.length = 0
-    sends.length = 0
-    vi.doMock('os', async (importOriginal) => { const a = await importOriginal<typeof import('os')>(); return { ...a, homedir: () => home } })
-    vi.doMock('node-pty', () => ({ spawn: (cmd: string, args: string[], opts: any) => { const p = new FakePty(); ptyCalls.push({ cmd, args, opts, pty: p }); return p } }))
-    vi.doMock('../../src/main/update-watcher', () => ({ getInstallPath: () => installPath }))
-    vi.doMock('../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'claude-resolved', args: [] }) }))
-    vi.doMock('../../src/main/claude-cli-probe', () => ({ probeClaudeCli: async () => ({ installed: true, probe: 'x' }) }))
-    vi.doMock('../../src/main/data-paths', () => ({ getDataDirectory: () => home, getResourcesDirectory: () => home, setDataDirectory() {}, setResourcesDirectory() {}, isDataDirFromRegistry: () => true }))
-    // WP2: Claude Code is on here. The setup terminal asks main's launch rule
-    // first (provider-launch-gate.ts), which its own suites cover; this pins
-    // the PTY shape the base had.
-    vi.doMock('../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => null }))
-    vi.resetModules()
-  })
-  afterEach(() => {
-    // Restore the file-level factories rather than unmocking (a later describe
-    // must never see the real os/node-pty).
-    vi.doMock('node-pty', () => ptySpawnFactory())
-    vi.doUnmock('os')
-    fs.rmSync(home, { recursive: true, force: true })
-  })
-
-  it('isCliReady is true once ~/.claude/projects holds the mangled install folder', async () => {
-    const { isCliReady } = await vi.importActual<typeof import('../../src/main/ipc/setup-handlers')>('../../src/main/ipc/setup-handlers')
-    // The shared rule (the literal names are pinned in
-    // tests/unit/main/setup-cli-ready.test.ts).
-    const { claudeProjectDirName } = await import('../../src/main/logging/transcript-discovery')
-    expect(isCliReady()).toBe(false)
-    fs.mkdirSync(path.join(home, '.claude', 'projects', 'some-other-folder'), { recursive: true })
-    expect(isCliReady()).toBe(false)
-    fs.mkdirSync(path.join(home, '.claude', 'projects', claudeProjectDirName(installPath)), { recursive: true })
-    expect(isCliReady()).toBe(true)
-  })
-
-  it('spawnCliSetup runs claude directly on win32 and a login shell + typed command elsewhere; data/exit are relayed on the __cli_setup__ channels; kill only while live', async () => {
-    vi.useFakeTimers()
-    const saved = Object.getOwnPropertyDescriptor(process, 'platform')!
-    const savedShell = process.env.SHELL
-    const savedPath = process.env.PATH
-    const restorePath = () => { if (savedPath === undefined) delete process.env.PATH; else process.env.PATH = savedPath }
-    try {
-      const { registerSetupHandlers } = await vi.importActual<typeof import('../../src/main/ipc/setup-handlers')>('../../src/main/ipc/setup-handlers')
-      ipcHandlers.clear()
-      registerSetupHandlers()
-      const invoke = (ch: string, ...args: any[]) => ipcHandlers.get(ch)!({ sender: {} } as any, ...args)
-
-      Object.defineProperty(process, 'platform', { value: 'win32' })
-      // A Windows PATH on every runner: fully qualified folders (a drive, a
-      // share) among a relative one, the current folder and a POSIX one.
-      process.env.PATH = ['C:\\wp1\\bin', 'wp1\\relative', '.', '/usr/wp1/bin', '\\\\wp1-host\\share\\tools', 'D:\\wp1 tools'].join(';')
-      process.env.WP1_C7_PARENT_VALUE = 'from-the-parent'
-      expect(await invoke('setup:spawnCliSetup', 100, 20)).toBe('__cli_setup__')
-      const w = ptyCalls[0]
-      expect(w.cmd).toBe('claude-resolved')
-      expect(w.args).toEqual([])
-      expect(w.opts.cwd).toBe(installPath)
-      // [to be inverted by decision D3 / design 12] the setup PTY inherits the raw parent environment
-      expect(w.opts.env.WP1_C7_PARENT_VALUE).toBe('from-the-parent')
-      // ...apart from PATH, kept to its fully qualified folders (the program
-      // lookup rule every Windows start of Claude Code has): the relative, the
-      // current-folder and the POSIX entries are dropped.
-      expect(w.opts.env.PATH ?? w.opts.env.Path).toBe(['C:\\wp1\\bin', '\\\\wp1-host\\share\\tools', 'D:\\wp1 tools'].join(';'))
-      restorePath()
-      delete process.env.WP1_C7_PARENT_VALUE
-      w.pty.dataCb?.('hello from claude')
-      w.pty.exitCb?.({ exitCode: 3 })
-      expect(sends).toEqual([['pty:data:__cli_setup__', 'hello from claude'], ['pty:exit:__cli_setup__', 3]])
-      await invoke('setup:killCliSetup')
-      expect(w.pty.kill).not.toHaveBeenCalled() // already exited: nothing to kill
-
-      Object.defineProperty(process, 'platform', { value: 'linux' })
-      process.env.SHELL = '/bin/wp1sh'
-      await invoke('setup:spawnCliSetup', 0, 0)
-      const call = ptyCalls[1]
-      expect(call.cmd).toBe('/bin/wp1sh')
-      expect(call.args).toEqual(['-l'])
-      expect(call.opts.cols).toBe(100)
-      expect(call.opts.rows).toBe(20)
-      expect(call.opts.cwd).toBe(installPath)
-      // Changed with the sh-family session launcher: `claude` is typed into the
-      // user's own login shell after 500 ms, which finds Claude Code by name, as
-      // the CLI check asks it (Windows starts the resolved command directly).
-      vi.advanceTimersByTime(499)
-      expect(call.pty.write).not.toHaveBeenCalled()
-      vi.advanceTimersByTime(1)
-      expect(call.pty.write).toHaveBeenCalledWith('claude\r')
-      await invoke('setup:killCliSetup')
-      expect(call.pty.kill).toHaveBeenCalledTimes(1) // live: killed
-    } finally {
-      if (savedShell === undefined) delete process.env.SHELL; else process.env.SHELL = savedShell
-      restorePath()
-      delete process.env.WP1_C7_PARENT_VALUE
-      Object.defineProperty(process, 'platform', saved)
-      vi.useRealTimers()
-    }
   })
 })
