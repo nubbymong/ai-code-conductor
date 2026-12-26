@@ -104,18 +104,19 @@ export function KeepsPage({ step, steps, onNext, onBack, savePage }: KeepsPagePr
     inputRef.current?.focus()
   }
 
-  const next = async () => {
+  /** Leaving the page, either way, is Done first where the folder is being changed; while it is saved, nothing is. */
+  const leave = async (to: () => void) => {
     if (busyRef.current) return
     if (editing && !(await done(false))) return
-    onNext()
+    to()
   }
 
   const held = editing && problem !== null
 
   return (
     <SetupPage
-      id="yours" heading="What the app keeps" step={step} steps={steps} onBack={onBack} wide
-      onNext={() => { void next() }} held={held} onHeldPress={() => errorRef.current?.focus()}
+      id="yours" heading="What the app keeps" step={step} steps={steps} onBack={onBack ? () => { void leave(onBack) } : undefined} wide
+      onNext={() => { void leave(onNext) }} held={held} onHeldPress={() => errorRef.current?.focus()}
     >
       <div className="setup-yo">
         <div className="setup-yo-kept">
