@@ -46,6 +46,10 @@ const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaSt
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
+const { useAccountGateStore } = await import('../../../src/renderer/stores/accountGateStore')
+// As the app composes them: what a config holds is the package's own form.
+const { composeRendererProviders } = await import('../../../src/renderer/providers')
+composeRendererProviders()
 const { EARLIER_SETUP_STEPS } = await import('../../../src/renderer/setup/finish')
 const { setupDue } = await import('../../../src/renderer/setup/due')
 
@@ -168,13 +172,29 @@ describe('the end of the setup', () => {
     expect(order).toEqual(['switched', 'launch', 'finished', 'done'])
   })
 
-  it('starts it on the account the first page named for the chosen assistant', async () => {
-    const account = (id: string, isProviderDefault: boolean) => ({ id, providerId: 'claude', identityId: 'i-' + id, lifecycle: 'active', isProviderDefault, providerLabel: id + '@example.com', lastKnownAuthState: isProviderDefault ? 'signed-out' : 'signed-in', operationalState: 'ready', external: false, unverified: false })
-    useProviderAccountsStore.setState({ snapshot: { providers: [], accounts: [account('a1', true), account('a2', false)], identities: [] } as any })
+  /** Two accounts of one assistant: the default signed out, the other signed in. */
+  const two = (providerId: string, mirrored: boolean) => ['a1', 'a2'].map((id) => ({ id, providerId, identityId: 'i-' + id, lifecycle: 'active', isProviderDefault: id === 'a1', providerLabel: id + '@example.com', lastKnownAuthState: id === 'a1' ? 'signed-out' : 'signed-in', operationalState: 'ready', external: false, unverified: false, ...(mirrored ? { legacyId: 'profile-' + id } : {}) }))
+
+  it('writes the account the page named into the first config, where a config holds one', async () => {
+    useProviderAccountsStore.setState({ snapshot: { providers: [], accounts: two('codex', false), identities: [] } as any })
+    assistantRows = [READY, { ...OTHER, accountId: 'a2', view: { state: 'ready', f1: '1.0.0', f2: 'Signed in as a2@example.com', lines: [], otherWays: [] } }]
+    await toFirst()
+    await press('setup-pick-codex')
+    await next()
+    expect(useConfigStore.getState().configs[0]).toMatchObject({ provider: 'codex', providerAccountId: 'a2' })
+  })
+
+  it('starts the first session on the account the page named, where the assistant\'s accounts are its own profiles', async () => {
+    useProviderAccountsStore.setState({ snapshot: { providers: [], accounts: two('claude', true), identities: [] } as any })
+    useAccountGateStore.setState({ predetermined: [] })
     assistantRows = [{ ...READY, accountId: 'a2' }, OTHER]
     await toFirst()
     await next()
-    expect(useConfigStore.getState().configs[0].providerAccountId).toBe('a2')
+    expect(launch).toHaveBeenCalledWith(expect.objectContaining({ profileId: 'profile-a2' }))
+    // The page's press was the choice: the session is not asked again.
+    expect(useAccountGateStore.getState().predetermined).toContain('session-1')
+    // The saved config is as New config saves it: it follows the account last used.
+    expect(useConfigStore.getState().configs[0].profileId).toBeUndefined()
   })
 
   const said = () => switched.mock.calls.map(([ids, ready, underWay]) => [ids, [...ready], [...(underWay ?? [])]])

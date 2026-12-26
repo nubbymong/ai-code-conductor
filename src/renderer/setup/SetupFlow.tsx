@@ -5,6 +5,7 @@ import type { ProviderId } from '../../shared/providers'
 import { createAndStartConfig } from '../components/config-editor/create-config'
 import { useLaunchConfig } from '../hooks/useLaunchConfig'
 import { saveSwitchedOn } from '../onboarding/save-provider-choice'
+import { useAccountGateStore } from '../stores/accountGateStore'
 import { useAppMetaStore, type AppMeta } from '../stores/appMetaStore'
 import { saveConfigNow } from '../utils/config-saver'
 import { AddsPage } from './AddsPage'
@@ -71,8 +72,18 @@ export function SetupFlow({ onDone }: { onDone: () => void }) {
   const start = async (choice: { folder: string; providerId: string }) => {
     // Before anything of the session starts: the one chosen is ready, so it is on.
     await saveWho()
-    const out = firstSessionConfig({ folder: choice.folder, providerId: choice.providerId as ProviderId })
-    await createAndStartConfig(out, { launch })
+    // The account the page named for this assistant is the one the session starts on.
+    const accountId = assistants.rows.find((r) => r.id === choice.providerId)?.accountId
+    const { profileId, ...out } = firstSessionConfig({ folder: choice.folder, providerId: choice.providerId as ProviderId, accountId })
+    await createAndStartConfig(out, {
+      launch: (config) => {
+        if (!profileId) return launch(config)
+        const sessionId = launch({ ...config, profileId })
+        // The press of Start under that name was the choice: the session is not asked again.
+        useAccountGateStore.getState().markPredetermined(sessionId)
+        return sessionId
+      },
+    })
     await end()
   }
 

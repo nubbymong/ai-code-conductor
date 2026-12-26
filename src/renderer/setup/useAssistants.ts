@@ -10,6 +10,7 @@ import {
 } from '../stores/providerAccountsStore'
 import { switchAssistant } from '../onboarding/save-provider-choice'
 import { rowView, type AccountFact, type RowDo, type RowFacts, type RowView } from './assistant-row'
+import { signedInAccount } from './session-account'
 
 /** The most output of one run that is kept. */
 const LINES_KEPT = 40
@@ -45,6 +46,8 @@ export interface AssistantRowModel {
   view: RowView
   /** Who is signed in, where the app knows it: the first page shows that alone. */
   signedInAs: string | null
+  /** The account of the app's list that is named, and that a first session starts on. */
+  accountId?: string
 }
 
 export interface Assistants {
@@ -77,13 +80,13 @@ function programThere(snapshot: ReturnType<typeof useProviderAccountsStore.getSt
   return v?.discoveryState === 'found' && (v.compatibility === 'supported' || v.compatibility === 'too-new')
 }
 
-function accountOf(snapshot: ReturnType<typeof useProviderAccountsStore.getState>['snapshot'], id: ProviderId, local: Local): AccountFact {
-  if (local.signedIn) return { kind: 'signed-in', name: local.signedIn.checked ? local.signedIn.name : null }
+function accountOf(snapshot: ReturnType<typeof useProviderAccountsStore.getState>['snapshot'], id: ProviderId, local: Local): { fact: AccountFact; accountId?: string } {
+  if (local.signedIn) return { fact: { kind: 'signed-in', name: local.signedIn.checked ? local.signedIn.name : null }, accountId: signedInAccount(snapshot, id)?.id }
+  const yes = signedInAccount(snapshot, id)
+  if (yes) return { fact: { kind: 'signed-in', name: yes.providerLabel?.trim() || accountDisplayName(snapshot, yes) }, accountId: yes.id }
   const mine = selectProviderAccounts(snapshot, id).filter((a) => a.lifecycle === 'active' && !a.external && !a.unverified && a.operationalState !== 'blocked')
-  const yes = mine.find((a) => a.lastKnownAuthState === 'signed-in')
-  if (yes) return { kind: 'signed-in', name: yes.providerLabel?.trim() || accountDisplayName(snapshot, yes) }
-  if (local.asking > 0 || (switchedOn(snapshot, id) && mine.some((a) => a.lastKnownAuthState === 'unknown' && !local.asked.includes(a.id)))) return { kind: 'checking' }
-  return { kind: 'none' }
+  if (local.asking > 0 || (switchedOn(snapshot, id) && mine.some((a) => a.lastKnownAuthState === 'unknown' && !local.asked.includes(a.id)))) return { fact: { kind: 'checking' } }
+  return { fact: { kind: 'none' } }
 }
 
 export function useAssistants(): Assistants {
@@ -185,14 +188,14 @@ export function useAssistants(): Assistants {
       signing: l.signing,
       signInLines: l.signInLines,
       signInEnded: l.signInEnded,
-      account: accountOf(snapshot, id, l),
+      account: accountOf(snapshot, id, l).fact,
       problem: l.problem,
     }
   }
 
   const rows: AssistantRowModel[] = ids.map((id) => {
     const f = facts(id)
-    return { id, name: f.name, publisher: locals[id]?.recipes?.[0]?.publisher, view: rowView(f), signedInAs: f.account.kind === 'signed-in' ? f.account.name : null }
+    return { id, name: f.name, publisher: locals[id]?.recipes?.[0]?.publisher, view: rowView(f), signedInAs: f.account.kind === 'signed-in' ? f.account.name : null, accountId: accountOf(snapshot, id, locals[id] ?? EMPTY).accountId }
   })
   const factsRef = useRef(facts)
   factsRef.current = facts
