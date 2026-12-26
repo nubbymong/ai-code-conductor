@@ -41,6 +41,13 @@ walks have to be recorded once from a tree with it.
 The README pictures' e-mail rule now accepts example.dev, example.com and
 example.co only where that name ends the domain.
 
+The recorder's packing job packs the walks side by side, one process for each
+processor the machine has, into the same bytes and lines as one after the other
+(the packer's self-test compares the two), and has an hour. One after the other,
+a whole take would not have fitted the 30 minutes it had. A run keeps its packs
+for 90 days, the sheets and the recordings for 7: a release takes the pictures
+from the take's run until its own zip holds them.
+
 Choices worth knowing:
 
 - `accept.cjs` wants the folder's packs to be byte for byte the run's own.
@@ -57,7 +64,8 @@ take (PR 11) fills the list and cuts the README's pictures.
 
 ADR-009: no IPC, preload, updater, window setting, argument building or
 credential code is touched. The change is build tooling, one CI job's step and
-one line of the recorder's workflow.
+the recorder's workflow (the comparison's self-test, the packing job's hour and
+the packs' days).
 
 Lines for the beta.45 entry:
 
