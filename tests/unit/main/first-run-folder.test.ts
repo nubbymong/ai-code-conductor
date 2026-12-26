@@ -1,7 +1,7 @@
 // The move of the first run's data folder (src/main/first-run-folder.ts), with real files in folders this file makes.
 // Links are first-run-folder-links.test.ts.
 import { describe, it, expect, afterEach, vi } from 'vitest'
-import { chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
+import { appendFileSync, chmodSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import * as fsp from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -273,6 +273,17 @@ describe('anything that fails leaves everything where it was', () => {
     expect(holdsOf(w.to)).toEqual({ 'transcripts.db': 'theirs' })
   })
 
+  it('a copy that fails at a name another program took leaves that file, whatever the failure says', async () => {
+    const w = world()
+    w.ports.checkpoint = (step) => { if (step === 'marked') writeFileSync(join(w.to, 'transcripts.db'), 'theirs') }
+    w.ports.copy = async (a, b) => {
+      if (b.endsWith('transcripts.db')) throw Object.assign(new Error('the file is in use'), { code: 'EBUSY' })
+      await fsp.copyFile(a, b)
+    }
+    expect(await w.move()).toMatchObject({ moved: false, why: 'copy-failed' })
+    expect(holdsOf(w.to)).toEqual({ 'transcripts.db': 'theirs' })
+  })
+
   it.each([['says no', () => false], ['throws', () => { throw new Error('no') }]])('a record that %s', async (_how, record) => {
     await failed(world({ record }), 'record-failed')
   })
@@ -308,6 +319,24 @@ describe('a start after a crash', () => {
     expect(await w.move()).toEqual({ moved: true, left: [] })
     expect(holdsOf(w.to)).toEqual(before)
     expect(existsSync(w.from)).toBe(false)
+  })
+
+  it('an old file and its copy that grew by the same text stay: only the size tells them from the ones copied', async () => {
+    const w = world({ checkpoint: crashAt('recorded') })
+    await expect(w.move()).rejects.toThrow(Crash)
+    for (const root of [w.from, w.to]) appendFileSync(join(root, 'transcripts.db'), ', and more')
+    // The note is given the old file's new time, so that the time does not tell them apart.
+    const noted = join(w.to, FIRST_RUN_MOVE_MARK)
+    const note = JSON.parse(readFileSync(noted, 'utf8')) as { files: Array<{ rel: string; mtime: string }> }
+    note.files.find((f) => f.rel === 'transcripts.db')!.mtime = String(statSync(join(w.from, 'transcripts.db'), { bigint: true }).mtimeNs)
+    writeFileSync(noted, JSON.stringify(note))
+    delete w.ports.checkpoint
+
+    const out = await w.move()
+
+    expect(out).toMatchObject({ moved: true })
+    expect((out as { left: string[] }).left).toContain('transcripts.db')
+    expect(readFileSync(join(w.from, 'transcripts.db'), 'utf8')).toBe('database, and more')
   })
 
   it('a copy left half made is made again', async () => {

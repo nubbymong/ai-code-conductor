@@ -64,6 +64,7 @@ function world(o: { platform?: NodeJS.Platform; recipes?: Recipe[]; found?: bool
     },
     refreshPath: async () => { seen.order.push('refresh') },
     addToPath: async () => { seen.order.push('add') },
+    offeredUpdates: () => o.recipes ?? [recipe()],
   }
   const lines: string[] = []
   const ends: string[] = []
@@ -171,6 +172,19 @@ describe('an update', () => {
   const UPDATE = { ...REQUEST, recipeId: 'tool-npm-update' }
   const updating = (looked: Array<Record<string, unknown> | Error>) => world({ recipes: [recipe({ id: 'tool-npm-update', purpose: 'update' })], looked })
   const old = { version: '1.0.0', compatibility: 'too-old' }
+
+  it('is run only if the accounts service lists it for the install that was found', () => {
+    const w = updating([old])
+    w.ports.offeredUpdates = () => [recipe({ id: 'tool-other-update', purpose: 'update' })]
+    expect(startAssistantRun(UPDATE, w.listener, w.ports)).toEqual({ started: false, reason: 'unknown' })
+    expect([w.seen.commands.length, w.seen.looks]).toEqual([0, 0])
+  })
+
+  it('asks that list for an update alone: an install is the package\'s own recipe', () => {
+    const w = world()
+    w.ports.offeredUpdates = () => []
+    expect(startAssistantRun(REQUEST, w.listener, w.ports)).toEqual({ started: true })
+  })
 
   it('is run by the same names, once the version there now has been read', async () => {
     const w = updating([old, { version: '1.1.0', compatibility: 'supported' }])

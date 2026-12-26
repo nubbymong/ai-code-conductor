@@ -71,6 +71,9 @@ export interface AssistantRunPorts {
   refreshPath(): Promise<unknown>
   /** Windows: the installer's folder added to the user's PATH; nothing where the program is not in it. */
   addToPath(id: ProviderId): Promise<unknown>
+  /** The recipes the accounts service lists for the install it last found (the one sessions run). An update runs
+   *  only where this lists it. */
+  offeredUpdates(id: ProviderId): ReadonlyArray<{ id: string }>
 }
 
 /** How long a stopped run is waited for before it is told as stopped all the same. */
@@ -240,6 +243,8 @@ export const REAL_PORTS: AssistantRunPorts = {
   },
   refreshPath: () => refreshWindowsPath(),
   addToPath: (id) => addToolFolderToPath(id),
+  // Without the accounts service's list (first-setup-handlers.ts hands it in), no update is run.
+  offeredUpdates: () => [],
 }
 
 interface Run { stop(now: boolean): void }
@@ -281,6 +286,7 @@ export function startAssistantRun(request: AssistantRunRequest, listener: Assist
   const recipe = ports.packageOf(request.providerId)?.setup?.installRecipes(platform)
     .find((r) => r.id === request.recipeId && r.method === request.method)
   if (!recipe) return { started: false, reason: 'unknown' }
+  if (recipe.purpose === 'update' && !ports.offeredUpdates(request.providerId).some((r) => r.id === recipe.id)) return { started: false, reason: 'unknown' }
   const runLine = recipeRunLine(recipe, platform)
   if (runLine === undefined) return { started: false, reason: 'not-allowed' }
   if (quitHold<never>('an assistant installer')) return { started: false, reason: 'not-started' }

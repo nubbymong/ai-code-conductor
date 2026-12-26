@@ -466,12 +466,14 @@ export async function moveFirstRunFolder(from: string, to: string, ports: FirstR
     }
     for (const file of found.files) {
       const [source, dest] = [path.join(from, file.rel), path.join(to, file.rel)]
-      wrote.files.push(file.rel)
+      // Only a name that is free now can become this run's: whatever a copy says of another one, it is not ours.
+      const free = !(await lstatOrNull(dest))
+      if (free) wrote.files.push(file.rel)
       try {
         await copy(source, dest)
       } catch (err) {
-        // A name that was taken before the copy came to it is not this run's.
-        if ((err as NodeJS.ErrnoException).code === 'EEXIST') wrote.files.pop()
+        // A name taken between the look and the copy is not this run's either.
+        if (free && (err as NodeJS.ErrnoException).code === 'EEXIST') wrote.files.pop()
         throw err
       }
       const st = await fs.lstat(source)
