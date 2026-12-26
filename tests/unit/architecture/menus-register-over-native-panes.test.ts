@@ -170,8 +170,6 @@ const KEYS_OUTSIDE_TABS: Record<string, { listeners: number; why: string }> = {
     "the footer's account overflow: the footer is outside every tab and always on screen" },
   'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx#ConfigLoadFailedRailIndicator': { listeners: 1, why:
     "the sidebar rail's config-load notice: the rail is outside every tab and always on screen" },
-  'src/renderer/onboarding/HelloCodex.tsx#HelloCodex': { listeners: 3, why:
-    'the Codex introduction: a window-level page App draws outside every tab' },
   'src/renderer/onboarding/CodexReconfirmPage.tsx#CodexReconfirmPage': { listeners: 1, why:
     'a window-level onboarding page App draws outside every tab' },
   'src/renderer/onboarding/CodexReplacePage.tsx#CodexReplacePage': { listeners: 1, why:
@@ -212,8 +210,6 @@ const DRAWN_FROM: Record<string, string[]> = {
   // the footer's: App draws the BottomBar, which draws the account statusline
   'src/renderer/components/MultiAccountStatusline.tsx#IdentityOverflow': ['src/renderer/App.tsx', 'src/renderer/components/BottomBar.tsx', 'src/renderer/components/MultiAccountStatusline.tsx'],
   'src/renderer/components/sidebar/ConfigLoadFailedRailIndicator.tsx#ConfigLoadFailedRailIndicator': ['src/renderer/App.tsx', 'src/renderer/components/Sidebar.tsx'],
-  // the setup flow's step (OnboardingHarness) and the one-time takeover (HelloCodexHost)
-  'src/renderer/onboarding/HelloCodex.tsx#HelloCodex': ['src/renderer/App.tsx', 'src/renderer/onboarding/HelloCodex.tsx', 'src/renderer/onboarding/OnboardingHarness.tsx'],
   'src/renderer/onboarding/CodexReconfirmPage.tsx#CodexReconfirmPage': ['src/renderer/App.tsx'],
   'src/renderer/onboarding/CodexReplacePage.tsx#CodexReplacePage': ['src/renderer/App.tsx'],
 }

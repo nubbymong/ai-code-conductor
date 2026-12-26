@@ -66,8 +66,7 @@ export interface CodexSeedOptions {
 
 /**
  * Codex on and answered (owner decision 2026-09-26: a saved on/off without
- * the answer is ignored), Hello Codex already seen (its one-time takeover
- * would cover the window), and one managed Codex account in the registry,
+ * the answer is ignored), and one managed Codex account in the registry,
  * written with the app's own registry transitions (src/shared/providers), as
  * codex-session-creation.spec.ts seeds it. For launchIsolatedApp's seedExtra,
  * after its clean seed.
@@ -86,10 +85,6 @@ export function seedCodexAccount(dataDir: string, opts: CodexSeedOptions = {}): 
     // saved false stands (settingsStore.ts migrateGpuDefaultOn).
     ...(opts.domTerminal ? { terminal: { ...(settings.terminal ?? {}), gpuRendering: false }, gpuDefaultOnMigrated: true } : {}),
   }, null, 2))
-
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'))
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, helloCodexSeenVersion: meta.setupVersion ?? 'seen' }, null, 2))
 
   const method = opts.method ?? 'apiKey'
   let doc = emptyRegistry()

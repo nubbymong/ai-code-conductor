@@ -55,13 +55,6 @@
  *                          showing. Its launch confirmations (held back while
  *                          it is up, launchDialogsSuppressed) come after it,
  *                          so an account added on it is there to pick.
- *  12. helloCodex       — the one-time Codex introduction (WP2 commit 6f),
- *                          outside onboarding. After everything above,
- *                          including the `*Due` short-circuit: it must never
- *                          cover a running setup. bootChain below asks this
- *                          chain whether it would be next; only then does
- *                          HelloCodexHost latch it open, and only once it is
- *                          open is it an input here.
  *
  * `resume` joined the chain on 2026-08-21. It and the Sentinel panel were the
  * two boot surfaces still OUTSIDE it, each with its own render condition — the
@@ -94,7 +87,6 @@ export type BootGate =
   | 'restoring'
   | 'resume'
   | 'codexReplace'
-  | 'helloCodex'
 
 /**
  * The longest the release notes are held for the start-up load of the saved sessions (BootGateState.savedSessionsUnread). The load ends the hold
@@ -131,9 +123,6 @@ export interface BootGateState {
    *  this start and not yet left (codex-replace-gate.ts). Optional: absent
    *  === false. */
   codexReplaceDue?: boolean
-  /** The Codex introduction's one-time takeover is open (latched by App once
-   *  it was due and nothing was in its way). Optional: absent === false. */
-  helloCodexOpen?: boolean
   /** shouldShowWhatsNew() — true before postConfigInit has armed the harness. */
   whatsNewDue: boolean
   /** isGitHubOnboardingDue() — true before the onboarding effect's 120ms timer fires. */
@@ -164,25 +153,7 @@ export function pickBootGate(s: BootGateState): BootGate | null {
   // The flash guard for the pages below: a surface that is due and not yet armed holds them.
   if (s.whatsNewDue || s.githubOnboardingDue) return null
   if (s.codexReplaceDue) return 'codexReplace'
-  if (s.helloCodexOpen) return 'helloCodex'
   return null
-}
-
-/**
- * App's whole boot-chain decision, in one place so it can be tested as App
- * uses it: the gate that renders now, and the two answers the Codex
- * introduction's host needs. `helloCodexGatesClear`: every gate above the
- * takeover has had its turn, the *Due waits included (would the takeover be
- * next if it were open?). `helloCodexTurn`: the takeover is open and it is
- * its turn, so it renders.
- */
-export function bootChain(s: BootGateState): { gate: BootGate | null; helloCodexGatesClear: boolean; helloCodexTurn: boolean } {
-  const gate = pickBootGate(s)
-  return {
-    gate,
-    helloCodexGatesClear: pickBootGate({ ...s, helloCodexOpen: true }) === 'helloCodex',
-    helloCodexTurn: gate === 'helloCodex',
-  }
 }
 
 /**
@@ -203,23 +174,14 @@ export function launchDialogsSuppressed(gate: BootGate | null): boolean {
   return gate !== null
 }
 
-/** The Codex introduction as its host (HelloCodexHost) reads it: due, every gate above it has had its turn (bootChain's helloCodexGatesClear),
- *  and whether it is open already (the takeover or a replay). */
-export interface IntroAtTheGates {
-  due: boolean
-  gatesClear: boolean
-  open: boolean
-}
-
 /**
  * A page that is due and not yet drawn (2.1.3-beta.42, #825): the chain gives no turn for it (the flash guard in pickBootGate: the release notes
- * before they are armed, the GitHub page for the 120 ms before its own timer opens it; the Codex introduction, which its host's effect opens only
- * once the gates are clear), so nothing holds the launch dialogs, and it is about to cover the app all the same. The tab in front is not told it is
+ * before they are armed, the GitHub page for the 120 ms before its own timer opens it), so nothing holds the launch dialogs, and it is about to cover the app all the same. The tab in front is not told it is
  * shown meanwhile (hooks/useTellFrontShown.ts).
  */
-export function pageDueNotDrawn(turnGate: BootGate | null, s: Pick<BootGateState, 'whatsNewDue' | 'githubOnboardingDue'>, intro?: IntroAtTheGates): boolean {
+export function pageDueNotDrawn(turnGate: BootGate | null, s: Pick<BootGateState, 'whatsNewDue' | 'githubOnboardingDue'>): boolean {
   if (turnGate !== null) return false
-  return s.whatsNewDue || s.githubOnboardingDue || (!!intro && intro.due && intro.gatesClear && !intro.open)
+  return s.whatsNewDue || s.githubOnboardingDue
 }
 
 /**

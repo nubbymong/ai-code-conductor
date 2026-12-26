@@ -324,7 +324,6 @@ export const trainingSteps: TrainingStep[] = [
       { label: 'Auth', value: 'The Accounts page: Add account' },
       { label: 'Reviewer', value: 'The Accounts page: an account\'s menu -> Make reviewer' },
       { label: 'chatgpt.com', value: 'The Accounts page: open the account\'s line -> chatgpt.com, Sign in (or a Codex session\'s right-click menu)' },
-      { label: 'Introduction', value: 'Show the Codex introduction, on this card once you have said you use Codex and a Codex account you added is signed in' },
     ],
     proTip:
       'Sign in once per Codex account on the Accounts page; each Codex session runs under the account its config picks (the default unless you choose another). Spend lands in Tokenomics under the account it ran on, side by side with Claude, and each account\'s allowance is on the Accounts page.',

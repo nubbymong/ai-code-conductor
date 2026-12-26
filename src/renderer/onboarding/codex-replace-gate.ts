@@ -11,7 +11,7 @@
  * first accounts snapshot that start receives (decideCodexReplace), and keeps
  * it up until the user leaves it. Leaving it either way stamps
  * `codexReplaceSeenVersion` (markCodexReplaceSeen); presence of that stamp is
- * what counts, as with Hello Codex, so it never shows again, upgrades
+ * what counts, so it never shows again, upgrades
  * included. An app closed while the page is up shows it again at the next
  * start.
  *

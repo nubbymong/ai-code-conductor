@@ -74,8 +74,6 @@ import { decideCodexReconfirm, codexAnswered, codexReconfirmDue } from './onboar
 import { CodexReplacePage } from './onboarding/CodexReplacePage'
 import { decideCodexReplace } from './onboarding/codex-replace-gate'
 import { noteCodexChosenOnUpgrade } from './onboarding/provider-choice'
-import { HelloCodexHost, helloCodexShowing, useHeldCodexSessionStart, useHelloCodexDue } from './onboarding/HelloCodex'
-import { useHelloCodexStore } from './onboarding/hello-codex'
 import { deriveOnboarding, shouldReonboardForVersion } from './onboarding/gate'
 import { finishSetup, harnessRun, cliSetupAtStart } from './onboarding/setup-handoff'
 import { bootWhatsNewSurface, lastRunVersionOf } from './onboarding/upgrade-flow'
@@ -102,7 +100,7 @@ import { setupActiveListeners } from './stores/activeStore'
 import { setupSessionsAtWorkPush } from './lib/sessionsAtWork'
 import LoggingConsentPrompt from './components/LoggingConsentPrompt'
 import LogsWipeModal from './components/LogsWipeModal'
-import { bootChain, appReadyWord, pageDueNotDrawn, SAVED_SESSIONS_HOLD_MAX_MS, type BootGate } from './utils/bootGates'
+import { pickBootGate, appReadyWord, pageDueNotDrawn, SAVED_SESSIONS_HOLD_MAX_MS, type BootGate } from './utils/bootGates'
 import { useSplashUp, shownGate, launchDialogsHeld } from './lib/splash-hold'
 import { AppReady } from './components/AppReady'
 import ResumeWindow from './components/ResumeWindow'
@@ -343,14 +341,6 @@ export default function App() {
   }), [showPartnerOf])
 
   const [showGuidedConfig, setShowGuidedConfig] = useState(false)
-  /** The provider card the first-config dialog opens on. Set only by Hello
-   *  Codex's "Start a Codex session" (WP2 commit 6f); cleared when the
-   *  dialog closes, so every other way in opens it as before. */
-  const [guidedConfigProvider, setGuidedConfigProvider] = useState<'codex' | undefined>(undefined)
-  const startCodexSession = () => {
-    setGuidedConfigProvider('codex')
-    setShowGuidedConfig(true)
-  }
   // The Feature Guide is a page tab (ViewType 'help'), opened from the sidebar ?
   // button — it opens in the main tab strip like any other page, no longer a
   // portal modal that covered whatever page was open.
@@ -419,25 +409,14 @@ export default function App() {
   // the finish step's completion stamp dismiss the harness, but a hook placed
   // after a conditional return breaks the Rules of Hooks and blanks the app.
   const onboardingMeta = useAppMetaStore((s) => s.meta)
-  // WP2 commit 6f: the Codex introduction's takeover, once HelloCodexHost has
-  // latched it open, takes the last turn in the boot chain (pickBootGate).
-  const helloCodexTakeoverOpen = useHelloCodexStore((s) => s.open === 'takeover')
-  // What the introduction has open (the takeover or a replay), and whether
-  // the onboarding pages have stepped aside for a terminal they opened: the
-  // two things that decide whether the app behind the window-covering
-  // surfaces is inert (appCovered, below).
-  const helloCodexOpen = useHelloCodexStore((s) => s.open)
-  // Whether the introduction is due, as its host reads it (pageDueNotDrawn, below).
-  const helloCodexIsDue = useHelloCodexDue()
+  // Whether the onboarding pages have stepped aside for a terminal they
+  // opened: it decides whether the app behind the window-covering surfaces is
+  // inert (appCovered, below).
   const [onboardingAside, setOnboardingAside] = useState(false)
   // The "Closing..." overlay (rendered below) is on the top layer with the
   // close dialogs; the native panes, which main paints above all HTML, hide
   // while it shows. Its DialogOverlay is `absolute`, which holds no flag.
   useOccludesNativePanes(isClosing)
-  // Its "Start a Codex session", held while the Resume sessions window is unanswered
-  // (New saved config outranks that window, and a launch would autosave over
-  // the restore set it is asking about).
-  const requestCodexSession = useHeldCodexSessionStart(pendingRestore !== null, startCodexSession)
   const activeSessionId = useSessionStore((s) => s.activeSessionId)
   // The tab in front says it is shown when the Restoring cover goes (#825), so main's limit for a session kept for it starts then.
   useTellFrontShown(activeSessionId)
@@ -1579,30 +1558,23 @@ export default function App() {
     codexReconfirmDue: codexReconfirmDue({ armed: codexReconfirmArmed, shown: codexReconfirmShown, answered: codexAnsweredNow }),
     resumePending: pendingRestore !== null && !unaskedRestore,
     codexReplaceDue: codexReplaceArmed,
-    helloCodexOpen: helloCodexTakeoverOpen,
     whatsNewDue: shouldShowWhatsNew(),
     githubOnboardingDue: isGitHubOnboardingDue(),
   }
-  // bootChain: the gate that renders now, and for the Codex introduction
-  // whether every gate above it has had its turn and whether it is its turn.
-  const boot = bootChain(bootGateState)
   // The turn that stands, and the one that is DRAWN: none while the splash is up, so no page, prompt or Resume window is shown (or takes the focus) behind
   // it; each comes at splash-gone. What runs on its own (a restore with nothing asked) keeps the turn that stands.
-  const turnGate = boot.gate
+  const turnGate = pickBootGate(bootGateState)
   const bootGate = shownGate(turnGate, splashUp)
-  // The Codex introduction before its host opens it: a page due, not yet drawn (pageDueNotDrawn).
-  const introAtTheGates = { due: helloCodexIsDue, gatesClear: boot.helloCodexGatesClear, open: helloCodexOpen !== null }
   // The restoring turn stands: start the restore that asks nothing, once (it is behind every page that decides how a session starts). RestoreStarter,
   // at the end of this file, is where its effect lives (not a hook of App's: see RestoreCoverHold).
   // The onboarding pages (unless they stepped aside for a terminal they
-  // opened) and the introduction's takeover or replay
-  // cover the whole window. Behind them the app is inert: no Tab stop, click
+  // opened) cover the whole window. Behind them the app is inert: no Tab stop, click
   // or screen reader reaches the title bar, sidebar or sessions they hide
   // (VM audit, 2026-09-25: Tab walked out of the pages into hidden
   // controls), and the hidden title bar declares no drag regions over the
   // page's own bar and window buttons (styles.css). The
   // dialogs that open above them (the close dialogs) are outside it.
-  const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)
+  const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'codexReplace'
 
   return (
     <>
@@ -1616,7 +1588,7 @@ export default function App() {
         <RestoreStarter turnGate={turnGate} pendingRestore={pendingRestore} restoreAtOnce={restoreAtOnce} liveAtOnce={liveAtOnce} restoreStartedRef={restoreStartedRef} resumeSaved={resumeSaved} resumeLive={resumeLive} />
         {/* What stands over the front tab: the run's cover, then whatever holds the launch dialogs, or a page due and not yet drawn. The tab says
             it is shown when none of these does. */}
-        <FrontCover restoreRunOn={restoreRunOn} dialogsHeld={launchDialogsHeld(turnGate, splashUp)} pageDue={pageDueNotDrawn(turnGate, bootGateState, introAtTheGates)} />
+        <FrontCover restoreRunOn={restoreRunOn} dialogsHeld={launchDialogsHeld(turnGate, splashUp)} pageDue={pageDueNotDrawn(turnGate, bootGateState)} />
         {bootGate === 'logsWipe' && logsWipeBytes !== null && (
           <LogsWipeModal totalBytes={logsWipeBytes} onComplete={() => setLogsWipeBytes(0)} />
         )}
@@ -1627,7 +1599,7 @@ export default function App() {
             bootSeenVersion={bootSeenVersion}
             codexSetupOnly={harness.codexSetupOnly}
             onAsideChange={setOnboardingAside}
-            onComplete={(extra) => {
+            onComplete={() => {
               // The settle already stamped this run (the harness unmounts on
               // this render). Clear the notes-only arm explicitly: unlike the
               // full flow, nothing it writes is read back by deriveOnboarding,
@@ -1638,10 +1610,6 @@ export default function App() {
               // notes after them: the page's end leaves the notes armed.
               if (harness.kind !== 'notes') setCodexSetupHandOff(false)
               if (harness.kind !== 'handoff') setWhatsNewOnly(false)
-              // Hello Codex's "Start a Codex session": New saved config with
-              // Codex chosen, after the Resume sessions window when saved
-              // sessions are waiting (held).
-              if (extra?.startCodexSession) requestCodexSession()
             }}
           />
         )}
@@ -1719,25 +1687,10 @@ export default function App() {
         )}
 
         {/* O5: "Replace this sign-in with a Codex account" (bootGates:
-            below the Resume sessions window, before the Codex introduction). Shown
-            once; the launches of sessions on that sign-in wait behind it. */}
+            below the Resume sessions window). Shown once; the launches of sessions on that sign-in wait behind it. */}
         {bootGate === 'codexReplace' && (
           <CodexReplacePage onDone={() => setCodexReplaceArmed(false)} />
         )}
-
-        {/* WP2 commit 6f: the Codex introduction outside onboarding. The
-            host opens the one-time takeover on the first accounts snapshot
-            that makes it due, once the boot gates are through and no dialog
-            is open; it renders on its own turn (bootGate 'helloCodex'). A
-            replay from the Feature Guide or the Accounts page shows here
-            too, and writes the seen stamp only if the page was still due.
-            Rendered BEFORE the close dialogs below, at z-50; they are on the
-            top layer (WINDOW_CLOSE_Z), so they paint above it. */}
-        <HelloCodexHost
-          gatesClear={boot.helloCodexGatesClear && !splashUp}
-          takeoverTurn={boot.helloCodexTurn && !splashUp}
-          onStartSession={requestCodexSession}
-        />
 
         {/* The app behind the window-covering surfaces (appCovered): inert
             while one of them shows. display: contents, so the layout is
@@ -1809,8 +1762,7 @@ export default function App() {
             (retires the old GuidedConfigView). */}
         {bootGate === 'guidedConfig' && (
           <ConfigEditor
-            initialProvider={guidedConfigProvider}
-            onCancel={() => { setShowGuidedConfig(false); setGuidedConfigProvider(undefined) }}
+            onCancel={() => setShowGuidedConfig(false)}
             onConfirm={async (data, password, sudoPassword, argSecret, launchAck) => {
               const { generateId } = await import('./utils/id')
               const config = { ...data, id: generateId() }
@@ -1818,7 +1770,6 @@ export default function App() {
               const notSaved = await saveConfigSecrets(config.id, { password, sudoPassword, argSecret })
               trackUsage('sessions.create-config')
               setShowGuidedConfig(false)
-              setGuidedConfigProvider(undefined)
               const sessionId = launchConfig(useConfigStore.getState().configs.find((c) => c.id === config.id) ?? config)
               if (notSaved.length) tellSecretsNotSaved(sessionId)
               // The editor's ticked "confirm sign-in" covers exactly this
@@ -1894,7 +1845,7 @@ export default function App() {
       <SshEndNoticeDialog />
 
       {/* On the top layer with the close dialogs (WINDOW_CLOSE_Z), above
-          the onboarding pages and the introduction too. */}
+          the onboarding pages too. */}
       {isClosing && (
         <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} dim={0.97} testId="closing-overlay">
           {/* The window while it closes or updates: the waiting part's cover, there at once, on 97% of the scrim (the page behind must not read

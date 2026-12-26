@@ -98,16 +98,12 @@ function seed(dataDir: string): void {
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify(configs, null, 2))
   // The Allow Multi Spawn page is shown once over the whole app when a start
   // finds saved configs; marked as offered, as command-buttons.spec.ts does.
-  // Codex on and answered, and Hello Codex already seen (its one-time takeover
-  // would cover the window), as codex-session-creation.spec.ts seeds it: the
+  // Codex on and answered, as codex-session-creation.spec.ts seeds it: the
   // editor holds the Codex tab while Codex is not set up, whatever the machine.
   // The held tab is checked in codex-settings-section.spec.ts.
   const settingsFile = path.join(config, 'settings.json')
   const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8')) as Record<string, unknown>
   fs.writeFileSync(settingsFile, JSON.stringify({ ...settings, codexEnabled: true, codexAnswered: true }, null, 2))
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion, helloCodexSeenVersion: meta.setupVersion ?? 'seen' }, null, 2))
 }
 
 const page = (): Page => {

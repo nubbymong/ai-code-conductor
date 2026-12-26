@@ -8,12 +8,6 @@ export interface AppMeta {
    *  decision has read the previous value. The witness that a "seen" stamp was written by the
    *  build it names (#369); `lastRunVersionOf` falls back to setupVersion on metas older than it. */
   lastRunVersion?: string
-  /** The build running when the Codex introduction was first left (Done,
-   *  Skip, Escape or "Start a Codex session"; WP2 commit 6f), or a replay of
-   *  it left while it was still due. Presence is what counts: once written,
-   *  it is never shown again, not even after an upgrade. A replay of an
-   *  introduction already seen never writes it. See onboarding/hello-codex.ts. */
-  helloCodexSeenVersion?: string
   /** The build running when the one-time "Replace this sign-in with a Codex
    *  account" page was left (Add a Codex account finished, or Not now), shown
    *  to someone who chose the Codex sign-in already on this computer in

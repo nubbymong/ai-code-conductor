@@ -1455,7 +1455,6 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
     const all = JSON.stringify(TIPS_LIBRARY)
     expect(all).not.toMatch(/already on this computer \(in `~\/\.codex`/)
     expect(all).not.toMatch(/on its row, which first signs out every app that uses that sign-in/)
-    expect(tip('tip.hello-codex-replay').body).not.toMatch(/does not count/)
   })
   it("the Feature Guide tip says an update shows a short summary, and the full notes stay in What's New", () => {
     const b = titled('Feature Guide').body
@@ -5030,7 +5029,7 @@ describe('the 2.1.3-beta.38 Codex credits, refresh and Pick a conversation text 
     expect(tip.body).toContain('its warning offers Pick a conversation: with it on, Restart lists the session\'s recent conversations in the terminal')
     expect(`${tip.body} ${tip.focusHint}`).not.toMatch(/caret/i)
     expect(JSON.stringify(trainingSteps)).not.toMatch(/caret in the session header/)
-    for (const f of ['src/renderer/onboarding/hello-codex.ts', 'src/renderer/onboarding/showcase-pages.ts', 'README.md']) expect(file(f), f).not.toMatch(/caret/i)
+    for (const f of ['src/renderer/onboarding/showcase-pages.ts', 'README.md']) expect(file(f), f).not.toMatch(/caret/i)
     expect(file('docs/USER_GUIDE.md')).toContain("Its warning offers **Pick a conversation**: with it on, Restart lists the session's recent conversations in the terminal")
     expect(file('docs/USER_GUIDE.md')).not.toMatch(/conversation caret|caret in its header/)
     expect(file('README.md')).toContain("use **Pick a conversation**, in a Codex session's Restart warning, to go back to an earlier conversation")

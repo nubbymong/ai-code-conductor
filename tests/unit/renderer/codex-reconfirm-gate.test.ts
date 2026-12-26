@@ -11,7 +11,7 @@
  *   - due while armed and unanswered, read live; once on screen only its own
  *     answer closes it (the store says answered before the page is done);
  *   - after the first-run harness, and (2.1.3-beta.42, #825: a Codex question decides how a session starts) AHEAD of the release notes and their
- *     *Due waits; before logging consent, resume and Hello Codex;
+ *     *Due waits; before logging consent and resume;
  *   - the settings load drops `codexEnabled` saved without `codexAnswered`,
  *     so nothing carries over; an answered one, or none, is left alone.
  */
@@ -100,10 +100,9 @@ describe('its turn in the boot chain', () => {
     expect(pickBootGate(state({ codexReconfirmDue: true, onboardingDue: true }))).toBe('onboarding')
   })
 
-  it('before the app: logging consent, resume and Hello Codex all wait for it', () => {
+  it('before the app: logging consent and resume all wait for it', () => {
     expect(pickBootGate(state({ codexReconfirmDue: true, loggingConsentSeen: false }))).toBe('codexReconfirm')
     expect(pickBootGate(state({ codexReconfirmDue: true, resumePending: true }))).toBe('codexReconfirm')
-    expect(pickBootGate(state({ codexReconfirmDue: true, helloCodexOpen: true }))).toBe('codexReconfirm')
   })
 
   it('absent === false, like the other optional gates', () => {

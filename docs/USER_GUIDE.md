@@ -17,8 +17,8 @@ next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
    have **Exit**, which closes the window (and quits CCC on Windows and
    Linux). These screens and the pages after them (the onboarding pages, the
    release notes page, and the one-time pages shown after an upgrade, such as
-   the **Do you use Codex?** question, the **Title bar
-   statuses** page and the Codex introduction) all have the window's own minimize, maximize and close at the
+   the **Do you use Codex?** question and the **Title bar
+   statuses** page) all have the window's own minimize, maximize and close at the
    top right on Windows and Linux, and the bar along their top moves the
    window; on a Mac the window's usual buttons stay at the top left.
    While the beta channel is in effect (the default on a beta or rc build), the
@@ -1026,13 +1026,7 @@ row per provider:
   finds it), with **Check now** or **Check again** when it has not been looked
   for yet, was not found, or cannot be used as found;
 - when Codex is missing or too old, the commands to install or update it (see
-  [Installing or updating Codex](#installing-or-updating-codex));
-- once you have said you use Codex (see below) and a Codex account you added
-  in CCC is signed in, **Show the Codex
-  introduction**, which replays the five-page Hello Codex introduction (also
-  on the Codex card in the Feature Guide, under Integrations). An account
-  2.1.1-beta.2 registered for the Codex sign-in already on this computer does
-  not count: with only that one, Hello Codex and its replay stay hidden.
+  [Installing or updating Codex](#installing-or-updating-codex)).
 
 A fresh install asks **Which assistants will you use?** during setup. You can
 change the answer at any time on the Providers card.

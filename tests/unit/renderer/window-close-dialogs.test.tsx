@@ -11,8 +11,7 @@
  * Verifies:
  *   - the layer: the close dialog, SshCloseDialog and the "Closing..." overlay
  *     are on WINDOW_CLOSE_Z, above every covering surface (the onboarding
- *     root, the dialogs opened over it, the Hello Codex takeover and replay,
- *     the "Back to setup" pill), and nothing else in the renderer paints at
+ *     root, the dialogs opened over it, the "Back to setup" pill), and nothing else in the renderer paints at
  *     or above it; App renders them after the covering surfaces, and the two
  *     close dialogs in a fixed order (same layer: the later paints above);
  *   - focus: each keeps Tab and Shift+Tab inside itself, on its own and over
@@ -61,8 +60,6 @@ composeRendererProviders()
 const { default: SshCloseDialog } = await import('../../../src/renderer/components/SshCloseDialog')
 const { WINDOW_CLOSE_Z } = await import('../../../src/renderer/components/ui/Dialog')
 const { OnboardingShell } = await import('../../../src/renderer/onboarding/OnboardingShell')
-const { HelloCodexTakeover } = await import('../../../src/renderer/onboarding/HelloCodex')
-const { useHelloCodexStore } = await import('../../../src/renderer/onboarding/hello-codex')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
@@ -83,7 +80,6 @@ beforeEach(() => {
   useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: true })
   useAppMetaStore.setState({ meta: {} })
   useProviderAccountsStore.setState({ snapshot: null, loaded: true })
-  useHelloCodexStore.setState({ open: null })
   usePaneOcclusionStore.setState({ overlays: 0 })
 })
 afterEach(() => {
@@ -142,13 +138,6 @@ describe('the window-close layer', () => {
     const pill = src('src/renderer/onboarding/OnboardingHarness.tsx').match(/className="fixed bottom-16 right-6 (z-\[\d+\])/)
     expect(pill, 'the "Back to setup" pill names its layer').toBeTruthy()
     covering.push(['back-to-setup', zOfClass(pill![1])!])
-    // Hello Codex's takeover and replay, as rendered.
-    await render(h(HelloCodexTakeover, { onClose: vi.fn(), onStartSession: vi.fn() }))
-    covering.push(['hello-codex-takeover', zOfClass(byTest('hello-codex-takeover')!.className)!])
-    act(() => { root.unmount() })
-    root = createRoot(container)
-    await render(h(HelloCodexTakeover, { replay: true, onClose: vi.fn(), onStartSession: vi.fn() }))
-    covering.push(['hello-codex-replay', zOfClass(byTest('hello-codex-replay')!.className)!])
     for (const [what, z] of covering) {
       expect(z, `${what} has a z-index`).toBeGreaterThan(0)
       expect(LAYER, `the close dialogs (${LAYER}) paint above ${what} (${z})`).toBeGreaterThan(z)
@@ -186,7 +175,7 @@ describe('the window-close layer', () => {
     expect(app).toMatch(/\{isClosing && \(\s*<DialogOverlay position="absolute" z=\{WINDOW_CLOSE_Z\}/)
     const sshAt = app.indexOf('<SshCloseDialog />')
     const closeAt = app.indexOf('<KeepRunningDialog')
-    for (const surface of ['<OnboardingRun', '<HelloCodexHost']) {
+    for (const surface of ['<OnboardingRun', '<CodexReconfirmPage', '<CodexReplacePage']) {
       expect(app.indexOf(surface), `${surface} is rendered before the close dialogs`).toBeLessThan(sshAt)
     }
     // One layer: the later paints above, and has the keys (contain-focus).
@@ -215,17 +204,6 @@ describe('the close dialog keeps Tab inside itself', () => {
     byTest('page-next')!.focus()
     await tab()
     expect(active()).toBe('close-dialog-discard')
-  })
-
-  it('over the Hello Codex takeover: Tab stays in the dialog, not on the takeover\'s page dots', async () => {
-    await render(h(React.Fragment, null,
-      h(HelloCodexTakeover, { replay: true, onClose: vi.fn(), onStartSession: vi.fn() }),
-      closeDialog()))
-    byTest('close-dialog-save')!.focus()
-    await tab()
-    expect(active()).toBe('close-dialog-discard')
-    await tab(true)
-    expect(active()).toBe('close-dialog-save')
   })
 
   it('with focus on the page body, Tab comes back into it', async () => {

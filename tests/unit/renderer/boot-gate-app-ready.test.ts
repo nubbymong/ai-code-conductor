@@ -65,7 +65,6 @@ describe('appReadyWord: false for every screen that needs the user', () => {
   })
   it.each([
     ['the Codex replace page', { codexReplaceDue: true }],
-    ['the Codex introduction', { helloCodexOpen: true }],
     ['the first-config editor', { showGuidedConfig: true }],
     ['the GitHub page', { showGitHubOnboarding: true }],
   ])('%s', (_name, boot) => {

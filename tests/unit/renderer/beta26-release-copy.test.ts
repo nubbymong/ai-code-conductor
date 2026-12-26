@@ -205,7 +205,7 @@ describe('the surfaces beside the entry name the page and the sign-in as the app
   // beta.27 they read Accounts (beta27-release-copy.test.ts pins the new name).
   it('never writes the half-name "Usage page" in the Feature Guide, the tips, the README, PRIVACY.md and the user guide', () => {
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('Usage page')
-    for (const file of ['src/renderer/tips-library.ts', 'src/renderer/training-steps.ts', 'src/renderer/onboarding/hello-codex.ts', 'src/renderer/onboarding/showcase-pages.ts', 'README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']) {
+    for (const file of ['src/renderer/tips-library.ts', 'src/renderer/training-steps.ts', 'src/renderer/onboarding/showcase-pages.ts', 'README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']) {
       expect(read(file), file).not.toContain('Usage page')
     }
     expect(trainingSteps.some((s) => s.howToTrigger?.some((t) => t.value === 'Click the person icon on the left rail'))).toBe(true)

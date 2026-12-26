@@ -26,7 +26,6 @@ export interface BootSurface {
 export const BOOT_SURFACES: readonly BootSurface[] = [
   { name: 'the conversation indexing notice', stands: '[aria-labelledby="logging-consent-heading"]', text: 'Keep indexing' },
   { name: 'the GitHub sidebar notice', stands: '[aria-labelledby="github-onboarding-title"]', text: 'Later' },
-  { name: 'the Codex introduction', stands: '[data-testid="hc-skip"]' },
   { name: 'the Codex replacement page', stands: '[data-testid="codex-replace-not-now"]' },
   { name: 'the new account prompt', stands: '[aria-labelledby="new-account-heading"]', text: 'Not now' },
 ]

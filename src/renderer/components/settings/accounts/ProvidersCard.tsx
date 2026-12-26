@@ -22,7 +22,6 @@ import { ProviderMark } from '../../sidebar/Badges'
 import ToggleSwitch from '../../github/config/ToggleSwitch'
 import { Section } from '../../SettingsPage'
 import { Pill, StatusText, ErrorLine, MutedLine, RowButton } from './accounts-ui'
-import { showHelloCodexReplay, codexSetUp } from '../../../onboarding/hello-codex'
 import { tryGetRendererProvider } from '../../../providers/core'
 import { InstallRecipeRow, afterInstallMessage, type RunnableRecipe } from '../../../onboarding/InstallRecipeList'
 import { PathHintNotice, pathHintIsNote } from '../../../onboarding/PathHintNotice'
@@ -153,7 +152,6 @@ function ProviderRow({ p, first }: { p: ProviderInstallationView; first: boolean
   const [inUse, setInUse] = useState<number | null>(null)
   const status = providerStatus(p)
   const purpose = installPurpose(p)
-  const codexReady = useProviderAccountsStore((s) => codexSetUp(s.snapshot))
 
   // Each new snapshot carries main's count afresh (p.inUse, always set), and
   // after a refusal main publishes one each time the count moves: the line
@@ -368,14 +366,6 @@ function ProviderRow({ p, first }: { p: ProviderInstallationView; first: boolean
         {purpose && !hintReplaces && !lookingShown && <InstallCommands key={purpose} p={p} purpose={purpose} onRun={run} busyReason={busyReason} />}
         {after && <MutedLine className="mt-1" testId={`provider-after-install-${p.providerId}`}>{after}</MutedLine>}
         {!hintReplaces && notice}
-        {/* The Codex introduction, replayed (WP2 commit 6f): offered only
-            once Codex is set up, since its first page says the account is
-            ready. A replay marks it seen only if it was still due. */}
-        {p.providerId === 'codex' && codexReady && (
-          <div className="mt-1" data-ux-id="provider-codex-intro">
-            <RowButton onClick={showHelloCodexReplay} testId="provider-codex-intro">Show the Codex introduction</RowButton>
-          </div>
-        )}
       </div>
       <div className="flex flex-col items-end gap-1 shrink-0">
         <div className="flex items-center gap-2">

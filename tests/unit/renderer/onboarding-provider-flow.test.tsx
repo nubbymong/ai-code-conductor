@@ -20,8 +20,7 @@
  *     settling nothing on its own, and not again on a later start;
  *   - and the upgrader who answered Yes on the one-time "Do you use Codex?"
  *     page after an update, in this run (owner decision 2026-09-26): handed
- *     the Codex setup page the same way, and Hello Codex after it once a
- *     Codex account added there is signed in; not on a later start;
+ *     the Codex setup page the same way; not on a later start;
  *   - stepping aside for a terminal keeps the page and shows the way back,
  *     and each return is counted for the page.
  */
@@ -58,7 +57,7 @@ const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/render
 const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
 const { resetProviderChoiceForTests, noteClaudeMissingAtSetup, noteCodexChosenOnUpgrade } = await import('../../../src/renderer/onboarding/provider-choice')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
-const { snapshot: accountsSnapshot, work, local, claudeMain } = await import('./accounts-snapshot-harness')
+const { snapshot: accountsSnapshot, claudeMain } = await import('./accounts-snapshot-harness')
 const settle = await import('../../../src/renderer/onboarding/settle')
 
 let container: HTMLDivElement
@@ -372,28 +371,6 @@ describe('an upgrader who answered Yes on the one-time "Do you use Codex?" page'
     await next()
     expect(onComplete).toHaveBeenCalledWith()
     expect(settle.settleOnboardingFinish).not.toHaveBeenCalled()
-  })
-
-  it('Hello Codex follows the Codex setup page once a Codex account added there is signed in (F)', async () => {
-    answeredYes()
-    noteCodexChosenOnUpgrade()
-    // Codex on (the yes), found, and a managed account signed in.
-    useProviderAccountsStore.setState({ snapshot: accountsSnapshot({ accounts: [claudeMain, work] }), loaded: true })
-    await mount(false, true)
-    expect(page()).toBe('codexSetup')
-    await next()
-    expect(byTest('hello-codex')).not.toBeNull()
-    expect(onComplete).not.toHaveBeenCalled()
-  })
-
-  it('only the sign-in already on this computer: no Hello Codex after the setup page', async () => {
-    answeredYes()
-    noteCodexChosenOnUpgrade()
-    useProviderAccountsStore.setState({ snapshot: accountsSnapshot({ accounts: [claudeMain, local] }), loaded: true })
-    await mount(false, true)
-    await next()
-    expect(byTest('hello-codex')).toBeNull()
-    expect(onComplete).toHaveBeenCalledWith()
   })
 
   it('with the release notes due: the notes run holds no Codex page (the page was its own run before the sessions); never the assistants page', async () => {

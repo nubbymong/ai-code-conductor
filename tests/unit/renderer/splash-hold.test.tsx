@@ -244,7 +244,7 @@ describe('the first window, under a splash and after it', () => {
 })
 
 describe('what is shown of the turn that stands', () => {
-  it.each(['logsWipe', 'onboarding', 'guidedConfig', 'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'resume', 'codexReplace', 'helloCodex'] as const)('%s is not drawn under a splash, and is at the word', (gate) => {
+  it.each(['logsWipe', 'onboarding', 'guidedConfig', 'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'resume', 'codexReplace'] as const)('%s is not drawn under a splash, and is at the word', (gate) => {
     expect(shownGate(gate, true)).toBeNull()
     expect(shownGate(gate, false)).toBe(gate)
   })
@@ -359,12 +359,10 @@ describe('App wires it (source)', () => {
   })
 
   it('draws the turn that stands only when the splash is gone; the launch dialogs and the cards wait too', () => {
-    expect(APP).toMatch(/const turnGate = boot\.gate\s*\n\s*const bootGate = shownGate\(turnGate, splashUp\)/)
+    expect(APP).toMatch(/const turnGate = pickBootGate\(bootGateState\)\s*\n\s*const bootGate = shownGate\(turnGate, splashUp\)/)
     expect(nth(/suppressed=\{launchDialogsHeld\(turnGate, splashUp\)\}/g)).toBe(3)
     expect(APP).toMatch(/showTipCard && bootGate === null && !splashUp/)
     expect(APP).toMatch(/newAccountDetected && window\.electronPlatform !== 'darwin' && bootGate === null && !splashUp/)
-    expect(APP).toMatch(/gatesClear=\{boot\.helloCodexGatesClear && !splashUp\}/)
-    expect(APP).toMatch(/takeoverTurn=\{boot\.helloCodexTurn && !splashUp\}/)
   })
 
   it('a restore with nothing asked starts under the splash (the turn that stands), and the Resume sessions window is drawn only at the word (the turn that is drawn)', () => {

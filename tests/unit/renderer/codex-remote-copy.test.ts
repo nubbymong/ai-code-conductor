@@ -4,7 +4,7 @@
 // computer only, that SSH configs stay on Claude, or that the session dialog
 // turns its SSH options off for Codex. Each surface is read as its source
 // text: the tips library, the Feature Guide cards, the onboarding notes, the
-// guided tour, Hello Codex, the 2.1.1 showcase page, app-knowledge (the
+// 2.1.1 showcase page, app-knowledge (the
 // Feature Guide reference and what Ask Conductor reads), the user guide and
 // the README. The changelog is the release record and is not read.
 import { describe, it, expect } from 'vitest'
@@ -18,7 +18,6 @@ const SURFACES = [
   'src/renderer/training-steps.ts',
   'src/renderer/onboarding/AssistantsStep.tsx',
   'src/renderer/onboarding/CodexReconfirmPage.tsx',
-  'src/renderer/onboarding/hello-codex.ts',
   'src/renderer/onboarding/showcase-pages.ts',
   'src/shared/app-knowledge.ts',
   'docs/USER_GUIDE.md',

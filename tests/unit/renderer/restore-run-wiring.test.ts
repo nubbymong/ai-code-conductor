@@ -120,9 +120,7 @@ describe('the cover\'s end', () => {
   })
 
   it('the flag follows the run and the pages over the app, so the front tab says it is shown only when nothing covers it', () => {
-    expect(APP).toContain('<FrontCover restoreRunOn={restoreRunOn} dialogsHeld={launchDialogsHeld(turnGate, splashUp)} pageDue={pageDueNotDrawn(turnGate, bootGateState, introAtTheGates)} />')
-    expect(APP, 'the Codex introduction, as its host reads it').toContain('const introAtTheGates = { due: helloCodexIsDue, gatesClear: boot.helloCodexGatesClear, open: helloCodexOpen !== null }')
-    expect(APP).toContain('const helloCodexIsDue = useHelloCodexDue()')
+    expect(APP).toContain('<FrontCover restoreRunOn={restoreRunOn} dialogsHeld={launchDialogsHeld(turnGate, splashUp)} pageDue={pageDueNotDrawn(turnGate, bootGateState)} />')
     expect(APP).toContain('useFrontCovered(restoreRunOn, dialogsHeld, pageDue)')
     expect(APP).toContain('useTellFrontShown(activeSessionId)')
     expect(APP).toContain('const beginRestoreRun = () => {\n    setFrontCovered(true)\n    setRestoreRunOn(true)')

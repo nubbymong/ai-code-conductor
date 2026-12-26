@@ -16,7 +16,7 @@
  * release-notes surface, so a notes launch arrives here as `onboardingDue`.
  */
 import { describe, it, expect } from 'vitest'
-import { bootChain, pickBootGate, pageDueNotDrawn, type BootGateState } from '../../../src/renderer/utils/bootGates'
+import { pickBootGate, pageDueNotDrawn, type BootGateState } from '../../../src/renderer/utils/bootGates'
 
 function makeState(overrides: Partial<BootGateState> = {}): BootGateState {
   return {
@@ -70,12 +70,12 @@ describe('pickBootGate — the first-config dialog owns a turn (#609)', () => {
     // input that can produce an unknown value fails here.
     const known = new Set([
       'logsWipe', 'onboarding', 'guidedConfig',
-      'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'restoring', 'resume', 'codexReplace', 'helloCodex',
+      'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'restoring', 'resume', 'codexReplace',
     ])
     const flags = [
       'onboardingDue', 'showGuidedConfig',
       'showGitHubOnboarding', 'codexReconfirmDue', 'loggingConsentSeen', 'resumePending',
-      'codexReplaceDue', 'helloCodexOpen', 'whatsNewDue', 'githubOnboardingDue', 'restoring', 'onboardingBehind', 'savedSessionsUnread',
+      'codexReplaceDue', 'whatsNewDue', 'githubOnboardingDue', 'restoring', 'onboardingBehind', 'savedSessionsUnread',
     ] as const
     for (let mask = 0; mask < (1 << flags.length); mask++) {
       const over: Record<string, boolean> = {}
@@ -163,46 +163,11 @@ describe('pickBootGate', () => {
 })
 
 /**
- * WP2 commit 6f: the Codex introduction's one-time takeover takes the LAST
- * turn. It must never cover a running setup, so it waits for every gate above
- * it, the `*Due` waits included. App asks this chain whether the takeover
- * would be next (helloCodexOpen: true) before it latches it open.
- */
-describe('pickBootGate: the Codex introduction takeover', () => {
-  it('takes its turn when nothing else is up', () => {
-    expect(pickBootGate(makeState({ helloCodexOpen: true }))).toBe('helloCodex')
-  })
-
-  it('waits for every gate above it', () => {
-    for (const over of [
-      { onboardingDue: true }, { showGuidedConfig: true },
-      { showGitHubOnboarding: true }, { codexReconfirmDue: true }, { loggingConsentSeen: false }, { resumePending: true },
-      { codexReplaceDue: true },
-    ] as Partial<BootGateState>[]) {
-      const gate = pickBootGate(makeState({ helloCodexOpen: true, ...over }))
-      expect(gate, JSON.stringify(over)).not.toBe('helloCodex')
-      expect(gate, JSON.stringify(over)).not.toBeNull()
-    }
-  })
-
-  it('waits while a gate above it is still due but not yet up', () => {
-    for (const over of [{ whatsNewDue: true }, { githubOnboardingDue: true }] as Partial<BootGateState>[]) {
-      expect(pickBootGate(makeState({ helloCodexOpen: true, ...over })), JSON.stringify(over)).toBeNull()
-    }
-  })
-
-  it('is absent === false, like the other optional gates', () => {
-    expect(pickBootGate(makeState())).toBeNull()
-  })
-})
-
-/**
  * O5 (owner-agreed 2026-10-11): "Replace this sign-in with a Codex account",
  * shown once to a 2.1.1-beta.2 user who chose the Codex sign-in already on
  * this computer. Armed from the first accounts snapshot of a start, which can
  * land after a page below the notes is already showing, so it sits after
- * every surface it could otherwise take the screen from, and before the
- * Codex introduction (which then follows it).
+ * every surface it could otherwise take the screen from.
  */
 describe('pickBootGate: the one-time replace page for the retired Codex sign-in', () => {
   it('takes its turn when nothing else is up', () => {
@@ -221,11 +186,6 @@ describe('pickBootGate: the one-time replace page for the retired Codex sign-in'
     for (const over of [{ whatsNewDue: true }, { githubOnboardingDue: true }] as Partial<BootGateState>[]) {
       expect(pickBootGate(makeState({ codexReplaceDue: true, ...over })), JSON.stringify(over)).toBeNull()
     }
-  })
-
-  it('comes before the Codex introduction, which follows once it is left', () => {
-    expect(pickBootGate(makeState({ codexReplaceDue: true, helloCodexOpen: true }))).toBe('codexReplace')
-    expect(pickBootGate(makeState({ codexReplaceDue: false, helloCodexOpen: true }))).toBe('helloCodex')
   })
 
   it('holds the launch confirmations back while it is up, like every gate', async () => {
@@ -289,10 +249,10 @@ describe('pickBootGate: the restoring turn and the resume turn come before the r
     expect(pickBootGate(T(r({ onboardingDue: true, resumePending: true })))).toBe('onboarding')
   })
 
-  it('what follows takes its turn after the sessions: the notes, then the Codex replace page and the Codex introduction', () => {
+  it('what follows takes its turn after the sessions: the notes, then the Codex replace page', () => {
     expect(pickBootGate(T(r({ onboardingDue: true, onboardingBehind: true })))).toBe('onboarding')
     expect(pickBootGate(T(r({ codexReplaceDue: true })))).toBe('codexReplace')
-    expect(pickBootGate(T(r({ restoring: true, codexReplaceDue: true, helloCodexOpen: true })))).toBe('restoring')
+    expect(pickBootGate(T(r({ restoring: true, codexReplaceDue: true })))).toBe('restoring')
     expect(pickBootGate(T(r({ resumePending: true, codexReplaceDue: true })))).toBe('resume')
   })
 
@@ -319,7 +279,7 @@ describe('launchDialogsSuppressed: the restoring turn and the Resume sessions wi
     expect(launchDialogsSuppressed('restoring' as never)).toBe(true)
     expect(launchDialogsSuppressed('resume')).toBe(true)
     expect(launchDialogsSuppressed(null)).toBe(false)
-    for (const gate of ['logsWipe', 'onboarding', 'guidedConfig', 'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'codexReplace', 'helloCodex'] as const) {
+    for (const gate of ['logsWipe', 'onboarding', 'guidedConfig', 'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'codexReplace'] as const) {
       expect(launchDialogsSuppressed(gate), gate).toBe(true)
     }
   })
@@ -342,15 +302,5 @@ describe('a page that is due and not yet drawn', () => {
   it('the release notes before they are armed: a page due too; under another turn (the resume prompt) nothing is added', () => {
     expect(due(makeState({ whatsNewDue: true }))).toBe(true)
     expect(due(makeState({ whatsNewDue: true, resumePending: true }))).toBe(false)
-  })
-
-  it('the Codex introduction before its host opens it: due, its gates clear and not open yet: a page due too', () => {
-    const clear = makeState()
-    const intro = (s: BootGateState, at: { due: boolean; open: boolean }) => pageDueNotDrawn(pickBootGate(s), s, { ...at, gatesClear: bootChain(s).helloCodexGatesClear })
-    expect(intro(clear, { due: true, open: false })).toBe(true)
-    // Not due, or already open (it has the turn), or behind a page above it: it is not coming.
-    expect(intro(clear, { due: false, open: false })).toBe(false)
-    expect(intro(makeState({ helloCodexOpen: true }), { due: true, open: true })).toBe(false)
-    expect(intro(makeState({ resumePending: true }), { due: true, open: false })).toBe(false)
   })
 })
