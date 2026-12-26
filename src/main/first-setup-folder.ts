@@ -87,7 +87,11 @@ export async function chooseSetupFolder(dir: string, ports: FirstSetupFolderPort
   if (!(await canChange(ports))) return { ok: false, why: 'not-in-setup' }
   if (ports.pathProblem(dir) !== null) return { ok: false, why: 'not-full-path' }
   const from = ports.dataDirectory()
-  if (sameFolder(dir, from, ports.platform)) return { ok: true, restart: false }
+  if (sameFolder(dir, from, ports.platform)) {
+    // A choice made before and not yet carried out is taken back with this one.
+    try { await fs.promises.rm(path.join(from, FIRST_RUN_MOVE_PENDING), { force: true }) } catch { return { ok: false, why: 'not-saved' } }
+    return { ok: true, restart: false }
+  }
   const to = rulesOf(ports.platform).resolve(dir)
   const refused = await newFolderRefusal(from, to, (d) => chosenFolderRefusal(d, ports), ports.platform)
   if (refused) return { ok: false, why: refused === 'not-empty' ? 'not-empty' : 'not-usable' }
