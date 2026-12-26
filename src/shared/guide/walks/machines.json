@@ -154,7 +154,7 @@
       ]
     },
     {
-      "title": "It is checked",
+      "title": "Press Add",
       "says": "Add checks that the machine answers, then asks before it installs anything there.",
       "words": "check reach answer connect add",
       "view": [
