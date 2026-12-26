@@ -2091,3 +2091,41 @@ describe('a text that starts with a folder path, when Codex takes its first key 
     expect(s.writes.map((w) => w.data)).toEqual([`${PASTE_START}${pasteBody(text)}${PASTE_END}`, ENTER])
   })
 })
+
+// 2.1.3-beta.45 (#907): Codex can draw a long text whole in place of its paste placeholder. These are the rows of a
+// windows-2025 run of the real CLI (0.155.1, 120 columns): a two-line text of 1,308 code points, drawn whole. There
+// the app waited its 6 s out, sent one Ctrl+U and left the first line at the prompt.
+describe('a long text Codex draws whole is a text shown (#907, the recorded screen)', () => {
+  const head = `p11 probe ann-door-folded-1 ${'a long first line '.repeat(10).trim()}`
+  const text = `${head}\n${'x'.repeat(1_100)}`
+  const footer = plain(`  gpt-5.5 medium ${DOT} ~\\AppData\\Local\\Temp\\work`)
+  const before = [plain('\u2022 p11 ok'), plain('  done 7:23 AM')]
+  const headRows = [plain(`${P} ${head.slice(0, 117)}`), plain(`  ${head.slice(118)}`)]
+  const xRows = (count: number): ScreenLine[] => Array.from({ length: Math.ceil(count / 117) }, (_, i) => plain(`  ${'x'.repeat(Math.min(117, count - i * 117))}`))
+  const drawings: Array<[string, ScreenLine[], boolean]> = [
+    ['whole, with no placeholder', [...before, ...headRows, ...xRows(1_100), footer], true],
+    ['as its placeholder', [...before, plain(`${P} [Pasted Content ${[...text].length} chars]`), footer], true],
+    ['half of it', [...before, ...headRows, ...xRows(468), footer], false],
+    ['taller than the box, its first rows hidden', [...before, plain(`${P} ${'x'.repeat(117)}`), ...xRows(351), footer], false],
+  ]
+
+  it.each(drawings)('%s', async (_name, drawn, shown) => {
+    const s = sim({ cols: 120, rows: 40 })
+    let box: 'sim' | 'drawn' = 'sim'
+    const deps: ComposerSubmitDeps = {
+      ...s.deps,
+      write: (data) => { box = data.startsWith(PASTE_START) ? 'drawn' : 'sim'; s.deps.write(data) },
+      readScreen: () => (box === 'drawn' ? drawn : s.deps.readScreen()),
+    }
+    const result = await submitToCodexComposer(text, deps, { readyWaitMs: 10_000, paste: true })
+    if (shown) {
+      expect(result).toEqual({ delivered: true })
+      expect(s.writes.map((w) => w.data)).toEqual([`${PASTE_START}${text}${PASTE_END}`, ENTER])
+      return
+    }
+    expect(result).toEqual({ delivered: false, reason: 'not-drawn' })
+    // Two lines: three Ctrl+U in one write, and nothing of them stays.
+    expect(s.writes.map((w) => w.data)).toEqual([`${PASTE_START}${text}${PASTE_END}`, TAKE_BACK_KEY.repeat(3)])
+    expect(s.composer).toBe('')
+  })
+})
