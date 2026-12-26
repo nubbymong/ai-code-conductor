@@ -75,7 +75,7 @@
   "steps": [
     {
       "title": "Open Agent tools",
-      "says": "Agent tools holds the app's own tools for a session, each with its switch.",
+      "says": "Agent tools holds the app's own tools for a session, and the switches that turn them off.",
       "words": "agent tools spanner open page",
       "view": [
         "nav"
