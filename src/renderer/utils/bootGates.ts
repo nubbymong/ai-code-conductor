@@ -1,96 +1,40 @@
 /**
  * Boot-gate sequencing.
  *
- * First-launch gates each have an independent trigger (wipe detection IPC,
- * version compare, settings flags, staggered boot timers), so left alone they
- * mount simultaneously and stack — DOM order, not intent, decided who painted
- * on top. pickBootGate is the single priority chain: exactly one gate may
- * render at a time.
+ * First-launch gates each have an independent trigger (wipe detection IPC, the start's own marks, settings flags,
+ * staggered boot timers), so left alone they mount simultaneously and stack -- DOM order, not intent, decided who
+ * painted on top. pickBootGate is the single priority chain: exactly one gate may render at a time.
  *
  * Priority (highest first):
- *   1. logsWipe          — blocking + destructive decision; nothing shows
- *                          until detection has resolved AND any wipe is done.
- *      setup             — the one short setup of a computer the app was never
- *                          used on (2.1.3-beta.45, setup/due.ts). It covers the
- *                          window over every turn below.
- *   2. onboarding        — the full-screen harness, and since 2026-08-21 the
- *                          ONLY release-notes surface too (the `whatsNew`
- *                          modal gate is gone; a notes-only launch opens the
- *                          harness in its what's-new-only mode). Timer-free
- *                          pure appMeta predicate, so it needs no entry in the
- *                          *Due short-circuit below.
- *   3. guidedConfig      — the first-config editor, opened from the empty
- *                          state.
- *                          It launches a session, so a due loggingConsent
- *                          notice (5) is shown before it.
- *   4. codexReconfirm    — "Do you use Codex?", asked once of everyone who
- *                          updates (owner decision 2026-09-26; see
- *                          onboarding/codex-reconfirm-gate.ts). Behind the
- *                          harness runs that decide how a session starts, and
- *                          ahead of the sessions and the release notes (2.1.3-
- *                          beta.42, #825): the restore starts sessions, and a
- *                          Codex one would only be refused while the question
- *                          is unanswered. A Yes hands the user to the Codex
- *                          setup page, which is the harness again (the
- *                          `onboarding` gate above).
- *   5. loggingConsent    — one-time notice, ahead of the sessions and the
- *                          release notes too: it says what a session that
- *                          starts will keep.
- *   6. restoring, 7. resume — 2.1.3-beta.42 (#825): the saved sessions come back BEFORE the release notes. `restoring` is the run that
- *                          brings every session back behind one cover (an unasked one after an update or a crash, or one under way
- *                          after the user pressed Resume), `resume` the Resume sessions window for the rest. They sit below the pages that decide how
- *                          a session starts (the first-run set-up, the Codex sign-in page, a machines page an upgrade still has to
- *                          ask, the Codex question, the indexing notice, the delete of old transcripts) and above the release notes
- *                          and the one-time page below them: the `*Due` short-circuit moved under them. The notes' run is armed before a
- *                          restore is offered at all (App arms it before it reads the saved sessions).
- *   8. codexReplace     - "Replace this sign-in with a Codex account", shown
- *                          once to someone who chose the Codex sign-in already
- *                          on this computer in 2.1.1-beta.2 (O5; see
- *                          onboarding/codex-replace-gate.ts). App arms it from
- *                          the first accounts snapshot of a start, which can
- *                          land after the Resume sessions window is up: below it, so
- *                          it never takes the screen from a page already
- *                          showing. Its launch confirmations (held back while
- *                          it is up, launchDialogsSuppressed) come after it,
- *                          so an account added on it is there to pick.
+ *   1. logsWipe        -- blocking + destructive decision; nothing shows until detection has resolved AND any wipe is
+ *                         done. Not on a start that shows "after an update": the old logs are a row of its page 2.
+ *   2. setup           -- the one short setup of a computer the app was never used on (setup/due.ts).
+ *   3. update          -- "after an update" (2.1.3-beta.45, setup/UpdateFlow.tsx): what is new, what is left to do,
+ *                         then the sessions. The sessions that come back unasked start behind it.
+ *   4. guidedConfig    -- the first-config editor, opened from the empty state. It launches a session, so a due
+ *                         loggingConsent notice (5) is shown before it.
+ *   5. loggingConsent  -- one-time notice, ahead of the sessions: it says what a session that starts will keep.
+ *   6. restoring, 7. resume -- the saved sessions come back: `restoring` is the run that brings every session back
+ *                         behind one cover, `resume` the Resume sessions window for the rest.
  *
- * `resume` joined the chain on 2026-08-21. It and the Sentinel panel were the
- * two boot surfaces still OUTSIDE it, each with its own render condition — the
- * resume prompt of the time gated only on `bootGate !== 'onboarding'`, Sentinel on
- * nothing at all — which is why a launch could paint release notes, that prompt and
- * a findings panel on top of one another. Sentinel is not a gate (it owns no
- * turn in the sequence); it is simply suppressed while any gate is up, as is the
- * new-account prompt, and the pre-spawn account picker (#607) and launch
- * confirm are while any gate is (launchDialogsSuppressed).
+ * Sentinel is not a gate (it owns no turn in the sequence); it is simply suppressed while any gate is up, as is the
+ * new-account prompt, and the pre-spawn account picker (#607) and launch confirm are while any gate is
+ * (launchDialogsSuppressed).
  *
- * THE INVARIANT (#609): a gate this returns MUST render. Splitting the decision
- * — selecting a gate here while its render site ALSO tests something else — can
- * pick a surface that then paints nothing, and a chain that stops at a surface
- * nobody can answer never advances. That is exactly what happened: `resume` kept
- * a condition it needed back when it rendered outside the chain, while an
- * overlay required `bootGate === null`, so a boot with saved sessions AND that
- * overlay rendered neither and stranded `pendingRestore` — taking every gate
- * below it down too. The fix is the rule this module already states: one
- * authority. `showGuidedConfig` is an input, not an extra condition bolted onto
- * a render site.
+ * THE INVARIANT (#609): a gate this returns MUST render. Splitting the decision -- selecting a gate here while its
+ * render site ALSO tests something else -- can pick a surface that then paints nothing, and a chain that stops at a
+ * surface nobody can answer never advances. One authority: `showGuidedConfig` is an input, not an extra condition
+ * bolted onto a render site.
  */
 
 export type BootGate =
   | 'logsWipe'
   | 'setup'
-  | 'onboarding'
+  | 'update'
   | 'guidedConfig'
-  | 'codexReconfirm'
   | 'loggingConsent'
   | 'restoring'
   | 'resume'
-  | 'codexReplace'
-
-/**
- * The longest the release notes are held for the start-up load of the saved sessions (BootGateState.savedSessionsUnread). The load ends the hold
- * itself, read or failed; this ends it for one that never answers. Main's own wait inside the load is a few seconds.
- */
-export const SAVED_SESSIONS_HOLD_MAX_MS = 20_000
 
 export interface BootGateState {
   configLoaded: boolean
@@ -98,57 +42,34 @@ export interface BootGateState {
   logsWipeBytes: number | null
   /** The one short setup is due (setup/due.ts). Optional: absent === false. */
   setupDue?: boolean
-  /** The harness is due: a release-notes run or the Codex sign-in page. Optional: absent === false. */
-  onboardingDue?: boolean
-  /** The harness run that is due only brings the release notes (harnessRun: kind 'notes', not ahead): it waits behind the restore. A full
-   *  flow, the Codex sign-in page and a notes run that carries the machines page are not behind. Optional: absent === false. */
-  onboardingBehind?: boolean
-  /** The start-up load of the saved sessions is not over (not read, not failed, not given up on), so whether a restore comes first is not known:
-   *  a run that only brings the release notes is not drawn yet. Optional: absent === false. */
-  savedSessionsUnread?: boolean
+  /** "After an update" is due (setup/update-due.ts). Optional: absent === false. */
+  updateDue?: boolean
+  /** Whether it is due is not yet decided (App decides as the start's marks are first read): nothing is drawn until
+   *  then. Optional: absent === false. */
+  updateUndecided?: boolean
   /** A restore run is due or under way, and its cover stands (App: an unasked restore waiting, or the run, its hold included). Optional:
    *  absent === false. */
   restoring?: boolean
   /** The first-config editor is up. Optional: absent === false. */
   showGuidedConfig?: boolean
   loggingConsentSeen: boolean
-  /** The one-time "Do you use Codex?" page is due (codexReconfirmDue in
-   *  onboarding/codex-reconfirm-gate.ts). Optional: absent === false. */
-  codexReconfirmDue?: boolean
   /** Saved sessions are waiting on a restore decision. Optional: absent === false. */
   resumePending?: boolean
-  /** The one-time "Replace this sign-in with a Codex account" page is armed
-   *  this start and not yet left (codex-replace-gate.ts). Optional: absent
-   *  === false. */
-  codexReplaceDue?: boolean
-  /** shouldShowWhatsNew() — true before postConfigInit has armed the harness. */
-  whatsNewDue: boolean
 }
 
 export function pickBootGate(s: BootGateState): BootGate | null {
   if (!s.configLoaded) return null
-  if (s.logsWipeBytes === null) return null
-  if (s.logsWipeBytes > 0) return 'logsWipe'
+  if (s.logsWipeBytes === null || s.updateUndecided) return null
+  if (s.logsWipeBytes > 0 && !s.updateDue) return 'logsWipe'
   if (s.setupDue) return 'setup'
-  // The harness runs that decide how a session starts: the full first-run flow, the Codex sign-in page, a notes run that carries the machines
-  // page. The run that only brings the release notes waits behind the restore (onboardingBehind, below).
-  if (s.onboardingDue && !s.onboardingBehind) return 'onboarding'
-  // Above the *Due short-circuit below: opened by a user action that has
-  // already happened, so it must never be starved by a pending timer.
-  // P3.12 round 2 (W9): the first-config dialog launches a session, so a
-  // conversation indexing notice that is due comes first.
+  if (s.updateDue) return 'update'
+  // Above the timers below: opened by a user action that has already happened. P3.12 round 2 (W9): the first-config
+  // dialog launches a session, so a conversation indexing notice that is due comes first.
   if (s.showGuidedConfig) return s.loggingConsentSeen ? 'guidedConfig' : 'loggingConsent'
-  // Ahead of the sessions, as pages that decide how one starts (#825): the Codex question, then the indexing notice.
-  if (s.codexReconfirmDue) return 'codexReconfirm'
   if (!s.loggingConsentSeen) return 'loggingConsent'
-  // The sessions come back before the release notes: the run first (its cover), then the Resume sessions window for the rest, then the notes' run.
+  // The run first (its cover), then the Resume sessions window for the rest.
   if (s.restoring) return 'restoring'
   if (s.resumePending) return 'resume'
-  // The notes' run. Not before the saved sessions are read: a restore found then comes first, and the notes would be drawn for a moment and taken away.
-  if (s.onboardingDue) return s.savedSessionsUnread ? null : 'onboarding'
-  // The flash guard for the page below: release notes that are due and not yet armed hold it.
-  if (s.whatsNewDue) return null
-  if (s.codexReplaceDue) return 'codexReplace'
   return null
 }
 
@@ -171,13 +92,12 @@ export function launchDialogsSuppressed(gate: BootGate | null): boolean {
 }
 
 /**
- * A page that is due and not yet drawn (2.1.3-beta.42, #825): the chain gives no turn for it (the flash guard in pickBootGate: the release notes
- * before they are armed), so nothing holds the launch dialogs, and it is about to cover the app all the same. The tab in front is not told it is
- * shown meanwhile (hooks/useTellFrontShown.ts).
+ * Whether a page may still be due and is not yet drawn (2.1.3-beta.42, #825): the chain gives no turn until it is
+ * decided, so nothing holds the launch dialogs, and it may be about to cover the app all the same. The tab in front is
+ * not told it is shown meanwhile (hooks/useTellFrontShown.ts).
  */
-export function pageDueNotDrawn(turnGate: BootGate | null, s: Pick<BootGateState, 'whatsNewDue'>): boolean {
-  if (turnGate !== null) return false
-  return s.whatsNewDue
+export function pageDueNotDrawn(turnGate: BootGate | null, s: Pick<BootGateState, 'updateUndecided'>): boolean {
+  return turnGate === null && !!s.updateUndecided
 }
 
 /**
@@ -205,7 +125,7 @@ export function appReadyWord(s: AppReadyState): boolean | null {
   const gate = pickBootGate(s.boot)
   if (gate === 'restoring') return s.restoring
   if (gate !== null) return false
-  // Release notes that are due and not yet armed are still a screen that needs the user.
-  if (s.boot.whatsNewDue) return false
+  // Not yet decided whether "after an update" is due: not said to be restoring.
+  if (s.boot.updateUndecided) return false
   return s.restoring
 }

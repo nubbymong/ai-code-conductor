@@ -21,8 +21,8 @@ import { markDone, markShown, type UpdateDue } from './update-due'
 export interface UpdateFlowProps {
   due: UpdateDue
   current: string
-  /** The saved sessions about to come back. */
-  sessions: readonly WaitingSession[]
+  /** The saved sessions about to come back; null until they are read. */
+  sessions: readonly WaitingSession[] | null
   onDone: () => void
 }
 
@@ -79,9 +79,9 @@ export function UpdateFlow({ due, current, sessions, onDone }: UpdateFlowProps) 
 
   const settings = useSettingsStore.getState().settings
   for (const r of assistants.rows) if (assistantDue(r, configs, settings)) seenDue.current.add(r.id)
-  const known = facts !== null && assistantsSettled(listRead, assistants.rows, configs)
+  const known = facts !== null && sessions !== null && assistantsSettled(listRead, assistants.rows, configs)
   const rows: FinishRows = useMemo(() => ({
-    machines: facts ? machineRows(sessions, configs, facts.setUp) : [],
+    machines: facts && sessions ? machineRows(sessions, configs, facts.setUp) : [],
     assistants: [...seenDue.current],
     askName: atStart.current.askName,
     askTold: atStart.current.askTold,
