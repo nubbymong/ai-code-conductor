@@ -8,6 +8,7 @@ import { AddProviderAccountDialog } from '../components/settings/accounts/AddPro
 import { SetupPage } from './SetupPage'
 import { AssistantRow } from './AssistantRow'
 import { SKIP_FOR_NOW_OFFERED, SKIP_FOR_NOW_WORD } from './skip-for-now'
+import { underWayIds } from './assistant-row'
 import type { Assistants } from './useAssistants'
 
 /** "A", "A and B", "A, B and C". */
@@ -59,7 +60,7 @@ export function AssistantsPage({ assistants, step, steps, onNext, onBack, onSkip
     if (saving) return
     setSaving(true)
     setProblem(undefined)
-    const r = await saveSwitchedOn(rows.map((x) => x.id), new Set(ready))
+    const r = await saveSwitchedOn(rows.map((x) => x.id), new Set(ready), underWayIds(rows))
     setSaving(false)
     if (!r.ok) { setProblem(r.message); return }
     onNext()

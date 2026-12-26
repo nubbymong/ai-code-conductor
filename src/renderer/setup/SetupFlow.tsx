@@ -9,6 +9,7 @@ import { useAppMetaStore, type AppMeta } from '../stores/appMetaStore'
 import { saveConfigNow } from '../utils/config-saver'
 import { AddsPage } from './AddsPage'
 import { AssistantsPage } from './AssistantsPage'
+import { underWayIds } from './assistant-row'
 import { finishShortSetup } from './finish'
 import { firstSessionConfig } from './first-session-config'
 import { FirstSessionPage } from './FirstSessionPage'
@@ -42,16 +43,20 @@ export function SetupFlow({ onDone }: { onDone: () => void }) {
 
   const savePage = useCallback(() => saveSetupPage(page), [page])
 
+  /** Who is on, from what is ready now. */
+  const saveWho = () => saveSwitchedOn(assistants.rows.map((x) => x.id), new Set(assistants.ready), underWayIds(assistants.rows))
+
   const end = async () => {
     await finishShortSetup(__APP_VERSION__)
     onDone()
   }
-  const next = () => { if (at < pages.length - 1) setPage(pages[at + 1]); else void end() }
+  // The last press saves who is on once more, from what is ready then; a save that fails holds nothing.
+  const next = () => { if (at < pages.length - 1) setPage(pages[at + 1]); else void saveWho().then(end) }
   const nav = { step: at + 1, steps: pages.length, onNext: next, onBack: at > 0 ? () => setPage(pages[at - 1]) : undefined }
 
   /** Past the first page without a first session; an assistant is set up later, from the app. */
   const skip = async () => {
-    const r = await saveSwitchedOn(assistants.rows.map((x) => x.id), new Set(assistants.ready))
+    const r = await saveWho()
     if (!r.ok) return
     setSkipped(true)
     await saveSetupPage(all[1], { setupSkipped: true })
@@ -59,6 +64,8 @@ export function SetupFlow({ onDone }: { onDone: () => void }) {
   }
 
   const start = async (choice: { folder: string; providerId: string }) => {
+    // Before anything of the session starts: the one chosen is ready, so it is on.
+    await saveWho()
     const out = firstSessionConfig({ folder: choice.folder, providerId: choice.providerId as ProviderId })
     await createAndStartConfig(out, { launch })
     await end()

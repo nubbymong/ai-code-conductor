@@ -39,6 +39,10 @@ export interface RowFacts {
 export type RowState = 'looking' | 'missing' | 'installing' | 'failed' | 'nopath' | 'adding' | 'update' | 'updating' | 'signin' | 'signing-in' | 'ready'
 export type RowDo = 'install' | 'update' | 'add-path' | 'sign-in'
 
+/** The states in which something of the assistant runs: an install, an update, its PATH being added, a sign-in. */
+const UNDER_WAY: readonly RowState[] = ['installing', 'updating', 'adding', 'signing-in']
+export const underWayIds = <Id,>(rows: ReadonlyArray<{ id: Id; view: { state: RowState } }>): Set<Id> => new Set(rows.filter((r) => UNDER_WAY.includes(r.view.state)).map((r) => r.id))
+
 export interface RowView {
   state: RowState
   /** The version, or the word for not installed. */
