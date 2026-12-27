@@ -223,7 +223,8 @@ Counted, two in all, in a turn and at a prompt at rest alike:
   After the first such try the text waits for the turn's end; after the second
   it is said not sent.
 - A text too tall for the view: the same, the turn's end after the first, said
-  not sent after the second.
+  not sent after the second; once its longest wait is over it is said not sent
+  at once.
 - A "/" read in time that stands without reading as typed, or that the read
   ending the wait for its Backspace still shows standing, and a text not whole
   within its own wait on reads in time: typed again inside the turn; after the
