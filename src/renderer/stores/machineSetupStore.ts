@@ -102,6 +102,8 @@ export function canStop(record: Pick<MachineRecord, 'state' | 'question'>): bool
 /** The steps under way, and the ones the person stopped. */
 const running = new Set<string>()
 const stopped = new Set<string>()
+/** The steps under way in which the person gave a password to ssh's own question. */
+const passwordGiven = new Set<string>()
 /** By target: the token of the Add under way, which is what a Stop of it names. */
 const adds = new Map<string, string>()
 
@@ -242,6 +244,7 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
       if (!r || r.state.kind === 'working' || r.state.kind === 'done' || running.has(target)) return
       running.add(target)
       stopped.delete(target)
+      passwordGiven.delete(target)
       const asked: Array<Pick<MachineQuestion, 'id' | 'kind' | 'subject'>> = []
       const ask = (): void => {
         const a = useRemoteSignInStore.getState().asks.find((x) => x.machine === target)
@@ -251,10 +254,11 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
         const question = a ? { id: a.id, kind: a.kind, subject: a.subject, again } : null
         if (get().records[target]?.question?.id !== question?.id) patch(target, { question })
       }
-      const passwordTried = !!typed?.password
+      // Sent with the step, or given to ssh's question while it ran: a sign-in refused after either was that password.
+      const passwordTried = (): boolean => !!typed?.password || passwordGiven.has(target)
       const failed = (x: { message?: string; failure?: RemoteFailure }): void =>
-        patch(target, { state: stopped.has(target) ? { kind: 'ready', stopped: true } : failedState(x, passwordTried), question: null })
-      patch(target, { state: { kind: 'working', step: passwordTried ? STEP_PASSWORD : typed?.keyFile ? STEP_KEY : STEP_CONNECTING }, question: null })
+        patch(target, { state: stopped.has(target) ? { kind: 'ready', stopped: true } : failedState(x, passwordTried()), question: null })
+      patch(target, { state: { kind: 'working', step: typed?.password ? STEP_PASSWORD : typed?.keyFile ? STEP_KEY : STEP_CONNECTING }, question: null })
       const unwatch = useRemoteSignInStore.subscribe(ask)
       ask()
       try {
@@ -294,6 +298,7 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
     answer: (target, value) => {
       const q = get().records[target]?.question
       if (!q) return
+      if (q.kind === 'password') passwordGiven.add(target)
       void Promise.resolve(window.electronAPI.machines.remote.signInAnswer({ id: q.id, answer: value, keep: false })).catch(() => undefined)
       useRemoteSignInStore.getState().drop(q.id)
     },
@@ -325,5 +330,6 @@ export function resetMachineSetup(): void {
   running.clear()
   stopped.clear()
   adds.clear()
+  passwordGiven.clear()
   useMachineSetupStore.setState({ records: {}, windows: [] })
 }

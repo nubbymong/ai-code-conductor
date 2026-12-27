@@ -8,6 +8,7 @@ import { SetUpMachineDialog } from '../../../src/renderer/setup/SetUpMachineDial
 import { resetMachineSetup, useMachineSetupStore } from '../../../src/renderer/stores/machineSetupStore'
 import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
+import { useRemoteSignInStore } from '../../../src/renderer/stores/remoteSignInStore'
 import { useLaunchConfig } from '../../../src/renderer/hooks/useLaunchConfig'
 
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
@@ -27,6 +28,7 @@ beforeEach(() => {
   }
   install({ machines: { remote } })
   resetMachineSetup()
+  useRemoteSignInStore.setState({ asks: [], claimed: [] })
   useHostAccountsStore.setState({ loaded: true, available: true, machines: [] })
 })
 afterEach(unmount)
@@ -90,6 +92,36 @@ describe('set up this machine', () => {
     await act(async () => { done({ ok: true, message: '', did: 'm1' }) })
     await settle()
     expect(ran).toEqual(['a'])
+  })
+
+  // A password given to ssh's own question and refused: ssh ends, and the refusal comes back with the step, not as a second question.
+  const refusedAfter = async (given: string | null) => {
+    let end: (v: unknown) => void = () => {}
+    remote.add.mockReturnValue(new Promise((res) => { end = res }))
+    await mount(<SetUpMachineDialog />)
+    await ask('a')
+    await click($('look-machine-act'))
+    await act(async () => { useRemoteSignInStore.getState().add({ id: 'q1', kind: 'password', machine: 'dev@staging.lan:22', subject: 'dev@staging.lan', firstConnection: true, arrivedAt: Date.now() }) })
+    await settle()
+    if (given === null) await act(async () => { useRemoteSignInStore.getState().drop('q1') })
+    else {
+      await type($('look-machine-secret'), given)
+      await click($('look-machine-act'))
+      expect(remote.signInAnswer).toHaveBeenCalledWith({ id: 'q1', answer: given, keep: false })
+    }
+    await act(async () => { end({ ok: false, message: '', failure: { reach: 'sign-in', missed: given === null ? 'not-given' : 'password' } }) })
+    await settle()
+  }
+
+  it('says a password given to the question was not taken', async () => {
+    await refusedAfter('wrong one')
+    expect($('look-machine-window')!.getAttribute('data-state')).toBe('badpw')
+    expect(text()).toContain('That password was not taken. Type it again.')
+  })
+
+  it('says nothing was refused where the question went unanswered', async () => {
+    await refusedAfter(null)
+    expect(text()).not.toContain('was not taken. Type it again.')
   })
 
   it('waits while another page stands', async () => {
