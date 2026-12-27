@@ -144,7 +144,7 @@ export const SETUP_FEATURES = [
   {
     id: 'setup.update-machines',
     name: 'Set up a machine',
-    files: [R + 'setup/look/FinishLook.tsx', R + 'setup/look/MachineParts.tsx', R + 'setup/look/MachineWindowLook.tsx', R + 'setup/look/NotSetUpLook.tsx', R + 'setup/SetUpMachineDialog.tsx', R + 'setup/UnsupportedNotice.tsx'],
+    files: [R + 'setup/look/FinishLook.tsx', R + 'setup/look/MachineParts.tsx', R + 'setup/look/MachineWindowLook.tsx', R + 'setup/look/NotSetUpLook.tsx', R + 'setup/SetUpMachineDialog.tsx', R + 'setup/UnsupportedNotice.tsx', R + 'setup/LiveCard.tsx'],
     knowledge: [],
     guide: [],
     elements: [
