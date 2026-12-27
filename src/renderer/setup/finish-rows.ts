@@ -90,7 +90,7 @@ export function offOnPurpose(id: ProviderId, settings: Partial<AppSettings>): bo
 }
 
 /** Whether the floor of its program matters for this many accounts: its package says from how many. */
-export function floorMatters(id: ProviderId, accounts: number): boolean {
+function floorMatters(id: ProviderId, accounts: number): boolean {
   return accounts >= (tryGetRendererProvider(id)?.versionFloorFromAccounts ?? 0)
 }
 

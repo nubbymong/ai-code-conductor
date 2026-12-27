@@ -138,7 +138,7 @@ export const SETUP_FEATURES = [
       { id: 'setup.update-finish.saved-config', name: 'A saved config that uses it', anchor: { testid: 'saved-row-part' }, kinds: ['status'], states: ['shown'] },
       { id: 'setup.update-finish.row-act', name: 'OK or Delete', anchor: { testid: 'look-sub-act' }, kinds: ['action'], does: 'OK for Transcripts; Delete, and Delete again, for the old recordings; on a Mac, Allow, Open System Settings, or Quit and reopen for screen recording' },
       { id: 'setup.update-finish.row-cancel', name: 'Cancel', anchor: { testid: 'look-sub-cancel' }, kinds: ['action'], does: 'Keeps the old terminal recordings' },
-      { id: 'setup.update-finish.set-up-all', name: 'Set up all', anchor: { testid: 'look-set-up-all' }, kinds: ['action'], does: 'Sets up every listed machine that needs nothing typed' },
+      { id: 'setup.update-finish.set-up-all', name: 'Set up all', anchor: { testid: 'look-set-up-all' }, kinds: ['action'], does: 'Sets up every listed machine that is ready for its press; one that then needs a password or a key file asks on its row' },
     ],
   },
   {
@@ -151,7 +151,7 @@ export const SETUP_FEATURES = [
       { id: 'setup.update-machines.name', name: 'Machine name', anchor: { testid: 'look-machine-name' }, kinds: ['input'] },
       { id: 'setup.update-machines.line', name: 'Where the set-up stands', anchor: { testid: 'look-machine-line' }, kinds: ['status'], states: ['shown'] },
       { id: 'setup.update-machines.set-up', name: 'Set up', anchor: { testid: 'look-machine-act' }, kinds: ['action'], does: 'Connects, installs the session helper, keeps the name and lets the sessions come back; Go on with what was typed, Try again, or Ask for it on GitHub, as the state says' },
-      { id: 'setup.update-machines.stop', name: 'Stop', anchor: { testid: 'look-machine-stop' }, kinds: ['action'], does: 'Stops a set-up while the machine is only looked at, or gives up the sign-in that is asked for' },
+      { id: 'setup.update-machines.stop', name: 'Stop', anchor: { testid: 'look-machine-stop' }, kinds: ['action'], does: 'Stops a set-up while the machine is looked at or the helper is copied there, or gives up the sign-in that is asked for' },
       { id: 'setup.update-machines.secret', name: 'Password or passphrase', anchor: { testid: 'look-machine-secret' }, kinds: ['input'] },
       { id: 'setup.update-machines.key-file', name: 'Key file', anchor: { testid: 'look-machine-key' }, kinds: ['input'] },
       { id: 'setup.update-machines.browse', name: 'Browse', anchor: { testid: 'look-machine-browse' }, kinds: ['action'], does: 'Picks the key file' },

@@ -53,8 +53,6 @@ export type LogsState = 'open' | 'deleting' | 'done'
 
 export interface FinishPageProps {
   rows: FinishRows
-  /** The rows in the order they stand: a row found later comes last. */
-  order: readonly string[]
   /** A read is still open. */
   reading: boolean
   assistants: Assistants
@@ -80,7 +78,7 @@ const settledMachine = (m: MachineLook): boolean => m.state.kind === 'done' || m
 const SCREEN_STATE = { none: 'open', blocked: 'blocked', allowed: 'done' } as const
 
 export function FinishPage(p: FinishPageProps) {
-  const { rows, order, reading, assistants, sessions, step, steps, onBack, onOpen } = p
+  const { rows, reading, assistants, sessions, step, steps, onBack, onOpen } = p
   const saved = useSettingsStore((s) => s.settings.localMachineName)
   const toldDue = useSettingsStore((s) => loggingConsentDue(s.settings))
   const configs = useConfigStore((s) => s.configs)
@@ -105,9 +103,8 @@ export function FinishPage(p: FinishPageProps) {
     if (rows.askName && name.trim()) void useSettingsStore.getState().updateSettings({ localMachineName: name.trim() })
   }, [rows.askName, name])
 
-  const inOrder = (prefix: string): string[] => order.filter((k) => k.startsWith(prefix)).map((k) => k.slice(prefix.length))
-  const { looks: machines, calls } = useMachineLooks(inOrder('m:'))
-  const assistantRows = inOrder('a:').flatMap((id) => assistants.rows.filter((r) => r.id === id))
+  const { looks: machines, calls } = useMachineLooks(rows.machines.map((m) => m.target))
+  const assistantRows = rows.assistants.flatMap((id) => assistants.rows.filter((r) => r.id === id))
   const assistantCards = assistantRows.map((row) => assistantLook(row, {
     user: firstConfigOf(row.id, configs),
     provider: providerView(snapshot, row.id),
@@ -126,7 +123,7 @@ export function FinishPage(p: FinishPageProps) {
   const all = together.length >= 2 && !running ? (together.length === 2 ? SET_UP_BOTH : setUpAll(together.length)) : null
   // Exactly one button is blue: the one for every machine, else the first row that waits, else the way on.
   const blue: Blue = all ? { all } : idle[0] ? { row: idle[0].id } : left.length === 0 ? 'open' : { row: '' }
-  const lead = idle[0]?.id ?? left[0]?.id ?? (order.length === 1 && order[0] === 'name' ? 'name' : '')
+  const lead = idle[0]?.id ?? left[0]?.id ?? (rows.askName && rowKeys(rows).length === 1 ? 'name' : '')
   const settled = !reading && left.length === 0 && machines.length + assistantCards.length > 0
 
   // The name as typed stands on the header of a session that runs on this computer.

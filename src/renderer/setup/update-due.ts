@@ -74,7 +74,7 @@ export function lastFinalBefore(version: string, releases: readonly VersionedEnt
   return best
 }
 
-export function roadOf(seen: string | undefined, current: string, releases: readonly VersionedEntry[]): Road {
+function roadOf(seen: string | undefined, current: string, releases: readonly VersionedEntry[]): Road {
   const line = finalRelease(current)
   const stable = line === null ? undefined : lastFinalBefore(line, releases)
   return seen !== undefined && stable !== undefined && isPrerelease(seen) && compareVersions(seen, stable) > 0 ? 'beta' : 'stable'

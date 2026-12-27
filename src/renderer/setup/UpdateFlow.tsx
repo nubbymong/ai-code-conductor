@@ -12,7 +12,7 @@ import { useMachineSetupStore } from '../stores/machineSetupStore'
 import { LOGGING_CONSENT_VERSION, loggingConsentDue } from '../utils/logging-consent'
 import type { ProviderId } from '../../shared/providers'
 import type { FirstSetupScreen } from '../../shared/first-setup'
-import { FinishPage, opensPage, rowKeys, type FinishRows, type LogsState } from './FinishPage'
+import { FinishPage, opensPage, type FinishRows, type LogsState } from './FinishPage'
 import { WhatsNewPage } from './WhatsNewPage'
 import { picksFor } from './update-words'
 import { useAssistants } from './useAssistants'
@@ -105,12 +105,6 @@ export function UpdateFlow({ due, current, sessions, onDone, shown = true }: Upd
     logsBytes: facts.logsBytes ?? 0,
     screen: facts.screen ?? null,
   }), [facts, sessions, configs, assistants.rows])
-  // Rows found once page 2 has opened come in below the others, and nothing that stands moves.
-  const order = useRef<string[]>([])
-  const present = rowKeys(rows)
-  order.current = pageTwoSeen.current
-    ? [...order.current.filter((k) => present.includes(k)), ...present.filter((k) => !order.current.includes(k))]
-    : present
   // Each row's machine has its record from here on, kept as it is where there is one.
   useEffect(() => { useMachineSetupStore.getState().know(rows.machines) }, [rows.machines])
 
@@ -193,7 +187,7 @@ export function UpdateFlow({ due, current, sessions, onDone, shown = true }: Upd
   if (!inHand) return null
   pageTwoSeen.current = true
   return (
-    <FinishPage rows={rows} order={order.current} reading={!known} assistants={assistants} sessions={sessions ?? []} step={opening === 'finish' ? 1 : 2} steps={opening === 'finish' ? 1 : 2}
+    <FinishPage rows={rows} reading={!known} assistants={assistants} sessions={sessions ?? []} step={opening === 'finish' ? 1 : 2} steps={opening === 'finish' ? 1 : 2}
       logs={logs} onLogsDelete={() => { void deleteLogs() }} screenOpened={screenOpened} onScreen={(step) => { void screenStep(step) }}
       onBack={opening === 'finish' ? undefined : () => setPage('new')} onOpen={finish} />
   )

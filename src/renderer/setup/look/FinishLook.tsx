@@ -23,7 +23,7 @@ import type { AssistantLook, Blue, MachineCalls, MachineLook, SubLook } from './
 const isRow = (blue: Blue, id: string): boolean => typeof blue === 'object' && 'row' in blue && blue.row === id
 
 /** One machine: its mark, its name to change, its line, its button, and the sessions that wait for it. */
-export function MachineCardLook({ m, calls, first, lead, blue }: { m: MachineLook; calls: MachineCalls; first: boolean; lead: boolean; blue: boolean }) {
+function MachineCardLook({ m, calls, first, lead, blue }: { m: MachineLook; calls: MachineCalls; first: boolean; lead: boolean; blue: boolean }) {
   const says = machineSays(m, false)
   const answer = useMachineAnswer(m, calls)
   const s = m.state
@@ -62,7 +62,7 @@ export function MachineCardLook({ m, calls, first, lead, blue }: { m: MachineLoo
 }
 
 /** One assistant: its mark and name from its own entry, who uses it, its button, and under them what a press will run and what it printed. */
-export function AssistantCardLook({ a, lead, blue, onPress, onStop, onWay }: { a: AssistantLook; lead: boolean; blue: boolean; onPress: () => void; onStop: () => void; onWay: (way: string) => void }) {
+function AssistantCardLook({ a, lead, blue, onPress, onStop, onWay }: { a: AssistantLook; lead: boolean; blue: boolean; onPress: () => void; onStop: () => void; onWay: (way: string) => void }) {
   const notes = a.notes ?? []
   const printed = !!a.command || !!a.lines?.length
   const busy = !!a.action?.busy
@@ -122,7 +122,7 @@ const ICONS: Readonly<Record<SubLook['kind'], React.ReactNode>> = {
 export interface SubCalls { onTranscriptsOk: () => void; onLogsDelete: () => void; onScreen: (step: 'allow' | 'settings' | 'reopen') => void }
 
 /** A row under this computer's name: Transcripts, the old terminal logs (Delete asks once more, in its place), or a Mac's screen recording. */
-export function SubRowLook({ sub, calls }: { sub: SubLook; calls: SubCalls }) {
+function SubRowLook({ sub, calls }: { sub: SubLook; calls: SubCalls }) {
   const [asking, setAsking] = useState(false)
   const lineId = `look-${sub.kind}-line`
   let state = 'open', title = '', line = '', fact = '', spill = '', word: string | null = null, busy = false

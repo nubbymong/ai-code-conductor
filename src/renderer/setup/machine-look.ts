@@ -19,7 +19,7 @@ import type { MachineCalls, MachineLook, SessionLook } from './look/types'
 import { LiveCard } from './LiveCard'
 
 /** How far a set-up is, for its line: the steps are few and none says how long it takes. */
-export function progressOf(state: MachineState): number {
+function progressOf(state: MachineState): number {
   if (state.kind !== 'working') return 0
   if (state.bringing) return 0.85
   if (state.step === STEP_HELPER) return 0.55
@@ -33,7 +33,7 @@ export function sessionLook(s: WaitingSession, config: TerminalConfig | undefine
 }
 
 /** What waits for a machine: the saved sessions about to come back, or else what was started or asked for (the window, a tab). */
-export function waitingOf(record: MachineRecord, tabs: readonly Session[]): WaitingSession[] {
+function waitingOf(record: MachineRecord, tabs: readonly Session[]): WaitingSession[] {
   if (record.sessions.length > 0) return [...record.sessions]
   const out = new Map<string, WaitingSession>()
   for (const start of record.starts) {
