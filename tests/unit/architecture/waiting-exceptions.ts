@@ -26,7 +26,6 @@ const button = (file: string, text: string, count = 1, why = 'the button\'s own 
 export const WAIT_EXCEPTIONS: readonly WaitException[] = [
   // ── The busy words of buttons ──────────────────────────────────────────────
   button(C + 'accounts/bar/AddAccount.tsx', 'Adding...'),
-  button('src/renderer/setup/UpdateRows.tsx', 'Deleting…'),
   button(C + 'AiUsagePopover.tsx', 'Refreshing', 1, 'Refresh, while the GitHub usage is read again'),
   button(C + 'BottomBar.tsx', 'Checking...', 1, 'the Check again button of the CLI notice'),
   button(C + 'CanvasDecisionNotices.tsx', 'Sending…', 1, 'Send again, while it sends'),
@@ -61,7 +60,6 @@ export const WAIT_EXCEPTIONS: readonly WaitException[] = [
   { file: C + 'config-editor/MachineField.tsx', text: 'Checking', count: 1, kind: 'HOVER', why: 'the state mark of one row of the machine choice while the machines are read; the choice itself is drawn' },
 
   // ── Words that are no wait ─────────────────────────────────────────────────
-  { file: 'src/renderer/setup/UpdatePicture.tsx', text: 'Restoring sessions', count: 1, kind: 'NOWAIT', why: 'a picture of the Restoring cover on the page of what is new: nothing is running' },
   { file: C + 'ExcalidrawPane.tsx', text: 'Saving…', count: 1, kind: 'NOWAIT', why: 'the autosave\'s status word beside the drawing\'s name: the drawing stays drawn and in use while it saves' },
   { file: C + 'CanvasQueuePopover.tsx', text: 'Waiting on you', count: 1, kind: 'NOWAIT', why: 'a group of reviews that wait on the user' },
   { file: C + 'sidebar/Badges.tsx', text: 'Waiting for input', count: 1, kind: 'NOWAIT', why: 'a session waiting on the user' },

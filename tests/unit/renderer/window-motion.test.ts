@@ -221,7 +221,7 @@ describe('the two window rules in styles.css (#555, D15, D58)', () => {
   it('the pause is looked for in every stylesheet the census reads, the injected one too', () => {
     const want = [...rendererSheets().filter((f) => f !== 'src/renderer/styles.css'), INJECTED].sort()
     expect([...otherSheets().keys()].sort()).toEqual(want)
-    expect(want).toEqual(expect.arrayContaining(['src/renderer/setup/update.css', 'src/renderer/snap-overlay/snap-overlay.css', INJECTED]))
+    expect(want).toEqual(expect.arrayContaining(['src/renderer/setup/look/look.css', 'src/renderer/snap-overlay/snap-overlay.css', INJECTED]))
     expect(otherSheets().get(INJECTED)).toMatch(/\.attention-pulse-bg/)
     // Red: a pause in the sheet written from code, found by the plain check.
     const style = injectedStyle()

@@ -132,6 +132,7 @@ export const screenHow = (appName: string, older: boolean): string =>
   `Switch on ${appName} under ${older ? 'Screen Recording' : 'Screen & System Audio Recording'}, then quit and reopen the app.`
 export const TOO_OLD_FOR_TWO = 'Too old for more than one account'
 export const usesIt = (name: string): string => `${name} uses it.`
+export const codingAssistant = (publisher: string): string => `${publisher}'s coding assistant`
 
 // The views' own words (the two pages, the window that sets up one machine and the tab of a machine not set up).
 /** The line over the brand label, for a person who had the app under its old name. */

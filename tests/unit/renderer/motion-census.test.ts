@@ -452,7 +452,7 @@ describe('the motion census (#555, L1.4)', () => {
   })
 
   it('red: a rule of the part\'s in any other stylesheet is found, whole file outside the block; a comment is no rule', () => {
-    for (const sheet of ['src/renderer/components/memory/memory-page.css', 'src/renderer/components/orchestration-preview/orchestration-preview.css', 'src/renderer/setup/update.css', 'src/renderer/snap-overlay/snap-overlay.css']) {
+    for (const sheet of ['src/renderer/components/memory/memory-page.css', 'src/renderer/components/orchestration-preview/orchestration-preview.css', 'src/renderer/setup/look/look.css', 'src/renderer/snap-overlay/snap-overlay.css']) {
       expect(files.has(sheet), sheet).toBe(true)
       const was = files.get(sheet) ?? ''
       expect(waitSelectorsOutsideBlockIn(withFile(sheet, `${was}\n.card .wt-w { padding: 4px; }\n`)), sheet).toEqual([`${sheet}: .card .wt-w`])

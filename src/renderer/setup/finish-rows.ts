@@ -7,6 +7,7 @@ import { sshTargetText } from '../../shared/remote-os'
 import type { TerminalConfig } from '../stores/configStore'
 import { harnessOfConfig } from '../components/config-editor/draft'
 import type { ProviderId } from '../../shared/providers'
+import type { IdentityColorKey } from '../../shared/identity-colors'
 import { PROVIDER_ANSWERED_SETTING, PROVIDER_ENABLED_SETTING, savedOff } from '../stores/providerAccountsStore'
 import { tryGetRendererProvider } from '../providers/core'
 import type { AppSettings } from '../stores/settingsStore'
@@ -16,6 +17,12 @@ export interface WaitingSession {
   id: string
   label: string
   configId?: string
+  /** What its card shows of it, as it was saved. */
+  customName?: string
+  color?: string
+  identityColorKey?: IdentityColorKey
+  provider?: ProviderId
+  shellOnly?: boolean
 }
 
 export interface Target {
@@ -68,11 +75,13 @@ export function machineRows(sessions: readonly WaitingSession[], configs: readon
 
 const NOT_DUE: readonly RowState[] = ['ready', 'looking', 'unchecked']
 
-/** The label of the first saved config on this computer that uses `id`, or null: one on another machine uses the
- *  program there, not here. */
-export function firstUserOf(id: string, configs: readonly TerminalConfig[]): string | null {
-  return configs.find((c) => c.sessionType !== 'ssh' && harnessOfConfig(c) === id)?.label ?? null
+/** The first saved config on this computer that uses `id`: one on another machine uses the program there, not here. */
+export function firstConfigOf(id: string, configs: readonly TerminalConfig[]): TerminalConfig | undefined {
+  return configs.find((c) => c.sessionType !== 'ssh' && harnessOfConfig(c) === id)
 }
+
+/** Its label, or null. */
+export const firstUserOf = (id: string, configs: readonly TerminalConfig[]): string | null => firstConfigOf(id, configs)?.label ?? null
 
 /** The person was asked about this assistant and left it off. */
 export function offOnPurpose(id: ProviderId, settings: Partial<AppSettings>): boolean {

@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "a95b786628136622f0bcffb14b60d6629f10aa9ff29b781267f5aafc3a3b1002",
-  "manifestHead": "581d7d34a56c3bc92b285d5adb026e7b52dee868",
+  "manifestPathDigest": "9c8bc65829af7372763adac6a1194a27a6d588123a5c4d12455e581b394e8c66",
+  "manifestHead": "c9dbbfc43ef37b6af5fc921411d7aa96577c2adc",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -6196,16 +6196,6 @@
       "adaptsTests": [
         "tests/unit/renderer/session-persistence-restore.test.ts"
       ]
-    },
-    {
-      "path": "src/renderer/setup/UpdatePicture.tsx",
-      "predicates": [
-        "P11"
-      ],
-      "category": "UI-ONLY",
-      "disposition": "added",
-      "evidence": "2.1.3-beta.45 after an update: the picture of page 1, drawn from the app's own parts with demo names; of the app's stores it reads this computer's name alone, and it has no control, so it switches nothing (WP1.1); tests/unit/renderer/update-whats-new.test.tsx",
-      "note": "a picture only"
     },
     {
       "path": "src/renderer/setup/finish.ts",

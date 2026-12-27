@@ -120,6 +120,9 @@ describe('one wording for the card, the window and the tab', () => {
   it('the sessions are "Waiting for it:" until it is set up, then "Coming back:" and at last "Back:"', () => {
     expect(says({ kind: 'ready' }).waitLabel).toBe(W.WAITING_FOR)
     expect(says({ kind: 'working', step: 's' }).waitLabel).toBe(W.WAITING_FOR)
+    // Once the helper is in place the sessions are on their way.
+    expect(says({ kind: 'working', step: 's', bringing: true }).waitLabel).toBe(W.COMING_BACK)
+    expect(says({ kind: 'working', step: 's', bringing: true }).waitSay).toBe(W.SESSIONS_COMING)
     expect(says({ kind: 'done', did: 'm1' }, false, { coming: ['load'] }).waitLabel).toBe(W.COMING_BACK)
     expect(says({ kind: 'done', did: 'm1' }, false, { coming: [] }).waitLabel).toBe(W.BACK_LABEL)
     expect(says({ kind: 'done', did: 'm1' }).waitLabel).toBe(W.BACK_LABEL)

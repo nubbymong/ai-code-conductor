@@ -48,6 +48,7 @@ const WITHOUT_ENTRY: Readonly<Record<string, string>> = {
   'setup.name': 'no walk shows the setup: its page that names this computer',
   'setup.first': 'no walk shows the setup: its last page, the first session',
   'setup.update-new': 'no walk shows the pages after an update, which show once for a version: what is new',
+  'setup.update-frame': 'no walk shows the pages after an update: their Back and main button',
   'setup.update-finish': 'no walk shows the pages after an update: the rows still to finish',
   'setup.update-machines': 'no walk shows the pages after an update or the window that sets up one machine',
 }

@@ -130,8 +130,8 @@ describe('the one waiting part: every wait of src/renderer uses it', () => {
     // 2.1.3-beta.44: the setup token row waits on the browser (one WaitEdge).
     // 2.1.3-beta.45: Ask Conductor's answer in place, while it is being answered (one WaitEdge).
     // 2.1.3-beta.45: the old setup window and pages went, with their seven waits (the one short setup draws none of them).
-    // 2.1.3-beta.45: the old pages of an update went with their two, and the delete of old logs on their page has one.
-    // 2.1.3-beta.45: the page button of the setup's frame, while a press waits for a read (one WaitEdge).
+    // 2.1.3-beta.45: the old pages of an update went with their two; the delete of old logs on the new page has one, and so has that page's main button
+    // while a press waits for a read.
     // 2.1.3-beta.45: the picture of the Restoring cover on the page after an update is the cover's own part, held at its end (one WaitCover).
     expect(mounts.size).toBe(37)
     const total = [...mounts.values()].reduce((a, b) => a + b, 0)

@@ -12,7 +12,7 @@ import { useMachineSetupStore } from '../stores/machineSetupStore'
 import { LOGGING_CONSENT_VERSION, loggingConsentDue } from '../utils/logging-consent'
 import type { ProviderId } from '../../shared/providers'
 import type { FirstSetupScreen } from '../../shared/first-setup'
-import { FinishPage, hasRows, rowKeys, type FinishRows } from './FinishPage'
+import { FinishPage, hasRows, rowKeys, type FinishRows, type LogsState } from './FinishPage'
 import { WhatsNewPage } from './WhatsNewPage'
 import { useAssistants } from './useAssistants'
 import { assistantDue, assistantsSettled, firstUserOf, machineRows, type WaitingSession } from './finish-rows'
@@ -124,6 +124,22 @@ export function UpdateFlow({ due, current, sessions, onDone, shown = true }: Upd
   rowsRef.current = rows
   const opened = useRef(due.page)
 
+  // The rows only an update has keep where they stand while the person goes back and forward.
+  const [logs, setLogs] = useState<LogsState>('open')
+  const deleteLogs = useCallback(async () => {
+    setLogs('deleting')
+    // A delete that failed leaves the files, and the next start finds them again. No name is given from the window.
+    try { await window.electronAPI.logsWipe.confirm(); setLogs('done') } catch { setLogs('open') }
+  }, [])
+  const [screenOpened, setScreenOpened] = useState(false)
+  const screenStep = useCallback(async (step: 'allow' | 'settings' | 'reopen') => {
+    try {
+      if (step === 'allow') { const screen = await window.electronAPI.firstSetup.askScreen(); setFacts((f) => ({ ...f, screen })) }
+      else if (step === 'settings') { await window.electronAPI.firstSetup.openScreenSettings(); setScreenOpened(true) }
+      else await window.electronAPI.firstSetup.reopen()
+    } catch { /* the row stays as it was */ }
+  }, [])
+
   // Page 2 never stands empty: with nothing left once every read has answered, the flow is over.
   useEffect(() => { if (page === 'finish' && nothing) finish() }, [page, nothing, finish])
 
@@ -159,7 +175,8 @@ export function UpdateFlow({ due, current, sessions, onDone, shown = true }: Upd
   if (!inHand) return null
   pageTwoSeen.current = true
   return (
-    <FinishPage rows={rows} order={order.current} reading={!known} assistants={assistants} step={due.page === 'finish' ? 1 : 2} steps={due.page === 'finish' ? 1 : 2}
+    <FinishPage rows={rows} order={order.current} reading={!known} assistants={assistants} sessions={sessions ?? []} step={due.page === 'finish' ? 1 : 2} steps={due.page === 'finish' ? 1 : 2}
+      logs={logs} onLogsDelete={() => { void deleteLogs() }} screenOpened={screenOpened} onScreen={(step) => { void screenStep(step) }}
       onBack={due.page === 'finish' ? undefined : () => setPage('new')} onOpen={finish} />
   )
 }

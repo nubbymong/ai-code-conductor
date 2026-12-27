@@ -158,7 +158,7 @@ export function SubRowLook({ sub, calls }: { sub: SubLook; calls: SubCalls }) {
         {state === 'done' && <Tick testId="look-sub-done" />}
       </div>
       {sub.kind === 'logs' && sub.state === 'deleting' && sub.progress !== undefined && <ProgressLine value={sub.progress} testId="look-sub-progress" />}
-      {unmeasured && <WaitEdge word={DELETING} lineOnly appearAfterMs={0} testId="look-sub-wait" />}
+      {unmeasured && <WaitEdge word="Deleting" lineOnly appearAfterMs={0} testId="look-sub-wait" />}
     </div>
   )
 }

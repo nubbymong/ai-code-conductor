@@ -638,7 +638,7 @@ export default function App() {
           // prompt offers the rest. A normal start says so only at Resume.
           // 2.1.3-beta.45: after an update nothing is asked (a page shown a second time is an ordinary start).
           const { offer, atOnce, live, stopped } = await restorePlanAtStart(savedState, __APP_VERSION__, updateNow !== null && !updateNow.again)
-          setUpdateSessions((offer?.sessions ?? []).map((s) => ({ id: s.id, label: s.label, configId: s.configId })))
+          setUpdateSessions((offer?.sessions ?? []).map((s) => ({ id: s.id, label: s.label, configId: s.configId, customName: s.customName, color: s.color, identityColorKey: s.identityColorKey, provider: s.provider, shellOnly: s.shellOnly })))
           setRestoreAtOnce(atOnce)
           setLiveAtOnce(live)
           crashStoppedRef.current = stopped

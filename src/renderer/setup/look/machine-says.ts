@@ -37,7 +37,8 @@ export function machineSays(m: MachineLook, start: boolean): MachineSays {
   switch (s.kind) {
     case 'ready': return { ...base, state: 'open', line: at, button: start ? SET_UP_AND_START : SET_UP }
     case 'working':
-      return m.question ? secret(m.question.kind, m.question.again) : { ...base, state: 'setting-up', line: s.step, button: SETTING_UP, busy: true }
+      if (m.question) return secret(m.question.kind, m.question.again)
+      return { ...base, state: 'setting-up', line: s.step, button: SETTING_UP, busy: true, ...(s.bringing ? { waitLabel: COMING_BACK, waitSay: SESSIONS_COMING } : {}) }
     case 'password': return secret('password', !!s.again)
     case 'key': return { ...base, state: 'key', line: NO_KEY, button: GO_ON, field: { secret: false, placeholder: KEY_FIELD, label: keyLabel(m.user), missing: KEY_FIRST } }
     case 'silent': return { ...base, state: 'silent', line: SILENT, button: TRY_AGAIN }

@@ -15,7 +15,7 @@ const open = async (road: Road, seen: string, steps = 2) => {
   install()
   await mount(<WhatsNewPage road={road} seen={seen} current={CURRENT} step={1} steps={steps} onNext={() => {}} />)
 }
-const picks = () => all('update-picks')[0].querySelectorAll('button')
+const picks = () => all('look-whats-new')[0].querySelectorAll('button[data-pick]')
 const rows = () => [...picks()].map((b) => [b.querySelector('b')!.textContent, b.querySelector('span')!.textContent])
 
 afterEach(unmount)
@@ -23,13 +23,13 @@ afterEach(unmount)
 describe('page 1', () => {
   it('from a stable release: the new name, five lines in the drawing order, and Continue', async () => {
     await open('stable', '2.1.2')
-    expect($('update-old-name')!.textContent).toBe(`${drawn.nameWas} is now`)
+    expect($('look-old-name')!.textContent).toBe(`${drawn.nameWas} is now`)
     expect(text()).toContain(drawn.sub)
     expect(text()).toContain(drawn.label)
-    expect($('update-full-list')!.textContent).toBe(drawn.link)
+    expect($('look-full-list')!.textContent).toBe(drawn.link)
     const five = drawn.picks.filter((p) => p.id !== 'here').map((p) => [p.title, p.words])
     expect(rows()).toEqual(five)
-    expect($('setup-next')!.textContent).toBe('Continue')
+    expect($('look-main')!.textContent).toBe('Continue')
   })
 
   it.each([
@@ -44,24 +44,25 @@ describe('page 1', () => {
 
   it('a person who has the new name already is not told it', async () => {
     await open('beta', '2.1.3-beta.45')
-    expect($('update-old-name')).toBeNull()
+    expect($('look-old-name')).toBeNull()
     expect(text()).not.toContain(drawn.sub)
     expect(picksFor('beta', '2.1.3-beta.45')).toEqual([])
   })
 
-  // The one thing the picture takes from the app is this computer's name, and nothing in it can be pressed.
+  // The one thing the picture takes from the app is this computer's name, and nothing in it can be reached.
   it('the picture names this computer as it is named, a demo name where it is not, and has no control', async () => {
     const before = useSettingsStore.getState().settings
     try {
       useSettingsStore.setState({ settings: { ...before, localMachineName: 'DESK' } })
       await open('stable', '2.1.2')
-      expect($('update-picture')!.textContent).toContain('DESK')
-      expect($('update-picture')!.textContent).not.toContain('STUDIO-PC')
-      expect($('update-picture')!.querySelectorAll('button, input, select, textarea, [role="switch"]')).toHaveLength(0)
+      expect($('look-picture')!.textContent).toContain('DESK')
+      expect($('look-picture')!.textContent).not.toContain('STUDIO-PC')
+      expect($('look-picture')!.firstElementChild!.hasAttribute('inert')).toBe(true)
+      expect($('look-picture')!.firstElementChild!.getAttribute('aria-hidden')).toBe('true')
       await unmount()
       useSettingsStore.setState({ settings: { ...before, localMachineName: '  ' } })
       await open('stable', '2.1.2')
-      expect($('update-picture')!.textContent).toContain('STUDIO-PC')
+      expect($('look-picture')!.textContent).toContain('STUDIO-PC')
     } finally {
       useSettingsStore.setState({ settings: before })
     }
@@ -69,17 +70,17 @@ describe('page 1', () => {
 
   it('a press on a line lifts its part in the picture, and one page goes straight on', async () => {
     await open('stable', '2.1.2', 1)
-    expect($('setup-next')!.textContent).toBe('Open my sessions')
-    expect($('update-picture')!.getAttribute('data-part')).toBe('needs')
-    await click($('update-pick-away'))
-    expect($('update-picture')!.getAttribute('data-part')).toBe('away')
-    expect($('update-pick-away')!.getAttribute('aria-pressed')).toBe('true')
-    expect($('update-pick-needs')!.getAttribute('aria-pressed')).toBe('false')
+    expect($('look-main')!.textContent).toBe('Open my sessions')
+    expect($('look-picture')!.getAttribute('data-on')).toBe('needs')
+    await click($('look-pick-away'))
+    expect($('look-picture')!.getAttribute('data-on')).toBe('away')
+    expect($('look-pick-away')!.getAttribute('aria-pressed')).toBe('true')
+    expect($('look-pick-needs')!.getAttribute('aria-pressed')).toBe('false')
   })
 
   it('Everything that changed: a stable person reads one release in four groups, no beta number', async () => {
     await open('stable', '2.1.2')
-    await click($('update-full-list'))
+    await click($('look-full-list'))
     const box = $('full-list')!
     expect(box.textContent).toContain('2.1.3')
     expect(box.textContent).not.toContain('beta')
