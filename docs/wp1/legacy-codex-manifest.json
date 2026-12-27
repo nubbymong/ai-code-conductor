@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-26T21:37:50.613Z",
-  "head": "0a0dcbdf4a5c03720a56cd07d09e1c9392b87d02",
-  "tree": "6825377250101b06be219be0a41d702b72e5e53c",
+  "generatedAt": "2026-12-27T02:07:10.279Z",
+  "head": "9a981d4a893fa65a915e45d563ea7e6fb6969738",
+  "tree": "4e76b5ec5ec5c2d91c7f1d36b6eed013e04fda71",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6817,
-  "excludedFileCount": 1213,
-  "scannedFileCount": 5604,
+  "trackedFileCount": 6820,
+  "excludedFileCount": 1214,
+  "scannedFileCount": 5606,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -2340,7 +2340,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 209
+      "lineCount": 218
     },
     {
       "path": "src/main/providers/codex/conversation-carry.ts",
@@ -2357,7 +2357,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 135
+      "lineCount": 150
     },
     {
       "path": "src/main/providers/codex/enablement.ts",
@@ -2394,7 +2394,7 @@
         "P09",
         "P14"
       ],
-      "lineCount": 448,
+      "lineCount": 455,
       "truncated": true
     },
     {
@@ -5594,7 +5594,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 507,
+      "lineCount": 508,
       "truncated": true
     },
     {
@@ -6526,7 +6526,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 233
+      "lineCount": 286
     },
     {
       "path": "tests/unit/main/codex-effort-allowlist.test.ts",
@@ -6756,7 +6756,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 112
+      "lineCount": 116
     },
     {
       "path": "tests/unit/main/codex-title-busy.test.ts",
@@ -6945,7 +6945,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 4
+      "lineCount": 5
     },
     {
       "path": "tests/unit/main/conversation-running-time.test.ts",
