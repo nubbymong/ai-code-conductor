@@ -1031,8 +1031,8 @@ is switched off. You can change this at any time on the Providers card.
 
 Coming from an earlier version? The app does not ask whether you use Codex.
 Where a saved config or a sign-in here already uses it and you never switched
-it off, Codex is on, and **Finish setting up** after the update shows what it
-still needs. Codex now signs in inside the app's own folder for each account, so a
+it off, Codex is on. If a saved config uses it, **Finish setting up** after the
+update shows what it still needs. Codex now signs in inside the app's own folder for each account, so a
 2.1.0 Codex user signs in once more. The Codex CLI's own sign-in in `~/.codex`
 is left as it is, and your earlier Codex conversations stay there, for the
 Codex CLI to resume; the app does not resume them. To pick one up, open a terminal
