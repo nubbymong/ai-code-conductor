@@ -1,9 +1,9 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-27T00:10:08.737Z",
-  "head": "2fbda8aaf75e804709647ac3c722dcf38674302e",
-  "tree": "610943038f75cac462e81df56c3791e182e556a0",
-  "scannedWorkingTree": true,
+  "generatedAt": "2026-12-27T01:08:27.930Z",
+  "head": "bacdb1edf83f85759e787905af0ab023329475a5",
+  "tree": "7664174fb3d4290ce68532eee159b06ffc27cd39",
+  "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
     {
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 261
+      "lineCount": 262
     },
     {
       "path": "docs/ci-notes.md",
@@ -7694,7 +7694,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 437,
+      "lineCount": 441,
       "truncated": true
     },
     {
