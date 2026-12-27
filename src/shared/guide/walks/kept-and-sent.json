@@ -1,7 +1,7 @@
 {
   "name": "What is kept, what is sent",
   "group": "start",
-  "line": "Where your configs, transcripts and usage figures are kept.",
+  "line": "What the app keeps on this computer, and which updates it looks for.",
   "button": {
     "label": "Show Update Channel",
     "opens": {

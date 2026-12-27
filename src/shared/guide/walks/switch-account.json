@@ -41,7 +41,7 @@
     },
     {
       "title": "What each account has used",
-      "says": "Each account shows how much of its week is used and when that resets. The tick marks this session’s.",
+      "says": "Each account shows how much of its week is used and when that resets. The tick marks this session's.",
       "words": "usage used week resets limit share",
       "view": [
         "menu"
