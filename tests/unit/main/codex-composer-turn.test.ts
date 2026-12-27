@@ -2031,6 +2031,29 @@ describe('reads that come late in a running turn', () => {
     expect(s.now).toBeLessThan(60_000)
   })
 
+  it('a long text whose "/" is read gone too late, twice: neither try counts, and it goes into the turn once', async () => {
+    const long = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
+    const backspaces = (writes: readonly string[]): number => writes.filter((w) => w === TAKE_BACK_JOIN_KEY).length
+    const s = codex({ turnEndsAt: 600_000, lateReads: { ms: 900, when: (writes) => writes.at(-1) === TAKE_BACK_JOIN_KEY && backspaces(writes) <= 2 } })
+    expect(await take(s, long, { paste: true })).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', TAKE_BACK_JOIN_KEY, '/', TAKE_BACK_JOIN_KEY, paste(long), SEND])
+    expect(s.sent).toEqual([{ text: long, inTurn: true }])
+  })
+
+  it('the turn ends early in a long pause: it goes at the prompt well before that pause would be over', async () => {
+    const s = codex({ turnEndsAt: 600_000, lateReads: { ms: 900, when: lateText(5) } })
+    // The fifth take-back is followed by the longest pause; the turn ends a little way into it.
+    let takenBackAt = 0
+    atTakeBack(s, () => { takenBackAt = s.now; s.endTurnAt(s.now + 2_000) }, 5)
+    const pauses: string[] = []
+    s.deps.log = (msg) => { if (msg.includes('after a pause of')) pauses.push(msg) }
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: false }])
+    expect(pauses).toHaveLength(5)
+    expect(pauses.at(-1)).toContain('15000 ms')
+    expect(s.now - takenBackAt).toBeLessThan(10_000)
+  })
+
   it('a question comes up in the pause: nothing is typed until it is gone', async () => {
     const s = codex({ turnEndsAt: 600_000, lateReads: { ms: 900, when: lateText(1) } })
     let asked = 0
@@ -2223,6 +2246,26 @@ describe('reads in time, and Codex does not show what it should', () => {
     expect(s.now).toBeLessThan(60_000)
     expect(lines.filter((l) => counted.test(l))).toHaveLength(2)
     expect(lines.filter((l) => late.test(l))).toEqual([])
+  })
+
+  it('a text whose view is too low as it is written: typed once in the turn, again once the turn has ended, then said not sent', async () => {
+    const s = codex({ turnEndsAt: 30_000, losesLast: true })
+    // The pane is low from the write of the text to its take-back: the text does not fit it, and is not shown whole.
+    let rows = 36
+    s.deps.size = () => ({ cols: 120, rows })
+    const typedAt: number[] = []
+    const write = s.deps.write
+    s.deps.write = (d) => {
+      if (d.includes(PASTE_START)) { typedAt.push(s.now); rows = 4 }
+      if (d === TAKE_BACK_KEY) rows = 36
+      write(d)
+    }
+    expect(await take(s)).toMatchObject({ delivered: false, reason: 'busy-timeout' })
+    expect(typedAt).toHaveLength(2)
+    expect(typedAt[0]).toBeLessThan(30_000)
+    expect(typedAt[1]).toBeGreaterThanOrEqual(30_000)
+    expect(s.composer).toBe('')
+    expect(s.sent).toEqual([])
   })
 
   it('a long text whose "/" stays after its Backspace, read in time: two tries, no paste, said not sent', async () => {
