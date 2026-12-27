@@ -193,6 +193,15 @@ describe('the window that sets up one machine', () => {
     expect(c.onAnswer.mock.calls).toEqual([['staging', 'example-secret']])
   })
 
+  it('while a question is open the window has Cancel alone, as Stop stands only where Cancel does not; the tab keeps Stop', () => {
+    const [state, extra] = ASKS('password')
+    showWindow(state, newCalls(), extra)
+    expect($('look-machine-stop')).toBeNull()
+    expect(stops()).toEqual(['look-machine-name', 'look-machine-secret', 'look-window-cancel', 'look-machine-act'])
+    showTab(state, false, newCalls(), extra)
+    expect($('look-machine-stop')).not.toBeNull()
+  })
+
   it('no answer, and a stopped run, say so and offer the same way on', () => {
     const c = newCalls()
     showWindow({ kind: 'silent' }, c)
