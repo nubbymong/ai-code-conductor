@@ -156,6 +156,14 @@ describe('the parts are pictures of the app, from plain values', () => {
     expect(here.querySelector('[data-testid="machine-mark"]')!.getAttribute('data-kind')).toBe(kind)
   })
 
+  // The button of a system the app has no helper for is raised from its card, as drawn, not an outline on it.
+  it.each(['.lk-root .lk-act.lk-plain {', '.lk-root .lk-need .lk-go.lk-plain {'])('%s has a raised fill', (rule) => {
+    const at = LOOK_CSS.indexOf('\n' + rule)
+    expect(at).toBeGreaterThan(-1)
+    const body = LOOK_CSS.slice(at, LOOK_CSS.indexOf('}', at))
+    expect(body).toContain('background: color-mix(in srgb, var(--text-primary) 7%, transparent)')
+  })
+
   it('the Restoring cover shows every session ticked', () => {
     const chips = D.CARDS.slice(0, 4).map((c) => ({ name: c.name, machine: c.machine, color: c.color, provider: c.harness as never }))
     const el = show(<RestoringPart chips={chips} />)
