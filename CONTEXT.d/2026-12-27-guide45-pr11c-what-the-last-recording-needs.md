@@ -33,12 +33,16 @@
 - README, the user guide and the app's own guide say that Finish setting up shows Codex where a saved config uses it.
 - A walk's dark and light pictures could stand a terminal row apart: the app's redraw nudge takes a row and gives it
   back, and a console of Windows leaves the text a row up where the program is told of no resize. The sample CLI now
-  asks where its cursor is and draws again when its screen was moved.
+  asks where its cursor is and draws again when its screen was moved, and reads how many rows its console has and
+  draws again when that differs from its last drawing, which covers one that drew while the row was away.
+- The account under the terminal is said with its conditions (a second account of the session's assistant; on a Mac a
+  local Claude Code session keeps its account), in the walk, the app's own guide and the user guide, and the lines of
+  Accounts and Saved configs promise nothing that one account or a Mac cannot do.
 
 ### ADR-009 note
 
 Release tooling; the app gains no channel, permission, argument or credential handling. What ships changes only in
-the walk files (views, three versions, sentences), one sentence of the app's own guide and the guide's search index,
+the walk files (views, three versions, sentences), a few sentences of the app's own guide and the guide's search index,
 which has no entry left for a feature without steps.
 
 - `accept.cjs` now starts Python on the packs it has just checked against the run's own artifact and held to their
@@ -58,7 +62,8 @@ Until that commit README's six image lines name files that are not in the tree.
 ### Lines for the beta.45 entry
 
 - What is new: none of its own. The Feature Guide's line covers it.
-- app-knowledge: after an update Finish setting up shows Codex where a saved config uses it (in this lane).
+- app-knowledge: after an update Finish setting up shows Codex where a saved config uses it, and Switch account is
+  said with what a Mac does (in this lane).
 - Tips: none.
 - README: the six picture lines and the sentence about Codex, in this lane.
 
