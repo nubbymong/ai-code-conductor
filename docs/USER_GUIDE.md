@@ -523,7 +523,8 @@ are listed.
   **Accounts** page: open it, and choose **Sign in on** the machine in its
   **Machines** row's menu. The tab that runs the sign-in closes itself once
   it is done. A machine's bar lists the accounts signed in there, with
-  **Sign out**. A Claude Code account can also use its setup token there, a
+  **Sign out**. **Remove** signs them out first, unless another machine on the
+  list is the same Mac or Linux computer under the same user. A Claude Code account can also use its setup token there, a
   preview (see Setup token below).
 
 ### The Statuses button

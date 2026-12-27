@@ -593,6 +593,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
           onRename={(n) => onRename(m.did, n)}
           removing={removing}
           signedIn={accountRows.filter((a) => a.signOut).length}
+          sameComputerListed={m.sameComputerListed}
           onRemoveConfirm={() => { void onRemove(m.did) }}
           onRemoveKeep={() => setRemoving(null)}
           read={!(leftOut ?? []).includes(m.did)}

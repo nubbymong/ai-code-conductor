@@ -412,6 +412,9 @@ export interface RemoteMachineView {
   setup?: MachineSetupView
   /** 2.1.3-beta.44: a picture has shown in a session there. */
   pictureShown?: true
+  /** Another entry on the list is the same computer (the same user and a host key in common): Remove signs no account
+   *  out and takes no skill away there, and its question says so. A yes only; no fingerprint crosses. */
+  sameComputerListed?: true
 }
 
 /** 2.1.3-beta.30 (plan C4): the card's line for a Linux distribution of WSL

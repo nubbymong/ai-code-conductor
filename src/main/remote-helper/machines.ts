@@ -430,6 +430,19 @@ export function machineName(m: Pick<RemoteMachineRecord, 'label' | 'user' | 'hos
   return `${hostText(m.label, 200) ?? `${m.user}@${m.host}`} (${m.user}@${m.host}:${m.port})`
 }
 
+/**
+ * Another entry of `list` that is the computer `m` describes: the same user
+ * and a host key in common (2.1.3-beta.32, plan D40), never `m`'s own entry
+ * (`did`; a look not added yet has none). Connect's rule once it has looked,
+ * and Remove's: what that user keeps there outside an entry's own folder (the
+ * accounts signed in, the app's skills) serves the other entry too. An entry
+ * with no host key on record matches nothing.
+ */
+function sameComputer(list: readonly RemoteMachineRecord[], m: { did?: string; user: string; hostKeys?: readonly string[] }): RemoteMachineRecord | undefined {
+  const keys = m.hostKeys ?? []
+  return list.find((o) => o.did !== m.did && o.user === m.user && (o.hostKeys ?? []).some((k) => keys.includes(k)))
+}
+
 const LOGIND_WORD = /^(yes|no)$/
 const LOGIND_USERS = /^[A-Za-z0-9_.@ -]{0,1024}$/
 /** What a probe or a saved record says of logind, read strictly. */
@@ -1889,7 +1902,8 @@ export class RemoteMachines {
    *  architecture. A machine holding another reads not checked, and says
    *  Check updates it, as the routing sends its tabs the usual way (route.ts). */
   views(bundledSha256: (host: HostPair) => string | null): RemoteMachineView[] {
-    return this.list().map((m) => {
+    const all = this.list()
+    return all.map((m) => {
       const want = bundledSha256(m)
       const other = want !== null && m.helper.sha256 !== want
       const lastCheck = other ? { at: m.check.at, ok: false, detail: REMOTE_OTHER_HELPER } : m.check
@@ -1942,6 +1956,8 @@ export class RemoteMachines {
         // sleep's time), for the Setup section of its bar and the count on its card. Never anything the machine printed.
         ...(setupView ? { setup: setupView } : {}),
         ...(m.pictureShown ? { pictureShown: true as const } : {}),
+        // Another entry on the list is the same computer, so Remove signs no account out there.
+        ...(sameComputer(all, m) ? { sameComputerListed: true as const } : {}),
       }
     })
   }
@@ -2020,7 +2036,7 @@ export class RemoteMachines {
    *  store (container.ts): the runner, this install's id, this build's helper files (read at each call, as the Add
    *  and the Check read them), the log and the CLI folders whose app skills go with the helper's folder. */
   containerDeps(): ContainerDeps {
-    return { runner: this.deps.runner, installId: () => this.installId(), bundled: () => this.deps.bundled(), log: (line) => this.deps.log(line), ...(this.deps.readFile ? { readFile: this.deps.readFile } : {}), ...(this.deps.skillHomes ? { skillHomes: this.deps.skillHomes } : {}) }
+    return { runner: this.deps.runner, installId: () => this.installId(), bundled: () => this.deps.bundled(), log: (line) => this.deps.log(line), sharedComputer: (m) => !!sameComputer(this.list(), m), ...(this.deps.readFile ? { readFile: this.deps.readFile } : {}), ...(this.deps.skillHomes ? { skillHomes: this.deps.skillHomes } : {}) }
   }
 
   /**
@@ -2397,10 +2413,13 @@ export class RemoteMachines {
 
   /** Remove: refused while a tab or a held session runs there; then (2.1.3-beta.20
    *  section 3.1.8) each account signed in there is signed out, then the one
-   *  fixed removal script. `forget` (the machine did not answer, and the user
-   *  chose to remove it anyway): the app forgets it without reaching it, and
-   *  the answer names the accounts still signed in there and where to end
-   *  each. */
+   *  fixed removal script, then the app's skills go. `forget` (the machine did
+   *  not answer, and the user chose to remove it anyway): the app forgets it
+   *  without reaching it, and the answer names the accounts still signed in
+   *  there and where to end each. With another entry that is the same computer
+   *  (sameComputer) no account is signed out and no skill is taken: this
+   *  entry's own folder, record and password go, and the answer says why the
+   *  accounts stay. */
   async remove(did: unknown, opts: RemoteRemoveOptions = {}): Promise<RemoteActionResult> {
     const m = typeof did === 'string' && DID_RE.test(did) ? this.get(did) : undefined
     if (!m) return { ok: false, message: MACHINE_TEXT.notFound }
@@ -2409,8 +2428,10 @@ export class RemoteMachines {
     const left = async (): Promise<string> => {
       try { return (await this.deps.accountsLeft?.(m)) ?? '' } catch { return '' }
     }
+    const stays = (other: RemoteMachineRecord): string => ` The accounts stay signed in there, because ${machineName(other)} on the list is the same computer.`
     if (opts.forget === true) {
-      const text = await left()
+      const other = sameComputer(this.list(), m)
+      const text = other ? stays(other) : await left()
       await this.forget(m)
       this.deps.log(`[remote-helper] forgot ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}) without reaching it`)
       return { ok: true, message: `The app forgot ${machineName(m)}; its folder in ${aiccFolderOf(m)} there stays.${text}` }
@@ -2439,15 +2460,18 @@ export class RemoteMachines {
     // 2.1.3-beta.20 section 3.1.8: the accounts signed in there, signed out first.
     // 2.1.3-beta.30 (lane L8 part 2, step L8.1): on a Windows machine too,
     // by the Windows table's own sign-out (scripts-windows.ts `signout`).
+    // Not where another entry is the same computer: they serve it too.
+    const other = sameComputer(this.list(), m)
     let signedOut = ''
-    if (this.deps.signOutAccounts) {
+    if (!other && this.deps.signOutAccounts) {
       const s = await this.deps.signOutAccounts(m)
       if (!s.ok) return { ok: false, message: s.message }
       signedOut = s.message ? ` ${s.message}` : ''
     }
     const removed = await this.runRemove(target, m.did, install, scriptHostOf(m))
     if (!removed.ok) return signedOut ? { ok: false, message: `${removed.message}${signedOut}` } : removed
-    await this.takeSkillsAway(m, 'every')
+    if (other) signedOut = stays(other)
+    else await this.takeSkillsAway(m, 'every')
     await this.forget(m)
     this.deps.log(`[remote-helper] removed ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)})`)
     return { ok: true, message: `Removed the session helper from ${machineName(m)}.${signedOut}` }
@@ -2604,8 +2628,7 @@ export class RemoteMachines {
       const look = made.again
       const seen: RemoteConnectSeen = { target: key, ...(look.hostName ? { hostName: look.hostName } : {}), kind: machineKind(look.os, look.release), os: systemName(look.os, look.release), arch: archName(look.arch) }
       // D40, after contact: the same host key and the same user.
-      const keys = look.hostKeys ?? []
-      const same = keys.length > 0 ? this.list().find((m) => m.user === user && (m.hostKeys ?? []).some((k) => keys.includes(k))) : undefined
+      const same = sameComputer(this.list(), { user, hostKeys: look.hostKeys })
       // The set-up of a saved connection asks for its own address: a machine at another one is not it.
       if (same && !(r.thisAddress === true && (same.host !== host || same.port !== port))) {
         this.deps.log(`[remote-helper] ${key}: its host key is that of ${same.user}@${same.host}:${same.port} (${same.did.slice(0, 8)}), added already`)

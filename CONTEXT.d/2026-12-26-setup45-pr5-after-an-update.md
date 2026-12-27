@@ -31,6 +31,8 @@ version, and nothing on the two pages holds a session back: sessions that no row
 - A machine the helper has no build for is a notice, not an error, in the row, the window and Add a machine. Its
   one button opens a new issue carrying only the system and the processor, each read against a list of known words.
 - A session an older version left under tmux is never ended by Set up; the helper attaches to it when its tab starts.
+- Where two entries on the machines list are one computer (the same user and a host key in common, which Mac and Linux
+  machines give), Remove of one signs no account out and takes no skill away there, and says so.
 - The notice on refreshed session colours comes at the first start that shows no update pages.
 - The old update pages, the release notes modal, the one-time questions and the page's own door for ending a left
   session are deleted with their tests; the ender keeps the one kill line the app uses.
