@@ -432,7 +432,7 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
       </div>
 
       {/* The independent-project disclaimer that used to be pinned bottom-right
-          was removed on the owner's call (#383): the app is AI Code Conductor
+          was removed on the owner's call (#383): the app has its own name
           now, and the trademark attribution lives in the README. */}
 
       {/* CLI help modal: the "CLI not found -- click for help" path. */}
@@ -442,7 +442,7 @@ export default function BottomBar({ currentView, onViewChange, onUpdateRequested
             <DialogHeader
               titleId="bottombar-cli-help-title"
               title={hintReplacesLine ? 'Claude Code needs one more step' : 'Claude CLI Not Found'}
-              subtitle={hintReplacesLine ? undefined : 'AI Code Conductor requires Claude Code CLI to be installed and on your PATH.'}
+              subtitle={hintReplacesLine ? undefined : 'The app requires Claude Code CLI to be installed and on your PATH.'}
             />
             <DialogBody>
               <div className="space-y-3 text-sm">

@@ -382,7 +382,7 @@ describe('Codex CLI not found', () => {
     expect(byTest('codex-setup-after-install')!.textContent).toBe(
       'Codex was still not found. If you installed it another way, check that its folder is on your PATH, then press Check again.',
     )
-    expect(document.body.textContent).not.toContain('quit AI Code Conductor')
+    expect(document.body.textContent).not.toContain('quit the app')
   })
 
   // The PATH finding of the first-run test (2026-10-10; ADR-024): on Linux
@@ -542,7 +542,7 @@ describe('Codex CLI not found', () => {
     )
     const note = byTest('codex-path-restart')
     expect(note, 'the note shows too').not.toBeNull()
-    expect(note!.textContent).toContain('If you installed Codex there, quit AI Code Conductor and start it again.')
+    expect(note!.textContent).toContain('If you installed Codex there, quit the app and start it again.')
     expect(line!.compareDocumentPosition(note!) & Node.DOCUMENT_POSITION_FOLLOWING, 'the note comes after the line').toBeTruthy()
     // The not-found row and the install commands stay too, before the note.
     const row = byTest('codex-setup-check')

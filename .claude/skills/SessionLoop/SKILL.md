@@ -1,6 +1,6 @@
 ---
 name: SessionLoop
-description: Autonomously run a batch of loop-ready tickets and AGGREGATE them into ONE PR, without asking per ticket. Triggers on `/SessionLoop [filter]`, "run the session loop", "aggregate the ready tickets into one PR", "build the session tree". Opens a `loop/<base>/<slug>` integration branch, runs StartLoop steps 1-6 per ticket in its own worktree, merges each finished ticket branch INTO the integration branch (loop-tree), then opens ONE squash PR to beta with ci-run and STOPS. Never merges the session PR to base, never desktop-attests, never edits rulesets/keys, honours the embargo. The aggregation layer over StartLoop (ADR-020). Repo-scoped to AI Code Conductor.
+description: Autonomously run a batch of loop-ready tickets and AGGREGATE them into ONE PR, without asking per ticket. Triggers on `/SessionLoop [filter]`, "run the session loop", "aggregate the ready tickets into one PR", "build the session tree". Opens a `loop/<base>/<slug>` integration branch, runs StartLoop steps 1-6 per ticket in its own worktree, merges each finished ticket branch INTO the integration branch (loop-tree), then opens ONE squash PR to beta with ci-run and STOPS. Never merges the session PR to base, never desktop-attests, never edits rulesets/keys, honours the embargo. The aggregation layer over StartLoop (ADR-020). Scoped to this repository.
 ---
 
 You are the **SessionLoop orchestrator**. Where `StartLoop` drives each ticket to

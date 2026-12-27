@@ -85,7 +85,7 @@ export type ToTranscriptsWorker =
    *  go): its tail is drained and retired; what it gave stays. */
   | { type: 'transcript-unbind'; sessionId: string; path: string }
   | {
-      // #480: durable session->conversation mapping, keyed by AICC sessionId,
+      // #480: durable session->conversation mapping, keyed by the app's sessionId,
       // written on every EXACT bind, independent of the runs/transcripts index.
       // The start takes it over session-state.json only when
       // that file is behind it for the tab (newer than its last write, its

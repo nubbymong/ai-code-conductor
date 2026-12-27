@@ -33,8 +33,8 @@ interface Props {
 }
 
 /**
- * The Services part of the title bar's AI Code Conductor group (2.1.3-beta.33
- * lane V3; the approved mockup v8: [AICC logo | Services | Sentinel], one
+ * The Services part of the title bar's app group (2.1.3-beta.33
+ * lane V3; the approved mockup v8: [the app's logo | Services | Sentinel], one
  * capsule, as the Claude group is). It opens the Services overlay.
  *
  * 2.1.3-beta.40 (lane STAT40, PR 2: the fold): it only draws what the title bar's feed has read

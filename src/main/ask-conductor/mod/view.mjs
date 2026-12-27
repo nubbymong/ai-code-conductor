@@ -1,4 +1,4 @@
-// AI Code Conductor's Ask Conductor mod: what it draws, as plain data.
+// The Ask Conductor mod: what it draws, as plain data.
 // (2.1.3-beta.34, the approved "Ask Conductor with mods" v2, canvas 5811407c.)
 //
 // Pure: the app state the Conductor MCP server's app_state tool answers,
@@ -29,7 +29,7 @@ export const GREEN = 'success'
 export const AMBER = 'warning'
 export const RED = 'error'
 
-/** The AICC mark as a Raster's cells: 13 columns by 6 rows of quadrant
+/** The app's mark as a Raster's cells: 13 columns by 6 rows of quadrant
  *  blocks, each `[codePoint, foreground, background]` as little-endian u32,
  *  base64; the background is the terminal's own (0x01000000). Built from the
  *  title bar's mark (the mockup's raster.cjs, crisp, 13 by 6). */
@@ -287,15 +287,15 @@ export function toolResultRow(output) {
 }
 
 /** The welcome's lines beside the mark: the Welcome site's own text (the
- *  model, the plan, Claude Code's version) and the app's version. */
-export function welcomeLines(props, app) {
+ *  model, the plan, Claude Code's version) and the app's name and version. */
+export function welcomeLines(props, app, name) {
   const p = props && typeof props === 'object' ? props : {}
   const model = typeof p.model === 'string' ? p.model : ''
   const plan = typeof p.plan === 'string' ? p.plan : ''
   const version = typeof p.version === 'string' ? p.version : ''
   return [
     [{ t: 'Ask Conductor', bold: true }],
-    [{ t: 'AI Code Conductor' }, ...(app ? [{ t: ` v${app}`, dim: true }] : [])],
+    [{ t: name }, ...(app ? [{ t: ` v${app}`, dim: true }] : [])],
     [{ t: [model, plan].filter(Boolean).join(' · ') }],
     [{ t: version ? `Claude Code v${version}` : 'Claude Code', dim: true }],
   ]

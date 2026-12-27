@@ -7,8 +7,8 @@ import { sentinelDot } from '../../../shared/sentinel-result'
 import { usesClaude, usesCodex } from '../../onboarding/provider-choice'
 
 // 2.1.3-beta.36 (lane SVS; the approved Services and Sentinel v4, canvas
-// 2db7e0ab91292cecba6c3577): Sentinel, the last part of the title bar's AI
-// Code Conductor group, says its result with its dot alone (no word): the
+// 2db7e0ab91292cecba6c3577): Sentinel, the last part of the title bar's app
+// group, says its result with its dot alone (no word): the
 // worst result of the assistants in use (Claude Code, Codex), its hover the
 // result in a few words (shared/sentinel-result.ts sentinelDot: checking,
 // N breaking, one not checked, N warnings, one untested, N info, no

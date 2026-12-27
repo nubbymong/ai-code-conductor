@@ -457,7 +457,7 @@ export class LogSupervisor {
     this.enqueueOrSend({ type: 'transcript-unbind', sessionId, path })
   }
 
-  /** #480: durably record the EXACT conversation a session is on (keyed by AICC
+  /** #480: durably record the EXACT conversation a session is on (keyed by the app's
    *  sessionId). Fire-and-forget; buffered while the worker is down like every
    *  other lifecycle message. `updatedAt` is the bind's time, taken here even
    *  when the message waits in the buffer. Read back via the

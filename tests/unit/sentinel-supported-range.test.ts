@@ -125,7 +125,7 @@ describe('Sentinel reads a harness\'s version backstop from the registry', () =>
     const check = createClaudeVersionCheck([gate('x', '2.5.0'), gate('y', '2.7.0', 'warn')])
     const found = check.raised('2.4.0')
     expect(found.map((f) => f.id)).toEqual(['minver:x'])
-    expect(found[0].title).toBe('Claude Code 2.4.0 is older than AI Code Conductor requires for: a')
+    expect(found[0].title).toBe('Claude Code 2.4.0 is older than the app requires for: a')
     expect(found[0].badgeText).toBe('Needs Claude Code 2.5.0+ — currently 2.4.0')
     expect(check.raised('2.5.0')).toEqual([])
   })

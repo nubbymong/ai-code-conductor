@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Claude Command Center -- Codex Resume Picker
+// Codex Resume Picker
 // Mirrors scripts/resume-picker.js for Codex sessions.
 // Walks <CODEX_HOME>/sessions/YYYY/MM/DD/rollout-*.jsonl, lists the
 // conversations of every git worktree of the project (P3.5: the non-main ones

@@ -176,7 +176,7 @@ export function registerCliHandlers(): void {
     }
   })
 
-  // "Ask Command Center": stage (refresh) the help workspace and return its
+  // Ask Conductor: stage (refresh) the help workspace and return its
   // path; the renderer launches a normal Claude session with this cwd so the
   // CLAUDE.md + app-knowledge.md docs prime the session.
   // 2.1.3-beta.35: once main has armed it (Windows), the

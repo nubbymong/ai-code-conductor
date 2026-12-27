@@ -142,7 +142,7 @@ describe('what the app reads of a ChatGPT sign-in', () => {
     expect(privacy).not.toContain('reads the email address, the plan and the expiry of a')
     expect(privacy).toContain('the session helper there gives this computer only the email address, the plan and the expiry from the ID token of a')
     const guide = source('docs/USER_GUIDE.md')
-    expect(guide).not.toContain('CCC never reads the sign-in')
+    expect(guide).not.toMatch(/(?:[Tt]he app|AI Dev Conductor) never reads the sign-in/)
     for (const s of READS_NO_TOKEN) expect(guide, s).not.toContain(s)
     expect(guide).toContain('opens that file, which holds its tokens too, only to decode who its ID token names (the ChatGPT user, the ChatGPT account and the email address)')
   })

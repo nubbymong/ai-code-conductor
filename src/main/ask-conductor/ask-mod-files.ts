@@ -4,6 +4,7 @@
 // files to `claude plugin validate` (tests/integration/claude-cli-conformance
 // .test.ts) that ask-mod.ts writes before each Ask Conductor launch.
 import * as path from 'path'
+import { APP_NAME } from '../../shared/app-name'
 import registerSource from './mod/register.mjs?raw'
 import viewSource from './mod/view.mjs?raw'
 
@@ -19,7 +20,7 @@ export const ASK_MOD_NAME = 'ask-conductor'
 const MANIFEST = {
   name: ASK_MOD_NAME,
   version: '0.1.0',
-  description: 'AI Code Conductor\'s Ask Conductor look: the AICC welcome, a live band of machines, helpers and accounts, and read-only /machines and /accounts panes.',
+  description: 'The Ask Conductor look: the app\'s welcome, a live band of machines, helpers and accounts, and read-only /machines and /accounts panes.',
 }
 
 /** The folders the mod's files sit in. */
@@ -31,10 +32,10 @@ export function askModAppVersion(v: unknown): string {
   return typeof v === 'string' && /^\d{1,6}(\.\d{1,6}){2}(-[0-9A-Za-z.]{1,24})?$/.test(v) ? v : ''
 }
 
-/** The mod's app.mjs: the running app's version for its welcome (the
+/** The mod's app.mjs: the running app's name and version for its welcome (the
  *  repository's mod/app.mjs is the stand-in its tests import). */
 export function askModAppModule(appVersion: string): string {
-  return `// Written by AI Code Conductor before this Ask Conductor launch.\nexport const APP_VERSION = ${JSON.stringify(askModAppVersion(appVersion))}\n`
+  return `// Written by the app before this Ask Conductor launch.\nexport const APP_NAME = ${JSON.stringify(APP_NAME)}\nexport const APP_VERSION = ${JSON.stringify(askModAppVersion(appVersion))}\n`
 }
 
 /** The folder's files, by their path in it, and their bytes; `appVersion`

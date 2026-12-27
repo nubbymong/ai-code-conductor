@@ -275,7 +275,7 @@ const sessionCarrier = assertNames(
 // as every name deciding which stored identity a launch resolves, and the
 // difference is not hypothetical: a credential-STORE selector is read long
 // before either filter is consulted, so neither set lists it. A name here is
-// one AICC classifies as authority although the extraction does not produce it.
+// one the app classifies as authority although the extraction does not produce it.
 //
 // The rule that keeps this from drifting back into folklore: each one must
 // OCCUR in the pinned binary, and a name that has gone away is a hard failure
@@ -605,7 +605,7 @@ const manifest = {
       {
         id: 'repo-added',
         offset: Math.min(...repoAddedAt.values()),
-        what: 'names AI Code Conductor classifies as authority that no CLI enumeration lists; each is asserted to occur in this binary as a read environment name',
+        what: 'names the app classifies as authority that no CLI enumeration lists; each is asserted to occur in this binary as a read environment name',
       },
     ],
     prefixRules: hostPrefixes,

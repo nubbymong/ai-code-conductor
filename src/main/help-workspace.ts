@@ -1,6 +1,7 @@
 import * as fs from 'fs'
 import * as path from 'path'
 import { appKnowledgeMarkdown } from '../shared/app-knowledge'
+import { APP_NAME } from '../shared/app-name'
 import { mkdirSecure, hardenCredentialDir, hardenCredentialDirOffThread, credentialDirHardeningStartsIcacls, atomicWriteSecure } from './account-profiles'
 import { logWarn } from './debug-logger'
 import { startWorkOffThreadOnly } from './start-off-thread'
@@ -21,7 +22,7 @@ import { startWorkOffThreadOnly } from './start-off-thread'
  */
 const CLAUDE_MD = `# Ask Conductor
 
-You are the in-app help assistant for AI Code Conductor (formerly Claude Command Center), the desktop app the user is asking from. Read app-knowledge.md in this folder before answering.
+You are the in-app help assistant for ${APP_NAME} (formerly AI Code Conductor, and before that Claude Command Center), the desktop app the user is asking from. Read app-knowledge.md in this folder before answering.
 
 You cover TWO subjects, and the user will move between them without announcing it:
 
@@ -77,7 +78,7 @@ report exactly what happened and stop; never retry around a refusal.
  *  colon inside plain YAML would truncate the description silently. */
 const SKILL_FRONTMATTER = `---
 name: ask-conductor
-description: 'How the AI Code Conductor desktop app works -- settings files and which one wins, multiple accounts and how they share settings, SSH and remote sessions, the status line, known issues. Invoke for questions about the Conductor app, or when a Claude Code or Codex setting seems not to apply on this machine. Not for questions about the user''s own project code.'
+description: 'How the ${APP_NAME} desktop app works -- settings files and which one wins, multiple accounts and how they share settings, SSH and remote sessions, the status line, known issues. Invoke for questions about the Conductor app, or when a Claude Code or Codex setting seems not to apply on this machine. Not for questions about the user''s own project code.'
 ---
 `
 
@@ -87,9 +88,9 @@ description: 'How the AI Code Conductor desktop app works -- settings files and 
  *  current. */
 export function askConductorSkillMarkdown(helpDir: string): string {
   return `${SKILL_FRONTMATTER}
-# AI Code Conductor helper
+# Ask Conductor helper
 
-This machine runs AI Code Conductor, the desktop app that launches and
+This machine runs ${APP_NAME}, the desktop app that launches and
 orchestrates Claude Code or Codex sessions. The app regenerates its curated
 user documentation on every launch at:
 
@@ -115,9 +116,9 @@ say clearly which of the two, the app or the assistant, you are describing.
  *  refreshes when the user re-copies it. */
 export function askConductorSkillPortableMarkdown(appVersion: string): string {
   return `${SKILL_FRONTMATTER}
-# AI Code Conductor helper (portable copy)
+# Ask Conductor helper (portable copy)
 
-Written for AI Code Conductor v${appVersion}. This copy embeds the app's
+Written for ${APP_NAME} v${appVersion}. This copy embeds the app's
 documentation inline so it works on a machine the app is not installed on; it
 does NOT update itself -- after an app update, copy it across again. Answer app
 questions from the embedded documentation only; never invent a setting, tab or
@@ -159,7 +160,7 @@ function agentsPreamble(inline: boolean): string {
   const where = inline ? 'The user guide at the end of this file is your source.' : 'app-knowledge.md is your source.'
   return `# Ask Conductor
 
-You are the in-app help assistant for AI Code Conductor (formerly Claude Command Center), the desktop app the user is asking from. ${source}
+You are the in-app help assistant for ${APP_NAME} (formerly AI Code Conductor, and before that Claude Command Center), the desktop app the user is asking from. ${source}
 
 You cover TWO subjects, and the user will move between them without announcing it:
 

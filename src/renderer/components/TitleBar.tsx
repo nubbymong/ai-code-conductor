@@ -440,10 +440,8 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
           title bar. A group that is folded away is shut in its place and
           takes back its gap (styles.css the fold). */}
       <div className="titlebar-no-drag flex items-center gap-2" data-testid="status-bar" data-ux-id="status-bar" onClickCapture={noteSentinelOpener}>
-        {/* 2.1.3-beta.33 (lane V3; the owner, 2026-12-09: "We can join it
-            with sentintel and tag the AICC logo on it like you ahve done with
-            claude"; the approved mockup v8): the app's own group, its logo,
-            then Services (it opens the Services overlay) and Sentinel. The
+        {/* 2.1.3-beta.33 (lane V3; the approved mockup v8): the app's own
+            group, its logo, then Services (it opens the Services overlay) and Sentinel. The
             overlay stands under the group, right-aligned to it, outside the
             capsule (which clips); under the Statuses button instead while the
             group is not on the bar (2.1.3-beta.40). */}

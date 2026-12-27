@@ -285,7 +285,7 @@ export default function TipCard({ onClose, onNavigate, sidebarCollapsed }: Props
   const handleDiscuss = () => {
     markTipActed(tip.id)
     void launchAskConductor(
-      `A tip in AI Code Conductor says: "${content.title}" -- ${body}. ` +
+      `A tip in the app says: "${content.title}" -- ${body}. ` +
       'Explain what this does in the version I am running, and how to use it.',
     ).then((id) => { if (id && onNavigate) onNavigate('sessions') })
     onClose()

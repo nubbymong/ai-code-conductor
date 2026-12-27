@@ -132,7 +132,7 @@ export function toChromeUserAgent(ua: string): string {
   return ua
     .replace(/ Electron\/\S+/g, '')
     // Collapse everything between "(KHTML, like Gecko) " and "Chrome/" — that span
-    // is the app-name token, which can contain spaces ("AI Code Conductor/2.1.0").
+    // is the app-name token, which can contain spaces (the product name, then the version).
     .replace(/(\(KHTML, like Gecko\) ).*?(Chrome\/)/, '$1$2')
     .replace(/\s{2,}/g, ' ')
     .trim()

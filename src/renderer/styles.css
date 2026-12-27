@@ -104,8 +104,8 @@
   --terminal-selection: #386ca9;
 
   --accent: #3fbecb;
-  /* Brand accent (Beta pill, prerelease chip, drop targets). Blue since the AI
-     Code Conductor rename — it was the same orange as the old --ob-deep, which
+  /* Brand accent (Beta pill, prerelease chip, drop targets). Blue since the first
+     rename — it was the same orange as the old --ob-deep, which
      is why the Beta pill kept looking like the pre-rename product. */
   --brand: #2f9bff;
   /* Text sitting ON a --brand fill (primary dialog buttons). Dark on the bright
@@ -192,7 +192,7 @@
   --shadow-raised: -10px 0 24px rgba(0,0,0,.5);
   --highlight-inset: inset 0 1px 0 rgba(255,255,255,.04);
 
-  /* Onboarding harness — the AI Code Conductor brand blue (NOT the app teal);
+  /* Onboarding harness — the app's brand blue (NOT the app teal);
      scoped to the first-run flow. This family was orange under the previous
      branding. BrandMark had already been redrawn in the brand azure, so the
      setup pages showed a BLUE logo sitting inside ORANGE chrome. The values below are

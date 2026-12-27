@@ -209,7 +209,7 @@ const { FAILED_READ_HOLD_MS } = await import('../../../src/main/github/github-co
 const UNREADABLE =
   'The GitHub settings file (github-config.json) could not be read, so nothing was changed. '
   + 'Close other programs that may be using it, or move github-config.json out of the CONFIG folder '
-  + 'in the AI Code Conductor resources folder and sign in to GitHub again.'
+  + 'in the app\'s resources folder and sign in to GitHub again.'
 /** What a change says when the file read and the save then failed. */
 const NOT_SAVED =
   'The GitHub settings file (github-config.json) could not be saved, so nothing was changed. '

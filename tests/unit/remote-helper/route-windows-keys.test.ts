@@ -40,10 +40,10 @@ describe('the two Windows reasons have their words, their helper-only words and 
   })
 
   it('the words, pinned so the lanes that add the rules (L6.5, and C1 with Q8) share them', () => {
-    expect(ROUTE_WHY.windowsSudo).toBe('its config saves a sudo password and has a post-connect command, and on a Windows machine the session helper answers no sudo prompt in this preview (the sudo asks in the terminal)')
-    expect(HELPER_ONLY_WHY.windowsSudo).toBe('its config saves a sudo password and has a post-connect command, and on a Windows machine the session helper answers no sudo prompt in this preview')
+    expect(ROUTE_WHY.windowsSudo).toBe('its config saves a sudo password and has a post-connect command, and on a Windows machine the session helper answers no sudo prompt (the sudo asks in the terminal)')
+    expect(HELPER_ONLY_WHY.windowsSudo).toBe('its config saves a sudo password and has a post-connect command, and on a Windows machine the session helper answers no sudo prompt')
     expect(HELPER_ONLY_STEP.windowsSudo).toBe('remove its config\'s saved sudo password or its post-connect command, then Restart')
-    expect(ROUTE_WHY.windowsShell).toBe('its Windows machine\'s ssh shell (its OpenSSH DefaultShell) is one the session helper does not run through in this preview')
+    expect(ROUTE_WHY.windowsShell).toBe('its Windows machine\'s ssh shell (its OpenSSH DefaultShell) is one the session helper does not run through')
     expect(HELPER_ONLY_STEP.windowsShell).toBe('set that machine\'s OpenSSH DefaultShell to a shell the session helper runs through, press Check on the Machines page, then Restart')
   })
 

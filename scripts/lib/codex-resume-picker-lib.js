@@ -839,7 +839,7 @@ function writePick(file, decision, ops) {
 // conversation it has. It never claims one the picker did not name. The
 // launch goes on either way; the terminal says so. Returns that notice, or
 // null when the decision was recorded or none was asked for.
-const PICK_NOT_RECORDED_NOTICE = '\n  AI Code Conductor could not be told which conversation this session runs, so its status line will not follow it. The conversation itself is not affected.\n'
+const PICK_NOT_RECORDED_NOTICE = '\n  The app could not be told which conversation this session runs, so its status line will not follow it. The conversation itself is not affected.\n'
 
 // `dirId`: the pick folder's identity as the app recorded it
 // (CCC_CODEX_PICK_DIR_ID); without it nothing is written.

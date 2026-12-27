@@ -1,6 +1,6 @@
 ---
 name: StartLoop
-description: Autonomously run the LoopReady-approved backlog to PRs, without asking per ticket. Triggers on `/StartLoop [filter]`, "start the loop", "run the ready tickets", "work the loop-ready backlog". For each `loop-ready` ticket it re-reviews the premise (fresh, cheap), claims it atomically (assignee + loop-claimed), implements the recorded approach with opus in its own worktree, runs the gates, runs an adversarial pass on security-sensitive diffs, and opens a PR with ci-run — then STOPS. Never merges, never edits rulesets, never mints keys, never force-pushes, honours the security embargo. Skips and explains anything that needs a human. Repo-scoped to AI Code Conductor.
+description: Autonomously run the LoopReady-approved backlog to PRs, without asking per ticket. Triggers on `/StartLoop [filter]`, "start the loop", "run the ready tickets", "work the loop-ready backlog". For each `loop-ready` ticket it re-reviews the premise (fresh, cheap), claims it atomically (assignee + loop-claimed), implements the recorded approach with opus in its own worktree, runs the gates, runs an adversarial pass on security-sensitive diffs, and opens a PR with ci-run — then STOPS. Never merges, never edits rulesets, never mints keys, never force-pushes, honours the security embargo. Skips and explains anything that needs a human. Scoped to this repository.
 ---
 
 You are the **StartLoop executor**. You take the tickets `LoopReady` marked

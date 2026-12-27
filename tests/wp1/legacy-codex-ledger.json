@@ -9046,6 +9046,26 @@
       "note": "a test of the start-up gates; no Codex code path"
     },
     {
+      "path": "tests/unit/architecture/one-name.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 (NAME45 PR 2): the app has one name; reads every tracked file for a former name of the app, its list naming the two Codex settings markers and skill mark an earlier release wrote; no Codex code path (WP1.68); tests/unit/architecture/one-name.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/architecture/preview-word.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 (NAME45 PR 2): holds which four parts may still be called a preview, Codex on another machine among them; reads text only, with no Codex code path (WP1.68); tests/unit/architecture/preview-word.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/architecture/terminal-feel.test.ts",
       "predicates": [
         "P08",

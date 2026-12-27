@@ -750,7 +750,7 @@ function Get-Defender {
     }
 }
 
-# The installed AI Code Conductor whose bundled helper is this very file, and
+# The installed app whose bundled helper is this very file, and
 # whether its own program is validly signed by the helper's signer. Nothing
 # about it is recorded but its version and those two answers: no path, and no
 # signer name.
@@ -1123,7 +1123,7 @@ try {
     if ($sig.Status -ne 'Valid') { throw "could not run: the helper's signature is $($sig.Status), not Valid; P16 measures the signed per-user copy" }
     $thumb = [string]$sig.SignerCertificate.Thumbprint
     $app = Find-InstalledApp $hash $thumb
-    if (-not $app) { throw 'could not run: no installed AI Code Conductor bundles this helper (resources\helper\aicc-helper.exe of each installed copy has another sha256); P16 measures the per-user copy of the installed app''s helper' }
+    if (-not $app) { throw 'could not run: no installed app bundles this helper (resources\helper\aicc-helper.exe of each installed copy has another sha256); P16 measures the per-user copy of the installed app''s helper' }
     if (-not $app.signerIsTheApps) { throw 'could not run: the installed app''s own program is not validly signed by the helper''s signer' }
     if ($HttpPosts -gt 0) {
         $nodeCmd = @(Get-Command $Node -CommandType Application -ErrorAction SilentlyContinue) | Select-Object -First 1

@@ -24,7 +24,7 @@
 //
 // Escape hatch: CCC_SESSION_GUARD=off disables the hook's blocking.
 //
-// Under CCC (AI Code Conductor), CCC_SESSION_WORKTREE names the directory the
+// Under the app (CCC), CCC_SESSION_WORKTREE names the directory the
 // app has designated for THIS session's worktree -- the one path the Agent
 // Canvas will serve, so a mockup written there is renderable by htmlPath
 // (ADR-016). `claim` creates the worktree there, or adopts the one an earlier
@@ -308,7 +308,7 @@ function cmdClaim(args) {
         designated: true,
       }
       fs.writeFileSync(path.join(leaseDir(process.cwd()), `${me}.json`), JSON.stringify(lease, null, 2), { flag: 'wx' })
-      print(renderClaim(lease, 'adopted (this CCC session\'s existing worktree)'))
+      print(renderClaim(lease, 'adopted (this app session\'s existing worktree)'))
       if (d.adopt.dirty > 0) {
         print(`  note: ${d.adopt.dirty} uncommitted change(s) from the previous conversation are still in it.`)
       }
@@ -342,7 +342,7 @@ function cmdClaim(args) {
     // claim -- fall back to the default location (unserved by the canvas) rather
     // than leave the session with no worktree at all.
     if (designated && samePath(dir, designated) && !samePath(dir, defaultDir)) {
-      print(`  note: could not create the worktree at the CCC-designated location (${(e.stderr || e.message || '').trim().split(/\r?\n/)[0]}); using the default location (the canvas will not serve this worktree).`)
+      print(`  note: could not create the worktree at the location the app designated (${(e.stderr || e.message || '').trim().split(/\r?\n/)[0]}); using the default location (the canvas will not serve this worktree).`)
       dir = defaultDir
       try {
         addWorktreeAt(dir)
@@ -412,14 +412,14 @@ function claimDesignated(designated, me, base) {
   }
   const root = worktreeRoot(designated)
   if (!root || !samePath(root, designated) || isPrimaryWorktree(root)) {
-    print(`  note: CCC designated ${designated} for this session, but something else is there; using the default location (the canvas will not serve this worktree).`)
+    print(`  note: the app designated ${designated} for this session, but something else is there; using the default location (the canvas will not serve this worktree).`)
     return null
   }
   // Must be a worktree of THIS repository. A foreign repo's worktree here has no
   // lease in this repo's registry, so every check below would pass and we would
   // adopt -- and be told to git -C -- the wrong repository (adversarial review).
   if (!sameRepo(root, process.cwd())) {
-    print(`  note: CCC designated ${designated} for this session, but a worktree of a DIFFERENT repository is there; using the default location (the canvas will not serve this worktree).`)
+    print(`  note: the app designated ${designated} for this session, but a worktree of a DIFFERENT repository is there; using the default location (the canvas will not serve this worktree).`)
     return null
   }
   const lease = readLeases(process.cwd()).find((l) => samePath(l.worktree, root))
@@ -436,18 +436,18 @@ function claimDesignated(designated, me, base) {
   const priorProcessGone = !lease || lease.sessionId === me || lease.pid === myPid || !pidAlive(lease.pid)
   if (lease && lease.sessionId !== me && lease._alive && !(sameCccSession && priorProcessGone)) {
     const who = sameCccSession
-      ? `a concurrent process of this CCC session (pid ${lease.pid}) holds it -- a nested claude? use that worktree, or the default here`
+      ? `a concurrent process of this app session (pid ${lease.pid}) holds it -- a nested claude? use that worktree, or the default here`
       : `session ${shortId(lease.sessionId)} still holds it`
-    print(`  note: CCC designated ${designated} for this session, but ${who}; using the default location (the canvas will not serve this worktree).`)
+    print(`  note: the app designated ${designated} for this session, but ${who}; using the default location (the canvas will not serve this worktree).`)
     return null
   }
   const branch = gitSafe(['rev-parse', '--abbrev-ref', 'HEAD'], { cwd: root }) || 'HEAD'
   if (branch === 'HEAD') {
-    print(`  note: CCC designated ${designated} for this session, but the worktree there is on a detached HEAD (finish/abort the rebase or check out a branch there, or set CCC_SESSION_GUARD=off to work in it); using the default location.`)
+    print(`  note: the app designated ${designated} for this session, but the worktree there is on a detached HEAD (finish/abort the rebase or check out a branch there, or set CCC_SESSION_GUARD=off to work in it); using the default location.`)
     return null
   }
   if (lease && lease.sessionId !== me) {
-    print(`  clearing lease of session ${shortId(lease.sessionId)} (${sameCccSession ? 'a previous conversation of this CCC session, exited' : `pid ${lease.pid}, not running`})`)
+    print(`  clearing lease of session ${shortId(lease.sessionId)} (${sameCccSession ? 'a previous conversation of this app session, exited' : `pid ${lease.pid}, not running`})`)
     fs.unlinkSync(lease._file)
   }
   const dirty = (gitSafe(['status', '--porcelain'], { cwd: root }) || '').split(/\r?\n/).filter((l) => l.trim().length > 0).length

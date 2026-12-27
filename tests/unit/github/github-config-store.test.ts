@@ -352,7 +352,7 @@ describe('GitHubConfigStore', () => {
       expect(GITHUB_CONFIG_UNREADABLE).toBe(
         'The GitHub settings file (github-config.json) could not be read, so nothing was changed. '
           + 'Close other programs that may be using it, or move github-config.json out of the CONFIG folder '
-          + 'in the AI Code Conductor resources folder and sign in to GitHub again.',
+          + 'in the app\'s resources folder and sign in to GitHub again.',
       )
       expect(err!.message).not.toContain(path.basename(tmp))
       expect(err!.message).not.toMatch(/[\\/]/)

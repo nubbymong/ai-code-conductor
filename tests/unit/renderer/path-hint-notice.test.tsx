@@ -76,12 +76,12 @@ describe('PathHintNotice: a restart, and why', () => {
     await act(async () => { root.render(React.createElement(PathHintNotice, { hint: { kind: 'restart', unresolved: true }, toolName: 'Claude Code', providerId: 'claude', testIdPrefix: 't' })) })
     const text = byTest('t-path-restart')!.textContent!
     expect(text).toBe(
-      "Your PATH in Windows also names a folder through a variable set after this app started (such as nvm-windows' NVM_SYMLINK), which the app cannot look in until it starts again. If you installed Claude Code there, quit AI Code Conductor and start it again.",
+      "Your PATH in Windows also names a folder through a variable set after this app started (such as nvm-windows' NVM_SYMLINK), which the app cannot look in until it starts again. If you installed Claude Code there, quit the app and start it again.",
     )
     expect(text).not.toContain('Claude Code is in a folder')
     expect(text).not.toMatch(/not installed|not found/)
     // Reads the same for every tool, and names no tool's publisher.
-    expect(pathHintText({ kind: 'restart', unresolved: true }, 'Some Tool')).toContain('If you installed Some Tool there, quit AI Code Conductor')
+    expect(pathHintText({ kind: 'restart', unresolved: true }, 'Some Tool')).toContain('If you installed Some Tool there, quit the app')
   })
 
   it('only that restart is a note a surface shows beside its own words; every other hint takes their place', () => {

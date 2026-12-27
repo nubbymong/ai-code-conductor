@@ -35,6 +35,7 @@ import { APP_META_FILE_NAME, CONFIG_BACKUP_DIR_NAME, ensureConfigDir, getConfigD
 import { hardenCredentialFile } from './account-profiles'
 import { firstRunResourcesDirectory, onResourcesDirectoryChanged } from './data-paths'
 import { logError, logInfo } from './debug-logger'
+import { APP_NAME } from '../shared/app-name'
 
 /** The note left in an old CONFIG folder once its files were copied. Not a
  *  .json file, so no backup, load or copy ever takes it for a settings file. */
@@ -130,7 +131,7 @@ function copyMissingSettingsFiles(fromDir: string, toDir: string): string[] {
  *  files went to, and when. A later choice adds a line, so it can name more than
  *  one, and it is written even when the chosen folder already had every file. */
 const NOTE_HEADER = [
-  'AI Code Conductor copied, into each CONFIG folder named below, the settings',
+  `${APP_NAME} copied, into each CONFIG folder named below, the settings`,
   'files from this folder that it did not already have (if any). A file it already',
   'had was kept as it was. Apart from this note, nothing in this folder was changed',
   'or removed.',

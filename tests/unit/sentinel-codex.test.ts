@@ -25,11 +25,11 @@ describe('Codex version drift against the minimum (one rule with Claude Code)', 
     expect(f[0]).toMatchObject({
       id: 'codex-version:too-old:0.150.0', kind: 'compat', severity: 'high', surface: 1, provider: 'codex',
       affectedFeature: 'sessions', status: 'open', createdAt: NOW,
-      title: 'Codex 0.150.0 is older than AI Code Conductor supports',
+      title: 'Codex 0.150.0 is older than the app supports',
       badgeText: 'Needs Codex 0.153.4 or newer, currently 0.150.0',
     })
     // The minimum alone: no upper bound is named, as none applies.
-    expect(f[0].evidence).toContain('AI Code Conductor needs Codex 0.153.4 or newer.')
+    expect(f[0].evidence).toContain('The app needs Codex 0.153.4 or newer.')
     expect(f[0].evidence).not.toContain('0.156.1')
     expect(findingReachesUser(f[0])).toBe(true)
   })

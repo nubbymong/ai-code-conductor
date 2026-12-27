@@ -574,7 +574,7 @@ export function buildSessionNotFoundResponse(
     `  2. The Conductor MCP server restarted while Claude was idle\n` +
     `  3. Network interruption dropped the SSE stream\n` +
     `\n` +
-    `Recovery: restart the Claude session inside AI Code Conductor (the per-session --mcp-config writer re-binds a fresh SSE connection on spawn).\n`
+    `Recovery: restart the Claude session inside the app (the per-session --mcp-config writer re-binds a fresh SSE connection on spawn).\n`
 
   return { status: 404, body, logMessage }
 }
