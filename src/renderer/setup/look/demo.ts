@@ -3,16 +3,16 @@
 // nothing this version does not have.
 import registry from '../../../../resources/model-registry.json'
 import { familyProvider } from '../../../shared/model-registry'
-import { PROVIDER_IDS, type ProviderId } from '../../../shared/providers/ids'
+import { DEFAULT_PROVIDER_ID, PROVIDER_IDS, type ProviderId } from '../../../shared/providers/ids'
 import type { CardConn, CardState } from '../../components/sidebar/Badges'
 
 interface ListedModel { id: string; label?: string; family?: string; aliases?: string[] }
 const MODELS = registry.models as readonly ListedModel[]
 const EFFORTS = registry.effortLevels as ReadonlyArray<{ value: string; label: string }>
 
-/** The first two assistants of the app's own list, in the order the app shows them. */
-export const MAIN: ProviderId = PROVIDER_IDS[0]
-export const OTHER: ProviderId = PROVIDER_IDS[1] ?? MAIN
+/** The app's default assistant, and the next of its list. */
+export const MAIN: ProviderId = DEFAULT_PROVIDER_ID
+export const OTHER: ProviderId = PROVIDER_IDS.find((p) => p !== MAIN) ?? MAIN
 
 const of = (provider: string, alias?: string): string => {
   const m = MODELS.find((x) => familyProvider(x.family) === provider && (alias === undefined || (x.aliases ?? []).includes(alias)))

@@ -31,9 +31,8 @@ function Row({ row }: { row: SwitchPartRow }) {
       <RowDot colour={row.colour} big />
       <span className="sw-name">
         <span className="sw-n">{row.name}</span>
-        {row.role && <span className="sw-role">{row.role}</span>}
       </span>
-      <span />
+      {row.role ? <span className="sw-role">{row.role}</span> : <span />}
       <SharePill row={figures} big />
       <ResetHours row={figures} />
     </span>

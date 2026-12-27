@@ -19,7 +19,8 @@ export function NotSetUpLook({ m, calls, kept = false }: NotSetUpLookProps) {
   const answer = useMachineAnswer(m, calls)
   const s = m.state
   // Asking, it is still not set up: the title says it is being set up only while nothing waits for the person.
-  const title = says.busy ? setUpWaiting(m.name) : s.kind === 'unsupported' ? UNSUPPORTED_TITLE : notSetUp(m.name)
+  // Once it is set up the pane goes with the tab's next start; until then it is titled by the name alone.
+  const title = says.busy ? setUpWaiting(m.name) : s.kind === 'unsupported' ? UNSUPPORTED_TITLE : s.kind === 'done' ? m.name : notSetUp(m.name)
   const line = s.kind === 'ready' ? (s.stopped ? STOPPED : kept ? MAY_STILL_RUN : '') : s.kind === 'done' ? '' : says.line
   return (
     <div className="lk-root lk-host">
