@@ -2238,6 +2238,29 @@ describe('reads that give no screen in a running turn', () => {
     expect(told).toBe(1)
   })
 
+  // The wait for the ready prompt that follows a pause is the door's own (5 s here): a read with no screen ends it no
+  // more than it ends the others. The longest wait still does.
+  it('no screen for 7 s in the wait that follows a pause: it goes into the turn once, before its end', async () => {
+    const s = codex({ turnEndsAt: 600_000, stall: { after: 1, ms: 900 } })
+    let until = 0
+    s.deps.log = (msg) => { if (msg.includes('after a pause of')) until = s.now + 7_000 }
+    s.deps.settle = async () => s.now >= until
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.writes).toEqual(CTRL_U.writes)
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+
+  it('no screen from a pause on: not sent once its longest wait is over, and no key meanwhile', async () => {
+    const s = codex({ turnEndsAt: 900_000, stall: { after: 1, ms: 900 } })
+    let none = false
+    s.deps.log = (msg) => { if (msg.includes('after a pause of')) none = true }
+    s.deps.settle = async () => !none
+    expect(await take(s)).toMatchObject({ delivered: false, reason: 'busy-timeout' })
+    expect(s.writes).toEqual(['/', PASTED, TAKE_BACK_KEY])
+    expect(s.now).toBeGreaterThan(CODEX_TEXT_LONGEST_MS - 20_000)
+    expect(s.now).toBeLessThan(CODEX_TEXT_LONGEST_MS + 20_000)
+  })
+
   // The last reads of the wait give no screen, and the take-back's own read shows the "/" Codex drew meanwhile.
   it('a "/" the take-back reads standing was only read late: it goes into the turn, not after it', async () => {
     const s = codex({ turnEndsAt: 600_000, slashTakes: [2_000] })
