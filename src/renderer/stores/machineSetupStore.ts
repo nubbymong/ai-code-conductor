@@ -99,6 +99,13 @@ const stopped = new Set<string>()
 const passwordGiven = new Set<string>()
 /** By target: the token of the Add under way, which is what a Stop of it names. */
 const adds = new Map<string, string>()
+/** By target: the name of the Connect that checks a password or a key file now, which a Stop of it names. */
+const checks = new Map<string, string>()
+/** By target: which run is the live one. A run a Stop left behind writes nothing when it answers. */
+const runs = new Map<string, number>()
+
+/** A name of 32 hex, for main to end a Connect by. */
+const freshName = (): string => Array.from(crypto.getRandomValues(new Uint8Array(16)), (b) => b.toString(16).padStart(2, '0')).join('')
 
 const tabTargetOf = (tab: Session): string | null => targetOf(useConfigStore.getState().configs.find((c) => c.id === tab.configId))?.target ?? null
 
@@ -236,8 +243,12 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
       running.add(target)
       stopped.delete(target)
       passwordGiven.delete(target)
+      const mine = (runs.get(target) ?? 0) + 1
+      runs.set(target, mine)
+      const left = (): boolean => runs.get(target) !== mine
       const asked: Array<Pick<MachineQuestion, 'id' | 'kind' | 'subject'>> = []
       const ask = (): void => {
+        if (left()) return
         const a = useRemoteSignInStore.getState().asks.find((x) => x.machine === target)
         if (a && !asked.some((x) => x.id === a.id)) asked.push({ id: a.id, kind: a.kind, subject: a.subject })
         // Asked again for the same thing: the answer before was not taken. A question of another kind is a first one.
@@ -256,10 +267,14 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
         const remote = window.electronAPI.machines.remote
         let token: string
         if (typed?.password || typed?.keyFile) {
+          const stopToken = freshName()
+          checks.set(target, stopToken)
           const c = await remote.connect({
-            host: r.host, user: r.user, port: r.port, fromConfig: config.id, thisAddress: true,
+            host: r.host, user: r.user, port: r.port, fromConfig: config.id, thisAddress: true, stopToken,
             ...(typed.keyFile ? { signIn: 'key' as const, keyFile: typed.keyFile } : { signIn: 'password' as const, password: typed.password }),
           })
+          if (left()) return
+          checks.delete(target)
           if (!c.ok) return failed(c)
           if (stopped.has(target)) return failed({})
           if (c.kind === 'existing') { await finish(target, c.existing.did); return }
@@ -278,11 +293,14 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
         if (!res.ok || !res.did) return failed(res)
         await finish(target, res.did)
       } catch {
-        patch(target, { state: { kind: 'silent' }, question: null })
+        if (!left()) patch(target, { state: { kind: 'silent' }, question: null })
       } finally {
         unwatch()
-        running.delete(target)
-        adds.delete(target)
+        if (!left()) {
+          running.delete(target)
+          adds.delete(target)
+          checks.delete(target)
+        }
       }
     },
 
@@ -302,6 +320,15 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
       // An Add under way is ended in main, which records nothing; any other step ends on its own, and nothing is added after it.
       const under = adds.get(target)
       if (under !== undefined) void Promise.resolve(window.electronAPI.machines.remote.addStop(under)).catch(() => undefined)
+      // A password or a key file being checked: main ends that connection, the row is stopped at once and a press works again.
+      const checking = checks.get(target)
+      if (checking !== undefined) {
+        checks.delete(target)
+        runs.set(target, (runs.get(target) ?? 0) + 1)
+        running.delete(target)
+        void Promise.resolve(window.electronAPI.machines.remote.addStop(checking)).catch(() => undefined)
+        patch(target, { state: { kind: 'ready', stopped: true }, question: null })
+      }
       if (!q) return
       void Promise.resolve(window.electronAPI.machines.remote.signInAnswer({ id: q.id, answer: null, keep: false })).catch(() => undefined)
       useRemoteSignInStore.getState().drop(q.id)
@@ -321,6 +348,8 @@ export function resetMachineSetup(): void {
   running.clear()
   stopped.clear()
   adds.clear()
+  checks.clear()
+  runs.clear()
   passwordGiven.clear()
   useMachineSetupStore.setState({ records: {}, windows: [] })
 }

@@ -2088,15 +2088,15 @@ export class RemoteMachines {
     }
   }
 
-  /** Steps 2 to 5, on the token prepare made (the user's yes). */
-  /** 2.1.3-beta.45: Stop, while an Add runs: its ssh ends and no other is started, so the machine is left as by a lost
-   *  link. False when no Add runs under `token`. */
+  /** 2.1.3-beta.45: Stop, while an Add runs, or a Connect given a name (stopToken): its ssh ends and no other is started,
+   *  so the machine is left as by a lost link. False when none runs under `token`. */
   stopAdd(token: unknown): boolean {
     const cut = typeof token === 'string' ? this.cuts.get(token) : undefined
     cut?.abort()
     return !!cut
   }
 
+  /** Steps 2 to 5, on the token prepare made (the user's yes). */
   async add(token: unknown): Promise<RemoteActionResult> {
     const p = typeof token === 'string' && REMOTE_TOKEN_RE.test(token) ? this.pending.get(token) : undefined
     if (typeof token === 'string') this.drop(token)
@@ -2526,9 +2526,10 @@ export class RemoteMachines {
    */
   async connect(req: unknown, configs?: unknown): Promise<RemoteConnectAnswer> {
     const r = req && typeof req === 'object' ? (req as Record<string, unknown>) : {}
-    const { host, user, port, signIn, keyFile, password, fromConfig } = r
+    const { host, user, port, signIn, keyFile, password, fromConfig, stopToken } = r
     if (typeof host !== 'string' || host.length > REMOTE_ADDRESS_MAX || typeof user !== 'string' || typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > REMOTE_PORT_MAX || (signIn !== 'key' && signIn !== 'password')
       || (fromConfig !== undefined && (typeof fromConfig !== 'string' || !CONFIG_ID_RE.test(fromConfig)))
+      || (stopToken !== undefined && (typeof stopToken !== 'string' || !REMOTE_TOKEN_RE.test(stopToken)))
       || (keyFile !== undefined && signIn !== 'key') || (password !== undefined && signIn !== 'password')) {
       const why = 'that is not an address, a user, a port and a sign-in the app takes'
       return { ok: false, message: MACHINE_TEXT.connectRefused(why), messageCode: 'target-refused', messageData: reasonDataText(why) }
@@ -2560,7 +2561,7 @@ export class RemoteMachines {
     // Its code (no-host-helper, changed-host-helper) is set at the door (remote-machines-handlers.ts codedConnect).
     if (!b.ok) return { ok: false, message: b.why }
     const key = `${user}@${host}:${port}`
-    if (this.busy.has(key)) return { ok: false, message: MACHINE_TEXT.beingAdded, messageCode: 'being-added' }
+    if (this.busy.has(key) || (typeof stopToken === 'string' && this.cuts.has(stopToken))) return { ok: false, message: MACHINE_TEXT.beingAdded, messageCode: 'being-added' }
     // The user's own press: its ssh may ask them (askpass.ts asking).
     const sign = this.deps.runner.signIn
     sign?.retry(target)
@@ -2572,10 +2573,18 @@ export class RemoteMachines {
     let ownPassword = signIn === 'password' && !given && typeof fromConfig === 'string' && configKeepsPassword(configs, fromConfig, target)
     this.busy.add(key)
     if (typeof keyFile === 'string') this.keyFiles.set(key, keyFile)
+    // A Stop (stopAdd, by the window's own name for this Connect) ends its ssh and frees the address at once, so a press after it is not turned away.
+    const cut = new AbortController()
+    const free = (): void => { this.busy.delete(key); this.keyFiles.delete(key) }
+    cut.signal.addEventListener('abort', free, { once: true })
+    if (typeof stopToken === 'string') this.cuts.set(stopToken, cut)
+    const looked = <T>(run: () => Promise<T>): Promise<T> => sshCut.run(cut.signal, run)
+    const stopped = { ok: false as const, message: MACHINE_TEXT.stopped }
     try {
       const did = this.rand()
       const look1 = { did, target, label: `${user}@${host}`, helpers: b.helpers, first: true, look: true as const, addedAt: this.now() }
-      let made = await this.provision({ ...look1, ...(ownPassword ? { ownPassword: true } : {}) })
+      let made = await looked(() => this.provision({ ...look1, ...(ownPassword ? { ownPassword: true } : {}) }))
+      if (cut.signal.aborted) return stopped
       // Fix round (finding 3): the saved password is sent only on a host key
       // ssh already knows (strict checking). A machine this computer has not
       // met is looked at again as an Add with no saved password is: accept-new,
@@ -2584,7 +2593,8 @@ export class RemoteMachines {
       if (ownPassword && !made.ok && made.hostKeyUnknown) {
         this.deps.log(`[remote-helper] ${key}: its host key is not known yet, so the saved password was not sent; looking again as ssh asks`)
         ownPassword = false
-        made = await this.provision(look1)
+        made = await looked(() => this.provision(look1))
+        if (cut.signal.aborted) return stopped
       }
       // A refusal from the look (an ssh error, another machine's answer) crosses as data, bounded at the door.
       if (made.ok || !made.looked || !made.again) return made.ok ? { ok: false, message: MACHINE_TEXT.noConsent, messageCode: 'question-expired' } : { ok: false, message: made.message, ...failureKind(made) }
@@ -2629,8 +2639,9 @@ export class RemoteMachines {
       }
       return { ok: true, kind: 'new', seen, ask }
     } finally {
-      this.busy.delete(key)
-      this.keyFiles.delete(key)
+      if (typeof stopToken === 'string') this.cuts.delete(stopToken)
+      // A stopped one freed them as it was stopped; a later press may hold them now.
+      if (!cut.signal.aborted) free()
     }
   }
 

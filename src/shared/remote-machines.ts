@@ -664,6 +664,9 @@ export interface RemoteConnectRequest {
    *  another one is not taken for it, whatever host key it shows, so the question
    *  goes on for this address. True or absent; the Add panel never sends it. */
   thisAddress?: true
+  /** A name the window gives this Connect (32 hex, its own making), by which
+   *  addStop ends it while its ssh runs, as it ends an Add. Absent: no Stop. */
+  stopToken?: string
 }
 
 /** What a Connect read of the machine (D38): its system, and its own name. */
