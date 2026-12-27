@@ -351,9 +351,10 @@ async function wholeWindow(page) {
 /** Two ways to take the screen: `still` for the pictures before and after (WebP
  *  80), `quick` for the ones taken while it changes (a fast JPEG, turned into
  *  WebP when the step is done, so that about twelve a second can be taken). A
- *  page beside the window that is still there and gives no picture fails both,
- *  for its pane would show empty. Asked for a frame of a move ({ frame: true }),
- *  `quick` gives null instead, and the frame is left out. */
+ *  page over or beside the window that is still there and gives no picture fails
+ *  both: its pane would show empty, or Snap's screen not dimmed. Asked for a
+ *  frame of a move ({ frame: true }), `quick` gives null instead, and the frame
+ *  is left out. */
 async function camera(page, zone, { ownScale = false, otherMs = OTHER_MS } = {}) {
   const cdp = await page.context().newCDPSession(page)
   // For a walk that asks: the hours the page shows are those of this zone
@@ -384,6 +385,12 @@ async function camera(page, zone, { ownScale = false, otherMs = OTHER_MS } = {})
       // Cut to where the window stands, the screen's corner (launch.js puts it there).
       const data = await shotOfOther(over, { ...how, clip: { x: 0, y: 0, width: WINDOW.width, height: WINDOW.height, scale: WINDOW.scale } })
       if (data) return Buffer.from(data, 'base64')
+      // It gave none. Gone meanwhile, the window is what the screen shows; still
+      // up, the window under it is not.
+      if (await surfaces.overlayOf(page)) {
+        if (frame) return null
+        throw new Error('Snap’s page gave no picture')
+      }
     }
     const web = await surfaces.webPageOf(page)
     if (!web) return Buffer.from(await shoot(how), 'base64')
