@@ -2376,6 +2376,24 @@ describe('reads in time, and Codex does not show what it should', () => {
     expect(s.sent).toEqual([])
   })
 
+  it('a text too tall for its view, taken back once its longest wait is over: said too tall then, with no wait for the turn to end', async () => {
+    // The app's own wait after the text is written takes the whole of the longest wait.
+    const s = codex({ turnEndsAt: 900_000, losesLast: true, stall: { after: 1, ms: CODEX_TEXT_LONGEST_MS } })
+    let rows = 36
+    s.deps.size = () => ({ cols: 120, rows })
+    const write = s.deps.write
+    s.deps.write = (d) => {
+      if (d.includes(PASTE_START)) rows = 4
+      if (d === TAKE_BACK_KEY) rows = 36
+      write(d)
+    }
+    expect(await take(s)).toEqual({ delivered: false, reason: 'too-tall' })
+    expect(s.writes).toEqual(['/', `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`, TAKE_BACK_KEY])
+    expect(s.composer).toBe('')
+    expect(s.sent).toEqual([])
+    expect(s.now).toBeLessThan(CODEX_TEXT_LONGEST_MS + 20_000)
+  })
+
   it('a long text whose "/" stays after its Backspace, read in time: two tries, no paste, said not sent', async () => {
     const s = codex({ turnEndsAt: 600_000, backspaceTakes: 900 })
     const lines = logged(s)
