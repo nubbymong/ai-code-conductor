@@ -155,8 +155,22 @@
     ]
   },
   "views": {
-    "model": {
+    "line": {
       "parts": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        },
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-context"
+        },
+        {
+          "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+          "within": "[data-strip]",
+          "testid": "limit-meter-5h",
+          "titled": true
+        },
         {
           "file": "src/renderer/components/terminal/RateLimitBar.tsx",
           "within": "[data-strip]",
@@ -164,16 +178,10 @@
           "titled": true
         },
         {
-          "file": "src/renderer/components/SessionStatusStrip.tsx",
-          "testid": "strip-controls"
+          "terminal": ">"
         },
         {
-          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
-          "testid": "strip-model"
-        },
-        {
-          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
-          "testid": "model-menu"
+          "terminal": "accept edits on"
         }
       ]
     },

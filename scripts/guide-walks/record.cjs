@@ -218,6 +218,9 @@ function locate(page, t) {
 
 const visibleCount = async (page, t) => locate(page, t).filter({ visible: true }).count().catch(() => 0)
 
+/** The one of several a part means: of a terminal, the last row that holds its words. */
+const oneOf = (seen, t) => (t.terminal ? seen.last() : seen.nth(t.nth || 0))
+
 /** The one visible element a part names, or a failure that says what is wrong. */
 async function present(page, t, { press = false, timeout = WAIT_MS } = {}) {
   const all = locate(page, t)
@@ -229,7 +232,7 @@ async function present(page, t, { press = false, timeout = WAIT_MS } = {}) {
   }
   const count = await seen.count()
   if (count > 1 && t.nth === undefined && !t.terminal) throw new Error(`${nameOfRef(t)} names ${count} things on the screen`)
-  const one = t.terminal ? seen.last() : seen.nth(t.nth || 0)
+  const one = oneOf(seen, t)
   if (press) {
     const why = await one.evaluate((el) => {
       if (el.disabled || el.getAttribute('aria-disabled') === 'true') return 'is disabled'
@@ -804,7 +807,7 @@ async function lookAt(page, walk, step, views, asked = [], seen = new Set()) {
     for (const [at, part] of view.parts.entries()) {
       let box = null
       if (part === 'window') box = [0, 0, WINDOW.width, WINDOW.height]
-      else if ((await visibleCount(page, part)) > (part.nth || 0)) box = rounded(await boxOfPart(page, part, locate(page, part).filter({ visible: true }).nth(part.nth || 0)))
+      else if ((await visibleCount(page, part)) > (part.nth || 0)) box = rounded(await boxOfPart(page, part, oneOf(locate(page, part).filter({ visible: true }), part)))
       if (!box) continue
       seen.add(`${name} ${at}`)
       const was = views[name]

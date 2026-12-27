@@ -13,13 +13,13 @@
   {
     "name": "status-line",
     "walk": "status-line",
-    "step": 5,
+    "step": 1,
     "theme": "dark",
-    "view": "model",
-    "pad": 4,
+    "view": "line",
+    "pad": 8,
     "file": "guide-status-line.png",
     "width": 700,
-    "alt": "A session's status line with its Model menu open, beside the weekly limits and when they reset, the Effort button and Compact"
+    "alt": "The start of a session's status line, under its prompt: the account, how full its context is, and the five hour and weekly limits with when each resets"
   },
   {
     "name": "command-button",
