@@ -391,7 +391,10 @@ describe('the Codex checks at start (rows 39, 42)', () => {
     expect(kept.title).toBe('Codex 0.150.0 is older than the app supports')
     expect(kept.evidence).toContain('The app needs Codex 0.153.4 or newer.')
     expect(kept.status).toBe('open')
-    expect(fs.readFileSync(path.join(dir, 'sentinel', 'sentinel-state.json'), 'utf8')).not.toContain('AI Code Conductor')
+    const onFile = fs.readFileSync(path.join(dir, 'sentinel', 'sentinel-state.json'), 'utf8')
+    expect(onFile).not.toContain('AI Code Conductor')
+    const saved = (JSON.parse(onFile) as SentinelStateSnapshot).findings.filter((f) => f.id === beta44.id)
+    expect(saved.map((f) => [f.status, f.title])).toEqual([['open', 'Codex 0.150.0 is older than the app supports']])
   })
 
   // The user's own choice outlives the change of words: a muted or dismissed finding under the former name is not
