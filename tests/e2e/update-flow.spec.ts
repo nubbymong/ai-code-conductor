@@ -141,8 +141,8 @@ function seed(from: string, opts: Seed = {}): string {
 
 async function start(dataDir: string): Promise<void> {
   await stop()
-  const env = isolatedLaunchEnv(dataDir, claudeStandIn(dataDir))
-  app = await electron.launch({ args: [APP_PATH, `--user-data-dir=${path.join(dataDir, 'electron-userdata')}`], env })
+  const standIn = claudeStandIn(dataDir)
+  app = await electron.launch({ args: [APP_PATH, `--user-data-dir=${path.join(dataDir, 'electron-userdata')}`], env: isolatedLaunchEnv(dataDir, standIn) })
   running = dataDir
   page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')
