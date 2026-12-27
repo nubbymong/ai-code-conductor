@@ -155,6 +155,28 @@
     ]
   },
   "views": {
+    "model": {
+      "parts": [
+        {
+          "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+          "within": "[data-strip]",
+          "testid": "limit-meter-weekly",
+          "titled": true
+        },
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-controls"
+        },
+        {
+          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+          "testid": "strip-model"
+        },
+        {
+          "file": "src/renderer/components/strip/ModelEffortControls.tsx",
+          "testid": "model-menu"
+        }
+      ]
+    },
     "strip": {
       "parts": [
         {

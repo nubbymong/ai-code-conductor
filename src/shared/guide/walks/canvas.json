@@ -102,6 +102,18 @@
     ]
   },
   "views": {
+    "pane": {
+      "parts": [
+        {
+          "file": "src/renderer/components/AgentCanvasPane.tsx",
+          "testid": "canvas-pane-root"
+        },
+        {
+          "file": "src/renderer/components/CanvasNotesPanel.tsx",
+          "testid": "composer-textarea"
+        }
+      ]
+    },
     "bar": {
       "parts": [
         {

@@ -94,8 +94,22 @@ gh run download <run> -D <folder>
 CCC_SHOTS_DENYLIST=<private list> node scripts/guide-walks/accept.cjs <run> <folder>
 ```
 
-It writes `src/shared/guide/recorded.json` (the run, the commit, the version, and
-each pack's size and SHA-256). Commit that file on its own.
+It writes `src/shared/guide/recorded.json` (the run, the commit, the version, each
+pack's size and SHA-256, and each of the README's pictures') and the README's
+pictures into `docs/screenshots`. Commit those files on their own.
+
+## The README's pictures
+
+`readme.json` lists the pictures the repository's README shows: each a walk, a
+step, a theme, a view of the walk and a pad around it, its file in
+`docs/screenshots`, its width on the page and the words that say what it shows.
+The recorder measures each listed view on its step, whether or not the guide's
+page looks through it, and `accept.cjs` cuts the pictures out of the accepted
+packs with `readme-cut.py` (Python with Pillow, as `requirements.txt` names it;
+`CCC_PYTHON` names another Python). No hand makes or changes one:
+`tests/unit/scripts/guide-readme.test.ts` holds the list to the walks, README's
+image lines to the list and each file to `recorded.json`. A picture is added by a
+line in the list, a line in the README and a take.
 
 ## How a release takes the pictures
 

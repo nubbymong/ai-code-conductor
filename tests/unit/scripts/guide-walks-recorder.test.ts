@@ -72,6 +72,19 @@ async function record(ctx: ReturnType<typeof window_>) {
   return recordWalk({ ...ctx, aside: run.aside }, WALK, run.dir)
 }
 
+describe('the views the README’s pictures are cut by', () => {
+  // The page looks through none of them; the recorder measures each on its step all the same (lib/readme.cjs).
+  it('are measured on their step beside the step’s own, and are written with the walk’s views', async () => {
+    const walk = { ...WALK, views: { all: { parts: ['window'] }, cut: { parts: ['window'], pad: 2 } } }
+    const run = setUp()
+    const out = await recordWalk({ ...window_(), aside: run.aside, asked: new Map([[1, ['cut']]]) }, walk, run.dir) as unknown as { views: Record<string, { b: number[]; pad?: number }> }
+    expect(out.views.cut).toEqual({ b: [0, 0, 1500, 940], pad: 2 })
+    const none = setUp()
+    const without = await recordWalk({ ...window_(), aside: none.aside }, walk, none.dir) as unknown as { views: Record<string, unknown> }
+    expect(Object.keys(without.views)).toEqual(['all'])
+  }, 20000)
+})
+
 describe('a step’s pictures', () => {
   const pictures = (folder: string) => (existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.webp')) : [])
 

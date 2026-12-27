@@ -38,6 +38,7 @@ const { walkSha256 } = require('./lib/walk-hash.cjs')
 const boxes = require('./lib/boxes.cjs')
 const clock = require('./lib/clock.cjs')
 const button = require('./lib/button.cjs')
+const readme = require('./lib/readme.cjs')
 
 const { chromium } = require(path.join(REPO, 'node_modules', 'playwright-core'))
 const STAGE_DIR = path.join(REPO, 'scripts', 'readme-shots', 'stage')
@@ -792,9 +793,10 @@ async function shownNow(page, wanted, before) {
 
 /** Widen each view a step names by the parts of it that stand on the screen now:
  *  one box for a view, the same for every step that looks through it. A part
- *  that names one of several (`nth`) is that one. */
-async function lookAt(page, walk, step, views) {
-  const names = new Set([...step.view, ...(step.shows || []).map((s) => s.view).filter(Boolean)])
+ *  that names one of several (`nth`) is that one. `asked` are the views the
+ *  README's pictures are cut by on this step (lib/readme.cjs). */
+async function lookAt(page, walk, step, views, asked = []) {
+  const names = new Set([...step.view, ...(step.shows || []).map((s) => s.view).filter(Boolean), ...asked])
   for (const name of names) {
     const view = (walk.views || {})[name]
     if (!view) throw new Error(`the walk has no view called ${name}`)
@@ -845,13 +847,14 @@ async function recordWalk(ctx, walk, dir) {
       // A step that scrolls moves its parts across the window: its views are
       // measured where its acts leave them, or they would hold both places.
       const scrolls = step.acts.some((a) => a.do === 'scroll')
-      if (!scrolls) await lookAt(ctx.page, walk, step, views)
+      const asked = ctx.asked?.get(n)
+      if (!scrolls) await lookAt(ctx.page, walk, step, views, asked)
       const record = { n, title: step.title, says: step.says, view: step.view, ...(step.cut ? { cut: true } : {}), ...(step.rest ? { rest: step.rest } : {}), ...(step.words ? { words: step.words } : {}), acts: [] }
       for (const [j, act] of step.acts.entries()) {
         record.acts.push(await recordAct(ctx, act, step, dir, `${pad(n)}-${j + 1}`, picture, write))
-        if (!scrolls) await lookAt(ctx.page, walk, step, views)
+        if (!scrolls) await lookAt(ctx.page, walk, step, views, asked)
       }
-      if (scrolls) await lookAt(ctx.page, walk, step, views)
+      if (scrolls) await lookAt(ctx.page, walk, step, views, asked)
       // The names and boxes of what is shown have to fit the picture, and a
       // terminal can move a line between the two: taken again until nothing
       // has moved.
@@ -969,6 +972,7 @@ function stepsFile({ feature, source, theme, build, views, steps, toMap }) {
 function contextOf({ id, walk, theme, terms, aside }) {
   // One zone for the walk, where it asks: a start in between keeps the same hours.
   const ctx = { env: null, browser: null, page: null, cam: null, terms, aside, zone: clock.zoneOf(walk, new Date().getUTCHours()) }
+  ctx.asked = readme.viewsAsked(id)
   ctx.screen = privateText.reader(() => ctx.page)
   // Before a picture is kept: the sample's plain terminal must not be asking, and its text is read.
   ctx.read = async () => {

@@ -21,7 +21,7 @@ const REPO = resolve(__dirname, '..', '..', '..')
 const req = createRequire(join(REPO, 'scripts', 'guide-walks', 'fetch.cjs'))
 
 type Entry = { name: string; size: number; sha256: string }
-type Recorded = { v: number; run: number | null; commit: string | null; version: string | null; packs: Entry[] }
+type Recorded = { v: number; run: number | null; commit: string | null; version: string | null; packs: Entry[]; readme?: Entry[] }
 type Guide = { names: string[]; themes: string[] }
 const lib = () => req('./lib/recorded.cjs') as {
   RECORDED_FILE: string
@@ -79,9 +79,20 @@ describe('the text that names the pictures', () => {
     ['names a size of nothing', filled([oneEntry({ size: 0 })]), /size/],
     ['names a SHA-256 that is none', filled([oneEntry({ sha256: 'xyz' })]), /SHA-256/],
     ['holds a pack of more than one pack may be', filled([oneEntry({ size: 5 * 1024 * 1024 })]), /too large/],
+    ['names README pictures and no pack', { v: 1, run: null, commit: null, version: null, packs: [], readme: [oneEntry({ name: 'guide-a.png' })] }, /README pictures and no pack/],
+    ['has README pictures that are no list', filled([oneEntry()], { readme: 'all' as never }), /no list of README pictures/],
+    ['gives a README picture a key of its own', filled([oneEntry()], { readme: [{ ...oneEntry({ name: 'guide-a.png' }), note: 'x' } as Entry] }), /README picture without its name/],
+    ['names a README picture outside its folder', filled([oneEntry()], { readme: [oneEntry({ name: '../guide-a.png' })] }), /README picture that is none/],
+    ['names a README picture twice', filled([oneEntry()], { readme: [oneEntry({ name: 'guide-a.png' }), oneEntry({ name: 'guide-a.png' })] }), /guide-a\.png twice/],
+    ['gives a README picture no SHA-256', filled([oneEntry()], { readme: [oneEntry({ name: 'guide-a.png', sha256: 'xyz' })] }), /SHA-256/],
   ])('is refused when it %s', (_what, value, why) => {
     const text = typeof value === 'string' ? value : JSON.stringify(value)
     expect(() => lib().parseRecorded(text)).toThrow(why)
+  })
+
+  it('may name the README’s pictures beside the packs', () => {
+    const list = filled([oneEntry()], { readme: [oneEntry({ name: 'guide-a.png' })] })
+    expect(lib().parseRecorded(JSON.stringify(list)).readme).toEqual(list.readme)
   })
 
   it('is refused when the packs are more than 30 MB in all', () => {

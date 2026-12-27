@@ -74,6 +74,26 @@
     ]
   },
   "views": {
+    "whole": {
+      "parts": [
+        {
+          "file": "src/renderer/components/logs/ConversationList.tsx",
+          "testid": "logs-list"
+        },
+        {
+          "file": "src/renderer/components/logs/OpenConversation.tsx",
+          "testid": "logs-conversation"
+        },
+        {
+          "file": "src/renderer/components/GlobalLogsView.tsx",
+          "testid": "logs-search"
+        },
+        {
+          "file": "src/renderer/components/PageFrame.tsx",
+          "testid": "page-close"
+        }
+      ]
+    },
     "nav": {
       "parts": [
         {
