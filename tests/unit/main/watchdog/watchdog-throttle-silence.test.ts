@@ -305,24 +305,58 @@ describe('watchdog services-view Restart (2.1.3-beta.45)', () => {
     expect([term.cols, term.rows]).toEqual([90, 25])
   })
 
-  it('starts nothing for a session that has ended', () => {
+  it('keeps the picture of the screen, and a read that was waiting is made once, by the new watcher', () => {
+    const m = new WatchdogManager(makeHost())
+    m.startWatchdog('s1')
+    const { term } = (m as any).entries.get('s1')
+    const disposed = vi.spyOn(term, 'dispose')
+    m.feedData('s1', 'output')       // its read waits
+    m.manualRestart('watchdog')
+    m.feedData('s1', 'more output')  // joins the read that waits
+    vi.advanceTimersByTime(1000)
+    expect((m as any).entries.get('s1').term).toBe(term)
+    expect(disposed).not.toHaveBeenCalled()
+    expect(instances[0].feed).not.toHaveBeenCalled()
+    expect(instances[1].feed).toHaveBeenCalledTimes(1)
+    m.stopWatchdog('s1')
+    expect(disposed).toHaveBeenCalledTimes(1)
+  })
+
+  it('reads a control sequence whole when the Restart falls inside it', async () => {
+    const m = new WatchdogManager(makeHost())
+    m.startWatchdog('s1')
+    m.feedData('s1', 'abc\x1b[3')  // the sequence's first half is held back
+    m.manualRestart('watchdog')
+    m.feedData('s1', '1mred')
+    await vi.advanceTimersByTimeAsync(1000)
+    const { term } = (m as any).entries.get('s1')
+    expect(term.buffer.active.getLine(0).translateToString(true)).toBe('abcred')
+  })
+
+  it('starts nothing for a session that has ended, and drops its screen', () => {
     const ended = new Set<string>()
     const m = new WatchdogManager({ ...makeHost(), isSessionAlive: (id: string) => !ended.has(id) })
     m.startWatchdog('s1')
     m.startWatchdog('s2')
+    const kept = vi.spyOn((m as any).entries.get('s1').term, 'dispose')
+    const dropped = vi.spyOn((m as any).entries.get('s2').term, 'dispose')
     ended.add('s2')
     m.manualRestart('watchdog')
     expect(m.isActive('s1')).toBe(true)
     expect(m.isActive('s2')).toBe(false)
+    expect(kept).not.toHaveBeenCalled()
+    expect(dropped).toHaveBeenCalledTimes(1)
   })
 
-  it('starts nothing with the Watchdog switched off in Settings', () => {
+  it('starts nothing with the Watchdog switched off in Settings, and drops each screen', () => {
     const m = new WatchdogManager(makeHost())
     m.startWatchdog('s1')
+    const dropped = vi.spyOn((m as any).entries.get('s1').term, 'dispose')
     watchdogSettings = { enabled: false }
     m.manualRestart('watchdog')
     expect(instances).toHaveLength(1)
     expect(m.isActive('s1')).toBe(false)
+    expect(dropped).toHaveBeenCalledTimes(1)
     expect(m.getDiagnosticsSnapshot().services[0].state).toBe('stopped')
   })
 

@@ -8,8 +8,8 @@ The name comes from APP_NAME (src/shared/app-name.ts).
 tests/unit/architecture/one-name.test.ts reads every tracked file of the program, the installer, the
 helper, the scripts and the documents and fails on a former name or the former short form. It was red
 with 342 finds before the changes. What keeps a former name stands on its list with a reason: two
-rules for program files, folders and registry keys, one for a header name the hooks send, and 65
-places in 34 files (former names said as former names, markers earlier releases wrote, names earlier
+rules for program files, folders and registry keys, one for a header name the hooks send, and places
+in 34 files (former names said as former names, markers earlier releases wrote, names earlier
 installs are recognised by). The list only shrinks. The mac permission messages and the training step named in the first pull request's fragment
 needed nothing: the file name is already taken from MAC_FILE_NAME and the tour is gone.
 
@@ -48,6 +48,9 @@ Left for other pull requests, and which test lists what:
 - The README still calls remote sessions a preview in several lines, and no test holds those yet: the
   preview test does not read it.
 Both tests fail on an entry that no longer matches, so whichever merges second removes it.
+
+Also with this merge: Restart in Services keeps the picture of each session's screen and starts its
+watcher afresh.
 
 Review note (ADR-009): touches the text of the Conductor MCP server's tool descriptions and
 refusals, one recovery sentence of that server, the app's account refusals, and deployed scripts'

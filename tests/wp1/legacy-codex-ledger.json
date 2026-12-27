@@ -1,7 +1,7 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "109b80032d15d849fa626317786adbaa64ee7da9dd42079b1631dbe9292899fc",
+  "manifestPathDigest": "3c0f945d4a44293444e34d4fca2d6983249a7417b62e1d0e0d02c3621838ce4a",
   "manifestHead": "56c95156a07286161f9be6b50c5e4d084d3fd9d4",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
@@ -195,7 +195,7 @@
     {
       "path": "tests/unit/main/watchdog/watchdog-throttle-silence.test.ts",
       "disposition": "replace",
-      "evidence": "WP1.33 mapping, not a WP1 change: the 2.1.3-beta.4 services batch added one case: the watchdog row says it runs inside the main process, watching or not; the existing cases are kept; 2.1.3-beta.45: the case of the services Restart now expects the session watched again, and five cases are added for it; tests/unit/main/watchdog/watchdog-throttle-silence.test.ts"
+      "evidence": "WP1.33 mapping, not a WP1 change: the 2.1.3-beta.4 services batch added one case: the watchdog row says it runs inside the main process, watching or not; the existing cases are kept; 2.1.3-beta.45: the case of the services Restart now expects the session watched again, and seven cases are added for it; tests/unit/main/watchdog/watchdog-throttle-silence.test.ts"
     },
     {
       "path": "tests/unit/permission-responders.test.ts",
@@ -12141,6 +12141,16 @@
       "category": "TEST",
       "disposition": "replace",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json; WP2 PR 3 P3.10: its cases are unchanged but the gating case: a local Codex session now starts, with its own detectors; an SSH Codex session still does not (row 43) (WP1.33); tests/unit/main/watchdog/watchdog-manager.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/main/watchdog/watchdog-restart.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45: Restart in Services keeps the picture of each session's screen and starts its watcher afresh; the real session watcher on Claude Code's screens, and one case of a Codex session's window title read by that assistant's own detectors, with no legacy Codex code path (WP1.68); tests/unit/main/watchdog/watchdog-restart.test.ts",
       "note": ""
     },
     {

@@ -321,6 +321,11 @@ interface Entry {
   title: string | null
 }
 
+/** The picture the Watchdog has of a session's screen: the pane, the clamp its
+ *  bytes go through and its window title. It is the session's, not the
+ *  watcher's, so a Restart in the services view hands it to the new entry. */
+type ScreenPicture = Pick<Entry, 'term' | 'ansiClamp' | 'title'>
+
 /** Serialize the pane's last `maxLines` rendered lines (screen + genuinely
  *  scrolled-off scrollback), trailing blank rows trimmed — plus a DIM-BLANKED
  *  companion of the same lines for the send gate (#418).
@@ -552,7 +557,9 @@ export class WatchdogManager {
     }
   }
 
-  startWatchdog(sessionId: string, info?: WatchdogSessionInfo): void {
+  /** `kept`: the picture of the screen to go on with (manualRestart); absent,
+   *  the watcher starts on an empty pane, with the session. */
+  startWatchdog(sessionId: string, info?: WatchdogSessionInfo, kept?: ScreenPicture): void {
     // A restart reuses the sessionId. Tear down any watchdog tracked for it
     // FIRST — BEFORE the eligibility/enabled gates — so a restart into an
     // ineligible session type (Codex / SSH / shell-only) or with the feature
@@ -609,14 +616,8 @@ export class WatchdogManager {
     }
 
     const wd = new SessionWatchdog(sessionId, adapter, threadedWatchdogConfig(settings))
-    const term = new Terminal({
-      cols: info?.cols ?? DEFAULT_COLS,
-      rows: info?.rows ?? DEFAULT_ROWS,
-      scrollback: HEADLESS_SCROLLBACK,
-      allowProposedApi: true,
-    })
-    const entry: Entry = { wd, provider, start: info, switched: {}, term, ansiClamp: { residual: '' }, feedTimer: null, lastDataAt: this.now(), silent: false, graceUntil: 0, status: wd.getState().status, incident: 0, title: null }
-    term.onTitleChange((title) => { entry.title = title })
+    const term = kept?.term ?? this.newPane(sessionId, info)
+    const entry: Entry = { wd, provider, start: info, switched: {}, term, ansiClamp: kept?.ansiClamp ?? { residual: '' }, feedTimer: null, lastDataAt: this.now(), silent: false, graceUntil: 0, status: wd.getState().status, incident: 0, title: kept?.title ?? null }
     this.entries.set(sessionId, entry)
     if (this.startedAt === null) this.startedAt = this.now()
     this.ensureTickTimer()
@@ -626,6 +627,22 @@ export class WatchdogManager {
     // PREVIOUS run's give-up badge until the new run's first state change.
     adapter.onStateChange(wd.getState())
     logInfo(`[watchdog] started for session ${sessionId}`)
+  }
+
+  /** A session's headless pane, at its size. Its window title goes to the entry
+   *  that holds the pane when the title is set. */
+  private newPane(sessionId: string, info?: WatchdogSessionInfo): Terminal {
+    const term = new Terminal({
+      cols: info?.cols ?? DEFAULT_COLS,
+      rows: info?.rows ?? DEFAULT_ROWS,
+      scrollback: HEADLESS_SCROLLBACK,
+      allowProposedApi: true,
+    })
+    term.onTitleChange((title) => {
+      const entry = this.entries.get(sessionId)
+      if (entry?.term === term) entry.title = title
+    })
+    return term
   }
 
   /**
@@ -785,18 +802,23 @@ export class WatchdogManager {
     }
   }
 
-  stopWatchdog(sessionId: string): void {
+  /** `handOn`: leave the pane for a new entry to take over (manualRestart). */
+  stopWatchdog(sessionId: string, handOn = false): void {
     const entry = this.entries.get(sessionId)
     if (!entry) return
     if (entry.feedTimer) clearTimeout(entry.feedTimer)
     entry.wd.dispose()
-    try { entry.term.dispose() } catch { /* already disposed */ }
+    if (!handOn) this.disposePane(entry.term)
     this.entries.delete(sessionId)
     // Clear any badge the torn-down watcher left on the session card (#266
     // review, F9): unticking the feature, the services-panel Restart, and a
     // natural session exit all reach here, and none of them updated the UI.
     this.pushState(this.clearedState(sessionId))
     this.maybeStopTimer()
+  }
+
+  private disposePane(term: Terminal): void {
+    try { term.dispose() } catch { /* already disposed */ }
   }
 
   disposeAll(): void {
@@ -841,6 +863,12 @@ export class WatchdogManager {
     } catch (err) {
       logError(`[watchdog] headless write threw for ${sessionId}`, err)
     }
+    this.scheduleFeed(sessionId, entry)
+  }
+
+  /** One feed() of the entry's watcher FEED_DEBOUNCE_MS from now, unless one
+   *  waits already. */
+  private scheduleFeed(sessionId: string, entry: Entry): void {
     if (entry.feedTimer) return // a feed is already scheduled for this burst
     entry.feedTimer = setTimeout(() => {
       entry.feedTimer = null
@@ -952,24 +980,32 @@ export class WatchdogManager {
     return { capturedAt: now, services: [health] }
   }
 
-  /** Restart hook for the services view: each watched session that is still
-   *  open is watched again by a new watcher, started as the old one was, at
-   *  its pane's size now, under the settings as they are now (with the feature
-   *  off none starts). The new watcher carries no state of the old one, so a
-   *  session that had given up is watched again, and it reads what the session
-   *  draws from here on. The checks switched for one session stay as they are. */
+  /** Restart hook for the services view: it keeps the picture of each session's
+   *  screen and starts its watcher afresh. Each watched session that is still
+   *  open gets a new watcher, started as the old one was, at its pane's size
+   *  now, under the settings as they are now (with the feature off none
+   *  starts). The new watcher carries no state of the old one, so a session
+   *  that had given up is watched again. It takes over the pane, its clamp and
+   *  its title, and reads the screen once, as after output, so a notice that
+   *  is already there gets a new wait. A pane no new watcher takes over is
+   *  disposed. The checks switched for one session stay as they are. */
   manualRestart(serviceId: string): { ok: boolean; reason?: string } {
     if (serviceId !== SERVICE_ID.watchdog) return { ok: false, reason: 'unknown-service' }
-    const watched = [...this.entries].map(([sessionId, e]) => ({
-      sessionId,
-      info: { ...e.start, cols: e.term.cols, rows: e.term.rows },
-      switched: e.switched,
-    }))
+    const watched = [...this.entries]
+    // Each watcher stops and leaves its pane; then the rest of the teardown.
+    for (const [sessionId] of watched) this.stopWatchdog(sessionId, true)
     this.disposeAll()
-    for (const { sessionId, info, switched } of watched) {
-      if (!this.host.isSessionAlive(sessionId)) continue
-      this.startWatchdog(sessionId, info)
-      if (Object.keys(switched).length > 0) this.setSessionChecks(sessionId, switched)
+    for (const [sessionId, old] of watched) {
+      if (this.host.isSessionAlive(sessionId)) {
+        this.startWatchdog(sessionId, { ...old.start, cols: old.term.cols, rows: old.term.rows }, old)
+      }
+      const entry = this.entries.get(sessionId)
+      if (!entry) {
+        this.disposePane(old.term)
+        continue
+      }
+      if (Object.keys(old.switched).length > 0) this.setSessionChecks(sessionId, old.switched)
+      this.scheduleFeed(sessionId, entry)
     }
     return { ok: true }
   }
