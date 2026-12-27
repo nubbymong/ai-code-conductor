@@ -14,7 +14,7 @@ const flat = (file: string): string => readFileSync(path.join(ROOT, file), 'utf8
 
 type Part = 'Codex on another machine' | 'containers' | 'the setup token' | 'a code review on another machine'
 
-/** The guide's three texts, and every statement in them that may call something a preview, each under its part. */
+/** The guide's three texts and the front page, and every statement in them that may call something a preview, each under its part. */
 const GUIDE: Readonly<Record<string, ReadonlyArray<readonly [Part, string]>>> = {
   'src/shared/app-knowledge.ts': [
     ['the setup token', 'Setup token (Claude Code accounts, a preview)'],
@@ -26,6 +26,11 @@ const GUIDE: Readonly<Record<string, ReadonlyArray<readonly [Part, string]>>> = 
     ['the setup token', 'tick the machines it signs in. It is a preview.'],
     ['Codex on another machine', 'As a preview, add the machine on the **Machines** page, install Codex there'],
     ['a code review on another machine', 'on a Linux x86-64 machine (a preview), ask for a **Codex review**'],
+  ],
+  'README.md': [
+    ['the setup token', 'can have a setup token (a preview), and Claude Code signs in with it on the machines you tick'],
+    ['a code review on another machine', 'A Claude Code tab through the session helper on a Linux x86-64 machine (a preview) can ask for a Codex review'],
+    ['Codex on another machine', 'through the session helper (a preview, on a Codex account signed in on that machine or on its own Codex sign-in)'],
   ],
   'docs/USER_GUIDE.md': [
     ['the setup token', 'use its setup token there, a preview (see Setup token below)'],

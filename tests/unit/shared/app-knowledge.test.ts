@@ -1802,13 +1802,15 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(`${all}\n${notes}`).not.toMatch(/\bchoos(?:e|ing) (?:\*\*)?Save\b(?! sessions)/)
   })
 
-  it('after an update no question about Codex is asked: the guide and the user guide say what happens instead', () => {
+  it('after an update no question about Codex is asked: the guide, the user guide and README say what happens instead', () => {
     // 2.1.3-beta.45: the question went with the old update pages; Codex is on where a saved config or a sign-in uses it.
     const userGuide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
     const guide = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join(' ')
     expect(guide).toContain('The app does not ask whether you use Codex.')
     expect(userGuide).toContain('The app does not ask whether you use Codex.')
-    expect(`${guide} ${userGuide}`).not.toMatch(/asks you (?:once )?whether you use Codex|Do you use Codex\?/)
+    const readme = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8').replace(/\s+/g, ' ')
+    expect(readme).toContain('The app does not ask whether you use Codex:')
+    expect(`${guide} ${userGuide} ${readme}`).not.toMatch(/asks (?:you )?(?:once )?whether you use Codex|Do you use Codex\?/)
   })
 
   it('a Windows tip for Save sessions at an update, and the README says it', () => {

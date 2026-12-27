@@ -97,7 +97,7 @@ describe('the remote Codex preview is named as one, in the app on every system',
     // 2.1.3-beta.30 (plan section 7, L9): the preview runs in the app on every system, and a Codex
     // config runs on a Mac or a Windows machine you added too, so README says so.
     // 2.1.3-beta.39: every remote session does, so one sentence names the three kinds it runs.
-    ['README.md', 'A remote session runs Claude Code, Codex or a plain terminal on a Linux machine, a Mac or a Windows machine you added (a preview). A Codex session there runs on its Codex account signed in on that machine, or on the machine\'s own Codex sign-in when the config has no account.'],
+    ['README.md', 'A remote session runs Claude Code, Codex or a plain terminal on a Linux machine, a Mac or a Windows machine you added. A Codex session there runs on its Codex account signed in on that machine, or on the machine\'s own Codex sign-in when the config has no account.'],
     ['README.md', 'Sessions run on this computer, or on a Linux machine, a Mac or a Windows machine you added, through the session helper (a preview, on a Codex account'],
   ]
   for (const [file, pin] of PINS) {
