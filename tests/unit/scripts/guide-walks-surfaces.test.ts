@@ -17,11 +17,12 @@ import { createRequire } from 'module'
 
 const WALKS = resolve(__dirname, '..', '..', '..', 'scripts', 'guide-walks')
 const req = createRequire(join(WALKS, 'record.cjs'))
-const { camera, met, recordWalk, stageEnv } = req('./record.cjs') as {
+const { camera, met, recordWalk, stageEnv, drawnOwn } = req('./record.cjs') as {
   camera: (page: unknown, zone: unknown, how?: object) => Promise<{ still: () => Promise<Buffer>; quick: (how?: { frame?: boolean }) => Promise<Buffer | null> }>
   met: (page: unknown, expect: unknown) => Promise<boolean>
   recordWalk: (ctx: unknown, walk: unknown, dir: string) => Promise<{ wrong: string[] }>
   stageEnv: (root: string, walk?: unknown) => Record<string, string | undefined>
+  drawnOwn: (size: { width: number; height: number; within: number }) => Promise<void>
 }
 const surfaces = req('./lib/surfaces.cjs') as { webPageOf: (page: unknown) => Promise<unknown> }
 const privateText = req('./lib/private-text.cjs') as { reader: (page: () => unknown) => { read: () => Promise<void>; text: () => string; unread: () => string[] } }
@@ -325,4 +326,72 @@ describe('the act that opens Snap’s page', () => {
     expect(taken).not.toContain('coming up')
     expect(taken).toContain('up')
   }, 20000)
+
+  // The last picture asked for drew the window at another scale. Snap's own
+  // picture must see the window as it is again, however slow the machine is.
+  it('comes once the window has drawn its own frames since the last picture, and not after a fixed time', async () => {
+    let up = false
+    const said: string[] = []
+    const over = { url: () => OVERLAY, evaluate: async () => up, frames: () => [] }
+    const page = {
+      context: () => ({ pages: () => [page, over] }),
+      locator: () => ({ filter: () => ({ all: async () => [], count: async () => 0 }) }),
+      keyboard: { press: async () => { said.push('act'); up = true } },
+      evaluate: async (fn: unknown, args: unknown) => {
+        if (String(fn).includes('requestAnimationFrame')) { said.push(`drawn ${JSON.stringify(args)}`); return undefined }
+        return Array.isArray(args) && args.length === 3 ? Buffer.alloc(237 * 155 * 4, 7).map((_v, i) => (i * 7) % 256).toString('base64') : { full: '', part: null }
+      },
+    }
+    const picture = async () => { said.push('picture'); return Buffer.from(up ? 'snap' : 'window') }
+    const root = mkdtempSync(join(tmpdir(), 'guide-surfaces-'))
+    made.push(root)
+    const dir = join(root, 'rec', 'made-up', 'dark')
+    mkdirSync(dir, { recursive: true })
+    const ctx = { page, cam: { still: picture, quick: picture }, screen: { reset: () => {}, read: async () => {}, text: () => 'Sessions', joined: () => [], unread: () => [] }, read: async () => {}, terms: [], aside: join(root, 'aside') }
+    const walk = { name: 'Made up', views: { all: { parts: ['window'] } }, steps: [{ title: 'One', says: 'It opens.', view: ['all'], acts: [{ do: 'key', key: 'Enter', expect: { snap: 'shown' } }] }] }
+    await recordWalk(ctx, walk, dir)
+    expect(said[said.indexOf('act') - 1]).toBe('drawn {"width":1500,"height":940,"within":10000}')
+    expect(said.indexOf('picture')).toBeLessThan(said.indexOf('act'))
+  }, 20000)
+
+  it('counts a frame only at the window’s own size and a pixel ratio of one, three on end', async () => {
+    const frames: (() => void)[] = []
+    vi.stubGlobal('requestAnimationFrame', (fn: () => void) => { frames.push(fn) })
+    vi.stubGlobal('innerWidth', 1500)
+    vi.stubGlobal('innerHeight', 940)
+    vi.stubGlobal('devicePixelRatio', 2)
+    let done = false
+    const waiting = drawnOwn({ width: 1500, height: 940, within: 10000 }).then(() => { done = true })
+    const frame = async () => { frames.shift()?.(); await Promise.resolve() }
+    for (let i = 0; i < 5; i++) await frame()
+    expect(done).toBe(false)
+    vi.stubGlobal('devicePixelRatio', 1)
+    await frame()
+    await frame()
+    vi.stubGlobal('innerWidth', 750)
+    await frame()
+    vi.stubGlobal('innerWidth', 1500)
+    await frame()
+    await frame()
+    expect(done).toBe(false)
+    await frame()
+    await waiting
+    expect(done).toBe(true)
+    expect(frames).toEqual([])
+    vi.unstubAllGlobals()
+  })
+
+  it('gives up with what is wrong where the window never draws at its own size', async () => {
+    vi.useFakeTimers()
+    const frames: (() => void)[] = []
+    vi.stubGlobal('requestAnimationFrame', (fn: () => void) => { frames.push(fn) })
+    const gone = expect(drawnOwn({ width: 1500, height: 940, within: 10000 })).rejects.toThrow('the window did not draw at its own size for 10 s')
+    await vi.advanceTimersByTimeAsync(10001)
+    await gone
+    // The frames are not asked for any longer.
+    frames.shift()?.()
+    expect(frames).toEqual([])
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
 })
