@@ -189,10 +189,10 @@
           "target": {
             "map": "sidebar.ask.field"
           },
-          "text": "What do the marks on a session card mean?",
+          "text": "What do card marks mean?",
           "expect": {
             "map": "sidebar.ask.field",
-            "value": "What do the marks on a session card mean?"
+            "value": "What do card marks mean?"
           }
         }
       ]
@@ -245,7 +245,7 @@
     },
     {
       "title": "Open it as a session",
-      "says": "Open as a session gives Ask Conductor a tab of its own, for a longer talk.",
+      "says": "Open as a session gives Ask Conductor a tab of its own, for a longer talk. If it asks for an account, press Launch.",
       "words": "open as session tab longer talk",
       "view": [
         "all"

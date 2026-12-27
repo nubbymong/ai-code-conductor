@@ -11,7 +11,7 @@ const fs = require('fs')
 const path = require('path')
 const { swap } = require('../lib/swap.cjs')
 
-const QUESTION = 'What do the marks on a session card mean?'
+const QUESTION = 'What do card marks mean?'
 // Long enough for the recorder to turn the question under way into pictures, and shorter than the app waits.
 const ANSWER_MS = 35000
 /** The steps of the guide's walk about the marks that say what one of them means. */

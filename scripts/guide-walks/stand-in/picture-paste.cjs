@@ -13,8 +13,8 @@ const { swap } = require('../lib/swap.cjs')
 const FILE = 'fake-guide.js'
 /** Snap's sentence (src/shared/clipboard-paste.ts), where a walk asks for the answer. */
 const ASKS = /snapped a region of my screen/
-// Long enough for the picture of the prompt sent to be taken first.
-const ANSWER_MS = 8000
+// Long enough for the pictures of the prompt sent to be taken, in both themes, before the answer stands there.
+const ANSWER_MS = 20000
 // Made up: an assistant's own words about the region the Snap walk takes.
 const ANSWER = 'I see the test run in your picture: 25 passed, none failed. What should I do with it?'
 
