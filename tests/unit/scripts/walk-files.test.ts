@@ -109,3 +109,13 @@ describe('the first step of Session marks', () => {
     expect([...ringed].sort()).toEqual(CONTENT.SESSIONS.map((c) => c.label).sort())
   })
 })
+
+// The last three walks name each part by its place on the feature map, where it has one: a part that moves or is
+// renamed is then found in one place. The button's own target stays as the app opens it, by its file and mark.
+describe('the walks of Ask Conductor, of coming back and of Snap', () => {
+  it.each(['ask', 'coming-back', 'snap'] as const)('%s names by its map id every part that has one', (key) => {
+    const walk = GUIDE_WALKS[key]
+    const named = parts(walk).filter(([at]) => at !== 'button')
+    expect(named.filter(([, t]) => t.map === undefined && !!mapIdOf(MAP, t)).map(([at, t]) => `${at}: ${mapIdOf(MAP, t)}`)).toEqual([])
+  })
+})

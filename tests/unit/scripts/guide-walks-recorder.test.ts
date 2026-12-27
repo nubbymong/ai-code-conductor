@@ -278,6 +278,22 @@ describe('a part that is a section of a panel', () => {
   })
 })
 
+// A session's card has a place on the map of its own, and a walk names it by that and the session.
+describe('a session’s card named by its map id', () => {
+  const { locate } = req('./record.cjs') as { locate: (page: unknown, ref: object) => unknown }
+
+  it('is the card itself, not a part looked for inside it', () => {
+    const asked: string[] = []
+    const scope = (css: string) => { asked.push(css); return { locator: (inner: string) => { asked.push(`inside ${inner}`); return {} } } }
+    locate({ locator: scope }, { map: 'sidebar.cards.card', session: 'infra' })
+    expect(asked).toEqual(['[data-session-id="e2c4a6b73f1d5c80e6a4b8c9"][data-state]'])
+    // A part of the card is still looked for inside it.
+    asked.length = 0
+    locate({ locator: scope }, { file: 'src/renderer/components/sidebar/SessionRow.tsx', session: 'infra', testid: 'card-state-pill' })
+    expect(asked).toEqual(['[data-session-id="e2c4a6b73f1d5c80e6a4b8c9"][data-state]', 'inside [data-testid="card-state-pill"]'])
+  })
+})
+
 // The drawing tool is a library's: its parts carry no test id of ours.
 describe('a part of the drawing tool', () => {
   const { locate, nameOfRef } = req('./record.cjs') as {
