@@ -104,8 +104,9 @@ pictures into `docs/screenshots`. Commit those files on their own.
 step, a theme, a view of the walk and a pad around it, its file in
 `docs/screenshots`, its width on the page and the words that say what it shows.
 The recorder measures each listed view on its step, whether or not the guide's
-page looks through it, and `accept.cjs` cuts the pictures out of the accepted
-packs with `readme-cut.py` (Python with Pillow, as `requirements.txt` names it;
+page looks through it, and ends the walk, naming the picture and the part, where
+a part of the view is not on the screen there. `accept.cjs` cuts the pictures
+out of the accepted packs with `readme-cut.py` (Python with Pillow, as `requirements.txt` names it;
 `CCC_PYTHON` names another Python). No hand makes or changes one:
 `tests/unit/scripts/guide-readme.test.ts` holds the list to the walks, README's
 image lines to the list and each file to `recorded.json`. A picture is added by a
