@@ -16,6 +16,8 @@ import { useRemoteSignInStore } from '../../../src/renderer/stores/remoteSignInS
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useConfigStore } from '../../../src/renderer/stores/configStore'
 import { failedState } from '../../../src/renderer/setup/machine-setup'
+import { useActiveStore } from '../../../src/renderer/stores/activeStore'
+import { useAccountProfilesStore } from '../../../src/renderer/stores/accountProfilesStore'
 
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
 const restart = vi.hoisted(() => vi.fn())
@@ -124,6 +126,28 @@ describe('the sessions that come back', () => {
     await act(async () => { useSessionStore.getState().updateSession('s1', { ptyExited: true }) })
     expect(label()).toBe('')
     expect(ticked()).toEqual([false, false])
+  })
+
+  it('shows on a card that is back what the app knows of its tab, as the sidebar does', async () => {
+    useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Jane', accountEmail: 'jane@example.com', createdAt: 1 }] as never })
+    await setUp()
+    const cards = () => all('setup-card-part')
+    const pill = (card: HTMLElement) => card.querySelector('.hpill')!.getAttribute('aria-label')
+    await act(async () => { useSessionStore.getState().updateSession('s1', { contextPercent: 47, modelName: 'claude-sonnet-4-5', effortLive: true, effortLevel: 'high', accountEmail: 'jane@example.com' }) })
+    await starts('s1')
+    await act(async () => { useActiveStore.setState({ activeIds: new Set(['s1']) }) })
+    const [one, two] = cards()
+    expect(one.getAttribute('data-state')).toBe('working')
+    expect(one.querySelector('.cd-pct')!.textContent).toBe('47%')
+    expect(one.querySelector('.cd-acct-n')!.textContent).toBe('Jane')
+    expect(pill(one)).toContain('Sonnet 4.5')
+    expect(pill(one)).toContain('effort high')
+    // What still waits shows none of it.
+    expect(two.getAttribute('data-state')).toBe('sleeping')
+    expect(two.querySelector('.cd-pct')!.textContent).toBe('')
+    expect(two.querySelector('.cd-acct-n')).toBeNull()
+    await act(async () => { useActiveStore.setState({ activeIds: new Set<string>() }) })
+    expect(cards()[0].getAttribute('data-state')).toBe('idle')
   })
 
   it('keeps no timer of its own', async () => {
