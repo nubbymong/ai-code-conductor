@@ -5,9 +5,10 @@
 // there, in a sentence an assistant reads. This test reads every tracked file of the program, the installer, the helper,
 // the scripts and the documents, and fails on an older name, unless the line is on the list below with its reason.
 //
-// WHAT IS LOOKED FOR (in any case): the former name, AI Code Conductor, and its halves where a line breaks it; the name
-// before that, Claude Command Center, and Command Center alone; the first, Claude Conductor; and the former short form,
-// AICC as a word of its own (the marker words AICC-RESULT and the like, and AICC_ variables, are not the word).
+// WHAT IS LOOKED FOR: in any case, the former name, AI Code Conductor, and its halves where a line breaks it; the name
+// before that, Claude Command Center, and Command Center alone; and the first, Claude Conductor. In capitals only, the
+// former short form, AICC as a word of its own: in small letters aicc is an id in many places (aicc-helper and the
+// like). The marker words AICC-RESULT and the like, and AICC_ variables, are not the word.
 //
 // THE OLDER LETTERS, CCC as a word of their own in capitals (CCC_ variables, the ccc command, ccc- files and .ccc-canvas
 // are not the word), are looked for in the documents and in the two files that hold, inside code, a text a person or an
