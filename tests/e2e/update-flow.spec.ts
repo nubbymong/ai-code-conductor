@@ -104,9 +104,9 @@ const SESSION_COLOURS = ['#a6e3a1', '#89b4fa', '#f9e2af'] as const
 /** The account an earlier build kept: the person's own sign-in, listed as the first one, with its own folder. */
 function seedAccount(dataDir: string): void {
   const profiles = path.join(dataDir, 'resources', 'account-profiles')
-  const home = path.join(profiles, 'e2e-jane')
+  const home = path.join(profiles, 'profile-e2ejane-000001')
   fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
-  fs.writeFileSync(path.join(profiles, 'profiles.json'), JSON.stringify({ profiles: [{ id: 'e2e-jane', name: 'Jane', accountEmail: EMAIL, createdAt: 1, isPrimary: true }] }))
+  fs.writeFileSync(path.join(profiles, 'profiles.json'), JSON.stringify({ profiles: [{ id: 'profile-e2ejane-000001', name: 'Jane', accountEmail: EMAIL, createdAt: 1, isPrimary: true }] }))
   fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: EMAIL }, hasCompletedOnboarding: true }))
   fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'stand-in', refreshToken: 'stand-in', expiresAt: Date.now() + 3_600_000, scopes: ['user:inference'] } }))
 }
@@ -168,34 +168,6 @@ async function stop(): Promise<void> {
 }
 
 const shoot = (name: string): Promise<void> => shootSizes(page, SHOTS, name)
-
-/**
- * Claude Code's row asks nothing of a person who is signed in. Where it does ask, what the app holds of the account and
- * what its own check answers are written beside the pictures (stand-in data only), and the run goes on to the rest of
- * the pictures before it fails.
- */
-async function claudeAsksNothing(): Promise<void> {
-  const act = page.getByTestId('look-assistant-claude').getByTestId('look-assistant-act')
-  await act.waitFor({ state: 'detached', timeout: 30_000 }).catch(() => undefined)
-  if (await act.count()) {
-    const held = await page.evaluate(async () => {
-      type Account = { id: string; providerId: string }
-      const api = (window as unknown as { electronAPI: { providerAccounts: {
-        snapshot: () => Promise<{ providers: Array<{ providerId: string }>; accounts: Account[] } | null>
-        refreshStatus: (id: string) => Promise<unknown>
-      } } }).electronAPI.providerAccounts
-      const snapshot = await api.snapshot()
-      const accounts = (snapshot?.accounts ?? []).filter((a) => a.providerId === 'claude')
-      const checks: unknown[] = []
-      for (const a of accounts) checks.push({ id: a.id, answer: await api.refreshStatus(a.id) })
-      return { provider: snapshot?.providers.find((p) => p.providerId === 'claude') ?? null, accounts, checks, row: document.querySelector('[data-testid="look-assistant-claude"]')?.textContent ?? '' }
-    })
-    fs.mkdirSync(SHOTS, { recursive: true })
-    fs.writeFileSync(path.join(SHOTS, 'claude-account.json'), JSON.stringify(held, null, 2))
-    console.log('claude-account', JSON.stringify(held))
-  }
-  await expect.soft(act).toHaveCount(0)
-}
 
 /** Page 1 is up: each of its lines is lifted in turn and shot, and the first is chosen again. */
 async function shootLines(prefix: string): Promise<string[]> {
@@ -294,7 +266,7 @@ test('from 2.1.2: What is new on one page, each line with its part lifted, then 
   await expect(page.getByTestId('look-computer-name')).toBeVisible()
   // Codex is asked for by its saved config. The person is signed in to Claude Code, so nothing is asked of them for it.
   await expect(page.getByTestId('look-assistant-codex')).toBeVisible()
-  await claudeAsksNothing()
+  await expect(page.getByTestId('look-assistant-claude').getByTestId('look-assistant-act')).toHaveCount(0, { timeout: 30_000 })
   // The words of a session's status never stand on this page.
   await expect(page.getByTestId('look-finish')).not.toContainText(/needs you/i)
   await shoot('p2-default')
@@ -365,7 +337,7 @@ test('nothing left to do: page 1 goes straight to the sessions; a name only: pag
   await toPageOne()
   await toPageTwo()
   await expect(page.locator('[data-kind="machine"]')).toHaveCount(0)
-  await claudeAsksNothing()
+  await expect(page.getByTestId('look-assistant-claude').getByTestId('look-assistant-act')).toHaveCount(0, { timeout: 30_000 })
   await shoot('p2-name-only')
 })
 
