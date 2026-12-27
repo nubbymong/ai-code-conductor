@@ -112,10 +112,12 @@ describe('page 1', () => {
 // road to it. The same four people, taken to each thing 2.2.0 goes out as, with the releases the changelog holds.
 describe('who reads what on the way to 2.2.0', () => {
   const person = (seen: string) => ({ setupVersion: seen, lastSeenVersion: seen, lastRunVersion: seen, onboardingCompletedVersion: '3' })
-  /** The changelog as it stands at the cut of `version`: that release's own entry on top. */
-  const atCutOf = (version: string) => changelog.some((e) => e.version === version)
-    ? changelog
-    : [{ version, date: '2026-12-31', changes: [] }, ...changelog]
+  /** The changelog as it stands at the cut of `version`: that release's own entry on top of only the entries older
+   *  than it, so a row reads the same after a later entry is written. */
+  const atCutOf = (version: string) => [
+    changelog.find((e) => e.version === version) ?? { version, date: '2026-12-31', changes: [] },
+    ...changelog.filter((e) => compareVersions(e.version, version) < 0),
+  ]
   const ALL_FIVE = ['needs', 'machines', 'away', 'switch', 'back']
 
   it('the name the app has now came with a release the changelog holds', () => {
