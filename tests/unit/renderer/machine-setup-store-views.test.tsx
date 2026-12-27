@@ -95,6 +95,8 @@ describe('the sessions that come back', () => {
   async function setUp() {
     useSessionStore.setState({ sessions: [{ id: 's1', configId: 'c1', sessionType: 'ssh', ptyExited: true }, { id: 's2', configId: 'c1', sessionType: 'ssh', ptyExited: true }] as never })
     restart.mockImplementation((tab: { id: string }) => { useSessionStore.getState().updateSession(tab.id, { ptyExited: undefined }) })
+    // Both tabs' starts came to nothing: their machine was not set up.
+    useTabLinkStore.setState({ nothing: { s1: 'refused', s2: 'refused' } })
     known()
     await mount(<Cards />)
     await act(async () => { await useMachineSetupStore.getState().run(TARGET) })
@@ -166,6 +168,18 @@ describe('a set-up started from the tab itself', () => {
     await act(async () => { await useMachineSetupStore.getState().run(TARGET) })
     await settle()
     expect(then).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('the tabs a set-up starts again', () => {
+  it('starts the tab whose start came to nothing, and leaves a tab the person ended as it is', async () => {
+    useSessionStore.setState({ sessions: [{ id: 's1', configId: 'c1', sessionType: 'ssh', neverStarted: true }, { id: 's2', configId: 'c1', sessionType: 'ssh', ptyExited: true }] as never })
+    useTabLinkStore.setState({ links: {}, nothing: { s1: 'refused' } })
+    known()
+    await act(async () => { await useMachineSetupStore.getState().run(TARGET) })
+    await settle()
+    expect(record().state).toEqual({ kind: 'done', did: 'm1' })
+    expect(restart.mock.calls.map((c) => (c[0] as { id: string }).id)).toEqual(['s1'])
   })
 })
 
