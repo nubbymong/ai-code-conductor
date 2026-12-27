@@ -329,7 +329,7 @@
     },
     {
       "title": "Send the review",
-      "says": "One press sends all your notes to the session as one review.",
+      "says": "With Approve or Reject chosen, one press sends all your notes to the session as one review.",
       "words": "send sends submit review deliver",
       "view": [
         "canvas",

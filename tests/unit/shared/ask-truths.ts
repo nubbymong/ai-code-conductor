@@ -44,7 +44,7 @@ export const ASK_TRUTHS: readonly AskTruth[] = [
   { q: 'What is a command button?', says: 'A command button holds words you send often.' },
   { q: 'Can one assistant review the work of the other?', says: 'findings come back into the same session' },
   { q: 'What is the Agent Canvas?', says: 'Claude can put a page on the session\'s canvas for you to look at.' },
-  { q: 'How do I send my notes back from the canvas?', says: 'One press sends all your notes to the session as one review.' },
+  { q: 'How do I send my notes back from the canvas?', says: 'With Approve or Reject chosen, one press sends all your notes to the session as one review.' },
   { q: 'What does the app send over the network?', says: 'Network traffic happens only for the services you connect' },
   { q: 'What happens when I quit?', says: 'Quitting the app.' },
   { q: 'How do I restart a session?', says: 'A session card\'s right-click menu has Restart too' },

@@ -136,7 +136,7 @@
     },
     {
       "title": "Start one with a press",
-      "says": "Press a config, then Launch on the account shown. A plain terminal just starts.",
+      "says": "Press a config to start it. If it asks for an account, press Launch.",
       "words": "start launch press one account",
       "view": [
         "all"

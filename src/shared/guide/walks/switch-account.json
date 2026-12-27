@@ -65,7 +65,7 @@
     },
     {
       "title": "Choose one",
-      "says": "Press an account. The list asks whether this conversation goes with you.",
+      "says": "Press an account. With a Claude Code conversation open, the list asks whether it goes with you.",
       "words": "choose pick account ask conversation carry",
       "view": [
         "menu"

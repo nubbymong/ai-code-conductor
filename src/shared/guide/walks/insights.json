@@ -113,7 +113,7 @@
     },
     {
       "title": "Choose an account",
-      "says": "The list beside New run picks which account the next report is for.",
+      "says": "With two or more accounts, the list beside New run picks which one the next report is for.",
       "words": "account which choose report",
       "view": [
         "head"

@@ -92,7 +92,7 @@ describe('the Excalidraw walk: draw on it', () => {
 // sends the picture and presses Enter: the words name the click the walk makes.
 describe('the Excalidraw walk: what the last two steps tell a reader to do', () => {
   it('paste it: close both, click in the terminal, then press the key', () => {
-    expect(step('excalidraw', 'Paste it into the session').says).toBe('Close Excalidraw and the page. Click in the terminal and press Alt+V: your sketch is in the prompt.')
+    expect(step('excalidraw', 'Paste it into the session').says).toBe('Close Excalidraw and the page. Click in the terminal and press Alt+V (Option+V on a Mac): your sketch is in the prompt.')
   })
 
   it('copy it: closing Excalidraw drops the drawing, and the walk still says so', () => {

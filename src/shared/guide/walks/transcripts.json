@@ -339,7 +339,7 @@
     },
     {
       "title": "Carry on",
-      "says": "Launch starts the session with what was said before, ready for your next message.",
+      "says": "If it asks for an account, press Launch. The session starts with what was said before, ready for you.",
       "words": "carry launch before next message",
       "view": [
         "page",

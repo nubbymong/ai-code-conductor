@@ -529,7 +529,7 @@
     },
     {
       "title": "Choose the account and launch",
-      "says": "The session is signed in with the account named here. Launch starts it.",
+      "says": "If it asks for an account, press Launch. The session is signed in with the one named here.",
       "words": "account accounts launch sign signed login starts",
       "view": [
         "start"

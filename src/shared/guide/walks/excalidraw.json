@@ -128,7 +128,7 @@
     },
     {
       "title": "Paste it into the session",
-      "says": "Close Excalidraw and the page. Click in the terminal and press Alt+V: your sketch is in the prompt.",
+      "says": "Close Excalidraw and the page. Click in the terminal and press Alt+V (Option+V on a Mac): your sketch is in the prompt.",
       "words": "paste alt v prompt send",
       "view": [
         "whole"

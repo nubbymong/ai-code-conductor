@@ -221,7 +221,7 @@
     },
     {
       "title": "Add an account",
-      "says": "Add account opens here: choose Claude or Codex, a name and a colour, then press Sign in.",
+      "says": "Add account opens here. Where it offers both assistants, pick one, then a name and a colour. Press Sign in.",
       "words": "add new another account sign in login",
       "view": [
         "page"
