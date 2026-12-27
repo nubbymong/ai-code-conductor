@@ -211,6 +211,8 @@ describe('the tips', () => {
   it('has a tip for Switch account from the status line, and the v8 sidebar\'s two', () => {
     // 2.1.3-beta.43 (the tips): the two tips on switching an account are one.
     expect(tipText('tip.multi-account')).toContain('Click the **account** at the left of a session\'s status line or in its header')
+    // A Mac holds one Claude Code account, so there the tip speaks of Codex accounts.
+    expect(tipText('tip.multi-account')).toContain('On a Mac, a local Claude Code session keeps your one Claude account')
     // 2.1.3-beta.44: one list, so a tab on a machine has no second list behind it.
     expect(tipText('tip.switch-account-helper-tab')).toContain('One not signed in on that machine has Sign in')
     expect(tipText('tip.switch-account-helper-tab')).not.toContain('Other accounts')
