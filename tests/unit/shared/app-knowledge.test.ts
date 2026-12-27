@@ -3867,3 +3867,24 @@ describe('the first start is told once, as the one short setup does it', () => {
     expect(all).toContain("as do, beside the app's name in their top bar, the setup's pages and the pages after an update, which cover the title bar too.")
   })
 })
+
+// Switch account is not there for every session: a Claude Code session on a Mac never moves to another account.
+describe('what is said of Switch account on a Mac', () => {
+  const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+
+  it('stands beside each place the account is said to be pressed for it', () => {
+    const offers = all.match(/press it for Switch account[^)]*\)/g) ?? []
+    expect(offers).toHaveLength(2)
+    for (const offer of offers) expect(offer).toBe('press it for Switch account; on a Mac a local Claude Code session keeps its account)')
+  })
+
+  it('stands where the sessions it applies to are named', () => {
+    expect(all).toContain('Switching accounts applies to local sessions (on a Mac, not to a Claude Code one, which keeps its account)')
+  })
+
+  it('stands in the user guide, beside the two ways to it', () => {
+    const guide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
+    expect(guide).toContain("With a second account for its assistant, switch a session's account from its sidebar right-click menu")
+    expect(guide).toContain('(On macOS a local Claude Code session keeps its account:')
+  })
+})

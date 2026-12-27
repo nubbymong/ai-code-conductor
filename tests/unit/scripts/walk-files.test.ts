@@ -147,6 +147,10 @@ describe('a press that comes only under a condition', () => {
     ['canvas', 'Send the review', /With Approve or Reject chosen/],
     // The same key is Option+V on a Mac.
     ['excalidraw', 'Paste it into the session', /Option\+V on a Mac/],
+    // The account under the terminal is pressed only with a second account of the session's own assistant, and on a
+    // Mac never for a Claude Code session on that computer (utils/sessionLaunch.ts, canSwitchAccountForSession).
+    ['switch-account', 'Open it from the session', /^With two or more accounts of the session's assistant, .* On a Mac, a local Claude Code session keeps its account\.$/],
+    ['switch-account', 'A Codex session too', /With two or more Codex accounts/],
   ])('%s, "%s", names its condition', (key, title, condition) => {
     expect(says(key, title)).toMatch(condition)
   })
@@ -163,6 +167,12 @@ describe('the words of the walks', () => {
 
   it('write an apostrophe and a quotation mark straight', () => {
     expect(GUIDE_NAMES.flatMap((key) => words(key).filter((w) => /[\u2018\u2019\u201C\u201D]/.test(w)).map((w) => `${key}: ${w}`))).toEqual([])
+  })
+
+  // With one account there is nothing to choose, and a Mac holds one Claude Code account.
+  it('say in the lines of Accounts and of Saved configs what one account or a Mac can do too', () => {
+    expect(GUIDE_WALKS.accounts.line).toBe("Sign in to your accounts and see each one's limits.")
+    expect(GUIDE_WALKS['saved-configs'].line).toBe('A saved config starts a session just as you set it up.')
   })
 
   // Its four steps are the update channel, the transcripts, the usage figures and the app's log: none says where the
