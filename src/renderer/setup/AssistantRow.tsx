@@ -10,14 +10,16 @@ export interface AssistantRowProps {
   row: AssistantRowModel
   provider?: ProviderInstallationView
   onPress: () => void
+  /** The quiet Sign in of a row whose check could not tell. */
+  onSignIn: () => void
   onStop: () => void
   onWay: (method: SignInMethod) => void
 }
 
-export function AssistantRow({ row, provider, onPress, onStop, onWay }: AssistantRowProps) {
+export function AssistantRow({ row, provider, onPress, onSignIn, onStop, onWay }: AssistantRowProps) {
   const { id, name, publisher, view } = row
   const nameId = `setup-name-${id}`
-  const under = view.note || view.extra || view.command || view.bar || view.lines.length > 0 || view.otherWays.length > 0
+  const under = view.note || view.extra || view.command || view.bar || view.lines.length > 0 || view.otherWays.length > 0 || view.signInLink
   return (
     <div className="setup-arow" data-testid={`assistant-row-${id}`} data-state={view.state}>
       <div className="setup-arow-main">
@@ -59,6 +61,11 @@ export function AssistantRow({ row, provider, onPress, onStop, onWay }: Assistan
             <div className="setup-run-bar">
               <span className="setup-pline" data-testid={`assistant-progress-${id}`}><i style={{ '--f': view.lines.length / (view.lines.length + 3) } as CSSProperties} /></span>
               {view.bar.stopWord && <button type="button" className="setup-stopb" data-testid={`assistant-stop-${id}`} onClick={onStop}>{view.bar.stopWord}</button>}
+            </div>
+          )}
+          {view.signInLink && (
+            <div className="setup-run-bar">
+              <button type="button" className="setup-stopb" aria-describedby={nameId} data-testid={`assistant-signin-link-${id}`} onClick={onSignIn}>Sign in</button>
             </div>
           )}
           {view.otherWays.length > 0 && provider && (

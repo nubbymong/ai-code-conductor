@@ -86,6 +86,7 @@ export function AssistantsPage({ assistants, step, steps, onNext, onBack, onSkip
           <AssistantRow
             key={row.id} row={row} provider={providerView(snapshot, row.id)}
             onPress={() => { setAsked(false); if (row.view.action) assistants.press(row.id, row.view.action.do) }}
+            onSignIn={() => { setAsked(false); assistants.press(row.id, 'sign-in') }}
             onStop={() => assistants.stop(row.id)}
             onWay={(method) => assistants.way(row.id, method)}
           />

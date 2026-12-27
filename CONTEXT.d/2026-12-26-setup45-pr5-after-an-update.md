@@ -22,7 +22,8 @@ version, and nothing on the two pages holds a session back: sessions that no row
   press asks for it again. Stop ends a set-up that checks a password or a key file, waits for an answer or puts the
   helper on the machine, and Set up goes on from there. A set-up belongs to its machine, not to the page: Back keeps
   what it was doing, and it goes on behind the Restoring cover. A saved connection is set up at its own address.
-- A sign-in check that cannot tell says so, with Try again, and asks for no sign-in.
+- A sign-in check that cannot tell says so, with Try again, and asks for no sign-in. The first setup also offers a
+  quiet Sign in under that row, so a check that keeps not telling never holds its page.
 - A config whose machine is not set up opens one window at its first start (name, what is added, Set up and start)
   and the session then starts by itself. A tab of such a machine that is already open says so in its own pane, with
   the same button.

@@ -100,6 +100,9 @@ export interface RowView {
   otherWays: SignInMethod[]
   /** The program is there, though who is signed in could not be told. */
   found?: true
+  /** A quiet Sign in under the row, beside what its button does: the first setup alone draws it, so a check that keeps
+   *  not telling never holds its page. */
+  signInLink?: true
 }
 
 export const SIGNING_IN_NOTE = 'Your browser is open. Finish signing in there.'
@@ -183,7 +186,7 @@ export function rowView(f: RowFacts): RowView {
   }
   // A check that could not answer is not "Not signed in": it asks for no sign-in unless the person has pressed Sign in.
   const untold = f.account.kind === 'untold'
-  if (untold && !f.signAsked) return view({ state: 'unchecked', f1: version, f2: 'Could not be checked', found: true, action: { word: 'Try again', do: 'look', busy: false } })
+  if (untold && !f.signAsked) return view({ state: 'unchecked', f1: version, f2: 'Could not be checked', found: true, action: { word: 'Try again', do: 'look', busy: false }, signInLink: true })
   return view({
     state: 'signin', f1: version, f2: f.account.kind === 'unread' ? '' : untold ? 'Could not be checked' : 'Not signed in', action: { word: 'Sign in', do: 'sign-in', busy: false },
     note: f.signInEnded ? SIGN_IN_ENDED_NOTE : undefined,
