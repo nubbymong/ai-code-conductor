@@ -6,7 +6,7 @@
  *
  * Everything runs on folders of the test's own and on stand-ins of the app's main process; nothing is started.
  */
-import { describe, it, expect, afterEach } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
@@ -96,5 +96,31 @@ describe('the name the second page fills in', () => {
     expect(bodies).toEqual([running.body()])
     expect(running.body()).toContain(IPC.FIRST_SETUP_COMPUTER_NAME)
     await expect(running({ main: async () => 'there is no handler' })).rejects.toThrow(/there is no handler/)
+  })
+})
+
+// The recorder makes each walk's own context: what it runs while the app is up and while it is closed.
+describe('what a walk’s hooks are given', () => {
+  const rec = createRequire(join(REPO, 'scripts', 'guide-walks', 'record.cjs'))
+  const stageRoot = rec('../readme-shots/stage/stage-root.js') as { resolveStage: (env: unknown) => unknown }
+
+  it('is wired to the walk’s own hooks, for the app up and for the app closed', async () => {
+    const { contextOf } = rec('./record.cjs') as {
+      contextOf: (given: { id: string; walk: unknown; theme: string; terms: string[]; aside: string }) => { env: unknown; running: () => Promise<void>; closed: () => Promise<void> }
+    }
+    const ran = vi.spyOn(hooks, 'run').mockResolvedValue(undefined)
+    const stage = vi.spyOn(stageRoot, 'resolveStage').mockReturnValue({ RES: 'a folder' })
+    try {
+      const ctx = contextOf({ id: 'coming-back', walk: { steps: [] }, theme: 'light', terms: [], aside: 'aside' })
+      ctx.env = { CCC_STAGE_ROOT: 'a root' }
+      await ctx.running()
+      await ctx.closed()
+      expect(ran.mock.calls.map(([kind, id]) => [kind, id])).toEqual([['running', 'coming-back'], ['closed', 'coming-back']])
+      expect(ran.mock.calls[0][2]).toMatchObject({ id: 'coming-back', theme: 'light', env: ctx.env, main: expect.any(Function) })
+      expect(ran.mock.calls[1][2]).toMatchObject({ id: 'coming-back', theme: 'light', env: ctx.env, stage: { RES: 'a folder' } })
+    } finally {
+      ran.mockRestore()
+      stage.mockRestore()
+    }
   })
 })
