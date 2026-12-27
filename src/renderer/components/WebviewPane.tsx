@@ -1065,7 +1065,7 @@ function StartPage(props: {
           <img className="bsp-mast-art" src={heroUrl} alt="" aria-hidden="true" data-testid="browser-start-masthead-art" />
           <h2 className="bsp-mast-word m-0">Browser</h2>
         </div>
-        <p className="text-xs text-[var(--text-secondary)] mb-4">A page of your own, beside the terminal. Type an address, or pick a favourite.</p>
+        <p className="text-xs text-[var(--text-secondary)] mb-4">A page of your own, in the terminal&apos;s place. Type an address, or pick a favourite.</p>
         <form
           onSubmit={(e) => { e.preventDefault(); props.onGo(value) }}
           className="flex items-center gap-2"
