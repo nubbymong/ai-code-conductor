@@ -192,7 +192,7 @@ exports.run = function run({ argv, STAGE }) {
       // session was first started on: after a switch the limits are its own.
       const session = { ...base, accountKey: account.key, effort, status: { ...base.status, model: model.label, modelId: model.id } }
       // No drift by the clock: a picture of one step shows the same figures whenever it is recorded.
-      const data = C.statusFor(session, Date.now(), HOME, { seconds: 0, ctxPlus: 0 })
+      const data = C.statusFor(session, Date.now(), HOME)
       data.sessionId = CCC_SESSION
       data.transcriptPath = transcriptPath()
       fs.mkdirSync(STATUS_DIR, { recursive: true })
