@@ -61,6 +61,9 @@ beforeEach(() => {
   vi.setSystemTime(Date.parse('2026-12-27T10:00:00Z'))
   H.logs = []
   sent = []
+  // The wait of an overload is spread by up to 15% either way: none here, so it
+  // is 30 s, then 60 s, and every run sees the same retries.
+  vi.spyOn(Math, 'random').mockReturnValue(0.5)
   manager = new WatchdogManager({
     getWindow: () => null,
     isSessionAlive: () => true,
@@ -71,6 +74,7 @@ beforeEach(() => {
 afterEach(() => {
   manager.disposeAll()
   vi.useRealTimers()
+  vi.restoreAllMocks()
 })
 
 /** Output of the session, parsed by the pane and read by the watcher. */
@@ -80,7 +84,8 @@ async function draw(data: string): Promise<void> {
 }
 /** The hook event Claude Code sends when a turn fails on an overloaded API. */
 const turnFailed = (): void => H.hook!({ sessionId: 's1', event: 'StopFailure', payload: { error: 'overloaded' } })
-/** Past the first wait of an overload (30 s, up to 15% more) and the shared tick. */
+/** Past the first wait of an overload (30 s) and the shared tick, and short of
+ *  a second retry (60 s more). */
 const pastTheWait = () => vi.advanceTimersByTimeAsync(60_000)
 
 describe.each([false, true])('a failed turn, with Restart before it: %s', (restart) => {
@@ -168,9 +173,10 @@ describe('Restart of a Codex session', () => {
     await pastTheWait()
     expect(sent).toEqual([])
     expect(H.logs.some((m) => MENU_HELD.test(m))).toBe(true)
-    // A title set after the Restart reaches the new watcher.
+    // A title set after the Restart reaches the new watcher: the retry, held
+    // until then, goes at its next check (30 s at most, and the shared tick).
     await draw(AT_REST)
-    await pastTheWait()
+    await vi.advanceTimersByTimeAsync(36_000)
     expect(sent).toEqual(SENT)
   })
 })
