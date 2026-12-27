@@ -55,13 +55,6 @@
         "do": "press",
         "target": {
           "map": "sidebar.cards.card",
-          "session": "infra"
-        }
-      },
-      {
-        "do": "press",
-        "target": {
-          "map": "sidebar.cards.card",
           "session": "docs-site"
         }
       },
