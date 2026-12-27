@@ -1,0 +1,94 @@
+/**
+ * [host] The README's pictures of the app's own screens (scope: six, cut out of
+ * the recordings): the list in scripts/guide-walks/readme.json against the walk
+ * files, README's image lines against the list, and the pictures in
+ * docs/screenshots against recorded.json. Green before the take, when the list
+ * names pictures that are not in the tree yet, and after it, when each is there
+ * with the size and SHA-256 the accepting run wrote.
+ *
+ * Reads the checkout's own files; starts nothing.
+ */
+import { describe, it, expect } from 'vitest'
+import { createHash } from 'crypto'
+import { existsSync, readFileSync } from 'fs'
+import { createRequire } from 'module'
+import { join, resolve } from 'path'
+import { GUIDE_NAMES, GUIDE_WALKS, type GuideName, type PartRef, type WalkAct } from '../../../src/shared/guide'
+
+const ROOT = resolve(__dirname, '..', '..', '..')
+const req = createRequire(join(ROOT, 'scripts', 'guide-walks', 'accept.cjs'))
+type Entry = { name: string; walk: GuideName; step: number; theme: 'dark' | 'light'; view: string; pad: number | number[]; file: string; width?: number; alt: string }
+type Recorded = { packs: unknown[]; readme?: { name: string; size: number; sha256: string }[] }
+const readme = () => req('./lib/readme.cjs') as {
+  PICTURES: string
+  readList: () => Entry[]
+  imageLine: (entry: Entry) => string
+  boxOf: (entry: Partial<Entry>, header: unknown) => number[]
+  viewsAsked: (walk: string) => Map<number, string[]>
+}
+const recordedLib = () => req('./lib/recorded.cjs') as { RECORDED_FILE: string; parseRecorded: (text: string) => Recorded }
+
+const text = (file: string) => readFileSync(join(ROOT, file), 'utf8')
+const recorded = () => recordedLib().parseRecorded(text(recordedLib().RECORDED_FILE))
+const key = (part: PartRef | string) => (typeof part === 'string' ? part : JSON.stringify([part.map, part.file, part.testid, part.session]))
+
+describe('the list of the README’s pictures', () => {
+  it('names the six: session cards, the status line, the command button window, the canvas, transcripts and machines', () => {
+    expect(readme().readList().map((e) => e.name)).toEqual(['session-cards', 'status-line', 'command-button', 'canvas', 'transcripts', 'machines'])
+  })
+
+  it.each(readme().readList())('$name: its walk has the step and the view, and the step shows that part', (e) => {
+    expect(GUIDE_NAMES).toContain(e.walk)
+    const walk = GUIDE_WALKS[e.walk]
+    const step = walk.steps[e.step - 1]
+    expect(step, `step ${e.step} of ${e.walk}`).toBeTruthy()
+    const view = walk.views?.[e.view]
+    expect(view, `view ${e.view} of ${e.walk}`).toBeTruthy()
+    // Either the page looks at the step through that view, or the step shows or acts on a part the view holds.
+    const acted = step.acts.flatMap((a: WalkAct) => (a.target ? [a.target] : []))
+    const shown = (step.shows ?? []).flatMap((t) => [t, ...(t.with ?? [])])
+    const held = new Set((view?.parts ?? []).map(key))
+    expect(step.view.includes(e.view) || [...acted, ...shown].some((p) => held.has(key(p)))).toBe(true)
+  })
+
+  it('widens a view by its pad, the same on every side or one for each', () => {
+    const header = { views: { v: { b: [10, 20, 30, 40] } }, steps: [{ n: 1 }] }
+    expect(readme().boxOf({ view: 'v', step: 1, pad: 4 }, header)).toEqual([6, 16, 38, 48])
+    expect(readme().boxOf({ view: 'v', step: 1, pad: [1, 2, 3, 4] }, header)).toEqual([6, 19, 36, 44])
+  })
+
+  it('has the recorder measure each view on its step, whether or not the page looks through it', () => {
+    for (const e of readme().readList()) expect(readme().viewsAsked(e.walk).get(e.step), e.name).toContain(e.view)
+    expect(readme().viewsAsked('ask').size).toBe(0)
+  })
+})
+
+describe('README’s image lines', () => {
+  it('show the list’s pictures and no other of docs/screenshots, each once and as the list says', () => {
+    const lines = [...text('README.md').matchAll(/<img src="docs\/screenshots\/[^>]*>/g)].map((m) => m[0])
+    expect(lines.sort()).toEqual(readme().readList().map((e) => readme().imageLine(e)).sort())
+    expect(text('README.md')).not.toMatch(/!\[[^\]]*\]\(docs\/screenshots\//)
+  })
+})
+
+describe('the pictures in docs/screenshots', () => {
+  it('are those recorded.json names, as it names them: none before the take, all six after it', () => {
+    const list = readme().readList()
+    const taken = recorded().packs.length > 0
+    const named = recorded().readme ?? []
+    expect(named.map((p) => p.name)).toEqual(taken ? list.map((e) => e.file) : [])
+    for (const e of list) {
+      const file = join(ROOT, readme().PICTURES, e.file)
+      expect(existsSync(file), e.file).toBe(taken)
+      if (!taken) continue
+      const data = readFileSync(file)
+      const want = named.find((p) => p.name === e.file)!
+      expect([data.length, createHash('sha256').update(data).digest('hex')], e.file).toEqual([want.size, want.sha256])
+      // A PNG of its pixels alone: no text, no profile, no date.
+      expect(data.subarray(1, 4).toString('latin1')).toBe('PNG')
+      const kinds: string[] = []
+      for (let i = 8; i + 8 <= data.length; i += 12 + data.readUInt32BE(i)) kinds.push(data.toString('latin1', i + 4, i + 8))
+      expect(kinds.filter((k) => !['IHDR', 'PLTE', 'IDAT', 'IEND'].includes(k)), e.file).toEqual([])
+    }
+  })
+})
