@@ -663,10 +663,10 @@ export class AccountsService {
    *  (owner decision 2026-09-26: nothing of it starts), which only a package
    *  whose absent value is "not answered yet" can be on a fresh read. The
    *  add-account dialog records the yes before it begins a setup, runs a
-   *  sign-in (a resumed setup's too) or finishes one, and the Set up Codex
-   *  page follows a yes; anything else (an account row's Check sign-in, Sign
-   *  out, Sign in again or Discard) is refused until the user answers, as
-   *  off refuses it. */
+   *  sign-in (a resumed setup's too) or finishes one, and so does an
+   *  assistant's row in setup and in the pages after an update; anything else
+   *  (an account row's Check sign-in, Sign out, Sign in again or Discard) is
+   *  refused until the user answers, as off refuses it. */
   private cliRefusal(providerId: ProviderId): AccountsFailure | null {
     const refused = this.launchRefusal(providerId)
     if (!refused) return null
@@ -2933,7 +2933,7 @@ export class AccountsService {
   }
 
   /** Whether the provider's own default home is signed in, asked without
-   *  taking it in. 2.1.1-beta.2's Set up Codex page asked it before it
+   *  taking it in. 2.1.1-beta.2's setup of an assistant asked it before it
    *  offered "Use this sign-in". Retired: always refused now
    *  (externalAdoptionRetired). The same status run as the adoption below,
    *  and nothing is kept: the reservation is always dropped, and no account,

@@ -58,7 +58,7 @@ function lastMatch(lines: string[], re: RegExp): string | undefined {
 }
 
 /** A sign-in method as a choice names it ("Sign in with ChatGPT", "opens
- *  your browser"). Onboarding's Codex setup page offers the same choices. */
+ *  your browser"). An assistant's row in setup offers the same choices. */
 export function methodCopy(provider: Pick<ProviderInstallationView, 'providerId' | 'displayName'>, method: SignInMethod): { title: string; sub: string } {
   switch (method) {
     case 'browser': return { title: provider.providerId === 'codex' ? 'Sign in with ChatGPT' : 'Sign in with your browser', sub: 'opens your browser' }
