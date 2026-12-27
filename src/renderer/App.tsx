@@ -663,7 +663,7 @@ export default function App() {
       // A load that failed leaves no session to set a machine up for.
       setUpdateSessions((read) => read ?? [])
 
-      // Cloud agents is retired in 2.1.3 (replaced in 2.2): main sends no
+      // Cloud agents is retired in 2.1.3 (replaced in a later version): main sends no
       // agent's status or output, so nothing listens for one here.
       setupInsightsListener()
       setupConductorMcpListener()

@@ -22,7 +22,7 @@ import { readdirSync, readFileSync } from 'node:fs'
 import { join, resolve, relative, sep } from 'node:path'
 
 /** The owner's words (12 Dec 2026), exactly. */
-const WORDS = 'Cloud agents is being replaced in 2.2 with new features.'
+const WORDS = 'Cloud agents is being replaced in a later version with new features.'
 
 /** The saved list as a user's disk holds it: one agent a quit left running,
  *  one finished. CRLF and an indent JSON.stringify never writes, so any

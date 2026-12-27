@@ -684,8 +684,8 @@ if (!gotTheLock) {
     // when first-run setup chooses the folder during this run, what start-up
     // wrote to the default CONFIG is carried over. (The cloud agent list was
     // read again from the new folder here, and its stuck runs swept, until
-    // cloud agents was retired in 2.1.3: the list is now left as it is, for
-    // 2.2 to take over.)
+    // cloud agents was retired in 2.1.3: the list is now left as it is, for a
+    // later version to take over.)
     recoverFirstRunConfig()
     followResourcesDirectoryChanges()
 
@@ -1214,7 +1214,7 @@ if (!gotTheLock) {
     registerExeHandlers()
     registerChannelHandlers()
     startRulesEngine()
-    // Cloud agents is retired in 2.1.3 (replaced in 2.2): its channels answer
+    // Cloud agents is retired in 2.1.3 (replaced in a later version): its channels answer
     // with the retirement words and start nothing. The two read channels answer
     // the saved agents (Earlier agents) to the app window only.
     registerCloudAgentHandlers(getWindow)
@@ -1449,7 +1449,7 @@ if (!gotTheLock) {
     // the request/response handlers resolve the supervisor lazily per call and
     // reject cleanly when logging is disabled.
     registerLogs2Handlers(getWindow, isCodexPtySession)
-    // Agent Canvas (2.2): renderer read surface + change push over the canvas
+    // Agent Canvas: renderer read surface + change push over the canvas
     // store. Serving itself is the ccc-ux:// protocol registered above.
     registerCanvasHandlers(getWindow)
     // Tokenomics rebuild: the better-sqlite3 indexing worker supervisor

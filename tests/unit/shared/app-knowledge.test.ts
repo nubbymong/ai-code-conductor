@@ -672,8 +672,8 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(said).toMatch(/never a note's name or a file's text/)
     expect(said).toMatch(/the time the Memory page last read each machine/)
     expect(said).not.toMatch(/Memory page's recent sessions|The Memory page and Debug Logging|memory files Codex keeps/)
-    // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2), so none runs.
-    expect(said).toMatch(/Cloud agents is being replaced in 2\.2 with new features, and no cloud agent runs in this version\./)
+    // 2.1.3-beta.37: cloud agents is retired (replaced in a later version), so none runs.
+    expect(said).toMatch(/Cloud agents is being replaced in a later version with new features, and no cloud agent runs in this version\./)
     expect(said).not.toMatch(/A cloud agent works the same way|`codex exec` run/)
   })
 })

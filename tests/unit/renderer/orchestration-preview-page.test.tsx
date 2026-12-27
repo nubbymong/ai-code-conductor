@@ -89,7 +89,7 @@ describe('the page while its pane loads, and after', () => {
   it('says nothing of the retirement: the line left the page', async () => {
     await draw()
     expect(q('[data-testid="cloud-agents-retired"]')).toBeNull()
-    expect(container.textContent).not.toMatch(/being replaced in 2\.2/i)
+    expect(container.textContent).not.toMatch(/being replaced/i)
   })
 
   it('asks main for the saved list once, and for nothing else', async () => {

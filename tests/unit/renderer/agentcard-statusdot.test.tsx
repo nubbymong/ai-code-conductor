@@ -49,7 +49,7 @@ describe('the page under the view id cloud-agents', () => {
   it('shows the preview, and the retirement words are not on it', async () => {
     await mount()
     expect(container.querySelector('.nc h1')!.textContent).toBe('Advanced Orchestration Preview')
-    expect(container.textContent).not.toMatch(/being replaced in 2\.2/)
+    expect(container.textContent).not.toMatch(/being replaced/)
   })
 
   it('has its own test id on the page, so the page is found by it', async () => {
