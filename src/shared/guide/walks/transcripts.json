@@ -87,10 +87,6 @@
         {
           "file": "src/renderer/components/GlobalLogsView.tsx",
           "testid": "logs-search"
-        },
-        {
-          "file": "src/renderer/components/PageFrame.tsx",
-          "testid": "page-close"
         }
       ]
     },
