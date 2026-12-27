@@ -1218,8 +1218,9 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         if (codexPromptBoxText(shot.lines, models) === '/') stillAt = from
         if (deps.now() >= backAt + clock()) {
           log('the "/" was not shown gone in time; no text typed')
-          // Read standing a hold or less ago: Codex did not take the Backspace.
-          const counted = deps.now() - stillAt <= holdMs
+          // Counted only where the read that ends the wait shows the "/" still standing and came in time: Codex did
+          // not take the Backspace. A read with no screen, or one before the Backspace, says nothing of that.
+          const counted = stillAt === from && deps.now() - from <= holdMs
           return (await removeSlash(atSlash, true)).clear ? { again: notDelivered('not-drawn'), counted } : notDelivered('not-drawn')
         }
       }
