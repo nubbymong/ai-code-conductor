@@ -2138,6 +2138,8 @@ export class RemoteMachines {
       }
       // Its sentence and its kind of failure only: what the probe read stays here (an Add that did not pass keeps no record).
       if (!made.ok) return { ok: false, message: made.message, ...failureKind(made) }
+      // From here the machine is recorded: there is nothing left to stop, and a Stop says so.
+      this.cuts.delete(token as string)
       // 2.1.3-beta.32 (plan D39): named after the machine itself, else `user@host`.
       const named = namedRecord(made.record, null)
       // 2.1.3-beta.32 (plan D41, D56): a machine from Connect signs in as its
