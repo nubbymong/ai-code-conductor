@@ -2267,6 +2267,8 @@ describe('reads that give no screen in a running turn', () => {
     expect(await take(s)).toEqual({ delivered: true })
     expect(s.writes).toEqual(CTRL_U.writes)
     expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+    // The gap took place: it starts from the words of that log line.
+    expect(until).not.toBeNull()
   })
 
   // The second look, a poll after the first and just before the key that clears the box, waits out a read with no screen.
@@ -2279,6 +2281,8 @@ describe('reads that give no screen in a running turn', () => {
     expect(await take(s)).toEqual({ delivered: true })
     expect(s.writes).toEqual(CTRL_U.writes)
     expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+    // The second look took place: the count starts from the words of that log line.
+    expect(looks).toBeGreaterThanOrEqual(2)
   })
 
   // A long text's own Backspace: its try counts only where the read that ends the wait for it shows the "/" still there.
