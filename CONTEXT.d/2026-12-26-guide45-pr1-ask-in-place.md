@@ -72,7 +72,7 @@ conformance job (`tests/integration/*-ask-in-place.test.ts`).
 
 ### Other surfaces
 
-- What is new: the two changelog lines are in the 2.1.3-beta.45 entry. For the
+- What is new: the two changelog lines are in the 2.2.0-beta.1 entry. For the
   entry's summary at the cut: "Ask about the app from the sidebar and read the
   answer there."
 - Changed here already: the Ask Conductor paragraph of the app's knowledge

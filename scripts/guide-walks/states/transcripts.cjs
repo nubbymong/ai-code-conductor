@@ -21,7 +21,7 @@ const record = (now) => ({
   machines: [{
     did: DID, host: 'studio.example', port: 22, user: 'dev', label: 'studio', hostName: 'studio',
     os: 'Linux', arch: 'x86_64', home: '/srv/dev', shell: '/bin/bash', path: '/usr/local/bin:/usr/bin:/bin',
-    helper: { version: '2.1.3-beta.45', sha256: 'a'.repeat(64), folder: '2.1.3-beta.45-aaaaaaaaaaaa' },
+    helper: { version: '2.2.0-beta.1', sha256: 'a'.repeat(64), folder: '2.2.0-beta.1-aaaaaaaaaaaa' },
     check: { at: now - C.HOUR, ok: true },
   }],
 })

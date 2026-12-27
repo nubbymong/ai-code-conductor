@@ -592,14 +592,14 @@ describe('windows-install-check: an update started as the app starts it (2.1.3-b
 
   it('takes the new-name legs\' own flags on an update, and nowhere else', () => {
     const hex = 'a'.repeat(64)
-    const base = ['update', '--from', BETA44.file, '--from-sha256', hex, '--to', 'AI-Code-Conductor-2.1.3-beta.45.exe', '--before', 'x64', '--arch', 'x64', '--files', 'f.json']
+    const base = ['update', '--from', BETA44.file, '--from-sha256', hex, '--to', 'AI-Code-Conductor-2.2.0-beta.1.exe', '--before', 'x64', '--arch', 'x64', '--files', 'f.json']
     expect(parseArgs([...base, '--open', '--back', '--removed-desktop-link'])).toMatchObject({ open: true, back: true, 'removed-desktop-link': true })
     expect(parseArgs(['install', '--installer', 'n.exe', '--arch', 'x64', '--scope', 'per-user', '--files', 'f.json', '--open'])).toHaveProperty('problem')
   })
 
   it('--held holds a terminal across the update, and needs the old app left open', () => {
     const hex = 'a'.repeat(64)
-    const base = ['update', '--from', BETA44.file, '--from-sha256', hex, '--to', 'AI-Code-Conductor-2.1.3-beta.45.exe', '--before', 'x64', '--arch', 'x64', '--files', 'f.json']
+    const base = ['update', '--from', BETA44.file, '--from-sha256', hex, '--to', 'AI-Code-Conductor-2.2.0-beta.1.exe', '--before', 'x64', '--arch', 'x64', '--files', 'f.json']
     expect(parseArgs([...base, '--open', '--held'])).toMatchObject({ open: true, held: true })
     expect(parseArgs([...base, '--held'])).toHaveProperty('problem')
     const source = readFileSync(join(ROOT, 'scripts/ci/windows-install-check.mjs'), 'utf8')

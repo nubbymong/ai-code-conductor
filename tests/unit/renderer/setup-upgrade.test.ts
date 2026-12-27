@@ -6,7 +6,7 @@ import { describe, it, expect, beforeEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
 
-;(globalThis as any).__APP_VERSION__ = '2.1.3-beta.45'
+;(globalThis as any).__APP_VERSION__ = '2.2.0-beta.1'
 ;(globalThis as any).window.electronPlatform = 'win32'
 ;(globalThis as any).window.electronAPI = {
   config: { save: vi.fn(async () => true) },
@@ -60,14 +60,14 @@ describe('going back to beta.44 after a finished new setup opens no setup there'
   ]
 
   it('marks every page beta.44 knew, and leaves no full walk pending', async () => {
-    await finishShortSetup('2.1.3-beta.45')
+    await finishShortSetup('2.2.0-beta.1')
     const meta = useAppMetaStore.getState().meta
     const walked = Object.keys(meta.completedSteps ?? {})
     for (const id of BETA_44_STEPS) expect(walked, id).toContain(id)
     // beta.44 walks everything again only where a finished walk of another version is recorded.
     expect(meta.onboardingCompletedVersion).toBeUndefined()
-    expect(meta.setupVersion).toBe('2.1.3-beta.45')
-    expect(meta.lastSeenVersion).toBe('2.1.3-beta.45')
+    expect(meta.setupVersion).toBe('2.2.0-beta.1')
+    expect(meta.lastSeenVersion).toBe('2.2.0-beta.1')
     // And it asks no question about Codex or about the conversations it indexes.
     const settings = useSettingsStore.getState().settings
     expect(settings.codexAnswered).toBe(true)

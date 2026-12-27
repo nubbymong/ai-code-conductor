@@ -512,7 +512,7 @@ are listed.
   attaches to its session (it starts nothing by itself). A new tab that has
   not run there yet still says it, with **Retry**. Until a tab starts there,
   the machine reads **Needs Check**, and **Check** does the same install.
-- **Your machines after an update** (from 2.1.3-beta.45). **Finish setting
+- **Your machines after an update** (from 2.2.0-beta.1). **Finish setting
   up** lists each machine that a session about to come back runs on and that
   is not set up, with the sessions that wait for it. **Set up** connects, asks
   for a password only if the machine does, adds the session helper and brings

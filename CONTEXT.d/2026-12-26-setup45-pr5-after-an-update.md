@@ -1,4 +1,4 @@
-## 2026-12-26 -- What a person sees after an update (2.1.3-beta.45, SET45 PR 5)
+## 2026-12-26 -- What a person sees after an update (2.2.0-beta.1, SET45 PR 5)
 
 After an update there are three steps: What is new on one page; Finish setting up, only when something is left to do;
 then the sessions come back under the Restoring cover. No window asks which sessions to resume, from any earlier

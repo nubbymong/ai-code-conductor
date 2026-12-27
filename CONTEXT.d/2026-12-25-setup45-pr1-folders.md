@@ -64,4 +64,4 @@ address.
 app-knowledge: changed in this lane (the installer's pages, the folder rules, when
 a restart is advised). README: changed in this lane (step 2 of getting started).
 USER_GUIDE: changed in this lane. Tips: none needed. The changelog lines are in
-the 2.1.3-beta.45 entry.
+the 2.2.0-beta.1 entry.

@@ -139,7 +139,7 @@ owner decision and a new ADR.
    reads `auth.json`. (ADR-023, 2026-10-01, adds the credits count to what is
    kept; nothing else in this bound changes.)
 
-## Amendment, 26 December 2026 (2.1.3-beta.45, #904): the read runs on a newer Codex
+## Amendment, 26 December 2026 (2.2.0-beta.1, #904): the read runs on a newer Codex
 
 **Decision.** Bounds 5 and 6 change in one point. The read is tried when
 discovery proved the CLI and the app may use its version

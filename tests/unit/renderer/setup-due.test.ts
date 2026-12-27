@@ -34,8 +34,8 @@ describe('the setup is due only when no app of ours was ever in use here', () =>
   })
 
   it('in the middle of the new setup (closed, crashed or restarted): the setup, even with the config its last page saved', () => {
-    expect(setupDue({ setupPage: 'adds', lastRunVersion: '2.1.3-beta.45' }, 0)).toBe(true)
-    expect(setupDue({ setupPage: 'first', lastRunVersion: '2.1.3-beta.45' }, 1)).toBe(true)
+    expect(setupDue({ setupPage: 'adds', lastRunVersion: '2.2.0-beta.1' }, 0)).toBe(true)
+    expect(setupDue({ setupPage: 'first', lastRunVersion: '2.2.0-beta.1' }, 1)).toBe(true)
   })
 
   it('from 2.1.2: never, with its saved configs and without them', () => {
@@ -63,8 +63,8 @@ describe('the setup is due only when no app of ours was ever in use here', () =>
   })
 
   it('after a finished new setup: never again, for this or a later version', () => {
-    expect(setupDue({ setupDone: '2.1.3-beta.45' }, 0)).toBe(false)
-    expect(setupDue({ setupDone: '2.1.3-beta.45', setupPage: 'first' }, 1)).toBe(false)
+    expect(setupDue({ setupDone: '2.2.0-beta.1' }, 0)).toBe(false)
+    expect(setupDue({ setupDone: '2.2.0-beta.1', setupPage: 'first' }, 1)).toBe(false)
   })
 })
 
@@ -88,7 +88,7 @@ describe('the setup covers the window only where the config was read', () => {
   it('is due on a clean computer, and not while a read that failed holds the writes', () => {
     expect(setupCovers({}, 0, false)).toBe(true)
     expect(setupCovers({}, 0, true)).toBe(false)
-    expect(setupCovers({ setupDone: '2.1.3-beta.45' }, 0, false)).toBe(false)
+    expect(setupCovers({ setupDone: '2.2.0-beta.1' }, 0, false)).toBe(false)
   })
 })
 
@@ -101,7 +101,7 @@ describe('whether this computer is still in its first setup, as main reads app-m
   })
 
   it('is no once a setup or a release was finished here, for what an older app left, and for a file that does not read', () => {
-    for (const value of [{ setupDone: '2.1.3-beta.45' }, { onboardingCompletedVersion: 3 }, { lastSeenVersion: '2.1.2' }, { setupPage: 'sessions', setupDone: 'x' }, { onboardingAppVersion: '2.1.2' }, { lastTrainingVersion: '' }, { hasCreatedFirstConfig: true }]) {
+    for (const value of [{ setupDone: '2.2.0-beta.1' }, { onboardingCompletedVersion: 3 }, { lastSeenVersion: '2.1.2' }, { setupPage: 'sessions', setupDone: 'x' }, { onboardingAppVersion: '2.1.2' }, { lastTrainingVersion: '' }, { hasCreatedFirstConfig: true }]) {
       expect(firstSetupAsks({ outcome: 'ok', value }), JSON.stringify(value)).toBe(false)
     }
     expect(firstSetupAsks({ outcome: 'unreadable' })).toBe(false)

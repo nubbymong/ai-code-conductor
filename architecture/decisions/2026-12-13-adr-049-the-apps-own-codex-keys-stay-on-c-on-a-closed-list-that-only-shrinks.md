@@ -25,7 +25,7 @@
   too except on Standard, Read-only and Plan (the app always says itself who
   approves where Codex asks you); a background run uses `codex exec`'s own
   flags where the version has them. The amendment at the end is the rule.
-- Added to: 2026-12-26 (2.1.3-beta.45, GUIDE45). Three keys, given to the
+- Added to: 2026-12-26 (2.2.0-beta.1, GUIDE45). Three keys, given to the
   text-only analysis alone and from 0.179.0 alone:
   `include_environment_context`, `skills.include_instructions` and
   `tools.experimental_request_user_input.enabled`, each `false`, so that the
