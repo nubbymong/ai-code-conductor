@@ -11,7 +11,8 @@ import { GUIDE_WALKS, type GuideName } from '../../shared/guide'
 import { SetupPage } from './SetupPage'
 
 /** Four of the guide's features, each with the picture the drawing has for it. Their words and the version each came
- *  with are the guide's own (src/shared/guide, `small` and `since`); two titles are worded as the drawing has them. */
+ *  with are the guide's own (src/shared/guide, `small` and `since`); two titles are worded as the drawing has them.
+ *  `since` is the first public release whose tree has the feature. */
 const FOUR: ReadonlyArray<{ name: GuideName; title?: string; shot: React.ReactNode }> = [
   {
     name: 'canvas',

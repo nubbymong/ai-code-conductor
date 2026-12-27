@@ -13,8 +13,9 @@
   shows them where its text speaks of each part.
 - Older screenshots that no file, published release or open issue names are removed. The ones that only history
   names (dated fragments, records, tests of earlier betas) stay.
-- Your other computers says since 2.2 (the Machines page is in no release before this line), Snap since 1.1
-  (the changelog's first screenshots) and Tokenomics since 1.3 (the first public release, which has its page).
+- The four versions on the setup's guide page are the first public release whose tree has the feature: your other
+  computers since 2.2 (the Machines page is in no release before this line), Snap and Tokenomics since 1.3 (the
+  oldest public release has the Snap button and the Tokenomics page).
 
 ### What the review of the pass mended
 
