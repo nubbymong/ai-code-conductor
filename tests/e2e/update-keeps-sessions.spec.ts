@@ -198,13 +198,27 @@ function codexSignIn(root: string, realm: string): void {
 /** Each tab's own work folder: a second Codex tab in one folder is asked which of its conversations to resume (run 51496803543). */
 const projectOf = (root: string, t: Tab): string => path.join(root, `project-${t.id}`)
 
+/** What a 2.1.3 beta wrote once its setup and its tour had been gone through (its onboarding/steps.ts and training-steps.ts, the same from beta.41 to beta.44). */
+const OLD_SETUP_FINISHED = {
+  lastTrainingVersion: '2.1.3',
+  onboardingCompletedVersion: '3',
+  completedSteps: Object.fromEntries([
+    'whatsNewV2', 'machinesMove', 'welcome', 'assistants', 'commandBar', 'statuses', 'findClaude', 'compatibility', 'accounts',
+    'codexSetup', 'helloCodex', 'github', 'statusline', 'builtinTools', 'transparency', 'finish',
+  ].map((id) => [id, '2026-01-01T00:00:00.000Z'])),
+}
+
 /** The old version's folder: the shared seed, stamped with the old version, one command button and the tabs its question about saved sessions offers. */
 function seed(root: string, codexPort: number): void {
   fs.mkdirSync(root, { recursive: true })
   seedCleanConfig(root)
   const config = path.join(root, 'resources', 'CONFIG')
   const metaFile = path.join(config, 'app-meta.json')
-  fs.writeFileSync(metaFile, JSON.stringify({ ...readJson(metaFile), setupVersion: FROM, lastSeenVersion: FROM, onboardingAppVersion: FROM }, null, 2))
+  // Its setup is finished by its own marks. The shared seed writes today's one, setupDone,
+  // which that version neither reads nor wrote: without its own it opens on What's new.
+  const meta = readJson(metaFile)
+  delete meta.setupDone
+  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, ...OLD_SETUP_FINISHED, setupVersion: FROM, lastSeenVersion: FROM, onboardingAppVersion: FROM }, null, 2))
   seedCodexAccount(root, { fake: false, domTerminal: true, method: 'apiKey' })
   // The OLD app reads this file first, and takes a schema newer than its own as
   // damage (recovery: no account, no start). Schema 4 is what 2.1.3-beta.39 and
