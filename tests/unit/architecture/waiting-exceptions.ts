@@ -37,27 +37,17 @@ export const WAIT_EXCEPTIONS: readonly WaitException[] = [
   button(C + 'CanvasQueuePopover.tsx', 'Discarding…'),
   button(C + 'ExcalidrawModal.tsx', 'Copying…', 1, 'the button label of a copy under way'),
   button(C + 'ExcalidrawPane.tsx', 'Copying…', 1, 'the copy button\'s label while a copy runs'),
-  button(C + 'FeatureGuidePage.tsx', 'Opening…', 1, 'Ask, while Ask Conductor opens'),
   button(C + 'github/config/AccountPanel.tsx', 'Starting', 1, 'Re-authorize, while its sign-in starts'),
   button(C + 'github/config/AddProfileModal.tsx', 'Starting', 1, 'Sign in with GitHub, while its sign-in starts'),
   button(C + 'HostSignInNotice.tsx', 'Adopting...', 1, 'Adopt; the dialog also draws the line on the button\'s edge'),
   button(C + 'InsightsPage.tsx', 'Checking…', 2, 'Re-check sign-ins and Refresh'),
-  button(C + 'LogsWipeModal.tsx', 'Deleting…', 1, 'the delete; the dialog also draws the line on the button\'s edge'),
   button(C + 'NewAccountPrompt.tsx', 'Adding...'),
   button(C + 'NewAgentDialog.tsx', 'Dispatching...'),
   button(C + 'settings/accounts/ProvidersCard.tsx', 'Checking...', 1, 'Check now and Check again'),
   button(C + 'tokenomics/GitHubCopilotCard.tsx', 'Refreshing', 1, 'Refresh, while the GitHub usage is read again'),
   button(C + 'SettingsPage.tsx', 'Checking...', 1, 'Check now, while an update check runs'),
   button(C + 'SettingsPage.tsx', 'Installing...', 1, 'Install now; the window then closes behind the Updating cover'),
-  button(C + 'SetupDialog.tsx', 'Checking…', 3, 'Continue and Check again, while the check of Claude Code runs'),
-  button(O + 'AssistantsStep.tsx', 'Saving...'),
-  button(O + 'CodexReconfirmPage.tsx', 'Saving...'),
-  button(O + 'CodexSetupStep.tsx', 'Checking...', 1, 'Check again; the page also draws the line on the button\'s edge'),
-  button(O + 'GitHubStep.tsx', 'Connecting…', 1, 'Use the signed-in gh account; the page also draws the line on the button\'s edge'),
-  button(O + 'GitHubStep.tsx', 'Starting…', 1, 'Sign in with GitHub; the page also draws the line on the button\'s edge'),
-  button(O + 'GitHubStep.tsx', 'Verifying…', 1, 'Verify and save; the page also draws the line on the button\'s edge'),
   button(O + 'PathHintNotice.tsx', 'Adding…'),
-  button(O + 'VersionConsentCard.tsx', 'Checking…', 1, 'Run it for me, while the version is read'),
 
   // ── A hover or an accessible name of the control beside it ────────────────
   { file: C + 'AgentCanvasButton.tsx', text: 'Returning to the terminal…', count: 1, kind: 'HOVER', why: 'the hover of the button that was pressed' },
@@ -72,7 +62,6 @@ export const WAIT_EXCEPTIONS: readonly WaitException[] = [
   // ── Words that are no wait ─────────────────────────────────────────────────
   { file: C + 'ExcalidrawPane.tsx', text: 'Saving…', count: 1, kind: 'NOWAIT', why: 'the autosave\'s status word beside the drawing\'s name: the drawing stays drawn and in use while it saves' },
   { file: C + 'CanvasQueuePopover.tsx', text: 'Waiting on you', count: 1, kind: 'NOWAIT', why: 'a group of reviews that wait on the user' },
-  { file: C + 'SetupDialog.tsx', text: 'Installing Claude Code', count: 1, kind: 'NOWAIT', why: 'the title of the step; its wait is the terminal and the part under it' },
   { file: C + 'sidebar/Badges.tsx', text: 'Waiting for input', count: 1, kind: 'NOWAIT', why: 'a session waiting on the user' },
   { file: C + 'settings/accounts/ManagedAccountsSection.tsx', text: 'Discarding did not finish; Discard finishes it', count: 1, kind: 'NOWAIT', why: 'the outcome of a discard that stopped, with the button that finishes it: nothing is running' },
 
@@ -84,6 +73,7 @@ export const WAIT_EXCEPTIONS: readonly WaitException[] = [
 
   // ── A glow that asks for the user, and the one field that waits for a key ─
   { file: C + 'sidebar/SessionRow.tsx', text: 'span', count: 1, kind: 'SIGNAL', why: 'the needs-you glow of a card: it asks, it does not wait' },
+  { file: 'src/renderer/parts/SessionCardPart.tsx', text: 'span', count: 1, kind: 'SIGNAL', why: 'the picture of that glow, on a card the setup shows: it asks, it does not wait' },
   { file: C + 'TabToast.tsx', text: 'span', count: 1, kind: 'SIGNAL', why: 'the needs-you glow of a toast: it asks, it does not wait' },
   { file: C + 'SettingsPage.tsx', text: 'animate-pulse', count: 1, kind: 'SIGNAL', why: 'a field that listens for a shortcut key waits for the user, not the app (the one Tailwind pulse left, counted in TAILWIND_USES)' },
 ]

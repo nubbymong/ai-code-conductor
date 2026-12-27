@@ -119,7 +119,7 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
   const ownRow = own ? { host: d.host.trim(), port: d.port, user: d.user.trim() || 'root' } : savedOwn
 
   const choices: NdChoice<string>[] = [
-    { key: 'this', name: 'This computer', sub: '', mark: <CardGlyph name="here" className="ce-here" />, uxId: 'machine-this' },
+    { key: 'this', name: 'This computer', sub: '', mark: <CardGlyph name="here" className="ce-here" />, uxId: 'machine-this', testId: 'config-machine-this' },
     ...(ownRow ? [{
       key: 'own',
       name: <span data-user-text>{`${ownRow.user}@${ownRow.host}`}</span>,
@@ -137,7 +137,7 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
           sub: <span className="ce-hostline" data-user-text>{`${t.user}@${t.host} · ${t.port}`}</span>,
           mark: (
             <>
-              <ConnChip conn={conn === 'local' ? 'ssh' : conn} uxId="machine-conn" />
+              <ConnChip conn={conn === 'local' ? 'ssh' : conn} uxId="machine-conn" testId="config-machine-conn" />
               <span className="ce-os" data-ux-id="machine-os"><MachineGlyph kind={t.m.kind} size={12} /></span>
               <State tone={REMOTE_STATE_TONES[st]} word={REMOTE_STATE_WORDS[st]} />
             </>
@@ -196,7 +196,7 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
   }
 
   return (
-    <div className="cb-field" data-ux-id="field-machine">
+    <div className="cb-field" data-ux-id="field-machine" data-testid="config-machine">
       <div className="ce-labrow">
         <span className="cb-lab">Machine</span>
         <AddButton onClick={onAddMachine} disabled={held} title={held ? 'Save first' : undefined} uxId="btn-add-machine" testId="config-editor-add-machine">Add machine</AddButton>
@@ -205,7 +205,7 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
       <Pill problem={problem('field-machine')} />
 
       {onMachine && (
-        <div className="cb-tray" data-ux-id="container">
+        <div className="cb-tray" data-ux-id="container" data-testid="config-editor-container">
           <MoreRow name="Runs on" uxId="container-runs">
             <span className="cb-sw2 cb-sw2--two" role="radiogroup" aria-label="Runs on" data-v={d.runtime.type === 'container' ? '2' : '1'}>
               <button type="button" role="radio" aria-checked={d.runtime.type === 'host'} onClick={() => update(pickHost)} data-ux-id="container-runs-host">Host</button>

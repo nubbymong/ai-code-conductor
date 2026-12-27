@@ -13,7 +13,6 @@ export const WAITING_FEATURES = [
     files: [R + 'components/ui/Waiting.tsx'],
     knowledge: [],
     guide: [],
-    tour: [],
     elements: [
       { id: 'waiting.part.action', name: '[data]', anchor: { testid: 'wait-action' }, kinds: ['action'], does: 'Asks what does not answer to start again' },
     ],

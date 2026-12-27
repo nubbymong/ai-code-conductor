@@ -1,9 +1,9 @@
 // @vitest-environment jsdom
 /**
  * 2.1.3-beta.40 (lane STAT40, PR 2; the approved "Title bar statuses" v1): a part that slid out for news and was pressed
- * stays out while the overlay it opened is open, and goes back when that overlay has closed. Services open in Advanced, with its
- * raised cause's row drawn, marks it seen (#827: opening it in Simple does not), and opening Sentinel marks its findings seen, so the news that brought the part out is gone the
- * moment the overlay opens; the part must not shut from under its own overlay (it is the button that closes it, and the
+ * stays out while the overlay it opened is open, and goes back when that overlay has closed. The app can stop being slow while
+ * Services is open, and opening Sentinel marks its findings seen, so the news that brought the part out can be gone while the
+ * overlay is open; the part must not shut from under its own overlay (it is the button that closes it, and the
  * one the overlay stands under). The first CI run of the built app showed it: a second press on the Sentinel part found it
  * shut, and waited for it.
  *
@@ -22,18 +22,7 @@ import type { MachineStatus } from '../../../src/shared/machines'
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(() => Promise.resolve()) }))
 vi.mock('../../../src/renderer/components/ThemeToggle', () => ({ default: () => createElement('div') }))
 vi.mock('../../../src/renderer/components/sentinel/SentinelPanel', () => ({ default: () => createElement('div', { 'data-testid': 'sentinel-panel' }) }))
-// The panel as it is open in Advanced with This week drawn: it tells the title bar's store the rows it draws, which is what marks a raised
-// cause seen (the real panel does it in components/ConductorServicesPanel.tsx).
-vi.mock('../../../src/renderer/components/ConductorServicesPanel', async () => {
-  const { createElement: h, useEffect } = await import('react')
-  const { setWeekDrawn } = await import('../../../src/renderer/stores/titleStatusStore')
-  return {
-    default: ({ open = true }: { open?: boolean }) => {
-      useEffect(() => { setWeekDrawn(open ? ['existsSync of settings.json from silenceWindowMs'] : []); return () => setWeekDrawn([]) }, [open])
-      return h('div', { 'data-testid': 'services-panel' })
-    },
-  }
-})
+vi.mock('../../../src/renderer/components/ConductorServicesPanel', () => ({ default: () => createElement('div', { 'data-testid': 'services-panel' }) }))
 
 const { default: TitleBar } = await import('../../../src/renderer/components/TitleBar')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
@@ -42,11 +31,9 @@ const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaSt
 
 const H = SENTINEL_LEGACY_PROVIDER
 const NOW = 1_765_200_000_000
-const CAUSE = 'existsSync of settings.json from silenceWindowMs'
-const WEEK = [{ cause: CAUSE, times: 13, ms: 178_000 }]
 const CALM: DiagnosticsSnapshot = { capturedAt: NOW, services: [{ ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' }], log: [] }
-/** A cause that keeps coming back and that Services has not been opened on: its part says Slow. */
-const RAISED = { ...CALM, week: WEEK, raise: [CAUSE] } as DiagnosticsSnapshot
+/** The app a moment after a freeze of 20 s: its part says Slow. */
+const slowNow = (): DiagnosticsSnapshot => ({ ...CALM, freezes: [{ at: Date.now() - 21_000, ms: 20_000, kind: 'main', report: 'report' }] })
 const HELPERS: HelperHealthSnapshot = { capturedAt: NOW, since: NOW - 86_400_000, machines: [] }
 const STATUS = { id: 'this-computer', name: 'This computer', helper: { state: 'ready', version: '0.3.0' }, sessions: [], system: { kind: 'windows', name: 'Windows 11', arch: 'x86-64' } } as MachineStatus
 const snapOf = (findings: unknown[] = []): SentinelStateSnapshot => ({
@@ -58,6 +45,7 @@ const breaking = (id: string) => ({ id, kind: 'compat', severity: 'high', title:
 describe('a part that slid out for news and was pressed', () => {
   let container: HTMLDivElement
   let root: Root
+  let pushes: Array<(d: DiagnosticsSnapshot) => void> = []
   const q = (id: string) => container.querySelector(`[data-testid="${id}"]`) as HTMLElement | null
   const settle = async () => { for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve() }) }
   /** Past the overlays' closing fade (200 ms), which keeps them mounted. */
@@ -66,10 +54,11 @@ describe('a part that slid out for news and was pressed', () => {
 
   /** The title bar mounted with Services reading `diag`. */
   const mount = async (diag: DiagnosticsSnapshot) => {
+    pushes = []
     ;(globalThis as any).window.electronAPI = {
       window: { isMaximized: vi.fn().mockResolvedValue(false), onMaximizedChanged: vi.fn().mockReturnValue(() => {}), minimize: vi.fn(), maximize: vi.fn(), close: vi.fn() },
       serviceStatus: { get: vi.fn().mockResolvedValue(null), onUpdate: vi.fn().mockReturnValue(() => {}) },
-      serviceHealth: { get: vi.fn().mockResolvedValue(diag), restart: vi.fn(), onUpdate: vi.fn().mockReturnValue(() => {}), helpers: vi.fn().mockResolvedValue(HELPERS) },
+      serviceHealth: { get: vi.fn().mockResolvedValue(diag), restart: vi.fn(), onUpdate: vi.fn().mockImplementation((cb: (d: DiagnosticsSnapshot) => void) => { pushes.push(cb); return () => {} }), helpers: vi.fn().mockResolvedValue(HELPERS) },
       machines: { status: vi.fn().mockResolvedValue(STATUS), runSelfTest: vi.fn(), remote: { state: vi.fn().mockResolvedValue({ machines: [] }), check: vi.fn() } },
       pty: { onLinkRetry: vi.fn().mockReturnValue(() => {}) },
       config: { save: vi.fn().mockResolvedValue(true) },
@@ -128,15 +117,17 @@ describe('a part that slid out for news and was pressed', () => {
     expect(q('status-group-aicc')!.hasAttribute('data-gone')).toBe(true)
   })
 
-  it('Services: stays out while its overlay is open, though opening it marked the cause seen, and goes back after', async () => {
-    await mount(RAISED)
+  it('Services: stays out while its overlay is open, though the app is no longer slow, and goes back after', async () => {
+    await mount(slowNow())
     const part = () => q('status-bar-services')!
     expect(part().hasAttribute('data-gone')).toBe(false)
     expect(part().querySelector('.cap-word[data-on]')?.textContent).toBe('Slow')
     await act(async () => { part().click() })
     await settle()
     expect(q('services-panel')).not.toBeNull()
-    expect(useSettingsStore.getState().settings.servicesWeekSeen).toEqual([CAUSE])
+    await act(async () => { for (const cb of pushes) cb(CALM) })
+    await settle()
+    expect(part().querySelector('.cap-word[data-on]')).toBeNull()
     expect(part().hasAttribute('data-gone')).toBe(false)
     await act(async () => { part().click() })
     await fade()
@@ -145,18 +136,20 @@ describe('a part that slid out for news and was pressed', () => {
   })
 
   it('a press on one part does not hold the other out', async () => {
-    await mount(RAISED)
+    await mount(slowNow())
     await act(async () => { useSentinelStore.getState().applyUpdate(snapOf([breaking('f1')])) })
     await settle()
     await act(async () => { q('status-bar-services')!.click() })
     await settle()
-    // Services opened (and marked its cause seen); Sentinel's news was not opened on, so its part is out as news, and only that.
+    // Services opened, and the app stops being slow meanwhile; Sentinel's news was not opened on, so its part is out as news, and only that.
     expect(q('services-panel')).not.toBeNull()
+    await act(async () => { for (const cb of pushes) cb(CALM) })
+    await settle()
     await act(async () => { q('status-bar-services')!.click() })
     await fade()
     expect(q('status-bar-services')!.hasAttribute('data-gone')).toBe(true)
     expect(isOut('sentinel-cap')).toBe(true)
-    // And pressing Sentinel does not hold Services out: its cause is seen, so it stays shut.
+    // And pressing Sentinel does not hold Services out: it is no longer news, so it stays shut.
     await act(async () => { q('sentinel-cap')!.click() })
     await settle()
     expect(q('sentinel-panel')).not.toBeNull()

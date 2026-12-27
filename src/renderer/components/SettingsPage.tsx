@@ -1,7 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react'
-import WhatsNewModal from './WhatsNewModal'
-import { markWhatsNewSeen } from '../onboarding/whats-new-gate'
-import TrainingWalkthrough from './TrainingWalkthrough'
+import { FullListDialog, fullListFor } from '../setup/FullListDialog'
 import { useSettingsStore, writePinsChoice, DEFAULT_STATUS_LINE, DEFAULT_TERMINAL_SETTINGS, DEFAULT_TYPOGRAPHY, DEFAULT_WATCHDOG_SETTINGS, gpuRenderingEnabled, UpdateChannel } from '../stores/settingsStore'
 import type { AppSettings, StatusLineSettings, TerminalSettings, CursorStyle, ThemeMode, UiFontFamily, TypographyRegionKey, TypographySettings, RegionTypography } from '../stores/settingsStore'
 import { familyCss } from '../utils/typography'
@@ -39,6 +37,8 @@ import { SENTINEL_ACCOUNT_SETTING, SENTINEL_HARNESS_NAME, type SentinelProvider 
 import { useProviderAccountsStore, sentinelCodexAccountChoices, accountDisplayName } from '../stores/providerAccountsStore'
 import { FOOTER_BARE_LABEL_PROVIDER, footerHiddenLabelsFor } from '../../shared/usage-labels'
 import type { ProviderId } from '../../shared/providers'
+import { resolveModelInfo } from '../../shared/model-registry'
+import { useRegistryStore } from '../stores/registryStore'
 import { SettingsRange } from './SettingsRange'
 import { WaitColumn } from './ui/Waiting'
 import { listRendererProviders, terminalSettingReach, type AssistantTerminalSetting } from '../providers/core'
@@ -187,7 +187,6 @@ interface SettingsPageProps {
 export default function SettingsPage({ initialTab, initialSection, tabRequest, onNavigateToSessions, onUpdateRequested, updateBusy }: SettingsPageProps = {}) {
   const settings = useSettingsStore((s) => s.settings)
   const updateSettings = useSettingsStore((s) => s.updateSettings)
-  const updateAppMeta = useAppMetaStore((s) => s.update)
   const sentinelAccountProfiles = useAccountProfilesStore((s) => s.profiles)
   // 2.1.3-beta.36 (lane SVS): Sentinel checks each assistant in use on its
   // own account, so it has an Account select for each: Auto first (stored as
@@ -199,7 +198,6 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
     codex: sentinelCodexAccountChoices(providerSnapshot).map((a) => ({ id: a.id, name: accountDisplayName(providerSnapshot, a) })),
   }
   const [showWhatsNew, setShowWhatsNew] = useState(false)
-  const [showTraining, setShowTraining] = useState(false)
   const [activeTab, setActiveTab] = useState<SettingsTab>(initialTab ?? 'general')
 
   // useState's initializer only reads initialTab once on mount. If a parent
@@ -275,7 +273,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                     className="bg-crust/60 border border-surface0/80 rounded-lg px-3 py-2 text-sm text-text w-full focus-ring-strong focus:border-blue/50 placeholder:text-[var(--text-muted)] transition-colors"
                   />
                 </Field>
-                <Field label="Update Channel">
+                <Field label="Update Channel" testId="settings-update-channel">
                   <select
                     value={settings.updateChannel}
                     // updateChannelChosen records a real choice, kept either way:
@@ -287,7 +285,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                     <option value="beta">Beta -- stable + pre-release builds</option>
                   </select>
                 </Field>
-                <Field label="Theme">
+                <Field label="Theme" testId="settings-theme">
                   <select
                     value={settings.theme}
                     onChange={(e) => save({ theme: e.target.value as ThemeMode })}
@@ -328,7 +326,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                     Claude Code by default; turning a provider off never rewrites
                     the saved choice. Only Ask Conductor reads it. */}
                 {askConductorChoiceShown(settings) && (
-                  <div data-ux-id="settings-ask-conductor-runs-on" className="mt-2">
+                  <div data-ux-id="settings-ask-conductor-runs-on" data-testid="settings-ask-conductor-runs-on" className="mt-2">
                     <Field label="Ask Conductor runs on">
                       <select
                         value={askConductorProviderChoice(settings)}
@@ -633,17 +631,6 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                 <AccountLogFoldersPanel />
               </Section>
 
-              <Section title="Advanced" icon={<path d="M8 2v3M8 11v3M2 8h3M11 8h3M4 4l2 2M10 10l2 2M4 12l2-2M10 6l2-2" stroke="currentColor" strokeWidth="1.2" strokeLinecap="round" />}>
-                <p className="text-[11px] text-[var(--text-muted)] mb-2 leading-relaxed">
-                  Re-display the account attribution banner on the Tokenomics page if you previously dismissed it.
-                </p>
-                <button
-                  onClick={() => updateAppMeta({ accountWizardDismissed: false })}
-                  className="px-3 py-1.5 text-sm bg-surface1 hover:bg-surface2 rounded transition-colors"
-                >
-                  Re-run account attribution wizard
-                </button>
-              </Section>
             </>
           )}
 
@@ -706,6 +693,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                 <ShortcutRow keys="Ctrl+1-9" action="Jump to session" />
               </div>
               <button
+                data-testid="settings-shortcuts-reset"
                 onClick={() => save({ keyboardShortcuts: { ...DEFAULT_SHORTCUTS } })}
                 className="mt-3 text-[11px] text-blue hover:text-blue/80 transition-colors"
               >
@@ -740,17 +728,11 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                 <BuildIdentityLine className="pt-0.5" />
                 <div className="pt-1 flex items-center gap-1.5">
                   <button
+                    data-testid="settings-view-changelog"
                     onClick={() => setShowWhatsNew(true)}
                     className="text-[11px] text-blue hover:text-blue/80 transition-colors"
                   >
                     View full changelog
-                  </button>
-                  <span className="text-[11px] text-[var(--text-muted)]">|</span>
-                  <button
-                    onClick={() => setShowTraining(true)}
-                    className="text-[11px] text-blue hover:text-blue/80 transition-colors"
-                  >
-                    Replay Training
                   </button>
                 </div>
               </div>
@@ -760,20 +742,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
       </PageFrame>
 
       {showWhatsNew && (
-        <WhatsNewModal
-          onClose={() => {
-            markWhatsNewSeen()
-            setShowWhatsNew(false)
-          }}
-          showAllVersions
-        />
-      )}
-      {showTraining && (
-        <TrainingWalkthrough
-          onClose={() => setShowTraining(false)}
-          showAll
-          mode="help"
-        />
+        <FullListDialog list={fullListFor({ road: 'stable', current: __APP_VERSION__, all: true })} onClose={() => setShowWhatsNew(false)} />
       )}
     </>
   )
@@ -788,8 +757,7 @@ type BooleanStatusLineKey = {
   [K in keyof StatusLineSettings]: StatusLineSettings[K] extends boolean ? K : never
 }[keyof StatusLineSettings]
 
-// Labels shared verbatim with onboarding p4's element switches (StatusLineStep
-// ELEMS) so the same element carries the same name on both surfaces.
+// The status line's element switches, by the names the line's elements carry.
 const STATUS_LINE_TOGGLES: { key: BooleanStatusLineKey; label: string; description: string }[] = [
   { key: 'showModel', label: 'Model', description: 'Shows the active model' },
   { key: 'showEffort', label: 'Effort level', description: 'Active reasoning effort next to the model' },
@@ -1107,6 +1075,12 @@ function FooterDisplayCard(): React.ReactElement {
 /* ── Status Line Preview (mock data) ─────────────────── */
 
 export function StatusLinePreview({ sl }: { sl: StatusLineSettings }) {
+  // The model the preview names is one a new session starts with, by the name the app's model list gives it: read,
+  // never typed in, so it cannot go old. The assistants are asked in their own order, the first with one answers.
+  const registry = useRegistryStore((s) => s.registry)
+  const startsWith = listRendererProviders().map((d) => d.configForm?.read(undefined, registry).model).find((m) => !!m) ?? ''
+  const modelName = startsWith ? resolveModelInfo(registry, startsWith).label : ''
+
   // Elements that are toggled off render at 30% opacity with strikethrough
   const vis = (on: boolean) =>
     on ? '' : 'opacity-30 line-through'
@@ -1120,7 +1094,7 @@ export function StatusLinePreview({ sl }: { sl: StatusLineSettings }) {
           preview (max-w-3xl, less its padding), and the box around it clips,
           so a single non-wrapping row cut off its last value. */}
       <div data-testid="status-line-preview-row" className="flex flex-wrap items-center gap-x-3 gap-y-0.5 whitespace-nowrap px-2 py-1">
-        <span className={`text-text font-medium ${vis(sl.showModel)}`}>Claude 4 Sonnet</span>
+        <span className={`text-text font-medium ${vis(sl.showModel)}`}>{modelName}</span>
         <span className={`text-overlay1 ${vis(sl.showEffort)}`}>xhigh</span>
         <span className={`flex items-center gap-1 ${vis(sl.showAccount)}`}>
           <span className="w-1.5 h-1.5 rounded-full" style={{ backgroundColor: 'var(--color-mauve)' }} />
@@ -1413,7 +1387,7 @@ function FontSizeTab({ settings, save }: {
         <Field label="Font">
           <FamilyPicker value={typography.globalFontFamily} onPick={(f) => setGlobal({ globalFontFamily: f ?? 'inter' })} />
         </Field>
-        <Field label="Size">
+        <Field label="Size" testId="settings-typography-size-row">
           <div className="flex items-center gap-3">
             <SettingsRange
               min={0.8}
@@ -1422,6 +1396,7 @@ function FontSizeTab({ settings, save }: {
               value={typography.globalScale}
               onCommit={(v) => setGlobal({ globalScale: v })}
               ariaLabel="Size"
+              testId="settings-typography-size"
               onDraft={setGlobalDraft}
               format={asPercent}
               className="w-32"
@@ -1449,7 +1424,7 @@ function FontSizeTab({ settings, save }: {
           const scale = region.scale ?? 1
           const overridden = region.scale !== undefined || region.fontFamily !== undefined
           return (
-            <div key={r.key} className="rounded-lg border border-surface0/60 bg-surface0/15 px-3 py-2.5 space-y-2">
+            <div key={r.key} data-testid={`settings-typography-region-${r.key}`} className="rounded-lg border border-surface0/60 bg-surface0/15 px-3 py-2.5 space-y-2">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-sm text-text leading-tight">{r.label}</div>
@@ -1470,6 +1445,7 @@ function FontSizeTab({ settings, save }: {
                   value={scale}
                   onCommit={(v) => setRegion(r.key, { scale: v })}
                   ariaLabel={`${r.label} size`}
+                  testId={`settings-typography-${r.key}-size`}
                   format={asPercent}
                   className="w-28"
                   labelClassName="text-sm text-subtext0 tabular-nums w-10"
@@ -1664,6 +1640,7 @@ export function TabsRail({ activeTab, onChange }: { activeTab: SettingsTab; onCh
         return (
           <button
             key={tab.id}
+            data-testid={`settings-tab-${tab.id}`}
             onClick={() => onChange(tab.id)}
             className="w-full text-left px-3 py-1.5 text-xs transition-colors focus-ring-strong-inset"
             style={{
@@ -1764,6 +1741,7 @@ function ShortcutEditor({ action, label, shortcut, allShortcuts, onSave }: {
         ) : (
           <>
             <button
+              data-testid={`shortcut-keys-${action}`}
               onClick={() => setEditing(true)}
               className={`px-1 py-1 rounded-md transition-colors border ${
                 conflict ? 'bg-red/10 border-red/30' : 'border-transparent hover:bg-surface0'
@@ -1773,6 +1751,7 @@ function ShortcutEditor({ action, label, shortcut, allShortcuts, onSave }: {
               <Kbd>{shortcut}</Kbd>
             </button>
             <button
+              data-testid={`shortcut-test-${action}`}
               onClick={() => setTesting(true)}
               className="px-1.5 py-1 rounded-md text-[10px] bg-surface0/40 text-[var(--text-muted)] hover:text-text transition-colors border border-transparent hover:border-surface0/60"
               title="Test this shortcut"

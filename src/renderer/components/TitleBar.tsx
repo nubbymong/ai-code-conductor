@@ -3,6 +3,7 @@ import { useSettingsStore } from '../stores/settingsStore'
 import { useIsDev } from '../hooks/useIsDev'
 import ThemeToggle from './ThemeToggle'
 import { BrandMark } from './BrandMark'
+import { APP_NAME } from '../../shared/app-name'
 import ConductorHealthPill from './ConductorHealthPill'
 import MachineOutPart from './MachineOutPart'
 import ConductorServicesPanel from './ConductorServicesPanel'
@@ -284,7 +285,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
   const groups: StatusGroup[] = [
     {
       id: APP_STATUS_GROUP,
-      label: 'AI Code Conductor',
+      label: APP_NAME,
       on: true,
       parts: [
         ...machines.map(machineStatusPart),
@@ -401,6 +402,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
           onClick={onToggleSidebar}
           className="p-1.5 rounded hover:bg-surface0 text-overlay1 hover:text-text transition-colors focus-ring"
           title={sidebarOpen ? 'Hide sidebar' : 'Show sidebar'}
+          data-testid="sidebar-toggle"
         >
           <svg width="16" height="16" viewBox="0 0 16 16" fill="none">
             <rect x="1" y="2" width="14" height="12" rx="1" stroke="currentColor" strokeWidth="1.2" />
@@ -417,7 +419,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
             rather than presenting a dead click target. aria-hidden lives on the
             svg itself: the window title already names the app. */}
         <BrandMark className="w-[18px] h-[18px] shrink-0 mr-2 opacity-95" />
-        <span>AI Code Conductor</span>
+        <span data-testid="titlebar-app-name">{APP_NAME}</span>
         {isDev && (
           <span
             className="ml-2 px-1.5 py-px rounded-full text-[10px] font-bold align-middle tracking-wide"
@@ -438,10 +440,8 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
           title bar. A group that is folded away is shut in its place and
           takes back its gap (styles.css the fold). */}
       <div className="titlebar-no-drag flex items-center gap-2" data-testid="status-bar" data-ux-id="status-bar" onClickCapture={noteSentinelOpener}>
-        {/* 2.1.3-beta.33 (lane V3; the owner, 2026-12-09: "We can join it
-            with sentintel and tag the AICC logo on it like you ahve done with
-            claude"; the approved mockup v8): the app's own group, its logo,
-            then Services (it opens the Services overlay) and Sentinel. The
+        {/* 2.1.3-beta.33 (lane V3; the approved mockup v8): the app's own
+            group, its logo, then Services (it opens the Services overlay) and Sentinel. The
             overlay stands under the group, right-aligned to it, outside the
             capsule (which clips); under the Statuses button instead while the
             group is not on the bar (2.1.3-beta.40). */}
@@ -449,7 +449,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
           <span
             className="cap cap-aicc"
             role="group"
-            aria-label="AI Code Conductor"
+            aria-label={APP_NAME}
             data-testid="status-group-aicc"
             data-ux-id="status-bar-aicc"
             data-gone={aiccShown ? undefined : ''}

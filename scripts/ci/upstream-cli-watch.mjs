@@ -411,7 +411,7 @@ function parseFailures(text) {
 
 function ticketBody(f, watchRunUrl) {
   return [
-    'Found by the daily upstream CLI watch in AI Code Conductor: the real-CLI conformance jobs of ci.yml, run on beta against this version, failed.',
+    'Found by the daily upstream CLI watch of AI Dev Conductor: the real-CLI conformance jobs of ci.yml, run on beta against this version, failed.',
     '',
     `CLI: ${CLIS[f.cli].label}`,
     `Version: ${f.version}`,

@@ -20,8 +20,6 @@ import os from 'os'
 import { execFileSync } from 'child_process'
 import { browserProcesses, endVisionLeftovers, lineKeeper, taskkillTree, visionLineKeeper, visionStarts } from './vision-leftover'
 import { emptyGitHubConfig } from '../../../src/shared/github-constants'
-import { currentTrainingVersion } from '../../../src/renderer/training-steps'
-import { STEPS, ONBOARDING_VERSION } from '../../../src/renderer/onboarding/steps'
 import { isolatedLaunchEnv } from './isolated-env'
 import { closeBootSurfaces } from './boot-surfaces'
 import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
@@ -176,11 +174,11 @@ export function seedCleanConfig(dataDir: string): void {
     fs.mkdirSync(path.join(resources, sub), { recursive: true })
   }
   const config = path.join(resources, 'CONFIG')
-  // loggingConsent: seen; machineName: set. codexAnswered: the one-time "Do you
-  // use Codex?" page after an update (codex-reconfirm-gate) is answered, so it
-  // does not cover every test (the seed below reads as an upgrade). Codex's
-  // on/off itself is not saved here; a spec that needs Codex on saves its
-  // own on/off over this file.
+  // loggingConsent: seen; machineName: set. codexAnswered: the app reads the
+  // seed as a person who was asked about Codex and did not turn it on: Codex is
+  // not set up, and the pages after an update neither switch it on nor list it
+  // to finish. Codex's on/off itself is not saved here; a spec that needs Codex
+  // on saves its own on/off over this file.
   // Every terminal is held by the session helper (2.1.3-beta.44). A run with
   // no helper beside out/main starts each one the usual way, and its tab says
   // it is not held in its note.
@@ -188,19 +186,16 @@ export function seedCleanConfig(dataDir: string): void {
     path.join(config, 'settings.json'),
     JSON.stringify({ loggingConsentSeen: true, loggingConsentVersion: 2, localMachineName: 'e2e-host', codexAnswered: true }, null, 2),
   )
-  // setupVersion MUST exactly equal the build's __APP_VERSION__ (= package
-  // version): App.tsx gates the Claude CLI-setup wizard on
-  // `setupVersion !== __APP_VERSION__`, and a fresh dir would otherwise spawn a
-  // real `claude` to set up.
+  // setupVersion is this build's own version (= package version): an earlier
+  // version's CLI setup page was gated on it, and it is still stamped.
   //
   // lastSeenVersion is now compared against __APP_VERSION__ TOO (2026-08-21 —
   // it used to be compared against changelog[0].version, which is exactly the
   // bug that shipped a wall-of-text modal on every unreleased build; see
-  // onboarding/whats-new-gate.ts). So it must be seeded from the package
-  // version, not the changelog: the changelog head is AHEAD of the running
-  // version on any build between two releases, which would read as an upgrade,
-  // open the harness in what's-new-only mode, and block every test behind a
-  // full-screen page. lastTrainingVersion suppresses the first-run tour.
+  // setup/update-due.ts). So it must be seeded from the package version, not
+  // the changelog: the changelog head is AHEAD of the running version on any
+  // build between two releases, which would read as an upgrade, open the pages
+  // after an update, and block every test behind them.
   const appVersion = JSON.parse(
     fs.readFileSync(path.resolve(__dirname, '../../../package.json'), 'utf-8'),
   ).version as string
@@ -210,26 +205,20 @@ export function seedCleanConfig(dataDir: string): void {
       {
         setupVersion: appVersion,
         lastSeenVersion: appVersion,
-        lastTrainingVersion: currentTrainingVersion(),
         hasCreatedFirstConfig: true,
         accountGateDecided: true,
-        // The v2 onboarding harness (bootGates priority 1.5) outranks every gate
-        // seeded above, so without these three keys it blocked EVERY e2e run and
-        // the suite became vacuous. Mark the flow finished: all steps completed,
-        // at the current ONBOARDING_VERSION, stamped with this app version so
-        // shouldReonboardForVersion() doesn't re-fire it on the beta channel.
-        // Derived from STEPS so a new step can't silently re-break the suite.
-        completedSteps: Object.fromEntries(STEPS.map((s) => [s.id, '2026-01-01T00:00:00.000Z'])),
-        onboardingCompletedVersion: ONBOARDING_VERSION,
+        // The one short setup (setup/due.ts, bootGates 'setup') is due only for
+        // a computer the app was never used on: this mark says it was finished,
+        // or it would cover the window of every e2e run.
+        setupDone: appVersion,
         onboardingAppVersion: appVersion,
       },
       null,
       2,
     ),
   )
-  // Suppress the GitHub first-run onboarding modal (the last boot gate):
-  // seenOnboardingVersion='permanent', with authProfiles empty so the
-  // "No auth profiles yet" empty-state still surfaces.
+  // A GitHub config with authProfiles empty, so the "No auth profiles yet"
+  // empty-state surfaces.
   fs.writeFileSync(
     path.join(config, 'github-config.json'),
     JSON.stringify({ ...emptyGitHubConfig(), seenOnboardingVersion: 'permanent' }, null, 2),
@@ -373,7 +362,7 @@ export async function launchIsolatedApp(opts?: {
     await bounded(() => page.evaluate(installPageWatch), READING_LIMIT_MS)
     // Deterministic readiness: the sidebar's Saved TAB (which carries the
     // data-tour="new-config" tour anchor since the two-mode panel) renders once
-    // the shell has hydrated and setup is complete (env hook → isSetupComplete).
+    // the shell has hydrated and no setup covers it (the seeded marks say none is due).
     // NOT button[title="Settings"] — that title no longer exists on the nav item,
     // so the wait could only ever time out.
     await page.waitForSelector('[data-tour="new-config"]', { timeout: 20000 })

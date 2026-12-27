@@ -91,7 +91,7 @@ describe('the read of the model list page (#844)', () => {
     expect(calls[0].init.redirect).toBe('manual')
     expect(calls[0].init.credentials).toBe('omit')
     expect(Object.keys(calls[0].init.headers).sort()).toEqual(['accept', 'user-agent'])
-    expect(calls[0].init.headers['user-agent']).toBe('ai-code-conductor-sentinel')
+    expect(calls[0].init.headers['user-agent']).toBe('AI-Dev-Conductor-sentinel')
   })
 
   it('follows a redirect on the same host within the documentation', async () => {

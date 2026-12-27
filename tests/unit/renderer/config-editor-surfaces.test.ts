@@ -1,7 +1,7 @@
 /**
  * The words a user reads about the config editor (2.1.3-beta.39, lane CFG39):
- * the tips, the introductions, the Feature Guide and training text, the Ask
- * Conductor knowledge and the user guide name the editor's own parts, never the
+ * the tips, the setup pages, the Ask
+ * Conductor knowledge (the Feature Guide's reference) and the user guide name the editor's own parts, never the
  * parts of the session dialog it replaced. The review that found five such
  * leftovers after the build found them by reading; this reads them again, in the
  * files a user-facing sentence of the editor can live in. A phrase here is a
@@ -13,13 +13,12 @@ import { resolve } from 'node:path'
 import { REMOTE_ROUTE_STATES } from '../../../src/shared/remote-machines'
 
 const ROOT = resolve(__dirname, '../../..')
-/** Every introduction and showcase file under onboarding/, and the text files a user reads. */
+/** Every page file under onboarding/, and the text files a user reads. */
 const ONBOARDING = readdirSync(resolve(ROOT, 'src/renderer/onboarding'))
   .filter((n) => /\.tsx?$/.test(n))
   .map((n) => `src/renderer/onboarding/${n}`)
 const SURFACES = [
   'src/renderer/tips-library.ts',
-  'src/renderer/training-steps.ts',
   ...ONBOARDING,
   'src/shared/app-knowledge.ts',
   'docs/USER_GUIDE.md',
@@ -52,12 +51,6 @@ describe('the surfaces name the config editor\'s own parts', () => {
       expect(hits).toEqual([])
     })
   }
-
-  it('the Session configuration training step shows no picture of the old dialog', () => {
-    const text = readFileSync(resolve(ROOT, 'src/renderer/training-steps.ts'), 'utf8')
-    expect(text).not.toContain("screenshotFilename: 'step-session-options.jpg'")
-    expect(text).not.toContain("screenshotFilename: 'step-terminal-configs.jpg'")
-  })
 })
 
 // 2.1.3-beta.39 (lane CFG39B): a container has one place in this beta, the container rows under the Machine (Runs on,
@@ -89,13 +82,13 @@ describe('the surfaces say a container is set in the container rows (Runs on), n
 })
 
 // A config that names a machine the user has not added shows it as its own row in the Machine tray. The row's state
-// word is the route's own (REMOTE_ROUTE_STATES.notAdded.state, "Needs helper"), the one the Machines page, the tab's toast and
+// word is the route's own (REMOTE_ROUTE_STATES.notAdded.state, "Not set up"), the one the Machines page, the tab's toast and
 // What's New say; the Feature Guide (and so Ask Conductor) must say the same word.
 describe('the Feature Guide names the own machine row\'s state in the route\'s words', () => {
-  it('says Needs helper (REMOTE_ROUTE_STATES.notAdded.state) for a config\'s own row, and not Not added', () => {
+  it('says Not set up (REMOTE_ROUTE_STATES.notAdded.state) for a config\'s own row, and not Not added', () => {
     const knowledge = readFileSync(resolve(ROOT, 'src/shared/app-knowledge.ts'), 'utf8')
     const word = REMOTE_ROUTE_STATES.notAdded.state
-    expect(word).toBe('Needs helper')
+    expect(word).toBe('Not set up')
     expect(knowledge).toContain(`shows it as its own row, ${word})`)
     expect(knowledge).not.toMatch(/its own row,\s*Not added/)
   })

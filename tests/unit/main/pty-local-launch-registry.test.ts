@@ -85,7 +85,7 @@ vi.mock('child_process', async (importOriginal) => {
   }
 })
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.root, getDataDirectory: () => h.root, registerSetupHandlers: () => {} }))
 vi.mock('../../../src/main/logging/logging-service', () => ({
   // The log service: none, unless a case turns it on to see which runs a
   // launch registers (logging is on in the settings these launches read).

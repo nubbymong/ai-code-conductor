@@ -16,26 +16,18 @@ import type { SshRuntime } from './types'
  * `composeRuntimeCommand` validates the runtime at spawn; the detached
  * destination and badge code read the parsed runtime. The old SSH path's entry
  * wrapper (a nonce sentinel a process inside the container printed) is deleted
- * (2.1.3-beta.40); ENTRY_NONCE_RE stays for the update's frozen ender.
+ * (2.1.3-beta.40).
  */
 
 // Docker/podman container-name charset (both engines enforce this on create).
-// Exported because the End path revalidates the SAME name independently before
-// interpolating it into the in-container kill command (buildContainerKillCommand,
-// the old SSH path's, now frozen in main/upgrade/end-left-tmux.ts) — a second boundary, but deliberately not a second COPY of the
-// charset, which could drift from this one.
+// Exported because other boundaries check the SAME name again (the machines'
+// container entries and their scripts), deliberately not with a second copy of
+// the charset, which could drift from this one.
 export const CONTAINER_NAME_RE = /^[A-Za-z0-9][A-Za-z0-9_.-]*$/
 // The conservative charset the SSH remotePath used before lane L7 part 2g
 // (letters/digits _ . / - ~, written bare); the session folder now takes the
 // shared rule's set, quoted (shared/remote-names.ts), and this one stays narrow.
 const CONTAINER_DIR_RE = /^[A-Za-z0-9_./~-]+$/
-// The entry nonce is interpolated into a shell line (inside single quotes, as a
-// printf ARGUMENT and an env-var VALUE). randomId() is lowercase hex; anything
-// else is refused rather than quoted, so no quoting rule ever has to be right.
-// The End sudo sentinel's nonce (containerKillCommand, main/upgrade/end-left-tmux.ts) rides
-// the End line as a bare printf argument and a RegExp part under the same rule,
-// so it checks against this one constant rather than a copy of it.
-export const ENTRY_NONCE_RE = /^[a-z0-9]{8,64}$/
 
 /**
  * Read `runtime.container` as a string, or `undefined` when it is absent.

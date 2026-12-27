@@ -13,8 +13,10 @@
  * (codexAnswered) without a yes (no saved Codex on/off). Main and the
  * renderer read that as "not set up", so the New saved config dialog must
  * grey the Codex card and say to set it up in Settings, Accounts. (A real
- * unanswered user never reaches the dialog: the one-time Codex question
- * covers the app.)
+ * user with no answer can reach the dialog too: no question covers the app.
+ * An update switches on a Codex that a saved config or an account here uses,
+ * and Finish setting up lists it while a saved config here uses it and it is
+ * not ready. A Codex that nothing uses is set up from Settings, Accounts.)
  *
  * Runs against an isolated temp data dir (helpers/electron-app) so the app
  * boots to a clean, setup-complete first-launch state with no real user data.

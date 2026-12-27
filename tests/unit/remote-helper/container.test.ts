@@ -644,6 +644,23 @@ describe('the app\'s skills leave a container with the helper\'s folder', () => 
     expect(taken()).toEqual(BOTH)
   })
 
+  it('where another entry on the list is the same computer, the sweep at a Check or a Remove leaves them and still removes the folder', async () => {
+    scene.placed = true
+    await sweepContainers({ ...withSkills(), sharedComputer: () => true }, HOST_WITH(ENTRY))
+    expect(scripts()).toEqual(['probe', 'sweep', 'list', 'remove'])
+    expect(scene.placed).toBe(false)
+  })
+
+  it('the machines list tells its containers where another entry is the same computer', async () => {
+    const other = { ...HOST, did: 'b'.repeat(32), host: '10.0.0.9', hostKeys: ['SHA256:' + 'k'.repeat(43)] }
+    let stored: unknown = { v: 1, installId: 'f'.repeat(32), machines: [{ ...HOST, hostKeys: other.hostKeys }, other] }
+    const m = new RemoteMachines({ runner: ssh, store: { read: () => stored, write: (f) => { stored = f } }, bundled: async () => BUNDLED, inUse: () => 0, log: (l) => { logs.push(l) }, skillHomes: () => HOMES })
+    scene.placed = true
+    expect(await sweepContainersWithin(m.containerDeps(), m.get(HOST_DID)!, 5_000)).toMatchObject({ checked: 0 })
+    expect(await sweepContainersWithin(m.containerDeps(), { ...m.get(HOST_DID)!, containers: [ENTRY] }, 5_000)).toMatchObject({ checked: 1, removed: 1 })
+    expect(taken()).toEqual([])
+  })
+
   it('a script that refuses is logged in one line with no path, and the helper\'s folder still goes', async () => {
     const r = await openedWithSkills()
     scene.skillsRefused = true

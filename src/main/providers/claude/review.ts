@@ -4,7 +4,10 @@
 // discovery proved, the reviewer account's profile-home environment (ambient
 // authority removed, the realm selector set last), in the reviewed project.
 //
-// Read-only by construction, from the pinned CLI's own switches (2.1.278;
+// The same operations make a text-only run (purpose `analysis`): the form in
+// ../text-run.ts, with no tool at all.
+//
+// A review is read-only by construction, from the pinned CLI's own switches (2.1.278;
 // each is listed in its --help, and what it does was read in its code):
 // `--restricted` removes every tool that runs commands or code, ignores
 // user, project and local settings files (so a project cannot widen the
@@ -30,6 +33,7 @@
 // says the model is not confirmed.
 import type { ProviderReviewOperations, ReviewRunInput, ReviewRunResult, ReviewUsage, RealmRef } from '../core'
 import { reviewerEnv, finishReview, redactFailure, redactHead, clip, WINDOW, MARGIN, MAX_MESSAGE } from '../review-support'
+import { CLAUDE_ANALYSIS_ARGS, CLAUDE_ANALYSIS_ENV } from '../text-run'
 
 /** The reviewer's argv with nothing chosen: a constant, so no request text
  *  reaches a command line. Each switch is verified against the pinned CLI's
@@ -78,6 +82,10 @@ export interface ClaudeCliRunOptions {
   maxOutput?: number
   onChunk?: (text: string, stream: 'stdout' | 'stderr') => void
   signal?: AbortSignal
+  /** What a stopped run's kill takes: the whole tree it started. */
+  killScope?: 'tree'
+  /** Settle this long after the program exits, when something it started holds its output. */
+  settleAfterExitMs?: number
 }
 export interface ClaudeCliRunResult {
   exitCode: number | null
@@ -110,7 +118,13 @@ export interface ClaudeReviewDeps extends ClaudeCliPorts {
   holdProfile(profileId: string, maxAgeMs: number, signal?: AbortSignal): Promise<(() => void) | null>
   /** The launch's preflight record (a diagnostic; never refuses). */
   recordPreflight(profileId: string, env: Readonly<Record<string, string>>): void
+  /** The network settings (proxies, certificates) the account's settings file
+   *  sets, for a run that loads no settings file. */
+  transportEnv(profileId: string): Promise<Readonly<Record<string, string>>>
 }
+
+/** How soon after it exits a text-only run is taken as ended. */
+export const CLAUDE_ANALYSIS_SETTLE_MS = 2_000
 
 /** The consumer hold outlives the run's own deadline by this much at most:
  *  the run settles right after its kill, and a kill still under way when it
@@ -197,11 +211,13 @@ export function createClaudeReviewOperations(deps: ClaudeReviewDeps): ProviderRe
     async run(input: ReviewRunInput): Promise<ReviewRunResult> {
       const cancelled: ReviewRunResult = { ok: false, code: 'cancelled', message: 'The review was cancelled.' }
       if (input.signal?.aborted) return cancelled
-      // P3.9 round 1: this reviewer has no text-only form; it never runs one.
-      if (input.purpose !== undefined && input.purpose !== 'review') return { ok: false, code: 'not-started', message: 'Claude Code reviews do not run a text-only analysis.' }
+      // The text-only analysis (beta.45) is its own form, never a review's: the
+      // caller's text on stdin, no tool, no settings file, nothing kept.
+      const analysis = input.purpose === 'analysis'
       const win32 = platform === 'win32'
       const env = reviewerEnv(input.env, platform)
-      const args = claudeReviewArgs({ model: input.model, effort: input.effort })
+      if (analysis && (input.model !== undefined || input.effort !== undefined)) return { ok: false, code: 'not-started', message: 'Claude Code could not be started: a text-only analysis runs on its own model and effort.' }
+      const args = analysis ? [...CLAUDE_ANALYSIS_ARGS] : claudeReviewArgs({ model: input.model, effort: input.effort })
       if (!Array.isArray(args)) return { ok: false, code: 'not-started', message: `Claude Code could not be started: ${args.refused}.` }
       const cmd = deps.commandLine(input.executable, args, platform, deps.shellEnv(env, platform))
       if ('refused' in cmd) return { ok: false, code: 'not-started', message: `Claude Code could not be started: ${cmd.refused}.` }
@@ -228,8 +244,13 @@ export function createClaudeReviewOperations(deps: ClaudeReviewDeps): ProviderRe
       // the account stays held, and the review lease with it, until it ends.
       let kill: Promise<void> | undefined
       try {
+        // A run that loads no settings file takes the network settings its
+        // account's settings file sets as variables, as Sentinel's run does.
+        let network: Readonly<Record<string, string>> = {}
+        if (analysis) { try { network = await deps.transportEnv(profileId) } catch { network = {} } }
         if (input.signal?.aborted) return cancelled
-        deps.recordPreflight(profileId, env)
+        const runEnv = analysis ? { ...env, ...network, ...CLAUDE_ANALYSIS_ENV } : env
+        deps.recordPreflight(profileId, runEnv)
         let stdout = ''
         let overflow = false
         let errTail = ''
@@ -247,7 +268,11 @@ export function createClaudeReviewOperations(deps: ClaudeReviewDeps): ProviderRe
         }
         const r = await deps.run(
           { ...cmd, cwd: input.cwd },
-          { env, timeoutMs: input.timeoutMs, stdin: input.prompt, maxOutput: RUNNER_CAPTURE, onChunk, ...(input.signal ? { signal: input.signal } : {}) },
+          {
+            env: runEnv, timeoutMs: input.timeoutMs, stdin: input.prompt, maxOutput: RUNNER_CAPTURE, onChunk, ...(input.signal ? { signal: input.signal } : {}),
+            // Stopped, the run ends with everything it started; exited, it settles soon after.
+            ...(analysis ? { killScope: 'tree' as const, settleAfterExitMs: CLAUDE_ANALYSIS_SETTLE_MS } : {}),
+          },
         )
         if (r && r.killSettled instanceof Promise) kill = r.killSettled
         const out = overflow ? null : parseClaudeResult(stdout)

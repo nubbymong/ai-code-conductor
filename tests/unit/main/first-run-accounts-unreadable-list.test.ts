@@ -180,6 +180,25 @@ describe('first-run capture with a list that reads (the cases above can fail)', 
     expect(h.primary).toEqual([B.id])
   })
 
+  it('answers the account that is there afterwards: captured, marked, or saved already', () => {
+    expect(runFirstRunCapture()).toEqual({ email: 'me@example.com' })
+    seed(TWO)
+    expect(runFirstRunCapture()).toEqual({ email: 'a@example.com' })
+    seed(JSON.stringify({ profiles: [{ ...A, isPrimary: false }, { ...B, accountEmail: 'Me@Example.com' }] }))
+    expect(runFirstRunCapture()).toEqual({ email: 'Me@Example.com' })
+  })
+
+  it('answers none where no account is there: no sign-in, a capture that makes nothing, a list that cannot be read', () => {
+    h.globalEmail = null
+    expect(runFirstRunCapture()).toBeNull()
+    // The system names an account, and there is no sign-in to copy.
+    h.globalEmail = 'me@example.com'
+    h.real = true
+    expect(runFirstRunCapture()).toBeNull()
+    seed('')
+    expect(runFirstRunCapture()).toBeNull()
+  })
+
   it('no primary and no global sign-in: nothing is captured or marked', () => {
     seed(JSON.stringify({ profiles: [{ ...A, isPrimary: false }] }))
     h.globalEmail = null

@@ -44,6 +44,10 @@ let streamBytes = 0
 // in-process byte counter authoritative: rotation is a deterministic
 // consequence of OUR OWN decision, never a re-read of a racing stat.
 let mustRotate = false
+// While the data folder is moved at a start (first-setup-move.ts) no file is written: the records wait here.
+let held: string[] | null = null
+/** How long the hold waits for the log file to be let go. */
+const HOLD_CLOSE_MS = 2000
 function ensureLogDir() {
   fs.mkdirSync(getLogDirPath(), { recursive: true })
 }
@@ -219,6 +223,7 @@ function formatMessage(level: string, ...args: unknown[]): string {
  * a racing statSync) before appending further.
  */
 function writeToLog(formatted: string): void {
+  if (held) { held.push(formatted); return }
   const stream = getStream()
   if (!stream) return
   stream.write(formatted)
@@ -268,6 +273,30 @@ export function writeLogNow(level: 'INFO' | 'ERROR', ...args: unknown[]): string
 
 export function getLogDir(): string {
   return getLogDirPath()
+}
+
+/** Lets the log file go and writes nothing to it until releaseLogFile: the folder it is in is about to be moved. The
+ *  two lines after which the stream never drains (writeLogNow) are still written at once. */
+export async function holdLogFile(): Promise<void> {
+  held ??= []
+  const stream = logStream
+  logStream = null
+  if (!stream) return
+  await new Promise<void>((resolve) => {
+    const done = setTimeout(resolve, HOLD_CLOSE_MS)
+    stream.once('close', () => { clearTimeout(done); resolve() })
+    stream.end()
+  })
+}
+
+/** The log is written again, in the data folder there is now, what waited first. */
+export function releaseLogFile(): void {
+  const waited = held ?? []
+  held = null
+  LOG_DIR = null
+  LOG_FILE = null
+  mustRotate = false
+  for (const record of waited) writeToLog(record)
 }
 
 export function closeDebugLogger(): void {

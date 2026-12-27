@@ -205,6 +205,32 @@ export function noReadingSinceReset(judged: Pick<UsageBucket, 'resetsAt'> | null
   return !!judged && bucketPastReset(judged, now)
 }
 
+/** How old a reading is before an account with no session open is in the
+ *  state "old reading" (2.1.3-beta.45, #904): twice the background check's own
+ *  interval (usage-checker.ts IDLE_CHECK_INTERVAL_MS), so the check has had
+ *  its turn and brought nothing newer. */
+export const OLD_READING_MS = 6 * 60 * 60_000
+
+/** The time of the newest figure a reading holds: each window's own time,
+ *  else the reading's (`readAt`); with no window, the reading's. Null with no
+ *  reading time. */
+export function newestReadingAt(buckets: readonly Pick<UsageBucket, 'readingAt'>[], readAt: number | null | undefined): number | null {
+  if (typeof readAt !== 'number') return null
+  let newest: number | null = null
+  for (const b of buckets) {
+    const at = typeof b.readingAt === 'number' && Number.isFinite(b.readingAt) ? b.readingAt : readAt
+    if (Number.isFinite(at) && (newest === null || at > newest)) newest = at
+  }
+  return newest ?? readAt
+}
+
+/** The state "old reading": the newest figure (newestReadingAt) was read more
+ *  than OLD_READING_MS ago. Never for a time that is not known. The one rule
+ *  the Accounts page offers Refresh by and main reads by before it reads. */
+export function oldReading(newestAt: number | null, now: number): boolean {
+  return newestAt !== null && now - newestAt > OLD_READING_MS
+}
+
 /**
  * How long ago `ts` was, in the page's words: "just now", "N min ago",
  * "N h ago", "N day(s) ago". Whole units, rounded down, so a reading never

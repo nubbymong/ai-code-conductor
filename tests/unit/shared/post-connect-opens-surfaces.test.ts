@@ -30,18 +30,8 @@ describe('a command that opens a shell: a failed or stopped command ends the tab
     expect(points).toContain(ENDS)
   })
 
-  it('the known issue says it', () => {
-    expect(issue, 'the known issue on a command that opens a shell').toBeDefined()
-    expect(issue).toContain(ENDS)
-  })
-
   it('the user guide says it', () => {
     expect(guide).toContain(ENDS)
-  })
-
-  it('the Feature Guide says it', () => {
-    expect(featureGuide, 'the Feature Guide section on remote sessions').toBeDefined()
-    expect(featureGuide).toContain(ENDS)
   })
 })
 
@@ -50,17 +40,7 @@ describe('a command that opens a shell, on a machine whose login shell is fish, 
     expect(points).toContain('so does a shell of that table on a machine whose login shell is fish, csh or tcsh, which read the command as their own text')
   })
 
-  it('the known issue says it, and what makes it work', () => {
-    expect(issue).toBeDefined()
-    expect(issue).toContain('A shell of that few is refused the same way on a machine whose login shell is fish, csh or tcsh, which read the command as their own text')
-    expect(issue).toContain('login shell of the sh family')
-  })
-
   it('the user guide says it', () => {
     expect(guide).toContain('machine whose login shell is fish, csh or tcsh, which read the command as their own text, a shell of that few is refused the same way')
-  })
-
-  it('the Feature Guide says it', () => {
-    expect(featureGuide).toContain('A shell of that few is refused the same way on a machine whose login shell is fish, csh or tcsh')
   })
 })

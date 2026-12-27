@@ -52,7 +52,7 @@ export default function AddProfileModal({ onClose }: Props) {
 
   const dialogRef = useRef<HTMLDivElement | null>(null)
 
-  // Matches the OnboardingModal / WhatsNewModal fade-in pattern for a
+  // Matches the other modals' fade-in pattern for a
   // consistent first-interaction feel.
   const [entering, setEntering] = useState(false)
   useEffect(() => {
@@ -226,6 +226,7 @@ export default function AddProfileModal({ onClose }: Props) {
               variant="primary"
               size="md"
               block
+              testId="github-add-sign-in"
               onClick={() => savingASecret(() => void startOAuth())}
               disabled={starting}
               className="mb-2"
@@ -304,6 +305,7 @@ export default function AddProfileModal({ onClose }: Props) {
                   )}
                   <DialogButton
                     variant="primary"
+                    testId="github-add-pat-save"
                     onClick={() => savingASecret(() => void submitPat())}
                     disabled={patSaving || !patToken}
                   >

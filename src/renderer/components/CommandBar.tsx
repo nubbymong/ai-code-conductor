@@ -492,7 +492,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
    * sent, it is dismissed or the tab restarts, and offers Send again where an
    * answer on the screen can change it. A send without characters the session
    * could not take says so; a send or a typed answer resolves a refusal still
-   * up. `again`: the press of Send again, whose send says so ("Prompt sent").
+   * up. `again`: the press of Send again, whose send says so ("Prompt sent"),
+   * as a press that said it waits does; a typed answer says nothing.
    */
   const promptToast = (tab: string, text: string, sendAgain: () => void) => {
     const target = tab === sessionId ? session ?? undefined : useSessionStore.getState().sessions.find((s) => s.id === tab)
@@ -517,7 +518,8 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
         return
       }
       if (note) store.notify(tab, { text: note, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })
-      else if (again || waited) store.notify(tab, { text: TOAST_WORDS.promptSent, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })
+      // Sent alone is said: a typed answer ("Type it only") leaves the text at the prompt, unsent.
+      else if ((again || waited) && result && typeof result === 'object' && result.outcome === 'sent') store.notify(tab, { text: TOAST_WORDS.promptSent, tone: 'ok', ms: TOAST_MS.sent, origin: 'prompt' })
       else store.resolve(tab, 'prompt')
     }
     return { waiting, say }
@@ -1501,7 +1503,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
             type="button"
             onClick={() => setShowDialog({ scope: configId ? 'config' : 'global' })}
             className="flex items-center gap-1 px-2.5 h-7 text-xs font-semibold focus-ring"
-            style={{ color: '#5cb0ff' }}
+            style={{ color: 'var(--text-on-brand-wash)' }}
             title="Add a command button"
             aria-label="Add command"
             data-testid="command-add-button"
@@ -1513,7 +1515,7 @@ export default function CommandBar({ sessionId, configId, sessionType = 'local',
             type="button"
             onClick={(e) => openMenuAt(e.currentTarget as HTMLElement, { kind: 'add' })}
             className="px-1 text-xs focus-ring"
-            style={{ color: '#5cb0ff', borderLeft: '1px solid color-mix(in srgb, var(--brand) 45%, transparent)' }}
+            style={{ color: 'var(--text-on-brand-wash)', borderLeft: '1px solid color-mix(in srgb, var(--brand) 45%, transparent)' }}
             title="Add command · Add section · Add note · Manage commands"
             aria-label="More ways to add"
             aria-haspopup="menu"

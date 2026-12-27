@@ -224,7 +224,7 @@ export interface AppSettings {
    *  tool groups the server registers. Absent = on (pre-upgrade configs). */
   conductorToolsEnabled?: boolean
   conductorTools?: ConductorToolsSettings
-  /** Codex on/off (onboarding's assistants page, the one-time "Do you use
+  /** Codex on/off (the setup's assistants page, the one-time "Do you use
    *  Codex?" page after an update, the Providers card in Settings, Accounts,
    *  or adding a Codex account). Counts only together with `codexAnswered`
    *  (main ignores it otherwise, and hydrate drops it: migrateCodexAnswer).
@@ -235,8 +235,8 @@ export interface AppSettings {
   /** The user has answered whether they use Codex, in this model (owner
    *  decision 2026-09-26): written with `codexEnabled` by every way of
    *  answering. Absent on every install that updated from a build before
-   *  it: those users are asked again, once (onboarding/codex-reconfirm-gate.ts),
-   *  and nothing carries over from the earlier setting. */
+   *  it: the earlier setting does not carry over. What uses Codex switches it on
+   *  again after the update (setup/UpdateFlow.tsx). */
   codexAnswered?: boolean
   /** Claude Code on/off, saved (main reads it as the Claude package's
    *  enablement key). Absent = on: Claude-only users change nothing. */
@@ -270,8 +270,8 @@ export interface AppSettings {
    *  profiles — there is nothing to pick. */
   resumeAccountMode?: 'ask' | 'auto-last'
   updateChannel: UpdateChannel
-  /** True once the user has explicitly picked an update channel (the
-   *  onboarding Review page, or Settings -> General). A real choice, kept
+  /** True once the user has explicitly picked an update channel (Settings ->
+   *  General). A real choice, kept
    *  either way. Without it the channel follows the build: a saved 'beta'
    *  stays beta, otherwise the running build's own channel
    *  (effectiveUpdateChannel, applied in hydrate and by main's updater).
@@ -383,12 +383,6 @@ export interface AppSettings {
    *  servicesViewOf: absent (a file from before this field, beta.31 or stable)
    *  and any other value read Simple. */
   servicesView?: 'simple' | 'advanced'
-  /** 2.1.3-beta.40 (FRZ40 PR 4): the repeated causes the Services part of the title bar has said
-   *  Slow for and that the week line has since shown (2.1.3-beta.42, #827: Services open in
-   *  Advanced; opening it in Simple sees none), kept so a restart does not say them again. A cause is
-   *  dropped when it leaves the week's raise, so a return says Slow again (lib/week-raise.ts
-   *  seenOf and nextSeen). Absent = none seen. */
-  servicesWeekSeen?: string[]
   /** 2.1.3-beta.40 (lane STAT40, PR 2; the approved "Title bar statuses" v1): which title bar groups sit on the bar (are
    *  pinned), per group, with `'*'` for every group that has no pin of its own. A group that is not pinned shows a part on
    *  the bar only while it is news. Read through isPinned (lib/titleStatus.ts): the group's own key, else `'*'`, else
@@ -744,8 +738,8 @@ export const useSettingsStore = create<SettingsState>((set) => ({
       ...DEFAULT_SETTINGS,
       ...saved,
       // The channel main's updater uses (the saved choice, or
-      // else this build's own channel), so the title bar chip, the footer pill,
-      // Settings and the Review page show it from the first screen. It never
+      // else this build's own channel), so the title bar chip, the footer pill
+      // and Settings show it from the first screen. It never
       // sets updateChannelChosen: only the user's own pick does.
       updateChannel: effectiveUpdateChannel(settings, runningAppVersion()),
       // Deep-merge nested objects so users with older saved configs still pick up

@@ -6,7 +6,7 @@ import type { SessionCapabilities } from '../../lib/session-capabilities'
 import { COMMAND_SWATCHES, swatchesFor, DEFAULT_COMMAND_COLOR } from '../../lib/command-swatches'
 import { COMMAND_ICON_KEYS, CommandIcon } from '../command-icons'
 import { chipTitle, sendToAllOffer, type Inapplicable } from './layout'
-import { ON_BRAND } from '../ui/Dialog'
+import { ON_BRAND, scrim } from '../ui/Dialog'
 import { CardConnMark, type CardConn } from '../sidebar/Badges'
 import { menuBlock, menuLabel, menuRule, type MenuEntry, type MenuItem as PartItem } from '../ui/ItemMenu'
 import { SHOWS_IN_WORDS, showsInWord } from '../../lib/shows-in-words'
@@ -475,7 +475,7 @@ export function ConfirmCard({ title, body, actions, onCancel, testId }: {
   // native panes hidden while mounted, or the browser pane paints over it.
   useOccludesNativePanes()
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/40" data-testid={testId ?? 'command-confirm'}>
+    <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: scrim(0.4) }} data-testid={testId ?? 'command-confirm'}>
       <div className="rounded-xl shadow-2xl w-[440px] max-w-[92vw]" style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }} role="dialog" aria-modal="true" aria-labelledby="cmd-confirm-title">
         <div className="px-4 pt-4 pb-3" style={{ borderBottom: '1px solid var(--border-subtle)' }}>
           <h3 id="cmd-confirm-title" className="text-sm font-semibold" style={{ color: 'var(--text-primary)' }} data-testid={`${testId ?? 'command-confirm'}-title`}>{title}</h3>

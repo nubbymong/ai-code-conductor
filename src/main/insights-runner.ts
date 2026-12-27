@@ -29,6 +29,7 @@ import { resolveClaudeForPty, withProfileHome } from './pty-manager'
 import { gateManagedLaunch } from './managed-launch-diagnostics'
 import { spawnClaudeHeadless } from './claude-headless'
 import { acquireProfileConsumer, waitForProfileRefresh } from './profile-consumers'
+import { noteRunEnded } from './usage/run-ended'
 import { providerLaunchRefusal, providerProbeRefusal } from './provider-launch-gate'
 import type { ProviderLaunchRefused } from '../shared/providers'
 import { getProfileConfigDir, getPrimaryProfileId, setupProfileLinks, listProfiles, isValidProfileId, startProfileStepsPending, startProfileStepsSettled, profileCredentialFoldersChecked, checkProfileCredentialFolders, inactiveAccountRefusal, launchRefusalText } from './account-profiles'
@@ -509,7 +510,7 @@ export function insightsRunId(profileId: string | undefined): string {
 }
 
 /** #317: sends a kill to every /insights terminal still running. The app's
- *  quit teardown calls it (index.ts, beside killCliSetupPty): a report in
+ *  quit teardown calls it (index.ts): a report in
  *  progress at a normal quit used to leave Claude Code and its console host
  *  running after the app had gone. On Windows, node-pty holds the kill of a
  *  terminal that has shown no output yet until its first output.
@@ -1458,6 +1459,8 @@ export async function runInsights(getWindow: () => BrowserWindow | null, opts?: 
     notifyRenderer(getWindow, run)
   } finally {
     releaseAccount?.()
+    // The report's run used the account's allowance, however it ended (#904).
+    if (releaseAccount) noteRunEnded({ profileId: account.profileId })
     inFlight.delete(key)
   }
 

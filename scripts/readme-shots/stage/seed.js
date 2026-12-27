@@ -1,6 +1,6 @@
 // README staging: seed a throwaway staging root with the fictional workspace
-// in content.js, for the installed app to run on (launch.js) and shoot.js to
-// capture. Runs ON the screenshot VM, from a checkout with node_modules.
+// in content.js, for the app to run on (launch.js) while the Feature Guide is
+// recorded (scripts/guide-walks) or the app is measured (scripts/perf).
 //
 //   CCC_STAGE_ROOT=<root> node seed.js --app-version 2.1.1-beta.2   stage everything (app closed)
 //   CCC_STAGE_ROOT=<root> node seed.js --restore                    undo it (and the C:\dev projects)
@@ -45,6 +45,11 @@ const flag = (name) => { const i = argv.indexOf(name); return i >= 0 ? argv[i + 
 const RESTORE = argv.includes('--restore')
 const APP_VERSION = flag('--app-version') || '2.1.0-beta.15'
 const DOM_TERMINALS = argv.includes('--dom-terminals')
+// The Feature Guide recordings (scripts/guide-walks): the CLI that can be typed
+// into (fake-guide.js) and a theme. What one walk needs beyond this seed is its
+// own hook (scripts/guide-walks/states, before).
+const GUIDE = argv.includes('--guide')
+const THEME = flag('--theme') === 'light' ? 'light' : 'dark'
 
 // The guard, before anything else touches the file system (exit 2, fail closed).
 let STAGE
@@ -191,7 +196,8 @@ function installFakeClis() {
   // Where the fake Claude keeps each session's status file (this staging's
   // resources; it has no default of its own) and the home its transcripts
   // are under.
-  writeJson(`${NPM_BIN}/fake-stage.json`, { statusDir: `${RES}/status`, home: HOME })
+  if (GUIDE) for (const f of ['fake-guide.js', 'fake-guide-codex.js']) fs.copyFileSync(`${here}/${f}`, `${NPM_BIN}/${f}`)
+  writeJson(`${NPM_BIN}/fake-stage.json`, { statusDir: `${RES}/status`, home: HOME, ...(GUIDE ? { mode: 'guide', root: STAGE.ROOT, guide: { theme: THEME, states: {} } } : {}) })
   log('fake claude/codex installed on PATH')
 }
 function uninstallFakeClis() {
@@ -204,6 +210,8 @@ function uninstallFakeClis() {
   }
   rmrf(`${NPM_BIN}/content.js`)
   rmrf(`${NPM_BIN}/fake-mode.js`)
+  rmrf(`${NPM_BIN}/fake-guide.js`)
+  rmrf(`${NPM_BIN}/fake-guide-codex.js`)
   rmrf(`${NPM_BIN}/fake-stage.json`)
   log('fake CLIs removed')
 }
@@ -241,17 +249,13 @@ function seedConfig() {
   })
   writeJson(`${CONFIG}/session-state.json`, { sessions, activeSessionId: C.ACTIVE_SESSION_ID, savedAt: NOW - 30 * C.MIN })
 
-  // The onboarding steps as src/renderer/onboarding/steps.ts lists them (2.1.1;
-  // ONBOARDING_VERSION '3'): all done, so the flow never covers the window.
+  // The pages of the setup before 2.1.3-beta.45, marked done, so no setup
+  // covers the window.
   const steps = ['whatsNewV2', 'welcome', 'assistants', 'commandBar', 'findClaude', 'compatibility', 'accounts', 'codexSetup', 'helloCodex', 'github', 'statusline', 'builtinTools', 'transparency', 'finish']
   const completedSteps = {}
   for (const s of steps) completedSteps[s] = APP_VERSION
   writeJson(`${CONFIG}/app-meta.json`, {
-    // lastTrainingVersion above every card: the app stamps the newest card's
-    // version, and its compare reads a prerelease like 2.1.1-beta.2 as 2.1.0,
-    // so the 2.1.1 cards would count as new and the boot chain would wait on
-    // a tour nothing opens (no resume prompt; VM run at c65d0b19).
-    setupVersion: APP_VERSION, lastSeenVersion: APP_VERSION, lastRunVersion: APP_VERSION, lastTrainingVersion: '99.99.99',
+    setupVersion: APP_VERSION, lastSeenVersion: APP_VERSION, lastRunVersion: APP_VERSION,
     // 2.1.1's one-time pages: Hello Codex and the multi-spawn intro, seen.
     helloCodexSeenVersion: APP_VERSION, multiSpawnIntroVersion: APP_VERSION,
     onboardingCompletedVersion: '3', onboardingAppVersion: APP_VERSION, completedSteps,
@@ -267,7 +271,7 @@ function seedConfig() {
     agentHubExplainerDismissed: true, colourMigrationNoticeDismissed: true, colourMigrationNoticePending: false,
     configHydrationNoticeDismissed: true, localMachineName: 'workstation', updateChannelChosen: true, updateChannel: 'beta',
     statusLineEnabled: true, conductorToolsEnabled: true, codexEnabled: true, sentinelEnabled: false,
-    githubAiUsageEnabled: false, theme: 'dark', hooksEnabled: true,
+    githubAiUsageEnabled: false, theme: THEME, hooksEnabled: true,
     defaultModel: 'fable', configPanelPinned: true,
     // --dom-terminals: GPU rendering off. gpuDefaultOnMigrated keeps the app's
     // one-time default-on migration from turning it back on.
@@ -446,31 +450,14 @@ function realmSessionsDir(accountKey) {
   if (!a) throw new Error('[seed] no Codex account ' + accountKey)
   return `${RES}/codex-realms/${a.realmId}/sessions`
 }
-function rolloutDir(base, start) {
-  const d = new Date(start)
-  return `${base}/${d.getUTCFullYear()}/${String(d.getUTCMonth() + 1).padStart(2, '0')}/${String(d.getUTCDate()).padStart(2, '0')}`
-}
 function seedCodex() {
   rmrf(CODEX_SESSIONS)
   for (const a of C.CODEX_ACCOUNTS) rmrf(realmSessionsDir(a.key))
   for (const r of C.CODEX_HISTORY) {
-    const start = NOW - r.daysAgo * C.DAY
-    const dir = rolloutDir(r.account ? realmSessionsDir(r.account) : CODEX_SESSIONS, start)
-    const id = uuid()
-    const lines = [JSON.stringify({ timestamp: new Date(start).toISOString(), type: 'session_meta', payload: { id, timestamp: new Date(start).toISOString(), cwd: r.cwd, originator: 'codex_cli_rs', cli_version: '0.155.1', model: r.model } })]
-    let ts = start
-    let total = { input_tokens: 0, cached_input_tokens: 0, output_tokens: 0, reasoning_output_tokens: 0, total_tokens: 0 }
-    for (let i = 0; i < r.turns; i++) {
-      ts += rint(15, 120) * 1000
-      const last = { input_tokens: rint(9000, 42000), cached_input_tokens: rint(6000, 30000), output_tokens: rint(300, 2600), reasoning_output_tokens: rint(100, 900) }
-      last.total_tokens = last.input_tokens + last.output_tokens
-      for (const k of Object.keys(total)) total[k] += last[k]
-      lines.push(JSON.stringify({ timestamp: new Date(ts).toISOString(), type: 'turn_context', payload: { cwd: r.cwd, model: r.model, approval_policy: 'on-request' } }))
-      lines.push(JSON.stringify({ timestamp: new Date(ts + 900).toISOString(), type: 'event_msg', payload: { type: 'token_count', info: { total_token_usage: { ...total }, last_token_usage: last, model_context_window: 400000 } } }))
-    }
-    const file = `${dir}/rollout-${new Date(start).toISOString().replace(/[:.]/g, '-')}-${id}.jsonl`
-    writeText(file, lines.join('\n') + '\n')
-    touch(file, ts)
+    const rollout = C.codexRollout(r, { now: NOW, id: uuid(), rint })
+    const file = `${r.account ? realmSessionsDir(r.account) : CODEX_SESSIONS}/${rollout.file}`
+    writeText(file, rollout.lines.join('\n') + '\n')
+    touch(file, rollout.endedAt)
   }
   log(`codex rollouts written: ${C.CODEX_HISTORY.length}`)
   seedCodexLogs()
@@ -505,7 +492,7 @@ function seedCodexLogs() {
         lines.push(JSON.stringify({ timestamp: new Date(ts).toISOString(), type: 'response_item', payload: { type: 'function_call', name: t.tool, arguments: JSON.stringify(t.input), call_id: 'call_' + hex(24) } }))
       }
     }
-    const file = `${rolloutDir(realmSessionsDir('website'), startMs)}/rollout-${new Date(startMs).toISOString().replace(/[:.]/g, '-')}-${id}.jsonl`
+    const file = `${realmSessionsDir('website')}/${C.rolloutFile(startMs, id)}`
     writeText(file, lines.join('\n') + '\n')
     touch(file, ts)
     seedDoc.runs.push({ sessionId: hex(24), configId: c.id, configLabel: c.label, projectCwd: c.workingDirectory, accountEmail: a.label, profileId: a.accountId, provider: 'codex', startedAt: startMs, endedAt: ts + 4000, path: file.replace(/\//g, '\\'), sourceFormat: 'codex-rollout', sourceVersion: '0.155.1', rows })

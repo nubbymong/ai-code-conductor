@@ -13,8 +13,7 @@ import type { ChildProcess } from 'child_process'
 import { PassThrough } from 'stream'
 import { execArgv, openScriptStream, runScript, sshUserProblem, type SshRunner } from '../../../src/main/remote-helper/ssh-exec'
 import { sshConfigReader } from '../../../src/main/remote-helper/askpass'
-import { endLeftTmux } from '../../../src/main/upgrade/end-left-tmux'
-import { readOldData } from '../../../src/shared/upgrade/old-data'
+import { endTmuxSession } from '../../../src/main/upgrade/end-left-tmux'
 import { FakeChild, FakeSsh, type ExecCall } from './fake-ssh'
 
 /** While `gate` is set, the file's removal waits for it; every removal asked for is kept. */
@@ -253,13 +252,7 @@ describe('the other ssh of the helper\'s side take the file too', () => {
         return child as unknown as ChildProcess
       }) as SshRunner['spawn'],
     }
-    const base = { host: 'linux1.example', port: 22, username: "o'brien", remotePath: '~/work' }
-    const old = readOldData({
-      configs: [{ id: 'c1', label: 'C', sessionType: 'ssh', provider: 'claude', sshConfig: base }],
-      sessionState: { sessions: [], detachedRemotes: [{ sessionId: 'tab-l1-left', configId: 'c1', ...base, runtime: { type: 'host' }, mux: 'tmux', label: 'L', detachedAt: 1 }] },
-      settings: null,
-    })
-    expect(await endLeftTmux({ runner, nonce: () => 'abcdef12' }, old.leftRunning[0], old.configs[0], false)).toEqual({ kind: 'ended' })
+    expect(await endTmuxSession({ runner }, 'tab-l1-left', { host: 'linux1.example', port: 22, user: "o'brien" })).toEqual({ kind: 'ended' })
     expect(args).not.toContain('-l')
     expect(text).toContain('  User "o\'brien"')
     expect(fs.existsSync(at)).toBe(false)

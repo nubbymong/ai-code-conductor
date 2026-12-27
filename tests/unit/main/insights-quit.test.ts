@@ -3,7 +3,7 @@
 // so killAllPty never reached it. A normal quit while a report ran left
 // Claude Code and its console host running after the app had gone (seen on
 // the beta.6 VM smoke: a 120x30 headless conhost). The quit teardown now calls
-// killInsightsPty beside killCliSetupPty, and the terminal's start reads the
+// killInsightsPty, and the terminal's start reads the
 // quit hold (quit-hold.ts) in the same step as its spawn. A run whose terminal
 // is ended at quit is never answered: it is not recorded as a failure the
 // user did not have, nor carried on, and the next start records it as
@@ -11,7 +11,7 @@
 //
 // index.ts cannot be imported in a unit test (it boots the app), so the quit
 // teardown is cut out of its source and run against fakes, as
-// setup-terminal-quit-teardown.test.ts does (tests/helpers/main-index-cut.ts).
+// other quit teardown tests do (tests/helpers/main-index-cut.ts).
 // The kill it calls is the REAL one, on the real insights-runner module. Its
 // PTY, the Claude Code resolution, the KPI extraction and the first-start
 // warm-up are faked, as in insights-first-start.test.ts. Nothing is started.
@@ -115,7 +115,6 @@ const TEARDOWN = quitTeardownSource()
 function quitTeardown(opts: { withFlush?: boolean; killAllThrows?: boolean } = {}): string[] {
   const order: string[] = []
   runCut<() => void>(TEARDOWN, {
-    killCliSetupPty: () => { order.push('killCliSetupPty') },
     killInsightsPty: () => { order.push('killInsightsPty'); insights.killInsightsPty() },
     killAllPty: () => { order.push('killAllPty'); if (opts.killAllThrows) throw new Error('a session would not end') },
     closeDebugLogger: () => { order.push('closeDebugLogger') },
@@ -186,6 +185,25 @@ afterEach(async () => {
   _resetQuitHoldForTest()
   _resetProjectScanStateForTest()
   try { rmSync(tmpRoot, { recursive: true, force: true }) } catch { /* ignore */ }
+})
+
+// 2.1.3-beta.45 (#904): a report run used the account, so it says so as it ends.
+describe('a report that ends says which account it used', () => {
+  it('its profile, when the run is over', async () => {
+    const { setRunEndedListener } = await import('../../../src/main/usage/run-ended')
+    const heard: unknown[] = []
+    setRunEndedListener((a) => { heard.push(a) })
+    try {
+      const { run, pty, profileId } = await reportRunning()
+      expect(heard).toEqual([])
+      pty.exit({ exitCode: 1 })
+      await run
+      await new Promise((r) => setTimeout(r, 20))
+      expect(heard).toContainEqual({ profileId })
+    } finally {
+      setRunEndedListener(null)
+    }
+  })
 })
 
 describe('a normal quit ends the Insights report terminal that is running', () => {

@@ -1,6 +1,6 @@
 // The Ask Conductor mod's folder (2.1.3-beta.34, the approved "Ask Conductor
 // with mods" v2, canvas 5811407c): a Claude Code plugin of one hooks module
-// that gives the Ask Conductor session its own look (the AICC mark in the
+// that gives the Ask Conductor session its own look (the app's mark in the
 // welcome, the Conducting spinner word, the Ask Conductor placeholder) and a
 // live band and two read-only panes fed by the Conductor MCP server's
 // app_state tool (mod/register.mjs, mod/view.mjs).

@@ -636,7 +636,7 @@ function renderFolder(record, json, serviceMap, { functions = [], pooledWith = n
   const f2 = (v) => A.fixed(v, 2)
   const h = json.header || {}
   const co = json.checkout || {}
-  md.push(`# Service overhead: AI Code Conductor ${json.appVersion || '(version not recorded)'}`)
+  md.push(`# Service overhead: AI Dev Conductor ${json.appVersion || '(version not recorded)'}`)
   md.push('')
   md.push(`Measured ${new Date(record.started).toISOString().slice(0, 16).replace('T', ' ')} UTC on the Windows test VM: ${h.logicalCpus || '?'} logical CPUs, ${h.memMb || '?'} MB, ${h.os || '?'}. Harness at commit ${co.commit || '(not recorded)'}${co.changed ? ' with local changes' : ''}. The installed app ran in session 0 from SSH, on a README staging root, with the fake Claude CLI (scripts/readme-shots/stage/fake-claude.js).${json.aborted ? ` The run was cut short: ${json.aborted}.` : ''}`)
   md.push('')

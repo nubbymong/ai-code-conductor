@@ -22,6 +22,13 @@ export function cardWorking(input: { agent: boolean; outputMoving: boolean; asle
   return input.agent && input.outputMoving && !input.asleep && !input.needsAttention
 }
 
+/** The colour of a card's context bar for the share shown (a whole percent). */
+export function cardMeterClass(pct: number): string {
+  if (pct > 85) return 'meter-danger'
+  if (pct >= 70) return 'meter-warn'
+  return 'meter-neutral'
+}
+
 /** The most a card's count of what runs says (2.1.3-beta.44): the events another machine keeps list no more. */
 export const RUN_SHOWN_MAX = 16
 
@@ -57,12 +64,13 @@ export function attentionShown(session: Pick<Session, 'needsAttention' | 'openQu
  */
 export function cardStateOf(
   session: Pick<Session, 'status' | 'ptyExited' | 'watchdog'>,
-  flags: { needsAttention: boolean; working: boolean; asleep: boolean },
+  flags: { needsAttention: boolean; working: boolean; asleep: boolean; notSetUp?: boolean },
 ): CardState {
   if (session.status === 'error') return 'error'
   if (session.watchdog?.gaveUp) return 'gaveup'
   if (session.status === 'disconnected') return 'disconnected'
-  if (session.ptyExited) return 'ended'
+  // A tab of a machine that is not set up never started anything: it says that, not that something ended.
+  if (session.ptyExited) return flags.notSetUp ? 'notset' : 'ended'
   if (flags.needsAttention) return 'waiting'
   if (session.watchdog && session.watchdog.status !== 'monitoring') return 'retry'
   if (flags.working) return 'working'

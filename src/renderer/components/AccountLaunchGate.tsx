@@ -61,8 +61,7 @@ const OWN_STATE = { gone: 'Account removed', inactive: 'Account inactive', none:
  *
  * This overlay was the third boot-time surface still outside pickBootGate, and
  * it failed the same way the other two did: a restore spawns its sessions as
- * soon as the Resume sessions window is answered, while the Multi Spawn startup page
- * (deliberately LAST in the chain, since its counts come from what resumed) is
+ * soon as the Resume sessions window is answered, while a page later in the chain is
  * still on screen -- so the per-session account picker painted over a page the
  * user had not finished with. See utils/bootGates.ts.
  */
@@ -232,7 +231,7 @@ function StartSession({ pending, isRestore, selectable, selected, onSelect, onLa
 
   return (
     <DialogOverlay z="z-[60]" dim={0.5} onKeyDown={onDialogKey}>
-      <DialogPanel width="w-[420px]" ariaLabel="Choose account for this session">
+      <DialogPanel width="w-[420px]" ariaLabel="Choose account for this session" testId="account-launch-gate">
         <DialogHeader
           title={isRestore ? 'Resume session' : 'Start session'}
           subtitle={pending.sessionLabel

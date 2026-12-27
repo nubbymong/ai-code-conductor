@@ -75,7 +75,7 @@ vi.mock('node-pty', () => ({
 }))
 // The process table: a stand-in is gone once it was killed; nothing real is asked.
 vi.mock('../../../src/main/process-alive', () => ({ processGone: () => false }))
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => os.tmpdir(), getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {} }))
 vi.mock('electron', () => ({
   app: { getPath: () => os.tmpdir(), getAppPath: () => process.cwd(), on: () => {}, quit: () => {} },
   ipcMain: { handle: () => {}, on: () => {} },

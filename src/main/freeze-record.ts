@@ -61,6 +61,7 @@
 // low, the watchdog thread late or the PC loaded) or a wait inside Windows
 // (all low: Not tracked). The version stays 1; a line without cpu still reads.
 import * as path from 'node:path'
+import { APP_NAME } from '../shared/app-name'
 import { promises as fsp } from 'node:fs'
 import type { FreezeEntry } from '../shared/service-health'
 import { onStall, onStallFrom, type StallSeen } from './jank-detector'
@@ -249,7 +250,7 @@ const seconds = (ms: number) => {
 /** The text "Copy report" puts on the clipboard: the record, read aloud. */
 export function reportText(rec: FreezeRecord): string {
   const lines: string[] = []
-  lines.push(`AI Code Conductor ${rec.app}: froze ${seconds(rec.ms)} s from ${rec.at} (${rec.kind === 'main' ? 'the main process was held' : 'the window did not answer'})`)
+  lines.push(`${APP_NAME} ${rec.app}: froze ${seconds(rec.ms)} s from ${rec.at} (${rec.kind === 'main' ? 'the main process was held' : 'the window did not answer'})`)
   lines.push(`In flight: ${rec.what}`)
   if (rec.lastIpc) lines.push(`Last IPC call before it: ${rec.lastIpc.channel} (${rec.lastIpc.msBefore} ms before)`)
   if (rec.kind === 'main') {

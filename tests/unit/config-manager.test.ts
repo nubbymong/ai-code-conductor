@@ -225,13 +225,13 @@ describe('config-manager', () => {
       expect(data).toHaveProperty('commands')
       expect(data).toHaveProperty('configs')
       expect(data).toHaveProperty('settings')
-      // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2); see below.
+      // 2.1.3-beta.37: cloud agents is retired (replaced in a later version); see below.
       expect(data).not.toHaveProperty('cloudAgents')
     })
 
     it('2.1.3-beta.37: the saved cloud agents are neither read nor handed to the renderer, and the renderer cannot write them', () => {
-      // Cloud agents is retired and replaced in 2.2, and the saved list is kept
-      // as it is for 2.2 to take over. Nothing in the app reads it, so the bulk
+      // Cloud agents is retired and replaced in a later version, and the saved list is kept
+      // as it is for that version to take over. Nothing in the app reads it, so the bulk
       // load does not: an unreadable file is not a reason to stop every
       // config write (the read-failure lock), and up to 500 KB of output per
       // agent is not sent to a page that drops it. config:save refuses the

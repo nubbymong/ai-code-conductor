@@ -3,9 +3,9 @@ import React from 'react'
 /**
  * 2.1.3-beta.32 (lane L15 review; the approved "Notices and dialogs" mockup
  * v1, its Update and restart / Close the app chips): a plain terminal's
- * harness logo, as ProviderMark is an assistant's. The sidebar ShellBadge's
- * glyph (a prompt chevron and a block cursor) in the terminal's own sky,
- * with no tile: it sits in the flat dark harness pill (Services R1).
+ * harness logo, as ProviderMark is an assistant's. A prompt chevron and a
+ * block cursor in the terminal's own sky, with no tile: it sits in the flat
+ * dark harness pill (Services R1).
  */
 export function TerminalMark({ size }: { size: number }): React.ReactElement {
   const glyph = Math.round(size * 0.625)

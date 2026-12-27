@@ -13,9 +13,9 @@ interface SidebarNavProps {
   collapsed?: boolean
 }
 
-const navItems: { view: ViewType; icon: React.ReactNode; label: string }[] = [
+export const navItems: { view: ViewType; icon: React.ReactNode; label: string }[] = [
   {
-    // The view id keeps its old name (saved page tabs, the tour's anchor); the button reads Orchestration preview.
+    // The view id keeps its old name (saved page tabs, the data-tour anchor); the button reads Orchestration preview.
     view: 'cloud-agents',
     label: 'Orchestration preview',
     icon: <FlowIcon size={20} strokeWidth={1.5} />
@@ -106,7 +106,7 @@ const navItems: { view: ViewType; icon: React.ReactNode; label: string }[] = [
 ]
 
 // The pages in the rail's first group; every other nav item sits after the divider.
-const PRIMARY_VIEWS: readonly ViewType[] = ['cloud-agents', 'insights', 'tokenomics', 'machines', 'accounts']
+export const PRIMARY_VIEWS: readonly ViewType[] = ['cloud-agents', 'insights', 'tokenomics', 'machines', 'accounts']
 
 // The expanded rail's geometry. Its buttons are flex-1 with min-w-0: they share the row and
 // shrink with it. Without min-w-0 each is at least its 20px icon wide: with the Accounts button
@@ -129,8 +129,8 @@ const PRIMARY_VIEWS: readonly ViewType[] = ['cloud-agents', 'insights', 'tokenom
 // follow it, as the collapsed rail's w-10 h-10 already does. At 1.3 (a 20.8px root) the row
 // needs 48.8px beside the buttons, so at 200 a button is 15.1px and the icon about 15px, a
 // little under 16; the row is 46.8px tall (28.8px at 0.8). The icon still fits its pill.
-const RAIL_BUTTON_EXPANDED = 'flex-1 min-w-0 h-9'
-const RAIL_ICON_FIT = 'min-w-0 [&>svg]:max-w-full [&>svg]:h-auto'
+export const RAIL_BUTTON_EXPANDED = 'flex-1 min-w-0 h-9'
+export const RAIL_ICON_FIT = 'min-w-0 [&>svg]:max-w-full [&>svg]:h-auto'
 
 function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMessage, tokenomicsIndexComplete, isCollapsed, loggingEnabled, tooltipAlign = 'start' }: {
   item: typeof navItems[0]
@@ -159,7 +159,7 @@ function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMe
   // Scope to the Insights item. Unscoped, a
   // running Insights job rewrote EVERY nav button's title -> aria-label (so
   // screen readers announced the whole rail as "Insights running...", and any
-  // aria-label selector — the guided tour's Settings step — stopped matching)
+  // aria-label selector — stopped matching)
   // and tinted every icon blue.
   const isInsightsAnimating = isInsightsActive && (insightsStatus === 'running' || insightsStatus === 'extracting_kpis')
   // The Orchestration preview (the view id cloud-agents) shows mock data and
@@ -186,9 +186,11 @@ function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMe
         onViewChange(item.view)
       }}
       aria-label={title}
-      // Stable tour anchor: `title` is legitimately dynamic (collapsed state,
-      // logs-disabled, running jobs), so the tour must not target aria-label.
+      // Stable anchor for the end-to-end specs and scripts (an older name):
+      // `title` is legitimately dynamic (collapsed state, logs-disabled,
+      // running jobs), so they must not target aria-label.
       data-tour={`nav-${item.view}`}
+      data-testid={`nav-${item.view}`}
       aria-disabled={isLogsDisabled || undefined}
       tabIndex={isLogsDisabled ? -1 : undefined}
       className={`group ${isCollapsed ? 'w-10 h-10' : RAIL_BUTTON_EXPANDED} flex items-center justify-center rounded-lg transition-colors relative ${
@@ -287,6 +289,7 @@ export default function SidebarNav({ currentView, onViewChange, insightsStatus, 
     return (
       <div
         data-tour="nav-rail"
+        data-testid="nav-rail"
         className="flex flex-col items-center gap-1 py-2 border-b border-surface0"
         style={{ background: 'var(--surface-chrome)', color: 'var(--text-on-chrome)' }}
       >
@@ -311,6 +314,7 @@ export default function SidebarNav({ currentView, onViewChange, insightsStatus, 
   return (
     <div
       data-tour="nav-rail"
+      data-testid="nav-rail"
       className="px-2 pt-2 flex gap-0.5 items-center border-b border-surface0 pb-2"
       style={{ background: 'var(--surface-chrome)', color: 'var(--text-on-chrome)' }}
     >

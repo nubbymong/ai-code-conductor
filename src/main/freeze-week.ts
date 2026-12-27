@@ -10,8 +10,10 @@
 // six hours in a row (the usage index's worker used 9.3 % for 30 hours before
 // anything showed it), fed once an hour by the minute reading (log-minute.ts)
 // and counted from the app's start. Services, Advanced says the week's total
-// in one line (This week, 2.1.3-beta.43) whose Copy carries the rows, and on a
-// beta the Services part of the title bar says Slow for a raised cause.
+// in one line (This week, 2.1.3-beta.43) whose Copy carries the rows. On a beta
+// a cause that repeats (is raised) keeps its place when the rows are cut to fit.
+// Since 2.1.3-beta.45 nothing on the title bar reads it: Slow there is the app
+// being slow now (the renderer's lib/services-slow.ts).
 //
 // What a row may say: a label is the name of one of the app's own files or
 // programs (a fixed list below), an IPC channel or a name in the app's own code,
@@ -24,7 +26,7 @@
 // wrote it (app), and an hour's processes are the running build's. A row counts the week's freezes of every
 // build, so the rows still list what an older build did; the raise counts the running build's alone
 // (its 3 freezes or 60 s, its six hot hours in a row), because a cause an update has fixed would else
-// keep the Services part saying Slow until the week had run out. A record with no app is an older one:
+// keep its place in the rows until the week had run out. A record with no app is an older one:
 // its row, never the raise. A freeze or an hour that arrives after the start is the running build's.
 //
 // Never raised: a window freeze (Window), a freeze whose cause is the PC being
@@ -326,8 +328,7 @@ export interface FreezeWeekDeps {
   /** The running build's version, from the one place the freeze record's own `app` field comes from (index.ts): a record
    *  or an hour that names it can raise; every other is listed and never raises. */
   version: string
-  /** Whether a cause can be raised (a beta). Every build reads the week; one that raises none says no cause and no
-   *  whole read, so the title bar's seen list is left as it was. */
+  /** Whether a cause can be raised (a beta). Every build reads the week. */
   raise: boolean
   wallNow?: () => number
   /** The last `maxBytes` of a file (through the async file API); null when it is not there. */
@@ -367,8 +368,8 @@ let hours: HourlyProcs[] = []
 let freezeKeys = new Set<string>()
 let hourKeys = new Set<number>()
 let version = 0
-/** The freeze files: null while they are read, then whether every one of them was. Read whole, the week is whole: a
- *  cause not raised has left the raise, and the total (the freeze files' alone) is said. */
+/** The freeze files: null while they are read, then whether every one of them was. Only then is the total (the freeze
+ *  files' alone) said. */
 let freezesRead: boolean | null = null
 let cached: { v: number; minute: number; value: WeekReading } | null = null
 
@@ -473,15 +474,13 @@ export function noteHourlyProcs(p: { atMs: number; fromMs: number; rows: Readonl
 
 /** The week as the snapshot carries it: null before the start. `total` is absent while the files are read and null when
  *  the freeze files could not all be read. */
-export function freezeWeekNow(): { week: WeekRow[]; raise: string[]; read: boolean; total?: WeekTotal | null } | null {
+export function freezeWeekNow(): { week: WeekRow[]; total?: WeekTotal | null } | null {
   if (!deps) return null
   const now = wall()
   const minute = Math.floor(now / 60_000)
   if (!cached || cached.v !== version || cached.minute !== minute) cached = { v: version, minute, value: weekOf(freezes, hours, now, deps.raise ? deps.version : '') }
   return {
     week: cached.value.rows.map((r) => ({ ...r })),
-    raise: [...cached.value.raise],
-    read: deps.raise && freezesRead === true,
     ...(freezesRead === null ? {} : { total: freezesRead ? { ...cached.value.total } : null }),
   }
 }

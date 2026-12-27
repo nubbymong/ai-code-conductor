@@ -19,7 +19,8 @@
 //    beside it ("53%"), and, only while the 5h window is used up and the
 //    week is not (the blocker), a small red "5h" mark after the figure; the
 //    reset as ONE big number of hours rounded up ("Resets 100 h": with the
-//    5h mark, when the account is back; "Reset 22h ago" once it has passed);
+//    5h mark, when the account is back; "Reset 22h ago" once it has passed;
+//    the reading's age, "8h ago", once it is old);
 //    and the sign-in dot, or, once the sign-in has ended, a "sign in" button
 //    in its place. No rail, no spark, no bar. The name is followed by its
 //    role (Primary, or a provider's Default).
@@ -173,11 +174,12 @@ const STEP_MOTION = 'opacity var(--m) var(--m-ease)'
 
 /** A card's reset: "Resets", then one big number of hours and "h"; or, once
  *  it has passed (No reading since reset), the age of the window's last
- *  reading, "4d ago". Empty where the card shows no figure. */
+ *  reading, "4d ago", as for an old reading. Empty where the card shows no
+ *  figure. */
 function CardResetCell({ reset, step }: { reset: CardReset | null; step: string }) {
   if (!reset) return <span data-testid="accounts-card-reset" data-kind="none" />
-  if (reset.kind === 'past') {
-    return <span className={`text-[11px] leading-[30px] whitespace-nowrap truncate ${step}`} style={{ color: MUTED, transition: STEP_MOTION }} title={reset.title} data-testid="accounts-card-reset" data-kind="past">{reset.text}</span>
+  if (reset.kind === 'past' || reset.kind === 'old') {
+    return <span className={`text-[11px] leading-[30px] whitespace-nowrap truncate ${step}`} style={{ color: MUTED, transition: STEP_MOTION }} title={reset.title || undefined} data-testid="accounts-card-reset" data-kind={reset.kind}>{reset.text}</span>
   }
   return (
     <span className={`flex items-baseline gap-1.5 min-w-0 whitespace-nowrap ${step}`} style={{ transition: STEP_MOTION }} title={reset.title} data-testid="accounts-card-reset" data-kind={reset.back ? 'back' : 'hours'}>
@@ -209,7 +211,7 @@ export interface AccountCardProps {
   /** The card's "sign in" button (a sign-in that has ended): today's Sign in
    *  again, with the reading's own problem where it names one. */
   onSignIn: (key: AccountKey, problem?: UsageSignInProblem | null) => void
-  /** Refresh (No reading since reset only, cards.ts canRefresh): read this
+  /** Refresh (cards.ts canRefresh: an old reading, or No reading since reset): read this
    *  one account now. Absent: never offered. */
   onRefresh?: (key: AccountKey) => void
   /** A Refresh of this account runs now: the pending pie, no button. */
@@ -217,7 +219,7 @@ export interface AccountCardProps {
 }
 
 /** A card's pill in the sign-in cell: "Sign in" (a sign-in that has ended,
- *  `urgent`: the amber fill) or "Refresh" (No reading since reset, `quiet`:
+ *  `urgent`: the amber fill) or "Refresh" (cards.ts canRefresh, `quiet`:
  *  an outline, as a line action is drawn, since nothing is wrong with the
  *  account), one shape and width, the press kept off the card. */
 function CardPill({ children, onPress, testId, tone }: { children: React.ReactNode; onPress: () => void; testId: string; tone: 'urgent' | 'quiet' }) {
@@ -243,7 +245,7 @@ function CardPill({ children, onPress, testId, tone }: { children: React.ReactNo
 export function AccountCard({ item, now, today, theme, reading, selected, stepBack = false, nameOf, onOpen, onMenu, onSignIn, onRefresh, refreshing = false }: AccountCardProps) {
   const usage = cardUsage(item, now, reading)
   const { reset, week, fiveOut } = usage
-  const figure: LineFigure = refreshing && usage.figure.kind === 'past' ? { kind: 'pending' } : usage.figure
+  const figure: LineFigure = refreshing && (usage.figure.kind === 'past' || reset?.kind === 'old') ? { kind: 'pending' } : usage.figure
   const refreshNow = !!onRefresh && canRefresh(item, now, refreshing)
   const mark = throwawayMark(item, today)
   const count = item.sessions.length

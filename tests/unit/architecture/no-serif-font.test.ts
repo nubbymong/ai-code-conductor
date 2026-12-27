@@ -37,7 +37,7 @@ describe('no serif family anywhere', () => {
     .filter((p) => !HISTORY.has(p))
 
   it('reads the stylesheets and components it is about', () => {
-    for (const known of ['src/renderer/styles.css', 'src/renderer/onboarding/onboarding.css', 'src/renderer/utils/typography.ts', 'resources/splash/index.html']) expect(files).toContain(known)
+    for (const known of ['src/renderer/styles.css', 'src/renderer/setup/setup.css', 'src/renderer/utils/typography.ts', 'resources/splash/index.html']) expect(files).toContain(known)
   })
 
   it('finds what it is for, and leaves sans-serif and a saved value alone', () => {

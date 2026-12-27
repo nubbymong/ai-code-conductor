@@ -139,6 +139,34 @@ describe('the analysis and Insights runs pass exactly their config overrides', (
   }
 })
 
+// 2.1.3-beta.45: from the release this was proven on, the analysis also leaves
+// out of its request what Codex would add about this computer: the environment
+// block (the working folder, a path under the user's folder), the list of the
+// account folder's skills (paths too), and the ask-the-user tool. Sentinel's
+// check and Ask Conductor's answer in place both run on it. The keys' spelling
+// is pinned here, as above.
+describe('what the analysis also leaves out of its request (beta.45)', () => {
+  const QUIET = ['include_environment_context=false', 'skills.include_instructions=false', 'tools.experimental_request_user_input.enabled=false']
+  const at = (op: 'review' | 'analysis' | 'insights', version?: string): readonly string[] => {
+    const cmd = codexCommandLine('/usr/bin/codex', op, 'linux', {}, version)
+    if ('refused' in cmd) throw new Error(cmd.refused)
+    return cmd.args
+  }
+
+  it('names the three just before the prompt, from 0.179.0 on', () => {
+    for (const version of ['0.179.0', '0.180.0', '1.0.0']) {
+      const args = at('analysis', version)
+      expect(args.at(-1), version).toBe('-')
+      expect(overridesIn(args).slice(-3), version).toEqual(QUIET)
+    }
+  })
+
+  it('an older or unread version keeps its argv, and no other run takes them', () => {
+    for (const version of [undefined, '0.153.4', '0.178.9']) for (const key of QUIET) expect(at('analysis', version), `${version}`).not.toContain(key)
+    for (const op of ['review', 'insights'] as const) for (const key of QUIET) expect(at(op, '0.180.0'), op).not.toContain(key)
+  })
+})
+
 // 2.1.3-beta.8: the review runs on the account's default Codex model, so its
 // reasoning effort must be one that every model it can land on offers: each
 // model the recorded CLI list shows (0.153.4, visibility "list"), and each

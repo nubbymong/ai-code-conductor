@@ -490,6 +490,9 @@ export function tellMainTabsComingBack(offer: SessionState): void {
  * before, and nothing is asked here. Never throws: an answer that does not
  * come or does not read keeps nothing live.
  *
+ * 2.1.3-beta.45: `afterUpdate` (the pages of an update are due) makes it `atOnce` also for a set with no mark, as an
+ * older version writes none.
+ *
  * Fix round 1: each local agent tab is asked, an Ask Conductor tab too (its
  * session is held and kept as any agent session's), each named `atStart`, so
  * main answers it kept only after a crash, never right after an update (whose
@@ -499,8 +502,12 @@ export function tellMainTabsComingBack(offer: SessionState): void {
  * the window's offer, and once Resume brings them back the restore notice
  * says so (lib/update-handover.ts reportCrashRestore). Null when none is.
  */
-export async function restorePlanAtStart(saved: SessionState, currentVersion: string): Promise<{ offer: SessionState; atOnce: boolean; live: ReadonlySet<string> | null; stopped: ReadonlySet<string> | null }> {
-  const { offer, atOnce } = restoreOfferAtStart(saved, currentVersion)
+export async function restorePlanAtStart(saved: SessionState, currentVersion: string, afterUpdate = false): Promise<{ offer: SessionState; atOnce: boolean; live: ReadonlySet<string> | null; stopped: ReadonlySet<string> | null }> {
+  const marked = restoreOfferAtStart(saved, currentVersion)
+  const { offer } = marked
+  // 2.1.3-beta.45: after an update the sessions that ran come back with nothing asked, also where the version that
+  // saved them wrote no mark.
+  const atOnce = marked.atOnce || afterUpdate
   if (atOnce) {
     tellMainTabsComingBack(offer)
     return { offer, atOnce, live: null, stopped: null }

@@ -4046,10 +4046,15 @@ export class SessionHelperManager implements MachinesSource {
     return this.heldRecords()
   }
 
+  /** The read of the store's records under way: a second asker takes it, so a
+   *  disk that does not answer holds one file thread, not one for each ask. */
+  private storeRead: Promise<HolderRecord[]> | null = null
+
   /** The holders' records on disk whose process still runs, oldest first: what the listing gives, by no program.
    *  Asked again and again while the app is open, so the main process never waits for the disk here. */
   private async storedHeld(): Promise<HolderRecord[]> {
-    return (await readStoreAside(this.store, this.os)).filter((r) => !this.deps.processGone(r.pid)).sort((a, b) => a.started - b.started || (a.session < b.session ? -1 : 1))
+    this.storeRead ??= readStoreAside(this.store, this.os).finally(() => { this.storeRead = null })
+    return (await this.storeRead).filter((r) => !this.deps.processGone(r.pid)).sort((a, b) => a.started - b.started || (a.session < b.session ? -1 : 1))
   }
 
   private knownRecord(id: string): HolderRecord | undefined {

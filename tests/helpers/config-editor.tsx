@@ -78,7 +78,7 @@ export interface Mounted {
   unmount: () => void
 }
 
-export async function mountEditor(props: { initial?: Partial<TerminalConfig>; liveSessionCount?: number; initialProvider?: string; machines?: RemoteMachineView[]; loaded?: boolean } = {}): Promise<Mounted> {
+export async function mountEditor(props: { initial?: Partial<TerminalConfig>; liveSessionCount?: number; machines?: RemoteMachineView[]; loaded?: boolean } = {}): Promise<Mounted> {
   composeRendererProviders()
   const { default: ConfigEditor } = await import('../../src/renderer/components/ConfigEditor')
   const el = document.createElement('div')
@@ -88,7 +88,7 @@ export async function mountEditor(props: { initial?: Partial<TerminalConfig>; li
   const onConfirm = vi.fn(), onCancel = vi.fn(), onDuplicate = vi.fn(), onDelete = vi.fn()
   await act(async () => {
     root.render(React.createElement(ConfigEditor as React.ComponentType<Record<string, unknown>>, {
-      initial: props.initial, liveSessionCount: props.liveSessionCount, initialProvider: props.initialProvider, onConfirm, onCancel, onDuplicate, onDelete,
+      initial: props.initial, liveSessionCount: props.liveSessionCount, onConfirm, onCancel, onDuplicate, onDelete,
     }))
   })
   // A control by its ux id, else by its test id (the parts of a row that have no ux id of their own).

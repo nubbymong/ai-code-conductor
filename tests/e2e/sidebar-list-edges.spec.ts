@@ -51,10 +51,6 @@ function seed(dataDir: string): void {
   const settingsFile = path.join(config, 'settings.json')
   const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8')) as Record<string, unknown>
   fs.writeFileSync(settingsFile, JSON.stringify({ ...settings, showTips: false }, null, 2))
-  // The Allow Multi Spawn page a start with saved configs shows once: marked as offered, so the app opens on its own pages.
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
 }
 
 const page = () => ctx!.page

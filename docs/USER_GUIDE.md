@@ -1,6 +1,6 @@
-# AI Code Conductor — User Guide
+# AI Dev Conductor — User Guide
 
-A task-oriented manual: *how do I…* for everyday use. For the feature tour and
+A task-oriented manual: *how do I…* for everyday use. For what the app does and the
 install instructions see [`README.md`](../README.md); for running a dev build
 next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
 
@@ -8,27 +8,26 @@ next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
 
 ## Getting started
 
-1. Install (see README → Getting started) and launch. On first run, CCC picks a data
-   directory and checks that the `claude` CLI is on your PATH. If it is not
-   there, the screen lists Claude Code's install commands with **Run it for me**
-   and **Copy** (see [Installing from setup](#installing-from-setup)), and has
-   **Check again**; or choose **Use Codex only** if you only use Codex. The
-   screens where you choose CCC's folders and install and set up Claude Code
-   have **Exit**, which closes the window (and quits CCC on Windows and
-   Linux). These screens and the pages after them (the onboarding pages, the
-   release notes page, and the one-time pages shown after an upgrade, such as
-   the **Do you use Codex?** question, the **Multi Spawn** page, the **Title bar
-   statuses** page and the Codex introduction) all have the window's own minimize, maximize and close at the
-   top right on Windows and Linux, and the bar along their top moves the
-   window; on a Mac the window's usual buttons stay at the top left.
-   While the beta channel is in effect (the default on a beta or rc build), the
-   bar of the onboarding pages, the release notes page and the one-time pages
-   shows a Beta (or RC) mark beside the app's name, as the title bar does; the
-   folders page and the Claude Code setup screen show none. No mark shows
+1. Install (see README → Getting started) and launch. A new install opens on
+   the setup, one short walk: **Your assistants** (Claude Code and Codex, each
+   installed and signed in on its row; one must be ready to go on), **Your
+   sessions**, **What the app adds**, **What the app keeps** (what stays on this
+   computer, and the app data folder, which **Change** can move during the setup
+   only), **There is a lot more** (Ask Conductor and the Feature Guide), on a Mac
+   **Permissions on this Mac**, **Name this computer** and **Your first
+   session**, where **Start** saves your first config and opens it. The setup
+   pages and the ones after it
+   and the pages after an update all have the window's own minimize,
+   maximize and close at the top right on Windows and Linux, and the bar along
+   their top moves the window; on a Mac the window's usual buttons stay at the
+   top left. While the beta channel is in effect (the default on a beta or rc
+   build), the bar of the setup pages and of the pages after an
+   update shows a Beta
+   (or RC) mark beside the app's name, as the title bar does. No mark shows
    anywhere while the stable channel is in effect: a stable build with nothing
    else saved, or any build where you chose Stable only.
-2. A fresh install asks **Which assistants will you use?**: Claude Code, Codex,
-   or both. Choosing Codex adds a **Set up Codex** page (see
+2. The setup cannot be finished until Claude Code or Codex is ready. Add the
+   other later in **Settings, Accounts** (see
    [Installing or updating Codex](#installing-or-updating-codex) and
    [Codex accounts](#codex-accounts)).
 3. Create a **saved config** in the config editor (the sidebar's + New, then
@@ -62,8 +61,8 @@ instance of it. You can run many sessions from the same config.
   conversation of this computer is on the **Transcripts** page (while Indexing
   is on), one of another machine stays on that machine (start its config and
   type `/resume` there), and a Terminal only one stays closed. **Don't open**
-  opens none; nothing is ended or deleted. After an update where you chose
-  **Keep running**, they come back with nothing asked.
+  opens none; nothing is ended or deleted. The first start of a new version
+  asks nothing: after an update they come back by themselves.
 - **Long tabs** (from 2.1.3-beta.43). A terminal keeps its newest 1,000 lines on
   screen, and scrolling to the top draws the earlier ones from a copy kept in
   memory only. A tab you leave gives back the graphics memory its terminal used
@@ -88,52 +87,54 @@ instance of it. You can run many sessions from the same config.
   then empty until you open another page); **Close**, the tab's ✕, the ✕ in the
   page's own header, or `Ctrl+W`, closes the tab and goes back to your sessions.
   A pinned tab's menu is **Close** alone. Page tabs are never in the scrolling
-  row of session tabs and never in **More tabs**; the page tab has one width, a
-  pinned tab is as wide as its name, and together they take no more than half
-  the strip (the pinned tabs shrink to their icons first). Pages are not saved:
-  after a restart the app opens on your sessions.
+  row of session tabs and never in **More tabs**; the page tab is never narrower
+  than a set width and takes more for a long name, a pinned tab is as wide as its
+  name, and together they take no more than half the strip (the pinned tabs
+  shrink to their icons first). Pages are not saved: after a restart the app opens
+  on your sessions.
 - **One conversation, one tab.** After a relaunch, a Claude Code conversation
   is resumed in one tab only. If you open a conversation in a second tab with
   `/resume` while the first tab's Claude Code has ended on it, the tab you
   opened it in keeps it and the first tab comes back on the resume list. A tab
   that would resume a conversation another tab's Claude Code is still running
-  on starts a new conversation instead. CCC sees a `/resume` through the
+  on starts a new conversation instead. The app sees a `/resume` through the
   HTTP Hooks Gateway or its own status line, with indexing on or off; a saved
   tab list that already holds two tabs on one conversation is put right at the
   start.
 - **The header bar** (below the tabs) shows the active session's name, working
   directory, and — if the repo is wired to GitHub — the repo + connection state.
 - **One remote path (from 2.1.3-beta.38).** Every SSH tab runs through the
-  session helper on its machine (a preview, in the app on every system), with
-  no setting for it and no old path to choose. A tab that cannot start starts
-  nothing and says its state on the tab, with the one action that mends it:
-  *Needs helper*, with *Install*, when its machine is not added (Install opens
-  *Add a machine* on the Machines page, filled from the tab's config; nothing
-  connects until you press Add, and nothing is installed until you agree);
-  *Not checked*, with *Check*; *Helper update failed*, with *Retry*; *No
-  helper build*; *Saved password not usable* or *Runtime not valid*, with
-  *Edit config*; *Launch not made*, with *Check*. Point at the tab's toast for
-  the whole reason. From 2.1.3-beta.39 no tab takes the usual SSH path any more:
+  session helper on its machine, in the app on every system, with no setting
+  for it and no old path to choose. A tab that cannot start starts nothing and
+  says its state in its terminal and its toast, with the one action that mends
+  it on the toast's button; point at the toast for the whole reason. *Needs
+  helper*, with *Install*: its machine is not added; Install opens *Add a
+  machine*, filled from the tab's config, and nothing is installed until you
+  agree. *Not checked*, or *Launch not made*, with *Check*. *Helper update
+  failed*, with *Retry*. *Saved password not usable*, or *Runtime not valid*,
+  with *Edit config*. *No helper build* has no button. From 2.1.3-beta.39 no
+  tab takes the usual SSH path any more:
   a saved shape the helper cannot run starts nothing and says why (a post-connect
   command that opens a shell as another user or on another machine says *Opens a
   shell*, with *Edit config*; a password sign-in the app cannot run says *No
-  password sign-in*, with *Edit config*, or *Update ssh*, with *Check*); the
-  Feature Guide's Known issues lists each, with what to change. A tab whose session an older version left
+  password sign-in*, with *Edit config*, or *Update ssh*, with *Check*); ask about
+  it in the Feature Guide for what to change. A tab whose session an older version left
   running under tmux attaches to it through the helper and says *Under tmux*,
   with *End*; it shows the terminal only (no status line, no needs-you signal,
   no app tools, no image paste) until it is ended and started again, and a tab
   whose tmux session is gone starts again by itself, as a new tab of its config
   does (kept until you end it where its machine keeps SSH Persistent tabs; a tab
   in a container is not kept yet).
-- **Plain terminals on another machine.** Through the session helper (a
-  preview, in the app on every system),
+- **Plain terminals on another machine.** Through the session helper, in the
+  app on every system,
   a **Terminal only** SSH tab, and the **partner terminal** beside any SSH tab
   (on the machine itself, also for a container config), to a Linux machine, a
   Mac or a Windows machine you added and checked on the Machines page, run
-  through the session helper there: the machine's login shell (on a Windows
-  machine, its SSH shell), in the config's folder there (in your home folder
-  when that folder is not on the machine), with nothing typed into it, ended when you
-  close the tab. A Terminal only tab's *After connecting* command (a
+  through the session helper there. Each opens the machine's login shell (on a
+  Windows machine, its SSH shell), in the config's folder there, or in your
+  home folder when that folder is not on the machine. Nothing is typed into
+  it, and it ends when you close the tab. A Terminal only tab's *After
+  connecting* command (a
   `tmux attach`, for example) runs first in that login shell, and you are at
   your shell when it ends or when you stop it with Ctrl-C. A machine whose
   login shell is fish, csh or tcsh runs that command in that shell, as it reads
@@ -202,7 +203,8 @@ instance of it. You can run many sessions from the same config.
   secret, **Broadcast** (a prompt in All configs with no arguments, with a
   switch beside it for the side it goes to: **All**, **Local** or **Remote**) and
   **Page watch**; closed, its
-  line names what it holds beyond the defaults. **Secret** is for a
+  line names which of section, arguments, secret, Broadcast and Page watch are
+  set. **Secret** is for a
   Command (on a Prompt or a Page it says *Command only*), names the shell
   that reads it, and a new value says *Next shell start*: restart the
   partner to use it. Settings, **Custom Commands** lists each button's kind,
@@ -382,16 +384,16 @@ instance of it. You can run many sessions from the same config.
   not kept, as a Codex session there does, and the tab says *Not kept* (before
   2.1.3-beta.38 they took the usual SSH path, where tmux kept them); the Check reads logind's own settings, so no setting of
   the machine's ssh server changes that answer. A machine last checked by an
-  older version of the app, which did not read logind, starts no SSH
-  Persistent tab until you press Check: the tab says *Not checked*, with
-  *Check*.
+  older app, which did not read logind, starts no new Persistent tab until you
+  press Check: its tab says *Not checked*, with *Check*.
 - **Restart, on this computer or on its machine.** **Restart**, at the right
   of every session's status line, ends Claude Code or Codex where it runs and
   starts it again on the same conversation (by its id; a tab with none of its
   own yet starts a new one, and so does a config with **New conversation each
   time** on, under Session behaviour), with the tab's account, folder, model
-  and partner terminal kept. A session card's right-click menu has the same
-  **Restart**. Every press opens a short warning first, *Restart
+  and partner terminal kept. A session card's right-click menu has
+  **Restart** too: the same warning, opened beside the card, for every kind of
+  session, without changing the tab on show. Every press opens a short warning first, *Restart
   session*, with the session's state; **Tell session** asks a busy session to
   stop its background agents and commands, then write a resume prompt, and nothing restarts
   until you press **Restart**. When an update is waiting, Restart says so,
@@ -407,7 +409,7 @@ instance of it. You can run many sessions from the same config.
   Codex has no install step on a Windows machine, nor when it was
   installed with OpenAI's own installer: install its update yourself, press
   **Check** on the Machines page so the app reads the new version, then press
-  Restart (the Feature Guide's known issues have the detail). The machine's
+  Restart (ask about it in the Feature Guide for the detail). The machine's
   bar on the Machines page names, under
   **Software**, the versions of Claude Code and of Codex its last Check found
   there (press Check after an update to see the new one); it only shows them,
@@ -418,13 +420,14 @@ instance of it. You can run many sessions from the same config.
   app already knows of its machine, which the app tries by itself (one try at
   a time, and again when the window comes to the front), so the window pings
   nothing and opening the section or clicking a card asks no host first. A
-  card has its config's colour, its name, the machine it is on (named as the
-  Machines page names it, with no user name and no address) and one status:
-  *Ready* (the machine listed the session at its last look; the card's button
-  says Open), *Checking*, *Unreachable* (the app keeps trying, and the card
-  says Next try 4 min, counting down; point at it for how far the last try
-  got), *Needs Check* or *Ended* (the machine answered and no longer holds
-  the session; the button says Continue). Click a card that is Ready and you
+  card has its config's colour, its name, its machine, the assistant's mark
+  and one status. *Ready*: the machine listed the session at its last look; the
+  button says Open. *Checking*: the app is trying the machine now.
+  *Unreachable*: the machine did not answer, and the app keeps trying
+  (Next try 4 min, counting down; point at it for how far the last try got).
+  *Needs Check*: the app has stopped trying until you press the card or Check
+  the machine. *Ended*: the machine answered and no longer holds the session; the
+  button says Continue. Click a card that is Ready and you
   are back in the same session, which can only attach and never starts a
   program; a click on one that is Checking does nothing, a try is open
   already; click one that is Unreachable or Needs Check and the app tries the
@@ -438,7 +441,7 @@ instance of it. You can run many sessions from the same config.
 
 The **Machines** page (on the left rail) shows every machine as a card:
 **This computer** full width on top, and the machines you added for remote
-sessions (a preview) two to a row below it. A card names the
+sessions two to a row below it. A card names the
 machine, says its state, shows a stamp for each tool it has (Hyper-V, WSL,
 Docker Desktop, Docker, Podman, UTM), and counts its sessions and its
 accounts; a machine that needs a Check wears a **Check** pill. **All**,
@@ -493,10 +496,10 @@ are listed.
   file**, type a key's path or press **Browse**; left empty, the app uses
   your own SSH keys. With **Saved password**, type the password, or leave it
   empty and ssh asks the first time the app connects; either way the app
-  keeps it in its credential store. A form filled from a config that keeps
-  a password uses that config's password when you type none. Where this
-  computer has no credential store the app can use, Saved password is
-  refused, and **Key file** still works. On a Linux computer with no key store
+  keeps the password encrypted, never in the machine's record. A form filled
+  from a config that keeps a password uses that config's password when you type
+  none. Where nothing can be encrypted, Saved password is refused, and **Key
+  file** still works. On a Linux computer with no key store
   the app says so first, and saves the password with a fixed key if you go on.
 - **After an app update.** The helper on each machine you added updates
   itself when a tab next starts there: the tab's screen is held back while
@@ -509,23 +512,19 @@ are listed.
   attaches to its session (it starts nothing by itself). A new tab that has
   not run there yet still says it, with **Retry**. Until a tab starts there,
   the machine reads **Needs Check**, and **Check** does the same install.
-- **Your saved SSH configs after an update** (from 2.1.3-beta.38). Once, at
-  the first start after an update from 2.1.2 or an earlier beta, a
-  **Machines** page follows the release notes, listing each machine your
-  saved SSH configs reach, with its configs beside it. Nothing connects to a
-  machine until you press its **Install**, which asks **Install helper on**
-  the machine, with **Details**, as Add a machine does; **Install all** asks
-  for each machine in turn. **Skip** leaves a machine for its tabs' own
-  **Install**. Under **Sessions**, a session an older version left running
-  under tmux has **End**. **Continue** records what you did not answer as
-  skipped, and the page is not shown again on this computer. Nothing an
-  older version saved is rewritten, except that **End** removes the session
-  it ended from the saved list of running sessions.
+- **Your machines after an update** (from 2.2.0-beta.1). **Finish setting
+  up** lists each machine that a session about to come back runs on and that
+  is not set up, with the sessions that wait for it. **Set up** connects, asks
+  for a password only if the machine does, adds the session helper and brings
+  those sessions back. A session left running there is not ended. **Stop** ends
+  a set-up that is waiting for your answer or putting the helper there. A config
+  started later on such a machine asks first, with **Set up and start**.
 - **Accounts on a machine.** An account signs in on a machine from the
   **Accounts** page: open it, and choose **Sign in on** the machine in its
   **Machines** row's menu. The tab that runs the sign-in closes itself once
   it is done. A machine's bar lists the accounts signed in there, with
-  **Sign out**. A Claude Code account can also use its setup token there, a
+  **Sign out**. **Remove** signs them out first, unless another machine on the
+  list is the same Mac or Linux computer under the same user. A Claude Code account can also use its setup token there, a
   preview (see Setup token below).
 
 ### The Statuses button
@@ -541,14 +540,13 @@ it, or a session you left running waits for it; an assistant's status page that 
 finding), and goes back when the news clears. It is never a toast, and a screen
 reader is told once for each incident.
 
-You choose the starting point once, on the **Title bar statuses** page of setup:
-**Hidden** (every group folded) or **Always shown** (every group on the bar). The
-page opens on what you have: an install that is updated keeps every group on the
-bar, so it opens on Always shown, and a new install starts folded, so it opens on
-Hidden. The same two choices are in **Settings**, **General**, **Defaults**, under
-**Theme**. Pinning one group in the list leaves a mix, and then neither choice is
-pressed; pressing one writes it for every group again. The row reads the groups in
-the list: pin every one and it reads Always shown, un-pin every one and it reads
+The starting point is in **Settings**, **General**, **Defaults**, under
+**Theme**: **Hidden** (every group folded) or **Always shown** (every group on
+the bar). An install that is updated keeps every group on the bar, and a new
+install starts folded. Pinning one group in the list leaves a mix, and then
+neither choice is pressed; pressing one writes it for every group again. The row
+reads the groups in the
+list: pin every one and it reads Always shown, un-pin every one and it reads
 Hidden, whatever you chose before.
 
 ### The Services overlay
@@ -558,7 +556,7 @@ machine, with everything that runs there: **This computer** first, then every
 machine you added. **Simple** shows each card's head: its state and, in one
 line, its sessions and the CPU and memory in use there. A service or a machine
 that needs you shows why, and the button that mends it. **Advanced** opens every card:
-on This computer, the **AICC app** (its total, then main, window and GPU), its
+on This computer, **App** (its total, then main, window and GPU), its
 **Helper**, your **Sessions**, and the app's services beside them; on another
 machine, its **Helper** and its **Sessions**. The figures are read once, as the
 page opens (a machine whose link comes back while it is open is read then, and
@@ -608,17 +606,22 @@ helper measured meanwhile.
   under Sessions in Advanced).
 - **A card's menu** has **Open machine**, which shows that machine on the
   Machines page. It also has **Copy report**.
+- **The Watchdog row** reads *idle* while it has no session to watch (it watches
+  a session only where its watching is on), and **Restart** in its menu says *No
+  session to watch*.
 - **A server that could not start** says why (for example *Port 19333 is in
   use*), and the MCP server has **Relaunch**, which starts it again without
   restarting the app.
 - **The MCP server row** shows **Port**, **Up** (since its last start) and
   **Restarts** (its relaunches that worked) in Advanced. Its menu has **Start
-  browser** and **Stop browser** for Vision's browser: Start ends the one the
-  app started, if it still runs, and starts it again, except while Vision or
-  Agent tools is off, when it says *Vision is off* or *Agent tools are off*
-  (turning either off stops the browser, and turning it back on starts nothing: the next vision call does);
-  Stop ends it for this run. One that failed says Not started or Not stopped, with the reason under
-  those words in the note. The row's **Browser** figure reads *Idle* until an
+  browser** and **Stop browser** for Vision's browser. *Start browser* starts it
+  now, in place of one that still runs, and it then stays until *Stop browser*,
+  until Vision or Agent tools go off, or until the app quits; it is refused
+  while a switch is off
+  (*Vision is off*, *Agent tools are off*). Turning either off stops the
+  browser, and turning it back on starts nothing: the next vision call does.
+  *Stop browser* ends it for this run. One that failed says Not started or Not
+  stopped, with the reason under it. The row's **Browser** figure reads *Idle* until an
   agent first uses a vision tool: the browser starts then (that call waits for
   it, up to 30 seconds) and ends 15 minutes after the last vision call, once no
   session that holds a page in it is working; while it starts the row draws a
@@ -644,53 +647,48 @@ helper measured meanwhile.
   with its report; with nothing in flight, **App**, **PC busy** or **Not
   tracked** says whose a freeze was. A freeze that is slow now (20 s or more, or
   three of 5 s or more within 10 minutes) makes **Services** in the title bar
-  say **Slow**, never a toast; press it to open Advanced at that line. On a
-  beta, the week's causes also list a background process of the app over 5
-  percent of a core for six hours in a row, counted since the app started. A
-  cause the version you are running has had 3 times or for 60 s in the week, or
-  such a process in this version, makes **Services** in the title bar say
-  **Slow**, once for each cause until the line
-  has been on show (opening **Services** in Simple does not show it); press it
-  to open Advanced at that line. Freezes of an older version are counted and
-  never make it say **Slow**. A stable build also shows the next start's **Not
-  responding**.
+  say **Slow**, never a toast; press it to open Advanced at that line. The word
+  goes 10 minutes after the last such freeze: a cause that keeps coming back
+  over the week puts nothing on the title bar. On a beta, the week's causes
+  also list a background process of the app over 5 percent of a core for six
+  hours in a row, counted since the app started.
 
 ### The tray icon (Windows)
 
 The session helper shows an
-AI Code Conductor icon in the notification area (Windows may put it behind
+AI Dev Conductor icon in the notification area (Windows may put it behind
 the arrow there at first). It stays when the app stops answering or closes,
 so you can still see what became of the Claude Code and Codex sessions the
 helper holds. The first time it starts, one quiet Windows notification from it says
-*Sessions are kept here: If AI Code Conductor crashes or updates, your
+*Sessions are kept here: If AI Dev Conductor crashes or updates, your
 sessions keep running for 30 minutes. Quitting ends them.* **Grey**: just started. **Green**: the app is running
-(*AI Code Conductor: 5 sessions running*). **Amber**: sessions are held and
+(*AI Dev Conductor: 5 sessions running*). **Amber**: sessions are held and
 the app is not there for them. Either it is still open but has sent nothing
-to the sessions it had open for over a minute (*AI Code Conductor is not
+to the sessions it had open for over a minute (*AI Dev Conductor is not
 responding. 5 sessions still running*), or it has closed, crashed or been
-ended in Task Manager (*AI Code Conductor closed. 5 sessions held, 27
+ended in Task Manager (*AI Dev Conductor closed. 5 sessions held, 27
 minutes left.*). It turns amber the same way, with no session held as with
 some, when the app's window or its page stops answering for a few seconds
-(*AI Code Conductor is not responding*); otherwise, with no session held,
+(*AI Dev Conductor is not responding*); otherwise, with no session held,
 it stays green while the app runs.
 **Red**: the app is gone and the first held session ends within 5 minutes.
 Each held Claude Code or Codex session waits 30 minutes for the app,
 counted down in whole minutes (under a minute at the last); open the app
-before then and its tab takes the session back. What still ends one is under Known
-issues in the Feature Guide.
+before then and its tab takes the session back. To hear what still ends one, ask in the
+Feature Guide.
 
 **The notice.** When the app closes, crashes or is ended while the helper
 holds Claude Code or Codex sessions, a small window at the lower right of
-the screen says so once: *AI Code Conductor closed*, then how many sessions
+the screen says so once: *AI Dev Conductor closed*, then how many sessions
 are still running and how many minutes they wait for the app, with
 **Open app** (it starts the app as the icon's menu does) and **Close**.
 When the app stops answering (its window or its page, with or without
 sessions held, or the sessions it had open for over a minute), the tray icon
 turns amber, and once it has been silent for 20 seconds the same window
-says *AI Code Conductor is not responding*, then *Your 5 sessions
+says *AI Dev Conductor is not responding*, then *Your 5 sessions
 are safe. Give it a minute before ending it.* (with none held, *Give it a
 minute before ending it.*), with **Close** only. If you end a frozen app in Task
-Manager, end AI Code Conductor alone, not the *AI Code Conductor session
+Manager, end AI Dev Conductor alone, not the *AI Dev Conductor session
 keeper* entries: those hold your sessions for its next start. The notice
 never takes the keyboard from what you are typing in, is dark (with a dark
 title bar) while Windows' apps are in dark mode and light otherwise, changes
@@ -701,7 +699,7 @@ answering. It does not come up after a normal quit, after the PC wakes from
 sleep, or while an update restarts the app, unless the app is still gone two
 minutes later.
 
-Click or right-click the icon for its menu: **Open AI Code Conductor** starts
+Click or right-click the icon for its menu: **Open AI Dev Conductor** starts
 the app as the Start menu does, and **End all sessions** ends every held
 Claude Code and Codex session once you confirm **End 5 sessions** (Cancel is
 the default; Escape cancels). Plain terminals, and an Insights report the app
@@ -742,7 +740,7 @@ runs, are neither counted nor ended there. The icon goes by itself once the app 
 
 ### Announce, and the order of the sidebar
 
-- **Announce**, the megaphone at the start of the Global buttons on every
+- **Announce**, the megaphone before the All configs buttons on every
   command bar but Ask Conductor's, sends one message you write to the open
   sessions. Write it in its box (**Shift+Enter** starts a new line; a message
   holds up to 8,000 characters), pick **All**, **Local** (this computer) or
@@ -793,15 +791,15 @@ until it is with the agent, the tab carries a mark and the Agent Canvas lists
 it with why it waits, with **Copy**, and **Send again** once it failed or its
 session ended. A closed tab's decision is listed on the project's canvas front
 page. The agent can ask for its waiting decisions itself (`canvas_inbox`).
-The Feature Guide's known issues say which tabs get it at the end of the turn.
+Ask in the Feature Guide which tabs get it at the end of the turn.
 
 ### Arguments, and channels
 
 A Claude Code config's **Arguments** row (in the config editor,
 under **More**, in **Startup**) adds options to the `claude` command, after the
 app's own. Start with an option. Each of Claude Code's options is either
-taken, with its value checked, or refused with its own reason under the
-field; other options, such as `--verbose`, `--add-dir=docs` or
+taken, with its value checked, or refused with its own reason on hover; other
+options, such as `--verbose`, `--add-dir=docs` or
 `--allowedTools=Bash,Edit`, are taken as typed.
 
 - **Taken**, each spelled exactly, with its value after an `=` sign:
@@ -830,16 +828,15 @@ field; other options, such as `--verbose`, `--add-dir=docs` or
   session starts: the tab's toast says **CLI arguments left out** (point at
   it for the reason), and the tab and its row wear a slashed circle that
   says why.
-- **Refused**, each with its own reason under the field. An option the app
+- **Refused**, each with its own reason on hover. An option the app
   sets from a control of its own names that control (`--model` is
   **Model**, `--permission-mode` is **Permissions**, `--resume`
   is the resume list); one that would not be a conversation in the tab,
   such as `--print`, says to run it in a **Terminal only** tab; one to do
   once, such as `--fork-session`, says a saved config would do it again at
-  every start. `--setting-sources` and `--restricted` are refused for now:
-  the settings file the app gives every session carries your user settings
-  and the hooks of your user, project and local settings files, so neither
-  would keep out what it names.
+  every start. `--bare`, `--safe-mode`, `--setting-sources` and
+  `--restricted` would switch off, or not keep out, what the app gives every
+  session: run `claude` with them in a **Terminal only** tab.
 - A prompt button, **Type it only** and **Announce** go into a Claude Code
   session only while its prompt is on the screen. While Claude Code asks
   a question of its own, such as that warning, nothing is typed, and the
@@ -847,7 +844,7 @@ field; other options, such as `--verbose`, `--add-dir=docs` or
   also type nothing while the prompt holds text you have not sent; **Type it
   only** adds beside it.
 
-The Feature Guide's known issues say which of these were started with the
+Ask in the Feature Guide which of these were started with the
 real Claude Code, and on which machines.
 
 ### Naming the work in each window (rename)
@@ -856,7 +853,7 @@ Give a session a **work name** so you can tell your windows apart at a glance �
 e.g. `IM-8315 keychain fix`. The name:
 
 - persists across app restarts, and comes back when a saved session reopens;
-- is cleared when you **close** the session in CCC;
+- is cleared when you **close** the session;
 - is **independent of the config** — renaming a session never renames its saved
   config;
 - shows up in the **Transcripts** tab too, so past sessions stay identifiable.
@@ -876,15 +873,16 @@ Clear the name (blank + Enter) to revert to the config's label.
 
 ## Multiple accounts
 
-CCC isolates accounts per session so you can run different Claude logins side by
-side. Switch a session's account from its sidebar right-click menu → *Switch
-account* (its accounts open beside the menu), or from the account pill at the far left of its status line. A Codex
-session moves between your Codex accounts the same way and keeps its
-conversation (see [Codex accounts](#codex-accounts)). A Codex account you add
+The app isolates accounts per session so you can run different Claude logins
+side by side. With a second account for its assistant, switch a session's
+account from its sidebar right-click menu → *Switch account* (its accounts
+open beside the menu), or from the account pill at the far left of its status
+line. A Codex session moves between your Codex accounts the same way and keeps
+its conversation (see [Codex accounts](#codex-accounts)). A Codex account you add
 also gets your own Codex settings and instructions (see
 [Your own Codex settings and instructions](#your-own-codex-settings-and-instructions)).
-(On macOS only one Claude
-account can be used, because Claude Code keeps its sign-in in the login
+(On macOS a local Claude Code session keeps its account: only one Claude
+account can be used there, because Claude Code keeps its sign-in in the login
 Keychain. Codex accounts are not limited this way.)
 
 Claude Code keeps each conversation with the account that started it. So
@@ -926,7 +924,7 @@ own stored login, its own settings copy, its own Anthropic profile store. On an
 account you added, three things make sure the session actually signs in as that
 account:
 
-- the settings copy CCC writes into each account leaves out anything that
+- the settings copy the app writes into each account leaves out anything that
   decides *which* account signs in — a key or token, a command that fetches
   one, a login pin, a provider switch, an endpoint that sends the credential
   somewhere else. Your own shared `settings.json` keeps all of it; only the
@@ -934,9 +932,9 @@ account:
   that copy, on this computer as on another machine; on this computer the first
   account, the one this computer itself is signed in to, also takes your own
   settings file as it stands, as Claude Code does outside the app;
-- those same variables are dropped from the environment CCC starts the session
-  with, so a stale `ANTHROPIC_API_KEY` that CCC itself was started with does not
-  win over the account's login. On an account you added, one your shell or
+- those same variables are dropped from the environment the session is started
+  with, so a stale `ANTHROPIC_API_KEY` that the app itself was started with does
+  not win over the account's login. On an account you added, one your shell or
   PowerShell profile sets on this computer does not win either; on the first
   account your profile applies, as it does outside the app. Your own shell is
   untouched;
@@ -952,17 +950,17 @@ account:
   names the folder and why. On Linux and
   macOS, Claude Code also reads `settings.local.json` from the root of the git
   checkout you are in (the main checkout, for a linked worktree), so that file
-  is checked as well. CCC never edits a project's files, and it has no way to
+  is checked as well. The app never edits a project's files, and it has no way to
   make a session safe to start under such a file, so it does not start one.
-  Remove the key, or move it to your own shared settings, and start the session
-  again. A session that is not tied to a managed account is not gated.
+  Remove the key or move it to your personal settings file, then start the
+  session again; a session on no added account is not checked.
 
 **What it does not cover**, so you are not relying on something it never
 promised: settings edited after a session has started; settings your
 organisation manages, which Claude Code fetches for a signed-in account; and a
 program running as you on this machine, which can change what a session sees.
-A project on a network path is not checked at all — reading it could freeze CCC
-— so such a session starts with a warning instead of a check. The
+A project on a network path is not checked at all — reading it could freeze the
+app — so such a session starts with a warning instead of a check. The
 **Accounts** page shows one line in an account's details (under Running) when
 a session was refused or started with something unchecked, and **What to do**
 there says why and what to change. What was left out for each launch is
@@ -972,12 +970,12 @@ written to the app log.
 everything else in your settings still run, and a session can read and write
 whatever you can. A hook you configure runs under whichever account the session
 uses, so treat it as shared across accounts. Isolation also stops at this
-machine: a Claude Code tab on another machine (preview) uses its account's own
+machine: a Claude Code tab on another machine uses its account's own
 sign-in there, or, on a machine ticked for it, the account's setup token (a
 preview, see Setup token below). A config with no account starts on the one
 account ticked or signed in there where that account is what would sign it in,
 asks which when there are two or more, and otherwise uses the machine's own
-sign-in. CCC does not sign an account in for you: on this computer Claude Code
+sign-in. No account is signed in on your behalf: on this computer Claude Code
 signs in from the account's own stored login exactly as it does in a normal
 terminal. The app never renews a sign-in itself either: Claude Code renews an
 account's sign-in when a session opens on it.
@@ -1016,7 +1014,7 @@ a ticked one when it is the only account there.
 
 ## Choosing your assistants (Claude Code and Codex)
 
-CCC can run two assistants, called *providers*: **Claude Code** and OpenAI's
+The app can run two assistants, called *providers*: **Claude Code** and OpenAI's
 **Codex**. **Settings → Accounts** starts with a **Providers** card, one
 row per provider:
 
@@ -1026,45 +1024,32 @@ row per provider:
   finds it), with **Check now** or **Check again** when it has not been looked
   for yet, was not found, or cannot be used as found;
 - when Codex is missing or too old, the commands to install or update it (see
-  [Installing or updating Codex](#installing-or-updating-codex));
-- once you have said you use Codex (see below) and a Codex account you added
-  in CCC is signed in, **Show the Codex
-  introduction**, which replays the five-page Hello Codex introduction (also
-  on the Codex card in the Feature Guide, under Integrations). An account
-  2.1.1-beta.2 registered for the Codex sign-in already on this computer does
-  not count: with only that one, Hello Codex and its replay stay hidden.
+  [Installing or updating Codex](#installing-or-updating-codex)).
 
-A fresh install asks **Which assistants will you use?** during setup. You can
-change the answer at any time on the Providers card.
+A fresh install's setup begins with **Your assistants**: the ones that are ready
+when you go on from that page are switched on, and one the app found not ready
+is switched off. You can change this at any time on the Providers card.
 
-Coming from an earlier version? After updating, before your sessions come
-back, CCC asks you once **Do you use Codex?**: **Yes, set up Codex** or **No,
-I don't use Codex**. Codex now has accounts of its own, so nothing carries
-over from your earlier Codex setting: everyone who updates answers again, and until
-you answer, Codex is *not set up* and nothing of it starts (the Providers card
-says so, and a Codex config says *Codex is not set up yet*). **Yes** turns Codex
-on and opens the **Set up Codex** page, where you sign in to a Codex account in
-CCC. Codex now signs in inside CCC's own folder for each account, so a 2.1.0
-Codex user signs in once more. The Codex CLI's own sign-in in `~/.codex` is left
-as it is, and your earlier Codex conversations stay there, for the Codex CLI to
-resume; CCC does not resume them. To pick one up, open a terminal in its
-project folder and run `codex resume`, which offers the Codex CLI's own
-earlier conversations; it runs on the Codex CLI's own sign-in, not on an
-account in CCC. **No** turns Codex off; you can set it
-up later in Settings → Accounts. With Claude Code off, **No** cannot be chosen,
-because one assistant always stays on. Your Claude Code setting is not
-changed. The old Settings Codex tab is gone: its switch and install commands
+Coming from an earlier version? The app does not ask whether you use Codex.
+Where a saved config or a sign-in here already uses it and you never switched
+it off, Codex is on. If a saved config uses it, **Finish setting up** after the
+update shows what it still needs. Codex now signs in inside the app's own folder for each account, so a
+2.1.0 Codex user signs in once more. The Codex CLI's own sign-in in `~/.codex`
+is left as it is, and your earlier Codex conversations stay there, for the
+Codex CLI to resume; the app does not resume them. To pick one up, open a terminal
+in its project folder and run `codex resume`, which offers the Codex CLI's own
+earlier conversations; it runs on the Codex CLI's own sign-in, not on one of the
+accounts you added. The old Settings Codex tab is gone: its switch and install commands
 are on this Providers card, your Codex accounts are on the **Accounts** page,
 and *Test connection* is now **Check sign-in**, in the Sign-in part of each
 account's details. The ChatGPT plan label is no longer shown.
 
-Codex runs on this computer, or, as a preview in the app on every system,
-on a Linux
-machine, a Mac or a Windows machine you added on the Machines page (a Mac not
-tried yet, and on a Windows machine only its start), through the session
-helper only, on its Codex
-account signed in on that machine, or that machine's own Codex sign-in for a
-config with no account. A Codex session never takes the usual SSH path:
+Codex runs on this computer, and a Codex config can also run on a Linux
+machine, a Mac or a Windows machine you added on the Machines page, through
+the session helper there. A Codex session on a Mac, and a whole one on
+Windows, have not been tried yet. It runs on its Codex account signed in on
+that machine, or on the machine's own Codex sign-in when the config has no
+account. A Codex session never takes the usual SSH path:
 where the helper cannot take it, nothing starts and the tab says what to
 change. A Codex review asked for from a Claude Code tab through the session helper
 on a Linux x86-64 machine (a preview) runs on that machine instead, and so does
@@ -1093,14 +1078,14 @@ Claude and Codex.
 
 - An **account** is one sign-in with one provider: one of your Claude
   accounts, or one Codex account.
-- An **identity** is who that account belongs to, as CCC shows it: a name and a
+- An **identity** is who that account belongs to, as the app shows it: a name and a
   colour. When you add a Codex account you either give it **A new name** and a
   colour, or choose **The same person as an existing account**, so that, for
   example, your Work Claude account and your Work Codex account share one name
   and colour.
 - An account 2.1.1-beta.2 registered for the Codex sign-in already on this
-  computer always keeps an identity of its own, because CCC cannot tell whose
-  it is.
+  computer always keeps an identity of its own, because the app cannot tell
+  whose it is.
 - To change an identity later, click the account's line on the **Accounts**
   page (Accounts on the left rail), Claude or Codex, for its details in the
   right bar. Change its **Name** and **Colour** there; **Group and links**
@@ -1113,25 +1098,25 @@ Claude and Codex.
   Escape closes the details. When an account cannot be made inactive,
   archived or removed because tabs use it, its details name each one with
   **Go to**.
-- If an account's name or colour is changed both in CCC and in Claude's own
+- If an account's name or colour is changed both in the app and in Claude's own
   account list, the top of the Accounts page shows both and lets you pick one
   (**Keep this app's** or **Use Claude Code's**).
 
 ### Managed Codex accounts and this computer's own sign-in
 
 **Managed accounts** are the ones you add with **Add account** on the
-**Accounts** page (or **Add Codex account** on the Set up Codex page):
+**Accounts** page (or with **Sign in** on the Codex row while the app is set up):
 
-- CCC creates a sign-in folder for each one inside its resources folder
+- Each one gets a sign-in folder of its own inside the app's resources folder
   (`codex-realms/`), and Codex signs in there, so sessions never mix
-  identities. CCC keeps and sends no token from the sign-in Codex keeps in
+  identities. The app keeps and sends no token from the sign-in Codex keeps in
   that folder: it asks Codex whether the account is signed in, and for a
   ChatGPT sign-in opens that file, which holds its tokens too, only to decode
   who its ID token names (the ChatGPT user, the ChatGPT account and the email
   address), keeps those to tell whether a later sign-in is the same account,
   and logs nothing from it.
 - Sign in with ChatGPT (opens your browser) or with an API key. The key goes
-  to Codex, and CCC never stores it. Then name the account.
+  to Codex, and the app never stores it. Then name the account.
 - Each account has a line on the **Accounts** page; click it for its details.
   The details' menu (the three dots) has **Make default** (new Codex sessions use it unless a config picks
   another account), **Make reviewer** (code reviews use it; with none set,
@@ -1146,13 +1131,13 @@ Claude and Codex.
 - A setup you started and did not finish is listed in Settings → Accounts
   under *Unfinished setups*, with **Resume** and **Discard**.
 
-**This computer's own sign-in** is the one the Codex CLI uses outside CCC:
-`~/.codex`, or the folder `CODEX_HOME` pointed at when CCC started.
+**This computer's own sign-in** is the one the Codex CLI uses outside the app:
+`~/.codex`, or the folder `CODEX_HOME` pointed at when the app started.
 
-- CCC does not use it for sign-in. Since 2.1.1-beta.3 a Codex account is
-  always one you add in CCC, as a Claude account is: the Set up Codex page
-  and the Accounts page offer only adding a Codex account. (CCC does read the
-  conversation files Codex writes there for Tokenomics; see
+- The app does not use it for sign-in. Since 2.1.1-beta.3 a Codex account is
+  always one you add yourself, as a Claude account is: the Accounts page and
+  the Codex row of a setup offer only adding a Codex account. (The conversation
+  files Codex writes there are still read, for Tokenomics; see
   [PRIVACY.md](../PRIVACY.md).)
 - Only 2.1.1-beta.2 offered **Use this sign-in**. If you chose it, that
   account stays as *This computer's Codex*, with the folder it checked, such
@@ -1163,15 +1148,13 @@ Claude and Codex.
   along), change the account in each saved config that names it (or pick the
   new account in the confirmation when that config next starts), then choose
   **Make inactive** and **Archive** on *This computer's Codex*. Archiving it
-  is final: it has no **Restore**, since CCC no longer uses that sign-in.
-  Archiving only forgets it in CCC: `~/.codex` stays signed in for the Codex
-  CLI. **Make inactive** is its **Active** switch, and its details' menu then
+  is final: it has no **Restore**, since the app no longer uses that sign-in.
+  Archiving only makes the app forget it: `~/.codex` stays signed in for the
+  Codex CLI. **Make inactive** is its **Active** switch, and its details' menu then
   lists **Archive** first; **Sign Codex out on this computer...**, at the end, signs
   the Codex CLI out everywhere on this computer, so do not choose it to move
   off the sign-in.
-- At a start after updating to 2.1.1-beta.3, CCC shows one page, once:
-  *Replace this sign-in with a Codex account*, with **Add a Codex account**
-  and **Not now**. It signs nothing out. When a session on that sign-in
+- When a session on that sign-in
   next starts, its confirmation marks the account retiring, and its
   **More** menu has **Use another account**, which opens **Switch account**
   for that tab. A saved config starts on the account it last ran on, so once
@@ -1179,16 +1162,16 @@ Claude and Codex.
   too. To keep a restored tab's conversation, choose **Start**, then use
   **Switch account** on the running session, which carries the
   conversation over. Do that before archiving the sign-in.
-- Because CCC did not create it, its details read **Confirm each launch** and
+- Because the app did not create it, its details read **Confirm each launch** and
   **Cannot run reviews**. Every launch on it asks you to confirm, either with
   the tick in the config editor or just before the session starts. A code
   review, which nobody is there to confirm, never runs on it.
-- CCC never signs in to it. If it is signed out, run `codex login` in a
+- The app never signs in to it. If it is signed out, run `codex login` in a
   terminal, then **Check sign-in** in its details. **Sign in again** is not
   offered on it.
 - Signing out of it or archiving it asks first: signing out also signs Codex out
   for everything else on this computer that uses it, while archiving only
-  forgets it in CCC, and the archive confirmation says archiving is final.
+  makes the app forget it, and the archive confirmation says archiving is final.
 
 To start a Codex session, open **New config** (the sidebar's + New, then
 Config), choose the **Codex** tab and an account. The default account is
@@ -1231,12 +1214,12 @@ confirm it (see *Sign-in recovery* below).
   the session's recent conversations in the terminal (type a number to pick one, or `n` for a new one). The list
   includes the project's other git worktrees, tagged with the worktree's name,
   and leads with a session's name where you gave it one. A Codex session that
-  was open when CCC closed reopens in the same conversation, under the same
+  was open when the app closed reopens in the same conversation, under the same
   account.
 - **Compact, Model and Effort.** On a running Codex session, **Compact** on
   the status line types Codex's own `/compact`. On Codex 0.164.0 or later a
   pick in **Model** or **Effort** types Codex's `/model` line, so it applies at
-  once; on an older Codex, a session CCC restored (until its next Restart) or a
+  once; on an older Codex, a session the app restored (until its next Restart) or a
   session on another machine, either opens Codex's own model and effort
   picker. **Compact** types only while Codex waits at an empty prompt; a
   **Model** or **Effort** pick is typed while Codex works too, and one made
@@ -1251,7 +1234,7 @@ confirm it (see *Sign-in recovery* below).
 - **Switch account.** With two or more Codex accounts, the account pill at the
   far left of a Codex session's status line, or **Switch account** in its
   right-click menu, moves the running session to another Codex account: it
-  restarts there and carries on in the same conversation, which CCC copies
+  restarts there and carries on in the same conversation, which the app copies
   into that account's folder. When the conversation cannot come along whole,
   the tab's toast says **Conversation not carried**; point at it for why.
   While a session works, keeps background work running, or has its
@@ -1326,23 +1309,23 @@ sign-in is copied.
   in use cannot be signed in again.
   - A signed-out or expired account signs in again inside its own folder.
   - An account that is still signed in signs in again inside a new folder, and
-    moves there only once the new sign-in is verified, with its earlier
-    conversations carried over (*Carrying your earlier conversations over...*;
-    with a long history this can take a few minutes). A sign-in that fails or
+    moves there, with its earlier conversations, only once the new sign-in is
+    verified (*Carrying your earlier conversations over...*; with a long history
+    this can take a few minutes). A sign-in that fails or
     is cancelled leaves the account with the sign-in it had; so does one that
     turns out to be another ChatGPT account, which is added as a new account
     for you to name, or refused when it is already another account here (for
-    an account set up before this version, see *Known issues and workarounds*
-    in the Feature Guide). Once
+    an account set up before this version, ask about it in the
+    Feature Guide). Once
     the account has moved, its sign-in reads **Needs attention** and its details say
     **Old sign-in left**: the
     account works on its new sign-in and can still be picked for sessions, and
-    the old one stays until CCC can remove it without signing out the new one;
+    the old one stays until the app can remove it without signing out the new one;
     archiving the account removes it.
   - Earlier conversation files that are also linked from somewhere else on
     this computer are not carried over; the dialog says how many, and they
     stay in the account's old folder. An account with more earlier conversation
-    files than CCC carries over is refused with nothing changed: to keep them,
+    files than the app carries over is refused with nothing changed: to keep them,
     sign out first, then sign in again, which signs in within the account's own
     folder.
 - **Needs attention** (signed in a different way or as another account). A
@@ -1350,8 +1333,8 @@ sign-in is copied.
   on record, for example with an API key where it had a ChatGPT sign-in, or as
   another ChatGPT account. Nothing launches or reviews on the account until
   you press **Still my account**, which checks it again and records the new
-  sign-in; that is the only way to clear it, and it refuses a sign-in that is already another account here (the
-  way out is under *Known issues and workarounds* in the Feature Guide).
+  sign-in; that is the only way to clear it, and it refuses a sign-in that is already another account here (ask
+  about the way out in the Feature Guide).
 - A signed-out *This computer's Codex* (only there if you chose **Use this
   sign-in** in 2.1.1-beta.2): run `codex login` in a terminal, then **Check
   sign-in**, or move to a Codex account you add, as described above.
@@ -1381,8 +1364,8 @@ Claude account can be to claude.ai:
 
 ### Installing or updating Codex
 
-CCC needs Codex 0.153.4 or newer. A version newer than CCC was tested with
-(0.177.1) runs with no notice; Sentinel's Codex row, when it is on, shows the
+The app needs Codex 0.153.4 or newer. A version newer than the newest tested
+(0.180.0) runs with no notice; Sentinel's Codex row, when it is on, shows the
 version found against the newest tested. When the Providers card finds
 Codex missing or too old, its row shows the commands from OpenAI's own README,
 OpenAI's installer first, each with **Run it for me** and **Copy**:
@@ -1399,7 +1382,7 @@ On Windows the npm commands start with `npm.cmd` instead of `npm`
 npm.ps1, which the default script policy refuses to load, while `npm.cmd`
 runs there and in cmd.exe alike.
 
-When CCC can tell how the Codex it found (the one your sessions run) was
+When the app can tell how the Codex it found (the one your sessions run) was
 installed, it shows the update for that way: an npm install gets the npm
 update, a Homebrew cask the Homebrew upgrade, and one that OpenAI's script
 installer put there gets that installer again. When it cannot tell (another
@@ -1408,9 +1391,11 @@ update, each saying which install it updates.
 
 ### Installing from setup
 
-The same commands, run the same way, are on the **Set up Codex** page, on the
-first setup screen for Claude Code when it is not installed, and in the CLI
-help at the foot of the window. Claude Code's come from Anthropic's setup page:
+The same commands are in the CLI help at the foot of the window, and the app's
+setup installs from the row of each assistant (on **Your assistants** in a new
+install, and on **Finish setting up** after an update), with its lines and
+**Stop**.
+Claude Code's come from Anthropic's setup page:
 the native installer first (`irm https://claude.ai/install.ps1 | iex` in
 PowerShell, `curl -fsSL https://claude.ai/install.sh | bash` on macOS and
 Linux), then `npm install -g @anthropic-ai/claude-code`.
@@ -1419,55 +1404,55 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   an installer, names the site the script comes from (claude.ai or
   chatgpt.com) and says it downloads and runs it. Only **Run it** starts
   anything. The line runs in a visible terminal: a tab that is never saved or
-  restored, or, on the first setup screen, a terminal on that screen. Each
-  page runs one install at a time. CCC never runs it on its own and never
-  with administrator rights; a system-wide npm on macOS or Linux may ask for
-  them itself.
+  restored. Each page runs one install at a time. Nothing runs until you press
+  it, and nothing with administrator rights; a system-wide npm on macOS or Linux
+  may ask for them itself.
 - The line ends its terminal when the command ends, also when it fails (and,
-  on Windows, when you press Ctrl+C), and CCC checks again then: once the tool
-  is found, setup carries on. **Check again** works while the command runs
-  too. If that check finds the tool while the command still runs, CCC leaves
-  the command to finish, says so, and carries on when it ends; on macOS and
-  Linux, **Stop it and continue** ends a terminal left at a prompt. On
-  Windows, **Back** stops a running install. On Windows each check first
-  reads the PATH Windows now gives new
-  programs, so a tool installed while CCC was open is found without
+  on Windows, when you press Ctrl+C), and the app checks again then. **Check again**
+  works while the command runs too. On Windows each check first reads the PATH
+  Windows now gives new
+  programs, so a tool installed while the app was open is found without
   restarting it.
 - Anthropic's installer puts Claude Code in `%USERPROFILE%\.local\bin` on
   Windows (`~/.local/bin` on macOS and Linux) and does not add that folder
-  to your PATH. When a check finds it there and the folder is not on PATH,
-  CCC says so. On Windows, **Add it to PATH for me** adds that one folder to
-  the end of your PATH for your Windows account (nothing else in it changes)
-  and checks again; **Not now** leaves PATH as it is and says how to add the
-  folder yourself. On macOS and Linux CCC shows a command to run once in a
-  terminal, with **Copy**, which adds the folder to the shell file your login
-  shell reads (`~/.zprofile` for zsh); CCC itself never edits that file.
-  Codex gets the same on macOS and Linux. CCC advises quitting and starting
-  it again only when that would help (on Windows: the tool is in a folder
-  your PATH names that CCC could not pick up; or, as a note beside the
-  not-found message, your PATH names a folder through a variable set after
-  CCC started).
-- On Windows, when Claude Code is in none of the folders PATH names, CCC also
+  to your PATH. On Windows, when a check finds it there and the folder is not
+  on PATH, the app says so: **Add it to PATH for me** adds that one folder to the
+  end of your PATH for your Windows account (nothing else in it changes) and
+  checks again; **Not now** leaves PATH as it is and says how to add the
+  folder yourself. On macOS and Linux nothing has to be added: when your
+  login shell names no Claude Code, the app looks in that folder itself and runs
+  the program by its full path (a terminal of your own finds it only when the
+  folder is on your PATH). When the app finds it there and still cannot use it,
+  it shows a command to run once in a terminal, with **Copy**, which adds the
+  folder to the shell file your login shell reads (`~/.zprofile` for zsh,
+  `~/.tcshrc` or else `~/.cshrc` for tcsh and csh); the app itself never edits
+  that file. Codex is found the same way there. Advice to quit and start the
+  app again is given only when that would help (on Windows: the tool is in a
+  folder your PATH names that could not be picked up, or Windows did not
+  announce the change **Add it to PATH for me** made; or, as a note beside the
+  not-found message, your PATH names a folder through a variable set after the
+  app started).
+- On Windows, when Claude Code is in none of the folders PATH names, the app also
   asks Windows PowerShell, with your profile, where it is (for example when
   fnm puts Node.js and Claude Code on PATH only in your profile). It looks
   only in the folders of that PATH that start with a drive letter, never a
   network path that starts with two backslashes; a drive letter mapped to a
   network share counts as a drive. It asks once: after you change your
-  profile, restart CCC (or press **Check again** on the Claude Code row in
+  profile, restart the app (or press **Check again** on the Claude Code row in
   Settings, Accounts when it shows one). A profile that takes more than
   about 10 seconds to load is not waited for; add the folder that holds
-  Claude Code to your PATH in Windows settings instead, then restart CCC.
-- An npm command needs Node.js. When CCC does not find Node.js, the npm
+  Claude Code to your PATH in Windows settings instead, then restart the app.
+- An npm command needs Node.js. When the app does not find Node.js, the npm
   command says so, and only **Copy** works for it.
 - Node.js is optional for running sessions. Without it a new session starts
   Claude Code or Codex directly, with no resume list, and a Claude Code
   session has no status line; in a Claude Code session `/resume` still lists
-  earlier conversations. On Windows, after you install Node.js, restart CCC
+  earlier conversations. On Windows, after you install Node.js, restart the app
   before opening a new session (or press **Check again** on the Claude Code
   row in Settings, Accounts when it shows one).
 - On Windows the npm commands run as `npm.cmd`. After a command you copied
   and ran yourself, press **Check again**.
-- When OpenAI's installer asks whether to start Codex now, answer N: CCC
+- When OpenAI's installer asks whether to start Codex now, answer N: the app
   checks again when it ends.
 
 ## Code review between Claude and Codex
@@ -1487,14 +1472,14 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
 - Each direction has its own switch on the **Agent tools** page (the spanner on
   the rail): *Codex review* (Claude sessions can ask Codex) and *Claude
   review* (Codex sessions can ask Claude). When a review cannot run, its row
-  says why in one word (*Checking*, *Codex off*, *Claude off*, *Not set up*,
-  *No account* or *Unavailable*), and pointing at the switch says the whole
+  says why in a word or two (*Checking*, *Codex off*, *Claude off*, *Not set
+  up*, *No account* or *Unavailable*); point at the switch for the whole
   reason. Changes there, or to the reviewer account on the Accounts page,
   apply to sessions started after them.
 - Code review runs on this computer for a session on this computer, and is
   skipped for a session whose working directory is missing or resolves to your
   home folder.
-- Through the session helper (a preview, in the app on every system), a
+- Through the session helper (in the app on every system), a
   Claude Code tab on a Linux x86-64 machine can ask for a Codex review, and it
   runs on that machine: the app reads the change there and starts Codex there,
   on the machine's own Codex sign-in, not one of your Codex accounts. Codex must
@@ -1515,9 +1500,9 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   **Make reviewer** in its menu if `~/.codex` is still your default; Claude sessions
   started after that are offered Codex review.
 - **An `OPENAI_API_KEY` in your environment is not used by Codex sessions.**
-  CCC leaves API keys in its environment out of every Codex session, so a
+  API keys in the app's environment are left out of every Codex session, so a
   session signs in only as the account you picked. Add a Codex account with
-  **Use an API key** instead; the key goes to Codex, and CCC never stores it.
+  **Use an API key** instead; the key goes to Codex, and the app never stores it.
 - **Codex on another machine is a preview.** In the app on Windows, macOS
   and Linux alike, a Codex config can run on a Linux machine, a Mac or a
   Windows machine you added on the Machines page, through the session helper
@@ -1526,7 +1511,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   but a whole session there has not been tried yet.
   Where the
   helper cannot take a Codex config, nothing starts and the tab says what to
-  change. See the Feature Guide's known issues (Codex on another machine) for
+  change. Ask in the Feature Guide about Codex on another machine for
   what it has so far and the workarounds.
 - **Hooks in your own Codex settings do not run in an account you added.**
   The app leaves them out of the account's settings, because they are programs
@@ -1540,7 +1525,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   brings a new session helper to that machine. Without them the session works,
   but the attention dot does not light up for Codex's approvals, questions or
   finished turns, and on a machine its status line stays empty and Restart may not carry
-  on with its conversation (see the Feature Guide's known issues for what the
+  on with its conversation (ask in the Feature Guide what the
   hooks send and how to trust them later). Codex may also offer a newer model
   in an account's first session: *Try new model* moves the session to it, and
   *Use existing model* keeps the model the session was set up with.
@@ -1550,39 +1535,39 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   stays: close that tab and carry on in the one that has the conversation, or
   close that one first and pick again. Codex 0.153.4 starts a new conversation
   instead and says why.
-- **On Windows, CCC picks Codex's sandbox for each session.** It gives *MXC*
-  where Codex 0.162.0 or later passed CCC's check on this computer, else the
+- **On Windows, the app picks Codex's sandbox for each session.** It gives *MXC*
+  where Codex 0.162.0 or later passed the app's check on this computer, else the
   *administrator sandbox* already set up for that Codex account, else the
   *non-admin sandbox*, which needs no setup. Codex no longer asks how to set one
-  up, and CCC never starts a new administrator setup. On the non-admin sandbox
+  up, and the app never starts a new administrator setup. On the non-admin sandbox
   Codex asks before every edit on *Standard* and fails on *Auto*. A sandbox
   screen Codex still shows comes up as the tab's toast (*Sandbox setup* with
   *Stop*; a failure, or *Sandbox unavailable* for MXC, with *Restart*; a session
-  that re-attached after CCC restarted or updated shows *Sandbox unavailable*
+  that re-attached after the app restarted or updated shows *Sandbox unavailable*
   only once you restart it). Codex's own */setup-default-sandbox* is your choice
   to run: it asks for administrator permission, can take a long time on a large
   user folder, and gives Codex's sandbox accounts read access to most of your
   user folder. A Codex session on another Windows machine runs on the non-admin
-  sandbox. Do not run CCC as administrator. The Feature Guide's known issues
-  say how to remove an administrator sandbox.
+  sandbox. Do not run the app as administrator. Ask in the Feature Guide how
+  to remove an administrator sandbox.
 - **On the Auto preset, Codex refuses the app's own tools** other than the canvas
   snapshot, review and inbox: the Agent Canvas render and its other tools, Vision, the
   push to the in-app browser and the Claude review.
   Auto starts Codex with no prompts, so it cannot ask before them. Use
   *Standard*, where Codex asks before each one, or *Unrestricted*.
-- **CCC copies its three canvas skills into your own Codex skills folder** for
+- **The app copies its three canvas skills into your own Codex skills folder** for
   an account 2.1.1-beta.2 registered for the sign-in already on this computer
   (`~/.codex/skills`, or `skills` in the
   folder `CODEX_HOME` names), where Codex lists them for every session that
-  uses that folder, started in CCC or not. CCC rewrites or removes only the skill
-  folders it marked as its own, removes them when you turn Codex or
-  Agent tools off (the browser skill also when you turn Vision off), and never
-  touches a skill of your own with the same name, or a
-  link of yours at that name: the session then uses yours, and the canvas page
-  names it. Rename yours, or run the session on a Codex account you added with
+  uses that folder, started in the app or not. Only the skill folders the app
+  marked as its own are rewritten or removed; they are removed when you turn
+  Codex or Agent tools off (the browser skill also when you turn Vision off). A
+  skill of your own with the same name, or a link of yours at that name, is
+  never touched: the session then uses yours, and the canvas page names it.
+  Rename yours, or run the session on a Codex account you added with
   **Add account** on the Accounts page. A Codex skills folder that is itself a link is never
   written into (the canvas page says the skills could not be put there). The
-  copies stay if you uninstall CCC: turn Codex or Agent tools off
+  copies stay if you uninstall the app: turn Codex or Agent tools off
   first, or delete the three folders afterwards.
 - **Skills follow their switches.** A session is given the canvas review and
   canvas plan skills while Agent tools are on, and the browser skill while Vision
@@ -1593,7 +1578,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   and so does removing the machine. Another computer of yours that uses that
   machine puts them back at its next Codex start there.
 - **Ask Conductor on Codex cannot pass on emoji typed into Codex's prompt.**
-  When the question has to be typed into Codex's prompt, CCC removes the
+  When the question has to be typed into Codex's prompt, the app removes the
   characters it cannot take first, and the Ask Conductor row says how many. Say
   it in words.
 - **Ask Conductor starts nothing when its documentation folder cannot be
@@ -1615,7 +1600,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
 Every local Claude and Codex session's conversation is indexed locally (never
 leaves your machine); a Codex session's is read from its own Codex account's
 folder. A tab on a machine you added has its conversation copied to this
-computer and indexed the same way (below). The **Transcripts** tab (called Logs before 2.1.3) is a
+computer and indexed the same way (below). The **Transcripts** tab (called Logs before 2.2.0) is a
 list of conversations with a chat-style transcript viewer and search beside it.
 A conversation that was resumed into a new file is one conversation, and the
 copy is hidden. A conversation is called by the name
@@ -1665,9 +1650,10 @@ that config, with the conversation's summary (or its first prompt and its last
 On Windows, with a Claude Code that is not a native .exe, that message is cut to
 what its command line has room for, and ends in an ellipsis; where hardly any
 room is left the tab opens without it and says **Not sent: text refused**. The
-button is off before you press it, with its reason beside the button: **No config**,
+button is off, with its reason beside it, for: **No config**,
 **Other machine**, **Live**, **Already running** (a config that runs one
-session at a time), or **No folder**. **Export**, beside it, saves the
+session at a time), **No folder**, **File gone**, **Codex off**, **Codex not set
+up** or **Claude Code off**. **Export**, beside it, saves the
 conversation as **Markdown** or **JSON** through the save dialog, or **Copy
 text** copies exactly what Plain shows; an export takes the place of a file
 only when it is whole, and the page keeps answering while an
@@ -1720,7 +1706,7 @@ offered for these (**Other machine**). The tab of a machine left out says
 Machines**; a tab whose helper gives no conversations says the machine's name
 over **Not read**.
 
-**Indexing** (called Logging before 2.1.3; Settings, General, in the Transcripts group after Sentinel, or one saved
+**Indexing** (called Logging before 2.2.0; Settings, General, in the Transcripts group after Sentinel, or one saved
 config's own setting) turns indexing off at once, for sessions already running
 too; turning it on applies to sessions started after, and after a start with
 Indexing off it takes effect once you restart the app (until then the Transcripts page
@@ -1766,7 +1752,7 @@ On Windows, give a Claude config its working folder as Windows spells it
 (choose it with the folder picker, or type it as File Explorer shows it, with
 the drive letter in upper case). For a folder typed in another mix of upper
 and lower case than it has on disk, with a lower-case drive letter, or by its
-short 8.3 name, CCC can look for the session's conversation in another folder
+short 8.3 name, the app can look for the session's conversation in another folder
 than Claude Code writes it to, so a restored tab may not reopen its own
 conversation, and with the app's hooks and status line off the Transcripts page may
 not show it. The conversation itself stays in Claude Code's files.
@@ -1783,16 +1769,21 @@ weekly allowance and its plan:
 
 - from an open session on the account, when there is one (**Updated**);
 - otherwise, for an account signed in with ChatGPT, from a short check
-  that CCC's slow background check of idle accounts asks Codex to run in
-  that account's own folder (about a second; one request at a time, at
-  least 10 minutes apart, each account at most once every 3 hours).
+  that the app's slow background check of idle accounts asks Codex to run in
+  that account's own folder (about a second). The background check sends
+  one request at a time, at least 10 minutes apart, and runs it for each
+  account at most once every 3 hours, or, after a run the app itself made
+  on that account, once 10 minutes have passed since its last reading; and
+  when you press Refresh.
   Opening the page asks for nothing. It never runs for an API-key account,
   for *This computer's Codex*, or for an account a session or review is
   using;
-- otherwise from the account's latest session, marked **As of** with its age.
+- otherwise from the account's latest session. Point at the age beside Usage for
+  where the reading is from: **Updated** for that check, **As of** for the
+  account's latest session.
 
-An account with no session yet says its allowance shows after the first one;
-an API-key account is billed per token, so it has no plan allowance. An
+An account with no session yet says **No session** until its first one, and an
+API-key account says **Per token**: it has no plan allowance. An
 account on paid credits shows its credits in its details, in Codex credits (a
 count, not money): *N credits*, or *Unlimited*. The
 usage strip at the foot of the window shows one pill per person, grouped by
@@ -1811,8 +1802,8 @@ Tokenomics shows Claude Code and Codex apart once both have usage:
   view. The cost chart draws a line for each when both have spend in the
   range.
 - Codex usage belongs to the account whose folder it was written in, and
-  Claude usage to the account profile a local session runs under, from this
-  version on. A session resumed under another account profile counts toward
+  Claude usage to the account profile a local session runs under. A session
+  resumed under another account profile counts toward
   that one from then on; what it used before keeps its account.
 - Tokenomics counts this computer and the Claude Code and Codex tabs on the
   machines you added, as its header says (*This computer*, or *This computer and
@@ -1843,8 +1834,8 @@ Status), drawn from sample data. Walk the chapters with their buttons or the
 arrow keys and press a card to inspect it. Nothing in it is real, nothing
 starts or is sent, and **Close** in its header goes back to your sessions.
 
-Cloud agents is being replaced in 2.2 with new features: in this version
-no agent starts, and the agents you saved are kept. If you saved any, **Earlier
+Cloud agents is being replaced in a later version with new features: in this
+version no agent starts, and the agents you saved are kept. If you saved any, **Earlier
 agents**, with its count, is in the preview's header and opens a read-only
 list: each agent's name, how it ended (Completed, Failed, Cancelled or Stopped;
 an agent still saved as running reads Stopped) and its date, and,
@@ -1866,7 +1857,7 @@ prompt** and **Copy output**.
   comes only from the session's own status line, so a figure in the
   conversation (a reply that says 100% used, say) cannot move it, and a new
   session shows none until its status line first reports.
-- **Testing changes to CCC itself?** Run the dev build with `ccc` so it can't
+- **Testing changes to the app itself?** Run the dev build with `ccc` so it can't
   touch your real config/sessions — see the dev-alongside-prod guide.
 
 ## Keyboard shortcuts
@@ -1909,24 +1900,23 @@ An item that asks something before it acts ends in **…**; **End**,
 ## Removing the app
 
 **Windows.** Uninstall from Settings → Apps. The uninstaller always removes
-the program, the updates CCC downloaded (`ccc-upd-*` in the data folder's
+the program, the updates the app downloaded (`ccc-upd-*` in the data folder's
 `updates` folder), the in-app browser's temporary profile
-(`%TEMP%\chrome-debug-9222` or `edge-debug-9222`) and the copy of the
-installer that Setup leaves in `%LOCALAPPDATA%\claude-conductor-updater`
-(Setup now also removes that copy right after each install). It ends the
+(`%TEMP%\chrome-debug-9222` or `edge-debug-9222`) and any copy of the
+installer left in `%LOCALAPPDATA%\claude-conductor-updater`. It ends the
 terminals the session helper still holds and removes the helper's folder.
 
 Its second page, **Your data**, names your data and resources folders and
 asks once:
 
-- **Keep them** (the default): both folders, CCC's own folder of browser
+- **Keep them** (the default): both folders, the app's own folder of browser
   sign-ins and caches (`%APPDATA%\claude-conductor`) and its registry key
   (`HKCU\Software\AI Code Conductor`) stay, and a reinstall picks up where you
   left off.
-- **Remove them**: deletes what CCC made in those two folders,
+- **Remove them**: deletes what the app made in those two folders,
   `%APPDATA%\claude-conductor` and the registry key, so the next install opens
-  on first-run setup, and accounts you added in CCC need signing in again. If
-  your data folder is not the default one, what CCC made in its default data
+  on first-run setup, and the accounts you added need signing in again. If
+  your data folder is not the default one, what the app made in its default data
   folder (`%LOCALAPPDATA%\AI Code Conductor`) goes too: what a first start
   wrote there before you chose folders, and any sessions and logs from before
   you moved your data. Anything else in those folders stays, and so do your
@@ -1939,21 +1929,20 @@ asks once:
 Before it finishes, the uninstaller names in one message any folder it kept.
 Whichever you chose, that covers a downloaded update or the in-app browser's
 profile it could not remove (a file still in use, say). If you chose **Remove
-them**, it also covers any folder where something of CCC's stayed: a file
-still in use, a name another program could also use in a folder not named
-after CCC, or a folder it could not read, such as one on a drive that is not
-connected. When it left a whole data or resources folder as it is, the
+them**, it also covers any folder where something of the app's stayed: a file
+still in use, a name another program could also use in a folder not
+named after AI Code Conductor, or a folder it could not read, such as one on a
+drive that is not connected. When it left a whole data or resources folder as it is, the
 registry key stays too, so a reinstall finds that folder again. A silent
 uninstall shows no message.
 
 An uninstall for everyone needs administrator rights, and Windows asks for
 them before the first page; the pages then show the folders of the Windows
-user who signed in at that prompt. Only when the uninstaller is started from
-its own folder while an install just for you also exists does Windows ask
-later, after **Your data** and the page that asks which install to remove; if
-the uninstall then runs as a different Windows user from the one who chose
-**Remove them**, it removes none of the data, and tells you so before it
-finishes.
+user who signed in at that prompt. If an install just for you exists too and
+you start the uninstaller from its own folder, Windows asks later, after
+**Your data**. If it then runs as a different Windows
+user from the one who chose **Remove them**, it removes none of the data and
+tells you so before it finishes.
 
 A silent uninstall (`/S`) keeps your data unless you add `--delete-app-data`,
 which then removes what **Remove them** removes and nothing more. An update
@@ -1964,38 +1953,29 @@ restart only when the uninstall was started as administrator, and otherwise it
 stays until your temp folder is cleaned.
 
 **macOS and Linux** have no uninstaller. Deleting the app leaves these
-folders; delete them by hand for a clean start, and CCC then opens on
+folders; delete them by hand for a clean start, and the app then opens on
 first-run setup:
 
 | What | macOS | Linux |
 |---|---|---|
 | Data folder (the resources folder is inside it by default) | `~/Library/Application Support/AI Code Conductor` | `~/.ai-code-conductor/data` |
 | The settings file that names the data folder (`platform-config.json`) | `~/.ai-code-conductor` | `~/.ai-code-conductor` |
-| CCC's own folder of browser sign-ins and caches | `~/Library/Application Support/claude-conductor` | `~/.config/claude-conductor` |
+| The app's own folder of browser sign-ins and caches | `~/Library/Application Support/claude-conductor` | `~/.config/claude-conductor` |
 
 A data or resources folder you chose at setup is wherever you put it. An
-install from before the rename can use `Claude Conductor` (macOS) or
-`~/.claude-conductor` instead. The in-app browser's temporary profile
-(`chrome-debug-9222` or `edge-debug-9222`) stays in the system temp folder
-until the system clears it.
+install from before the app was called AI Code Conductor
+can use `Claude Conductor` (macOS) or `~/.claude-conductor` instead. The in-app
+browser's temporary profile (`chrome-debug-9222` or `edge-debug-9222`) stays in
+the system temp folder until the system clears it.
 
 ## Troubleshooting
 
 - **CLI not found:** the CLI indicator at the foot of the window is grey while
   the app checks, green when Claude Code is found, and red when it is not.
   Click the red indicator to install
-  Claude Code (see [Installing from setup](#installing-from-setup)), ensure
-  `claude` is on your PATH (Onboarding → *Find Claude*), or choose
-  **Use Codex only** if you do not use Claude Code. For Codex, see
+  Claude Code (see [Installing from setup](#installing-from-setup)), or, if
+  you only use Codex, switch Claude Code off in **Settings, Accounts**. For Codex, see
   [Installing or updating Codex](#installing-or-updating-codex).
-- **The Claude CLI Setup screen comes back after an update:** it is offered
-  again when you have no saved configs or command buttons yet and Claude Code
-  was never set up under your own user account (for example when you sign in
-  to Claude only through CCC's accounts), or when `CLAUDE_CONFIG_DIR` is set.
-  On macOS and Linux it stops once Claude Code's own first steps, its sign-in
-  included, are finished in the screen's terminal; on Windows Claude Code must
-  also trust the install folder (answer Yes when it asks). **Skip for now**
-  dismisses it, and it stops once you have saved a config or a command button.
 - **A tab reads "Not started" and names a provider:** that provider is off. Turn
   it on in Settings → Accounts, then Restart the tab.
 - **No terminal cursor:** the caret is a thin bar; it shows a hollow outline when
@@ -2004,8 +1984,8 @@ until the system clears it.
 - **Slow first paint in dev:** use a current build — the boot-time backfill and
   dev source-watcher now run deferred/async.
 - **Where's my data?** Prod uses the data dir chosen at setup. A **new** install
-  defaults to `%LOCALAPPDATA%\AI Code Conductor`; an install **upgraded** from a
-  release before the rename keeps whatever it already had (usually
-  `%LOCALAPPDATA%\Claude Command Center`) — the installer reads the existing
-  path from the registry and never moves your data. A dev build uses a `dev`
-  sub-folder under whichever data root applies.
+  defaults to `%LOCALAPPDATA%\AI Code Conductor`; an **upgraded** install keeps
+  the folder it already had, which may be `%LOCALAPPDATA%\AI Code Conductor` or,
+  from an older release, `%LOCALAPPDATA%\Claude Command Center` — the installer
+  reads the existing path from the registry and never moves your data. A dev
+  build uses a `dev` sub-folder under whichever data root applies.

@@ -173,6 +173,30 @@ describe('spawnClaudeHeadless — the run is a profile consumer (#48)', () => {
   })
 })
 
+// 2.1.3-beta.45 (#904): a headless run that used an account says so as it ends.
+describe('spawnClaudeHeadless — a run that used the account is told when it ends', () => {
+  it('a prompted run says its profile, however it ends; a version check says nothing', async () => {
+    const { setRunEndedListener } = await import('../../src/main/usage/run-ended')
+    const heard: unknown[] = []
+    setRunEndedListener((a) => { heard.push(a) })
+    try {
+      const p = spawnClaudeHeadless(['-p'], 10_000, 'prompt', HOME)
+      expect(heard).toEqual([])
+      children[0].handlers.close(1)
+      await p
+      await tick()
+      expect(heard).toEqual([{ profileId: PROFILE }])
+      const v = spawnClaudeHeadless(['--version'], 10_000, undefined, HOME)
+      children[1].handlers.close(0)
+      await v
+      await tick()
+      expect(heard).toEqual([{ profileId: PROFILE }])
+    } finally {
+      setRunEndedListener(null)
+    }
+  })
+})
+
 describe('spawnClaudeHeadless — starting mid-rotation waits for the refresh (#49)', () => {
   it('defers the spawn until an in-flight refresh of THIS profile settles, then holds as usual', async () => {
     let settle!: (v: unknown) => void

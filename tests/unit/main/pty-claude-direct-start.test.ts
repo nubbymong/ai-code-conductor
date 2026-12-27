@@ -56,7 +56,7 @@ vi.mock('electron', () => ({
   protocol: { registerSchemesAsPrivileged: () => {}, handle: () => {} },
   safeStorage: { isEncryptionAvailable: () => false },
 }))
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.res, getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.res, getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {} }))
 // Every log sink: info, warn, error and debug alike.
 vi.mock('../../../src/main/debug-logger', () => {
   const sink = (...a: unknown[]) => { h.logs.push(a.map(String).join(' ')) }

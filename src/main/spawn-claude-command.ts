@@ -562,12 +562,12 @@ export function buildResumeTranscriptPath(
 }
 
 /** A folder cmd.exe cannot start in: a share or a device path (two leading
- *  slashes of either kind). Claude Code's npm launcher (claude.cmd) runs
- *  under cmd.exe, so it is never started there. */
+ *  slashes of either kind). Claude Code's batch launcher (claude.cmd or
+ *  claude.bat) runs under cmd.exe, so it is never started there. */
 const CMD_EXE_NETWORK_FOLDER_RE = /^[\\/]{2}/
-/** Why a launch through Claude Code's npm launcher in such a folder is
+/** Why a launch through that launcher in such a folder is
  *  refused (the resume picker says the same, scripts/resume-picker.js). */
-export const CLAUDE_NETWORK_FOLDER_REFUSAL = 'Cannot start Claude Code in a network folder through its npm launcher: open the folder from a mapped drive letter, or install the native Claude Code.'
+export const CLAUDE_NETWORK_FOLDER_REFUSAL = 'Cannot start Claude Code in a network folder through its claude.cmd or claude.bat launcher: open the folder from a mapped drive letter, or install the native Claude Code.'
 
 /**
  * The user's extra CLI arguments as a launch line carries them: each word
@@ -1125,7 +1125,7 @@ function argumentName(words: readonly LineWord[], i: number): string {
 }
 
 /** How a refusal of a line cmd.exe would read starts. */
-const NPM_LAUNCHER_REFUSAL = 'Cannot start Claude Code through its npm launcher'
+const NPM_LAUNCHER_REFUSAL = 'Cannot start Claude Code through its claude.cmd or claude.bat launcher'
 
 /** Why a Windows line that starts Claude Code through a program cmd.exe may
  *  read is refused, or null: the batch launcher's own path (`launcher`, when
@@ -1182,8 +1182,8 @@ function claudeLaunchLine(opts: BuildClaudeLaunchCommandOptions, counted: (lengt
   // takes a value can never take one of the app's options as that value.
   const userArgsOnLine = claudeUserArgsOnLine(opts.userArgs, isWin32)
   const extraFlags = `${opts.extraFlags}${nameFlag}${userArgsOnLine}`
-  // Every line below that starts Claude Code itself starts it in `cwd`: an
-  // npm launcher there is refused, with the reason, when cmd.exe cannot start
+  // Every line below that starts Claude Code itself starts it in `cwd`: a
+  // batch launcher there is refused, with the reason, when cmd.exe cannot start
   // in that folder. The picker line starts node, which can; the picker
   // refuses its own launch there. `pickerNode`: the node the picker line
   // starts (on Windows the full path the app found), asked once per line;

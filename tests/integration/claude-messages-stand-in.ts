@@ -50,7 +50,7 @@ export interface MessagesStandIn {
 
 /** A command Claude Code asks permission for writes a file qa-<tag>.txt in the
  *  folder it runs in; a "slow" tag writes it only after `slowMs`. */
-export function createMessagesStandIn(o: { slowMs: number }): MessagesStandIn {
+export function createMessagesStandIn(o: { slowMs: number; plain?: string; onRequest?: (route: string, body: Block) => void }): MessagesStandIn {
   /** Each scripted call is made once: a later request that quotes a prompt gets text. */
   const called = new Set<string>()
   let requests = 0
@@ -66,10 +66,11 @@ export function createMessagesStandIn(o: { slowMs: number }): MessagesStandIn {
       if (req.method !== 'POST' || route !== '/v1/messages') { res.writeHead(404); res.end('{}'); return }
       let body: Block = {}
       try { body = JSON.parse(Buffer.concat(chunks).toString('utf8') || '{}') as Block } catch { body = {} }
+      o.onRequest?.(route, body)
       const answer = (content: Block | Block[], stop: 'end_turn' | 'tool_use'): void => reply(res, ++requests, body, content, stop)
       const say = (text: string): void => answer({ type: 'text', text }, 'end_turn')
       const tools = Array.isArray(body.tools) ? (body.tools as Array<{ name?: string }>).map((t) => String(t?.name ?? '')) : []
-      if (body.stream !== true || tools.length === 0) return say('ok')
+      if (body.stream !== true || tools.length === 0) return say(o.plain ?? 'ok')
       const msgs = Array.isArray(body.messages) ? (body.messages as Array<{ role?: string; content?: unknown }>) : []
       const last = blocks([...msgs].reverse().find((m) => m?.role === 'user')?.content)
       if (last.some((b) => b?.type === 'tool_result')) {

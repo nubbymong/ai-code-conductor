@@ -432,6 +432,6 @@ describe('what the change leaves in the types, the options and the Feature Guide
     const guide = appKnowledgeMarkdown()
     expect(guide).not.toMatch(/hook history/i)
     // What is still true of a kept session's tab, said without it.
-    expect(guide).toContain('when you open the tab, the same session goes on.')
+    expect(guide).toContain('its tab comes back on that same session at the next start.')
   })
 })

@@ -68,6 +68,7 @@ function reviewDeps(over: Partial<ClaudeReviewDeps> = {}) {
     profileOf: vi.fn(async () => PID),
     holdProfile: vi.fn(async () => { events.push('hold'); return release }),
     recordPreflight: vi.fn(),
+    transportEnv: async () => ({}),
     commandLine: (e, a, p, s) => cliCommandLine(e, a, p, s, 'Claude Code'),
     shellEnv: codexShellEnv,
     run: r.run,
@@ -642,15 +643,14 @@ describe('the composition root wires the reviewer\'s account hold', () => {
   })
 })
 
-// P3.9 round 1: Sentinel's analysis of an update is a text-only run. The
-// Claude reviewer has no such form (it reads the project), so it refuses one
-// before it holds or runs anything; Sentinel runs Claude's analysis itself.
-describe('a text-only analysis is not a Claude review (P3.9 round 1)', () => {
-  it('refuses purpose analysis before holding the account or running anything; review, or none, runs', async () => {
+// P3.9 round 1 refused a text-only run here. From 2.1.3-beta.45 the reviewer has
+// that form (tests/unit/providers/claude/analysis-run.test.ts holds it whole);
+// a review keeps its own.
+describe('a text-only analysis is its own form, never a review', () => {
+  it('does not run a review\'s argv; review, or none, runs one', async () => {
     const h = reviewDeps()
-    expect(await createClaudeReviewOperations(h.deps).run(input({ purpose: 'analysis' }))).toMatchObject({ ok: false, code: 'not-started' })
-    expect(h.deps.holdProfile).not.toHaveBeenCalled()
-    expect(h.run).not.toHaveBeenCalled()
+    await createClaudeReviewOperations(h.deps).run(input({ purpose: 'analysis' }))
+    expect(h.calls[0].cmd.args).not.toContain('--restricted')
     const r = reviewDeps()
     expect(await createClaudeReviewOperations(r.deps).run(input({ purpose: 'review' }))).toMatchObject({ ok: true })
     expect(r.calls[0].cmd.args).toEqual([...CLAUDE_REVIEW_ARGS])

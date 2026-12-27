@@ -18,8 +18,9 @@ export function decideFirstRunCapture(s: { hasPrimary: boolean; hasGlobalLogin: 
   return s.hasGlobalLogin ? 'capture' : 'none'
 }
 
-/** Run once at startup (after config + setup are ready). Idempotent. */
-export function runFirstRunCapture(): void {
+/** Run once at startup (after config + setup are ready), and after the first sign-in. Idempotent. Answers the first
+ *  account that is there afterwards; null where the app has none. */
+export function runFirstRunCapture(): { email: string } | null {
   // An accounts list that did not read is not "no accounts". Read as an empty
   // list it looked like a first run, so the global login was captured a
   // second time and that copy marked primary. The list is read strictly,
@@ -29,14 +30,15 @@ export function runFirstRunCapture(): void {
   const profiles = readProfilesStrict()
   if (profiles === null) {
     logWarn('[profiles] first-run capture skipped: the saved accounts list (profiles.json) could not be read, so no account was captured or marked primary')
-    return
+    return null
   }
   try {
     migrateProfilesToCanonicalLayout()
     healPlaceholderNames()
-    if (profiles.find((p) => p?.isPrimary)?.id) return
+    const primary = profiles.find((p) => p?.isPrimary)
+    if (primary?.id) return { email: primary.accountEmail }
     const globalEmail = getDefaultAccountEmail()
-    if (!globalEmail) return // fresh, not yet logged in: capture happens after /login (later task)
+    if (!globalEmail) return null // fresh, not yet logged in: capture happens after /login (later task)
     // If a profile already IS this account, just promote it to primary (no duplicate).
     // Fall back to the canonical identity email in case metadata email is blank (e.g. after migration).
     const existing = profiles.find((p) => {
@@ -44,14 +46,17 @@ export function runFirstRunCapture(): void {
       const email = p.accountEmail || readCanonicalIdentityEmail(p.id)
       return email != null && email !== '' && canonicaliseEmail(email) === canonicaliseEmail(globalEmail)
     })
-    if (existing) { setPrimaryProfile(existing.id); return }
+    if (existing) { setPrimaryProfile(existing.id); return { email: existing.accountEmail || globalEmail } }
     const captured = captureGlobalLogin()
-    if (captured) setPrimaryProfile(captured.id)
+    if (!captured) return null
+    setPrimaryProfile(captured.id)
+    return { email: captured.accountEmail }
   } catch (e) {
     // The list stopped reading after the read above. The write that was
     // refused wrote nothing, and the next start does what is left; any other
     // error goes on to the caller, as before.
     if (!(e instanceof ProfilesUnreadableError)) throw e
     logWarn(`[profiles] first-run capture stopped: ${e.message}`)
+    return null
   }
 }

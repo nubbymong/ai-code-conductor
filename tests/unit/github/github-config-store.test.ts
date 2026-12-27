@@ -176,7 +176,7 @@ describe('GitHubConfigStore', () => {
 
   // The app hands the store CONFIG's getter, because first-run
   // setup moves CONFIG after start. A store that kept the first folder wrote a
-  // GitHub sign-in made during the first-run walkthrough into the old CONFIG,
+  // GitHub sign-in made during the first-run setup into the old CONFIG,
   // which no later start reads.
   // Mutation to prove this can fail: keep the folder the constructor was given.
   it('a folder given as a function is asked at each use, so the file follows it', async () => {
@@ -352,7 +352,7 @@ describe('GitHubConfigStore', () => {
       expect(GITHUB_CONFIG_UNREADABLE).toBe(
         'The GitHub settings file (github-config.json) could not be read, so nothing was changed. '
           + 'Close other programs that may be using it, or move github-config.json out of the CONFIG folder '
-          + 'in the AI Code Conductor resources folder and sign in to GitHub again.',
+          + 'in the app\'s resources folder and sign in to GitHub again.',
       )
       expect(err!.message).not.toContain(path.basename(tmp))
       expect(err!.message).not.toMatch(/[\\/]/)

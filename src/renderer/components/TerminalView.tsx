@@ -41,7 +41,7 @@ import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useAccountGateStore, GATE_CANCELLED } from '../stores/accountGateStore'
 import { GATE_NOT_NOW, NOT_NOW_LINE } from '../utils/accountGateAnswers'
 import { forgetSessionBrowserProfile } from '../stores/sshCloseStore'
-import { hasSpawned, markSpawned, markTakenOver, clearSpawned, killSessionPty, isCurrentSpawn } from '../ptyTracker'
+import { hasSpawned, markSpawned, markTakenOver, clearSpawned, killSessionPty, isCurrentSpawn, currentSpawnToken } from '../ptyTracker'
 import { spentCommand } from '../utils/commandTerminal'
 import { markKeptByHelper, noteHelperHold } from '../utils/keptByHelper'
 import { noteStartCarried, useHostAccountsStore } from '../stores/hostAccountsStore'
@@ -54,6 +54,8 @@ import { focusUnlessSplash } from '../lib/splash-hold'
 import { sayConversationNotFound } from '../lib/conversationNotFoundToast'
 import { readResumeNotFoundNote } from '../../shared/resume-not-found'
 import { OPENING_TEXT_NOT_SENT_NOTE } from '../../shared/opening-text-note'
+import { CLI_CHECK_WAITING_NOTE } from '../../shared/cli-check-note'
+import { endWaitingForCli, sayWaitingForCli } from '../utils/waitingForCli'
 import { NOT_HELD_LEAD } from '../../shared/not-held-note'
 import { listenForHeldLinks } from '../utils/heldLink'
 import { keptLinkEndsExit, listenForKeptLinks } from '../utils/keptLink'
@@ -71,7 +73,7 @@ import { attachOnlyOption, takeAttachOnly } from '../utils/attachOnly'
 import { shouldGateAccountChoice, resumedSessionOwnAccount } from '../utils/sessionLaunch'
 import { machineStart, type MachineStart } from '../utils/machineStart'
 import { resolveLaunchAccount, launchStep, accountsSnapshotWhenLoaded, describeLaunchFailure, providerOffForLaunch, machineAccountLaunchRefusal, machineTabMayAttach, launchStepRunsHere, type LaunchAccountFields, type LaunchAccountPlan, type LaunchFailureContext, type LaunchStep } from '../utils/launchAccount'
-import { createSpawnExitHold, processExitLine, type SpawnExitHold, type SpawnOutcome } from '../utils/spawnExitHold'
+import { createSpawnExitHold, processExitLine, startMarkOf, isEarlierStartExit, type SpawnExitHold, type SpawnOutcome } from '../utils/spawnExitHold'
 import { useProviderAccountsStore, providerView, accountDisplayName } from '../stores/providerAccountsStore'
 import { useLaunchAckStore, consumeLaunchAcknowledgement } from '../stores/launchAckStore'
 import { stripCursorSequences } from '../utils/terminalFormatting'
@@ -121,6 +123,7 @@ import { generateId } from '../utils/id'
 import { useTerminalSizeWaitStore, useStartNowStore } from './terminal/coveredPane'
 import { terminalSize } from './terminal/terminalSize'
 import { isFrontCovered } from '../stores/restoreCoverStore'
+import { TabMachineView } from '../setup/TabMachineView'
 
 // Re-export for consumers
 export { killSessionPty } from '../ptyTracker'
@@ -467,7 +470,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   // on `claude-running` → focus falls back to <body> → the trust-this-
   // folder prompt's Enter goes to nothing. Subscribe to the flow state
   // here and pull focus into xterm the moment Claude is up. Skipped
-  // when a modal is open so the walkthrough's focus trap wins.
+  // when a modal is open so the modal's focus trap wins.
   // SSH tmux enhancement (items 8/9/10): persistence status + remote account,
   // pushed by main. Merged into the session store so the sidebar icon + header
   // pills reflect them for the session's whole life (this TerminalView stays
@@ -1021,6 +1024,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
     /** A start this view adopted ended with nothing started (reported by the
      *  torn-down view that made it): this view must not spawn in its place. */
     let adoptedStartEnded = false
+    /** This view's own start (or the one it adopted) came to nothing: the tab has ended, in that start's words. */
+    let startCameToNothing = false
+    /** Its spawn call failed: the end of the run it replaced still ends the tab. */
+    let startFailed = false
     /** A spawn that started a PTY: the session is live, whatever a stale
      *  flag from an earlier run or a kept report said. */
     const markLive = () => {
@@ -1036,7 +1043,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // nor does it attach to one, so a screen held back for this start (a
       // Restart pressed reads Restarting) comes back and shows why
       // (stores/tabLinkStore.ts).
-      if (outcome === 'nothing-started') { markNeverStarted(); useTabLinkStore.getState().set(sessionId, null) }
+      if (outcome === 'nothing-started') { startCameToNothing = true; markNeverStarted(); useTabLinkStore.getState().set(sessionId, null) }
       // A process started, so a loss decided for the run
       // before it (whose exit reached no view) is over.
       if (outcome === 'started') forgetLostExit(sessionId)
@@ -1415,7 +1422,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // keyboard focus into xterm. Without this, the very first prompt
       // (Claude's "trust this folder?" in SSH, shell PS1) silently
       // eats keystrokes that hit the body element instead of the
-      // terminal. Skipped while a modal is up so the tour / config
+      // terminal. Skipped while a modal is up so the config and other
       // dialogs keep their focus trap.
       // Whether the tab is active NOW, not when this effect began: a tab
       // restored behind another waits here for a size until it is first
@@ -1666,6 +1673,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // account gate leaves the session unspawned and re-gates on remount.
           const startSpawn = (resolvedProfileId: string | undefined, account: LaunchAccountFields, failure: LaunchFailureContext) => {
             const spawnToken = markSpawned(sessionId)
+            // What main names the exit that ends this start by (utils/spawnExitHold.ts).
+            const startMark = startMarkOf(spawnToken)
             // T8b (bug #5): app-relaunch ONLY. A restored session carries the
             // persisted exact-conversation target; pass it as `resume` so the
             // first spawn resumes THAT conversation (cwd-overridden in main).
@@ -1761,8 +1770,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
             const { cols, rows } = fitted
             terminalSize.spawned(sessionId, cols, rows)
             window.electronAPI.pty
-              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshStart ? { freshConversation: freshStart } : {}), ...attachOnlyOption(attachOnlyMark, { keptOnMachine: !!ssh && session?.remoteVia === 'helper', shellOnly: !!shellOnly, signIn: !!remoteAccountSignIn || !!localAccountSignIn }), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, ...(startFrom ? { startFrom: true } : {}), isAsk: session?.kind === 'ask', ...account, ...rights?.request })
+              .spawn(sessionId, { cwd, cols, rows, ssh: sshWithReconnect, remoteVia: ssh && session?.remoteVia === 'helper' ? 'helper' : undefined, shellOnly, plainTerminal, ...(remoteAccountSignIn ? { remoteAccountSignIn } : {}), ...(localAccountSignIn ? { localAccountSignIn } : {}), elevated, terminalOptions, configId, configLabel, useResumePicker, ...(freshStart ? { freshConversation: freshStart } : {}), ...attachOnlyOption(attachOnlyMark, { keptOnMachine: !!ssh && session?.remoteVia === 'helper', shellOnly: !!shellOnly, signIn: !!remoteAccountSignIn || !!localAccountSignIn }), legacyVersion, effortLevel, permissionMode, extraArgs, disableAutoMemory, enableCodexReview, loggingEnabled, model, provider, codexOptions, profileId: resolvedProfileId, resume, askPrompt, ...(startFrom ? { startFrom: true } : {}), isAsk: session?.kind === 'ask', ...account, ...rights?.request, startMark })
               .then((result) => {
+                endWaitingForCli(sessionId)
                 const nothingStarted = !!result && typeof result === 'object' && result.started === false
                 // WP2: main refused the launch because its provider is off
                 // (provider-launch-gate.ts) -- a restored session, a Restart
@@ -1866,8 +1876,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 }
                 // #877: a session that runs on (kept here over an update, or kept on its machine) has its card as it was to come.
                 if (!nothingStarted && (keptAtStart || reattaches)) markTakenOver(sessionId)
-                settleOwnStart(nothingStarted ? 'nothing-started' : 'started', endText)
+                settleOwnStart(nothingStarted ? 'nothing-started' : 'started', nothingStarted ? endText : undefined)
               }, (err: unknown) => {
+                endWaitingForCli(sessionId)
                 // BUG-2: spawn was fire-and-forget, so a main-process throw (e.g.
                 // "Codex CLI not found on PATH") became a silent unhandled
                 // rejection + blank terminal. Surface the real cause in-terminal,
@@ -1889,6 +1900,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
                 // No PTY came of this spawn: an exit held meanwhile ends the
                 // session as it did before the hold (a refused launch that
                 // replaced a live run ends that run). The failure is written.
+                startFailed = true
                 settleOwnStart('no-spawn-here', null)
               })
           }
@@ -1986,8 +1998,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           })
         } else if (exitHold.state === 'pending') {
           // Something else started this session's PTY between the mount and
-          // now: this view spawns nothing, so it stops holding exits.
-          settleOwnStart('no-spawn-here')
+          // now: this view spawns nothing, so it stops holding exits. One it
+          // holds from before that start is the replaced run's.
+          const replaced = exitHold.heldMark !== undefined && isEarlierStartExit(exitHold.heldMark, currentSpawnToken(sessionId))
+          settleOwnStart(replaced ? 'started' : 'no-spawn-here')
         }
       }
 
@@ -2359,13 +2373,15 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
 
       // Whether THIS view will start the session's PTY, decided as it starts
       // listening: a view that remounts onto a PTY that is already running
-      // acts on every exit; one that is about to spawn holds exits until its
-      // own start settles (utils/spawnExitHold.ts).
+      // acts on every exit, bar one of a start that a later one has taken over;
+      // one that is about to spawn holds exits until its own start settles
+      // (utils/spawnExitHold.ts).
       exitHold = createSpawnExitHold(!hasSpawned(sessionId))
       // A start this view adopted (remounted without a Restart) that the torn-
       // down view saw end with nothing started: say it here, and end the session.
       unsubSpawnEnd = listenForSpawnEnd(sessionId, (line) => {
         adoptedStartEnded = true
+        startCameToNothing = true
         hiddenOutput?.drain()
         if (line) writeAppLine(line)
         markExited(null)
@@ -2398,6 +2414,8 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           // A tab is told two things on this channel in exact words (main: start-notes.ts): the conversation it was asked to resume is nowhere (two words: whether the resume list can start; a tab on this computer from providers/claude/local-launch.ts, a tab on a machine since 2.1.3-beta.42 from remote-helper/index.ts), or it started without its opening text (a tab on this computer). Any other text on a tab on this computer is no note.
           const word = readResumeNotFoundNote(note)
           if (word) { sayConversationNotFound(sessionId, word); return }
+          // 2.1.3-beta.45: the start waits for the check of its assistant's program.
+          if (note === CLI_CHECK_WAITING_NOTE) { sayWaitingForCli(sessionId); return }
           if (!ssh) {
             if (note === OPENING_TEXT_NOT_SENT_NOTE) sayStartNote(sessionId, TOAST_WORDS.textRefused)
             return
@@ -2411,12 +2429,18 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           if (!sayRouteNote(sessionId, note)) sayStartNote(sessionId, note)
         })
       }
-      unsubExit = window.electronAPI.pty.onExit(sessionId, (exitCode) => {
+      unsubExit = window.electronAPI.pty.onExit(sessionId, (exitCode, startMark) => {
+        // Once this view is done starting, not this tab's end: any exit after a start that came to nothing, and one of a
+        // start a later one has taken over, however late it is told (public issue 908). A spawn that failed keeps the old
+        // way: the end of the run it replaced ends the tab.
+        const holding = exitHold.state === 'pending' || exitHold.state === 'in-flight'
+        const current = startMark === undefined ? undefined : currentSpawnToken(sessionId)
+        if (!holding && (startCameToNothing || (!startFailed && isEarlierStartExit(startMark, current)))) return
         // What was decided when this terminal was lost
         // (utils/heldTerminalLost.ts), read at its exit whether this view
         // holds or drops the exit, so it never reaches a later one.
         const lost = takeLostExit(sessionId)
-        if (!exitHold.exit(exitCode)) return
+        if (!exitHold.exit(exitCode, startMark, current)) return
         // Starting again on its own: no line (its new view shows a note), and
         // the spawn tracker stays for that Restart's own kill.
         // Lane L15 review (MAJOR; the mockup's Restarting): the app starts it
@@ -2923,6 +2947,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           onRetry={sshRestart}
         />
       )}
+      {isActive && ssh && <TabMachineView sessionId={sessionId} />}
       {earlierView.row && (
         // #848: the row at the top of the earlier lines. A session whose transcripts this app does not read yet shows it
         // dim, with the reason the Transcripts button gives.

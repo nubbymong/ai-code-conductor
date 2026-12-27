@@ -224,7 +224,7 @@ describe('No reading since reset: the card', () => {
   it('Refresh: offered in the state only, on an idle usable account; never with a known figure, while its read runs, inactive, or to sign in', () => {
     expect(canRefresh(itemOf([weekly(100, NOW - HOUR)]), NOW)).toBe(true)
     expect(canRefresh(itemOf([weekly(100, NOW - HOUR)]), NOW, true)).toBe(false)
-    expect(canRefresh(itemOf([weekly(40, NOW + DAY)]), NOW)).toBe(false)
+    expect(canRefresh(itemOf([weekly(40, NOW + DAY)], { fetchedAt: NOW - HOUR }), NOW)).toBe(false)
     expect(canRefresh(itemOf([weekly(100, NOW - HOUR)], { active: false }, true), NOW)).toBe(false)
     expect(canRefresh(itemOf([weekly(100, NOW - HOUR)], { signInLapsed: true }), NOW)).toBe(false)
     expect(canRefresh(itemOf([weekly(100, NOW - HOUR)], { inSession: true }), NOW)).toBe(false)
@@ -240,11 +240,66 @@ describe('No reading since reset: the card', () => {
     ]
     for (const buckets of readings) {
       const main = noReadingSinceReset(judgedBucket(buckets, NOW), NOW)
-      expect(canRefresh(itemOf(buckets), NOW), JSON.stringify(buckets.map((b) => b.key))).toBe(main)
+      expect(canRefresh(itemOf(buckets, { fetchedAt: NOW - HOUR }), NOW), JSON.stringify(buckets.map((b) => b.key))).toBe(main)
     }
     // The 5h-only one still reads the state on the card: no figure, never 0%.
     expect(cardUsage(itemOf([session(80, NOW - HOUR)]), NOW, false).figure.kind).toBe('past')
-    expect(canRefresh(itemOf([session(80, NOW - HOUR)]), NOW)).toBe(false)
+    expect(canRefresh(itemOf([session(80, NOW - HOUR)], { fetchedAt: NOW - HOUR }), NOW)).toBe(false)
+  })
+})
+
+// 2.1.3-beta.45 (#904): an account with no session open whose newest reading
+// is over 6 hours old says its age where the reset's hours sit, keeps its
+// figure, and may be refreshed.
+describe('an old reading: the card', () => {
+  const itemOf = (buckets: UsageBucket[], over: Record<string, unknown> = {}, inactive = false) => {
+    const { initialOpen: _o, reloadProfiles: _r, ...data } = ownerSeed()
+    const id = pid('res3arch')
+    data.profiles.usage[id] = { ...data.profiles.usage[id], fetchedAt: NOW - 8 * HOUR, stale: true, ...over, buckets }
+    if (inactive) data.profiles.list = data.profiles.list.map((p) => p.id === id ? { ...p, active: false } : p)
+    return ledgerItems({ ...data, now: NOW }).find((i) => i.name === 'Research')!
+  }
+
+  it('keeps its figure, says its age where the hours sit, the reset in the hover', () => {
+    const u = cardUsage(itemOf([weekly(40, NOW + 2 * DAY)]), NOW, false)
+    expect(u.figure).toMatchObject({ kind: 'figure', used: 40 })
+    expect(u.reset).toMatchObject({ kind: 'old', text: '8h ago' })
+    expect(u.reset!.title).toContain('Reset')
+  })
+
+  it('at 6 hours and younger, the hours to the reset as before', () => {
+    for (const age of [HOUR, 6 * HOUR]) {
+      expect(cardUsage(itemOf([weekly(40, NOW + 2 * DAY)], { fetchedAt: NOW - age }), NOW, false).reset).toMatchObject({ kind: 'hours' })
+    }
+  })
+
+  it('a window newer than the reading says the reading\'s age no more', () => {
+    const kept = { ...weekly(40, NOW + 2 * DAY), readingAt: NOW - HOUR }
+    expect(cardUsage(itemOf([kept]), NOW, false).reset).toMatchObject({ kind: 'hours' })
+  })
+
+  it('an account main does not read offers no Refresh, in either state, and still says its age', () => {
+    const it0 = itemOf([weekly(40, NOW + 2 * DAY)])
+    const asRegistry = (buckets: UsageBucket[], readable?: false) => ({
+      ...it0, source: 'registry' as const, row: undefined,
+      view: { accountId: 'a', providerId: it0.providerId, status: 'ok' as const, source: 'last-seen' as const, buckets, readingAt: NOW - 8 * HOUR, ...(readable === false ? { readable } : {}) },
+    })
+    for (const buckets of [[weekly(40, NOW + 2 * DAY)], [weekly(100, NOW - HOUR)]]) {
+      expect(canRefresh(asRegistry(buckets), NOW)).toBe(true)
+      expect(canRefresh(asRegistry(buckets, false), NOW)).toBe(false)
+    }
+    expect(cardUsage(asRegistry([weekly(40, NOW + 2 * DAY)], false), NOW, false).reset).toMatchObject({ kind: 'old', text: '8h ago' })
+  })
+
+  it('Refresh: offered on an idle account, a used-up one too; never in use, inactive, to sign in, or while its read runs', () => {
+    expect(canRefresh(itemOf([weekly(40, NOW + 2 * DAY)]), NOW)).toBe(true)
+    expect(canRefresh(itemOf([weekly(100, NOW + 2 * DAY)]), NOW)).toBe(true)
+    expect(canRefresh(itemOf([session(100, NOW + HOUR), weekly(10, NOW + 2 * DAY)]), NOW)).toBe(true)
+    expect(canRefresh(itemOf([weekly(40, NOW + 2 * DAY)], { fetchedAt: NOW - HOUR }), NOW)).toBe(false)
+    expect(canRefresh(itemOf([weekly(40, NOW + 2 * DAY)]), NOW, true)).toBe(false)
+    expect(canRefresh(itemOf([weekly(40, NOW + 2 * DAY)], { inSession: true }), NOW)).toBe(false)
+    expect(canRefresh(itemOf([weekly(40, NOW + 2 * DAY)], { signInLapsed: true }), NOW)).toBe(false)
+    expect(canRefresh(itemOf([weekly(40, NOW + 2 * DAY)], {}, true), NOW)).toBe(false)
   })
 })
 

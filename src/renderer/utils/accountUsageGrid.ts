@@ -121,10 +121,10 @@ export function usageRowInUse(row: AccountUsage | undefined, active: boolean): b
  * again" is the reading's own `needs-login` verdict and nothing else: when
  * that verdict is set is decided in main (usage/account-usage.ts), not here.
  * There is no Refreshing state here: the page asks for a read only through
- * Refresh, offered on an account in the "No reading since reset" state
- * (main decides whether it reads), and while that runs the card draws its
- * pending figure; else a card shows its last reading until main has a newer
- * one.
+ * Refresh, offered where cards.ts canRefresh says (a reading more than 6
+ * hours old, or No reading since reset; main decides whether it reads), and
+ * while that runs the card draws its pending figure; else a card shows its
+ * last reading until main has a newer one.
  */
 export function usageRowState(
   row: AccountUsage | undefined,

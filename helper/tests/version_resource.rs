@@ -28,13 +28,13 @@ fn the_tray_and_the_notice_name_the_product_the_build_names() {
     assert_eq!(aicc_helper::tray::OPEN_ITEM, format!("Open {}", product_name()));
     // The name build.rs falls back to when it cannot read package.json is
     // the product's name today.
-    assert_eq!(version_info::FALLBACK_PRODUCT, "AI Code Conductor");
+    assert_eq!(version_info::FALLBACK_PRODUCT, "AI Dev Conductor");
 }
 
 #[test]
 fn the_product_name_is_read_from_package_json_and_checked() {
     let of = |text: &str| version_info::product_name_of(text.as_bytes());
-    assert_eq!(of(r#"{"build":{"productName":"AI Code Conductor"}}"#).as_deref(), Some("AI Code Conductor"));
+    assert_eq!(of(r#"{"build":{"productName":"AI Dev Conductor"}}"#).as_deref(), Some("AI Dev Conductor"));
     assert_eq!(of(r#"{"build":{"productName":"Shift Conductor"},"version":"3.0.0"}"#).as_deref(), Some("Shift Conductor"));
     for bad in [
         r#"{}"#,
@@ -113,7 +113,7 @@ fn text(value: &[u8]) -> String {
 
 #[test]
 fn the_version_info_holds_the_names_and_versions_and_walks_as_windows_walks_it() {
-    let strings = Strings { product: "AI Code Conductor", file_version: "0.4.0", product_version: "2.1.3-beta.38" };
+    let strings = Strings { product: "AI Dev Conductor", file_version: "0.4.0", product_version: "2.1.3-beta.38" };
     let info = version_info::version_info(&strings);
     assert_eq!(info.len() % 4, 0);
     let root = read_block(&info);
@@ -137,11 +137,11 @@ fn the_version_info_holds_the_names_and_versions_and_walks_as_windows_walks_it()
     assert_eq!(table.key, "040904B0");
     let strings: Vec<(String, String)> = table.children.iter().map(|s| (s.key.clone(), text(&s.value))).collect();
     let want = [
-        ("FileDescription", "AI Code Conductor session keeper"),
+        ("FileDescription", "AI Dev Conductor session keeper"),
         ("FileVersion", "0.4.0"),
         ("InternalName", "aicc-helper"),
         ("OriginalFilename", "aicc-helper.exe"),
-        ("ProductName", "AI Code Conductor"),
+        ("ProductName", "AI Dev Conductor"),
         ("ProductVersion", "2.1.3-beta.38"),
     ];
     assert_eq!(strings, want.map(|(k, v)| (k.to_string(), v.to_string())));
@@ -155,7 +155,7 @@ fn the_version_info_holds_the_names_and_versions_and_walks_as_windows_walks_it()
 
 #[test]
 fn the_res_file_is_an_empty_entry_then_one_version_entry() {
-    let info = version_info::version_info(&Strings { product: "AI Code Conductor", file_version: "0.4.0", product_version: "2.1.3" });
+    let info = version_info::version_info(&Strings { product: "AI Dev Conductor", file_version: "0.4.0", product_version: "2.1.3" });
     let res = version_info::res_file(&info);
     // The empty 32-byte entry every .res file starts with.
     let mut empty = vec![0u8, 0, 0, 0, 32, 0, 0, 0, 0xFF, 0xFF, 0, 0, 0xFF, 0xFF, 0, 0];

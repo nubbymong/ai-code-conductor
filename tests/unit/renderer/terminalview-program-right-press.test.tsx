@@ -191,7 +191,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
   }
 })
 vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
-  const st = { show: () => {}, notify: (id: string, notice: unknown) => { H.state.notices.push([id, notice]) } }
+  const st = { show: () => {}, resolve: () => {}, notify: (id: string, notice: unknown) => { H.state.notices.push([id, notice]) } }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
 vi.mock('../../../src/renderer/components/terminal', () => ({ ScrollToBottomButton: () => null }))

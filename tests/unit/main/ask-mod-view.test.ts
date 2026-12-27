@@ -6,6 +6,7 @@
 // adds, the elements it returns, the one tool it calls.
 import { describe, it, expect, vi } from 'vitest'
 import * as view from '../../../src/main/ask-conductor/mod/view.mjs'
+import { APP_NAME } from '../../../src/shared/app-name'
 import { register } from '../../../src/main/ask-conductor/mod/register.mjs'
 
 type Span = { t: string; c?: string; dim?: boolean; bold?: boolean }
@@ -211,8 +212,8 @@ describe('view: the transcript row under the app_state call', () => {
 
 describe('view: the welcome', () => {
   it('Ask Conductor, the app, the model and plan, and Claude Code\'s version beside the mark', () => {
-    expect(text(view.welcomeLines({ version: '2.1.341', model: 'Opus 5.5', plan: 'Claude Max' }, '2.1.3-beta.34'))).toEqual([
-      'Ask Conductor', 'AI Code Conductor v2.1.3-beta.34', 'Opus 5.5 · Claude Max', 'Claude Code v2.1.341',
+    expect(text(view.welcomeLines({ version: '2.1.341', model: 'Opus 5.5', plan: 'Claude Max' }, '2.1.3-beta.34', APP_NAME))).toEqual([
+      'Ask Conductor', `${APP_NAME} v2.1.3-beta.34`, 'Opus 5.5 · Claude Max', 'Claude Code v2.1.341',
     ])
   })
 
@@ -443,12 +444,12 @@ describe('register: where the mod draws', () => {
 
   it('the welcome names the app\'s version the mod was written with, before the first answer', async () => {
     vi.resetModules()
-    vi.doMock('../../../src/main/ask-conductor/mod/app.mjs', () => ({ APP_VERSION: '2.1.3-beta.34' }))
+    vi.doMock('../../../src/main/ask-conductor/mod/app.mjs', () => ({ APP_NAME, APP_VERSION: '2.1.3-beta.34' }))
     try {
       const written = (await import('../../../src/main/ask-conductor/mod/register.mjs')).register
       const x = engine(() => toolAnswer(state), written)
       const drawn = x.run('ui.render', { component: 'Welcome' }, { props: { isLive: true, version: '2.1.341', model: 'Opus 5.5', plan: 'Claude Max' } }) as El
-      expect(treeRows((drawn.props.children as El[])[1])[1]).toBe('AI Code Conductor v2.1.3-beta.34')
+      expect(treeRows((drawn.props.children as El[])[1])[1]).toBe(`${APP_NAME} v2.1.3-beta.34`)
       expect(x.calls).toEqual([])
     } finally {
       vi.doUnmock('../../../src/main/ask-conductor/mod/app.mjs')
@@ -457,7 +458,7 @@ describe('register: where the mod draws', () => {
     // The stand-in in the repository names none: the first answer's then.
     const x = engine(() => toolAnswer(state))
     const before = x.run('ui.render', { component: 'Welcome' }, { props: { isLive: true, version: '2.1.341', model: 'Opus 5.5', plan: 'Claude Max' } }) as El
-    expect(treeRows((before.props.children as El[])[1])[1]).toBe('AI Code Conductor')
+    expect(treeRows((before.props.children as El[])[1])[1]).toBe('Conductor')
   })
 
   it('the welcome: the mark as a 13 by 6 Raster beside Ask Conductor\'s lines; a copy of the header keeps the engine\'s', async () => {
@@ -468,7 +469,7 @@ describe('register: where the mod draws', () => {
     const [raster, side] = drawn.props.children as El[]
     expect(raster.type).toBe('Raster')
     expect(raster.props).toMatchObject({ columns: 13, rows: 6, cells: view.MARK_CELLS })
-    expect(treeRows(side)).toEqual(['Ask Conductor', 'AI Code Conductor v2.1.3-beta.34', 'Opus 5.5 · Claude Max', 'Claude Code v2.1.341'])
+    expect(treeRows(side)).toEqual(['Ask Conductor', 'Conductor v2.1.3-beta.34', 'Opus 5.5 · Claude Max', 'Claude Code v2.1.341'])
     expect(x.run('ui.render', { component: 'Welcome' }, { props: { isLive: false } })).toEqual({ passed: { props: { isLive: false } } })
   })
 

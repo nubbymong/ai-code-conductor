@@ -62,8 +62,7 @@ function ok(r: RegistryResult, step: string): ProviderRegistryDoc {
   return r.doc
 }
 
-/** Codex on, one managed Codex account in the registry, and Hello Codex
- *  already seen (its one-time takeover would otherwise cover the window).
+/** Codex on, and one managed Codex account in the registry.
  *  Codex is on only when it is on AND answered (owner decision 2026-09-26: a
  *  saved on/off without the answer is ignored), so both are saved here rather
  *  than left to the clean seed. */
@@ -74,10 +73,6 @@ function seedCodexAccount(dataDir: string): void {
   const settingsFile = path.join(config, 'settings.json')
   const settings = JSON.parse(fs.readFileSync(settingsFile, 'utf8'))
   fs.writeFileSync(settingsFile, JSON.stringify({ ...settings, codexEnabled: true, codexAnswered: true }, null, 2))
-
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8'))
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, helloCodexSeenVersion: meta.setupVersion ?? 'seen' }, null, 2))
 
   let doc = emptyRegistry()
   doc = ok(createIdentity(doc, { id: IDENTITY_ID, friendlyName: ACCOUNT_NAME, colourKey: 'indigo' }, 1), 'createIdentity')

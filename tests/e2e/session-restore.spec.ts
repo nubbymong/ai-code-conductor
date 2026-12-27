@@ -365,9 +365,6 @@ function seedThreeTabs(dir: string): void {
     id: 'e2e-each-time', label: 'E2E each time', workingDirectory: path.join(dir, TAB_FOLDER[EACH_TIME]), color: '#cba6f7', sessionType: 'local', provider: 'claude', alwaysNewConversation: true,
   }]))
   fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: SHOWN, savedAt: Date.now(), savedForUpdate: { fromVersion: '2.0.0' } }))
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf-8')) as Record<string, unknown>
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }))
 }
 
 // One test with an app of its own (the job's time budget counts each bound). Windows only: the stand-in is a cmd shim.

@@ -169,7 +169,9 @@ export interface Site {
   emptyTitle: boolean
 }
 export interface MenuFn { name: string; line: number; entries: string[] }
-export interface FileScan { read: Read; sites: Site[]; testIds: Anchor[]; functions: MenuFn[] }
+/** A test id a file hands to another component, and whether a title is written beside it: the hover of that control. */
+export type Handed = Anchor & { titled: boolean }
+export interface FileScan { read: Read; sites: Site[]; testIds: Anchor[]; handed: Handed[]; functions: MenuFn[] }
 
 /** The shared parts a site is one mount of, and the kinds a mount derives. */
 export const PARTS: Readonly<Record<string, readonly SiteKind[]>> = {
@@ -381,13 +383,55 @@ function entriesOf(fn: N): string[] {
   return ids
 }
 
-/** The functions that name the part's entry types as their return type, with the entries each writes. */
+/** The names a function calls, by name. */
+function calledIn(fn: N): string[] {
+  const names: string[] = []
+  walk(fn.body ?? fn, (n) => { if (n.type === 'CallExpression' && n.callee?.type === 'Identifier') names.push(n.callee.name) })
+  return names
+}
+
+/** The functions that name the part's entry types as their return type, with the entries each writes: its own, and
+ *  those of a function of the same file it calls (a row function is how a menu draws the rows the data decides). */
 function menuFunctions(program: N): MenuFn[] {
-  const out: MenuFn[] = []
+  const found: Array<MenuFn & { calls: string[] }> = []
+  const add = (name: string, line: number, fn: N) => found.push({ name, line, entries: entriesOf(fn), calls: calledIn(fn) })
   walk(program, (n) => {
-    if (n.type === 'FunctionDeclaration' && n.id && namesEntryType(n.returnType)) out.push({ name: n.id.name, line: n.loc?.start.line ?? 0, entries: entriesOf(n) })
+    if (n.type === 'FunctionDeclaration' && n.id && namesEntryType(n.returnType)) add(n.id.name, n.loc?.start.line ?? 0, n)
     else if (n.type === 'VariableDeclarator' && n.id?.type === 'Identifier' && n.init && (n.init.type === 'ArrowFunctionExpression' || n.init.type === 'FunctionExpression') && namesEntryType(n.init.returnType)) {
-      out.push({ name: n.id.name, line: n.loc?.start.line ?? 0, entries: entriesOf(n.init) })
+      add(n.id.name, n.loc?.start.line ?? 0, n.init)
+    }
+  })
+  const byName = new Map(found.map((f) => [f.name, f]))
+  const all = (f: MenuFn & { calls: string[] }, seen: ReadonlySet<string>): string[] => [
+    ...f.entries,
+    ...f.calls.flatMap((name) => (byName.has(name) && !seen.has(name) ? all(byName.get(name)!, new Set([...seen, name])) : [])),
+  ]
+  return found.map((f) => ({ name: f.name, line: f.line, entries: all(f, new Set([f.name])) }))
+}
+
+/** The one prop a file hands a test id to another component by; data-testid is written on the file's own element. */
+const HANDED = 'testId'
+
+/** The components whose `title` is a heading they draw on the page, not a hover. */
+const HEADING_TITLE: ReadonlySet<string> = new Set(['BucketToggleCard', 'ConfirmCard', 'DialogCallout', 'ListHeading', 'RightBar', 'Section'])
+
+/** Every id a file hands on: a testId attribute of an element, or a testId key of an object, each with whether a title
+ *  is written in the same place (a title that says nothing, or one a spread brings, is not read). */
+function handedOf(program: N): Handed[] {
+  const out: Handed[] = []
+  const take = (written: ReadonlyMap<string, N | null>, heading: boolean): void => {
+    if (!written.has(HANDED)) return
+    const titled = !heading && written.has('title') && !emptyLiteral(written.get('title'))
+    out.push(...anchorsOf(written.get(HANDED)).anchors.map((a) => ({ ...a, titled })))
+  }
+  walk(program, (n) => {
+    const written = new Map<string, N | null>()
+    if (n.type === 'JSXOpeningElement') {
+      for (const a of n.attributes ?? []) if (a.type === 'JSXAttribute' && a.name?.type === 'JSXIdentifier') written.set(a.name.name, a.value ?? null)
+      take(written, HEADING_TITLE.has(n.name?.name as string))
+    } else if (n.type === 'ObjectExpression') {
+      for (const p of n.properties ?? []) { const k = p.type === 'ObjectProperty' ? keyName(p.key) : undefined; if (k) written.set(k, p.value) }
+      take(written, false)
     }
   })
   return out
@@ -423,7 +467,7 @@ export function scanFile(code: string, file: string): FileScan {
     const site = siteOf(n, file, lookupIn(objects, within))
     if (site) sites.push(site)
   })
-  return { read: readMenus(program), sites, testIds: testIdsOf(program), functions: menuFunctions(program) }
+  return { read: readMenus(program), sites, testIds: testIdsOf(program), handed: handedOf(program), functions: menuFunctions(program) }
 }
 
 /** What one source file holds of menus: each by its line. */

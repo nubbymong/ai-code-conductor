@@ -91,6 +91,9 @@ export interface ContainerDeps {
   log: (line: string) => void
   /** As MachinesDeps.skillHomes: the CLI folders whose app skills go when the helper's folder does. */
   skillHomes?: MachinesDeps['skillHomes']
+  /** Another entry on the machines list is the same computer as `m`, so the skills in a container's home are that
+   *  entry's sessions' too: the sweep at a Check or a Remove of `m` leaves them. */
+  sharedComputer?: (m: RemoteMachineRecord) => boolean
   /** Reads a helper file (tests); the file system's own by default. */
   readFile?: (file: string) => Promise<Buffer>
   now?: () => number
@@ -266,7 +269,7 @@ async function sessionsIn(box: Box, helper: BundledHostHelper): Promise<number |
 }
 
 /** The device folder taken out of the container, the app's skills first: only once `list` says no session is there. */
-async function removeFrom(d: ContainerDeps, box: Box, helper: BundledHostHelper, log: string): Promise<'removed' | 'busy' | 'unread'> {
+async function removeFrom(d: ContainerDeps, box: Box, helper: BundledHostHelper, log: string, keepSkills = false): Promise<'removed' | 'busy' | 'unread'> {
   const n = await sessionsIn(box, helper)
   // A list that could not be read while the helper IS there may be a holder of an earlier run's in the folder
   // (a crash left it): nothing is removed, and the next sweep reads it again. Only where the helper is not there
@@ -274,7 +277,7 @@ async function removeFrom(d: ContainerDeps, box: Box, helper: BundledHostHelper,
   if (n === null && await helperIsThere(box, helper)) return 'unread'
   if (n !== null && n > 0) return 'busy'
   // LEFT44 (c): the skills the app placed in the CLI folders of the container's home, by a machine's own script.
-  await takeSkills((d.skillHomes?.() ?? []).map((s) => s.home), box.target.host, d.log, async (home) => {
+  await takeSkills((keepSkills ? [] : d.skillHomes?.() ?? []).map((s) => s.home), box.target.host, d.log, async (home) => {
     const { nonce, r } = await box.run('homeskills', [newNonce(), home, '-'])
     return { nonce, r, failed: failed(r) }
   })
@@ -511,7 +514,7 @@ export async function sweepContainers(d: ContainerDeps, host: RemoteMachineRecor
         if (!probed.ok) { out.unread++; return }
         const { helper } = probed.placed
         await box.run('sweep', [helper.folder, helper.sha256]).catch(() => undefined)
-        const r = await removeFrom(d, box, helper, `[remote-helper] ${host.host}: removed a session helper folder a session left in container ${entry.name}`)
+        const r = await removeFrom(d, box, helper, `[remote-helper] ${host.host}: removed a session helper folder a session left in container ${entry.name}`, d.sharedComputer?.(host) === true)
         if (r === 'removed') out.removed++
         else if (r === 'busy') out.kept++
         else out.unread++

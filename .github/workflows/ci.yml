@@ -31,10 +31,7 @@ on:
   # the helper jobs it needs and its install and update-path jobs when
   # windows_installer is set (plan 2.1.3-beta.30, steps L10.5 to L10.7), and
   # the Helper job too when the `helper` input is set; every other job's
-  # condition skips it. b32_capture starts no job: it adds the beta.32 capture
-  # run's steps (plan 2.1.3-beta.32, lane L11 step L11.1) to two jobs that run
-  # anyway, the linux-x64 leg of remote-helper-e2e (with remote_helper_e2e)
-  # and the pinned Linux leg of codex-conformance.
+  # condition skips it. The first-start job runs when first_start is walk.
   # The inputs reach a step through env, never a shell line.
   #
   # The daily upstream CLI watch (.github/workflows/upstream-cli-watch.yml)
@@ -85,7 +82,7 @@ on:
         required: false
         default: false
       snap_e2e:
-        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the title bar statuses shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check, the crash keepers check, the helper not-started check, the session restore check, the first launch after an update check, the upgrade Codex question check, the stamped-ahead release notes check and the Codex right press check in the same built app, and, in a job of its own (back-after-update), the check that every tab is back after an update; the readings are uploaded'
+        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the title bar statuses shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check, the crash keepers check, the helper not-started check, the session restore check, the Codex right press check and the Ask in place check in the same built app, and, in a job of its own (back-after-update), the check that every tab is back after an update, and in another (guide-page) the Feature Guide page check with the recorder''s pictures; the readings are uploaded'
         type: boolean
         required: false
         default: false
@@ -134,14 +131,13 @@ on:
         type: boolean
         required: false
         default: false
-      # Plan 2.1.3-beta.32, lane L11 step L11.1: the capture run. It starts no
-      # job of its own: see the two capture steps (remote-helper-e2e's
-      # linux-x64 leg, codex-conformance's pinned Linux leg).
-      b32_capture:
-        description: 'Record the beta.32 capture run (plan 2.1.3-beta.32, lane L11 step L11.1): with remote_helper_e2e, on its linux-x64 leg, a remote sign-in tab (F11), Claude Code with a background agent and a workflow (F13, F14) and its long commands at 80 and 120 columns (F15); on the pinned Linux leg of codex-conformance, the same long commands from Codex (F15). The raw frames, scrubbed, are uploaded with each leg''s readings, and each fact is printed in the job summary'
-        type: boolean
+      # 2.1.3-beta.45: the first start job (first-start). Off unless a dispatch asks for the walk.
+      first_start:
+        description: 'walk: on windows-2025, macos-15 and ubuntu-latest the packaged app, on a computer it was never used on, walks the whole new setup (tests/e2e/first-start.spec.ts): the real installers, each real sign-in as far as its address, then a stand-in for the account; pictures and timings are uploaded'
+        type: choice
+        options: ['off', 'walk']
         required: false
-        default: false
+        default: 'off'
       # 2.1.3-beta.38, lane SD38: the Escape stall stress experiment (the
       # escape-stall-stress job). Off unless a dispatch sets it.
       escape_stall_stress:
@@ -391,6 +387,28 @@ jobs:
           sudo apt-get install -y -q xvfb
           xvfb-run -a --server-args="-screen 0 1920x1080x24" npx playwright test tests/e2e/spell-dictionary.spec.ts --retries=0 --workers=1 --reporter=list
 
+      # 2.1.3-beta.45: after an update, What is new and Finish setting up in the built app, from the data of 2.1.2 and of the beta before; its pictures are kept.
+      - name: After an update, in the built app
+        if: steps.scope.outputs.suite != 'false'
+        shell: bash
+        env:
+          UPDATE_FLOW_SHOTS: ${{ runner.temp }}/update-flow
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a --server-args="-screen 0 1920x1080x24" npx playwright test tests/e2e/update-flow.spec.ts --retries=0 --workers=1 --reporter=list
+          else
+            npx playwright test tests/e2e/update-flow.spec.ts --retries=0 --workers=1 --reporter=list
+          fi
+
+      - name: Keep the after-update pictures
+        if: ${{ !cancelled() && steps.scope.outputs.suite != 'false' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-flow-${{ matrix.os }}
+          path: ${{ runner.temp }}/update-flow
+          if-no-files-found: warn
+          retention-days: 14
+
       # 2.1.3-beta.44 (SIDE44): the left panel's lists with no scrollbar, thirty cards in the built app; its pictures are kept.
       - name: Left panel edges with thirty cards
         if: steps.scope.outputs.suite != 'false'
@@ -636,6 +654,22 @@ jobs:
       - name: Spelling check fetches no dictionary
         if: steps.scope.outputs.suite != 'false'
         run: npx playwright test tests/e2e/spell-dictionary.spec.ts --retries=0 --workers=1 --reporter=list
+
+      # 2.1.3-beta.45: after an update, What is new and Finish setting up in the built app, from the data of 2.1.2 and of the beta before; its pictures are kept.
+      - name: After an update, in the built app
+        if: steps.scope.outputs.suite != 'false'
+        env:
+          UPDATE_FLOW_SHOTS: ${{ runner.temp }}/update-flow
+        run: npx playwright test tests/e2e/update-flow.spec.ts --retries=0 --workers=1 --reporter=list
+
+      - name: Keep the after-update pictures
+        if: ${{ !cancelled() && steps.scope.outputs.suite != 'false' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-flow-${{ matrix.os }}
+          path: ${{ runner.temp }}/update-flow
+          if-no-files-found: warn
+          retention-days: 14
 
       # 2.1.3-beta.44 (SIDE44): the left panel's lists with no scrollbar, thirty cards in the built app; its pictures are kept.
       - name: Left panel edges with thirty cards
@@ -1374,8 +1408,9 @@ jobs:
   # fresh data folder, so whether it reads the file is not shown), and the
   # updated app starts. The x64 build is 2.1.3-beta.29's published installer,
   # downloaded from its release and refused unless its SHA-256 is the one
-  # pinned here. A session kept across the update is not held by these jobs;
-  # each says so.
+  # pinned here. A session kept across the update is held by one job alone
+  # (2.1.3-beta.45: a terminal of the former helper, read with the new one);
+  # the others say they hold none.
   # 2.1.3-beta.42 (WAIT42 PR 5): four of the ten jobs (the ones named "started
   # as the app does") start the new Setup the way the app's own updater now
   # does, silent with its one flag and no kind of install, over an older
@@ -1464,6 +1499,81 @@ jobs:
             arch: arm64
             scope: per-machine
             updater: 'yes'
+          # 2.1.3-beta.45 (the program's new name): from 2.1.2 and from beta.44, for this user and for every user, with the old app closed and
+          # open, each started the way the app starts it: one entry in the Apps list under the new name, one link under the new name in each
+          # place that had one and none under the former one, the folder and the registry key as they were, the sign-in stand-ins and the
+          # seeded data still there. "then back" runs the former installer over the new build. One leg with the app open also has the former
+          # install's helper hold a terminal, which the new install's helper reads after the update (--held).
+          - path: new name, from 2.1.2, per user, app closed
+            os: windows-2025
+            from: stable212
+            before: x64
+            arch: x64
+            scope: per-user
+            updater: 'yes'
+            seed: tests/fixtures/upgrade/stable-2.1.2
+          - path: new name, from 2.1.2, per user, app open
+            os: windows-2025
+            from: stable212
+            before: x64
+            arch: x64
+            scope: per-user
+            updater: 'yes'
+            open: 'yes'
+          - path: new name, from 2.1.2, all users, app closed, desktop link removed
+            os: windows-2025
+            from: stable212
+            before: x64
+            arch: x64
+            scope: per-machine
+            updater: 'yes'
+            seed: tests/fixtures/upgrade/stable-2.1.2
+            removed: 'yes'
+          - path: new name, from 2.1.2, all users, app open
+            os: windows-2025
+            from: stable212
+            before: x64
+            arch: x64
+            scope: per-machine
+            updater: 'yes'
+            open: 'yes'
+          - path: new name, from beta.44, per user, app closed, then back
+            os: windows-2025
+            from: beta44
+            before: x64
+            arch: x64
+            scope: per-user
+            updater: 'yes'
+            seed: tests/fixtures/upgrade/beta-latest
+            back: 'yes'
+          - path: new name, from beta.44, per user, app open
+            os: windows-2025
+            from: beta44
+            before: x64
+            arch: x64
+            scope: per-user
+            updater: 'yes'
+            seed: tests/fixtures/upgrade/beta-latest
+            open: 'yes'
+            held: 'yes'
+          - path: new name, from beta.44, all users, app closed
+            os: windows-2025
+            from: beta44
+            before: x64
+            arch: x64
+            scope: per-machine
+            updater: 'yes'
+            seed: tests/fixtures/upgrade/beta-latest
+          - path: new name, from beta.44, all users, app open, then back
+            os: windows-2025
+            from: beta44
+            before: x64
+            arch: x64
+            scope: per-machine
+            updater: 'yes'
+            seed: tests/fixtures/upgrade/beta-latest
+            open: 'yes'
+            back: 'yes'
     runs-on: ${{ matrix.os }}
     timeout-minutes: 40
     permissions:
@@ -1498,6 +1608,10 @@ jobs:
           SEED: ${{ matrix.seed }}
           SCOPE: ${{ matrix.scope }}
           UPDATER: ${{ matrix.updater }}
+          OPEN: ${{ matrix.open }}
+          BACK: ${{ matrix.back }}
+          REMOVED: ${{ matrix.removed }}
+          HELD: ${{ matrix.held }}
         run: |
           $ErrorActionPreference = 'Stop'
           $exe = @(Get-ChildItem installer -File -Filter 'AI-Code-Conductor-*.exe')
@@ -1518,6 +1632,11 @@ jobs:
             $from = Join-Path (Resolve-Path old) 'AI-Code-Conductor-2.1.3-beta.37.exe'
             Invoke-WebRequest -UseBasicParsing -Uri "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/v2.1.3-beta.37/AI-Code-Conductor-2.1.3-beta.37.exe" -OutFile $from
             $sum = '4ee37924f32d3faf94099a560baa2a4b694581f96adbc6bdf85269393d51b633'
+          } elseif ($env:FROM -eq 'beta44') {
+            New-Item -ItemType Directory -Force -Path old | Out-Null
+            $from = Join-Path (Resolve-Path old) 'AI-Code-Conductor-2.1.3-beta.44.exe'
+            Invoke-WebRequest -UseBasicParsing -Uri "$env:GITHUB_SERVER_URL/$env:GITHUB_REPOSITORY/releases/download/v2.1.3-beta.44/AI-Code-Conductor-2.1.3-beta.44.exe" -OutFile $from
+            $sum = 'e04ad01d47777974e45ea13c601cc7be68b3251303e4a269498a171ca16654c3'
           } else {
             $from = $to
             $sum = (Get-FileHash -Algorithm SHA256 -LiteralPath $to).Hash.ToLowerInvariant()
@@ -1527,6 +1646,10 @@ jobs:
           $mode = @()
           if ($env:SCOPE) { $mode += @('--scope', $env:SCOPE) }
           if ($env:UPDATER -eq 'yes') { $mode += '--updater' }
+          if ($env:OPEN -eq 'yes') { $mode += '--open' }
+          if ($env:BACK -eq 'yes') { $mode += '--back' }
+          if ($env:REMOVED -eq 'yes') { $mode += '--removed-desktop-link' }
+          if ($env:HELD -eq 'yes') { $mode += '--held' }
           node scripts/ci/windows-install-check.mjs update --from $from --from-sha256 $sum --to $to --before $env:BEFORE --arch $env:ARCH --files app-files/windows-app-files.json @seed @mode
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
@@ -1739,57 +1862,21 @@ jobs:
           CCC_CODEX_CONFORMANCE_OUT: ${{ runner.temp }}/codex-conformance
         run: npx vitest run tests/integration/codex-real-cli-conformance.test.ts
 
+      # 2.1.3-beta.45: Ask Conductor's answer in place, by the real CLI and a
+      # loopback stand-in model: the question and its guide text arrive, a tool
+      # call does nothing, no project instructions go along, nothing is kept. A
+      # made-up key; no request off the runner.
+      - name: A question answered in place, as the real Codex answers it
+        if: ${{ !cancelled() && steps.bin.outcome == 'success' }}
+        env:
+          CCC_CODEX_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
+          CCC_CODEX_CONFORMANCE_VERSION: ${{ steps.ver.outputs.version }}
+        run: npx vitest run tests/integration/codex-ask-in-place.test.ts
+
       - name: Flag-drift suite against this install
         env:
           CODEX_HOME: ${{ steps.homes.outputs.compat }}
         run: npx vitest run tests/integration/codex-cli-compat.test.ts
-
-      # Plan 2.1.3-beta.32, lane L11 step L11.1: fact F15's Codex half, on a
-      # dispatch that sets b32_capture, on the pinned Linux leg only.
-      # scripts/ci/b32-capture.cjs runs this leg's Codex in a fresh home of its
-      # own (B32_HOME, never the runner's own, which the next step checks),
-      # pointed at the capture's model stand-in on a loopback port (no account,
-      # no key: a made-up provider in its config.toml, as probe P19 does), has
-      # it print the long commands and records the screen at 80 and 120
-      # columns; then, as a vitest part with retries off and a json report of
-      # its own, tests/integration/b32-capture-facts.capture.ts (under its own
-      # config, scripts/ci/b32-capture-facts.vitest.config.ts) reads the frames
-      # and prints the fact in the log and the job summary. The frames,
-      # scrubbed of the runner's user and host names and the loopback address,
-      # go up with the job's run report. No arguments: 0.155.1 exits on
-      # --no-daemon (src/main/providers/codex/session-flags.ts).
-      - name: "Record Codex's long commands for the beta.32 capture run (plan 2.1.3-beta.32, lane L11.1: fact F15)"
-        if: ${{ !cancelled() && inputs.b32_capture == true && runner.os == 'Linux' && matrix.cli == 'pinned' }}
-        shell: bash
-        env:
-          B32_CAPTURE_DIR: ${{ runner.temp }}/codex-conformance/b32-capture
-          B32_CAPTURE_CLI: ${{ steps.bin.outputs.bin }}
-          B32_CAPTURE_EXPECT: openai
-          B32_CAPTURE_PORT: '47931'
-          B32_CAPTURE_ARGS: '[]'
-          B32_CAPTURE_WORK: ${{ runner.temp }}/b32-capture-work
-          B32_HOME: ${{ runner.temp }}/b32-capture-home
-        run: |
-          mkdir -p "$B32_CAPTURE_DIR" "$B32_CAPTURE_WORK" "$B32_HOME"
-          cat > "$B32_HOME/config.toml" <<EOF
-          model = "b32-capture"
-          model_provider = "b32capture"
-          check_for_update_on_startup = false
-
-          [model_providers.b32capture]
-          name = "b32 capture"
-          base_url = "http://127.0.0.1:$B32_CAPTURE_PORT/v1"
-          env_key = "B32_STAND_IN_KEY"
-          wire_api = "responses"
-          request_max_retries = 0
-          stream_max_retries = 0
-
-          [projects.'$B32_CAPTURE_WORK']
-          trust_level = "trusted"
-          EOF
-          B32_CAPTURE_CHILD_ENV="$(node -e 'console.log(JSON.stringify({ CODEX_HOME: process.env.B32_HOME, B32_STAND_IN_KEY: "b32-capture-placeholder-not-a-key" }))')"
-          export B32_CAPTURE_CHILD_ENV
-          node scripts/ci/b32-capture.cjs second "$B32_CAPTURE_DIR"
 
       - name: No run of the CLI touched the runner's own Codex home
         if: ${{ !cancelled() }}
@@ -2118,7 +2205,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 327 || inputs.snap_e2e_paste == 'probe' && 312 || 280 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 316 || inputs.snap_e2e_paste == 'probe' && 302 || 269 }}
     permissions:
       contents: read
     strategy:
@@ -2721,61 +2808,6 @@ jobs:
           REPORT: ${{ runner.temp }}/snap-e2e/session-restore-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
-      # 2.1.3-beta.42, WAIT42 PR 7: the first launch after an update, in the
-      # built app: the Resume sessions window first, then the release notes and the
-      # pages after them, one surface at a time. No job ran this spec before.
-      # Same rules: retries off, and a retried or flaky test fails the job.
-      - name: Run the first launch check
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/first-launch-report.json
-          FIRST_LAUNCH_RESULTS: ${{ runner.temp }}/snap-e2e/first-launch-results
-        run: npx playwright test tests/e2e/first-launch-whats-new.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$FIRST_LAUNCH_RESULTS"
-
-      - name: Fail a first launch run Playwright retried or reported flaky
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          REPORT: ${{ runner.temp }}/snap-e2e/first-launch-report.json
-        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
-
-      # 2.1.3-beta.42, WAIT42 PR 7: after an update the one question about
-      # Codex comes before the release notes. The upgrade spec walks it for a
-      # Claude-only, a Codex-only and a dual upgrader (WP1.60's upgrade row),
-      # and the stamped-ahead spec reads the notes with it answered. No job
-      # ran either before. Same rules: retries off, and a retried or flaky
-      # test fails the job.
-      - name: Run the upgrade Codex question check
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/upgrade-question-report.json
-          UPGRADE_QUESTION_RESULTS: ${{ runner.temp }}/snap-e2e/upgrade-question-results
-        run: npx playwright test tests/e2e/codex-reconfirm-upgrade.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$UPGRADE_QUESTION_RESULTS"
-
-      - name: Fail an upgrade Codex question run Playwright retried or reported flaky
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          REPORT: ${{ runner.temp }}/snap-e2e/upgrade-question-report.json
-        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
-
-      - name: Run the stamped-ahead notes check
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/stamped-ahead-report.json
-          STAMPED_AHEAD_RESULTS: ${{ runner.temp }}/snap-e2e/stamped-ahead-results
-        run: npx playwright test tests/e2e/whats-new-stamped-ahead.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$STAMPED_AHEAD_RESULTS"
-
-      - name: Fail a stamped-ahead notes run Playwright retried or reported flaky
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          REPORT: ${{ runner.temp }}/snap-e2e/stamped-ahead-report.json
-        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
-
       # 2.1.3-beta.38 (lane PICKM38): the strip at the default 1280 by 768
       # window, measured in the same built app from the strip's own classes
       # (session-strip-layout.ts), with the controls every harness has now:
@@ -2815,6 +2847,25 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/snap-e2e/codex-right-press-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # 2.1.3-beta.45: Ask Conductor answers where you ask, in the same built
+      # app: a press, a question, Enter, the answer from a stand-in program, no
+      # new tab, and Cancel ending the program that was answering. Same rules:
+      # retries off, and a retried or flaky test fails the job.
+      - name: Run the Ask in place check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/ask-in-place-report.json
+          ASK_RESULTS: ${{ runner.temp }}/snap-e2e/ask-in-place-results
+        run: npx playwright test tests/e2e/ask-in-place.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$ASK_RESULTS"
+
+      - name: Fail an Ask in place run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/ask-in-place-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       # 2.1.3-beta.43: what a start of this build costs and what the first open of the canvas costs (tests/e2e/start-measure.spec.ts);
@@ -2999,6 +3050,91 @@ jobs:
           path: ${{ runner.temp }}/back-after-update
           if-no-files-found: warn
           retention-days: 30
+
+  # The Feature Guide's page in the built app, with the recorder's pictures: only on a `snap_e2e` dispatch, a job of its own. docs/ci-notes.md, "guide-page: the Feature Guide in the built app".
+  guide-page:
+    if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
+    name: Guide page (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      actions: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      # Wider than the wider of the two windows: the runner's own is 1024x768.
+      - name: Set the screen to 1920 x 1080
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      # This repository's own green runs of the recorder, newest first: of each walk and theme the newest pack recorded
+      # from the walk file of this tree is taken, and the walks with none are named (scripts/guide-walks/newest-fit.cjs).
+      - name: Take the recorded pictures
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          gh api "repos/$GITHUB_REPOSITORY/actions/workflows/guide-walks.yml/runs?status=success&per_page=60" > "$RUNNER_TEMP/guide-walks-runs.json"
+          runs="$(node scripts/guide-walks/newest-fit.cjs --own-runs "$RUNNER_TEMP/guide-walks-runs.json" "$GITHUB_REPOSITORY")"
+          taken=()
+          for run in $runs; do
+            if gh run download "$run" -R "$GITHUB_REPOSITORY" -n guide-packs -D "$RUNNER_TEMP/guide-runs/$run"; then
+              taken+=("$RUNNER_TEMP/guide-runs/$run")
+            fi
+          done
+          node scripts/guide-walks/newest-fit.cjs "$RUNNER_TEMP/guide-packs" "${taken[@]}"
+
+      - name: Lay the pictures out for the build
+        shell: bash
+        run: node scripts/guide-walks/unpack.cjs "$RUNNER_TEMP"/guide-packs/*.pack --pictures src/renderer/public/guide-pictures --text src/renderer/guide/pictures
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install Electron binary
+        run: node node_modules/electron/install.js
+
+      - name: Build the app
+        run: npm run build
+
+      - name: Run the guide page check
+        shell: bash
+        env:
+          GUIDE_PAGE_OUT: ${{ runner.temp }}/guide-page
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/guide-page/playwright-report.json
+          GUIDE_RESULTS: ${{ runner.temp }}/guide-page-results
+        run: npx playwright test tests/e2e/guide-page.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$GUIDE_RESULTS"
+
+      - name: Fail a run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/guide-page/playwright-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      - name: Upload the pictures and the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: guide-page-${{ matrix.os }}
+          path: ${{ runner.temp }}/guide-page
+          if-no-files-found: warn
+          retention-days: 7
 
   # The update with sessions running (2.1.3-beta.43, #871). A PUBLISHED version
   # (update_from, pinned in scripts/perf/builds.json) is installed on the runner,
@@ -3371,6 +3507,166 @@ jobs:
             ${{ runner.temp }}/escape-stress/results/**/launch-stall-*.json
           if-no-files-found: warn
           retention-days: 30
+
+  # The first start (2.1.3-beta.45, the one short setup), only on a `first_start: walk` dispatch.
+  # docs/ci-notes.md, "first-start: the one short setup walked whole".
+  first-start:
+    if: github.event_name == 'workflow_dispatch' && inputs.first_start == 'walk'
+    name: First start (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 90
+    permissions:
+      contents: read
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, macos-15, ubuntu-latest]
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7
+        with:
+          python-version: '3.12'
+
+      - name: Install Python setuptools
+        run: pip install setuptools
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Rebuild native modules (macOS and Linux)
+        if: runner.os == 'macOS' || runner.os == 'Linux'
+        shell: bash
+        run: |
+          node scripts/node-pty-close-on-exec.mjs
+          node -e "
+          const { rebuild } = require('@electron/rebuild');
+          rebuild({
+            buildPath: process.cwd(),
+            electronVersion: require('./node_modules/electron/package.json').version,
+            onlyModules: ['node-pty', 'better-sqlite3']
+          }).then(() => console.log('rebuild done')).catch(e => { console.error(e); process.exit(1) })
+          "
+
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          rustc --version
+          cargo --version
+
+      - name: Build the session helper (release, Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        working-directory: helper
+        run: cargo build --locked --release --bin aicc-helper
+
+      - name: Check the helper carries its own C runtime
+        if: runner.os == 'Windows'
+        run: node scripts/check-pe-imports.mjs helper/target/release/aicc-helper.exe
+
+      - name: Put the Windows helper where the package reads it
+        if: runner.os == 'Windows'
+        shell: bash
+        run: |
+          mkdir -p helper/target/app-win-x64
+          cp helper/target/release/aicc-helper.exe helper/target/app-win-x64/aicc-helper.exe
+
+      - name: Build the session helper (release, macOS and Linux)
+        if: runner.os == 'macOS' || runner.os == 'Linux'
+        shell: bash
+        working-directory: helper
+        run: cargo build --locked --release --bin aicc-helper
+
+      - name: Build the app
+        run: npm run build
+
+      # The packaged app: a dev run keeps a data folder of its own, so the setup's folder page needs this one.
+      - name: Package the app, unsigned
+        env:
+          CSC_IDENTITY_AUTO_DISCOVERY: 'false'
+        shell: bash
+        run: |
+          case "$RUNNER_OS" in
+            Windows) target=--win ;;
+            macOS) target=--mac ;;
+            *) target=--linux ;;
+          esac
+          npx electron-builder "$target" --dir --publish never --config.npmRebuild=false
+
+      - name: Give the desktop a full size (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: Set-DisplayResolution -Width 1920 -Height 1080 -Force
+
+      - name: Let Electron's sandbox run (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+
+      - name: Install Xvfb (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb
+
+      - name: Walk the first start (Windows)
+        if: runner.os == 'Windows'
+        shell: bash
+        env:
+          AICC_FIRST_START: '1'
+          AICC_FIRST_START_APP: dist/win-unpacked/AI Code Conductor.exe
+          FIRST_START_OUT: ${{ runner.temp }}/first-start
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/first-start/report.json
+        run: npx playwright test tests/e2e/first-start.spec.ts --retries=0 --workers=1 --reporter=list,json
+
+      - name: Walk the first start (macOS)
+        if: runner.os == 'macOS'
+        shell: bash
+        env:
+          AICC_FIRST_START: '1'
+          AICC_FIRST_START_APP: dist/mac-arm64/AI Code Conductor.app/Contents/MacOS/AI Code Conductor
+          FIRST_START_OUT: ${{ runner.temp }}/first-start
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/first-start/report.json
+        run: npx playwright test tests/e2e/first-start.spec.ts --retries=0 --workers=1 --reporter=list,json
+
+      - name: Walk the first start (Linux)
+        if: runner.os == 'Linux'
+        shell: bash
+        env:
+          AICC_FIRST_START: '1'
+          AICC_FIRST_START_APP: dist/linux-unpacked/claude-conductor
+          FIRST_START_OUT: ${{ runner.temp }}/first-start
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/first-start/report.json
+        run: xvfb-run -a --server-args="-screen 0 1920x1080x24" npx playwright test tests/e2e/first-start.spec.ts --retries=0 --workers=1 --reporter=list,json
+
+      - name: Fail a first start run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/first-start/report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      - name: Upload the first start pictures and readings
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: first-start-${{ matrix.os }}
+          path: ${{ runner.temp }}/first-start
+          if-no-files-found: warn
+          retention-days: 14
 
   # The performance harness (scripts/perf), only on a `perf_measure` dispatch. docs/ci-notes.md, "perf-plan, perf-measure and perf-report: the performance harness".
   perf-plan:
@@ -3938,6 +4234,15 @@ jobs:
           CCC_CLAUDE_CONFORMANCE_VERSION: ${{ steps.ver.outputs.version }}
           CCC_CLAUDE_CONFORMANCE_CONFIG_DIR: ${{ steps.home.outputs.config }}
         run: npx vitest run tests/integration/claude-cli-conformance.test.ts
+
+      # 2.1.3-beta.45: Ask Conductor's answer in place, by the real CLI and a
+      # loopback stand-in model: the question and its guide text arrive, no tool
+      # is offered, no instruction file goes along, nothing is kept. No sign-in.
+      - name: A question answered in place, as the real Claude Code answers it
+        if: ${{ !cancelled() && steps.bin.outcome == 'success' }}
+        env:
+          CCC_CLAUDE_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
+        run: npx vitest run tests/integration/claude-ask-in-place.test.ts
 
       # 2.1.3-beta.44: Switch account keeps the MCP servers. The real CLI adds them
       # to one account's home, the app's own carry takes them to another's, and the
@@ -5179,40 +5484,6 @@ jobs:
         env:
           REPORT: ${{ runner.temp }}/remote-helper-e2e/vitest-extra-args.json
         run: node scripts/ci/vitest-ran.mjs "$REPORT"
-
-      # Plan 2.1.3-beta.32, lane L11 step L11.1: the capture run, on a
-      # dispatch that sets b32_capture, on the linux-x64 leg only, also when a
-      # check before it was red. After the extra arguments check (never beside
-      # it: the sign-in tab below uses the account's ~/.aicc too), and before
-      # the password sshd, so the checks after it run as they did. One node
-      # command, scripts/ci/b32-capture.cjs (header): it runs this leg's real
-      # Claude Code here, against its own model stand-in on a loopback port
-      # (no account, no key), for facts F13, F14 and F15 (a background agent
-      # and a workflow while the main turn is idle, and long commands at 80
-      # and 120 columns); then, as vitest parts with retries off and a json
-      # report of their own (as the remote host facts driver runs its own),
-      # tests/integration/b32-capture-sign-in.capture.ts, which starts a
-      # sign-in tab through the session helper on the key sshd as the app does
-      # and leaves it unfinished (F11), and tests/integration/
-      # b32-capture-facts.capture.ts (its own config), which prints each
-      # fact in the log and the job summary. Everything is written to
-      # b32-capture beside the leg's readings (uploaded with them), scrubbed
-      # first of the runner's user and host names, the ssh account's name, the
-      # loopback address and a sign-in address's one-time values. It fails
-      # when a part fails; a recording that stopped short is a fact reported
-      # with its reason. The sign-in part opens three tabs (F11): Ctrl+C,
-      # Escape, and Ctrl+C on 60 columns, too narrow for the address's row.
-      - name: "Record the beta.32 capture run (plan 2.1.3-beta.32, lane L11.1: facts F11, F13, F14, F15)"
-        if: ${{ !cancelled() && matrix.leg == 'linux-x64' && inputs.b32_capture == true }}
-        shell: bash
-        env:
-          B32_CAPTURE_DIR: ${{ runner.temp }}/remote-helper-e2e/b32-capture
-          B32_CAPTURE_CLI: ${{ steps.claudebin.outputs.bin }}
-          B32_CAPTURE_SIGN_IN: '1'
-          REMOTE_HELPER_HOSTS: ${{ runner.temp }}/remote-helper-e2e/hosts.json
-          REMOTE_HELPER_BIN: helper/target/${{ matrix.helper_dir }}/aicc-helper
-          REMOTE_HELPER_MANIFEST: helper/target/helper-manifest/manifest.json
-        run: node scripts/ci/b32-capture.cjs claude "$B32_CAPTURE_DIR"
 
       # 2.1.3-beta.26: password sign-in through the session
       # helper. A second sshd on 127.0.0.1:2223 takes a password and no key
@@ -6611,7 +6882,7 @@ jobs:
           sudo dscl . -create "/Users/$u" UniqueID "$uid"
           sudo dscl . -create "/Users/$u" PrimaryGroupID 20
           sudo dscl . -create "/Users/$u" UserShell /bin/zsh
-          sudo dscl . -create "/Users/$u" RealName 'AICC password check'
+          sudo dscl . -create "/Users/$u" RealName 'Conductor password check'
           sudo dscl . -create "/Users/$u" NFSHomeDirectory "/Users/$u"
           sudo mkdir -p "/Users/$u"
           sudo chown "$uid:20" "/Users/$u"

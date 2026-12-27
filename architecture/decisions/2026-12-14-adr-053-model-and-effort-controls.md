@@ -185,3 +185,51 @@ version the app does not know.
   last turn outside the mode, else the saved tab's), and `/persistent` only
   where none is known, because Codex remembers the level before only while it
   runs. A level the menu does not hold has a ticked row by its own name.
+
+## Added 2026-12-26 (2.2.0-beta.1): on a busy computer the turn still takes the text
+
+Type unless something is in the way: slow reads are not in the way. Each key of
+the turn typing still goes only on a read made no longer ago than the hold, so a
+computer that answers reads late gets what was typed taken back. One rule says
+which tries count: A TRY COUNTS ONLY WHERE THE APP LOOKED IN TIME AND CODEX DID
+NOT SHOW WHAT IT SHOULD.
+
+Where no read answered in time, nothing was learned about Codex. What was typed
+is taken back once a screen can be read (no key goes on a screen that was not
+read), and the text stays a text for the turn: the run's keys are given up for a
+pause (1, 2, 4, 8, then 15 seconds), and it is typed again inside the turn, or
+at the prompt where the turn has ended meanwhile. That is not counted, and goes
+on until the text's longest wait ends. The tab reads that it waits for Codex from
+the first take-back on.
+
+A read that gives no screen neither starts nor ends a take-back's wait for the
+box to read clear, nor the wait for the ready prompt that follows a pause: only
+the longest wait bounds those. The tries stop before the longest wait, and the
+answer says why, for what a read showed or what happened:
+
+- a question;
+- no empty prompt on the screens read for the door's own wait (a list, text at
+  the prompt);
+- the user's own text or key;
+- the session gone, or the press taken back;
+- a take-back the screen does not show done: two seconds after a screen is first
+  read the box still holds what was typed, unchanged, or no prompt box can be
+  read; or the box did not show the text at all when it was to be taken back, so
+  the take-back goes behind it and it is not typed again.
+
+Counted, two in all, in a turn and at a prompt at rest alike:
+
+- A "/" missing on a prompt box read in time (a view that does not take it).
+  After the first such try the text waits for the turn's end; after the second
+  it is said not sent.
+- A text too tall for the view: the same, the turn's end after the first, said
+  not sent after the second; once its longest wait is over it is said not sent
+  at once.
+- A "/" read in time that stands without reading as typed, or that the read
+  ending the wait for its Backspace still shows standing, and a text not whole
+  within its own wait on reads in time: typed again inside the turn; after the
+  second it is said not sent.
+
+Nothing of the safety moved: the same hold and the same take-back, no Enter on a
+text not read, no retyping unless the prompt was read clear, and none once an
+Enter has gone.

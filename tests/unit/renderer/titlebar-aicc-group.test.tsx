@@ -15,6 +15,7 @@ import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { createInitialHealth, type DiagnosticsSnapshot, type HelperHealthSnapshot } from '../../../src/shared/service-health'
+import { APP_NAME } from '../../../src/shared/app-name'
 import type { MachineStatus } from '../../../src/shared/machines'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -90,7 +91,7 @@ describe('the title bar: one AI Code Conductor group (mockup v8)', () => {
     // lost-session part's shrinking is scoped to, so Services and Sentinel are never pushed out of it.
     expect(g.className).toBe('cap cap-aicc')
     expect(g.getAttribute('role')).toBe('group')
-    expect(g.getAttribute('aria-label')).toBe('AI Code Conductor')
+    expect(g.getAttribute('aria-label')).toBe(APP_NAME)
     const kids = Array.from(g.children) as HTMLElement[]
     expect(kids.map((k) => k.className.split(' ')[0])).toEqual(['cap-logo', 'cap-part', 'cap-part'])
     expect(kids[0].getAttribute('data-brand')).toBe('aicc')

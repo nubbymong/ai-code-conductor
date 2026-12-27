@@ -14,10 +14,10 @@
 // `npm run feature-map:page` (scripts/feature-map.mjs): through vitest, because
 // the map imports the screens' own word tables.
 import { KINDS, PLACES, type MapElement, type MapFeature, type MapLayer } from '../../src/shared/feature-map/types'
-import { everyElement, loadWorld, readFile, rests, tourSteps, unmappedSites, patternTakes, testIdOf, type Flat } from '../unit/architecture/feature-map-world'
+import { everyElement, loadWorld, readFile, rests, unmappedSites, patternTakes, testIdOf, type Flat } from '../unit/architecture/feature-map-world'
 import { MENUS } from '../unit/architecture/menu-inventory'
 import { TIPS_LIBRARY } from '../../src/renderer/tips-library'
-import { trainingSteps } from '../../src/renderer/training-steps'
+import { GUIDE_NAMES, GUIDE_WALKS } from '../../src/shared/guide'
 import { APP_KNOWLEDGE_SECTIONS } from '../../src/shared/app-knowledge'
 
 export interface PageInput {
@@ -26,7 +26,6 @@ export interface PageInput {
   tips: ReadonlyArray<{ id: string; title: string; map?: string }>
   knowledge: ReadonlyArray<{ id: string; title: string }>
   guide: ReadonlyArray<{ id: string; title: string }>
-  tour: ReadonlyArray<{ id: string; title: string }>
   /** The harnesses to filter by. */
   harnesses: readonly string[]
   /** Where an element is in the code, by its map id. */
@@ -106,7 +105,6 @@ export function renderFeatureMapPage(input: PageInput): string {
       tips: tipsFor(el.id, layerFeature.id, ...(parent ? [parent.id] : [])),
       knowledge: [...new Set([...knowledgeIds(own), ...knowledgeIds(layerFeature)])],
       guide: [...new Set([...(own.guide ?? []), ...layerFeature.guide ?? []])],
-      tour: [...new Set([...(own.tour ?? []), ...layerFeature.tour ?? []])],
     }
   }
 
@@ -115,7 +113,7 @@ export function renderFeatureMapPage(input: PageInput): string {
 
   function row(layer: MapLayer, f: MapFeature, el: MapElement, parent?: MapElement): string {
     const ex = explainers(f, el, parent)
-    if (!ex.tips.length && !ex.knowledge.length && !ex.guide.length && !ex.tour.length) unexplained.push({ layer: layer.id, id: el.id })
+    if (!ex.tips.length && !ex.knowledge.length && !ex.guide.length) unexplained.push({ layer: layer.id, id: el.id })
     if (!el.name.startsWith('[')) byName.set(el.name.toLowerCase(), [...(byName.get(el.name.toLowerCase()) ?? []), { id: el.id, does: el.does ?? '' }])
     const where = el.when
     const shows = [
@@ -137,8 +135,7 @@ export function renderFeatureMapPage(input: PageInput): string {
     const why = [
       ...ex.tips.map((t) => link(`tip-${t.id}`, `tip: ${t.title}`)),
       ...ex.knowledge.map((k) => link(`knowledge-${k}`, `guide text: ${titleOf(input.knowledge, k)}`)),
-      ...ex.guide.map((g) => link(`guide-${g}`, `card: ${titleOf(input.guide, g)}`)),
-      ...ex.tour.map((t) => link(`tour-${t}`, `tour: ${titleOf(input.tour, t)}`)),
+      ...ex.guide.map((g) => link(`guide-${g}`, `guide entry: ${titleOf(input.guide, g)}`)),
     ]
     if (why.length) parts.push(`<div class="sub">explained by ${why.join(' &middot; ')}</div>`)
     return `<li id="${esc(el.id)}" data-ux-id="${esc(el.id)}" data-el data-layer="${esc(layer.id)}" data-kinds="${esc(el.kinds.join(' '))}" data-harness="${esc((where?.harness ?? []).join(' '))}" data-place="${esc((where?.place ?? []).join(' '))}" data-text="${esc(text)}" class="el${parent ? ' item' : ''}">${parts.join('')}</li>`
@@ -150,7 +147,6 @@ export function renderFeatureMapPage(input: PageInput): string {
       const ex = [
         ...knowledgeIds(f).map((k) => link(`knowledge-${k}`, titleOf(input.knowledge, k))),
         ...f.guide.map((g) => link(`guide-${g}`, titleOf(input.guide, g))),
-        ...f.tour.map((t) => link(`tour-${t}`, titleOf(input.tour, t))),
         ...tipsFor(f.id).map((t) => link(`tip-${t.id}`, t.title)),
       ]
       const rows = f.elements.map((e) => [row(layer, f, e), ...(e.items ?? []).map((i) => row(layer, f, i, e))].join('')).join('')
@@ -174,8 +170,7 @@ export function renderFeatureMapPage(input: PageInput): string {
   const index = `<section id="explainers"><h2>What explains the map</h2>
 <h3>Tips</h3><ul>${input.tips.map((t) => `<li id="tip-${esc(t.id)}">${esc(t.title)} <span class="sub">${esc(t.id)}${t.map ? ` &middot; ${link(t.map, t.map)}` : ' &middot; not on a node yet'}</span></li>`).join('')}</ul>
 <h3>Feature Guide text</h3><ul>${input.knowledge.map((k) => `<li id="knowledge-${esc(k.id)}">${esc(k.title)} <span class="sub">${esc(k.id)}</span></li>`).join('')}</ul>
-<h3>Guide cards</h3><ul>${input.guide.map((g) => `<li id="guide-${esc(g.id)}">${esc(g.title)} <span class="sub">${esc(g.id)}</span></li>`).join('')}</ul>
-<h3>Tour steps</h3><ul>${input.tour.map((t) => `<li id="tour-${esc(t.id)}">${esc(t.title)} <span class="sub">${esc(t.id)}</span></li>`).join('')}</ul></section>`
+<h3>Guide entries</h3><ul>${input.guide.map((g) => `<li id="guide-${esc(g.id)}">${esc(g.title)} <span class="sub">${esc(g.id)}</span></li>`).join('')}</ul></section>`
 
   const options = (name: string, label: string, values: readonly string[], say: (v: string) => string = (v) => v): string =>
     `<label>${label} <select data-filter="${name}"><option value="">all</option>${values.map((v) => `<option value="${esc(v)}">${esc(say(v))}</option>`).join('')}</select></label>`
@@ -232,8 +227,7 @@ export function readPageInput(): PageInput {
     vocabulary: w.vocabulary,
     tips: TIPS_LIBRARY.map((t) => ({ id: t.id, title: t.variants.primary.title, map: t.map })),
     knowledge: APP_KNOWLEDGE_SECTIONS.map((s) => ({ id: s.id, title: s.title })),
-    guide: trainingSteps.map((s) => ({ id: s.id, title: s.title })),
-    tour: tourSteps(),
+    guide: GUIDE_NAMES.map((name) => ({ id: name, title: GUIDE_WALKS[name].name })),
     harnesses: w.all.providers,
     at,
     notYet: { lists: Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, v.length])), sites: sitesLeft, files: left.size, mappedSites: total - sitesLeft },

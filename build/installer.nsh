@@ -20,6 +20,14 @@
 !include "LogicLib.nsh"
 !include "FileFunc.nsh"
 
+; Setup has its own icon (build/installerIcon.ico, which electron-builder gives to
+; both programs). The uninstaller keeps the app's: the icon electron-builder makes
+; from build/icon.png while it packs the app, before this script is compiled.
+!ifdef MUI_UNICON
+  !undef MUI_UNICON
+!endif
+!define MUI_UNICON "${PROJECT_DIR}\dist\.icon-ico\icon.ico"
+
 ; ============================================================
 ; SHARED PREDICATES
 ; ============================================================
@@ -874,7 +882,7 @@
   Push $R0
   !insertmacro CccPendingRemovalIn "${DIR}" $R0
   ${If} $R0 == 1
-    MessageBox MB_OK|MB_ICONEXCLAMATION "Restart Windows before you install AI Code Conductor in this folder again.$\n$\nAn earlier uninstall set files in ${DIR} to be removed when Windows next restarts, and that would remove the new ones too." /SD IDOK
+    MessageBox MB_OK|MB_ICONEXCLAMATION "Restart Windows before you install ${PRODUCT_NAME} in this folder again.$\n$\nAn earlier uninstall set files in ${DIR} to be removed when Windows next restarts, and that would remove the new ones too." /SD IDOK
     !if ${DETAILS} == 1
       DetailPrint "An earlier uninstall set files in ${DIR} to be removed when Windows next restarts, so nothing was installed. Restart Windows, then run Setup again."
     !endif
@@ -966,18 +974,18 @@
     !insertmacro CccCloseAppCopies ""
   !endif
   ${If} $R0 == 1
-    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "AI Code Conductor is still running.$\n$\nIf it is asking whether to save your sessions, answer it first. Otherwise close it yourself.$\n$\nThen click Retry." /SD IDCANCEL IDRETRY cccAppStillRunning
+    MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${PRODUCT_NAME} is still running.$\n$\nIf it is asking whether to save your sessions, answer it first. Otherwise close it yourself.$\n$\nThen click Retry." /SD IDCANCEL IDRETRY cccAppStillRunning
     !ifndef BUILD_UNINSTALLER
-      DetailPrint "AI Code Conductor is still running, so nothing was installed."
+      DetailPrint "${PRODUCT_NAME} is still running, so nothing was installed."
     !else
-      DetailPrint "AI Code Conductor is still running, so nothing was removed."
+      DetailPrint "${PRODUCT_NAME} is still running, so nothing was removed."
     !endif
   ${ElseIf} $R0 == 2
-    MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "Could not check whether AI Code Conductor is running.$\n$\nClose it if it is open, then click OK to carry on." /SD IDCANCEL IDOK cccAppCheckCarryOn
+    MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "Could not check whether ${PRODUCT_NAME} is running.$\n$\nClose it if it is open, then click OK to carry on." /SD IDCANCEL IDOK cccAppCheckCarryOn
     !ifndef BUILD_UNINSTALLER
-      DetailPrint "Could not check whether AI Code Conductor is running, so nothing was installed."
+      DetailPrint "Could not check whether ${PRODUCT_NAME} is running, so nothing was installed."
     !else
-      DetailPrint "Could not check whether AI Code Conductor is running, so nothing was removed."
+      DetailPrint "Could not check whether ${PRODUCT_NAME} is running, so nothing was removed."
     !endif
   ${EndIf}
   ${If} $R0 != 0
@@ -989,7 +997,7 @@
   ${EndIf}
   cccAppCheckCarryOn:
   ${If} $R0 == 0
-    DetailPrint "No copy of AI Code Conductor is running from this install's folder. Proceeding."
+    DetailPrint "No copy of ${PRODUCT_NAME} is running from this install's folder. Proceeding."
   ${Else}
     DetailPrint "Carrying on without the check, as chosen in the box."
   ${EndIf}
@@ -1235,9 +1243,9 @@
       ${EndIf}
     ${EndIf}
     ${If} $R0 == 1
-      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "AI Code Conductor is still running.$\n$\nIf it is asking whether to save your sessions, answer it first. Otherwise close it yourself.$\n$\nThen click Retry." /SD IDCANCEL IDRETRY cccInnerAppStillRunning
+      MessageBox MB_RETRYCANCEL|MB_ICONEXCLAMATION "${PRODUCT_NAME} is still running.$\n$\nIf it is asking whether to save your sessions, answer it first. Otherwise close it yourself.$\n$\nThen click Retry." /SD IDCANCEL IDRETRY cccInnerAppStillRunning
     ${ElseIf} $R0 == 2
-      MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "Could not check whether AI Code Conductor is running.$\n$\nClose it if it is open, then click OK to carry on." /SD IDCANCEL IDOK cccInnerAppCheckCarryOn
+      MessageBox MB_OKCANCEL|MB_ICONEXCLAMATION "Could not check whether ${PRODUCT_NAME} is running.$\n$\nClose it if it is open, then click OK to carry on." /SD IDCANCEL IDOK cccInnerAppCheckCarryOn
     ${EndIf}
     ${If} $R0 != 0
       Call CccRestoreInstallLocation
@@ -1469,7 +1477,7 @@
 ; shipping NSIS's stock bitmap.
 ;
 ; ORDER. This file is compiled ahead of electron-builder's installer.nsi, so
-; the Welcome page below is page 1 and the two folder pages stay pages 2 and 3.
+; the Welcome page below is page 1 and electron-builder's own pages follow it.
 ; Modern UI reads its interface settings (MUI_BGCOLOR and the like) when the
 ; FIRST page macro is inserted, which is now MUI_PAGE_WELCOME. This file sets
 ; none of them now (NO COLOURS OF OUR OWN, below); one added later has to come
@@ -1483,8 +1491,7 @@
 ; and once with BUILD_UNINSTALLER for the uninstaller, both with -WX. A Function
 ; or Var that one pass declares but never references is a warning, and so a
 ; failed build. So every installer-only Function, Var and the defines that
-; reference them sit inside !ifndef BUILD_UNINSTALLER, and the folder pages
-; (compiled in both passes) only call them from inside the same guard.
+; reference them sit inside !ifndef BUILD_UNINSTALLER.
 ;
 ; NO COLOURS OF OUR OWN. Modern UI colours only the
 ; header and the Welcome and Finish pages, and NSIS cannot recolour the
@@ -1507,18 +1514,18 @@
   Var cccAnimPrefix
   Var cccAnimExt
   Var cccAnimFinal
-  Var cccAnimStretch
   Var cccAnimFrame
   Var cccAnimPath
   Var cccAnimBitmap
   Var cccAnimNext
+  Var cccWelcomeSkipped
 
   !define MUI_CUSTOMFUNCTION_GUIINIT CccBrandGuiInit
 
   ; ---- Page 1: Welcome (new) ----
-  ; Not customWelcomePage: electron-builder inserts that after the folder pages.
-  !define MUI_WELCOMEPAGE_TITLE "Welcome to AI Code Conductor"
-  !define MUI_WELCOMEPAGE_TEXT "Setup will install AI Code Conductor ${VERSION}. If an earlier version is installed, Setup updates it and keeps your data and resources folders.$\r$\n$\r$\nClick Next to continue."
+  ; At file scope, with the hooks it needs, not as a customWelcomePage.
+  !define MUI_WELCOMEPAGE_TITLE "Welcome to ${PRODUCT_NAME}"
+  !define MUI_WELCOMEPAGE_TEXT "${PRODUCT_NAME}, formerly AI Code Conductor$\r$\n$\r$\nSetup will install ${PRODUCT_NAME} ${VERSION}. If an earlier version is installed, Setup updates it and keeps your data and resources folders.$\r$\n$\r$\nClick Next to continue."
   !define MUI_PAGE_CUSTOMFUNCTION_PRE CccWelcomePre
   !define MUI_PAGE_CUSTOMFUNCTION_SHOW CccWelcomeShow
   !define MUI_PAGE_CUSTOMFUNCTION_DESTROYED CccAnimStop
@@ -1535,21 +1542,13 @@
     File "/oname=$PLUGINSDIR\ccc-side-5.bmp" "${CCC_ART_DIR}\sidebar-5.bmp"
     File "/oname=$PLUGINSDIR\ccc-side-6.bmp" "${CCC_ART_DIR}\sidebar-6.bmp"
     File "/oname=$PLUGINSDIR\ccc-side-7.bmp" "${CCC_ART_DIR}\sidebar-7.bmp"
-    File "/oname=$PLUGINSDIR\ccc-emblem-1.bmp" "${CCC_ART_DIR}\emblem-1.bmp"
-    File "/oname=$PLUGINSDIR\ccc-emblem-2.bmp" "${CCC_ART_DIR}\emblem-2.bmp"
-    File "/oname=$PLUGINSDIR\ccc-emblem-3.bmp" "${CCC_ART_DIR}\emblem-3.bmp"
-    File "/oname=$PLUGINSDIR\ccc-emblem-4.bmp" "${CCC_ART_DIR}\emblem-4.bmp"
-    File "/oname=$PLUGINSDIR\ccc-emblem-5.bmp" "${CCC_ART_DIR}\emblem-5.bmp"
-    File "/oname=$PLUGINSDIR\ccc-emblem-6.bmp" "${CCC_ART_DIR}\emblem-6.bmp"
-    File "/oname=$PLUGINSDIR\ccc-emblem-7.bmp" "${CCC_ART_DIR}\emblem-7.bmp"
-    File "/oname=$PLUGINSDIR\ccc-emblem.bmp" "${CCC_ART_DIR}\emblem.bmp"
 
     ; The splash fade, on a FRESH install only. An update the app starts
     ; passes --ccc-update (src/main/ipc/update-handlers.ts, installer-arguments.ts),
     ; which preInit records as $cccIsUpdated: the first test below. An update
     ; started by hand, or by an app older than the one that passes it, is told
     ; apart by what is already on the machine instead: a recorded data folder
-    ; under any brand key (the test DataDirPage uses for its default), or the
+    ; under any brand key (ReadUserPath), or the
     ; app's executable where initMultiUser pointed $INSTDIR from the previous
     ; install's record. Never in the elevated inner instance either: the outer
     ; one has already shown it.
@@ -1580,22 +1579,23 @@
     Pop $R0
   FunctionEnd
 
-  ; The elevated inner instance starts its wizard again from page 1. The user
-  ; has just read the Welcome page in the outer one, so it starts at the Data
-  ; folder page, exactly as it did before this page existed. DataDirPage hides
-  ; and disables its Back button there to match: Back from it would skip this
-  ; page backwards and end Setup.
-  ;
-  ; An update the app started (--ccc-update, $cccIsUpdated) skips it as well: the
-  ; page tells a person what Setup is about to do, and an update has just been
-  ; asked for in the app. A person who runs Setup gets it, whatever else they are
-  ; installing over. The install-location page is not skipped here (only
-  ; electron-builder's own --updated skips it, and the app does not pass that), so
-  ; an update's Setup opens on that page, one press of Next, and then installs.
+  ; The elevated inner instance and an update the app started skip this page on
+  ; the way in: its reader has just read it, or has just asked for the update.
+  ; The page tells a person what Setup is about to do, so a person who runs
+  ; Setup gets it, whatever else they are installing over. Both then open on
+  ; electron-builder's program folder page (only its own --updated skips that
+  ; page, and the app does not pass it: an update is one press of Next there).
+  ; Back from that page runs this again, and then the page is shown: skipped a
+  ; second time, the wizard would go off its front edge and end Setup with
+  ; nothing installed, past .onUserAbort, so a suspended uninstall record would
+  ; never be put back (CccRestoreInstallLocation).
   Function CccWelcomePre
-    ${If} $cccIsInnerInstance == 1
-    ${OrIf} $cccIsUpdated == 1
-      Abort
+    ${If} $cccWelcomeSkipped != 1
+      ${If} $cccIsInnerInstance == 1
+      ${OrIf} $cccIsUpdated == 1
+        StrCpy $cccWelcomeSkipped 1
+        Abort
+      ${EndIf}
     ${EndIf}
   FunctionEnd
 
@@ -1604,25 +1604,13 @@
     StrCpy $cccAnimPrefix "ccc-side-"
     ; The settled frame is the sidebar Modern UI itself extracted.
     StrCpy $cccAnimFinal "$PLUGINSDIR\modern-wizard.bmp"
-    StrCpy $cccAnimStretch 1
-    Call CccAnimStart
-  FunctionEnd
-
-  ; Folder pages: an emblem under the fields, centred in a full-width strip
-  ; (SS_CENTERIMAGE keeps the bitmap at its own size).
-  Function CccFolderArt
-    nsDialogs::CreateControl STATIC ${DEFAULT_STYLES}|${SS_BITMAP}|${SS_CENTERIMAGE} 0 0 64% 100% 36% ""
-    Pop $cccAnimCtl
-    StrCpy $cccAnimPrefix "ccc-emblem-"
-    StrCpy $cccAnimFinal "$PLUGINSDIR\ccc-emblem.bmp"
-    StrCpy $cccAnimStretch 0
     Call CccAnimStart
   FunctionEnd
 
   ; Light motion with no extra plugin: an nsDialogs timer swaps the image a
   ; few times and stops on the static frame. Expects $cccAnimCtl,
-  ; $cccAnimPrefix, $cccAnimFinal and $cccAnimStretch. The first frame is set
-  ; before nsDialogs::Show, so the page never flashes the settled image first.
+  ; $cccAnimPrefix and $cccAnimFinal. The first frame is set before
+  ; nsDialogs::Show, so the page never flashes the settled image first.
   Function CccAnimStart
     StrCpy $cccAnimExt ".bmp"
     StrCpy $cccAnimFrame 1
@@ -1647,11 +1635,7 @@
     ${Else}
       StrCpy $cccAnimPath "$PLUGINSDIR\$cccAnimPrefix$cccAnimFrame$cccAnimExt"
     ${EndIf}
-    ${If} $cccAnimStretch == 1
-      ${NSD_SetStretchedImage} $cccAnimCtl "$cccAnimPath" $cccAnimNext
-    ${Else}
-      ${NSD_SetImage} $cccAnimCtl "$cccAnimPath" $cccAnimNext
-    ${EndIf}
+    ${NSD_SetStretchedImage} $cccAnimCtl "$cccAnimPath" $cccAnimNext
     ${NSD_FreeImage} $cccAnimBitmap
     StrCpy $cccAnimBitmap $cccAnimNext
   FunctionEnd
@@ -1664,159 +1648,6 @@
     StrCpy $cccAnimBitmap 0
   FunctionEnd
 !endif
-
-Var DataDir
-Var ResourcesDir
-
-; Custom pages for directory selection
-Page custom DataDirPage DataDirPageLeave
-Page custom ResourcesDirPage ResourcesDirPageLeave
-
-; --- Data Directory Page ---
-; Skipped by an update the app started (--ccc-update, $cccIsUpdated) when a data
-; folder is recorded under any brand key, read the way the page reads its own
-; default: the page would only show that folder, and Next keeps it. With no
-; recorded folder, or with no update flag, the page is shown as it always was.
-Function DataDirPage
-  !ifndef BUILD_UNINSTALLER
-    ${If} $cccIsUpdated == 1
-      !insertmacro ReadUserPath "DataDirectory" $1
-      ${If} $1 != ""
-        Abort
-      ${EndIf}
-    ${EndIf}
-  !endif
-  !insertmacro MUI_HEADER_TEXT "Data folder" "Where AI Code Conductor keeps sessions, logs and configuration data."
-  nsDialogs::Create 1018
-  Pop $0
-
-  ${NSD_CreateLabel} 0 0 100% 24u "Choose where to store sessions, logs, and configuration data:"
-  Pop $0
-
-  ; Current brand key first, then each legacy key, then the fresh-install default.
-  ReadRegStr $1 HKCU "Software\AI Code Conductor" "DataDirectory"
-  ${If} $1 == ""
-    ReadRegStr $1 HKCU "Software\Claude Command Center" "DataDirectory"
-  ${EndIf}
-  ${If} $1 == ""
-    ReadRegStr $1 HKCU "Software\Claude Conductor" "DataDirectory"
-  ${EndIf}
-  ${If} $1 == ""
-    ; FRESH INSTALL ONLY — reached only when neither registry key exists, so an
-    ; upgrade always keeps the path it already had. New installs get a
-    ; new-brand folder with no legacy name in it.
-    StrCpy $1 "$LOCALAPPDATA\AI Code Conductor"
-  ${EndIf}
-
-  ${NSD_CreateDirRequest} 0 30u 75% 12u "$1"
-  Pop $DataDir
-
-  ${NSD_CreateBrowseButton} 77% 29u 23% 14u "Browse..."
-  Pop $0
-  ${NSD_OnClick} $0 OnBrowseDataDir
-
-  !ifndef BUILD_UNINSTALLER
-    ; The elevated inner instance shows this page first, but it is no longer
-    ; page 1: the Welcome page ahead of it aborts there (CccWelcomePre), so NSIS
-    ; gives this page a live Back button. Back would land on that Welcome page,
-    ; which aborts again and carries the wizard off its front edge. Setup then
-    ; ends with nothing installed and without passing .onUserAbort, so a
-    ; suspended uninstall record is never put back (CccRestoreInstallLocation).
-    ; Before the Welcome page existed this was page 1 and had no Back button,
-    ; so hide it and disable it here (disabled, so no key press reaches it).
-    ${If} $cccIsInnerInstance == 1
-      GetDlgItem $0 $HWNDPARENT 3
-      ShowWindow $0 ${SW_HIDE}
-      EnableWindow $0 0
-    ${EndIf}
-    Call CccFolderArt
-  !endif
-  nsDialogs::Show
-  !ifndef BUILD_UNINSTALLER
-    Call CccAnimStop
-  !endif
-FunctionEnd
-
-Function OnBrowseDataDir
-  nsDialogs::SelectFolderDialog "Select Data Directory" "$LOCALAPPDATA\AI Code Conductor"
-  Pop $0
-  ${If} $0 != "error"
-    ${NSD_SetText} $DataDir $0
-  ${EndIf}
-FunctionEnd
-
-Function DataDirPageLeave
-  ${NSD_GetText} $DataDir $0
-  WriteRegStr HKCU "Software\AI Code Conductor" "DataDirectory" $0
-  CreateDirectory "$0"
-  CreateDirectory "$0\sessions"
-  CreateDirectory "$0\logs"
-FunctionEnd
-
-; --- Resources Directory Page ---
-; Skipped on the same terms as the Data folder page, for the resources folder.
-Function ResourcesDirPage
-  !ifndef BUILD_UNINSTALLER
-    ${If} $cccIsUpdated == 1
-      !insertmacro ReadUserPath "ResourcesDirectory" $1
-      ${If} $1 != ""
-        Abort
-      ${EndIf}
-    ${EndIf}
-  !endif
-  !insertmacro MUI_HEADER_TEXT "Resources folder" "Shared insights, screenshots and scripts."
-  nsDialogs::Create 1018
-  Pop $0
-
-  ${NSD_CreateLabel} 0 0 100% 36u "Choose where to store shared resources (insights, screenshots, scripts).$\nUse a network-mountable path to share across SSH sessions."
-  Pop $0
-
-  ; Current brand key first, then each legacy key, then the fresh-install default.
-  ReadRegStr $1 HKCU "Software\AI Code Conductor" "ResourcesDirectory"
-  ${If} $1 == ""
-    ReadRegStr $1 HKCU "Software\Claude Command Center" "ResourcesDirectory"
-  ${EndIf}
-  ${If} $1 == ""
-    ReadRegStr $1 HKCU "Software\Claude Conductor" "ResourcesDirectory"
-  ${EndIf}
-  ${If} $1 == ""
-    ; FRESH INSTALL ONLY (see DataDirPage) — upgrades keep their existing path.
-    StrCpy $1 "$LOCALAPPDATA\AI Code Conductor\resources"
-  ${EndIf}
-
-  ${NSD_CreateDirRequest} 0 42u 75% 12u "$1"
-  Pop $ResourcesDir
-
-  ${NSD_CreateBrowseButton} 77% 41u 23% 14u "Browse..."
-  Pop $0
-  ${NSD_OnClick} $0 OnBrowseResourcesDir
-
-  !ifndef BUILD_UNINSTALLER
-    Call CccFolderArt
-  !endif
-  nsDialogs::Show
-  !ifndef BUILD_UNINSTALLER
-    Call CccAnimStop
-  !endif
-FunctionEnd
-
-Function OnBrowseResourcesDir
-  nsDialogs::SelectFolderDialog "Select Resources Directory" "$LOCALAPPDATA\AI Code Conductor\resources"
-  Pop $0
-  ${If} $0 != "error"
-    ${NSD_SetText} $ResourcesDir $0
-  ${EndIf}
-FunctionEnd
-
-Function ResourcesDirPageLeave
-  ${NSD_GetText} $ResourcesDir $0
-  WriteRegStr HKCU "Software\AI Code Conductor" "ResourcesDirectory" $0
-  CreateDirectory "$0"
-  CreateDirectory "$0\CONFIG"
-  CreateDirectory "$0\insights"
-  CreateDirectory "$0\screenshots"
-  CreateDirectory "$0\scripts"
-FunctionEnd
 
 ; ============================================================
 ; THE LAST PAGE of an update the app started
@@ -1913,8 +1744,8 @@ FunctionEnd
 ;   - Started with /currentuser, as Settings, Apps starts an install for this
 ;     user: it never asks for administrator rights.
 !macro customUnWelcomePage
-  !define MUI_WELCOMEPAGE_TITLE "Uninstall AI Code Conductor"
-  !define MUI_WELCOMEPAGE_TEXT "Setup will remove AI Code Conductor from this computer.$\r$\n$\r$\nDownloaded updates and the in-app browser's temporary files are always removed.$\r$\n$\r$\nOn the next page you choose whether to keep your settings and sessions.$\r$\n$\r$\nAny terminals the app is still running are ended.$\r$\n$\r$\nClick Next to continue."
+  !define MUI_WELCOMEPAGE_TITLE "Uninstall ${PRODUCT_NAME}"
+  !define MUI_WELCOMEPAGE_TEXT "Setup will remove ${PRODUCT_NAME} from this computer.$\r$\n$\r$\nDownloaded updates and the in-app browser's temporary files are always removed.$\r$\n$\r$\nOn the next page you choose whether to keep your settings and sessions.$\r$\n$\r$\nAny terminals the app is still running are ended.$\r$\n$\r$\nClick Next to continue."
   !define MUI_PAGE_CUSTOMFUNCTION_PRE un.CccUnWelcomePre
   !insertmacro MUI_UNPAGE_WELCOME
   UninstPage custom un.CccDataPage un.CccDataPageLeave
@@ -2010,8 +1841,8 @@ FunctionEnd
 ;                           TOLD, 2.1.3-beta.38)
 ;   bindings.json           which tab holds which terminal (manager.ts)
 ;   app-running.json        the app's crash mark (manager.ts)
-; The Data folder page proposes that SAME parent folder for the user's data
-; (DataDirPage), and either folder page takes any path at all.
+; The app's own data folder sits in that SAME parent folder by default, and an
+; older install can have recorded any path at all as either folder.
 ;
 ; The clean-up may run as administrator: an uninstall started elevated has no
 ; user copy behind it (Windows Settings, Apps on an all-users install; an
@@ -2662,7 +2493,7 @@ FunctionEnd
   ${Else}
     StrCpy $R1 ""
     !if ${REPORT} != 0
-      DetailPrint "Could not list the running programs, so no copy of AI Code Conductor was looked for."
+      DetailPrint "Could not list the running programs, so no copy of ${PRODUCT_NAME} was looked for."
     !endif
   ${EndIf}
 !macroend
@@ -2790,7 +2621,7 @@ FunctionEnd
 
   StrCpy $R1 ","
   ${If} $R6 == 0
-    DetailPrint "Could not tell which user this is, so no copy of AI Code Conductor was looked for."
+    DetailPrint "Could not tell which user this is, so no copy of ${PRODUCT_NAME} was looked for."
     StrCpy $R1 ""
   ${Else}
     StrCpy $9 ","
@@ -2834,9 +2665,9 @@ FunctionEnd
           ${EndIf}
         ${Loop}
         ${If} $R2 > 0
-          DetailPrint "Windows of AI Code Conductor asked to close: $R2."
+          DetailPrint "Windows of ${PRODUCT_NAME} asked to close: $R2."
         ${Else}
-          DetailPrint "No window of AI Code Conductor could be reached from here (over a remote or scheduled sign-in its windows are on another desktop), so none was asked to close."
+          DetailPrint "No window of ${PRODUCT_NAME} could be reached from here (over a remote or scheduled sign-in its windows are on another desktop), so none was asked to close."
         ${EndIf}
 
         ; 2. Up to 5 seconds, looking every 250 ms.
@@ -2871,7 +2702,7 @@ FunctionEnd
             ${Loop}
           ${EndIf}
           ${If} $5 == 1
-            DetailPrint "AI Code Conductor was asked to close and is still open. It may be asking whether to save your sessions, so it was not ended."
+            DetailPrint "${PRODUCT_NAME} was asked to close and is still open. It may be asking whether to save your sessions, so it was not ended."
           ${Else}
             ; Each copy the first look found that the last one still saw: $3
             ; its pid, $4 its start.
@@ -3801,7 +3632,7 @@ FunctionEnd
 ; on Windows, and nothing else is overlooked: every name is compared with
 ; CccNameIs. Writes ${OUT} only, which must not be ${NAME}.
 ;   1: sessions, logs, debug, config (src/main/data-paths.ts setDataDirectory
-;      and DataDirPageLeave), updates (src/main/github-update.ts), and
+;      and an older install's folder page), updates (src/main/github-update.ts), and
 ;      transcripts.db and logs.db with their SQLite journals (index.ts; logs.db
 ;      is the old store logging/logs-wipe.ts removes).
 ;   2: account-web (src/main/account-web/sign-in.ts), codex-hooks
@@ -3858,8 +3689,8 @@ FunctionEnd
 ; ${OUT} for a name directly in the resources folder, as CccDataName answers
 ; (0, 1 or 2). Writes ${OUT} only.
 ;   1: CONFIG (config-manager.ts), insights, screenshots, skills, scripts,
-;      status (src/main/data-paths.ts setResourcesDirectory and
-;      ResourcesDirPageLeave), providers (provider-account-registry.ts
+;      status (src/main/data-paths.ts setResourcesDirectory and an older
+;      install's folder page), providers (provider-account-registry.ts
 ;      REGISTRY_DIRNAME), canvas (canvas/canvas-store.ts), tokenomics
 ;      (codex-review-usage.ts), sentinel (sentinel/index.ts), help
 ;      (help-workspace.ts).
@@ -4433,9 +4264,9 @@ FunctionEnd
   !insertmacro CccIsOwnFolder "${DIR}" "${KIND}" $6
   StrCpy $3 $6
   ${If} $3 == 0
-    DetailPrint "${DIR} is not named after AI Code Conductor, so only what no other program makes is removed from it."
+    DetailPrint "${DIR} does not have the app's own folder name, AI Code Conductor, so only what no other program makes is removed from it."
   ${Else}
-    DetailPrint "Removing what AI Code Conductor made in ${DIR}"
+    DetailPrint "Removing what ${PRODUCT_NAME} made in ${DIR}"
   ${EndIf}
   ClearErrors
   FindFirst $4 $5 "${DIR}\*.*"
@@ -4454,7 +4285,7 @@ FunctionEnd
       ${AndIf} $3 == 0
         StrCpy $6 0
         StrCpy ${KEPT} 1
-        DetailPrint "Kept ${DIR}\$5, because another program could use that name and the folder is not named after AI Code Conductor."
+        DetailPrint "Kept ${DIR}\$5, because another program could use that name and the folder does not have the app's own folder name, AI Code Conductor."
       ${EndIf}
       ${If} $6 == 1
       ${OrIf} $6 == 2
@@ -4516,7 +4347,7 @@ FunctionEnd
       DetailPrint "Removed the folder ${DIR}"
     ${EndIf}
   ${ElseIf} ${FileExists} "${DIR}\*.*"
-    DetailPrint "Left the folder ${DIR} in place: you chose it, and it is not named after AI Code Conductor."
+    DetailPrint "Left the folder ${DIR} in place: you chose it, and it does not have the app's own folder name, AI Code Conductor."
   ${EndIf}
   Pop $6
   Pop $5
@@ -4749,9 +4580,9 @@ FunctionEnd
     DeleteRegKey HKCU "Software\AI Code Conductor"
     DeleteRegKey HKCU "Software\Claude Command Center"
     DeleteRegKey HKCU "Software\Claude Conductor"
-    DetailPrint "Removed AI Code Conductor's settings from the registry."
+    DetailPrint "Removed ${PRODUCT_NAME}'s settings from the registry."
   ${Else}
-    DetailPrint "Kept AI Code Conductor's settings in the registry, because a data or resources folder was left as it is, so a reinstall finds it again."
+    DetailPrint "Kept ${PRODUCT_NAME}'s settings in the registry, because a data or resources folder was left as it is, so a reinstall finds it again."
   ${EndIf}
   ClearErrors
   Pop $R7
@@ -4909,7 +4740,7 @@ FunctionEnd
     ${NSD_CreateRadioButton} 0 74u 100% 10u "Remove them."
     Pop $cccUnDrop
     SendMessage $cccUnDrop ${WM_SETFONT} $cccUnBold 1
-    ${NSD_CreateLabel} 12u 85u 288u 40u "Deletes what AI Code Conductor made in these folders. Accounts you added in the app will need signing in again. Nothing else in these folders is touched, and your Claude Code, Codex and SSH folders are never touched."
+    ${NSD_CreateLabel} 12u 85u 288u 40u "Deletes what ${PRODUCT_NAME} made in these folders. Accounts you added in the app will need signing in again. Nothing else in these folders is touched, and your Claude Code, Codex and SSH folders are never touched."
     Pop $0
     ${If} $cccUnRemove == 1
       ${NSD_Check} $cccUnDrop
@@ -5470,7 +5301,7 @@ FunctionEnd
         ${ElseIf} ${Errors}
           DetailPrint "Windows could not set them all to be removed at the next restart, so some stay until they are removed by hand."
         ${ElseIf} ${RebootFlag}
-          DetailPrint "They are removed when Windows next restarts. Restart before you install AI Code Conductor in this folder again."
+          DetailPrint "They are removed when Windows next restarts. Restart before you install ${PRODUCT_NAME} in this folder again."
         ${Else}
           DetailPrint "Windows could not set them to be removed at the next restart, so they stay until they are removed by hand."
         ${EndIf}

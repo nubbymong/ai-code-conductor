@@ -6,7 +6,7 @@ import { useEffect, useState } from 'react'
  * has there. macOS keeps its native traffic lights (titleBarStyle
  * 'hiddenInset'), so nothing is rendered on a Mac.
  *
- * Shown by the title bar, by the onboarding shell (OnboardingShell), and by
+ * Shown by the title bar, by the setup's frame (setup/SetupPage.tsx), and by
  * WindowDragStrip on the other pages that cover the whole window: those
  * pages cover the title bar too, and without their own copy a page had no
  * minimize, maximize or close button.
@@ -33,8 +33,7 @@ export const WINDOW_DRAG_STRIP_CLEARANCE = 56
 
 /**
  * The bar that stands in for the title bar on a page that covers the whole
- * window outside the onboarding shell: the first setup screens (SetupDialog),
- * the Multi Spawn page (MultiSpawnStartupPage) and App's own loading screen
+ * window outside the onboarding shell: the setup's pages, and App's own loading screen
  * (AppLoadingScreen). Without it those pages had no minimize, maximize or
  * close on Windows and Linux, and nothing to drag the window by.
  *
@@ -89,6 +88,7 @@ function WindowControlButtons({ className, onClose }: { className?: string; onCl
       </button>
       <button
         type="button"
+        data-testid="window-close-button"
         onClick={onClose ?? (() => window.electronAPI.window.close())}
         className={`${BUTTON} hover:bg-red`}
         aria-label="Close window"

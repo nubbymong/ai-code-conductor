@@ -1,7 +1,7 @@
 @echo off
 setlocal
 REM ============================================================================
-REM ccc - launch AI Code Conductor (DEV) alongside a running PROD install.
+REM ccc - launch AI Dev Conductor (DEV) alongside a running PROD install.
 REM
 REM Distributed WITH the repo (scripts\ccc.cmd) so its data-isolation / seed /
 REM cleanup logic is versioned and updates with the code. Your PATH `ccc` is a
@@ -10,7 +10,7 @@ REM
 REM   ccc                     start dev (reuse existing dev data), vision ON
 REM   ccc --seed              copy PROD's CONFIG only into the dev data dir first
 REM   ccc --seed-accounts     copy PROD's signed-in account credentials into dev
-REM   ccc --clean             wipe the dev data dir first (fresh; wizard skipped)
+REM   ccc --clean             wipe the dev data dir first (fresh; first-start setup opens)
 REM   ccc -nv | --no-vision   Vision held off for the run (your saved switch is not changed)
 REM Flags combine, e.g.  ccc --clean --seed --seed-accounts -nv
 REM
@@ -73,7 +73,7 @@ if errorlevel 9 (
   exit /b 1
 )
 
-start "AI Code Conductor (dev)" cmd /c "%CCC_SELF%" __run
+start "AI Dev Conductor (dev)" cmd /c "%CCC_SELF%" __run
 exit /b 0
 
 :run
@@ -87,12 +87,12 @@ if not exist "%CCC_REPO%\package.json" (
   goto :eof
 )
 cd /d "%CCC_REPO%"
-title AI Code Conductor (dev)
+title AI Dev Conductor (dev)
 
 set "CCC_BRANCH=?"
 for /f "delims=" %%b in ('git rev-parse --abbrev-ref HEAD 2^>nul') do set "CCC_BRANCH=%%b"
 
-echo [ccc] AI Code Conductor (dev)
+echo [ccc] AI Dev Conductor (dev)
 echo [ccc]   repo:     %CCC_REPO%
 echo [ccc]   branch:   %CCC_BRANCH%
 echo [ccc]   dev data: %CCC_DEV_DATA_DIR%

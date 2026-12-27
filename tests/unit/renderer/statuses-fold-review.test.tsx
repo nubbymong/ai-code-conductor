@@ -52,7 +52,6 @@ const H = SENTINEL_LEGACY_PROVIDER
 /** The other assistant, named from the providers the app knows (this file names none itself). */
 const O = SENTINEL_PROVIDERS.find((p) => p !== H)!
 const NOW = 1_765_200_000_000
-const CAUSE = 'existsSync of settings.json from silenceWindowMs'
 const listening = (): DiagnosticsSnapshot => ({
   capturedAt: NOW,
   services: [
@@ -65,8 +64,8 @@ const crashed = (): DiagnosticsSnapshot => ({
   ...listening(),
   services: [{ ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'crashed' }, ...listening().services.slice(1)],
 })
-/** A cause that keeps coming back and that Services has not been opened on: its part says Slow. */
-const RAISED = { ...listening(), week: [{ cause: CAUSE, times: 13, ms: 178_000 }], raise: [CAUSE] } as DiagnosticsSnapshot
+/** The app a moment after a freeze of 20 s: its part says Slow. */
+const slowNow = (): DiagnosticsSnapshot => ({ ...listening(), freezes: [{ at: Date.now() - 21_000, ms: 20_000, kind: 'main', report: 'report' }] })
 const HELPERS: HelperHealthSnapshot = { capturedAt: NOW, since: NOW - 86_400_000, machines: [] }
 const STATUS = { id: 'this-computer', name: 'This computer', helper: { state: 'ready', version: '0.3.0' }, sessions: [], system: { kind: 'windows', name: 'Windows 11', arch: 'x86-64' } } as MachineStatus
 const BUILD_BOX = { did: 'did-build', name: 'dev@build-box:22', target: 'dev@build-box:22', label: 'build-box', kind: 'ubuntu', reachable: true, checked: true } as unknown as RemoteMachineView
@@ -237,12 +236,17 @@ describe('Escape in an overlay gives focus back to something that is still on th
   })
 
   it('Services opened from a part that slid out as Slow folds away as its overlay closes: the Statuses button', async () => {
-    await mount({ diag: RAISED })
+    await mount({ diag: slowNow() })
+    // The title bar's own reading of the diagnostics (the overlay subscribes after it).
+    const toBar = handlers.diagnostics!
     const part = q('status-bar-services')!
     expect(part.hasAttribute('data-gone')).toBe(false)
     part.focus()
     await press(part)
     expect(q('services-panel')).not.toBeNull()
+    // The app stops being slow while Services is open.
+    await act(async () => { toBar(listening()) })
+    await settle()
     await key(q('services-panel')!, 'Escape')
     expect(document.activeElement).toBe(button())
   })

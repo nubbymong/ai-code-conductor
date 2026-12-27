@@ -43,6 +43,14 @@ const resumeUuid = argAfter('--resume')
 // folder, from the file seed.js wrote beside this one. No default: without it
 // no status file is written, never one into a real install's resources.
 const STAGE = (() => { try { return JSON.parse(fs.readFileSync(path.join(__dirname, 'fake-stage.json'), 'utf8')) } catch { return {} } })()
+// The Feature Guide recordings (scripts/guide-walks) need a CLI that can be
+// typed into and that reports its state: fake-guide.js, and nothing below.
+if (STAGE.mode === 'guide') require(path.join(__dirname, 'fake-guide.js')).run({ argv, STAGE })
+else standIn()
+
+// The README stand-in, to the end of the file. Not indented: the lines are as
+// they were, and a `return` outside a function does not parse for every reader.
+function standIn() {
 // The performance harness's copies of the seeded sessions (scripts/perf/
 // gen-sessions.cjs) resume conversations content.js does not know: `copies`
 // maps each to the seeded conversation it was made from, so a copy draws that
@@ -64,7 +72,7 @@ const CCC_SESSION = process.env.CLAUDE_MULTI_SESSION_ID || null
 // is redrawn every 120 ms and the status file written every 2 s. A harness
 // CLI looks at the file every 2 s (fake-mode.js reads it again only when it
 // changed), so a run can switch the mode while the app runs. With no mode in
-// the file (the README pipeline) none of this runs: the CLI is busy for good,
+// the file (a plain staging run) none of this runs: the CLI is busy for good,
 // exactly as it always was.
 // fill (the beta.33 probes): the CLI prints its fill lines once on entering
 // the mode (fake-mode.js fillLine, 10,000 unless `load` says otherwise), then
@@ -404,8 +412,8 @@ function ownTranscriptPath() {
   let tokens = 640
   let working = mode === 'busy' || !HARNESS
   // A harness CLI draws its bottom block at once, so an idle one shows its
-  // prompt without waiting for a tick; the README pipeline's first frame comes
-  // with the first tick, as it always did.
+  // prompt without waiting for a tick; the first frame of a run with no mode
+  // comes with the first tick, as it always did.
   if (HARNESS) spinnerBlock(spinnerWord, tick, 4, tokens, working)
   // Idle and fill rest at the prompt: the working line goes once, then nothing
   // is drawn. Fill prints its lines first, once each time the mode begins.
@@ -444,3 +452,4 @@ function ownTranscriptPath() {
     spinnerBlock(spinnerWord, tick, Math.floor(tick * 0.12) + 4, tokens)
   }, 120)
 })().catch((e) => { out(`\n${RED}fake-claude: ${e && e.message}${RESET}\n`); setInterval(() => {}, 1 << 30) })
+}

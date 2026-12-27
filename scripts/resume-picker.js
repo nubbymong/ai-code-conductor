@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Claude Command Center — Resume Picker
+// Resume Picker
 // Shows a conversation picker in the terminal before Claude launches.
 // For local (non-SSH) sessions that have prior conversations on disk.
 //
@@ -969,7 +969,7 @@ function refusedTemplateName(value) {
 }
 /** A folder cmd.exe cannot start in: a share or a device path. */
 const CMD_EXE_NETWORK_FOLDER_RE = /^[\\/]{2}/
-const NETWORK_FOLDER_REFUSAL = 'Cannot start Claude Code in a network folder through its npm launcher: open the folder from a mapped drive letter, or install the native Claude Code.'
+const NETWORK_FOLDER_REFUSAL = 'Cannot start Claude Code in a network folder through its claude.cmd or claude.bat launcher: open the folder from a mapped drive letter, or install the native Claude Code.'
 const isShim = (cmd) => /\.(cmd|bat)$/i.test(cmd)
 const inNetworkFolder = (cwd) => typeof cwd === 'string' && CMD_EXE_NETWORK_FOLDER_RE.test(cwd)
 function buildSpawnTarget(cmd, args, platform = os.platform(), env = process.env, cwd) {
@@ -1156,7 +1156,7 @@ function launchClaude(resumeId, sourceCwd, deps) {
     // Refused, visibly, and NOT started in the configured directory instead:
     // a `--resume` there would fall through to a fresh session in silence.
     // The directory is untrusted text on its way to the terminal: stripped.
-    console.error(`\n  Not resuming in ${displayPath(retarget.refused)}: AI Code Conductor did not clear that folder's project settings for this account when the session started (they would redirect the account, could not be checked, or the folder was not listed then). The app log names the folder and why when it was checked; otherwise start the session again and pick it then.\n`)
+    console.error(`\n  Not resuming in ${displayPath(retarget.refused)}: the app did not clear that folder's project settings for this account when the session started (they would redirect the account, could not be checked, or the folder was not listed then). The app log names the folder and why when it was checked; otherwise start the session again and pick it then.\n`)
     return exit(1)
   }
 
@@ -1336,8 +1336,8 @@ function isGatedDir(dir, gated, opts) {
 // Where a resume relaunches the CLI: `{ cwd }` to retarget into the
 // conversation's worktree, `{ cwd: null }` to inherit the current directory
 // (no resume, same directory, or a directory that is gone -- fail-safe, as
-// before), or `{ refused }` when this is a MANAGED launch (an AI Code
-// Conductor account, which arrives with the directories its project-settings
+// before), or `{ refused }` when this is a MANAGED launch (an account the
+// app manages, which arrives with the directories its project-settings
 // gate checked in CCC_GATED_DIRS) and the worktree is not one of them: the CLI
 // must not be relaunched anywhere the gate did not scan, because a worktree's
 // own settings files can redirect the account. The set holds the launch's own

@@ -256,6 +256,22 @@ describe('cloud-agent-manager', () => {
       expect(agent.id).toMatch(/^ca-/)
     })
 
+    it('off Windows, starts the full path the installer\'s folder gave', async () => {
+      const { keepInstallFolderAnswer, _resetInstallFoldersForTest } = await import('../../src/main/assistant-install-folder')
+      const real = Object.getOwnPropertyDescriptor(process, 'platform')!
+      mockSpawn.mockReturnValue(createMockProcess())
+      keepInstallFolderAnswer('claude', '/home/u/.local/bin/claude')
+      Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
+      try {
+        await dispatchAgent({ name: 'Test', description: 'Fix the bug', projectPath: '/work' })
+        expect(mockSpawn.mock.calls[0][0]).toBe('/home/u/.local/bin/claude')
+      } finally {
+        Object.defineProperty(process, 'platform', real)
+        _resetInstallFoldersForTest()
+        killAllAgents()
+      }
+    })
+
     it('includes --dangerously-skip-permissions only when skipPermissions is true (FEAT-1 per-run opt-in)', async () => {
       mockSpawn.mockReturnValue(createMockProcess())
       await dispatchAgent({ name: 'T', description: 'd', projectPath: '/p', skipPermissions: true })

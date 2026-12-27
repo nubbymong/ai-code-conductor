@@ -128,7 +128,7 @@ describe('an Add keeps the machine\'s system and when it answered', () => {
       const m = machinesOn(new FakeSsh(host(probeOf(ROCKY, arch))), memoryStore(), { t: 1_750_000_000_000 }, [HELPER, ARM])
       const q = await m.prepare(CONFIGS, 'cfg-key')
       if (!q.ok) throw new Error(q.message)
-      expect(await m.add(q.token), arch).toEqual({ ok: false, message: `It is Linux on ${arch}. This build of the app adds only these machines: Linux x86-64; Linux arm64.` })
+      expect(await m.add(q.token), arch).toEqual({ ok: false, message: `It is Linux on ${arch}. This build of the app adds only these machines: Linux x86-64; Linux arm64.`, failure: { unsupported: { system: 'Linux', processor: '32-bit ARM' } } })
       expect(m.list(), arch).toEqual([])
     }
   })

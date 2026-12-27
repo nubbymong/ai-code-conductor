@@ -32,21 +32,18 @@ import { useLogsStore } from './stores/useLogsStore'
 import BottomBar from './components/BottomBar'
 import { openSettingsHandler, type SettingsSection, type SettingsTab, type SettingsTabRequest } from './components/SettingsPage'
 import { PageHost, PageBody, type PageActions } from './components/PageHost'
-import SetupDialog from './components/SetupDialog'
+import { SetupFlow } from './setup/SetupFlow'
+import { setupCovers } from './setup/due'
+import { createAndStartConfig } from './components/config-editor/create-config'
 import { AppLoadingScreen } from './components/AppLoadingScreen'
-import { shouldShowWhatsNew, seenVersionOf } from './onboarding/whats-new-gate'
 import AccountLaunchGate from './components/AccountLaunchGate'
 import HostSignInNotice from './components/HostSignInNotice'
 import RemoteSignInDialog from './components/RemoteSignInDialog'
-import { useUpgradeMoveStore } from './stores/upgradeMoveStore'
 import { AskAppStatePublisher } from './components/AskAppStatePublisher'
 import LaunchAckConfirm from './components/LaunchAckConfirm'
-import { grantLaunchAcknowledgement } from './stores/launchAckStore'
 import NewAccountPrompt from './components/NewAccountPrompt'
 import { useAddAccount } from './hooks/useAddAccount'
-import TrainingWalkthrough from './components/TrainingWalkthrough'
 import ConfigEditor from './components/ConfigEditor'
-import GuidedTour from './components/GuidedTour'
 import { OPEN_GUIDE_EVENT, guideCardOf, type GuideCardRequest } from './utils/openGuide'
 import { useMachineFocus } from './components/machines/useMachineFocus'
 import TipCard from './components/TipCard'
@@ -65,24 +62,11 @@ import { useSessionsKept } from './lib/sessionsOn'
 import { useConfigStore } from './stores/configStore'
 import { configsToEnableMultiSpawn, type RestoreCopyTally } from './utils/multiSpawn'
 import { sessionViewKey, tabViewKey } from './utils/tabViewKeys'
-import { MultiSpawnStartupPage } from './components/MultiSpawnStartupPage'
-import { decideMultiSpawnIntro, markMultiSpawnIntroSeen } from './onboarding/multi-spawn-intro-gate'
 import { useCommandBarStore } from './stores/commandBarStore'
 import { useCommandStore } from './stores/commandStore'
 import { useAppMetaStore } from './stores/appMetaStore'
 import { useConfigWriteLockStore } from './stores/configWriteLockStore'
 import { useSettingsStore } from './stores/settingsStore'
-import { OnboardingRun } from './onboarding/OnboardingHarness'
-import { CodexReconfirmPage } from './onboarding/CodexReconfirmPage'
-import { decideCodexReconfirm, codexAnswered, codexReconfirmDue } from './onboarding/codex-reconfirm-gate'
-import { CodexReplacePage } from './onboarding/CodexReplacePage'
-import { decideCodexReplace } from './onboarding/codex-replace-gate'
-import { noteCodexChosenOnUpgrade } from './onboarding/provider-choice'
-import { HelloCodexHost, helloCodexShowing, useHeldCodexSessionStart, useHelloCodexDue } from './onboarding/HelloCodex'
-import { useHelloCodexStore } from './onboarding/hello-codex'
-import { deriveOnboarding, shouldReonboardForVersion } from './onboarding/gate'
-import { finishSetup, harnessRun, cliSetupAtStart } from './onboarding/setup-handoff'
-import { bootWhatsNewSurface, lastRunVersionOf } from './onboarding/upgrade-flow'
 import { useAccountProfilesStore } from './stores/accountProfilesStore'
 import { useProviderAccountsStore } from './stores/providerAccountsStore'
 import { useConfigAccountsStore } from './stores/configAccountsStore'
@@ -96,7 +80,6 @@ import { sessionAgentName } from './utils/sessionLaunch'
 import StageEmptyState from './components/StageEmptyState'
 import { flushPendingConfigSaves } from './utils/config-saver'
 import { gatherLocalStorageData, clearMigratedLocalStorage, hydrateStores, applyConfigColourMigration, retireAskConfig, readFailureLockReason } from './utils/configHydration'
-import { isGitHubOnboardingDue as isGitHubOnboardingDuePredicate } from './utils/githubOnboarding'
 import { setupInsightsListener } from './stores/insightsStore'
 import { setupConductorMcpListener, useConductorMcpStore } from './stores/conductorMcpStore'
 import { setupGitHubListener, useGitHubStore } from './stores/githubStore'
@@ -105,8 +88,13 @@ import { setupSleepListeners } from './stores/sleepStore'
 import { setupActiveListeners } from './stores/activeStore'
 import { setupSessionsAtWorkPush } from './lib/sessionsAtWork'
 import LoggingConsentPrompt from './components/LoggingConsentPrompt'
-import LogsWipeModal from './components/LogsWipeModal'
-import { bootChain, appReadyWord, pageDueNotDrawn, SAVED_SESSIONS_HOLD_MAX_MS, type BootGate } from './utils/bootGates'
+import { UpdateFlow } from './setup/UpdateFlow'
+import { SetUpMachineDialog } from './setup/SetUpMachineDialog'
+import { useHostAccountsStore } from './stores/hostAccountsStore'
+import { updateDue, type UpdateDue } from './setup/update-due'
+import type { WaitingSession } from './setup/finish-rows'
+import { changelog } from './changelog'
+import { pickBootGate, appReadyWord, pageDueNotDrawn, type BootGate } from './utils/bootGates'
 import { useSplashUp, shownGate, launchDialogsHeld } from './lib/splash-hold'
 import { AppReady } from './components/AppReady'
 import ResumeWindow from './components/ResumeWindow'
@@ -115,10 +103,8 @@ import { RestoringCover } from './components/RestoringCover'
 import { restoreRunner, useRestoreView, hearFirstOutput, stopHearing } from './lib/restore-run-app'
 import { coverHoldMs, type RestoreView } from './lib/restore-run'
 import { setFrontCovered } from './stores/restoreCoverStore'
-import { useNotesRunArm } from './hooks/useNotesRunArm'
 import UpdateHandoverNotice from './components/UpdateHandoverNotice'
 import GitHubPanel from './components/github/GitHubPanel'
-import OnboardingModal from './components/github/onboarding/OnboardingModal'
 import AutoDetectBanner from './components/github/AutoDetectBanner'
 import { handleAutoDetectAccept } from './utils/githubAutoDetectAccept'
 import type { SessionState } from './types/electron'
@@ -128,7 +114,6 @@ import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAut
 import { useTellFrontShown, useFrontCovered } from './hooks/useTellFrontShown'
 import { listenGoToSession } from './lib/goToSession'
 import { loggingConsentDue } from './utils/logging-consent'
-import { saveConfigSecrets, tellSecretsNotSaved } from './utils/configSecrets'
 
 import type { ViewType } from './types/views'
 import { usePageTabs } from './hooks/usePageTabs'
@@ -177,12 +162,7 @@ export default function App() {
     useSessionStore.getState().setActiveSession(id)
     show('sessions')
   }
-  const [setupComplete, setSetupComplete] = useState<boolean | null>(null)
   const [configLoaded, setConfigLoaded] = useState(false)
-  // Logs v2 first-run wipe gate: null = not yet detected, >0 = old artifacts
-  // present (show the blocking modal), 0 = nothing to wipe (or already wiped).
-  const [logsWipeBytes, setLogsWipeBytes] = useState<number | null>(null)
-  const [needsCliSetup, setNeedsCliSetup] = useState(false)
   // 2.1.3-beta.42 (WAIT42 PR 6, #825): the splash is up while the address says so and main has not said splash-gone. Under it the window draws
   // its ground and its buttons, the app, or the Restoring cover, and nothing that waits for the user (lib/splash-hold.ts).
   const splashUp = useSplashUp()
@@ -191,62 +171,12 @@ export default function App() {
   // Whether the window itself saves the sessions first (Keep running, an update with sessions open): the cover then opens on Saving sessions.
   const [closeSaves, setCloseSaves] = useState(false)
   const [closeDialog, setCloseDialog] = useState<'close' | 'update' | null>(null)
-  /** Run the harness purely to deliver release notes: the user has already
-   *  completed the flow, but has not seen the notes for the build now running.
-   *  Armed once in postConfigInit, cleared when the harness completes. Whether
-   *  it stays ahead of the restored sessions is read once, when it is armed. */
-  const { whatsNewOnly, notesRunAhead, setWhatsNewOnly } = useNotesRunArm()
-  /** The version the user had seen the notes for, from the meta loaded at
-   *  boot, BEFORE this launch stamps lastRunVersion (O2): What's New diffs
-   *  from it. Read after that stamp, the #369 clamp has nothing to clamp
-   *  against. Captured once in postConfigInit; undefined on a fresh install,
-   *  and until then (the harness then reads the live, still unstamped, meta). */
-  const [bootSeenVersion, setBootSeenVersion] = useState<string | undefined>(undefined)
-  /** WP2: a setup screen in this run (the first-run or the version-change
-   *  one) ended with "Use Codex only". Upgraders (including a new computer
-   *  pointed at an existing resources folder, on the first-run screen) never
-   *  see the fresh-install assistants and Codex setup pages, so the harness
-   *  hands them the Codex setup page once, now: alone when nothing else is
-   *  due, or inside the run that is; a fresh install meets it in the full
-   *  flow anyway. In memory only, so a later start never shows it again.
-   *  Cleared when the harness completes. */
-  const [codexSetupHandOff, setCodexSetupHandOff] = useState(false)
-  /** The Allow Multi Spawn startup page is due this launch. Decided ONCE in
-   *  postConfigInit from meta read before anything stamps — by the time the
-   *  release-notes harness has closed, a first install is indistinguishable
-   *  from an upgrade. Cleared by either of the page's buttons. */
-  const [multiSpawnIntroDue, setMultiSpawnIntroDue] = useState(false)
-  /** "Do you use Codex?", asked once of everyone who updates (owner decision
-   *  2026-09-26; onboarding/codex-reconfirm-gate.ts). Armed ONCE in
-   *  postConfigInit from meta read before anything stamps (a fresh install
-   *  answers in its setup instead); due while unanswered (codexReconfirmDue).
-   *  `shown`: the page is on screen, so only its own answer closes it. */
-  const [codexReconfirmArmed, setCodexReconfirmArmed] = useState(false)
-  const [codexReconfirmShown, setCodexReconfirmShown] = useState(false)
-  /** O5: "Replace this sign-in with a Codex account", shown once to someone
-   *  who chose the Codex sign-in already on this computer in 2.1.1-beta.2
-   *  (onboarding/codex-replace-gate.ts). Armed ONCE per start, from the
-   *  first accounts snapshot it receives (the snapshot arrives after the
-   *  config, so not in postConfigInit); cleared when the page is left. */
-  const [codexReplaceArmed, setCodexReplaceArmed] = useState(false)
-  const codexReplaceDecided = useRef(false)
-  const providerAccountsLoaded = useProviderAccountsStore((s) => s.loaded)
-  useEffect(() => {
-    if (!configLoaded || !providerAccountsLoaded || codexReplaceDecided.current) return
-    codexReplaceDecided.current = true
-    if (decideCodexReplace({
-      snapshot: useProviderAccountsStore.getState().snapshot,
-      seenVersion: useAppMetaStore.getState().meta.codexReplaceSeenVersion,
-    })) setCodexReplaceArmed(true)
-  }, [configLoaded, providerAccountsLoaded])
-  /** Config ids the grandfathering migration turned on THIS START — the rows
-   *  the startup page marks "auto · N copies found". Accumulated because the
-   *  page mounts after the migration has already written `true`, at which point
-   *  a stored `true` no longer says who set it. */
-  const [multiSpawnAutoEnabled, setMultiSpawnAutoEnabled] = useState<string[]>([])
-  const [showTraining, setShowTraining] = useState(false)
-  const [showTrainingAll, setShowTrainingAll] = useState(false)
-  const [showGitHubOnboarding, setShowGitHubOnboarding] = useState(false)
+  /** "After an update" (setup/UpdateFlow.tsx): undefined until the start's marks are first read, null when there
+   *  is nothing to show. `updateSessions` are the saved sessions about to come back (null until they are read). */
+  const [updateRun, setUpdateRun] = useState<UpdateDue | null | undefined>(undefined)
+  const [updateSessions, setUpdateSessions] = useState<WaitingSession[] | null>(null)
+  /** Set by a start that shows those pages, and kept for as long as the app runs. */
+  const [startedAfterUpdate, setStartedAfterUpdate] = useState(false)
   const [newAccountDetected, setNewAccountDetected] = useState<{ sessionId: string; profileId: string; email: string } | null>(null)
   const addAccount = useAddAccount()
   // Deep-link the Settings page to a specific tab the next time it opens.
@@ -359,18 +289,6 @@ export default function App() {
   }), [showPartnerOf])
 
   const [showGuidedConfig, setShowGuidedConfig] = useState(false)
-  /** The provider card the first-config dialog opens on. Set only by Hello
-   *  Codex's "Start a Codex session" (WP2 commit 6f); cleared when the
-   *  dialog closes, so every other way in opens it as before. */
-  const [guidedConfigProvider, setGuidedConfigProvider] = useState<'codex' | undefined>(undefined)
-  const startCodexSession = () => {
-    setGuidedConfigProvider('codex')
-    setShowGuidedConfig(true)
-  }
-  // Live-app guided tour that follows the onboarding finish step (or the
-  // Feature Guide button). Anchored coach-marks over the real UI, ending by
-  // opening the first-config dialog.
-  const [tourActive, setTourActive] = useState(false)
   // The Feature Guide is a page tab (ViewType 'help'), opened from the sidebar ?
   // button — it opens in the main tab strip like any other page, no longer a
   // portal modal that covered whatever page was open.
@@ -398,8 +316,6 @@ export default function App() {
   // 2.1.3-beta.42 (#825): every session back behind one cover. From the moment a restore is decided (Resume, or the turn of one that asks nothing) until
   // the cover has gone: the restoring turn stands, the app under it is inert, the launch dialogs wait, and app:ready says a restore is under way.
   const [restoreRunOn, setRestoreRunOn] = useState(false)
-  // 2.1.3-beta.42 (#825): true once the start-up load of the saved sessions is over (read, failed, or given up on). The release notes wait for it.
-  const [savedSessionsRead, setSavedSessionsRead] = useState(false)
   const restoreView = useRestoreView()
   const restoreStartedRef = useRef(false)
   // Fix round 1: the saved order of the offer a live restore split, so the
@@ -416,7 +332,7 @@ export default function App() {
   const offerStanding = useOfferStanding(restoreAtOnce ? null : pendingRestore)
   // What this start brought back, tallied once when the restore is decided
   // (Resume, Don't open, or nothing saved to ask about): the Allow Multi Spawn
-  // grandfathering and its startup page count copies from it alone.
+  // grandfathering counts copies from it alone.
   const [restoreTally, setRestoreTally] = useState<RestoreCopyTally | null>(null)
   const configs = useConfigStore((s) => s.configs)
   const launchConfig = useLaunchConfig()
@@ -425,40 +341,21 @@ export default function App() {
   // sessions the user already closed. Resume still reads pendingRestore in-memory.
   useSessionAutosave()
   // onCreateConfigFromStage: App owns the first-config dialog via showGuidedConfig.
-  // Sidebar receives onShowFirstRun={() => setShowGuidedConfig(true)}, so we use the
-  // same setter here to open the real create dialog from the stage empty state.
+  // The setter here opens the real create dialog from the stage empty state.
   const onCreateConfigFromStage = () => setShowGuidedConfig(true)
   // P3.12 round 1 (B5): the conversation-indexing notice is due (never seen,
   // or once more for a Codex user who saw only the earlier notice).
   const loggingConsentDueNow = useSettingsStore((s) => loggingConsentDue(s.settings))
-  // Whether "do you use Codex?" has been answered, live: an answer given
-  // before the one-time page's turn (a setup screen's "Use Codex only") means
-  // it never shows.
-  const codexAnsweredNow = useSettingsStore((s) => codexAnswered(s.settings))
   // Reactive onboarding-gate input. MUST be a top-level hook (above the
-  // Loading/SetupDialog early returns) — the reactive subscription is what lets
-  // the finish step's completion stamp dismiss the harness, but a hook placed
-  // after a conditional return breaks the Rules of Hooks and blanks the app.
+  // Loading early return) — the reactive subscription is what lets the setup's
+  // end take it down, but a hook placed after a conditional return breaks the
+  // Rules of Hooks and blanks the app.
   const onboardingMeta = useAppMetaStore((s) => s.meta)
-  // WP2 commit 6f: the Codex introduction's takeover, once HelloCodexHost has
-  // latched it open, takes the last turn in the boot chain (pickBootGate).
-  const helloCodexTakeoverOpen = useHelloCodexStore((s) => s.open === 'takeover')
-  // What the introduction has open (the takeover or a replay), and whether
-  // the onboarding pages have stepped aside for a terminal they opened: the
-  // two things that decide whether the app behind the window-covering
-  // surfaces is inert (appCovered, below).
-  const helloCodexOpen = useHelloCodexStore((s) => s.open)
-  // Whether the introduction is due, as its host reads it (pageDueNotDrawn, below).
-  const helloCodexIsDue = useHelloCodexDue()
-  const [onboardingAside, setOnboardingAside] = useState(false)
+  const configReadFailed = useConfigWriteLockStore((s) => s.lockedReason !== null)
   // The "Closing..." overlay (rendered below) is on the top layer with the
   // close dialogs; the native panes, which main paints above all HTML, hide
   // while it shows. Its DialogOverlay is `absolute`, which holds no flag.
   useOccludesNativePanes(isClosing)
-  // Its "Start a Codex session", held while the Resume sessions window is unanswered
-  // (New saved config outranks that window, and a launch would autosave over
-  // the restore set it is asking about).
-  const requestCodexSession = useHeldCodexSessionStart(pendingRestore !== null, startCodexSession)
   const activeSessionId = useSessionStore((s) => s.activeSessionId)
   // The tab in front says it is shown when the Restoring cover goes (#825), so main's limit for a session kept for it starts then.
   useTellFrontShown(activeSessionId)
@@ -592,14 +489,9 @@ export default function App() {
   // opened (adversarial review, #188).
   const togglePartner = (sessionId: string) => partnerView.toggle(sessionId)
 
-  // Load config and hydrate stores after setup is complete
+  // Load config and hydrate stores, once main says the window hears keys (window-hears.ts).
   useEffect(() => {
-    window.electronAPI.setup.isComplete().then(async (complete) => {
-      setSetupComplete(complete)
-      if (complete) {
-        await loadAndHydrateConfig()
-      }
-    })
+    void window.electronAPI.setup.windowHears().catch(() => undefined).then(() => loadAndHydrateConfig())
   }, [])
 
   async function loadAndHydrateConfig() {
@@ -642,10 +534,6 @@ export default function App() {
         hydrateStores(await prepare(result.data))
       }
 
-      // 2.1.3-beta.38 (the upgrade migration): the update flow's machines page,
-      // read with the config load, before the launch decision fixes the pages.
-      if (!readFailure) await useUpgradeMoveStore.getState().load()
-
       setConfigLoaded(true)
     } catch (err) {
       console.error('[App] Failed to load config:', err)
@@ -663,24 +551,6 @@ export default function App() {
       setConfigLoaded(true)
     }
   }
-
-  // Logs v2 first-run wipe detection. Runs once after config loads: detect the
-  // OLD log artifacts and, if present, surface the blocking LogsWipeModal (which
-  // performs the deletion on confirm). Detection-driven + idempotent — once wiped
-  // nothing is detected, so this is a no-op on every subsequent launch.
-  useEffect(() => {
-    if (!configLoaded || logsWipeBytes !== null) return
-    let cancelled = false
-    void (async () => {
-      try {
-        const inv = await window.electronAPI.logsWipe.detect()
-        if (!cancelled) setLogsWipeBytes(inv.present ? inv.totalBytes : 0)
-      } catch {
-        if (!cancelled) setLogsWipeBytes(0)   // fail-open: never block boot on a detect error
-      }
-    })()
-    return () => { cancelled = true }
-  }, [configLoaded, logsWipeBytes])
 
   // ── Allow Multi Spawn grandfathering (phase 4) ───────────────────────────
   // Configs created before Allow Multi Spawn existed had no such limit, and
@@ -709,14 +579,9 @@ export default function App() {
     const ids = configsToEnableMultiSpawn(configs, restoreTally.sessions, restoreTally.detached)
     if (ids.length === 0) return
     const { updateConfig } = useConfigStore.getState()
+    // The write flips the same configs to `true`, so the next pass returns
+    // nothing and this settles at once.
     for (const id of ids) updateConfig(id, { allowMultiSpawn: true })
-    // Remembered for the startup page (phase 5), which shows these rows a
-    // "auto · N copies found" chip. Appended only when something new appears —
-    // the write above flips the same configs to `true`, so the next pass
-    // returns nothing and this settles immediately.
-    setMultiSpawnAutoEnabled((prev) =>
-      ids.every((id) => prev.includes(id)) ? prev : [...new Set([...prev, ...ids])],
-    )
   }, [configLoaded, configs, restoreTally])
 
   // Post-config-load initialization
@@ -725,79 +590,14 @@ export default function App() {
     hasRestoredRef.current = true
 
     async function postConfigInit() {
-      // 2.1.3-beta.42 (#825): the release notes come after the sessions, and whether there are any to bring back is known only once the saved ones
-      // are read, below. Until then a run that only brings the notes is held (bootGates: savedSessionsUnread). The load ends the hold, read or
-      // failed; this timer, set before the first await, ends it when a step here never answers.
-      const notesHold = setTimeout(() => setSavedSessionsRead(true), SAVED_SESSIONS_HOLD_MAX_MS)
       const appMeta = useAppMetaStore.getState().meta
-      // What's New diffs from this (O2): taken from the same pre-stamp
-      // snapshot as every boot decision below, before lastRunVersion is
-      // stamped further down. Set in this same synchronous block, so it is
-      // in place by the render that mounts the harness.
-      setBootSeenVersion(seenVersionOf(appMeta))
-
-      // Re-fire the first-run tour when the VERSION warrants it: an
-      // ONBOARDING_VERSION bump, or a crossed release line (2.0.x → 2.1.x) on
-      // any channel — see shouldReonboardForVersion; a beta bump alone no
-      // longer does (2026-08-21). Clearing completedSteps +
-      // onboardingCompletedVersion flips deriveOnboarding back to due (the
-      // harness re-runs); its finish step re-stamps onboardingAppVersion so it
-      // will not re-fire until the next one that qualifies. A first install
-      // runs through deriveOnboarding already.
-      const reonboard = shouldReonboardForVersion(appMeta, __APP_VERSION__, useSettingsStore.getState().settings.updateChannel)
-      if (reonboard) {
-        useAppMetaStore.getState().update({ completedSteps: {}, onboardingCompletedVersion: undefined })
-      }
-
-      // Release notes. ONE surface — the full-screen harness — for both the
-      // cohort that is walking the flow anyway and the far commoner one that
-      // has already finished it and only needs the notes. The second case used
-      // to fall to a wall-of-text modal, and did so on every build whose
-      // changelog head sat ahead of its own version (see whats-new-gate.ts).
-      //
-      // Read BEFORE the harness can stamp anything.
-      const alreadyRunning = reonboard || deriveOnboarding(useAppMetaStore.getState().meta, {}).due
-      const surface = bootWhatsNewSurface({
-        tourWillRun: alreadyRunning,
-        whatsNewDue: shouldShowWhatsNew(),
+      // Whether "after an update" is shown, decided once from the marks as this start found them, BEFORE anything
+      // stamps (update-due.ts). Never on a start whose configuration could not be read.
+      const updateNow = useConfigWriteLockStore.getState().lockedReason !== null ? null : updateDue({
+        meta: appMeta, current: __APP_VERSION__, releases: changelog, savedConfigs: useConfigStore.getState().configs.length,
       })
-      // Only arm the notes-only mode when the harness is not already coming up
-      // for its own reasons; there, whatsNewV2 is simply its first page.
-      if (surface === 'tour' && !alreadyRunning) setWhatsNewOnly(true)
-
-      // Allow Multi Spawn's post-install page (phase 5). Decided from the SAME
-      // pre-stamp `appMeta` snapshot the release-notes decision above used, and
-      // for the same reason: the harness stamps `lastSeenVersion` when it
-      // closes, so a first install read after that is indistinguishable from an
-      // upgrade. Its own marker (`multiSpawnIntroVersion`) is separate — the two
-      // surfaces are dismissed independently, one after the other.
-      //
-      // The gate only ARMS it; `pickBootGate` holds it behind the release notes
-      // and the Resume sessions window (bootGates: it is last in the chain).
-      const introDecision = decideMultiSpawnIntro({
-        lastSeenVersion: appMeta.lastSeenVersion,
-        lastRunVersion: lastRunVersionOf(appMeta),
-        multiSpawnIntroVersion: appMeta.multiSpawnIntroVersion,
-        currentVersion: __APP_VERSION__,
-        configCount: useConfigStore.getState().configs.length,
-        channel: useSettingsStore.getState().settings.updateChannel,
-      })
-      if (introDecision.markSeen) markMultiSpawnIntroSeen()
-      if (introDecision.show) setMultiSpawnIntroDue(true)
-
-      // "Do you use Codex?" (owner decision 2026-09-26). From the same pre-stamp
-      // `appMeta` snapshot, for the same reason: a fresh install is told apart
-      // from an upgrade only before the harness stamps. Nothing is stamped here:
-      // the marker is the answer itself (settings.codexAnswered), written only
-      // when the user answers, so an app closed before that asks again.
-      const reconfirm = decideCodexReconfirm({
-        answered: codexAnswered(useSettingsStore.getState().settings),
-        lastSeenVersion: appMeta.lastSeenVersion,
-        lastRunVersion: lastRunVersionOf(appMeta),
-        currentVersion: __APP_VERSION__,
-        channel: useSettingsStore.getState().settings.updateChannel,
-      })
-      if (reconfirm.show) setCodexReconfirmArmed(true)
+      setUpdateRun(updateNow)
+      if (updateNow !== null) setStartedAfterUpdate(true)
 
       // Record that THIS build ran — AFTER the decision above has read the
       // previous value, which is the whole point of it. It is the witness
@@ -809,22 +609,9 @@ export default function App() {
         useAppMetaStore.getState().update({ lastRunVersion: __APP_VERSION__ })
       }
 
+      // Which version's start this is: main reads it too.
       if (appMeta.setupVersion !== __APP_VERSION__) {
-        const hasExistingConfig = useConfigStore.getState().configs.length > 0 ||
-          useCommandStore.getState().commands.length > 0
-        // Claude Code turned off (a Codex-only install, WP2): there is no
-        // Claude CLI whose folder trust this step would set up, so it would
-        // only show the "not installed" screen again on every new version.
-        // Nor in the run that has just come through first-run setup: its CLI
-        // step was offered there, and this start-up runs inside that setup's
-        // config load, before its stamp (setup-handoff.ts).
-        const cliStep = await cliSetupAtStart({
-          hasExistingConfig,
-          settings: useSettingsStore.getState().settings,
-          isCliReady: () => window.electronAPI.setup.isCliReady(),
-        })
-        if (cliStep === 'stamp') useAppMetaStore.getState().update({ setupVersion: __APP_VERSION__ })
-        else setNeedsCliSetup(true)
+        useAppMetaStore.getState().update({ setupVersion: __APP_VERSION__ })
       }
 
       // Resume opt-out: LOAD the saved state but do not auto-restore — the
@@ -849,7 +636,9 @@ export default function App() {
           // 2.1.3-beta.38: after a crash, the tabs whose session main kept
           // live (`live`) come back at that turn with nothing asked, and the
           // prompt offers the rest. A normal start says so only at Resume.
-          const { offer, atOnce, live, stopped } = await restorePlanAtStart(savedState, __APP_VERSION__)
+          // 2.1.3-beta.45: after an update nothing is asked (a page shown a second time is an ordinary start).
+          const { offer, atOnce, live, stopped } = await restorePlanAtStart(savedState, __APP_VERSION__, updateNow !== null && !updateNow.again)
+          setUpdateSessions((offer?.sessions ?? []).map((s) => ({ id: s.id, label: s.label, configId: s.configId, customName: s.customName, color: s.color, identityColorKey: s.identityColorKey, provider: s.provider, shellOnly: s.shellOnly })))
           setRestoreAtOnce(atOnce)
           setLiveAtOnce(live)
           crashStoppedRef.current = stopped
@@ -858,7 +647,10 @@ export default function App() {
         }
         // Nothing to ask about: nothing is restored, and what this start
         // brought back is the left-running registry just hydrated.
-        else setRestoreTally({ sessions: [], detached: useDetachedRemotesStore.getState().entries })
+        else {
+          setUpdateSessions([])
+          setRestoreTally({ sessions: [], detached: useDetachedRemotesStore.getState().entries })
+        }
         // R7 (Codex finding 4): startup load + registry hydration completed. From
         // here a zero-session close is a real decision (the window, if any, is up
         // and covered by pendingRestore); the transient-empty window is over.
@@ -868,10 +660,10 @@ export default function App() {
         // Leave restoreUnsettledRef TRUE: the load failed, so the on-disk recovery
         // state is unknown and a zero-session close must not clear it.
       }
-      clearTimeout(notesHold)
-      setSavedSessionsRead(true)
+      // A load that failed leaves no session to set a machine up for.
+      setUpdateSessions((read) => read ?? [])
 
-      // Cloud agents is retired in 2.1.3 (replaced in 2.2): main sends no
+      // Cloud agents is retired in 2.1.3 (replaced in a later version): main sends no
       // agent's status or output, so nothing listens for one here.
       setupInsightsListener()
       setupConductorMcpListener()
@@ -894,6 +686,8 @@ export default function App() {
       useConductorMcpStore.getState().loadConfig()
       useConductorMcpStore.getState().fetchStatus()
       useAccountProfilesStore.getState().hydrate()
+      // The added machines: a remote config of one that is not set up asks for it at its start.
+      void useHostAccountsStore.getState().load().catch(() => undefined)
       // WP2: the provider Accounts snapshot. Its change subscription is
       // armed here once and lives for the renderer's lifetime.
       useProviderAccountsStore.getState().hydrate().catch((err) => console.warn('[provider-accounts] hydrate failed:', err))
@@ -901,16 +695,6 @@ export default function App() {
       useConfigAccountsStore.getState().hydrate().catch((err) => console.warn('[config-accounts] hydrate failed:', err))
       useRegistryStore.getState().hydrate().catch((err) => console.warn('[registry] hydrate failed:', err))
       useSentinelStore.getState().hydrate().catch((err) => console.warn('[sentinel] hydrate failed:', err))
-
-      // NOTE (v2): the legacy first-run auto-popups — the 800ms machine-name
-      // prompt, and the 500ms What's-New / training-tour arm — are intentionally
-      // GONE. The onboarding harness is their single replacement: it collects the
-      // machine name (Transparency step), and its finish step stamps
-      // lastSeenVersion + lastTrainingVersion so neither the What's-New modal nor
-      // the tour auto-fire this release. The tour remains reachable on demand via
-      // the Feature Guide button, and What's-New via a future changelog bump for
-      // ALREADY-onboarded users. Machine-name / training-due state is no longer
-      // armed here.
 
       // Pick a tip for this session (one per app launch). Gated on the setting:
       // hiding tips switches the FEATURE off, so with it off nothing is picked
@@ -924,84 +708,6 @@ export default function App() {
 
     postConfigInit()
   }, [configLoaded])
-
-  // Show GitHub sidebar onboarding once per version bump after config
-  // hydrates. `seenOnboardingVersion === 'permanent'` opts out forever —
-  // MUST be checked before the version compare so dismissed users don't
-  // see the modal on every app update.
-  const githubConfig = useGitHubStore((s) => s.config)
-  // Session-scoped dismissal guard. Needed because dismissGitHubOnboarding's
-  // updateConfig IPC can fail (swallowed in its catch). Without this ref,
-  // a later unrelated githubConfig mutation would re-fire the effect,
-  // find seenOnboardingVersion still unpersisted, and re-open the modal —
-  // trapping the user in a loop. The ref survives re-renders but resets
-  // on reload, which is the intended behavior: persist failure shouldn't
-  // silently suppress the modal across restarts.
-  const onboardingDismissedThisSessionRef = useRef(false)
-
-  // Decides whether github onboarding is due right now. Reads persistent
-  // config state plus the session dismissal ref and component `needsCliSetup`
-  // — NOT a pure persistent-state read, but stable across React render
-  // timing in a way that `showWhatsNew` / `showTraining` are not (those flip
-  // after a 500ms postConfigInit timer).
-  const isGitHubOnboardingDue = (): boolean =>
-    isGitHubOnboardingDuePredicate({
-      githubConfig,
-      dismissedThisSession: onboardingDismissedThisSessionRef.current,
-      appVersion: __APP_VERSION__,
-      needsCliSetup,
-    })
-
-  // Single source of truth for when the GitHub onboarding modal opens. The
-  // previous design also had handleWhatsNewClose / handleTrainingClose
-  // scheduling setShowGitHubOnboarding(true) via setTimeout — but this effect
-  // already re-runs when showWhatsNew/showTraining flip to false, which meant
-  // the effect opened onboarding immediately and the handler's delay was
-  // bypassed (a double setState with the first one winning). Keep the 120ms
-  // gap here in the effect so it applies uniformly regardless of which
-  // earlier modal just closed, and clean up the timer if the conditions
-  // change before it fires.
-  useEffect(() => {
-    if (!isGitHubOnboardingDue()) return
-    if (logsWipeBytes !== 0) return
-    // v2: never arm the legacy GitHub modal while the onboarding harness is (or
-    // could still be) the active flow — its own GitHub step replaces it, and the
-    // finish step stamps seenOnboardingVersion. Without this guard the modal
-    // could arm in the background mid-flow and then surface the instant
-    // onboarding completes.
-    if (deriveOnboarding(useAppMetaStore.getState().meta, {}).due) return
-    if (whatsNewOnly || showTraining || showTrainingAll) return
-    // Not on the tour: nothing opens it by itself, so waiting on an unseen
-    // card would never arm this page and hold the boot chain (PR 4 VM final).
-    if (shouldShowWhatsNew()) return
-    // 2.1.3-beta.42 (#825): the sessions and the indexing notice come first. Not while a restore is offered or under way (its cover), and not while the
-    // notice is due: this page's config is read after the saved sessions, and armed then it would take the screen from the window, the run or the notice.
-    if (pendingRestore !== null || restoreRunOn || loggingConsentDueNow) return
-    const t = setTimeout(() => setShowGitHubOnboarding(true), 120)
-    return () => clearTimeout(t)
-  }, [githubConfig, logsWipeBytes, whatsNewOnly, showTraining, showTrainingAll, needsCliSetup, pendingRestore, restoreRunOn, loggingConsentDueNow])
-
-  // useCallback: passed to OnboardingModal as `onClose`, which forwards it
-  // to useFocusTrap. Without stable identity, the focus-trap effect re-runs
-  // every App render — which resets previouslyFocused to the currently-
-  // focused node (a button inside the modal) and yanks focus back to the
-  // first focusable on every parent re-render. Stable identity fixes both.
-  const dismissGitHubOnboarding = useCallback(async () => {
-    // Flip the ref BEFORE the setState so any render-pass that reads
-    // the effect deps sees the guard already in place, not just the
-    // showGitHubOnboarding flip.
-    onboardingDismissedThisSessionRef.current = true
-    setShowGitHubOnboarding(false)
-    try {
-      await useGitHubStore
-        .getState()
-        .updateConfig({ seenOnboardingVersion: __APP_VERSION__ })
-    } catch {
-      // Persist failure falls back to the in-session ref guard above.
-      // A restart will show the modal again, which is fine — the user
-      // never actually opted out of future reminders from the server side.
-    }
-  }, [])
 
   const handleSaveAndClose = async () => {
     const isUpdate = closeDialog === 'update'
@@ -1142,7 +848,6 @@ export default function App() {
     onLogsSessionConsumed: () => setPendingLogsSessionId(null),
     onUpdateRequested: handleUpdateRequested,
     onGuideCardShown: () => setGuideCard(null),
-    onStartTour: () => { setShowTrainingAll(true); setShowTraining(true) },
   }), [setView, closePageTab, machineFocus.open, handleUpdateRequested])
 
   // Sessions are ALWAYS rendered (kept alive) but hidden when another view is
@@ -1460,47 +1165,10 @@ export default function App() {
     )
   }
 
-  // Show loading while checking setup status or loading config. Also hold
-  // until logsWipe detection resolves: pickBootGate returns null while
-  // logsWipeBytes === null, so rendering the shell here would flash an
-  // ungated, interactive app for a few frames before a due gate (onboarding,
-  // wipe) pops over it. No title bar here, so the screen draws the window's
-  // own buttons and a drag bar (AppLoadingScreen).
-  if (setupComplete === null || (setupComplete && (!configLoaded || logsWipeBytes === null))) {
+  // Show loading while loading config. No title bar here, so the screen draws the
+  // window's own buttons and a drag bar (AppLoadingScreen).
+  if (!configLoaded) {
     return <AppLoadingScreen />
-  }
-
-  // Show setup dialog on first run
-  if (!setupComplete) {
-    if (splashUp) return <><AppLoadingScreen /><AppReady word={false} /></>
-    // "Use Codex only" is saved once the stores hold the loaded config, and
-    // hands this run to the Codex setup page (setup-handoff.ts): a fresh
-    // install meets it in the full flow anyway; a new computer pointed at an
-    // existing resources folder is an upgrader, who never sees the
-    // assistants page.
-    return <SetupDialog onComplete={(outcome) => finishSetup(outcome, {
-      loadConfig: loadAndHydrateConfig,
-      handOffCodexSetup: () => setCodexSetupHandOff(true),
-      stampSetupVersion: () => useAppMetaStore.getState().update({ setupVersion: __APP_VERSION__ }),
-      close: () => { setSetupComplete(true); setNeedsCliSetup(false) },
-    })} />
-  }
-
-  // Show setup dialog on version change — CLI not trusted
-  if (needsCliSetup) {
-    if (splashUp) return <><AppLoadingScreen /><AppReady word={false} /></>
-    return <SetupDialog initialStep={2} onComplete={(outcome) => finishSetup(outcome, {
-      handOffCodexSetup: () => setCodexSetupHandOff(true),
-      stampSetupVersion: () => useAppMetaStore.getState().update({ setupVersion: __APP_VERSION__ }),
-      close: () => setNeedsCliSetup(false),
-    })} />
-  }
-
-  const handleTrainingClose = () => {
-    setShowTraining(false)
-    setShowTrainingAll(false)
-    // Onboarding is handled by the useEffect above; no need to schedule it
-    // here.
   }
 
   // The restore of the saved set: the Resume sessions window's Resume, and
@@ -1613,60 +1281,27 @@ export default function App() {
   // version compare, settings flags, staggered boot timers); without a shared
   // priority they mount simultaneously and stack, with DOM order deciding who
   // paints on top. Exactly one gate renders at a time — see pickBootGate.
-  // Forced first-run harness gate. onboardingMeta is subscribed at the top of
-  // the component (reactive) so the finish step's completion stamp
-  // (settleOnboardingFinish) flips due->false and unmounts the harness on the
-  // next render. Settings view kept minimal — the provider-choice when()s
-  // only narrow the applicable set, never the due decision.
-  // harnessRun: due for the full flow; or for the release notes (the harness
-  // is also the notes surface), even though no step is outstanding; or for
-  // this run's "Use Codex only", which hands the user to the Codex setup
-  // page. 2.1.3-beta.42 (#825): the Codex page and the release notes are two
-  // runs (the page first, ahead of the sessions; the notes after them), and a
-  // notes run that carries an upgrade's machines page stays ahead whole.
-  const harness = harnessRun({ fullFlowDue: deriveOnboarding(onboardingMeta, {}).due, whatsNewOnly, codexSetupHandOff, machinesPageDue: notesRunAhead })
-  const onboardingDue = harness.due
   const bootGateState = {
     configLoaded,
-    onboardingDue,
-    onboardingBehind: harness.kind === 'notes' && !harness.ahead,
-    savedSessionsUnread: !savedSessionsRead,
+    setupDue: setupCovers(onboardingMeta, configs.length, configReadFailed),
+    updateDue: !!updateRun,
+    updateUndecided: updateRun === undefined,
     restoring: unaskedRestore || restoreRunOn,
-    logsWipeBytes,
-    showTraining,
-    showTrainingAll,
-    tourActive,
     showGuidedConfig,
-    showGitHubOnboarding,
     loggingConsentSeen: !loggingConsentDueNow,
-    codexReconfirmDue: codexReconfirmDue({ armed: codexReconfirmArmed, shown: codexReconfirmShown, answered: codexAnsweredNow }),
     resumePending: pendingRestore !== null && !unaskedRestore,
-    multiSpawnIntroDue,
-    codexReplaceDue: codexReplaceArmed,
-    helloCodexOpen: helloCodexTakeoverOpen,
-    whatsNewDue: shouldShowWhatsNew(),
-    githubOnboardingDue: isGitHubOnboardingDue(),
   }
-  // bootChain: the gate that renders now, and for the Codex introduction
-  // whether every gate above it has had its turn and whether it is its turn.
-  const boot = bootChain(bootGateState)
   // The turn that stands, and the one that is DRAWN: none while the splash is up, so no page, prompt or Resume window is shown (or takes the focus) behind
   // it; each comes at splash-gone. What runs on its own (a restore with nothing asked) keeps the turn that stands.
-  const turnGate = boot.gate
+  const turnGate = pickBootGate(bootGateState)
   const bootGate = shownGate(turnGate, splashUp)
-  // The Codex introduction before its host opens it: a page due, not yet drawn (pageDueNotDrawn).
-  const introAtTheGates = { due: helloCodexIsDue, gatesClear: boot.helloCodexGatesClear, open: helloCodexOpen !== null }
   // The restoring turn stands: start the restore that asks nothing, once (it is behind every page that decides how a session starts). RestoreStarter,
   // at the end of this file, is where its effect lives (not a hook of App's: see RestoreCoverHold).
-  // The onboarding pages (unless they stepped aside for a terminal they
-  // opened), the Multi Spawn page and the introduction's takeover or replay
-  // cover the whole window. Behind them the app is inert: no Tab stop, click
-  // or screen reader reaches the title bar, sidebar or sessions they hide
-  // (VM audit, 2026-09-25: Tab walked out of the pages into hidden
-  // controls), and the hidden title bar declares no drag regions over the
-  // page's own bar and window buttons (styles.css). The
-  // dialogs that open above them (the close dialogs) are outside it.
-  const appCovered = (bootGate === 'onboarding' && !onboardingAside) || bootGate === 'resume' || bootGate === 'restoring' || bootGate === 'codexReconfirm' || bootGate === 'multiSpawnIntro' || bootGate === 'codexReplace' || helloCodexShowing(helloCodexOpen, boot.helloCodexTurn && !splashUp)
+  // The setup and the pages after an update cover the whole window. Behind them the app is inert: no Tab stop, click
+  // or screen reader reaches the title bar, sidebar or sessions they hide, and the hidden title bar declares no drag
+  // regions over the page's own bar and window buttons (styles.css). The dialogs that open above them (the close
+  // dialogs) are outside it.
+  const appCovered = bootGate === 'setup' || bootGate === 'update' || bootGate === 'resume' || bootGate === 'restoring'
 
   return (
     <>
@@ -1674,74 +1309,21 @@ export default function App() {
       <div className="flex flex-col h-screen bg-base text-text">
         {/* What the splash is told (app:ready): a screen that needs the user is due, or nothing is restoring, or the run is under way (true while it is, false
             from its end: the cover stands a little longer). A restore decided and not yet landed counts as under way. */}
-        <AppReady word={appReadyWord({ setupComplete, needsCliSetup, boot: bootGateState, restoring: restoreRunOn && (restoreView === null || restoreView.running) })} />
+        <AppReady word={appReadyWord({ boot: bootGateState, restoring: restoreRunOn && (restoreView === null || restoreView.running) })} />
         {bootGate === 'restoring' && restoreView !== null && <RestoringCover view={restoreView} />}
         <RestoreCoverHold restoreRunOn={restoreRunOn} restoreView={restoreView} splashUp={splashUp} setRestoreRunOn={setRestoreRunOn} />
         <RestoreStarter turnGate={turnGate} pendingRestore={pendingRestore} restoreAtOnce={restoreAtOnce} liveAtOnce={liveAtOnce} restoreStartedRef={restoreStartedRef} resumeSaved={resumeSaved} resumeLive={resumeLive} />
         {/* What stands over the front tab: the run's cover, then whatever holds the launch dialogs, or a page due and not yet drawn. The tab says
             it is shown when none of these does. */}
-        <FrontCover restoreRunOn={restoreRunOn} dialogsHeld={launchDialogsHeld(turnGate, splashUp)} pageDue={pageDueNotDrawn(turnGate, bootGateState, introAtTheGates)} />
-        {bootGate === 'logsWipe' && logsWipeBytes !== null && (
-          <LogsWipeModal totalBytes={logsWipeBytes} onComplete={() => setLogsWipeBytes(0)} />
-        )}
-        {bootGate === 'onboarding' && (
-          <OnboardingRun
-            run={harness}
-            whatsNewOnly={whatsNewOnly}
-            bootSeenVersion={bootSeenVersion}
-            codexSetupOnly={harness.codexSetupOnly}
-            onAsideChange={setOnboardingAside}
-            onComplete={(startTour, extra) => {
-              // The settle already stamped this run (the harness unmounts on
-              // this render). Clear the notes-only arm explicitly: unlike the
-              // full flow, nothing it writes is read back by deriveOnboarding,
-              // so the gate would otherwise stay open on this state alone.
-              // The Codex setup hand-off is cleared the same way: shown once.
-              // 2.1.3-beta.42 (#825): a run clears only its own flag. The Codex page
-              // and the notes are two runs, the page ahead of the sessions and the
-              // notes after them: the page's end leaves the notes armed.
-              if (harness.kind !== 'notes') setCodexSetupHandOff(false)
-              if (harness.kind !== 'handoff') setWhatsNewOnly(false)
-              // Launch the live-app tour if chosen.
-              if (startTour) setTourActive(true)
-              // Hello Codex's "Start a Codex session": New saved config with
-              // Codex chosen, after the tour when one was chosen too (the
-              // tour outranks the dialog in pickBootGate), and after the
-              // Resume sessions window when saved sessions are waiting (held).
-              if (extra?.startCodexSession) requestCodexSession()
-            }}
-          />
-        )}
-        {bootGate === 'guidedTour' && (
-          <GuidedTour
-            onClose={() => setTourActive(false)}
-            onCreateConfig={() => {
-              setTourActive(false)
-              setShowGuidedConfig(true)
-            }}
-          />
+        <FrontCover restoreRunOn={restoreRunOn} dialogsHeld={launchDialogsHeld(turnGate, splashUp)} pageDue={pageDueNotDrawn(turnGate, bootGateState)} />
+        {bootGate === 'setup' && <SetupFlow onDone={() => setView('sessions')} />}
+        {/* Mounted as soon as its turn stands, so its reads are under way while the splash is up; drawn when the page is. */}
+        {turnGate === 'update' && updateRun && (
+          <UpdateFlow due={updateRun} current={__APP_VERSION__} sessions={updateSessions} shown={bootGate === 'update'} onDone={() => { setUpdateRun(null); setView('sessions') }} />
         )}
         {showTipCard && bootGate === null && !splashUp && <TipCard onClose={() => setShowTipCard(false)} onNavigate={(v) => setView(v)} sidebarCollapsed={!sidebarOpen} />}
-        {bootGate === 'githubOnboarding' && (
-          <OnboardingModal
-            onClose={dismissGitHubOnboarding}
-            onSetup={() => {
-              // Dismiss-and-navigate: persist seenOnboardingVersion and
-              // open the GitHub settings tab so users immediately land where
-              // they can sign in. The pendingSettingsTab handoff is required
-              // because SettingsPage's activeTab is local state that
-              // otherwise defaults to 'general' on mount.
-              void dismissGitHubOnboarding()
-              askSettingsTab('github')
-              setView('settings')
-            }}
-          />
-        )}
-
-        {/* Suppressed under the guided tour and the first-config dialog too:
-            the tour's centered steps paint a click-capturing full-viewport dim
-            (z-60) over these (z-40/z-50), stranding a real decision prompt
-            underneath. State is kept, so they surface once the overlay closes. */}
+        {/* Suppressed while any boot gate is up, the first-config dialog
+            included. State is kept, so they surface once the gate closes. */}
         {/* darwin: multi-account is Windows-only (Keychain token can't be
             isolated per profile), so never offer to capture a second account. */}
         {newAccountDetected && window.electronPlatform !== 'darwin' && bootGate === null && !splashUp && (
@@ -1753,24 +1335,6 @@ export default function App() {
               await useAccountProfilesStore.getState().hydrate()
               if (np) useSessionStore.getState().updateSession(newAccountDetected.sessionId, { profileId: np.id })
               setNewAccountDetected(null)
-            }}
-          />
-        )}
-
-        {/* "Do you use Codex?" (bootGates: ahead of the sessions and the
-            release notes, as a page that decides how a session starts). Yes
-            hands the user to the Codex
-            setup page: the harness, alone, for that page (codexSetupOnly),
-            which outranks this gate once the answer is saved. */}
-        {bootGate === 'codexReconfirm' && (
-          <CodexReconfirmPage
-            onShown={() => setCodexReconfirmShown(true)}
-            onAnswered={(usesCodex) => {
-              if (usesCodex) {
-                noteCodexChosenOnUpgrade()
-                setCodexSetupHandOff(true)
-              }
-              setCodexReconfirmArmed(false)
             }}
           />
         )}
@@ -1796,38 +1360,6 @@ export default function App() {
           />
         )}
 
-        {/* Last in the boot chain (bootGates): the second page of one upgrade
-            story — release notes, then this — and its per-row copy counts read
-            the sessions the Resume sessions window has just brought back. */}
-        {bootGate === 'multiSpawnIntro' && (
-          <MultiSpawnStartupPage
-            autoEnabledIds={multiSpawnAutoEnabled}
-            tally={restoreTally}
-            onDone={() => setMultiSpawnIntroDue(false)}
-          />
-        )}
-
-        {/* O5: "Replace this sign-in with a Codex account" (bootGates:
-            after the Multi Spawn page, before the Codex introduction). Shown
-            once; the launches of sessions on that sign-in wait behind it. */}
-        {bootGate === 'codexReplace' && (
-          <CodexReplacePage onDone={() => setCodexReplaceArmed(false)} />
-        )}
-
-        {/* WP2 commit 6f: the Codex introduction outside onboarding. The
-            host opens the one-time takeover on the first accounts snapshot
-            that makes it due, once the boot gates are through and no dialog
-            is open; it renders on its own turn (bootGate 'helloCodex'). A
-            replay from the Feature Guide or the Accounts page shows here
-            too, and writes the seen stamp only if the page was still due.
-            Rendered BEFORE the close dialogs below, at z-50; they are on the
-            top layer (WINDOW_CLOSE_Z), so they paint above it. */}
-        <HelloCodexHost
-          gatesClear={boot.helloCodexGatesClear && !splashUp}
-          takeoverTurn={boot.helloCodexTurn && !splashUp}
-          onStartSession={requestCodexSession}
-        />
-
         {/* The app behind the window-covering surfaces (appCovered): inert
             while one of them shows. display: contents, so the layout is
             exactly what it was; the dialogs above them are siblings, not
@@ -1835,7 +1367,7 @@ export default function App() {
         <div className="contents" inert={appCovered} data-drag-stays={bootGate === 'resume' || undefined} data-testid="app-behind">
           <TitleBar sidebarOpen={sidebarOpen} onToggleSidebar={() => setSidebarOpen(!sidebarOpen)} onOpenMachine={machineFocus.open} />
           <div className="flex flex-1 overflow-hidden">
-            <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} tourActive={showTraining || showTrainingAll} onShowFirstRun={() => setShowGuidedConfig(true)} onShowTip={() => setShowTipCard((v) => !v)} />
+            <Sidebar currentView={view} onViewChange={setView} collapsed={!sidebarOpen} onShowTip={() => setShowTipCard((v) => !v)} afterUpdate={startedAfterUpdate} />
             <main className="flex-1 flex flex-col overflow-hidden titlebar-no-drag">
               {/* One tab strip for the whole main window: the session tabs, then the
                   page tabs at its right end (the pinned pages, and the one page tab
@@ -1892,36 +1424,18 @@ export default function App() {
             <BottomBar currentView={view} onViewChange={setView} onUpdateRequested={handleUpdateRequested} />
           </div>
         </div>
-        {bootGate === 'training' && (
-          <TrainingWalkthrough
-            onClose={handleTrainingClose}
-            showAll={showTrainingAll}
-            mode={showTrainingAll ? 'help' : 'first-run'}
-          />
-        )}
-        {/* First-config creation (from the onboarding tour, the sidebar
-            FirstRunCard, or the empty-state button). The REAL config editor over
-            the live app — same create + launch path as the sidebar's New Session,
-            so there is no behaviour drift and no dead controls (retires the old
-            GuidedConfigView). */}
+        {/* First-config creation (from the empty-state button). The REAL config
+            editor over the live app — same create + launch path as the sidebar's
+            New Session, so there is no behaviour drift and no dead controls
+            (retires the old GuidedConfigView). */}
         {bootGate === 'guidedConfig' && (
           <ConfigEditor
-            initialProvider={guidedConfigProvider}
-            onCancel={() => { setShowGuidedConfig(false); setGuidedConfigProvider(undefined) }}
+            onCancel={() => setShowGuidedConfig(false)}
             onConfirm={async (data, password, sudoPassword, argSecret, launchAck) => {
-              const { generateId } = await import('./utils/id')
-              const config = { ...data, id: generateId() }
-              useConfigStore.getState().addConfig(config)
-              const notSaved = await saveConfigSecrets(config.id, { password, sudoPassword, argSecret })
-              useAppMetaStore.getState().update({ hasCreatedFirstConfig: true })
-              trackUsage('sessions.create-config')
-              setShowGuidedConfig(false)
-              setGuidedConfigProvider(undefined)
-              const sessionId = launchConfig(useConfigStore.getState().configs.find((c) => c.id === config.id) ?? config)
-              if (notSaved.length) tellSecretsNotSaved(sessionId)
-              // The editor's ticked "confirm sign-in" covers exactly this
-              // launch, never a later one.
-              if (sessionId && launchAck) grantLaunchAcknowledgement(sessionId, launchAck.accountId)
+              await createAndStartConfig(
+                { config: data, password, sudoPassword, argSecret, launchAck },
+                { launch: launchConfig, saved: () => setShowGuidedConfig(false) },
+              )
               setView('sessions')
             }}
           />
@@ -1933,8 +1447,8 @@ export default function App() {
             holds spawns awaiting a promise, and those simply keep waiting (no
             timeout on that path),
             so the queue surfaces intact once the chain clears. Without this a
-            restore painted its per-session account pickers over the Multi Spawn
-            startup page, which by design comes AFTER resume. The Resume
+            restore painted its per-session account pickers over a page that by
+            design comes AFTER resume. The Resume
             sessions window suppresses it too: it covers the whole app, so a
             dialog drawn then could not be seen (launchDialogsSuppressed). */}
         <AccountLaunchGate suppressed={launchDialogsHeld(turnGate, splashUp)} />
@@ -1947,6 +1461,7 @@ export default function App() {
             window: a password field under any of them could not be seen and would take the keyboard. Not held at the launch turns: the Machines page
             asks here. */}
         <RemoteSignInDialog suppressed={splashUp || turnGate === 'restoring' || turnGate === 'resume'} />
+        <SetUpMachineDialog suppressed={launchDialogsHeld(turnGate, splashUp)} />
         {/* 2.1.3-beta.34: the app's state for Ask Conductor's read-only app_state tool, while it runs on Claude Code. */}
         <AskAppStatePublisher />
         {/* WP2: the per-launch confirm for an unverified sign-in (a
@@ -1992,7 +1507,7 @@ export default function App() {
       <SshEndNoticeDialog />
 
       {/* On the top layer with the close dialogs (WINDOW_CLOSE_Z), above
-          the onboarding pages and the introduction too. */}
+          the onboarding pages too. */}
       {isClosing && (
         <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} dim={0.97} testId="closing-overlay">
           {/* The window while it closes or updates: the waiting part's cover, there at once, on 97% of the scrim (the page behind must not read
@@ -2045,7 +1560,8 @@ function RestoreStarter({ turnGate, pendingRestore, restoreAtOnce, liveAtOnce, r
   resumeLive: (offer: SessionState, live: ReadonlySet<string>) => unknown
 }): null {
   useEffect(() => {
-    if (turnGate !== 'restoring' || restoreStartedRef.current || !pendingRestore) return
+    // Behind "after an update" too: nothing on its pages holds a session back.
+    if ((turnGate !== 'restoring' && turnGate !== 'update') || restoreStartedRef.current || !pendingRestore) return
     if (restoreAtOnce) {
       restoreStartedRef.current = true
       void resumeSaved(pendingRestore, true, 'update')

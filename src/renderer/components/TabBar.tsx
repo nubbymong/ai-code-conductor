@@ -24,6 +24,7 @@ import { isAsleep, useSleepStore } from '../stores/sleepStore'
 import { useActiveStore } from '../stores/activeStore'
 import { CARD_STATE_SAY, CardGlyph, rgbChannels, type CardGlyphName, type CardState } from './sidebar/Badges'
 import { attentionShown, cardStateOf } from './sidebar/cardState'
+import { useNotSetUpRule } from './sidebar/useMachineNotSetUp'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { useConfigStore } from '../stores/configStore'
 import { sidebarSessionOrder } from '../lib/sessionOrder'
@@ -388,6 +389,7 @@ export default function TabBar({ activeView, openPageTabs, pinnedPages, onActiva
   // The tabs in the sidebar's order (lane V3, lib/sessionOrder.ts): its top to
   // bottom is this strip's left to right, live as sessions move or regroup.
   const configs = useConfigStore((s) => s.configs)
+  const notSetUpRule = useNotSetUpRule()
   const groups = useConfigStore((s) => s.groups)
   const orderedSessions = React.useMemo(
     () => sidebarSessionOrder(sessions, { configs, groups }),
@@ -518,7 +520,7 @@ export default function TabBar({ activeView, openPageTabs, pinnedPages, onActiva
         // needs-you mark is drawn only while it is the tab's state.
         const asks = needsAttention || needsYou
         const asleep = !session.shellOnly && isAsleep({ silentSince: silentSince[session.id], dismissedAt: dismissedAt[session.id], needsAttention: asks || session.needsAttention === true, running: !!running[session.id], now: Date.now() })
-        const state: CardState = cardStateOf(session, { needsAttention: asks, working: false, asleep })
+        const state: CardState = cardStateOf(session, { needsAttention: asks, working: false, asleep, notSetUp: notSetUpRule(session) })
         const askOn = state === 'waiting'
         // The Ask Conductor session is the app answering, not a project: its
         // tab takes the accent, as a page tab does (mockup v7 [data-ask]).

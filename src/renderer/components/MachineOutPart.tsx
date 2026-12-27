@@ -35,8 +35,8 @@ interface Props {
 
 /**
  * 2.1.3-beta.40 (lane STAT40; the approved "Title bar statuses" v1): a machine
- * whose link is news, in front of Services and Sentinel in the title bar's AI
- * Code Conductor group, while a session of the user's is open on it. The machine
+ * whose link is news, in front of Services and Sentinel in the title bar's app
+ * group, while a session of the user's is open on it. The machine
  * (its dot, its mark, its name, one word: Reconnecting, Checking, Unreachable,
  * Needs Check or Not reporting) opens Services; beside it the session (its name,
  * or "2 sessions") opens that tab, and Reconnect, only while the machine is

@@ -200,6 +200,7 @@ export default function GitHubPanel({
         '--session-color': sessionAccent,
       } as React.CSSProperties}
       aria-label="GitHub panel"
+      data-testid="github-panel"
     >
       <div
         onPointerDown={startResize}

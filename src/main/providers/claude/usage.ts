@@ -54,5 +54,6 @@ export function createClaudeUsageOperations(ports: ClaudeUsagePorts): ProviderUs
   return {
     live: (ref) => answer(ref, ports.liveFigure),
     lastSeen: (ref) => answer(ref, ports.lastSeenFigure),
+    lastSeenHeld: true,
   }
 }

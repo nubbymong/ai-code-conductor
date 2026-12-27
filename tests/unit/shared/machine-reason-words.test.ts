@@ -19,6 +19,7 @@ import {
   MACHINE_STATE_WORDS,
   MACHINE_WORDS,
   accountsSignedInLine,
+  accountsStaySignedInLine,
   checkedLine,
   endQuestion,
   isMachineReasonCode,
@@ -278,7 +279,7 @@ describe('the owner\'s UI text rule', () => {
       ...Object.values(MACHINE_WORDS).filter((v): v is string => typeof v === 'string'),
       ...Object.values(MACHINE_WORDS.done),
       lastCheckLine('08:15'), checkedLine('yesterday'), seenLine('3 Dec'),
-      accountsSignedInLine(1), accountsSignedInLine(2),
+      accountsSignedInLine(1), accountsSignedInLine(2), accountsStaySignedInLine(1), accountsStaySignedInLine(2),
       endQuestion('A long machine name, 30 chars'), removeQuestion('A long machine name, 30 chars'), signOutQuestion('A long account name'),
     ]
     for (const l of lines) expect(lineProblem(l), l).toBeNull()
@@ -295,6 +296,8 @@ describe('the owner\'s UI text rule', () => {
     expect(seenLine('3 Dec')).toBe('Seen 3 Dec')
     expect(accountsSignedInLine(2)).toBe('2 accounts signed in')
     expect(accountsSignedInLine(1)).toBe('1 account signed in')
+    expect(accountsStaySignedInLine(2)).toBe('2 accounts stay signed in')
+    expect(accountsStaySignedInLine(1)).toBe('1 account stays signed in')
     expect(endQuestion('pi')).toBe('End pi?')
     expect(removeQuestion('pi')).toBe('Remove pi?')
     expect(signOutQuestion('Work')).toBe('Sign out Work?')

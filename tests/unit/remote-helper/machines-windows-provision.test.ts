@@ -262,7 +262,9 @@ async function addFrom(m: RemoteMachines, remoteOs?: string, hasPassword = false
   const configs = config(remoteOs).map((c) => (hasPassword ? { ...c, sshConfig: { ...c.sshConfig, hasPassword: true } } : c))
   const asked = await m.prepare(configs, 'cfg')
   if (!asked.ok) throw new Error(asked.message)
-  return { asked, done: await m.add(asked.token) }
+  // The sentence and the outcome; the kind of failure rides beside them (2.1.3-beta.45) and is held at the end of this file.
+  const { failure, ...done } = await m.add(asked.token)
+  return { asked, done, failure }
 }
 
 /** Lane L18: a sign-in that gives no askpass (key sign-in as before) and
@@ -1285,5 +1287,12 @@ describe('a Windows PC\'s Check keeps its ssh start and its sleep (MACP41 stage 
     expect(r.ok).toBe(false)
     expect(broken.scripts()).not.toContain('w:setup')
     expect(again.list()[0].setup).toEqual({ sshStart: 'fine', sleep: 'fine' })
+  })
+})
+
+describe('a refused Add says what kind of failure it was (2.1.3-beta.45)', () => {
+  it('a connection that did not come up: the reach kind alone, no address and no words of the machine', async () => {
+    const { failure } = await addFrom(machines(new Ssh(failing('both', { code: 255, stderr: UNNAMED_LOST, noStatus: true }))))
+    expect(failure).toEqual({ reach: 'refused' })
   })
 })

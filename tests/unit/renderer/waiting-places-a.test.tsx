@@ -136,14 +136,6 @@ describe('a check or a sign-in that waits on main', () => {
     expect(wait.querySelector('output')!.textContent).toBe('Still waiting for you to complete auth in the browser')
   })
 
-  it('Claude Code check of the first-run step: a column there at once (the step opens on the check, the wait is its first word)', async () => {
-    kit = startKit()
-    putApi({ cli: { check: () => new Promise(() => undefined) }, accountProfiles: { globalEmail: () => new Promise(() => undefined) } })
-    const { FindClaudeStep } = await import('../../../src/renderer/onboarding/FindClaudeStep')
-    await kit.draw(<FindClaudeStep onNext={() => undefined} onBack={() => undefined} />)
-    expectPart(kit.host, 'column', 'Checking for Claude Code', 'find-claude-wait')
-  })
-
   it('the note that is decrypted: a column in the box where the text will be, after 300 ms', async () => {
     kit = startKit()
     putApi({ notes: { load: () => new Promise(() => undefined) } })
@@ -152,20 +144,5 @@ describe('a check or a sign-in that waits on main', () => {
     expect(kit.q('[data-testid="note-decrypting-wait"] .wt-light'), 'nothing drawn yet').toBeNull()
     await kit.tick(300)
     expectPart(kit.host, 'column', 'Decrypting', 'note-decrypting-wait')
-  })
-
-  it('the one-time transcript reset: the button keeps its busy word and the line runs on its edge', async () => {
-    kit = startKit()
-    putApi({ logsWipe: { confirm: () => new Promise(() => undefined) } })
-    const LogsWipeModal = (await import('../../../src/renderer/components/LogsWipeModal')).default
-    await kit.draw(<LogsWipeModal totalBytes={5 * 1024 * 1024 * 1024} onComplete={() => undefined} />)
-    await press(kit.q('[data-testid="logs-wipe-wait"]') ?? [...kit.host.querySelectorAll('button')].find((b) => /Delete old transcripts/.test(b.textContent ?? '')) ?? null)
-    const line = kit.q('[data-testid="logs-wipe-wait"]')
-    expect(line, 'the line on the button').not.toBeNull()
-    expect(line!.getAttribute('data-wait-form')).toBe('edge')
-    expect(line!.querySelector('.wt-light')).not.toBeNull()
-    // The button changed to its own busy word, so the part draws the line alone.
-    expect(line!.querySelector('output')).toBeNull()
-    expect([...kit.host.querySelectorAll('button')].some((b) => /Deleting/.test(b.textContent ?? ''))).toBe(true)
   })
 })

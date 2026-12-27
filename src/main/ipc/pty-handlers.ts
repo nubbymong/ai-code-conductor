@@ -42,12 +42,13 @@ import { logWarn } from '../debug-logger'
 import { IPC, ptyEarlierChannel, ptyReplayAtHolderSizeChannel } from '../../shared/ipc-channels'
 import { setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, setNotHeldNotice, setReplayAtHolderSizeNotice, setReplayGapNotice, takeNotHeldNote, type HandReconnect } from '../session-helper/helper-pty'
 import { sendStartNote } from '../start-notes'
+import { CLI_CHECK_WAITING_NOTE } from '../../shared/cli-check-note'
 import { heldTerminalForItsTab, keptForItsTab, keptTabClosed, keptTabShown, keptTabsComingBack, keptTabsRestored } from '../sessions/kept-launches'
 import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
 import type { SshRuntime, SshEndRemoteResult, SubmitTextResult, PromptButtonResult } from '../../shared/types'
 import { detachedDestinationAgrees, normalizeSshPort } from '../../shared/detached-destination'
-import { remoteFolderRefusal, usualPathUserNameProblem, SSH_HOST_RE } from '../../shared/remote-names'
+import { sshDoorIssues, SSH_HOST_RE, SSH_PORT_MAX, SSH_PORT_MIN } from '../../shared/remote-names'
 import { withResolvedRemoteOs, type MachineSystem } from '../../shared/remote-os'
 import { readDetachedRemotesRegistry } from '../session-state'
 import { noteSessionSpawnForCanvas } from '../canvas/canvas-session-link'
@@ -131,7 +132,7 @@ interface RendererSSHOptions {
 // a Linux account such as winbind's `CORP+jdoe` still starts here.
 const sshSchema = z.object({
   host: z.string().min(1).regex(SSH_HOST_RE, 'host has invalid characters'),
-  port: z.number().int().min(1).max(65535),
+  port: z.number().int().min(SSH_PORT_MIN).max(SSH_PORT_MAX),
   username: z.string().min(1),
   // Gated at the IPC boundary. 2.1.3-beta.30 (lane L7 part 2g, the
   // orchestrator's decision of 6 Dec 2026: the beta takes no more than the
@@ -181,10 +182,7 @@ const sshSchema = z.object({
   // for this check where the tab's machine was added as a Windows machine
   // (shared/remote-os.ts withResolvedRemoteOs), so a config made in the New
   // Session dialog, which names no Remote OS, gets the Windows rules there.
-  const user = usualPathUserNameProblem(s.username, s.remoteOs === 'windows')
-  if (user) ctx.addIssue({ code: 'custom', path: ['username'], message: `username has invalid characters: ${user}` })
-  const folder = remoteFolderRefusal(s.remotePath, s.remoteOs === 'windows')
-  if (folder) ctx.addIssue({ code: 'custom', path: ['remotePath'], message: folder })
+  for (const issue of sshDoorIssues(s)) ctx.addIssue({ code: 'custom', path: [issue.path], message: issue.message })
 }).optional()
 
 /** The checker's refusal of a start as one line, each field by its path. */
@@ -457,6 +455,11 @@ export const spawnOptionsSchema = z.object({
   // from the log (askPrompt, by the route above). A flag and nothing else: it makes the opening text stay (below) and
   // sets no coordinate of the spawn. Only a boolean.
   startFrom: z.boolean().optional(),
+  // What the window names this start: main sends it back with the pty:exit that
+  // ends the start, so a view can drop the end of a run it has since replaced
+  // (public issue 908). It goes to no command line, file or log, only back to
+  // the window that sent it; a short tag of letters, digits and a dot.
+  startMark: z.string().regex(/^[A-Za-z0-9.]{1,40}$/).optional(),
   // 2.1.3-beta.19 section 1.2: the tab's saved mark, its session kept by the
   // session helper until it is ended (session-persistence.ts SavedSession.remoteVia).
   // It lets the tab skip the two checks made
@@ -789,12 +792,17 @@ const cliCommandSchema = z.object({
   waitId: z.number().int().positive().optional(),
 }).strict()
 
-/** #853: tells the window that the text of its call `waitId` waits for a turn
- *  to end, for a call that asked to be told. */
-function tellWaiting(e: IpcMainInvokeEvent, waitId: number | undefined): [() => void] | [] {
+/** #853: tells the window that the text of its call `waitId` waits, for a
+ *  call that asked to be told; with `false` (#904), that it is being typed
+ *  and can no longer be taken back. */
+function tellWaiting(e: IpcMainInvokeEvent, waitId: number | undefined): [(canTakeBack?: boolean) => void] | [] {
   if (waitId === undefined) return []
-  return [() => {
-    try { if (!e.sender.isDestroyed()) e.sender.send(IPC.PTY_SUBMIT_WAITING, waitId) } catch { /* the window is going */ }
+  return [(canTakeBack) => {
+    try {
+      if (e.sender.isDestroyed()) return
+      if (canTakeBack === false) e.sender.send(IPC.PTY_SUBMIT_WAITING, waitId, false)
+      else e.sender.send(IPC.PTY_SUBMIT_WAITING, waitId)
+    } catch { /* the window is going */ }
   }]
 }
 
@@ -1125,6 +1133,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     isAsk?: boolean
     /** A new tab that starts from a conversation's text (spawnOptionsSchema.startFrom): askPrompt stays. */
     startFrom?: boolean
+    /** The window's name for this start (spawnOptionsSchema.startMark). */
+    startMark?: string
     loggingEnabled?: boolean
     useResumePicker?: boolean
     /** Plan D32: start a new conversation; resume none. 'when-started': the same, once the start is real. */
@@ -1418,7 +1428,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // On a Mac, a start waits, as a prepared spawn, for the notice said once before macOS asks
     // about its guarded folder, or about the local network its machine is on.
     const macNotice = options?.ssh ? beforeLocalNetwork(options.ssh.host, win) : beforeFolder(options?.cwd, win)
-    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo || holdForSpawnFolders || holdForProfileRead || macNotice ? beginSpawnPreparation(win, sessionId, launchProvider) : null
+    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo || holdForSpawnFolders || holdForProfileRead || macNotice ? beginSpawnPreparation(win, sessionId, launchProvider, options?.startMark) : null
     // PR-level ADR-009 round 1 (B1): once that preparation is cancelled or
     // superseded, this spawn's ticket stops counting as one under way.
     if (preparation) noteConfigLaunchPreparation(configClaim.ticket, () => preparation.current)
@@ -1631,6 +1641,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
           ...(options?.providerAccountId !== undefined ? { providerAccountId: options.providerAccountId } : {}),
           ...(options?.acknowledgeRealmOnly === true ? { acknowledgeRealmOnly: true } : {}),
           remote: false,
+          // 2.1.3-beta.45: a slow check of the CLI says on the tab that it waits.
+          onWaiting: () => { const win = getWindow(); if (win) sendStartNote(win, sessionId, CLI_CHECK_WAITING_NOTE) },
         })
         if (!prepared.ok) {
           claim.why = `its account was refused (${prepared.code})`

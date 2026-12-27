@@ -347,6 +347,11 @@ browser once, on a made-up account and a page of the spec's own) makes the check
 hears check (2.1.3-beta.44, #816: a start as a user makes it and a page that gets no key, each bound 90 s, and a window
 that never gets one, bound 120 s: 5 min) makes the checks 234.5, so 280, 312 and 327 (45 + 234.5 = 279.5, rounded up;
 45 + 3.5 + 29 + 234.5 = 312; 45 + 46.8 + 234.5 = 326.3, rounded up).
+The Ask in place check (2.2.0-beta.1: a start hook bound 150 s, a close hook bound 60 s and two tests bound 90 s each: 6.5
+min) makes the checks 241, so 286, 319 and 333 (45 + 241 = 286; 45 + 3.5 + 29 + 241 = 318.5, rounded up; 45 + 46.8 + 241 =
+332.8, rounded up).
+The stamped-ahead notes spec has three tests since 2.2.0-beta.1 (the page on the old rename is gone, and its test with
+it): 4 min, so the checks make 240.5 and the probe 318 (45 + 3.5 + 29 + 240.5 = 318); 286 and 333 stand.
 tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
 specs.
 
@@ -802,3 +807,42 @@ the helper loses output or changes an exit code, or a program or shell is not le
 for a time. The 20,000 lines are asserted on macOS and Linux; on Windows they are only recorded, as
 its console redraws rather than passing bytes on. The readings, with their spread, are in the job summary and the `plain-terminal-limits-*`
 artifact.
+
+## first-start: the one short setup walked whole
+
+The dispatch input `first_start` (off, walk; it took the place of the beta.32 capture run's input, so ci.yml holds no more inputs than before) starts the job `first-start` on windows-2025, macos-15 and ubuntu-latest. It runs one spec, tests/e2e/first-start.spec.ts, with AICC_FIRST_START=1; without it the spec skips, and its helpers refuse to run outside CI, because it installs programs from the network, writes the registry and sets a proxy.
+
+The app is the packaged one (electron-builder --dir, unsigned): a dev run keeps a data folder of its own and never changes it, so the setup's page of the data folder could not be walked in one. On Windows the built session helper is put where the package reads it.
+
+No account, no key and no prompt to a provider: the installers run for real, each real sign-in is started as far as its address and cancelled, and from there on a stand-in answers for the assistant's account. The pictures (each page, dark and light, at two sizes) and the readings (how long each page took, the presses, the processes of a sign-in) are uploaded as first-start-<os> and summed up in the job summary.
+
+It is no required check, is not in release.yml and is not read by scripts/release-gate.mjs. tests/unit/scripts/first-start-job.test.ts evaluates its condition and holds its steps.
+
+## guide-page: the Feature Guide in the built app
+
+2.2.0-beta.1 (GUIDE45). On a `snap_e2e` dispatch, in a job of its own, so
+that it neither waits for the Snap job's hours nor adds to them (that job's
+running sum is unchanged). The guide shows recorded pictures, which are not in
+git: the recorder (guide-walks.yml) leaves them as artifacts of its runs. The
+job takes, of each walk and theme, the newest pack of a green run of this
+repository's own recorder that was recorded from the walk file of the tree it
+checks (a pack holds that file's SHA-256), names the walks with none in its
+summary (the page shows them without pictures), and fails only where a case of
+the check has no walk to look at
+(scripts/guide-walks/newest-fit.cjs, tests/e2e/guide-page-walks.json). It lays them out with
+scripts/guide-walks/unpack.cjs (which refuses a pack that is not whole, a name
+that leaves its folder, or a pack of another walk), builds the app and runs
+tests/e2e/guide-page.spec.ts: the guide opens, a feature is found by typing, a
+step goes by the keys, one button opens a page, another rings a part of a
+session, and the page is photographed at 1100 by 700 and 1500 by 940, dark and
+light (the pictures are in the job's artifact). In the smallest window the app
+takes, 1280 by 720, it also holds the stage to be no smaller than the one the
+recorder checks every step on (756 by 420, scripts/guide-walks/lib/boxes.cjs),
+and saves the stage of the steps whose picture moves furthest to hold what they
+point at.
+
+Reading another run's artifact needs `actions: read`; the job's token is given
+to that one step and to no other, and the job holds no secret. A run keeps its
+packs for 90 days: with none left for a case's walks the job fails at that step, and
+the recorder is run again. The release takes its pictures another way (GUIDE45 PR 10), so this
+job is evidence for a change and nothing waits for it.

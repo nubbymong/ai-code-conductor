@@ -15,7 +15,7 @@ import type { ViewType } from '../../../src/renderer/types/views'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 // Onboarding gate: keep it not-due so the shortcut handler doesn't early-return.
-vi.mock('../../../src/renderer/onboarding/gate', () => ({ deriveOnboarding: () => ({ due: false, steps: [] }) }))
+vi.mock('../../../src/renderer/setup/due', () => ({ setupCoversWindow: () => false }))
 // A session tab's Ctrl+W asks to close it (the End-vs-Leave-running choice); only that it asked is read here.
 const { requestCloseSession } = vi.hoisted(() => ({ requestCloseSession: vi.fn() }))
 vi.mock('../../../src/renderer/stores/sshCloseStore', () => ({ requestCloseSession }))
@@ -135,7 +135,7 @@ describe('unified tab keyboard cycling', () => {
 // it drew on the body with it (PortalOnScreen's PageLayer, stores/
 // paneOcclusionStore.ts; page-host-layers.test.tsx), so no dialog is left on
 // screen hearing nothing, and Ctrl+Tab and Ctrl+1-9 work under every other
-// overlay as they always did: an in-page drawer, the expanded walkthrough, a
+// overlay as they always did: an in-page drawer, an expanded page layer, a
 // session's dialog.
 describe('the tab chords while an overlay holds the count', () => {
   it('Ctrl+Tab, Ctrl+Shift+Tab and Ctrl+2 change the tab', () => {

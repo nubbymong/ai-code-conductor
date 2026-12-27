@@ -5,8 +5,9 @@
 //    known reading (local reads), then the usage stream; the page shows what
 //    main holds (#509), and while it is on screen it takes main's figures
 //    again every HELD_REREAD_MS; it asks for a reading only through Refresh,
-//    on one account that says No reading since reset (refreshUsage; main
-//    decides whether to read: account-usage.ts readUsageOnAsk);
+//    on one account whose reading is more than 6 hours old or says No reading
+//    since reset (refreshUsage; main decides whether to read:
+//    account-usage.ts readUsageOnAsk);
 //  - Codex's accounts from the registry, their usage streamed from main, the
 //    stream stopped when the page closes, reloaded on window focus at most
 //    every FOCUS_REFRESH_MS, and one account read again when the registry

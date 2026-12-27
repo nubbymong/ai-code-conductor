@@ -145,6 +145,7 @@ import {
   CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION, codexReviewArgs, CODEX_REVIEW_EFFORTS,
   codexReviewCommandLine, codexAgentCommandLine,
 } from '../../src/main/providers/codex'
+import { CODEX_ANALYSIS_QUIET, CODEX_ANALYSIS_QUIET_FROM } from '../../src/main/providers/codex/cli-runner'
 import type { CodexCliOperation, CodexRunResult, CodexFileStat } from '../../src/main/providers/codex'
 import { withInstalledCodexModels, buildModelPickerRows, buildEffortRows, type ModelRegistry } from '../../src/shared/model-registry'
 import { applyRolloutLine, newRolloutReadState } from '../../src/main/providers/codex/telemetry'
@@ -298,6 +299,8 @@ function launchSets(head: readonly string[]): Array<[string, string[]]> {
     ['a session here', withDaemonKey([...head, ...codexLoopbackToolEntries(19333, LAUNCH_SID), ...tools, ...hooks])],
     ['a held session, or one on another machine', withDaemonKey([...head, ...codexRelayEntries({ helperPath, store: path.join(path.dirname(helperPath), 'store'), sid: LAUNCH_SID }), ...tools, ...hooks])],
     ['a background run on Windows', settingsOf(background.args)],
+    // The keys a text-only analysis also gets from that release on, loaded where the app gives them.
+    ...(codexVersionAtLeast(VERSION, CODEX_ANALYSIS_QUIET_FROM) ? [['a text-only analysis\'s own keys', CODEX_ANALYSIS_QUIET.flatMap((value) => ['-c', value])] as [string, string[]]] : []),
   ]
 }
 
@@ -902,7 +905,9 @@ describe.skipIf(!LIVE)(`the real Codex CLI, no sign-in (${OS_TAG}, ${KIND || '?'
       const k = key.split('.')
       return p.length === k.length && p.every((seg, i) => seg === '*' || seg === k[i])
     }
-    const launched = routes.keys.filter((k) => k.route === '-c' && k.emittedBy.some((kind) => kind !== 'probe' && kind !== 'deny-profile'))
+    // A key only a text-only analysis from a later release is given is not loaded on an older one.
+    const later = codexVersionAtLeast(VERSION, CODEX_ANALYSIS_QUIET_FROM) ? [] : CODEX_ANALYSIS_QUIET.map((value) => value.slice(0, value.indexOf('=')))
+    const launched = routes.keys.filter((k) => k.route === '-c' && !later.includes(k.key) && k.emittedBy.some((kind) => kind !== 'probe' && kind !== 'deny-profile'))
     const unloaded = launched.filter((k) => !loaded.some((key) => matches(k.key, key))).map((k) => k.key)
     if (problems.length === 0 && unloaded.length > 0) problems.push(`keys a launch gives that no set loaded: ${unloaded.join(', ')}`)
     expect(problems, PROVE_RED ? `${WRONG}\n${problems.join('\n')}` : problems.join('\n')).toEqual([])
@@ -1655,7 +1660,9 @@ describe.skipIf(!LIVE)(`fact F6: a written message in Codex's composer (${OS_TAG
     await clean()
   }, F6_CASE_MS)
 
-  it('the app\'s prompt door sends a two-line text over 1,000 code points (Codex\'s paste placeholder) as one prompt', async () => {
+  // #907: Codex draws such a text as its paste placeholder or, taken in too slowly to be one paste, whole; either is
+  // the text shown, with no wait added here.
+  it('the app\'s prompt door sends a two-line text over 1,000 code points as one prompt, drawn as the paste placeholder or whole', async () => {
     expect(started, notReady()).toBe(true)
     await clean()
     const run = 'ann-door-folded-1'
@@ -2274,7 +2281,11 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const run = `hold-${key}-1`
     await held(tui, run)
     const door = codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, readsLate(depsOf(tui), 900), o) })
+    // A text the door does not get in keeps being tried, or waits for the turn's end, and this case ends the turn only
+    // once the door has answered: end it after 45 s, so that neither waits for the other, and record what stood on screen.
+    const guard = setTimeout(() => { record({ case: `(a) ${name} read late: still waiting after 45 s`, rows: lastRows(tui) }); stand!.release(run) }, 45_000)
     const result = await door.prompt('turn', text, { readyWaitMs: 60_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
+    clearTimeout(guard)
     record({ case: `(a) ${name} read late`, result, seen: seen(run, text), ...(result.outcome === 'sent' ? {} : { rows: lastRows(tui) }) })
     stand!.release(run)
     const reached = await until(() => carrying(text).length > 0, result.outcome === 'sent' ? 30_000 : 5_000)
@@ -2283,6 +2294,36 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     record({ case: `(a) ${name} read late, after its turn`, requests: carrying(text).length, reached, empty, ...(empty ? {} : { rows: lastRows(tui) }) })
     expect(empty, PROVE_RED ? WRONG : 'nothing is left at the prompt').toBe(PROVE_RED ? WRONG : true)
     expect(carrying(text)).toHaveLength(result.outcome === 'sent' ? 1 : 0)
+    expect(tui.stopped(), 'the turn was not stopped').toBe(false)
+  }), TURN_CASE_MS)
+
+  // A busy computer whose reads come right again: the first 20 s of them are answered late, past the hold before a key.
+  it('(a) reads late for the first 20 s of a held turn: the text goes into that turn, once, before it ends', () => withTui(async (tui) => {
+    const run = 'hold-lateonce-1'
+    const text = 'carry on please, read late at first'
+    await held(tui, run)
+    const deps = depsOf(tui)
+    let lateUntil = 0
+    const slowAtFirst: ComposerSubmitDeps = {
+      ...deps,
+      write: (d) => { lateUntil ||= Date.now() + 20_000; deps.write(d) },
+      settle: async () => { if (Date.now() < lateUntil) await sleep(900); return deps.settle!() },
+    }
+    const door = codexDoorMembers({ has: () => true, submit: (_id, t, o) => submitToCodexComposer(t, slowAtFirst, o) })
+    let waitedOut = false
+    const guard = setTimeout(() => { waitedOut = true; record({ case: '(a) late at first: still waiting after 60 s', rows: lastRows(tui) }); stand!.release(run) }, 60_000)
+    const result = await door.prompt('turn', text, { readyWaitMs: 60_000, maxCodePoints: 4_000, enterDelayMs: 0 }, {} as never)
+    clearTimeout(guard)
+    record({ case: '(a) late at first', result, waitedOut, seen: seen(run, text), turns: tui.turnContexts().length, ...(result.outcome === 'sent' ? {} : { rows: lastRows(tui) }) })
+    expect(waitedOut, 'it went while the turn was held').toBe(false)
+    expect(result).toEqual({ outcome: 'sent' })
+    stand!.release(run)
+    expect(await until(() => carrying(text).length > 0, 30_000), 'the text reaches the model').toBe(true)
+    await sleep(2_000)
+    record({ case: '(a) late at first, after its turn', requests: carrying(text).length, turns: tui.turnContexts().length })
+    expect(carrying(text)).toHaveLength(1)
+    expect(carrying(text)[0].userTexts!.filter((t) => t === text)).toHaveLength(1)
+    expect(tui.turnContexts().length, PROVE_RED ? WRONG : 'the same turn').toBe(PROVE_RED ? 2 : 1)
     expect(tui.stopped(), 'the turn was not stopped').toBe(false)
   }), TURN_CASE_MS)
 
@@ -2324,8 +2365,8 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const first = turnRequests(run)[0]
     const takes = goesInTurn(line)
     const sent = take(tui, line, { command: true })
-    // A line the door gives up in the turn (a read back that came too late) waits for the turn's end, and this case holds
-    // the turn until the door returns: end it after 45 s, so the case fails saying why and does not run out its time.
+    // A line the door gives up in the turn (a "/" never read) waits for the turn's end, and this case holds the turn
+    // until the door returns: end it after 45 s, so the case fails saying why and does not run out its time.
     let waited = false
     const guard = takes ? setTimeout(() => { waited = true; record({ case: `(c) ${line}: still waiting after 45 s`, rows: lastRows(tui) }); stand!.release(run, 'plan') }, 45_000) : undefined
     if (!takes) { await sleep(4_000); expect(stand!.release(run, 'plan')).toBe(true) }

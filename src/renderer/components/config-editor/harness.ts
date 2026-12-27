@@ -34,8 +34,7 @@ export function harnessTabs(settings: LaunchGateSettings): HarnessTab[] {
   ]
 }
 
-/** The harness a new config starts on: the asked-for one while it can be chosen, else the first that can; Terminal when none can. */
-export function firstChoosable(tabs: readonly HarnessTab[], asked?: Harness): Harness {
-  const askedTab = asked ? tabs.find((t) => t.key === asked && !t.held) : undefined
-  return askedTab?.key ?? tabs.find((t) => !t.held)?.key ?? 'terminal'
+/** The harness a new config starts on: the first that can be chosen; Terminal when none can. */
+export function firstChoosable(tabs: readonly HarnessTab[]): Harness {
+  return tabs.find((t) => !t.held)?.key ?? 'terminal'
 }

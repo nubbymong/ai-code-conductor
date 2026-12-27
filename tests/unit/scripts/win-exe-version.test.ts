@@ -291,10 +291,13 @@ describe('Windows app exe ProductVersion', () => {
     )
   })
 
-  it('macOS and Linux builds are left alone', async () => {
+  // macOS builds get the shown name's language folders in afterPack (mac-shown-name.test.ts); no exe is stamped there.
+  it('macOS and Linux builds have no exe stamped', async () => {
+    const appOutDir = join(dir, 'mac-and-linux')
+    mkdirSync(join(appOutDir, `${pkg.build.mac.executableName}.app`, 'Contents', 'Resources'), { recursive: true })
     for (const platform of ['darwin', 'linux']) {
       const signIf = async () => true
-      const context = { appOutDir: dir, electronPlatformName: platform, packager: { signIf, appInfo: { version: '2.1.3' } } }
+      const context = { appOutDir, electronPlatformName: platform, packager: { signIf, appInfo: { version: '2.1.3', productFilename: pkg.build.mac.executableName } } }
       await hookFromConfig('afterPack')!(context)
       await hookFromConfig('afterSign')!(context)
       expect(context.packager.signIf).toBe(signIf)

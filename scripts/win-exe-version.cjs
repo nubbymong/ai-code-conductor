@@ -23,8 +23,9 @@
 // package.json's version, so an electron-builder upgrade that moves this seam
 // stops the build instead of quietly shipping 2.1.3.0 again.
 //
-// Both hooks do nothing for macOS and Linux builds. On macOS both run and
-// return at once. On Linux afterPack returns at once, and electron-builder
+// Neither hook stamps anything on macOS or Linux. On macOS afterPack puts the
+// shown name in the app's language folders (scripts/mac-shown-name.cjs), before
+// the app is signed. On Linux afterPack returns at once, and electron-builder
 // never calls afterSign at all, because nothing is signed there: every Linux
 // packaging logs `skipping "afterSign" hook as no signing occurred, perhaps
 // you intended "afterPack"?`. That warning is expected and does not mean a
@@ -92,6 +93,10 @@ async function readProductVersions(exePath) {
 }
 
 async function afterPack(context) {
+  if (context.electronPlatformName === 'darwin') {
+    await require('./mac-shown-name.cjs').writeShownName(path.join(context.appOutDir, `${context.packager.appInfo.productFilename}.app`))
+    return
+  }
   if (context.electronPlatformName !== 'win32') return
   const { packager } = context
   const signIf = packager.signIf

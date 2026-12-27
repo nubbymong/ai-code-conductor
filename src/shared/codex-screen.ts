@@ -1131,11 +1131,22 @@ export function codexPromptBoxText(lines: ScreenLine[] | null | undefined, model
  *  session only. Each with the default keys; those four rows are read. */
 const PICKER_HINT_RE = new RegExp(`^ {1,4}enter (?:select|session|(?:default|apply) ${MIDDLE_DOT} s session) ${MIDDLE_DOT} esc back\\s*$`)
 
-/** CODEX177 (round 4): whether the screen shows one of Codex's selection
- *  lists in place of the composer (the model pill's bare `/model` opens one):
- *  its hint row as the last row of the screen, with rows above it. A composer
- *  on screen ends in its footer or one of its hint rows, never in this row, so
- *  a reply that quotes the hint above a composer is none. Keys rebound by the
+/** The list of conversations (`/resume`, `/fork`) ends in TWO rows of key
+ *  hints (codex-rs/tui/src/resume_picker.rs, footer_hint_lines, at
+ *  rust-v0.180.0), each one space in, the hints three spaces apart: "enter
+ *  resume", its archive key, "esc exit" and more; under it the control key
+ *  with o (the list's density) and more. A narrow window has shorter words or
+ *  the keys alone, and drops the last hints; the control key reads as
+ *  "ctrl+", "^" or its own sign by the system (key_hint.rs). */
+const RESUME_ACCEPT_HINT_RE = /^ enter(?: (?:resume|restore|fork))?(?= {3}).*? {3}esc(?: |$)/
+const RESUME_VIEW_HINT_RE = /^ (?:\u2303|\^|ctrl\+)o(?: |$)/
+
+/** CODEX177 (round 4): whether the screen shows one of Codex's lists in place
+ *  of the composer (the model pill's bare `/model` opens one, `/resume` the
+ *  list of conversations): a selection list's hint row as the last row of the
+ *  screen, with rows above it, or the conversation list's two as the last two.
+ *  A composer on screen ends in its footer or one of its hint rows, never in
+ *  these, so a reply that quotes them above a composer is none. Keys rebound by the
  *  user give another hint, and read as no picker: the answers that ask are
  *  then as slow as before, never wrong. Pickers worded as BLOCKING_RE words
  *  them (the older "Press enter to confirm or esc to go back") read as
@@ -1143,7 +1154,9 @@ const PICKER_HINT_RE = new RegExp(`^ {1,4}enter (?:select|session|(?:default|app
 export function codexPickerShown(lines: ScreenLine[] | null | undefined): boolean {
   if (!lines || lines.length === 0) return false
   const rows = lines.filter(nonBlank)
-  return rows.length >= 2 && PICKER_HINT_RE.test(rows[rows.length - 1].text)
+  if (rows.length < 2) return false
+  const last = rows[rows.length - 1].text
+  return PICKER_HINT_RE.test(last) || (RESUME_VIEW_HINT_RE.test(last) && RESUME_ACCEPT_HINT_RE.test(rows[rows.length - 2].text))
 }
 
 /** A message's first row: the prompt glyph once it is sent, or the arrow of

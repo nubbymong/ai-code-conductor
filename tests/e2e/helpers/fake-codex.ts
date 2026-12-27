@@ -50,7 +50,7 @@ const CODEX_NAMES = ['codex', 'codex.exe', 'codex.cmd', 'codex.bat', 'codex.ps1'
 
 export const FAKE_CODEX_VERSION = CODEX_PINNED_CLI_VERSION
 
-function fakeScript(version: string, mouse: boolean): string {
+function fakeScript(version: string, mouse: boolean, answer: boolean, login: boolean): string {
   return [
     "const fs = require('fs'), path = require('path')",
     'const NL = String.fromCharCode(10)',
@@ -87,6 +87,15 @@ function fakeScript(version: string, mouse: boolean): string {
     'const home = process.env.CODEX_HOME',
     "if (!home) { process.stderr.write('no CODEX_HOME' + NL); process.exit(8) }",
     "const auth = path.join(home, 'auth.fake')",
+    // 2.1.3-beta.45: with `login`, `codex login` prints where to sign in and signs the account folder in (the first
+    // start walk, which has no account).
+    ...(login ? [
+      "if (argv.includes('login') && !argv.includes('status') && !argv.includes('--with-api-key')) {",
+      "  process.stdout.write('If your browser did not open, visit: https://codex.example.invalid/sign-in?state=stand-in' + NL)",
+      "  setTimeout(() => { fs.mkdirSync(home, { recursive: true }); fs.writeFileSync(auth, 'Logged in using ChatGPT' + NL); process.exit(0) }, 2000)",
+      '  return',
+      '}',
+    ] : []),
     "if (a === 'login status') {",
     "  if (fs.existsSync(auth)) { process.stderr.write(fs.readFileSync(auth, 'utf8')); process.exit(0) }",
     "  process.stderr.write('Not logged in' + NL); process.exit(1)",
@@ -109,6 +118,31 @@ function fakeScript(version: string, mouse: boolean): string {
     '  setInterval(() => {}, 1000)',
     '  return',
     '}',
+    // 2.1.3-beta.45: with `answer`, a text-only analysis (`exec` with --ephemeral
+    // and --ignore-user-config, the prompt on stdin), the run an answer in place
+    // makes. It records its process id, its folder and the question's own line,
+    // and answers; while `hold-answer` is beside the fake it stays up instead,
+    // for the caller to end.
+    ...(answer ? [
+      "if (process.argv[2] === 'exec' && argv.includes('--ephemeral') && argv.includes('--ignore-user-config')) {",
+      "  let prompt = ''",
+      "  process.stdin.setEncoding('utf8')",
+      "  process.stdin.on('data', (c) => { prompt += c })",
+      "  process.stdin.on('end', () => {",
+      "    const lines = prompt.split(NL)",
+      "    const held = fs.existsSync(path.join(__dirname, 'hold-answer'))",
+      "    fs.writeFileSync(path.join(__dirname, 'ask-' + Date.now() + '-' + process.pid + '.json'), JSON.stringify({ pid: process.pid, cwd: process.cwd(), held, question: lines[lines.indexOf('Question:') + 1] }))",
+      '    if (held) return setInterval(() => {}, 1000)',
+      '    const ev = (o) => process.stdout.write(JSON.stringify(o) + NL)',
+      "    ev({ type: 'thread.started', thread_id: '00000000-0000-7000-8000-0000000000a5' })",
+      "    ev({ type: 'turn.started' })",
+      "    ev({ type: 'item.completed', item: { id: 'item_0', type: 'agent_message', text: 'Fake answer: press New at the top of the sidebar.' } })",
+      "    ev({ type: 'turn.completed', usage: { input_tokens: 900, cached_input_tokens: 0, cache_write_input_tokens: 0, output_tokens: 12, reasoning_output_tokens: 0 } })",
+      '    process.exit(0)',
+      '  })',
+      '  return',
+      '}',
+    ] : []),
     // WP2 PR 4, P4.5 (row 57): a Cloud Agent's headless run, `exec --json`
     // with the task on stdin. It refuses any argv the app must never send (a
     // working-folder flag, a sandbox bypass, danger-full-access, --ephemeral,
@@ -143,9 +177,9 @@ function fakeScript(version: string, mouse: boolean): string {
 }
 
 /** Write the fake into `dir` (created). Returns the folder to put on PATH. */
-export function installFakeCodex(dir: string, version: string = FAKE_CODEX_VERSION, opts: { mouse?: boolean } = {}): string {
+export function installFakeCodex(dir: string, version: string = FAKE_CODEX_VERSION, opts: { mouse?: boolean; answer?: boolean; login?: boolean } = {}): string {
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'fake-codex.js'), fakeScript(version, opts.mouse === true))
+  fs.writeFileSync(path.join(dir, 'fake-codex.js'), fakeScript(version, opts.mouse === true, opts.answer === true, opts.login === true))
   if (IS_WIN) {
     // npm's cmd-shim template (as the wp1 fake uses), `_prog` pinned to this
     // node. %~dp0 ends in a backslash already.
@@ -162,6 +196,16 @@ export function installFakeCodex(dir: string, version: string = FAKE_CODEX_VERSI
     fs.writeFileSync(path.join(dir, 'login-shell'), '#!/bin/sh\n[ "$1" = "-l" ] && shift\nexec /bin/sh "$@"\n', { mode: 0o755 })
   }
   return dir
+}
+
+/** One text-only analysis the fake ran (`answer`), oldest first. */
+export interface FakeAskRecord { pid: number; cwd: string; held: boolean; question: string }
+
+export function readFakeAskRecords(dir: string): FakeAskRecord[] {
+  let names: string[] = []
+  try { names = fs.readdirSync(dir).filter((n) => /^ask-\d+-\d+\.json$/.test(n)) } catch { return [] }
+  const stamp = (n: string) => Number(n.split('-')[1])
+  return names.sort((x, y) => stamp(x) - stamp(y)).map((n) => JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')) as FakeAskRecord)
 }
 
 /** Sign an account folder in, as far as the fake can tell (`login status`). */

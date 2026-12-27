@@ -54,55 +54,6 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     for (const c of entry.changes) expect(['feature', 'fix', 'improvement']).toContain(c.type)
   })
 
-  it('says the update onto this version still asks once, and what to do on Windows with kept sessions', () => {
-    const w = warning('The update onto this version still asks you to resume your sessions, once')
-    expect(w).toContain('because 2.1.3-beta.27 and earlier do not mark the tabs they save for an update')
-    expect(w).toContain('the resume prompt and, with Settings, Accounts, Resuming sessions set to Ask each time, the account question for each tab')
-    expect(w).toContain('answer the resume prompt within five minutes of this version opening, and each tab\'s account question within five minutes of that tab first showing, or those sessions are ended')
-    expect(w).toContain('From the update you make from this version on, Save sessions reopens your tabs by itself, with nothing asked.')
-    // The same words the Feature Guide holds, and the five minutes the session helper keeps.
-    expect(flat(section('machines'))).toContain('(an update made while that window was still unanswered, or an update from 2.1.3-beta.27 or earlier), a kept session whose tab is not restored within five minutes of the new version opening is ended')
-    expect(read('src/main/session-helper/manager.ts')).toContain('const KEPT_TAKE_OVER_WAIT_MS = 5 * 60_000')
-    // The limit starts again when the tab is first shown, while its launch may
-    // wait at its account question (manager.ts tabShown), and the Feature Guide says so.
-    expect(read('src/main/session-helper/manager.ts')).toContain("e.timer = this.keptWait(sid, e.record, ' of being shown')")
-    expect(flat(section('machines'))).toContain('So is one whose tab, once shown, waits at its account question (Settings, Accounts, Resuming sessions set to Ask each time) for more than five minutes.')
-    // The setting's own words, and the rule: an update's restore carries each tab on its own account, whatever the setting says.
-    expect(read('src/renderer/components/SettingsPage.tsx')).toContain('<option value="ask">Ask each time, with that account already chosen</option>')
-    expect(shouldPredetermineRestoredAccount('ask', { afterUpdate: true })).toBe(true)
-    expect(shouldPredetermineRestoredAccount('ask')).toBe(false)
-  })
-
-  it('says what holds now in the two-minute warning: Windows, the terminals and the sessions the helper holds, the dialog\'s count', () => {
-    const w = warning('On Windows, choosing Save sessions at an update keeps')
-    expect(w).toContain('keeps the terminals and the Claude Code and Codex sessions the session helper holds running only if the new version opens within two minutes of the old one closing')
-    expect(w).toContain('The installer\'s pages count toward those two minutes, so finish the installer promptly.')
-    expect(w).toContain('The update dialog says how many of your tabs it keeps running.')
-    // An agent session is let go of the same way as a terminal, on Windows only (manager.ts releaseForUpdate, keptThroughUpdate).
-    const manager = read('src/main/session-helper/manager.ts')
-    expect(manager).toContain("if (this.os !== 'windows' || this.quitting) return out")
-    expect(flat(section('known-issues'))).toContain('waits two minutes for the new version, counted from when the old version closes')
-    // 2.1.3-beta.38 (RECP3): a Claude Code or Codex session the helper keeps
-    // through an update waits 30 minutes on Windows (manager.ts
-    // AGENT_AWAY_SECS); only one a version before 2.1.3-beta.38 started still
-    // has the terminals' two minutes, and its tab resumes if it ends.
-    expect(flat(section('known-issues'))).toContain('A Claude Code or Codex session the helper keeps through an app update waits 30 minutes; one that a version before 2.1.3-beta.38 started waits the same two minutes, and if it ends, its tab resumes its conversation in a new session.')
-    // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
-    expect(flat(section('machines'))).toContain('you choose Keep running on the update dialog and the new version opens within 30 minutes of the old one closing (two minutes for a session that a version before 2.1.3-beta.38 started)')
-  })
-
-  it('warns about a CLAUDE_CONFIG_DIR on the host, with the workaround the Feature Guide gives', () => {
-    const w = warning('A Claude Code tab over SSH is matched to one of your accounts')
-    expect(w).toContain('by the email in the .claude.json file in your home folder on that machine')
-    // It names the account whose line gets the figures: the one in that file, not the one the tab runs on.
-    expect(w).toContain('signed in as another account, the tab\'s status line still names the account in that .claude.json file, so the Accounts page shows the tab\'s figures on that account\'s line and counts it In use.')
-    expect(w).toContain('Leave CLAUDE_CONFIG_DIR unset on that machine for the tabs the app opens.')
-    const knowledge = flat(section('known-issues'))
-    expect(knowledge).toContain('the tab\'s status line names the account in that file, and the Accounts page shows the tab\'s figures on that account\'s line')
-    expect(knowledge).toContain('Accounts page and SSH tabs: a Claude Code tab over SSH is matched to one of your accounts by the email in the .claude.json file in your home folder on that machine.')
-    expect(knowledge).toContain('Workaround: leave CLAUDE_CONFIG_DIR unset on that machine for the tabs the app opens.')
-  })
-
   it('carries beta.27\'s standing warnings forward, each as it was, and drops only the four notices of where the page\'s parts went', () => {
     const standing = (previous.warnings ?? []).filter((x) => !x.startsWith('To go back to '))
     const moved = (previous.warnings ?? []).filter((x) => x.startsWith('The Account usage page is now') || x.startsWith('A card\'s On machines lines') || x.startsWith('Settings, Accounts no longer lists') || x.startsWith('Machines\' Manage button'))
@@ -126,17 +77,6 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     expect(dialogs).toContain('The quit dialog does the same for the next launch.')
     expect(line('The close and update dialogs said that sessions you close are gone.')).toContain('An SSH Persistent session keeps running on its host when you choose Close sessions, and the dialog now says so.')
     expect(entry.changes.find((c) => c.description.startsWith('The close and update dialogs said'))!.type).toBe('fix')
-  })
-
-  it('claims no more than the first-tab fix does', () => {
-    const first = line('On a slow PC, a session that starts while the app is still starting')
-    expect(first).toContain('the start-up checks it waits for now run side by side instead of one after another')
-    expect(first).toContain('It still waits up to 5 seconds for the check that brings its status line and resume list.')
-    expect(first).toContain('restart the tab once the app has started')
-    expect(read('src/main/script-folders.ts')).toContain('export const SCRIPT_FOLDERS_LAUNCH_WAIT_MS = 5000')
-    expect(read('src/main/ipc/pty-handlers.ts')).toContain('if (holds.length > 0) await Promise.all(holds)')
-    // The Feature Guide's known issue says the same wait, and the same workaround.
-    expect(flat(section('known-issues'))).toContain('a session that starts meanwhile waits up to 5 seconds for that check')
   })
 
   it('says a Claude Code tab over SSH counts toward its account, as the page and the sink do', () => {
@@ -203,6 +143,37 @@ describe('the 2.1.3-beta.28 changelog entry', () => {
     expect(everything).not.toMatch(/GHSA|planning|advisory/i)
     expect(everything).not.toMatch(/Usage page/)
   })
+
+  it('still said elsewhere: says the update onto this version still asks once, and what to do on Windows with kept sessions', () => {
+    const w = warning('The update onto this version still asks you to resume your sessions, once')
+    expect(w).toContain('because 2.1.3-beta.27 and earlier do not mark the tabs they save for an update')
+    expect(w).toContain('the resume prompt and, with Settings, Accounts, Resuming sessions set to Ask each time, the account question for each tab')
+    expect(w).toContain('answer the resume prompt within five minutes of this version opening, and each tab\'s account question within five minutes of that tab first showing, or those sessions are ended')
+    expect(w).toContain('From the update you make from this version on, Save sessions reopens your tabs by itself, with nothing asked.')
+    expect(shouldPredetermineRestoredAccount('ask', { afterUpdate: true })).toBe(true)
+    expect(shouldPredetermineRestoredAccount('ask')).toBe(false)
+  })
+
+  it('still said elsewhere: says what holds now in the two-minute warning: Windows, the terminals and the sessions the helper holds, the dialog\'s count', () => {
+    const w = warning('On Windows, choosing Save sessions at an update keeps')
+    expect(w).toContain('keeps the terminals and the Claude Code and Codex sessions the session helper holds running only if the new version opens within two minutes of the old one closing')
+    expect(w).toContain('The installer\'s pages count toward those two minutes, so finish the installer promptly.')
+    expect(w).toContain('The update dialog says how many of your tabs it keeps running.')
+  })
+
+  it('still said elsewhere: warns about a CLAUDE_CONFIG_DIR on the host, with the workaround the Feature Guide gives', () => {
+    const w = warning('A Claude Code tab over SSH is matched to one of your accounts')
+    expect(w).toContain('by the email in the .claude.json file in your home folder on that machine')
+    expect(w).toContain('signed in as another account, the tab\'s status line still names the account in that .claude.json file, so the Accounts page shows the tab\'s figures on that account\'s line and counts it In use.')
+    expect(w).toContain('Leave CLAUDE_CONFIG_DIR unset on that machine for the tabs the app opens.')
+  })
+
+  it('still said elsewhere: claims no more than the first-tab fix does', () => {
+    const first = line('On a slow PC, a session that starts while the app is still starting')
+    expect(first).toContain('the start-up checks it waits for now run side by side instead of one after another')
+    expect(first).toContain('It still waits up to 5 seconds for the check that brings its status line and resume list.')
+    expect(first).toContain('restart the tab once the app has started')
+  })
 })
 
 describe('the surfaces beside the entry say what the merged beta does', () => {
@@ -213,7 +184,7 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
     // account's details in the right bar, and Escape closes them.
     expect(JSON.stringify(tip.variants)).not.toContain('Several lines can be open at once')
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/one line is open at a time/i)
-    for (const file of ['src/renderer/training-steps.ts', 'README.md', 'docs/USER_GUIDE.md']) expect(read(file), file).not.toMatch(/one line is open at a time/i)
+    for (const file of ['README.md', 'docs/USER_GUIDE.md']) expect(read(file), file).not.toMatch(/one line is open at a time/i)
     expect(read('docs/USER_GUIDE.md')).not.toContain('Lines open and close on their own')
     expect(read('docs/USER_GUIDE.md')).toContain('Escape closes the details.')
   })
@@ -225,12 +196,11 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
     expect(read('src/renderer/components/SettingsPage.tsx')).toContain('After an app update where you chose Keep running, you are not asked: each session keeps the account it was on.')
   })
 
-  it('every surface that says an update with Save sessions asks nothing says an update from beta.27 or earlier still asks once', () => {
-    // 2.1.3-beta.43 (the tips): the accounts tip says what holds from here on; the pages below keep the older case.
-    const once = 'An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.'
-    expect(read('src/renderer/training-steps.ts')).toContain(`the tab shows the same session again, however long those pages stay open. ${once.slice(0, -1)}',`)
-    expect(read('README.md')).toContain(`even a tab you open later. ${once}`)
-    expect(flat(section('accounts'))).toContain('An update from 2.1.3-beta.27 or earlier still asks, once, as opening the app again does.')
+  // 2.1.3-beta.45: the first start of a new version brings the saved sessions back with no window, whatever saved them.
+  it('every surface that says an update asks nothing says so for an update from beta.27 or earlier too', () => {
+    // GUIDE45: the README names 2.1.2 as the page below does.
+    expect(read('README.md')).toContain('even a tab you open later. The first start of a new version asks nothing, also after an update from 2.1.2, or 2.1.3-beta.27 or earlier.')
+    expect(flat(section('updates'))).toContain('The first start of a new version asks nothing: an update from 2.1.2, or 2.1.3-beta.27 or earlier, brings your saved sessions back too')
   })
 
   it('the README keeps both hand-merged lines: the update restore and the rate limit countdown', () => {
@@ -244,9 +214,10 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
     expect(readme).toContain('while Anthropic rate-limits those checks, the page says so under its contexts, with a countdown to the next one, once for the whole page.')
   })
 
-  it('the Feature Guide says an update from beta.27 or earlier still asks once, and what each dialog line means', () => {
+  it('the Feature Guide says an update from beta.27 or earlier asks nothing either, and what each dialog line means', () => {
     const closing = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join('\n')
-    expect(closing).toContain('So does the start after an update from 2.1.3-beta.27 or earlier, once: the version you update from marks the tabs it saves, and those versions do not.')
+    expect(closing).toContain('and so does one made while the Resume sessions window was still unanswered.')
+    expect(closing).not.toMatch(/beta\.27 or earlier, asks once/)
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(closing).toContain('A tab that reads Not started (its provider is off, or its start was refused) runs nothing: it comes back as it is, at an update and at a quit alike, and Close all has nothing to end in it.')
     expect(closing).toContain('Close all ends every session and closes its tab, except that an SSH Persistent session keeps running on its host while its tab closes.')

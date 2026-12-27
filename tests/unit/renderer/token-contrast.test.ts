@@ -219,7 +219,7 @@ describe('contrast — #458: muted text and the status-pill recipe', () => {
   it('the Beta / RC chip beside the app name clears 4.5:1 on every surface it is drawn on, both themes', () => {
     // One component (PrereleaseChip), drawn in the title bar (--surface-panel,
     // in every state since 2.1.3-beta.33 lane V3: the approved mockup v8 draws
-    // no status tint of the bar) and in the walkthrough's top bar (the page,
+    // no status tint of the bar) and in the setup's top bar (the page,
     // --surface-base). The chip's colour and fill are READ from the component,
     // and the title bar's surface from its source, so editing either is what
     // moves this. Every file that draws the chip is listed with what is behind
@@ -237,8 +237,8 @@ describe('contrast — #458: muted text and the status-pill recipe', () => {
     const BEHIND: Record<string, (m: 0 | 1) => [string, string][]> = {
       // The plain panel, in every state.
       'components/TitleBar.tsx': (m) => [['--surface-panel', token('surface-panel', m)]],
-      // The top bar has no fill of its own and sits clear of the page glow.
-      'onboarding/OnboardingShell.tsx': (m) => [['--surface-base (the page)', token('surface-base', m)]],
+      // The short setup's top bar: no fill of its own either, and the page's glow does not reach the name's side of it.
+      'setup/SetupPage.tsx': (m) => [['--surface-base (the page)', token('surface-base', m)]],
     }
     const drawnIn = (fs.readdirSync(path.resolve(__dirname, '../../../src/renderer'), { recursive: true }) as string[])
       .map((f) => f.replace(/\\/g, '/'))
@@ -267,50 +267,7 @@ describe('contrast — #458: muted text and the status-pill recipe', () => {
   })
 })
 
-/* ---- the onboarding showcase eyebrow (VM audit 2026-09-25) --------------- */
-
-describe('contrast: the showcase eyebrow on the onboarding pages', () => {
-  // The page counter above the heading, on Hello Codex and on the release
-  // notes' feature showcase: 11px copy, so 4.5:1. Its colour was --ob, which measured
-  // 4.32:1 on the light theme's --surface-base. The colour is READ from
-  // onboarding.css, so the rule is what moves the test.
-  const OB_CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/onboarding/onboarding.css'), 'utf8')
-  // The one rule for it, read declaration by declaration (see declarations() below).
-  const rule = ruleOf(OB_CSS, '.ob-root .sc-eyebrow')
-  const colourToken = varOf(rule, 'color')
-
-  /** `--ob-soft: rgba(r,g,b,a)` in the Nth theme block: the onboarding
-   *  page's background glow (.glow), which the eyebrow can sit over. */
-  function obSoft(occurrence: number): { hex: string; alpha: number } {
-    const all = [...CSS.matchAll(/--ob-soft\s*:\s*rgba\((\d+),\s*(\d+),\s*(\d+),\s*([\d.]+)\)/g)]
-    if (all.length !== 2) throw new Error(`--ob-soft defined ${all.length} times in styles.css; expected exactly dark + light`)
-    const m = all[occurrence]
-    const hex = '#' + [m[1], m[2], m[3]].map((c) => Number(c).toString(16).padStart(2, '0')).join('')
-    return { hex, alpha: Number(m[4]) }
-  }
-
-  it('reads the eyebrow colour out of onboarding.css, and it is a token', () => {
-    expect(rule, '.sc-eyebrow rule exists').not.toBe('')
-    expect(colourToken, '.sc-eyebrow colour is a var(--token)').toBeTruthy()
-  })
-
-  it('clears 4.5:1 on --surface-base, and over the page glow at its strongest, both themes', () => {
-    for (const [name, mode] of [['dark', 0], ['light', 1]] as const) {
-      const fg = token(colourToken!, mode)
-      const base = token('surface-base', mode)
-      const flat = contrast(fg, base)
-      expect(flat, `${name}: --${colourToken} (${fg}) on --surface-base (${base}) = ${flat.toFixed(2)}:1`).toBeGreaterThanOrEqual(MIN)
-      const glow = obSoft(mode)
-      const tinted = wash(glow.hex, glow.alpha, base)
-      const r = contrast(fg, tinted)
-      expect(r, `${name}: --${colourToken} (${fg}) over the glow (${tinted}) = ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(MIN)
-    }
-  })
-})
-
 /* ---- the VM visual capture at 38cbc9d7 (WP2 final fixes) ----------------- */
-
-const OB_CSS_TEXT = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/onboarding/onboarding.css'), 'utf8')
 
 type CssRule = { selectors: string[]; decls: string; at: string | null }
 /** Every style rule in a stylesheet: its selector list (whitespace
@@ -560,12 +517,6 @@ function backgroundColours(decl: string | undefined, surface: string, mode: 0 | 
   }
   return [...new Set(under.map(hexOf))]
 }
-/** The onboarding page (--surface-base) and the page under its background
- *  glow (.glow), every step of the glow. */
-function pageAndGlow(m: 0 | 1): string[] {
-  return backgroundColours(background(ruleOf(OB_CSS_TEXT, '.ob-root .glow')), token('surface-base', m), m)
-}
-
 describe('contrast: the strong keyboard focus ring (switches, Settings selects)', () => {
   // A 2px ring at full strength, set off by a 2px gap: the ring meets the
   // surface behind the control, not its fill, so it needs 3:1 (non-text UI)
@@ -639,341 +590,6 @@ describe('contrast: the off switch\'s ring (ToggleSwitch, 2.1.3-beta.39)', () =>
 
 // O5 (2.1.1-beta.3): the .cx-link it also measured ("Check this computer's
 // sign-in again") went with the Set up Codex page's offer of that sign-in.
-describe('contrast: Set up Codex, the caution badge', () => {
-  it('the caution badge (.badge.warn) is --status-warning over its own wash, 4.5:1 on its row (--surface-raised), both themes', () => {
-    // The "!" of a CLI newer than tested (13px bold): amber, as Settings,
-    // Accounts shows the same state. The blue it had measured 4.29:1.
-    const decls = ruleOf(OB_CSS_TEXT, '.ob-root .badge.warn')
-    expect(varOf(decls, 'color')).toBe('status-warning')
-    const pct = Number(background(decls)?.match(/^color-mix\(in srgb, var\(--status-warning\) (\d+)%, transparent\)$/)?.[1])
-    expect(pct).toBeGreaterThan(0)
-    for (const [name, mode] of BOTH) {
-      const fg = token('status-warning', mode)
-      const r = contrast(fg, wash(fg, pct / 100, token('surface-raised', mode)))
-      expect(r, `${name}: --status-warning over its ${pct}% wash on --surface-raised = ${r.toFixed(2)}:1`).toBeGreaterThanOrEqual(MIN)
-    }
-  })
-})
-
-describe('contrast: every onboarding badge and badge-like pill, both themes', () => {
-  // EVERY rule in onboarding.css whose selector names one of these classes is
-  // read, wherever it is (a later rule for the same selector, a descendant
-  // context, a media query): a rule that sets a text colour or a background
-  // must be measured below on the surfaces it sits on, or be listed as exempt
-  // with a reason. Small text, so 4.5:1. The azure ones measured 4.3:1 (--ob
-  // over --ob-soft), the pending grey 4.27:1 in dark, "Beta" 3.52:1 on a
-  // selected assistants card.
-  //
-  // What it models: a rule is found by the CLASS NAMES its selector spells
-  // (.badge, .wait, ...). A selector that reaches a badge another way (an
-  // attribute selector such as [class~="wait"], a tag or an id) is not found,
-  // and a change to an ancestor's surface (a card whose background changes)
-  // is only measured where it is listed in MEASURE below.
-  // P4.11 (row 54): the Codex Beta labels came off, and with them .as-beta
-  // and .rn-badge.rn-beta.
-  const FAMILIES = new Set(['badge', 'ma-badge', 'rn-badge', 'hc-badge', 'ob-new', 'pill', 'opt-tag'])
-  type Surface = [string, (mode: 0 | 1) => string]
-  const raised: Surface = ['--surface-raised', (m) => token('surface-raised', m)]
-  const base: Surface = ['--surface-base (the page)', (m) => token('surface-base', m)]
-  const panel: Surface = ['--surface-panel', (m) => token('surface-panel', m)]
-  const stage: Surface = ['--surface-stage', (m) => token('surface-stage', m)]
-  // The check rows and account rows are --surface-raised; an account row
-  // switched off is transparent over the page; the Hello Codex vignette is
-  // --surface-panel; the release-notes tiles are --surface-stage (their
-  // badges carry their own fill); "New in this release" is on the page; the
-  // approval card and the option rows are --surface-raised.
-  const MEASURE: Record<string, Surface[]> = {
-    '.ob-root .ob-new': [base],
-    '.ob-root .badge.ok': [raised],
-    '.ob-root .badge.wait': [raised],
-    '.ob-root .badge.warn': [raised],
-    '.ob-root .badge.pending': [raised],
-    '.ob-root .approve .ah .pill': [raised],
-    '.ob-root .ma-badge': [raised],
-    '.ob-root .ma-badge.off': [base],
-    '.ob-root .opt-tag': [raised],
-    '.ob-root .rn-badge.rn-now': [stage],
-    '.ob-root .rn-badge.rn-b22': [stage],
-    '.ob-root .hc-badge': [panel],
-    '.ob-root .hc-badge.def': [panel],
-    '.ob-root .hc-badge.rev': [panel],
-  }
-  /** Rules that set a colour or background here but are not drawn as a badge
-   *  (none today): selector -> why. */
-  const EXEMPT: Record<string, string> = {}
-
-  const rules = cssRules(OB_CSS_TEXT).flatMap((r) => r.selectors.map((selector) => ({ selector, decls: r.decls, at: r.at })))
-  const named = rules.filter((r) => [...r.selector.matchAll(/\.([A-Za-z0-9_-]+)/g)].some((m) => FAMILIES.has(m[1])))
-  /** Anything that changes how the text reads against its fill counts: a
-   *  rule setting it must be measured or exempted. */
-  const PAINTING = ['color', '-webkit-text-fill-color', 'opacity']
-  const paints = (decls: string) => PAINTING.some((p) => prop(decls, p) !== undefined) || background(decls) !== undefined
-  /** The one plain base rule of a variant's family (.ob-root .<family>), whose
-   *  colour and background a variant inherits when it sets none. */
-  function familyBase(selector: string): string {
-    const m = selector.match(/^\.ob-root \.([a-z0-9-]+)\.[a-z0-9-]+$/)
-    if (!m) return ''
-    const bases = rules.filter((r) => r.selector === `.ob-root .${m[1]}`)
-    if (bases.length > 1) throw new Error(`more than one base rule for .${m[1]}`)
-    return bases[0]?.decls ?? ''
-  }
-
-  it('every rule naming a badge or pill class that paints is measured or exempt, and every measured selector exists', () => {
-    // 16 since O5 (2.1.1-beta.3) dropped .hc-badge.warn with the Hello Codex row it drew.
-    expect(named.length).toBeGreaterThanOrEqual(16)
-    const unmeasured = named.filter((r) => paints(r.decls) && !(r.selector in MEASURE) && !(r.selector in EXEMPT))
-      .map((r) => `${r.at ? `${r.at} ` : ''}${r.selector} { ${r.decls.trim()} }`)
-    expect(unmeasured, `rules that paint a badge or pill but are not measured:\n${unmeasured.join('\n')}`).toEqual([])
-    for (const selector of Object.keys(MEASURE)) expect(named.some((r) => r.selector === selector), `${selector} has no rule`).toBe(true)
-    for (const [selector, why] of Object.entries(EXEMPT)) expect(why.length, `${selector} exempt without a reason`).toBeGreaterThan(10)
-  })
-
-  it('every measured rule, each one wherever it appears, clears 4.5:1 on its own fill and every surface it sits on, both themes', () => {
-    for (const r of named.filter((x) => x.selector in MEASURE)) {
-      const inherited = familyBase(r.selector)
-      // The measurement below models colour and background only.
-      for (const p of ['-webkit-text-fill-color', 'opacity']) {
-        expect(prop(r.decls, p) ?? prop(inherited, p), `${r.selector} sets ${p}, which this measurement does not model: drop it, or extend this check to model it`).toBeUndefined()
-      }
-      const colour = prop(r.decls, 'color') ?? prop(inherited, 'color')
-      const fgToken = colour?.match(/^var\(--([a-z0-9-]+)\)$/)?.[1]
-      expect(fgToken, `${r.selector} text is a var(--token) (${colour})`).toBeTruthy()
-      for (const [name, mode] of BOTH) {
-        for (const [where, surface] of MEASURE[r.selector]) {
-          const fg = token(fgToken!, mode)
-          // Every colour the fill paints: one for a token or a wash, every
-          // stop and the stretches between them for a gradient.
-          for (const bg of backgroundColours(background(r.decls) ?? background(inherited), surface(mode), mode)) {
-            const c = contrast(fg, bg)
-            expect(c, `${name}: ${r.at ? `${r.at} ` : ''}${r.selector} --${fgToken} (${fg}) on ${bg} over ${where} = ${c.toFixed(2)}:1`).toBeGreaterThanOrEqual(MIN)
-          }
-        }
-      }
-    }
-  })
-
-  it('the rule reader sees every rule: a later duplicate, a descendant context and a media query', () => {
-    const sample = '.ob-root .x { color: red; }\n/* { not a rule } */\n@media (max-width: 1px) { .ob-root .x { color: blue; } }\n.ob-root .row .x, .ob-root .y { background-color: green; }\n@keyframes k { 50% { opacity: 0; } }\n.ob-root .x { color: green; }'
-    const got = cssRules(sample).flatMap((r) => r.selectors.map((s) => `${r.at ?? ''}|${s}|${r.decls.trim()}`))
-    expect(got).toEqual([
-      '|.ob-root .x|color: red;',
-      '@media (max-width: 1px)|.ob-root .x|color: blue;',
-      '|.ob-root .row .x|background-color: green;',
-      '|.ob-root .y|background-color: green;',
-      '|.ob-root .x|color: green;',
-    ])
-    expect(() => ruleOf(sample, '.ob-root .x')).toThrow(/exactly one/)
-    expect(ruleOf(sample, '.ob-root .y')).toBe(' background-color: green; ')
-    expect(background(' background-color: green; ')).toBe('green')
-  })
-
-  it('the rule reader never skips in silence: a brace in a string is text, nesting and a stray brace throw', () => {
-    // A "}" inside a quoted string (either quote, escapes included) does not
-    // end the rule: the declarations after it are read, so a paint there is seen.
-    const braced = `.ob-root .badge.wait { content: "}"; quotes: '\\'}'; color: var(--ob); background: var(--ob-soft); }`
-    const got = cssRules(braced)
-    expect(got).toHaveLength(1)
-    expect(prop(got[0].decls, 'color')).toBe('var(--ob)')
-    expect(background(got[0].decls)).toBe('var(--ob-soft)')
-    // Native CSS nesting is not read: it throws rather than being passed over.
-    expect(() => cssRules('.ob-root .checkrow { .badge.wait { color: var(--ob); } }')).toThrow(/nest/)
-    expect(() => cssRules('.ob-root .x { color: red; } }')).toThrow(/nothing open/)
-    expect(() => cssRules('.ob-root .x { content: "} ; }')).toThrow(/unterminated string/)
-    expect(() => cssRules('@media (x) { .ob-root .x { color: red; }')).toThrow(/never closed/)
-  })
-
-  it('the declaration reader: a space before the colon is read, a property said twice throws, a ; in parentheses or a string does not split', () => {
-    // A space before the colon (or capitals) is still the declaration.
-    expect(prop(' background : linear-gradient(#000, #fff); ', 'background')).toBe('linear-gradient(#000, #fff)')
-    expect(prop('COLOR: red', 'color')).toBe('red')
-    // The browser paints the last of two; the reader refuses to guess, whichever property is asked for.
-    expect(() => prop('background: red; color: blue; background: green;', 'background')).toThrow(/twice/)
-    expect(() => prop('color: red; Color : blue', 'opacity')).toThrow(/twice/)
-    // A ; inside a data: URL or a string does not end the declaration.
-    const d = `background: url(data:image/png;base64,AAAA); content: "a;b"; color: red`
-    expect(prop(d, 'background')).toBe('url(data:image/png;base64,AAAA)')
-    expect(prop(d, 'content')).toBe('"a;b"')
-    expect(prop(d, 'color')).toBe('red')
-    // !important stays in the value, so a check that expects a plain token fails on it.
-    expect(varOf('color: var(--ob) !important', 'color')).toBeUndefined()
-    expect(varOf('color: var(--ob)', 'color')).toBe('ob')
-    // What it cannot read throws.
-    expect(() => declarations('color red;')).toThrow(/cannot read/)
-    expect(() => declarations('background: url(a;')).toThrow(/cannot split/)
-  })
-})
-
-/* ---- text on an onboarding gradient (VM capture at 7a3245ba) ------------- */
-
-describe('contrast: text on an onboarding gradient, at every stop and between them, both themes', () => {
-  // The Next / Continue / Let's go buttons (.cta) and the GitHub step's and
-  // the version check's buttons (.run) put a 13.5-15px label on a 135deg
-  // gradient. In light it started at #2f9bff: 3.3:1 under the first letters.
-  // EVERY rule in onboarding.css whose background is a gradient is either
-  // measured here, against each text colour drawn on it, at every stop and
-  // along the stretches between them, or exempt with a reason. A gradient
-  // that is itself the text (background-clip: text) is measured against what
-  // is behind it. A :disabled rule (opacity) is not measured: WCAG exempts a
-  // disabled control.
-  // Read inside each test, so a rule the reader refuses fails a test with its
-  // reason rather than stopping the whole file from loading.
-  const gRules = () => cssRules(OB_CSS_TEXT)
-    .flatMap((r) => r.selectors.map((selector) => ({ selector, decls: r.decls, at: r.at })))
-    .filter((r) => /gradient\(/.test(background(r.decls) ?? ''))
-  const page = (m: 0 | 1) => [token('surface-base', m)]
-  /** The release notes' roadmap band, a wash of --surface-raised over the page. */
-  const roadmap = (m: 0 | 1) => backgroundColours(background(ruleOf(OB_CSS_TEXT, '.ob-root .rn-roadmap')), token('surface-base', m), m)
-  type Target = { text: string[]; behind: (m: 0 | 1) => string[]; min: number; clip?: true }
-  /** selector -> the rules whose `color` is drawn on it (its own, or the
-   *  children that sit on it), what is behind it, and the minimum ratio. */
-  const MEASURE: Record<string, Target> = {
-    '.ob-root .cta': { text: ['.ob-root .cta'], behind: page, min: MIN },
-    '.ob-root .run': { text: ['.ob-root .run'], behind: page, min: MIN },
-    // A selected assistants card: its title inherits the card's colour; the
-    // Beta pill carries its own fill and is measured with the badges.
-    '.ob-root .as-card.sel': { text: ['.ob-root .as-card', '.ob-root .as-sub'], behind: page, min: MIN },
-    // The live roadmap tile: its name and caption (its badge carries its own fill).
-    '.ob-root .rn-tile.rn-live': { text: ['.ob-root .rn-tile', '.ob-root .rn-tname', '.ob-root .rn-tsub'], behind: roadmap, min: MIN },
-    // The product name, 46px at weight 800, is large text: 3:1.
-    '.ob-root .rn-name': { text: [], behind: pageAndGlow, min: 3, clip: true },
-  }
-  const EXEMPT: Record<string, string> = {
-    '.ob-root .glow': 'the page background glow, an empty element; text over it sits on at most --ob-soft over the page, which the eyebrow and the product name checks measure',
-    '.ob-root .sl-spot': 'an empty spotlight in the status line scene; what sits over it is the switches (no text) and the strip, which has its own --surface-raised fill',
-    '.ob-root .mini.s': 'the split-theme swatch on the theme choice: a picture of the two themes, no text',
-    '.ob-root .mini.s .rail': 'the rail of the split-theme swatch, no text',
-    '.ob-root .sv-keel': 'a 2px rule beside the mode name, no text',
-  }
-
-  it('every rule with a gradient background is measured or exempt, and each listed one is exactly one rule', () => {
-    const G_RULES = gRules()
-    const unlisted = G_RULES.filter((r) => !(r.selector in MEASURE) && !(r.selector in EXEMPT))
-      .map((r) => `${r.at ? `${r.at} ` : ''}${r.selector} { ${r.decls.trim()} }`)
-    expect(unlisted, `gradient backgrounds that are not measured:\n${unlisted.join('\n')}`).toEqual([])
-    for (const selector of [...Object.keys(MEASURE), ...Object.keys(EXEMPT)]) {
-      expect(G_RULES.filter((r) => r.selector === selector), `${selector}: exactly one rule, and its background is a gradient`).toHaveLength(1)
-    }
-    for (const [selector, why] of Object.entries(EXEMPT)) expect(why.length, `${selector} exempt without a reason`).toBeGreaterThan(10)
-  })
-
-  it('the text on each measured gradient clears its minimum at every stop and between them, both themes', () => {
-    for (const [selector, t] of Object.entries(MEASURE)) {
-      const decls = ruleOf(OB_CSS_TEXT, selector)
-      const clipped = prop(decls, 'background-clip') === 'text' || prop(decls, '-webkit-background-clip') === 'text'
-      expect(clipped, `${selector}: background-clip: text is ${clipped}, the table says ${Boolean(t.clip)}`).toBe(Boolean(t.clip))
-      if (t.clip) expect(prop(decls, 'color'), `${selector}: the gradient is the text`).toBe('transparent')
-      // Colour and background are what is modelled; these would change it.
-      for (const src of [selector, ...t.text]) {
-        for (const p of ['opacity', '-webkit-text-fill-color']) {
-          expect(prop(ruleOf(OB_CSS_TEXT, src), p), `${src} sets ${p}, which this measurement does not model`).toBeUndefined()
-        }
-      }
-      for (const [name, mode] of BOTH) {
-        for (const behind of t.behind(mode)) {
-          const fills = backgroundColours(background(decls), behind, mode)
-          const pairs: [string, string, string][] = t.clip
-            ? fills.map((f) => [f, behind, 'the text itself'])
-            : t.text.flatMap((src) => {
-                const value = prop(ruleOf(OB_CSS_TEXT, src), 'color')
-                expect(value, `${src} sets a text colour`).toBeTruthy()
-                const fg = colourOf(value!, mode)
-                expect(fg.a, `${src}: its text colour is opaque`).toBe(1)
-                return fills.map((f): [string, string, string] => [hexOf(fg), f, `${src} ${value}`])
-              })
-          for (const [fg, bg, what] of pairs) {
-            const c = contrast(fg, bg)
-            expect(c, `${name}: ${selector}, ${what} (${fg}) on ${bg} = ${c.toFixed(2)}:1`).toBeGreaterThanOrEqual(t.min)
-          }
-        }
-      }
-    }
-  })
-
-  it("the guided tour's Next button draws the .cta gradient and label, so the check above covers it", () => {
-    const tour = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/components/GuidedTour.tsx'), 'utf8')
-    const found = [...tour.matchAll(/background: '((?:linear|radial|conic)-gradient\([^']*\))', color: '([^']*)'/g)]
-    expect(found, 'one gradient button in the tour').toHaveLength(1)
-    // The hex after a token's comma is a fallback, used only where the token is undefined.
-    const bare = (s: string) => s.replace(/var\((--[a-z0-9-]+),[^()]*\)/g, 'var($1)')
-    const cta = ruleOf(OB_CSS_TEXT, '.ob-root .cta')
-    expect(bare(found[0][1])).toBe(background(cta))
-    expect(bare(found[0][2])).toBe(bare(prop(cta, 'color')!))
-  })
-
-  it('the background reader: stops, the stretches between, layers, washes, and what it refuses', () => {
-    // Black to white over anything: both ends and the grey between.
-    const bw = backgroundColours('linear-gradient(90deg, #000000, #ffffff)', '#123456', 0)
-    expect(bw[0]).toBe('#000000')
-    expect(bw.at(-1)).toBe('#ffffff')
-    expect(bw).toContain('#808080')
-    expect(bw).toHaveLength(17)
-    // A translucent stop is painted over the surface; stop positions are read past.
-    expect(backgroundColours('radial-gradient(circle, rgba(0,0,0,.5) 0%, rgba(0,0,0,0) 62%)', '#ffffff', 0)[0]).toBe('#808080')
-    // Layers, top first: the top one is painted over the one under it.
-    expect(backgroundColours('linear-gradient(rgba(0,0,0,.5), rgba(0,0,0,.5)), #ffffff', '#000000', 0)).toEqual(['#808080'])
-    // color-mix: a wash matches wash(); two opaque colours blend; a translucent one mixes premultiplied.
-    expect(backgroundColours('color-mix(in srgb, #ff0000 50%, transparent)', '#ffffff', 0)).toEqual([wash('#ff0000', 0.5, '#ffffff')])
-    expect(hexOf(colourOf('color-mix(in srgb, #000000 25%, #ffffff)', 0))).toBe('#bfbfbf')
-    expect(colourOf('color-mix(in srgb, rgba(0,0,0,.5) 50%, #ffffff)', 0).a).toBeCloseTo(0.75)
-    // A token reads the real value, with or without a fallback.
-    expect(hexOf(colourOf('var(--ob-on, #04121f)', 1))).toBe(token('ob-on', 1))
-    // What it cannot read throws: an unknown colour, an unknown first argument, a colour hint, two background properties.
-    expect(() => backgroundColours('linear-gradient(90deg, hsl(0 0% 0%), #fff)', '#000000', 0)).toThrow(/cannot read/)
-    expect(() => backgroundColours('linear-gradient(sideways, #000, #fff)', '#000000', 0)).toThrow(/cannot read/)
-    expect(() => backgroundColours('linear-gradient(#000, 30%, #fff)', '#000000', 0)).toThrow(/cannot read/)
-    expect(() => background('background: red; background-image: none;')).toThrow(/twice/)
-  })
-})
-
-/* ---- --ob-bright as a text colour ---------------------------------------- */
-
-describe('contrast: text drawn in --ob-bright on the onboarding pages, both themes', () => {
-  // --ob-bright is the light end of the button gradient and a text colour too:
-  // the section heads on What's New and the command bar step (11px capitals)
-  // and the prompt marks in the Hello Codex pictures (12px mono; 4.54:1 on the
-  // light panel, the tightest). EVERY rule whose text colour uses --ob-bright
-  // is listed here with what is behind it, read from the container's rule; a
-  // new one fails until it is listed.
-  const containerFill = (selector: string) => (m: 0 | 1) =>
-    backgroundColours(background(ruleOf(OB_CSS_TEXT, selector)), token('surface-base', m), m)
-  const BEHIND: Record<string, (m: 0 | 1) => string[]> = {
-    '.ob-root .wn-sec-h': pageAndGlow,
-    // .hc-term sits in the vignette (.hc-vig) and has no fill of its own.
-    '.ob-root .hc-term .p': containerFill('.ob-root .hc-vig'),
-    // The prompt under the resume picker, inside the picker's box (.hc-tui).
-    '.ob-root .hc-prompt': containerFill('.ob-root .hc-tui'),
-  }
-  // Read inside each test (see gRules above).
-  const brightRules = () => cssRules(OB_CSS_TEXT)
-    .flatMap((r) => r.selectors.map((selector) => ({ selector, decls: r.decls, at: r.at })))
-    .filter((r) => /var\(--ob-bright\b/.test(prop(r.decls, 'color') ?? ''))
-
-  it('every rule whose text is --ob-bright is listed, and every listed one has such a rule', () => {
-    const bright = brightRules()
-    const unlisted = bright.filter((r) => !(r.selector in BEHIND)).map((r) => `${r.at ? `${r.at} ` : ''}${r.selector} { ${r.decls.trim()} }`)
-    expect(unlisted, `--ob-bright text that is not measured:\n${unlisted.join('\n')}`).toEqual([])
-    for (const selector of Object.keys(BEHIND)) expect(bright.some((r) => r.selector === selector), `${selector} has a rule drawing --ob-bright text`).toBe(true)
-  })
-
-  it('each one clears 4.5:1 on everything behind it, both themes', () => {
-    for (const r of brightRules()) {
-      for (const p of ['opacity', '-webkit-text-fill-color']) {
-        expect(prop(r.decls, p), `${r.selector} sets ${p}, which this measurement does not model`).toBeUndefined()
-      }
-      for (const [name, mode] of BOTH) {
-        const fg = colourOf(prop(r.decls, 'color')!, mode)
-        expect(fg.a, `${r.selector}: its text colour is opaque`).toBe(1)
-        for (const bg of BEHIND[r.selector](mode)) {
-          const c = contrast(hexOf(fg), bg)
-          expect(c, `${name}: ${r.at ? `${r.at} ` : ''}${r.selector} ${prop(r.decls, 'color')} (${hexOf(fg)}) on ${bg} = ${c.toFixed(2)}:1`).toBeGreaterThanOrEqual(MIN)
-        }
-      }
-    }
-  })
-})
-
-/* ---- Settings: the page breadcrumb, the selected tab, small grey text ---- */
-
 describe('contrast: the page header breadcrumb, the selected Settings tab and small grey text in Settings and Accounts', () => {
   // The capture measured the breadcrumb ("Settings" then the section, on every
   // page) at 2.4:1, the Accounts helper line at 2.10 dark / 3.18 light (both
@@ -1214,5 +830,142 @@ describe('contrast — selected text in a terminal', () => {
     expect(shape, `${selection} against the terminal = ${shape.toFixed(2)}:1`).toBeGreaterThanOrEqual(3)
     const text = contrast(token('terminal-foreground', at), selection)
     expect(text, `text on ${selection} = ${text.toFixed(2)}:1`).toBeGreaterThanOrEqual(MIN)
+  })
+})
+
+/* ---- the pages after an update and of a first install --------------------- */
+
+const PAGE_SHEETS = ['../../../src/renderer/setup/look/look.css', '../../../src/renderer/setup/setup.css']
+  .map((rel) => fs.readFileSync(path.resolve(__dirname, rel), 'utf8'))
+/** Every style rule of those two sheets, one selector at a time. */
+const pageRules = () => PAGE_SHEETS.flatMap((css) => cssRules(css)).flatMap((r) => r.selectors.map((selector) => ({ selector, decls: r.decls, at: r.at })))
+const pageRule = (selector: string): string => {
+  const hits = pageRules().filter((r) => r.selector === selector)
+  if (hits.length !== 1) throw new Error(`${selector}: ${hits.length} rules, exactly one expected`)
+  return hits[0].decls
+}
+
+describe('contrast: the badges and pills of the set-up and after-update pages, both themes', () => {
+  // EVERY rule of the two sheets whose selector names one of these classes and paints is listed: measured here, or
+  // failing until it is. Small text and marks, on the cards they sit on.
+  const FAMILIES = new Set(['lk-badge', 'lk-spill', 'setup-badge', 'setup-spill'])
+  const named = () => pageRules().filter((r) => [...r.selector.matchAll(/\.([A-Za-z0-9_-]+)/g)].some((m) => FAMILIES.has(m[1])))
+  const paints = (decls: string) => ['color', '-webkit-text-fill-color', 'opacity'].some((p) => prop(decls, p) !== undefined) || background(decls) !== undefined
+  /** A ready mark: its colour over its own wash. */
+  const MARKS: Record<string, string> = { '.lk-root .lk-badge.lk-ok': 'status-success', '.setup-root .setup-badge': 'status-success' }
+  /** A pill takes its colour from --tone: the base rule, and each rule that changes the tone. */
+  const PILLS = ['.lk-root .lk-spill', '.setup-root .setup-spill']
+
+  it('every badge or pill rule that paints is one of the measured ones', () => {
+    const painting = named().filter((r) => paints(r.decls)).map((r) => r.selector)
+    expect([...painting].sort()).toEqual([...Object.keys(MARKS), ...PILLS].sort())
+    for (const r of named().filter((x) => !PILLS.includes(x.selector) && !(x.selector in MARKS))) {
+      // What is left only sizes a mark, or changes a pill's tone.
+      expect(prop(r.decls, 'color'), r.selector).toBeUndefined()
+      expect(background(r.decls), r.selector).toBeUndefined()
+    }
+  })
+
+  it('a ready mark clears 3:1 and a pill 4.5:1 over its own wash on a card', () => {
+    const wash12 = (name: string, mode: 0 | 1, pct: number) => wash(token(name, mode), pct / 100, token('surface-raised', mode))
+    for (const [selector, tone] of Object.entries(MARKS)) {
+      const decls = pageRule(selector)
+      expect(varOf(decls, 'color')).toBe(tone)
+      const pct = Number(background(decls)?.match(new RegExp(`^color-mix\\(in srgb, var\\(--${tone}\\) (\\d+)%, transparent\\)$`))?.[1])
+      expect(pct).toBeGreaterThan(0)
+      for (const [name, mode] of BOTH) {
+        const c = contrast(token(tone, mode), wash12(tone, mode, pct))
+        expect(c, `${name}: ${selector} = ${c.toFixed(2)}:1`).toBeGreaterThanOrEqual(3)
+      }
+    }
+    for (const selector of PILLS) {
+      const decls = pageRule(selector)
+      expect(prop(decls, 'color')).toBe('var(--tone)')
+      const pct = Number(background(decls)?.match(/^color-mix\(in srgb, var\(--tone\) (\d+)%, transparent\)$/)?.[1])
+      expect(pct).toBeGreaterThan(0)
+      const tones = [prop(decls, '--tone'), ...named().filter((r) => r.selector.startsWith(`${selector}[`)).map((r) => prop(r.decls, '--tone'))]
+      for (const value of tones) {
+        const tone = value!.match(/^var\(--([a-z0-9-]+)\)$/)![1]
+        for (const [name, mode] of BOTH) {
+          const c = contrast(token(tone, mode), wash12(tone, mode, pct))
+          expect(c, `${name}: ${selector} --${tone} = ${c.toFixed(2)}:1`).toBeGreaterThanOrEqual(MIN)
+        }
+      }
+    }
+  })
+})
+
+describe('contrast: text on a gradient of the set-up and after-update pages, at every stop and between them, both themes', () => {
+  // EVERY rule of the two sheets whose background is a gradient is measured here against each text colour drawn on it,
+  // or exempt with a reason.
+  const page = (m: 0 | 1) => [token('surface-base', m)]
+  const card = (m: 0 | 1) => [token('surface-raised', m)]
+  const pageAndCard = (m: 0 | 1) => [token('surface-base', m), token('surface-raised', m)]
+  type Target = { text: string[]; behind: (m: 0 | 1) => string[] }
+  const MEASURE: Record<string, Target> = {
+    '.lk-root .lk-cta': { text: ['.lk-root .lk-cta'], behind: page },
+    '.setup-root .setup-cta': { text: ['.setup-root .setup-cta'], behind: page },
+    '.lk-root .lk-act.lk-pri': { text: ['.lk-root .lk-act.lk-pri'], behind: pageAndCard },
+    '.lk-root .lk-act.lk-pri:hover': { text: ['.lk-root .lk-act.lk-pri'], behind: pageAndCard },
+    // The line picked on page 1: its title and its second line.
+    '.lk-root .lk-wn-item[aria-pressed="true"]': { text: ['.lk-root .lk-wn-item b', '.lk-root .lk-wn-item span'], behind: card },
+  }
+  const EXEMPT: Record<string, string> = {
+    '.lk-root .lk-glow': 'the page background glow, an empty element behind everything',
+    '.setup-root .setup-glow': 'the page background glow, an empty element behind everything',
+    '.lk-root .lk-wire': 'the dashed line between this computer and a machine; no text on it',
+    '.lk-root .lk-sc[data-any-joined] .lk-mc:not(.lk-mc ~ .lk-mc):not([data-state="done"]) .lk-wire': 'the same line, its first half joined; no text on it',
+    '.lk-root .lk-sc-there::before': 'the trunk of that line; no text on it',
+    '.setup-root .setup-term-rule': 'a ruled line inside a small terminal picture; no text on it',
+  }
+  const gradients = () => pageRules().filter((r) => /gradient\(/.test(background(r.decls) ?? ''))
+
+  it('every rule with a gradient background is measured or exempt, and each listed one is exactly one rule', () => {
+    const unlisted = gradients().filter((r) => !(r.selector in MEASURE) && !(r.selector in EXEMPT)).map((r) => `${r.at ? `${r.at} ` : ''}${r.selector} { ${r.decls.trim()} }`)
+    expect(unlisted, `gradient backgrounds that are not measured:\n${unlisted.join('\n')}`).toEqual([])
+    for (const selector of [...Object.keys(MEASURE), ...Object.keys(EXEMPT)]) expect(gradients().filter((r) => r.selector === selector), selector).toHaveLength(1)
+  })
+
+  it('the text on each measured gradient clears 4.5:1 at every stop and between them', () => {
+    for (const [selector, t] of Object.entries(MEASURE)) {
+      for (const [name, mode] of BOTH) {
+        for (const behind of t.behind(mode)) {
+          for (const src of t.text) {
+            const value = prop(pageRule(src), 'color')
+            expect(value, `${src} sets a text colour`).toBeTruthy()
+            const fg = colourOf(value!, mode)
+            expect(fg.a, `${src}: its text colour is opaque`).toBe(1)
+            // Where a layer is drawn does not change its colours.
+            for (const bg of backgroundColours(background(pageRule(selector))?.replace(/ no-repeat/g, ''), behind, mode)) {
+              const c = contrast(hexOf(fg), bg)
+              expect(c, `${name}: ${selector}, ${src} (${hexOf(fg)}) on ${bg} = ${c.toFixed(2)}:1`).toBeGreaterThanOrEqual(MIN)
+            }
+          }
+        }
+      }
+    }
+  })
+})
+
+describe('contrast: what the set-up and after-update pages draw in --ob-bright, both themes', () => {
+  // EVERY rule of the two sheets that draws in --ob-bright is listed with what is behind it; a new one fails until it
+  // is listed.
+  const BEHIND: Record<string, { behind: (m: 0 | 1) => string[]; min: number }> = {
+    // The folder mark of "what stays": a picture, not text, on its own soft wash over a card.
+    '.setup-root .setup-yo-fold': { behind: (m) => backgroundColours(background(pageRule('.setup-root .setup-yo-fold')), token('surface-raised', m), m), min: 3 },
+  }
+  const bright = () => pageRules().filter((r) => /var\(--ob-bright\b/.test(prop(r.decls, 'color') ?? ''))
+
+  it('every rule that draws in --ob-bright is listed and clears its minimum', () => {
+    expect(bright().map((r) => r.selector).sort()).toEqual(Object.keys(BEHIND).sort())
+    for (const r of bright()) {
+      for (const [name, mode] of BOTH) {
+        const fg = colourOf(prop(r.decls, 'color')!, mode)
+        for (const bg of BEHIND[r.selector].behind(mode)) {
+          const c = contrast(hexOf(fg), bg)
+          expect(c, `${name}: ${r.selector} on ${bg} = ${c.toFixed(2)}:1`).toBeGreaterThanOrEqual(BEHIND[r.selector].min)
+        }
+      }
+    }
   })
 })

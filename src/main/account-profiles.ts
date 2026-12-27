@@ -2153,16 +2153,16 @@ export function writeProfileSettingsText(id: string, text: string, was: string |
  *  AND of everything in it (2.1.1-beta.3, F7: owning the top folder alone
  *  leaves the folders inside it as they were). */
 export const CREDENTIAL_FOLDER_REFUSAL =
-  "Windows did not let AI Code Conductor make this account's sign-in folders readable by you alone, so nothing was written there " +
-  "and the account cannot be used until they are. Make your Windows user the owner of AI Code Conductor's resources folder (the folder chosen for its data when it was set up) " +
-  'and of everything in it, or move that folder to an NTFS disk, then restart AI Code Conductor.'
+  "Windows did not let the app make this account's sign-in folders readable by you alone, so nothing was written there " +
+  "and the account cannot be used until they are. Make your Windows user the owner of the app's resources folder (the folder chosen for its data when it was set up) " +
+  'and of everything in it, or move that folder to an NTFS disk, then restart the app.'
 /** What a launch or a write is told while its folders have no verdict yet. */
 export const CREDENTIAL_FOLDER_PENDING =
-  "AI Code Conductor is still checking that this account's sign-in folders are readable by you alone. Try again in a moment."
+  "The app is still checking that this account's sign-in folders are readable by you alone. Try again in a moment."
 /** What a launch or a write is told when the last check of its folders gave no read (it could not run or end). */
 export const CREDENTIAL_FOLDER_UNCHECKED =
-  "AI Code Conductor could not check this account's sign-in folders just now, so nothing was written there. " +
-  'Try again in a moment; if this keeps happening, restart AI Code Conductor.'
+  "The app could not check this account's sign-in folders just now, so nothing was written there. " +
+  'Try again in a moment; if this keeps happening, restart the app.'
 /** The sign-in folders inside a profile home. */
 const SIGN_IN_FOLDER_NAMES = ['.claude', 'identity'] as const
 /** The sign-in files: an old copy's go first, and are the ones copied again. */
@@ -5012,7 +5012,7 @@ export function profileLaunchRefusal(
 export function inactiveAccountRefusal(profileId: string, list: () => AccountProfile[] = listProfiles): string | null {
   const w = inactiveAccountWords(profileId, list)
   if (w === null) return null
-  return `${w.opening} is inactive, so nothing was started on it. Choose another account (for a tab, use Switch Account in its right-click menu), or use Make active on ${w.name} on the Accounts page.`
+  return `${w.opening} is inactive, so nothing was started on it. Choose another account (for a tab, use Switch account in its right-click menu), or use Make active on ${w.name} on the Accounts page.`
 }
 
 /** How a refusal names an account that is in the list and switched off:
@@ -5256,7 +5256,7 @@ export function withProfileHome(
   if (context?.projectGate?.status === 'refused') {
     throw new Error(
       `${MANAGED_LAUNCH_REFUSAL}: the project's own settings could redirect this account -- ${context.projectGate.keys.join(', ')}. ` +
-      'Remove those keys from .claude/settings.json or settings.local.json in that directory (AI Code Conductor never edits them), then start the session again.',
+      'Remove those keys from .claude/settings.json or settings.local.json in that directory (the app never edits them), then start the session again.',
     )
   }
   return hardened

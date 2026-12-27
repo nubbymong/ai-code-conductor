@@ -153,7 +153,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
 // The tab's toast: what it was told, by tab.
 const toasts: Array<{ tab: string; text: string }> = []
 vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
-  const st = { show: () => {}, notify: (tab: string, n: { text: string }) => { toasts.push({ tab, text: n.text }) } }
+  const st = { show: () => {}, resolve: () => {}, notify: (tab: string, n: { text: string }) => { toasts.push({ tab, text: n.text }) } }
   return { usePasteHintStore: Object.assign((sel: any) => sel(st), { getState: () => st }) }
 })
 vi.mock('../../../src/renderer/components/terminal', () => ({ ScrollToBottomButton: () => null }))

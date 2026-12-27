@@ -83,7 +83,7 @@ test('the splash stands with the app\'s window under it, and the window draws no
     while (!stop.v && reads < 400) {
       reads++
       try {
-        sawWaiting += await main.locator('[data-testid="app-loading-wait"], [data-testid="resume-sessions-dont-open"], [data-testid="setup-continue"]').count()
+        sawWaiting += await main.locator('[data-testid="app-loading-wait"], [data-testid="resume-sessions-dont-open"], [data-testid="setup"]').count()
       } catch { /* a page mid-load: read again */ }
       await new Promise((r) => setTimeout(r, 100))
     }

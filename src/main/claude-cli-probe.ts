@@ -2,29 +2,25 @@ import { execFile, type ChildProcess } from 'child_process'
 import * as os from 'os'
 import { posix } from 'path'
 import { logInfo } from './debug-logger'
+import { findInInstallFolder, installFolderOf, keepInstallFolderAnswer } from './assistant-install-folder'
 import { findInLoginShell, findOnPosixPathAsync, loginShellNamesProgram, loginShellPathReadAsync, loginShellWithOwnPath, programAShellNamed, shFamilyLoginShell } from './login-shell'
 import { findOnWindowsPathAsync, findWithPowerShellProfile, folderFileTest, isRegularFileAsync, pathWalkDeadline, windowsEnvValue, windowsPathRefreshCount, withPathWalkDeadline, type PathWalkInFlight, type PowerShellProfileLookup } from './windows-programs'
 
 /**
  * Is the `claude` CLI actually INSTALLED on this machine?
  *
- * Not to be confused with `isCliReady()` in setup-handlers, which asks a
- * different question -- "has Claude CLI setup been done for the setup
- * terminal's folder (the install folder, else the home folder)?" -- and
- * answers it from a folder under `~/.claude/projects/` and from Claude Code's
- * own `~/.claude.json`. That check cannot tell a missing
- * Claude Code from a setup not yet done: it answers not ready for both, and
- * ready where Claude Code's own files were left behind after it was removed.
- * So it says nothing about the binary. First-run setup used to push straight
- * past step 2 on a machine with no Claude Code, spawn a PTY that printed
- * "'claude' is not recognized", and drop the user into an app in which nothing
+ * Claude Code's own files (`~/.claude/projects`, `~/.claude.json`) say nothing
+ * about the binary: they stay after it is removed, and are not there before its
+ * first use. First-run setup once pushed straight past its Claude Code step on
+ * a machine with no Claude Code, spawned a PTY that printed
+ * "'claude' is not recognized", and dropped the user into an app in which nothing
  * can ever launch (#, phase 7 item B).
  *
  * `resolveClaudeBinary()` cannot answer it either: off Windows it returns a
  * name or a path without asking whether the file exists, which is the right
  * answer for a spawn and the wrong one for a gate.
  *
- * So probe for real, and probe the way the setup PTY will actually launch it:
+ * So probe for real, and probe the way Claude Code will actually be launched:
  *   - Windows: claude.exe / claude.cmd / claude.bat found in-process in the
  *     folders PATH names (windows-programs.ts), no process at all. When none
  *     is there, Windows PowerShell is asked with the user's profile, which a
@@ -607,6 +603,7 @@ async function runProbe(): Promise<ClaudeCliProbe> {
   // probe goes straight to its own login shell, as before.
   const own = loginShellWithOwnPath(process.env, os.platform()) ? await claudeInLoginShellPathAsync(process.env, os.platform()) : null
   if (own?.claude) {
+    keepInstallFolderAnswer('claude', null)
     logInfo(`[setup] Claude CLI found: ${own.claude} (the login shell's PATH)`)
     return withLoginShellAnswer({ installed: true, path: own.claude, probe: 'login shell PATH' }, { found: own.claude })
   }
@@ -623,6 +620,7 @@ async function runProbe(): Promise<ClaudeCliProbe> {
   // path, else the file of that name on the PATH the shell gave; with neither
   // there is no path for the app to run.
   if (asked.interactive || loginShellNamesProgram(asked)) {
+    keepInstallFolderAnswer('claude', null)
     const file = asked.files[0]
     const how = asked.interactive ? '-lic' : '-lc'
     // `line`, as the other found line: the log's own list of what it hands on counts both.
@@ -636,8 +634,20 @@ async function runProbe(): Promise<ClaudeCliProbe> {
 
   const line = programAShellNamed(await probeOnce('which', ['claude']))
   if (line) {
+    keepInstallFolderAnswer('claude', null)
     logInfo(`[setup] Claude CLI found: ${line} (which claude)`)
     return withLoginShellAnswer({ installed: true, path: line, probe: 'which claude' }, loginShell)
+  }
+
+  // Where its installer puts it (the package's installFolder), after the login shell and `which`, never before them.
+  // A shell that gave no answer may name another, so the folder is asked only when every shell asked has answered.
+  if (asked.status !== 'silent' && !(loginShellWithOwnPath(process.env, os.platform()) && own === null)) {
+    const installed = await findInInstallFolder(installFolderOf('claude'), os.platform(), process.env)
+    keepInstallFolderAnswer('claude', installed)
+    if (installed) {
+      logInfo(`[setup] Claude CLI found: ${installed} (its installer's folder)`)
+      return withLoginShellAnswer({ installed: true, path: installed, probe: "its installer's folder" }, { found: installed })
+    }
   }
 
   logInfo('[setup] Claude CLI NOT found (login shell and `which` both missed)')

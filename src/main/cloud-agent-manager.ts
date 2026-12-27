@@ -20,6 +20,7 @@ import { gateManagedLaunch } from './managed-launch-diagnostics'
 import type { ProjectGateResult, ProviderLaunchRefused, ProviderId } from '../shared/providers'
 import { acquireProfileConsumer, waitForProfileRefresh } from './profile-consumers'
 import { providerLaunchRefusal } from './provider-launch-gate'
+import { programToRun } from './assistant-install-folder'
 import { getAccountsService } from './provider-accounts'
 import { tryGetProviderPackage } from './providers/core'
 import type { AccountLease, PreparedLaunchResult } from './providers/core'
@@ -443,7 +444,8 @@ export async function dispatchAgent(params: DispatchAgentParams): Promise<CloudA
     spawnEnvVars = how.env
     if (how.file === bin) warmProgram = bin
   } else {
-    start = { file: 'claude', args: claudeArgs, windowsVerbatimArguments: false }
+    // The full path its installer's folder gave when no login shell names it, else `claude` on the run's PATH.
+    start = { file: programToRun('claude'), args: claudeArgs, windowsVerbatimArguments: false }
   }
 
   let releaseProfile: () => void = () => { /* default home, or not held yet: nothing held */ }

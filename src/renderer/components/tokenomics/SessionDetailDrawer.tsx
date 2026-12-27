@@ -65,6 +65,7 @@ function DrawerContent({
       }}
       role="dialog"
       aria-label="Session detail"
+      data-testid="tk-session-detail"
     >
       {/* Header */}
       <div

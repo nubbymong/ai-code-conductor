@@ -109,7 +109,9 @@ function isSwitchable(s: ServiceHealth): boolean {
 
 /** A service's pill. A stopped hooks gateway or Tokenomics is off in Settings
  *  (Tokenomics read stopped before 2.1.3-beta.39); a stopped row that wakes
- *  on demand is asleep; any other stopped row is stopped. */
+ *  on demand is asleep; the Watchdog's stopped row is idle (it watches a session
+ *  only where its watching is on, so it has none to watch); any other stopped
+ *  row is stopped. */
 export function serviceState(s: ServiceHealth): ItemState {
   switch (s.state) {
     case 'listening': return { tone: 'ok', word: 'running' }
@@ -121,6 +123,7 @@ export function serviceState(s: ServiceHealth): ItemState {
     case 'crashed': return { tone: 'needs', word: 'down' }
     case 'stopped':
       if (s.onDemand === true) return { tone: 'off', word: 'asleep' }
+      if (s.id === SERVICE_ID.watchdog) return { tone: 'off', word: 'idle' }
       return { tone: 'off', word: isSwitchable(s) ? 'off' : 'stopped' }
     default: {
       // Every state has its case: a new one fails typecheck here. A row read from an older or newer main says its own word.
@@ -137,6 +140,7 @@ export function serviceState(s: ServiceHealth): ItemState {
 export function restartOf(s: ServiceHealth): { enabled: boolean; why: string | null } {
   if (s.state === 'stopped') {
     if (s.onDemand === true) return { enabled: false, why: 'Wakes on open' }
+    if (s.id === SERVICE_ID.watchdog) return { enabled: false, why: 'No session to watch' }
     return { enabled: false, why: isSwitchable(s) ? 'Off in Settings' : 'Stopped' }
   }
   if (isHooksFallback(s)) return { enabled: false, why: 'Restarts with the app' }
@@ -704,8 +708,8 @@ export const helperKey = (machine: string) => `helper:${machine}`
 //
 // The approved Services v2 (2.1.3-beta.43, #850): each card reads its usage once
 // as the page opens, in both views, and again on Check now. A read is split into
-// groups, each with its own label, CPU and memory: the app's one group (the AICC
-// app, then its main, window and GPU processes), a machine's two (its helper,
+// groups, each with its own label, CPU and memory: the app's one group (the app
+// itself, then its main, window and GPU processes), a machine's two (its helper,
 // then the sessions it holds, one line each). Before the answer the groups stand
 // with no figure; a figure that was not read is a dash. A card's sum is cardSum's.
 
@@ -807,16 +811,16 @@ function row(key: string, kind: UsageRowModel['kind'], name: string, tip: string
   return { key, kind, name, tip, ...(color ? { color } : {}), ...usageCells(f) }
 }
 
-/** The app's read: one group, the AICC app, its total then its three parts.
+/** The app's read: one group, the app, its total then its three parts.
  *  `u` null: the read is under way, no figure yet. */
 export function appUsageGroups(u: AppUsage | null): UsageGroupModel[] {
   const at = (f: UsageFigure) => (u ? f : undefined)
   const none: UsageFigure = { cpu: null, mem: null }
   return [{
     key: 'app',
-    label: 'AICC app',
+    label: 'App',
     rows: [
-      row('total', 'total', 'AICC app', 'The app: main, window and GPU, with its services', u ? addUsage([u.main, u.window, u.gpu]) : undefined),
+      row('total', 'total', 'App', 'The app: main, window and GPU, with its services', u ? addUsage([u.main, u.window, u.gpu]) : undefined),
       row('main', 'part', 'main', 'Main process, with the app services', at(u?.main ?? none)),
       row('window', 'part', 'window', 'Window process', at(u?.window ?? none)),
       row('gpu', 'part', 'GPU', 'GPU process', at(u?.gpu ?? none)),

@@ -114,8 +114,8 @@ export interface AllowanceReading {
 
 // ChatGPT plans as a ChatGPT sign-in reports them: the PlanType list of the
 // app-server schema, identical in CLI 0.153.4, 0.155.1 and 0.157.1. CLI
-// 0.170.0 adds promax, sci and sci_plus, named here as that CLI's own
-// display names give them. 'unknown' is left out on
+// 0.170.0 adds promax, sci and sci_plus, and 0.180.0 hc_consumption, law and
+// finserv, named here as those CLIs' own display names give them. 'unknown' is left out on
 // purpose: an unknown plan shows no pill rather than the word "Unknown".
 const PLAN_LABELS: Readonly<Record<string, string>> = Object.freeze({
   free: 'Free',
@@ -129,6 +129,9 @@ const PLAN_LABELS: Readonly<Record<string, string>> = Object.freeze({
   self_serve_business_usage_based: 'Business',
   business: 'Business',
   ent26: 'Enterprise',
+  hc_consumption: 'Enterprise',
+  law: 'Enterprise',
+  finserv: 'Enterprise',
   enterprise_cbp_automation: 'Enterprise',
   enterprise_cbp_usage_based: 'Enterprise',
   enterprise: 'Enterprise',
@@ -161,9 +164,9 @@ export type AccountUsageStatus = 'ok' | 'needs-login' | 'error' | 'inactive' | '
  *  fresh figure did not load because its sign-in is being renewed. Main sets
  *  it (usage/account-usage.ts, resolveUsageOutcome) on a background check's
  *  answer; the page shows no Refreshing
- *  state (it asks for a read only through Refresh, on an account that says
- *  No reading since reset), so the card shows the account's last reading
- *  instead. */
+ *  state (it asks for a read only through Refresh, on an account whose reading
+ *  is more than 6 hours old or says No reading since reset), so the card shows
+ *  the account's last reading instead. */
 export const USAGE_DETAIL_RENEWING = 'signed in, refreshing'
 
 /** The `detail` of an `error` reading of an idle account that has no reading

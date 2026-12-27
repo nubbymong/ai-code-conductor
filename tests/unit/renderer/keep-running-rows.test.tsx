@@ -768,3 +768,21 @@ describe('its words', () => {
     expect(sentenceProblems(container, { data: '[data-testid="keep-running-row-name"], [data-testid="keep-running-row-machine"], [data-testid="keep-running-chip-name"], [data-testid="keep-running-chip-machine"]' })).toEqual([])
   })
 })
+
+describe('a heads-up being typed, in the close dialog (2.1.3-beta.45, #904)', () => {
+  it('says it waits, types nothing more on a second press, and a dialog that closes takes nothing back', async () => {
+    const drop = vi.fn()
+    calls.submit.mockImplementation((_a: unknown, onWaiting: (d: (() => void) | null) => void) => { onWaiting(drop); onWaiting(null); return new Promise(() => {}) })
+    show('a', S.BUSY)
+    await open('close', [A, B])
+    click(part('a', 'tell'))
+    await act(async () => { await Promise.resolve() })
+    expect(rowOf('a').textContent).toMatch(/Waiting for /)
+    click(part('a', 'tell'))
+    await act(async () => { await Promise.resolve() })
+    expect(calls.submit).toHaveBeenCalledTimes(1)
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    expect(drop).not.toHaveBeenCalled()
+  })
+})

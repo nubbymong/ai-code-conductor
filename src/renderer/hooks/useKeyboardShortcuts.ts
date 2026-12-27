@@ -8,9 +8,7 @@ import { matchesShortcut, matchesImagePasteShortcut, DEFAULT_SHORTCUTS } from '.
 import { captureGlyphDiagnostic } from '../utils/glyphDiagnostic'
 import { requestResync } from '../components/terminal/repaintRegistry'
 import { pasteImageFromOutside } from '../utils/imagePaste'
-import { useAppMetaStore } from '../stores/appMetaStore'
-import { deriveOnboarding } from '../onboarding/gate'
-import { useHelloCodexStore } from '../onboarding/hello-codex-open'
+import { setupCoversWindow } from '../setup/due'
 import { resumeWindowUp } from '../lib/resume-window-up'
 import { partnerPtyIdOf, PARTNER_PLACES, type PartnerPlace } from '../../shared/multi-spawn-rule'
 import type { ViewType } from '../types/views'
@@ -121,14 +119,11 @@ export function useKeyboardShortcuts(
     }
 
     const handleKeyDown = async (e: KeyboardEvent) => {
-      // The onboarding overlay covers the whole shell: a global shortcut
-      // firing under it would act on invisible UI (close a session, switch
-      // sessions, paste into a hidden prompt), so suppress them until the
-      // flow settles. Same gate expression as App.tsx's bootGate input.
-      if (deriveOnboarding(useAppMetaStore.getState().meta, {}).due) return
-      // The same for the Codex introduction's takeover and its replay (WP2
-      // commit 6f): they cover the whole shell too; and for the Resume sessions window.
-      if (useHelloCodexStore.getState().open !== null || resumeWindowUp()) return
+      // The setup covers the whole shell: a global shortcut firing under it would act on invisible UI (close a
+      // session, switch sessions, paste into a hidden prompt), so they are held until it is done (setup/due.ts).
+      if (setupCoversWindow()) return
+      // And while the Resume sessions window covers the whole shell.
+      if (resumeWindowUp()) return
       // MERGE over the defaults, never substitute: a persisted map predating a
       // release lacks that release's new actions, and `|| DEFAULT_SHORTCUTS`
       // only helps when the whole object is absent — every existing user would
@@ -192,10 +187,9 @@ export function useKeyboardShortcuts(
     // so a bare Ctrl+Alt+<key> binding would swallow AltGr text entry into the
     // terminal. Skip when AltGr is really down (#399 ADR-009 pass).
     const handleCapturePhase = (e: KeyboardEvent) => {
-      // Same onboarding-overlay suppression as handleKeyDown: a diagnostic
-      // capture under the covered shell would screenshot the overlay.
-      if (deriveOnboarding(useAppMetaStore.getState().meta, {}).due) return
-      if (useHelloCodexStore.getState().open !== null || resumeWindowUp()) return
+      // Held under the setup as in handleKeyDown: a diagnostic capture under the covered shell would screenshot it.
+      if (setupCoversWindow()) return
+      if (resumeWindowUp()) return
       // The Settings shortcut recorder / Test box must WIN over this capture
       // listener, or the chord can never be re-recorded or tested (pressing it
       // in the Test box would fire a real capture — disk write + Explorer

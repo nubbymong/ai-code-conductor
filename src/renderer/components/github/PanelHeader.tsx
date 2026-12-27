@@ -112,6 +112,7 @@ export default function PanelHeader({
       </button>
       {onCollapse && (
         <button
+          data-testid="github-panel-hide"
           onClick={onCollapse}
           title={collapseTitle}
           aria-label="Hide GitHub panel"

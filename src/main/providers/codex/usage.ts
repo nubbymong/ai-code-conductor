@@ -49,8 +49,11 @@
  * - `read(realm)` (usage track MP8; ADR-022): a fresh reading of a closed
  *   managed account through the auth operations' one short-lived
  *   `codex app-server` helper (readUsage, which holds every other bound).
- *   Tried only for a CLI discovery proved whose version is `supported`
- *   (classifyCodexVersion: never too-new, too-old or unknown). A CLI that
+ *   Tried only for a CLI discovery proved at a version this app may use
+ *   (codexCompatibilityAllowsUse over classifyCodexVersion, the rule the
+ *   model list read has: a Codex newer than the tested range too, since
+ *   2.1.3-beta.45; never too-old or unknown). A refusal for the version is
+ *   said in the app log once per start. A CLI that
  *   answered `unsupported` (only an answer about its version or protocol:
  *   method not found, an invalid request, a schema mismatch; a wrong
  *   `codexHome` is transient) is not asked again until the executable
@@ -67,6 +70,7 @@ import { planLabelFor } from '../../../shared/usage-types'
 import type { ProviderUsageOperations, RealmRef, TabUsageSession, UsageLookup, UsageReading, UsageReadResult, UsageReadOptions, ModelListReadResult, ModelCatalogueResult } from '../core'
 import { creditsShowAFigure, mergeAllowanceReadings, mergeRolloutRateLimits, readingToBuckets, zonedTimeMs } from './rate-limits'
 import { classifyCodexVersion } from './cli-contract'
+import { codexCompatibilityAllowsUse } from './discovery'
 import { findCodexRollout } from './rollout-lookup'
 import type { CodexUsageRead, CodexUsageReadOptions, CodexModelsRead } from './auth-operations'
 
@@ -1003,6 +1007,8 @@ export interface CodexUsageDeps {
   /** The executable discovery proved, now: a key naming its identity and
    *  version, and the version. Null when none is proved. */
   executable?(): { key: string; version: string | null } | null
+  /** The app log, for a read refused for the version. */
+  log?: (message: string) => void
 }
 
 /** `p`, or `late` once `ms` have passed or when it rejects. */
@@ -1058,6 +1064,13 @@ export function createCodexUsageOperations(deps: CodexUsageDeps): ProviderUsageO
   const realmKey = (realm: RealmRef) => String((realm as { authRealmId?: unknown } | null)?.authRealmId ?? '')
   // MP8: executables that answered `unsupported`, oldest dropped first.
   const unsupported = new Set<string>()
+  // Said once per start of the app, with no account and no figure.
+  let saidVersion = false
+  const sayRefusedForVersion = (): void => {
+    if (saidVersion) return
+    saidVersion = true
+    try { deps.log?.('[codex] usage: not read, because the version of Codex here is too old or not known. An account keeps its last reading, with its age.') } catch { /* a log that fails changes nothing */ }
+  }
   const executable = (): { key: string; version: string | null } | null => {
     try {
       const e = deps.executable?.()
@@ -1109,7 +1122,11 @@ export function createCodexUsageOperations(deps: CodexUsageDeps): ProviderUsageO
       const answer = (outcome: UsageReadResult['outcome']): UsageReadResult => ({ outcome, ended })
       try {
         const exe = executable()
-        if (!exe || classifyCodexVersion(exe.version) !== 'supported') return answer({ ok: false, failure: 'refused' })
+        if (!exe) return answer({ ok: false, failure: 'refused' })
+        if (!codexCompatibilityAllowsUse(classifyCodexVersion(exe.version))) {
+          sayRefusedForVersion()
+          return answer({ ok: false, failure: 'refused' })
+        }
         if (unsupported.has(exe.key)) return answer({ ok: false, failure: 'unsupported' })
         const v = await readUsage(realm, {
           ...(opts.signal ? { signal: opts.signal } : {}),
@@ -1131,6 +1148,7 @@ export function createCodexUsageOperations(deps: CodexUsageDeps): ProviderUsageO
           }
           return answer({ ok: false, failure: 'unsupported' })
         }
+        if (v && v.ok === false && v.kind === 'refused' && v.reason === 'version') sayRefusedForVersion()
         return answer({ ok: false, failure: kind === 'transient' ? 'transient' : 'refused' })
       } catch {
         return answer({ ok: false, failure: 'refused' })

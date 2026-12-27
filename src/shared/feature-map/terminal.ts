@@ -11,12 +11,21 @@ export const TERMINAL_FEATURES = [
     files: [R + 'components/TerminalView.tsx'],
     knowledge: [],
     guide: [],
-    tour: [],
     elements: [
       {
         id: 'terminal.earlier-lines.row', name: 'Open transcripts', anchor: { testid: 'earlier-row' }, kinds: ['action', 'hover'],
         does: 'Opens Transcripts, from the row above the earlier lines', hover: '[data]',
       },
+    ],
+  },
+  {
+    id: 'terminal.view',
+    name: "A session's terminal",
+    files: [R + 'components/TerminalView.tsx'],
+    knowledge: [],
+    guide: [],
+    elements: [
+      { id: 'terminal.view.page', name: 'Sessions', anchor: { page: 'sessions' }, kinds: ['status'], states: ['shown'] },
     ],
   },
 ] as const satisfies readonly MapFeature[]

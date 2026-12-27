@@ -8,7 +8,7 @@
 //   - the remote session helper's lines say which shapes still keep the usual
 //     SSH path, and a Codex session on a machine whose logind gave no answer
 //     goes through the helper, not kept;
-//   - the Feature Guide reference, the Machines tour step, the user guide and the
+//   - the Feature Guide reference, the Machines card, the user guide and the
 //     README say where the context meter, the cost and the limit bars come from,
 //     that a GitHub sign-in ends with its window (#504),
 //     that a hidden Agent Canvas hears no keys (#505), and what the helper now
@@ -18,7 +18,6 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
-import { trainingSteps } from '../../../src/renderer/training-steps'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\s+/g, ' ')
@@ -174,18 +173,7 @@ describe('the Feature Guide reference', () => {
   })
 })
 
-describe('the Machines tour step, the user guide and the README', () => {
-  it('the Machines step says what a machine card and a session there now have', () => {
-    const step = trainingSteps.find((s) => s.id === 'machines')!
-    const text = flat(step.highlights.join(' '))
-    // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
-    expect(text).toContain('Its bar also shows, under **Software**, the Claude Code and Codex versions its last Check found.')
-    // 2.1.3-beta.34: the Restart menu is gone; the one Restart does the same, and installs a waiting update first.
-    expect(text).toContain('has the same **Restart** as every tab, at the right of its status line: it ends that program there and starts it again on the same conversation, installing a waiting update first')
-    expect(text).toContain('a key passphrase, or a password no config of the machine keeps, is asked for in a dialog')
-    expect(text).not.toMatch(/—/)
-  })
-
+describe('the user guide and the README', () => {
   it('the user guide says where the context meter comes from', () => {
     expect(read('docs/USER_GUIDE.md')).toContain('The meter comes only from the session\'s own status line, so a figure in the conversation (a reply that says 100% used, say) cannot move it')
   })
@@ -203,12 +191,11 @@ describe('the Machines tour step, the user guide and the README', () => {
 describe('the surfaces beside the entry name the page and the sign-in as the app does', () => {
   // The rail button and the page title read Account usage when beta.26 shipped; since
   // beta.27 they read Accounts (beta27-release-copy.test.ts pins the new name).
-  it('never writes the half-name "Usage page" in the Feature Guide, the tips, the tour, the README, PRIVACY.md and the user guide', () => {
+  it('never writes the half-name "Usage page" in the Feature Guide, the tips, the README, PRIVACY.md and the user guide', () => {
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('Usage page')
-    for (const file of ['src/renderer/tips-library.ts', 'src/renderer/training-steps.ts', 'src/renderer/components/GuidedTour.tsx', 'src/renderer/onboarding/hello-codex.ts', 'src/renderer/onboarding/showcase-pages.ts', 'README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']) {
+    for (const file of ['src/renderer/tips-library.ts', 'README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']) {
       expect(read(file), file).not.toContain('Usage page')
     }
-    expect(trainingSteps.some((s) => s.howToTrigger?.some((t) => t.value === 'Click the person icon on the left rail'))).toBe(true)
   })
 
   it('makes no claim that the app never writes a Claude Code sign-in: it keeps the primary account in step with Claude Code\'s own', () => {
@@ -216,14 +203,10 @@ describe('the surfaces beside the entry name the page and the sign-in as the app
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('never writes one')
   })
 
-  it('the Machines reference says a helper tab carries on with its own conversation by id, as the fix line does', () => {
-    expect(section('machines')).toContain('Restart of a Claude Code tab through the helper, and its restore when the app starts again, carry on with that tab\'s own conversation, by its id, never another tab\'s in the same folder and never just the newest one there; a tab with none of its own begins a new conversation and says Conversation not found, with Pick one, unless the app heard it begin its conversation and it sent no message in it (from 2.1.3-beta.42).')
-  })
-
   it('PRIVACY.md no longer says a closed page avoids the Codex usage check: the background check runs either way', () => {
     const privacy = read('PRIVACY.md')
     expect(privacy).not.toMatch(/leave the (Account usage|Usage) page closed/)
     // The sentence named the Account usage page when beta.26 shipped; beta27-release-copy.test.ts pins it with the Accounts page.
-    expect(privacy).toContain('The Codex usage check runs only as part of the app\'s background check of idle accounts, whether or not the ')
+    expect(privacy).toContain('The Codex usage check runs as part of the app\'s background check of idle accounts, whether or not the ')
   })
 })

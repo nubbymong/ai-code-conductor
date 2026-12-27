@@ -49,7 +49,7 @@ describe('fetchChangelog: only the changelog itself, within a deadline (PR 4, th
     expect(await fetchChangelog()).toBe(md)
     expect(calls.map((c) => c.url)).toEqual(['https://raw.githubusercontent.com/anthropics/claude-code/main/CHANGELOG.md'])
     expect(calls[0].init).toMatchObject({ redirect: 'manual', credentials: 'omit' })
-    expect(calls[0].init.headers['user-agent']).toBe('ai-code-conductor-sentinel')
+    expect(calls[0].init.headers['user-agent']).toBe('AI-Dev-Conductor-sentinel')
   })
 
   it('any other answer (a proxy refusing, a limit, a server error, a redirect elsewhere) is "could not be read", never notes to analyse [host]', async () => {

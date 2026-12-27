@@ -25,6 +25,7 @@ export default function AccountsSection() {
         ))}
       </div>
       <button
+        data-testid="github-add-account"
         onClick={() => setAdding(true)}
         className="mt-3 bg-blue text-base px-3 py-1.5 rounded text-sm"
       >

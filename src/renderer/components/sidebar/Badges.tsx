@@ -63,27 +63,6 @@ export function ClaudeBadge({ needsAttention }: { needsAttention: boolean }) {
   )
 }
 
-export function ShellBadge() {
-  return (
-    <div
-      className="flex items-center justify-center w-4 h-4 rounded shrink-0 bg-sky/15 text-sky"
-      title="Terminal only"
-      data-testid="type-badge-shell"
-    >
-      {/* Prompt chevron + a solid block cursor (canvas review 2026-08-19,
-          option C). Replaces the code-brackets glyph, which read as "code"
-          rather than "a shell" and, in grey, as disabled next to the tinted
-          Claude and Codex chips. Sky is the terminal's own hue: peach Claude,
-          mauve Codex, sky terminal — SSH stays blue and tmux green, so the
-          transport family never shares a colour with the type family. */}
-      <svg width="10" height="10" viewBox="0 0 24 24" fill="currentColor" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden>
-        <polyline points="4 6 10 12 4 18" fill="none" />
-        <rect x="12.5" y="14.5" width="8" height="4" rx="1" stroke="none" />
-      </svg>
-    </div>
-  )
-}
-
 export function SshBadge() {
   return (
     <div
@@ -218,7 +197,7 @@ export function SshContainerBadge({ container }: { container?: string }) {
 /**
  * The SSH row's ONE transport chip, chosen by `resolveTransportBadge`. Every
  * surface that shows transport renders this, so ConfigRow, Quick Start, the
- * running-session cards and the startup page cannot drift apart again.
+ * running-session cards cannot drift apart again.
  */
 export function TransportBadge({ kind, container, keeper }: { kind: TransportBadgeKind; container?: string; keeper?: PersistentKeeper }) {
   if (kind === 'container') return <SshContainerBadge container={container} />
@@ -227,29 +206,8 @@ export function TransportBadge({ kind, container, keeper }: { kind: TransportBad
   return null
 }
 
-export function CodexBadge() {
-  return (
-    <div
-      className="flex items-center justify-center w-4 h-4 rounded shrink-0 bg-mauve/20 text-mauve"
-      title="Codex"
-      data-testid="type-badge-codex"
-    >
-      {/*
-        OpenAI-style mark: rounded lobed outline with a centred plus
-        cross, drawn into the same 10x10 viewBox the Claude badge uses
-        so layout stays identical. (Not the literal six-arc OpenAI
-        rosette -- a simplified glyph that still reads as "OpenAI" at
-        the 10px sidebar size where the rosette's detail would mush.)
-        Mauve, not green: green is tmux's colour (canvas review 2026-08-19).
-      */}
-      <CodexGlyph size={10} />
-    </div>
-  )
-}
-
-/** The second harness's glyph alone, at any size: the badge above and ProviderMark
- *  draw the same mark, so a surface that needs it bigger never redraws it. Its
- *  drawing is its window descriptor's icon (HarnessGlyph). */
+/** The second harness's glyph alone, at any size. Its drawing is its window
+ *  descriptor's icon (HarnessGlyph), as ProviderMark's is. */
 export function CodexGlyph({ size = 10 }: { size?: number }) {
   return <HarnessGlyph harness="codex" size={size} />
 }
@@ -260,8 +218,8 @@ export function ClaudeGlyph({ size = 10 }: { size?: number }) {
 }
 
 /**
- * A provider's mark at the size a surface needs: the session type badges'
- * own tile and glyph (peach Claude, mauve Codex), sized up. Settings,
+ * A provider's mark at the size a surface needs: a tinted tile with the
+ * harness's glyph (peach Claude, mauve Codex). Settings,
  * Accounts and anything else that names a provider use this, so a provider
  * looks the same wherever it appears. `mono` draws the glyph alone, larger,
  * in the muted text colour and with no tinted tile: the Accounts page's
@@ -284,37 +242,6 @@ export function ProviderMark({ providerId, size = 16, title, mono = false }: { p
   )
 }
 
-/**
- * The session TYPE badge — exactly one per row, always in the same place.
- *
- * Before this a Claude Code session had no icon at all, Codex and Shell had
- * one inline after the name, and SSH/tmux was a separate text badge in the
- * same spot: four treatments across five cards, and the common case marked
- * by absence. Now every row shows its type here (canvas review 2026-08-19,
- * "one home, every type"); SSH/tmux stay separate badges — they are the
- * transport, not the type — and sit immediately left of this.
- */
-export function SessionTypeBadge({ kind }: { kind: 'claude' | 'codex' | 'shell' }) {
-  if (kind === 'shell') return <ShellBadge />
-  if (kind === 'codex') return <CodexBadge />
-  return <ClaudeTypeBadge />
-}
-
-/** Claude Code, as a TYPE mark: fixed peach, never attention-coloured. The
- *  older ClaudeBadge above flips colour with attention state and is kept for
- *  the callers that want that. */
-export function ClaudeTypeBadge() {
-  return (
-    <div
-      className="flex items-center justify-center w-4 h-4 rounded shrink-0 bg-peach/20 text-peach"
-      title="Claude Code"
-      data-testid="type-badge-claude"
-    >
-      <ClaudeGlyph size={10} />
-    </div>
-  )
-}
-
 function formatWatchdogCountdown(totalSeconds: number): string {
   if (totalSeconds >= 3600) return `${Math.round(totalSeconds / 3600)}h`
   if (totalSeconds >= 60) return `${Math.round(totalSeconds / 60)}m`
@@ -330,7 +257,7 @@ function formatWatchdogCountdown(totalSeconds: number): string {
    ========================================================================== */
 
 /** What a card says of its session, one state at a time. */
-export type CardState = 'working' | 'sleeping' | 'waiting' | 'idle' | 'ended' | 'error' | 'disconnected' | 'retry' | 'gaveup'
+export type CardState = 'working' | 'sleeping' | 'waiting' | 'idle' | 'ended' | 'notset' | 'error' | 'disconnected' | 'retry' | 'gaveup'
 /** Where a session runs: this computer, SSH, SSH Persistent kept by the
  *  session helper or in tmux, SSH Persistent its machine does not keep
  *  (mockup v7 'unkept'), or a container over SSH. */
@@ -342,7 +269,7 @@ export const CARD_ALERTS: ReadonlySet<CardState> = new Set<CardState>(['error', 
 
 /** A state, for a reader and on a rest of the pointer (never drawn as text). */
 export const CARD_STATE_SAY: Readonly<Record<CardState, string>> = {
-  working: 'working', sleeping: 'sleeping', waiting: 'needs you', idle: 'idle', ended: 'ended',
+  working: 'working', sleeping: 'sleeping', waiting: 'needs you', idle: 'idle', ended: 'ended', notset: 'not set up',
   error: 'error', disconnected: 'disconnected', retry: 'Watchdog retry', gaveup: 'Watchdog gave up',
 }
 /** Where it runs, for a reader and on a rest of the pointer. */
@@ -356,7 +283,7 @@ export const CARD_CONN_SAY: Readonly<Record<CardConn, string>> = {
  *  those alerts. */
 export interface GroupFlags { need: number; alert: number; worst?: CardState }
 
-type GlyphName = 'here' | 'ssh' | 'link' | 'tmux' | 'unkept' | 'box' | 'play' | 'moon' | 'idle' | 'ended' | 'hg' | 'again' | 'gaveup' | 'off' | 'alert' | 'need' | 'dots' | 'h-shell' | 'h-other' | 'fast' | 'spark' | 'bolt' | 'x' | 'check' | 'lock' | 'saved' | 'pulse'
+type GlyphName = 'here' | 'ssh' | 'link' | 'tmux' | 'unkept' | 'box' | 'play' | 'moon' | 'idle' | 'ended' | 'notset' | 'hg' | 'again' | 'gaveup' | 'off' | 'alert' | 'need' | 'dots' | 'h-shell' | 'h-other' | 'fast' | 'spark' | 'bolt' | 'x' | 'check' | 'lock' | 'saved' | 'pulse'
 
 /** The mockup's marks, one per meaning: no two states share one. */
 const GLYPHS: Readonly<Record<GlyphName, { vb: string; body: React.ReactNode }>> = {
@@ -370,6 +297,8 @@ const GLYPHS: Readonly<Record<GlyphName, { vb: string; body: React.ReactNode }>>
   moon: { vb: '0 0 24 24', body: <path fill="currentColor" d="M20.6 14.2A8.8 8.8 0 0 1 9.8 3.4a8.8 8.8 0 1 0 10.8 10.8Z" /> },
   idle: { vb: '0 0 24 24', body: <circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" strokeWidth="2.6" /> },
   ended: { vb: '0 0 24 24', body: <rect x="5.5" y="5.5" width="13" height="13" rx="2.5" fill="currentColor" /> },
+  /* A tab whose machine is not set up: a dashed ring, as the approved "After an update" drawing has it. */
+  notset: { vb: '0 0 24 24', body: <circle cx="12" cy="12" r="7.5" fill="none" stroke="currentColor" strokeWidth="2.6" strokeDasharray="3.93 3.93" /> },
   hg: { vb: '0 0 24 24', body: <path fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" d="M6 2h12M6 22h12M8 2c0 4 4 6 4 8s-4 4-4 8M16 2c0 4-4 6-4 8s4 4 4 8" /> },
   again: { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round"><path d="M20 11a8 8 0 0 0-14.4-4.3M4 13a8 8 0 0 0 14.4 4.3" /><path d="M5 2.5v4.5h4.5M19 21.5V17h-4.5" /></g> },
   gaveup: { vb: '0 0 24 24', body: <g fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round"><circle cx="12" cy="12" r="8.5" /><path d="M6.2 17.8 17.8 6.2" /></g> },
@@ -419,7 +348,7 @@ export type { GlyphName as CardGlyphName }
 
 const CONN_GLYPH: Readonly<Record<CardConn, GlyphName>> = { local: 'here', ssh: 'ssh', helper: 'link', tmux: 'tmux', unkept: 'unkept', box: 'box' }
 const STATE_GLYPH: Readonly<Record<CardState, GlyphName>> = {
-  working: 'play', sleeping: 'moon', waiting: 'need', idle: 'idle', ended: 'ended',
+  working: 'play', sleeping: 'moon', waiting: 'need', idle: 'idle', ended: 'ended', notset: 'notset',
   error: 'alert', disconnected: 'off', retry: 'hg', gaveup: 'gaveup',
 }
 /** The test ids today's chips carried, kept on the parts that say the same. */
@@ -463,7 +392,7 @@ export function cardStateLabel(conn: CardConn, state: CardState, time?: string, 
  * one. A rest of the pointer on it says what runs, in one hover of the app's
  * own: the part has an empty title, so the pill's does not show too.
  */
-export function CardStatePill({ conn, state, time, container, agent, link, run: runs }: { conn: CardConn; state: CardState; time?: string; container?: string; agent?: string; link?: TabLinkState; run?: CardRun }) {
+export function CardStatePill({ conn, state, time, container, agent, link, run: runs, where }: { conn: CardConn; state: CardState; time?: string; container?: string; agent?: string; link?: TabLinkState; run?: CardRun; /** A picture's own words for where it runs; a real session's are the connection's. */ where?: string }) {
   // 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
   // re-attaching): while the session is not there yet (re-attaching or
   // restarting: stores/tabLinkStore.ts) the state is the grey dots, said
@@ -473,7 +402,7 @@ export function CardStatePill({ conn, state, time, container, agent, link, run: 
   const shown: CardState = link === 'off' ? 'disconnected' : state
   const at = linking || link === 'off' ? undefined : time
   const run = !linking && (shown === 'working' || shown === 'waiting') ? runs : undefined
-  const label = linking ? `${CARD_CONN_SAY[conn]}${conn === 'box' && container ? `: ${container}` : ''}, ${linkSay(link)}` : `${cardStateLabel(conn, shown, at, container)}${run ? `, ${run.words}` : ''}`
+  const label = linking ? `${CARD_CONN_SAY[conn]}${conn === 'box' && container ? `: ${container}` : ''}, ${linkSay(link)}` : where !== undefined ? `${where}, ${CARD_STATE_SAY[shown]}` : `${cardStateLabel(conn, shown, at, container)}${run ? `, ${run.words}` : ''}`
   // Where the hover stands: under the count, ending where the pill ends.
   const [hover, setHover] = useState<{ top: number; right: number } | null>(null)
   const counting = run !== undefined

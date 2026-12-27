@@ -238,7 +238,8 @@ describe('REVIEW ACCOUNT: a state has its action', () => {
     open([])
     const opened = vi.fn()
     window.addEventListener('app:openAccounts', opened)
-    const n = await mount({ initialProvider: ACC })
+    const n = await mount()
+    n.press(`tab-${ACC}`)
     n.type('field-name', 'api'); n.type('field-folder', 'C:\\proj')
     expect(n.state('field-account')).toBe('Sign in first')
     const action = n.ux('account-action') as HTMLButtonElement
@@ -392,14 +393,14 @@ describe('REVIEW MACHINE: the tray', () => {
     expect(n.ux('machine-dev-lab')!.getAttribute('aria-checked')).toBe('true')
   })
 
-  it('while the machines load, a saved target that is not in the list says Checking, not Needs helper', async () => {
+  it('while the machines load, a saved target that is not in the list says Checking, not Not set up', async () => {
     const bridge = stubBridge()
     const w = window as unknown as { electronAPI: { machines: { remote: { accounts: unknown } } } }
     w.electronAPI.machines.remote.accounts = vi.fn(() => new Promise(() => undefined))
     void bridge
     const n = await mount({ machines: [], loaded: false, initial: remote() })
     const own = n.ux('machine-own')!
-    expect(own.textContent).not.toContain('Needs helper')
+    expect(own.textContent).not.toContain('Not set up')
     expect(own.querySelector('[data-ux-id="machine-state"]')!.textContent).toBe('Checking')
     expect(own.querySelector('[data-ux-id="machine-state"]')!.getAttribute('data-tone')).not.toBe('warn')
   })

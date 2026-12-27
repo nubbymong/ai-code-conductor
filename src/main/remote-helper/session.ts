@@ -387,7 +387,7 @@ export function windowsStartGap(m: RemoteMachineRecord, plan: Pick<RemoteLaunchP
   if (reads && !has('reads')) needs.push('read its settings files on the machine')
   if (files && !has('files')) needs.push('write the session\'s own files there')
   const name = plan ? plan.name ?? 'Claude Code' : 'The terminal'
-  if (needs.length > 0) return `${name}'s launch needs the session helper to ${needs.join(' and ')}, which it does not do on a Windows machine in this preview`
+  if (needs.length > 0) return `${name}'s launch needs the session helper to ${needs.join(' and ')}, which it does not do on a Windows machine`
   if ((reads || files) && !m.local) return `${name}'s launch names files in the session helper's folder on ${m.host}, and its record does not keep where that folder is (its local application data folder); press Check on its card`
   return null
 }

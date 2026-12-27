@@ -6,30 +6,28 @@
 //     Ask Conductor and installer lines the lanes left for the cut, and the
 //     rest of beta.33's carried in one line;
 //   - the update screen: the beta.34 lines (the VM check of the candidate,
-//     finding 1; their tags are in whatsnew-showcase.test.tsx);
+//     finding 1; their tags are in whats-new-lines.test.tsx);
 //   - the Feature Guide and Ask Conductor: freeze tracking, the one Restart's
 //     caret, and the known issues with their workarounds (Switch account
 //     lists one machine's accounts, its Sign in leaves the dialog open, an
 //     SSH tab on the usual SSH path closed at its password prompt);
 //   - the tips: the freeze report, the notice after an update, the session
 //     name, Ask Conductor's band, and the Services tip's Relaunch;
-//   - the cards, the onboarding pages, the README and the user guide: nothing
-//     names the Restart menu or the update pill as live, nothing says SSH
-//     sessions read Not recorded, and the sidebar shot is still marked owed.
+//   - the onboarding pages, the README and the user guide: nothing
+//     names the Restart menu or the update pill as live, and nothing says SSH
+//     sessions read Not recorded.
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
-import { trainingSteps } from '../../../src/renderer/training-steps'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\r\n/g, '\n').replace(/\s+/g, ' ')
 const read = (file: string): string => flat(readFileSync(resolve(ROOT, file), 'utf8'))
 const section = (id: string): string => flat(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === id)!.body)
 const tipText = (id: string): string => flat(JSON.stringify(TIPS_LIBRARY.find((t) => t.id === id)!.variants))
-const card = (id: string): string => flat(JSON.stringify(trainingSteps.find((s) => s.id === id)!))
 
 const entry = changelog.find((e) => e.version === '2.1.3-beta.34')
 const entryText = (): string => [entry?.highlights ?? '', ...(entry?.warnings ?? []), ...(entry?.changes ?? []).map((c) => c.description)].join('\n')
@@ -111,7 +109,7 @@ describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
     const s = section('services')
     // Moved (STAT40, 2.1.3-beta.40): on every build. (Services v2, 2.1.3-beta.43: the week's line in place of the list.)
     expect(s).toContain('ends with one line, This week: Times, the freezes of the last seven days')
-    expect(s).toContain('The line is on every build.')
+    expect(section('troubleshooting')).toContain('On every build, Services, Advanced ends with This week')
     expect(s).toContain('Window when the window itself stopped answering, Not tracked when nothing could be named')
     expect(s).toContain('See A freeze, under Troubleshooting basics.')
   })
@@ -129,7 +127,7 @@ describe('the Feature Guide and what Ask Conductor knows (beta.34)', () => {
     // 2.1.3-beta.37 (crash recovery phase 1): a stable build now says the
     // last run's hang at the next start, and an error box is no freeze.
     // Moved (Services v2, 2.1.3-beta.43): a stable build has This week too.
-    expect(t).toContain('A stable build also shows the next start\'s Not responding.')
+    expect(t).toContain('When the app was ended during a freeze, the next start says Not responding')
     expect(t).toContain('Nor is the time an error box waits for you.')
     expect(t).toContain('Not responding 9 min from 01:54')
     // Every reason the record can give (freeze-watchdog.ts, freeze-record.ts):
@@ -217,7 +215,7 @@ describe('the tips (beta.34)', () => {
   })
 })
 
-describe('the cards, the onboarding pages, the README and the user guide (beta.34)', () => {
+describe('the onboarding pages, the README and the user guide (beta.34)', () => {
   // The words the sweep allows: the places that say the old control is gone.
   const GONE = /no separate update pill or Restart menu|replaces its update pill and Restart menu|the separate update pill and the Restart menu are gone|the update pill and the Restart menu are gone|no Restart menu/gi
   // Read through the Markdown first: a card writes "**Restart** menu", which
@@ -236,12 +234,11 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
   })
 
   it('no onboarding page, card or guide names the Restart menu or the update pill as there, or Restart and pick a conversation', () => {
-    const onboarding = readdirSync(resolve(ROOT, 'src/renderer/onboarding'))
+    const onboarding = ['src/renderer/onboarding', 'src/renderer/setup'].flatMap((dir) => readdirSync(resolve(ROOT, dir))
       .filter((f) => /\.(ts|tsx)$/.test(f))
-      .map((f) => ['src/renderer/onboarding/' + f, read('src/renderer/onboarding/' + f)] as const)
+      .map((f) => [`${dir}/${f}`, read(`${dir}/${f}`)] as const))
     const surfaces: Array<readonly [string, string]> = [
       ...onboarding,
-      ['training-steps', flat(JSON.stringify(trainingSteps))],
       ['README.md', read('README.md')],
       ['docs/USER_GUIDE.md', read('docs/USER_GUIDE.md')],
       ['app-knowledge', APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join('\n')],
@@ -252,68 +249,7 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
     }
   })
 
-  it('the Machines card says a session on another machine has the same one Restart', () => {
-    const m = plain(card('machines'))
-    expect(m).toContain('has the same Restart as every tab, at the right of its status line: it ends that program there and starts it again on the same conversation, installing a waiting update first')
-    expect(m).not.toMatch(OLD)
-  })
-
-  it('the Ask Conductor card names its band and the two panes, for Claude Code only', () => {
-    const s = trainingSteps.find((x) => x.id === 'ask-conductor')!
-    const main = flat([...s.highlights, ...(s.bullets ?? [])].join('\n'))
-    expect(flat(s.highlights.join('\n'))).toContain('On Claude Code 2.1.337 or later, a **band** above its prompt shows your machines, their helpers and your accounts by their week, live')
-    expect(flat(s.highlights.join('\n'))).toContain('**/machines** and **/accounts** open the same figures as a pane')
-    expect(flat((s.bullets ?? []).join('\n'))).toContain('a **band** of your machines and accounts above its prompt, and **/machines** and **/accounts** panes')
-    expect(main).toContain('2.1.337')
-    // Without Claude Code the card has its own lists, with neither.
-    expect(s.withoutClaude?.highlights).toBeDefined()
-    expect(s.withoutClaude?.bullets).toBeDefined()
-    const without = flat(JSON.stringify(s.withoutClaude))
-    expect(without).not.toContain('/machines')
-    expect(without).not.toContain('band')
-    // Its other bullets are the same as before.
-    expect(s.withoutClaude!.bullets).toEqual((s.bullets ?? []).filter((b) => !b.includes('2.1.337')))
-  })
-
-  // 2.1.3-beta.44 (UNI44 PR 4): the tabs on the machines the user added are counted too, so these three say so.
-  it('the Tokenomics card counts this computer and the tabs on the machines added', () => {
-    const s = trainingSteps.find((x) => x.id === 'tokenomics')!
-    expect(flat(s.summary)).toContain('cost you on this computer and in tabs on your machines, as its header says (**This computer**, or **This computer and machines**)')
-    expect(flat(s.summary)).not.toContain('across every session')
-    expect(flat((s.bullets ?? []).join('\n'))).toContain('sessions on this computer')
-  })
-
-  it('the cards say the one Restart, and its warning\'s Pick a conversation (the caret went in 2.1.3-beta.38)', () => {
-    const c = flat(JSON.stringify(trainingSteps))
-    expect(c).toContain('**Restart**, at the right of the status line, carries on with the same conversation, after a short warning')
-    expect(c).toContain('**Pick a conversation** in that warning resumes a recent one instead')
-    expect(c).toContain('**Pick a conversation**, in the Restart warning')
-    expect(c).not.toContain('caret in the session header')
-  })
-
-  it('the Session Configuration card says the one Restart, the notice after an update and the session name', () => {
-    const c = card('session-options')
-    expect(c).toContain('**Restart**, at the right of every session\'s status line, ends the assistant where it runs')
-    expect(c).toContain('**Tell session** for a busy one')
-    expect(c).toContain('come back together behind one **Restoring** cover')
-    expect(c).not.toContain('Start the rest')
-    expect(c).toContain('**/rename** in Claude Code renames the tab')
-    // The card for a user without Claude Code says the same Restart and notice, and no /rename.
-    const without = flat(JSON.stringify(trainingSteps.find((s) => s.id === 'session-options')!.withoutClaude))
-    expect(without).toContain('**Restart**, at the right of every session\'s status line')
-    expect(without).toContain('come back together behind one **Restoring** cover')
-    expect(without).not.toContain('/rename')
-  })
-
-  it('the Settings card says Advanced counts the freezes, and Slow', () => {
-    const s = card('settings')
-    // Moved (STAT40, 2.1.3-beta.40): on every build, and Slow replaces the Froze toast. (Services v2: the week's line.)
-    expect(s).toContain('Advanced ends This computer\'s card with **This week**, how many freezes and for how long, and a freeze that is slow now makes the part say **Slow**')
-    expect(s).not.toContain('**Froze**')
-  })
-
   it('a card names the Memory page, and the Memory tips are about the tree', () => {
-    expect(card('memory-visualiser')).toContain('One tree of Claude Code')
     expect(tipText('tip.memory-visualiser')).toContain('one tree')
   })
 
@@ -329,12 +265,6 @@ describe('the cards, the onboarding pages, the README and the user guide (beta.3
     expect(r).toContain('has the same **Restart** as every tab, at the right of its status line')
     expect(r).toContain('On Claude Code 2.1.337 or later it has a look of its own: a band above its prompt')
     expect(r).toContain('is recorded in `freezes.jsonl` beside `app.log`')
-  })
-
-  it('the README still marks the sidebar shot as owed to the owner, and the shot is not replaced', () => {
-    const raw = readFileSync(resolve(ROOT, 'README.md'), 'utf8')
-    expect(flat(raw)).toContain('<!-- Screenshot owed (2.1.3-beta.33 surface sweep): shot-sidebar.png shows the beta.32 sidebar. Still owed to the owner at the 2.1.3-beta.34 surface sweep')
-    expect(raw).toContain('docs/screenshots/shot-sidebar.png')
   })
 
   it('the user guide says the one Restart, the freeze record, /rename and what Tokenomics counts', () => {

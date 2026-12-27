@@ -320,7 +320,7 @@ export function Groups(p: GroupsProps) {
           </MoreRow>
         )}
         {only('session-new-conversation') && (
-          <MoreRow name="New conversation each time" uxId="session-new-conversation" title={HINTS.newConversation}>
+          <MoreRow name="New conversation each time" uxId="session-new-conversation" testId="session-new-conversation" title={HINTS.newConversation}>
             <Switch label="New conversation each time" checked={d.alwaysNew} onChange={(on) => update((x) => ({ ...x, alwaysNew: on }))} testId="session-new-conversation-switch" />
           </MoreRow>
         )}
@@ -369,7 +369,7 @@ export function Groups(p: GroupsProps) {
         const state = groupProblem(problems, g) ?? p.notes.find((n) => groupOf(n.row) === g)
         return (
           <details key={g} className="ce-grp" data-ux-id={`group-${g}`}>
-            <summary>
+            <summary data-testid={`config-group-${g}`}>
               <span className="ce-gn">{GROUP_NAMES[g]}</span>
               <span className="ce-gs"><Line parts={p.lines[g]} /></span>
               {state && <span className="nd-state" data-tone={toneOf(state)} title={state.title} data-ux-id={`group-${g}-state`}>{state.word}</span>}

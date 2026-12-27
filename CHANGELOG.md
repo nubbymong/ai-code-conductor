@@ -1,6 +1,6 @@
 # Changelog
 
-All notable changes to AI Code Conductor (formerly Claude Command Center) are documented here.
+All notable changes to AI Dev Conductor (formerly AI Code Conductor and Claude Command Center) are documented here.
 
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
@@ -8,6 +8,54 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > **Generated file — do not edit by hand.** The source of truth is
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
+
+## [2.2.0-beta.1] - 2026-12-28
+
+### Warnings
+- Coming from 2.1.2, each computer your remote sessions run on needs to be set up once. The page after the update lists those your open sessions run on, each with a Set up button; any other asks the first time you start a session on it.
+- If you go back to 2.1.3-beta.44, it shows its What's new again and asks which sessions to resume; your data stays.
+
+> The app is now called AI Dev Conductor; your data and settings stay. Setting up is one short walk, and after an update you see what is new and your sessions open again by themselves. Ask Conductor answers where you ask, and the Feature Guide shows the app itself, step by step.
+
+### Added
+- The app is now called AI Dev Conductor. Your data and settings stay, and the Windows installer has its own icon.
+- Setting up takes one short walk: your assistants, how sessions work, what the app adds and keeps, the name of this computer, and your first session.
+- After an update, what is new is on one page, then your sessions open again by themselves, with no list to choose from.
+- Ask Conductor answers where you ask. Press its card, type your question and read the answer right under it. Open as a session is still there for a longer talk.
+- The Feature Guide shows the app itself, step by step, in your theme, with pictures of the version you run.
+
+### Changed
+- Remote sessions from an older version have their machine set up with one button.
+- No tour, no showcase and no introduction opens by itself any more.
+- In the Feature Guide, each feature's button opens the thing itself: its page, its Settings tab, its window, or its place in the sidebar or the session.
+- When a limit is reached, Ask Conductor says when it resets, where the app already knows, also for an account with no session open.
+- Setup on Windows no longer asks for the data and resources folders. A new install uses the default folder, which its first setup can change; an install that has them keeps them.
+- When you let the app install or update an assistant with Run it for me, it shows the one line it will type.
+- On a Mac or Linux, Claude Code and Codex are now found where their own installers put them, even when your shell's PATH does not include that folder.
+- Stricter checks on the folder that is added to PATH and on the fixed install address.
+- On the Accounts page, a usage figure more than 6 hours old says its age, and Refresh reads it again.
+- After a code review the app runs on this computer with Codex or Claude, that account's usage is read again.
+- When Codex is slow to take in a prompt the app sends it, the tab says Waiting for Codex until it is sent.
+- Ask Conductor and the guide's texts were read again, sentence by sentence, against this version.
+- The next release is 2.2.0. The betas before this one were numbered 2.1.3.
+
+### Fixed
+- A session you restart no longer reads as ended while it is running, with the old "Process exited" line above its new screen (#908).
+- After an app update, a session that finished its turn or asked you something while the app was updating still shows that it needs you (#906).
+- On a busy computer, a prompt for a working Codex still goes in while it works.
+- On a busy computer, a Codex tab waits for a slow version check and is no longer refused.
+- /resume from a command button is no longer said to be not sent when Codex has opened its list of conversations.
+- A Codex account with no session open is read again in the background with newer Codex versions too.
+- Remove on a Left running card whose saved config now points elsewhere ends a session the session helper keeps on the machine it was left on, not only the card.
+- Removing one of two entries of the same computer under one user leaves the accounts signed in there and the app's skills for the other, and Remove says the accounts stay.
+- Restart on the Watchdog in Services goes on watching the sessions that are open.
+- The title bar says Slow only while the app is slow.
+- In the light theme, the command button window, the note window and the command bar's questions no longer turn the app nearly black, and + Add on the command bar can be read.
+- A folder that is not a full path is refused, and a save that does not happen leaves no new folder behind. One saved earlier is read where your data is and saved as a full path.
+- When a saved folder cannot be used, the app says so at start and names the folder it uses instead.
+- With csh or tcsh, the line that adds a folder to PATH goes to ~/.tcshrc or ~/.cshrc.
+- When Windows does not announce a PATH change, the app says to quit it and open it again.
+- While the app says Claude Code is installed but not yet usable, the footer's CLI help no longer offers to install it again or asks whether it is already installed, also while it is checking.
 
 ## [2.1.3-beta.44] - 2026-12-26
 
@@ -3295,6 +3343,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.2.0-beta.1]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.2.0-beta.1
 [2.1.3-beta.44]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.44
 [2.1.3-beta.43]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.43
 [2.1.3-beta.42]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.42

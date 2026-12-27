@@ -22,7 +22,6 @@ import { ProviderMark } from '../../sidebar/Badges'
 import ToggleSwitch from '../../github/config/ToggleSwitch'
 import { Section } from '../../SettingsPage'
 import { Pill, StatusText, ErrorLine, MutedLine, RowButton } from './accounts-ui'
-import { showHelloCodexReplay, codexSetUp } from '../../../onboarding/hello-codex'
 import { tryGetRendererProvider } from '../../../providers/core'
 import { InstallRecipeRow, afterInstallMessage, type RunnableRecipe } from '../../../onboarding/InstallRecipeList'
 import { PathHintNotice, pathHintIsNote } from '../../../onboarding/PathHintNotice'
@@ -153,7 +152,6 @@ function ProviderRow({ p, first }: { p: ProviderInstallationView; first: boolean
   const [inUse, setInUse] = useState<number | null>(null)
   const status = providerStatus(p)
   const purpose = installPurpose(p)
-  const codexReady = useProviderAccountsStore((s) => codexSetUp(s.snapshot))
 
   // Each new snapshot carries main's count afresh (p.inUse, always set), and
   // after a refusal main publishes one each time the count moves: the line
@@ -249,8 +247,7 @@ function ProviderRow({ p, first }: { p: ProviderInstallationView; first: boolean
   }, [purpose, offersCheck, p.providerId])
 
   // First view of a CLI shown as not found: the row looks again by itself,
-  // once per provider while the renderer runs, as the Set up Codex page does
-  // on entry. Main says what helps (its install folder is off PATH, or a
+  // once per provider while the renderer runs. Main says what helps (its install folder is off PATH, or a
   // restart) only in a check's answer, not in the snapshot, so without this
   // the notice showed only after the row's own Check again.
   // Not once the row has checked by other means (its
@@ -287,10 +284,8 @@ function ProviderRow({ p, first }: { p: ProviderInstallationView; first: boolean
   // Still not found after its install ended, or after the user's own Check
   // again. (A CLI found but too old says so in its status line.) When main
   // said what helps (its install folder is off PATH, or a restart), that
-  // takes the place of the not-found status line and the install commands,
-  // as on the Set up Codex page (the setup screen and the footer's CLI help
-  // replace only their not-found words): the CLI is installed,
-  // and installing it again would not help. It stays while a check runs,
+  // takes the place of the not-found status line and the install commands:
+  // the CLI is installed, and installing it again would not help. It stays while a check runs,
   // and a Check again that still finds nothing says so under it. A restart
   // that only may help (pathHintIsNote) is a note: the status line, the
   // commands and this line stay, and the note follows them.
@@ -306,7 +301,7 @@ function ProviderRow({ p, first }: { p: ProviderInstallationView; first: boolean
         toolName={p.displayName}
         providerId={p.providerId}
         testIdPrefix={`provider-${p.providerId}`}
-        onAdded={(r) => notePathHint(p.providerId, { ok: true, ...r })}
+        onAdded={(r) => { setChecked(false); notePathHint(p.providerId, { ok: true, ...r }) }}
       />
     </div>
   )
@@ -368,14 +363,6 @@ function ProviderRow({ p, first }: { p: ProviderInstallationView; first: boolean
         {purpose && !hintReplaces && !lookingShown && <InstallCommands key={purpose} p={p} purpose={purpose} onRun={run} busyReason={busyReason} />}
         {after && <MutedLine className="mt-1" testId={`provider-after-install-${p.providerId}`}>{after}</MutedLine>}
         {!hintReplaces && notice}
-        {/* The Codex introduction, replayed (WP2 commit 6f): offered only
-            once Codex is set up, since its first page says the account is
-            ready. A replay marks it seen only if it was still due. */}
-        {p.providerId === 'codex' && codexReady && (
-          <div className="mt-1" data-ux-id="provider-codex-intro">
-            <RowButton onClick={showHelloCodexReplay} testId="provider-codex-intro">Show the Codex introduction</RowButton>
-          </div>
-        )}
       </div>
       <div className="flex flex-col items-end gap-1 shrink-0">
         <div className="flex items-center gap-2">
@@ -384,6 +371,7 @@ function ProviderRow({ p, first }: { p: ProviderInstallationView; first: boolean
             state={on ? 'on' : 'off'}
             onToggle={() => { void toggle() }}
             label={on ? `Turn ${p.displayName} off` : `Turn ${p.displayName} on`}
+            testId={`provider-switch-${p.providerId}`}
             disabled={busy}
           />
         </div>

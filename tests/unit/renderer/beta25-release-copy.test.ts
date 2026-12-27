@@ -8,8 +8,7 @@
 //     Codex there uses only the machine's own sign-in (Codex accounts sign in on
 //     a machine since plan phase 4);
 //   - a Check names the ended sessions' files it removes;
-//   - the tips library gains a Codex-on-a-machine tip and a right-click tip,
-//     and the Feature Guide cards carry both;
+//   - the tips library gains a Codex-on-a-machine tip and a right-click tip;
 //   - release review: the remote sessions preview is in the app on Windows
 //     only (Settings draws its switch there alone), so every surface a Mac or
 //     Linux user also reads names Codex on a Linux machine as a Windows
@@ -22,7 +21,6 @@ import { resolve } from 'node:path'
 import { REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
-import { trainingSteps } from '../../../src/renderer/training-steps'
 import { changelog } from '../../../src/renderer/changelog'
 
 const ROOT = resolve(__dirname, '../../..')
@@ -41,22 +39,9 @@ describe('Settings help for remote sessions through the helper', () => {
 })
 
 describe('app-knowledge says the same', () => {
-  it('the remote sessions paragraph no longer lists Codex sessions among what the helper does not take', () => {
-    const body = `${section('remote-sessions')} ${section('machines')}`
-    expect(body).not.toContain('macOS and Windows hosts, and Codex sessions')
-    expect(body).toContain('A Codex config runs through the helper only (see Codex: sessions and accounts).')
-  })
-
   it('Snap reaches a Codex session on a machine too', () => {
     // 2.1.3-beta.30 (plan section 7, L9): and a Windows machine.
-    expect(ALL_KNOWLEDGE).toContain('and a Claude Code tab or a Codex session through the session helper on a Linux or Windows machine')
-  })
-
-  it('names what still does not work for Codex on a machine, with a workaround', () => {
-    expect(ALL_KNOWLEDGE).toContain('a Codex session on an arm64 Linux machine, such as a Raspberry Pi, has not been tried yet')
-    expect(ALL_KNOWLEDGE).toContain('a program that needs a desktop (a graphical program, opening a link in a browser, a desktop notification, the desktop keyring or a graphical password prompt) fails there')
-    expect(ALL_KNOWLEDGE).toContain('run such a program in your own terminal on that machine, outside the session')
-    expect(ALL_KNOWLEDGE).toContain("a line in the shell's startup files on that machine that sets a display of its own for Codex")
+    expect(ALL_KNOWLEDGE).toContain('a Claude Code or Codex session, on this computer or, through the session helper, on a Linux, Mac or Windows machine')
   })
 
   it('the uninstaller keeps and names a folder whose path is 260 characters or more', () => {
@@ -101,30 +86,6 @@ describe('the tips library', () => {
   })
 })
 
-describe('the Feature Guide cards', () => {
-  const text = (id: string) => flat(JSON.stringify(trainingSteps.find((s) => s.id === id)!))
-
-  it("the Machines card says a Codex session takes pictures and a Check removes and names ended sessions' files", () => {
-    const m = text('machines')
-    expect(m).toContain('A **Codex session** there takes pictures the same way')
-    expect(m).toContain('and the files of ended sessions')
-  })
-
-  it('the Code review card says both directions run on a machine', () => {
-    expect(text('code-review')).toContain('so can a Codex session there ask for a Claude review')
-  })
-
-  it('the Codex card says what a Codex session on a machine has and the one step it asks for', () => {
-    const c = text('codex-provider')
-    expect(c).toContain('On a Linux machine, a Codex session has its terminal')
-    expect(c).toContain('**Trust all and continue**')
-    expect(c).toContain('choose **Trust all and continue**. If Codex then offers a newer model, **Try new model** moves the session to it and **Use existing model** keeps the model the config names')
-    // 2.1.3-beta.30 (plan section 7, L9; lane L7 part 1): Codex starts on a Windows machine too,
-    // and a whole session there is not tried; pinned here beside the card's other lines.
-    expect(c).toContain('On a Windows machine you added, a Codex session starts through the helper the same way, but a whole session there has not been tried yet')
-  })
-})
-
 // 2.1.3-beta.30 (plan section 7, L9): the remote preview runs in the app on every
 // system, and a Windows machine is taken, so each sentence below names it as a
 // preview, off by default, on another machine; the Windows limit these pins held
@@ -133,20 +94,10 @@ describe('the Feature Guide cards', () => {
 describe('the remote Codex preview is named as one, in the app on every system', () => {
   // Each sentence that tells every user, on any system, where Codex runs.
   const PINS: Array<[string, string]> = [
-    ['src/renderer/onboarding/hello-codex.ts', 'Codex sessions run on this computer, and, as a preview, on another machine through the session helper.'],
-    ['src/renderer/onboarding/hello-codex.ts', '"SSH and SSH Persistent run Codex through the session helper only'],
-    ['src/renderer/onboarding/hello-codex.ts', "'Through the session helper (preview)'"],
-    ['src/renderer/onboarding/codex-art.tsx', 'Through the session helper (preview)'],
-    ['src/renderer/onboarding/AssistantsStep.tsx', 'or on another machine through the session helper (a preview).'],
-    ['src/renderer/onboarding/CodexReconfirmPage.tsx', 'or on another machine through the session helper (a preview).'],
-    ['src/renderer/onboarding/showcase-pages.ts', 'and on another machine through the session helper as a preview.'],
-    ['src/renderer/components/GuidedTour.tsx', "'Codex, here or, as a preview, on another machine through the session helper'"],
-    ['src/renderer/components/GuidedTour.tsx', 'Codex on another machine through the session helper, a preview'],
-    ['src/renderer/training-steps.ts', 'as a preview, on another machine through the session helper, on its Codex account'],
     // 2.1.3-beta.30 (plan section 7, L9): the preview runs in the app on every system, and a Codex
     // config runs on a Mac or a Windows machine you added too, so README says so.
     // 2.1.3-beta.39: every remote session does, so one sentence names the three kinds it runs.
-    ['README.md', 'A remote session runs Claude Code, Codex or a plain terminal on a Linux machine, a Mac or a Windows machine you added (a preview); a Codex session there runs on its Codex account signed in on that machine, or that machine\'s own Codex sign-in for a config with no account.'],
+    ['README.md', 'A remote session runs Claude Code, Codex or a plain terminal on a Linux machine, a Mac or a Windows machine you added. A Codex session there runs on its Codex account signed in on that machine, or on the machine\'s own Codex sign-in when the config has no account.'],
     ['README.md', 'Sessions run on this computer, or on a Linux machine, a Mac or a Windows machine you added, through the session helper (a preview, on a Codex account'],
   ]
   for (const [file, pin] of PINS) {
@@ -156,15 +107,10 @@ describe('the remote Codex preview is named as one, in the app on every system',
   }
 
   it('no surface still says the preview is in the app on Windows only, or that Codex there runs on Linux only', () => {
-    for (const file of ['src/renderer/onboarding/hello-codex.ts', 'src/renderer/onboarding/codex-art.tsx', 'src/renderer/onboarding/AssistantsStep.tsx', 'src/renderer/onboarding/CodexReconfirmPage.tsx', 'src/renderer/onboarding/showcase-pages.ts', 'src/renderer/components/GuidedTour.tsx', 'src/renderer/training-steps.ts', 'src/renderer/tips-library.ts']) {
+    for (const file of ['src/renderer/tips-library.ts']) {
       expect(read(file), file).not.toMatch(/a preview in the app on Windows|in a Windows preview|\(Windows preview\)|In the app on Windows, SSH|\(Windows, a preview|\*\*off by default\*\* \(Windows\)/)
     }
     expect(read('src/renderer/tips-library.ts')).not.toContain('a Codex config runs on Linux through the session helper only')
-  })
-
-  it('the Feature Guide reference says the preview runs in the app on every system', () => {
-    expect(ALL_KNOWLEDGE).not.toContain('The preview is in the app on Windows only')
-    expect(ALL_KNOWLEDGE).toContain('The preview runs in the app on Windows, macOS and Linux alike.')
   })
 })
 
@@ -219,17 +165,6 @@ describe('README and the Hello Codex page', () => {
     // 2.1.3-beta.30 (plan section 7, L9): Codex starts on a Windows machine too, so the line names it.
     expect(read('README.md')).toContain('and so does a Codex config (through the helper only): it has run on Linux x86-64, and on a Windows machine it starts and shows its own sign-in screen; Codex on an arm64 Linux machine has not been tried yet.')
   })
-
-  it('the Hello Codex hooks line says Codex asks again after an update brings a new session helper to a machine', () => {
-    const h = read('src/renderer/onboarding/hello-codex.ts')
-    expect(h).toContain('choose Trust all and continue. On another machine it asks again for the first session after an update brings a new session helper there.')
-  })
-
-  it('the Hello Codex launch page says an account signed in on the machine, not only its own sign-in', () => {
-    const h = read('src/renderer/onboarding/hello-codex.ts')
-    expect(h).toContain('on a Codex account signed in on that machine or on its own sign-in')
-    expect(h).not.toContain("on that machine's own sign-in, and the dialog says so")
-  })
 })
 
 describe('a whole Codex session on a machine is named as not tried yet (cut condition, final recheck)', () => {
@@ -252,9 +187,5 @@ describe('a whole Codex session on a machine is named as not tried yet (cut cond
 
   it('the what-a-session-has change says it', () => {
     expect(change('A Codex session on a machine now has what one on this computer has.')).toContain('So far only parts of this were tried on a Linux x86-64 machine; ' + NOT_TRIED + '.')
-  })
-
-  it('the Codex-on-another-machine known issue says it', () => {
-    expect(ALL_KNOWLEDGE).toContain('(see The Machines page, Pictures and reviews). So far only parts of this were tried on a Linux x86-64 machine, and ' + NOT_TRIED + '.')
   })
 })

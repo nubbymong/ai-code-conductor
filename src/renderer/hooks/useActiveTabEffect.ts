@@ -15,7 +15,7 @@ import { Terminal } from '@xterm/xterm'
  *
  * Skip focusing when an in-app modal is open (`role="dialog"`
  * `aria-modal="true"`) so we don't yank focus out from under the
- * walkthrough / config dialogs.
+ * config and other modal dialogs.
  *
  * Skip it too while the start screen (the splash) is up: nothing takes the
  * keyboard under it, so a blind Enter or Escape reaches no session that

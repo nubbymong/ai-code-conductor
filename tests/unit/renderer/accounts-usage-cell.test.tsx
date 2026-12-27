@@ -34,7 +34,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { ledgerItems, type LedgerItem } from '../../../src/renderer/components/accounts/ledger'
 import {
-  UsageCell, usageMoreRows, usageAside, shownBuckets, windowOldAge, creditsCount, resetDayTime, resetText, resetTitle, type UsageCellProps,
+  UsageCell, usageMoreRows, usageAside, usageHeadRefresh, shownBuckets, windowOldAge, creditsCount, resetDayTime, resetText, resetTitle, type UsageCellProps,
   hoursToReset, lineFigure, noSessionYet,
 } from '../../../src/renderer/components/accounts/UsageCell'
 import { INACTIVE_USAGE_LINE } from '../../../src/renderer/components/accounts/words'
@@ -91,14 +91,12 @@ const count = (n: number) => new Intl.NumberFormat(undefined, { maximumFractionD
 const money = (n: number, currency: string) => new Intl.NumberFormat(undefined, { style: 'currency', currency }).format(n)
 
 describe('the windows a line shows', () => {
-
   it('open: every window but the 5h one, which has a row only while it blocks (lane V2)', () => {
     draw(props(itemOf(ownerSeed(), 'Work')))
     expect(labels()).toEqual(['Weekly', 'Opus', 'Sonnet'])
     draw(props(itemOf(ownerSeed(), 'Client A')))
     expect(labels()).toEqual(['5h', 'Weekly'])
   })
-
 })
 
 // (The owner, on beta.27: "one of the most important
@@ -227,7 +225,6 @@ describe('the Resets column', () => {
     // At its reset time exactly, it has reset.
     expect(resetTitle({ resetsAt: iso(NOW) }, NOW, false)).toBe(`Reset Today ${time(NOW)}`)
   })
-
 })
 
 describe('the Usage heading\'s aside and the bar\'s rows (#517; the Usage read row merged into the heading, 2.1.3-beta.32)', () => {
@@ -682,6 +679,80 @@ describe('the right bar windows: a pie, "N%", hours to the reset under "Resets i
     draw(props(item, { refresh: { offered: false, busy: true, onRefresh } }))
     expect(all('accounts-refresh')).toHaveLength(0)
     expect(one('accounts-meters-pending')).not.toBeNull()
+  })
+})
+
+// 2.1.3-beta.45 (#904): an old reading keeps its windows as a fresh one draws
+// them; its Refresh stands in the Usage heading's line, after the age
+// (usageHeadRefresh), so nothing below moves once it is read again.
+describe('an old reading in the bar', () => {
+  const old = () => {
+    const research = itemOf(ownerSeed(), 'Research')
+    return { ...research, row: { ...research.row!, fetchedAt: NOW - 8 * HOUR, buckets: [weekly(40, NOW + 2 * DAY)] } }
+  }
+  const head = () => one('accounts-windows-head')!
+
+  it('gives the heading its Refresh, and the windows keep the head row of a fresh reading', () => {
+    const onRefresh = vi.fn()
+    draw(props(old()))
+    const fresh = [head().className, head().innerHTML]
+    const p = props(old(), { refresh: { offered: true, busy: false, onRefresh } })
+    draw(p)
+    expect(all('accounts-window')).toHaveLength(1)
+    expect(one('accounts-no-reading-since-reset')).toBeNull()
+    expect(all('accounts-refresh')).toHaveLength(0)
+    expect([head().className, head().innerHTML]).toEqual(fresh)
+    usageHeadRefresh(p)!()
+    expect(onRefresh).toHaveBeenCalledTimes(1)
+  })
+
+  it('while its read runs, the pending figure under the same head row, one row for each window', () => {
+    const p = props(old(), { refresh: { offered: false, busy: true, onRefresh: vi.fn() } })
+    draw(p)
+    expect(usageHeadRefresh(p)).toBeNull()
+    expect(head().textContent).toBe('Resets in')
+    expect(all('accounts-meters-pending-row')).toHaveLength(1)
+    expect(all('accounts-window')).toHaveLength(0)
+  })
+
+  it('a reading with no window to hold a place for shows the pending figure while it is read', () => {
+    const research = old()
+    draw(props({ ...research, row: { ...research.row!, buckets: [] } }, { refresh: { offered: false, busy: true, onRefresh: vi.fn() } }))
+    expect(one('accounts-meters-pending')).not.toBeNull()
+    const s = ownerSeed()
+    const base = s.registry.usage[rid(1)]!
+    s.registry.usage[rid(1)] = { ...base, status: 'ok', source: 'last-seen', readingAt: NOW - 8 * HOUR, buckets: [], credits: { hasCredits: true, unlimited: false } }
+    draw(props(itemOf(s, 'Build'), { refresh: { offered: false, busy: true, onRefresh: vi.fn() } }))
+    expect(one('accounts-meters-pending')).not.toBeNull()
+  })
+
+  it('offered by no one, the heading has none', () => {
+    const p = props(old(), { refresh: { offered: false, busy: false, onRefresh: vi.fn() } })
+    expect(usageHeadRefresh(p)).toBeNull()
+  })
+
+  it('a window past its reset keeps its Refresh on its own row, and the heading has none', () => {
+    const research = old()
+    const item = { ...research, row: { ...research.row!, buckets: [weekly(100, NOW - HOUR)] } }
+    const p = props(item, { refresh: { offered: true, busy: false, onRefresh: vi.fn() } })
+    draw(p)
+    expect(all('accounts-refresh')).toHaveLength(1)
+    expect(usageHeadRefresh(p)).toBeNull()
+  })
+
+  it('a reading of credits alone: the heading\'s Refresh, none beside the figure, and one pending line while it is read', () => {
+    const s = ownerSeed()
+    const base = s.registry.usage[rid(1)]!
+    s.registry.usage[rid(1)] = { ...base, status: 'ok', source: 'last-seen', readingAt: NOW - 8 * HOUR, buckets: [], credits: { hasCredits: true, unlimited: false, balance: 40 } }
+    const item = itemOf(s, 'Build')
+    const p = props(item, { refresh: { offered: true, busy: false, onRefresh: vi.fn() } })
+    draw(p)
+    expect(one('accounts-credits-figure')).not.toBeNull()
+    expect(all('accounts-refresh')).toHaveLength(0)
+    expect(usageHeadRefresh(p)).not.toBeNull()
+    draw(props(item, { refresh: { offered: false, busy: true, onRefresh: vi.fn() } }))
+    expect(one('accounts-meters-pending')).not.toBeNull()
+    expect(all('accounts-meters-pending-row')).toHaveLength(0)
   })
 })
 

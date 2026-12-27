@@ -12,7 +12,7 @@ import { CODEX_ENABLEMENT } from './enablement'
 import { CODEX_SETTINGS } from './settings'
 import { CODEX_LOCAL_LAUNCH } from './local-launch'
 import { CODEX_LIFECYCLE } from './lifecycle'
-import { resolveCodexBinary, resolveCodexBinaryAsync, buildCodexSpawn, CODEX_SPAWN_PART, codexHookDataDir, sweepStaleCodexPickFolders, warmNodeExeOnPosix } from './spawn'
+import { resolveCodexBinary, resolveCodexBinaryAsync, buildCodexSpawn, CODEX_SPAWN_PART, codexHookDataDir, sweepStaleCodexPickFolders, warmNodeExeOnPosix, CODEX_INSTALL_FOLDER } from './spawn'
 import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard, readCodexQuestion, onCodexRun } from './session-screen'
 import { CODEX_CLIPBOARD_PASTE } from './clipboard-paste'
 import { codexDoorMembers } from './run-screen-doors'
@@ -32,8 +32,8 @@ import { codexOperationBaseEnv } from './process-env'
 import { runCodexCli, defaultCodexRunDeps } from './cli-runner'
 import { codexCliEnv } from './cli-env'
 import { warmFirstStart } from '../../first-start-warmup'
-import { discoverCodex, noteCodexProven, codexMxcReadingFor, noteCodexMxcReading, checkCodexMxc, CODEX_MXC_CHECK_MS, CODEX_MXC_PROBES, useCodexSandboxPorts, restoreCodexMxcReading, codexMxcCheckWanted, codexWindowsBuildKey } from './discovery'
-import type { CodexDiscovery, CodexDiscoveryDeps, CodexMxcCheckDeps, CodexMxcStore, CodexSandboxFs } from './discovery'
+import { discoverCodex, noteCodexProven, codexMxcReadingFor, noteCodexMxcReading, checkCodexMxc, CODEX_MXC_CHECK_MS, CODEX_MXC_PROBES, useCodexSandboxPorts, restoreCodexMxcReading, codexMxcCheckWanted, codexWindowsBuildKey, createCodexKeptVersions, CODEX_VERSION_READ_MS } from './discovery'
+import type { CodexDiscovery, CodexDiscoveryDeps, CodexMxcCheckDeps, CodexMxcStore, CodexSandboxFs, CodexVersionStore } from './discovery'
 import { atomicWriteFileDurable } from '../../atomic-write'
 import { CODEX_MXC_MIN_VERSION, codexVersionAtLeast } from './cli-contract'
 import { readCodexModelCatalogue } from './model-catalogue'
@@ -48,7 +48,7 @@ import type { CodexAuthDeps, CodexAuthOperations } from './auth-operations'
 import { createCodexRealmFolders, createCodexRealmLocks, resolveCodexRealmRoots, readCodexSignInFile, readCodexSignInIdentity } from './realm-folders'
 import { carryCodexRollout } from './conversation-carry'
 import type { CodexConversationCarry } from './conversation-carry'
-import { codexExternalDefaultHome, codexHomeDisplay, codexManagedRealmSkillsDir } from './realm-paths'
+import { codexExternalDefaultHome, codexHomeDisplay, codexManagedRealmSkillsDir, CODEX_THROWAWAY } from './realm-paths'
 import { createCodexLiveUsage, createCodexUsageOperations, createCodexCarryMarks, codexRolloutIdFromName, newestCarriedStamp, realCodexUsageFsPort } from './usage'
 import type { CodexLiveUsage, CodexUsageFsPort, CodexCarryMarks, CodexCarryMarksPort } from './usage'
 import type { CodexFolderLookup, CodexFsEntry, CodexRealmFsPort, CodexRealmFolderDeps, CodexRealmFolderLimits } from './realm-folders'
@@ -510,7 +510,7 @@ export class CodexProvider implements SessionProvider {
 export const CODEX_PINNED_VERSION = CODEX_PINNED_CLI_VERSION
 export const CODEX_MINIMUM_VERSION_CANDIDATE = CODEX_MIN_SUPPORTED_VERSION
 export const codexCapabilities: ProviderCapabilities = {
-  'cli.discovery': { state: 'supported', note: 'codex --version in a throwaway home under the allowlisted environment (setup.discover); run at start, by Check again in Settings, Accounts and by the Codex setup page' },
+  'cli.discovery': { state: 'supported', note: 'codex --version in a throwaway home under the allowlisted environment (setup.discover); run at start, by Check again in Settings, Accounts and by the setup pages' },
   'install.recipes': { state: 'supported', note: 'code-defined recipes from the README (OpenAI\'s installer first, then npm everywhere and Homebrew on macOS); each runs only in a visible terminal tab after the user confirms its line (for the installer, a confirmation that names chatgpt.com, the host its script comes from; ADR-024), never on its own and never elevated' },
   'auth.browser': { state: 'unknown', note: 'codex login (ChatGPT); wired in the Codex adapter slice' },
   'auth.device': { state: 'unknown', note: 'codex login --device-auth, labelled beta by the provider; wired in the Codex adapter slice' },
@@ -611,6 +611,10 @@ export interface CodexPackageDeps {
   auth?: Pick<CodexAuthDeps, 'takeSecret'>
   /** The discovery ports; the real ones unless a test supplies its own. */
   discoveryDeps?: () => Promise<CodexDiscoveryDeps>
+  /** Where the answers of `--version` are kept between runs of the app
+   *  (compose.ts: codexVersionFileStore in the CONFIG folder). Absent: kept
+   *  for this run only. */
+  versionStore?: CodexVersionStore
   /** CXSB (2.1.3-beta.35): this machine's MXC check of a proven program, run
    *  in the background after a discovery on Windows. Absent: the real check,
    *  unless a test supplies its own discovery ports (then none runs). */
@@ -774,10 +778,13 @@ export function createCodexPackage(deps: CodexPackageDeps = {}): ProviderPackage
   let generation = 0
   // CXSB: the MXC answers' store, where the app's composition gives one.
   if (deps.mxcStore) useCodexSandboxPorts({ fs: realCodexSandboxFs, store: deps.mxcStore, build: readWindowsBuildNow })
+  // What `--version` answered before, for a read that runs out of its time.
+  const versions = createCodexKeptVersions(deps.versionStore)
   const discover = async (): Promise<CodexDiscovery> => {
     const mine = ++generation
     proven = null
-    const r = await discoverCodex(await (deps.discoveryDeps ?? realDiscoveryDeps)())
+    const ports = await (deps.discoveryDeps ?? realDiscoveryDeps)()
+    const r = await discoverCodex({ ...ports, versions: ports.versions ?? versions })
     if (mine === generation) {
       proven = r.state === 'found' ? r : null
       // CXSB (2.1.3-beta.35): what a launch's Windows sandbox is chosen
@@ -823,6 +830,9 @@ export function createCodexPackage(deps: CodexPackageDeps = {}): ProviderPackage
     ambientAuthVariables: codexAmbientAuthVariables,
     ownedLaunchVariables: codexOwnedLaunchVariables,
     enablement: CODEX_ENABLEMENT,
+    // Where the CLI's own installer puts it, and what the CLI makes in an account's home for one run.
+    installFolder: CODEX_INSTALL_FOLDER,
+    homeThrowaway: CODEX_THROWAWAY,
     // No `managedLaunch`: the app writes no Codex settings file of its own, so it
     // has nothing to sanitise, and no CLI floor has been established. The keys
     // it brings into the account's config.toml, the CLI's own file, are the
@@ -914,6 +924,7 @@ function withRealms(ops: CodexAuthOperations, usageFs: CodexUsageFsPort, liveUsa
       // CXF38 (ADR-052): the account's own model list, under the same bounds.
       readModels: (realm, opts) => ops.readModels(realm, opts),
       executable: () => codexExecutableKey(proven()),
+      log: (message) => logWarn(message),
     }),
   }
 }
@@ -1169,6 +1180,24 @@ export function codexMxcFileStore(dir: () => string): CodexMxcStore {
   }
 }
 
+/** The file the answers of `--version` are kept in, in the folder `dir` names
+ *  when asked (the app's CONFIG folder); written whole, owner-only. */
+export const CODEX_VERSION_STORE_FILE = 'codex-version-answers.json'
+const VERSION_STORE_MAX_BYTES = 64 * 1024
+export function codexVersionFileStore(dir: () => string): CodexVersionStore {
+  return {
+    load: async () => {
+      const file = path.join(dir(), CODEX_VERSION_STORE_FILE)
+      const st = await fs.promises.lstat(file).catch(() => null)
+      if (!st || !st.isFile() || st.size > VERSION_STORE_MAX_BYTES) return null
+      return JSON.parse(await fs.promises.readFile(file, 'utf8')) as unknown
+    },
+    save: async (data) => {
+      await atomicWriteFileDurable(path.join(dir(), CODEX_VERSION_STORE_FILE), JSON.stringify(data), { mode: 0o600 })
+    },
+  }
+}
+
 /** One check in flight for each program and version; one already read is not asked again. */
 const mxcChecksInFlight = new Map<string, Promise<void>>()
 
@@ -1237,11 +1266,12 @@ async function realDiscoveryDeps(): Promise<CodexDiscoveryDeps> {
   return {
     // The lookup is the one made off the main thread (realExecutablePorts).
     ...realExecutablePorts(platform),
-    run: (cmd, env) => runCodexCli(cmd, { env, timeoutMs: 10_000 }, runDeps),
+    run: (cmd, env, timeoutMs) => runCodexCli(cmd, { env, timeoutMs: timeoutMs ?? CODEX_VERSION_READ_MS }, runDeps),
     // ADR-025: the `--version` run's own environment, as it is about to get it.
     warm: (executable, env) => warmFirstStart(executable, () => ({ env })),
     env: await codexOperationBaseEnv(process.env, platform),
     versionHome: () => codexVersionHome(),
+    note: (msg) => logInfo(msg),
     now: () => Date.now(),
   }
 }

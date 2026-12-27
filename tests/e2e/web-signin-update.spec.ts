@@ -296,7 +296,7 @@ function fromDiskImage(image: string, folder: string): string {
 
 /** The program Windows says is installed, from the uninstall record. */
 function installedProgram(): string {
-  const ps = "$r = Get-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'AI Code Conductor*' } | Select-Object -First 1; if ($r.InstallLocation) { $r.InstallLocation } else { Split-Path -Parent $r.UninstallString.Split([char]34)[1] }"
+  const ps = "$r = Get-ItemProperty -Path 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Uninstall\\*' -ErrorAction SilentlyContinue | Where-Object { $_.DisplayName -like 'AI Dev Conductor*' -or $_.DisplayName -like 'AI Code Conductor*' } | Select-Object -First 1; if ($r.InstallLocation) { $r.InstallLocation } else { Split-Path -Parent $r.UninstallString.Split([char]34)[1] }"
   const folder = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ps], { encoding: 'utf8', timeout: 60_000, windowsHide: true }).trim()
   return path.join(folder, 'AI Code Conductor.exe')
 }

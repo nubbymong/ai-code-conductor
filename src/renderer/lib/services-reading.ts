@@ -6,7 +6,7 @@
  */
 import type { ServiceHealth } from '../../shared/service-health'
 import { serviceState } from '../components/services/servicesModel'
-import { SLOW_TIP, SLOW_WORD } from './week-raise'
+import { SLOW_TIP, SLOW_WORD } from './services-slow'
 
 export type Tone = 'green' | 'amber' | 'red' | 'grey'
 export type Reading = { tone: Tone; word: string | null; tip: string }

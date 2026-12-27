@@ -202,7 +202,7 @@ fn the_window_changes_its_words_only_when_what_it_shows_changes() {
     assert_eq!(closed(mins(27) + secs(10)).words(), closed(mins(27) + secs(5)).words());
     assert_eq!(
         closed(mins(27) + secs(10)).words(),
-        Words { title: "AI Code Conductor closed".to_string(), sentence: "5 sessions are still running. They wait 27 minutes for the app, then end.".to_string(), opens: true }
+        Words { title: "AI Dev Conductor closed".to_string(), sentence: "5 sessions are still running. They wait 27 minutes for the app, then end.".to_string(), opens: true }
     );
     // The whole minutes, the count or the form changed: new words.
     assert_ne!(closed(mins(27)).words(), closed(mins(27) - secs(1)).words());
@@ -330,7 +330,7 @@ fn a_crash_after_an_update_mark_counts_from_the_close() {
 #[test]
 fn the_words_are_the_approved_ones() {
     let closed = Says::Closed { sessions: 5, left: Some(mins(27) + secs(40)) };
-    assert_eq!(closed.title(), "AI Code Conductor closed");
+    assert_eq!(closed.title(), "AI Dev Conductor closed");
     assert_eq!(closed.sentence(), "5 sessions are still running. They wait 27 minutes for the app, then end.");
     assert!(closed.opens(), "Open app and Close");
     assert_eq!(Says::Closed { sessions: 1, left: Some(secs(90)) }.sentence(), "1 session is still running. It waits 1 minute for the app, then ends.");
@@ -340,12 +340,12 @@ fn the_words_are_the_approved_ones() {
     // The stall form (2.1.3-beta.38, RECP3 PR 3): the same window, its own
     // title and sentence, Close only; with none held, the ask alone.
     let stall = Says::NotResponding { sessions: 5 };
-    assert_eq!(stall.title(), "AI Code Conductor is not responding");
+    assert_eq!(stall.title(), "AI Dev Conductor is not responding");
     assert_eq!(stall.sentence(), "Your 5 sessions are safe. Give it a minute before ending it.");
     assert!(!stall.opens(), "Close only");
     assert_eq!(Says::NotResponding { sessions: 1 }.sentence(), "Your 1 session is safe. Give it a minute before ending it.");
     assert_eq!(Says::NotResponding { sessions: 0 }.sentence(), "Give it a minute before ending it.");
-    assert_eq!(Says::NotResponding { sessions: 0 }.title(), "AI Code Conductor is not responding");
+    assert_eq!(Says::NotResponding { sessions: 0 }.title(), "AI Dev Conductor is not responding");
     assert!(!Says::NotResponding { sessions: 0 }.opens(), "Close only");
     // The words the stall form said before are gone.
     for n in [0, 1, 5] {

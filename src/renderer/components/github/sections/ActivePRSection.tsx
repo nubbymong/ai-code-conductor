@@ -85,6 +85,7 @@ export default function ActivePRSection({ sessionId, slug }: Props) {
         </div>
         <div className="flex gap-1 pt-2 flex-wrap">
           <button
+            data-testid="github-open-pr"
             onClick={open}
             className="bg-surface0 hover:bg-surface1 px-2 py-0.5 rounded text-xs"
           >

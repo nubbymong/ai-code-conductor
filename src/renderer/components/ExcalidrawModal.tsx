@@ -36,8 +36,7 @@ export default function ExcalidrawModal({ backgroundImage, onClose }: Props) {
   // Trap focus inside the modal so keyboard users can't tab into the
   // underlying app while annotating. Also handles Escape → close, so
   // we don't need a separate document keydown listener — `useFocusTrap`
-  // owns both concerns the same way it does in the GitHub onboarding
-  // / config modals.
+  // owns both concerns the same way it does in the config modals.
   useFocusTrap(dialogRef, true, onClose)
 
   // Clear any pending copy-status reset on unmount so a quick close
@@ -96,6 +95,7 @@ export default function ExcalidrawModal({ backgroundImage, onClose }: Props) {
       style={{ background: 'color-mix(in srgb, var(--surface-sunken) 95%, transparent)' }}
       role="dialog"
       aria-modal="true"
+      data-testid="excalidraw-modal"
     >
       <div
         className="flex items-center gap-3 px-4 py-2 shrink-0"
@@ -107,13 +107,14 @@ export default function ExcalidrawModal({ backgroundImage, onClose }: Props) {
         )}
         <div className="flex-1" />
         <DialogButton
+          testId="excalidraw-copy"
           onClick={handleCopy}
           disabled={copyStatus === 'copying'}
           style={copyStyle}
         >
           {buttonLabel}
         </DialogButton>
-        <DialogButton onClick={onClose}>
+        <DialogButton onClick={onClose} testId="excalidraw-close">
           Close
         </DialogButton>
       </div>

@@ -16,5 +16,5 @@
     "declaration": true,
     "composite": true
   },
-  "include": ["src/renderer/**/*", "src/shared/**/*"]
+  "include": ["src/renderer/**/*", "src/shared/**/*", "src/shared/guide/walks/*.json"]
 }

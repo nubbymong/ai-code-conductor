@@ -8,7 +8,7 @@ import { randomBytes } from 'node:crypto'
 import * as fs from 'node:fs'
 import * as path from 'node:path'
 import { AccountsService, SecretHandleStore, listProviderPackages } from './providers/core'
-import type { ProviderEnablementSpec } from './providers/core'
+import type { AccountsServiceDeps, ProviderEnablementSpec } from './providers/core'
 import { isCapabilityKey, isOpaqueId, isProviderId } from '../shared/providers'
 import type { AccountsResult, AccountsSnapshot, AccountView, ProviderId, ProviderPreference, ScopedCapabilityKey, CapabilityPlatform } from '../shared/providers'
 import { defaultAccountName, isCalendarDay, type AccountDashboardFields } from '../shared/account-types'
@@ -17,12 +17,14 @@ import { ACCOUNT_DASHBOARD_FILE } from './config-dir-files'
 import { atomicWriteFileSync } from './atomic-write'
 import { bringSettingsAtStart } from './account-settings'
 import { noteRegistryReading } from './usage/usage-history'
+import { noteRunEnded } from './usage/run-ended'
 import type { ThrowawayMark } from './account-profiles'
 import {
   accountRegistryLoadSettled, getAccountRegistry, getAccountRegistryResourcesDir, getConsumerLeases, initAccountRegistry, reconcileLegacyAccountStore,
   reconcileLegacyAccountStores, sameDirectory,
 } from './provider-account-registry'
 import { readConfigChecked } from './config-manager'
+import { firstSetupAsks } from '../shared/first-setup'
 import { logInfo, logError } from './debug-logger'
 import { nodeToolsFound } from './node-tools-probe'
 import { refreshWindowsPath } from './windows-path-refresh'
@@ -106,16 +108,21 @@ export function experimentalFromSettings(settings: Record<string, unknown> | nul
 }
 
 /** Build the service once the registry has been loaded (or failed to).
- *  `unleasedSessions` and `legacyRecordInUse` come from the composition
- *  root (pty-manager, the Claude session identities), so this module imports
- *  no PTY or provider session code. */
+ *  `unleasedSessions`, `legacyRecordInUse` and `signInTerminal` come from
+ *  the composition root (pty-manager, the Claude session identities,
+ *  assistant-run), so this module imports no PTY or provider session code. */
 export function initProviderAccounts(opts: {
   unleasedSessions?: (providerId: ProviderId) => number
   legacyRecordInUse?: (providerId: ProviderId, legacyId: string) => boolean
+  signInTerminal?: AccountsServiceDeps['signInTerminal']
 } = {}): AccountsService {
   service = new DashboardAccountsService({
     ...(opts.unleasedSessions ? { unleasedSessions: opts.unleasedSessions } : {}),
     ...(opts.legacyRecordInUse ? { legacyRecordInUse: opts.legacyRecordInUse } : {}),
+    // The terminal an assistant's own first sign-in runs in (assistant-run.ts).
+    ...(opts.signInTerminal ? { signInTerminal: opts.signInTerminal } : {}),
+    // A review or another run with no session ended: its account is due for a usage read (#904).
+    runEnded: noteRunEnded,
     // Asked afresh each time: a resources-directory change re-creates it.
     store: () => getAccountRegistry(),
     // Once the load has run, a registry missing or unloaded (its load threw)
@@ -136,6 +143,8 @@ export function initProviderAccounts(opts: {
     // D3), and a check the user asked for brings PATH up to date first (D4).
     nodeToolsFound: () => nodeToolsFound(),
     refreshPath: () => refreshWindowsPath(),
+    // Read each time: the setup ends in the same run.
+    firstSetupAsks: () => firstSetupAsks(readConfigChecked('appMeta', { quarantineUnparseable: false, kept: true })),
     // A check that still finds nothing looks in the publisher's own install
     // folder, and on Windows the user may have main add that one folder to
     // PATH (install-folder-path.ts; ADR-024).

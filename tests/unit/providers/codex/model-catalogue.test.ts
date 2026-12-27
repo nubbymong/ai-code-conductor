@@ -391,6 +391,6 @@ describe("the accounts service's model catalogue read: the launch rule, then the
 
   it('the Codex package states the range its managed flows support', async () => {
     const h = await harness()
-    expect(h.codex.setup?.supportedVersions).toEqual({ minimum: '0.153.4', maximumTested: '0.177.1' })
+    expect(h.codex.setup?.supportedVersions).toEqual({ minimum: '0.153.4', maximumTested: '0.180.0' })
   })
 })

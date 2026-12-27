@@ -1,9 +1,7 @@
 // WP2 commit 6e: saving which assistants the user runs. Kept apart from
-// provider-choice.ts, which stays free of store imports for steps.ts.
+// provider-choice.ts, which stays free of store imports.
 import type { AccountsResult, ProviderId } from '../../shared/providers'
 import { providerAccountActions, saveProviderSwitch, PERSIST_FAILED } from '../stores/providerAccountsStore'
-import { useSettingsStore } from '../stores/settingsStore'
-import { choiceSettings, CODEX_ONLY_SETTINGS, type AssistantsChoice, type FirstRunOutcome } from './provider-choice'
 
 // Main could not answer: it has no account list to decide with yet. Only
 // that. Everything else is an answer and goes back to the caller as it is:
@@ -14,54 +12,38 @@ import { choiceSettings, CODEX_ONLY_SETTINGS, type AssistantsChoice, type FirstR
 const NO_ANSWER: ReadonlySet<string> = new Set(['registry-unavailable'])
 
 /**
- * Save the assistants page's choice: both keys, through the same path as the
- * Providers switch (main decides first, then the saved setting), so main and
- * the settings agree. Turning on comes before turning off, because main
- * refuses to turn off the last provider that is on.
- *
- * When main has no account list yet (`registry-unavailable`), the setting
- * is saved on its own: main reads the saved setting as each provider's
- * on/off, so the two agree once it can, and the first run is never stuck on
- * this page. Any other failure, `internal` included, is returned.
- */
-export async function saveAssistantsChoice(choice: AssistantsChoice): Promise<AccountsResult> {
-  const want = choiceSettings(choice)
-  const on: Record<ProviderId, boolean> = { claude: want.claudeEnabled, codex: want.codexEnabled }
-  const order: ProviderId[] = on.claude ? ['claude', 'codex'] : ['codex', 'claude']
-  for (const id of order) {
-    const r = await providerAccountActions.switchProvider(id, on[id])
-    if (r.ok) continue
-    if (!NO_ANSWER.has(r.code)) return r
-    if (!(await saveProviderSwitch(id, on[id]))) return PERSIST_FAILED
-  }
-  return { ok: true }
-}
-
-/**
- * Save the one-time "Do you use Codex?" answer after an update
- * (codex-reconfirm-gate.ts): Codex alone, through the same path as the
+ * One assistant switched on or off and saved, through the same path as the
  * Providers switch (main decides first, then the saved setting, which also
- * records that the question was answered: saveProviderSwitch). Claude Code is
- * left as it is. The same fallback as the assistants page: when main has no
- * account list yet, the setting is saved on its own, so the page is never
- * stuck; any other refusal (the last provider on, Codex in use) is returned
- * and nothing is saved.
+ * records that the question was answered: saveProviderSwitch). When main has no
+ * account list yet (`registry-unavailable`), the setting is saved on its own,
+ * so no page is ever stuck. Any other refusal (the last provider on, something
+ * in use, `internal`) is returned and nothing is saved.
  */
-export async function saveCodexAnswer(usesCodex: boolean): Promise<AccountsResult> {
-  const r = await providerAccountActions.switchProvider('codex', usesCodex)
+export async function switchAssistant(providerId: ProviderId, enabled: boolean): Promise<AccountsResult> {
+  const r = await providerAccountActions.switchProvider(providerId, enabled)
   if (r.ok) return r
   if (!NO_ANSWER.has(r.code)) return r
-  return (await saveProviderSwitch('codex', usesCodex)) ? { ok: true } : PERSIST_FAILED
+  return (await saveProviderSwitch(providerId, enabled)) ? { ok: true } : PERSIST_FAILED
 }
 
 /**
- * Apply what first-run setup handed back. App calls this once the stores
- * hold the loaded config, so nothing is written over a config that has not
- * been read (a settings file written before the first load would also stop
- * the one-time localStorage migration). The store changes at once; the save
- * to disk follows. Main reads the saved keys as each provider's on/off.
+ * 2.1.3-beta.45: what the setup saves of who is on, on leaving its page of
+ * assistants and once more at its end. Every assistant that is ready, or has an
+ * install or a sign-in under way, is switched on, and every other one that has
+ * answered off, both as answers, by the same rule for every package. Only an
+ * answer switches one off: one whose look still runs, or could not be done, stays
+ * as it was saved. On comes before off, because main refuses to turn off the
+ * last provider that is on. One main will not turn off because something of it
+ * runs stays as it is: one ready assistant is enough to go on. With none ready
+ * there is nothing to say and nothing is saved.
  */
-export function applyFirstRunOutcome(outcome: FirstRunOutcome | undefined): Promise<unknown> | undefined {
-  if (!outcome?.codexOnly) return undefined
-  return useSettingsStore.getState().updateSettings({ ...CODEX_ONLY_SETTINGS })
+export async function saveSwitchedOn(ids: readonly ProviderId[], ready: ReadonlySet<ProviderId>, underWay: ReadonlySet<ProviderId> = new Set(), unanswered: ReadonlySet<ProviderId> = new Set()): Promise<AccountsResult> {
+  if (ready.size === 0) return { ok: true }
+  const on = (id: ProviderId) => ready.has(id) || underWay.has(id)
+  const order = [...ids.filter(on), ...ids.filter((id) => !on(id) && !unanswered.has(id))]
+  for (const id of order) {
+    const r = await switchAssistant(id, on(id))
+    if (!r.ok && !(r.code === 'consumers' && !on(id))) return r
+  }
+  return { ok: true }
 }

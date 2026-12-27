@@ -28,8 +28,9 @@
  * fetch pictures went in 2.1.3-beta.40 with that path.)
  *
  * And the steps the app registers (onHardExit, index.ts, 2.1.3-beta.40 FRZ40):
- * end the file threads and write the usage saves that still wait for one, as
- * the normal quit does. These exits skip the quit teardown, so without them a
+ * end what the setup left running, an installer or a first sign-in
+ * (2.1.3-beta.45), and end the file threads and write the usage saves that
+ * still wait for one, as the normal quit does. These exits skip the quit teardown, so without them a
  * save that always landed before the saves moved to the file thread was lost.
  * Only the usage text that waits is written here. A waiting rotation backup of
  * an account's identity is dropped at every exit, this one and the normal quit,

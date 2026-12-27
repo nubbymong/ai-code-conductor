@@ -206,13 +206,6 @@ function seed(dataDir: string): void {
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify([...pins, ...more], null, 2))
   fs.writeFileSync(path.join(config, 'config-groups.json'), JSON.stringify([SAVED_GROUP, SECTION_GROUP], null, 2))
   fs.writeFileSync(path.join(config, 'config-sections.json'), JSON.stringify([RUNNING_SECTION], null, 2))
-  // The Allow Multi Spawn page: a start that finds saved configs shows it
-  // once over the whole app (its boot gate; the first run of this spec met
-  // it in front of the sidebar). Marked as offered, as
-  // remote-app-machine.spec.ts marks it, so the app opens on its own pages.
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
 }
 
 // ── The app ─────────────────────────────────────────────────────────────────
@@ -684,8 +677,8 @@ test.describe('The sidebar, beside mockup v8', () => {
     expect(wide.names).toEqual(['Insights, pinned', 'Transcripts, pinned', 'Tokenomics'])
     // The page tab, the one the next page replaces, is italic; a pinned tab is upright.
     expect(wide.fontStyle).toEqual(['normal', 'normal', 'italic'])
-    // The page tab alone has the fixed width (136px); a pinned tab is as wide as its name, so
-    // a short name is a short tab. Whole names, ending at the strip's edge; More tabs counts the rest.
+    // The page tab alone is at least 136px wide, which this name fits; a pinned tab is as wide as its name,
+    // so a short name is a short tab. Whole names, ending at the strip's edge; More tabs counts the rest.
     expect(wide.widths[2], JSON.stringify(wide)).toBeGreaterThanOrEqual(135)
     expect(wide.widths[2], JSON.stringify(wide)).toBeLessThanOrEqual(136)
     for (const w of wide.widths.slice(0, 2)) {
@@ -728,7 +721,7 @@ test.describe('The sidebar, beside mockup v8', () => {
     expect(Math.min(...narrow.widths.slice(0, 2)), JSON.stringify(narrow)).toBeGreaterThanOrEqual(56)
     expect(narrow.widths[0] + narrow.widths[1], JSON.stringify(narrow)).toBeLessThan(wide.widths[0] + wide.widths[1])
     expect(narrow.widths[2], JSON.stringify(narrow)).toBeGreaterThanOrEqual(130)
-    expect(narrow.nameShown[2], JSON.stringify(narrow)).toBe(true)
+    expect(narrow.nameState[2], JSON.stringify(narrow)).toBe('whole')
     // No sliver of a name on a pinned tab (the first read at 540px was Insights at 66px with an "I" and an ellipsis): the pins are down to their icons (the page tab's name is read above).
     expect(narrow.nameState.slice(0, 2), JSON.stringify(narrow)).toEqual(['hidden', 'hidden'])
     expect(narrow.lastRight, JSON.stringify(narrow)).toBeLessThanOrEqual(narrow.stripRight)
@@ -991,10 +984,6 @@ function seedLeft(dataDir: string): void {
       sessionId: c.id, configId: c.config, ...ssh(c), mux: 'helper', did: LEFT_MACHINES[c.machine].did, label: c.label, detachedAt: now - c.minutes * 60_000,
     })),
   }, null, 2))
-  // The Allow Multi Spawn page is shown once when a start finds saved configs; marked as offered, as the seed above does.
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
 }
 
 /** What main answers to machines:remote:state: the four machines, by the names the Machines page would give them. */

@@ -38,6 +38,7 @@ import GroupBlock from './sidebar/GroupBlock'
 import SessionGroupHeader from './sidebar/SessionGroupHeader'
 import UngroupedSessionsHeader from './sidebar/UngroupedSessionsHeader'
 import { attentionShown, cardStateOf, groupFlagsOf } from './sidebar/cardState'
+import { useNotSetUpRule } from './sidebar/useMachineNotSetUp'
 import type { GroupFlags } from './sidebar/Badges'
 import UngroupedConfigsHeader from './sidebar/UngroupedConfigsHeader'
 import { runningConfigCounts, sessionInstanceOrdinals, failedStartConfigIds, startingConfigIds } from './sidebar/savedConfigsView'
@@ -46,14 +47,11 @@ import QuickStartPanel from './sidebar/QuickStartPanel'
 import MultiSpawnPopover from './sidebar/MultiSpawnPopover'
 import LeftRunningSection from './sidebar/LeftRunningSection'
 import { resolveDefaultPanelTab, resolveSidebarWidth, SIDEBAR_WIDTH_MIN, SIDEBAR_WIDTH_MAX, launchableInGroup, type PanelTab } from './sidebar/sessionsPanelState'
-import FirstRunCard from './FirstRunCard'
 import ColourMigrationNotice from './ColourMigrationNotice'
 import ConfigHydrationNotice from './ConfigHydrationNotice'
 import ConfigLoadFailedNotice from './ConfigLoadFailedNotice'
 import ConfigLoadFailedRailIndicator from './sidebar/ConfigLoadFailedRailIndicator'
-import { useAppMetaStore } from '../stores/appMetaStore'
-import { deriveOnboarding } from '../onboarding/gate'
-import { useHelloCodexStore } from '../onboarding/hello-codex-open'
+import { setupCoversWindow } from '../setup/due'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useHelperTabHost } from '../hooks/useHelperTabHost'
 import { useCliSignInMachines } from '../hooks/useCliSignInMachines'
@@ -84,14 +82,10 @@ interface Props {
   currentView: ViewType
   onViewChange: (view: ViewType) => void
   collapsed?: boolean
-  onShowFirstRun?: () => void
   /** Raise the tip modal. The trigger lives in the dock, under Ask Conductor. */
   onShowTip?: () => void
-  // Suppresses the FirstRunCard while the training/walkthrough is
-  // open — clicking "Create Config" otherwise opens the first-config dialog
-  // behind the tour, which the user can't see and which doesn't
-  // dismiss the tour. macOS and Windows both affected.
-  tourActive?: boolean
+  /** This start showed the pages after an update: nothing else asks for attention at it. */
+  afterUpdate?: boolean
 }
 
 /** #315: the Saved/Running tab row has to fit the 200px sidebar floor at any
@@ -133,7 +127,7 @@ function dragStaysInside(e: React.DragEvent): boolean {
   return to instanceof Node && e.currentTarget.contains(to)
 }
 
-export default function Sidebar({ currentView, onViewChange, collapsed, onShowFirstRun, onShowTip, tourActive }: Props) {
+export default function Sidebar({ currentView, onViewChange, collapsed, onShowTip, afterUpdate }: Props) {
   const launchConfig = useLaunchConfig()
   const sideType = useRegionTypography('sidebar')
   // The list without the figures of the moment (lib/sessionsOn.ts): each card reads its own record, so a status tick draws
@@ -151,14 +145,12 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // empty-state — reads `sessions` and so agrees with what is rendered.
   const askSession = findAskSession(allSessions)
   const sessions = allSessions.filter((s) => s.kind !== 'ask')
+  const notSetUpRule = useNotSetUpRule()
   const { configs, groups, addConfig, updateConfig, removeConfig, addGroup, renameGroup, removeGroup, toggleGroupCollapsed, moveConfigToGroup, togglePinned, duplicateConfig, reorderConfigs } = useConfigStore()
-  const appMeta = useAppMetaStore((s) => s.meta)
-  const updateAppMeta = useAppMetaStore((s) => s.update)
   // SSH Persistent (resume liveness): the amber re-attachable counters read what main says of the cards (the one view, heard once for
   // the app). Nothing is probed from here, and no count of entries starts a read.
   const detachedEntries = useDetachedRemotesStore((s) => s.entries)
   useEffect(() => { listenForReach() }, [])
-  const showFirstRunCard = configs.length === 0 && !appMeta.hasCreatedFirstConfig && !appMeta.firstRunCardDismissed && !tourActive
   const insightsStatus = useInsightsStore((s) => s.status)
   const insightsMessage = useInsightsStore((s) => s.statusMessage)
   const tokenomicsIndexComplete = useTokenomicsStore((s) => s.indexJustCompleted)
@@ -498,11 +490,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   // New config shortcut (configurable)
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Suppressed while onboarding overlays the shell — Ctrl+T here would
+      // Held while the setup covers the shell (setup/due.ts): Ctrl+T here would
       // open the New Config dialog invisibly underneath it.
-      if (deriveOnboarding(useAppMetaStore.getState().meta, {}).due) return
-      // And while the Codex introduction covers it (WP2 commit 6f).
-      if (useHelloCodexStore.getState().open !== null) return
+      if (setupCoversWindow()) return
       const sc = useSettingsStore.getState().settings.keyboardShortcuts || DEFAULT_SHORTCUTS
       if (matchesShortcut(e, sc.newConfig)) {
         e.preventDefault()
@@ -532,10 +522,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
   const handleCreateConfig = async (data: Omit<TerminalConfig, 'id'>, password?: string, sudoPassword?: string, argSecret?: string, launchAck?: ConfigEditorLaunchAck) => {
     const config: TerminalConfig = { ...data, id: generateId() }
     addConfig(config)
-    // Same stamps as the guided first-config path (App.tsx): without them the
-    // FirstRunCard re-appears if the user later deletes all configs, and the
-    // tips system never learns the feature was used.
-    useAppMetaStore.getState().update({ hasCreatedFirstConfig: true })
+    // As the guided first-config path (App.tsx) does: without it the tips
+    // system never learns the feature was used.
     trackUsage('sessions.create-config')
     // Save credentials to the encrypted store (main process handles decryption at spawn time)
     // after the config, by the one helper: a value the keychain did not take puts its flag back and is told.
@@ -1288,6 +1276,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
     needsAttention: attentionShown(s, activeSessionId === s.id && currentView === 'sessions'),
     working: false,
     asleep: false,
+    notSetUp: notSetUpRule(s),
   })))
 
   // Helper to render a session row with multi-select and keyboard nav
@@ -1399,10 +1388,9 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
           onClick={() => selectPanelTab('saved')}
           className={PANEL_TAB_CLASS}
           data-testid="panel-tab-saved"
-          /* The tour's "Saved configs live here" anchor: on the always-mounted
-             tab, NOT the "+ New" button inside the Saved body — the
-             panel defaults to Running, and an unresolvable selector makes
-             GuidedTour.available() silently skip the step. */
+          /* The end-to-end specs' anchor for the Saved tab: on the
+             always-mounted tab, NOT the "+ New" button inside the Saved body,
+             which is not drawn while the panel is on Running (its default). */
           data-tour="new-config"
         >
           <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" className={PANEL_TAB_ICON_CLASS} aria-hidden>
@@ -1597,6 +1585,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         return (
           <ItemMenu
             label="Config"
+            testId="config-menu"
             items={configMenu({
               running: (runningCounts.get(id) ?? 0) > 0,
               quick: contextMenuConfig.quick,
@@ -1773,6 +1762,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
             edit dialog ConfigRow.onEdit uses (requestEditConfig → the #54 guard
             for a running SSH config, else the editor directly). */}
         <ColourMigrationNotice
+          held={afterUpdate}
           onOpenConfigEditor={(configId) => {
             const cfg = configs.find((c) => c.id === configId)
             if (cfg) requestEditConfig(cfg)
@@ -1783,14 +1773,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowFi
         <ConfigLoadFailedNotice />
         <ConfigHydrationNotice />
 
-        {showFirstRunCard && onShowFirstRun && (
-          <FirstRunCard
-            onGetStarted={onShowFirstRun}
-            onDismiss={() => updateAppMeta({ firstRunCardDismissed: true })}
-          />
-        )}
-
-        {sessions.length === 0 && !showFirstRunCard && (
+        {sessions.length === 0 && (
           <div className="text-xs text-overlay0 text-center py-4">
             No active sessions.
           </div>

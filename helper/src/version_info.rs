@@ -6,7 +6,7 @@
 //! (`tests/version_resource.rs`). Std only: no resource compiler, no crate.
 //!
 //! Task Manager names a process by its FileDescription, so a held session's
-//! keeper reads "AI Code Conductor session keeper" there, not a bare program
+//! keeper reads "AI Dev Conductor session keeper" there, not a bare program
 //! name a user might end by mistake. ProductName is the product's own, and
 //! FileVersion and ProductVersion are both the helper's own (Cargo.toml): the
 //! keeper's bytes then change only when the helper does, never at an app
@@ -19,7 +19,7 @@ use crate::json;
 /// The product's name when package.json cannot be read, or names none that
 /// `product_name_of` takes: the name today. `tray::PRODUCT` is the build's
 /// name, so the tray, the notice and the resource never name two products.
-pub const FALLBACK_PRODUCT: &str = "AI Code Conductor";
+pub const FALLBACK_PRODUCT: &str = "AI Dev Conductor";
 /// The longest name or version taken from package.json.
 const TEXT_MAX: usize = 64;
 /// US English, Unicode: the one string table and its translation.

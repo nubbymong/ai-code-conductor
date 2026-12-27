@@ -232,7 +232,7 @@ describe('one read for each card, as the page opens', () => {
     const block = q(c, 'svc-helper-this-computer-usage')!
     expect(block.hasAttribute('data-reading')).toBe(true)
     expect(text(q(c, 'svc-helper-this-computer-usage-time'))).toBe('')
-    expect(text(q(c, 'svc-helper-this-computer-usage-app-total'))).toBe('AICC app')
+    expect(text(q(c, 'svc-helper-this-computer-usage-app-total'))).toBe('App')
     expect(cells(q(c, 'svc-helper-this-computer-usage-app-main'))).toEqual(['', ''])
     expect(cells(q(c, 'svc-helper-this-computer-usage-helper-total'))).toEqual(['', ''])
     expect(text(c.querySelector('[data-helper="this-computer"] [data-stats]'))).toBe('2 sessions')
@@ -484,7 +484,7 @@ describe('the model and the code', () => {
     expect(usageCells({ cpu: 30, mem: 76 * MB })).toEqual({ cpu: '0.3%', mem: '76 MB' })
     expect(addUsage([{ cpu: null, mem: 1 }, { cpu: 5, mem: null }, null])).toEqual({ cpu: 5, mem: 1 })
     expect(addUsage([{ cpu: null, mem: null }])).toEqual({ cpu: null, mem: null })
-    expect(appUsageGroups(null)[0].rows.map((r) => [r.name, r.cpu, r.mem])).toEqual([['AICC app', '', ''], ['main', '', ''], ['window', '', ''], ['GPU', '', '']])
+    expect(appUsageGroups(null)[0].rows.map((r) => [r.name, r.cpu, r.mem])).toEqual([['App', '', ''], ['main', '', ''], ['window', '', ''], ['GPU', '', '']])
     expect(machineUsageGroups(null, () => null).map((g) => g.rows.length)).toEqual([1, 1])
   })
 
@@ -548,11 +548,11 @@ describe('the model and the code', () => {
   })
 
   it('the Feature Guide names each dash a Usage can show, with its workaround', () => {
-    const k = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'known-issues')!.body.replace(/\s+/g, ' ')
+    const k = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'services')!.body.replace(/\s+/g, ' ')
     // A session on a helper before 0.4.0; one this window holds no link to; the console host and setsid gaps.
-    expect(k).toContain("a session on a session helper from before this version (earlier than 0.4.0) shows a line of dashes in a machine's Sessions block")
+    expect(k).toContain("a session on a session helper earlier than 0.4.0 shows a line of dashes in a machine's Sessions block")
     expect(k).toContain('Workaround: restart that tab')
-    expect(k).toContain("a session that keeps running with no tab open in this window may show a line of dashes in its machine's Sessions block")
+    expect(k).toContain('A session still running with no tab open in this window may show such a line too.')
     expect(k).toContain('Workaround: open its tab, then close and open Services.')
     expect(k).toContain('leaves out the console host Windows starts beside each terminal (conhost.exe)')
     expect(k).not.toMatch(/\u2014/)

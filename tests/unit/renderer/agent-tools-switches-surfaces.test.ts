@@ -5,7 +5,7 @@
 //   - Vision's switch governs Vision's browser: on runs it, off stops it, and
 //     Start browser is refused, with the switch's name, while it is off.
 //
-// So this pins the other surfaces a user reads: the tip, the training step, the
+// So this pins the other surfaces a user reads: the tip, the
 // README and the user guide, and the Feature Guide the app answers from. None
 // may say the browser starts "when the app starts" with no condition, give the
 // Agent Canvas a switch, or leave the Vision rule out.
@@ -14,7 +14,6 @@ import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
-import { trainingSteps } from '../../../src/renderer/training-steps'
 import { changelog } from '../../../src/renderer/changelog'
 import { PROVIDER_IDS, DEFAULT_PROVIDER_ID } from '../../../src/shared/providers'
 
@@ -40,11 +39,11 @@ describe('the Vision browser follows its switch: what every surface says', () =>
 
   it('the Feature Guide (Ask Conductor answers from it): the services card and the tools card', () => {
     const services = section('services')
-    expect(services).toContain('(while Vision and Agent tools are on, the app starts the browser when an agent first uses a vision tool, not when the app starts, ends it 15 minutes after the last vision call once no session that holds a page in it is working, and starts it again if it stops by itself in between, up to four times in a row)')
-    expect(services).toContain('Start browser is refused while a switch is off, and says Vision is off or Agent tools are off (turning either off stops the browser, and turning it back on starts nothing: the next vision call does)')
+    expect(services).toContain('While Vision and Agent tools are on, the app starts the browser when an agent first uses a vision tool. It ends it 15 minutes after the last vision call, once no session that holds a page in it is working, and starts it again if it stops by itself, up to four times in a row.')
+    expect(services).toContain('it is refused while a switch is off (Vision is off, Agent tools are off)')
     expect(services).not.toContain('(the app starts it when it starts, and again')
     // The sentence the existing Stop browser pin reads whole is untouched.
-    expect(services).toContain('Stop browser ends it for this run; one that failed says Not started or Not stopped')
+    expect(services).toContain('Stop browser ends it for this run. One that failed says Not started or Not stopped')
     const tools = section('tools')
     expect(tools).toContain('Vision off stops the browser (so does turning Agent tools off); a vision tool a session calls after that says which switch is off.')
   })
@@ -54,47 +53,15 @@ describe('the Vision browser follows its switch: what every surface says', () =>
     expect(readme).toContain('Vision on lets its browser run, starting at the first vision call and ending 15 minutes after the last once no session holding a page in it is working, and Vision off stops it')
     expect(readme).toContain('Start browser says why while Vision or Agent tools is off')
     const guide = read('docs/USER_GUIDE.md')
-    expect(guide).toContain('except while Vision or Agent tools is off, when it says *Vision is off* or *Agent tools are off* (turning either off stops the browser, and turning it back on starts nothing: the next vision call does)')
-  })
-
-  it('the training step: the browser rule in its summary, with and without the first assistant', () => {
-    const step = trainingSteps.find((s) => s.id === 'vision')!
-    expect(step.summary).toContain('Vision on lets its browser run, starting at the first vision call and ending 15 minutes after the last once no session holding a page in it is working; off stops it.')
-    expect(step.withoutClaude!.summary).toContain('Vision on lets its browser run, starting at the first vision call and ending 15 minutes after the last once no session holding a page in it is working; off stops it.')
+    expect(guide).toContain('it is refused while a switch is off (*Vision is off*, *Agent tools are off*). Turning either off stops the browser, and turning it back on starts nothing: the next vision call does.')
   })
 })
 
 describe('the Agent Canvas has no switch: what every surface says', () => {
   const NONE = 'the Agent Canvas has none: it is always on while Agent tools are on'
 
-  it('the README row says it, and the training step does in both summaries', () => {
+  it('the README row says it', () => {
     expect(read('README.md')).toContain(`its switch (${NONE})`)
-    const step = trainingSteps.find((s) => s.id === 'vision')!
-    expect(step.summary).toContain(`its switch (${NONE})`)
-    expect(step.withoutClaude!.summary).toContain(`its switch (${NONE})`)
-  })
-
-  // What's New is read by someone coming from an older build, so a line about
-  // the tools they were given must still be true today.
-  it('What\'s New names no switch for the Agent Canvas, in the 2.0.0 line or the beta.38 one', () => {
-    const src = read('src/renderer/onboarding/WhatsNewV2Step.tsx')
-    // 2.1.3-beta.40: the Host screenshots tool and its switch are gone, and this page is read by every
-    // new install and by anyone coming from before 2.0.0, so it names the two switches that remain.
-    expect(src).toContain("Vision and code review each get a real switch, and the Agent Canvas is always on.")
-    expect(src).not.toContain('Vision, code review and host screenshots')
-    expect(src.toLowerCase()).not.toContain('host screenshots')
-    // One line of at most 110 characters (upgrade-flow.test.ts): it says the canvas has none.
-    expect(src).toContain('behind a spanner, with a switch for each tool but the Agent Canvas.')
-    expect(src).not.toContain('host screenshots and the Agent Canvas each get a real switch')
-    expect(src).not.toContain('with one switch for each tool')
-  })
-
-  it('the training step\'s bullets and highlights give the canvas no switch of its own', () => {
-    const step = trainingSteps.find((s) => s.id === 'vision')!
-    const lines = [...step.highlights, ...(step.bullets ?? []), ...(step.withoutClaude?.highlights ?? []), ...(step.withoutClaude?.bullets ?? [])]
-    for (const line of lines) {
-      if (/each tool, the machines using it, its switch/.test(line)) expect(line, line).toContain('(Agent Canvas is always on)')
-    }
   })
 })
 

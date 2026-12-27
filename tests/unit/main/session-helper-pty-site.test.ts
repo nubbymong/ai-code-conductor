@@ -32,7 +32,7 @@ describe('pty-manager: where the session helper can start a terminal', () => {
     expect(src).toContain('    shellOnly?: boolean; plainTerminal?: boolean // plainTerminal: a Terminal only tab or a partner terminal, which the session helper may carry\n')
   })
 
-  it('only a Terminal only tab or a partner terminal is marked plain: the app\'s own sign-in, command and first-run install terminals are not', () => {
+  it('only a Terminal only tab or a partner terminal is marked plain: the app\'s own sign-in and command terminals are not', () => {
     const view = readFileSync(resolve(ROOT, 'src/renderer/components/TerminalView.tsx'), 'utf8').replace(/\r\n/g, '\n')
     expect(view).toContain('const plainTerminal = shellOnly === true && !ssh && !session?.needsLogin && !session?.transient\n')
     // 2.1.3-beta.19 section 1.2: an SSH tab's saved mark (remoteVia) goes with its spawn, before shellOnly.
@@ -49,10 +49,6 @@ describe('pty-manager: where the session helper can start a terminal', () => {
     // Round 1 (MINOR-3): each SSH start notes whether it carried, so a refused one's retry carries again.
     // L5: and whether it asked for a new conversation, so a refused fresh ask is not carried on.
     expect(view).toContain('if (ssh) noteStartCarried(sessionId, carry, freshConversation)\n')
-    // The first-run install terminal spawns on its own and never asks for it.
-    const setup = readFileSync(resolve(ROOT, 'src/renderer/components/SetupDialog.tsx'), 'utf8')
-    expect(setup).toContain('window.electronAPI.pty.spawn(')
-    expect(setup).not.toContain('plainTerminal')
     // The sign-in, re-auth and command tabs carry the marks TerminalView reads.
     expect(readFileSync(resolve(ROOT, 'src/renderer/hooks/useAddAccount.ts'), 'utf8')).toContain('needsLogin: true')
     expect(readFileSync(resolve(ROOT, 'src/renderer/hooks/useReauthAccount.ts'), 'utf8')).toContain('needsLogin: true')

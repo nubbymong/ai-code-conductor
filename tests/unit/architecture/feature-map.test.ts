@@ -8,7 +8,7 @@
 //     file exists.
 //  2. Coverage (nothing ships without a place): every menu, setting, page,
 //     shortcut, harness item and usage id is on exactly one node; every guide
-//     card, tour step and knowledge section on at least one; every tip names a
+//     card and knowledge section on at least one; every tip names a
 //     node; every site the renderer scan finds is on exactly one element or
 //     counted, per file, in NOT_YET. What is not mapped yet is read from the
 //     code (the rest of each list), held at a ceiling that only goes down.
@@ -41,20 +41,21 @@ import type { Site } from './renderer-scan'
 // --- what the rest of each list may be -------------------------------------------
 // A ceiling is the count of what is not on the map yet. It is exact, and it only
 // goes down: a lane that maps something lowers its ceiling in the same PR, and a
-// lane that adds a menu, setting, page, shortcut, card, step, tip or section
-// without its node raises the rest above the ceiling and fails. None is raised.
+// lane that adds a menu, setting, page, shortcut, tip, guide entry or knowledge
+// section without its node raises the rest above the ceiling and fails. None is
+// raised.
 
 const CEILINGS = {
-  menus: 38,
-  settings: 81,
-  pages: 11,
+  menus: 34,
+  settings: 80,
+  pages: 0,
   shortcuts: 5,
   harnessItems: 19,
   usageIds: 29,
-  guideCards: 23,
-  tourSteps: 7,
-  knowledgeSections: 17,
-  tips: 129,
+  guideEntries: 0,
+  // The Overview: one paragraph about the whole app, which is no one part's explanation.
+  knowledgeSections: 1,
+  tips: 128,
 } satisfies Record<ListName, number>
 
 /** Action names longer than three words that exist today, each with its element: a counted list that only shrinks. */
@@ -286,9 +287,8 @@ function links(w: World): string[] {
 
 /** Whitespace squeezed to one space, so a line break in the text does not hide a phrase. */
 const squeeze = (s: string): string => s.replace(/\s+/g, ' ').trim()
-function explainersProblems(w: World, at: string, e: { guide?: readonly string[]; tour?: readonly string[]; knowledge?: readonly (string | { section: string; starts: string; covers: string })[] }, out: string[]): void {
-  for (const g of e.guide ?? []) if (!w.all.guideCards.includes(g)) out.push(`${at}: guide card ${g} does not exist`)
-  for (const t of e.tour ?? []) if (!w.all.tourSteps.includes(t)) out.push(`${at}: tour step ${t} does not exist`)
+function explainersProblems(w: World, at: string, e: { guide?: readonly string[]; knowledge?: readonly (string | { section: string; starts: string; covers: string })[] }, out: string[]): void {
+  for (const g of e.guide ?? []) if (!w.all.guideEntries.includes(g)) out.push(`${at}: guide entry ${g} does not exist`)
   for (const k of e.knowledge ?? []) {
     const section = typeof k === 'string' ? k : k.section
     const body = w.all.knowledge[section]
@@ -309,14 +309,22 @@ const SHOWN_BY_SITE: readonly string[] = ['action', 'choice', 'input', 'hover', 
 function kinds(w: World): string[] {
   const out: string[] = []
   for (const { feature: f, el } of everyElement(w)) {
-    const tid = testIdOf(el.anchor)
+    // A menu entry is held by the menu rules: it is drawn by the part that draws every menu, so its own row's id is no site.
+    const tid = 'item' in el.anchor ? undefined : testIdOf(el.anchor)
     if (tid !== undefined) {
       const derived = new Set<Kind>()
-      for (const file of f.files) for (const site of w.scan.get(file)?.sites ?? []) if (site.anchors.some((a) => patternTakes(tid, a))) site.kinds.forEach((k) => derived.add(k))
+      let sited = false
+      for (const file of f.files) for (const site of w.scan.get(file)?.sites ?? []) if (site.anchors.some((a) => patternTakes(tid, a))) { sited = true; site.kinds.forEach((k) => derived.add(k)) }
+      // An id a file only hands on (testId) is drawn by a shared part, in that part's file: what the control does
+      // cannot be read where it is named, so the element says it. A title written beside the id is read there: it is
+      // the control's hover.
+      const beside = sited ? [] : f.files.flatMap((file) => (w.scan.get(file)?.handed ?? []).filter((t) => (tid.endsWith('*') ? t.value.startsWith(tid.slice(0, -1)) : !t.prefix && t.value === tid)))
+      const handed = beside.length > 0
+      if (beside.some((t) => t.titled) && !(el.kinds as readonly string[]).includes('hover')) out.push(`${el.id}: its call site writes a title beside ${tid} and the element does not carry hover`)
       for (const k of derived) if (!(el.kinds as readonly string[]).includes(k)) out.push(`${el.id}: its site shows the kind ${k} and the element does not carry it`)
       // And the other way: a kind a site can show is declared only where a site shows it. Key and notice are declared and
       // backed otherwise; a status, or a drag, may be one the site cannot show (a mark drawn by a part, a window's edge).
-      for (const k of el.kinds) if (SHOWN_BY_SITE.includes(k) && !derived.has(k)) out.push(`${el.id}: the element says ${k} and no site of ${tid} shows it`)
+      if (!handed) for (const k of el.kinds) if (SHOWN_BY_SITE.includes(k) && !derived.has(k)) out.push(`${el.id}: the element says ${k} and no site of ${tid} shows it`)
     }
     const isKey = (el.kinds as readonly string[]).includes('key')
     const backed = 'shortcut' in el.anchor || 'chord' in el.anchor || (el.keys?.length ?? 0) > 0
@@ -406,8 +414,7 @@ describe('the feature map holds on the real map', () => {
     expect(world.scan.size).toBeGreaterThan(250)
     expect(world.all.settings.length).toBeGreaterThan(60)
     expect(world.all.pages).toContain('sessions')
-    expect(world.all.tourSteps.length).toBeGreaterThanOrEqual(8)
-    expect(world.all.guideCards.length).toBeGreaterThan(20)
+    expect(world.all.guideEntries.length).toBeGreaterThanOrEqual(32)
     expect(world.all.tips.length).toBeGreaterThan(100)
     expect(world.all.usageIds.length).toBeGreaterThan(20)
     expect(world.all.menus.length).toBeGreaterThanOrEqual(45)
@@ -445,6 +452,24 @@ describe('the feature map holds on the real map', () => {
     expect(find(world, 'tab-strip.session-tab.needs-you-mark').explainedBy.knowledge.map((k: any) => k.starts)).toEqual(["A tab's notices rise as a toast"])
   })
 
+  it('a help topic is linked from the part it explains, in words that name the part', () => {
+    /** The words a part's link to a topic says it covers: a feature's own link, or an element's. */
+    const covers = (id: string, section: string): string => {
+      const whole = everyFeature(world).some((f) => f.feature.id === id)
+      const links: any[] = (whole ? feature(world, id).knowledge : find(world, id).explainedBy?.knowledge) ?? []
+      return links.find((k) => k.section === section)?.covers ?? ''
+    }
+    expect(covers('sidebar.lists.session-menu.watchdog', 'session-watchdog')).toContain('Watchdog')
+    expect(covers('status-strip.limits', 'statusline')).toContain('weekly rate limits')
+    expect(covers('app.name', 'names')).toContain('It was called')
+    expect(covers('accounts.page', 'codex')).toContain('Accounts page')
+    expect(covers('app.minute', 'troubleshooting')).toContain('App log')
+    expect(covers('command-row.snap', 'draw')).toContain('Snap screenshot')
+    expect(covers('setup.frame', 'first-run')).toContain('Back')
+    // The Overview says what the whole app is: it explains no one part.
+    expect(JSON.stringify(feature(world, 'sidebar.lists').knowledge)).not.toContain('overview')
+  })
+
   it('the session tab lists the states its code draws: in front, and stepped back while asleep or ended, in the card table\'s words', () => {
     const tab = find(world, 'tab-strip.session-tab.tab')
     expect(tab.states).toEqual(['open', 'sleeping', 'ended'])
@@ -472,12 +497,12 @@ type Mutant = { name: string; rule: keyof typeof RULES; mutate: (w: World) => vo
 /** A screen file the real renderer does not have, with n loose sites, and NOT_YET saying how many. */
 const FIXTURE = 'src/renderer/components/FixtureScreen.tsx'
 const counted = (w: World, sites: number, says: number): void => {
-  w.scan.set(FIXTURE, { sites: Array.from({ length: sites }, (_, i) => site(FIXTURE, 10 + i)), testIds: [], functions: [] })
+  w.scan.set(FIXTURE, { sites: Array.from({ length: sites }, (_, i) => site(FIXTURE, 10 + i)), testIds: [], handed: [], functions: [] })
   w.notYet = { elements: { ...w.notYet.elements, [FIXTURE]: says } }
 }
 /** The same screen file, with n sites that each have a test id of their own (fixture-id-0 ...), and NOT_YET saying how many. */
 const countedWithIds = (w: World, sites: number, says: number): void => {
-  w.scan.set(FIXTURE, { sites: Array.from({ length: sites }, (_, i) => site(FIXTURE, 10 + i, { anchors: [{ value: `fixture-id-${i}`, prefix: false }], loose: false })), testIds: [], functions: [] })
+  w.scan.set(FIXTURE, { sites: Array.from({ length: sites }, (_, i) => site(FIXTURE, 10 + i, { anchors: [{ value: `fixture-id-${i}`, prefix: false }], loose: false })), testIds: [], handed: [], functions: [] })
   w.notYet = { elements: { ...w.notYet.elements, [FIXTURE]: says } }
 }
 const site = (file: string, line: number, extra: Partial<Site> = {}): Site => ({ file, line, tag: 'button', part: false, anchors: [], loose: true, kinds: ['action'], emptyTitle: false, ...extra })
@@ -491,7 +516,7 @@ const pasted = (w: World, kinds: Site['kinds']): void => {
 const MUTANTS: Mutant[] = [
   { name: 'a feature naming a setting that does not exist', rule: 'links', says: 'is not an AppSettings key', mutate: (w) => { find(w, 'tab-strip.session-tab.extra-args-mark').when = { setting: ['noSuchSetting'] } } },
   { name: 'a tip naming a map node that does not exist', rule: 'links', says: 'its map node tab-strip.nothing does not exist', mutate: (w) => { w.all.tips.push({ id: 'tip.mutant', map: 'tab-strip.nothing' }) } },
-  { name: 'a mapped part taken off the map (a menu one more than its ceiling)', rule: 'coverage', says: 'menus: 39 not on the map, the ceiling is 38', mutate: (w) => { find(w, 'tab-strip.session-tab.menu').anchor = { testid: 'tab-menu' } } },
+  { name: 'a mapped part taken off the map (a menu one more than its ceiling)', rule: 'coverage', says: 'menus: 35 not on the map, the ceiling is 34', mutate: (w) => { find(w, 'tab-strip.session-tab.menu').anchor = { testid: 'tab-menu' } } },
   { name: 'a feature linked to a paragraph that never says what it draws (More tabs on the pages paragraph)', rule: 'links', says: 'tab-strip.more-tabs: the paragraph of pages that begins "A page from the left rail opens in the page tab" does not say "counts the tabs out of sight"', mutate: (w) => { feature(w, 'tab-strip.more-tabs').knowledge = [{ section: 'pages', starts: 'A page from the left rail opens in the page tab', covers: 'counts the tabs out of sight' }] } },
   { name: 'a paragraph whose words no longer say what its link covers', rule: 'links', says: 'tab-strip.session-tab: the paragraph of sessions that begins "The sidebar. Saved and Running are one switch" does not say "a tab that needs you lights', mutate: (w) => { w.all.knowledge.sessions = w.all.knowledge.sessions.replace('a tab that needs you lights in its own colour', 'a tab that needs you is marked') } },
   { name: 'a paragraph link that covers no words (an empty phrase is in every paragraph)', rule: 'links', says: 'tab-strip.more-tabs: the paragraph of sessions that begins "The sidebar. Saved and Running are one switch" does not say ""', mutate: (w) => { feature(w, 'tab-strip.more-tabs').knowledge[0].covers = '' } },
@@ -610,6 +635,41 @@ const MUTANTS: Mutant[] = [
   { name: 'a feature with a file that does not exist', rule: 'shape', says: 'does not exist', mutate: (w) => { feature(w, 'tab-strip.more-tabs').files.push('src/renderer/components/NoSuchFile.tsx'); w.texts['src/renderer/components/NoSuchFile.tsx'] = null } },
   { name: 'an id not nested under its feature', rule: 'shape', says: 'not nested under', mutate: (w) => { find(w, 'tab-strip.more-tabs.count').id = 'tab-strip.session-tab.count' } },
 ]
+
+describe('what the judge cannot read at a call site', () => {
+  const TAB = 'src/renderer/components/TabBar.tsx'
+  /** An element on the session tab, with its file's scan holding the id as given. */
+  const added = (w: World, anchor: Anchor, kinds: readonly Kind[], handed: boolean, titled = false): string[] => {
+    const id = 'testid' in anchor ? anchor.testid! : ''
+    const scan = w.scan.get(TAB)!
+    scan.testIds.push({ value: id, prefix: false })
+    if (handed) scan.handed.push({ value: id, prefix: false, titled })
+    feature(w, 'tab-strip.session-tab').elements.push({ id: 'tab-strip.session-tab.given', name: 'Given', anchor, kinds, does: 'Does it' })
+    return kinds_(w).filter((line) => line.startsWith('tab-strip.session-tab.given'))
+  }
+  const kinds_ = (w: World): string[] => RULES.kinds(w)
+
+  it('an id a file hands on to a shared part (testId) is drawn there, so what it does is the element\'s to say', () => {
+    expect(added(clone(world), { testid: 'tab-given' }, ['action'], true)).toEqual([])
+  })
+
+  it('a title written beside the handed id is a hover the element must say', () => {
+    expect(added(clone(world), { testid: 'tab-given' }, ['action'], true, true)).toEqual(['tab-strip.session-tab.given: its call site writes a title beside tab-given and the element does not carry hover'])
+    expect(added(clone(world), { testid: 'tab-given' }, ['action', 'hover'], true, true)).toEqual([])
+  })
+
+  it('an id the file writes itself still needs a site that shows what the element says', () => {
+    expect(added(clone(world), { testid: 'tab-given' }, ['action'], false)).toEqual(['tab-strip.session-tab.given: the element says action and no site of tab-given shows it'])
+  })
+
+  it('a menu entry is held by its menu: the id it writes on its row asks for no site', () => {
+    const w = clone(world)
+    w.scan.get(TAB)!.testIds.push({ value: 'tab-menu-rename', prefix: false })
+    find(w, 'tab-strip.session-tab.menu.rename').anchor = { menu: 10, item: 'rename', testid: 'tab-menu-rename' }
+    expect(RULES.kinds(w)).toEqual([])
+    expect(RULES.links(w)).toEqual([])
+  })
+})
 
 describe('the judge refuses its own mutants (each a map or a source a rule exists to refuse)', () => {
   it.each(MUTANTS.map((m) => [m.name, m] as const))('%s', (_name, m) => {

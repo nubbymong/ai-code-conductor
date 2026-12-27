@@ -1922,7 +1922,7 @@ export function registerCanvasTools(
       const sessionId = getBoundSessionId()
       if (!sessionId) {
         return textResult(
-          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside AI Code Conductor.',
+          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside the app.',
           true,
         )
       }
@@ -1977,7 +1977,7 @@ export function registerCanvasTools(
       const sessionId = getBoundSessionId()
       if (!sessionId) {
         return textResult(
-          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside AI Code Conductor.',
+          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside the app.',
           true,
         )
       }
@@ -2014,7 +2014,7 @@ export function registerCanvasTools(
       const sessionId = getBoundSessionId()
       if (!sessionId) {
         return textResult(
-          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside AI Code Conductor.',
+          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside the app.',
           true,
         )
       }
@@ -2056,7 +2056,7 @@ export function registerCanvasTools(
       const sessionId = getBoundSessionId()
       if (!sessionId) {
         return textResult(
-          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside AI Code Conductor.',
+          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside the app.',
           true,
         )
       }
@@ -2088,7 +2088,7 @@ export function registerCanvasTools(
       const sessionId = getBoundSessionId()
       if (!sessionId) {
         return textResult(
-          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside AI Code Conductor.',
+          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside the app.',
           true,
         )
       }
@@ -2125,7 +2125,7 @@ export function registerCanvasTools(
       const sessionId = getBoundSessionId()
       if (!sessionId) {
         return textResult(
-          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside AI Code Conductor.',
+          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside the app.',
           true,
         )
       }
@@ -2237,7 +2237,7 @@ export function registerCanvasTools(
       const sessionId = getBoundSessionId()
       if (!sessionId) {
         return textResult(
-          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside AI Code Conductor.',
+          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside the app.',
           true,
         )
       }
@@ -2259,7 +2259,7 @@ export function registerCanvasTools(
       const sessionId = getBoundSessionId()
       if (!sessionId) {
         return textResult(
-          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside AI Code Conductor.',
+          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside the app.',
           true,
         )
       }
@@ -2281,7 +2281,7 @@ export function registerCanvasTools(
       const sessionId = getBoundSessionId()
       if (!sessionId) {
         return textResult(
-          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside AI Code Conductor.',
+          'Canvas unavailable: this MCP connection has no bound Conductor session. Restart the session from inside the app.',
           true,
         )
       }

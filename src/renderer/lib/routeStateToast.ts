@@ -8,10 +8,9 @@
  * hover.
  *
  * Each action is wired, through doors the app already has:
- * - Install: the Machines page opens its Add panel filled with the tab's
- *   config (useMachineFocus OPEN_MACHINES_EVENT). Nothing connects until the
- *   user presses Connect there, and nothing is installed until they press
- *   Install in its consent (the add flow, ADR-030 S24).
+ * - Install (2.1.3-beta.45): the "Set up this machine" window for the tab's
+ *   saved config (setup/SetUpMachineDialog.tsx). Nothing connects until the
+ *   user presses Set up and start there, and the tab then starts by itself.
  * - Check: its machine's Check (the Machines page's own call), then the
  *   tab's Restart, which routes the tab again.
  * - Retry: the tab's Restart, which tries the helper update again (main's
@@ -34,6 +33,11 @@ import { tabRunStamp } from '../components/TabToast'
 import { pressFarTab } from '../utils/keptLink'
 import { tabStanding } from '../stores/reachStore'
 import { LAUNCH_NOTE_MS } from './tab-toast-words'
+import { useConfigStore } from '../stores/configStore'
+import { useMachineSetupStore } from '../stores/machineSetupStore'
+import { persistsThere, startingName, targetOf } from '../setup/finish-rows'
+import { machineTabNotice, routeNoteOrigin } from '../setup/machine-tab'
+import { tabShowsSetUp } from '../components/sidebar/useMachineNotSetUp'
 import { terminalNoteLine } from '../utils/launchNote'
 
 /** The sidebar's door to a config's editor (Sidebar requestEditConfig). */
@@ -55,6 +59,8 @@ export interface RouteActionDeps {
   end: (tabId: string) => Promise<void>
   openMachines: (detail: OpenMachinesDetail) => void
   editConfig: (configId: string) => void
+  /** 2.1.3-beta.45: the "Set up this machine" window for a tab's saved config; false when the config cannot be read. */
+  setUp: (configId: string, tabId: string) => boolean
 }
 
 export function appRouteActionDeps(): RouteActionDeps {
@@ -73,6 +79,14 @@ export function appRouteActionDeps(): RouteActionDeps {
     kept: (tabId) => tabStanding(tabId) !== null,
     openMachines: (detail) => { window.dispatchEvent(new CustomEvent(OPEN_MACHINES_EVENT, { detail })) },
     editConfig: (configId) => { window.dispatchEvent(new CustomEvent(EDIT_CONFIG_EVENT, { detail: { configId } })) },
+    setUp: (configId, tabId) => {
+      const config = useConfigStore.getState().configs.find((c) => c.id === configId)
+      if (!config) return false
+      return useMachineSetupStore.getState().ask(config, () => {
+        const tab = useSessionStore.getState().getSession(tabId)
+        if (tab) restartSessionNow(tab, undefined, { keepPartner: true })
+      }, tabId)
+    },
   }
 }
 
@@ -83,7 +97,8 @@ export function routeActionRun(action: RemoteRouteAction, ptyId: string, deps: R
     const tab = deps.getSession(tabId)
     if (!tab) return
     usePasteHintStore.getState().resolve(tabId, routeNoteOrigin(ptyId))
-    if (action === 'install') { deps.openMachines(tab.configId ? { addConfig: tab.configId } : {}); return }
+    // The window for this machine alone; a tab with no saved config opens the Machines page.
+    if (action === 'install') { if (!tab.configId || !deps.setUp(tab.configId, tabId)) deps.openMachines({}); return }
     if (action === 'editConfig') { if (tab.configId) deps.editConfig(tab.configId); return }
     if (action === 'retry') { deps.restart(ptyId); return }
     if (action === 'end') { void deps.end(tabId).catch(() => {}); return }
@@ -97,9 +112,22 @@ export function routeActionRun(action: RemoteRouteAction, ptyId: string, deps: R
   }
 }
 
-/** The giver of a terminal's route note: the start note's, so a newer note of
- *  the same terminal takes its place. */
-export const routeNoteOrigin = (ptyId: string): string => `start:${ptyId}`
+export { routeNoteOrigin }
+
+/** What a tab's machine that is not set up is said to be, from its set-up's record where there is one. Null when the
+ *  tab names no saved config's machine. */
+function machineNoticeOf(tab: Session): ReturnType<typeof machineTabNotice> {
+  const config = useConfigStore.getState().configs.find((c) => c.id === tab.configId)
+  const target = targetOf(config)
+  if (!config || !target) return null
+  const record = useMachineSetupStore.getState().records[target.target]
+  return machineTabNotice({
+    name: record?.name.trim() || record?.startingName || startingName(target.host, config.label),
+    state: record?.state.kind === 'done' ? { kind: 'ready' } : record?.state ?? { kind: 'ready' },
+    asks: record?.question?.kind ?? null,
+    persistent: persistsThere(config),
+  })
+}
 
 /**
  * Main's route note for terminal `ptyId` (a tab's or its partner's), raised as
@@ -116,17 +144,21 @@ export function sayRouteNote(ptyId: string, note: string, deps: RouteActionDeps 
   const tab = deps.getSession(tabId)
   if (!tab) return true
   const { state, action } = REMOTE_ROUTE_STATES[read.reason]
+  // A machine that was never set up: said of the machine, as its set-up's record says it.
+  const setUp = action === 'install' ? machineNoticeOf(tab) : null
+  // The tab's own pane says it, with its button (setup/TabMachineView.tsx): no notice says it beside it.
+  if (setUp && ptyId === tabId && tabShowsSetUp(tab)) { usePasteHintStore.getState().resolve(tabId, routeNoteOrigin(ptyId)); return true }
   const started = routeNoteOfStartedTab(read.reason)
   const title = terminalNoteLine(read.sentence)
   const notice: TabNoticeInput = {
-    text: state,
-    ...(title ? { title } : {}),
+    text: setUp ? setUp.text : state,
+    ...(setUp?.hint ? { hint: [setUp.hint], title: `${setUp.text}. ${setUp.hint}` } : title ? { title } : {}),
     tone: started ? 'info' : 'needs',
     ms: started ? LAUNCH_NOTE_MS : null,
     origin: routeNoteOrigin(ptyId),
     run: tabRunStamp(tab),
     ...(started ? { queue: true, untilSeen: true } : {}),
-    ...(action ? { action: { label: REMOTE_ROUTE_ACTION_WORDS[action], run: routeActionRun(action, ptyId, deps) } } : {}),
+    ...(action && (!setUp || setUp.action) ? { action: { label: setUp?.action ?? REMOTE_ROUTE_ACTION_WORDS[action], run: routeActionRun(action, ptyId, deps) } } : {}),
   }
   usePasteHintStore.getState().notify(tabId, notice)
   return true

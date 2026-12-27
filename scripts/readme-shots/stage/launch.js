@@ -1,6 +1,8 @@
-// README staging: start or stop the INSTALLED app on a seeded staging root
-// (WP2 PR 4, P4.11 review C-4). The only way the README pipeline starts the
-// app: there is no start on the operator's real environment.
+// README staging: start or stop the app on a seeded staging root (WP2 PR 4,
+// P4.11 review C-4), the installed app or a built folder run by Electron. It is
+// how the Feature Guide is recorded and checked (scripts/guide-walks) and how
+// the app is measured (scripts/perf): there is no start on the operator's real
+// environment.
 //
 //   CCC_STAGE_ROOT=<root> node launch.js start [--port 9335] [--size 1600x1100]
 //   CCC_STAGE_ROOT=<root> node launch.js stop
@@ -25,6 +27,7 @@ const path = require('path')
 const http = require('http')
 const { spawn, execFileSync } = require('child_process')
 const S = require('./stage-root')
+const { withMain, mainEval } = require('../../perf/main-inspector.cjs')
 
 const REPO = path.resolve(__dirname, '..', '..', '..')
 const DEAD_PROXY = { HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost' }
@@ -34,6 +37,14 @@ function installedExe(env) {
   if (env.CCC_STAGE_APP_EXE) return path.resolve(env.CCC_STAGE_APP_EXE)
   const local = env.LOCALAPPDATA || path.join(require('os').homedir(), 'AppData', 'Local')
   return path.join(local, 'Programs', 'AI Code Conductor', 'AI Code Conductor.exe')
+}
+
+/** `home` as the app's home, with the folders a Windows home has: its variables. */
+function homeAt(home) {
+  const local = path.join(home, 'AppData', 'Local')
+  const roaming = path.join(home, 'AppData', 'Roaming')
+  for (const d of [path.join(home, '.claude'), local, roaming]) fs.mkdirSync(d, { recursive: true })
+  return { USERPROFILE: home, HOME: home, LOCALAPPDATA: local, APPDATA: roaming }
 }
 
 /**
@@ -48,6 +59,9 @@ function planLaunch(env, captureLaunchEnv, opts = {}) {
   const port = opts.port || 9335
   const inspectPort = opts.inspectPort || 9229
   const launchEnv = captureLaunchEnv(stage.DATA, { ...env, ...DEAD_PROXY })
+  // CCC_STAGE_HOME (the Feature Guide recordings): the app's home is that folder, where the seed writes what a
+  // home holds, so a path of it that the app shows names it. Without it, the capture's own home.
+  if (env.CCC_STAGE_HOME) Object.assign(launchEnv, homeAt(stage.HOME))
   for (const k of ['USERPROFILE', 'HOME', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP', 'CCC_E2E_DATA_DIR']) {
     if (!launchEnv[k] || !S.sameOrInside(launchEnv[k], stage.ROOT)) throw new S.StageRefusal(`the launch environment's ${k} is not inside the staging root`)
   }
@@ -55,7 +69,11 @@ function planLaunch(env, captureLaunchEnv, opts = {}) {
   return {
     stage,
     exe: installedExe(env),
-    args: [`--remote-debugging-port=${port}`, `--inspect=${inspectPort}`, `--user-data-dir=${userData}`],
+    // CCC_STAGE_SCALE (the Feature Guide recordings): the app draws at this
+    // many pixels to one, as on a sharp display, so a part can be shown large.
+    // CCC_STAGE_APP_DIR (guide-itself.cjs): the exe is Electron itself, and
+    // this is the built app's folder it runs.
+    args: [...(env.CCC_STAGE_APP_DIR ? [path.resolve(env.CCC_STAGE_APP_DIR)] : []), `--remote-debugging-port=${port}`, `--inspect=${inspectPort}`, `--user-data-dir=${userData}`, ...(env.CCC_STAGE_SCALE ? [`--force-device-scale-factor=${Number(env.CCC_STAGE_SCALE)}`] : [])],
     env: launchEnv,
     cwd: stage.DATA,
     port,
@@ -86,17 +104,8 @@ function appRunning() {
 
 /** The main window resized from the main process (the inspector), as the VM run did. */
 async function sizeWindow(inspectPort, w, h) {
-  const list = await getJson(`http://127.0.0.1:${inspectPort}/json/list`)
-  const ws = new WebSocket(list[0].webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject })
   const body = `const bw = require("electron").BrowserWindow.getAllWindows().filter(b => b.isVisible()).sort((a, b) => b.getBounds().width - a.getBounds().width)[0]; bw.unmaximize(); bw.setBounds({ x: 0, y: 0, width: ${Number(w)}, height: ${Number(h)} }); return JSON.stringify(bw.getContentBounds())`
-  const expr = `(() => { const require = process.mainModule ? process.mainModule.require.bind(process.mainModule) : globalThis.require; ${body} })()`
-  const r = await new Promise((resolve) => {
-    ws.addEventListener('message', (ev) => { const m = JSON.parse(ev.data); if (m.id === 1) resolve(m) })
-    ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: expr, returnByValue: true, includeCommandLineAPI: true } }))
-  })
-  ws.close()
-  return r.result && r.result.result && r.result.result.value
+  return withMain((cdp) => mainEval(cdp, body), inspectPort)
 }
 
 async function start(argv) {
@@ -121,6 +130,12 @@ async function start(argv) {
   }
 }
 
+/** What is said of a recorded pid that is not the app: what was recorded, and
+ *  what was found under it, so that the next time says why. */
+function notOursLine(rec, ident) {
+  return `pid ${rec.pid} is not the app launch.js started (ended, or another process now): not touched; recorded ${JSON.stringify({ exe: rec.exe, startedAt: rec.startedAt })}, found ${JSON.stringify(ident)}`
+}
+
 function stop() {
   const stage = S.resolveStage(process.env)
   S.ensureMarker(stage.ROOT, { create: false })
@@ -128,7 +143,8 @@ function stop() {
   // The pid must still be the app this launcher started (its executable, or
   // its command on macOS and Linux, started no earlier than the record), on
   // every platform: PIDs are reused.
-  if (!S.isRecordedProcess(rec, S.processIdentity(rec.pid))) { console.log(`pid ${rec.pid} is not the app launch.js started (ended, or another process now): not touched`); return }
+  const ident = S.processIdentity(rec.pid)
+  if (!S.isRecordedProcess(rec, ident)) { console.log(notOursLine(rec, ident)); return }
   if (process.platform === 'win32') endTreeWin(rec)
   else process.kill(-rec.pid, 'SIGTERM') // its own process group (started detached)
   console.log(`ended the app's tree (pid ${rec.pid})`)
@@ -160,7 +176,7 @@ function endTreeWin(rec, deps = {}) {
   }
 }
 
-module.exports = { planLaunch, installedExe, DEAD_PROXY, endTreeWin }
+module.exports = { planLaunch, installedExe, DEAD_PROXY, endTreeWin, appRunning, notOursLine, stop }
 
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2)

@@ -167,18 +167,7 @@ describe('the surfaces say the group as it is drawn', () => {
     expect(body('tip.remote-resumable')).toContain('Left running')
   })
 
-  it('the training steps say Unreachable, and the title bar\'s lost machine is also the one a left-running card waits for', () => {
-    const t = read('src/renderer/training-steps.ts')
-    expect(t).toContain('**All**, **Reachable**, **Needs Check** and **Unreachable**, each with its count')
-    expect(t).toContain('or that it is **Unreachable**')
-    expect(t).toContain('while a tab is open on it or a session you left running waits for it')
-  })
-
-  it('the showcase page, its picture, the What\'s New item and the hover of the badge say Left running', () => {
-    expect(read('src/renderer/onboarding/showcase-pages.ts')).toContain("em: 'Left running'")
-    expect(read('src/renderer/onboarding/showcase-pages.ts')).toContain('its name, its machine and one status')
-    expect(read('src/renderer/onboarding/ShowcaseVignette.tsx')).toContain('Left running 2')
-    expect(read('src/renderer/onboarding/WhatsNewV2Step.tsx')).toContain("title: 'Left running.'")
+  it('the hover of the badge says Left running', () => {
     expect(read('src/renderer/components/sidebar/Badges.tsx')).toContain('resume from Left running, at the foot of the Running tab')
   })
 
@@ -189,7 +178,7 @@ describe('the surfaces say the group as it is drawn', () => {
     expect(g).toContain('**All**,\n**Reachable**, **Needs Check** and **Unreachable** choose which machines')
     expect(g).toContain('a machine that is out while a tab is open on')
     const r = read('README.md')
-    expect(r).toContain('**Left running** section docked at the foot of the Running tab')
+    expect(r).toContain('A session you left running is a card under **Left running**, at the foot of the Running tab')
     expect(r).toContain('Needs Check and Unreachable choose which machines are listed')
   })
 

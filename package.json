@@ -1,6 +1,6 @@
 {
   "name": "claude-conductor",
-  "version": "2.1.3-beta.44",
+  "version": "2.2.0-beta.1",
   "description": "Multi-session Claude Code and Codex terminal orchestrator",
   "author": "Nicholas Moger",
   "main": "./out/main/index.js",
@@ -30,7 +30,6 @@
     "update-server": "node scripts/update-server.js",
     "postinstall": "node scripts/postinstall-native.mjs",
     "rebuild": "electron-rebuild",
-    "capture-training": "npx tsx scripts/capture-training-screenshots.ts",
     "typecheck": "tsc -p tsconfig.node.json --noEmit && tsc -p tsconfig.web.json --noEmit && tsc -p tsconfig.bridge.json --noEmit",
     "test:minimal": "electron test/minimal/main.js"
   },
@@ -59,6 +58,7 @@
     "@babel/parser": "^7.29.7",
     "@commitlint/cli": "^21.2.3",
     "@commitlint/config-conventional": "^21.2.3",
+    "@electron/asar": "3.4.1",
     "@electron/fuses": "^1.8.0",
     "@electron/rebuild": "^4.2.1",
     "@playwright/test": "^1.63.0",
@@ -123,7 +123,7 @@
   },
   "build": {
     "appId": "com.claudeconductor.app",
-    "productName": "AI Code Conductor",
+    "productName": "AI Dev Conductor",
     "electronFuses": {
       "enableCookieEncryption": true,
       "resetAdHocDarwinSignature": true
@@ -254,7 +254,9 @@
         "NSDownloadsFolderUsageDescription": "Your sessions work in the folders you choose in Downloads.",
         "NSRemovableVolumesUsageDescription": "Your sessions work in the folders you choose on an external disk.",
         "NSNetworkVolumesUsageDescription": "Your sessions work in the folders you choose on a network disk.",
-        "NSLocalNetworkUsageDescription": "AI Code Conductor connects to the machines you add on your local network."
+        "NSLocalNetworkUsageDescription": "AI Dev Conductor connects to the machines you add on your local network.",
+        "CFBundleDisplayName": "AI Code Conductor",
+        "LSHasLocalizedDisplayName": true
       },
       "extraResources": [
         {
@@ -374,14 +376,13 @@
     },
     "dmg": {
       "sign": false,
-      "title": "AI Code Conductor"
+      "title": "${productName}"
     },
     "appx": {
       "identityName": "nicholas-moger.AICodeConductor",
       "publisher": "CN=219653A3-6C91-474A-9D0D-CC64FC96BD70",
       "publisherDisplayName": "nicholas-moger",
       "applicationId": "AICodeConductor",
-      "displayName": "AI Code Conductor",
       "backgroundColor": "#0b0e15",
       "showNameOnTiles": true,
       "artifactName": "AI-Code-Conductor-${version}-store.${ext}"
@@ -392,9 +393,8 @@
       "allowElevation": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "AI Code Conductor",
       "runAfterFinish": true,
-      "uninstallDisplayName": "AI Code Conductor",
+      "uninstallDisplayName": "${productName}",
       "installerSidebar": "build/installerSidebar.bmp",
       "uninstallerSidebar": "build/installerSidebar.bmp",
       "installerHeader": "build/installerHeader.bmp",

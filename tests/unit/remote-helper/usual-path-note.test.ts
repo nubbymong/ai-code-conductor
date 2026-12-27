@@ -117,7 +117,7 @@ describe('a tab whose route says why says it on the tab', () => {
 
   // 2.1.3-beta.38 (the remote cutover): a machine not added starts nothing;
   // the terminal says the state and the action, the note leads with its key.
-  it('a machine not added: nothing starts, the terminal says Needs helper: Install, and the note leads with notAdded', async () => {
+  it('a machine not added: nothing starts, the terminal says Not set up: Set up and start, and the note leads with notAdded', async () => {
     const id = 'upn-not-added-now'
     forgetRemoteHelperTab(id)
     const ssh = plugIn(true, undefined)
@@ -128,7 +128,7 @@ describe('a tab whose route says why says it on the tab', () => {
     await new Promise((r) => setTimeout(r, 30))
     const shown = sends.filter(([ch]) => ch === `pty:data:${id}`).map(([, d]) => String(d)).join('')
     expect(shown).toContain(routeStateLine('notAdded'))
-    expect(shown).toContain('Needs helper: Install')
+    expect(shown).toContain('Not set up: Set up and start')
     expect(shown).not.toContain(ROUTE_WHY.notAdded)
     pty?.kill()
     forgetRemoteHelperTab(id)

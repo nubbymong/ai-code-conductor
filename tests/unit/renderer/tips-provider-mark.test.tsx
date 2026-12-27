@@ -55,7 +55,7 @@ const CLAUDE_ONLY = [
 ]
 const CODEX_ONLY = [
   'tip.codex-sessions', 'tip.codex-accounts-reviewer', 'tip.codex-restart-pick', 'tip.codex-check-sign-in', 'tip.codex-chatgpt-sign-in',
-  'tip.codex-switch-account', 'tip.codex-plan-compact', 'tip.codex-windows-sandbox', 'tip.hello-codex-replay',
+  'tip.codex-switch-account', 'tip.codex-plan-compact', 'tip.codex-windows-sandbox',
   // 2.1.3-beta.25: a Codex session on a Linux machine through the helper.
   'tip.codex-on-machine',
   'tip.codex-own-settings',

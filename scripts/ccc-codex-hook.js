@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// AI Code Conductor -- Codex hook forwarder (P3.10).
+// Codex hook forwarder (P3.10).
 //
 // Codex runs this as a command hook (the app gives every Codex launch the same
 // hooks through `-c`; providers/codex/hooks.ts): the event's JSON arrives on

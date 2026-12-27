@@ -312,7 +312,6 @@ export const codexDescriptor: RendererProviderDescriptor = {
     ],
   },
   copy: {
-    enableQuestion: 'Do you use Codex?',
     enabledSubtitle: 'OpenAI’s Codex CLI side by side with Claude: same workbench, sessions and status line, with its own isolated accounts.',
     cliMissing: 'We couldn’t find the Codex CLI',
     cliMissingHint: 'Install it with the official npm package, then re-check.',

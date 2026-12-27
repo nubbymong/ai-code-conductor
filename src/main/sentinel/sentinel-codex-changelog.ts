@@ -25,6 +25,7 @@
 // section (a fake version) of its own, and each version's notes are cut to its
 // share of the total, with a line saying how much was left out. What was not
 // read in full is said to the caller (`cut`), which says it in the panel.
+import { REQUEST_NAME } from '../../shared/app-name'
 import { compareVersions } from '../../shared/version-order'
 import { stripSpoofableText } from '../../shared/safe-text'
 import { cutNotes, KEPT_LINES_MAX } from './sentinel-quote'
@@ -221,7 +222,7 @@ async function requestCodexRelease(releasePath: string, timeoutMs: number): Prom
         path: releasePath,
         method: 'GET',
         timeout: timeoutMs,
-        headers: { 'User-Agent': 'ai-code-conductor-sentinel', Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
+        headers: { 'User-Agent': `${REQUEST_NAME}-sentinel`, Accept: 'application/vnd.github+json', 'X-GitHub-Api-Version': '2022-11-28' },
       }, (res) => {
         responded = true
         // A reply cut off before its end (destroyed, the deadline) failed.

@@ -713,10 +713,10 @@ fn one_notice_window_when_the_app_closes_updated_in_place_hidden_by_close_and_go
     assert_eq!(foreground(), before, "the foreground window changed when the notice came up");
     // Windows' own title bar with the product's name and its key icon.
     assert_ne!(long_of(window, GWL_STYLE) & WS_CAPTION, 0, "no native title bar");
-    assert_eq!(title_bar_text(window), "AI Code Conductor");
+    assert_eq!(title_bar_text(window), "AI Dev Conductor");
     assert_ne!(icon_of(window), 0, "no icon in the title bar");
     // The words and the buttons, as approved.
-    assert_eq!(text_of(item(window, TITLE_ID)), "AI Code Conductor closed");
+    assert_eq!(text_of(item(window, TITLE_ID)), "AI Dev Conductor closed");
     let said = text_of(item(window, TEXT_ID));
     let left = minutes_in(&said, "1 session is still running. It waits ", " minutes for the app, then ends.");
     assert!((27..=29).contains(&left), "{said}");
@@ -819,7 +819,7 @@ fn the_stall_form_says_not_responding_with_close_only_and_goes_when_the_app_answ
     std::thread::sleep(aicc_helper::tray::SETTLE + Duration::from_secs(1));
     assert!(notices(tray.0).iter().all(|w| !visible(*w)), "a notice before the app had been silent for NOTICE_AFTER");
     let window = shown_notice(tray.0, Duration::from_secs(30));
-    assert_eq!(text_of(item(window, TITLE_ID)), "AI Code Conductor is not responding");
+    assert_eq!(text_of(item(window, TITLE_ID)), "AI Dev Conductor is not responding");
     assert_eq!(text_of(item(window, TEXT_ID)), "Your 1 session is safe. Give it a minute before ending it.");
     assert!(!visible(item(window, OPEN_ID)), "the stall form has Close only");
     assert!(visible(item(window, CLOSE_ID)));
@@ -1157,7 +1157,7 @@ fn the_closed_notice_is_dark_in_windows_dark_mode_and_light_in_light_mode() {
     let store_arg = root.store_arg();
     let tray = start_tray(&["tray", "--store", &store_arg, "--app-pid", &dead.to_string()]);
     let window = shown_notice(tray.0, Duration::from_secs(15));
-    assert_eq!(text_of(item(window, TITLE_ID)), "AI Code Conductor closed");
+    assert_eq!(text_of(item(window, TITLE_ID)), "AI Dev Conductor closed");
     check_drawn(window, notice::DARK, true);
     keep_picture(window, "notice-closed-dark.png");
     AppsTheme::write(Some(1));
@@ -1203,7 +1203,7 @@ fn the_apps_page_not_answering_by_its_mark_gives_the_stall_form_with_no_session_
     std::thread::sleep(aicc_helper::tray::WINDOW_LOOK * 3);
     assert!(notices(tray.0).iter().all(|w| !visible(*w)), "a notice before the page had been silent for NOTICE_AFTER");
     let window = shown_notice(tray.0, aicc_helper::notice::NOTICE_AFTER + aicc_helper::tray::WINDOW_LOOK * 3);
-    assert_eq!(text_of(item(window, TITLE_ID)), "AI Code Conductor is not responding");
+    assert_eq!(text_of(item(window, TITLE_ID)), "AI Dev Conductor is not responding");
     assert_eq!(text_of(item(window, TEXT_ID)), "Give it a minute before ending it.");
     assert!(!visible(item(window, OPEN_ID)), "the stall form has Close only");
     assert!(visible(item(window, CLOSE_ID)));
@@ -1329,7 +1329,7 @@ fn the_apps_hung_window_gives_the_stall_form_and_it_goes_once_the_window_answers
     assert!(notices(tray_pid).iter().all(|w| !visible(*w)), "a notice 11 s into the stall");
     // At 20 s of it, the window: with a margin for the tray's looks and the window's own start.
     let shown = shown_notice(tray_pid, NOTICE_AFTER + ANSWER_WAIT + Duration::from_secs(10));
-    assert_eq!(text_of(item(shown, TITLE_ID)), "AI Code Conductor is not responding");
+    assert_eq!(text_of(item(shown, TITLE_ID)), "AI Dev Conductor is not responding");
     assert_eq!(text_of(item(shown, TEXT_ID)), "Give it a minute before ending it.");
     assert!(!visible(item(shown, OPEN_ID)), "the stall form has Close only");
     window.answer();

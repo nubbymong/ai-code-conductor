@@ -1,6 +1,6 @@
 # Versioning & release channels
 
-How AI Code Conductor versions builds, what the prerelease suffixes and
+How the app versions builds, what the prerelease suffixes and
 channels mean, and — importantly — when a rebuild ships to users versus when you
 must bump the version. This documents the behavior encoded in
 `.github/workflows/release.yml`, `scripts/release.js`, and the in-app updater
@@ -14,6 +14,16 @@ dot-numbered prerelease suffixes:
 - `-beta.N` — in testing on the `beta` line (e.g. `2.1.0-beta.2`)
 - `-rc.N` — release candidate, stabilizing toward stable (e.g. `2.0.0-rc.2`)
 - no suffix — final stable release (e.g. `2.0.0`)
+
+## The line in work: 2.2
+
+The release that was to be 2.1.3 ships as 2.2.0 (2026-12-26): it holds more than a
+patch release does, so it takes the next minor number. The betas published as
+2.1.3-beta.N keep their numbers and tags, and the next one is 2.2.0-beta.1:
+2.1.2 < 2.1.3-beta.44 < 2.2.0-beta.1 < 2.2.0-rc.1 < 2.2.0. Issues and pull
+requests of this line carry `release-2.2` (CONTRIBUTING.md, "Release-line
+labels"). In code comments, 2.1.3-beta.45 is 2.2.0-beta.1 (nothing was published
+under that number), and 2.1.3 alone is the release that ships as 2.2.0.
 
 ## Single source of truth
 
@@ -104,6 +114,13 @@ no bypass. Two checks, both must pass:
    nowhere and is not warned about. A copy of
    either model list (check 2's or check 3's) more than 90 days old, or with no
    date, is a **warning** too: read the source again before cutting.
+
+**The Feature Guide's pictures.** `release.yml`'s `gate` job asks one thing
+more, which `release.js` does not: the guide's accepted pictures must show the
+commit being cut. So set the version and write its changelog entry first, then
+record and accept the pictures, then release. Without that take, or after any
+later change to a file of the app, the gate refuses the cut (a dry run goes
+on). How: [`scripts/guide-walks/README.md`](../scripts/guide-walks/README.md#how-a-release-takes-the-pictures).
 
 **Carry-forward (ADR-027).** A targeted stable patch may keep the previous
 stable's WP1 evidence when a committed `tests/wp1/carry-forward.json` (read
@@ -216,9 +233,9 @@ carries **no alias list, no 1M-variant syntax and no effort levels**. So:
 | Surface | Source of truth | Guarded? |
 |---|---|---|
 | Model ids / versions | the page | yes — release gate + Sentinel |
-| Family aliases (`opus`, `sonnet`), 1M variants (`opus[1m]`) | CCC-maintained, from `claude --help` | no |
-| Effort levels, and which models accept which | CCC-maintained | no |
-| `fallbackPricing` | CCC-maintained, from published rates | no (see #411) |
+| Family aliases (`opus`, `sonnet`), 1M variants (`opus[1m]`) | maintained in the app, from `claude --help` | no |
+| Effort levels, and which models accept which | maintained in the app | no |
+| `fallbackPricing` | maintained in the app, from published rates | no (see #411) |
 
 The per-model `efforts` list gates the effort pickers (unsupported levels are
 shown disabled), so it is load-bearing but **unguarded** — keep it honest by
@@ -254,7 +271,10 @@ standalone copy of the comparison and the app's shared one to identical verdicts
    entry. For a beta both go into the last content PR of that beta (`AGENTS.md`,
    "Beta cadence", rule 5): there is no separate version-bump PR or commit.
 2. `npm run changelog` to refresh `CHANGELOG.md`; commit both (CI gate:
-   `Changelog in sync`).
+   `Changelog in sync`). Then record and accept the Feature Guide's pictures and
+   commit `src/shared/guide/recorded.json`
+   ([how](../scripts/guide-walks/README.md#how-a-release-takes-the-pictures)):
+   the release's gate refuses a cut without them.
 3. Release. For a beta, once the owner has merged that PR:
    `gh workflow run release.yml --ref beta -f channel=beta -f skip_vt=false`.
    The version is already bumped, so `scripts/release.js` is not needed here.

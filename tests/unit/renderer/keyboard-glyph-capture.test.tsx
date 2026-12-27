@@ -17,7 +17,7 @@ import { act } from 'react'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
-vi.mock('../../../src/renderer/onboarding/gate', () => ({ deriveOnboarding: () => ({ due: false, steps: [] }) }))
+vi.mock('../../../src/renderer/setup/due', () => ({ setupCoversWindow: () => false }))
 const captureGlyphDiagnostic = vi.fn(async () => ({ ok: true }))
 vi.mock('../../../src/renderer/utils/glyphDiagnostic', () => ({
   captureGlyphDiagnostic: (...args: unknown[]) => captureGlyphDiagnostic(...args),

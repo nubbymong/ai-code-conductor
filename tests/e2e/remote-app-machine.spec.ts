@@ -41,16 +41,27 @@
  *   E7 Every tab closed (the kept one ended with its close dialog's End),
  *      then Remove on the Machines page: the helper's folder is gone and no
  *      helper process of that machine is left.
+ *   E23 (2.1.3-beta.45; after E14, with the machine E7 removed) The data folder
+ *      is left as 2.1.2 left it (its marks, and a saved tab of the key config),
+ *      and the app opens again: What is new, then page 2, where Set up on the
+ *      machine's row adds it on the real sshd. The way on opens the sessions
+ *      with no Resume sessions window, the saved tab starts on the machine and
+ *      answers. The machine is removed again after.
+ *   E24 (2.1.3-beta.45; Linux and macOS, after the saved password's case) The
+ *      pictures of the pages after an update and of a machine not set up, on
+ *      the real sshd: a password asked and a wrong one, a key file and its
+ *      passphrase, Stop, setting up and done, on page 2, in a tab and in the
+ *      window. They go to REMOTE_HELPER_OUT/after-update.
  * The saved password row also saves the Machines page's four screens beside
  * the approved mockup "Accounts and Machines" v3 (machinesScreens, lane L6).
  *   E8 (lane L7 part 2g) A Terminal only config whose folder holds `&` is
  *      refused at the spawn's door (ipc/pty-handlers.ts): its tab shows the
  *      door's sentence, which names the character, and nothing is started.
  *   E9 (lane L7 part 2g, Windows; 2.1.3-beta.38, the remote cutover,
- *      ADR-046) With the machine removed, a Terminal only tab starts
- *      nothing: no ssh runs, main's line says why (its machine is not
- *      added), and the tab says Needs helper: Install. Until beta.38 it took
- *      the usual SSH path and signed in as the space-name account.
+ *      ADR-046) With the machine removed, the start of a Terminal only
+ *      config starts nothing: from 2.1.3-beta.45 the window that sets the
+ *      machine up stands instead, and Cancel leaves no tab. Until beta.38 it
+ *      took the usual SSH path and signed in as the space-name account.
  *   E13 (2.1.3-beta.31 plan step L10.6; run after E5, while
  *      the machine E1 added is there) The path a user takes: a config made
  *      in the config editor, which names no Remote OS. On Windows its
@@ -292,6 +303,7 @@ import { randomBytes } from 'crypto'
 import fs from 'fs'
 import os from 'os'
 import path from 'path'
+import { shootNow, shootSizes } from './helpers/flow-shots'
 import { closeIsolatedApp, launchIsolatedApp, type LaunchProbe } from './helpers/electron-app'
 import { localEvidenceScrub, scrubValue, type EvidenceScrub } from './helpers/launch-evidence'
 import { keepRedEvidence } from './helpers/red-evidence'
@@ -382,7 +394,7 @@ const SAME = { id: 'cfgE2eAppSame', label: 'E2E carried on' }
 const PASSWORD = { id: 'cfgE2eAppPassword', label: 'E2E password' }
 /** E8 (lane L7 part 2g): a Terminal only config whose folder holds `&`, which the spawn's door refuses. */
 const AMPERSAND = { id: 'cfgE2eAppAmpersand', label: 'E2E ampersand folder' }
-/** E9 (lane L7 part 2g, Windows): a Terminal only config on the key port, opened once the machine is removed (from 2.1.3-beta.38 it starts nothing: Needs helper). */
+/** E9 (lane L7 part 2g, Windows): a Terminal only config on the key port, opened once the machine is removed (from 2.1.3-beta.45 its start asks to set the machine up, and nothing starts). */
 const USUAL = { id: 'cfgE2eAppUsual', label: 'E2E usual path' }
 /** E16 (2.1.3-beta.31, lane L16.6): a Claude Code config whose extra CLI
  *  arguments are the owner's form, a development channel. */
@@ -706,12 +718,6 @@ function seed(dir: string): void {
   fs.writeFileSync(path.join(config, 'command-bar-ui.json'), JSON.stringify({ upgradeReviewVersion: 1 }, null, 2))
   // macOS: the app's own home names the run's keychain as its default, as the account does for the run.
   if (IS_MAC) note('app-home-keychain', useRunKeychain(isolatedHomeDir(dir)))
-  // The Allow Multi Spawn page: a start that finds saved configs shows it once
-  // over the whole app (its boot gate), and the run's first launch would be
-  // that start. Marked as offered, so the app opens on its own pages.
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
 }
 
 function watch(app: ElectronApplication): void {
@@ -2487,23 +2493,25 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
   })
 
   if (IS_WIN) {
-    test('E9: with the machine removed, a Terminal only tab starts nothing and says Needs helper, with Install (lane L7 part 2g; 2.1.3-beta.38, the remote cutover)', async () => {
+    test('E9: with the machine removed, the start of a Terminal only config asks to set the machine up and starts nothing (lane L7 part 2g; 2.1.3-beta.45)', async () => {
       test.setTimeout(180_000)
       const page = pageOf()
       const from = mainLines.length
-      const id = await launchConfig(page, USUAL.label)
-      // The main process's own line: nothing started, as the machine is not
-      // added (route.ts ROUTE_WHY.notAdded); a config whose machine is not
-      // added makes no exec (ADR-046).
-      const nothingLine = `[remote-helper] ${id}: nothing started, because its machine is not added on the Machines page`
-      const until = Date.now() + 60_000
-      while (Date.now() < until && !mainLines.slice(from).some((l) => l.includes(nothingLine))) await sleep(250)
-      note('E9-lines', mainLines.slice(from).filter((l) => l.includes(`${id}:`)).slice(-20))
-      expect(mainLines.slice(from).some((l) => l.includes(nothingLine)), 'the tab did not start nothing for a machine not added').toBe(true)
-      expect(mainLines.slice(from).some((l) => l.includes(`${id}: the usual SSH path`)), 'the tab took the usual SSH path').toBe(false)
-      // The tab's terminal: the state and its action (shared/remote-machines.ts routeStateLine).
-      await shows(page, id, /Needs helper: Install/, 'E9-state', 30_000)
-      await closeTab(page, USUAL.label, false)
+      await page.locator('[data-testid="panel-tab-saved"]').click()
+      const row = page.locator('[data-testid="config-row"]').filter({ hasText: USUAL.label }).first()
+      await expect(row, `no saved config row for ${USUAL.label}`).toBeVisible({ timeout: 15_000 })
+      await row.press('Enter')
+      // The window that sets this machine up; nothing has started and nothing is asked of the machine (ADR-046).
+      const setUp = page.locator('[data-testid="look-machine-window"]')
+      await expect(setUp).toBeVisible({ timeout: 30_000 })
+      await expect(setUp).toContainText('Set up this machine')
+      await setUp.getByTestId('look-window-cancel').click()
+      await expect(setUp).toHaveCount(0, { timeout: 15_000 })
+      await sleep(2000)
+      note('E9-lines', mainLines.slice(from).filter((l) => l.includes('[remote-helper]')).slice(-20))
+      expect(mainLines.slice(from).some((l) => l.includes('the usual SSH path')), 'something took the usual SSH path').toBe(false)
+      await page.locator('[data-testid="panel-tab-running"]').click()
+      await expect(page.locator('.session-card').filter({ hasText: USUAL.label })).toHaveCount(0)
     })
 
     test('E14: the steps the dialog\'s own sentence names, on the machine E7 removed: the dialog-made config is saved with ~, the machine is added, then the config\'s folder is changed to the drive path and its tab starts there through the session helper', async () => {
@@ -2557,6 +2565,51 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       await removeMachine(page, did, 'E14')
     })
   }
+
+  test('E23: after an update, Set up on the row of page 2 adds the machine, and the session saved for it starts there and answers', async () => {
+    test.setTimeout(600_000)
+    await quitWithNoTabs('E23')
+    const config = path.join(dataDir, 'resources', 'CONFIG')
+    const read = <T>(name: string): T => JSON.parse(fs.readFileSync(path.join(config, name), 'utf8')) as T
+    const write = (name: string, v: unknown) => fs.writeFileSync(path.join(config, name), JSON.stringify(v, null, 2))
+    const meta = read<Record<string, unknown>>('app-meta.json')
+    delete meta.updateFlow
+    write('app-meta.json', { ...meta, setupVersion: '2.1.2', lastRunVersion: '2.1.2', lastSeenVersion: '2.1.2' })
+    const saved = read<Array<Record<string, unknown>>>('configs.json').find((c) => c.id === KEY.id)
+    if (!saved) throw new Error('E23: the key config is not saved')
+    const { id: configId, ...fields } = saved
+    write('session-state.json', { sessions: [{ ...fields, id: 'tabE2eAfterUpdate', configId }], activeSessionId: 'tabE2eAfterUpdate', savedAt: Date.now() })
+
+    live = await relaunch('23')
+    const page = live.page
+    await expect(page.getByTestId('look-whats-new')).toBeVisible({ timeout: 40_000 })
+    await page.getByTestId('look-main').click()
+    const finish = page.getByTestId('look-finish')
+    await expect(finish).toBeVisible({ timeout: 40_000 })
+    const row = finish.getByTestId(`look-machine-${hosts.user}@${hosts.host}:${hosts.port}`)
+    await expect(row.getByTestId('look-machine-sessions')).toContainText(KEY.label)
+    await row.getByTestId('look-machine-act').click()
+    await expect(row, 'Set up on page 2 did not finish').toHaveAttribute('data-state', 'done', { timeout: 240_000 })
+    await page.getByTestId('look-main').click()
+    await expect(finish).toHaveCount(0, { timeout: 20_000 })
+    await expect(page.getByTestId('resume-sessions-dont-open')).toHaveCount(0)
+    // A tab with no mark of its own may be started twice (the look for a session an earlier build left, then the new one), so
+    // the screen is read off whichever run stands.
+    await expect.poll(async () => (await screenOf(page, await openSession(page, KEY.label))).includes('FAKE-CLI READY'), { timeout: 180_000, message: 'the saved tab did not start on the machine' }).toBe(true)
+    const id = await openSession(page, KEY.label)
+    await type(page, id, 'back\r')
+    await shows(page, id, 'echo: back', 'E23-echo')
+    // The machine goes again, as E7 left it, before the saved password's case.
+    await openPage(page, 'machines')
+    const did = await page.locator('[data-testid="remote-machine"]').first().getAttribute('data-did', { timeout: 30_000 })
+    if (!did) throw new Error('E23: the machine added from page 2 names no device id')
+    await openSession(page, KEY.label)
+    await closeTab(page, KEY.label, true)
+    const held = await holdersGone(did, 180_000)
+    note('E23-held-before-remove', held)
+    expect(held, 'a session holder of the machine still runs after its tab was closed').toEqual([])
+    await removeMachine(page, did, 'E23')
+  })
 
   if (SAVED_PASSWORD_CASE) {
     test('a saved password (a Linux, macOS or Windows app machine): saved through the app, read back by its next start, the password-only machine is added, checked and opened, every ssh signed in by the app\'s askpass with it', async () => {
@@ -2662,6 +2715,167 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
       expect(deviceFolderThere(passwordUser, did), 'the helper\'s folder is still on the machine').toBe(false)
       // The password went to no main-process line.
       expect(mainLines.some((l) => l.includes(password)), 'the password is in a main-process line').toBe(false)
+    })
+  }
+
+  // 2.1.3-beta.45: what takes a real machine, pictured. The password sshd and the key sshd are two machines to the app: the second
+  // is named localhost, for which this runner's ssh config offers no key, so the app asks for the key file, then for its passphrase.
+  if (SAVED_PASSWORD_CASE && !IS_WIN) {
+    test('E24: after an update, the pictures of page 2, the tab and the window: a password and a wrong one, a key file and its passphrase, Stop, setting up and done', async () => {
+      test.setTimeout(900_000)
+      if (live) await quitWithNoTabs('E24')
+      const shots = path.join(need('REMOTE_HELPER_OUT'), 'after-update')
+      const config = path.join(dataDir, 'resources', 'CONFIG')
+      const read = <T>(name: string): T => JSON.parse(fs.readFileSync(path.join(config, name), 'utf8')) as T
+      const write = (name: string, v: unknown) => fs.writeFileSync(path.join(config, name), JSON.stringify(v, null, 2))
+      const keys = fs.mkdtempSync(path.join(os.tmpdir(), 'aicc-e2e-pp-'))
+      const keyFile = path.join(keys, 'id_e2e')
+      const passphrase = randomBytes(18).toString('hex')
+      const made = spawnSync('ssh-keygen', ['-t', 'ed25519', '-N', passphrase, '-C', 'aicc-e2e-passphrase', '-f', keyFile, '-q'], { timeout: 30_000 })
+      expect(made.status, 'ssh-keygen made no key').toBe(0)
+
+      const base = { workingDirectory: FOLDER, color: '#89b4fa', sessionType: 'ssh', provider: 'claude', shellOnly: true }
+      const ssh = (host: string, port: number, username: string) => ({ host, port, username, remotePath: remoteFolder(), detachable: false })
+      const A = { ...base, id: 'cfgE2eAfterPassword', label: 'E2E after password', sshConfig: ssh(hosts.host, Number(passwordPort), passwordUser) }
+      const B = { ...base, id: 'cfgE2eAfterKey', label: 'E2E after key', color: '#a6e3a1', sshConfig: ssh('localhost', hosts.port, hosts.user) }
+      write('configs.json', [...read<Array<{ id: string }>>('configs.json').filter((c) => c.id !== A.id && c.id !== B.id), A, B])
+      const meta = read<Record<string, unknown>>('app-meta.json')
+      delete meta.updateFlow
+      write('app-meta.json', { ...meta, setupVersion: '2.1.2', lastRunVersion: '2.1.2', lastSeenVersion: '2.1.2' })
+      write('settings.json', { ...read<Record<string, unknown>>('settings.json'), theme: 'system' })
+      const tabOf = (c: typeof A, id: string) => { const { id: configId, ...fields } = c; return { ...fields, id, configId } }
+      write('session-state.json', { sessions: [tabOf(A, 'tabE2eAfterPassword'), tabOf(B, 'tabE2eAfterKey')], activeSessionId: 'tabE2eAfterPassword', savedAt: Date.now() })
+
+      const authorized = path.join(os.homedir(), '.ssh', 'authorized_keys')
+      const authorizedAsFound = fs.readFileSync(authorized)
+      const sshAsFound = fs.existsSync(SSH_CONFIG) ? fs.readFileSync(SSH_CONFIG) : null
+      try {
+        fs.writeFileSync(authorized, Buffer.concat([authorizedAsFound, Buffer.from('\n'), fs.readFileSync(`${keyFile}.pub`)]))
+        fs.writeFileSync(SSH_CONFIG, `# tests/e2e/remote-app-machine.spec.ts E24: no key is offered for localhost\nHost localhost\n  IdentityFile "${path.join(keys, 'no-such-key')}"\n  IdentitiesOnly yes\n\n${sshAsFound ?? ''}`, { mode: 0o600 })
+
+        live = await relaunch('24')
+        const page = live.page
+        await expect(page.getByTestId('look-whats-new')).toBeVisible({ timeout: 40_000 })
+        await page.getByTestId('look-main').click()
+        const finish = page.getByTestId('look-finish')
+        await expect(finish).toBeVisible({ timeout: 40_000 })
+        const rowA = finish.getByTestId(`look-machine-${passwordUser}@${hosts.host}:${passwordPort}`)
+        const rowB = finish.getByTestId(`look-machine-${hosts.user}@localhost:${hosts.port}`)
+        await expect(rowA).toBeVisible()
+        await expect(rowB).toBeVisible()
+        await shootSizes(page, shots, 'p2-two-machines-real')
+
+        // A password asked for, a wrong one, then the right one.
+        await rowA.getByTestId('look-machine-act').click()
+        await expect(rowA).toHaveAttribute('data-state', 'ask', { timeout: 60_000 })
+        await shootSizes(page, shots, 'p2-password')
+        await rowA.getByTestId('look-machine-secret').fill(`not-${passphrase}`)
+        await rowA.getByTestId('look-machine-act').click()
+        await expect(rowA).toHaveAttribute('data-state', 'badpw', { timeout: 60_000 })
+        await shootSizes(page, shots, 'p2-wrong-password')
+        await rowA.getByTestId('look-machine-secret').fill(password)
+        await rowA.getByTestId('look-machine-act').click()
+        await expect(rowA).toHaveAttribute('data-state', /^(setting-up|done)$/, { timeout: 30_000 })
+        await shootNow(page, shots, 'p2-setting-up')
+        await expect(rowA).toHaveAttribute('data-state', 'done', { timeout: 240_000 })
+        await expect(rowA.getByTestId('look-machine-sessions-label')).toHaveText('Back:', { timeout: 120_000 })
+        await shootSizes(page, shots, 'p2-done-sessions-back')
+
+        // A key file asked for and typed, its passphrase asked, and Stop while it is asked.
+        await rowB.getByTestId('look-machine-act').click()
+        await expect(rowB).toHaveAttribute('data-state', 'key', { timeout: 60_000 })
+        await shootSizes(page, shots, 'p2-key')
+        await rowB.getByTestId('look-machine-key').fill(keyFile)
+        await shootSizes(page, shots, 'p2-key-chosen')
+        await rowB.getByTestId('look-machine-act').click()
+        await expect(rowB.getByTestId('look-machine-secret')).toBeVisible({ timeout: 60_000 })
+        await shootSizes(page, shots, 'p2-passphrase')
+        await rowB.getByTestId('look-machine-stop').click()
+        await expect(rowB.getByTestId('look-machine-note')).toHaveText('Stopped. Set up goes on from here.', { timeout: 60_000 })
+        await shootSizes(page, shots, 'p2-stopped')
+
+        // On to the sessions: the machine set up has its session; the other's tab says what is missing, with the button that goes on.
+        await page.getByTestId('look-main').click()
+        await expect(finish).toHaveCount(0, { timeout: 20_000 })
+        await expect(page.getByTestId('resume-sessions-dont-open')).toHaveCount(0)
+        await openSession(page, B.label)
+        const pane = page.getByTestId('look-not-set-up')
+        await expect(pane).toBeVisible({ timeout: 30_000 })
+        await shootSizes(page, shots, 'c-tab-stopped')
+        await pane.getByTestId('look-machine-act').click()
+        const dialog = page.getByTestId('look-machine-window')
+        await expect(dialog).toBeVisible({ timeout: 20_000 })
+        await dialog.getByTestId('look-machine-act').click()
+        await expect(dialog).toHaveAttribute('data-state', 'key', { timeout: 60_000 })
+        await shootSizes(page, shots, 'c-window-key')
+        await dialog.getByTestId('look-window-cancel').click()
+        await expect(dialog).toHaveCount(0)
+        // The tab asks for the key file itself, then for its passphrase.
+        await pane.getByTestId('look-machine-key').fill(keyFile)
+        await pane.getByTestId('look-machine-act').click()
+        await expect(pane.getByTestId('look-machine-secret')).toBeVisible({ timeout: 60_000 })
+        await shootSizes(page, shots, 'c-tab-passphrase')
+        await pane.getByTestId('look-machine-secret').fill(passphrase)
+        await pane.getByTestId('look-machine-act').click()
+        await expect(pane).toHaveAttribute('data-state', 'setting-up', { timeout: 60_000 })
+        await shootNow(page, shots, 'c-tab-setting-up')
+        await expect(page.getByTestId('look-not-set-up')).toHaveCount(0, { timeout: 240_000 })
+        const bId = await openSession(page, B.label)
+        await type(page, bId, 'echo aicc-after-$((40+2))\r')
+        await shows(page, bId, 'aicc-after-42', 'E24-tab-started', 90_000)
+        await shootSizes(page, shots, 'c-tab-started')
+
+        // The password machine taken away again, then a start of its config: the window that sets it up. The key machine
+        // stays, as taking it away would ask for the passphrase once more.
+        await closeTab(page, B.label, false)
+        await closeTab(page, A.label, false)
+        const removePasswordMachine = async (on: Page): Promise<void> => {
+          const target = `${passwordUser}@${hosts.host}:${passwordPort}`
+          const did = await on.evaluate(async (t) => {
+            const api = (window as unknown as { electronAPI: { machines: { remote: { state: () => Promise<{ machines: Array<{ did: string; target: string }> }> } } } }).electronAPI
+            return (await api.machines.remote.state()).machines.find((m) => m.target === t)?.did ?? null
+          }, target)
+          expect(did, `${target} is not on the Machines page`).toBeTruthy()
+          await openPage(on, 'machines')
+          await holdersGone(did!, 180_000)
+          await removeMachine(on, did!, 'E24')
+        }
+        await removePasswordMachine(page)
+        // A new run of the app holds nothing typed for these machines, so ssh asks for the password again.
+        await quitWithNoTabs('E24-window')
+        live = await relaunch('24w')
+        const again = live.page
+        const asked = again.getByTestId('look-machine-window')
+        await again.locator('[data-testid="panel-tab-saved"]').click()
+        const saved = again.locator('[data-testid="config-row"]').filter({ hasText: A.label }).first()
+        await expect(saved, `no saved config row for ${A.label}`).toBeVisible({ timeout: 15_000 })
+        await saved.press('Enter')
+        await expect(asked).toBeVisible({ timeout: 30_000 })
+        await shootSizes(again, shots, 'c-window')
+        await asked.getByTestId('look-machine-act').click()
+        await expect(asked).toHaveAttribute('data-state', 'ask', { timeout: 60_000 })
+        await shootSizes(again, shots, 'c-window-password')
+        await asked.getByTestId('look-machine-secret').fill(`not-${passphrase}`)
+        await asked.getByTestId('look-machine-act').click()
+        await expect(asked).toHaveAttribute('data-state', 'badpw', { timeout: 60_000 })
+        await shootSizes(again, shots, 'c-window-wrong-password')
+        await asked.getByTestId('look-machine-secret').fill(password)
+        await asked.getByTestId('look-machine-act').click()
+        await expect(asked).toHaveAttribute('data-state', 'setting-up', { timeout: 60_000 })
+        await shootNow(again, shots, 'c-window-setting-up')
+        await expect(asked).toHaveCount(0, { timeout: 240_000 })
+        const aId = await openSession(again, A.label)
+        await type(again, aId, 'echo aicc-after-$((40+3))\r')
+        await shows(again, aId, 'aicc-after-43', 'E24-window-started', 90_000)
+        await closeTab(again, A.label, false)
+        await removePasswordMachine(again)
+        expect(mainLines.some((l) => l.includes(password) || l.includes(passphrase)), 'a secret is in a main-process line').toBe(false)
+      } finally {
+        fs.writeFileSync(authorized, authorizedAsFound)
+        if (sshAsFound) fs.writeFileSync(SSH_CONFIG, sshAsFound)
+        else fs.rmSync(SSH_CONFIG, { force: true })
+        try { fs.rmSync(keys, { recursive: true, force: true }) } catch { /* best effort */ }
+      }
     })
   }
 })
@@ -3060,9 +3274,6 @@ function seedRc1(dir: string, folder: string): void {
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify([
     { id: RC1.id, label: RC1.label, workingDirectory: folder, color: '#89b4fa', sessionType: 'local', provider: 'claude' },
   ], null, 2))
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
 }
 
 // Declared where the remote preview's describe above runs (its test.skip says where), so this file keeps that one skip.
@@ -3567,9 +3778,6 @@ function seedDirect(dir: string, folder: string): void {
   fs.writeFileSync(path.join(config, 'configs.json'), JSON.stringify([
     { id: DIRECT.id, label: DIRECT.label, workingDirectory: folder, color: '#a6e3a1', sessionType: 'local', provider: 'claude' },
   ], null, 2))
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf8')) as Record<string, unknown>
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }, null, 2))
 }
 
 /** The median of the numbers given (null for none). */

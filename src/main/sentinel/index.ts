@@ -505,7 +505,12 @@ async function runCodexChecks(opts: { probe: boolean; fresh: boolean }): Promise
     }
     if (!installation) installation = codexInstallationNow(svc)
     if (state) {
-      for (const f of codexVersionFindings(installation, supportedVersionsOf(CODEX_ID), Date.now())) state.upsertFinding(f)
+      const raised = codexVersionFindings(installation, supportedVersionsOf(CODEX_ID), Date.now())
+      // An open finding an earlier release stored in other words (the app's former name among them) is raised
+      // afresh with the words in hand, as a machine's finding is; a muted or dismissed one stays as it was left.
+      const words = new Map(raised.map((f) => [f.id, f.title]))
+      state.retireOpen(state.snapshot().findings.filter((f) => words.has(f.id) && words.get(f.id) !== f.title).map((f) => f.id))
+      for (const f of raised) state.upsertFinding(f)
       // 2.1.3-beta.37 (SENTVER): a too-old finding closes once its cause is
       // gone, and a newer-than-tested one an earlier version stored (and the
       // user unmuted since the start) closes here too. Open ones only.

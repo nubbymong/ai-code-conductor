@@ -12,6 +12,11 @@ import { unavailableAssistantMessage, unavailableAssistantOf, UNAVAILABLE_ASSIST
 import { isOneAtATimeBlocked, alreadyRunningCopy } from '../../shared/multi-spawn-rule'
 import { codexPreference } from '../onboarding/provider-choice'
 import { lastAccountFieldsNow } from '../stores/configAccountsStore'
+import { useHostAccountsStore } from '../stores/hostAccountsStore'
+import { useMachineSetupStore } from '../stores/machineSetupStore'
+import { targetOf } from '../setup/finish-rows'
+import { sessionMachine } from '../utils/hostAccounts'
+import { sshStartRefused } from '../../shared/remote-names'
 
 /** What the launch rule reads of a config. */
 export type LaunchGateConfig = Pick<TerminalConfig, 'provider' | 'shellOnly'>
@@ -381,6 +386,15 @@ export function useLaunchConfig(): (config: TerminalConfig, opening?: LaunchOpen
     // (a group/section launch-all, a keyboard path, a stale render) still
     // cannot spawn the second copy of a one-at-a-time config.
     if (isMultiSpawnLaunchBlocked(config, liveCountForConfig(config.id))) return ''
+    // 2.1.3-beta.45: a remote config whose machine is not set up asks to set it up first, and starts by itself
+    // once it is. Nothing is asked before the machines were read.
+    const target = targetOf(config)
+    const hosts = useHostAccountsStore.getState()
+    // A config the start's own door refuses is never asked to set up a machine: its start says what is wrong with it.
+    if (target && config.sshConfig && hosts.loaded && hosts.available && !sessionMachine(config, hosts.machines) && !sshStartRefused(config.sshConfig)) {
+      useMachineSetupStore.getState().ask(config, () => { launch(config, opening) })
+      return ''
+    }
     return launch(config, opening)
   }, [launch])
 }

@@ -925,6 +925,26 @@ describe('2.1.3-beta.44: a quiet status reads the held terminals with no program
     expect((await m.status(true)).sessions.map((x) => x.id)).toEqual([sid])
     expect(held).toEqual([])
   })
+
+  // A disk that does not answer holds one of Node's few file threads for each
+  // read of the folder, so a second asker shares the read in hand.
+  it('two quiet statuses at once read the folder once', async () => {
+    const m = await started(makeManager({ processGone: () => false }))
+    setSessionHelper(m)
+    spawnPlainPty({ plain: true, sessionId: 'abcdef0123456789abcdef24' }, SHELL, [], opts())
+    const sid = heldSessionId('abcdef0123456789abcdef24')
+    await until(() => !!helper.holders.get(sid)?.attached, 'attached')
+    const store = join(root, 'store')
+    let reads = 0
+    const real = nodeFs.promises.readdir
+    Object.assign(nodeFs.promises, { readdir: (...a: unknown[]) => { if (String(a[0]) === store) reads++; return (real as (...x: unknown[]) => unknown)(...a) } })
+    onTestFinished(() => { Object.assign(nodeFs.promises, { readdir: real }) })
+    const both = await Promise.all([m.status(true), m.status(true)])
+    expect(both.map((s) => s.sessions.map((x) => x.id))).toEqual([[sid], [sid]])
+    expect(reads).toBe(1)
+    await m.status(true)
+    expect(reads).toBe(2)
+  })
 })
 
 describe('a normal quit ends every terminal through the helper', () => {

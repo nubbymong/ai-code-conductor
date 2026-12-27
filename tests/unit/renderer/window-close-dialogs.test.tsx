@@ -3,7 +3,7 @@
  * The window-close dialogs over the surfaces that cover the whole window
  * (VM audit 2026-09-25, round 2).
  *
- * The close dialog was INVISIBLE over the onboarding pages and over Hello
+ * The close dialog was INVISIBLE over the full-window pages and over Hello
  * Codex: `.ob-root` is z-index 100 and the dialog sat on the default z-50,
  * yet it held the focus on "Save sessions", so a blind Enter saved and quit.
  * And Tab walked out of both close dialogs into the page behind.
@@ -11,12 +11,11 @@
  * Verifies:
  *   - the layer: the close dialog, SshCloseDialog and the "Closing..." overlay
  *     are on WINDOW_CLOSE_Z, above every covering surface (the onboarding
- *     root, the dialogs opened over it, the Hello Codex takeover and replay,
- *     the "Back to setup" pill), and nothing else in the renderer paints at
+ *     root, the dialogs opened over it, the "Back to setup" pill), and nothing else in the renderer paints at
  *     or above it; App renders them after the covering surfaces, and the two
  *     close dialogs in a fixed order (same layer: the later paints above);
  *   - focus: each keeps Tab and Shift+Tab inside itself, on its own and over
- *     the onboarding pages and the takeover; each keeps the focus it opens
+ *     the onboarding pages; each keeps the focus it opens
  *     with (Keep running; Leave running, not the destructive first button);
  *     a Tab from outside comes back in; with both open, the later one has
  *     the keys;
@@ -60,9 +59,7 @@ const { composeRendererProviders } = await import('../../../src/renderer/provide
 composeRendererProviders()
 const { default: SshCloseDialog } = await import('../../../src/renderer/components/SshCloseDialog')
 const { WINDOW_CLOSE_Z } = await import('../../../src/renderer/components/ui/Dialog')
-const { OnboardingShell } = await import('../../../src/renderer/onboarding/OnboardingShell')
-const { HelloCodexTakeover } = await import('../../../src/renderer/onboarding/HelloCodex')
-const { useHelloCodexStore } = await import('../../../src/renderer/onboarding/hello-codex')
+const { SetupPage } = await import('../../../src/renderer/setup/SetupPage')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
@@ -83,7 +80,6 @@ beforeEach(() => {
   useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, isLoaded: true })
   useAppMetaStore.setState({ meta: {} })
   useProviderAccountsStore.setState({ snapshot: null, loaded: true })
-  useHelloCodexStore.setState({ open: null })
   usePaneOcclusionStore.setState({ overlays: 0 })
 })
 afterEach(() => {
@@ -130,25 +126,14 @@ describe('the window-close layer', () => {
 
   it('it is above every surface that covers the window', async () => {
     const covering: Array<[string, number]> = []
-    // The onboarding pages: .ob-root's own z-index.
-    const obZ = src('src/renderer/onboarding/onboarding.css').match(/\.ob-root \{[^}]*z-index:\s*(\d+)/)
-    expect(obZ, '.ob-root sets a z-index').toBeTruthy()
-    covering.push(['.ob-root', Number(obZ![1])])
-    // A dialog opened over them (Codex setup's add-account dialog).
-    const over = src('src/renderer/onboarding/CodexSetupStep.tsx').match(/const OVER_ONBOARDING = '([^']+)'/)
-    expect(over, 'CodexSetupStep names the layer over onboarding').toBeTruthy()
-    covering.push(['OVER_ONBOARDING', zOfClass(over![1])!])
-    // The "Back to setup" pill shown while the pages step aside.
-    const pill = src('src/renderer/onboarding/OnboardingHarness.tsx').match(/className="fixed bottom-16 right-6 (z-\[\d+\])/)
-    expect(pill, 'the "Back to setup" pill names its layer').toBeTruthy()
-    covering.push(['back-to-setup', zOfClass(pill![1])!])
-    // Hello Codex's takeover and replay, as rendered.
-    await render(h(HelloCodexTakeover, { onClose: vi.fn(), onStartSession: vi.fn() }))
-    covering.push(['hello-codex-takeover', zOfClass(byTest('hello-codex-takeover')!.className)!])
-    act(() => { root.unmount() })
-    root = createRoot(container)
-    await render(h(HelloCodexTakeover, { replay: true, onClose: vi.fn(), onStartSession: vi.fn() }))
-    covering.push(['hello-codex-replay', zOfClass(byTest('hello-codex-replay')!.className)!])
+    // The setup and the pages after an update: .setup-root's own z-index.
+    const rootZ = src('src/renderer/setup/setup.css').match(/\.setup-root \{[^}]*z-index:\s*(\d+)/)
+    expect(rootZ, '.setup-root sets a z-index').toBeTruthy()
+    covering.push(['.setup-root', Number(rootZ![1])])
+    // A dialog opened over them (the full list, and the add-account dialog).
+    const over = src('src/renderer/setup/FullListDialog.tsx').match(/<DialogOverlay z="(z-\[\d+\])"/)
+    expect(over, 'the full list names its layer').toBeTruthy()
+    covering.push(['full list', zOfClass(over![1])!])
     for (const [what, z] of covering) {
       expect(z, `${what} has a z-index`).toBeGreaterThan(0)
       expect(LAYER, `the close dialogs (${LAYER}) paint above ${what} (${z})`).toBeGreaterThan(z)
@@ -186,7 +171,8 @@ describe('the window-close layer', () => {
     expect(app).toMatch(/\{isClosing && \(\s*<DialogOverlay position="absolute" z=\{WINDOW_CLOSE_Z\}/)
     const sshAt = app.indexOf('<SshCloseDialog />')
     const closeAt = app.indexOf('<KeepRunningDialog')
-    for (const surface of ['<OnboardingRun', '<HelloCodexHost']) {
+    for (const surface of ['<SetupFlow', '<UpdateFlow']) {
+      expect(app.indexOf(surface), `${surface} is rendered`).toBeGreaterThan(-1)
       expect(app.indexOf(surface), `${surface} is rendered before the close dialogs`).toBeLessThan(sshAt)
     }
     // One layer: the later paints above, and has the keys (contain-focus).
@@ -205,9 +191,11 @@ describe('the close dialog keeps Tab inside itself', () => {
     expect(active()).toBe('close-dialog-save')
   })
 
-  it('over the onboarding pages: Tab stays in the dialog, and a Tab from the page behind comes back to it', async () => {
+  it('over the full-window pages: Tab stays in the dialog, and a Tab from the page behind comes back to it', async () => {
+    // The page stands first, as in the app: it takes the focus when it opens.
+    await render(h(React.Fragment, null, h(SetupPage, { id: 'new', heading: 'Page', step: 1, steps: 1, onNext: () => {}, children: h('button', { type: 'button', 'data-testid': 'page-next' }, 'Next') })))
     await render(h(React.Fragment, null,
-      h(OnboardingShell, { phase: 0 }, h('button', { type: 'button', 'data-testid': 'page-next' }, 'Next')),
+      h(SetupPage, { id: 'new', heading: 'Page', step: 1, steps: 1, onNext: () => {}, children: h('button', { type: 'button', 'data-testid': 'page-next' }, 'Next') }),
       closeDialog()))
     expect(active()).toBe('close-dialog-save')
     await tab()
@@ -215,17 +203,6 @@ describe('the close dialog keeps Tab inside itself', () => {
     byTest('page-next')!.focus()
     await tab()
     expect(active()).toBe('close-dialog-discard')
-  })
-
-  it('over the Hello Codex takeover: Tab stays in the dialog, not on the takeover\'s page dots', async () => {
-    await render(h(React.Fragment, null,
-      h(HelloCodexTakeover, { replay: true, onClose: vi.fn(), onStartSession: vi.fn() }),
-      closeDialog()))
-    byTest('close-dialog-save')!.focus()
-    await tab()
-    expect(active()).toBe('close-dialog-discard')
-    await tab(true)
-    expect(active()).toBe('close-dialog-save')
   })
 
   it('with focus on the page body, Tab comes back into it', async () => {
@@ -253,10 +230,12 @@ describe('the SSH close dialog keeps Tab inside itself', () => {
     expect(active()).toBe('ssh-close-action')
   })
 
-  it('over the onboarding pages too', async () => {
+  it('over the full-window pages too', async () => {
     ssh.pending = PENDING
+    // The page stands first, as in the app: it takes the focus when it opens.
+    await render(h(React.Fragment, null, h(SetupPage, { id: 'new', heading: 'Page', step: 1, steps: 1, onNext: () => {}, children: h('button', { type: 'button', 'data-testid': 'page-next' }, 'Next') })))
     await render(h(React.Fragment, null,
-      h(OnboardingShell, { phase: 0 }, h('button', { type: 'button', 'data-testid': 'page-next' }, 'Next')),
+      h(SetupPage, { id: 'new', heading: 'Page', step: 1, steps: 1, onNext: () => {}, children: h('button', { type: 'button', 'data-testid': 'page-next' }, 'Next') }),
       h(SshCloseDialog)))
     await tab()
     expect(active()).toBe('ssh-close-leave')
@@ -303,7 +282,9 @@ describe('the native panes hide while a window-close surface shows', () => {
     const hook = app.indexOf('useOccludesNativePanes(isClosing)')
     expect(hook, 'App calls useOccludesNativePanes(isClosing)').toBeGreaterThan(0)
     // Rules of Hooks: before the first early return of the component.
-    expect(hook).toBeLessThan(app.indexOf('if (setupComplete === null'))
+    const firstReturn = app.indexOf('if (!configLoaded) {')
+    expect(firstReturn, 'App\'s first early return').toBeGreaterThan(0)
+    expect(hook).toBeLessThan(firstReturn)
     expect(app.match(/useOccludesNativePanes\(/g)!.length, 'one call in App').toBe(1)
   })
 })

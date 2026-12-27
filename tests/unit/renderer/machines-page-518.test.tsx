@@ -149,6 +149,18 @@ describe('section 3.4, the spots of the page', () => {
     expect(visible($('machines-remove-question'))).toBe('Remove build-box? 2 accounts signed in Remove Keep it')
   })
 
+  it('Remove where another entry is the same computer: the question says the accounts stay signed in', async () => {
+    useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'A', accountEmail: '', active: true }, { id: 'p2', name: 'B', accountEmail: '', active: true }] as never })
+    install({
+      remote: remoteState([{ ...ONE, sameComputerListed: true }]),
+      accounts: { machines: [{ did: ONE.did, readAt: 1, ok: true, own: null, others: [], accounts: [{ profileId: 'p1', state: 'signed-in-here', facts: null, folder: true }, { profileId: 'p2', state: 'signed-in-here', facts: null, folder: true }] }] },
+    })
+    await mount(page())
+    await openRemote()
+    await click(await pick($('machines-bar-menu'), 'remove'))
+    expect(visible($('machines-remove-question'))).toBe('Remove build-box? 2 accounts stay signed in Remove Keep it')
+  })
+
   it('Remove when the machine does not answer: one reason line, Remove anyway, Keep it', async () => {
     const f = install({ remote: remoteState([ONE]) })
     f.remote.remove.mockImplementationOnce(async () => ({ ok: false, notAnswering: true, message: 'it did not answer' }))

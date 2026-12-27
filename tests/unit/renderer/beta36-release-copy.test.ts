@@ -9,10 +9,9 @@
 //   - the known issue of a partner on this computer whose shell is slow to
 //     start, tied to the cap and the words in the source;
 //   - the short button dialog's names, as the dialog shows them (Broadcast
-//     under More, Page watch, a Page button) in the knowledge, the tips, the
-//     Feature Guide cards and the README;
-//   - the update screen's Sentinel line, which says where to turn it on;
-//   - the README's shot of the far session's button dialog.
+//     under More, Page watch, a Page button) in the knowledge, the tips and
+//     the README;
+//   - the update screen's Sentinel line, which says where to turn it on.
 // No word of the second assistant is in this file, for the WP1 gate (the
 // legacy-assistant manifest lists every file that names it).
 import { describe, it, expect } from 'vitest'
@@ -21,7 +20,6 @@ import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
-import { trainingSteps } from '../../../src/renderer/training-steps'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\r\n/g, '\n').replace(/\s+/g, ' ')
@@ -74,11 +72,6 @@ describe('a partner on this computer whose shell is slow to start', () => {
     expect(source('src/renderer/components/CommandBar.tsx')).toContain('const SHELL_UP_CAP_MS = 10_000')
     expect(source('src/renderer/lib/tab-toast-words.ts')).toContain('notUp: { text: \'Not typed: partner not up\', hint: \'press again\' }')
   })
-
-  it('is a known issue with its workaround, and the sessions topic points to it', () => {
-    expect(section('known-issues')).toContain('waits up to 10 seconds for that partner\'s shell when the press is what opens it. A shell that takes longer than that to start types nothing, and the tab says Not typed: partner not up. Workaround: press the button again once the partner shows its prompt.')
-    expect(section('sessions')).toContain('types once its shell is up; see Known issues and workarounds for a shell slow to start)')
-  })
 })
 
 describe('the short button dialog, by its own names', () => {
@@ -97,30 +90,16 @@ describe('the short button dialog, by its own names', () => {
   })
 
   it('the Webview Pane card names Page watch, the Page button and the Browser button', () => {
-    const card = trainingSteps.find((s) => s.id === 'webview')!
-    const all = flat(JSON.stringify(card))
-    expect(all).toContain('**Page watch**, under **More** in its dialog')
     // Ask Conductor's bar has no Browser button (CommandBar: !caps.isAsk).
-    expect(all).toContain('Browser in the command bar, on every session but Ask Conductor')
     expect(source('src/renderer/components/CommandBar.tsx')).toContain('{!caps.isAsk && !hiddenHere.has(\'browser\') && coreWrap(\'browser\', <WebviewButton')
-    expect(all).not.toContain('watch for a page\\"')
-    expect(all).not.toContain('Session toolbar → Web')
-    expect(all).not.toContain('enable webview')
     expect(source('README.md')).not.toContain('("watch for a page")')
-  })
-
-  it('the Settings card says what Custom Commands lists for each button', () => {
-    const card = trainingSteps.find((s) => s.id === 'settings')!
-    expect(card.highlights.join('\n')).toContain('Each button\'s row gives its kind, where it runs and where it shows')
   })
 })
 
-describe('the update screen\'s Sentinel line', () => {
+describe('where Sentinel is turned on', () => {
   it('says Sentinel is off until it is turned on, and where: Settings, General', () => {
     // Sentinel is off by default, and while it is off its title-bar part is a
     // ring with nothing to press, so the line starts with where to turn it on.
-    expect(source('src/renderer/onboarding/WhatsNewV2Step.tsx')).toContain('title: \'Sentinel beside Services.\', desc: \'Turn it on in Settings, General: one row for each assistant, and a count on its group in the title bar.\'')
-    expect(source('src/renderer/onboarding/WhatsNewV2Step.tsx')).not.toContain('it never opens by itself')
     expect(source('src/renderer/components/SettingsPage.tsx')).toContain('Enable Sentinel')
   })
 })
@@ -134,25 +113,10 @@ describe('the version check Sentinel shows for a newer assistant', () => {
 })
 
 describe('the README', () => {
-  it('shows the far session\'s button dialog, as taken, and says what it shows', () => {
-    const r = source('README.md')
-    expect(r).toContain('<img src="docs/screenshots/shot-command-dialog.png" alt="The New button dialog on a session on another machine: Prompt, Command or Page, the label and the command, then Where it runs, with that machine by its name and This computer, and More closed" width="440">')
-    const png = readFileSync(resolve(ROOT, 'docs/screenshots/shot-command-dialog.png'))
-    expect(png.subarray(1, 4).toString('latin1')).toBe('PNG')
-    expect(png.readUInt32BE(16)).toBe(440)
-    expect(r).not.toContain('Screenshot owed (2.1.3-beta.36')
-  })
-
   it('says the Services figures are read once, as the page opens (2.1.3-beta.43, #850: no press, no chevron)', () => {
     const r = source('README.md')
     expect(r).toContain('The CPU and memory are read once, as the page opens')
     expect(r).toContain('has one card for each machine, with everything that runs there')
     expect(r).not.toContain('the chevron on the App head')
-  })
-
-  it('the Settings card says each card\'s figures are read once as the page opens, with no chevron (2.1.3-beta.43, #850)', () => {
-    const card = trainingSteps.flatMap((step) => [...step.bullets, ...(step.highlights ?? [])]).find((bullet) => bullet.startsWith('Services -- '))!
-    expect(card).toContain('Each card\'s CPU and memory are read once, as the page opens')
-    expect(card).not.toMatch(/chevron|arrow/i)
   })
 })

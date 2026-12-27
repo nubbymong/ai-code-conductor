@@ -143,7 +143,7 @@ const CODEX_SPEC: ReviewSpec = {
   providerId: 'codex',
   name: 'Codex',
   notEnabled: (sid) => `Codex review is not enabled for session ${sid}. It is available to local Claude Code sessions when Codex is enabled in Settings, and only when the session has a real project directory.`,
-  unbound: 'Codex review unavailable: no Conductor session id bound to this MCP connection. Spawn the Claude session from inside AI Code Conductor.',
+  unbound: 'Codex review unavailable: no Conductor session id bound to this MCP connection. Spawn the Claude session from inside the app.',
   needsDiff: true,
   needsFiles: true,
   prompt: (args, material) => buildCodexPrompt(args, material, randomBytes(8).toString('hex')),
@@ -157,7 +157,7 @@ const CLAUDE_SPEC: ReviewSpec = {
   providerId: 'claude',
   name: 'Claude',
   notEnabled: (sid) => `Claude review is not enabled for session ${sid}. It is available to local Codex sessions while Claude is on and a Claude account can review, and only when the session has a real project directory.`,
-  unbound: 'Claude review unavailable: no Conductor session id bound to this MCP connection. Restart the Codex session from inside AI Code Conductor.',
+  unbound: 'Claude review unavailable: no Conductor session id bound to this MCP connection. Restart the Codex session from inside the app.',
   needsDiff: true,
   needsFiles: false,
   prompt: (args, material) => buildClaudePrompt(args, material?.kind === 'diff' ? material.diff : null, randomBytes(8).toString('hex')),
@@ -521,7 +521,7 @@ export function registerCodexReviewTool(
     reviewHandler(
       (args, optedIn, cwd, signal) => runCodexReview(args, optedIn, cwd, deps, signal),
       getOptedIn, getCwdForSession, getBoundSessionId,
-      'Codex review unavailable: this MCP connection has no bound Conductor session. Restart the Claude session from inside AI Code Conductor.',
+      'Codex review unavailable: this MCP connection has no bound Conductor session. Restart the Claude session from inside the app.',
       'Codex review is not enabled for this session. It is available to local Claude Code sessions with a real project directory while Codex is on (Settings, Accounts) and Codex review is on (the Agent tools page).',
     ),
   )
@@ -545,7 +545,7 @@ export function registerClaudeReviewTool(
     reviewHandler(
       (args, optedIn, cwd, signal) => runClaudeReview(args, optedIn, cwd, deps, signal),
       getOptedIn, getCwdForSession, getBoundSessionId,
-      'Claude review unavailable: this MCP connection has no bound Conductor session. Restart the Codex session from inside AI Code Conductor.',
+      'Claude review unavailable: this MCP connection has no bound Conductor session. Restart the Codex session from inside the app.',
       'Claude review is not enabled for this session. It is available to local Codex sessions with a real project directory while Claude is on and a Claude account can review.',
     ),
   )
@@ -633,7 +633,7 @@ export function registerRemoteCodexReviewTool(
       () => new Set<string>(),
       (sessionId: string) => getTarget(sessionId)?.cwd ?? null,
       getBoundSessionId,
-      'Codex review unavailable: this MCP connection has no bound Conductor session. Restart the tab from inside AI Code Conductor.',
+      'Codex review unavailable: this MCP connection has no bound Conductor session. Restart the tab from inside the app.',
       REMOTE_REVIEW_NOT_ENABLED,
     ),
   )
@@ -712,7 +712,7 @@ export function registerRemoteClaudeReviewTool(
       () => new Set<string>(),
       (sessionId: string) => getTarget(sessionId)?.cwd ?? null,
       getBoundSessionId,
-      'Claude review unavailable: this MCP connection has no bound Conductor session. Restart the session from inside AI Code Conductor.',
+      'Claude review unavailable: this MCP connection has no bound Conductor session. Restart the session from inside the app.',
       REMOTE_CLAUDE_REVIEW_NOT_ENABLED,
     ),
   )

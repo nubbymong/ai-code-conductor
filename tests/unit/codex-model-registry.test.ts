@@ -5,8 +5,8 @@
 // catalogue (the models catalogue bundled in the 0.153.4 binary, read as bytes,
 // and in 0.155.1, 0.156.1, 0.157.1, 0.170.0, 0.171.0, 0.172.0 and 0.177.1; resources/codex-model-catalogue.json),
 // with each model's supported reasoning levels. gpt-6-sol and gpt-6-luna come
-// from 0.156.1 on; 0.170.0 lists four more, first, and so do 0.171.0, 0.172.0
-// and 0.177.1, the newest Codex the app calls supported (CODEX_MAX_TESTED_VERSION). Claude's pickers never
+// from 0.156.1 on; 0.170.0 lists four more, first, and so do 0.171.0, 0.172.0,
+// 0.177.1 and 0.180.0, the newest Codex the app calls supported (CODEX_MAX_TESTED_VERSION). Claude's pickers never
 // show a Codex row, and Codex's never a Claude one.
 import { describe, it, expect } from 'vitest'
 import {
@@ -141,7 +141,8 @@ describe('Codex model catalogue from the registry (row 39)', () => {
     expect(cat.cliVersions).toContain('0.171.0')
     expect(cat.cliVersions).toContain('0.172.0')
     expect(cat.cliVersions).toContain('0.177.1')
-    expect(cat.models.filter((m) => m.cliVersions?.[0] === '0.170.0').map((m) => [m.id, m.label, m.cliVersions])).toEqual(NEW_IN_0170.map(([id, label]) => [id, label, ['0.170.0', '0.171.0', '0.172.0', '0.177.1']]))
+    expect(cat.cliVersions).toContain('0.180.0')
+    expect(cat.models.filter((m) => m.cliVersions?.[0] === '0.170.0').map((m) => [m.id, m.label, m.cliVersions])).toEqual(NEW_IN_0170.map(([id, label]) => [id, label, ['0.170.0', '0.171.0', '0.172.0', '0.177.1', '0.180.0']]))
     expect(cat.models.slice(1, 5).map((m) => [m.id, m.label])).toEqual(NEW_IN_0170)
     expect(buildModelPickerRows(reg, 'codex').slice(1, 5).map((r) => [r.value, r.label])).toEqual(NEW_IN_0170)
   })
@@ -155,7 +156,8 @@ describe('Codex model catalogue from the registry (row 39)', () => {
   it('names the model 0.177.4 adds, first, with the name Codex gives it', () => {
     const cat = catalogueJson as unknown as { cliVersions: string[]; models: Array<{ id: string; label: string; cliVersions?: string[] }> }
     expect(cat.cliVersions).toContain('0.177.4')
-    expect(cat.models[0]).toEqual({ label: 'GPT-6.3-Astra', id: 'gpt-6.3-astra', cliVersions: ['0.177.4'] })
+    // 0.180.0 (2.1.3-beta.45) lists the same twelve.
+    expect(cat.models[0]).toEqual({ label: 'GPT-6.3-Astra', id: 'gpt-6.3-astra', cliVersions: ['0.177.4', '0.180.0'] })
     expect(cat.models.filter((m) => m.cliVersions?.includes('0.177.4')).map((m) => m.id)).toEqual(['gpt-6.3-astra'])
     const row = reg.models.find((m) => m.id === 'gpt-6.3-astra')!
     expect(row).toMatchObject({ family: 'codex', label: 'GPT-6.3-Astra', efforts: ['low', 'medium', 'high', 'xhigh', 'max', 'ultra'] })

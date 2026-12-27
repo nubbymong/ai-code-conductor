@@ -314,7 +314,7 @@ function Project({ m, read, p, running, open, onToggle, query, narrow, lit, setL
   const by = usedBy(running)
   return (
     <div className="mt-proj" data-open={open ? '' : undefined} data-testid={testId}>
-      <div className="mt-row mt-row--proj mt-cols" onClick={onToggle} data-testid={`${testId}-row`}>
+      <div className="mt-row mt-row--proj mt-cols" onClick={onToggle} data-testid={`memory-project-${m.id}-${p.key}-row`}>
         <button type="button" className="mt-tw" aria-expanded={open} aria-label={p.name} onClick={(e) => { e.stopPropagation(); onToggle() }}><Chev /></button>
         <span className="mt-name" title={p.path}><span>{p.name}</span>{p.gone && <span className="mt-word" data-tone="amber" data-testid={`${testId}-gone`}>{W.leftBehind}</span>}</span>
         <Rules p={p} />

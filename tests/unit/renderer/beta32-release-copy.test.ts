@@ -33,15 +33,12 @@ import { resolve } from 'node:path'
 import { changelog } from '../../../src/renderer/changelog'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
-import { trainingSteps } from '../../../src/renderer/training-steps'
 
 const ROOT = resolve(__dirname, '../../..')
 const flat = (s: string): string => s.replace(/\r\n/g, '\n').replace(/\s+/g, ' ')
 const read = (file: string): string => flat(readFileSync(resolve(ROOT, file), 'utf8'))
 const knowledge = APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join('\n')
 const tips = TIPS_LIBRARY.map((t) => flat(JSON.stringify(t.variants))).join('\n')
-const cards = trainingSteps.map((s) => flat(JSON.stringify(s))).join('\n')
-const card = (id: string): string => flat(JSON.stringify(trainingSteps.find((s) => s.id === id)!))
 const tipText = (id: string): string => flat(JSON.stringify(TIPS_LIBRARY.find((t) => t.id === id)!.variants))
 
 const entry = changelog.find((e) => e.version === '2.1.3-beta.32')
@@ -82,21 +79,23 @@ describe('the 2.1.3-beta.32 changelog entry', () => {
 describe('README: the pictures are of the UI this beta ships', () => {
   const readme = (): string => read('README.md')
 
-  it('shows the new sidebar from its CI shot and no shot of the old UI', () => {
+  it('shows no shot of the old UI', () => {
     const r = readme()
-    // 2.1.3-beta.38 surface sweep: the beta.32 shot is off the page (its rail
-    // predates Agent tools), and the README's comment says a current one is owed.
+    // 2.1.3-beta.38 surface sweep: the beta.32 shot is off the page (its rail predates Agent tools). The sidebar is
+    // the guide's session cards picture now (tests/unit/scripts/guide-readme.test.ts).
     expect(r).not.toContain('<img src="docs/screenshots/shot-sidebar.png"')
-    expect(r).toContain('Taken off this page at the 2.1.3-beta.38 surface sweep')
     for (const old of ['hero-banner.png', 'shot-sessions.png', 'shot-canvas.png', 'shot-tokenomics.png', 'shot-logs.png', 'shot-insights.png']) {
       expect(r, old).not.toContain(`docs/screenshots/${old}`)
     }
   })
 
-  it('names only pictures that are in the tree', () => {
+  it('names only pictures that are in the tree, or one the take has still to cut', () => {
     const named = [...readme().matchAll(/src="(docs\/screenshots\/[^"]+)"/g)].map((m) => m[1])
     expect(named.length).toBeGreaterThan(0)
-    for (const file of named) expect(existsSync(resolve(ROOT, file)), file).toBe(true)
+    // The guide's pictures come with the take (scripts/guide-walks/readme.json); guide-readme.test.ts holds each to
+    // recorded.json: not there before the take, there with its size and SHA-256 after it.
+    const coming = new Set((JSON.parse(read('scripts/guide-walks/readme.json')) as { file: string }[]).map((e) => `docs/screenshots/${e.file}`))
+    for (const file of named) if (!coming.has(file)) expect(existsSync(resolve(ROOT, file)), file).toBe(true)
   })
 
   it('the sidebar shot is a small PNG with no text chunk (nothing but the picture)', () => {
@@ -145,7 +144,7 @@ describe('the PowerShell tip and the guide', () => {
   })
 })
 
-describe('the tips, the cards and the Feature Guide', () => {
+describe('the tips and the Feature Guide', () => {
   it('a tip for each new thing a user would not find alone', () => {
     for (const id of ['tip.machines-rename', 'tip.copy-one-line', 'tip.helper-update-kept-session', 'tip.claude-direct-start', 'tip.tab-toast']) {
       expect(TIPS_LIBRARY.some((t) => t.id === id), id).toBe(true)
@@ -153,22 +152,13 @@ describe('the tips, the cards and the Feature Guide', () => {
   })
 
   it('no surface names the update dialog\'s old button or a picture copy Snap no longer keeps', () => {
-    for (const [name, text] of [['knowledge', knowledge], ['tips', tips], ['cards', cards]] as const) {
+    for (const [name, text] of [['knowledge', knowledge], ['tips', tips]] as const) {
       expect(text, name).not.toMatch(/Save sessions|JPEG copy|Delete screenshots automatically/)
     }
   })
-
-  it('the Machines card does not show the old Machines page', () => {
-    expect(trainingSteps.find((s) => s.id === 'machines')!.screenshotFilename).not.toBe('step-machines.jpg')
-  })
-
-  // 2.1.3-beta.40: its picture showed the page before the conversations list ("0 slots indexed", "Clear all").
-  it('the Logs card does not show the old Logs page', () => {
-    expect(trainingSteps.find((s) => s.id === 'logs')!.screenshotFilename).not.toBe('step-logs.jpg')
-  })
 })
 
-describe('the Machines and Accounts pages as merged, in the tips, the cards and the Feature Guide', () => {
+describe('the Machines and Accounts pages as merged, in the tips and the Feature Guide', () => {
   it('no tip signs an account in from a machine\'s card, and no hint points at a card for what is in its bar', () => {
     expect(tips).not.toMatch(/on its card, press \*\*Sign in\*\*/)
     const signIn = TIPS_LIBRARY.filter((t) => flat(JSON.stringify(t.variants)).includes('choose Sign in on the machine in its Machines row\'s menu'))
@@ -178,40 +168,9 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     expect(hints).toContain('Accounts: a card, then Machines')
   })
 
-  it('a Running row is said as the bar draws it: its name, a dot, its account or its connection', () => {
-    expect(tips).not.toMatch(/lists them as \*\*Claude Code\*\*/)
-    expect(card('machines')).not.toContain('when it started')
-    expect(card('machines')).toContain('its name, a dot that is solid while a tab shows it, and the account it runs on (a terminal on no account says **Terminal** or **Partner terminal** instead)')
-    expect(knowledge).toContain('one row each: its name, a dot that is solid while a tab of the app shows it, and the account it runs on, named and coloured as on the Accounts page (a terminal on no account says Terminal or Partner terminal there instead). Point at the dot for what it is doing:')
-  })
-
-  // Fix round 2 of pass 1 (the independent recheck): MachinesPage builds This computer's rows from the
-  // helper's held sessions plus every live local tab the helper does not hold (shell-only tabs included),
-  // so with the helper's previews off Running still lists every open local tab.
-  it('says Running lists each open tab on this computer and what the helper holds that no tab shows, and not only what the helper holds', () => {
-    const named = 'the terminals and sessions on this computer, each open tab and what the helper holds that no tab shows'
-    expect(knowledge).not.toContain('the helper holds, one row each')
-    expect(knowledge).toContain(`${named}, one row each: its name,`)
-    expect(knowledge).not.toContain('When the helper is ready and holds nothing')
-    expect(knowledge).toContain('When nothing runs there, Running says No sessions; while the helper is starting or has failed, it says Not available, so an empty list there does not mean none are held.')
-    // 2.1.3-beta.33 (lane V2's Machines change, its words by lane SB): a tab the helper does not
-    // hold has End too, asked once.
-    expect(knowledge).toContain('A tab the helper does not hold has Go to tab and End, which asks once.')
-    expect(tips).not.toContain('the terminals and sessions the helper holds, each with the account')
-    expect(tipText('tip.machines-page')).toContain('it lists the terminals and sessions running here')
-    const machines = card('machines')
-    expect(machines).not.toContain('Each held terminal or session on one row')
-    expect(machines).toContain('Each terminal or session on this computer on one row, under **Running** in This computer\'s bar, each open tab and what the helper holds that no tab shows: its name,')
-    expect(read('README.md')).not.toContain('lists the terminals and sessions the helper holds')
-    expect(read('README.md')).toContain('lists the terminals and sessions on it, each open tab and what the helper holds that no tab shows')
-  })
-
   it('only an agent session row names an account: a held terminal does not', () => {
     // MachinesPage.tsx gives a held row an account only when its kind is an agent; every other
     // held row gets the Terminal or Partner terminal pill (the card's line above says so too).
-    const machines = card('machines')
-    expect(machines).not.toContain('each held terminal names the account')
-    expect(machines).toContain('session under **Running** names its account, as the Accounts page names and colours it')
     // The README says the same (fix round 3): a terminal on no account says Terminal or Partner terminal instead.
     const readme = read('README.md')
     expect(readme).not.toContain('naming the account it runs on, with Go to tab')
@@ -224,15 +183,6 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     expect(folder.split('pictures earlier versions kept, until you press **Clear** in Settings, Custom Commands, Snap').length - 1).toBe(3)
   })
 
-  it('what a machine\'s bar holds is said to be in its bar, not on its card', () => {
-    expect(knowledge).not.toMatch(/as its card on the Machines page says|its card can leave one of them out|its card says its sessions last only/)
-    expect(knowledge).toContain('an SSH Persistent tab there is not kept (no re-attach), as its bar on the Machines page says under Connection')
-    expect(knowledge).toContain('or its bar\'s Software can leave one of them out')
-    // The tip's own text before the fix, bold markers included: the variants are stringified as they are written.
-    expect(tips).not.toContain('The machine\'s card on the **Machines** page names the versions')
-    expect(cards).not.toContain('where its card says such tabs are kept')
-  })
-
   it('gives the three dots only to a notice with a line to copy', () => {
     expect(knowledge).not.toContain('Its three dots hold Copy line and Dismiss.')
     expect(knowledge).toContain('A prompt or announcement that was not sent, and a canvas decision, have three dots with Copy line and Dismiss')
@@ -240,9 +190,9 @@ describe('the Machines and Accounts pages as merged, in the tips, the cards and 
     expect(tipText('tip.tab-toast')).toContain('A prompt or announcement that was not sent, and a canvas decision, have three dots with **Copy line**.')
   })
 
-  it('the VMs and containers known issue says what helps when Refresh does not', () => {
-    expect(knowledge).not.toContain('whatever the session helper settings are. Workaround: press Refresh.')
-    expect(knowledge).toContain('Workaround: press Refresh; if it still reads Not read, reinstall the app (its helper file may be missing).')
+  it('still said: the Machines tip and the README say what Running lists', () => {
+    expect(tipText('tip.machines-page')).toContain('it lists the terminals and sessions running here')
+    expect(read('README.md')).toContain('lists the terminals and sessions on it, each open tab and what the helper holds that no tab shows')
   })
 })
 
@@ -273,13 +223,6 @@ describe('pass 2: a key file and a password in Add a machine', () => {
     expect(entryText()).not.toContain('A machine added with Saved password asks for the password when it first connects')
   })
 
-  it('the Feature Guide says the key file, Browse, the password typed and the config\'s saved password', () => {
-    expect(machines()).toContain('With Key file, type the path of a key file, or press Browse to pick one')
-    expect(machines()).toContain('Left empty, ssh asks in its own question the first time the app connects')
-    expect(machines()).toContain('A form filled from a saved config that keeps a password for the same user, address and port uses that config\'s saved password when you type none (the field reads From config)')
-    expect(machines()).not.toContain('With Saved password, the app asks for the password in ssh\'s own question the first time it connects')
-  })
-
   // 2.1.3-beta.39 (lane LEG39, PR 5): no tab takes the usual SSH path, so the known issue about it is gone.
   it('the known issues no longer say a tab on the usual SSH path ignores the key file', () => {
     expect(knowledge).not.toContain('but not by a tab on the usual SSH path')
@@ -292,8 +235,6 @@ describe('pass 2: a key file and a password in Add a machine', () => {
     expect(tip).not.toContain('**IdentityFile**')
     expect(tip).not.toContain('the usual SSH path does not use')
     expect(tip).not.toContain('the app asks for the password the first time it connects and keeps it in its credential store')
-    expect(card('machines')).toContain('With **Key file**, type a key\'s path or **Browse** for it (empty: your own SSH keys).')
-    expect(card('machines')).not.toContain('a tab on the usual SSH path')
   })
 
   it('the user guide and the README say the key file and the password', () => {
@@ -355,7 +296,8 @@ describe('pass 2: the Services overlay v3', () => {
     // 2.1.3-beta.33 (lane V3, finding 21): the pill's hover is the state in
     // words now; the card is named in the overlay, not on the pill.
     // Moved (STAT40, 2.1.3-beta.40): the dot no longer turns amber or beats for a card that needs you; a lost machine is its own part of the bar, only while a tab is open on it.
-    expect(s).toContain('A session helper that needs you no longer turns the Services dot or makes it beat. A machine whose link is lost is a part of its own, first in the group:')
+    expect(s).toContain('A machine\'s session helper that needs you does not turn the Services dot.')
+    expect(s).toContain('A machine whose link is lost comes first in the group')
     expect(s).toContain('It shows only while a tab is open on that machine; with none open, the machine\'s card in the overlay says so and the bar says nothing. Point at the pill and it says the state in words (Services: down, Services: slow, and so on); the overlay shows which card.')
     expect(s).not.toContain('and the dot beats a few times, with no word')
     expect(s).not.toContain('point at the pill for which card')
@@ -364,28 +306,13 @@ describe('pass 2: the Services overlay v3', () => {
     expect(knowledge).toContain('and the Services overlay offers no restart for it: its Restart says Off in Settings.')
   })
 
-  it('the known issues say No report, the empty chart and the two minutes, each with its workaround', () => {
-    expect(knowledge).toContain('a session helper from before this version (earlier than 0.3.0) sends no report')
-    expect(knowledge).toContain('Workaround: restart that tab; it starts on this version\'s helper, which reports.')
-    expect(knowledge).toContain('shows an empty chart, because it reports one reading a minute. Workaround: wait a minute')
-    expect(knowledge).toContain('reads reconnecting for about two minutes before it reads unreachable')
-    expect(knowledge).toContain('Workaround: choose Reconnect in its card\'s menu, which checks the machine at once.')
-  })
-
-  it('the tip names Open machine, and the cards say the overlay', () => {
+  it('the tip names Open machine, and no tip says Services panel', () => {
     const tip = tipText('tip.services-panel')
     expect(TIPS_LIBRARY.find((t) => t.id === 'tip.services-panel')!.variants.primary.title).toBe('See what runs behind the app')
     // 2.1.3-beta.33 (the surface sweep): v8 draws the Services part's dot, not a pill, amber.
     expect(tip).not.toContain('beats a few times')
     expect(tip).toContain('A card\'s menu has Open machine')
     expect(tips).not.toMatch(/Services panel|Services Panel/)
-    expect(card('settings')).toContain('and one card for each machine, with everything that runs there and **Open machine** in its menu.')
-    // Moved (STAT40, 2.1.3-beta.40): the Settings card says the title bar's unreachable-machine part, not an amber dot.
-    expect(card('settings')).toContain('A machine you added that is unreachable shows in the title bar, with **Reconnect**, only while a tab is open on it')
-    expect(card('settings')).not.toContain('Its dot turns amber')
-    expect(card('settings')).not.toContain('session helper) with its real state')
-    // 2.1.3-beta.33 (the surface sweep's review): Services is named the one way everywhere, a part of the title bar's first group.
-    expect(card('machines')).toContain('Title bar -> Services (first group) -> the machine\'s card')
   })
 
   it('the user guide and the README say the overlay', () => {

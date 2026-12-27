@@ -15,11 +15,10 @@ export const MACHINES_FEATURES = [
     name: 'Machine setup',
     files: [R + 'components/machines/SetupParts.tsx', R + 'lib/pictureToast.ts', 'src/shared/machine-setup-rows.ts', 'src/shared/machine-reason-words.ts'],
     knowledge: [
-      { section: 'machines', starts: 'What a machine needs (part of the remote sessions preview, from 2.1.3-beta.42)', covers: 'Setup has one row for each missing setting' },
-      { section: 'machines', starts: 'What a machine needs (part of the remote sessions preview, from 2.1.3-beta.42)', covers: 'has one button, Open Machines, which shows the Machines page' },
+      { section: 'machines', starts: 'What a machine needs', covers: 'Setup has one row for each missing setting' },
+      { section: 'machines', starts: 'What a machine needs', covers: 'has one button, Open Machines, which shows the Machines page' },
     ],
     guide: [],
-    tour: [],
     elements: [
       {
         id: 'machines.setup.name', name: 'Setup label', anchor: { testid: 'machines-bar-setup-name' }, kinds: ['hover'],
@@ -42,10 +41,9 @@ export const MACHINES_FEATURES = [
     name: 'Transcripts of a machine',
     files: [R + 'components/machines/Bars.tsx', R + 'components/machines/machineMenus.ts', R + 'components/MachinesPage.tsx', 'src/main/logging/machine-conversations.ts'],
     knowledge: [
-      { section: 'machines', starts: 'Transcripts and Tokenomics of a machine (part of the remote sessions preview, from 2.1.3-beta.44)', covers: 'turn off Transcripts and usage in its bar, or untick Read transcripts and usage in the menu at the head of the bar' },
+      { section: 'machines', starts: 'Transcripts and Tokenomics of a machine', covers: 'turn off Transcripts and usage in its bar, or untick Read transcripts and usage in the menu at the head of the bar' },
     ],
-    guide: ['logs'],
-    tour: [],
+    guide: ['machines'],
     elements: [
       {
         id: 'machines.transcripts.read', name: 'Transcripts and usage', anchor: { testid: 'machines-bar-transcripts' }, kinds: ['choice'],
@@ -58,13 +56,40 @@ export const MACHINES_FEATURES = [
             id: 'machines.transcripts.menu.read', name: 'Read transcripts and usage', anchor: { menu: 31, item: 'transcripts' }, kinds: ['choice'],
             states: ['ticked', 'unticked'], does: 'The same as the switch in the bar',
           },
-          { id: 'machines.transcripts.menu.remove', name: 'Remove…', anchor: { menu: 31, item: 'remove' }, kinds: ['action'], does: 'Removes the machine, after asking' },
+          { id: 'machines.transcripts.menu.remove', name: 'Remove…', anchor: { menu: 31, item: 'remove', testid: 'machines-bar-menu-remove' }, kinds: ['action'], does: 'Removes the machine, after asking' },
         ],
       },
       {
         id: 'machines.transcripts.saved', name: 'Machines left out', anchor: { setting: 'transcriptsMachinesOff' }, kinds: ['choice'],
         states: ['ticked', 'unticked'], does: 'The machines left out, saved with the settings',
       },
+    ],
+  },
+  {
+    id: 'machines.page',
+    name: 'Machines page',
+    files: [R + 'components/MachinesPage.tsx', R + 'components/RemoteMachinesSection.tsx', R + 'components/machines/AddMachinePanel.tsx', R + 'components/machines/Bars.tsx', R + 'components/machines/BarParts.tsx', R + 'components/machines/Cards.tsx'],
+    knowledge: [],
+    guide: ['machines', 'remote-sessions'],
+    elements: [
+      { id: 'machines.page.page', name: 'Machines', anchor: { page: 'machines' }, kinds: ['status'], states: ['shown'] },
+      { id: 'machines.page.list', name: 'Machine list', anchor: { testid: 'machines-list' }, kinds: ['status'], states: ['shown'] },
+      { id: 'machines.page.bar', name: 'Machine bar', anchor: { testid: 'machines-bar' }, kinds: ['status'], states: ['shown'] },
+      { id: 'machines.page.bar-menu', name: 'Machine menu', anchor: { testid: 'machines-bar-menu' }, kinds: ['action'], does: 'Opens the menu of the machine' },
+      { id: 'machines.page.add', name: 'Add a machine', anchor: { testid: 'remote-add' }, kinds: ['choice'], states: ['chosen', 'not-chosen'] },
+      { id: 'machines.page.name', name: 'Name', anchor: { testid: 'machines-add-name' }, kinds: ['input'] },
+      { id: 'machines.page.host', name: 'Host', anchor: { testid: 'machines-add-host' }, kinds: ['input'] },
+      { id: 'machines.page.user', name: 'User', anchor: { testid: 'machines-add-user' }, kinds: ['input'] },
+      { id: 'machines.page.add-submit', name: 'Add', anchor: { testid: 'machines-add-submit' }, kinds: ['action'], does: 'Connects to the machine and checks it' },
+      { id: 'machines.page.consent', name: 'What is installed', anchor: { testid: 'remote-consent' }, kinds: ['notice'] },
+      { id: 'machines.page.install', name: 'Install', anchor: { testid: 'remote-consent-install' }, kinds: ['action'], does: 'Installs the session helper on the machine' },
+      { id: 'machines.page.accounts', name: 'Machine accounts', anchor: { testid: 'machines-bar-accounts*' }, kinds: ['action'], does: 'Shows or hides the accounts on the machine' },
+      { id: 'machines.page.remove-question', name: 'Remove machine', anchor: { testid: 'machines-remove-question*' }, kinds: ['action', 'notice'], does: 'Asks before the machine is removed' },
+      { id: 'machines.page.check', name: 'Last check', anchor: { testid: 'machines-bar-check' }, kinds: ['status'], states: ['shown'] },
+      { id: 'machines.page.software', name: 'Software', anchor: { testid: 'machines-bar-software' }, kinds: ['status'], states: ['shown'] },
+      { id: 'machines.page.machine', name: '[data]', anchor: { testid: 'remote-machine' }, kinds: ['action'], does: "Opens the machine's bar" },
+      { id: 'machines.page.machine-name', name: 'Machine name', anchor: { testid: 'remote-machine-name' }, kinds: ['hover'], hover: 'The address of the machine' },
+      { id: 'machines.page.machine-state', name: 'State', anchor: { testid: 'remote-machine-state' }, kinds: ['status', 'hover'], states: ['shown'], hover: 'How the last check went' },
     ],
   },
 ] as const satisfies readonly MapFeature[]

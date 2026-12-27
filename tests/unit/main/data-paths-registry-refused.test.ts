@@ -8,9 +8,10 @@
 // The REAL data-paths and the REAL registry run here. reg.exe is never
 // started: child_process is replaced outright and the platform is forced to
 // Windows. The folders are Windows-shaped literals (C:\ccc-test\...), the same
-// on every host, and folder creation is stubbed, so nothing is created on disk
-// and no host path (a POSIX temp path starts with /, which registry.ts refuses)
-// reaches the registry. The stub is checked before each test.
+// on every host, and folder creation and removal are stubbed, so nothing is
+// made or removed on disk and no host path (a POSIX temp path starts with /,
+// which registry.ts refuses) reaches the registry. The stub is checked before
+// each test.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import * as fs from 'fs'
 
@@ -32,7 +33,8 @@ vi.mock('child_process', () => ({
 vi.mock('fs', async (importOriginal) => {
   const real = await importOriginal<typeof import('fs')>()
   const mkdirSync = vi.fn((p: import('fs').PathLike) => { h.made.push(String(p)); return undefined })
-  return { ...real, default: { ...real, mkdirSync }, mkdirSync }
+  const rmdirSync = vi.fn()
+  return { ...real, default: { ...real, mkdirSync, rmdirSync }, mkdirSync, rmdirSync }
 })
 vi.mock('../../../src/main/windows-programs', () => ({ systemTool: (rel: string) => `C:\\Windows\\System32\\${rel}` }))
 vi.unmock('../../../src/main/data-paths')

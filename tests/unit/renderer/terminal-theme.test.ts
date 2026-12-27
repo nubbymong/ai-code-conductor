@@ -50,6 +50,5 @@ describe('one theme builder', () => {
     expect(fs.existsSync(path.join(RENDERER, 'lib', 'terminal-theme.ts'))).toBe(false)
     const importers = sources(RENDERER).filter((f) => /from '[^']*lib\/terminal-theme'/.test(fs.readFileSync(f, 'utf8')))
     expect(importers).toEqual([])
-    expect(fs.readFileSync(path.join(RENDERER, 'components', 'SetupDialog.tsx'), 'utf8')).toContain("import { getTerminalTheme } from './terminal/terminalTheme'")
   })
 })

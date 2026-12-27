@@ -129,7 +129,7 @@ describe('inactiveAccountRefusal: a switched-off account starts no session', () 
     const refusal = inactiveAccountRefusal('p2', () => [profile({ id: 'p2', name: 'Side project', active: false })])
     expect(refusal).toContain('"Side project"')
     expect(refusal).toMatch(/is inactive/)
-    expect(refusal).toMatch(/Switch Account/)
+    expect(refusal).toMatch(/Switch account/)
     // The control an account's line shows on the Accounts page, by its own label (Make active).
     expect(refusal).toMatch(/use Make active on "Side project" on the Accounts page/)
   })
@@ -155,11 +155,11 @@ describe('inactiveAccountRefusal: a switched-off account starts no session', () 
   // the account is called; the sentences below are then not what is said.
   it('calls an account with no name by its email, as its row in Settings, Accounts is, and reads as plain English with neither', () => {
     const list = (over: Partial<AccountProfile>) => () => [profile({ id: 'p2', name: '', accountEmail: 'side@example.test', active: false, ...over })]
-    const byEmail = 'The Claude account "side@example.test" is inactive, so nothing was started on it. Choose another account (for a tab, use Switch Account in its right-click menu), or use Make active on "side@example.test" on the Accounts page.'
+    const byEmail = 'The Claude account "side@example.test" is inactive, so nothing was started on it. Choose another account (for a tab, use Switch account in its right-click menu), or use Make active on "side@example.test" on the Accounts page.'
     expect(inactiveAccountRefusal('p2', list({}))).toBe(byEmail)
     expect(inactiveAccountRefusal('p2', list({ name: '  ' }))).toBe(byEmail)
     // Not signed in yet: no name and no email.
-    const neither = 'This Claude account is inactive, so nothing was started on it. Choose another account (for a tab, use Switch Account in its right-click menu), or use Make active on this account on the Accounts page.'
+    const neither = 'This Claude account is inactive, so nothing was started on it. Choose another account (for a tab, use Switch account in its right-click menu), or use Make active on this account on the Accounts page.'
     expect(inactiveAccountRefusal('p2', list({ accountEmail: '' }))).toBe(neither)
     expect(inactiveAccountRefusal('p2', list({ name: ' ', accountEmail: ' ' }))).toBe(neither)
     // A name, when there is one, comes before the email.
@@ -185,16 +185,15 @@ describe('inactiveAccountRefusal: a switched-off account starts no session', () 
 })
 
 describe('Ask Conductor and the Feature Guide quote the sentences users are shown', () => {
-  const known = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'known-issues')!.body
+  const known = APP_KNOWLEDGE_SECTIONS.find((x) => x.id === 'accounts')!.body
   it('knows the Mac refusal, word for word, and that the account shows as not checked', () => {
     expect(known).toContain(MAC_NON_PRIMARY_REFUSAL)
     // 2.1.3-beta.32 (lane L10): a state is a word or two, its sentence on hover
-    expect(known).toContain("such an account reads Can't check here (point at it for why), not Signed out")
+    expect(known).toContain("reads Can't check here (point at it for why), not Signed out")
   })
   it('knows the switched-off refusal, word for word with the account name as NAME', () => {
     const sentence = inactiveAccountRefusal('p2', () => [profile({ id: 'p2', name: 'NAME', active: false })])!
     expect(known).toContain(sentence)
-    expect(known).toContain("Workaround: use Switch Account in the tab's right-click menu")
   })
 })
 

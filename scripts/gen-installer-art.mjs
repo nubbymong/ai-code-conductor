@@ -16,7 +16,6 @@
 //   installerHeader.bmp    150x57   right side of the header band on every inner page
 //   installerSplash.bmp    720x430  the fade-in splash on a fresh install (AdvSplash)
 //   installer-art/sidebar-1..7.bmp  the Welcome page ring sweep, settling on installerSidebar.bmp
-//   installer-art/emblem-1..7.bmp, emblem.bmp  the folder pages' emblem, same motion
 //
 // Usage:
 //   node scripts/gen-installer-art.mjs              write every bitmap into build/
@@ -44,17 +43,12 @@ export function artManifest() {
     { file: 'build/installerSidebar.bmp', width: 164, height: 314 },
     { file: 'build/installerHeader.bmp', width: 150, height: 57 },
     { file: 'build/installerSplash.bmp', width: 720, height: 430 },
-    { file: 'build/installer-art/emblem.bmp', width: EMBLEM_W, height: EMBLEM_H },
   ]
   for (let k = 1; k < ANIM_STEPS; k++) {
     list.push({ file: `build/installer-art/sidebar-${k}.bmp`, width: 164, height: 314 })
-    list.push({ file: `build/installer-art/emblem-${k}.bmp`, width: EMBLEM_W, height: EMBLEM_H })
   }
   return list
 }
-
-const EMBLEM_W = 320
-const EMBLEM_H = 72
 
 // ---------------------------------------------------------------------------
 // Palette (resources/splash/index.html and splash.js)
@@ -70,16 +64,11 @@ const I_GREY = [0xe0, 0xe0, 0xe0]
 const WORD = [0xd9, 0xdb, 0xe0]
 const LINE = [140, 170, 230]
 
-// Every page keeps Windows' stock light dialog, so the
-// header bitmap and the folder-page emblem sit on light grounds. Modern UI's
-// header band is white (MUI_BGCOLOR's default, FFFFFF). A page is the dialog
-// face colour (COLOR_BTNFACE, F0F0F0 in Windows' default theme), and the
-// emblem's STATIC control (SS_CENTERIMAGE) fills the rest of its strip with
-// the bitmap's top-left pixel, so the emblem's corners are that colour too.
-// The Welcome and Finish sidebar and the splash keep the splash's dark ground:
-// they are the brand panel.
+// Every page keeps Windows' stock light dialog, so the header bitmap sits on a
+// light ground: Modern UI's header band is white (MUI_BGCOLOR's default,
+// FFFFFF). The Welcome and Finish sidebar and the splash keep the splash's dark
+// ground: they are the brand panel.
 export const HEADER_GROUND = [0xff, 0xff, 0xff]
-export const FACE_GROUND = [0xf0, 0xf0, 0xf0]
 
 /** The monogram's and the glow line's inks: on the splash's dark ground, and on a light one. */
 const ON_DARK = {
@@ -639,17 +628,6 @@ export function renderSplash(brand) {
   return cv
 }
 
-/** Folder-page emblem, EMBLEM_W x EMBLEM_H, on the page's own light ground (FACE_GROUND). */
-export function renderEmblem(brand, t = 1) {
-  const cv = new Canvas(EMBLEM_W, EMBLEM_H, FACE_GROUND)
-  const cx = EMBLEM_W / 2
-  const at = placeMonogram(brand, cx, 27, 44)
-  drawWash(cv, at.ringX, at.ringY, 60, BLUE, 0.06)
-  drawMonogram(cv, brand, at, t, ON_LIGHT)
-  drawGlowLine(cv, cx - 120, cx + 120, 62, t, ON_LIGHT)
-  return cv
-}
-
 /** Every bitmap, keyed by repo-relative path. */
 export function renderAll(root = ROOT) {
   const brand = loadBrand(root)
@@ -657,10 +635,8 @@ export function renderAll(root = ROOT) {
   out.set('build/installerSidebar.bmp', renderSidebar(brand))
   out.set('build/installerHeader.bmp', renderHeader(brand))
   out.set('build/installerSplash.bmp', renderSplash(brand))
-  out.set('build/installer-art/emblem.bmp', renderEmblem(brand))
   for (let k = 1; k < ANIM_STEPS; k++) {
     out.set(`build/installer-art/sidebar-${k}.bmp`, renderSidebar(brand, k / ANIM_STEPS))
-    out.set(`build/installer-art/emblem-${k}.bmp`, renderEmblem(brand, k / ANIM_STEPS))
   }
   return out
 }

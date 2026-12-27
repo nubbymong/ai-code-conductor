@@ -11,7 +11,7 @@ ports — and its window is labeled so you never confuse the two.
 ```bat
 ccc            :: launch dev (reuse existing dev data), vision on
 ccc --seed     :: copy PROD's config into the dev data dir, then launch
-ccc --clean    :: wipe the dev data dir first (fresh; setup wizard skipped)
+ccc --clean    :: wipe the dev data dir first (fresh; the first-start setup opens)
 ccc -nv        :: launch with Vision held off for the run (your saved switch is not changed)
 ```
 
@@ -48,7 +48,8 @@ The dev data dir starts empty. To work with your real configs:
   Sessions and transcripts stay fresh. Safe to re-run; it overwrites the dev
   `CONFIG` from prod.
 - `ccc --clean` deletes the dev data dir first (a true reset), then launches into
-  a wizard-skipped empty state. Combine with `--seed` for "reset, then reseed".
+  an empty state, where the first-start setup opens. Combine with `--seed` for
+  "reset, then reseed": with a saved config copied in, no setup opens.
 
 `--seed` reads prod's resources dir from `HKCU\Software\Claude Command Center`
 (`ResourcesDirectory`), falling back to
@@ -78,12 +79,12 @@ The dev switch activates whenever the build is **unpackaged** (`app.isPackaged
 
 ## DEV labeling
 
-- OS window / taskbar title: **"AI Code Conductor — DEV"**.
+- OS window / taskbar title: **"AI Dev Conductor — DEV"**.
 - Title bar: an amber **DEV** pill and an amber underline accent.
 
 ## Caveats
 
-- CCC's own state is isolated, but the underlying **Claude CLI global home
+- The app's own state is isolated, but the underlying **Claude CLI global home
   (`~/.claude`) is shared** between dev and prod. Avoid running the *same
   account's* Claude session in both instances at the same time — OAuth refresh
   tokens ROTATE, and this is not theoretical: observed on 2026-08-12, two profile

@@ -23,9 +23,8 @@ import { useOccludesNativePanes } from '../stores/paneOcclusionStore'
 // No sentence (#565). The two choices are today's two behaviours, unchanged:
 // leaveRunningAndClose and endRemoteAndClose (stores/sshCloseStore.ts).
 //
-// It paints on the top layer (WINDOW_CLOSE_Z), above the onboarding pages and
-// the introduction's takeover and replay, and keeps Tab inside itself while
-// open. Not the repo's useFocusTrap: that moves focus to the first control,
+// It paints on the top layer (WINDOW_CLOSE_Z), above the onboarding pages,
+// and keeps Tab inside itself while open. Not the repo's useFocusTrap: that moves focus to the first control,
 // the choices; the action keeps the focus it opens with, and it does the safe
 // choice until End session is picked.
 

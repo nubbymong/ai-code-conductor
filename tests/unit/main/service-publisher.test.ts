@@ -25,7 +25,7 @@ function world() {
   const rows: Record<string, Partial<ServiceHealth>> = { hooks: {}, logging: {}, helper: {}, mcp: {} }
   const sessions: WatchdogSessionMonitor[] = [session('a'), session('b')]
   const freezes: FreezeEntry[] = []
-  const state = { raise: [] as string[], weekRead: false, hang: null as HangNotice | null, outOfStep: [] as string[], beats: 0, fail: false }
+  const state = { hang: null as HangNotice | null, outOfStep: [] as string[], beats: 0, fail: false }
   const picture = (): DiagnosticsSnapshot => {
     if (state.fail) throw new Error('no picture')
     state.beats++
@@ -34,8 +34,6 @@ function world() {
       services: Object.keys(rows).map((id) => row(id, { eventsTotal: state.beats, throughputPerSec: state.beats % 7, lastHeartbeatAt: Date.now(), inFlight: state.beats % 3, mainLoopStallsLastMin: state.beats % 2, ...rows[id] })),
       watchdog: { activeSessions: sessions.length, waitingSessions: 0, silentSessions: sessions.filter((s) => s.silent).length, throttle: { stallsLastMin: state.beats % 2, tickMs: 5000 + state.beats }, sessions: sessions.map((s) => ({ ...s, idleMs: state.beats * 1000 })) },
       ...(freezes.length ? { freezes: [...freezes] } : {}),
-      ...(state.raise.length ? { raise: [...state.raise] } : {}),
-      ...(state.weekRead ? { weekRead: true as const } : {}),
       ...(state.hang ? { hang: state.hang } : {}),
       ...(state.outOfStep.length ? { outOfStep: [...state.outOfStep] } : {}),
     }
@@ -83,8 +81,6 @@ describe('what the window is told about services', () => {
     ['a session going quiet (the sleeping moon)', (w) => { w.sessions[0].silent = true }],
     ['a quiet session with monitors (no moon)', (w) => { w.sessions[0].hasMonitors = true }],
     ['a freeze (Slow)', (w) => { w.freezes.push({ at: 10, ms: 30_000, kind: 'main', report: 'r' }) }],
-    ['a cause the week raised', (w) => { w.state.raise = ['disk'] }],
-    ['the week read whole', (w) => { w.state.weekRead = true }],
     ['the last run that did not answer', (w) => { w.state.hang = { fromMs: 5, text: 't', report: 'r' } as HangNotice }],
     ['a terminal out of step (its tab says so)', (w) => { w.state.outOfStep = ['aaaaaaaaaaaaaaaaaaaaaaaa'] }],
   ]

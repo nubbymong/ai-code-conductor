@@ -276,12 +276,38 @@ describe('the entries of a menu function', () => {
     expect(fn).toMatchObject({ name: 'rows', entries: ['pin', '*'] })
   })
 
+  it('a row function of the same file that a menu calls writes that menu\'s rows', () => {
+    const [, menu] = fns(`
+      import type { MenuEntry, MenuItem } from './ui/ItemMenu'
+      function row(id: string): MenuItem { return { id: \`r-\${id}\`, label: id, run: x, testId: 'r-item' } }
+      export function pickMenu(ids: string[]): MenuEntry[] {
+        return [...ids.map((i) => row(i)), { id: 'more', label: 'More', sub: [] }]
+      }`)
+    expect(menu).toMatchObject({ name: 'pickMenu', entries: ['more', '*'] })
+  })
+
   it('a function that does not name the part\'s entry types as its return type is not a menu function', () => {
     expect(fns(`export const other = () => [{ id: 'a', label: 'A' }]`)).toEqual([])
   })
 })
 
 describe('the test ids a file writes', () => {
+  it('an id a file only hands on (a testId prop or key, which a shared part writes) is told apart from one it writes itself', () => {
+    const { handed } = scanFile(
+      'const A = () => <><button data-testid="own" /><NdButton testId="given" /><Dots items={[{ testId: `dot-${k}` }]} /></>',
+      'src/renderer/components/Fixture.tsx',
+    )
+    expect(handed).toEqual([{ value: 'given', prefix: false, titled: false }, { value: 'dot-', prefix: true, titled: false }])
+  })
+
+  it('says whether a title is written beside a handed id, the hover of the control it is handed to', () => {
+    const read = (code: string) => scanFile(code, 'src/renderer/components/Fixture.tsx').handed.map((h) => (h.titled ? `${h.value} titled` : h.value))
+    expect(read('const A = () => <><NdButton title={held} testId="a" /><NdButton testId="b" /><NdButton title="" testId="c" /></>')).toEqual(['a titled', 'b', 'c'])
+    expect(read('const A = () => <Dots items={[{ testId: `d-${k}`, title: t.held }, { testId: "e" }]} />')).toEqual(['d- titled', 'e'])
+    // A heading a part draws is no hover: its words are read on the page.
+    expect(read('const A = () => <><Section title="Sentinel" testId="f" /><RightBar title="Machines" testId="g" /></>')).toEqual(['f', 'g'])
+  })
+
   it('a data-testid attribute, a testId prop, and a testId key of an entry (a literal or a template start)', () => {
     const { testIds } = scanFile(
       'const A = () => <><button data-testid="one" /><Cap testId="two" /></>\nconst row = { id: "r", label: "R", testId: "three" }\nconst B = () => <i data-testid={`four-${n}`} />',

@@ -27,13 +27,12 @@ import { countUnleasedAgentSessions } from './pty-manager'
 import { countClaudeAgentsInUse, countCodexAgentsInUse } from './cloud-agent-manager'
 import { countInsightsRunsInFlight, countCodexInsightsRunsUnleased } from './insights-runner'
 import { sentinelClaudeRunsInFlight, sentinelCodexRunsInFlight } from './sentinel/index'
-import { countCliSetupInUse } from './ipc/setup-handlers'
 import { installedCodexModelReadsInFlight } from './installed-codex-models'
 import type { ProviderId } from '../shared/providers'
 
 /** Each provider's CLI in use outside its sessions, by what runs it. */
 const OUTSIDE_SESSIONS: Partial<Record<ProviderId, ReadonlyArray<() => number>>> = {
-  claude: [countClaudeAgentsInUse, countInsightsRunsInFlight, sentinelClaudeRunsInFlight, countCliSetupInUse],
+  claude: [countClaudeAgentsInUse, countInsightsRunsInFlight, sentinelClaudeRunsInFlight],
   codex: [sentinelCodexRunsInFlight, countCodexAgentsInUse, countCodexInsightsRunsUnleased, installedCodexModelReadsInFlight],
 }
 

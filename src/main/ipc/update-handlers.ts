@@ -10,6 +10,7 @@ import { sayStep } from '../app-steps'
 import { keptRemoteSessions } from '../sessions/quit-count'
 import { startDetached, type DetachedStart } from '../detached-start'
 import { updaterInstallerArguments } from '../installer-arguments'
+import { APP_NAME } from '../../shared/app-name'
 import type { AppStep } from '../../shared/app-steps'
 import { machineSystems, remoteHelperLiveness, restoredTabStanding } from '../remote-helper/index'
 import { handoverOutcomes, holdersGone, readOnce, savedSshOf } from '../update-handover'
@@ -203,8 +204,8 @@ export function registerUpdateHandlers(): void {
   ipcMain.handle('update:selectSourcePath', async () => {
     const result = await dialog.showOpenDialog({
       properties: ['openDirectory'],
-      title: 'Select AI Code Conductor Source Directory',
-      message: 'Select the folder containing the AI Code Conductor source code (with package.json)'
+      title: `Select ${APP_NAME} Source Directory`,
+      message: `Select the folder containing the ${APP_NAME} source code (with package.json)`
     })
     if (result.canceled || result.filePaths.length === 0) return null
 

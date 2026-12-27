@@ -4,7 +4,7 @@ import { useNoKeyStore } from './NoKeyStoreAsk'
 import { generateId } from '../utils/id'
 import { COMMAND_SWATCHES, swatchesFor } from '../lib/command-swatches'
 import { ConfirmCard } from './command-bar/menus'
-import { ON_BRAND } from './ui/Dialog'
+import { ON_BRAND, scrim } from './ui/Dialog'
 import { WaitColumn } from './ui/Waiting'
 import { SHOWS_IN_WORDS } from '../lib/shows-in-words'
 
@@ -40,7 +40,7 @@ const SEG_CHIP = 'h-[30px] px-3 rounded-md border text-xs inline-flex items-cent
 const segStyle = (selected: boolean, disabled?: boolean): React.CSSProperties => ({
   background: selected ? 'color-mix(in srgb, var(--brand) 14%, transparent)' : 'var(--surface-raised)',
   borderColor: selected ? 'color-mix(in srgb, var(--brand) 55%, transparent)' : 'var(--border-subtle)',
-  color: selected ? '#5cb0ff' : 'var(--text-secondary)',
+  color: selected ? 'var(--text-on-brand-wash)' : 'var(--text-secondary)',
   opacity: disabled ? 0.5 : 1,
   cursor: disabled ? 'not-allowed' : 'pointer',
 })
@@ -112,7 +112,7 @@ export default function NoteDialog({ note, configId, configName, onSave, onCance
   }, [onScreen])
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60" data-testid="note-dialog">
+    <div className="fixed inset-0 z-50 flex items-center justify-center" style={{ background: scrim(0.6) }} data-testid="note-dialog">
       <div
         className="rounded-[14px] shadow-2xl w-[560px] max-w-[94vw] max-h-[88vh] overflow-y-auto flex flex-col"
         style={{ background: 'var(--surface-raised)', border: '1px solid var(--border-subtle)' }}

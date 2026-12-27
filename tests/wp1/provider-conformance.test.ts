@@ -277,6 +277,23 @@ describe('composition roots (WP1.66)', () => {
   })
 })
 
+// Every package that claims reviews answers a text-only analysis
+// (ProviderReviewOperations.run, purpose 'analysis'), with its own form, or says
+// it cannot: Ask Conductor's answer in place runs through it, for any assistant.
+describe('a text-only analysis, as each package that claims reviews answers it', () => {
+  it('takes no model or effort of the caller\'s, and runs no review in its place', async () => {
+    composeProviders()
+    const reviewers = listProviderPackages().filter((p) => p.review)
+    expect(reviewers.length).toBeGreaterThan(0)
+    for (const p of reviewers) {
+      const out = await p.review!.run({ executable: join(tmpdir(), 'no-such-dir', 'no-such-program'), env: {}, cwd: tmpdir(), prompt: 'x', timeoutMs: 1000, purpose: 'analysis', model: 'x' })
+      expect(out.ok, p.displayName).toBe(false)
+      expect(!out.ok && out.code, p.displayName).toBe('not-started')
+      expect(!out.ok && out.message, p.displayName).toMatch(/model and effort/)
+    }
+  })
+})
+
 describe('Codex declares what it implements (WP1.17, WP1.18)', () => {
   it('discovery and install recipes are supported on every package; realm isolation stays unknown while no realms operation backs it', () => {
     const bare = createCodexPackage()
@@ -409,6 +426,23 @@ describe('where a provider\'s sessions run, as the accounts service answers from
     const elsewhere = [claude, declaring(codex, { 'session.launch': { state: 'unsupported', platformOverrides: { darwin: 'supported' } } })]
     expect(serviceOn('darwin', elsewhere).localLaunchRefusal('codex')).toBeNull()
     expect(serviceOn('win32', elsewhere).localLaunchRefusal('codex')).toMatchObject({ ok: false, code: 'capability-disabled' })
+  })
+})
+
+// 2.1.3-beta.45 (the setup): the first sign-in on this computer. A package with a way of its own offers
+// setup.firstSignIn; a package without one is signed in by the app, an account of its own through auth.login. auth.browser
+// says which: `supported` only with auth.login behind it, which a package's own first sign-in is not.
+describe('the first sign-in on this computer, as the composition root registers the packages', () => {
+  it.each(cases)('$id: auth.browser says how its first sign-in is done', ({ id }) => {
+    const judged = judgedPackage(id)
+    const declared = judged.capabilities['auth.browser']
+    expect(typeof judged.setup?.firstSignIn === 'function', 'a way of its own').toBe(id === 'claude')
+    if (judged.setup?.firstSignIn) {
+      expect(declared.state).not.toBe('unsupported')
+      expect(declared.note).toContain('setup.firstSignIn')
+    } else {
+      expect(declared.state, 'with no way of its own, the app signs an account in through auth.login').toBe('supported')
+    }
   })
 })
 

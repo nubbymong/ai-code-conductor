@@ -335,6 +335,8 @@ export interface ElectronAPI {
       askPrompt?: string
       /** The Logs page's Start from this: `askPrompt` is the opening text of a new conversation, not a question. Main keeps the text for a session that is not Ask only under this flag. */
       startFrom?: boolean
+      /** What this start is named by: main sends it back with the pty:exit that ends it (renderer utils/spawnExitHold.ts). */
+      startMark?: string
       /** Session kind: an Ask Conductor one-shot. Keeps a watchdog off it (#266). */
       isAsk?: boolean
       resume?: { uuid: string; cwd: string }
@@ -383,12 +385,14 @@ export interface ElectronAPI {
      *  in a session's main pane. Main types it by one rule for every session
      *  and reads the Send or Type it only setting itself; never pass the Enter.
      *  Shell line buttons keep `write`. */
-    submitPrompt: (args: { sessionId: string; text: string }, onWaiting?: (drop: () => void) => void) => Promise<PromptButtonResult>
+    submitPrompt: (args: { sessionId: string; text: string }, onWaiting?: (drop: (() => void) | null) => void) => Promise<PromptButtonResult>
     /** 2.1.3-beta.25 plan phase 3: one of the CLI's own control lines from
      *  the status strip or the command bar. Main types it by the run
      *  screen's rule, reading the run's screen; the answer says whether it
-     *  was sent, and why not. `onWaiting` (both calls, #853): told once when
-     *  the text waits for a turn to end; the answer comes when it has gone. */
+     *  was sent, and why not. `onWaiting` (both calls, #853): told when the
+     *  text waits for a turn to end; the answer comes when it has gone. A
+     *  prompt is told of any wait of 3 s or more too (#904), with the way to
+     *  take it back, or null while it is being typed. */
     submitCommand: (args: { sessionId: string; command: import('../../shared/types').CliBarCommand }, onWaiting?: () => void) => Promise<import('../../shared/types').SubmitTextResult>
     // No submitImage since 2.1.3-beta.22: pty:submitPrompt carries no image
     // path (ADR-032).
@@ -413,7 +417,7 @@ export interface ElectronAPI {
     tabsComingBack: (sessionIds: string[]) => void
     tabShown: (sessionId: string) => void
     onData: (sessionId: string, callback: (data: string) => void) => () => void
-    onExit: (sessionId: string, callback: (exitCode: number) => void) => () => void
+    onExit: (sessionId: string, callback: (exitCode: number, startMark?: string) => void) => () => void
     /** The tab's next output chunk is its restored replay,
      *  made at its holder's size (shared/replay-at-holder-size.ts; read the
      *  notice with readReplayAtHolderSize). */
@@ -842,23 +846,32 @@ export interface ElectronAPI {
     onSourceConfigured: (callback: (configured: boolean) => void) => () => void
   }
   setup: {
-    isComplete: () => Promise<boolean>
-    getDefaultDataDir: () => Promise<string>
-    selectDataDir: () => Promise<string | null>
-    /** true once saved, and only then. Not saved: false, or null when the
-     *  reason is that the settings file did not read
-     *  (shared/setup-folder-save.ts). Neither reads as true. */
-    setDataDir: (dir: string) => Promise<import('../../shared/setup-folder-save').FolderSaveAnswer>
-    getDataDir: () => Promise<string>
-    getResourcesDir: () => Promise<string>
-    selectResourcesDir: () => Promise<string | null>
-    /** As setDataDir. */
-    setResourcesDir: (dir: string) => Promise<import('../../shared/setup-folder-save').FolderSaveAnswer>
-    isCliReady: () => Promise<boolean>
+    /** Answers once main has checked that the window hears keys; asked before the config is read. */
+    windowHears: () => Promise<void>
     probeCli: () => Promise<{ installed: boolean; path?: string; probe: string; pathHint?: PathHintView }>
-    /** null: closed, or asked for again, before it started (nothing started). */
-    spawnCliSetup: (cols: number, rows: number) => Promise<string | import('../../shared/providers').ProviderLaunchRefused | null>
-    killCliSetup: () => Promise<boolean>
+  }
+  /** 2.1.3-beta.45: what the one short setup asks of main (ipc/first-setup-handlers.ts). */
+  firstSetup: {
+    runInstaller: (request: import('../../shared/first-setup').AssistantRunRequest) => Promise<import('../../shared/first-setup').AssistantRunStart>
+    stopRun: () => Promise<void>
+    onRunLine: (callback: (data: { providerId: ProviderId; line: string }) => void) => () => void
+    onRunEnded: (callback: (data: { providerId: ProviderId; outcome: import('../../shared/first-setup').AssistantRunOutcome }) => void) => () => void
+    signIn: (providerId: ProviderId) => Promise<import('../../shared/providers').AccountsResult<{ signIn: import('../../shared/first-setup').FirstSignInAnswer }>>
+    cancelSignIn: (providerId: ProviderId) => Promise<import('../../shared/providers').AccountsResult>
+    onSignInLine: (callback: (data: { providerId: ProviderId; line: string }) => void) => () => void
+    folder: () => Promise<import('../../shared/first-setup').FirstSetupFolder>
+    /** null when the dialog was closed with nothing chosen. */
+    chooseFolder: () => Promise<string | null>
+    /** `restart` true: the app ends and starts again, and moves to the folder. */
+    useFolder: (dir: string) => Promise<import('../../shared/first-setup').FolderChoiceAnswer>
+    computerName: () => Promise<string>
+    folderThere: (dir: string) => Promise<boolean>
+    /** The setup is done: main writes down the folders in use. */
+    finished: () => Promise<boolean>
+    screen: () => Promise<import('../../shared/first-setup').FirstSetupScreen>
+    askScreen: () => Promise<import('../../shared/first-setup').FirstSetupScreen>
+    openScreenSettings: () => Promise<void>
+    reopen: () => Promise<void>
   }
   diagnostics: {
     captureGlyph: (payload: unknown) => Promise<{ ok: boolean; jsonPath?: string; imagePath?: string; error?: string }>
@@ -1014,6 +1027,8 @@ export interface ElectronAPI {
       state: () => Promise<import('../../shared/remote-machines').RemoteMachinesState>
       prepare: (configId: string) => Promise<import('../../shared/remote-machines').RemoteConsent>
       add: (token: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
+      /** 2.1.3-beta.45: Stop, while that Add runs: its ssh ends and nothing is recorded; false when none runs. */
+      addStop: (token: string) => Promise<boolean>
       check: (did: string) => Promise<import('../../shared/remote-machines').RemoteActionResult>
       /** 2.1.3-beta.34 (lane MB): the Memory page's reading of the machine, through its session helper. */
       memory: (did: string) => Promise<import('../../shared/memory-map').RemoteMemoryAnswer>
@@ -1083,6 +1098,13 @@ export interface ElectronAPI {
     /** 2.1.3-beta.34: the window's newest app state for Ask Conductor's
      *  read-only app_state tool (shared/ask-app-state.ts); true when main kept it. */
     publishState: (state: import('../../shared/ask-app-state').AskAppState) => Promise<boolean>
+  }
+  /** 2.1.3-beta.45 (GUIDE45): a question about the app, answered where it was
+   *  asked: one at a time, nothing kept (main ask-conductor/answer.ts). */
+  ask: {
+    answer: (question: string) => Promise<import('../../shared/ask-answer').AskAnswer>
+    /** Ends the question being answered, with everything it started. */
+    cancel: () => Promise<boolean>
   }
   tokenomics: {
     summary: (filter?: import('../../shared/types').TkSummaryFilter) => Promise<import('../../shared/types').TkSummary | null>
@@ -1326,8 +1348,8 @@ export interface ElectronAPI {
      *  on a private per-call channel; nothing for a provider that is off.
      *  The stream starts no read: what it shows is what
      *  main holds, and an idle account is read by main's background check,
-     *  or on the user's Refresh (accounts.refreshUsage, on one account that
-     *  says No reading since reset). */
+     *  or on the user's Refresh (accounts.refreshUsage, on one account whose
+     *  reading is more than 6 hours old or says No reading since reset). */
     usageStream: (providerId: ProviderAccountsProviderId, onResult: (view: ProviderAccountUsageView) => void) => Promise<ProviderUsageStreamResult>
     /** Usage track MP8: the page closed; its stream for the provider stops,
      *  a fresh read under way included. */

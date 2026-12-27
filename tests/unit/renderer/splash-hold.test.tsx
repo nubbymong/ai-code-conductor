@@ -244,7 +244,7 @@ describe('the first window, under a splash and after it', () => {
 })
 
 describe('what is shown of the turn that stands', () => {
-  it.each(['logsWipe', 'onboarding', 'training', 'guidedTour', 'guidedConfig', 'githubOnboarding', 'codexReconfirm', 'loggingConsent', 'resume', 'multiSpawnIntro', 'codexReplace', 'helloCodex'] as const)('%s is not drawn under a splash, and is at the word', (gate) => {
+  it.each(['onboarding', 'guidedConfig', 'codexReconfirm', 'loggingConsent', 'resume', 'codexReplace'] as const)('%s is not drawn under a splash, and is at the word', (gate) => {
     expect(shownGate(gate, true)).toBeNull()
     expect(shownGate(gate, false)).toBe(gate)
   })
@@ -350,21 +350,23 @@ describe('App wires it (source)', () => {
 
   it('reads the splash once at the top, with the rest of the hooks', () => {
     expect(nth(/const splashUp = useSplashUp\(\)/g)).toBe(1)
-    expect(APP.indexOf('const splashUp = useSplashUp()')).toBeLessThan(APP.indexOf('if (setupComplete === null'))
+    const firstReturn = APP.indexOf('if (!configLoaded) {')
+    expect(firstReturn, 'App\'s first early return').toBeGreaterThan(0)
+    expect(APP.indexOf('const splashUp = useSplashUp()')).toBeLessThan(firstReturn)
   })
 
-  it('draws no set-up screen under a splash: both early returns hold it', () => {
-    expect(APP).toMatch(/if \(!setupComplete\) \{\s*\n\s*if \(splashUp\) return <>\s*<AppLoadingScreen \/>\s*<AppReady word=\{false\} \/>\s*<\/>/)
-    expect(APP).toMatch(/if \(needsCliSetup\) \{\s*\n\s*if \(splashUp\) return <>\s*<AppLoadingScreen \/>\s*<AppReady word=\{false\} \/>\s*<\/>/)
+  it('draws no set-up screen under a splash: the setup is a turn that stands, drawn with the rest only when the splash is gone', () => {
+    expect(APP).toContain("{bootGate === 'setup' && <SetupFlow onDone={() => setView('sessions')} />}")
+    expect(shownGate('setup', true)).toBeNull()
+    expect(shownGate('setup', false)).toBe('setup')
   })
 
   it('draws the turn that stands only when the splash is gone; the launch dialogs and the cards wait too', () => {
-    expect(APP).toMatch(/const turnGate = boot\.gate\s*\n\s*const bootGate = shownGate\(turnGate, splashUp\)/)
-    expect(nth(/suppressed=\{launchDialogsHeld\(turnGate, splashUp\)\}/g)).toBe(3)
+    expect(APP).toMatch(/const turnGate = pickBootGate\(bootGateState\)\s*\n\s*const bootGate = shownGate\(turnGate, splashUp\)/)
+    // Four launch dialogs since 2.1.3-beta.45: the set-up-this-machine window waits as the others do.
+    expect(nth(/suppressed=\{launchDialogsHeld\(turnGate, splashUp\)\}/g)).toBe(4)
     expect(APP).toMatch(/showTipCard && bootGate === null && !splashUp/)
     expect(APP).toMatch(/newAccountDetected && window\.electronPlatform !== 'darwin' && bootGate === null && !splashUp/)
-    expect(APP).toMatch(/gatesClear=\{boot\.helloCodexGatesClear && !splashUp\}/)
-    expect(APP).toMatch(/takeoverTurn=\{boot\.helloCodexTurn && !splashUp\}/)
   })
 
   it('a restore with nothing asked starts under the splash (the turn that stands), and the Resume sessions window is drawn only at the word (the turn that is drawn)', () => {
@@ -372,13 +374,13 @@ describe('App wires it (source)', () => {
     // hand-over) under the splash, and starts once; the window is the resume turn, drawn only at the word.
     expect(APP).toMatch(/\{turnGate === 'resume' && pendingRestore && \(\s*\n\s*bootGate === 'resume' && <ResumeWindow/)
     expect(APP).not.toMatch(/\{bootGate === 'resume' && pendingRestore/)
-    expect(APP).toMatch(/if \(turnGate !== 'restoring' \|\| restoreStartedRef\.current \|\| !pendingRestore\) return/)
+    expect(APP).toMatch(/if \(\(turnGate !== 'restoring' && turnGate !== 'update'\) \|\| restoreStartedRef\.current \|\| !pendingRestore\) return/)
     expect(shownGate('restoring', true), 'the Restoring cover is drawn under the splash').toBe('restoring')
     expect(shownGate('resume', true)).toBeNull()
   })
 
-  it('says the word of scope 6 with the state it has, in the set-up returns and in the app', () => {
-    expect(nth(/<AppReady word=\{/g)).toBeGreaterThanOrEqual(3)
-    expect(APP).toMatch(/appReadyWord\(\{/)
+  it('says the word of scope 6 with the state it has, once, in the app', () => {
+    expect(nth(/<AppReady word=\{/g)).toBe(1)
+    expect(APP).toMatch(/appReadyWord\(\{ boot: bootGateState,/)
   })
 })

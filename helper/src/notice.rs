@@ -27,10 +27,10 @@
 //! - it goes by itself when the app is back or answers, or (closed) nothing
 //!   is held, and Close hides it until the next closure or stall.
 //!
-//! What it says (`Says`): the closed form "AI Code Conductor closed" and "5
+//! What it says (`Says`): the closed form "AI Dev Conductor closed" and "5
 //! sessions are still running. They wait 27 minutes for the app, then end.",
 //! with Open app (which does what the tray menu's Open does) and Close; the
-//! stall form (2.1.3-beta.38, RECP3 PR 3) "AI Code Conductor is not
+//! stall form (2.1.3-beta.38, RECP3 PR 3) "AI Dev Conductor is not
 //! responding" and "Your 5 sessions are safe. Give it a minute before ending
 //! it." ("Give it a minute before ending it." with none held), with Close
 //! only. The minutes are

@@ -1,4 +1,4 @@
-import { app, BrowserWindow, desktopCapturer, ipcMain, nativeImage, systemPreferences } from 'electron'
+import { app, BrowserWindow, desktopCapturer, ipcMain, nativeImage } from 'electron'
 import { join } from 'path'
 import { mkdirSync, writeFileSync } from 'fs'
 import { randomBytes } from 'crypto'
@@ -7,9 +7,10 @@ import { randomBytes } from 'crypto'
 import type Screenshots from 'electron-screenshots'
 
 import { picturesFolder } from './pictures-sweep'
+import { APP_NAME } from '../shared/app-name'
 import { givePreviousSnapItsBuffer } from './previous-snap-buffer'
 import { logInfo, logWarn } from './debug-logger'
-import { macDialogs, screenCaptureAllowed, type MacPermissionDeps } from './mac-permission'
+import { screenCaptureAllowed, snapScreenDeps, type MacPermissionDeps } from './mac-permission'
 import type { SnapNotCaptured } from '../shared/snap-engine'
 
 /**
@@ -260,19 +261,6 @@ async function getScreenshotsInstance(): Promise<Screenshots> {
   return screenshotsInstance
 }
 
-/** The real system behind the Screen Recording check: the permission state, the
- *  message dialog (on the app window when there is one) and System Settings. */
-function systemScreenPermission(mainWindow: BrowserWindow | null): MacPermissionDeps {
-  return {
-    platform: process.platform,
-    status: () => systemPreferences.getMediaAccessStatus('screen'),
-    ...macDialogs(mainWindow),
-    prompt: async () => {
-      await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 0, height: 0 } })
-    },
-  }
-}
-
 /**
  * Keep a picture the new Snap cut (src/main/snap/engine.ts): rows from the
  * top, four bytes a pixel, in physical pixels. The same 1920 cap as every
@@ -313,7 +301,7 @@ export async function captureRectangle(mainWindow: BrowserWindow, permission?: M
   if (captureInProgress) return null
   captureInProgress = true
   try {
-    if (!(await screenCaptureAllowed(permission ?? systemScreenPermission(mainWindow)))) return null
+    if (!(await screenCaptureAllowed(permission ?? snapScreenDeps(mainWindow)))) return null
     if (newEngine) {
       let outcome: NewSnapOutcome
       try {
@@ -446,17 +434,16 @@ export async function captureWindow(sourceId: string): Promise<string | null> {
  */
 export async function listWindows(mainWindow: BrowserWindow | null = null, permission?: MacPermissionDeps): Promise<Array<{ id: string; name: string; thumbnail: string }>> {
   try {
-    if (!(await screenCaptureAllowed(permission ?? systemScreenPermission(mainWindow)))) return []
+    if (!(await screenCaptureAllowed(permission ?? snapScreenDeps(mainWindow)))) return []
     const sources = await desktopCapturer.getSources({
       types: ['window'],
       thumbnailSize: { width: 200, height: 150 }
     })
 
     return sources
-      // Self-exclusion: must match the renderer <title> (src/renderer/index.html)
-      // and stay a substring of the dev title in src/main/index.ts — the three
-      // literals live in different processes and must move in lockstep.
-      .filter(s => !s.thumbnail.isEmpty() && !s.name.includes('AI Code Conductor'))
+      // Self-exclusion: the renderer <title> (src/renderer/index.html) is the
+      // app's name, and the dev title in src/main/index.ts holds it.
+      .filter(s => !s.thumbnail.isEmpty() && !s.name.includes(APP_NAME))
       .map(s => ({
         id: s.id,
         name: s.name,

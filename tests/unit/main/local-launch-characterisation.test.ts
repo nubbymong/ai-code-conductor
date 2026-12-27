@@ -104,7 +104,7 @@ vi.mock('../../../src/main/debug-logger', () => {
   const keep = (line: string): void => { if (/Codex|Ask |took over|kept for this tab|claude_review|codex_review|canvas/.test(line) && !/: Windows sandbox /.test(line)) rec('log', line) }
   return { logInfo: keep, logWarn: keep, logError: keep }
 })
-vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.resources, getDataDirectory: () => h.resources, registerSetupHandlers: () => {}, writeCliSetupPty: () => {} }))
+vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.resources, getDataDirectory: () => h.resources, registerSetupHandlers: () => {} }))
 vi.mock('../../../src/main/logging/logging-service', () => ({ getLogSupervisor: () => null, getTranscriptBinder: () => null }))
 vi.mock('../../../src/main/conductor-mcp-server', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/conductor-mcp-server')>()),

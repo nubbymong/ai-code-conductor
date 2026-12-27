@@ -247,6 +247,22 @@ describe('the two steps: connect, then install', () => {
     expect(f.remote.add).toHaveBeenCalledTimes(1)
   })
 
+  // 2.1.3-beta.45: a system the helper has no build for is a notice with one button, never a failure's red line.
+  it('a system with no helper is a notice whose button opens an issue with the system and processor only', async () => {
+    const f = install({ remote: remoteState([ONE]) })
+    const openExternal = vi.fn()
+    ;(window.electronAPI as unknown as { shell: unknown }).shell = { openExternal }
+    f.remote.add.mockImplementationOnce(async () => ({ ok: false, message: 'no row', failure: { unsupported: { system: 'FreeBSD', processor: 'x86-64' } } }))
+    await toStepTwo(f)
+    await click($('remote-consent-install'))
+    expect(visible($('unsupported-line'))).toBe('Remote sessions need 64-bit Linux, a Mac or Windows. This machine runs FreeBSD on x86-64.')
+    expect($('machines-add-reason')).toBeNull()
+    await click($('unsupported-ask'))
+    const url = String(openExternal.mock.calls[0][0])
+    expect(url.startsWith('https://github.com/nubbymong/ai-code-conductor/issues/new?')).toBe(true)
+    expect(decodeURIComponent(url)).not.toMatch(/lab-host|ops|2222/)
+  })
+
   it('an Install refused as added meanwhile (another window\'s Add) shows the duplicate\'s row, Already added with Open, and no reason line', async () => {
     const f = install({ remote: remoteState([ONE]) })
     await toStepTwo(f)

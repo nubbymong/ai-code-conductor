@@ -491,10 +491,10 @@ export function hydrateStores(configData: Record<string, unknown>): void {
   useSettingsStore.getState().hydrate(settings as any, { upgrader: typeof appMeta.lastSeenVersion === 'string' && appMeta.lastSeenVersion !== '' })
   useAppMetaStore.getState().hydrate(appMeta as any)
 
-  // Cloud agents is retired in 2.1.3 and replaced in 2.2: the saved agent list
+  // Cloud agents is retired in 2.1.3 and replaced in a later version: the saved agent list
   // (cloud-agents.json) is no longer hydrated, so nothing in the app shows or
   // counts an agent, one a quit left running included. The file on disk is
-  // left exactly as it is, for 2.2 to take over.
+  // left exactly as it is, for that version to take over.
 
   // #443: agentTemplates / agentTeams / agentTeamRuns are no longer hydrated —
   // the Agent Library and Pipelines were deprecated in 2.1. Files on disk are

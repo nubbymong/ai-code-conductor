@@ -113,9 +113,11 @@ function UsageRow({ r, testId }: { r: UsageRowModel; testId: string }) {
 /** What the machine uses, block by block: the app (this computer), the helper, then the sessions. The head says when it
  *  was read; while the first read is under way every line stands with no figure, and a figure not read is a dash. */
 function UsageColumn({ c, slug, advanced, usage }: { c: HelperCardModel; slug: string; advanced: boolean; usage: CardUsageView }) {
+  // The column's own id is also written out on its element below: the feature map reads an id from the attribute as
+  // it is written, and a variable there names nothing to it.
   const testId = `svc-helper-${slug}-usage`
   return (
-    <div className="svc-use" data-testid={testId} data-reading={usage.reading ? '' : undefined}>
+    <div className="svc-use" data-testid={`svc-helper-${slug}-usage`} data-reading={usage.reading ? '' : undefined}>
       <div className="svc-use-head" data-testid={`${testId}-head`}>
         <span className="svc-kv-i" data-testid={`services-usage-read-${slug}`} title="Read at">
           <span className="svc-k">Read</span>

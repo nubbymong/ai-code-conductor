@@ -245,11 +245,11 @@ describe('the run\'s input (plan S2.4)', () => {
     }
   })
 
-  it('a pending start holds no writes (plan 1.5 H6: a write to a tab with no process is dropped): its fields are these five (S2.6 H1 added its seq)', () => {
+  it('a pending start holds no writes (plan 1.5 H6: a write to a tab with no process is dropped): its fields are these six (S2.6 H1 added its seq; public issue 908 the window\'s name for the start)', () => {
     const text = readFileSync(resolve(__dirname, '..', '..', '..', 'src', 'main', 'sessions', 'session-directory.ts'), 'utf8').replace(/\r\n/g, '\n')
     const body = /export interface PendingStart \{\n([\s\S]*?)\n\}/.exec(text)?.[1] ?? ''
     const names = [...body.matchAll(/^ {2}(?:readonly )?(\w+)\??:/gm)].map((m) => m[1])
-    expect(names).toEqual(['seq', 'cancel', 'parkedEnd', 'window', 'agent'])
+    expect(names).toEqual(['seq', 'cancel', 'parkedEnd', 'window', 'startMark', 'agent'])
   })
 })
 

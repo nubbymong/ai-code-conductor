@@ -29,8 +29,7 @@ import { useResolvedTheme } from '../hooks/useThemeController'
 import { partnerPtyIdOf } from '../../shared/multi-spawn-rule'
 import { unavailableAssistantOf } from '../../shared/providers/ids'
 import { hasSpawned } from '../ptyTracker'
-import { takeWeekFocus } from '../lib/week-raise'
-import { setWeekDrawn } from '../stores/titleStatusStore'
+import { takeWeekFocus } from '../lib/services-slow'
 
 // The Services overlay, under the title bar's Conductor pill.
 //
@@ -95,17 +94,6 @@ interface MenuState { key: string; label: string; items: MenuEntry[]; at: MenuAt
 
 /** The week's line, wherever in the panel it stands (none in Simple). */
 const lineOf = (within: HTMLElement | null): HTMLElement | null => within?.querySelector<HTMLElement>('[data-testid="services-week"]') ?? null
-
-/** Whether the line is on show in the scrolling box: whole inside it, and not still being moved by a row unfolding above
- *  it (a running height transition; its end is measured). */
-function lineOnShow(box: HTMLElement | null): boolean {
-  const line = lineOf(box)
-  if (!box || !line) return false
-  if (box.getAnimations?.({ subtree: true }).some((a) => (a as CSSTransition).transitionProperty === 'grid-template-rows' && a.playState === 'running')) return false
-  const b = box.getBoundingClientRect()
-  const l = line.getBoundingClientRect()
-  return l.top >= b.top - 0.5 && l.bottom <= b.bottom + 0.5
-}
 
 export default function ConductorServicesPanel({ open = true, onClose, onOpenMachine, returnFocusTo }: {
   open?: boolean
@@ -269,9 +257,8 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     void updateSettings({ servicesView: v })
   }
 
-  // 2.1.3-beta.40: opened from Slow (the title bar), for either reason (a freeze that is slow now, STAT40; a cause the week
-  // raised, FRZ40 PR 4), it opens in Advanced with the week's line in view and focused (2.1.3-beta.43, #850). The view is not
-  // kept: it is the user's to choose.
+  // 2.1.3-beta.40: opened from Slow (the title bar), it opens in Advanced with the week's line in view and focused
+  // (2.1.3-beta.43, #850). The view is not kept: it is the user's to choose.
   // The cards and rows arrive after the panel is shown and push the line down, so the ask to have it in view stays open
   // (keepLine, told of each growth by the observer below) until the first press, key or scroll in the panel, a change of
   // view, or the panel shutting. No timer judges the content settled. Focus goes to the line once.
@@ -416,21 +403,12 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     }
   }
 
-  // 2.1.3-beta.42 (#827): a raised cause is SEEN when the week was on show, so the title bar's store is told which causes
-  // the line on show stands for: this snapshot's week while the panel is shown and the line stands inside its box
-  // (2.1.3-beta.43), none otherwise (Simple draws no line), and none once this is gone.
-  const standsFor = useRef<{ shown: boolean; causes: string[] }>({ shown: false, causes: [] })
   // The cards scroll under the head: a fade while more is below. Both are read from the page as it is laid out now.
   const measure = useCallback(() => {
     const sc = scrollRef.current
     setMore(!!sc && sc.scrollTop + sc.clientHeight < sc.scrollHeight - 1)
-    setWeekDrawn(standsFor.current.shown && lineOnShow(sc) ? standsFor.current.causes : [])
   }, [])
-  useLayoutEffect(() => {
-    standsFor.current = { shown: open && entered && answered, causes: (snap?.week ?? []).map((w) => w.cause) }
-    measure()
-  }, [open, entered, answered, snap, view, measure])
-  useEffect(() => () => setWeekDrawn([]), [])
+  useLayoutEffect(() => { measure() }, [open, entered, snap, view, measure])
   // What is below changes without a render of ours: a window made shorter or
   // taller, the cards growing or shrinking (a fold opening, a card coming or
   // going). Measured then, and on a scroll, not on every render.

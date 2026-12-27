@@ -37,8 +37,15 @@
 //     and another architecture's copy kept beside it (named for its
 //     architecture, never loaded) is allowed. resources/helper/ is left to
 //     verify-bundled-helper.mjs, which checks each of its files by its row.
-import { closeSync, existsSync, openSync, readSync, readdirSync, statSync } from 'node:fs'
-import { join, relative, resolve, sep } from 'node:path'
+//
+// From 2.1.3-beta.45 it also holds each package's app.asar to the Feature
+// Guide's pictures the build was given (scripts/guide-walks/fetch.cjs laid them
+// out): each is in it, byte for byte, and no other. A release's build
+// (GUIDE_PICTURES_REQUIRED=true, release.yml) is also held to recorded.json:
+// every pack it names was laid out, and it names some.
+import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync, statSync } from 'node:fs'
+import { createRequire } from 'node:module'
+import { basename, join, relative, resolve, sep } from 'node:path'
 import { bundledConptyProblems } from './verify-bundled-conpty.mjs'
 import { isEntryPoint, machineName } from './check-pe-imports.mjs'
 
@@ -203,6 +210,51 @@ export function findUnpackedNodeModules(root) {
   return found
 }
 
+// Read only when the pictures are asked about: windows-install-check.mjs imports
+// this file in a job that installs no packages.
+const require = createRequire(import.meta.url)
+const recordedLib = () => require('./guide-walks/lib/recorded.cjs')
+
+/** Where the page's public pictures lie in the built app. */
+const builtPictures = () => `out/renderer/${basename(recordedLib().FOLDERS.pictures)}`
+
+/** What the build was given of the guide's pictures: each laid-out text, by its pack's name, with the pictures it names. */
+function laidPictures(root) {
+  const folder = join(root, recordedLib().FOLDERS.texts)
+  const files = existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.json')) : []
+  return new Map(files.map((f) => [f.replace(/\.json$/, '.pack'), JSON.parse(readFileSync(join(folder, f), 'utf8')).images]))
+}
+
+/** What is wrong with a release build's pictures before any package is read: what recorded.json accepts against what was laid out. */
+function releasePictureProblems(root, laid) {
+  const { RECORDED_FILE, parseRecorded } = recordedLib()
+  let list
+  try { list = parseRecorded(readFileSync(join(root, RECORDED_FILE), 'utf8')) } catch (e) { return [e.message] }
+  if (!list.packs.length) return ['no pictures are accepted (recorded.json holds no pack): a release has none to carry']
+  const accepted = new Set(list.packs.map((p) => p.name))
+  return [
+    ...[...accepted].filter((name) => !laid.has(name)).map((name) => `${name} is accepted and was not laid out for the build`),
+    ...[...laid.keys()].filter((name) => !accepted.has(name)).map((name) => `${name} is laid out and is not in recorded.json`),
+  ]
+}
+
+/** What is wrong with the pictures inside one app.asar: each the texts name is there with the bytes the build was given, and no other. */
+export function guidePictureProblems(asarFile, root, laid) {
+  if (!existsSync(asarFile)) return [`${asarFile} is not there`]
+  const asar = require('@electron/asar')
+  const built = builtPictures()
+  const inside = new Set(asar.listPackage(asarFile).map((p) => p.replace(/\\/g, '/').replace(/^\//, '')).filter((p) => p.startsWith(`${built}/`)).map((p) => p.slice(built.length + 1)))
+  const wanted = new Map([...laid.values()].flat().map((image) => [image.name, image.bytes]))
+  const problems = []
+  for (const [name, bytes] of wanted) {
+    if (!inside.has(name)) { problems.push(`${name} is missing`); continue }
+    const packed = asar.extractFile(asarFile, join(...built.split('/'), name))
+    if (packed.length !== bytes || !packed.equals(readFileSync(join(root, recordedLib().FOLDERS.pictures, name)))) problems.push(`${name} holds other bytes than the build was given`)
+  }
+  for (const name of inside) if (!wanted.has(name)) problems.push(`${name} is a picture no text names`)
+  return problems
+}
+
 const isFileOnDisk = (p) => {
   try { return statSync(p).isFile() } catch { return false }
 }
@@ -212,13 +264,22 @@ const isFileOnDisk = (p) => {
  * takes each line. A package whose folder name does not say its platform
  * and architecture is checked as this machine's (`fallback`), and says so.
  */
-export function verifyDist(distDir, { log = console.log, fallback = { platform: process.platform, arch: process.arch } } = {}) {
+export function verifyDist(distDir, { log = console.log, fallback = { platform: process.platform, arch: process.arch }, pictures } = {}) {
   const nmDirs = findUnpackedNodeModules(distDir)
   if (nmDirs.length === 0) {
     log('[verify-native-unpack] No app.asar.unpacked/node_modules found under dist/. Is asar enabled and a package built?')
     return false
   }
   let ok = true
+  const laid = pictures ? laidPictures(pictures.root) : null
+  if (pictures?.required) {
+    for (const problem of releasePictureProblems(pictures.root, laid)) {
+      ok = false
+      log(`[verify-native-unpack] the guide: ${problem}`)
+    }
+  } else if (laid && !laid.size) {
+    log('[verify-native-unpack] the guide: no pictures in this build (none were laid out)')
+  }
   for (const nm of nmDirs) {
     const appName = relative(distDir, nm).split(sep)[0]
     let pkg = packageOfAppDir(appName)
@@ -241,6 +302,13 @@ export function verifyDist(distDir, { log = console.log, fallback = { platform: 
     for (const problem of bundledConptyProblems(nm, pkg.platform, pkg.arch)) {
       ok = false
       log(`[verify-native-unpack] node-pty bundled ConPTY: MISSING  (${problem})`)
+    }
+    // The pictures, in the app.asar beside this unpacked tree.
+    if (laid && (laid.size || pictures.required)) {
+      const problems = guidePictureProblems(join(nm, '..', '..', 'app.asar'), pictures.root, laid)
+      for (const problem of problems) log(`[verify-native-unpack] ${appName}: the guide: ${problem}`)
+      if (problems.length) ok = false
+      else log(`[verify-native-unpack] ${appName}: the guide: ${new Set([...laid.values()].flat().map((i) => i.name)).size} pictures of ${laid.size} pack(s), each as the build was given them`)
     }
     if (pkg.platform === 'win32') {
       const { problems, inventory } = packageMachineProblems(join(distDir, appName), pkg.arch)
@@ -266,8 +334,8 @@ function main() {
     console.error('[verify-native-unpack] dist/ not found — run `npm run package` first.')
     return 1
   }
-  if (!verifyDist(distDir)) {
-    console.error('[verify-native-unpack] FAIL — a required native binary is not unpacked, or is not of its package\'s machine type. Check "asarUnpack" in package.json build config, and which architecture each file is.')
+  if (!verifyDist(distDir, { pictures: { root: process.cwd(), required: process.env.GUIDE_PICTURES_REQUIRED === 'true' } })) {
+    console.error('[verify-native-unpack] FAIL — a required native binary is not unpacked, or is not of its package\'s machine type, or the guide\'s pictures are not in an app. Check "asarUnpack" in package.json build config, which architecture each file is, and the lines of the guide above.')
     return 1
   }
   console.log('[verify-native-unpack] PASS — native binaries unpacked, each of its package\'s machine type.')

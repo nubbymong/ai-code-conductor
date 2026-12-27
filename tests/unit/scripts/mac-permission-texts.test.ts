@@ -17,9 +17,9 @@ const KEYS = [
 ]
 
 describe('the texts macOS shows', () => {
-  it('has one short line for each, and nothing else', () => {
+  it('has one short line for each, and besides them only the two keys that give the shown name (mac-shown-name.test.ts)', () => {
     const info = pkg.build.mac.extendInfo ?? {}
-    expect(Object.keys(info).sort()).toEqual([...KEYS].sort())
+    expect(Object.keys(info).sort()).toEqual([...KEYS, 'CFBundleDisplayName', 'LSHasLocalizedDisplayName'].sort())
     for (const key of KEYS) {
       expect(info[key], key).toMatch(/^[A-Z][^\n\u2014]{10,90}\.$/)
     }

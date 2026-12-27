@@ -333,15 +333,16 @@ export function dropWaitingTell(sessionId: string): void {
 }
 
 /** Tell session: the heads-up typed into the session. True when it went
- *  (sent, or typed for the user to send). While it waits for a turn to end
- *  the tab says so, and a second press types nothing more (#853). */
+ *  (sent, or typed for the user to send). While it waits the tab says so, and
+ *  a second press types nothing more (#853). While it is being typed there is
+ *  nothing to take back: a warning closed then takes nothing back (#904). */
 export async function tellSession(sessionId: string, updateName: string | null, stamp: string, d: Pick<RestartRunDeps, 'notify' | 'setTold'> & Partial<Pick<RestartRunDeps, 'resolve'>> = defaultRestartDeps, submit?: SubmitTellDoor): Promise<boolean> {
   if (waitingTells.has(sessionId)) return false
   let waited = false
   let dropped = false
   const went = await submitTell(sessionId, tellWords(updateName), submit, (drop) => {
     waited = true
-    waitingTells.set(sessionId, () => { dropped = true; drop(); d.resolve?.(sessionId, RESTART_ORIGIN) })
+    waitingTells.set(sessionId, drop ? () => { dropped = true; drop(); d.resolve?.(sessionId, RESTART_ORIGIN) } : () => {})
     const name = waitingName(useSessionStore.getState().sessions, [sessionId])
     d.notify(sessionId, { text: waitingFor(name), tone: 'info', ms: null, origin: RESTART_ORIGIN, run: stamp })
   })

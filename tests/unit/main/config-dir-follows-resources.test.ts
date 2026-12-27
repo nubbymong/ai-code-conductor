@@ -9,7 +9,7 @@ vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_
  * first run had that whole session written to the default folder's CONFIG
  * (config-manager kept the CONFIG folder it resolved at start), while every
  * later start read the chosen folder's empty CONFIG. The next start, an update
- * included, ran the walkthrough again, showed no What's New, and checked for
+ * included, ran setup again, showed no What's New, and checked for
  * updates on the stable channel although the user was on beta.
  *
  * The REAL data-paths, config-manager and config-dir-follow run here, on real
@@ -177,7 +177,7 @@ describe('the CONFIG folder follows a Resources folder chosen at first run', () 
     expect(existsSync(join(toConfig, 'conductor-secret.json'))).toBe(true)
     expect(readJson(toConfig, 'conductor-secret.json')).toEqual({ secret: SECRET, v: 3 })
 
-    // The window loads its settings, then the walkthrough saves them: a beta
+    // The window loads its settings, then setup saves them: a beta
     // build keeps the beta channel, and the finish stamps lastSeenVersion.
     s.config.loadAllConfig()
     expect(s.config.saveConfig('settings', { updateChannel: 'beta', theme: 'dark' })).toBe(true)

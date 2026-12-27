@@ -3,8 +3,8 @@
 // What reads an idle account's usage in the
 // background. The Accounts page shows what main already holds (account-usage.ts
 // accountUsageNow), and asks for a read only through Refresh, on one account
-// whose judged window is past its reset (account-usage.ts readUsageOnAsk;
-// owner, 12 Dec 2026). An account a session uses
+// whose reading is more than 6 hours old or whose judged window is past its
+// reset (account-usage.ts readUsageOnAsk). An account a session uses
 // reads live from that session's status line, and an idle account's usage
 // does not grow, so its last reading stands, with each window past its reset
 // not known (No reading since reset, never 0%). This checker reads idle accounts in the background only to
@@ -33,7 +33,15 @@
 //    readUsageOnAsk) is told here as a check of it (noteCheck), so the
 //    account is not read again inside its interval; one the service refused
 //    holds it as a check's does, and a Refresh asks dueAt first, so neither
-//    sends that sign-in again until it is written.
+//    sends that sign-in again until it is written;
+//  - a run of the app's own that used an account with no session (a code
+//    review, another headless run) makes it due at once (markRan,
+//    2.1.3-beta.45), ahead of accounts that are only old, but never within
+//    CHECK_SPACING_MS of its reading or its last read, never sooner than a
+//    read that gave no reading allows, and by every rule above. Many runs in
+//    a row give one read after the spacing. A check for it that reads nothing
+//    is tried again at the spacing while the newest reading is older than the
+//    run, and no longer goes ahead. It uses the checker's one timer.
 //
 // Pure but for its dependencies, all injected, so the tests run it on fake
 // timers.
@@ -71,8 +79,9 @@ export interface UsageCheckerDeps {
    *  refused read's wait, and an account that must sign in again). Absent:
    *  never. */
   signInChangedSince?(id: string, at: number): boolean
-  /** One check of one account. A throw is a failure. */
-  check(id: string): Promise<CheckOutcome>
+  /** One check of one account. A throw is a failure. `ranAt`: when a run of
+   *  the app's own on it ended, for a check that run made due. */
+  check(id: string, ranAt?: number): Promise<CheckOutcome>
   /** When the pause on the host the account reads from ends (epoch ms), or
    *  null when it is not paused. */
   pausedUntil(id: string): number | null
@@ -91,6 +100,8 @@ interface Attempt {
   retryAt: number
   /** A sign-in written after `at` clears the wait. */
   untilSignIn: boolean
+  /** It gave no reading: a later run brings no read sooner. */
+  held: boolean
   /** When the account may be checked again once its sign-in is written: a
    *  read that went out and was refused is still a request, so not before
    *  its interval is up; one that sent nothing (it must sign in again) has no
@@ -109,9 +120,15 @@ export interface CheckSchedule {
 
 export class UsageChecker {
   private readonly attempts = new Map<string, Attempt>()
+  /** A run of the app's own on an account with no reading newer than it:
+   *  when it ended, and when a check for it last read nothing. */
+  private readonly ran = new Map<string, { at: number; skippedAt: number | null }>()
   private timer: unknown = null
+  /** When the timer fires (epoch ms), or null with none. */
+  private timerAt: number | null = null
   private running = false
   private started = false
+  private startedAt = 0
   private lastStartAt: number | null = null
 
   constructor(private readonly deps: UsageCheckerDeps) {}
@@ -138,13 +155,37 @@ export class UsageChecker {
       }
       due = Math.max(due, cleared ? a.afterSignIn : a.retryAt)
     }
-    return due
+    const ran = this.ran.get(id)
+    if (ran === undefined) return due
+    // A reading newer than the run shows its use: the mark is spent.
+    if (reading !== null && reading > ran.at) { this.ran.delete(id); return due }
+    if (a?.held) return due
+    // Used since its reading: due now, but not within the spacing of that
+    // reading, of the last read of it, or of a check that read nothing.
+    return Math.min(due, Math.max(ran.at, reading === null ? ran.at : reading + CHECK_SPACING_MS, a ? a.at + CHECK_SPACING_MS : ran.at, ran.skippedAt === null ? ran.at : ran.skippedAt + CHECK_SPACING_MS))
+  }
+
+  /** A run of the app's own that used the account ended (at `at`): it is due
+   *  for a read, and the checker's timer comes forward for it. */
+  markRan(id: string, at: number = this.now()): void {
+    this.ran.set(id, { at, skippedAt: null })
+    if (!this.started || this.running) return
+    const spaced = this.lastStartAt === null ? -Infinity : this.lastStartAt + CHECK_SPACING_MS
+    const when = Math.max(this.dueAt(id), this.now(), this.startedAt + FIRST_CHECK_DELAY_MS, spaced)
+    if (Number.isFinite(when) && (this.timerAt === null || when < this.timerAt)) this.schedule(when - this.now())
+  }
+
+  /** Whether a due account goes ahead of those that are only old: not once
+   *  a check for its run read nothing, so it holds no other account back. */
+  private usedSince(id: string, due: number, now: number): boolean {
+    return this.ran.get(id)?.skippedAt === null && due <= now
   }
 
   /** Start the turns (the first after FIRST_CHECK_DELAY_MS). Again is nothing. */
   start(): void {
     if (this.started) return
     this.started = true
+    this.startedAt = this.now()
     this.schedule(FIRST_CHECK_DELAY_MS)
   }
 
@@ -162,6 +203,7 @@ export class UsageChecker {
       try { (this.deps.clearTimer ?? ((t: unknown) => clearTimeout(t as ReturnType<typeof setTimeout>)))(this.timer) } catch { /* gone */ }
       this.timer = null
     }
+    this.timerAt = null
   }
 
   private schedule(ms: number): void {
@@ -175,7 +217,8 @@ export class UsageChecker {
       try { (h as { unref?: () => void }).unref?.() } catch { /* not unref-able */ }
       return h
     })
-    this.timer = set(() => { this.timer = null; void this.turn() }, wait)
+    this.timerAt = this.now() + wait
+    this.timer = set(() => { this.timer = null; this.timerAt = null; void this.turn() }, wait)
   }
 
   private candidates(): string[] {
@@ -200,7 +243,7 @@ export class UsageChecker {
     const due = this.candidates()
       .map((id) => ({ id, due: this.dueAt(id) }))
       .filter((d) => d.due <= now)
-      .sort((x, y) => x.due - y.due)
+      .sort((x, y) => Number(this.usedSince(y.id, y.due, now)) - Number(this.usedSince(x.id, x.due, now)) || x.due - y.due)
     let id: string | undefined
     let pauseEnds = Infinity
     for (const d of due) {
@@ -215,25 +258,34 @@ export class UsageChecker {
     this.running = true
     this.lastStartAt = now
     let outcome: CheckOutcome
-    try { outcome = await this.deps.check(id) } catch { outcome = 'failed' }
+    try { outcome = await this.deps.check(id, this.ran.get(id)?.at) } catch { outcome = 'failed' }
     this.record(id, outcome, now)
     this.running = false
     this.schedule(CHECK_SPACING_MS)
   }
 
   private record(id: string, outcome: CheckOutcome, at: number): void {
+    // A run that ended before this check began has had its turn (a pause
+    // leaves it waiting; a run since the check began waits for the next). A
+    // check that read nothing leaves it, so the run's use is still read
+    // (dueAt drops it once a newer reading is held).
+    const ran = this.ran.get(id)
+    if (outcome !== 'paused' && ran !== undefined && ran.at <= at) {
+      if (outcome === 'skipped') this.ran.set(id, { at: ran.at, skippedAt: at })
+      else this.ran.delete(id)
+    }
     // Nothing went out: the account was not checked.
     if (outcome === 'paused' || outcome === 'skipped') return
     // Refused for its sign-in: the same sign-in would be refused again, so
     // nothing more is sent until it is written.
     // That request went out, so the account is still not read again inside
     // its interval once the sign-in is written.
-    if (outcome === 'refused') { this.attempts.set(id, { at, retryAt: Infinity, untilSignIn: true, afterSignIn: at + IDLE_CHECK_INTERVAL_MS }); return }
+    if (outcome === 'refused') { this.attempts.set(id, { at, retryAt: Infinity, untilSignIn: true, held: true, afterSignIn: at + IDLE_CHECK_INTERVAL_MS }); return }
     // Every other read that went out, whatever it came to, counts: the
     // account is not read again inside the interval (a failure is never
     // tried again sooner), and one that must sign in again waits for that or
     // the interval.
-    this.attempts.set(id, { at, retryAt: at + IDLE_CHECK_INTERVAL_MS, untilSignIn: outcome === 'needs-login', afterSignIn: -Infinity })
+    this.attempts.set(id, { at, retryAt: at + IDLE_CHECK_INTERVAL_MS, untilSignIn: outcome === 'needs-login', held: outcome !== 'ok', afterSignIn: -Infinity })
   }
 
   /**
@@ -248,7 +300,7 @@ export class UsageChecker {
     const rows = this.candidates()
       .map((id) => ({ id, due: this.dueAt(id), pause: this.pauseOf(id, now) }))
       .filter((r) => r.due !== Infinity)
-      .sort((x, y) => x.due - y.due)
+      .sort((x, y) => Number(this.usedSince(y.id, y.due, now)) - Number(this.usedSince(x.id, x.due, now)) || x.due - y.due)
     let resume = Math.max(now, this.lastStartAt !== null ? this.lastStartAt + CHECK_SPACING_MS : now)
     for (const { id, due, pause } of rows) {
       const start = Math.max(due, resume, pause ?? -Infinity)
@@ -270,6 +322,7 @@ export class UsageChecker {
   /** Test seam: forget every attempt and the spacing. */
   _reset(): void {
     this.attempts.clear()
+    this.ran.clear()
     this.lastStartAt = null
     this.running = false
   }

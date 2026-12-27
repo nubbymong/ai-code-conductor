@@ -91,9 +91,6 @@ function seed(dir: string): void {
   })
   // Saved for an update by an earlier version: the tabs reopen with nothing asked, each on its account.
   fs.writeFileSync(path.join(config, 'session-state.json'), JSON.stringify({ sessions, activeSessionId: SHOWN, savedAt: Date.now(), savedForUpdate: { fromVersion: '2.0.0' } }))
-  const metaFile = path.join(config, 'app-meta.json')
-  const meta = JSON.parse(fs.readFileSync(metaFile, 'utf-8')) as Record<string, unknown>
-  fs.writeFileSync(metaFile, JSON.stringify({ ...meta, multiSpawnIntroVersion: meta.setupVersion }))
 }
 
 /** The one list, open from `from`: every account, the one not signed in with Sign in, and no scrollbar. */

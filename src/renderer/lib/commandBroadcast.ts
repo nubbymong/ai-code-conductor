@@ -503,6 +503,9 @@ export function missedCount(t: Pick<BroadcastTally, 'missed'>): number {
   return Object.values(t.missed).reduce((a, b) => a + (b ?? 0), 0)
 }
 
+/** The general word for the assistants of sessions that do not all run one. */
+export const ANY_AGENTS = 'agents'
+
 /** #853: the assistant the waiting sessions run, by its name, or "agents"
  *  where they are not all the same one. */
 export function waitingName(sessions: readonly BroadcastSession[], ids: readonly string[]): string {
@@ -511,7 +514,7 @@ export function waitingName(sessions: readonly BroadcastSession[], ids: readonly
     const agent = s && ids.includes(s.id) ? sessionCapabilities(s).agent : null
     if (agent) names.add(PROVIDER_NAMES[agent])
   }
-  return names.size === 1 ? [...names][0]! : 'agents'
+  return names.size === 1 ? [...names][0]! : ANY_AGENTS
 }
 
 /** #888: the name on the tab of the one session a send did not reach, or none where it was not exactly one (one that

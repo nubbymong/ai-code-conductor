@@ -192,6 +192,7 @@ function RateLimitBar({ label, pct, resets, showReset, compact, age, muted, read
       className="flex items-center gap-1.5"
       title={title}
       data-muted={muted ? 'true' : undefined}
+      data-testid={`limit-meter-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
     >
       <span className="text-subtext0 shrink-0">{compact ? shortBucketLabel(label) : `${label}:`}</span>
       <span

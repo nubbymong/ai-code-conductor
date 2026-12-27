@@ -1,15 +1,15 @@
 // 2.1.3-beta.40 (lane STAT40, PR 1): Services says Slow, in place of the beta
-// "Froze N s" toast, and on every build. ONE word, two reasons, one pure function:
-//   - slow NOW: a freeze of 20 s alone, or three of 5 s or more within 10 min of each
-//     other (today's list; every build). It holds for 10 min after the last freeze
-//     that made it so; the part sets one timeout for that time and no other.
-//   - a raised cause of the week (FRZ40, betas only), said until the week's line has been on show (#827).
-// Slow now wins when both hold. Among the part's own states Slow ranks below
-// Down, Degraded and Fallback and above Starting and Restarting.
+// "Froze N s" toast, and on every build. From 2.1.3-beta.45 only while the app is
+// slow, one pure function over today's list (every build):
+//   - a freeze of 20 s alone, or three of 5 s or more within 10 min of each other.
+//     It holds for 10 min after the last freeze that made it so; the part sets one
+//     timeout for that time and no other.
+// Among the part's own states Slow ranks below Down, Degraded and Fallback and
+// above Starting and Restarting.
 import { describe, it, expect } from 'vitest'
-import type { DiagnosticsSnapshot, FreezeEntry, ServiceHealth } from '../../../src/shared/service-health'
+import type { FreezeEntry, ServiceHealth } from '../../../src/shared/service-health'
 import { createInitialHealth } from '../../../src/shared/service-health'
-import { slowOf, slowReason, SLOW_ALONE_MS, SLOW_BURST_MS, SLOW_BURST_COUNT, SLOW_WINDOW_MS } from '../../../src/renderer/lib/services-slow'
+import { slowOf, SLOW_ALONE_MS, SLOW_BURST_MS, SLOW_BURST_COUNT, SLOW_WINDOW_MS } from '../../../src/renderer/lib/services-slow'
 import { worstService } from '../../../src/renderer/lib/services-reading'
 
 const T0 = Date.UTC(2026, 11, 17, 9, 0, 0)
@@ -108,40 +108,6 @@ describe('slowOf: slow now, from today\'s freezes', () => {
     const bad = [{ at: 'x', ms: 30_000 }, { at: T0, ms: Number.NaN }, null, { at: T0, ms: -1 }] as never as FreezeEntry[]
     expect(slowOf(bad, T0 + 1)).toBeNull()
     expect(slowOf([...bad, frz(T0, 20_000)], T0 + 1)).toEqual({ until: T0 + 10 * MIN })
-  })
-})
-
-function snap(over: Partial<DiagnosticsSnapshot> = {}): DiagnosticsSnapshot {
-  return { capturedAt: T0, services: [{ ...createInitialHealth('hooks', 'Hooks gateway', 'utility-process'), state: 'listening' }], log: [], ...over }
-}
-
-describe('slowReason: one word, two reasons', () => {
-  it('slow now: said with its until, on a build with no week at all', () => {
-    expect(slowReason(snap({ freezes: [frz(T0, 20_000)] }), new Set(), T0 + 1)).toEqual({ why: 'now', until: T0 + 10 * MIN })
-  })
-
-  it('a raised cause not shown yet', () => {
-    expect(slowReason(snap({ raise: ['a'] }), new Set(), T0)).toEqual({ why: 'raise' })
-    expect(slowReason(snap({ raise: ['a'] }), new Set(['a']), T0)).toBeNull()
-  })
-
-  it('slow now wins over a raised cause, and the part keeps its until', () => {
-    expect(slowReason(snap({ freezes: [frz(T0, 20_000)], raise: ['a'] }), new Set(), T0 + 1)).toEqual({ why: 'now', until: T0 + 10 * MIN })
-  })
-
-  it('past until, a raised cause not shown is still the reason; a shown one is none', () => {
-    const s = snap({ freezes: [frz(T0, 20_000)], raise: ['a'] })
-    expect(slowReason(s, new Set(), T0 + 10 * MIN)).toEqual({ why: 'raise' })
-    expect(slowReason(s, new Set(['a']), T0 + 10 * MIN)).toBeNull()
-  })
-
-  it('no snapshot: none', () => {
-    expect(slowReason(null, new Set(), T0)).toBeNull()
-  })
-
-  it('before the settings are loaded a raised cause is not said, and slow now is', () => {
-    expect(slowReason(snap({ raise: ['a'] }), null, T0)).toBeNull()
-    expect(slowReason(snap({ freezes: [frz(T0, 20_000)], raise: ['a'] }), null, T0 + 1)).toEqual({ why: 'now', until: T0 + 10 * MIN })
   })
 })
 

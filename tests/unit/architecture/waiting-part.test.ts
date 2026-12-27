@@ -12,7 +12,7 @@
 //                button, handler or form of the part. What else the component draws does not count.
 //   placeholder  an aria-hidden skeleton, shimmer or pulse with no text, and any Tailwind animate-.
 //
-// Waits are counted one by one: GlobalLogsView, SetupDialog, App and LogsSettings hold several each,
+// Waits are counted one by one: GlobalLogsView, App and LogsSettings hold several each,
 // and a right wait beside a still one must not excuse it (cases below). The exceptions are
 // waiting-exceptions.ts: (file, exact text, count, why), and an entry that matches nothing fails.
 //
@@ -117,7 +117,7 @@ describe('the one waiting part: every wait of src/renderer uses it', () => {
     expect(THE_EIGHT_THAT_STAY).toHaveLength(8)
   })
 
-  it('the part is mounted in exactly the places that were converted: 62 mounts in 38 files (one taken out, or one added, is seen)', () => {
+  it('the part is mounted in exactly the places that were converted: 58 mounts in 37 files (one taken out, or one added, is seen)', () => {
     const mounts = new Map<string, number>()
     for (const full of sourceFiles(RENDERER)) {
       if (!full.endsWith('.tsx')) continue
@@ -128,9 +128,15 @@ describe('the one waiting part: every wait of src/renderer uses it', () => {
     }
     // 2.1.3-beta.42 (#825): the Restoring cover is a place (one WaitCover, the cover's own word). 2.1.3-beta.43: the old resume card's refresh went with it.
     // 2.1.3-beta.44: the setup token row waits on the browser (one WaitEdge).
-    expect(mounts.size).toBe(38)
+    // 2.1.3-beta.45: Ask Conductor's answer in place, while it is being answered (one WaitEdge).
+    // 2.1.3-beta.45: the old setup window and pages went, with their seven waits (the one short setup draws none of them).
+    // 2.1.3-beta.45: the old pages of an update went with their two; the delete of old logs on the new page has one, and so has that page's main button
+    // while a press waits for a read.
+    // 2.1.3-beta.45: the picture of the Restoring cover on the page after an update is the cover's own part, held at its end (one WaitCover).
+    // And the line at the foot of an assistant's card while it signs in there, which has no figure.
+    expect(mounts.size).toBe(37)
     const total = [...mounts.values()].reduce((a, b) => a + b, 0)
-    expect(total).toBe(62)
+    expect(total).toBe(58)
   })
 })
 

@@ -3,7 +3,7 @@
  * follow-up 2: App's own Loading early return (shown
  * while it checks the setup state and loads the config) replaces the whole
  * app, title bar included, and the main window has no frame on Windows and
- * Linux. Unlike the setup screens and the Multi Spawn page, it had no
+ * Linux. Unlike the setup screens, it had no
  * minimize, maximize or close, and nothing to drag the window by.
  *
  * Verifies:
@@ -132,7 +132,7 @@ describe('App\'s loading screen has the window controls and a drag bar', () => {
     const APP = readFileSync(resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8').replace(/\r\n/g, '\n')
 
     it('the loading early return renders this screen, and the old bare markup is gone', () => {
-      const gate = APP.indexOf('if (setupComplete === null || (setupComplete && (!configLoaded || logsWipeBytes === null))) {')
+      const gate = APP.indexOf('if (!configLoaded) {')
       expect(gate, 'the loading early return').toBeGreaterThan(0)
       const body = APP.slice(gate, APP.indexOf('\n  }\n', gate))
       expect(body).toContain('return <AppLoadingScreen />')

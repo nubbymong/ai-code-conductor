@@ -57,21 +57,21 @@ fn record(sid: &str, attached: bool, lifetime: Lifetime) -> Record {
 fn the_tooltips_say_what_the_helper_knows_in_the_owners_words() {
     let closed = |sessions: usize, left: Option<Duration>| Shown::Closed { sessions, left };
     let cases: [(Shown, &str); 13] = [
-        (Shown::Starting, "AI Code Conductor is starting"),
-        (Shown::Running { sessions: 5 }, "AI Code Conductor: 5 sessions running"),
-        (Shown::Running { sessions: 1 }, "AI Code Conductor: 1 session running"),
-        (Shown::Running { sessions: 0 }, "AI Code Conductor: no sessions running"),
-        (Shown::NotResponding { sessions: 5 }, "AI Code Conductor is not responding. 5 sessions still running"),
-        (Shown::NotResponding { sessions: 0 }, "AI Code Conductor is not responding"),
+        (Shown::Starting, "AI Dev Conductor is starting"),
+        (Shown::Running { sessions: 5 }, "AI Dev Conductor: 5 sessions running"),
+        (Shown::Running { sessions: 1 }, "AI Dev Conductor: 1 session running"),
+        (Shown::Running { sessions: 0 }, "AI Dev Conductor: no sessions running"),
+        (Shown::NotResponding { sessions: 5 }, "AI Dev Conductor is not responding. 5 sessions still running"),
+        (Shown::NotResponding { sessions: 0 }, "AI Dev Conductor is not responding"),
         // The owner's words (helper tray v1): the sessions held and the
         // minutes the first of them still waits.
-        (closed(5, Some(secs(27 * 60))), "AI Code Conductor closed. 5 sessions held, 27 minutes left."),
-        (closed(5, Some(tray::left_after(secs(AGENT_AWAY), secs(0)))), "AI Code Conductor closed. 5 sessions held, 29 minutes left."),
-        (closed(1, Some(secs(150))), "AI Code Conductor closed. 1 session held, 2 minutes left."),
-        (closed(2, Some(secs(119))), "AI Code Conductor closed. 2 sessions held, 1 minute left."),
-        (closed(5, Some(secs(59))), "AI Code Conductor closed. 5 sessions held, under a minute left."),
-        (closed(5, Some(secs(0))), "AI Code Conductor closed. 5 sessions held, under a minute left."),
-        (closed(3, None), "AI Code Conductor closed. 3 sessions held."),
+        (closed(5, Some(secs(27 * 60))), "AI Dev Conductor closed. 5 sessions held, 27 minutes left."),
+        (closed(5, Some(tray::left_after(secs(AGENT_AWAY), secs(0)))), "AI Dev Conductor closed. 5 sessions held, 29 minutes left."),
+        (closed(1, Some(secs(150))), "AI Dev Conductor closed. 1 session held, 2 minutes left."),
+        (closed(2, Some(secs(119))), "AI Dev Conductor closed. 2 sessions held, 1 minute left."),
+        (closed(5, Some(secs(59))), "AI Dev Conductor closed. 5 sessions held, under a minute left."),
+        (closed(5, Some(secs(0))), "AI Dev Conductor closed. 5 sessions held, under a minute left."),
+        (closed(3, None), "AI Dev Conductor closed. 3 sessions held."),
     ];
     for (shown, want) in cases {
         let tip = shown.tooltip();
@@ -129,21 +129,21 @@ fn the_countdown_is_whole_minutes_rounded_down_and_under_one_reads_under_a_minut
 fn the_menu_has_a_two_line_header_and_items_that_name_the_product() {
     // The owner's two lines (helper tray v1), whatever the app went by.
     let closed = Shown::Closed { sessions: 5, left: Some(secs(27 * 60)) };
-    assert_eq!(closed.header(), ("AI Code Conductor closed".to_string(), Some("5 sessions held \u{b7} 27 min left".to_string())));
+    assert_eq!(closed.header(), ("AI Dev Conductor closed".to_string(), Some("5 sessions held \u{b7} 27 min left".to_string())));
     let closing = Shown::Closed { sessions: 5, left: Some(secs(30)) };
     assert_eq!(closing.header().1.as_deref(), Some("5 sessions held \u{b7} under a minute left"));
     assert_eq!(Shown::Closed { sessions: 1, left: Some(secs(4 * 60)) }.header().1.as_deref(), Some("1 session held \u{b7} 4 min left"));
     assert_eq!(Shown::Closed { sessions: 2, left: None }.header().1.as_deref(), Some("2 sessions held"));
     let fresh = Shown::Closed { sessions: 5, left: Some(tray::left_after(secs(AGENT_AWAY), secs(0))) };
-    assert_eq!(fresh.header(), ("AI Code Conductor closed".to_string(), Some("5 sessions held \u{b7} 29 min left".to_string())));
-    assert_eq!(Shown::Running { sessions: 5 }.header(), ("AI Code Conductor is running".to_string(), Some("5 sessions running".to_string())));
+    assert_eq!(fresh.header(), ("AI Dev Conductor closed".to_string(), Some("5 sessions held \u{b7} 29 min left".to_string())));
+    assert_eq!(Shown::Running { sessions: 5 }.header(), ("AI Dev Conductor is running".to_string(), Some("5 sessions running".to_string())));
     assert_eq!(Shown::Running { sessions: 0 }.header().1.as_deref(), Some("No sessions running"));
-    assert_eq!(Shown::NotResponding { sessions: 5 }.header(), ("AI Code Conductor is not responding".to_string(), Some("5 sessions still running".to_string())));
+    assert_eq!(Shown::NotResponding { sessions: 5 }.header(), ("AI Dev Conductor is not responding".to_string(), Some("5 sessions still running".to_string())));
     assert_eq!(Shown::NotResponding { sessions: 0 }.header().1.as_deref(), Some("No sessions running"));
-    assert_eq!(Shown::Starting.header(), ("AI Code Conductor is starting".to_string(), None));
-    assert_eq!(tray::OPEN_ITEM, "Open AI Code Conductor");
+    assert_eq!(Shown::Starting.header(), ("AI Dev Conductor is starting".to_string(), None));
+    assert_eq!(tray::OPEN_ITEM, "Open AI Dev Conductor");
     assert_eq!(tray::END_ALL_ITEM, "End all sessions");
-    assert_eq!(tray::PRODUCT, "AI Code Conductor");
+    assert_eq!(tray::PRODUCT, "AI Dev Conductor");
     // The confirmation names the operation, on its question and its button.
     assert_eq!(tray::confirm_texts(5), ("End 5 sessions?".to_string(), "End 5 sessions".to_string()));
     assert_eq!(tray::confirm_texts(1), ("End 1 session?".to_string(), "End 1 session".to_string()));
@@ -224,12 +224,12 @@ fn the_countdown_never_promises_more_than_the_holders_keep() {
     assert_eq!(TICK, Duration::from_millis(250));
     assert_eq!(tray::left_after(secs(AGENT_AWAY), secs(0)), Duration::from_millis(1_798_750));
     assert_eq!(tray::left_after(secs(182), secs(0)), Duration::from_millis(180_750));
-    assert_eq!(Shown::Closed { sessions: 5, left: Some(tray::left_after(secs(182), secs(0))) }.tooltip(), "AI Code Conductor closed. 5 sessions held, 3 minutes left.");
+    assert_eq!(Shown::Closed { sessions: 5, left: Some(tray::left_after(secs(182), secs(0))) }.tooltip(), "AI Dev Conductor closed. 5 sessions held, 3 minutes left.");
     // One second less and the whole minutes read one fewer: never rounded up.
-    assert_eq!(Shown::Closed { sessions: 5, left: Some(tray::left_after(secs(181), secs(0))) }.tooltip(), "AI Code Conductor closed. 5 sessions held, 2 minutes left.");
+    assert_eq!(Shown::Closed { sessions: 5, left: Some(tray::left_after(secs(181), secs(0))) }.tooltip(), "AI Dev Conductor closed. 5 sessions held, 2 minutes left.");
     // A tab's agent hold (30 minutes) reads "29 minutes" from the first
     // moment: 1798.75 s, rounded down.
-    assert_eq!(Shown::Closed { sessions: 5, left: Some(tray::left_after(secs(AGENT_AWAY), secs(0))) }.tooltip(), "AI Code Conductor closed. 5 sessions held, 29 minutes left.");
+    assert_eq!(Shown::Closed { sessions: 5, left: Some(tray::left_after(secs(AGENT_AWAY), secs(0))) }.tooltip(), "AI Dev Conductor closed. 5 sessions held, 29 minutes left.");
 }
 
 #[test]
@@ -267,7 +267,7 @@ fn a_run_of_the_apps_own_on_the_helpers_two_minutes_is_neither_counted_nor_timed
         other => panic!("{other:?}"),
     };
     assert_eq!(shown.light(), Light::Amber, "a run's two minutes made the light red");
-    assert_eq!(shown.tooltip(), "AI Code Conductor closed. 1 session held, 29 minutes left.");
+    assert_eq!(shown.tooltip(), "AI Dev Conductor closed. 1 session held, 29 minutes left.");
     assert_eq!(shown.header().1.as_deref(), Some("1 session held \u{b7} 29 min left"));
     // A run alone is nothing the app comes back for: the tray ends with the app gone.
     assert_eq!(tray::decide(crashed, Reading::of(&[run]), None), Decision::End);
@@ -470,22 +470,22 @@ fn the_icon_and_its_tip_change_only_when_what_they_say_changes() {
     // differ, what the notification area shows does not.
     assert_ne!(closed(1_618_750), closed(1_617_750));
     assert_eq!(closed(1_618_750).look(), closed(1_617_750).look());
-    assert_eq!(closed(1_618_750).look(), Look { light: Light::Amber, tip: "AI Code Conductor closed. 5 sessions held, 26 minutes left.".to_string() });
+    assert_eq!(closed(1_618_750).look(), Look { light: Light::Amber, tip: "AI Dev Conductor closed. 5 sessions held, 26 minutes left.".to_string() });
     assert_eq!(closed(1_000).look(), closed(0).look(), "under a minute reads the same down to 0");
     // Across a minute edge the tip changes, and the light does not.
     let (before, after) = (closed(60_500).look(), closed(59_500).look());
     assert_ne!(before, after);
     assert_eq!(before.light, after.light);
-    assert_eq!(after.tip, "AI Code Conductor closed. 5 sessions held, under a minute left.");
+    assert_eq!(after.tip, "AI Dev Conductor closed. 5 sessions held, under a minute left.");
     // At five minutes the light turns red with the tip.
     let (amber, red) = (closed(360_500).look(), closed(299_500).look());
     assert_eq!((amber.light, red.light), (Light::Amber, Light::Red));
-    assert_eq!(red.tip, "AI Code Conductor closed. 5 sessions held, 4 minutes left.");
+    assert_eq!(red.tip, "AI Dev Conductor closed. 5 sessions held, 4 minutes left.");
     // A session more or fewer, or another state, is a change.
     assert_ne!(Shown::Running { sessions: 5 }.look(), Shown::Running { sessions: 4 }.look());
     assert_ne!(Shown::Running { sessions: 5 }.look(), Shown::NotResponding { sessions: 5 }.look());
     assert_ne!(closed(90_000).look(), Shown::Closed { sessions: 4, left: Some(secs(90)) }.look());
-    assert_eq!(Shown::Running { sessions: 5 }.look(), Look { light: Light::Green, tip: "AI Code Conductor: 5 sessions running".to_string() });
+    assert_eq!(Shown::Running { sessions: 5 }.look(), Look { light: Light::Green, tip: "AI Dev Conductor: 5 sessions running".to_string() });
     assert_eq!(Shown::Starting.look(), Look { light: Light::Grey, tip: Shown::Starting.tooltip() });
 }
 

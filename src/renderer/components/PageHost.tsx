@@ -90,7 +90,6 @@ export interface PageActions {
   onLogsSessionConsumed: () => void
   onUpdateRequested: () => void
   onGuideCardShown: () => void
-  onStartTour: () => void
 }
 
 export interface PageBodyProps {
@@ -133,7 +132,7 @@ export const PageBody = memo(function PageBody({ page, shown, actions, logsSessi
     case 'vision': return <AgentToolsPage active={shown} onClose={closeThis} />
     case 'memory': return <MemoryPage onClose={closeThis} onJumpToSession={actions.onJumpToSession} />
     case 'accounts': return <AccountsRoute onClose={closeThis} onNavigateToSessions={actions.onNavigateToSessions} onOpenTokenomics={actions.onOpenTokenomics} onOpenMachine={actions.onOpenMachine} />
-    case 'help': return <FeatureGuidePage openCard={guideCard} onCardShown={actions.onGuideCardShown} onClose={closeThis} onNavigateToSessions={actions.onNavigateToSessions} onStartTour={actions.onStartTour} />
+    case 'help': return <FeatureGuidePage openCard={guideCard} onCardShown={actions.onGuideCardShown} onClose={closeThis} onNavigateToSessions={actions.onNavigateToSessions} />
     case 'sessions': return null
     // A view added to ViewType with no page here fails the typecheck.
     default: { const unreachable: never = page; return unreachable }

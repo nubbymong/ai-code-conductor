@@ -236,3 +236,41 @@ describe('a waiting text taken back (2.1.3-beta.42, #853)', () => {
     await call
   })
 })
+
+// 2.1.3-beta.45 (#904): a text being typed waits too, and cannot be taken
+// back: the window is told so, and hands its caller no way to.
+describe('a text being typed that takes long', () => {
+  it('[host] main tells the window it cannot be taken back', async () => {
+    let tell!: (canTakeBack: boolean) => void
+    let answer!: (r: unknown) => void
+    vi.mocked(sessionInput.submitPrompt).mockImplementationOnce(((_s: string, _t: string, _m: string, waiting: (c: boolean) => void) => {
+      tell = waiting
+      return new Promise((r) => { answer = r })
+    }) as never)
+    const send = vi.fn()
+    Object.assign(webContents, { send, isDestroyed: () => false })
+    const call = submit(fromApp, { sessionId: SID, text: 'slow', waitId: 9 }) as Promise<unknown>
+    tell(false)
+    expect(send).toHaveBeenLastCalledWith(IPC.PTY_SUBMIT_WAITING, 9, false)
+    tell(true)
+    expect(send).toHaveBeenLastCalledWith(IPC.PTY_SUBMIT_WAITING, 9)
+    answer({ outcome: 'sent' })
+    await call
+  })
+
+  it('[host] the preload hands the caller no way to take it back', async () => {
+    await import('../../../src/preload/index')
+    const api = h.exposed.electronAPI as { pty: { submitPrompt: (a: object, w: (drop: (() => void) | null) => void) => Promise<unknown> } }
+    const heard: unknown[] = []
+    let done!: () => void
+    h.invoke.mockClear()
+    h.invoke.mockImplementationOnce((() => new Promise<void>((r) => { done = r })) as never)
+    const call = api.pty.submitPrompt({ sessionId: SID, text: 'slow' }, (d) => { heard.push(d) })
+    const waitId = (h.invoke.mock.calls[0] as unknown as [string, { waitId: number }])[1].waitId
+    h.hears.get(IPC.PTY_SUBMIT_WAITING)!({}, waitId, false)
+    h.hears.get(IPC.PTY_SUBMIT_WAITING)!({}, waitId)
+    expect(heard).toEqual([null, expect.any(Function)])
+    done()
+    await call
+  })
+})

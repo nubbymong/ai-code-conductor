@@ -431,6 +431,10 @@ export function seenLine(when: string): string {
 export function accountsSignedInLine(n: number): string {
   return n === 1 ? '1 account signed in' : `${n} accounts signed in`
 }
+/** The same count under Remove's question where another entry is the same computer: nothing is signed out. */
+export function accountsStaySignedInLine(n: number): string {
+  return n === 1 ? '1 account stays signed in' : `${n} accounts stay signed in`
+}
 
 /** The questions: End and Remove ("Keep it" focused), and Sign out of the
  *  machine's own sign-in. */

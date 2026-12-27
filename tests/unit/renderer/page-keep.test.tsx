@@ -726,7 +726,7 @@ describe('every part that holds work of its own says so, and the list is closed'
     ['components/accounts/bar/ViewEditor.tsx', /usePageKeep\(/, 'a view whose name or rules were changed'],
     ['components/accounts/bar/AddAccount.tsx', /usePageKeep\(/, 'a name typed, or an add under way'],
     ['components/accounts/useAccountsPageData.ts', /usePageKeep\(webSignIn !== null\)/, 'a claude.ai sign-in the page is following'],
-    ['components/FeatureGuidePage.tsx', /usePageKeep\(question\.trim\(\) !== ''\)/, 'a question typed and not sent'],
+    ['components/FeatureGuidePage.tsx', /usePageKeep\(query\.trim\(\) !== ''\)/, 'words typed in the field'],
     ['components/GlobalLogsView.tsx', /usePageKeep\(exporting\)/, 'an Export all under way (its count is said to the page, which another page opening would otherwise close)'],
   ]
 

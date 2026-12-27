@@ -110,11 +110,11 @@ export function FormRow({ label, children, testId }: { label: string; children: 
 // pie's round place, and the hours' track left empty), so nothing moves when
 // they arrive. No label is drawn: the windows are discovered from a reading,
 // never assumed.
-export function MetersPending() {
+export function MetersPending({ rows = 2, line = false }: { rows?: number; line?: boolean } = {}) {
   const shimmer = 'statusline-pending-track bg-surface1 rounded'
   return (
     <div className="flex flex-col" role="status" aria-busy="true" aria-label="Reading usage" data-testid="accounts-meters-pending">
-      {[0, 1].map((i) => (
+      {line ? <div className="flex items-center h-5"><span className={`${shimmer} h-2.5`} style={{ width: 72 }} /></div> : Array.from({ length: rows }, (_, i) => (
         <div key={i} className={`grid ${WINDOW_COLS} gap-x-3 items-center`} style={{ height: WINDOW_ROW_PX }} data-testid="accounts-meters-pending-row">
           <span className={`${shimmer} h-2.5`} style={{ width: 44 }} />
           <PendingPie testId="accounts-meters-pending-pie" />
@@ -127,8 +127,9 @@ export function MetersPending() {
 
 /** The plan beside an account's name: a quiet 11 px label in a hairline. No
  *  Refreshing and no Most room pill (#509, #510): the page asks for a read
- *  only through Refresh, on an account that says No reading since reset
- *  (a running Refresh shows the pending figure, not a pill), and the groups
+ *  only through Refresh, on an account whose reading is more than 6 hours old
+ *  or says No reading since reset (a running Refresh shows the pending
+ *  figure, not a pill), and the groups
  *  and the room order already say which has room. */
 export function PlanPill({ children, testId }: { children: React.ReactNode; testId?: string }) {
   return (

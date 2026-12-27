@@ -40,6 +40,7 @@ vi.mock('fs', async (importOriginal) => {
     readdirSync: vi.fn(() => []),
     renameSync: vi.fn((_from: import('fs').PathLike, to: import('fs').PathLike) => { h.configWrites.push(String(to)) }),
     unlinkSync: vi.fn(),
+    rmdirSync: vi.fn(),
   }
   return { ...real, ...stub, default: { ...real, ...stub } }
 })

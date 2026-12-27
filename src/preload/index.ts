@@ -55,27 +55,28 @@ import type {
   ResolveConflictRequest, SetReviewerDefaultRequest, SetSettingsChoiceRequest, ProviderAccountUsageView, ProviderUsageStreamResult,
 } from '../shared/providers'
 
-function onChannel<T>(channel: string, cb: (data: T) => void): () => void {
-  const handler = (_: unknown, data: T) => cb(data)
+function onChannel<T, More extends unknown[] = []>(channel: string, cb: (data: T, ...more: More) => void): () => void {
+  const handler = (_: unknown, data: T, ...more: More) => cb(data, ...more)
   ipcRenderer.on(channel, handler)
   return () => ipcRenderer.removeListener(channel, handler)
 }
 
 /** 2.1.3-beta.42 (#853): the calls of pty:submitPrompt and pty:submitCommand
- *  that asked to be told their text waits for a turn to end, by the number
- *  each sent with it, until the call ends. One listener, added at the first
- *  such call: a broadcast makes one call per session. */
-const submitWaits = new Map<number, () => void>()
+ *  that asked to be told their text waits, by the number each sent with it,
+ *  until the call ends. One listener, added at the first such call: a
+ *  broadcast makes one call per session. A caller is given the way to take
+ *  its text back, or null while it is being typed (#904). */
+const submitWaits = new Map<number, (canTakeBack: boolean) => void>()
 let submitWaitSeq = 0
 let hearsSubmitWaits = false
-function invokeSubmit<T>(channel: string, args: object, onWaiting?: (drop: () => void) => void): Promise<T> {
+function invokeSubmit<T>(channel: string, args: object, onWaiting?: (drop: (() => void) | null) => void): Promise<T> {
   if (!onWaiting) return ipcRenderer.invoke(channel, args)
   if (!hearsSubmitWaits) {
     hearsSubmitWaits = true
-    ipcRenderer.on(IPC.PTY_SUBMIT_WAITING, (_e, id: number) => submitWaits.get(id)?.())
+    ipcRenderer.on(IPC.PTY_SUBMIT_WAITING, (_e, id: number, canTakeBack?: boolean) => submitWaits.get(id)?.(canTakeBack !== false))
   }
   const waitId = ++submitWaitSeq
-  submitWaits.set(waitId, () => onWaiting(() => ipcRenderer.send(IPC.PTY_SUBMIT_DROP, waitId)))
+  submitWaits.set(waitId, (canTakeBack) => onWaiting(canTakeBack ? () => ipcRenderer.send(IPC.PTY_SUBMIT_DROP, waitId) : null))
   return ipcRenderer.invoke(channel, { ...args, waitId }).finally(() => { submitWaits.delete(waitId) })
 }
 
@@ -243,8 +244,8 @@ export interface ElectronAPI {
     forgetConfigAccount: (req: import('../shared/account-types').ForgetConfigAccountRequest) => Promise<boolean>
     /** The record after each change. */
     onConfigAccountsChanged: (cb: (list: import('../shared/account-types').ConfigAccountEntry[]) => void) => () => void
-    /** Refresh: one account's usage read now, only while it says No reading
-     *  since reset. Ids and figures only. */
+    /** Refresh: one account's usage read now, only while its reading is more
+     *  than 6 hours old or says No reading since reset. Ids and figures only. */
     refreshUsage: (req: import('../shared/usage-types').UsageRefreshRequest) => Promise<import('../shared/usage-types').UsageRefreshResult>
     /** 2.1.3-beta.44: the setup token for other machines. No answer carries a token. */
     setupToken: import('../shared/setup-token').SetupTokenBridge
@@ -342,6 +343,8 @@ export interface ElectronAPI {
       askPrompt?: string
       /** The Logs page's Start from this: `askPrompt` is the opening text of a new conversation, not a question. */
       startFrom?: boolean
+      /** What this start is named by: main sends it back with the pty:exit that ends it (renderer utils/spawnExitHold.ts). */
+      startMark?: string
       /** Session kind: an Ask Conductor one-shot. Keeps a watchdog off it (#266). */
       isAsk?: boolean
       resume?: { uuid: string; cwd: string }
@@ -399,7 +402,7 @@ export interface ElectronAPI {
     tabsComingBack: (sessionIds: string[]) => void
     tabShown: (sessionId: string) => void
     onData: (sessionId: string, callback: (data: string) => void) => () => void
-    onExit: (sessionId: string, callback: (exitCode: number) => void) => () => void
+    onExit: (sessionId: string, callback: (exitCode: number, startMark?: string) => void) => () => void
     /** The tab's next output chunk is its restored replay,
      *  made at its holder's size (shared/replay-at-holder-size.ts; the tab
      *  reads the notice with readReplayAtHolderSize). */
@@ -825,6 +828,28 @@ export interface ElectronAPI {
     onSourceConfigured: (callback: (configured: boolean) => void) => () => void
     onServerConnected: (callback: (connected: boolean) => void) => () => void
   }
+  /** 2.1.3-beta.45: what the one short setup asks of main (ipc/first-setup-handlers.ts). */
+  firstSetup: {
+    runInstaller: (request: import('../shared/first-setup').AssistantRunRequest) => Promise<import('../shared/first-setup').AssistantRunStart>
+    stopRun: () => Promise<void>
+    onRunLine: (callback: (data: { providerId: ProviderId; line: string }) => void) => () => void
+    onRunEnded: (callback: (data: { providerId: ProviderId; outcome: import('../shared/first-setup').AssistantRunOutcome }) => void) => () => void
+    signIn: (providerId: ProviderId) => Promise<import('../shared/providers').AccountsResult<{ signIn: import('../shared/first-setup').FirstSignInAnswer }>>
+    cancelSignIn: (providerId: ProviderId) => Promise<import('../shared/providers').AccountsResult>
+    onSignInLine: (callback: (data: { providerId: ProviderId; line: string }) => void) => () => void
+    folder: () => Promise<import('../shared/first-setup').FirstSetupFolder>
+    /** null when the dialog was closed with nothing chosen. */
+    chooseFolder: () => Promise<string | null>
+    /** `restart` true: the app ends and starts again, and moves to the folder. */
+    useFolder: (dir: string) => Promise<import('../shared/first-setup').FolderChoiceAnswer>
+    computerName: () => Promise<string>
+    folderThere: (dir: string) => Promise<boolean>
+    finished: () => Promise<boolean>
+    screen: () => Promise<import('../shared/first-setup').FirstSetupScreen>
+    askScreen: () => Promise<import('../shared/first-setup').FirstSetupScreen>
+    openScreenSettings: () => Promise<void>
+    reopen: () => Promise<void>
+  }
   diagnostics: {
     captureGlyph: (payload: unknown) => Promise<{ ok: boolean; jsonPath?: string; imagePath?: string; error?: string }>
   }
@@ -959,8 +984,8 @@ export interface ElectronAPI {
      *  on a private per-call channel; nothing for a provider that is off.
      *  The stream starts no read: what it shows is what
      *  main holds, and an idle account is read by main's background check,
-     *  or on the user's Refresh (accounts.refreshUsage, on one account that
-     *  says No reading since reset). */
+     *  or on the user's Refresh (accounts.refreshUsage, on one account whose
+     *  reading is more than 6 hours old or says No reading since reset). */
     usageStream: (providerId: ProviderId, onResult: (view: ProviderAccountUsageView) => void) => Promise<ProviderUsageStreamResult>
     usageStreamStop: (providerId: ProviderId) => Promise<AccountsResult>
     usageOne: (accountId: string) => Promise<AccountsResult<{ usage: ProviderAccountUsageView }>>
@@ -996,23 +1021,9 @@ export interface ElectronAPI {
     onAttention: (cb: (p: { sessionId: string; needsAttention: boolean; question?: boolean }) => void) => () => void
   }
   setup: {
-    isComplete: () => Promise<boolean>
-    getDefaultDataDir: () => Promise<string>
-    selectDataDir: () => Promise<string | null>
-    /** true once saved, and only then. Not saved: false, or null when the
-     *  reason is that the settings file did not read
-     *  (shared/setup-folder-save.ts). Neither reads as true. */
-    setDataDir: (dir: string) => Promise<import('../shared/setup-folder-save').FolderSaveAnswer>
-    getDataDir: () => Promise<string>
-    getResourcesDir: () => Promise<string>
-    selectResourcesDir: () => Promise<string | null>
-    /** As setDataDir. */
-    setResourcesDir: (dir: string) => Promise<import('../shared/setup-folder-save').FolderSaveAnswer>
-    isCliReady: () => Promise<boolean>
+    /** Answers once main has checked that the window hears keys; asked before the config is read. */
+    windowHears: () => Promise<void>
     probeCli: () => Promise<{ installed: boolean; path?: string; probe: string; pathHint?: PathHintView }>
-    /** null: closed, or asked for again, before it started (nothing started). */
-    spawnCliSetup: (cols: number, rows: number) => Promise<string | import('../shared/providers').ProviderLaunchRefused | null>
-    killCliSetup: () => Promise<boolean>
   }
   insights: {
     /** `provider` (WP2 PR 4, P4.7): the assistant the run reports on; absent means Claude Code.
@@ -1105,6 +1116,8 @@ export interface ElectronAPI {
       state: () => Promise<import('../shared/remote-machines').RemoteMachinesState>
       prepare: (configId: string) => Promise<import('../shared/remote-machines').RemoteConsent>
       add: (token: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
+      /** 2.1.3-beta.45: Stop, while that Add runs. */
+      addStop: (token: string) => Promise<boolean>
       check: (did: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
       /** 2.1.3-beta.34 (lane MB): the Memory page's reading of the machine, through its session helper. */
       memory: (did: string) => Promise<import('../shared/memory-map').RemoteMemoryAnswer>
@@ -1173,6 +1186,13 @@ export interface ElectronAPI {
     /** 2.1.3-beta.34: the window's newest app state for Ask Conductor's
      *  read-only app_state tool (shared/ask-app-state.ts); true when main kept it. */
     publishState: (state: import('../shared/ask-app-state').AskAppState) => Promise<boolean>
+  }
+  /** 2.1.3-beta.45 (GUIDE45): a question about the app, answered where it was
+   *  asked: one at a time, nothing kept (main ask-conductor/answer.ts). */
+  ask: {
+    answer: (question: string) => Promise<import('../shared/ask-answer').AskAnswer>
+    /** Ends the question being answered, with everything it started. */
+    cancel: () => Promise<boolean>
   }
   tokenomics: {
     summary: (filter?: import('../shared/types').TkSummaryFilter) => Promise<import('../shared/types').TkSummary | null>
@@ -1452,7 +1472,7 @@ const electronAPI: ElectronAPI = {
       ipcRenderer.invoke(IPC.PTY_SPAWN, sessionId, options),
     write: (sessionId, data) =>
       ipcRenderer.send(IPC.PTY_WRITE, sessionId, data),
-    submitPrompt: (args: { sessionId: string; text: string }, onWaiting?: (drop: () => void) => void) => invokeSubmit<PromptButtonResult>(IPC.PTY_SUBMIT_PROMPT, args, onWaiting),
+    submitPrompt: (args: { sessionId: string; text: string }, onWaiting?: (drop: (() => void) | null) => void) => invokeSubmit<PromptButtonResult>(IPC.PTY_SUBMIT_PROMPT, args, onWaiting),
     submitCommand: (args: { sessionId: string; command: CliBarCommand }, onWaiting?: () => void) => invokeSubmit<SubmitTextResult>(IPC.PTY_SUBMIT_COMMAND, args, onWaiting),
     resize: (sessionId, cols, rows, nudge) =>
       (nudge ? ipcRenderer.send(IPC.PTY_RESIZE, sessionId, cols, rows, true) : ipcRenderer.send(IPC.PTY_RESIZE, sessionId, cols, rows)),
@@ -1463,6 +1483,7 @@ const electronAPI: ElectronAPI = {
     tabsComingBack: (sessionIds) => ipcRenderer.send(IPC.PTY_TABS_COMING_BACK, sessionIds),
     tabShown: (sessionId) => ipcRenderer.send(IPC.PTY_TAB_SHOWN, sessionId),
     onData: (sessionId, callback) => onChannel(ptyDataChannel(sessionId), callback),
+    // Its second word names the start the exit ends, where that start named itself.
     onExit: (sessionId, callback) => onChannel(ptyExitChannel(sessionId), callback),
     onReplayAtHolderSize: (sessionId, callback) => onChannel(ptyReplayAtHolderSizeChannel(sessionId), callback),
     onPlanModeNote: (sessionId, callback) => onChannel(ptyPlanModeNoteChannel(sessionId), (why: unknown) => {
@@ -1734,18 +1755,27 @@ const electronAPI: ElectronAPI = {
       onChannel(IPC.UPDATE_SERVER_CONNECTED, callback)
   },
   setup: {
-    isComplete: () => ipcRenderer.invoke(IPC.SETUP_IS_COMPLETE),
-    getDefaultDataDir: () => ipcRenderer.invoke(IPC.SETUP_GET_DEFAULT_DATA_DIR),
-    selectDataDir: () => ipcRenderer.invoke(IPC.SETUP_SELECT_DATA_DIR),
-    setDataDir: (dir: string) => ipcRenderer.invoke(IPC.SETUP_SET_DATA_DIR, dir),
-    getDataDir: () => ipcRenderer.invoke(IPC.SETUP_GET_DATA_DIR),
-    getResourcesDir: () => ipcRenderer.invoke(IPC.SETUP_GET_RESOURCES_DIR),
-    selectResourcesDir: () => ipcRenderer.invoke(IPC.SETUP_SELECT_RESOURCES_DIR),
-    setResourcesDir: (dir: string) => ipcRenderer.invoke(IPC.SETUP_SET_RESOURCES_DIR, dir),
-    isCliReady: () => ipcRenderer.invoke(IPC.SETUP_IS_CLI_READY),
+    windowHears: () => ipcRenderer.invoke(IPC.SETUP_WINDOW_HEARS),
     probeCli: () => ipcRenderer.invoke(IPC.SETUP_PROBE_CLI),
-    spawnCliSetup: (cols: number, rows: number) => ipcRenderer.invoke(IPC.SETUP_SPAWN_CLI_SETUP, cols, rows),
-    killCliSetup: () => ipcRenderer.invoke(IPC.SETUP_KILL_CLI_SETUP),
+  },
+  firstSetup: {
+    runInstaller: (request) => ipcRenderer.invoke(IPC.FIRST_SETUP_RUN, request),
+    stopRun: () => ipcRenderer.invoke(IPC.FIRST_SETUP_STOP_RUN),
+    onRunLine: (callback) => onChannel(IPC.FIRST_SETUP_RUN_LINE, callback),
+    onRunEnded: (callback) => onChannel(IPC.FIRST_SETUP_RUN_ENDED, callback),
+    signIn: (providerId) => ipcRenderer.invoke(IPC.FIRST_SETUP_SIGN_IN, { providerId }),
+    cancelSignIn: (providerId) => ipcRenderer.invoke(IPC.FIRST_SETUP_CANCEL_SIGN_IN, { providerId }),
+    onSignInLine: (callback) => onChannel(IPC.FIRST_SETUP_SIGN_IN_LINE, callback),
+    folder: () => ipcRenderer.invoke(IPC.FIRST_SETUP_FOLDER),
+    chooseFolder: () => ipcRenderer.invoke(IPC.FIRST_SETUP_PICK_FOLDER),
+    useFolder: (dir) => ipcRenderer.invoke(IPC.FIRST_SETUP_USE_FOLDER, { dir }),
+    computerName: () => ipcRenderer.invoke(IPC.FIRST_SETUP_COMPUTER_NAME),
+    folderThere: (dir) => ipcRenderer.invoke(IPC.FIRST_SETUP_FOLDER_THERE, { dir }),
+    finished: () => ipcRenderer.invoke(IPC.FIRST_SETUP_FINISHED),
+    screen: () => ipcRenderer.invoke(IPC.FIRST_SETUP_SCREEN),
+    askScreen: () => ipcRenderer.invoke(IPC.FIRST_SETUP_ASK_SCREEN),
+    openScreenSettings: () => ipcRenderer.invoke(IPC.FIRST_SETUP_SCREEN_SETTINGS),
+    reopen: () => ipcRenderer.invoke(IPC.FIRST_SETUP_REOPEN),
   },
   diagnostics: {
     captureGlyph: (payload: unknown) => ipcRenderer.invoke(IPC.DIAGNOSTICS_CAPTURE_GLYPH, payload),
@@ -1885,6 +1915,8 @@ const electronAPI: ElectronAPI = {
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_PREPARE, configId),
       add: (token: string): Promise<import('../shared/remote-machines').RemoteActionResult> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_ADD, token),
+      addStop: (token: string): Promise<boolean> =>
+        ipcRenderer.invoke(IPC.MACHINES_REMOTE_ADD_STOP, token),
       check: (did: string): Promise<import('../shared/remote-machines').RemoteActionResult> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_CHECK, did),
       memory: (did: string): Promise<import('../shared/memory-map').RemoteMemoryAnswer> =>
@@ -1924,6 +1956,8 @@ const electronAPI: ElectronAPI = {
           ...(typeof req?.keyFile === 'string' ? { keyFile: req.keyFile } : {}),
           ...(typeof req?.password === 'string' ? { password: req.password } : {}),
           ...(typeof req?.fromConfig === 'string' ? { fromConfig: req.fromConfig } : {}),
+          ...(req?.thisAddress === true ? { thisAddress: true } : {}),
+          ...(typeof req?.stopToken === 'string' ? { stopToken: req.stopToken } : {}),
         }),
       // Step L5.5: Browse for a key file: the path picked, or null.
       pickKeyFile: (): Promise<string | null> => ipcRenderer.invoke(IPC.MACHINES_REMOTE_PICK_KEY_FILE),
@@ -1952,6 +1986,10 @@ const electronAPI: ElectronAPI = {
     cancel: (args: { sessionId: string; question: string }) => ipcRenderer.invoke(IPC.ASK_CONDUCTOR_CANCEL, args),
     onNotice: (cb: (notice: AskConductorNotice) => void) => onChannel(IPC.ASK_CONDUCTOR_NOTICE, cb),
     publishState: (state: import('../shared/ask-app-state').AskAppState) => ipcRenderer.invoke(IPC.ASK_CONDUCTOR_STATE, state),
+  },
+  ask: {
+    answer: (question: string) => ipcRenderer.invoke(IPC.ASK_ANSWER, { question }),
+    cancel: () => ipcRenderer.invoke(IPC.ASK_CANCEL),
   },
   tokenomics: {
     summary: (filter?: import('../shared/types').TkSummaryFilter) => ipcRenderer.invoke(IPC.TOKENOMICS2_SUMMARY, filter ?? {}),

@@ -43,9 +43,6 @@ export function surfaceLabel(surface?: number, provider?: SentinelProvider): str
   return SURFACES[findingHarness({ provider })][surface] ?? null
 }
 
-/** Which assistants are in use, for the Transparency card's line. */
-export interface SentinelScope { claudeOn: boolean; codexOn: boolean }
-
 /** A finding's severity, as the report tags it. */
 const SEVERITY_TAG: Readonly<Record<SentinelFinding['severity'], string>> = { high: '[BREAKING]', warn: '[WARNING]', info: '[INFO]' }
 
@@ -103,13 +100,4 @@ export function formatSentinelReportText(
     if (note) sections.push(`Note: ${note}`)
   }
   return sections.join('\n\n').trim() + '\n'
-}
-
-/** The onboarding Transparency page's Sentinel card: what it watches and
- *  what it spends (P3.9, left there by P3.4). 2.1.3-beta.36: each assistant
- *  is checked on its own account. Claude Code alone reads as before. */
-export function sentinelTransparencyText(scope: SentinelScope): string {
-  if (scope.codexOn && !scope.claudeOn) return 'Watches Codex updates for changes that could break your setup and proposes fixes. Off by default because it spends Codex usage when Codex updates. Takes effect after a restart.'
-  if (!scope.codexOn) return 'Watches Claude Code updates for changes that could break your setup and proposes fixes. Off by default because it spends Claude tokens when Claude updates. Takes effect after a restart.'
-  return 'Watches Claude Code and Codex updates for changes that could break your setup and proposes fixes. Each is checked on its own account: Claude tokens when Claude Code updates, Codex usage when Codex updates. Off by default. Takes effect after a restart.'
 }

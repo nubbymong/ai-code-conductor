@@ -208,18 +208,31 @@ export const IPC = {
   UPDATE_SERVER_CONNECTED: 'update:serverConnected',
 
   // Setup
-  SETUP_IS_COMPLETE: 'setup:isComplete',
-  SETUP_GET_DEFAULT_DATA_DIR: 'setup:getDefaultDataDir',
-  SETUP_SELECT_DATA_DIR: 'setup:selectDataDir',
-  SETUP_SET_DATA_DIR: 'setup:setDataDir',
-  SETUP_GET_DATA_DIR: 'setup:getDataDir',
-  SETUP_GET_RESOURCES_DIR: 'setup:getResourcesDir',
-  SETUP_SELECT_RESOURCES_DIR: 'setup:selectResourcesDir',
-  SETUP_SET_RESOURCES_DIR: 'setup:setResourcesDir',
-  SETUP_IS_CLI_READY: 'setup:isCliReady',
+  /** The page's first question: answered once main has checked that the window hears keys. */
+  SETUP_WINDOW_HEARS: 'setup:windowHears',
   SETUP_PROBE_CLI: 'setup:probeCli',
-  SETUP_SPAWN_CLI_SETUP: 'setup:spawnCliSetup',
-  SETUP_KILL_CLI_SETUP: 'setup:killCliSetup',
+
+  // 2.1.3-beta.45: the one short setup (ipc/first-setup-handlers.ts). The LINE and ENDED channels are main's own sends
+  // to the window that asked; the rest are asked by the app's own window.
+  FIRST_SETUP_RUN: 'firstSetup:run',
+  FIRST_SETUP_STOP_RUN: 'firstSetup:stopRun',
+  FIRST_SETUP_RUN_LINE: 'firstSetup:runLine',
+  FIRST_SETUP_RUN_ENDED: 'firstSetup:runEnded',
+  FIRST_SETUP_SIGN_IN: 'firstSetup:signIn',
+  FIRST_SETUP_CANCEL_SIGN_IN: 'firstSetup:cancelSignIn',
+  FIRST_SETUP_SIGN_IN_LINE: 'firstSetup:signInLine',
+  FIRST_SETUP_FOLDER: 'firstSetup:folder',
+  FIRST_SETUP_PICK_FOLDER: 'firstSetup:chooseFolder',
+  FIRST_SETUP_USE_FOLDER: 'firstSetup:useFolder',
+  FIRST_SETUP_COMPUTER_NAME: 'firstSetup:computerName',
+  FIRST_SETUP_FOLDER_THERE: 'firstSetup:folderThere',
+  /** The setup is done: the folders in use are written down. */
+  FIRST_SETUP_FINISHED: 'firstSetup:finished',
+  // The Mac's permissions page: what Screen Recording says, the request, the pane of System Settings, and a restart.
+  FIRST_SETUP_SCREEN: 'firstSetup:screen',
+  FIRST_SETUP_ASK_SCREEN: 'firstSetup:askScreen',
+  FIRST_SETUP_SCREEN_SETTINGS: 'firstSetup:screenSettings',
+  FIRST_SETUP_REOPEN: 'firstSetup:reopen',
 
   // #374: write a glyph-corruption diagnostic (atlas event log + a window
   // screenshot) so a user who sees the fault can capture and share it.
@@ -325,6 +338,8 @@ export const IPC = {
   MACHINES_REMOTE_STATE: 'machines:remote:state',      // -> RemoteMachinesState
   MACHINES_REMOTE_PREPARE: 'machines:remote:prepare',  // (configId: string) -> RemoteConsent; nothing is sent
   MACHINES_REMOTE_ADD: 'machines:remote:add',          // (token: string) -> RemoteActionResult
+  // 2.1.3-beta.45: Stop, while the Add asked under `token` runs: its ssh ends and nothing is recorded.
+  MACHINES_REMOTE_ADD_STOP: 'machines:remote:add-stop', // (token: string) -> boolean, false when none runs
   // 2.1.3-beta.38 (the upgrade migration): the update flow's machines page, asked once per computer.
   UPGRADE_MOVE_PLAN: 'upgrade:move:plan',              // -> UpgradeMovePlan; not due when it cannot be read
   UPGRADE_MOVE_ANSWER: 'upgrade:move:answer',          // (UpgradeMoveRequest) -> UpgradeMoveResult
@@ -382,7 +397,7 @@ export const IPC = {
   CLI_PATH: 'cli:path',
   CLI_VERSION: 'cli:version',
 
-  // Ask Command Center help workspace
+  // Ask Conductor help workspace
   HELP_WORKSPACE: 'help:workspace',
   // WP2 PR 4 (P4.3, row 53): Ask Conductor on a provider whose prompt takes a
   // question only as text typed at its ready composer. HAND_OFF gives a live
@@ -398,6 +413,10 @@ export const IPC = {
   // main for the Conductor MCP server's read-only app_state tool; main keeps
   // only the allowlist's fields (readAskAppState).
   ASK_CONDUCTOR_STATE: 'askConductor:state',      // renderer -> main: AskAppState -> boolean (kept)
+  // 2.1.3-beta.45 (GUIDE45): a question about the app, answered where it was
+  // asked (ask-conductor/answer.ts), one at a time; the app's own window only.
+  ASK_ANSWER: 'ask:answer',                       // renderer -> main: { question } -> AskAnswer
+  ASK_CANCEL: 'ask:cancel',                       // renderer -> main: () -> boolean
   // 2.1.3-beta.10 (#333): a command bar prompt button's text for the agent in
   // a session's main pane. Main types it by one rule for every session
   // (session-input submitPrompt) and reads the Send or Type it only setting
@@ -699,9 +718,9 @@ export const IPC = {
   ACCOUNTS_CONFIG_ACCOUNTS_CHANGED: 'accounts:config-accounts-changed',
   /** renderer -> main: (req: UsageRefreshRequest) -> UsageRefreshResult
    *  (shared/usage-types.ts): one account's usage read now, on the user's
-   *  Refresh, only while its held reading says No reading since reset
-   *  (usage/account-usage.ts readUsageOnAsk). Ids and figures only;
-   *  never a sign-in renewal. */
+   *  Refresh, only while its held reading is more than 6 hours old or says No
+   *  reading since reset (usage/account-usage.ts readUsageOnAsk). Ids and
+   *  figures only; never a sign-in renewal. */
   ACCOUNTS_USAGE_REFRESH: 'accounts:usage-refresh',
   // 2.1.3-beta.44: the setup token (setup-token.ts). No request carries a token and no answer does: Copy puts it on the
   // clipboard in main, while the window that shows it once is open.
@@ -721,7 +740,7 @@ export const IPC = {
   ACCOUNT_IDENTITY_GET: 'identity:accountGet',
   ACCOUNT_NEW_DETECTED: 'account:new-detected',
 
-  // Agent Canvas (2.2) — per-session review surface served over ccc-ux://
+  // Agent Canvas — per-session review surface served over ccc-ux://
   CANVAS_GET_STATE: 'canvas:getState',                 // renderer -> main: { sessionId } -> CanvasState | null
   CANVAS_RENDER: 'canvas:render',                      // renderer -> main: register a new content version
   CANVAS_SET_ACTIVE_VERSION: 'canvas:setActiveVersion',// renderer -> main: switch the surfaced version

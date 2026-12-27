@@ -151,17 +151,26 @@ describe('select-client-certificate: no request presents a client certificate', 
     const install = (s: Statement) => s.type === 'ExpressionStatement' && s.expression.type === 'CallExpression'
       && s.expression.callee.type === 'Identifier' && s.expression.callee.name === 'installClientCertificatePolicy'
       && s.expression.arguments.length === 1 && s.expression.arguments[0].type === 'Identifier' && s.expression.arguments[0].name === 'app'
-    const whenReady = (s: Statement) => {
-      if (s.type !== 'ExpressionStatement') return false
-      let e = s.expression as Link
+    // The chain's own root, or what one of its links runs once it settles (`x.then(() => app.whenReady()...)`):
+    // either way the wait for ready comes after the statement before it.
+    const chained = (node: Link): boolean => {
+      let e = node
       for (;;) {
-        if (e.type === 'CallExpression') e = e.callee as Link
-        else if (e.type === 'MemberExpression') {
+        if (e.type === 'CallExpression') {
+          const args = (e as unknown as { arguments: Link[] }).arguments
+          if (args.some((a) => a.type === 'ArrowFunctionExpression' && chained((a as unknown as { body: Link }).body))) return true
+          e = e.callee as Link
+        } else if (e.type === 'MemberExpression') {
           const o = e.object as Link
           if (o.type === 'Identifier' && o.name === 'app' && e.property?.type === 'Identifier' && e.property.name === 'whenReady') return true
           e = o
         } else return false
       }
+    }
+    const whenReady = (s: Statement) => {
+      if (s.type !== 'ExpressionStatement') return false
+      const e = s.expression as Link
+      return chained(e.type === 'UnaryExpression' ? (e as unknown as { argument: Link }).argument : e)
     }
     const placed = loadTimeBlocks(program.body).some((block) => {
       const at = block.findIndex(install)

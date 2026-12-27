@@ -29,6 +29,7 @@ export default defineConfig({
     // detection). Mirrors the renderer define below.
     define: {
       __APP_VERSION__: JSON.stringify(pkg.version),
+      __APP_NAME__: JSON.stringify(pkg.build.productName),
       __BUILD_SHA__: JSON.stringify(buildSha),
       __BUILD_TIME__: JSON.stringify(buildTime),
     },
@@ -47,6 +48,9 @@ export default defineConfig({
     }
   },
   preload: {
+    define: {
+      __APP_NAME__: JSON.stringify(pkg.build.productName)
+    },
     build: {
       outDir: 'out/preload',
       rolldownOptions: {
@@ -66,7 +70,8 @@ export default defineConfig({
     define: {
       __BUILD_TIME__: JSON.stringify(buildTime),
       __BUILD_SHA__: JSON.stringify(buildSha),
-      __APP_VERSION__: JSON.stringify(pkg.version)
+      __APP_VERSION__: JSON.stringify(pkg.version),
+      __APP_NAME__: JSON.stringify(pkg.build.productName)
     },
     build: {
       outDir: resolve(__dirname, 'out/renderer'),

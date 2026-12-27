@@ -1282,6 +1282,18 @@ describe('a text that waits for a session\'s turn to end', () => {
     expect(usePasteHintStore.getState().hints['s-3']).toBe('Prompt sent')
   })
 
+  // "Type it only": the text stands at the prompt, so nothing says it was sent.
+  it('a prompt button that waited and was typed only takes the waiting words away and says nothing was sent', async () => {
+    COMMANDS = [PLAIN]
+    const go = waitingCodex()
+    render({ sessionId: 's-3', parentSessionId: 's-3', partnerSessionId: 's-3-partner' })
+    await press('Resume')
+    expect(usePasteHintStore.getState().notices['s-3']).toMatchObject({ text: 'Waiting for Codex' })
+    await go({ outcome: 'typed' })
+    expect(usePasteHintStore.getState().notices['s-3']).toBeUndefined()
+    expect(usePasteHintStore.getState().hints['s-3']).toBeUndefined()
+  })
+
   it.each([
     ['working', 'Not sent: Codex is working'],
     ['text-at-prompt', 'Text at the prompt: send or clear it'],

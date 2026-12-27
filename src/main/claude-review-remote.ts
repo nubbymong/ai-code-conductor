@@ -58,7 +58,7 @@ export function remoteClaudeReviewOffered(target: RemoteReviewTarget | null, hos
 
 export const REMOTE_CLAUDE_REVIEW_NOT_ENABLED = 'Claude review is not enabled for this session. On another machine it is available to a Codex session through the session helper, with a real project folder there, while Claude review is on (the Agent tools page), once that machine\'s last Check found Claude Code there.'
 
-const UNBOUND = 'Claude review unavailable: no Conductor session id bound to this MCP connection. Restart the session from inside AI Code Conductor.'
+const UNBOUND = 'Claude review unavailable: no Conductor session id bound to this MCP connection. Restart the session from inside the app.'
 
 /** Said at the end of every refusal on a machine: nothing ran anywhere. */
 const NOTHING_RAN = 'Nothing ran there or on this computer.'

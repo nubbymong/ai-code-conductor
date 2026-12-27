@@ -85,7 +85,7 @@ export const VIEW_FEATURE_IDS: Readonly<Record<string, string>> = {
   vision: 'vision.toggle-vision',
   insights: 'advanced.insights',
   logs: 'advanced.log-viewer',
-  // Cloud agents is retired in 2.1.3 (replaced in 2.2): opening its page
+  // Cloud agents is retired in 2.1.3 (replaced in a later version): opening its page
   // records nothing, and its old row is pruned.
 }
 

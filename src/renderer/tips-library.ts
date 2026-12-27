@@ -15,6 +15,8 @@
  *   - transparency -- what the app does behind the scenes (privacy-relevant)
  */
 
+import { APP_NAME } from '../shared/app-name'
+
 export type TipCategory =
   | 'sessions'
   | 'commands'
@@ -318,7 +320,7 @@ export const TIPS_LIBRARY: Tip[] = [
     
     variants: {
       primary: {
-        shortText: 'A second shell beside your session',
+        shortText: 'A second shell for your session',
         title: 'A second shell in the same tab',
         body: "Press **Partner** on the command bar for a shell in the same tab, for a dev server, tests or git. On a session on another machine it runs on that machine, in the config's folder there (your home folder if that folder is not there), and a second one can run on This computer.",
       },
@@ -514,8 +516,8 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 55,
     variants: {
       primary: {
-        shortText: 'A browser beside every session',
-        title: 'The browser beside a session',
+        shortText: 'A browser in every session',
+        title: 'The browser in a session',
         body: 'Press **Browser** on the command bar to open a web page in place of the terminal, with favourites and a button to open it in your own browser. A command button with Page watch turns the Browser button green when its page answers.',
       },
     },
@@ -560,7 +562,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Teach every session about this app',
         title: 'Let your sessions answer about this app',
-        body: 'Open **Ask Conductor** and say install the helper skill, then approve the file it writes. Your sessions of that assistant on this computer can then answer questions about the app (on Codex, the sessions of that account).',
+        body: 'Open **Ask Conductor** as a session and say install the helper skill, then approve the file it writes. Your sessions of that assistant on this computer can then answer questions about the app (on Codex, the sessions of that account).',
         actionLabel: 'Open Ask Conductor',
         actionTarget: 'ask-conductor',
       },
@@ -606,7 +608,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Draw on a web page before you share it',
         title: 'Draw on a page and share it',
-        body: 'In the browser beside a session press **Freeze** to take a picture of the page and draw on it. Copy to clipboard, then paste it into a session with Alt+V.',
+        body: 'In a session\'s browser press **Freeze** to take a picture of the page and draw on it. Copy to clipboard, then paste it into a session with Alt+V.',
       },
     },
   },
@@ -934,9 +936,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'One page that shows how reviews work',
         title: 'How canvas reviews work',
-        body: '**Canvas Explained** shows what a version, a note and a verdict are, on one page. Open it from the card at the foot of the canvas front page, or from the Feature Guide.',
-        actionLabel: 'Open the Feature Guide',
-        actionTarget: 'help',
+        body: '**Canvas Explained** shows what a version, a note and a verdict are, on one page. Open it from the card at the foot of the canvas front page.',
         focusHint: 'Canvas front page: the card at the bottom',
       },
     },
@@ -967,7 +967,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Ask the app how it works',
         title: 'Ask Conductor',
-        body: 'Press **Ask Conductor** at the foot of the sidebar to open a session whose subject is this app. Ask it how to do something or why something happened; Discuss on a tip opens the same session.',
+        body: 'Press **Ask Conductor** at the foot of the sidebar, type a question and press Enter: the answer appears under it. Open as a session there, or Discuss on a tip, opens a session whose subject is this app.',
         focusHint: 'Bottom of the sidebar: the Ask Conductor card',
       },
     },
@@ -1460,24 +1460,6 @@ export const TIPS_LIBRARY: Tip[] = [
   },
 
   {
-    id: 'tip.hello-codex-replay',
-    category: 'ui-navigation',
-    complexity: 'simple',
-    priority: 45,
-    provider: 'codex',
-    requires: ['sessions.codex-config'],
-    variants: {
-      primary: {
-        shortText: 'Replay the Codex introduction',
-        title: 'See the Codex introduction again',
-        body: 'Press **Show the Codex introduction** on the Codex card in the Feature Guide, or on the Codex row in Settings, Accounts. Both appear once a Codex account you added is signed in.',
-        actionLabel: 'Open the Feature Guide',
-        actionTarget: 'help',
-      },
-    },
-  },
-
-  {
     id: 'tip.multi-account',
     category: 'sessions',
     complexity: 'intermediate',
@@ -1487,7 +1469,8 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Move a session to another account',
         title: 'Use more than one account',
-        body: "Click the **account** at the left of a session's status line or in its header, or right-click the session and choose Switch account. The accounts not in use come first, the least used of the week at the top. With two or more Claude accounts, Settings, Accounts, Resuming sessions decides whether a reopened app asks which to use; after an update with Keep running it never asks.",
+        body: "With two or more accounts of the session's assistant, click the **account** at the left of its status line or in its header, or right-click the session and choose Switch account. The accounts not in use come first, the least used of the week at the top. With two or more Claude accounts, Settings, Accounts, Resuming sessions decides whether a reopened app asks which to use; after an update with Keep running it never asks.",
+        bodyMac: "With two or more Codex accounts, click the **account** at the left of a Codex session's status line or in its header, or right-click the session and choose Switch account. The accounts not in use come first, the least used of the week at the top. On a Mac, a Claude Code session keeps your one Claude account.",
         focusHint: 'Right-click a session in the sidebar',
       },
     },
@@ -1564,9 +1547,9 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 62,
     variants: {
       primary: {
-        shortText: 'The Feature Guide says what features are for',
+        shortText: 'The Feature Guide shows the app itself',
         title: 'Feature Guide',
-        body: "Open the **Feature Guide** to read what the app's features are for, grouped by topic. After an update you see a short summary of what is new since the version you came from, and every prerelease of a release shows that release's whole story. What's New, in the guide, keeps the full notes of each version.",
+        body: "Open the **Feature Guide** to see each feature step by step in pictures of the app, with a button that opens the thing itself; type to find one, or press Enter to ask. After an update you see one page of what is new since the version you came from; Everything that changed opens the full list, and Finish setting up follows only when something is left to do. The full notes of each version are in Settings, About, View full changelog.",
         actionLabel: 'Open Feature Guide',
         actionTarget: 'help',
       },
@@ -1682,7 +1665,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'What the Accounts page figures are',
         title: 'Account usage, without the extra calls',
-        body: 'The **Accounts** page asks Anthropic nothing when you open it: it shows what open sessions report, and a slow check reads idle accounts. Press Refresh on a card to read that account now. A figure marked ~ is an estimate, because that sign-in has lapsed.',
+        body: 'The **Accounts** page asks Anthropic nothing when you open it: it shows what open sessions report, a slow check reads idle accounts, and a figure more than 6 hours old says its age. Press Refresh on a card to read that account now. A figure marked ~ is an estimate, because that sign-in has lapsed.',
         actionLabel: 'Open the Accounts page',
         actionTarget: 'accounts',
       },
@@ -1765,7 +1748,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'What the app sends over the network',
         title: 'Network activity',
-        body: "In the interest of transparency, here's every network call the app makes:\n\n• **Rate limits** (`api.anthropic.com/api/oauth/usage`): at most once every 5 minutes for each account, only when statusline is enabled, and on this computer none while the app waits out a rate limit. Uses YOUR Claude OAuth token (read from `~/.claude/.credentials.json`).\n\n• **Idle account check** (`api.anthropic.com/api/oauth/usage`): only in the app's slow background check of Claude Code accounts no session is open on and whose sign-in is still valid: one request at a time, at least 10 minutes apart, each account at most once every 3 hours, and none while Anthropic is rate limiting it. The app itself never renews a sign-in. Opening the Accounts page sends nothing to Anthropic.\n\n• **Usage on your machines** (`api.anthropic.com`): while a tab is connected to a Claude Code session on a machine you added, Claude Code there asks for its account's usage, with the sign-in kept there, which the app never sees: when the figure is 15 minutes old and a session there has worked since (or there is none yet and one has worked), or once after a limit resets, and at least 15 minutes apart.\n\n• **Update check** (`api.github.com`): asks GitHub's public address for new releases, with no sign-in: when the app starts, every 30 minutes, when you come back to its window, and when you press Check for Updates. When you install an update, it is downloaded from GitHub (`github.com`). The optional GitHub integration talks to GitHub too, when you use it.\n\n• **Codex's newest version** (`api.github.com`): while Codex is on and set up, 30 seconds after the app starts and every four hours, with no sign-in, so the app can offer the update.\n\n• **Model pricing** (`raw.githubusercontent.com/BerriAI/litellm`): once per 24 hours, to get current Claude and Codex model pricing for cost calculations. Cached locally.\n\n• **Model list** (`raw.githubusercontent.com`, the project's model-data branch): once at start-up, in the background, to pick up new models and corrected labels and prices, with no sign-in. The app keeps the last good copy and falls back to the list that shipped with it.\n\n• **Service status** (`status.claude.com` while Claude Code is on, `status.openai.com` while Codex is on): the public status pages behind the title bar's status pills.\n\n• **Sentinel** (off by default): while it is on, Anthropic's public list of Claude models (`platform.claude.com`), Claude Code's public changelog (`raw.githubusercontent.com`) and Codex's public release notes (`api.github.com`), read without any sign-in. Its analysis of a new version is a run of the assistant you use, on the account chosen for it.\n\n• **Codex usage check** (`chatgpt.com`, and with some Codex versions OpenAI's content storage): only in the app's slow background check of idle accounts, at most once every 3 hours for each: for a Codex account you added, signed in with ChatGPT, with no session or review on it, Codex checks that account's usage and reads its list of models, with its own sign-in. Codex also reads that list in one such account when you press Re-run in Sentinel's panel, or when the app checks for Codex and finds it. Opening the Accounts page sends nothing.\n\n• **chatgpt.com sign-in** (`chatgpt.com`, and the sign-in pages it sends you to): only when you sign a Codex account in to chatgpt.com in the app, or open chatgpt.com in its browser pane, with that account's own sign-in in its own browser storage here. Nothing is copied from your own browser.\n\n• **claude.ai**, and the sign-in pages it sends you to: only when you sign an account in to claude.ai in the app, or open its page there, with that account's own sign-in.\n\n• **Your machines**: SSH to each machine you add, one ping to it when it stops answering, and one when this computer's network changes while it is out.\n\n• **MCP server**: the app's own server for your sessions' tools, at `127.0.0.1:19333`, reached from this computer only, never from the network.\n\n**The app sends NO telemetry, analytics, or usage data.**",
+        body: "In the interest of transparency, here's every network call the app makes:\n\n• **Rate limits** (`api.anthropic.com/api/oauth/usage`): at most once every 5 minutes for each account, only when statusline is enabled, and on this computer none while the app waits out a rate limit. Uses YOUR Claude OAuth token (read from `~/.claude/.credentials.json`).\n\n• **Idle account check** (`api.anthropic.com/api/oauth/usage`): for Claude Code accounts no session is open on and whose sign-in is still valid. The app's slow background check (one request at a time, at least 10 minutes apart) reads each at most once every 3 hours, or, after a run the app itself made on that account, once 10 minutes have passed since its last reading; and when you press Refresh. None while Anthropic is rate limiting it. The app itself never renews a sign-in. Opening the Accounts page sends nothing to Anthropic.\n\n• **Usage on your machines** (`api.anthropic.com`): while a tab is connected to a Claude Code session on a machine you added, Claude Code there asks for its account's usage, with the sign-in kept there, which the app never sees: when the figure is 15 minutes old and a session there has worked since (or there is none yet and one has worked), or once after a limit resets, and at least 15 minutes apart.\n\n• **Update check** (`api.github.com`): asks GitHub's public address for new releases, with no sign-in: when the app starts, every 30 minutes, when you come back to its window, and when you press Check for Updates. When you install an update, it is downloaded from GitHub (`github.com`). The optional GitHub integration talks to GitHub too, when you use it.\n\n• **Codex's newest version** (`api.github.com`): while Codex is on and set up, 30 seconds after the app starts and every four hours, with no sign-in, so the app can offer the update.\n\n• **Model pricing** (`raw.githubusercontent.com/BerriAI/litellm`): once per 24 hours, to get current Claude and Codex model pricing for cost calculations. Cached locally.\n\n• **Model list** (`raw.githubusercontent.com`, the project's model-data branch): once at start-up, in the background, to pick up new models and corrected labels and prices, with no sign-in. The app keeps the last good copy and falls back to the list that shipped with it.\n\n• **Service status** (`status.claude.com` while Claude Code is on, `status.openai.com` while Codex is on): the public status pages behind the title bar's status pills.\n\n• **Sentinel** (off by default): while it is on, Anthropic's public list of Claude models (`platform.claude.com`), Claude Code's public changelog (`raw.githubusercontent.com`) and Codex's public release notes (`api.github.com`), read without any sign-in. Its analysis of a new version is a run of the assistant you use, on the account chosen for it.\n\n• **Ask Conductor** (Anthropic or OpenAI): only when you ask a question on its card. Your question, the parts of the app's guide picked for it, the app's version, your system and which assistants are on go to the assistant Ask Conductor runs on, with that assistant's own sign-in, and no conversation of it is kept.\n\n• **Codex usage check** (`chatgpt.com`, and with some Codex versions OpenAI's content storage): in the app's slow background check of idle accounts, each account at most once every 3 hours, or, after a run the app itself made on that account, once 10 minutes have passed since its last reading; and when you press Refresh. For a Codex account you added, signed in with ChatGPT, with no session or review on it, Codex checks that account's usage and reads its list of models, with its own sign-in. Codex also reads that list in one such account when you press Re-run in Sentinel's panel, or when the app checks for Codex and finds it. Opening the Accounts page sends nothing.\n\n• **chatgpt.com sign-in** (`chatgpt.com`, and the sign-in pages it sends you to): only when you sign a Codex account in to chatgpt.com in the app, or open chatgpt.com in its browser pane, with that account's own sign-in in its own browser storage here. Nothing is copied from your own browser.\n\n• **claude.ai**, and the sign-in pages it sends you to: only when you sign an account in to claude.ai in the app, or open its page there, with that account's own sign-in.\n\n• **Your machines**: SSH to each machine you add, one ping to it when it stops answering, and one when this computer's network changes while it is out.\n\n• **MCP server**: the app's own server for your sessions' tools, at `127.0.0.1:19333`, reached from this computer only, never from the network.\n\n**The app sends NO telemetry, analytics, or usage data.**",
       },
     },
   },
@@ -1876,7 +1859,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Run a Claude Code or Codex SSH tab through the helper',
         title: 'Remote sessions through the session helper',
-        body: 'A preview with no setting: every Claude Code SSH tab runs through the session helper on its machine; a saved shape it cannot run starts nothing and says why (below). On the **Machines** page press **Add a machine** (a Linux machine, a Mac or a Windows machine, x86-64 or arm64) and give its address, user and port, **Key file** or **Saved password**, and a name, or **Fill from config** from a saved SSH config. With **Key file**, type a key\'s path or **Browse** for it; left empty, your own SSH keys are used. With **Saved password**, type the password, or leave it empty and ssh asks the first time it connects; the app keeps it in its credential store. A config that keeps a password signs in with it too (the app answers ssh\'s own password prompt for that machine; its host key must be known here first, and **Add a machine** accepts it at the machine\'s first connection). A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove or open a tab there; tick **Keep** and a reconnect uses it for the rest of the run. A Claude Code tab on a config for that machine then starts with nothing typed into the host\'s shell (a Codex config runs there too, through the helper only), and comes back after a dropped connection with what you missed. An **SSH Persistent** tab is kept there until you end it: choose **Leave running** when you close it, or quit, and it comes back where it was; the **Machines** page lists it, with **End**. Where the machine\'s bar reads **Off** for SSH Persistent, under **Connection** (a Linux machine whose logind ends your processes when you log out, or a Windows machine that ends a session when its connection closes), such a tab still goes through the helper, ends with its tab or its connection, and its next start carries on with its conversation.\n\nIts **status line**, **hooks** and the **Conductor\'s tools** (the Agent Canvas, the browser, and image paste and Snap) go through the helper too. Its status line names your account there. When this computer holds that account, the **Accounts** page counts it **In use**, with the 5-hour and weekly figures the tab reports, and the tab shows the reading this computer holds of it (otherwise it says **not available**). A **Terminal only** tab and the **partner terminal** go through the helper too, as plain terminals that end when you close them. A tab whose machine is not added starts nothing and says **Needs helper**, with **Install**, which opens **Add a machine** filled from its config; a saved shape the helper cannot run (a command that opens a shell as another user or on another machine, a password sign-in the app cannot run) starts nothing and says its state: **Opens a shell**, **No password sign-in** or **Update ssh** (see Known issues in the Feature Guide).\n\nEach machine is named after itself; press the pencil on its card to give it your own name. Its card leads with the mark of its system (Ubuntu, Rocky Linux, Debian, Fedora, a Raspberry Pi, the Linux penguin, a plain laptop outline for a Mac, or the Windows mark), and its bar says when it was last seen, or that it is **Unreachable**.\n\nAfter an app update, the helper on each machine updates itself when a tab next starts there, the tab\'s screen held back while its status line says **Updating helper**; **Check** does the same. Either one removes the earlier copies of the helper there that no session there still uses, and the files of ended sessions.',
+        body: 'There is no setting: every Claude Code SSH tab runs through the session helper on its machine; a saved shape it cannot run starts nothing and says why (below). On the **Machines** page press **Add a machine** (a Linux machine, a Mac or a Windows machine, x86-64 or arm64) and give its address, user and port, **Key file** or **Saved password**, and a name, or **Fill from config** from a saved SSH config. With **Key file**, type a key\'s path or **Browse** for it; left empty, your own SSH keys are used. With **Saved password**, type the password, or leave it empty and ssh asks the first time it connects; the app keeps it in its credential store. A config that keeps a password signs in with it too (the app answers ssh\'s own password prompt for that machine; its host key must be known here first, and **Add a machine** accepts it at the machine\'s first connection). A key with a passphrase, or a password for a machine none of whose configs keeps a saved password the app can use, is asked for in a dialog when you press Add, Check or Remove or open a tab there; tick **Keep** and a reconnect uses it for the rest of the run. A Claude Code tab on a config for that machine then starts with nothing typed into the host\'s shell (a Codex config runs there too, through the helper only), and comes back after a dropped connection with what you missed. An **SSH Persistent** tab is kept there until you end it: choose **Leave running** when you close it, or quit, and it comes back where it was; the **Machines** page lists it, with **End**. Where the machine\'s bar reads **Off** for SSH Persistent, under **Connection** (a Linux machine whose logind ends your processes when you log out, or a Windows machine that ends a session when its connection closes), such a tab still goes through the helper, ends with its tab or its connection, and its next start carries on with its conversation.\n\nIts **status line**, **hooks** and the **app\'s tools** (the Agent Canvas, the browser, and image paste and Snap) go through the helper too. Its status line names your account there. When this computer holds that account, the **Accounts** page counts it **In use**, with the 5-hour and weekly figures the tab reports, and the tab shows the reading this computer holds of it (otherwise it says **not available**). A **Terminal only** tab and the **partner terminal** go through the helper too, as plain terminals that end when you close them. A config whose machine is not set up asks first when you start it: **Set up this machine**, with **Set up and start**, and the session then starts by itself; a saved shape the helper cannot run (a command that opens a shell as another user or on another machine, a password sign-in the app cannot run) starts nothing and says its state: **Opens a shell**, **No password sign-in** or **Update ssh** (ask about it in the Feature Guide).\n\nEach machine is named after itself; press the pencil on its card to give it your own name. Its card leads with the mark of its system (Ubuntu, Rocky Linux, Debian, Fedora, a Raspberry Pi, the Linux penguin, a plain laptop outline for a Mac, or the Windows mark), and its bar says when it was last seen, or that it is **Unreachable**.\n\nAfter an app update, the helper on each machine updates itself when a tab next starts there, the tab\'s screen held back while its status line says **Updating helper**; **Check** does the same. Either one removes the earlier copies of the helper there that no session there still uses, and the files of ended sessions.',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
         focusHint: 'Machines, Other machines, Add a machine',
@@ -1894,7 +1877,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Add a Mac on the Machines page',
         title: 'Add a Mac as a machine',
-        body: 'Turn on **Remote Login** on the Mac, then press Add a machine on the Machines page and give its address, user and sign-in. Keep projects outside Documents, Desktop, Downloads and iCloud Drive, because macOS keeps programs started over SSH out of them. Its sessions run through the session helper (a preview).',
+        body: 'Turn on **Remote Login** on the Mac, then press Add a machine on the Machines page and give its address, user and sign-in. Keep projects outside Documents, Desktop, Downloads and iCloud Drive, because macOS keeps programs started over SSH out of them. Its sessions run through the session helper.',
         actionLabel: 'Open Machines',
         actionTarget: 'machines',
         focusHint: "Machines: Other machines, a Mac's card",
@@ -1962,7 +1945,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Switch account works on a machine too',
         title: 'Switch account on a machine',
-        body: 'Right-click a session on another machine and choose **Switch account**, or press the account at the left of its status line. One not signed in on that machine has Sign in, and once you have signed in the session goes on to it by itself.',
+        body: 'With two or more accounts of the session\'s assistant, right-click a session on another machine and choose **Switch account**, or press the account at the left of its status line. One not signed in on that machine has Sign in, and once you have signed in the session goes on to it by itself.',
         actionLabel: 'Got it',
         focusHint: 'Right-click a session on another machine',
       },
@@ -1997,7 +1980,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'The tray icon says how your sessions are',
         title: 'The icon by the clock',
-        body: 'An **AI Code Conductor** icon sits in the notification area by the clock, and stays while sessions are held after the app closes. Green means running, amber means the app is not answering or sessions are waiting for it, and red means one ends within 5 minutes. Right-click it to open the app, or to end all sessions, which asks first.',
+        body: `An **${APP_NAME}** icon sits in the notification area by the clock, and stays while sessions are held after the app closes. Green means running, amber means the app is not answering or sessions are waiting for it, and red means one ends within 5 minutes. Right-click it to open the app, or to end all sessions, which asks first.`,
         actionLabel: 'Got it',
       },
     },
@@ -2212,7 +2195,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Arguments take seven checked options',
         title: 'Claude Code options in a config',
-        body: "Under More, Startup, a config's **Arguments** take `--mcp-config=<file>`, `--plugin-dir=<folder>`, `--plugin-dir-no-mcp=<folder>`, `--strict-mcp-config`, `--agent=<name>`, `--teammate-mode=in-process` and `--allow-dangerously-skip-permissions`. Give a file or folder as its full path on the machine the session runs on, after the = sign. Any other option is taken as you type it, such as `--verbose`, or refused with the reason under the field.",
+        body: "Under More, Startup, a config's **Arguments** take `--mcp-config=<file>`, `--plugin-dir=<folder>`, `--plugin-dir-no-mcp=<folder>`, `--strict-mcp-config`, `--agent=<name>`, `--teammate-mode=in-process` and `--allow-dangerously-skip-permissions`. Give a file or folder as its full path on the machine the session runs on, after the = sign. Any other option is taken as you type it, such as `--verbose`, or refused with its own reason on hover.",
         actionLabel: 'Got it',
         focusHint: 'Edit config: More, Startup, Arguments',
       },
@@ -2382,7 +2365,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Leave a session out when the app opens',
         title: 'Choose what comes back',
-        body: "When the app opens again, **Resume sessions** lists your saved sessions, all ticked; press one to leave it out, then Resume. Don't open opens none of them. Nothing is ended or deleted either way.",
+        body: "When you open the app again after a quit, **Resume sessions** lists your saved sessions, all ticked; press one to leave it out, then Resume. Don't open opens none of them. Nothing is ended or deleted either way.",
         actionLabel: 'Got it',
       },
     },
@@ -2453,6 +2436,25 @@ export const TIPS_LIBRARY: Tip[] = [
         shortText: 'Change model and effort from the status line',
         title: 'Model and effort on every session',
         body: "Click **Model** or Effort on a session's status line to change it, and set a starting value in the config. Claude Code takes the change at an empty prompt, and Codex 0.164.0 or later at once or from the next turn.",
+        focusHint: "A session's status line",
+      },
+    },
+  },
+
+  {
+    id: 'tip.account-models',
+    map: 'status-strip.effort',
+    category: 'sessions',
+    complexity: 'simple',
+    priority: 57,
+    requires: ['sessions.create-config'],
+    variants: {
+      primary: {
+        shortText: 'Which models an account can use',
+        title: 'The models your account can use',
+        body: "The **Model** menu, on a session's status line and in the config editor, offers what that account is served. A Codex account shows its own list once the app has read it. A Claude model that only some accounts get is listed once a session on the account has had an answer from it.",
+        actionLabel: 'Go to your sessions',
+        actionTarget: 'sessions',
         focusHint: "A session's status line",
       },
     },

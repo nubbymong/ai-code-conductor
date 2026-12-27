@@ -2,6 +2,38 @@
   "$comment": "Exceptions for host-quarantine-headers.test.ts. hostSafe: suites the rules flag that are safe on the owner's machine by design. headerRequired: suites the rules cannot see that stay off the host anyway, most of them because they reach icacls, a real CLI or reg.exe through app code (each reason says what a run on the test VM recorded). Every entry needs a reason. A path may use * for part of one path segment, and must then match exactly one file.",
   "hostSafe": [
     {
+      "path": "tests/unit/scripts/verify-native-unpack.test.ts",
+      "reason": "Its one process is node on scripts/verify-native-unpack.mjs, run on a dist folder the test made in a temp folder of its own, to read what the packaging check says when the release asks for the guide's pictures. It reads that folder only, makes no link, changes no access list and connects to nothing."
+    },
+    {
+      "path": "tests/unit/scripts/fake-guide-account.test.ts",
+      "reason": "Its processes are node on the guide's Claude Code stand-in, copied with its sample data into a temp folder of the test's own, with a home, app data and data folder of the test's own and no settings file, so it runs no hook, opens no connection and writes only there. Each is ended before the folders are removed."
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-ask.test.ts",
+      "reason": "Its processes are node on the guide's Claude Code stand-in, copied with its sample data into a temp folder of the test's own, with a home, app data and data folder of the test's own and no settings file, so it runs no hook, opens no connection and writes only there. Each ends by itself before the folders are removed."
+    },
+    {
+      "path": "tests/unit/scripts/guide-stand-in-screen.test.ts",
+      "reason": "Its processes are node on the guide's Claude Code stand-in, copied with its sample data into a temp folder of the test's own, over pipes, with a home, app data and data folder of the test's own and no settings file, so it runs no hook, opens no connection and writes only there. Each is ended before the folders are removed."
+    },
+    {
+      "path": "tests/unit/scripts/guide-fits.test.ts",
+      "reason": "Its processes are read-only git against this checkout (ls-tree, cat-file) and node on scripts/guide-walks/used-by.mjs, which reads the walk files and bundles the feature map in a temp folder it removes, and on a copy of it in a temp folder with no packages, where it stops at loading. It writes only in temp folders of its own, makes no link, changes no access list and connects to nothing."
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-compare.test.ts",
+      "reason": "Starts only Python, to ask whether it has Pillow and numpy and to run compare.py --self-test, which packs made-up pictures in a temp folder of its own and removes it. No link, no access list, no other program, no connection."
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-other-machine.test.ts",
+      "reason": "Starts only Python, to ask whether it has sqlite3, to build a transcripts database from made-up rows with the stage's own builder and to read two columns back, all in a temp folder of its own that it removes. No link, no access list, no other program, no connection."
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-linux.test.ts",
+      "reason": "Its one process is bash on the walk's Linux script, on Linux and macOS only (those cases are skipped on Windows). Run, the script refuses at its first lines anywhere but a hosted runner's own Linux inside Windows; read by the test's bash, it gives its functions and stops before any step, and the one that ends processes is called with stand-ins for the programs it runs, the one that checks files on a temp folder. One case runs node on a copy of the status line loader with a stand-in in place of the program it would start. The rest reads files and calls the module with stand-ins for the download and the commands, in temp folders of its own."
+    },
+    {
       "path": "tests/unit/cloud-agent-start-steps-wait.test.ts",
       "reason": "Names icacls only in its fake child_process, which answers or refuses every program start the code it drives makes (the agent's own start is a recorded fake); the owner-only rule is a test rule and the shared-folder links are stubbed. No process starts, no ACL is changed and no link is made."
     },
@@ -16,6 +48,14 @@
     {
       "path": "tests/unit/architecture/access-list-starts.test.ts",
       "reason": "Names icacls only in the messages and comments of a check that READS source files (it walks src/main with readdirSync and reads each .ts file's text) and counts the places that name hardenCredentialDir and hardenDirAclWindows. It runs no program, reads or changes no access list, makes no link and writes nothing."
+    },
+    {
+      "path": "tests/unit/architecture/one-name.test.ts",
+      "reason": "Its one process is read-only git (ls-files) against this checkout, to list the files whose text it reads. It writes nothing, makes no link, changes no access list and connects to nothing."
+    },
+    {
+      "path": "tests/unit/architecture/preview-word.test.ts",
+      "reason": "Its one process is read-only git (ls-files) against this checkout, to list the source files whose text it reads. It writes nothing, makes no link, changes no access list and connects to nothing."
     },
     {
       "path": "tests/unit/architecture/git-off-main-thread.test.ts",
@@ -70,6 +110,18 @@
       "reason": "Reads and parses source files only: the process calls the rules see are text inside its self-test strings, never run. No process starts."
     },
     {
+      "path": "tests/unit/scripts/fake-guide-codex.test.ts",
+      "reason": "Starts only this Node, on copies of the stand-in scripts in a temp folder of its own, with HOME, USERPROFILE, APPDATA, LOCALAPPDATA and the home of the sessions it starts inside it; the hooks it runs write one log file there. No link, no access list, no other program, no connection; each child is ended and the folder removed."
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-kept-turns.test.ts",
+      "reason": "Starts only this Node, on copies of the stand-in scripts in a temp folder of its own, with HOME, USERPROFILE, APPDATA and LOCALAPPDATA inside it; no hooks are given to it and it writes its status file and the typed turns there. No link, no access list, no other program, no connection; each child is ended and the folder removed."
+    },
+    {
+      "path": "tests/unit/scripts/guide-walks-pack.test.ts",
+      "reason": "Starts only Python: to ask whether it has Pillow, and to run sheets.py --self-test, pack.py --self-test and readme-cut.py --self-test, which make made-up pictures in temp folders of their own and remove them; the packer's also packs made-up walks in up to three Python processes that end with it. No link, no access list, no other program, no connection."
+    },
+    {
       "path": "tests/unit/scripts/helper-ci-job.test.ts",
       "reason": "Starts one program, bash (Git bash on Windows, never the WSL one), to run the text of the ci.yml No networking step over copies of the helper source in a temp folder of its own: the step is grep, sed and echo, its output is captured and not printed, and nothing outside that folder is written. It reads the workflow as text; no app code runs."
     },
@@ -88,10 +140,6 @@
     {
       "path": "tests/unit/scripts/remote-helper-e2e-job.test.ts",
       "reason": "Names icacls only inside the ci.yml step text it pins (the Windows job's step that puts the fake CLI in a folder every account can read). It reads the workflow, the live files, the spec and the sources as text (walking the live password check's import statements, never loading them), parses YAML, and imports only constants and pure functions (scripts that run nothing unless started directly, and src/main/credential-key.ts); one case puts an Electron stand-in into Node's require cache, and sets process.platform and process.type, for the length of the case to load the test-only helper tests/e2e/helpers/keep-store-choice.cjs as on Linux and on macOS, and its other mock swaps the helper manifest's rows in memory. No process starts, no ACL is changed and no link is made."
-    },
-    {
-      "path": "tests/unit/shared/app-knowledge.test.ts",
-      "reason": "Names icacls only inside the Feature Guide words it pins (what to let run when the sign-in folder check gets no answer); it only reads the app's text, its documents and recorded fixtures. No process starts, no ACL is changed and no link is made."
     },
     {
       "path": "tests/unit/test-isolation/home-guard.test.ts",

@@ -68,8 +68,8 @@ const SECRET_FILE_MODE = 0o600
  * Config keys that main keeps for a feature the app no longer runs, and that
  * the renderer therefore neither reads nor writes.
  *
- * `cloudAgents`: cloud agents is retired in 2.1.3 and replaced in 2.2 with new
- * features. The saved list is kept byte for byte for 2.2 to take over, and
+ * `cloudAgents`: cloud agents is retired in 2.1.3 and replaced in a later version
+ * with new features. The saved list is kept byte for byte for it to take over, and
  * nothing in the app reads it: the page shows one line and main answers every
  * request with the retirement words. So `config:loadAll` does not read it (an
  * unreadable copy no longer locks every config write, and its saved output is
@@ -141,7 +141,7 @@ export function isSecretConfigFileName(name: string): boolean {
  * written CONFIG. This used to keep the first answer for the life of the
  * process, so that first session's settings, app-meta, onboarding record and
  * lastSeenVersion all went to the default folder, and every later start read
- * the chosen folder's empty CONFIG: the walkthrough again, no What's New, and
+ * the chosen folder's empty CONFIG: the first setup again, no What's New, and
  * the update check back on the stable channel. getResourcesDirectory keeps its
  * own cache and updates it when the folder is set, so asking it each time costs
  * nothing and always names the folder in use. What was written to the old

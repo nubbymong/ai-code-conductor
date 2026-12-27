@@ -133,7 +133,7 @@ const PARTIAL_MAX: Record<string, { max: number; what: string }> = {
   // (lane L16): its hits were the tabs' own palette classes, which moved to
   // styles.css (.tab), so the file is policed in full now.
   // components/CloudAgentsPage.tsx left this list in 2.1.3-beta.37: cloud
-  // agents is retired (replaced in 2.2), and its page, menu and all, is now
+  // agents is retired (replaced in a later version), and its page, menu and all, is now
   // one line of text, so the file is policed in full.
   // Snap's menu is the one menu part's since 2.1.3-beta.38: the hits are the
   // Snap button's own classes.

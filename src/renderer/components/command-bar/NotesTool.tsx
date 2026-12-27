@@ -203,7 +203,7 @@ const NotesTool = forwardRef<NotesToolHandle, Props>(function NotesTool({ config
               <button
                 type="button"
                 className="inline-flex items-center gap-1 h-6 px-2 rounded-md border text-xs font-semibold focus-ring"
-                style={{ color: '#5cb0ff', borderColor: 'color-mix(in srgb, var(--brand) 55%, transparent)', background: 'color-mix(in srgb, var(--brand) 16%, transparent)' }}
+                style={{ color: 'var(--text-on-brand-wash)', borderColor: 'color-mix(in srgb, var(--brand) 55%, transparent)', background: 'color-mix(in srgb, var(--brand) 16%, transparent)' }}
                 onClick={() => { setOpen(null); setAdding(true) }}
                 data-testid="notes-add"
               >

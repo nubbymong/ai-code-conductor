@@ -1,7 +1,7 @@
 // README staging: the ONE throwaway staging root every staging script works in
 // (WP2 PR 4, P4.11 review C-1, C-2, C-6). Plain CommonJS with no dependencies:
-// seed.js, launch.js and shoot.js require it, and the unit suite reads it
-// directly (tests/unit/scripts/readme-stage.test.ts).
+// seed.js, launch.js, scripts/guide-walks and scripts/perf require it, and the
+// unit suite reads it directly (tests/unit/scripts/readme-stage.test.ts).
 //
 // The rules, all checked before anything is written, renamed or deleted, and
 // failing closed (a StageRefusal; the scripts exit 2):
@@ -282,7 +282,7 @@ function removeNoFollow(p) {
   try { fs.unlinkSync(p) } catch { fs.chmodSync(p, 0o666); fs.unlinkSync(p) }
 }
 
-/** The launch record launch.js writes and shoot.js attaches by. */
+/** The launch record launch.js writes, by which a tool attaches to the app (scripts/perf). */
 function launchRecordPath(stage) { return path.join(stage.RUNNER, 'launch.json') }
 function readLaunchRecord(stage) {
   let rec
@@ -290,22 +290,6 @@ function readLaunchRecord(stage) {
   if (!rec || !Number.isInteger(rec.port) || rec.port <= 0 || !Number.isInteger(rec.pid)) refuse('the launch record is not readable')
   if (typeof rec.dataDir !== 'string' || !same(rec.dataDir, stage.DATA)) refuse('the launch record names another data folder')
   return rec
-}
-
-/** Where shoot.js writes its images and log: <root>/out and <root>/shoot.log,
- *  or CCC_SHOOT_OUT / CCC_SHOOT_LOG, which must be inside the root too. */
-function shootPaths(stage, env = process.env) {
-  const pick = (name, fallback) => {
-    const v = env[name]
-    if (!v) return fallback
-    if (!path.isAbsolute(v)) refuse(`${name} must be an absolute path`)
-    const p = path.resolve(v)
-    if (!inside(p, stage.ROOT)) refuse(`${name} (${p}) is not inside the staging root ${stage.ROOT}`)
-    if (!noLinkBelow(stage.ROOT, p)) refuse(`${name} (${p}) has a link on its path`)
-    if (!inside(canonicalPath(p), stage.ROOT)) refuse(`${name} (${p}) is not inside the staging root ${stage.ROOT} by its real path`)
-    return p
-  }
-  return { OUT: pick('CCC_SHOOT_OUT', path.join(stage.ROOT, 'out')), LOG: pick('CCC_SHOOT_LOG', path.join(stage.ROOT, 'shoot.log')) }
 }
 
 const runCmd = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 20000 })
@@ -367,7 +351,7 @@ function portOwnerPid(port, platform = process.platform, exec = runCmd) {
   return Number.isInteger(pid) && pid > 0 ? pid : null
 }
 
-/** Before shoot.js attaches: the recorded app is still the process launch.js
+/** Before a tool attaches: the recorded app is still the process launch.js
  *  started, and it is what holds the recorded debug port. */
 function checkLaunchedApp(rec, deps = {}) {
   const platform = deps.platform || process.platform
@@ -378,7 +362,7 @@ function checkLaunchedApp(rec, deps = {}) {
 }
 
 module.exports = {
-  canonicalPath, shootPaths, processIdentity, isRecordedProcess, portOwnerPid, checkLaunchedApp,
+  canonicalPath, processIdentity, isRecordedProcess, portOwnerPid, checkLaunchedApp,
   MARKER, MARKER_TEXT, DEV_MARKER, DEV_TOPS, REAL_DEV, StageRefusal,
   inside, same, sameOrInside, isLink, noLinkBelow, protectedFolders, registryFolders,
   resolveStage, ensureMarker, checkDevTargets, validDevEntry, removeNoFollow, launchRecordPath, readLaunchRecord,

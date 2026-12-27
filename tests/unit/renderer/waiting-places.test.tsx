@@ -78,19 +78,26 @@ export const PLACES: readonly Place[] = [
   P('Logs: newer messages', C + 'logs/ChatTranscriptView.tsx', 'edge', 'Loading newer', 'logs-newer-wait', T + 'logs/chat-transcript.test.tsx'),
   P('Logs: Tools and Files', C + 'logs/ConversationParts.tsx', 'column', 'Loading', 'logs-part-wait', A),
   P('Logs: delete', C + 'logs/DeleteDialog.tsx', 'edge', 'Deleting', 'logs-delete-wait', A, { once: 'press', own: 'kept' }),
-  P('Logs: the one-time reset', C + 'LogsWipeModal.tsx', 'edge', 'Deleting', 'logs-wipe-wait', A, { once: 'press', own: 'changed' }),
+  P('After an update: the page button', 'src/renderer/setup/look/LookFrame.tsx', 'edge', 'Reading', 'look-main-wait', T + 'update-flow.test.tsx', { once: 'press', own: 'kept' }),
+  P('After an update: the old logs', 'src/renderer/setup/look/FinishLook.tsx', 'edge', 'Deleting', 'look-sub-wait', T + 'update-flow.test.tsx', { once: 'press', own: 'changed' }),
+  // Its word is the button's own, made at run time.
+  P('After an update: an assistant signing in', 'src/renderer/setup/look/FinishLook.tsx', 'edge', null, 'look-assistant-wait', T + 'update-look-page2.test.tsx', { once: 'press', own: 'changed' }),
   P('Settings, Transcripts export', C + 'settings/LogsSettings.tsx', 'edge', 'Exporting', 'settings-logs-export-wait', T + 'settings-logs.test.tsx', { once: 'press', own: 'kept' }),
   P('Settings, Transcripts reclaim', C + 'settings/LogsSettings.tsx', 'edge', 'Reclaiming', 'settings-logs-reclaim-wait', T + 'settings-logs.test.tsx', { once: 'press' }),
+  P('Settings, old terminal logs', C + 'settings/LogsSettings.tsx', 'edge', 'Deleting', 'settings-logs-old-wait', T + 'settings-logs.test.tsx', { once: 'press' }),
   P('Settings, Transcripts size, restarting', C + 'settings/LogsSettings.tsx', 'edge', 'Restarting', 'settings-logs-restarting-wait', T + 'settings-logs.test.tsx', { once: 'status' }),
   // The Services row of a process that is restarting: the row's own pill is the word, the part draws the line alone (WAIT42 PR 4)
   P('Services, a row restarting', C + 'services/ServicesParts.tsx', 'edge', 'restarting', 'services-restart-wait', T + 'services-not-answering.test.tsx', { once: 'status', own: 'changed' }),
   // The screens that open on a wait
   P('The app\'s own Loading screen', C + 'AppLoadingScreen.tsx', 'cover', 'Loading', 'app-loading-wait', HERE),
-  P('Setup, first look', C + 'SetupDialog.tsx', 'cover', 'Loading', 'setup-loading-wait', T + 'setup-window-controls.test.tsx'),
   P('Closing or updating cover', C + 'ClosingCover.tsx', 'cover', ['Updating', 'Closing'], 'closing-wait', T + 'closing-cover.test.tsx'),
   // 2.1.3-beta.42 (#825, WAIT42 PR 7): the cover every restored session comes back behind. Its 300 ms quiet is the run's (the cover is not drawn before it).
   P('Restoring cover', C + 'RestoringCover.tsx', 'cover', 'Restoring', 'restoring-wait', T + 'restoring-cover.test.tsx'),
+  // 2.1.3-beta.45: the picture of that cover on the page after an update. It is the cover's own part, held at its end: nothing is waited for there.
+  P('After an update: the picture of the Restoring cover', 'src/renderer/parts/RestoringPart.tsx', 'cover', 'Restoring', 'restoring-part-wait', T + 'update-look-parts.test.tsx'),
   P('SSH connect', C + 'SshFlowOverlay.tsx', 'cover', null, 'ssh-flow-wait', HERE),
+  // 2.1.3-beta.45 (GUIDE45): the answer in place. A thin line on the lower edge of the answer while the assistant works it out.
+  P('Ask Conductor, a question being answered', C + 'ask/AskBox.tsx', 'edge', 'Asking', 'ask-wait', T + 'ask-box.test.tsx', { own: 'kept' }),
   // Pages and panels
   P('Git panel, local git', C + 'github/sections/LocalGitSection.tsx', 'edge', 'Loading', 'local-git-wait', A),
   P('Memory reading drawer', C + 'memory/MemoryReadingDrawer.tsx', 'column', 'Loading', 'memory-wait', A),
@@ -115,14 +122,6 @@ export const PLACES: readonly Place[] = [
   P('Browser pane, page loading', C + 'WebviewPane.tsx', 'edge', 'loading', 'browser-loading-wait', T + 'webview-pane-browser.test.tsx'),
   P('Browser pane, waiting for the page', C + 'WebviewPane.tsx', 'edge', 'waiting for the page', 'browser-watch-wait', T + 'webview-pane-browser.test.tsx', { once: 'status' }),
   // Setup and onboarding
-  P('Setup, Claude Code install check', C + 'SetupDialog.tsx', 'column', 'Checking for Claude Code', 'setup-cli-install-checking', T + 'setup-cli-install.test.tsx', { once: 'press' }),
-  P('Setup, CLI check', C + 'SetupDialog.tsx', 'column', 'Checking for the Claude Code CLI', 'setup-cli-checking', T + 'setup-cli-hard-stop.test.tsx', { once: 'step' }),
-  P('Find Claude, checking', O + 'FindClaudeStep.tsx', 'column', 'Checking for Claude Code', 'find-claude-wait', A, { once: 'step' }),
-  P('Codex setup, checking', O + 'CodexSetupStep.tsx', 'column', 'Checking for the Codex CLI', 'codex-setup-checking-wait', T + 'onboarding-codex-setup.test.tsx', { once: 'step' }),
-  P('Codex setup, Check again', O + 'CodexSetupStep.tsx', 'edge', 'Checking', 'codex-check-again-wait', T + 'onboarding-codex-setup.test.tsx', { once: 'press', own: 'changed' }),
-  P('GitHub step, connect', O + 'GitHubStep.tsx', 'edge', 'Connecting', 'gh-step-connect-wait', T + 'github-sign-in-card.test.tsx', { once: 'press', own: 'changed' }),
-  P('GitHub step, start', O + 'GitHubStep.tsx', 'edge', 'Starting', 'gh-step-start-wait', T + 'github-sign-in-card.test.tsx', { once: 'press', own: 'changed' }),
-  P('GitHub step, verify', O + 'GitHubStep.tsx', 'edge', 'Verifying', 'gh-step-verify-wait', T + 'github-sign-in-card.test.tsx', { once: 'press', own: 'changed' }),
   P('GitHub device sign-in', C + 'github/config/OAuthDeviceFlow.tsx', 'column', 'Waiting for you to complete auth in the browser', 'gh-device-wait', A, { once: 'press', user: true }),
   // Accounts
   P('Add account, sign-in status', C + 'settings/accounts/AddProviderAccountDialog.tsx', 'column', 'Waiting for the sign-in to finish', '${…}-status', T + 'accounts-dialogs.test.tsx', { ids: ['add-account-status', 'sign-in-again-status'], once: 'press', user: true }),
@@ -265,12 +264,12 @@ function proofGaps(p: Place, body: string): string[] {
 }
 
 describe('the places that wait: each mount of the part is one place, held by its id', () => {
-  it('names every one of the 62 mounts in 38 files, once (a mount nobody registered, or one that is gone, fails)', () => {
+  it('names every one of the 58 mounts in 37 files, once (a mount nobody registered, or one that is gone, fails)', () => {
     const mounts = allMounts()
-    expect(mounts.length).toBe(62)
-    expect(new Set(mounts.map((m) => m.file)).size).toBe(38)
-    expect(PLACES.length).toBe(62)
-    expect(new Set(PLACES.map((p) => p.file)).size).toBe(38)
+    expect(mounts.length).toBe(58)
+    expect(new Set(mounts.map((m) => m.file)).size).toBe(37)
+    expect(PLACES.length).toBe(58)
+    expect(new Set(PLACES.map((p) => p.file)).size).toBe(37)
     const problems: string[] = []
     for (const m of mounts) {
       if (m.testIds.length !== 1) problems.push(`${m.file}: a ${m.form} of the part with ${m.testIds.length} test ids (each mount names itself, once): ${m.words.join(' / ')}`)
@@ -341,7 +340,7 @@ describe('how each place is held: at once, a long late point for the user\'s own
     // The reasons are the three of the plan's rule, and the presses are the most of them.
     const by = { press: 0, status: 0, step: 0 }
     for (const p of PLACES) if (p.once) by[p.once]++
-    expect(by).toEqual({ press: 20, status: 8, step: 3 })
+    expect(by).toEqual({ press: 18, status: 8, step: 0 })
   })
 
   it('a wait the user is doing is late after a minute, not five seconds, and no other place sets its own late point', () => {

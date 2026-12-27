@@ -7,6 +7,7 @@
 import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import { APP_NAME } from '../../src/shared/app-name'
 
 const CMD = readFileSync(join(process.cwd(), 'scripts', 'ccc.cmd'), 'utf-8')
 const lines = CMD.split(/\r?\n/)
@@ -27,7 +28,7 @@ describe('ccc.cmd — the launcher must survive its own flag parsing', () => {
   })
 
   it('hands the captured path to start, never %~f0', () => {
-    const start = lines.find((l) => l.startsWith('start "AI Code Conductor'))
+    const start = lines.find((l) => l.startsWith(`start "${APP_NAME}`))
     expect(start).toBeDefined()
     expect(start).toContain('%CCC_SELF%')
     expect(start).not.toContain('%~f0')
