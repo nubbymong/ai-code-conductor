@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "611705695a6bf5657221e465724980e0d5df892f40a15d6c682d9b78cd5a19f3",
-  "manifestHead": "0a0dcbdf4a5c03720a56cd07d09e1c9392b87d02",
+  "manifestPathDigest": "9349083a5fd75dd47a4022dfb88d23faa493facefc6bf487a1b9b706785fff8f",
+  "manifestHead": "2fbda8aaf75e804709647ac3c722dcf38674302e",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -9014,6 +9014,26 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.45 one short setup: pins that the pages a start can open by itself are only the ones that need an answer, the Codex consent and the Codex replacement question among them (WP1.21); tests/unit/architecture/nothing-opens-by-itself.test.ts",
       "note": "a test of the start-up gates; no Codex code path"
+    },
+    {
+      "path": "tests/unit/architecture/one-name.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 (NAME45 PR 2): the app has one name; reads every tracked file for a former name of the app, its list naming the two Codex settings markers and skill mark an earlier release wrote; no Codex code path (WP1.68); tests/unit/architecture/one-name.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/architecture/preview-word.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 (NAME45 PR 2): holds which four parts may still be called a preview, Codex on another machine among them; reads text only, with no Codex code path (WP1.68); tests/unit/architecture/preview-word.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/architecture/terminal-feel.test.ts",
