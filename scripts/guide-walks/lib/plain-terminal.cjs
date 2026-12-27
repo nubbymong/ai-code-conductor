@@ -13,14 +13,15 @@ const { SESSIONS } = require('../../readme-shots/stage/content')
 const PLAIN = SESSIONS.filter((s) => s.shellOnly)
 
 /** (In the page.) The tabs and cards as they stand: the tab in front, their
- *  order, who says needs you, and whether the cover of sessions coming back
- *  hides them. */
+ *  order, who says needs you where a picture can show it (not behind a panel
+ *  that holds the window), and whether the cover of sessions coming back hides
+ *  them all. */
 function standing() {
   const tabs = [...document.querySelectorAll('.session-tab-shell[data-tab-key]')]
   const cards = [...document.querySelectorAll('[data-testid="session-card"][data-session-id]')]
   const tab = (el) => el.getAttribute('data-tab-key')
   const card = (el) => el.getAttribute('data-session-id')
-  const waiting = (el) => el.getAttribute('data-state') === 'waiting'
+  const waiting = (el) => el.getAttribute('data-state') === 'waiting' && !el.closest('[inert]')
   const front = tabs.find((el) => el.querySelector('[data-testid="session-tab"][aria-current="true"]'))
   const cover = document.querySelector('[data-testid="restoring-overlay"]')
   return {
@@ -97,6 +98,13 @@ async function visit(page, { press, rest, within = 30000, every = 100 }) {
   }
 }
 
+/** Whether a picture taken now would show a mark the visit has still to clear. */
+async function owed(page) {
+  const at = await page.evaluate(standing)
+  const seen = SEEN.get(page)
+  return !at.covered && PLAIN.some((s) => at.asking.includes(s.id) && !seen?.has(s.id))
+}
+
 /** The run ends where a picture would show a plain terminal asking. */
 async function check(page) {
   const at = await page.evaluate(standing)
@@ -105,4 +113,4 @@ async function check(page) {
   if (asked) throw new Error(`the plain terminal "${asked.label}" says needs you, and nothing was asked`)
 }
 
-module.exports = { PLAIN, visit, check }
+module.exports = { PLAIN, visit, owed, check }

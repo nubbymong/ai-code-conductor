@@ -454,7 +454,7 @@ const opensSnap = (expect) => [].concat(expect || []).some((e) => e.snap === 'sh
 /** Do something and film the screen until what is expected has come about and
  *  the screen has stopped changing, or has had two seconds to. Frames equal to
  *  the one before (the first: to `base`) are left out. */
-async function film(page, cam, action, expect, { base, hashFrame = hashOf, read, visit } = {}) {
+async function film(page, cam, action, expect, { base, hashFrame = hashOf, read, visit, owed } = {}) {
   // Snap takes its picture of the screen as it opens, and a picture asked for at another scale draws the window at that
   // scale meanwhile: none is asked for until Snap's page is up, and the window has drawn its own frames since the last one.
   const snap = opensSnap(expect)
@@ -482,7 +482,9 @@ async function film(page, cam, action, expect, { base, hashFrame = hashOf, read,
     const started = Date.now()
     const held = snap && metAt === null
     const data = held ? null : await cam.quick({ frame: true })
-    if (data) {
+    // The sessions can come into view between two looks: a frame with a mark the visit has still to clear is not kept.
+    const due = !!data && !!owed && (await owed())
+    if (data && !due) {
       const h = await hashFrame(data)
       // A blinking caret alternates between two pictures: that is a still screen.
       if (h !== last && h !== prior) {
@@ -492,7 +494,7 @@ async function film(page, cam, action, expect, { base, hashFrame = hashOf, read,
         if (read) await read()
       } else same++
       if (h !== last) { prior = last; last = h }
-    } else if (!held) left++
+    } else if (!data && !held) left++
     if (metAt === null && done && (failed || (await met(page, expect)))) metAt = Date.now() - t0
     if (metAt !== null && (failed || same >= STILL_FRAMES || Date.now() - t0 - metAt >= FILM_MS)) break
     if (metAt === null && Date.now() - t0 > WAIT_MS) throw new Error(`waited ${WAIT_MS / 1000} s for ${expectWords(expect) || 'the action'}`)
@@ -663,7 +665,7 @@ async function recordAct(ctx, act, step, dir, stem, picture, write) {
   point(record, act)
   if (move && act.do !== 'rest') await overPart(ctx, act, one, move, record, stem, picture, hashFrame)
   const action = act.do === 'rest' && move ? move : taken(act, go)
-  const { frames, tookMs } = await film(page, cam, action, act.expect, { base, hashFrame, read: ctx.read, visit: ctx.visit })
+  const { frames, tookMs } = await film(page, cam, action, act.expect, { base, hashFrame, read: ctx.read, visit: ctx.visit, owed: ctx.owed })
   const said = await told(page, act)
   if (said) record.tells = said
   if (act.leave) await film(page, cam, () => hand.mouse.move(AWAY[0], AWAY[1], { steps: 4 }), undefined, { read: ctx.read })
@@ -735,7 +737,7 @@ async function recordRestart(ctx, act, stem, picture) {
   }
   await restart(ctx, act, answer)
   if (act.target && !taken) throw new Error(`${nameOfRef(act.target)} was never pressed`)
-  await film(ctx.page, ctx.cam, async () => {}, act.expect, { read: ctx.read, visit: ctx.visit })
+  await film(ctx.page, ctx.cam, async () => {}, act.expect, { read: ctx.read, visit: ctx.visit, owed: ctx.owed })
   await ctx.read()
   record.after = await picture(`${stem}-after.webp`, await ctx.cam.still())
   record.tookMs = Date.now() - t0
@@ -968,11 +970,12 @@ function contextOf({ id, walk, theme, terms, aside }) {
   // One zone for the walk, where it asks: a start in between keeps the same hours.
   const ctx = { env: null, browser: null, page: null, cam: null, terms, aside, zone: clock.zoneOf(walk, new Date().getUTCHours()) }
   ctx.screen = privateText.reader(() => ctx.page)
-  // Before a picture is kept: its text is read, and the sample's plain terminal must not be asking.
+  // Before a picture is kept: the sample's plain terminal must not be asking, and its text is read.
   ctx.read = async () => {
-    await ctx.screen.read()
     await plain.check(ctx.page)
+    await ctx.screen.read()
   }
+  ctx.owed = () => plain.owed(ctx.page)
   ctx.visit = () => plain.visit(ctx.page, {
     press: (ref) => click(ctx.page, ref),
     rest: () => ctx.page.mouse.move(AWAY[0], AWAY[1], { steps: 4 }),
