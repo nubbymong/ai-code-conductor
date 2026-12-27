@@ -31,6 +31,7 @@ const { withMain, mainEval } = require('../perf/main-inspector.cjs')
 const inMain = (body) => withMain((cdp) => mainEval(cdp, body), 9229)
 const actions = require('./lib/actions.cjs')
 const surfaces = require('./lib/surfaces.cjs')
+const plain = require('./lib/plain-terminal.cjs')
 const again = require('./lib/again.cjs')
 const privateText = require('./lib/private-text.cjs')
 const { walkSha256 } = require('./lib/walk-hash.cjs')
@@ -446,12 +447,12 @@ function drawnOwn({ width, height, within }) {
 /** Do something and film the screen until what is expected has come about and
  *  the screen has stopped changing, or has had two seconds to. Frames equal to
  *  the one before (the first: to `base`) are left out. */
-async function film(page, cam, action, expect, { base, hashFrame = hashOf, read } = {}) {
+async function film(page, cam, action, expect, { base, hashFrame = hashOf, read, visit } = {}) {
   // Snap takes its picture of the screen as it opens, and a picture asked for at another scale draws the window at that
   // scale meanwhile: none is asked for until Snap's page is up, and the window has drawn its own frames since the last one.
   const opensSnap = [].concat(expect || []).some((e) => e.snap === 'shown')
   if (opensSnap) await page.evaluate(drawnOwn, { width: WINDOW.width, height: WINDOW.height, within: DRAWN_MS })
-  const t0 = Date.now()
+  let t0 = Date.now()
   let done = false
   let failed = null
   const doing = action().catch((e) => { failed = e }).finally(() => { done = true })
@@ -461,7 +462,16 @@ async function film(page, cam, action, expect, { base, hashFrame = hashOf, read 
   let same = 0
   let left = 0
   let metAt = null
+  // Once an act that waits has been done, the recorder may have its own visit to make (to the sample's plain terminal):
+  // between two pictures, and in none of the act's time.
+  const visited = async () => {
+    if (!visit || !expect || !done || failed) return
+    const from = Date.now()
+    await visit()
+    t0 += Date.now() - from
+  }
   for (;;) {
+    await visited()
     const started = Date.now()
     const held = opensSnap && metAt === null
     const data = held ? null : await cam.quick({ frame: true })
@@ -483,6 +493,7 @@ async function film(page, cam, action, expect, { base, hashFrame = hashOf, read 
   }
   await doing
   if (failed) throw failed
+  await visited()
   if (left) console.log(`  note: ${left} frame(s) left out: the page beside the window gave no picture`)
   const tookMs = frames.length ? frames[frames.length - 1].ms : 0
   const kept = frames.length <= MAX_FRAMES ? frames : Array.from({ length: MAX_FRAMES }, (_, i) => frames[Math.round((i * (frames.length - 1)) / (MAX_FRAMES - 1))])
@@ -601,11 +612,11 @@ async function restart(ctx, act, pressAnswer) {
 async function runAct(ctx, act) {
   if (act.do === 'restart') {
     await restart(ctx, act)
-    await film(ctx.page, ctx.cam, async () => {}, act.expect)
+    await film(ctx.page, ctx.cam, async () => {}, act.expect, { visit: ctx.visit })
     return
   }
   const { move, go } = await prepare(ctx.page, act, await handOf(ctx.page, act))
-  await film(ctx.page, ctx.cam, async () => { if (move) await move(); await taken(act, go)() }, act.expect)
+  await film(ctx.page, ctx.cam, async () => { if (move) await move(); await taken(act, go)() }, act.expect, { visit: ctx.visit })
 }
 
 /** What the part's own title says under a resting pointer (the system draws it,
@@ -645,7 +656,7 @@ async function recordAct(ctx, act, step, dir, stem, picture, write) {
   point(record, act)
   if (move && act.do !== 'rest') await overPart(ctx, act, one, move, record, stem, picture, hashFrame)
   const action = act.do === 'rest' && move ? move : taken(act, go)
-  const { frames, tookMs } = await film(page, cam, action, act.expect, { base, hashFrame, read: ctx.read })
+  const { frames, tookMs } = await film(page, cam, action, act.expect, { base, hashFrame, read: ctx.read, visit: ctx.visit })
   const said = await told(page, act)
   if (said) record.tells = said
   if (act.leave) await film(page, cam, () => hand.mouse.move(AWAY[0], AWAY[1], { steps: 4 }), undefined, { read: ctx.read })
@@ -710,7 +721,7 @@ async function recordRestart(ctx, act, stem, picture) {
   }
   await restart(ctx, act, answer)
   if (act.target && !taken) throw new Error(`${nameOfRef(act.target)} was never pressed`)
-  await film(ctx.page, ctx.cam, async () => {}, act.expect, { read: ctx.read })
+  await film(ctx.page, ctx.cam, async () => {}, act.expect, { read: ctx.read, visit: ctx.visit })
   await ctx.read()
   record.after = await picture(`${stem}-after.webp`, await ctx.cam.still())
   record.tookMs = Date.now() - t0
@@ -851,7 +862,7 @@ async function recordWalk(ctx, walk, dir) {
         try {
           let shot = null
           try { shot = await ctx.cam.still() } catch { /* The window is gone, or a page beside it gives no picture. */ }
-          await ctx.read()
+          await ctx.screen.read()
           keepText(ctx, writeText, n)
           if (shot) write(`${pad(n)}-FAILED.webp`, shot)
           release()
@@ -943,7 +954,15 @@ function contextOf({ id, walk, theme, terms, aside }) {
   // One zone for the walk, where it asks: a start in between keeps the same hours.
   const ctx = { env: null, browser: null, page: null, cam: null, terms, aside, zone: clock.zoneOf(walk, new Date().getUTCHours()) }
   ctx.screen = privateText.reader(() => ctx.page)
-  ctx.read = ctx.screen.read
+  // Before a picture is kept: its text is read, and the sample's plain terminal must not be asking.
+  ctx.read = async () => {
+    await ctx.screen.read()
+    await plain.check(ctx.page)
+  }
+  ctx.visit = () => plain.visit(ctx.page, {
+    press: (ref) => click(ctx.page, ref),
+    rest: () => ctx.page.mouse.move(AWAY[0], AWAY[1], { steps: 4 }),
+  })
   ctx.attach = async () => {
     const got = await attach()
     ctx.browser = got.browser
@@ -982,10 +1001,10 @@ async function main() {
         for (const [i, act] of ((walk.sample || {}).setup || []).entries()) {
           try { await runAct(ctx, act) } catch (e) {
             fs.mkdirSync(dir, { recursive: true })
-            await ctx.read()
+            await ctx.screen.read()
             let shot = null
             try { shot = await ctx.cam.still() } catch { /* No picture: the failure below still says which act. */ }
-            await ctx.read()
+            await ctx.screen.read()
             if (shot && !privateText.judge('setup', ctx.screen.text(), terms, ctx.screen.joined()).rules.length) fs.writeFileSync(path.join(dir, 'setup-FAILED.webp'), shot)
             throw new Error(`WALK FAILED ${walk.name}: setup ${i + 1}: ${String(e.message).split('\n')[0]}`)
           }
