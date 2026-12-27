@@ -48,8 +48,8 @@ the parts a walk file names (its setup, acts, expectations, rings and views).
   words that name that part (the Watchdog from its items in the session menu, the names from the app's
   name in the title bar). Sentinel's menu and the Add account form have ids of their own.
   The list of features without a guide entry is one list of reasons. All seven tools under a session
-  are on it; Artifacts has no walk because it opens claude.ai with a person's own sign-in, which no
-  sample data has.
+  are on the map; of them only Artifacts has no entry, because it opens claude.ai with a person's own
+  sign-in, which no sample data has.
 - Off the map among the parts the walks name: the three parts of the drawing library inside the sketch
   (the library's own, no test id of ours). A session's card, named by its session, is found on the map.
 - The guide's field: search words in the walks, so that ordinary questions open the feature and step
