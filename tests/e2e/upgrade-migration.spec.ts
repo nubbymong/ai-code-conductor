@@ -152,7 +152,7 @@ async function stop(): Promise<void> {
   await closeIsolatedApp({ app: a, dataDir }, { keepDataDir: true })
 }
 
-const setUpWindow = () => page.locator('[data-testid="set-up-machine"]')
+const setUpWindow = () => page.locator('[data-testid="look-machine-window"]')
 
 /** A press on a saved config's row, as a user starts it. */
 async function pressConfig(label: string): Promise<void> {
@@ -259,15 +259,15 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     test.setTimeout(180_000)
     const before = helperFolders()
     await start('first')
-    await expect(page.getByTestId('update-new')).toBeVisible({ timeout: 40_000 })
+    await expect(page.getByTestId('look-whats-new')).toBeVisible({ timeout: 40_000 })
     // The counts line, logged once at the config load (main's plan read).
     await expect.poll(() => mainLines.some((l) => l.startsWith('[upgrade] old configs:')), { message: 'no counts line', timeout: 15_000 }).toBe(true)
     const counts = mainLines.find((l) => l.startsWith('[upgrade] old configs:'))
     note('counts', counts ?? null)
     expect(counts, 'no counts line').toBe(`[upgrade] old configs: machines 2, configs 7, left-running ${IS_WIN ? 0 : 1}, left elsewhere 0, skipped entries 0, switch never saved; page due`)
-    const flow = page.locator('[data-testid="update-new"], [data-testid="update-finish"]')
+    const flow = page.locator('[data-testid="look-whats-new"], [data-testid="look-finish"]')
     for (let i = 0; i < 3 && (await flow.count()) > 0; i++) {
-      await page.getByTestId('setup-next').click()
+      await page.getByTestId('look-main').click()
       await sleep(500)
     }
     await expect(flow).toHaveCount(0, { timeout: 20_000 })
@@ -283,7 +283,7 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     await expect(setUpWindow()).toBeVisible({ timeout: 30_000 })
     await expect(setUpWindow()).toContainText('Set up this machine')
     expect(helperFolders(), 'something reached the machine before the press').toEqual(before)
-    await setUpWindow().getByTestId('machine-set-up').click()
+    await setUpWindow().getByTestId('look-machine-act').click()
     await expect(setUpWindow()).toHaveCount(0, { timeout: 240_000 })
     const now = helperFolders()
     expect(now.filter((d) => !before.includes(d)), 'no new helper folder on the machine after Set up').toHaveLength(1)
@@ -369,7 +369,7 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     from = mainLines.length
     await pressConfig(SKIP.label)
     await expect(setUpWindow()).toBeVisible({ timeout: 30_000 })
-    await setUpWindow().getByTestId('set-up-cancel').click()
+    await setUpWindow().getByTestId('look-window-cancel').click()
     await expect(setUpWindow()).toHaveCount(0, { timeout: 15_000 })
     await sleep(2000)
     await page.locator('[data-testid="panel-tab-running"]').click()
@@ -384,7 +384,7 @@ test.describe('the upgrade migration from 2.1.2, through the real app (the Remot
     await start('second')
     await expect(page.locator('[data-tour="new-config"]')).toBeVisible({ timeout: 30_000 })
     await sleep(3000)
-    await expect(page.locator('[data-testid="update-new"], [data-testid="update-finish"]')).toHaveCount(0)
+    await expect(page.locator('[data-testid="look-whats-new"], [data-testid="look-finish"]')).toHaveCount(0)
     expect(mainLines.slice(from).filter((l) => l.startsWith('[upgrade] old configs:')), 'a counts line after the mark').toEqual([])
   })
 })

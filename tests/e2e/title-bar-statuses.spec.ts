@@ -508,13 +508,13 @@ test.describe('The title bar statuses: the button, its fly-out and the fold (bet
     await takeOver(serviceStatus())
     await push(snapOf([]))
     await size(1600, 1000)
-    const root = page().locator('[data-testid^="setup-page-"]')
-    await expect(page().getByTestId('setup-page-new')).toBeVisible({ timeout: 30_000 })
+    const root = page().locator('[data-testid="look-whats-new"], [data-testid="look-finish"]')
+    await expect(page().getByTestId('look-whats-new')).toBeVisible({ timeout: 30_000 })
     await shootBothThemes('update-2.1.2-whats-new-open')
     // The notes lead; what an update still shows follows them, and none of it is about the statuses.
     for (let i = 0; i < 12 && (await root.count()) > 0; i++) {
       await expect(page().getByTestId('statuses-strip')).toHaveCount(0)
-      await page().getByTestId('setup-next').click()
+      await page().getByTestId('look-main').click()
       await page().waitForTimeout(400)
     }
     await expect(root).toHaveCount(0, { timeout: 15_000 })
