@@ -2537,9 +2537,9 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     for (const p of users) expect(existsSync(p), `${p} stays`).toBe(true)
     expect(readFileSync(join(canary, 'keep.txt'), 'utf-8')).toBe('keep')
     expect(r.dataDetails).toEqual(expect.arrayContaining([
-      `${shared} is not named after the app, so only what no other program makes is removed from it.`,
-      `${sharedRes} is not named after the app, so only what no other program makes is removed from it.`,
-      `Left the folder ${shared} in place: you chose it, and it is not named after the app.`,
+      `${shared} does not have the app's own folder name, AI Code Conductor, so only what no other program makes is removed from it.`,
+      `${sharedRes} does not have the app's own folder name, AI Code Conductor, so only what no other program makes is removed from it.`,
+      `Left the folder ${shared} in place: you chose it, and it does not have the app's own folder name, AI Code Conductor.`,
     ]))
   }, 60_000)
 
@@ -2558,7 +2558,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     const r = runUninstall({ localAppData: join(profile, 'AppData', 'Local'), profile, data, res, silent: true, args: ['--delete-app-data'] })
     for (const p of generic) expect(existsSync(p), `${p} stays: another program could have made it`).toBe(true)
     for (const p of distinct) expect(existsSync(p), `${p} is removed`).toBe(false)
-    expect(r.dataDetails).toContain(`${res} is not named after the app, so only what no other program makes is removed from it.`)
+    expect(r.dataDetails).toContain(`${res} does not have the app's own folder name, AI Code Conductor, so only what no other program makes is removed from it.`)
 
     // An existing folder of the user's own chosen as the resources folder:
     // their scripts and skills stay, though those are names the app uses too.
@@ -3219,8 +3219,8 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     const r = runUninstall({ localAppData: join(profile, 'AppData', 'Local'), profile, data, res, remove: true })
     expect(r.box).toBe([KEPT_BOX, res, data].join('\n'))
     expect(r.dataDetails).toEqual(expect.arrayContaining([
-      `Kept ${join(data, 'sessions')}, because another program could use that name and the folder is not named after the app.`,
-      `Kept ${join(res, 'CONFIG')}, because another program could use that name and the folder is not named after the app.`,
+      `Kept ${join(data, 'sessions')}, because another program could use that name and the folder does not have the app's own folder name, AI Code Conductor.`,
+      `Kept ${join(res, 'CONFIG')}, because another program could use that name and the folder does not have the app's own folder name, AI Code Conductor.`,
     ]))
     expect(existsSync(join(data, 'sessions', 'tabs.json'))).toBe(true)
     expect(existsSync(join(res, 'CONFIG', 'settings.json'))).toBe(true)
