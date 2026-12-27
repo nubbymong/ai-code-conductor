@@ -25,7 +25,10 @@ const { camera, met, recordWalk, stageEnv, drawnOwn } = req('./record.cjs') as {
   drawnOwn: (size: { width: number; height: number; within: number }) => Promise<void>
 }
 const surfaces = req('./lib/surfaces.cjs') as { webPageOf: (page: unknown) => Promise<unknown> }
-const privateText = req('./lib/private-text.cjs') as { reader: (page: () => unknown) => { read: () => Promise<void>; text: () => string; unread: () => string[] } }
+const privateText = req('./lib/private-text.cjs') as {
+  reader: (page: () => unknown) => { read: () => Promise<void>; text: () => string; unread: () => string[] }
+  judge: (where: string, text: string, terms: string[]) => { rules: string[] }
+}
 
 type Shot = { format: string; clip?: { x: number; y: number; width: number; height: number; scale: number } }
 type Layer = { data: string; x: number; y: number }
@@ -243,6 +246,15 @@ describe('Snap’s page over the screen', () => {
     expect([await met(gone.page, { snap: 'shown' }), await met(gone.page, { snap: 'gone' })]).toEqual([false, true])
   })
 
+  // The hint and the size of the region are Snap's own words, drawn over the screen.
+  it('has its text read and judged like the window’s', async () => {
+    const w = window_([other(OVERLAY, { text: 'Drag a region. Saved for jane@larkspur.test' })])
+    const screen = privateText.reader(() => w.page)
+    await screen.read()
+    expect(screen.text().split('\n')).toEqual(['Sessions', 'Drag a region. Saved for jane@larkspur.test'])
+    expect(privateText.judge('step 2', screen.text(), ['larkspur']).rules).not.toEqual([])
+  })
+
   // Under Snap's page stands the window as it was before the screen dimmed: a
   // picture of it would show neither the dimmed screen nor the region.
   it.each(['still', 'quick'] as const)('is still up and gives no picture: the %s picture fails', async (kind) => {
@@ -298,6 +310,33 @@ describe('an act on Snap’s page', () => {
     const walk = { name: 'Made up', views: { all: { parts: ['window'] } }, steps: [{ title: 'One', says: 'It is taken.', view: ['all'], acts: [{ do: 'key', key: 'Enter', on: 'snap', expect: { snap: 'gone' } }] }] }
     await recordWalk(ctx, walk, dir)
     expect(pressed).toEqual(['snap Enter'])
+  }, 20000)
+
+  // A pointer that leaves a part leaves the one on the screen: Snap's.
+  it('moves Snap’s page’s pointer away, not the window’s, where the act says it leaves', async () => {
+    const moved: string[] = []
+    const over = {
+      url: () => OVERLAY,
+      evaluate: async () => true,
+      frames: () => [],
+      keyboard: { press: async () => {} },
+      mouse: { move: async (x: number, y: number) => { moved.push(`snap ${x},${y}`) } },
+    }
+    const page = {
+      context: () => ({ pages: () => [page, over] }),
+      locator: () => ({ filter: () => ({ all: async () => [], count: async () => 0 }) }),
+      mouse: { move: async (x: number, y: number) => { moved.push(`window ${x},${y}`) } },
+      evaluate: async (_fn: unknown, args: unknown) => (Array.isArray(args) && args.length === 3 ? Buffer.alloc(237 * 155 * 4, 7).map((_v, i) => (i * 7) % 256).toString('base64') : { full: '', part: null }),
+    }
+    const picture = async () => Buffer.from('snap')
+    const root = mkdtempSync(join(tmpdir(), 'guide-surfaces-'))
+    made.push(root)
+    const dir = join(root, 'rec', 'made-up', 'dark')
+    mkdirSync(dir, { recursive: true })
+    const ctx = { page, cam: { still: picture, quick: picture }, screen: { reset: () => {}, read: async () => {}, text: () => 'Sessions', joined: () => [], unread: () => [] }, read: async () => {}, terms: [], aside: join(root, 'aside') }
+    const walk = { name: 'Made up', views: { all: { parts: ['window'] } }, steps: [{ title: 'One', says: 'It is taken.', view: ['all'], acts: [{ do: 'key', key: 'Escape', on: 'snap', leave: true }] }] }
+    await recordWalk(ctx, walk, dir)
+    expect(moved).toEqual(['snap 750,12'])
   }, 20000)
 })
 

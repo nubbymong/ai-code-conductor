@@ -356,3 +356,38 @@ describe("a walk's folder and the sample person's home", () => {
     expect(existsSync(join(other, 'kept'))).toBe(true)
   })
 })
+
+// A walk draws a region by a drag from one part to another, each at a place of its own. The page's pointer is drawn
+// where the step says it goes, so what is written must be where the recorder's own pointer went.
+describe('a drag', () => {
+  it('writes where it starts and where it ends, by the shares the walk gives', async () => {
+    const boxes: Record<string, Box> = { '[data-testid="from"]': [100, 200, 40, 20], '[data-testid="to"]': [600, 500, 100, 50] }
+    const moved: number[][] = []
+    const found = (css: string) => {
+      const [x, y, width, height] = boxes[css]
+      const el = {
+        parentElement: null, disabled: false, innerText: css, contains: () => false, closest: () => null, getAttribute: () => null,
+        scrollIntoView: () => {}, getBoundingClientRect: () => ({ x, y, width, height }), ownerDocument: { elementFromPoint: (): unknown => el },
+      }
+      const one = { evaluate: async (fn: (e: unknown) => unknown) => fn(el), boundingBox: async () => ({ x, y, width, height }) }
+      const all = { filter: () => all, first: () => ({ waitFor: async () => {} }), count: async () => 1, nth: () => one }
+      return all
+    }
+    const run = setUp()
+    const base = window_()
+    const page = {
+      ...base.page,
+      locator: (css: string) => (css in boxes ? found(css) : base.page.locator(css)),
+      mouse: { move: async (x: number, y: number) => { moved.push([x, y]) }, down: async () => {}, up: async () => {} },
+    }
+    const part = (testid: string) => ({ file: 'src/renderer/nowhere.tsx', testid })
+    const walk = {
+      name: 'Made up',
+      views: { all: { parts: ['window'] } },
+      steps: [{ title: 'One', says: 'It is drawn.', view: ['all'], acts: [{ do: 'drag', target: part('from'), at: [0, 0], to: part('to'), toAt: [1.5, 2] }] }],
+    }
+    const out = (await recordWalk({ ...base, page, aside: run.aside }, walk, run.dir)) as unknown as { steps: { acts: { toPoint: number[] }[] }[] }
+    expect(out.steps[0].acts[0].toPoint).toEqual([750, 600])
+    expect(moved).toEqual([[100, 200], [750, 600]])
+  }, 20000)
+})
