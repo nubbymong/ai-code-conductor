@@ -5,7 +5,8 @@
  * Left out of the list, with why:
  *   "Checkout flow, a saved config. Start it": the saved row is a picture here, not a button that replays.
  *   "C:\\Users\\jane\\AppData\\Local\\AI Dev Conductor": the folder is the app's own, shown as it is.
- * Two versions are not the drawing's: the changelog has the Machines page from 2.2 and Snap from 1.1.
+ * Three versions are not the drawing's: the changelog has the Machines page from 2.2 and Snap from 1.1, and
+ * Tokenomics is in the first public release, 1.3.
  */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -148,7 +149,7 @@ const DRAWN: Record<string, readonly string[]> = {
     "since 1.1",
     "Capture a region of any screen.",
     "Tokenomics",
-    "since 1.5",
+    "since 1.3",
     "Track every dollar Claude and Codex cost you.",
   ],
   name: [
