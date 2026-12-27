@@ -131,7 +131,11 @@ export function WaitCards({ m, says }: { m: MachineLook; says: MachineSays }) {
     <div className="lk-wait" role="list" aria-label={says.waitSay} data-testid="look-machine-sessions">
       <span className="lk-wait-l" aria-hidden="true" data-testid="look-machine-sessions-label">{says.waitLabel}</span>
       <div className="lk-wait-cards">
-        {m.sessions.map((s) => <div key={s.id} role="listitem" className="lk-wait-i"><SessionCardLook s={s} machine={m.name} back={isBack(m, s.id)} /></div>)}
+        {m.sessions.map((s) => {
+          const back = isBack(m, s.id)
+          const Back = m.card
+          return <div key={s.id} role="listitem" className="lk-wait-i">{back && Back ? <Back s={s} machine={m.name} /> : <SessionCardLook s={s} machine={m.name} back={back} />}</div>
+        })}
       </div>
     </div>
   )

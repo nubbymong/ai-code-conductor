@@ -1,11 +1,15 @@
 // What the views of the two pages after an update are given (2.1.3-beta.45): plain values only. Nothing here reads a store or the bridge; the pages that
 // hold the rules and the state fill these in and take the calls back. A machine's set-up is said in the words of its record (../machine-setup.ts).
+import type { ReactElement } from 'react'
 import type { MachineKind } from '../../../shared/machine-kinds'
 import type { RemoteSignInQuestion } from '../../../shared/remote-sign-in'
 import type { CardState } from '../../components/sidebar/Badges'
 import type { MachineState } from '../machine-setup'
 
 export type { MachineState }
+
+/** Draws the card of a session that is back from its live tab; the page gives it, as this folder reads no store. */
+export type BackCard = (props: { s: SessionLook; machine: string }) => ReactElement
 
 /** A session as its card shows it. */
 export interface SessionLook {
@@ -56,6 +60,8 @@ export interface MachineLook {
   asked?: boolean
   /** The key file chosen so far. */
   keyFile?: string
+  /** Once set up: how a card that is back is drawn. */
+  card?: BackCard
 }
 
 /** What a machine's controls call. */

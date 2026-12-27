@@ -16,6 +16,7 @@ import { STEP_HELPER, STEP_KEY, STEP_PASSWORD } from './update-words'
 import type { MachineState } from './machine-setup'
 import type { WaitingSession } from './finish-rows'
 import type { MachineCalls, MachineLook, SessionLook } from './look/types'
+import { LiveCard } from './LiveCard'
 
 /** How far a set-up is, for its line: the steps are few and none says how long it takes. */
 export function progressOf(state: MachineState): number {
@@ -99,6 +100,7 @@ export function useMachineLooks(targets: readonly string[]): { looks: MachineLoo
       progress: progressOf(state),
       coming: state.kind === 'done' ? sessions.filter((x) => arrival(x.id, tabs) === 'coming').map((x) => x.id) : undefined,
       gone: state.kind === 'done' ? sessions.filter((x) => arrival(x.id, tabs) === 'gone').map((x) => x.id) : undefined,
+      card: state.kind === 'done' ? LiveCard : undefined,
       asked: asked.has(target),
       keyFile: keyFiles[target],
     }]
