@@ -105,7 +105,9 @@ export function AssistantCardLook({ a, lead, blue, onPress, onStop, onWay }: { a
           )}
         </div>
       )}
-      {busy && a.progress !== undefined && <ProgressLine value={a.progress} testId="look-assistant-progress" />}
+      {busy && (a.progress !== undefined
+        ? <ProgressLine value={a.progress} testId="look-assistant-progress" />
+        : <div className="lk-arow-run"><WaitEdge word={a.action!.word} lineOnly appearAfterMs={0} testId="look-assistant-wait" /></div>)}
     </div>
   )
 }
@@ -158,7 +160,7 @@ export function SubRowLook({ sub, calls }: { sub: SubLook; calls: SubCalls }) {
         {state === 'done' && <Tick testId="look-sub-done" />}
       </div>
       {sub.kind === 'logs' && sub.state === 'deleting' && sub.progress !== undefined && <ProgressLine value={sub.progress} testId="look-sub-progress" />}
-      {unmeasured && <WaitEdge word="Deleting" lineOnly appearAfterMs={0} testId="look-sub-wait" />}
+      {unmeasured && <div className="lk-arow-run"><WaitEdge word="Deleting" lineOnly appearAfterMs={0} testId="look-sub-wait" /></div>}
     </div>
   )
 }

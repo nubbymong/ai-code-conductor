@@ -37,7 +37,8 @@ export function assistantLook(row: AssistantRowModel, f: AssistantFacts): Assist
     fact: fact || undefined,
     uses: f.user ? { name: f.user.label, color: sessionLook({ id: f.user.id, label: f.user.label }, f.user, f.theme).color } : undefined,
     action: view.action ? { word: view.action.word, busy: view.action.busy, stop: view.bar?.stopWord } : undefined,
-    progress: running ? view.lines.length / (view.lines.length + 3) : undefined,
+    // A sign-in is the person's own to finish: there is no figure for how far it is.
+    progress: running && !signing ? view.lines.length / (view.lines.length + 3) : undefined,
     done: view.state === 'ready',
     notes: [beforePress ? view.note : undefined, view.extra].filter((n): n is string => !!n),
     command: prints ? view.command : undefined,

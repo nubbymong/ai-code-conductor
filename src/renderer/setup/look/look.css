@@ -276,7 +276,8 @@
 .lk-root .lk-sub .lk-kind { margin-top: 2px; }
 .lk-root .lk-sub .lk-arow-act { min-width: 0; height: 30px; }
 .lk-root .lk-sub .lk-arow-run { position: absolute; left: 0; right: 0; bottom: -8px; display: block; padding: 0; }
-.lk-root .lk-sub .lk-pline { border-radius: 1px; }
+.lk-root .lk-sub .lk-pline, .lk-root .lk-sub .lk-arow-run .wt-edge { border-radius: 1px; }
+.lk-root .lk-ac .lk-arow-run .wt-edge { border-radius: 0 0 10px 10px; }
 .lk-root .lk-nd[data-many] .lk-h2 { font-size: 28px; line-height: 34px; margin-bottom: 10px; }
 .lk-root .lk-nd[data-many] .lk-sc { --gap: 44px; gap: 8px 0; }
 .lk-root .lk-nd[data-many] .lk-sc:has(.lk-sc-aux) { grid-template-columns: minmax(0, 274px) minmax(0, 1fr) minmax(0, 280px); }
