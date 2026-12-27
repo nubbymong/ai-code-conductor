@@ -41,8 +41,9 @@ import type { Site } from './renderer-scan'
 // --- what the rest of each list may be -------------------------------------------
 // A ceiling is the count of what is not on the map yet. It is exact, and it only
 // goes down: a lane that maps something lowers its ceiling in the same PR, and a
-// lane that adds a menu, setting, page, shortcut, card, step, tip or section
-// without its node raises the rest above the ceiling and fails. None is raised.
+// lane that adds a menu, setting, page, shortcut, tip, guide entry or knowledge
+// section without its node raises the rest above the ceiling and fails. None is
+// raised.
 
 const CEILINGS = {
   menus: 34,
