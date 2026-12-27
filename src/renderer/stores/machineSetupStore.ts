@@ -55,6 +55,8 @@ export interface MachineRecord extends Target {
   windowOpen: boolean
   /** Once set up: every session that waited is back. */
   back: boolean
+  /** Once set up: the sessions (by id) that are not back yet. */
+  coming?: readonly string[]
 }
 
 export interface MachineSetupState {
@@ -65,7 +67,7 @@ export interface MachineSetupState {
   know: (rows: readonly MachineRow[]) => void
   /** A saved config started, or a tab's button pressed, on a machine that is not set up. False when the config names no
    *  machine. A machine already set up runs `then` at once. */
-  ask: (config: TerminalConfig, then: () => void, tabId?: string) => boolean
+  ask: (config: TerminalConfig, then: () => void, tabId?: string, how?: { window?: boolean }) => boolean
   setName: (target: string, name: string) => void
   /** Sets the machine up, or goes on with a password or a key file. */
   run: (target: string, typed?: { password?: string; keyFile?: string }) => Promise<void>
@@ -150,10 +152,12 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
     const { readTab } = await import('../lib/restore-run-app')
     const until = Date.now() + BACK_WAIT_MS
     const look = (): void => {
-      if (get().records[target]?.state.kind !== 'done') return
-      const back = ids.every((id) => { const r = readTab(id); return r === 'ready' || r === 'gone' })
-      if (back) { patch(target, { back: true }); return }
-      if (Date.now() < until) setTimeout(look, BACK_LOOK_MS)
+      const now = get().records[target]
+      if (now?.state.kind !== 'done') return
+      const coming = ids.filter((id) => { const r = readTab(id); return r !== 'ready' && r !== 'gone' })
+      const same = now.coming?.length === coming.length && coming.every((id, i) => now.coming![i] === id)
+      if (!same || (coming.length === 0 && !now.back)) patch(target, { coming, back: coming.length === 0 })
+      if (coming.length > 0 && Date.now() < until) setTimeout(look, BACK_LOOK_MS)
     }
     look()
   }
@@ -174,8 +178,9 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
     await restartTabs(restarted)
     for (const s of now.starts) s.then()
     set((st) => ({ windows: st.windows.filter((w) => w !== target) }))
-    patch(target, { state: { kind: 'done', did }, starts: [], windowOpen: false, back: false })
-    void watchBack(target, [...restarted, ...[...asked].map(String)])
+    const back = [...restarted, ...[...asked].map(String)]
+    patch(target, { state: { kind: 'done', did }, starts: [], windowOpen: false, back: false, coming: back })
+    void watchBack(target, back)
   }
 
   return {
@@ -203,7 +208,7 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
       })
     },
 
-    ask: (config, then, tabId) => {
+    ask: (config, then, tabId, how) => {
       const t = targetOf(config)
       if (!t) return false
       const hosts = useHostAccountsStore.getState()
@@ -216,9 +221,11 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
       const starts = base.starts.some((x) => x.config.id === config.id && x.tabId === tabId) ? base.starts : [...base.starts, { config, tabId, then }]
       // Set up once and taken off the machines list since: it is to set up again.
       const state: MachineState = base.state.kind === 'done' ? { kind: 'ready' } : base.state
+      // A tab's own view sets the machine up in place: no window.
+      const inWindow = how?.window !== false
       set((s) => ({
-        records: { ...s.records, [t.target]: { ...base, configId: base.state.kind === 'done' ? config.id : base.configId, starts, state, windowOpen: true } },
-        windows: s.windows.includes(t.target) ? s.windows : [...s.windows, t.target],
+        records: { ...s.records, [t.target]: { ...base, configId: base.state.kind === 'done' ? config.id : base.configId, starts, state, windowOpen: inWindow || base.windowOpen } },
+        windows: !inWindow || s.windows.includes(t.target) ? s.windows : [...s.windows, t.target],
       }))
       return true
     },
@@ -230,11 +237,13 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
       if (!r || r.state.kind === 'working' || r.state.kind === 'done' || running.has(target)) return
       running.add(target)
       stopped.delete(target)
-      const asked: string[] = []
+      const asked: Array<Pick<MachineQuestion, 'id' | 'kind' | 'subject'>> = []
       const ask = (): void => {
         const a = useRemoteSignInStore.getState().asks.find((x) => x.machine === target)
-        if (a && !asked.includes(a.id)) asked.push(a.id)
-        const question = a ? { id: a.id, kind: a.kind, subject: a.subject, again: asked.length > 1 } : null
+        if (a && !asked.some((x) => x.id === a.id)) asked.push({ id: a.id, kind: a.kind, subject: a.subject })
+        // Asked again for the same thing: the answer before was not taken. A question of another kind is a first one.
+        const again = !!a && asked.slice(0, asked.findIndex((x) => x.id === a.id)).some((x) => x.kind === a.kind && x.subject === a.subject)
+        const question = a ? { id: a.id, kind: a.kind, subject: a.subject, again } : null
         if (get().records[target]?.question?.id !== question?.id) patch(target, { question })
       }
       const passwordTried = !!typed?.password

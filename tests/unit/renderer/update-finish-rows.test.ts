@@ -113,7 +113,8 @@ describe('what a refused step says next', () => {
   it('a sign-in that needs a password asks for it, one with no key taken asks for a key file', () => {
     expect(failedState({ failure: { reach: 'sign-in', missed: 'password' } }, false)).toEqual({ kind: 'password' })
     expect(failedState({ failure: { reach: 'sign-in' } }, false)).toEqual({ kind: 'key' })
-    expect(failedState({ failure: { reach: 'sign-in' } }, true)).toEqual({ kind: 'password' })
+    // A password that was tried and refused is asked for again, and says it was not taken.
+    expect(failedState({ failure: { reach: 'sign-in' } }, true)).toEqual({ kind: 'password', again: true })
   })
 
   it('a system with no helper is a notice, and anything else keeps the app\'s reason whole, on one line', () => {

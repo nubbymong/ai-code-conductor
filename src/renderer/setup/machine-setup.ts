@@ -7,7 +7,8 @@ export type MachineState =
   | { kind: 'ready'; stopped?: true }
   /** `bringing`: the helper is in place and the waiting sessions are being brought back. */
   | { kind: 'working'; step: string; bringing?: true }
-  | { kind: 'password' }
+  /** `again`: the password tried was not taken. */
+  | { kind: 'password'; again?: true }
   | { kind: 'key' }
   | { kind: 'silent' }
   | { kind: 'helper'; reason: string }
@@ -20,7 +21,10 @@ const NOT_REACHED = new Set(['name', 'silent', 'ping', 'lost', 'this-pc', 'refus
 export function failedState(r: { message?: string; failure?: RemoteFailure }, passwordTried: boolean): MachineState {
   const f = r.failure
   if (f?.unsupported) return { kind: 'unsupported', machine: f.unsupported }
-  if (f?.reach === 'sign-in') return passwordTried || f.missed === 'password' ? { kind: 'password' } : { kind: 'key' }
+  if (f?.reach === 'sign-in') {
+    if (passwordTried) return { kind: 'password', again: true }
+    return f.missed === 'password' ? { kind: 'password' } : { kind: 'key' }
+  }
   if (f?.reach && NOT_REACHED.has(f.reach)) return { kind: 'silent' }
   // Main's message for a refused add is one of the app's own sentences, never the machine's words.
   return { kind: 'helper', reason: (r.message ?? '').replace(/\s+/g, ' ').trim().replace(/\.+$/, '') }
