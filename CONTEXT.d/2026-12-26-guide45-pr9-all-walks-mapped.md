@@ -30,6 +30,10 @@ the parts a walk file names (its setup, acts, expectations, rings and views).
 - The Services pictures show a quiet app. For the recorder alone, the app's own CPU and memory are
   sample figures and what the window reads holds no stall, no freeze and nothing under This week
   (`running/services.cjs`); the sessions' and the helper's figures are the recording machine's own.
+- With no session to watch, the Watchdog's row in Services reads idle (it read stopped, under a head
+  that said all running), and its Restart says No session to watch. One rule in
+  `services/servicesModel.ts`; the Services walk's pictures show the row and are taken again with the
+  whole recording.
 - A walk is recorded in one folder in both themes, with the app's home in it named for the sample person,
   so a path the app shows reads the same in both (`record.cjs`; the stage's launcher takes the home from
   `CCC_STAGE_HOME`). The recorder and the launcher reach the app's main process through the performance
