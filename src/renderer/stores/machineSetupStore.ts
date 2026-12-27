@@ -11,6 +11,7 @@ import { useSessionStore, type Session } from './sessionStore'
 import { useHostAccountsStore } from './hostAccountsStore'
 import { useRemoteSignInStore } from './remoteSignInStore'
 import { usePasteHintStore } from './pasteHintStore'
+import { useTabLinkStore } from './tabLinkStore'
 import { tabRunStamp } from '../utils/tabRunStamp'
 import { sessionMachine } from '../utils/hostAccounts'
 import { failedState, type MachineState } from '../setup/machine-setup'
@@ -115,6 +116,13 @@ function configFor(r: MachineRecord): TerminalConfig | undefined {
   return here.find((c) => c.id === r.configId) ?? here[0]
 }
 
+/** The tabs of `target` whose last start came to nothing (stores/tabLinkStore.ts): what a set-up starts again. A tab
+ *  the person ended stays ended. */
+function refusedTabs(r: MachineRecord): Session[] {
+  const { nothing } = useTabLinkStore.getState()
+  return useSessionStore.getState().sessions.filter((t) => tabTargetOf(t) === r.target && nothing[t.id] !== undefined)
+}
+
 /** The tabs of `target` that show nothing running, or are waiting for it. */
 function waitingTabs(r: MachineRecord): Session[] {
   const waits = new Set(r.sessions.map((s) => s.id))
@@ -179,7 +187,7 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
     await Promise.resolve(useHostAccountsStore.getState().load({ force: true })).catch(() => undefined)
     const now = get().records[target]!
     const asked = new Set(now.starts.map((s) => s.tabId).filter(Boolean))
-    const restarted = waitingTabs(now).filter((t) => !asked.has(t.id)).map((t) => t.id)
+    const restarted = refusedTabs(now).filter((t) => !asked.has(t.id)).map((t) => t.id)
     await restartTabs(restarted)
     for (const s of now.starts) s.then()
     set((st) => ({ windows: st.windows.filter((w) => w !== target) }))

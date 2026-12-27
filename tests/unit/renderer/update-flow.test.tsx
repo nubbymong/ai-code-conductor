@@ -11,6 +11,7 @@ import { useAppMetaStore } from '../../../src/renderer/stores/appMetaStore'
 import { useConfigStore } from '../../../src/renderer/stores/configStore'
 import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
+import { useTabLinkStore } from '../../../src/renderer/stores/tabLinkStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useRemoteSignInStore } from '../../../src/renderer/stores/remoteSignInStore'
 import { usePasteHintStore } from '../../../src/renderer/stores/pasteHintStore'
@@ -77,6 +78,7 @@ beforeEach(() => {
   useConfigStore.setState({ configs: [SERVER] as never })
   useSettingsStore.setState((s) => ({ settings: { ...s.settings, localMachineName: 'DESK', loggingConsentSeen: true, codexAnswered: undefined, codexEnabled: undefined } }))
   useProviderAccountsStore.setState({ snapshot: null, loaded: false })
+  useTabLinkStore.setState({ links: {}, nothing: {} })
 })
 afterEach(unmount)
 
@@ -153,6 +155,7 @@ describe('a machine to set up', () => {
   it('nothing reaches it before the press; one press sets it up, keeps the typed name and restarts the tab that waited for it', async () => {
     world()
     useSessionStore.setState({ sessions: [{ id: 's1', label: 'API tests', configId: 'c1', sessionType: 'ssh', ptyExited: true }] as never })
+    useTabLinkStore.setState({ nothing: { s1: 'refused' } })
     useConfigStore.setState({ configs: [SERVER] as never })
     await open(due({ page: 'finish' }))
     expect(remote.prepare).not.toHaveBeenCalled()
@@ -189,6 +192,7 @@ describe('a machine to set up', () => {
     const before = structuredClone(useDetachedRemotesStore.getState().entries)
     const saved = state.sessions.filter((s: { id: string }) => s.id === kept.id)
     useSessionStore.setState({ sessions: saved.map((s: object) => ({ ...s, ptyExited: true })) })
+    useTabLinkStore.setState({ nothing: { [kept.id]: 'refused' } })
     await open(due({ page: 'finish' }), saved.map((s: { id: string; label: string; configId: string }) => ({ id: s.id, label: s.label, configId: s.configId })))
     await click($('look-machine-act'))
     await click($('look-main'))
