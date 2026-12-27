@@ -8,10 +8,15 @@ The name comes from APP_NAME (src/shared/app-name.ts).
 tests/unit/architecture/one-name.test.ts reads every tracked file of the program, the installer, the
 helper, the scripts and the documents and fails on a former name or the former short form. It was red
 with 342 finds before the changes. What keeps a former name stands on its list with a reason: two
-rules for program files, folders and registry keys, and 65 places in 34 files (former names said as
-former names, markers earlier releases wrote, names earlier installs are recognised by). The list only
-shrinks. The mac permission messages and the training step named in the first pull request's fragment
+rules for program files, folders and registry keys, one for a header name the hooks send, and 65
+places in 34 files (former names said as former names, markers earlier releases wrote, names earlier
+installs are recognised by). The list only shrinks. The mac permission messages and the training step named in the first pull request's fragment
 needed nothing: the file name is already taken from MAC_FILE_NAME and the tour is gone.
+
+The older letters, CCC as a word of their own, are gone too from the user guide, four other documents,
+the canvas skill and what scripts/session-guard.mjs prints; the sentences say the app or need no
+subject. The same test reads the documents and those two code files for them, not code comments. The
+CCC_ variables, the ccc command and the ccc- file and folder names are as they were.
 
 Markers that stay letter by letter, so an older session, a settings file already written and a held
 terminal are still found: the CLAUDE.md head line, the two Codex settings markers, the staged skill
