@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createHash } from 'crypto'
-import { CONSENT_TTL_MS, HOST_KEYS_MAX, RemoteMachines, hostKeyFingerprint, readHostKeys, type MachineStore, type MachinesDeps } from '../../../src/main/remote-helper/machines'
+import { CONSENT_TTL_MS, HOST_KEYS_MAX, MACHINE_TEXT, RemoteMachines, hostKeyFingerprint, readHostKeys, type MachineStore, type MachinesDeps } from '../../../src/main/remote-helper/machines'
 import { HOST_KEY_READS, HOST_KEY_TYPES, scriptText } from '../../../src/main/remote-helper/scripts'
 import { windowsScriptSpec } from '../../../src/main/remote-helper/scripts-windows'
 import { ASKPASS_TEXT, machineThenConfigsPassword, type LeaseOptions, type SavedPasswordRead, type SshSignIn } from '../../../src/main/remote-helper/askpass'
@@ -347,6 +347,101 @@ describe('a Connect after a stopped Add', () => {
     expect(done).toMatchObject({ ok: true })
     const ids = [...new Set(ssh.calls.filter((c) => c.script === 'probe').map((c) => c.values[1]))]
     expect(ids).toEqual([done.ok && done.did])
+  })
+})
+
+describe('Remove of one of two entries of one computer (the same user and a host key in common)', () => {
+  const HOMES = [{ home: '.codex', on: true }, { home: '.other', on: false }]
+  const ACCOUNTS_STAY = ' The accounts stay signed in there, because node (dev@10.0.0.9:22) on the list is the same computer.'
+  /** Two entries: dev@node.lan, then the same computer under another address (and, where given, another user or another key). */
+  async function two(o: { user?: string; key?: string | null; secondKey?: string; inUse?: (did: string) => number } = {}) {
+    const first = o.key === null ? undefined : o.key ?? KEY_A.line
+    const ssh = new FakeSsh(host({ name: 'node', ...(first ? { key: first } : {}) }))
+    const signOut = vi.fn(async (_m: unknown) => ({ ok: true, message: 'Signed out Own there first.' }))
+    const left = vi.fn(async (_m: unknown) => ' Own stays signed in there.')
+    const m = machines(ssh, memoryStore(), passwords(), { signOutAccounts: signOut, accountsLeft: left, skillHomes: () => HOMES, ...(o.inUse ? { inUse: o.inUse } : {}) })
+    const add = async (req: Record<string, unknown>): Promise<string> => {
+      const a = await m.connect(req)
+      if (!a.ok || a.kind !== 'new') throw new Error(JSON.stringify(a))
+      const done = await m.add(a.ask.token)
+      if (!done.ok || !done.did) throw new Error(JSON.stringify(done))
+      return done.did
+    }
+    const a = await add(REQ)
+    if (o.secondKey) ssh.host = host({ name: 'node', key: o.secondKey })
+    const b = await add({ ...REQ, host: '10.0.0.9', thisAddress: true, ...(o.user ? { user: o.user } : {}) })
+    ssh.calls.length = 0
+    return { ssh, m, a, b, signOut, left }
+  }
+  const views = (m: RemoteMachines) => m.views(() => SHA)
+
+  it('signs no account out and takes no skill away: its own folder goes, it is forgotten, and the answer says why the accounts stay', async () => {
+    const { ssh, m, a, b, signOut } = await two()
+    expect(await m.remove(a)).toEqual({ ok: true, message: `Removed the session helper from node (dev@node.lan:22).${ACCOUNTS_STAY}` })
+    expect(signOut).not.toHaveBeenCalled()
+    expect(ssh.scripts()).toEqual(['list', 'remove'])
+    expect(ssh.calls[1].values.slice(1, 2)).toEqual([a])
+    expect(m.list().map((x) => x.did)).toEqual([b])
+  })
+
+  it('Remove anyway says the same in place of the accounts left there', async () => {
+    const { ssh, m, a, left } = await two()
+    expect(await m.remove(a, { forget: true })).toEqual({ ok: true, message: `The app forgot node (dev@node.lan:22); its folder in ~/.aicc there stays.${ACCOUNTS_STAY}` })
+    expect(left).not.toHaveBeenCalled()
+    expect(ssh.calls).toEqual([])
+  })
+
+  it('is still refused while a tab runs or a session is held on its own entry, and a tab on the other entry holds nothing', async () => {
+    let busy = ''
+    const { ssh, m, a, b } = await two({ inUse: (did) => (did === busy ? 1 : 0) })
+    busy = a
+    expect(await m.remove(a)).toMatchObject({ ok: false, message: MACHINE_TEXT.inUse(1) })
+    expect(ssh.calls).toEqual([])
+    busy = b
+    expect((await m.remove(a)).ok).toBe(true)
+  })
+
+  it('a Check and a Remove of one entry run every script with its own device id, never the other entry\'s', async () => {
+    const { ssh, m, a, b } = await two()
+    expect((await m.check(a)).ok).toBe(true)
+    expect((await m.remove(a)).ok).toBe(true)
+    // The skills of an assistant that is off in the app go at a Check, whichever entry; every other script names its own folder.
+    expect(ssh.calls.filter((c) => c.script === 'homeskills').map((c) => c.values.slice(4))).toEqual([['.other', '-']])
+    expect(ssh.calls.map((c) => c.values[1]).filter((did) => did === b)).toEqual([])
+    expect(m.list().map((x) => x.did)).toEqual([b])
+  })
+
+  it.each([
+    ['another user', { user: 'ops' }],
+    ['another host key', { secondKey: KEY_B.line }],
+    ['no host key on record', { key: null }],
+  ])('with %s, the other entry is another computer: the accounts are signed out and the skills go', async (_what, o) => {
+    const { ssh, m, a, signOut } = await two(o)
+    expect(await m.remove(a)).toEqual({ ok: true, message: 'Removed the session helper from node (dev@node.lan:22). Signed out Own there first.' })
+    expect(signOut).toHaveBeenCalledTimes(1)
+    expect(ssh.scripts()).toEqual(['list', 'remove', 'homeskills', 'homeskills'])
+  })
+
+  it('one entry alone is as before: signed out, skills taken, and Remove anyway names the accounts left', async () => {
+    const ssh = new FakeSsh(host({ name: 'node', key: KEY_A.line }))
+    const signOut = vi.fn(async () => ({ ok: true, message: '' }))
+    const m = machines(ssh, memoryStore(), passwords(), { signOutAccounts: signOut, accountsLeft: async () => ' Own stays signed in there.', skillHomes: () => HOMES })
+    const q = await m.connect(REQ)
+    if (!q.ok || q.kind !== 'new') throw new Error('not new')
+    await m.add(q.ask.token)
+    const did = m.list()[0].did
+    expect(await m.remove(did, { forget: true })).toEqual({ ok: true, message: 'The app forgot node (dev@node.lan:22); its folder in ~/.aicc there stays. Own stays signed in there.' })
+    expect(views(m)).toEqual([])
+  })
+
+  it('the machine as the window sees it says yes where another entry is the same computer, and holds no fingerprint', async () => {
+    const { m } = await two()
+    expect(views(m).map((v) => v.sameComputerListed)).toEqual([true, true])
+    expect(JSON.stringify(views(m))).not.toContain('SHA256:')
+    for (const o of [{ user: 'ops' }, { secondKey: KEY_B.line }, { key: null }]) {
+      const other = await two(o)
+      expect(views(other.m).map((v) => v.sameComputerListed), JSON.stringify(o)).toEqual([undefined, undefined])
+    }
   })
 })
 
