@@ -1,8 +1,8 @@
 // @vitest-environment jsdom
 /**
- * Cloud agents is retired in 2.1.3 and replaced in 2.2: no agent's status is
+ * Cloud agents is retired in 2.1.3 and replaced in a later version: no agent's status is
  * shown anywhere. The page draws the same whatever the saved agents' states,
- * and the saved list is not even loaded: it stays on disk, as it was, for 2.2
+ * and the saved list is not even loaded: it stays on disk, as it was, for that version
  * to take over, so nothing counts an agent a quit left running as running.
  *
  * (This file held the status colour checks, U6.1, until the agent list went

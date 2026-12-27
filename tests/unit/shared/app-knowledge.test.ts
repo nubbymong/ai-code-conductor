@@ -617,7 +617,7 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     // 2.1.3-beta.34 (lane MB): the Memory page v2 is Claude Code's memory, on every machine.
     expect(tip('tip.memory-visualiser').shortText).toBe('See what Claude Code remembers, on every machine')
     expect(tip('tip.codex-sessions').body).toMatch(/then pick Codex in a config/)
-    // 2.1.3-beta.37: cloud agents is retired (replaced in 2.2), and its tip with it.
+    // 2.1.3-beta.37: cloud agents is retired (replaced in a later version), and its tip with it.
     expect(TIPS_LIBRARY.filter((t) => t.id === 'tip.cloud-agents' || /Cloud Agents|cloud-agents/.test(JSON.stringify(t))).map((t) => t.id)).toEqual([])
     expect(tip('tip.transparency.vision-mcp').body).toMatch(/give your sessions a browser, the \*\*Agent Canvas\*\* and reviews/)
   })

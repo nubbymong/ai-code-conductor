@@ -1,12 +1,12 @@
 /**
- * [host] Cloud agents is retired in 2.1.3 and replaced in 2.2. Main starts no
+ * [host] Cloud agents is retired in 2.1.3 and replaced in a later version. Main starts no
  * cloud agent: a request that would start one (dispatch, retry) is answered
  * with the retirement words, and so is a request that would change the saved
  * list (remove, clear finished). No request reaches the cloud agent manager
  * or starts a process. Registering the channels at start runs none of the
  * manager's start-up (its load, its sweep of the agents a quit left running,
  * its reload when the settings folder moves) and arms no timer, so the saved
- * list stays byte for byte as it was, for 2.2 to take over.
+ * list stays byte for byte as it was, for that version to take over.
  *
  * What the app does read of it is Earlier agents (2.1.3-beta.39, nothing
  * lost): the two read channels answer the saved agents, as rows and as one

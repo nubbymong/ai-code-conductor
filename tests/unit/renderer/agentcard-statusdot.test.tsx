@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Cloud agents is retired in 2.1.3 and replaced in 2.2. The page that keeps its
+ * Cloud agents is retired in 2.1.3 and replaced in a later version. The page that keeps its
  * view id (cloud-agents) is, from 2.1.3-beta.39, the Orchestration preview: a
  * pane of mock data that starts, stops, edits and creates nothing. It shows no
  * agent, not even one held in the store, and no control on it reaches a cloud
