@@ -44,7 +44,7 @@ const onDone = vi.fn()
 /** The machines' cards of page 2, in the order they stand. */
 const machineCards = () => [...document.querySelectorAll<HTMLElement>('[data-kind="machine"]')]
 
-function world(opts: { setUp?: string[]; logs?: number; screen?: 'none' | 'asked' | 'blocked'; prepare?: unknown; add?: unknown } = {}) {
+function world(opts: { setUp?: string[]; logs?: number; screen?: 'none' | 'asked' | 'blocked'; prepare?: unknown; add?: unknown; platform?: string } = {}) {
   remote = {
     state: vi.fn(async () => ({ machines: (opts.setUp ?? []).map((target) => ({ target })) })),
     prepare: vi.fn(async () => opts.prepare ?? { ok: true, token: 't1' }),
@@ -60,7 +60,7 @@ function world(opts: { setUp?: string[]; logs?: number; screen?: 'none' | 'asked
     upgradeMove: { plan: vi.fn(async () => ({ due: false })), answer },
     providerAccounts: { onChanged: vi.fn(() => () => {}), snapshot: vi.fn(async () => ({ revision: 1, providers: [], accounts: [] })) },
     firstSetup: { computerName: vi.fn(async () => 'DESK'), screen: vi.fn(async () => ({ state: opts.screen ?? 'allowed' })), onRunLine: vi.fn(() => () => {}), onRunEnded: vi.fn(() => () => {}), onSignInLine: vi.fn(() => () => {}) },
-  }, opts.screen ? 'darwin' : 'win32')
+  }, opts.platform ?? (opts.screen ? 'darwin' : 'win32'))
 }
 
 const meta = () => useAppMetaStore.getState().meta
@@ -97,6 +97,16 @@ describe('the pages and their marks', () => {
     expect(meta().updateFlow).toEqual({ version: CURRENT, page: 'done' })
     expect(answer).toHaveBeenCalledWith({ kind: 'pass', notReached: [] })
     expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('on Linux, this computer has the Linux mark in page 1\'s picture and on page 2', async () => {
+    world({ platform: 'linux' })
+    await open()
+    await click($('look-pick-machines'))
+    const here = $('look-picture')!.querySelector('[data-testid="machine-card-part"]')!
+    expect(here.querySelector('[data-testid="machine-mark"]')!.getAttribute('data-kind')).toBe('linux')
+    await click($('look-main'))
+    expect($('look-this-computer')!.querySelector('.lk-mmark [data-testid="machine-glyph"]')!.getAttribute('data-kind')).toBe('linux')
   })
 
   it('nothing left: one page, its button goes to the sessions, and there is no page 2', async () => {
