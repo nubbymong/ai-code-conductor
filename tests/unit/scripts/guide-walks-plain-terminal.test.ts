@@ -175,6 +175,13 @@ describe('a picture that shows a plain terminal asking', () => {
     const w = window_({ asking: [INFRA], covered: true })
     await expect(plain.check(w.page)).resolves.toBeUndefined()
   })
+
+  // After a new start the sessions can stand behind the panel that greets an update: the mark is in no picture of it,
+  // and no pointer reaches the tab to clear it yet.
+  it('passes where the window is held behind a panel of its own, which hides the mark', async () => {
+    const w = window_({ asking: [INFRA], held: true })
+    await expect(plain.check(w.page)).resolves.toBeUndefined()
+  })
 })
 
 // The recorder's own wiring: what it runs before a picture, and when it makes the visit.
