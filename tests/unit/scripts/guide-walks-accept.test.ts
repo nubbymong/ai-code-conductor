@@ -2,10 +2,9 @@
  * [host] From a run of the recorder to recorded.json
  * (scripts/guide-walks/accept.cjs): it takes only a run of this repository's
  * guide-walks.yml that ended green, started from guide-walks/all, from a commit
- * that is an ancestor of the one checked out, holding every feature that is not
- * in both themes, each step with its picture and its text, with
- * nothing of the private list in it. Anything else is refused and nothing is
- * written. The README's pictures are cut out of the accepted packs and named in
+ * that is an ancestor of the one checked out, holding every feature in both
+ * themes, each step with its picture and its text, with nothing of the private
+ * list in it. Anything else is refused and nothing is written. The README's pictures are cut out of the accepted packs and named in
  * the list; the cutter here is a function of this file.
  *
  * GitHub and git are functions of this file; the run's folder, the checkout and

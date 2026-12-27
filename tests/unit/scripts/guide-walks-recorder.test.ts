@@ -73,7 +73,7 @@ async function record(ctx: ReturnType<typeof window_>) {
 }
 
 describe('the views the README’s pictures are cut by', () => {
-  // The page looks through none of them; the recorder measures each on its step all the same (lib/readme.cjs).
+  // The page may look through none of them; the recorder measures each on its step all the same (lib/readme.cjs).
   it('are measured on their step beside the step’s own, and are written with the walk’s views', async () => {
     const walk = { ...WALK, views: { all: { parts: ['window'] }, cut: { parts: ['window'], pad: 2 } } }
     const run = setUp()
