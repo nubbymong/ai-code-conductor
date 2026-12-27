@@ -530,6 +530,7 @@ describe('an assistant', () => {
   it('while it signs in, with no figure for how far, the app\'s waiting line stands at the foot of the card', () => {
     show({ assistants: [{ ...other, action: { word: 'Signing in', busy: true, stop: 'Cancel' } }] })
     const wait = need('look-assistant-wait', row())
+    expect(wait.getAttribute('data-wait-form')).toBe('edge')
     expect(wait.closest('.lk-arow-run')).not.toBeNull()
     expect(wait.querySelector('.wt-edge')).not.toBeNull()
     expect($('look-assistant-progress', row())).toBeNull()

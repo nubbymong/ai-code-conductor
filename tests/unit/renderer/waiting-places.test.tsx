@@ -80,6 +80,8 @@ export const PLACES: readonly Place[] = [
   P('Logs: delete', C + 'logs/DeleteDialog.tsx', 'edge', 'Deleting', 'logs-delete-wait', A, { once: 'press', own: 'kept' }),
   P('After an update: the page button', 'src/renderer/setup/look/LookFrame.tsx', 'edge', 'Reading', 'look-main-wait', T + 'update-flow.test.tsx', { once: 'press', own: 'kept' }),
   P('After an update: the old logs', 'src/renderer/setup/look/FinishLook.tsx', 'edge', 'Deleting', 'look-sub-wait', T + 'update-flow.test.tsx', { once: 'press', own: 'changed' }),
+  // Its word is the button's own, made at run time.
+  P('After an update: an assistant signing in', 'src/renderer/setup/look/FinishLook.tsx', 'edge', null, 'look-assistant-wait', T + 'update-look-page2.test.tsx', { once: 'press', own: 'changed' }),
   P('Settings, Transcripts export', C + 'settings/LogsSettings.tsx', 'edge', 'Exporting', 'settings-logs-export-wait', T + 'settings-logs.test.tsx', { once: 'press', own: 'kept' }),
   P('Settings, Transcripts reclaim', C + 'settings/LogsSettings.tsx', 'edge', 'Reclaiming', 'settings-logs-reclaim-wait', T + 'settings-logs.test.tsx', { once: 'press' }),
   P('Settings, old terminal logs', C + 'settings/LogsSettings.tsx', 'edge', 'Deleting', 'settings-logs-old-wait', T + 'settings-logs.test.tsx', { once: 'press' }),
@@ -262,11 +264,11 @@ function proofGaps(p: Place, body: string): string[] {
 }
 
 describe('the places that wait: each mount of the part is one place, held by its id', () => {
-  it('names every one of the 57 mounts in 37 files, once (a mount nobody registered, or one that is gone, fails)', () => {
+  it('names every one of the 58 mounts in 37 files, once (a mount nobody registered, or one that is gone, fails)', () => {
     const mounts = allMounts()
-    expect(mounts.length).toBe(57)
+    expect(mounts.length).toBe(58)
     expect(new Set(mounts.map((m) => m.file)).size).toBe(37)
-    expect(PLACES.length).toBe(57)
+    expect(PLACES.length).toBe(58)
     expect(new Set(PLACES.map((p) => p.file)).size).toBe(37)
     const problems: string[] = []
     for (const m of mounts) {
@@ -338,7 +340,7 @@ describe('how each place is held: at once, a long late point for the user\'s own
     // The reasons are the three of the plan's rule, and the presses are the most of them.
     const by = { press: 0, status: 0, step: 0 }
     for (const p of PLACES) if (p.once) by[p.once]++
-    expect(by).toEqual({ press: 17, status: 8, step: 0 })
+    expect(by).toEqual({ press: 18, status: 8, step: 0 })
   })
 
   it('a wait the user is doing is late after a minute, not five seconds, and no other place sets its own late point', () => {
