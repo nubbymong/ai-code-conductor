@@ -2171,6 +2171,22 @@ describe('reads that give no screen in a running turn', () => {
     expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
   })
 
+  // A long text's own Backspace: its try counts only where the read that ends the wait for it shows the "/" still there.
+  // A read before the Backspace, or one with no screen after it, says nothing of what Codex did with it.
+  it.each([
+    ['no screen for 1.5 s', 'pane', 0, undefined],
+    ['a helper read that fails for 1.5 s', 'holder', 0, undefined],
+    ['one read that still shows the "/" and then no screen for 1.5 s', 'pane', 1, 300],
+  ] as const)('after each of a long text\'s first two Backspaces, %s: it goes into the turn once', async (_what, how, good, backspaceTakes) => {
+    const s = codex({ turnEndsAt: 600_000, backspaceTakes })
+    noScreen(s, how, backspace, 1_500, { good, times: 2 })
+    let told = 0
+    expect(await take(s, LONG, { paste: true, onWaiting: () => { told++ } })).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', TAKE_BACK_JOIN_KEY, '/', TAKE_BACK_JOIN_KEY, paste(LONG), SEND])
+    expect(s.sent).toEqual([{ text: LONG, inTurn: true }])
+    expect(told).toBe(1)
+  })
+
   // The last reads of the wait give no screen, and the take-back's own read shows the "/" Codex drew meanwhile.
   it('a "/" the take-back reads standing was only read late: it goes into the turn, not after it', async () => {
     const s = codex({ turnEndsAt: 600_000, slashTakes: [2_000] })
