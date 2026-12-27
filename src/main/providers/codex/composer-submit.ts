@@ -869,16 +869,18 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
   /** #868: the screen read until it shows a prompt box to read, or a prompt
    *  of Codex's, for at most as long as a clear is waited for: a screen Codex
    *  has only half drawn says nothing about the box. `turn` (the turn rule's
-   *  take-backs): a read that gives no screen says nothing either, so that
-   *  clock starts at the first that gives one, and none is waited for past the
-   *  press's longest wait. The last read; null once the run has ended. */
+   *  take-backs): a read that gives no screen says nothing either, so it neither
+   *  starts nor ends that clock: the clock starts at the first read that gives
+   *  one, only such a read ends it, and with none the press's longest wait
+   *  does. The last read; null once the run has ended. */
   const readBox = async (turn = false): Promise<Shot | null> => {
     let until = turn ? null : deps.now() + SUBMIT_CLEAR_VERIFY_MS
     for (;;) {
       const shot = await read()
       if (shot.lines) until ??= deps.now() + SUBMIT_CLEAR_VERIFY_MS
       else if (turn) deps.late?.()
-      if (codexPromptBoxText(shot.lines, models) !== null || stateOf(shot) === 'blocked' || deps.now() >= (until ?? pressLatest())) return shot
+      const end = turn && !shot.lines ? pressLatest() : until as number
+      if (codexPromptBoxText(shot.lines, models) !== null || stateOf(shot) === 'blocked' || deps.now() >= end) return shot
       await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
       if (!deps.live()) return null
     }
@@ -1029,13 +1031,14 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       if (!deps.live()) return answer(notDelivered('session-gone'))
       const from = deps.now()
       const screen = await read()
+      // The turn rule's: a read with no screen says nothing. It neither starts nor
+      // ends a clock of the clear; only the press's longest wait ends the look.
+      if (patient && !screen.lines) {
+        deps.late?.()
+        if (from >= pressLatest()) break
+        continue
+      }
       if (until === null) {
-        // The turn rule's: a read with no screen says nothing and starts no clock.
-        if (patient && !screen.lines) {
-          deps.late?.()
-          if (from >= pressLatest()) break
-          continue
-        }
         until = from + SUBMIT_CLEAR_VERIFY_MS
         if (patient) latest = from + submitFoldedConfirmMs(codePoints, readsAsKeys)
       }
@@ -1087,7 +1090,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     }
     if (held === '' && behind) { const now = stateOf(shot, true); return { clear: now === 'ready' || now === 'turn', held } }
     deps.write(TAKE_BACK_JOIN_KEY)
-    // The wait counts from the first read begun after the key that gives a screen, as a take-back's does (step 6).
+    // The wait counts from the first read begun after the key that gives a screen, as a take-back's does (step 6), and
+    // only such a read ends it; with no screen, the press's longest wait does.
     let until: number | null = null
     for (;;) {
       await deps.sleep(SUBMIT_CONFIRM_POLL_MS)
@@ -1098,7 +1102,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       else deps.late?.()
       const state = stateOf(after, true)
       if (state === 'ready' || state === 'turn') return { clear: true, held }
-      if (state === 'blocked' || from >= (until ?? pressLatest())) return not
+      const end = after.lines ? until as number : pressLatest()
+      if (state === 'blocked' || from >= end) return not
     }
   }
 
