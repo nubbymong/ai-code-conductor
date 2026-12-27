@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-27T07:54:14.506Z",
-  "head": "eb4a5284a69893ef21ef542ef138b58c27f63671",
-  "tree": "30578ac50a9ff3c5bec298eaf3a05089805c5ff2",
+  "generatedAt": "2026-12-27T07:59:55.877Z",
+  "head": "fd9ec6e9562c053d3d878848bb713d255387acef",
+  "tree": "57b73a65a8aa5c15e857f00eb52929950e4c5c47",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -4388,7 +4388,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 22
+      "lineCount": 23
     },
     {
       "path": "tests/e2e/config-editor.spec.ts",
