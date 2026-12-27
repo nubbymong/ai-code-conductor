@@ -516,7 +516,8 @@ are listed.
   up** lists each machine that a session about to come back runs on and that
   is not set up, with the sessions that wait for it. **Set up** connects, asks
   for a password only if the machine does, adds the session helper and brings
-  those sessions back. A session left running there is not ended. A config
+  those sessions back. A session left running there is not ended. **Stop** ends
+  a set-up that is waiting for your answer or putting the helper there. A config
   started later on such a machine asks first, with **Set up and start**.
 - **Accounts on a machine.** An account signs in on a machine from the
   **Accounts** page: open it, and choose **Sign in on** the machine in its
