@@ -15,6 +15,16 @@ dot-numbered prerelease suffixes:
 - `-rc.N` — release candidate, stabilizing toward stable (e.g. `2.0.0-rc.2`)
 - no suffix — final stable release (e.g. `2.0.0`)
 
+## The line in work: 2.2
+
+The release that was to be 2.1.3 ships as 2.2.0 (owner decision, 2026-12-26: too
+much has changed since 2.1.2 for a patch number). The betas published as
+2.1.3-beta.N keep their numbers and tags, and the next one is 2.2.0-beta.1:
+2.1.2 < 2.1.3-beta.44 < 2.2.0-beta.1 < 2.2.0-rc.1 < 2.2.0. Issues and pull
+requests of this line carry `release-2.2` (CONTRIBUTING.md, "Release-line
+labels"). In code comments, 2.1.3-beta.45 is 2.2.0-beta.1 (nothing was published
+under that number), and 2.1.3 alone is the release that ships as 2.2.0.
+
 ## Single source of truth
 
 `package.json` `version` is authoritative:
