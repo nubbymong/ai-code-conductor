@@ -399,7 +399,7 @@ describe('a Connect after a stopped Add', () => {
 })
 
 describe('Remove of one of two entries of one computer (the same user and a host key in common)', () => {
-  const HOMES = [{ home: '.codex', on: true }, { home: '.other', on: false }]
+  const HOMES = [{ home: '.one', on: true }, { home: '.other', on: false }]
   const ACCOUNTS_STAY = ' The accounts stay signed in there, because node (dev@10.0.0.9:22) on the list is the same computer.'
   /** Two entries: dev@node.lan, then the same computer under another address (and, where given, another user or another key). */
   async function two(o: { user?: string; key?: string | null; secondKey?: string; inUse?: (did: string) => number } = {}) {
