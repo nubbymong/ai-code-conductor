@@ -122,6 +122,7 @@ const PLACES: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>>
   ],
   'docs/USER_GUIDE.md': [
     ['named after AI Code Conductor', FOLDER],
+    ['before the app was called AI Code Conductor', OLD],
     ['can use `Claude Conductor` (macOS)', FOLDER],
   ],
   'docs/remote/helper-protocol.md': [
@@ -232,13 +233,14 @@ const PLACES: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>>
     ['named after AI Code Conductor', FOLDER],
     ['they are AI Code Conductor and claude-conductor', FOLDER],
     ['can use Claude Conductor (on a Mac)', FOLDER],
+    ['before the app was called AI Code Conductor', OLD],
   ],
   'src/shared/app-name.ts': [
     ['MAC_FILE_NAME = \'AI Code Conductor\'', 'the app file on a Mac, which the permission lists of macOS go on showing'],
   ],
 }
 /** The most entries PLACES may hold: a new entry raises it here, where a reviewer sees it. */
-const MAX_PLACES = 65
+const MAX_PLACES = 67
 
 const excused = (f: Find): boolean => KEPT.some(([re]) => covers(f, re)) || (PLACES[f.file] ?? []).some(([words]) => covers(f, words))
 const show = (f: Find): string => `${f.file}:${f.line}  ...${f.text.slice(Math.max(0, f.start - 40), f.start + f.word.length + 40).trim()}...`

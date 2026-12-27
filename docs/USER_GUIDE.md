@@ -1943,9 +1943,9 @@ Before it finishes, the uninstaller names in one message any folder it kept.
 Whichever you chose, that covers a downloaded update or the in-app browser's
 profile it could not remove (a file still in use, say). If you chose **Remove
 them**, it also covers any folder where something of the app's stayed: a file
-still in use, a name another program could also use in a folder not named
-after the app, or a folder it could not read, such as one on a drive that is not
-connected. When it left a whole data or resources folder as it is, the
+still in use, a name another program could also use in a folder not
+named after AI Code Conductor, or a folder it could not read, such as one on a
+drive that is not connected. When it left a whole data or resources folder as it is, the
 registry key stays too, so a reinstall finds that folder again. A silent
 uninstall shows no message.
 
@@ -1976,10 +1976,10 @@ first-run setup:
 | The app's own folder of browser sign-ins and caches | `~/Library/Application Support/claude-conductor` | `~/.config/claude-conductor` |
 
 A data or resources folder you chose at setup is wherever you put it. An
-install from before the rename can use `Claude Conductor` (macOS) or
-`~/.claude-conductor` instead. The in-app browser's temporary profile
-(`chrome-debug-9222` or `edge-debug-9222`) stays in the system temp folder
-until the system clears it.
+install from before the app was called AI Code Conductor
+can use `Claude Conductor` (macOS) or `~/.claude-conductor` instead. The in-app
+browser's temporary profile (`chrome-debug-9222` or `edge-debug-9222`) stays in
+the system temp folder until the system clears it.
 
 ## Troubleshooting
 
@@ -1997,8 +1997,8 @@ until the system clears it.
 - **Slow first paint in dev:** use a current build — the boot-time backfill and
   dev source-watcher now run deferred/async.
 - **Where's my data?** Prod uses the data dir chosen at setup. A **new** install
-  defaults to `%LOCALAPPDATA%\AI Code Conductor`; an install **upgraded** from a
-  release before the rename keeps whatever it already had (usually
-  `%LOCALAPPDATA%\Claude Command Center`) — the installer reads the existing
-  path from the registry and never moves your data. A dev build uses a `dev`
-  sub-folder under whichever data root applies.
+  defaults to `%LOCALAPPDATA%\AI Code Conductor`; an **upgraded** install keeps
+  the folder it already had, which may be `%LOCALAPPDATA%\AI Code Conductor` or,
+  from an older release, `%LOCALAPPDATA%\Claude Command Center` — the installer
+  reads the existing path from the registry and never moves your data. A dev
+  build uses a `dev` sub-folder under whichever data root applies.
