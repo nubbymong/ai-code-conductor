@@ -677,6 +677,58 @@ describe('github-update', () => {
     })
   })
 
+  // The release that was to be 2.1.3 ships as 2.2.0 (owner, 26 December 2026): the betas published as 2.1.3 stay as
+  // they are and the next one is 2.2.0-beta.1. The updater orders by these numbers, so the order is held here through
+  // the check it runs, from every one of them to every one of them, on each channel.
+  describe('the order from the 2.1 releases to 2.2.0', () => {
+    const proc = process as unknown as { getSystemVersion?: () => string }
+    const realGetSystemVersion = proc.getSystemVersion
+    const ORDER = ['2.1.2', '2.1.3-beta.44', '2.2.0-beta.1', '2.2.0-rc.1', '2.2.0']
+    beforeEach(() => { proc.getSystemVersion = () => '15.0' })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+      if (realGetSystemVersion) proc.getSystemVersion = realGetSystemVersion
+      else delete proc.getSystemVersion
+    })
+
+    async function offered(running: string, channel: 'stable' | 'beta', releases: string[]): Promise<string | null> {
+      vi.stubGlobal('__APP_VERSION__', running)
+      settingsOnDisk = { updateChannel: channel, updateChannelChosen: true }
+      httpsState.nextResponse = {
+        statusCode: 200,
+        body: releases.map((version) => {
+          const release = releaseWithBothAssets(`v${version}`, version, version.includes('-'))
+          release.assets.push({ name: `AICodeConductor-${version}-macos13.dmg`, browser_download_url: `https://x/${version}-macos13.dmg` })
+          return release
+        }),
+      }
+      return (await checkGitHubRelease())?.tagName ?? null
+    }
+
+    it.each(ORDER)('on the stable channel %s is offered a newer final release, never a beta or an rc', async (running) => {
+      for (const [at, version] of ORDER.entries()) {
+        const want = at > ORDER.indexOf(running) && !version.includes('-') ? `v${version}` : null
+        expect(await offered(running, 'stable', [version]), `${version} from ${running}`).toBe(want)
+      }
+    })
+
+    it.each(ORDER)('on the beta channel %s is offered every newer one and no older one', async (running) => {
+      for (const [at, version] of ORDER.entries()) {
+        const want = at > ORDER.indexOf(running) ? `v${version}` : null
+        expect(await offered(running, 'beta', [version]), `${version} from ${running}`).toBe(want)
+      }
+    })
+
+    it('with several newer releases the newest is offered, whichever order the list has them in', async () => {
+      for (let newest = 1; newest < ORDER.length; newest++) {
+        const some = ORDER.slice(0, newest + 1)
+        for (const list of [some, [...some].reverse()]) {
+          expect(await offered('2.1.2', 'beta', list), list.join(' ')).toBe(`v${ORDER[newest]}`)
+        }
+      }
+    })
+  })
+
   // The screen showed a beta offer as "v2.1.3" (the base
   // version), which reads as the stable release. displayVersion keeps the
   // prerelease part; version is unchanged. The logs named version then; now
