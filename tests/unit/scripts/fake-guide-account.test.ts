@@ -19,7 +19,7 @@ const REPO = resolve(__dirname, '..', '..', '..')
 const STAGE_DIR = join(REPO, 'scripts', 'readme-shots', 'stage')
 
 type Account = { key: string; email: string; buckets: { session: number; weekly: number; model: number } }
-type Sample = { id: string; accountKey?: string; resumeUuid?: string }
+type Sample = { id: string; accountKey?: string; resumeUuid?: string; status: { inTok: number; outTok: number; cost: number; durMs: number; ctxPct: number } }
 const sample = createRequire(join(STAGE_DIR, 'content.js'))('./content.js') as { ACCOUNTS: Account[]; SESSIONS: Sample[] }
 const account = (key: string) => sample.ACCOUNTS.find((a) => a.key === key)!
 // The sample session the walk of the Switch account list moves: it was started on alex.
@@ -41,11 +41,12 @@ afterAll(async () => {
   rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
 })
 
+type Figures = { effortLevel: string; inputTokens: number; outputTokens: number; costUsd: number; totalDurationMs: number; contextUsedPercent: number }
 type Status = { accountEmail: string; rateLimitCurrent: number; rateLimitWeekly: number; usageBuckets: { label: string; percent: number }[] }
 
-/** The status the sample session writes when it is started with the home of `who`. */
-async function statusStartedOn(who: string): Promise<Status> {
-  const own = join(root, who)
+/** The status the sample session writes when it is started with the home of `who`, in a folder of its own. */
+async function statusStartedOn(who: string, folder: string = who): Promise<Status> {
+  const own = join(root, folder)
   const bin = join(own, 'bin')
   const home = join(own, 'home')
   const statusDir = join(own, 'status')
@@ -87,6 +88,26 @@ describe('the account a sample session reports', () => {
     const got = await statusStartedOn('alex')
     expect(got.accountEmail).toBe(alex.email)
     expect(weeklyOf(got)).toBe(alex.buckets.weekly)
+  })
+})
+
+describe('the figures a sample session reports', () => {
+  it('do not grow with the clock, so two recordings of one step show the same', async () => {
+    const first = await statusStartedOn('alex', 'clock') as Status & Figures
+    const child = children[children.length - 1]
+    await new Promise((r) => setTimeout(r, 1600))
+    // A command that makes the stand-in write its status again, a good second after the first.
+    child.stdin.write('/effort high\r')
+    const file = join(root, 'clock', 'status', `${session.id}.json`)
+    let later = first
+    for (const until = Date.now() + 15000; later.effortLevel !== 'high';) {
+      if (Date.now() > until) throw new Error('the stand-in wrote no later status')
+      await new Promise((r) => setTimeout(r, 50))
+      later = JSON.parse(readFileSync(file, 'utf8')) as Status & Figures
+    }
+    const figures = (s: Figures) => [s.inputTokens, s.outputTokens, s.costUsd, s.totalDurationMs, s.contextUsedPercent]
+    expect(figures(later)).toEqual(figures(first))
+    expect(figures(later)).toEqual([session.status.inTok, session.status.outTok, session.status.cost, session.status.durMs, session.status.ctxPct])
   })
 })
 

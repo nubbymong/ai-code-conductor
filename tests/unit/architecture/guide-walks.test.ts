@@ -45,10 +45,7 @@ const NO_ENTRY: Readonly<Record<string, string>> = {
   'setup.mac': 'the setup is walked once by a new install: its page of the Mac permissions',
   'setup.name': 'the setup is walked once by a new install: its page that names this computer',
   'setup.first': 'the setup is walked once by a new install: its last page, the first session',
-  'setup.update-new': 'no walk shows the pages after an update, which show once for a version: what is new',
-  'setup.update-frame': 'no walk shows the pages after an update: their Back and main button',
-  'setup.update-finish': 'no walk shows the pages after an update: the rows still to finish',
-  'setup.update-machines': 'no walk shows the pages after an update or the window that sets up one machine',
+  'setup.update-machines': 'no walk shows a machine that still needs setting up after an update, or the window that sets up one machine',
 }
 
 /** The sessions view is the app itself, and Help is the guide. */
@@ -200,8 +197,10 @@ describe('each rule bites', () => {
     tab.entries = ['tips']
     expect(entriesThatShowNothing(w)).toEqual([expect.stringMatching(/^Feature "Page tab" \(tab-strip\.page-tab\) names the guide entry "Tips and shortcuts", and no step of it shows or presses anything of that feature\..*list the feature on NO_ENTRY\.$/)])
     // A walk still to come holds words only: a link to one is not judged.
-    tab.entries = ['coming-back']
-    expect(entriesThatShowNothing(w)).toEqual([])
+    for (const key of STILL_TO_COME) {
+      tab.entries = [key]
+      expect(entriesThatShowNothing(w), key).toEqual([])
+    }
   })
 
   it('2: a page no button opens', () => {

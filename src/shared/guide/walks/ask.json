@@ -9,5 +9,268 @@
       "ask": true
     }
   },
-  "steps": []
+  "sample": {
+    "states": {
+      "storefront": "idle",
+      "api-gateway": "needs-you",
+      "pipeline": "working"
+    },
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "map": "app.resume.resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "map": "app.resume.window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "map": "app.resume.overlay"
+            }
+          },
+          {
+            "gone": {
+              "map": "app.resume.cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "sidebar.lists.running-tab"
+        },
+        "expect": {
+          "map": "sidebar.lists.running"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "sidebar.cards.card",
+          "session": "infra"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "sidebar.cards.card",
+          "session": "docs-site"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "sidebar.cards.card",
+          "session": "api-gateway"
+        },
+        "expect": {
+          "terminal": "Do you want to proceed?"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "sidebar.cards.card",
+          "session": "pipeline"
+        },
+        "expect": {
+          "terminal": "accept edits on"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "sidebar.cards.card",
+          "session": "storefront"
+        },
+        "expect": [
+          {
+            "map": "sidebar.cards.card",
+            "session": "api-gateway",
+            "attr": [
+              "data-state",
+              "waiting"
+            ]
+          },
+          {
+            "map": "sidebar.cards.card",
+            "session": "pipeline",
+            "attr": [
+              "data-state",
+              "working"
+            ]
+          },
+          {
+            "map": "sidebar.cards.card",
+            "session": "storefront",
+            "attr": [
+              "data-state",
+              "idle"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "box": {
+      "parts": [
+        {
+          "map": "sidebar.ask.card"
+        },
+        {
+          "file": "src/renderer/components/ask/AskBox.tsx",
+          "testid": "ask-box"
+        }
+      ],
+      "pad": 40
+    },
+    "all": {
+      "parts": [
+        "window"
+      ],
+      "min": 0
+    }
+  },
+  "steps": [
+    {
+      "title": "Press Ask Conductor",
+      "says": "Press Ask Conductor at the foot of the left panel. A field opens for your question.",
+      "words": "ask card open field left panel",
+      "view": [
+        "box"
+      ],
+      "shows": [
+        {
+          "map": "sidebar.ask.card"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "map": "sidebar.ask.card"
+          },
+          "expect": {
+            "map": "sidebar.ask.field"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Type a question",
+      "says": "Type your question in plain words.",
+      "words": "type question plain words",
+      "view": [
+        "box"
+      ],
+      "shows": [
+        {
+          "map": "sidebar.ask.field"
+        }
+      ],
+      "acts": [
+        {
+          "do": "type",
+          "target": {
+            "map": "sidebar.ask.field"
+          },
+          "text": "What do card marks mean?",
+          "expect": {
+            "map": "sidebar.ask.field",
+            "value": "What do card marks mean?"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Send it",
+      "says": "Press Enter. While the answer is on its way, Cancel stops it.",
+      "words": "enter send cancel stop",
+      "view": [
+        "box"
+      ],
+      "shows": [
+        {
+          "map": "sidebar.ask.cancel"
+        }
+      ],
+      "acts": [
+        {
+          "do": "key",
+          "key": "Enter",
+          "expect": {
+            "map": "sidebar.ask.cancel"
+          }
+        }
+      ]
+    },
+    {
+      "title": "The answer stands there",
+      "says": "The answer stands under your question, in the same place. No tab opens for it.",
+      "words": "answer read same place no tab",
+      "view": [
+        "box"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/ask/AskBox.tsx",
+          "testid": "ask-answer"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait",
+          "expect": {
+            "file": "src/renderer/components/ask/AskBox.tsx",
+            "testid": "ask-answer",
+            "has": "An empty ring means idle"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Open it as a session",
+      "says": "Open as a session gives Ask Conductor a tab of its own, for a longer talk. If it asks for an account, press Launch.",
+      "words": "open as session tab longer talk",
+      "view": [
+        "all"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "map": "tab-strip.session-tab.tab",
+          "text": "Ask Conductor"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "map": "sidebar.ask.open-session"
+          },
+          "expect": [
+            {
+              "map": "tab-strip.session-tab.tab",
+              "text": "Ask Conductor"
+            },
+            {
+              "gone": {
+                "file": "src/renderer/components/ask/AskBox.tsx",
+                "testid": "ask-box"
+              }
+            }
+          ]
+        }
+      ]
+    }
+  ]
 }

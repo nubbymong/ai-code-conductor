@@ -278,6 +278,26 @@ describe('a part that is a section of a panel', () => {
   })
 })
 
+// A session's card has a place on the map of its own, and a walk names it by that and the session.
+describe('a session’s card named by its map id', () => {
+  const { locate, nameOfRef } = req('./record.cjs') as { locate: (page: unknown, ref: object) => unknown; nameOfRef: (ref: object) => string }
+
+  it('is called by its id and its session in a failure line', () => {
+    expect(nameOfRef({ map: 'sidebar.cards.card', session: 'infra' })).toBe('sidebar.cards.card (session infra)')
+  })
+
+  it('is the card itself, not a part looked for inside it', () => {
+    const asked: string[] = []
+    const scope = (css: string) => { asked.push(css); return { locator: (inner: string) => { asked.push(`inside ${inner}`); return {} } } }
+    locate({ locator: scope }, { map: 'sidebar.cards.card', session: 'infra' })
+    expect(asked).toEqual(['[data-session-id="e2c4a6b73f1d5c80e6a4b8c9"][data-state]'])
+    // A part of the card is still looked for inside it.
+    asked.length = 0
+    locate({ locator: scope }, { file: 'src/renderer/components/sidebar/SessionRow.tsx', session: 'infra', testid: 'card-state-pill' })
+    expect(asked).toEqual(['[data-session-id="e2c4a6b73f1d5c80e6a4b8c9"][data-state]', 'inside [data-testid="card-state-pill"]'])
+  })
+})
+
 // The drawing tool is a library's: its parts carry no test id of ours.
 describe('a part of the drawing tool', () => {
   const { locate, nameOfRef } = req('./record.cjs') as {
@@ -355,4 +375,39 @@ describe("a walk's folder and the sample person's home", () => {
     await expect(clearRoot(other)).rejects.toThrow(/no staging marker/)
     expect(existsSync(join(other, 'kept'))).toBe(true)
   })
+})
+
+// A walk draws a region by a drag from one part to another, each at a place of its own. The page's pointer is drawn
+// where the step says it goes, so what is written must be where the recorder's own pointer went.
+describe('a drag', () => {
+  it('writes where it starts and where it ends, by the shares the walk gives', async () => {
+    const boxes: Record<string, Box> = { '[data-testid="from"]': [100, 200, 40, 20], '[data-testid="to"]': [600, 500, 100, 50] }
+    const moved: number[][] = []
+    const found = (css: string) => {
+      const [x, y, width, height] = boxes[css]
+      const el = {
+        parentElement: null, disabled: false, innerText: css, contains: () => false, closest: () => null, getAttribute: () => null,
+        scrollIntoView: () => {}, getBoundingClientRect: () => ({ x, y, width, height }), ownerDocument: { elementFromPoint: (): unknown => el },
+      }
+      const one = { evaluate: async (fn: (e: unknown) => unknown) => fn(el), boundingBox: async () => ({ x, y, width, height }) }
+      const all = { filter: () => all, first: () => ({ waitFor: async () => {} }), count: async () => 1, nth: () => one }
+      return all
+    }
+    const run = setUp()
+    const base = window_()
+    const page = {
+      ...base.page,
+      locator: (css: string) => (css in boxes ? found(css) : base.page.locator(css)),
+      mouse: { move: async (x: number, y: number) => { moved.push([x, y]) }, down: async () => {}, up: async () => {} },
+    }
+    const part = (testid: string) => ({ file: 'src/renderer/nowhere.tsx', testid })
+    const walk = {
+      name: 'Made up',
+      views: { all: { parts: ['window'] } },
+      steps: [{ title: 'One', says: 'It is drawn.', view: ['all'], acts: [{ do: 'drag', target: part('from'), at: [0, 0], to: part('to'), toAt: [1.5, 2] }] }],
+    }
+    const out = (await recordWalk({ ...base, page, aside: run.aside }, walk, run.dir)) as unknown as { steps: { acts: { toPoint: number[] }[] }[] }
+    expect(out.steps[0].acts[0].toPoint).toEqual([750, 600])
+    expect(moved).toEqual([[100, 200], [750, 600]])
+  }, 20000)
 })

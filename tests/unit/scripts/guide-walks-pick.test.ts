@@ -7,7 +7,8 @@
  * Reads the checkout's own files; starts nothing.
  */
 import { describe, it, expect } from 'vitest'
-import { readdirSync } from 'fs'
+import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { createRequire } from 'module'
 import { GUIDE_GROUPS, GUIDE_NAMES, GUIDE_WALKS, STILL_TO_COME } from '../../../src/shared/guide'
@@ -84,7 +85,13 @@ describe('which walks a branch name records', () => {
 
   it('refuses a name that is no walk, a walk with no steps, and a name with anything else in it', () => {
     expect(() => pick('guide-walks/nothing-like-it')).toThrow(/names no walk/)
-    expect(() => pick(`guide-walks/${STILL_TO_COME[0]}`)).toThrow(/no steps yet/)
+    const bare = mkdtempSync(join(tmpdir(), 'guide-walks-pick-'))
+    writeFileSync(join(bare, 'bare.json'), JSON.stringify({ steps: [] }))
+    try {
+      expect(() => pick('guide-walks/bare', bare)).toThrow(/no steps yet/)
+    } finally {
+      rmSync(bare, { recursive: true, force: true })
+    }
     for (const ref of ['guide-walks/', 'guide-walks/all;echo', 'guide-walks/$(all)', 'guide-walks/../all', 'guide-walks/a b', 'main', 'refs/heads/guide-walks/all', undefined]) {
       expect(() => pick(ref), String(ref)).toThrow(/branch called/)
     }

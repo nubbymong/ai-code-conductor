@@ -23,9 +23,20 @@ to start anywhere else. The sample data is that of `scripts/readme-shots/stage`.
   field. A recording ends by pressing it, and what it names must be on the screen.
 - `sample` says what each session is doing and what is done before the first
   step. A walk that needs more has `states/<name>.cjs` (its own sample data),
-  `before/<name>.cjs` / `.ps1` (the runner, before the app starts) or
+  `before/<name>.cjs` / `.ps1` (the runner, before the app starts),
   `running/<name>.cjs` (what is given to the app once it is up, for the recorder
-  alone).
+  alone) or `closed/<name>.cjs` (the sample data, between the close and the new
+  start of a restart).
+- A walk of Snap asks for the screen's own scale (`sample.ownScale`): Snap
+  matches the screen to the app only there. Its pointer and keys go to Snap's
+  page where an act says `"on": "snap"`, and no picture is taken while Snap
+  takes its own.
+- The app takes the prompt of the sample's plain terminal for a question and
+  marks it needs you (issue #893). So each time the app has its sessions again
+  the recorder goes to that tab, waits for the prompt and comes back, between two
+  pictures; a walk does nothing for it. A frame taken before that visit with the
+  mark in view is not kept, and a picture that would still show the mark ends the
+  run.
 - A walk that is not whole yet is named in `STILL_TO_COME` (`types.ts`), and
   nothing else leaves a walk out.
 

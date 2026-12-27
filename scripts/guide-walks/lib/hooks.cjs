@@ -1,4 +1,4 @@
-// The three hooks a walk may have, so a new walk adds files and changes none:
+// The four hooks a walk may have, so a new walk adds files and changes none:
 //   states/<name>.cjs  the sample state of one walk, on top of the seed; runs
 //                      after the seed and before the app starts
 //   before/<name>.cjs  what must be done on the runner before the app starts
@@ -6,8 +6,11 @@
 //   running/<name>.cjs what is given to the app once it is up, and again after
 //                      a walk starts it anew; it is given { id, theme, env, main },
 //                      main running code in the app's main process
-// A walk with no such file needs nothing. The first two hooks are given { id,
-// theme, env, stage, exe }: stage is the staging's own folders (stage-root.js).
+//   closed/<name>.cjs  what is done while the app is closed, between the close
+//                      and the new start of a walk's `restart`
+// A walk with no such file needs nothing. The hooks before the app starts and
+// the one while it is closed are given { id, theme, env, stage, exe }: stage is
+// the staging's own folders (stage-root.js).
 'use strict'
 
 const fs = require('fs')
@@ -18,7 +21,7 @@ const ROOT = path.resolve(__dirname, '..')
 const NAME = /^[a-z][a-z-]*$/
 
 async function run(kind, id, given) {
-  if (kind !== 'states' && kind !== 'before' && kind !== 'running') throw new Error(`no hook is called ${kind}`)
+  if (kind !== 'states' && kind !== 'before' && kind !== 'running' && kind !== 'closed') throw new Error(`no hook is called ${kind}`)
   if (!NAME.test(id)) return // a walk file of another name (a test's) has no hooks
   const script = path.join(ROOT, kind, `${id}.cjs`)
   if (fs.existsSync(script)) await require(script)(given)

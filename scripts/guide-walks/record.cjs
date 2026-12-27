@@ -31,6 +31,7 @@ const { withMain, mainEval } = require('../perf/main-inspector.cjs')
 const inMain = (body) => withMain((cdp) => mainEval(cdp, body), 9229)
 const actions = require('./lib/actions.cjs')
 const surfaces = require('./lib/surfaces.cjs')
+const plain = require('./lib/plain-terminal.cjs')
 const again = require('./lib/again.cjs')
 const privateText = require('./lib/private-text.cjs')
 const { walkSha256 } = require('./lib/walk-hash.cjs')
@@ -50,11 +51,19 @@ const STILL_FRAMES = 4
 const FILM_MS = 2000
 const MAX_FRAMES = 24
 const WAIT_MS = 30000
+/** How long the window has to draw its own frames again before the act that opens Snap. */
+const DRAWN_MS = 10000
+/** How alike Snap's picture of the screen must be to the window before it opened,
+ *  and the share of each from the top that is not compared (Snap's own hint). */
+const SNAP_ALIKE = 0.8
+const SNAP_HINT = 0.08
 /** How long another page of the app has to give its picture. */
 const OTHER_MS = 4000
 /** How long the app is waited for to end after it was closed. */
 const END_MS = 60000
 const PORT = 9335
+/** A session's card on the feature map. */
+const CARD_ID = 'sidebar.cards.card'
 /** Where the pointer goes when a step takes it away: the title bar's own name, which has no words of its own. */
 const AWAY = [WINDOW.width / 2, 12]
 
@@ -85,8 +94,10 @@ function walkFiles() {
 const sampleSession = (label) => CONTENT.SESSIONS.find((x) => x.label === label)
 
 // ── the sample data and the app ──────────────────────────────────────────────
-function stageEnv(root) {
-  return { ...process.env, CCC_STAGE_ROOT: root, CCC_STAGE_HOME: homeOf(root), CCC_STAGE_APP_EXE: EXE, CCC_STAGE_SCALE: String(WINDOW.scale) }
+/** The app draws at the pictures' scale, except where the walk asks for the
+ *  screen's own (`ownScale`): Snap matches the screen to the app's only there. */
+function stageEnv(root, walk) {
+  return { ...process.env, CCC_STAGE_ROOT: root, CCC_STAGE_HOME: homeOf(root), CCC_STAGE_APP_EXE: EXE, CCC_STAGE_SCALE: walk && walk.sample && walk.sample.ownScale ? '' : String(WINDOW.scale) }
 }
 function script(env, file, args) {
   execFileSync(process.execPath, [path.join(STAGE_DIR, file), ...args], { env, stdio: 'inherit', timeout: 180000 })
@@ -112,7 +123,7 @@ async function clearRoot(root) {
 async function startApp(id, walk, theme) {
   const root = rootOf(id)
   await clearRoot(root)
-  const env = stageEnv(root)
+  const env = stageEnv(root, walk)
   const seed = ['--app-version', VERSION, '--dom-terminals', '--guide', '--theme', theme]
   script(env, 'seed.js', seed)
   const stage = STAGE_ROOTS.resolveStage(env)
@@ -163,7 +174,7 @@ async function attach() {
 const KEYS = ['testid', 'uxid', 'tour', 'label', 'button', 'section', 'sketch']
 /** What a part is called in a failure line and in steps.json. */
 function nameOfRef(t) {
-  if (t.map) return `${t.map}${t.text ? ` "${t.text}"` : ''}`
+  if (t.map) return `${t.map}${t.text ? ` "${t.text}"` : ''}${t.session ? ` (session ${t.session})` : ''}`
   if (t.terminal) return `terminal text "${t.terminal}"`
   const key = KEYS.find((k) => t[k])
   const extra = [t.dataValue && `value ${t.dataValue}`, t.text && `"${t.text}"`, t.session && `session ${t.session}`].filter(Boolean).join(', ')
@@ -196,7 +207,8 @@ function locate(page, t) {
     const card = session
       ? scope.locator(`[data-session-id="${session.id}"][data-state]`)
       : scope.locator('[data-session-id][data-state]').filter({ hasText: t.session })
-    found = css ? card.locator(css) : card
+    // The card's own map id names the card itself, not a part inside it.
+    found = css && t.map !== CARD_ID ? card.locator(css) : card
   } else found = scope.locator(css)
   if (t.text) found = found.filter({ hasText: t.text })
   if (t.titled) found = found.locator('xpath=ancestor-or-self::*[@title][1]')
@@ -315,6 +327,7 @@ async function met(page, expect) {
   for (const want of [].concat(expect)) {
     if (want.gone) { if (await visibleCount(page, want.gone)) return false; continue }
     if (want.web !== undefined) { if (!(await surfaces.webTextOf(page)).toLowerCase().includes(want.web.toLowerCase())) return false; continue }
+    if (want.snap !== undefined) { if (!!(await surfaces.overlayOf(page)) !== (want.snap === 'shown')) return false; continue }
     if (want.value !== undefined) {
       const value = await locate(page, want).first().inputValue({ timeout: 500 }).catch(() => null)
       if (value !== want.value) return false
@@ -334,25 +347,36 @@ async function met(page, expect) {
   }
   return true
 }
-const expectWords = (expect) => [].concat(expect || []).map((w) => (w.gone ? `${nameOfRef(w.gone)} to go` : w.web !== undefined ? `the web page to say "${w.web}"` : `${nameOfRef(w)}${w.value !== undefined ? ` to read "${w.value}"` : ''}${w.has ? ` to say "${w.has}"` : ''}${w.attr ? ` to have ${w.attr.join('=')}` : ''}`)).join(' and ')
+const expectWords = (expect) => [].concat(expect || []).map((w) => (w.gone ? `${nameOfRef(w.gone)} to go` : w.web !== undefined ? `the web page to say "${w.web}"` : w.snap !== undefined ? `Snap’s page to be ${w.snap}` : `${nameOfRef(w)}${w.value !== undefined ? ` to read "${w.value}"` : ''}${w.has ? ` to say "${w.has}"` : ''}${w.attr ? ` to have ${w.attr.join('=')}` : ''}`)).join(' and ')
 
 // ── pictures ─────────────────────────────────────────────────────────────────
+/** With nothing emulated, the window has to be the pictures' own size at scale 1: a picture is cut to that size. */
+async function wholeWindow(page) {
+  const [width, height, ratio] = await page.evaluate(() => [innerWidth, innerHeight, devicePixelRatio])
+  if (width !== WINDOW.width || height !== WINDOW.height || ratio !== 1) throw new Error(`the window is ${width} by ${height} at scale ${ratio}, not ${WINDOW.width} by ${WINDOW.height} at scale 1`)
+}
+
 /** Two ways to take the screen: `still` for the pictures before and after (WebP
  *  80), `quick` for the ones taken while it changes (a fast JPEG, turned into
  *  WebP when the step is done, so that about twelve a second can be taken). A
- *  page beside the window that is still there and gives no picture fails both,
- *  for its pane would show empty. Asked for a frame of a move ({ frame: true }),
- *  `quick` gives null instead, and the frame is left out. */
-async function camera(page, zone, { otherMs = OTHER_MS } = {}) {
+ *  page over or beside the window that is still there and gives no picture fails
+ *  both: its pane would show empty, or Snap's screen not dimmed. Asked for a
+ *  frame of a move ({ frame: true }), `quick` gives null instead, and the frame
+ *  is left out. */
+async function camera(page, zone, { ownScale = false, otherMs = OTHER_MS } = {}) {
   const cdp = await page.context().newCDPSession(page)
   // For a walk that asks: the hours the page shows are those of this zone
   // (lib/clock.cjs).
   if (zone) await cdp.send('Emulation.setTimezoneOverride', { timezoneId: zone.id })
   // The app already draws at WINDOW.scale (CCC_STAGE_SCALE); only the size is
-  // held here, whatever the runner's screen allows the window itself.
-  await cdp.send('Emulation.setDeviceMetricsOverride', { width: WINDOW.width, height: WINDOW.height, deviceScaleFactor: 0, mobile: false })
+  // held here, whatever the runner's screen allows the window itself. An app
+  // started at the screen's own scale (`ownScale`) is drawn as it is, with
+  // nothing emulated, and each picture is asked for at the pictures' scale.
+  if (ownScale) await wholeWindow(page)
+  else await cdp.send('Emulation.setDeviceMetricsOverride', { width: WINDOW.width, height: WINDOW.height, deviceScaleFactor: 0, mobile: false })
+  const atScale = ownScale ? { clip: { x: 0, y: 0, width: WINDOW.width, height: WINDOW.height, scale: WINDOW.scale } } : {}
   const took = []
-  const shoot = async (how) => (await cdp.send('Page.captureScreenshot', how)).data
+  const shoot = async (how) => (await cdp.send('Page.captureScreenshot', { ...how, ...atScale })).data
   /** A picture of another page, or null where that page closed while it was
    *  taken, or gave none: a view the app has just taken away never answers. */
   const shotOfOther = async (other, how) => {
@@ -361,9 +385,21 @@ async function camera(page, zone, { otherMs = OTHER_MS } = {}) {
     const late = new Promise((resolve) => { timer = setTimeout(() => resolve(null), otherMs) })
     try { return await Promise.race([shot, late]) } finally { clearTimeout(timer) }
   }
-  /** The screen as it shows: the window, with the session's web page laid into
-   *  its pane. */
+  /** The screen as it shows: Snap's page while it covers it, else the window
+   *  with the session's web page laid into its pane. */
   const screen = async (how, frame) => {
+    const over = await surfaces.overlayOf(page)
+    if (over) {
+      // Cut to where the window stands, the screen's corner (launch.js puts it there).
+      const data = await shotOfOther(over, { ...how, clip: { x: 0, y: 0, width: WINDOW.width, height: WINDOW.height, scale: WINDOW.scale } })
+      if (data) return Buffer.from(data, 'base64')
+      // It gave none. Gone meanwhile, the window is what the screen shows; still
+      // up, the window under it is not.
+      if (await surfaces.overlayOf(page)) {
+        if (frame) return null
+        throw new Error('Snap’s page gave no picture')
+      }
+    }
     const web = await surfaces.webPageOf(page)
     if (!web) return Buffer.from(await shoot(how), 'base64')
     const quick = how.format === 'jpeg'
@@ -392,11 +428,38 @@ async function camera(page, zone, { otherMs = OTHER_MS } = {}) {
   }
 }
 
+/** (In the page.) Done once the window has drawn two frames of its own: three
+ *  animation frames on end, each at the window's own size and a pixel ratio of
+ *  1. A picture asked for at another scale draws the window at that scale while
+ *  it is taken; after these it has left the screen. */
+function drawnOwn({ width, height, within }) {
+  return new Promise((resolve, reject) => {
+    let own = 0
+    let over = false
+    const late = setTimeout(() => { over = true; reject(new Error(`the window did not draw at its own size for ${within / 1000} s`)) }, within)
+    const next = () => {
+      if (over) return
+      own = innerWidth === width && innerHeight === height && devicePixelRatio === 1 ? own + 1 : 0
+      if (own < 3) { requestAnimationFrame(next); return }
+      clearTimeout(late)
+      resolve()
+    }
+    requestAnimationFrame(next)
+  })
+}
+
+/** Whether an act waits for Snap's page to come up. */
+const opensSnap = (expect) => [].concat(expect || []).some((e) => e.snap === 'shown')
+
 /** Do something and film the screen until what is expected has come about and
  *  the screen has stopped changing, or has had two seconds to. Frames equal to
  *  the one before (the first: to `base`) are left out. */
-async function film(page, cam, action, expect, { base, hashFrame = hashOf, read } = {}) {
-  const t0 = Date.now()
+async function film(page, cam, action, expect, { base, hashFrame = hashOf, read, visit, owed } = {}) {
+  // Snap takes its picture of the screen as it opens, and a picture asked for at another scale draws the window at that
+  // scale meanwhile: none is asked for until Snap's page is up, and the window has drawn its own frames since the last one.
+  const snap = opensSnap(expect)
+  if (snap) await page.evaluate(drawnOwn, { width: WINDOW.width, height: WINDOW.height, within: DRAWN_MS })
+  let t0 = Date.now()
   let done = false
   let failed = null
   const doing = action().catch((e) => { failed = e }).finally(() => { done = true })
@@ -406,10 +469,22 @@ async function film(page, cam, action, expect, { base, hashFrame = hashOf, read 
   let same = 0
   let left = 0
   let metAt = null
+  // Once an act that waits has been done, the recorder may have its own visit to make (to the sample's plain terminal):
+  // between two pictures, and in none of the act's time.
+  const visited = async () => {
+    if (!visit || !expect || !done || failed) return
+    const from = Date.now()
+    await visit()
+    t0 += Date.now() - from
+  }
   for (;;) {
+    await visited()
     const started = Date.now()
-    const data = await cam.quick({ frame: true })
-    if (data) {
+    const held = snap && metAt === null
+    const data = held ? null : await cam.quick({ frame: true })
+    // The sessions can come into view between two looks: a frame with a mark the visit has still to clear is not kept.
+    const due = !!data && !!owed && (await owed())
+    if (data && !due) {
       const h = await hashFrame(data)
       // A blinking caret alternates between two pictures: that is a still screen.
       if (h !== last && h !== prior) {
@@ -419,7 +494,7 @@ async function film(page, cam, action, expect, { base, hashFrame = hashOf, read 
         if (read) await read()
       } else same++
       if (h !== last) { prior = last; last = h }
-    } else left++
+    } else if (!data && !held) left++
     if (metAt === null && done && (failed || (await met(page, expect)))) metAt = Date.now() - t0
     if (metAt !== null && (failed || same >= STILL_FRAMES || Date.now() - t0 - metAt >= FILM_MS)) break
     if (metAt === null && Date.now() - t0 > WAIT_MS) throw new Error(`waited ${WAIT_MS / 1000} s for ${expectWords(expect) || 'the action'}`)
@@ -427,6 +502,7 @@ async function film(page, cam, action, expect, { base, hashFrame = hashOf, read 
   }
   await doing
   if (failed) throw failed
+  await visited()
   if (left) console.log(`  note: ${left} frame(s) left out: the page beside the window gave no picture`)
   const tookMs = frames.length ? frames[frames.length - 1].ms : 0
   const kept = frames.length <= MAX_FRAMES ? frames : Array.from({ length: MAX_FRAMES }, (_, i) => frames[Math.round((i * (frames.length - 1)) / (MAX_FRAMES - 1))])
@@ -481,11 +557,25 @@ async function openLists(page) {
 
 // ── one act ──────────────────────────────────────────────────────────────────
 /** The act as two moves: the pointer to the part, then what is done there
- *  (lib/actions.cjs). */
-const prepare = (page, act) => actions.prepare(page, act, async (ref, how) => {
+ *  (lib/actions.cjs). The parts are found in the window; `hand` is the page the
+ *  pointer and keys go to. */
+const prepare = (page, act, hand = page) => actions.prepare(hand, act, async (ref, how) => {
   const one = await present(page, ref, how)
   return { one, box: await boxOf(one) }
 })
+
+/** The page an act's pointer and keys go to: Snap's page over the screen where
+ *  the walk says so. It covers the window, so a part named under it stands at
+ *  the same place on it. */
+async function handOf(page, act) {
+  if (act.on !== 'snap') return page
+  const over = await surfaces.overlayOf(page)
+  if (!over) throw new Error('Snap’s page is not on the screen')
+  return over
+}
+/** Snap's page closes as it takes its answer, under the pointer or the key that
+ *  gave it. */
+const taken = (act, go) => (act.on === 'snap' ? () => go().catch((e) => { if (!/has been closed/i.test(String(e.message))) throw e }) : go)
 
 /** How a part looks, as far as a pointer on it can change it. */
 const lookOf = (one) => one.evaluate((el) => {
@@ -517,6 +607,7 @@ async function restart(ctx, act, pressAnswer) {
     visible: async (ref) => (await visibleCount(ctx.page, ref)) > 0,
     press: (ref) => (ref === act.target && pressAnswer ? pressAnswer() : click(ctx.page, ref)),
     ended: () => ended(ctx.env),
+    closed: () => ctx.closed?.(),
     start: async () => {
       await ctx.browser.close().catch(() => {})
       script(ctx.env, 'launch.js', LAUNCH_ARGS)
@@ -530,11 +621,11 @@ async function restart(ctx, act, pressAnswer) {
 async function runAct(ctx, act) {
   if (act.do === 'restart') {
     await restart(ctx, act)
-    await film(ctx.page, ctx.cam, async () => {}, act.expect)
+    await film(ctx.page, ctx.cam, async () => {}, act.expect, { visit: ctx.visit })
     return
   }
-  const { move, go } = await prepare(ctx.page, act)
-  await film(ctx.page, ctx.cam, async () => { if (move) await move(); await go() }, act.expect)
+  const { move, go } = await prepare(ctx.page, act, await handOf(ctx.page, act))
+  await film(ctx.page, ctx.cam, async () => { if (move) await move(); await taken(act, go)() }, act.expect, { visit: ctx.visit })
 }
 
 /** What the part's own title says under a resting pointer (the system draws it,
@@ -562,7 +653,8 @@ async function framesHash(page, varies) {
 async function recordAct(ctx, act, step, dir, stem, picture, write) {
   if (act.do === 'restart') return recordRestart(ctx, act, stem, picture)
   const { page, cam } = ctx
-  const { one, move, go } = await prepare(page, act)
+  const hand = await handOf(page, act)
+  const { one, move, go } = await prepare(page, act, hand)
   const target = act.target ? await describe(page, act.target) : null
   await ctx.read()
   const before = await cam.still()
@@ -572,13 +664,20 @@ async function recordAct(ctx, act, step, dir, stem, picture, write) {
   const record = { do: act.do, ...(act.text ? { text: act.text } : {}), ...(act.key ? { key: act.key } : {}), ...(act.by ? { by: act.by } : {}), ...(act.aim ? { aim: act.aim } : {}), ...(act.expect ? { expected: true } : {}), target, ...(act.to ? { to: await describe(page, act.to) } : {}), before: await picture(`${stem}-before.webp`, before) }
   point(record, act)
   if (move && act.do !== 'rest') await overPart(ctx, act, one, move, record, stem, picture, hashFrame)
-  const action = act.do === 'rest' && move ? move : go
-  const { frames, tookMs } = await film(page, cam, action, act.expect, { base, hashFrame, read: ctx.read })
+  const action = act.do === 'rest' && move ? move : taken(act, go)
+  const { frames, tookMs } = await film(page, cam, action, act.expect, { base, hashFrame, read: ctx.read, visit: ctx.visit, owed: ctx.owed })
   const said = await told(page, act)
   if (said) record.tells = said
-  if (act.leave) await film(page, cam, () => page.mouse.move(AWAY[0], AWAY[1], { steps: 4 }), undefined, { read: ctx.read })
+  if (act.leave) await film(page, cam, () => hand.mouse.move(AWAY[0], AWAY[1], { steps: 4 }), undefined, { read: ctx.read })
   await ctx.read()
   const after = await cam.still()
+  // Snap's page shows the screen as Snap took it: dimmed, but the same shapes as the window before. It has
+  // shown the window at another scale, which the frames of its own waited for above are there to prevent.
+  if (opensSnap(act.expect)) {
+    const [was, is] = await page.evaluate(actions.coarseGrids, { pictures: [before.toString('base64'), after.toString('base64')], skip: SNAP_HINT })
+    const likeness = actions.alike(was, is)
+    if (!(likeness >= SNAP_ALIKE)) throw new Error(`Snap’s picture is not of the screen as it was before it opened (alike ${likeness.toFixed(2)}, at least ${SNAP_ALIKE})`)
+  }
   const last = await cam.quick()
   const cut = (name, part) => ({ file: write(name, Buffer.from(part.data, 'base64')), x: part.x, y: part.y, w: part.w, h: part.h })
   record.frames = []
@@ -599,7 +698,7 @@ async function recordAct(ctx, act, step, dir, stem, picture, write) {
 function point(record, act) {
   const at = (box, shares) => (shares ? actions.pointIn({ x: box[0], y: box[1], width: box[2], height: box[3] }, shares) : boxes.aim(box, act.aim))
   if (record.target && record.target.box) record.point = at(record.target.box, act.at)
-  if (record.to && record.to.box) record.toPoint = at(record.to.box)
+  if (record.to && record.to.box) record.toPoint = at(record.to.box, act.toAt)
 }
 
 /** The pointer goes to the part, and the picture with it there is taken. */
@@ -638,7 +737,7 @@ async function recordRestart(ctx, act, stem, picture) {
   }
   await restart(ctx, act, answer)
   if (act.target && !taken) throw new Error(`${nameOfRef(act.target)} was never pressed`)
-  await film(ctx.page, ctx.cam, async () => {}, act.expect, { read: ctx.read })
+  await film(ctx.page, ctx.cam, async () => {}, act.expect, { read: ctx.read, visit: ctx.visit, owed: ctx.owed })
   await ctx.read()
   record.after = await picture(`${stem}-after.webp`, await ctx.cam.still())
   record.tookMs = Date.now() - t0
@@ -779,7 +878,7 @@ async function recordWalk(ctx, walk, dir) {
         try {
           let shot = null
           try { shot = await ctx.cam.still() } catch { /* The window is gone, or a page beside it gives no picture. */ }
-          await ctx.read()
+          await ctx.screen.read()
           keepText(ctx, writeText, n)
           if (shot) write(`${pad(n)}-FAILED.webp`, shot)
           release()
@@ -864,6 +963,34 @@ function stepsFile({ feature, source, theme, build, views, steps, toMap }) {
   return { feature, name: JSON.parse(source).name, theme, build, walkSha256: walkSha256(source), window: WINDOW, views, steps, toMap }
 }
 
+/** What one walk's recording holds: its page and camera once attached, its
+ *  screen's reader, and the walk's own hooks, for the app up and for the app
+ *  closed. */
+function contextOf({ id, walk, theme, terms, aside }) {
+  // One zone for the walk, where it asks: a start in between keeps the same hours.
+  const ctx = { env: null, browser: null, page: null, cam: null, terms, aside, zone: clock.zoneOf(walk, new Date().getUTCHours()) }
+  ctx.screen = privateText.reader(() => ctx.page)
+  // Before a picture is kept: the sample's plain terminal must not be asking, and its text is read.
+  ctx.read = async () => {
+    await plain.check(ctx.page)
+    await ctx.screen.read()
+  }
+  ctx.owed = () => plain.owed(ctx.page)
+  ctx.visit = () => plain.visit(ctx.page, {
+    press: (ref) => click(ctx.page, ref),
+    rest: () => ctx.page.mouse.move(AWAY[0], AWAY[1], { steps: 4 }),
+  })
+  ctx.attach = async () => {
+    const got = await attach()
+    ctx.browser = got.browser
+    ctx.page = got.page
+    ctx.cam = await camera(got.page, ctx.zone, { ownScale: !!(walk.sample || {}).ownScale })
+  }
+  ctx.running = () => hooks.run('running', id, { id, theme, env: ctx.env, main: inMain })
+  ctx.closed = () => hooks.run('closed', id, { id, theme, env: ctx.env, stage: STAGE_ROOTS.resolveStage(ctx.env), exe: EXE })
+  return ctx
+}
+
 async function main() {
   if (!EXE || !VERSION) throw new Error('--exe and --app-version are needed')
   fs.mkdirSync(OUT, { recursive: true })
@@ -883,17 +1010,7 @@ async function main() {
       const t0 = Date.now()
       console.log(`--- ${id} (${theme}) ---`)
       const since = Date.now()
-      // One zone for the walk, where it asks: a start in between keeps the same hours.
-      const ctx = { env: null, browser: null, page: null, cam: null, terms, aside, zone: clock.zoneOf(walk, new Date().getUTCHours()) }
-      ctx.screen = privateText.reader(() => ctx.page)
-      ctx.read = ctx.screen.read
-      ctx.attach = async () => {
-        const got = await attach()
-        ctx.browser = got.browser
-        ctx.page = got.page
-        ctx.cam = await camera(got.page, ctx.zone)
-      }
-      ctx.running = () => hooks.run('running', id, { id, theme, env: ctx.env, main: inMain })
+      const ctx = contextOf({ id, walk, theme, terms, aside })
       try {
         ctx.env = await startApp(id, walk, theme)
         await ctx.running()
@@ -901,10 +1018,10 @@ async function main() {
         for (const [i, act] of ((walk.sample || {}).setup || []).entries()) {
           try { await runAct(ctx, act) } catch (e) {
             fs.mkdirSync(dir, { recursive: true })
-            await ctx.read()
+            await ctx.screen.read()
             let shot = null
             try { shot = await ctx.cam.still() } catch { /* No picture: the failure below still says which act. */ }
-            await ctx.read()
+            await ctx.screen.read()
             if (shot && !privateText.judge('setup', ctx.screen.text(), terms, ctx.screen.joined()).rules.length) fs.writeFileSync(path.join(dir, 'setup-FAILED.webp'), shot)
             throw new Error(`WALK FAILED ${walk.name}: setup ${i + 1}: ${String(e.message).split('\n')[0]}`)
           }
@@ -955,7 +1072,7 @@ async function main() {
   process.exit(0)
 }
 
-module.exports = { camera, recordWalk, stepsFile, heldDirOf, locate, nameOfRef, met, stageEnv, rootOf, clearRoot, startApp, attach }
+module.exports = { camera, contextOf, recordWalk, stepsFile, heldDirOf, locate, nameOfRef, met, drawnOwn, stageEnv, rootOf, clearRoot, startApp, attach }
 
 // Run as a program, it refuses before anything else: the app starts only on a
 // GitHub-hosted Windows runner.

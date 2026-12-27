@@ -32,9 +32,7 @@ export type GuideName = (typeof GUIDE_NAMES)[number]
 
 /** Features whose walk may still be empty, or shorter than 4 steps, until it
  *  is recorded. PR 11 takes this away. */
-export const STILL_TO_COME: readonly GuideName[] = [
-  'ask', 'snap', 'coming-back',
-]
+export const STILL_TO_COME: readonly GuideName[] = []
 
 /** The rules of a step (held by walk-files.test.ts). */
 export const STEP_RULES = { fewest: 4, most: 12, sentence: 150, wordsNotToUse: ['tmux', 'pty', 'mcp', 'hook', 'hooks'] } as const
@@ -84,10 +82,12 @@ export interface PartRef {
 }
 
 /** What must be true after an act (waited for, never slept for). `web`: the web
- *  page on screen in the session says these words. */
+ *  page on screen in the session says these words. `snap`: Snap's page over the
+ *  screen shows its picture, or is gone. */
 export type WalkExpect =
   | { gone: PartRef }
   | { web: string }
+  | { snap: 'shown' | 'gone' }
   | (PartRef & { value?: string; has?: string; attr?: [string, string] })
 
 /** What the recorder does. `rest`: the pointer rests on the part. `wait`:
@@ -106,6 +106,8 @@ export interface WalkAct {
   by?: [number, number]
   /** Where in the target the pointer stops, as shares of its box. */
   at?: [number, number]
+  /** drag: where in `to` it ends, as shares of its box; its middle without. */
+  toAt?: [number, number]
   /** How the page's pointer stands at the part: by (beside it), at (on its
    *  corner), under, in (inside a field), type (at the end of a field). */
   aim?: 'by' | 'at' | 'under' | 'in' | 'type'
@@ -116,6 +118,9 @@ export interface WalkAct {
   tells?: string
   /** The pointer leaves the part before the picture after it is taken. */
   leave?: boolean
+  /** The pointer and keys go to Snap's page over the screen; the parts named
+   *  are the app's under it, which stand at the same places. */
+  on?: 'snap'
   /** The picture of the pointer on the part waits until the part is lit. */
   lit?: boolean
 }
@@ -202,6 +207,9 @@ export interface Walk {
      *  main process keeps the runner's clock, so only a walk that shows no day
      *  or time of the main process asks. */
     zone?: boolean
+    /** The app is started at the screen's own scale, not the pictures': Snap
+     *  matches the screen to the app's only there. */
+    ownScale?: boolean
   }
   views?: Record<string, WalkView>
   steps: WalkStep[]
