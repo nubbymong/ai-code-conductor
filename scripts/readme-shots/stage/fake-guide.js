@@ -176,7 +176,17 @@ exports.run = function run({ argv, STAGE }) {
     out(erase() + above + lines.join('\n') + '\n')
     blockRows = lines.length
   }
+  // The rows the console has now. Node's own `rows` is the number it was last
+  // told of, so the handle under it is asked.
+  function consoleRows() {
+    const size = [0, 0]
+    const handle = process.stdout._handle
+    if (handle && typeof handle.getWindowSize === 'function' && handle.getWindowSize(size) === 0) return size[1]
+    return process.stdout.rows
+  }
+  let drawnRows = 0 // the rows it had as the whole screen was last drawn
   function paint() {
+    drawnRows = consoleRows()
     let all = `${ESC}?25l${ESC}2J${ESC}3J${ESC}H`
     for (const it of items) { const rows = renderItem(it); if (rows.length) all += rows.join('\n') + '\n' }
     blockRows = 0
@@ -193,8 +203,11 @@ exports.run = function run({ argv, STAGE }) {
   // the console then holds the text a row higher, and a program that looks
   // only afterwards is told of no resize. So the stand-in asks where its
   // cursor is, which the console answers by itself, and draws again where that
-  // is not where its last write left it. Another system's terminal keeps the
-  // screen itself and moves nothing, and is not asked.
+  // is not where its last write left it. One that drew while the row was away
+  // finds its cursor where that drawing left it once the row is back, so it
+  // also reads how many rows the console has, and draws again where that is not
+  // what it had as the whole screen was last drawn. Another system's terminal
+  // keeps the screen itself and moves nothing, and is not asked.
   const asks = process.platform === 'win32' && !!process.stdout.isTTY
   let asked = null // `writes` as the question not yet answered was put
   let begun = '' // an answer whose end has not arrived
@@ -202,6 +215,10 @@ exports.run = function run({ argv, STAGE }) {
     if (asked !== null) return
     asked = writes
     process.stdout.write(`${ESC}6n`)
+  }
+  function look() {
+    if (consoleRows() !== drawnRows) paint()
+    ask()
   }
   /** What arrived, without the console's answers; a screen they say has moved is drawn again. */
   function answered(text) {
@@ -385,7 +402,7 @@ exports.run = function run({ argv, STAGE }) {
   setInterval(writeStatus, 5000)
   if (want === 'needs-you') state = 'needs-you'
   paint()
-  if (asks) setInterval(ask, 100)
+  if (asks) setInterval(look, 100)
   if (want === 'working') {
     work('')
     setTimeout(() => hook('UserPromptSubmit', { prompt: 'keep going' }), 1500)
