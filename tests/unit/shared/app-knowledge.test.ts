@@ -2502,6 +2502,8 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     expect(p).toContain('(platform-config.json)')
     expect(p).toContain('On Linux they are the hidden .ai-code-conductor folder in your home folder, which holds your data and that settings file, and claude-conductor in the hidden .config folder there.')
     expect(p).toContain('stays in the system temp folder until the system clears it')
+    // Which rename is meant: the app has had more than one.
+    expect(p).toContain('an install from before the app was called AI Code Conductor can use Claude Conductor (on a Mac) or the hidden .claude-conductor folder instead.')
     // The folders it names are the ones the app uses.
     const paths = read('src', 'main', 'data-paths.ts')
     expect(paths).toContain("brand: path.join(appSupport, 'AI Code Conductor')")
@@ -2545,8 +2547,11 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     expect(flat).not.toContain('its details list says so')
     // The same folder rule, message, registry rule and flag as the Feature Guide.
     expect(flat).toContain('From a folder that is not named after AI Code Conductor, such as one you chose, only what no other program makes is removed: names another program could also use (`sessions`, `logs`, `CONFIG`, `scripts`, `skills` and the like) stay there, and so does the folder, whatever else is in it.')
-    expect(flat).toContain("Before it finishes, the uninstaller names in one message any folder it kept. Whichever you chose, that covers a downloaded update or the in-app browser's profile it could not remove (a file still in use, say). If you chose **Remove them**, it also covers any folder where something of the app's stayed: a file still in use, a name another program could also use in a folder not named after the app, or a folder it could not read, such as one on a drive that is not connected. When it left a whole data or resources folder as it is, the registry key stays too, so a reinstall finds that folder again. A silent uninstall shows no message.")
+    expect(flat).toContain("Before it finishes, the uninstaller names in one message any folder it kept. Whichever you chose, that covers a downloaded update or the in-app browser's profile it could not remove (a file still in use, say). If you chose **Remove them**, it also covers any folder where something of the app's stayed: a file still in use, a name another program could also use in a folder not named after AI Code Conductor, or a folder it could not read, such as one on a drive that is not connected. When it left a whole data or resources folder as it is, the registry key stays too, so a reinstall finds that folder again. A silent uninstall shows no message.")
     expect(flat).not.toContain("The uninstaller's details list names anything else it could not remove.")
+    // Which rename is meant, here and under Where's my data.
+    expect(flat).toContain('An install from before the app was called AI Code Conductor can use `Claude Conductor` (macOS) or `~/.claude-conductor` instead.')
+    expect(guide.replace(/\s+/g, ' ')).toContain('an **upgraded** install keeps the folder it already had, which may be `%LOCALAPPDATA%\\AI Code Conductor` or, from an older release, `%LOCALAPPDATA%\\Claude Command Center`')
     expect(flat).toContain('A silent uninstall (`/S`) keeps your data unless you add `--delete-app-data`, which then removes what **Remove them** removes and nothing more.')
   })
 
