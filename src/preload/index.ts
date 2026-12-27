@@ -1956,6 +1956,7 @@ const electronAPI: ElectronAPI = {
           ...(typeof req?.keyFile === 'string' ? { keyFile: req.keyFile } : {}),
           ...(typeof req?.password === 'string' ? { password: req.password } : {}),
           ...(typeof req?.fromConfig === 'string' ? { fromConfig: req.fromConfig } : {}),
+          ...(req?.thisAddress === true ? { thisAddress: true } : {}),
         }),
       // Step L5.5: Browse for a key file: the path picked, or null.
       pickKeyFile: (): Promise<string | null> => ipcRenderer.invoke(IPC.MACHINES_REMOTE_PICK_KEY_FILE),

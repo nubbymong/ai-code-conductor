@@ -2593,7 +2593,8 @@ export class RemoteMachines {
       // D40, after contact: the same host key and the same user.
       const keys = look.hostKeys ?? []
       const same = keys.length > 0 ? this.list().find((m) => m.user === user && (m.hostKeys ?? []).some((k) => keys.includes(k))) : undefined
-      if (same) {
+      // The set-up of a saved connection asks for its own address: a machine at another one is not it.
+      if (same && !(r.thisAddress === true && (same.host !== host || same.port !== port))) {
         this.deps.log(`[remote-helper] ${key}: its host key is that of ${same.user}@${same.host}:${same.port} (${same.did.slice(0, 8)}), added already`)
         return { ok: true, kind: 'existing', existing: { did: same.did, name: machineName(same) }, seen }
       }

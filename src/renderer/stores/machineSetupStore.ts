@@ -173,6 +173,13 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
   async function finish(target: string, did: string): Promise<void> {
     const r = get().records[target]
     if (!r) return
+    // A machine of another address is not the one this row sets up: it is neither named for it nor shown done.
+    const kept = await window.electronAPI.machines.remote.state().catch(() => null)
+    const made = kept?.machines.find((m) => m.did === did)
+    if (made && made.target !== target) {
+      patch(target, { state: { kind: 'helper', reason: '' }, question: null })
+      return
+    }
     const first = r.sessions[0]?.label ?? r.starts[0]?.config.label ?? r.name
     patch(target, { state: { kind: 'working', step: stepBringing(Math.max(1, r.sessions.length), first), bringing: true }, question: null })
     const name = get().records[target]!.name.trim() || r.startingName
@@ -266,7 +273,7 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
         let token: string
         if (typed?.password || typed?.keyFile) {
           const c = await remote.connect({
-            host: r.host, user: r.user, port: r.port, fromConfig: r.configId,
+            host: r.host, user: r.user, port: r.port, fromConfig: r.configId, thisAddress: true,
             ...(typed.keyFile ? { signIn: 'key' as const, keyFile: typed.keyFile } : { signIn: 'password' as const, password: typed.password }),
           })
           if (!c.ok) return failed(c)

@@ -660,6 +660,10 @@ export interface RemoteConnectRequest {
   password?: string
   /** The saved config's id Fill from config used (its saved password, above). */
   fromConfig?: string
+  /** The set-up of a saved connection asks for this address: a machine added at
+   *  another one is not taken for it, whatever host key it shows, so the question
+   *  goes on for this address. True or absent; the Add panel never sends it. */
+  thisAddress?: true
 }
 
 /** What a Connect read of the machine (D38): its system, and its own name. */
