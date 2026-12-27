@@ -204,7 +204,7 @@
 .lk-root .lk-mc .lk-nm { line-height: 30px; }
 .lk-root .lk-tcard .lk-kind { max-width: 100%; margin: 0; font-size: 12px; line-height: 17px; color: var(--text-secondary); }
 .lk-root .lk-tcard .lk-arow-act { min-width: 96px; height: 44px; gap: 10px; }
-.lk-root .lk-nd[data-rest] .lk-under, .lk-root .lk-nd[data-rest] .lk-sub-note { display: none !important; }
+.lk-root .lk-nd[data-rest] .lk-under, .lk-root .lk-nd[data-rest] .lk-mc .lk-sub-note { display: none !important; }
 .lk-root .lk-mc { padding-left: 30px; }
 .lk-root .lk-wire { position: absolute; right: 100%; top: 35px; width: var(--gap); height: 2px; background: repeating-linear-gradient(90deg, var(--border-strong) 0 5px, transparent 5px 10px); }
 .lk-root .lk-mc ~ .lk-mc .lk-wire, .lk-root .lk-mc ~ .lk-mc .lk-wire-run { width: calc(var(--gap) / 2); }
@@ -248,10 +248,11 @@
 .lk-root .lk-ac-uses { display: grid; width: min(230px, 100%); }
 /* What a press will run and what it printed (the drawing has no case of them on this card). */
 .lk-root .lk-ac-more { display: grid; gap: 6px; margin: 8px 0 0 56px; min-width: 0; }
-.lk-root .lk-ac-out { margin: 0; max-height: 72px; overflow: auto; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--surface-sunken); font-family: var(--lk-mono); font-size: 11px; line-height: 15px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-secondary); user-select: text; }
+.lk-root .lk-ac-out { margin: 0; max-height: calc(8 * 15px + 14px); overflow: auto; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--surface-sunken); font-family: var(--lk-mono); font-size: 11px; line-height: 15px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-secondary); user-select: text; }
 .lk-root .lk-ac-out b { color: var(--text-primary); font-weight: 600; }
 .lk-root .lk-ac-ways { display: flex; flex-wrap: wrap; gap: 4px 10px; }
-.lk-root .lk-nd[data-rest] .lk-ac-more { display: none !important; }
+/* What a press printed is left out of where the page is placed; what stands before a press counts in full. */
+.lk-root .lk-nd[data-rest] .lk-ac-lines, .lk-root .lk-nd[data-rest] .lk-ac-out:not(:has(> b)) { display: none !important; }
 .lk-root .lk-ac .lk-arow-run { position: absolute; left: 0; right: 0; bottom: 0; display: block; padding: 0; }
 .lk-root .lk-here { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 12px; align-items: center; }
 .lk-root .lk-here > .lk-mmark { grid-area: 1 / 1 / span 2 / 2; align-self: start; }

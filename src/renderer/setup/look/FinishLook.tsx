@@ -95,7 +95,7 @@ function AssistantCardLook({ a, lead, blue, onPress, onStop, onWay }: { a: Assis
             // A sign-in's address is one line, cut at its end: the text stays whole for selecting and copying.
             <pre className="lk-ac-out" tabIndex={-1} data-testid="look-assistant-output">
               {a.command && <><span aria-hidden="true">&gt; </span><b>{a.command}</b></>}
-              {(a.lines ?? []).map((l, i) => `${i === 0 && !a.command ? '' : '\n'}${l}`).join('')}
+              {!!a.lines?.length && <span className="lk-ac-lines">{a.lines.map((l, i) => `${i === 0 && !a.command ? '' : '\n'}${l}`).join('')}</span>}
             </pre>
           )}
           {!!a.ways?.length && (
