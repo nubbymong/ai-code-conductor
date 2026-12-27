@@ -10,6 +10,8 @@ export type MachineState =
   /** `again`: the password tried was not taken. */
   | { kind: 'password'; again?: true }
   | { kind: 'key' }
+  /** The passphrase given was not taken. `keyFile`: the file typed for it, sent again with the press that asks again. */
+  | { kind: 'passphrase'; keyFile?: string }
   | { kind: 'silent' }
   | { kind: 'helper'; reason: string }
   | { kind: 'unsupported'; machine: UnsupportedSystem }
@@ -17,13 +19,15 @@ export type MachineState =
 
 const NOT_REACHED = new Set(['name', 'silent', 'ping', 'lost', 'this-pc', 'refused'])
 
-/** The state after a refused step. `passwordTried`: the step signed in with a password. */
-export function failedState(r: { message?: string; failure?: RemoteFailure }, passwordTried: boolean): MachineState {
+/** The state after a refused step. `passwordTried`: the step signed in with a password. `passphraseTried`: a key's
+ *  passphrase was given during it, so a machine that took no key is not asked for a key file. */
+export function failedState(r: { message?: string; failure?: RemoteFailure }, passwordTried: boolean, passphraseTried = false): MachineState {
   const f = r.failure
   if (f?.unsupported) return { kind: 'unsupported', machine: f.unsupported }
   if (f?.reach === 'sign-in') {
     if (passwordTried) return { kind: 'password', again: true }
-    return f.missed === 'password' ? { kind: 'password' } : { kind: 'key' }
+    if (f.missed === 'password') return { kind: 'password' }
+    return passphraseTried ? { kind: 'passphrase' } : { kind: 'key' }
   }
   if (f?.reach && NOT_REACHED.has(f.reach)) return { kind: 'silent' }
   // Main's message for a refused add is one of the app's own sentences, never the machine's words.

@@ -96,8 +96,12 @@ export function canStop(record: Pick<MachineRecord, 'state' | 'question'>): bool
 /** The steps under way, and the ones the person stopped. */
 const running = new Set<string>()
 const stopped = new Set<string>()
-/** The steps under way in which the person gave a password to ssh's own question. */
+/** The steps under way in which main took a password, or a key's passphrase, the person gave to ssh's own question. */
 const passwordGiven = new Set<string>()
+const passphraseGiven = new Set<string>()
+/** By question id: an answer is on its way to main, or main did not take it. */
+const answering = new Set<string>()
+const notTaken = new Set<string>()
 /** By target: the token of the Add under way, which is what a Stop of it names. */
 const adds = new Map<string, string>()
 /** By target: the name of the Connect that checks a password or a key file now, which a Stop of it names. */
@@ -243,14 +247,17 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
 
     setName: (target, name) => patch(target, { name }),
 
-    run: async (target, typed) => {
+    run: async (target, given) => {
       const r = get().records[target]
       if (!r || r.state.kind === 'working' || r.state.kind === 'done' || running.has(target)) return
+      // The key file whose passphrase was not taken goes again, so ssh asks for it again.
+      const typed = given ?? (r.state.kind === 'passphrase' && r.state.keyFile ? { keyFile: r.state.keyFile } : undefined)
       const config = configFor(r)
       if (!config) { patch(target, { state: { kind: 'helper', reason: machineReasonText('config-not-found') }, question: null }); return }
       running.add(target)
       stopped.delete(target)
       passwordGiven.delete(target)
+      passphraseGiven.delete(target)
       const mine = (runs.get(target) ?? 0) + 1
       runs.set(target, mine)
       const left = (): boolean => runs.get(target) !== mine
@@ -266,8 +273,12 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
       }
       // Sent with the step, or given to ssh's question while it ran: a sign-in refused after either was that password.
       const passwordTried = (): boolean => !!typed?.password || passwordGiven.has(target)
-      const failed = (x: { message?: string; failure?: RemoteFailure }): void =>
-        patch(target, { state: stopped.has(target) ? { kind: 'ready', stopped: true } : failedState(x, passwordTried()), question: null })
+      const failed = (x: { message?: string; failure?: RemoteFailure }): void => {
+        const after = failedState(x, passwordTried(), passphraseGiven.has(target))
+        const state: MachineState = stopped.has(target) ? { kind: 'ready', stopped: true }
+          : after.kind === 'passphrase' && typed?.keyFile ? { ...after, keyFile: typed.keyFile } : after
+        patch(target, { state, question: null })
+      }
       patch(target, { state: { kind: 'working', step: typed?.password ? STEP_PASSWORD : typed?.keyFile ? STEP_KEY : STEP_CONNECTING }, question: null })
       const unwatch = useRemoteSignInStore.subscribe(ask)
       ask()
@@ -304,6 +315,8 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
         if (!left()) patch(target, { state: { kind: 'silent' }, question: null })
       } finally {
         unwatch()
+        // A question main did not take an answer to is not open there any more: it goes with the run that asked it.
+        for (const q of asked) if (notTaken.delete(q.id)) useRemoteSignInStore.getState().drop(q.id)
         if (!left()) {
           running.delete(target)
           adds.delete(target)
@@ -314,10 +327,17 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
 
     answer: (target, value) => {
       const q = get().records[target]?.question
-      if (!q) return
-      if (q.kind === 'password') passwordGiven.add(target)
-      void Promise.resolve(window.electronAPI.machines.remote.signInAnswer({ id: q.id, answer: value, keep: false })).catch(() => undefined)
-      useRemoteSignInStore.getState().drop(q.id)
+      if (!q || answering.has(q.id)) return
+      answering.add(q.id)
+      // The question stays until main has taken the answer; one it does not take stays too.
+      void Promise.resolve(window.electronAPI.machines.remote.signInAnswer({ id: q.id, answer: value, keep: false }))
+        .then((taken) => {
+          if (!taken) { notTaken.add(q.id); return }
+          (q.kind === 'password' ? passwordGiven : passphraseGiven).add(target)
+          useRemoteSignInStore.getState().drop(q.id)
+        })
+        .catch(() => undefined)
+        .finally(() => answering.delete(q.id))
     },
 
     stop: (target) => {
@@ -359,5 +379,8 @@ export function resetMachineSetup(): void {
   checks.clear()
   runs.clear()
   passwordGiven.clear()
+  passphraseGiven.clear()
+  answering.clear()
+  notTaken.clear()
   useMachineSetupStore.setState({ records: {}, windows: [] })
 }

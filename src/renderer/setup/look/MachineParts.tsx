@@ -68,7 +68,7 @@ export function useMachineAnswer(m: MachineLook, calls: MachineCalls): MachineAn
       sent.current = true
       calls.onAnswer(m.id, value)
     } else if (s.kind === 'unsupported') calls.onAskGitHub(m.id)
-    else if (s.kind === 'ready' || s.kind === 'silent' || s.kind === 'helper') calls.onGo(m.id)
+    else if (s.kind === 'ready' || s.kind === 'silent' || s.kind === 'helper' || s.kind === 'passphrase') calls.onGo(m.id)
   }
   return { value, setValue: (v) => { setValue(v); if (v.trim() !== '') setMissing(false) }, missing, press, sent }
 }

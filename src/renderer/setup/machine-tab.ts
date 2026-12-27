@@ -35,6 +35,7 @@ export function machineTabNotice({ name, state, asks, persistent }: MachineTabFa
   }
   if (state.kind === 'password') return { text: tabAsksPassword(name), action: GO_ON }
   if (state.kind === 'key') return { text: tabNoKey(name), action: GO_ON }
+  if (state.kind === 'passphrase') return { text: tabAsksPassphrase(name), action: TRY_AGAIN }
   if (state.kind === 'silent') return { text: tabNoAnswer(name), action: TRY_AGAIN }
   if (state.kind === 'helper') return { text: tabHelperFailed(name), action: TRY_AGAIN }
   if (state.kind === 'unsupported') return { text: tabUnsupported(name), action: null }

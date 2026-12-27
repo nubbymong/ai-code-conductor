@@ -72,7 +72,7 @@ export interface FinishPageProps {
 }
 
 /** The states a press brings further with nothing typed: Set up both and Set up all count and run exactly these. */
-const pressable = (m: MachineLook): boolean => m.state.kind === 'ready' || m.state.kind === 'silent' || m.state.kind === 'helper'
+const pressable = (m: MachineLook): boolean => m.state.kind === 'ready' || m.state.kind === 'silent' || m.state.kind === 'helper' || m.state.kind === 'passphrase'
 /** Nothing more for this row. */
 const settledMachine = (m: MachineLook): boolean => m.state.kind === 'done' || m.state.kind === 'unsupported'
 const SCREEN_STATE = { none: 'open', blocked: 'blocked', allowed: 'done' } as const

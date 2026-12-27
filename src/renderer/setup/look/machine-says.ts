@@ -44,6 +44,7 @@ export function machineSays(m: MachineLook, start: boolean): MachineSays {
       return { ...base, state: 'setting-up', line: s.step, button: SETTING_UP, busy: true, ...(s.bringing ? { waitLabel: COMING_BACK, waitSay: SESSIONS_COMING } : {}) }
     case 'password': return secret('password', !!s.again)
     case 'key': return { ...base, state: 'key', line: NO_KEY, button: GO_ON, field: { secret: false, placeholder: KEY_FIELD, label: keyLabel(m.user), missing: KEY_FIRST } }
+    case 'passphrase': return { ...base, state: 'badpw', line: BAD_PASSPHRASE, button: TRY_AGAIN }
     case 'silent': return { ...base, state: 'silent', line: SILENT, button: TRY_AGAIN }
     case 'helper': return { ...base, state: 'helper', line: helperFailed(s.reason), button: TRY_AGAIN }
     case 'unsupported': return { ...base, state: 'nobuild', line: unsupportedLine(s.machine), button: ASK_ON_GITHUB, plain: true, note: m.asked ? GITHUB_OPENED : GITHUB_NOTE, waitLabel: m.sessions.length === 1 ? STAYS_SAVED : STAY_SAVED, waitSay: SESSIONS_STAY }
