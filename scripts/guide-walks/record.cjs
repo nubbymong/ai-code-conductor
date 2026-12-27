@@ -933,6 +933,25 @@ function stepsFile({ feature, source, theme, build, views, steps, toMap }) {
   return { feature, name: JSON.parse(source).name, theme, build, walkSha256: walkSha256(source), window: WINDOW, views, steps, toMap }
 }
 
+/** What one walk's recording holds: its page and camera once attached, its
+ *  screen's reader, and the walk's own hooks, for the app up and for the app
+ *  closed. */
+function contextOf({ id, walk, theme, terms, aside }) {
+  // One zone for the walk, where it asks: a start in between keeps the same hours.
+  const ctx = { env: null, browser: null, page: null, cam: null, terms, aside, zone: clock.zoneOf(walk, new Date().getUTCHours()) }
+  ctx.screen = privateText.reader(() => ctx.page)
+  ctx.read = ctx.screen.read
+  ctx.attach = async () => {
+    const got = await attach()
+    ctx.browser = got.browser
+    ctx.page = got.page
+    ctx.cam = await camera(got.page, ctx.zone, { ownScale: !!(walk.sample || {}).ownScale })
+  }
+  ctx.running = () => hooks.run('running', id, { id, theme, env: ctx.env, main: inMain })
+  ctx.closed = () => hooks.run('closed', id, { id, theme, env: ctx.env, stage: STAGE_ROOTS.resolveStage(ctx.env), exe: EXE })
+  return ctx
+}
+
 async function main() {
   if (!EXE || !VERSION) throw new Error('--exe and --app-version are needed')
   fs.mkdirSync(OUT, { recursive: true })
@@ -952,18 +971,7 @@ async function main() {
       const t0 = Date.now()
       console.log(`--- ${id} (${theme}) ---`)
       const since = Date.now()
-      // One zone for the walk, where it asks: a start in between keeps the same hours.
-      const ctx = { env: null, browser: null, page: null, cam: null, terms, aside, zone: clock.zoneOf(walk, new Date().getUTCHours()) }
-      ctx.screen = privateText.reader(() => ctx.page)
-      ctx.read = ctx.screen.read
-      ctx.attach = async () => {
-        const got = await attach()
-        ctx.browser = got.browser
-        ctx.page = got.page
-        ctx.cam = await camera(got.page, ctx.zone, { ownScale: !!(walk.sample || {}).ownScale })
-      }
-      ctx.running = () => hooks.run('running', id, { id, theme, env: ctx.env, main: inMain })
-      ctx.closed = () => hooks.run('closed', id, { id, theme, env: ctx.env, stage: STAGE_ROOTS.resolveStage(ctx.env), exe: EXE })
+      const ctx = contextOf({ id, walk, theme, terms, aside })
       try {
         ctx.env = await startApp(id, walk, theme)
         await ctx.running()
@@ -1025,7 +1033,7 @@ async function main() {
   process.exit(0)
 }
 
-module.exports = { camera, recordWalk, stepsFile, heldDirOf, locate, nameOfRef, met, drawnOwn, stageEnv, rootOf, clearRoot, startApp, attach }
+module.exports = { camera, contextOf, recordWalk, stepsFile, heldDirOf, locate, nameOfRef, met, drawnOwn, stageEnv, rootOf, clearRoot, startApp, attach }
 
 // Run as a program, it refuses before anything else: the app starts only on a
 // GitHub-hosted Windows runner.
