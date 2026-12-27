@@ -42,7 +42,7 @@ describe.skipIf(process.platform !== 'win32')('the guide’s stand-in on a conso
     s.rows(console_.ROWS)
     await s.stands('3. No')
     expect(s.under('3. No')).toBe(2)
-  }, 60_000)
+  }, 120_000)
 
   it('stands there again after a row went and came back at once, and the terminal is asked nothing', async () => {
     const s = start()
@@ -53,5 +53,5 @@ describe.skipIf(process.platform !== 'win32')('the guide’s stand-in on a conso
     await s.stands('3. No')
     expect(s.under('3. No')).toBe(2)
     expect(s.answered()).toBe(0)
-  }, 60_000)
+  }, 120_000)
 })

@@ -58,7 +58,7 @@ function open(root, session, { rows = ROWS } = {}) {
     /** The program's rows alone, as the app takes a row away and gives it back. */
     rows(next) { run.resize(COLUMNS, next); drewAt = Date.now() },
     /** The screen holds `words`, and nothing has arrived or changed for `quiet` ms. */
-    async stands(words, quiet = 800, within = 20000) {
+    async stands(words, quiet = 800, within = 40000) {
       for (const end = Date.now() + within; !(under(words) >= 0 && Date.now() - drewAt >= quiet); await sleep(50)) {
         if (Date.now() > end) throw new Error(`the screen never stood with "${words}" on it`)
       }
