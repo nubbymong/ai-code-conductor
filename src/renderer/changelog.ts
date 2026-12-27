@@ -66,6 +66,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'A prompt that Codex takes in slowly says Waiting for Codex until it is sent.' },
       { type: 'improvement', description: 'After a code review the app runs with Codex or Claude, the account\'s usage is read again.' },
       { type: 'improvement', description: 'Ask Conductor and the guide\'s texts were read again, sentence by sentence, against this version.' },
+      { type: 'improvement', description: 'The next release is 2.2.0. The betas before this one were numbered 2.1.3.' },
       { type: 'fix', description: 'A folder that is not a full path is refused, and a save that did not happen leaves no new folder behind.' },
       { type: 'fix', description: 'A saved folder that is not a full path is read where your data is, and saved as a full path.' },
       { type: 'fix', description: 'When a saved folder cannot be used, the app says so at start and names the folder it uses instead.' },

@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A prompt that Codex takes in slowly says Waiting for Codex until it is sent.
 - After a code review the app runs with Codex or Claude, the account's usage is read again.
 - Ask Conductor and the guide's texts were read again, sentence by sentence, against this version.
+- The next release is 2.2.0. The betas before this one were numbered 2.1.3.
 
 ### Fixed
 - A folder that is not a full path is refused, and a save that did not happen leaves no new folder behind.
