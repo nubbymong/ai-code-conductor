@@ -832,3 +832,140 @@ describe('contrast — selected text in a terminal', () => {
     expect(text, `text on ${selection} = ${text.toFixed(2)}:1`).toBeGreaterThanOrEqual(MIN)
   })
 })
+
+/* ---- the pages after an update and of a first install --------------------- */
+
+const PAGE_SHEETS = ['../../../src/renderer/setup/look/look.css', '../../../src/renderer/setup/setup.css']
+  .map((rel) => fs.readFileSync(path.resolve(__dirname, rel), 'utf8'))
+/** Every style rule of those two sheets, one selector at a time. */
+const pageRules = () => PAGE_SHEETS.flatMap((css) => cssRules(css)).flatMap((r) => r.selectors.map((selector) => ({ selector, decls: r.decls, at: r.at })))
+const pageRule = (selector: string): string => {
+  const hits = pageRules().filter((r) => r.selector === selector)
+  if (hits.length !== 1) throw new Error(`${selector}: ${hits.length} rules, exactly one expected`)
+  return hits[0].decls
+}
+
+describe('contrast: the badges and pills of the set-up and after-update pages, both themes', () => {
+  // EVERY rule of the two sheets whose selector names one of these classes and paints is listed: measured here, or
+  // failing until it is. Small text and marks, on the cards they sit on.
+  const FAMILIES = new Set(['lk-badge', 'lk-spill', 'setup-badge', 'setup-spill'])
+  const named = () => pageRules().filter((r) => [...r.selector.matchAll(/\.([A-Za-z0-9_-]+)/g)].some((m) => FAMILIES.has(m[1])))
+  const paints = (decls: string) => ['color', '-webkit-text-fill-color', 'opacity'].some((p) => prop(decls, p) !== undefined) || background(decls) !== undefined
+  /** A ready mark: its colour over its own wash. */
+  const MARKS: Record<string, string> = { '.lk-root .lk-badge.lk-ok': 'status-success', '.setup-root .setup-badge': 'status-success' }
+  /** A pill takes its colour from --tone: the base rule, and each rule that changes the tone. */
+  const PILLS = ['.lk-root .lk-spill', '.setup-root .setup-spill']
+
+  it('every badge or pill rule that paints is one of the measured ones', () => {
+    const painting = named().filter((r) => paints(r.decls)).map((r) => r.selector)
+    expect([...painting].sort()).toEqual([...Object.keys(MARKS), ...PILLS].sort())
+    for (const r of named().filter((x) => !PILLS.includes(x.selector) && !(x.selector in MARKS))) {
+      // What is left only sizes a mark, or changes a pill's tone.
+      expect(prop(r.decls, 'color'), r.selector).toBeUndefined()
+      expect(background(r.decls), r.selector).toBeUndefined()
+    }
+  })
+
+  it('a ready mark clears 3:1 and a pill 4.5:1 over its own wash on a card', () => {
+    const wash12 = (name: string, mode: 0 | 1, pct: number) => wash(token(name, mode), pct / 100, token('surface-raised', mode))
+    for (const [selector, tone] of Object.entries(MARKS)) {
+      const decls = pageRule(selector)
+      expect(varOf(decls, 'color')).toBe(tone)
+      const pct = Number(background(decls)?.match(new RegExp(`^color-mix\\(in srgb, var\\(--${tone}\\) (\\d+)%, transparent\\)$`))?.[1])
+      expect(pct).toBeGreaterThan(0)
+      for (const [name, mode] of BOTH) {
+        const c = contrast(token(tone, mode), wash12(tone, mode, pct))
+        expect(c, `${name}: ${selector} = ${c.toFixed(2)}:1`).toBeGreaterThanOrEqual(3)
+      }
+    }
+    for (const selector of PILLS) {
+      const decls = pageRule(selector)
+      expect(prop(decls, 'color')).toBe('var(--tone)')
+      const pct = Number(background(decls)?.match(/^color-mix\(in srgb, var\(--tone\) (\d+)%, transparent\)$/)?.[1])
+      expect(pct).toBeGreaterThan(0)
+      const tones = [prop(decls, '--tone'), ...named().filter((r) => r.selector.startsWith(`${selector}[`)).map((r) => prop(r.decls, '--tone'))]
+      for (const value of tones) {
+        const tone = value!.match(/^var\(--([a-z0-9-]+)\)$/)![1]
+        for (const [name, mode] of BOTH) {
+          const c = contrast(token(tone, mode), wash12(tone, mode, pct))
+          expect(c, `${name}: ${selector} --${tone} = ${c.toFixed(2)}:1`).toBeGreaterThanOrEqual(MIN)
+        }
+      }
+    }
+  })
+})
+
+describe('contrast: text on a gradient of the set-up and after-update pages, at every stop and between them, both themes', () => {
+  // EVERY rule of the two sheets whose background is a gradient is measured here against each text colour drawn on it,
+  // or exempt with a reason.
+  const page = (m: 0 | 1) => [token('surface-base', m)]
+  const card = (m: 0 | 1) => [token('surface-raised', m)]
+  const pageAndCard = (m: 0 | 1) => [token('surface-base', m), token('surface-raised', m)]
+  type Target = { text: string[]; behind: (m: 0 | 1) => string[] }
+  const MEASURE: Record<string, Target> = {
+    '.lk-root .lk-cta': { text: ['.lk-root .lk-cta'], behind: page },
+    '.setup-root .setup-cta': { text: ['.setup-root .setup-cta'], behind: page },
+    '.lk-root .lk-act.lk-pri': { text: ['.lk-root .lk-act.lk-pri'], behind: pageAndCard },
+    '.lk-root .lk-act.lk-pri:hover': { text: ['.lk-root .lk-act.lk-pri'], behind: pageAndCard },
+    // The line picked on page 1: its title and its second line.
+    '.lk-root .lk-wn-item[aria-pressed="true"]': { text: ['.lk-root .lk-wn-item b', '.lk-root .lk-wn-item span'], behind: card },
+  }
+  const EXEMPT: Record<string, string> = {
+    '.lk-root .lk-glow': 'the page background glow, an empty element behind everything',
+    '.setup-root .setup-glow': 'the page background glow, an empty element behind everything',
+    '.lk-root .lk-wire': 'the dashed line between this computer and a machine; no text on it',
+    '.lk-root .lk-sc[data-any-joined] .lk-mc:not(.lk-mc ~ .lk-mc):not([data-state="done"]) .lk-wire': 'the same line, its first half joined; no text on it',
+    '.lk-root .lk-sc-there::before': 'the trunk of that line; no text on it',
+    '.setup-root .setup-term-rule': 'a ruled line inside a small terminal picture; no text on it',
+  }
+  const gradients = () => pageRules().filter((r) => /gradient\(/.test(background(r.decls) ?? ''))
+
+  it('every rule with a gradient background is measured or exempt, and each listed one is exactly one rule', () => {
+    const unlisted = gradients().filter((r) => !(r.selector in MEASURE) && !(r.selector in EXEMPT)).map((r) => `${r.at ? `${r.at} ` : ''}${r.selector} { ${r.decls.trim()} }`)
+    expect(unlisted, `gradient backgrounds that are not measured:\n${unlisted.join('\n')}`).toEqual([])
+    for (const selector of [...Object.keys(MEASURE), ...Object.keys(EXEMPT)]) expect(gradients().filter((r) => r.selector === selector), selector).toHaveLength(1)
+  })
+
+  it('the text on each measured gradient clears 4.5:1 at every stop and between them', () => {
+    for (const [selector, t] of Object.entries(MEASURE)) {
+      for (const [name, mode] of BOTH) {
+        for (const behind of t.behind(mode)) {
+          for (const src of t.text) {
+            const value = prop(pageRule(src), 'color')
+            expect(value, `${src} sets a text colour`).toBeTruthy()
+            const fg = colourOf(value!, mode)
+            expect(fg.a, `${src}: its text colour is opaque`).toBe(1)
+            // Where a layer is drawn does not change its colours.
+            for (const bg of backgroundColours(background(pageRule(selector))?.replace(/ no-repeat/g, ''), behind, mode)) {
+              const c = contrast(hexOf(fg), bg)
+              expect(c, `${name}: ${selector}, ${src} (${hexOf(fg)}) on ${bg} = ${c.toFixed(2)}:1`).toBeGreaterThanOrEqual(MIN)
+            }
+          }
+        }
+      }
+    }
+  })
+})
+
+describe('contrast: what the set-up and after-update pages draw in --ob-bright, both themes', () => {
+  // EVERY rule of the two sheets that draws in --ob-bright is listed with what is behind it; a new one fails until it
+  // is listed.
+  const BEHIND: Record<string, { behind: (m: 0 | 1) => string[]; min: number }> = {
+    // The folder mark of "what stays": a picture, not text, on its own soft wash over a card.
+    '.setup-root .setup-yo-fold': { behind: (m) => backgroundColours(background(pageRule('.setup-root .setup-yo-fold')), token('surface-raised', m), m), min: 3 },
+  }
+  const bright = () => pageRules().filter((r) => /var\(--ob-bright\b/.test(prop(r.decls, 'color') ?? ''))
+
+  it('every rule that draws in --ob-bright is listed and clears its minimum', () => {
+    expect(bright().map((r) => r.selector).sort()).toEqual(Object.keys(BEHIND).sort())
+    for (const r of bright()) {
+      for (const [name, mode] of BOTH) {
+        const fg = colourOf(prop(r.decls, 'color')!, mode)
+        for (const bg of BEHIND[r.selector].behind(mode)) {
+          const c = contrast(hexOf(fg), bg)
+          expect(c, `${name}: ${r.selector} on ${bg} = ${c.toFixed(2)}:1`).toBeGreaterThanOrEqual(BEHIND[r.selector].min)
+        }
+      }
+    }
+  })
+})
