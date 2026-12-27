@@ -14,6 +14,7 @@ import type { ProviderId } from '../../shared/providers'
 import type { FirstSetupScreen } from '../../shared/first-setup'
 import { FinishPage, hasRows, rowKeys, type FinishRows, type LogsState } from './FinishPage'
 import { WhatsNewPage } from './WhatsNewPage'
+import { picksFor } from './update-words'
 import { useAssistants } from './useAssistants'
 import { assistantDue, assistantsSettled, firstUserOf, machineRows, type WaitingSession } from './finish-rows'
 import { markDone, markShown, type UpdateDue } from './update-due'
@@ -64,7 +65,9 @@ export function UpdateFlow({ due, current, sessions, onDone, shown = true }: Upd
   const toldDue = useSettingsStore((s) => loggingConsentDue(s.settings))
   const listRead = useProviderAccountsStore((s) => s.snapshot !== null)
   const [facts, setFacts] = useState<Facts>(NOTHING_READ)
-  const [page, setPage] = useState<'new' | 'finish'>(due.page)
+  // Page 1 with no line for this person has nothing to say and is not shown: the flow opens on page 2.
+  const [opening] = useState<'new' | 'finish'>(() => (due.page === 'new' && picksFor(due.road, due.seen).length === 0 ? 'finish' : due.page))
+  const [page, setPage] = useState(opening)
   // What the rows are decided on is taken once: a row that is done keeps its place with its tick.
   const atStart = useRef({ askName: !computer.trim() })
   // Once the notice is due it stays a row of this page, pressed or not; it becomes due when an assistant is switched on.
@@ -84,7 +87,7 @@ export function UpdateFlow({ due, current, sessions, onDone, shown = true }: Upd
   useEffect(() => {
     if (!shown || marked.current) return
     marked.current = true
-    useAppMetaStore.getState().update(markShown(current, due.page, due.again))
+    useAppMetaStore.getState().update(markShown(current, opening, due.again))
   }, [shown]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const settings = useSettingsStore.getState().settings
@@ -122,8 +125,6 @@ export function UpdateFlow({ due, current, sessions, onDone, shown = true }: Upd
   const inHand = hasRows(rows)
   const rowsRef = useRef(rows)
   rowsRef.current = rows
-  const opened = useRef(due.page)
-
   // The rows only an update has keep where they stand while the person goes back and forward.
   const [logs, setLogs] = useState<LogsState>('open')
   const deleteLogs = useCallback(async () => {
@@ -160,7 +161,7 @@ export function UpdateFlow({ due, current, sessions, onDone, shown = true }: Upd
     return () => clearTimeout(late)
   }, [waiting])
   useEffect(() => {
-    if (!shown || opened.current !== 'finish') return
+    if (!shown || opening !== 'finish') return
     const late = setTimeout(() => { if (!hasRows(rowsRef.current)) goRef.current() }, WAIT_FOR_READS_MS)
     return () => clearTimeout(late)
   }, [shown])
@@ -175,8 +176,8 @@ export function UpdateFlow({ due, current, sessions, onDone, shown = true }: Upd
   if (!inHand) return null
   pageTwoSeen.current = true
   return (
-    <FinishPage rows={rows} order={order.current} reading={!known} assistants={assistants} sessions={sessions ?? []} step={due.page === 'finish' ? 1 : 2} steps={due.page === 'finish' ? 1 : 2}
+    <FinishPage rows={rows} order={order.current} reading={!known} assistants={assistants} sessions={sessions ?? []} step={opening === 'finish' ? 1 : 2} steps={opening === 'finish' ? 1 : 2}
       logs={logs} onLogsDelete={() => { void deleteLogs() }} screenOpened={screenOpened} onScreen={(step) => { void screenStep(step) }}
-      onBack={due.page === 'finish' ? undefined : () => setPage('new')} onOpen={finish} />
+      onBack={opening === 'finish' ? undefined : () => setPage('new')} onOpen={finish} />
   )
 }
