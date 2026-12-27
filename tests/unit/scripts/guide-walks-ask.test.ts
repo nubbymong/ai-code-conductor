@@ -13,6 +13,7 @@ import { copyFileSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSyn
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { createRequire } from 'module'
+import { ASK_RUN_MS } from '../../../src/shared/ask-answer'
 import { askMaterial } from '../../../src/shared/ask-material'
 import { GUIDE_WALKS } from '../../../src/shared/guide'
 import { parseClaudeResult } from '../../../src/main/providers/claude/review'
@@ -69,8 +70,11 @@ describe('the answer of the Ask walk', () => {
     expect(typed?.text).toBe(standIn.QUESTION)
   })
 
-  it('takes long enough for the picture of the question under way', () => {
-    expect(standIn.ANSWER_MS).toBeGreaterThanOrEqual(8000)
+  // The recorder turns the moving line of the question under way into pictures for some fifteen seconds; the answer
+  // comes after that, and before the app gives the run up.
+  it('is slow enough for the pictures of the question under way, and quicker than the app gives up', () => {
+    expect(standIn.ANSWER_MS).toBeGreaterThanOrEqual(30000)
+    expect(standIn.ANSWER_MS).toBeLessThan(ASK_RUN_MS)
   })
 })
 

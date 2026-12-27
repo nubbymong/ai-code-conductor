@@ -206,18 +206,7 @@
       "rest": "after",
       "shows": [
         {
-          "file": "src/renderer/components/sidebar/SessionRow.tsx",
-          "session": "storefront",
-          "with": [
-            {
-              "file": "src/renderer/components/sidebar/SessionRow.tsx",
-              "session": "api-gateway"
-            },
-            {
-              "file": "src/renderer/components/sidebar/SessionRow.tsx",
-              "session": "pipeline"
-            }
-          ]
+          "map": "sidebar.lists.running"
         }
       ],
       "acts": [
