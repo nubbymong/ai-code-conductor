@@ -79,7 +79,7 @@ describe('the Feature Guide finds the page by the old word and the new one', () 
     })
   }
 
-  it('the feature is called Transcripts, and the knowledge says it was called Logs before 2.2.0', () => {
+  it('the feature is called Transcripts, and the knowledge says it was called Logs in older versions', () => {
     expect(GUIDE_WALKS.transcripts.name).toBe('Transcripts')
     const pages = APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'pages')!
     expect(pages.body).toMatch(/Transcripts \(called Logs in older versions\)/)
