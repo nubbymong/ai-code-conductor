@@ -507,6 +507,14 @@ describe('an assistant', () => {
     expect(blues()).toEqual([])
   })
 
+  it('while it signs in, with no figure for how far, the app\'s waiting line stands at the foot of the card', () => {
+    show({ assistants: [{ ...other, action: { word: 'Signing in', busy: true, stop: 'Cancel' } }] })
+    const wait = need('look-assistant-wait', row())
+    expect(wait.closest('.lk-arow-run')).not.toBeNull()
+    expect(wait.querySelector('.wt-edge')).not.toBeNull()
+    expect($('look-assistant-progress', row())).toBeNull()
+  })
+
   it('done, it is ticked and has no button', () => {
     show({ assistants: [{ ...other, done: true }], blue: 'open' })
     expect($('look-assistant-act', row())).toBeNull()
@@ -580,6 +588,11 @@ describe('the small rows under this computer', () => {
     expect(need('look-sub-line', sub('logs')).textContent).toBe(W.LOGS_DONE)
     expect($('look-sub-act', sub('logs'))).toBeNull()
     expect($('look-sub-done', sub('logs'))).not.toBeNull()
+  })
+
+  it('old logs: with no figure for how far, the waiting line stands where the measured one does', () => {
+    show({ subs: [{ kind: 'logs', size: '212 MB', state: 'deleting' }] })
+    expect(need('look-sub-wait', sub('logs')).closest('.lk-arow-run')).not.toBeNull()
   })
 
   it('a Mac\'s screen recording: Allow, then Open System Settings, then Quit and reopen, each calling its own step; allowed, it is ticked', () => {
