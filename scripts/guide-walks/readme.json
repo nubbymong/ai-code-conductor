@@ -38,7 +38,7 @@
     "step": 4,
     "theme": "dark",
     "view": "pane",
-    "pad": 0,
+    "pad": [10, 0, 12, 0],
     "file": "guide-canvas.png",
     "alt": "The Agent Canvas: a page Claude made with one part picked and a note being written for it, the earlier review beside it, and Approve or Reject below"
   },

@@ -106,11 +106,23 @@
       "parts": [
         {
           "file": "src/renderer/components/AgentCanvasPane.tsx",
-          "testid": "canvas-pane-root"
+          "testid": "canvas-mode-keel"
+        },
+        {
+          "file": "src/renderer/components/AgentCanvasPane.tsx",
+          "testid": "canvas-library-open"
         },
         {
           "file": "src/renderer/components/CanvasNotesPanel.tsx",
           "testid": "composer-textarea"
+        },
+        {
+          "file": "src/renderer/components/CanvasNotesPanel.tsx",
+          "testid": "canvas-submit"
+        },
+        {
+          "file": "src/renderer/components/CanvasNotesPanel.tsx",
+          "testid": "canvas-submit-blocked"
         }
       ]
     },
