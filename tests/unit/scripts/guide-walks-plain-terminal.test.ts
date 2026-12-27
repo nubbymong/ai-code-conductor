@@ -1,6 +1,4 @@
 /**
- * @vitest-environment jsdom
- *
  * The sample's plain terminal asks nothing, yet the app takes its prompt for a question (public issue #893) and marks its
  * tab and card "needs you". The recorder goes to it as a person would, once each time the app has its sessions again, and
  * ends the run where a picture would still carry the mark. A stand-in window: the tabs, the cards and the terminals.
@@ -13,6 +11,9 @@ import { tmpdir } from 'node:os'
 
 const REPO = process.cwd()
 const req = createRequire(join(REPO, 'scripts', 'guide-walks', 'record.cjs'))
+// A document of its own: the recorder itself is loaded in the plain test environment.
+const { JSDOM } = createRequire(join(REPO, 'package.json'))('jsdom') as { JSDOM: new (html: string) => { window: { document: Document; Element: typeof Element } } }
+const dom = new JSDOM('<!doctype html><body></body>').window
 const plain = req('./lib/plain-terminal.cjs') as {
   PLAIN: { id: string; label: string }[]
   visit: (page: unknown, how: { press: (ref: { within: string }) => Promise<void>; rest: () => Promise<void>; within?: number; every?: number }) => Promise<void>
@@ -40,6 +41,7 @@ function window_(over: Partial<App> = {}) {
   const pressed: string[] = []
   const rested: number[] = []
   let under: Element | null = null
+  const document = dom.document
   const draw = () => {
     const mark = (id: string) => (app.asking.includes(id) ? ' data-state="waiting"' : ' data-state="idle"')
     document.body.innerHTML = `
@@ -52,8 +54,9 @@ function window_(over: Partial<App> = {}) {
     under = document.querySelector(`[data-tab-key="${INFRA}"] button`)
   }
   draw()
-  Element.prototype.checkVisibility = function (this: Element) { return !this.closest('[hidden]') } as Element['checkVisibility']
+  dom.Element.prototype.checkVisibility = function (this: Element) { return !this.closest('[hidden]') } as Element['checkVisibility']
   document.elementFromPoint = () => (app.covered ? document.querySelector('[data-testid="restoring-overlay"]') : under)
+  vi.stubGlobal('document', document)
   const page = { evaluate: async (fn: (arg?: unknown) => unknown, arg?: unknown) => fn(arg) }
   const press = async (ref: { within: string }) => {
     const id = (document.querySelector(ref.within) as Element).getAttribute('data-tab-key') as string
@@ -67,7 +70,7 @@ function window_(over: Partial<App> = {}) {
   return { app, page, press, rest, pressed, rested, draw }
 }
 
-afterEach(() => { document.body.innerHTML = '' })
+afterEach(() => { vi.unstubAllGlobals() })
 
 describe('the sample’s plain terminals', () => {
   it('are the ones the sample names, and infra is one', () => {
@@ -244,8 +247,9 @@ describe('the recorder and the plain terminal', () => {
     }
     const act = { do: 'key', key: 'Enter', expect: { gone: { file: 'src/renderer/nowhere.tsx', testid: 'gone' } } }
     const out = await rec.recordWalk(ctx, walkOf([act]), run.dir)
+    // In the film itself, not once it is over: its settling frames are taken after the visit.
     expect(said.indexOf('visit')).toBeGreaterThan(-1)
-    expect(said.indexOf('visit')).toBeLessThan(said.lastIndexOf('picture'))
+    expect(said.slice(said.indexOf('visit')).filter((x) => x === 'picture').length).toBeGreaterThan(4)
     expect(out.steps[0].acts[0].tookMs).toBeLessThan(1200)
   }, 30000)
 
