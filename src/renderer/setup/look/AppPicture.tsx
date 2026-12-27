@@ -14,7 +14,6 @@ import SwitchListPart from '../../parts/SwitchListPart'
 import TabStripPart, { type TabPartItem } from '../../parts/TabStripPart'
 import TitleBarPart from '../../parts/TitleBarPart'
 import { cardStateLabel, harnessName } from '../../components/sidebar/Badges'
-import { ThisComputerCard } from '../../components/machines/Cards'
 import { Chip, RowName, Tray, TrayRow } from '../../components/machines/parts'
 import { MACHINES_PAGE_WORDS, machinesScopeText } from '../../components/machines/words'
 import { MACHINE_ACTIONS, MACHINE_STATE_WORDS } from '../../../shared/machine-reason-words'
@@ -26,7 +25,6 @@ type View = 'front' | 'away' | 'machines'
 const viewOf = (on: PickId): View => (on === 'away' ? 'away' : on === 'machines' ? 'machines' : 'front')
 /** The session each view has in front. */
 const FRONT: Readonly<Record<View, string>> = { front: 'checkout', away: 'notes', machines: '' }
-const nothing = (): void => {}
 const RUNS_ON = { name: ACCOUNT.name, colour: ACCOUNT.color }
 /** The account's name in a machine's list of sessions, as the Machines page writes it (BarParts.tsx META_STYLE). */
 const ACCOUNT_WORD: React.CSSProperties = { fontFamily: "'JetBrains Mono', ui-monospace, monospace", color: 'var(--text-muted)' }
@@ -201,10 +199,7 @@ export function AppPicture({ on, say, mac = false, computer = COMPUTER }: AppPic
                 <section className="lk-mpage" data-pshot="machines">
                   <div className="lk-mp-head"><span className="lk-mp-ico">{PAGE_TAB_META.machines?.icon}</span><b>{MACHINES_PAGE_WORDS.title}</b><span className="lk-mp-ctx">{machinesScopeText(2, here.length + there.length)}</span></div>
                   <div className="lk-mp-list">
-                    <ThisComputerCard
-                      kind={mac ? 'macos' : 'windows'} systemName={mac ? 'macOS 26' : 'Windows 11'} arch={mac ? 'arm64' : 'x64'} tone="green" word={MACHINE_STATE_WORDS.ready} current={false}
-                      rows={here.map((c) => ({ key: c.id, name: c.name, inTab: true, word: '', account: RUNS_ON }))} accounts={1} tools={[]} toolsFailed={null} onOpen={nothing} onOpenAccounts={nothing}
-                    />
+                    <MachineCardPart name={MACHINES_PAGE_WORDS.thisComputer} kind={mac ? 'macos' : 'windows'} account={RUNS_ON} accounts={1} tone="green" word={MACHINE_STATE_WORDS.ready} facts={mac ? ['macOS 26', 'arm64'] : ['Windows 11', 'x64']} sessions={here.map((c) => c.name)} />
                     <div className="lk-mp-sec"><b>{MACHINES_PAGE_WORDS.otherMachines}</b><span className="lk-mp-add"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"><path d="M6 2.5v7M2.5 6h7" /></svg>{MACHINE_ACTIONS.addMachine}</span></div>
                     <div className="lk-mp-grid">
                       <span data-mc="build"><MachineCardPart name={MACHINE} kind="linux" account={RUNS_ON} accounts={1} tone="green" word={MACHINE_STATE_WORDS.reachable} facts={['Ubuntu 24.04', 'x86-64']} sessions={there.map((c) => c.name)} /></span>
@@ -224,7 +219,7 @@ export function AppPicture({ on, say, mac = false, computer = COMPUTER }: AppPic
         <Rise from='[data-mc="build"]' at="tl" zoom={1.5} zoomMin={1.2} fit cls="lk-lf-mach">
           <MachineCardPart name={MACHINE} kind="linux" tone="green" word={MACHINE_STATE_WORDS.reachable} facts={['Ubuntu 24.04', 'x86-64']} sessions={there.map((c) => c.name)} account={RUNS_ON} accounts={1}>
             <Tray label={MACHINE}>
-              {there.map((c) => <TrayRow key={c.id}><RowName text={c.name} /><span className="flex items-center gap-[5px] min-w-0 ml-auto overflow-hidden whitespace-nowrap"><Chip colour={ACCOUNT.color} /><span className="min-w-0 truncate text-[10px] leading-[14px]" style={ACCOUNT_WORD}>{ACCOUNT.name}</span></span></TrayRow>)}
+              {there.map((c) => <TrayRow key={c.id}><i className="lk-lf-bar" style={{ background: c.color }} /><RowName text={c.name} /><span className="flex items-center gap-[5px] min-w-0 ml-auto overflow-hidden whitespace-nowrap"><Chip colour={ACCOUNT.color} /><span className="min-w-0 truncate text-[10px] leading-[14px]" style={ACCOUNT_WORD}>{ACCOUNT.name}</span></span></TrayRow>)}
             </Tray>
           </MachineCardPart>
         </Rise>

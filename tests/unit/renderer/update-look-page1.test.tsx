@@ -296,7 +296,15 @@ describe('the picture is the app, with the drawing\'s example names', () => {
   it('the Machines line shows the Machines page with the example machine, and the other assistant\'s line its session there', () => {
     show({ first: 'machines' })
     expect(picture().getAttribute('data-pv')).toBe('machines')
-    expect(picture().querySelector('[data-testid="machine-card-part"]')!.textContent).toContain(MACHINE)
+    // This computer's card with its sessions on their own line, the other machine's, and the lifted copy with each session by name in its colour.
+    const cards = [...picture().querySelectorAll('[data-testid="machine-card-part"]')].map((c) => c.textContent ?? '')
+    expect(cards[0]).toContain('This computer')
+    expect(cards[0]).toContain('4 sessions')
+    expect(cards[1]).toContain(MACHINE)
+    const bars = picture().querySelectorAll<HTMLElement>('[data-lift="machines"] .lk-lf-bar')
+    expect(bars).toHaveLength(2)
+    expect([...bars].every((b) => b.style.background !== '')).toBe(true)
+    expect(bars[0].style.background).not.toBe(bars[1].style.background)
     press(need('look-pick-away'))
     expect(picture().getAttribute('data-pv')).toBe('away')
     expect(picture().querySelector('[data-lift="away"]')!.textContent).toContain(MODEL[OTHER])

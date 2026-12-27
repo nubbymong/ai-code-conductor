@@ -184,6 +184,9 @@
 .lk-root .lk-lf-ask .lk-tl { display: block; overflow: visible; }
 .lk-root .lk-lf-ask .lk-t-q { white-space: normal; }
 .lk-root .lk-lf-mach { width: 336px; }
+/* Its sessions by name stand a little below the line with the system, each led by its own colour. */
+.lk-root .lk-lf-mach [role="list"] { margin-top: calc(5px + 7px * var(--lk-k)); }
+.lk-root .lk-lf-bar { flex: none; width: 3px; height: 16px; margin-right: 4px; border-radius: 2px; }
 .lk-root .lk-rise[data-at="fill"] { display: grid; place-items: center; }
 .lk-root .lk-lf-cover { display: grid; justify-items: center; width: 520px; zoom: var(--lz, 1.4); }
 .lk-root .lk-nd .lk-h2 { margin-bottom: 16px; }
