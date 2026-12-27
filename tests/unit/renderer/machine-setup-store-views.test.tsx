@@ -101,3 +101,31 @@ describe('a set-up started from the tab itself', () => {
     expect(then).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('a saved connection is set up at its own address', () => {
+  const other = { did: 'other', target: 'dev@10.0.0.9:22' }
+  it('the password road says so to main, and the set-up of the new machine is named and the tab starts once', async () => {
+    useSessionStore.setState({ sessions: [{ id: 's1', configId: 'c1', sessionType: 'ssh', ptyExited: true }] as never })
+    known()
+    remote.connect.mockResolvedValue({ ok: true, kind: 'new', seen: {}, ask: { ok: true, token: 't2' } })
+    remote.state.mockResolvedValue({ available: true, machines: [other, { did: 'm1', target: TARGET }] })
+    await act(async () => { await useMachineSetupStore.getState().run(TARGET, { password: 'p' }) })
+    await settle()
+    expect(remote.connect).toHaveBeenCalledWith(expect.objectContaining({ thisAddress: true }))
+    expect(record().state).toEqual({ kind: 'done', did: 'm1' })
+    expect(remote.rename).toHaveBeenCalledWith('m1', 'build')
+    expect(restart).toHaveBeenCalledTimes(1)
+  })
+
+  it('a machine of another address is never renamed or shown done for this one', async () => {
+    useSessionStore.setState({ sessions: [{ id: 's1', configId: 'c1', sessionType: 'ssh', ptyExited: true }] as never })
+    known()
+    remote.connect.mockResolvedValue({ ok: true, kind: 'existing', existing: { did: 'other', name: 'x' } })
+    remote.state.mockResolvedValue({ available: true, machines: [other] })
+    await act(async () => { await useMachineSetupStore.getState().run(TARGET, { password: 'p' }) })
+    await settle()
+    expect(record().state).toMatchObject({ kind: 'helper' })
+    expect(remote.rename).not.toHaveBeenCalled()
+    expect(restart).not.toHaveBeenCalled()
+  })
+})

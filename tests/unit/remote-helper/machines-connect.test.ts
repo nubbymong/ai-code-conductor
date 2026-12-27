@@ -258,6 +258,40 @@ describe('Connect makes the first connection and only looks (D38)', () => {
   })
 })
 
+describe('a connection asked for at its own address (the set-up of a saved connection)', () => {
+  /** A machine added at node.lan, and the same computer seen again. */
+  async function added() {
+    const ssh = new FakeSsh(host({ name: 'node', key: KEY_A.line }))
+    const m = machines(ssh)
+    const first = await m.connect(REQ)
+    if (!first.ok || first.kind !== 'new') throw new Error('not new')
+    expect((await m.add(first.ask.token)).ok).toBe(true)
+    return { ssh, m, did: m.list()[0].did }
+  }
+
+  it('a machine with its host key at another address is not taken for it: the question goes on, and each stays under its own address', async () => {
+    const { m, did } = await added()
+    const other = await m.connect({ ...REQ, host: '10.0.0.9', thisAddress: true })
+    if (!other.ok || other.kind !== 'new') throw new Error(JSON.stringify(other))
+    const done = await m.add(other.ask.token)
+    expect(done).toMatchObject({ ok: true })
+    expect(done.ok && done.did).not.toBe(did)
+    expect(m.list().map((x) => `${x.user}@${x.host}:${x.port}`).sort()).toEqual(['dev@10.0.0.9:22', 'dev@node.lan:22'])
+  })
+
+  it('at the same user, address and port it is still the machine added already', async () => {
+    const { m, did } = await added()
+    expect(await m.connect({ ...REQ, thisAddress: true })).toMatchObject({ ok: true, kind: 'existing', existing: { did } })
+  })
+
+  it('only true counts: any other value leaves the machine added already as the answer', async () => {
+    const { m, did } = await added()
+    for (const given of ['true', 1, {}, false]) {
+      expect(await m.connect({ ...REQ, host: '10.0.0.9', thisAddress: given })).toMatchObject({ ok: true, kind: 'existing', existing: { did } })
+    }
+  })
+})
+
 describe('the machine\'s own sign-in (D41, D56)', () => {
   it('the password typed at Connect signs in its Add, and goes into the credential store under the machine\'s id, never the record', async () => {
     const ssh = new FakeSsh(host({ name: 'node' }))

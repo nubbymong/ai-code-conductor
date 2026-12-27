@@ -98,6 +98,18 @@ describe('beta.32 contract preload bridge', () => {
     expect(el.ipcRenderer.invoke.mock.calls[0][1]).toEqual({ host: 'machine.example', user: 'someone', port: 22, signIn: 'key' })
   })
 
+  it('Connect carries the set-up\'s own word for this address as a yes, and as nothing else', async () => {
+    const base = { host: 'machine.example', user: 'someone', port: 22, signIn: 'key' as const }
+    el.ipcRenderer.invoke.mockClear()
+    await api.machines.remote.connect({ ...base, thisAddress: true })
+    expect(el.ipcRenderer.invoke.mock.calls[0][1]).toEqual({ ...base, thisAddress: true })
+    for (const given of [undefined, false, 'true', 1, { yes: true }]) {
+      el.ipcRenderer.invoke.mockClear()
+      await api.machines.remote.connect({ ...base, thisAddress: given as never })
+      expect(el.ipcRenderer.invoke.mock.calls[0][1]).toEqual(base)
+    }
+  })
+
   it('Browse for a key file invokes its own channel with nothing: the answer is a path or null, never the file', async () => {
     expect(IPC.MACHINES_REMOTE_PICK_KEY_FILE).toBe('machines:remote:pickKeyFile')
     el.ipcRenderer.invoke.mockClear()
