@@ -59,10 +59,13 @@ export default function SessionCardPart({ name, state, conn, machine, harness, c
           <CardStatePill conn={conn} state={state} agent={harnessName(harness)} where={where} />
         </span>
         <span className="cd-mach meta"><span className="cd-mach-n">{machine}</span></span>
-        <span className="cd-bar">
-          <span className="cd-track"><span className={`meter-fill ${cardMeterClass(shownPct)}`} style={{ width: meterWidth(pct) }} /></span>
-          <span className="cd-pct meta">{contextPercent != null ? `${shownPct}%` : ''}</span>
-        </span>
+        {/* A terminal has no context to fill, so no line for it: the sidebar's card has none either. */}
+        {harness !== 'shell' && (
+          <span className="cd-bar">
+            <span className="cd-track"><span className={`meter-fill ${cardMeterClass(shownPct)}`} style={{ width: meterWidth(pct) }} /></span>
+            <span className="cd-pct meta">{contextPercent != null ? `${shownPct}%` : ''}</span>
+          </span>
+        )}
         {account && (
           <span className="cd-acct">
             <span className="cd-acct-dot" style={{ backgroundColor: account.color }} />
