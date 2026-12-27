@@ -499,11 +499,46 @@ describe('an assistant that was switched off', () => {
       expect(state(id)).toBe('unchecked')
       expect(text(`assistant-account-${id}`)).toBe('Could not be checked')
       expect(text(`assistant-action-${id}`)).toBe('Try again')
+      expect(text(`assistant-signin-link-${id}`)).toBe('Sign in')
       expect(text('setup-assistants-need')).toBe('Sign in with your account.')
       await press(`assistant-action-${id}`)
       await flush()
       expect(providerAccounts.refreshStatus).toHaveBeenCalledTimes(2)
       expect(firstSetup.signIn).not.toHaveBeenCalled()
+      expect(text(`assistant-signin-link-${id}`)).toBe('Sign in')
+    })
+
+    it('a check that keeps not telling does not hold the page: Sign in from there leads to ready, and Next goes on', async () => {
+      nowIs(id, found(id, { preference: 'on' }))
+      accounts = [{ ...account(id, 'unknown'), legacyLinked: false }]
+      providerAccounts.refreshStatus.mockImplementation(async () => ({ ok: true, state: 'unknown' }))
+      const nowSignedIn = () => {
+        accounts = [{ ...accounts[0], lastKnownAuthState: 'signed-in' }]
+        act(() => { useProviderAccountsStore.getState().receive({ ...snapshot(), revision: 100 } as never) })
+      }
+      // Main's two answers for an account the app already holds: Claude Code's own sign-in runs; Codex is signed in the way Settings adds one.
+      firstSetup.signIn.mockImplementation(async () => {
+        if (id === 'codex') return { ok: false, code: 'already-signed-in', message: 'x' }
+        nowSignedIn()
+        return { ok: true, signIn: { outcome: 'signed-in', who: { checked: true, name: 'jane@example.com' } } }
+      })
+      await open()
+      await flush()
+      expect(next().getAttribute('aria-disabled')).toBe('true')
+      await press(`assistant-signin-link-${id}`)
+      await flush()
+      expect(firstSetup.signIn).toHaveBeenCalledWith(id)
+      if (id === 'codex') {
+        expect(document.querySelector('[data-testid="add-account-dialog"]')).not.toBeNull()
+        nowSignedIn()
+        await flush()
+      }
+      expect(state(id)).toBe('ready')
+      expect(text(`assistant-account-${id}`)).toBe('Signed in as jane@example.com')
+      expect(get(`assistant-signin-link-${id}`)).toBeNull()
+      expect(next().getAttribute('aria-disabled')).toBeNull()
+      await press('setup-next')
+      expect(onNext).toHaveBeenCalledTimes(1)
     })
 
     it('starts no sign-in when the check could not tell: the row says why, and the next press signs in', async () => {
