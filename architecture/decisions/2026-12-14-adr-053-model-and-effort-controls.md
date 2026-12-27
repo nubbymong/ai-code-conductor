@@ -190,14 +190,31 @@ version the app does not know.
 
 Type unless something is in the way: slow reads are not in the way. Each key of
 the turn typing still goes only on a read made no longer ago than the hold, so a
-computer that answers reads late gets what was typed taken back. Where that is
-the only reason, the text now stays a text for the turn: the run's keys are
-given up for a pause (1, 2, 4, 8, then 15 seconds), and it is typed again inside
-the turn, or at the prompt where the turn has ended meanwhile. It stops only for
-something true (a question, a list, the user's own text, the session gone, the
-press taken back) or at the end of its longest wait, and then says why. The tab
-reads that it waits for Codex from the first take-back on. Nothing of the safety
-moved: the same hold and the same take-back, no Enter on a text not read, no
-retyping unless the prompt was read clear, and none once an Enter has gone. The
-count of tries is kept for a "/" that was never read (a view that does not take
-it): after two the text waits for the turn's end, as before.
+computer that answers reads late gets what was typed taken back. One rule says
+which tries count: A TRY COUNTS ONLY WHERE THE APP LOOKED IN TIME AND CODEX DID
+NOT SHOW WHAT IT SHOULD.
+
+Where no read answered in time, nothing was learned about Codex. What was typed
+is taken back once a screen can be read (no key goes on a screen that was not
+read), and the text stays a text for the turn: the run's keys are given up for a
+pause (1, 2, 4, 8, then 15 seconds), and it is typed again inside the turn, or
+at the prompt where the turn has ended meanwhile. That is not counted, and goes
+on until the text's longest wait ends. It stops before that only for something
+true (a question, a list, the user's own text, the session gone, the press taken
+back), and then says why. The tab reads that it waits for Codex from the first
+take-back on.
+
+Counted, two in all, in a turn and at a prompt at rest alike:
+
+- A "/" missing on a prompt box read in time (a view that does not take it).
+  After the first such try the text waits for the turn's end; after the second
+  it is said not sent.
+- A text too tall for the view: the same, the turn's end after the first, said
+  not sent after the second.
+- A "/" read in time that stands without reading as typed, or that still stands
+  after its Backspace, and a text not whole within its own wait on reads in
+  time: typed again inside the turn; after the second it is said not sent.
+
+Nothing of the safety moved: the same hold and the same take-back, no Enter on a
+text not read, no retyping unless the prompt was read clear, and none once an
+Enter has gone.
