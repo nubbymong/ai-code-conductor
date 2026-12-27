@@ -4,7 +4,7 @@ import PageFrame from './PageFrame'
 
 /**
  * The Orchestration preview (2.1.3-beta.39). Cloud agents is retired in 2.1.3
- * and replaced in 2.2; until then this page, which keeps its view id
+ * and replaced in a later version; until then this page, which keeps its view id
  * (cloud-agents) and its file so no saved page tab moves, is the owner's
  * clickable preview of an orchestrated project: eight chapters of mock data,
  * drawn in WebGL (SVG when the browser gives none). It starts nothing, sends

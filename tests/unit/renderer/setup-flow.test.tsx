@@ -6,7 +6,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
-;(globalThis as any).__APP_VERSION__ = '2.1.3-beta.45'
+;(globalThis as any).__APP_VERSION__ = '2.2.0-beta.1'
 ;(globalThis as any).ResizeObserver = class { observe() {} unobserve() {} disconnect() {} }
 ;(globalThis as any).window.electronPlatform = 'win32'
 ;(globalThis as any).window.matchMedia = () => ({ matches: false, addEventListener() {}, removeEventListener() {} })
@@ -307,7 +307,7 @@ describe('the end of the setup', () => {
     await toFirst()
     await next()
     const meta = useAppMetaStore.getState().meta
-    expect(meta).toMatchObject({ setupDone: '2.1.3-beta.45', lastSeenVersion: '2.1.3-beta.45', setupVersion: '2.1.3-beta.45' })
+    expect(meta).toMatchObject({ setupDone: '2.2.0-beta.1', lastSeenVersion: '2.2.0-beta.1', setupVersion: '2.2.0-beta.1' })
     expect(meta.onboardingCompletedVersion).toBeUndefined()
     expect(Object.keys(meta.completedSteps ?? {})).toEqual([...EARLIER_SETUP_STEPS])
     expect(saved.filter(([k, m]) => k === 'appMeta' && m.setupDone && !m.completedSteps)).toEqual([])

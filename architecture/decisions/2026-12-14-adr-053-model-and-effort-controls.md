@@ -186,7 +186,7 @@ version the app does not know.
   where none is known, because Codex remembers the level before only while it
   runs. A level the menu does not hold has a ticked row by its own name.
 
-## Added 2026-12-26 (2.1.3-beta.45): on a busy computer the turn still takes the text
+## Added 2026-12-26 (2.2.0-beta.1): on a busy computer the turn still takes the text
 
 Type unless something is in the way: slow reads are not in the way. Each key of
 the turn typing still goes only on a read made no longer ago than the hold, so a

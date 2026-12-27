@@ -29,7 +29,7 @@ marks unread now names the first run card's two. No changelog line for it.
 
 ### Other surfaces
 
-What is new: the two changelog lines are in the 2.1.3-beta.45 entry.
+What is new: the two changelog lines are in the 2.2.0-beta.1 entry.
 
 App knowledge and user guide: changed here (the tour, the replay button, the
 pages that went, and the sentences that said the word stays until Services is

@@ -218,6 +218,14 @@ describe('verify-native-unpack: each package by its own architecture (L10.3)', (
 // each app.asar beside the unpacked tree, against what the build was given (the
 // texts and pictures fetch.cjs laid out) and, in a release, against recorded.json.
 describe('verify-native-unpack: the guide’s pictures are in each packed app', () => {
+  it('@electron/asar, which the check requires, is declared here at the version the lockfile holds', () => {
+    const read = (name: string) => JSON.parse(readFileSync(resolve(__dirname, '../../..', name), 'utf8'))
+    const lock = read('package-lock.json')
+    const held = lock.packages['node_modules/@electron/asar'].version
+    expect(read('package.json').devDependencies['@electron/asar']).toBe(held)
+    expect(lock.packages[''].devDependencies['@electron/asar']).toBe(held)
+  })
+
   // (createPackageFromFiles, not createPackage: the latter lists files with glob 7, which this repository's
   // minimatch override leaves unable to. electron-builder writes app.asar itself; the check only reads it.)
   const asar = createRequire(__filename)('@electron/asar') as { createPackageFromFiles: (from: string, to: string, files: string[]) => Promise<void> }

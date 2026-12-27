@@ -347,10 +347,10 @@ browser once, on a made-up account and a page of the spec's own) makes the check
 hears check (2.1.3-beta.44, #816: a start as a user makes it and a page that gets no key, each bound 90 s, and a window
 that never gets one, bound 120 s: 5 min) makes the checks 234.5, so 280, 312 and 327 (45 + 234.5 = 279.5, rounded up;
 45 + 3.5 + 29 + 234.5 = 312; 45 + 46.8 + 234.5 = 326.3, rounded up).
-The Ask in place check (2.1.3-beta.45: a start hook bound 150 s, a close hook bound 60 s and two tests bound 90 s each: 6.5
+The Ask in place check (2.2.0-beta.1: a start hook bound 150 s, a close hook bound 60 s and two tests bound 90 s each: 6.5
 min) makes the checks 241, so 286, 319 and 333 (45 + 241 = 286; 45 + 3.5 + 29 + 241 = 318.5, rounded up; 45 + 46.8 + 241 =
 332.8, rounded up).
-The stamped-ahead notes spec has three tests since 2.1.3-beta.45 (the page on the old rename is gone, and its test with
+The stamped-ahead notes spec has three tests since 2.2.0-beta.1 (the page on the old rename is gone, and its test with
 it): 4 min, so the checks make 240.5 and the probe 318 (45 + 3.5 + 29 + 240.5 = 318); 286 and 333 stand.
 tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
 specs.
@@ -820,7 +820,7 @@ It is no required check, is not in release.yml and is not read by scripts/releas
 
 ## guide-page: the Feature Guide in the built app
 
-2.1.3-beta.45 (GUIDE45). On a `snap_e2e` dispatch, in a job of its own, so
+2.2.0-beta.1 (GUIDE45). On a `snap_e2e` dispatch, in a job of its own, so
 that it neither waits for the Snap job's hours nor adds to them (that job's
 running sum is unchanged). The guide shows recorded pictures, which are not in
 git: the recorder (guide-walks.yml) leaves them as artifacts of its runs. The

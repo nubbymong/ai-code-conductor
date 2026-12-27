@@ -1,4 +1,4 @@
-## 2026-12-26 -- What a person sees after an update (2.1.3-beta.45, SET45 PR 5)
+## 2026-12-26 -- What a person sees after an update (2.2.0-beta.1, SET45 PR 5)
 
 After an update there are three steps: What is new on one page; Finish setting up, only when something is left to do;
 then the sessions come back under the Restoring cover. No window asks which sessions to resume, from any earlier
@@ -74,4 +74,4 @@ Changed in this lane already: app-knowledge (the pages after an update, a machin
 question that is no longer asked), the Feature Guide tip and the remote-sessions tip, README and
 docs/USER_GUIDE.md. Public issues 906 and 908 are mended here, so no known-issues entry is added.
 
-Left for later: the changelog entry and the version number, which belong to the beta.45 branch; the app's new name.
+The changelog entry, the version number (2.2.0-beta.1) and the app's new name came after this lane and are in the tree.

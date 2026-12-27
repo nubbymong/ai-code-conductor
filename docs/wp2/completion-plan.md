@@ -7927,7 +7927,7 @@ downgrade of a main package to clear the audit report.
     matching and a status accessor, not the max-stale handling the advisory
     describes. So every release up to 4.2.0 is affected and 4.3.0 is
     unverified as a fix; the exception stands as recorded.
-  - Follow-up for 2.2: move electron-builder to
+  - Follow-up for a later version: move electron-builder to
     the first stable release whose app-builder-lib uses @electron/get 5 or
     later, done when npm audit no longer reports GHSA-ch52-4w7c-c8xp, the
     release workflow is green on all three OSes, signing and notarisation are
@@ -8583,8 +8583,8 @@ section 19 record. What is outside 2.1.1, and the record that says so:
 - **Manual Tokenomics attribution**: none (PLAN, usage track, MP10).
 - **Fleet, Orchestrator, Supervisor and Proxy; other providers; destructive
   account-data deletion**: outside 2.1.1 by the owner's WP2 scope (PLAN,
-  2026-09-23) and the WP1 design's exclusions (Fleet and Proxy are 2.2
-  planning items).
+  2026-09-23) and the WP1 design's exclusions (Fleet and Proxy are
+  planning items for a later version).
 - **Codex artifacts (row 58)** and **any capability P3.1 finds absent**: not
   deferred. They are in scope; each ends DONE or with an owner-signed section
   19 record.

@@ -83,7 +83,7 @@
   "src/main/assistant-run.ts :: pty.spawn(file": {
    "count": 1,
    "how": "full-path",
-   "reason": "The terminal the app owns for the one short setup (2.1.3-beta.45). An installer run: on Windows PowerShell by its full path in the system folder, running the one line main builds from an install recipe of a provider package, with PATH kept to its fully qualified folders so that what it starts by name (npm.cmd) is not taken from the working folder; on macOS and Linux the user's login shell. A first sign-in on this computer: the program and arguments the assistant's package gives, Claude Code's found as for its status read above (computerClaude). Never a text from the window."
+   "reason": "The terminal the app owns for the one short setup (2.2.0-beta.1). An installer run: on Windows PowerShell by its full path in the system folder, running the one line main builds from an install recipe of a provider package, with PATH kept to its fully qualified folders so that what it starts by name (npm.cmd) is not taken from the working folder; on macOS and Linux the user's login shell. A first sign-in on this computer: the program and arguments the assistant's package gives, Claude Code's found as for its status read above (computerClaude). Never a text from the window."
   },
   "src/main/claude-cli-probe.ts :: execFile(bin": {
    "count": 1,

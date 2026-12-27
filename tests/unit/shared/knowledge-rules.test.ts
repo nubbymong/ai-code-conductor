@@ -56,7 +56,7 @@ describe('no topic but the known issues and the updates names a test build or sa
     })
   }
   it('no topic writes a number of the version that is being built', () => {
-    // The number of this version is not settled: no topic writes one, a coming one (2.2) included, nor
+    // No topic writes the number of the version being built (2.2.0, or the 2.1.3 it was to be), nor
     // "from this version on", which is untrue in every later version.
     const hits = topics.filter((s) => /\b2\.1\.3\b(?!-beta)|(?<![\d.])2\.2(?!\d)|\bfrom this version on\b/i.test(s.body)).map((s) => s.id)
     expect(hits).toEqual([])

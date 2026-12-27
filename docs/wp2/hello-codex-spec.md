@@ -1,6 +1,6 @@
 # Hello Codex: the Codex introduction (WP2, commit 6 renderer)
 
-RETIRED in 2.1.3-beta.45: the introduction and its replay left the app (no tour,
+RETIRED in 2.2.0-beta.1: the introduction and its replay left the app (no tour,
 showcase or introduction opens by itself any more). This file is kept as the
 record of what was built; the files and tests it names are gone.
 

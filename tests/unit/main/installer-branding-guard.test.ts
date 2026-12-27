@@ -957,7 +957,8 @@ describe('installer branding: copy', () => {
   it("a line a person reads takes the build's name; the former one is left only in folder names, registry keys and the formerly line", () => {
     const src = readNsh()
     const code = src.split('\n').map((l) => l.trim()).filter((l) => l !== '' && !l.startsWith(';') && !l.startsWith('#'))
-    const identity = [/"Software\\AI Code Conductor"/, /\\AI Code Conductor"/, /CccNameIs "AI Code Conductor"/, /formerly AI Code Conductor/]
+    // The uninstaller's three "kept" sentences name the folder its rule looks for, which the new name did not move.
+    const identity = [/"Software\\AI Code Conductor"/, /\\AI Code Conductor"/, /CccNameIs "AI Code Conductor"/, /formerly AI Code Conductor/, /the app's own folder name, AI Code Conductor[,.]/]
     expect(code.filter((l) => l.includes('AI Code Conductor') && !identity.some((re) => re.test(l)))).toEqual([])
     // The formerly line stands on the Welcome page alone, once.
     expect(code.filter((l) => l.includes('formerly AI Code Conductor'))).toHaveLength(1)
@@ -2850,12 +2851,12 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     // one that holds a user folder, one whose path is too long to read,
     // one still there after the walk (a folder whose own listing is too
     // long to read, or anything else), and a name another program could use,
-    // kept because the folder is not named after the app.
+    // kept because the folder does not have the app's own folder name.
     const names = bodyCode(lines, 'CccRemoveAppNamesIn').map(quiet)
     expect(names.filter((c) => c.includes('${KEPT}'))).toEqual(['StrCpy ${KEPT} 0', 'StrCpy ${KEPT} 1', 'StrCpy ${KEPT} 1', 'StrCpy ${KEPT} 1', 'StrCpy ${KEPT} 1', 'StrCpy ${KEPT} 1'])
     for (const kept of names.map((c, i) => [c, i] as const).filter(([c]) => c === 'StrCpy ${KEPT} 1')) expect(names[kept[1] + 1]).toBe('DetailPrint "..."')
     const src = readNsh()
-    expect(macroBody(src, 'CccRemoveAppNamesIn')).toContain('StrCpy ${KEPT} 1\n        DetailPrint "Kept ${DIR}\\$5, because another program could use that name and the folder is not named after the app."')
+    expect(macroBody(src, 'CccRemoveAppNamesIn')).toContain('StrCpy ${KEPT} 1\n        DetailPrint "Kept ${DIR}\\$5, because another program could use that name and the folder does not have the app\'s own folder name, AI Code Conductor."')
     expect(macroBody(src, 'CccRemoveAppNamesIn')).toContain('StrCpy ${KEPT} 1\n          DetailPrint "Kept $0, because it holds your data or resources folder."')
     expect(macroBody(src, 'CccRemoveAppNamesIn')).toContain('StrCpy ${KEPT} 1\n            DetailPrint "Kept $0, because its path is too long for the uninstaller to read."')
     // An entry still there after the walk: "too long" only for a folder whose

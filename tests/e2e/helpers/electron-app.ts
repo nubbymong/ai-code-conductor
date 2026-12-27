@@ -174,11 +174,11 @@ export function seedCleanConfig(dataDir: string): void {
     fs.mkdirSync(path.join(resources, sub), { recursive: true })
   }
   const config = path.join(resources, 'CONFIG')
-  // loggingConsent: seen; machineName: set. codexAnswered: the one-time "Do you
-  // use Codex?" page after an update (codex-reconfirm-gate) is answered, so it
-  // does not cover every test (the seed below reads as an upgrade). Codex's
-  // on/off itself is not saved here; a spec that needs Codex on saves its
-  // own on/off over this file.
+  // loggingConsent: seen; machineName: set. codexAnswered: the app reads the
+  // seed as a person who was asked about Codex and did not turn it on: Codex is
+  // not set up, and the pages after an update neither switch it on nor list it
+  // to finish. Codex's on/off itself is not saved here; a spec that needs Codex
+  // on saves its own on/off over this file.
   // Every terminal is held by the session helper (2.1.3-beta.44). A run with
   // no helper beside out/main starts each one the usual way, and its tab says
   // it is not held in its note.

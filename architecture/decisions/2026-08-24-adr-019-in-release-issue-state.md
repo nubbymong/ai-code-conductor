@@ -50,6 +50,7 @@ Add one state: **open + `in-release`** — the fix is in a cut `-rc.N` release.
 - `in-release` inherits `in-beta`'s invariants: it must never share an issue
   with `release-2.2` (CONTRIBUTING.md "Release-line labels"), and it is
   excluded from LoopReady scope (the fix is already merged).
+  *2026-12-27: the line in work is 2.2 since this change (the release that was to be 2.1.3 ships as 2.2.0).*
 - A rolling re-release of the same rc re-runs the roll as a no-op
   (already-`in-release` issues are skipped), and the script is manually
   invokable (`--dry-run` supported) to preview or repair labels for cuts that

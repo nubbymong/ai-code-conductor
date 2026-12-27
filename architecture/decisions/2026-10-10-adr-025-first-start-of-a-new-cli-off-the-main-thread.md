@@ -131,7 +131,7 @@ done. Containment:
    launch, a Claude Code session terminal, the Claude sign-out through the
    CLI runner, with the status read inside it) is not held. The before-quit
    teardown sets both latches, and so does the step the exit that installs an
-   update (`ipc/update-handlers.ts`) and SIGTERM run (2.1.3-beta.45), each
+   update (`ipc/update-handlers.ts`) and SIGTERM run (2.2.0-beta.1), each
    through `flushPendingProviderCliKills` (`index.ts`). It is not a guarantee
    that no CLI starts after the teardown.
 

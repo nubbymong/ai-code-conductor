@@ -4264,7 +4264,7 @@
   !insertmacro CccIsOwnFolder "${DIR}" "${KIND}" $6
   StrCpy $3 $6
   ${If} $3 == 0
-    DetailPrint "${DIR} is not named after the app, so only what no other program makes is removed from it."
+    DetailPrint "${DIR} does not have the app's own folder name, AI Code Conductor, so only what no other program makes is removed from it."
   ${Else}
     DetailPrint "Removing what ${PRODUCT_NAME} made in ${DIR}"
   ${EndIf}
@@ -4285,7 +4285,7 @@
       ${AndIf} $3 == 0
         StrCpy $6 0
         StrCpy ${KEPT} 1
-        DetailPrint "Kept ${DIR}\$5, because another program could use that name and the folder is not named after the app."
+        DetailPrint "Kept ${DIR}\$5, because another program could use that name and the folder does not have the app's own folder name, AI Code Conductor."
       ${EndIf}
       ${If} $6 == 1
       ${OrIf} $6 == 2
@@ -4347,7 +4347,7 @@
       DetailPrint "Removed the folder ${DIR}"
     ${EndIf}
   ${ElseIf} ${FileExists} "${DIR}\*.*"
-    DetailPrint "Left the folder ${DIR} in place: you chose it, and it is not named after the app."
+    DetailPrint "Left the folder ${DIR} in place: you chose it, and it does not have the app's own folder name, AI Code Conductor."
   ${EndIf}
   Pop $6
   Pop $5

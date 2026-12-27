@@ -32,7 +32,7 @@ vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ restartSession
 const switched = vi.hoisted(() => vi.fn(async () => ({ ok: true })))
 vi.mock('../../../src/renderer/onboarding/save-provider-choice', () => ({ switchAssistant: switched }))
 
-const CURRENT = '2.1.3-beta.45'
+const CURRENT = '2.2.0-beta.1'
 const due = (over: Partial<UpdateDue> = {}): UpdateDue => ({ page: 'new', road: 'stable', seen: '2.1.2', again: false, ...over })
 
 const SERVER = { id: 'c1', label: 'API tests', sessionType: 'ssh', sshConfig: { host: 'build.lan', port: 22, username: 'dev', remotePath: '/w' } }
@@ -133,7 +133,7 @@ describe('the pages and their marks', () => {
   })
 
   // Page 1 lists what arrived since the version the person had. With no such line it has nothing to say.
-  it.each(['2.1.3-beta.45', '2.2.0-beta.1'])('a person from %s has no line on page 1: page 2 opens at once, one page, without Back', async (seen) => {
+  it.each(['2.2.0-beta.1', '2.2.0-rc.1'])('a person from %s has no line on page 1: page 2 opens at once, one page, without Back', async (seen) => {
     world()
     await open(due({ road: 'beta', seen }))
     expect($('look-whats-new')).toBeNull()

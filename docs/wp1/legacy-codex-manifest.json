@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-27T06:27:05.029Z",
-  "head": "9bae063987ec183230a1f2fffbde674f9dd46721",
-  "tree": "7be0c530e3febc705ed3b32ee62cf2a40751dbe1",
+  "generatedAt": "2026-12-27T07:54:14.506Z",
+  "head": "eb4a5284a69893ef21ef542ef138b58c27f63671",
+  "tree": "30578ac50a9ff3c5bec298eaf3a05089805c5ff2",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6847,
-  "excludedFileCount": 1217,
+  "trackedFileCount": 6848,
+  "excludedFileCount": 1218,
   "scannedFileCount": 5630,
   "unscopedFileCount": 16,
   "unscoped": [
@@ -4451,7 +4451,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 5
+      "lineCount": 4
     },
     {
       "path": "tests/e2e/helpers/fake-codex.ts",

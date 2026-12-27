@@ -51,7 +51,7 @@ After review:
   together, and "Session marks" rings the whole list on its first: both walks
   are recorded again.
 
-**Other surfaces.** The 2.1.3-beta.45 entry gains two lines: the guide shows
+**Other surfaces.** The 2.2.0-beta.1 entry gains two lines: the guide shows
 the app itself, step by step, in your theme, and each feature's button opens the
 thing itself. A page's tab now shows its whole name too, "Feature Guide" and
 "Orchestration preview" included, without a line of its own there.

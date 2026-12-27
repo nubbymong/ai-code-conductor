@@ -48,5 +48,5 @@ build; the other features' walks; the answers and the app's own knowledge.
 ## Other surfaces
 
 - What is new: nothing yet. No screen a user sees has changed, so the
-  2.1.3-beta.45 entry gains no line.
+  2.2.0-beta.1 entry gains no line.
 - App knowledge, tips, README: nothing is made untrue by this change.

@@ -3,13 +3,13 @@ import { CLOUD_AGENTS_RETIRED } from '../../shared/cloud-agents-retired'
 import { earlierAgentOutput, listEarlierAgents } from '../earlier-agents'
 import { appWindowSender } from './trusted-sender'
 
-// Cloud agents is retired in 2.1.3 and replaced in 2.2 with new features.
+// Cloud agents is retired in 2.1.3 and replaced in a later version with new features.
 // Every channel the page and its store used is still registered, so a caller
 // gets an answer rather than a missing-handler error, and none of them
 // reaches the cloud agent manager: nothing is loaded, started, resumed,
 // stopped or written. A request to start, retry, remove or clear an agent is
 // answered with the retirement words. The saved list (cloud-agents.json) is
-// left byte for byte as it is, for 2.2 to take over.
+// left byte for byte as it is, for that version to take over.
 //
 // Earlier agents (2.1.3-beta.39, nothing lost): the two read channels answer
 // the saved agents, so a past user can still see and copy what they saved. The

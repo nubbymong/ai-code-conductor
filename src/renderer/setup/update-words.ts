@@ -1,7 +1,7 @@
 // The words of "after an update" (2.1.3-beta.45, the approved drawing), and which of page 1's lines a person reads.
 // A line is tagged with the first version that brought what it says, so who reads it follows from the order of
-// versions: a person from a stable release reads the five big ones, a person from a beta of this release line what
-// came after theirs.
+// versions: a person from a stable release reads the five big ones, a person from a beta on the way to this release
+// (the betas published as 2.1.3 among them) what came after theirs.
 import { REMOTE_ROUTE_ACTION_WORDS } from '../../shared/remote-machines'
 import { compareVersions } from '../../shared/version-order'
 import type { Road } from './update-due'
@@ -9,7 +9,7 @@ import type { Road } from './update-due'
 export const APP_WAS = 'AI Code Conductor'
 export const APP_WAS_FIRST = 'Claude Command Center'
 /** The version that brought the name the app has now. */
-export const NAME_BROUGHT_IN = '2.1.3-beta.45'
+export const NAME_BROUGHT_IN = '2.2.0-beta.1'
 /** The version that dropped the first name. */
 const FIRST_NAME_DROPPED_IN = '2.1.0-beta.6'
 
@@ -41,12 +41,12 @@ export const PICKS: Readonly<Record<PickId, Pick>> = {
   here: { id: 'here', title: 'This computer', words: 'Your sessions show its name', say: "A session's header, with this computer's name" },
 }
 
-/** What a person from a beta of this release line reads, with the version that brought each. */
+/** What a person from a beta on the way to this release reads, with the version that brought each. */
 const SINCE: ReadonlyArray<{ id: PickId; words: string; arrived: string }> = [
   { id: 'needs', words: 'Sessions stay marked after an update', arrived: '2.1.3-beta.43' },
   { id: 'switch', words: "One list, with each account's week", arrived: '2.1.3-beta.44' },
   { id: 'back', words: 'Every tab is ready to use', arrived: '2.1.3-beta.43' },
-  { id: 'here', words: 'Your sessions show its name', arrived: '2.1.3-beta.45' },
+  { id: 'here', words: 'Your sessions show its name', arrived: '2.2.0-beta.1' },
 ]
 
 /** The most lines a person from a beta reads. */

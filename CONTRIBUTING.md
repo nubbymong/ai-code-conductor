@@ -166,32 +166,34 @@ range such as `v2.0.0..main`; `dry_run` defaults to **true**. Locally:
 node scripts/close-in-beta-issues.js --range origin/main..origin/beta --dry-run
 ```
 
-### Release-line labels (`release-2.1` / `release-2.1.1` / `release-2.2`)
+### Release-line labels (`release-2.2` / `release-2.2.1`)
 
 Orthogonal to the `in-beta` lifecycle above, these release labels say **which
 release line, or which patch on a shipped line,** an issue belongs to:
 
-- **`release-2.1`** — the 2.1 line label, for work shipping in 2.1.0. **Apply it** to
-  any issue or PR on this line while 2.1.0 is unreleased; in particular, every
-  `in-beta` issue then also carries `release-2.1`, so a "what ships in 2.1?" query
-  stays accurate. After 2.1.0 ships, new work on the line takes the patch label
-  below instead — never both (two release labels are two dispositions).
-- **`release-2.2`** — **apply it** to work explicitly **deferred** past 2.1.
-- **`release-2.1.1`** — a patch release on a line whose x.y.0 has already shipped
-  gets its own label (owner decision, 2026-09-16): once 2.1.0 is live, `release-2.1`
-  reads as "ships in 2.1", so 2.1.1 PRs and issues carry `release-2.1.1` instead.
-  Same pattern for later patches (`release-2.1.2`, ...). The disposition job
+- **`release-2.2`** — the line in work: the release that was to be 2.1.3 ships as
+  2.2.0 (owner decision, 2026-12-26). **Apply it** to any issue or PR on this line
+  while 2.2.0 is unreleased; in particular, every `in-beta` issue then also carries
+  `release-2.2`, so a "what ships in 2.2?" query stays accurate. An open issue of
+  this release that still carries a 2.1 label takes `release-2.2` in its place.
+  After 2.2.0 ships, new work on the line takes the patch label below instead —
+  never both (two release labels are two dispositions).
+- **`release-2.2.1`** — a patch release on a line whose x.y.0 has already shipped
+  gets its own label (owner decision, 2026-09-16): once 2.2.0 is live, `release-2.2`
+  reads as "ships in 2.2", so 2.2.1 PRs and issues carry `release-2.2.1` instead.
+  Same pattern for later patches (`release-2.2.2`, ...). The disposition job
   (`scripts/reconcile-issue-dispositions.js`) understands both shapes: it treats
-  `release-2.1` and `release-2.1.1` as the same line, and derives the label it
+  `release-2.2` and `release-2.2.1` as the same line, and derives the label it
   auto-adds from `beta`'s `package.json` -- an unshipped `x.y.0-…` gives
   `release-x.y`, a shipped `x.y.z` gives the next patch, `release-x.y.(z+1)`.
+- **Work deferred past the line in work** takes no label of this line: it is
+  `backlog`, or carries a later line's label once that line is named.
 
-**Invariant: `in-beta`/`in-release` and `release-2.2` must never sit on the same
-issue.** Either lifecycle label means the fix is already merged to `beta` (which
-ships as the next 2.1 release) or in a cut 2.1 rc, so also calling it
-`release-2.2` ("deferred") is self-contradictory. If a `release-2.2` issue later
-gets a fix merged to `beta`, drop `release-2.2` and add `in-beta`. This invariant
-is enforced by the reconcile job below.
+**`in-beta` and `in-release` issues carry the line in work.** Either lifecycle
+label means the fix is already merged to `beta` or is in a cut rc, so another
+line's label on the same issue contradicts it. If a deferred issue later gets a
+fix merged to `beta`, give it the line in work and add `in-beta`. The reconcile
+job below flags such an issue.
 
 ### Issue disposition — nothing in limbo (#437)
 
@@ -208,7 +210,7 @@ And once an issue reaches a **committed state** — `in-beta`, `in-release`,
 `loop-claimed`, `loop-in-progress`, or `loop-done` — it must carry a
 release label (`release-<major.minor>` or `release-<major.minor.patch>`): work
 started or shipped means the target line is decided. `in-beta` and `in-release` specifically must carry the **active** line
-(the invariant above); other committed states may target a future line.
+(see above); other committed states may target a future line.
 
 Enforcement is durable, not by hand — `.github/workflows/issue-disposition.yml`
 (schedule + `workflow_dispatch`, plus auto-`triage` on newly opened issues) runs
@@ -219,8 +221,8 @@ Enforcement is durable, not by hand — `.github/workflows/issue-disposition.yml
   release line, computed from `beta`'s `package.json`: an unshipped `x.y.0-…` gives
   `release-<x.y>`, a shipped `x.y.z` gives the next patch `release-<x.y.(z+1)>`;
 - **flags for a human** — never guesses — a committed issue with no line, an
-  `in-beta`/`in-release` issue on a deferred line, or any issue carrying more than
-  one disposition.
+  `in-beta`/`in-release` issue on another line than the active one, or any issue
+  carrying more than one disposition.
 
 It runs on a **schedule**, not an `on: labeled` listener: a label applied with the
 Actions `GITHUB_TOKEN` does not fire `labeled`, so the scheduled full scan is the

@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * [host] Cloud agents is retired in 2.1.3 and replaced in 2.2 with new
+ * [host] Cloud agents is retired in 2.1.3 and replaced in a later version with new
  * features. The Cloud Agents card the Feature Guide gained on the owner's
  * 2026-10-04 answer went with it: no card is shown for it, whether Claude
  * Code, Codex or both are in use, and no card says how to start an agent.

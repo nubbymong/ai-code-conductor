@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
-## [2.1.3-beta.45] - 2026-12-25
+## [2.2.0-beta.1] - 2026-12-28
 
 ### Added
 - Ask Conductor answers where you ask. Press its card, type your question and read the answer right under it. Open as a session is still there for a longer talk.
@@ -34,6 +34,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A prompt that Codex takes in slowly says Waiting for Codex until it is sent.
 - After a code review the app runs with Codex or Claude, the account's usage is read again.
 - Ask Conductor and the guide's texts were read again, sentence by sentence, against this version.
+- The next release is 2.2.0. The betas before this one were numbered 2.1.3.
 
 ### Fixed
 - A folder that is not a full path is refused, and a save that did not happen leaves no new folder behind.
@@ -3340,7 +3341,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
-[2.1.3-beta.45]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.45
+[2.2.0-beta.1]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.2.0-beta.1
 [2.1.3-beta.44]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.44
 [2.1.3-beta.43]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.43
 [2.1.3-beta.42]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.42

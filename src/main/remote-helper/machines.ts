@@ -2419,7 +2419,9 @@ export class RemoteMachines {
    *  there and where to end each. With another entry that is the same computer
    *  (sameComputer) no account is signed out and no skill is taken: this
    *  entry's own folder, record and password go, and the answer says why the
-   *  accounts stay. */
+   *  accounts stay. Where that entry has gone by the time this folder is
+   *  removed (two Removes at once), the app's skills go and the answer names
+   *  what is still signed in there. */
   async remove(did: unknown, opts: RemoteRemoveOptions = {}): Promise<RemoteActionResult> {
     const m = typeof did === 'string' && DID_RE.test(did) ? this.get(did) : undefined
     if (!m) return { ok: false, message: MACHINE_TEXT.notFound }
@@ -2470,8 +2472,15 @@ export class RemoteMachines {
     }
     const removed = await this.runRemove(target, m.did, install, scriptHostOf(m))
     if (!removed.ok) return signedOut ? { ok: false, message: `${removed.message}${signedOut}` } : removed
-    if (other) signedOut = stays(other)
-    else await this.takeSkillsAway(m, 'every')
+    // Read again: with two Removes at once the other entry can have gone while this one ran, and then this is the
+    // last of the two, as with one after the other: the app's skills go. A sign-out needs this entry's folder there
+    // (scripts.ts `signout`), which has just gone, so the answer names what is still signed in instead.
+    const still = other ? sameComputer(this.list(), m) : undefined
+    if (still) signedOut = stays(still)
+    else {
+      if (other) signedOut = await left()
+      await this.takeSkillsAway(m, 'every')
+    }
     await this.forget(m)
     this.deps.log(`[remote-helper] removed ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)})`)
     return { ok: true, message: `Removed the session helper from ${machineName(m)}.${signedOut}` }

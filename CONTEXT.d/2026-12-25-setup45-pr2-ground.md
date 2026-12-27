@@ -1,4 +1,4 @@
-## 2026-12-25 -- One short setup, PR 2, first pass: the ground (2.1.3-beta.45)
+## 2026-12-25 -- One short setup, PR 2, first pass: the ground (2.2.0-beta.1)
 
 The first of two passes on this branch. It holds the parts of PR 2 that no other open branch holds. Nothing a person
 sees changes yet, except that on a Mac or Linux an assistant is found where its own installer puts it.
@@ -41,7 +41,7 @@ Other surfaces:
 - app-knowledge: the sentence about an assistant in `~/.local/bin` is corrected in this pull request.
 - tips: none.
 - README: none.
-- The changelog line is in the 2.1.3-beta.45 entry.
+- The changelog line is in the 2.2.0-beta.1 entry.
 
 Left for the second pass, once beta.45's own branch is open:
 

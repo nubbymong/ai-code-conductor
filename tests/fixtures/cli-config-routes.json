@@ -1593,7 +1593,7 @@
         }
       },
       "route": "-c",
-      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it: the text-only analysis that gives it passes --ignore-user-config, under which no profile is read (F5). Dated 2026-12-26 (2.1.3-beta.45): given to the text-only analysis alone, from 0.179.0, where it leaves the environment block, with the folder the run is in, out of the request; an older or unread version keeps its line.",
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it: the text-only analysis that gives it passes --ignore-user-config, under which no profile is read (F5). Dated 2026-12-26 (2.2.0-beta.1): given to the text-only analysis alone, from 0.179.0, where it leaves the environment block, with the folder the run is in, out of the request; an older or unread version keeps its line.",
       "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
@@ -1622,7 +1622,7 @@
         }
       },
       "route": "-c",
-      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it: the text-only analysis that gives it passes --ignore-user-config, under which no profile is read (F5). Dated 2026-12-26 (2.1.3-beta.45): given to the text-only analysis alone, from 0.179.0, where it leaves the list of the account folder's skills out of the request; an older or unread version keeps its line.",
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it: the text-only analysis that gives it passes --ignore-user-config, under which no profile is read (F5). Dated 2026-12-26 (2.2.0-beta.1): given to the text-only analysis alone, from 0.179.0, where it leaves the list of the account folder's skills out of the request; an older or unread version keeps its line.",
       "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
@@ -1651,7 +1651,7 @@
         }
       },
       "route": "-c",
-      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it: the text-only analysis that gives it passes --ignore-user-config, under which no profile is read (F5). Dated 2026-12-26 (2.1.3-beta.45): given to the text-only analysis alone, from 0.179.0, where it leaves the tool that asks the user a question out of the request; an older or unread version keeps its line.",
+      "reason": "No supported version of the CLI has a dedicated flag for it, and the one per-launch config layer, --profile, cannot carry it: the text-only analysis that gives it passes --ignore-user-config, under which no profile is read (F5). Dated 2026-12-26 (2.2.0-beta.1): given to the text-only analysis alone, from 0.179.0, where it leaves the tool that asks the user a question out of the request; an older or unread version keeps its line.",
       "liftedBy": "no published version (read to 0.180.0): it needs a dedicated flag, or a per-launch layer that ranks with -c, takes none of the CLI's own writes and keeps a hook's trust from one launch to the next"
     },
     {
