@@ -677,7 +677,7 @@ describe('github-update', () => {
     })
   })
 
-  // The release that was to be 2.1.3 ships as 2.2.0 (owner, 26 December 2026): the betas published as 2.1.3 stay as
+  // The release that was to be 2.1.3 ships as 2.2.0 (26 December 2026): the betas published as 2.1.3 stay as
   // they are and the next one is 2.2.0-beta.1. The updater orders by these numbers, so the order is held here through
   // the check it runs, from every one of them to every one of them, on each channel.
   describe('the order from the 2.1 releases to 2.2.0', () => {

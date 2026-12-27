@@ -108,7 +108,7 @@ describe('page 1', () => {
   })
 })
 
-// The release that was to be 2.1.3 ships as 2.2.0 (owner, 26 December 2026), so the betas published as 2.1.3 are the
+// The release that was to be 2.1.3 ships as 2.2.0 (26 December 2026), so the betas published as 2.1.3 are the
 // road to it. The same four people, taken to each thing 2.2.0 goes out as, with the releases the changelog holds.
 describe('who reads what on the way to 2.2.0', () => {
   const person = (seen: string) => ({ setupVersion: seen, lastSeenVersion: seen, lastRunVersion: seen, onboardingCompletedVersion: '3' })

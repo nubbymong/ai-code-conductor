@@ -151,7 +151,7 @@ describe('decide — deferred release lines', () => {
   })
 })
 
-// The release that was to be 2.1.3 ships as 2.2.0 (owner, 26 December 2026). The label follows package.json, so the
+// The release that was to be 2.1.3 ships as 2.2.0 (26 December 2026). The label follows package.json, so the
 // same two labels read one way before the number moved and the other way after it.
 describe('the line in work follows package.json: 2.1.3-beta.44, then 2.2.0-beta.1', () => {
   const at = (version: string, labels: string[]) => decide({ labels, activeLine: activeLineFromVersion(version) })
