@@ -3,7 +3,13 @@
 // waiting sessions are not back yet, and a set-up started from the tab itself, with no window.
 import { act } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { install, settle } from './update-mount'
+import { $, all, install, mount, settle, unmount } from './update-mount'
+import { useMachineLooks } from '../../../src/renderer/setup/machine-look'
+import { machineSays } from '../../../src/renderer/setup/look/machine-says'
+import { WaitCards } from '../../../src/renderer/setup/look/MachineParts'
+import * as W from '../../../src/renderer/setup/update-words'
+import { clearSpawned, markSpawned } from '../../../src/renderer/ptyTracker'
+import { noteStartAnswered, noteStartIssued, useTabLinkStore } from '../../../src/renderer/stores/tabLinkStore'
 import { resetMachineSetup, useMachineSetupStore } from '../../../src/renderer/stores/machineSetupStore'
 import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
 import { useRemoteSignInStore } from '../../../src/renderer/stores/remoteSignInStore'
@@ -70,22 +76,61 @@ describe('an answer that was not taken', () => {
 })
 
 describe('the sessions that come back', () => {
-  it('are named one by one until every one is back', async () => {
+  /** The cards of page 2 as they stand, from the live tabs. */
+  function Cards() {
+    const { looks } = useMachineLooks([TARGET])
+    const m = looks[0]
+    return m ? <WaitCards m={m} says={machineSays(m, false)} /> : null
+  }
+  const label = () => $('look-machine-sessions-label')!.textContent
+  const ticked = () => all('setup-card-part').map((c) => c.hasAttribute('data-tick'))
+  /** What the app does for a tab it starts again: a start issued, then answered. */
+  const starts = async (id: string) => act(async () => {
+    useSessionStore.getState().updateSession(id, { ptyExited: undefined, neverStarted: undefined })
+    const token = markSpawned(id)
+    noteStartIssued(id, token)
+    noteStartAnswered(id, token, true)
+  })
+
+  async function setUp() {
     useSessionStore.setState({ sessions: [{ id: 's1', configId: 'c1', sessionType: 'ssh', ptyExited: true }, { id: 's2', configId: 'c1', sessionType: 'ssh', ptyExited: true }] as never })
+    restart.mockImplementation((tab: { id: string }) => { useSessionStore.getState().updateSession(tab.id, { ptyExited: undefined }) })
     known()
-    tabs.read = { s1: 'coming', s2: 'coming' }
+    await mount(<Cards />)
     await act(async () => { await useMachineSetupStore.getState().run(TARGET) })
     await settle()
     expect(record().state).toEqual({ kind: 'done', did: 'm1' })
-    expect(record().coming).toEqual(['s1', 's2'])
-    tabs.read = { s1: 'ready', s2: 'coming' }
-    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
-    expect(record().coming).toEqual(['s2'])
-    expect(record().back).toBe(false)
-    tabs.read = { s1: 'ready', s2: 'gone' }
-    await act(async () => { await vi.advanceTimersByTimeAsync(600) })
-    expect(record().coming).toEqual([])
-    expect(record().back).toBe(true)
+  }
+  beforeEach(() => { clearSpawned('s1'); clearSpawned('s2'); useTabLinkStore.setState({ links: {}, nothing: {} }) })
+  afterEach(unmount)
+
+  it('reads "Coming back:" until a tab runs, and "Back:" once each does, however long that takes', async () => {
+    await setUp()
+    expect(label()).toBe(W.COMING_BACK)
+    expect(ticked()).toEqual([false, false])
+    await starts('s1')
+    expect(ticked()).toEqual([true, false])
+    await act(async () => { await vi.advanceTimersByTimeAsync(120_000) })
+    expect(label()).toBe(W.COMING_BACK)
+    await starts('s2')
+    expect(label()).toBe(W.BACK_LABEL)
+    expect(ticked()).toEqual([true, true])
+  })
+
+  it('does not say a tab is coming back once it ended or could not start', async () => {
+    await setUp()
+    await starts('s1')
+    await act(async () => { useSessionStore.getState().updateSession('s2', { neverStarted: true }) })
+    expect(label()).toBe(W.BACK_LABEL)
+    expect(ticked()).toEqual([true, false])
+    await act(async () => { useSessionStore.getState().updateSession('s1', { ptyExited: true }) })
+    expect(label()).toBe('')
+    expect(ticked()).toEqual([false, false])
+  })
+
+  it('keeps no timer of its own', async () => {
+    await setUp()
+    expect(vi.getTimerCount()).toBe(0)
   })
 })
 
