@@ -11,7 +11,7 @@ import { LookFrame, useLockup, type FootButton } from './LookFrame'
 export const REST_MS = 120
 
 export interface WhatsNewLookProps {
-  /** The line over the brand label ("AI Code Conductor is now"); left out for a person who already had the new name. */
+  /** The line over the brand label (the former name, then "is now"); left out for a person who already had the new name. */
   oldLine?: string
   /** The sentence under the label. */
   sub?: string

@@ -251,7 +251,8 @@ describe('the reads stay true to what is on screen', () => {
     expect(title.className).not.toMatch(/uppercase|text-\[10px\]|tracking-/)
     expect(title.style.color).toBe('var(--text-primary)')
     expect($('machines-this-name')?.className).toContain('text-[14px]')
-    expect($('remote-machines-preview')?.className).toContain('text-[11px]')
+    // Remote sessions are the only way there is, so the word "preview" beside the title is gone.
+    expect($('remote-machines-preview')).toBeFalsy()
   })
 
   it('leaving the page clears its toast', async () => {

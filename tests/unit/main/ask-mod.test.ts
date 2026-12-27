@@ -16,6 +16,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
+import { APP_NAME } from '../../../src/shared/app-name'
 
 const h = vi.hoisted(() => ({ warns: [] as string[], failWrite: null as null | string }))
 
@@ -193,7 +194,7 @@ describe('ensureAskMod: rebuilt from nothing', () => {
 
 describe('the app\'s version written for the welcome', () => {
   it('a version alone, as a string the module exports; anything else is no version', () => {
-    expect(mod.askModAppModule('2.1.3-beta.34')).toMatch(/^\/\/ .*\nexport const APP_VERSION = "2\.1\.3-beta\.34"\n$/)
+    expect(mod.askModAppModule('2.1.3-beta.34')).toBe(`// Written by the app before this Ask Conductor launch.\nexport const APP_NAME = "${APP_NAME}"\nexport const APP_VERSION = "2.1.3-beta.34"\n`)
     for (const bad of ['', '2.1', 'x"; process.exit(1); "', '2.1.3\nexport const y = 1', '1.2.3-' + 'a'.repeat(40)]) {
       expect(mod.askModAppModule(bad), bad).toContain('export const APP_VERSION = ""')
     }

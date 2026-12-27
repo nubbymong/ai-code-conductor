@@ -91,9 +91,8 @@ export interface OtherMachine {
  *  remote tabs work (src/shared/guide/walks/machines.json). */
 export const MACHINES_GUIDE_CARD = 'machines'
 
-/** The section's title row: Other machines, preview, Add a machine, and its
- *  "..." menu. The title is the mockup's (14 px, 500, the primary colour;
- *  preview 11 px): the owner's 10 px rule (note a3) is for the sidebar's
+/** The section's title row: Other machines, Add a machine, and its
+ *  "..." menu. The title is the mockup's (14 px, 500, the primary colour): the owner's 10 px rule (note a3) is for the sidebar's
  *  group names. How remote tabs work is not on the page (plan section 3.4:
  *  the Feature Guide's Machines card carries it, lane L10): the menu's How
  *  it works opens that card (2.1.3-beta.34, lane ND; the approved mockup
@@ -103,7 +102,6 @@ function Head({ adding, canAdd, onAdd, addRef }: { adding: boolean; canAdd: bool
   return (
     <div className="flex items-center gap-2 min-h-7 flex-wrap">
       <h2 className="m-0 text-[14px] leading-5 font-medium" style={{ color: 'var(--text-primary)' }} data-testid="remote-machines-title">{W.otherMachines}</h2>
-      <span className="text-[11px] leading-5" style={{ color: 'var(--text-muted)' }} data-testid="remote-machines-preview">{W.preview}</span>
       <span className="flex-1" />
       <button
         ref={addRef}

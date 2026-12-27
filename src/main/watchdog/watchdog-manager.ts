@@ -290,6 +290,12 @@ interface Entry {
   wd: SessionWatchdog
   /** P3.10: the session's CLI (Codex reads its own patterns and screen). */
   provider: 'claude' | 'codex'
+  /** What this watcher was started with, for the services view's Restart. The
+   *  pane's size is read from `term` then. */
+  start: WatchdogSessionInfo | undefined
+  /** The checks switched for this session alone (setSessionChecks), which a
+   *  Restart keeps. */
+  switched: Partial<WatchdogChecks>
   /** The rendered pane (#266 BLOCKER-1): a headless terminal fed the raw PTY
    *  bytes, so getTail() reads the SCREEN, not an append-only strip log. */
   term: Terminal
@@ -609,7 +615,7 @@ export class WatchdogManager {
       scrollback: HEADLESS_SCROLLBACK,
       allowProposedApi: true,
     })
-    const entry: Entry = { wd, provider, term, ansiClamp: { residual: '' }, feedTimer: null, lastDataAt: this.now(), silent: false, graceUntil: 0, status: wd.getState().status, incident: 0, title: null }
+    const entry: Entry = { wd, provider, start: info, switched: {}, term, ansiClamp: { residual: '' }, feedTimer: null, lastDataAt: this.now(), silent: false, graceUntil: 0, status: wd.getState().status, incident: 0, title: null }
     term.onTitleChange((title) => { entry.title = title })
     this.entries.set(sessionId, entry)
     if (this.startedAt === null) this.startedAt = this.now()
@@ -865,6 +871,7 @@ export class WatchdogManager {
     const entry = this.entries.get(sessionId)
     if (!entry) return false
     entry.wd.setChecks(checks)
+    entry.switched = { ...entry.switched, ...checks }
     // setChecks emits only when something actually changed; push the current
     // state regardless so a redundant toggle still resyncs a stale renderer.
     this.pushState(entry.wd.getState())
@@ -945,12 +952,25 @@ export class WatchdogManager {
     return { capturedAt: now, services: [health] }
   }
 
-  /** Restart hook for the services view. Per-session watchdogs re-arm at the
-   *  next PTY spawn, so a manual restart tears down current watchers under the
-   *  current settings rather than resurrecting mid-session give-up latches. */
+  /** Restart hook for the services view: each watched session that is still
+   *  open is watched again by a new watcher, started as the old one was, at
+   *  its pane's size now, under the settings as they are now (with the feature
+   *  off none starts). The new watcher carries no state of the old one, so a
+   *  session that had given up is watched again, and it reads what the session
+   *  draws from here on. The checks switched for one session stay as they are. */
   manualRestart(serviceId: string): { ok: boolean; reason?: string } {
     if (serviceId !== SERVICE_ID.watchdog) return { ok: false, reason: 'unknown-service' }
+    const watched = [...this.entries].map(([sessionId, e]) => ({
+      sessionId,
+      info: { ...e.start, cols: e.term.cols, rows: e.term.rows },
+      switched: e.switched,
+    }))
     this.disposeAll()
+    for (const { sessionId, info, switched } of watched) {
+      if (!this.host.isSessionAlive(sessionId)) continue
+      this.startWatchdog(sessionId, info)
+      if (Object.keys(switched).length > 0) this.setSessionChecks(sessionId, switched)
+    }
     return { ok: true }
   }
 }

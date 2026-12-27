@@ -123,7 +123,7 @@ describe('Claude script deployment', () => {
       mkdirSync(script(), { recursive: true })
       await deployClaudeStatuslineScript(resDir)
       expect(statSync(script()).isFile()).toBe(true)
-      expect(readFileSync(script(), 'utf8')).toContain('AI Code Conductor - Statusline bridge script')
+      expect(readFileSync(script(), 'utf8')).toContain('// Statusline bridge script')
       expect(warned).toEqual([])
     })
 
@@ -133,7 +133,7 @@ describe('Claude script deployment', () => {
       chmodSync(script(), 0o444)
       try {
         await deployClaudeStatuslineScript(resDir)
-        expect(readFileSync(script(), 'utf8')).toContain('AI Code Conductor - Statusline bridge script')
+        expect(readFileSync(script(), 'utf8')).toContain('// Statusline bridge script')
       } finally {
         try { chmodSync(script(), 0o666) } catch { /* gone */ }
       }
@@ -147,7 +147,7 @@ describe('Claude script deployment', () => {
       expect(statSync(script()).mtimeMs).toBe(old.getTime())
       writeFileSync(script(), '// changed\n')
       await deployClaudeStatuslineScript(resDir)
-      expect(readFileSync(script(), 'utf8')).toContain('AI Code Conductor - Statusline bridge script')
+      expect(readFileSync(script(), 'utf8')).toContain('// Statusline bridge script')
     })
 
     it('a scripts folder that is a file: the start goes on, and one warning', async () => {

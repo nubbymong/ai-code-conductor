@@ -5,7 +5,8 @@
 //     rescheduled tick delay + getMonitorSnapshot().throttle)
 //   - per-session silence detection (provider stopped streaming)
 //   - the services-view snapshots (getMonitorSnapshot / getDiagnosticsSnapshot)
-//   - manualRestart routing
+//   - manualRestart: its routing, and that each session still open is watched
+//     again
 // SessionWatchdog is mocked so these exercise ONLY the manager's plumbing.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
@@ -19,6 +20,7 @@ vi.mock('../../../../src/main/watchdog/session-watchdog', () => {
     tick = vi.fn()
     handleHookEvent = vi.fn()
     dispose = vi.fn()
+    setChecks = vi.fn()
     getState = vi.fn(() => ({
       sessionId: this.sessionId, status: 'monitoring', attempts: 0,
       overloadAttempts: 0, safeguardAttempts: 0, waitUntil: null,
@@ -273,6 +275,68 @@ describe('watchdog services-view snapshots', () => {
     m.startWatchdog('s1')
     expect(m.manualRestart('nope')).toEqual({ ok: false, reason: 'unknown-service' })
     expect(m.manualRestart('watchdog')).toEqual({ ok: true })
-    expect(m.isActive('s1')).toBe(false) // torn down by the restart
+    expect(m.isActive('s1')).toBe(true) // watched again
+  })
+})
+
+describe('watchdog services-view Restart (2.1.3-beta.45)', () => {
+  it('watches each open session again with a new watcher, and the row still reads listening', () => {
+    const m = new WatchdogManager(makeHost())
+    m.startWatchdog('s1')
+    instances[0].getState.mockReturnValue({ sessionId: 's1', status: 'waiting', gaveUp: true, waitUntil: null })
+    expect(m.getMonitorSnapshot().sessions[0].gaveUp).toBe(true)
+    m.manualRestart('watchdog')
+    expect(instances).toHaveLength(2)
+    expect(instances[0].dispose).toHaveBeenCalled()
+    expect(instances[1].sessionId).toBe('s1')
+    expect(m.getMonitorSnapshot().sessions[0].gaveUp).toBe(false) // the given-up state is gone
+    expect(m.getDiagnosticsSnapshot().services[0].state).toBe('listening')
+  })
+
+  it('starts the new watcher on what the old one was started with, at the size of the pane now', () => {
+    const m = new WatchdogManager(makeHost())
+    m.startWatchdog('s1', { provider: 'codex', ssh: true, helper: true, cols: 100, rows: 30 })
+    m.noteResize('s1', 90, 25)
+    m.manualRestart('watchdog')
+    expect(instances).toHaveLength(2)
+    expect(instances[1].adapter.detectors).toBe(instances[0].adapter.detectors)
+    expect(instances[1].adapter.requireCliChrome).toBe(true)
+    const { term } = (m as any).entries.get('s1')
+    expect([term.cols, term.rows]).toEqual([90, 25])
+  })
+
+  it('starts nothing for a session that has ended', () => {
+    const ended = new Set<string>()
+    const m = new WatchdogManager({ ...makeHost(), isSessionAlive: (id: string) => !ended.has(id) })
+    m.startWatchdog('s1')
+    m.startWatchdog('s2')
+    ended.add('s2')
+    m.manualRestart('watchdog')
+    expect(m.isActive('s1')).toBe(true)
+    expect(m.isActive('s2')).toBe(false)
+  })
+
+  it('starts nothing with the Watchdog switched off in Settings', () => {
+    const m = new WatchdogManager(makeHost())
+    m.startWatchdog('s1')
+    watchdogSettings = { enabled: false }
+    m.manualRestart('watchdog')
+    expect(instances).toHaveLength(1)
+    expect(m.isActive('s1')).toBe(false)
+    expect(m.getDiagnosticsSnapshot().services[0].state).toBe('stopped')
+  })
+
+  it('keeps a check switched off for one session switched off, through a second Restart too', () => {
+    const m = new WatchdogManager(makeHost())
+    m.startWatchdog('s1')
+    m.startWatchdog('s2')
+    m.setSessionChecks('s1', { overload: false })
+    m.setSessionChecks('s1', { safeguard: false })
+    m.manualRestart('watchdog')
+    m.manualRestart('watchdog')
+    const latest = (id: string) => instances.filter((i) => i.sessionId === id).at(-1)
+    expect(instances).toHaveLength(6)
+    expect(latest('s1').setChecks.mock.calls).toEqual([[{ overload: false, safeguard: false }]])
+    expect(latest('s2').setChecks).not.toHaveBeenCalled()
   })
 })

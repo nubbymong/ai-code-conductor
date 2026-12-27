@@ -22,7 +22,7 @@ export const REMOTE_SESSIONS_SETTING = 'remoteSessionsThroughHelper'
 
 /** Which tabs go through the helper, and why another does not (plan finding
  *  5; 2.1.3-beta.19 section 1.2: SSH Persistent too, until it is ended), how
- *  accounts sign in on a machine, and what the preview still lacks. Until
+ *  accounts sign in on a machine, and what is not done there yet. Until
  *  2.1.3-beta.22 each checked machine's card said it, and each card said how
  *  accounts sign in there; from 2.1.3-beta.23 the
  *  section says it once, behind How remote tabs work beside its title.

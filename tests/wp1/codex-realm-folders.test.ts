@@ -531,7 +531,7 @@ describe('creating a managed folder before sign-in', () => {
     // beta.2 told every refused user to move the resources folder to another disk.
     expect(message).not.toContain('to a disk that supports file permissions')
     expect(message).toMatch(/^The Codex account folder could not be made private to you, so the app did not use it\. /)
-    expect(message).toContain("Check that your user account owns AI Code Conductor's resources folder (the folder chosen for its data when it was set up) and may change its permissions, then try again.")
+    expect(message).toContain("Check that your user account owns the app's resources folder (the folder chosen for its data when it was set up) and may change its permissions, then try again.")
     // Moving is advised only for a disk without file permissions.
     expect(message.split(/(?<=\.)\s+/).filter((s) => /\bmove\b/i.test(s))).toEqual(['If that folder is on a disk without file permissions, move it to one that has them.'])
     // No Windows-only term, and no word of the log (POSIX writes none here).

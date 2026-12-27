@@ -22,8 +22,10 @@ to start anywhere else. The sample data is that of `scripts/readme-shots/stage`.
   tab, a popover, a part of the sidebar or of the session in front, or the guide's
   field. A recording ends by pressing it, and what it names must be on the screen.
 - `sample` says what each session is doing and what is done before the first
-  step. A walk that needs more has `states/<name>.cjs` (its own sample data) or
-  `before/<name>.cjs` / `.ps1` (the runner, before the app starts).
+  step. A walk that needs more has `states/<name>.cjs` (its own sample data),
+  `before/<name>.cjs` / `.ps1` (the runner, before the app starts) or
+  `running/<name>.cjs` (what is given to the app once it is up, for the recorder
+  alone).
 - A walk that is not whole yet is named in `STILL_TO_COME` (`types.ts`), and
   nothing else leaves a walk out.
 

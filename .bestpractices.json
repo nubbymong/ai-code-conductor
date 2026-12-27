@@ -1,5 +1,5 @@
 {
-  "name": "AI Code Conductor",
+  "name": "AI Dev Conductor",
   "description": "A desktop app for Windows, macOS and Linux (experimental) that runs many AI coding assistant sessions (Claude Code and others) side by side, on the user's own computer and on remote machines, each under its own account.",
   "homepage_url": "https://github.com/nubbymong/ai-code-conductor",
   "repo_url": "https://github.com/nubbymong/ai-code-conductor",

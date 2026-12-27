@@ -1,6 +1,6 @@
 # Privacy Policy
 
-**AI Code Conductor** (the "app")
+**AI Dev Conductor** (the "app")
 
 Last updated: 26 December 2026
 

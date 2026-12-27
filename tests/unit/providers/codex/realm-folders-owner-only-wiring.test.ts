@@ -84,7 +84,7 @@ describe('the managed folders on this disk get the owner-only folder rule', () =
     expect(refused).toMatchObject({ ok: false, code: 'permissions' })
     // The refusal names the folder the user can act on: the app's resources
     // folder, never "the app data folder" (read on Windows as %APPDATA%).
-    expect((refused as { message: string }).message).toMatch(/AI Code Conductor's resources folder/)
+    expect((refused as { message: string }).message).toMatch(/the app's resources folder/)
     expect((refused as { message: string }).message).not.toMatch(/app data folder|app's data folder/i)
     expect(own.length).toBe(1)
     expect(calls).toEqual([])

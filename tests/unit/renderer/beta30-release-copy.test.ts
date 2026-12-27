@@ -383,7 +383,9 @@ describe('the ADRs and the helper protocol record the Windows host as built', ()
     for (const key of ['windowsSudo', 'windowsShell']) {
       const said = new RegExp(`- \`${key}\`: "([^"]+)"`).exec(adr)?.[1]
       expect(said, key).toBeTruthy()
-      expect(route, key).toContain(said!.replace(/'/g, '\\\''))
+      // 2.1.3-beta.45: remote sessions are no preview any more, so the code's sentences lose those words; the
+      // decision record keeps them as they were built in beta.30.
+      expect(route, key).toContain(said!.replace(' in this preview', '').replace(/'/g, '\\\''))
     }
   })
 

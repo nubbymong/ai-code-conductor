@@ -1,6 +1,6 @@
 # Versioning & release channels
 
-How AI Code Conductor versions builds, what the prerelease suffixes and
+How the app versions builds, what the prerelease suffixes and
 channels mean, and — importantly — when a rebuild ships to users versus when you
 must bump the version. This documents the behavior encoded in
 `.github/workflows/release.yml`, `scripts/release.js`, and the in-app updater
@@ -223,9 +223,9 @@ carries **no alias list, no 1M-variant syntax and no effort levels**. So:
 | Surface | Source of truth | Guarded? |
 |---|---|---|
 | Model ids / versions | the page | yes — release gate + Sentinel |
-| Family aliases (`opus`, `sonnet`), 1M variants (`opus[1m]`) | CCC-maintained, from `claude --help` | no |
-| Effort levels, and which models accept which | CCC-maintained | no |
-| `fallbackPricing` | CCC-maintained, from published rates | no (see #411) |
+| Family aliases (`opus`, `sonnet`), 1M variants (`opus[1m]`) | maintained in the app, from `claude --help` | no |
+| Effort levels, and which models accept which | maintained in the app | no |
+| `fallbackPricing` | maintained in the app, from published rates | no (see #411) |
 
 The per-model `efforts` list gates the effort pickers (unsupported levels are
 shown disabled), so it is load-bearing but **unguarded** — keep it honest by

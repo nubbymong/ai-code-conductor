@@ -311,7 +311,7 @@ export const ROUTE_WHY = {
    *  lane merge, F7), so its words name only the post-connect command.
    *  2.1.3-beta.38 (the remote cutover): given by no rule; the tab goes
    *  through the helper all the same, and such a sudo asks in its terminal. */
-  sudoNotByName: 'its config saves a sudo password, and its post-connect command does not call sudo by that name, which is the only sudo the session helper answers in this preview (any other sudo asks in the terminal)',
+  sudoNotByName: 'its config saves a sudo password, and its post-connect command does not call sudo by that name, which is the only sudo the session helper answers (any other sudo asks in the terminal)',
   /** 2.1.3-beta.26: a config that keeps a password, where
    *  the app cannot run its sign-in through the helper now; the route adds
    *  why after a colon (RouteInput.passwordSignIn). */
@@ -328,12 +328,12 @@ export const ROUTE_WHY = {
    *  not have. Never given to a helper-only tab or a kept one, which go through the
    *  helper all the same (as sudoNotByName). 2.1.3-beta.38 (the remote
    *  cutover): given by no rule; every tab does. */
-  windowsSudo: 'its config saves a sudo password and has a post-connect command, and on a Windows machine the session helper answers no sudo prompt in this preview (the sudo asks in the terminal)',
+  windowsSudo: 'its config saves a sudo password and has a post-connect command, and on a Windows machine the session helper answers no sudo prompt (the sudo asks in the terminal)',
   /** 2.1.3-beta.30 (plan C1, section 12 and question Q8; named by lane L1): a Windows machine whose ssh shell
    *  (its OpenSSH DefaultShell, as its last Check read it: machines.ts outerShell) is one the session helper
    *  does not run through in this build. 2.1.3-beta.39 (lane LEG39, PR 3): given for a post-connect command on a
    *  machine whose record names no shell this build runs a command in, once the app has read it (RouteInput.shellRead). */
-  windowsShell: 'its Windows machine\'s ssh shell (its OpenSSH DefaultShell) is one the session helper does not run through in this preview',
+  windowsShell: 'its Windows machine\'s ssh shell (its OpenSSH DefaultShell) is one the session helper does not run through',
   /** 2.1.3-beta.38 (the remote cutover): a config whose saved password
    *  cannot be used now for a reason an edit of the config mends
    *  (RouteInput.savedPassword); the route adds why after a colon. */
@@ -362,10 +362,10 @@ export const HELPER_ONLY_WHY: Partial<Record<keyof typeof ROUTE_WHY, string>> = 
   cleanUpUnread: 'its machine\'s last check got no answer from logind (no loginctl there, or no logind), so an SSH Persistent session could not be kept there',
   /** Never given to a helper-only tab (it goes
    *  through the helper all the same), worded for one all the same. */
-  sudoNotByName: 'its config saves a sudo password, and its post-connect command does not call sudo by that name, which is the only sudo the session helper answers in this preview',
+  sudoNotByName: 'its config saves a sudo password, and its post-connect command does not call sudo by that name, which is the only sudo the session helper answers',
   /** 2.1.3-beta.30: never given to a helper-only tab (it goes through the
    *  helper all the same), worded for one all the same. */
-  windowsSudo: 'its config saves a sudo password and has a post-connect command, and on a Windows machine the session helper answers no sudo prompt in this preview',
+  windowsSudo: 'its config saves a sudo password and has a post-connect command, and on a Windows machine the session helper answers no sudo prompt',
 }
 
 /** 2.1.3-beta.26: why a plain terminal (a Terminal only tab

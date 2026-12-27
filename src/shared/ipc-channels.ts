@@ -397,7 +397,7 @@ export const IPC = {
   CLI_PATH: 'cli:path',
   CLI_VERSION: 'cli:version',
 
-  // Ask Command Center help workspace
+  // Ask Conductor help workspace
   HELP_WORKSPACE: 'help:workspace',
   // WP2 PR 4 (P4.3, row 53): Ask Conductor on a provider whose prompt takes a
   // question only as text typed at its ready composer. HAND_OFF gives a live

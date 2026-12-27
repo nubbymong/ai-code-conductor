@@ -44,7 +44,7 @@
       {
         "id": "repo-added",
         "offset": 197913576,
-        "what": "names AI Code Conductor classifies as authority that no CLI enumeration lists; each is asserted to occur in this binary as a read environment name"
+        "what": "names the app classifies as authority that no CLI enumeration lists; each is asserted to occur in this binary as a read environment name"
       }
     ],
     "prefixRules": [
@@ -11098,7 +11098,7 @@
       "kind": "runtime",
       "settingsEnv": "keep",
       "ambient": "keep",
-      "reason": "Node runtime configuration; it selects no account, and AICC does not sandbox code the same OS user can already run",
+      "reason": "Node runtime configuration; it selects no account, and this app does not sandbox code the same OS user can already run",
       "sources": [
         "settings-env-filter"
       ]

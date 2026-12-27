@@ -629,7 +629,7 @@ END;
 ${META_TABLE_DDL}
 INSERT OR IGNORE INTO meta(key, value) VALUES ('schemaVersion', '1');
 
--- #480: durable session -> conversation map. One row per AICC sessionId,
+-- #480: durable session -> conversation map. One row per app sessionId,
 -- upserted on every EXACT (authenticated) transcript bind, independent of the
 -- runs/transcripts index (which cross-attributes conversations among cards
 -- that share one repo folder). Keyed by sessionId so each card resolves to the

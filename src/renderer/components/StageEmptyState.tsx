@@ -1,5 +1,6 @@
 import React from 'react'
 import { BrandMark } from './BrandMark'
+import { APP_NAME } from '../../shared/app-name'
 import { TerminalConfig } from '../stores/configStore'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
 import { useResolvedTheme } from '../hooks/useThemeController'
@@ -37,7 +38,7 @@ export default function StageEmptyState({ configs, onLaunch, onShowAllConfigs, o
             own mark, matching the title bar, app icon and boot splash. */}
         <BrandMark className="w-14 h-14 mx-auto mb-4" />
         <h2 className="text-xl font-semibold mb-1 text-text">
-          {hasConfigs ? 'Start a saved config' : 'AI Code Conductor'}
+          {hasConfigs ? 'Start a saved config' : APP_NAME}
         </h2>
         <p className="text-sm text-subtext0 mb-5">
           {hasConfigs ? 'Pick a saved config to launch a new session.' : 'Create a saved config to get started.'}

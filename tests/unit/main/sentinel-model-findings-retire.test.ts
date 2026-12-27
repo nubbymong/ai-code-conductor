@@ -241,7 +241,7 @@ describe('a notice whose model the registry does not cover (O8)', () => {
 describe('a Claude Code version finding closes once its cause is gone (SENTVER)', () => {
   const minver = (id: string, status: 'open' | 'muted' | 'dismissed' = 'open') => ({
     id: `minver:${id}`, kind: 'compat', severity: 'high',
-    title: `Claude Code 2.0.1 is older than AI Code Conductor requires for: ${id}`, evidence: `${id} contract (needs CC >= 2.1.0)`,
+    title: `Claude Code 2.0.1 is older than the app requires for: ${id}`, evidence: `${id} contract (needs CC >= 2.1.0)`,
     affectedFeature: 'logs', badgeText: 'Needs Claude Code 2.1.0+ - currently 2.0.1', status, createdAt: Date.parse('2026-10-05T09:00:00Z'),
   })
 

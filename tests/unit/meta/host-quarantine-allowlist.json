@@ -42,6 +42,14 @@
       "reason": "Names icacls only in the messages and comments of a check that READS source files (it walks src/main with readdirSync and reads each .ts file's text) and counts the places that name hardenCredentialDir and hardenDirAclWindows. It runs no program, reads or changes no access list, makes no link and writes nothing."
     },
     {
+      "path": "tests/unit/architecture/one-name.test.ts",
+      "reason": "Its one process is read-only git (ls-files) against this checkout, to list the files whose text it reads. It writes nothing, makes no link, changes no access list and connects to nothing."
+    },
+    {
+      "path": "tests/unit/architecture/preview-word.test.ts",
+      "reason": "Its one process is read-only git (ls-files) against this checkout, to list the source files whose text it reads. It writes nothing, makes no link, changes no access list and connects to nothing."
+    },
+    {
       "path": "tests/unit/architecture/git-off-main-thread.test.ts",
       "reason": "Reads and parses source files only (it walks src/main with readdirSync and reads each .ts file's text): the process calls the rules see are text inside its mutant strings, handed to a parser and never run. No process starts."
     },

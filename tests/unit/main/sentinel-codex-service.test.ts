@@ -305,7 +305,7 @@ describe('the Codex checks at start (rows 39, 42)', () => {
     expect(ids(s).filter((i) => i.startsWith('codex-version:'))).toEqual(['codex-version:too-old:0.150.0'])
     const old = s.getSentinelState()!.snapshot().findings.find((x) => x.id === 'codex-version:too-old:0.150.0')!
     expect(old).toMatchObject({ severity: 'high', provider: 'codex', status: 'open' })
-    expect(old.evidence).toContain('AI Code Conductor needs Codex 0.153.4 or newer.')
+    expect(old.evidence).toContain('The app needs Codex 0.153.4 or newer.')
   })
 
   // 2.1.3-beta.37 (SENTVER): a newer-than-tested finding an earlier version
@@ -350,8 +350,8 @@ describe('the Codex checks at start (rows 39, 42)', () => {
   // start-up check and a Re-run close it; a muted or dismissed one is kept.
   const storedOld = (version: string, status: string) => ({
     id: `codex-version:too-old:${version}`, kind: 'compat', severity: 'high', provider: 'codex', status, createdAt: 1,
-    title: `Codex ${version} is older than AI Code Conductor supports`, affectedFeature: 'sessions',
-    evidence: `The installed Codex CLI reports version ${version}. AI Code Conductor needs Codex 0.153.4 or newer.`, badgeText: `Needs Codex 0.153.4 or newer, currently ${version}`,
+    title: `Codex ${version} is older than the app supports`, affectedFeature: 'sessions',
+    evidence: `The installed Codex CLI reports version ${version}. The app needs Codex 0.153.4 or newer.`, badgeText: `Needs Codex 0.153.4 or newer, currently ${version}`,
   })
 
   it('a Codex updated past the minimum closes its too-old finding at the next Re-run, in the panel and on disk', async () => {
@@ -377,6 +377,45 @@ describe('the Codex checks at start (rows 39, 42)', () => {
     await t.sentinelStartupCheck()
     expect(versionStatuses(t)).toEqual({ 'codex-version:too-old:0.151.0': 'open' })
   })
+
+  it('a finding beta.44 stored under the former name takes the words of the check in hand, in the panel and on disk', async () => {
+    svc.installation = { discoveryState: 'found', version: '0.150.0', compatibility: 'too-old' }
+    const beta44 = {
+      ...storedOld('0.150.0', 'open'),
+      title: 'Codex 0.150.0 is older than AI Code Conductor supports',
+      evidence: 'The installed Codex CLI reports version 0.150.0. AI Code Conductor needs Codex 0.153.4 or newer.',
+    }
+    const s = await sentinel({ findings: [beta44] })
+    await s.sentinelStartupCheck()
+    const [kept] = s.getSentinelState()!.snapshot().findings.filter((f) => f.id === beta44.id)
+    expect(kept.title).toBe('Codex 0.150.0 is older than the app supports')
+    expect(kept.evidence).toContain('The app needs Codex 0.153.4 or newer.')
+    expect(kept.status).toBe('open')
+    const onFile = fs.readFileSync(path.join(dir, 'sentinel', 'sentinel-state.json'), 'utf8')
+    expect(onFile).not.toContain('AI Code Conductor')
+    const saved = (JSON.parse(onFile) as SentinelStateSnapshot).findings.filter((f) => f.id === beta44.id)
+    expect(saved.map((f) => [f.status, f.title])).toEqual([['open', 'Codex 0.150.0 is older than the app supports']])
+  })
+
+  // The user's own choice outlives the change of words: a muted or dismissed finding under the former name is not
+  // dropped and raised again, which would show it as open once more after the update.
+  for (const status of ['muted', 'dismissed'] as const) {
+    it(`a ${status} finding beta.44 stored under the former name stays ${status} as it was, and so does an unrelated open one`, async () => {
+      svc.installation = { discoveryState: 'found', version: '0.150.0', compatibility: 'too-old' }
+      const beta44 = {
+        ...storedOld('0.150.0', status),
+        title: 'Codex 0.150.0 is older than AI Code Conductor supports',
+        evidence: 'The installed Codex CLI reports version 0.150.0. AI Code Conductor needs Codex 0.153.4 or newer.',
+      }
+      const unrelated = { id: 'note:unrelated', kind: 'info', severity: 'info', title: 'A note of another subject', evidence: 'x', provider: 'codex', status: 'open', createdAt: 1 }
+      const s = await sentinel({ lastSeenCodexVersion: '0.150.0', highestCheckedCodexVersion: '0.150.0', findings: [beta44, unrelated] })
+      await s.sentinelStartupCheck()
+      const said = (list: ReadonlyArray<{ id: string; status: string; title: string }>) => list.map((f) => [f.id, f.status, f.title])
+      const want = [[beta44.id, status, beta44.title], [unrelated.id, 'open', unrelated.title]]
+      expect(said(s.getSentinelState()!.snapshot().findings)).toEqual(want)
+      expect(said((JSON.parse(fs.readFileSync(path.join(dir, 'sentinel', 'sentinel-state.json'), 'utf8')) as SentinelStateSnapshot).findings)).toEqual(want)
+    })
+  }
 
   it('a Codex that was not found or whose version could not be read closes nothing (it cannot be told whether the cause is gone)', async () => {
     svc.installation = { discoveryState: 'missing', compatibility: 'unknown' }

@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "77f56ca2a1deeb59c4ce0fefd12f89a66fd0598a830333a22616606b7b614c40",
-  "manifestHead": "44914ffc6d1c6bac4c6617a4ab08a85aae33240c",
+  "manifestPathDigest": "109b80032d15d849fa626317786adbaa64ee7da9dd42079b1631dbe9292899fc",
+  "manifestHead": "56c95156a07286161f9be6b50c5e4d084d3fd9d4",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -195,7 +195,7 @@
     {
       "path": "tests/unit/main/watchdog/watchdog-throttle-silence.test.ts",
       "disposition": "replace",
-      "evidence": "WP1.33 mapping, not a WP1 change: the 2.1.3-beta.4 services batch added one case: the watchdog row says it runs inside the main process, watching or not; the existing cases are kept; tests/unit/main/watchdog/watchdog-throttle-silence.test.ts"
+      "evidence": "WP1.33 mapping, not a WP1 change: the 2.1.3-beta.4 services batch added one case: the watchdog row says it runs inside the main process, watching or not; the existing cases are kept; 2.1.3-beta.45: the case of the services Restart now expects the session watched again, and five cases are added for it; tests/unit/main/watchdog/watchdog-throttle-silence.test.ts"
     },
     {
       "path": "tests/unit/permission-responders.test.ts",
@@ -573,11 +573,6 @@
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 deleted this baseline test with the Allow Multi Spawn page it tested; the silent switch-on for configs with several copies is held by tests/unit/renderer/multi-spawn-surfaces.test.tsx"
     },
     {
-      "path": "tests/unit/renderer/whatsnew-showcase.test.tsx",
-      "disposition": "replace",
-      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 deleted this baseline test with the showcase of pages; every rule of the What's New list it held is in tests/unit/renderer/update-whats-new.test.tsx"
-    },
-    {
       "path": "tests/unit/renderer/onboarding-commandbar-step.test.tsx",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 one short setup: the command row page went with the old setup; tests/unit/renderer/setup-flow.test.tsx holds the pages the one short setup has"
@@ -596,6 +591,11 @@
       "path": "tests/unit/renderer/canvas-explained-page.test.tsx",
       "disposition": "replace",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 removed this baseline test's two cases on the Canvas Explained card of the old Feature Guide, with the card data itself; the cases on the page and on what the app knows stay; tests/unit/renderer/canvas-explained-page.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/whatsnew-showcase.test.tsx",
+      "disposition": "replace",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 deleted this baseline test with the showcase of pages; every rule of the What's New list it held is in tests/unit/renderer/update-whats-new.test.tsx"
     },
     {
       "path": "tests/unit/renderer/logs-wipe-modal.test.tsx",
@@ -8984,6 +8984,26 @@
       "note": "a test of the start-up gates; no Codex code path"
     },
     {
+      "path": "tests/unit/architecture/one-name.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 (NAME45 PR 2): the app has one name; reads every tracked file for a former name of the app, its list naming the two Codex settings markers and skill mark an earlier release wrote; no Codex code path (WP1.68); tests/unit/architecture/one-name.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/architecture/preview-word.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 (NAME45 PR 2): holds which four parts may still be called a preview, Codex on another machine among them; reads text only, with no Codex code path (WP1.68); tests/unit/architecture/preview-word.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/unit/architecture/terminal-feel.test.ts",
       "predicates": [
         "P08",
@@ -12122,6 +12142,16 @@
       "disposition": "replace",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json; WP2 PR 3 P3.10: its cases are unchanged but the gating case: a local Codex session now starts, with its own detectors; an SSH Codex session still does not (row 43) (WP1.33); tests/unit/main/watchdog/watchdog-manager.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/main/watchdog/watchdog-throttle-silence.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "retain",
+      "evidence": "existing test of the watchdog manager's throttle, silence watch and services snapshots, green on the merge candidate (WP1.33); in 2.1.3-beta.45 its case of the services Restart expects the session watched again, and the cases added beside it include a Codex tab watched through the session helper, started again with Codex's detectors and the remote send gate, with no legacy Codex code path (WP1.68); listed in docs/wp1/baseline-test-inventory.json",
+      "note": "newly names Codex with the Watchdog's Restart"
     },
     {
       "path": "tests/unit/main/webview-leftover-profiles.test.ts",

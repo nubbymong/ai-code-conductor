@@ -420,7 +420,7 @@ const MSG: Readonly<Record<RealmFolderFailureCode, string>> = {
   // advised only for one without file permissions (2.1.1-beta.3, O6: beta.2
   // advised it for every refusal). No surface shows this text today: the
   // add-account and sign-in-again callers give their own general words.
-  'permissions': "The Codex account folder could not be made private to you, so the app did not use it. Check that your user account owns AI Code Conductor's resources folder (the folder chosen for its data when it was set up) and may change its permissions, then try again. If that folder is on a disk without file permissions, move it to one that has them.",
+  'permissions': "The Codex account folder could not be made private to you, so the app did not use it. Check that your user account owns the app's resources folder (the folder chosen for its data when it was set up) and may change its permissions, then try again. If that folder is on a disk without file permissions, move it to one that has them.",
   // beta.35 (CXSB round 4): the check that makes the folders private ran past
   // its time limit twice (secureOnWindows), so nothing was read: not a
   // refusal, and no advice about who owns the folder.

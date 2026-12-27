@@ -6,6 +6,7 @@
 // large-stdin hang that stalled the old ~21KB manifest prompt
 // (anthropics/claude-code#7263).
 import { z } from 'zod'
+import { APP_NAME } from '../../shared/app-name'
 import { randomBytes } from 'crypto'
 import * as fs from 'fs'
 import * as path from 'path'
@@ -230,7 +231,7 @@ export function buildAnalysisPrompt(changelog: string, subject: SentinelProvider
   }
   if (subject === 'codex') {
     return [
-      'You are Sentinel, the compatibility watcher in AI Code Conductor (the "Conductor"), a desktop app that runs the OpenAI Codex CLI inside embedded terminals, each account in its own CODEX_HOME folder.',
+      `You are Sentinel, the compatibility watcher in ${APP_NAME} (the "Conductor"), a desktop app that runs the OpenAI Codex CLI inside embedded terminals, each account in its own CODEX_HOME folder.`,
       'Read the Codex CLI release notes below. In breakingChanges list the changes that would SEVERELY BREAK the Conductor (stop it working) by hitting one of these four surfaces, and no lesser ones:',
       CODEX_BREAKING_SURFACE,
       '',
@@ -251,7 +252,7 @@ export function buildAnalysisPrompt(changelog: string, subject: SentinelProvider
     ].join('\n')
   }
   return [
-    'You are Sentinel, the compatibility watcher in AI Code Conductor (the "Conductor"), a desktop app that runs the Claude Code (CC) CLI inside embedded terminals.',
+    `You are Sentinel, the compatibility watcher in ${APP_NAME} (the "Conductor"), a desktop app that runs the Claude Code (CC) CLI inside embedded terminals.`,
     'Read the CC changelog below. In breakingChanges list the changes that would SEVERELY BREAK the Conductor (stop it working) by hitting one of these four surfaces, and no lesser ones:',
     CCC_BREAKING_SURFACE,
     '',

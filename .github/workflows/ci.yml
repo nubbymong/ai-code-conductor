@@ -6882,7 +6882,7 @@ jobs:
           sudo dscl . -create "/Users/$u" UniqueID "$uid"
           sudo dscl . -create "/Users/$u" PrimaryGroupID 20
           sudo dscl . -create "/Users/$u" UserShell /bin/zsh
-          sudo dscl . -create "/Users/$u" RealName 'AICC password check'
+          sudo dscl . -create "/Users/$u" RealName 'Conductor password check'
           sudo dscl . -create "/Users/$u" NFSHomeDirectory "/Users/$u"
           sudo mkdir -p "/Users/$u"
           sudo chown "$uid:20" "/Users/$u"
