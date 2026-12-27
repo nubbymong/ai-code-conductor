@@ -17,7 +17,9 @@
   own: the first recording showed Snap's page at twice the size for that reason. Before the act that
   opens Snap the window draws two frames of its own (at its own size and a pixel ratio of 1), and a
   Snap page that is up and gives no picture fails the step, or drops the frame: the window under it
-  is not put in its place.
+  is not put in its place. Its first picture is held against the window's before it, on a coarse
+  grid: the same shapes, however dimmed (measured on two recordings, a right one about 0.99 and the
+  twice-size one below 0.4; the line is 0.8).
 - The sample's plain terminal no longer shows a needs-you bell where nothing was asked. The app takes
   its prompt for a question (issue #893), so each time the app has its sessions again the recorder
   goes to that tab, waits for the prompt and comes back, between two pictures and in none of an act's
