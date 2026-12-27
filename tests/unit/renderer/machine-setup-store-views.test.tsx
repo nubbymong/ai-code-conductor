@@ -34,6 +34,7 @@ beforeEach(() => {
     rename: vi.fn(async () => ({ ok: true, message: '' })),
     connect: vi.fn(async () => ({ ok: false, message: 'no', failure: { reach: 'sign-in' } })),
     signInAnswer: vi.fn(async () => undefined),
+    addStop: vi.fn(async () => true),
     state: vi.fn(async () => ({ available: true, machines: [] })),
   }
   install({ machines: { remote } })
@@ -193,5 +194,25 @@ describe('a set-up uses a saved config whose address is this machine\'s now', ()
     expect(record().state).toMatchObject({ kind: 'helper', reason: 'Saved config not found' })
     expect(remote.prepare).not.toHaveBeenCalled()
     expect(remote.connect).not.toHaveBeenCalled()
+  })
+})
+
+describe('Stop while a password or a key file is checked', () => {
+  it.each([['a password', { password: 'p' }], ['a key file', { keyFile: 'C:/k' }]])('%s: the row is stopped at once, main ends that connection, its late answer is dropped, and a new press works', async (_what, typed) => {
+    let answer: (v: unknown) => void = () => {}
+    remote.connect.mockReturnValueOnce(new Promise((res) => { answer = res }))
+    known()
+    await act(async () => { void useMachineSetupStore.getState().run(TARGET, typed) })
+    const name = remote.connect.mock.calls[0][0].stopToken
+    expect(name).toMatch(/^[0-9a-f]{32}$/)
+    act(() => { useMachineSetupStore.getState().stop(TARGET) })
+    expect(record().state).toEqual({ kind: 'ready', stopped: true })
+    expect(remote.addStop).toHaveBeenCalledWith(name)
+    await act(async () => { await useMachineSetupStore.getState().run(TARGET) })
+    await settle()
+    expect(record().state).toEqual({ kind: 'done', did: 'm1' })
+    await act(async () => { answer({ ok: false, message: 'late', failure: { reach: 'sign-in' } }) })
+    await settle()
+    expect(record().state).toEqual({ kind: 'done', did: 'm1' })
   })
 })

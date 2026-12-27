@@ -292,6 +292,41 @@ describe('a connection asked for at its own address (the set-up of a saved conne
   })
 })
 
+describe('Stop while a Connect runs (the Add\'s own stop, by the name the window gave it)', () => {
+  const NAME = 'ab'.repeat(16)
+  /** A machine that never answers its first look until `free` is called. */
+  function held() {
+    let hold = true
+    let reached: () => void = () => {}
+    const at = new Promise<void>((r) => { reached = r })
+    const ssh = new FakeSsh({ ...host({ name: 'node' }), hang: (c) => { if (!hold || c.script !== 'probe') return false; reached(); return true } })
+    ssh.signIn = signIn('typed-pw')
+    return { ssh, m: machines(ssh), at, free: () => { hold = false } }
+  }
+
+  it.each([
+    ['a password', { signIn: 'password' as const, password: 'typed-pw' }],
+    ['a key file', { keyFile: '/home/dev/k' }],
+  ])('%s: that ssh ends, the Connect says it was stopped, and the address is free at once', async (_what, typed) => {
+    const { ssh, m, at, free } = held()
+    const first = m.connect({ ...REQ, ...typed, stopToken: NAME })
+    await at
+    expect(m.stopAdd(NAME)).toBe(true)
+    free()
+    const second = m.connect(REQ)
+    expect(await second).toMatchObject({ ok: true, kind: 'new' })
+    expect(ssh.children[0].killed).toBe(true)
+    expect(await first).toEqual({ ok: false, message: 'The Add was stopped.' })
+    expect(m.stopAdd(NAME)).toBe(false)
+  })
+
+  it('a name the door does not take is refused, and nothing is reached', async () => {
+    const { ssh, m } = held()
+    for (const stopToken of ['x', 42, NAME.toUpperCase()]) expect(await m.connect({ ...REQ, stopToken })).toMatchObject({ ok: false, messageCode: 'target-refused' })
+    expect(ssh.calls).toEqual([])
+  })
+})
+
 describe('the machine\'s own sign-in (D41, D56)', () => {
   it('the password typed at Connect signs in its Add, and goes into the credential store under the machine\'s id, never the record', async () => {
     const ssh = new FakeSsh(host({ name: 'node' }))
