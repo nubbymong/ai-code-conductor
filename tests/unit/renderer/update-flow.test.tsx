@@ -43,7 +43,7 @@ const onDone = vi.fn()
 /** The machines' cards of page 2, in the order they stand. */
 const machineCards = () => [...document.querySelectorAll<HTMLElement>('[data-kind="machine"]')]
 
-function world(opts: { setUp?: string[]; logs?: number; prepare?: unknown; add?: unknown } = {}) {
+function world(opts: { setUp?: string[]; logs?: number; screen?: 'none' | 'asked' | 'blocked'; prepare?: unknown; add?: unknown } = {}) {
   remote = {
     state: vi.fn(async () => ({ machines: (opts.setUp ?? []).map((target) => ({ target })) })),
     prepare: vi.fn(async () => opts.prepare ?? { ok: true, token: 't1' }),
@@ -58,8 +58,8 @@ function world(opts: { setUp?: string[]; logs?: number; prepare?: unknown; add?:
     logsWipe: { detect: vi.fn(async () => ({ present: !!opts.logs, totalBytes: opts.logs ?? 0 })), confirm: vi.fn(async () => undefined) },
     upgradeMove: { plan: vi.fn(async () => ({ due: false })), answer },
     providerAccounts: { onChanged: vi.fn(() => () => {}), snapshot: vi.fn(async () => ({ revision: 1, providers: [], accounts: [] })) },
-    firstSetup: { computerName: vi.fn(async () => 'DESK'), screen: vi.fn(async () => ({ state: 'allowed' })), onRunLine: vi.fn(() => () => {}), onRunEnded: vi.fn(() => () => {}), onSignInLine: vi.fn(() => () => {}) },
-  })
+    firstSetup: { computerName: vi.fn(async () => 'DESK'), screen: vi.fn(async () => ({ state: opts.screen ?? 'allowed' })), onRunLine: vi.fn(() => () => {}), onRunEnded: vi.fn(() => () => {}), onSignInLine: vi.fn(() => () => {}) },
+  }, opts.screen ? 'darwin' : 'win32')
 }
 
 const meta = () => useAppMetaStore.getState().meta
@@ -606,6 +606,72 @@ describe('the assistants\' rows', () => {
     expect(text()).toContain('This app lists your conversations so you can search them.')
     await click($('look-main'))
     expect(useSettingsStore.getState().settings.loggingConsentVersion).toBe(LOGGING_CONSENT_VERSION)
+  })
+})
+
+// Old logs and screen recording open page 2 by themselves only the first time they are shown. After that they stand
+// there when something else is due. A permission a policy blocks never opens it.
+describe('rows that ask once', () => {
+  const EARLIER = '2.1.3-beta.44'
+  const LOGS = 5 * 1024 * 1024
+  const TOLD = { version: EARLIER, page: 'done' as const, told: { logs: EARLIER, screen: EARLIER } }
+  const before = (updateFlow: unknown) => useAppMetaStore.setState({ meta: { updateFlow } as never, isLoaded: true })
+  const nothingElse = ['dev@build.lan:22']
+
+  it('the first time, the old logs open page 2 and the mark keeps that they were shown', async () => {
+    world({ setUp: nothingElse, logs: LOGS })
+    await open()
+    expect($('look-main')!.textContent).toBe('Continue')
+    await click($('look-main'))
+    expect($('look-sub-logs')).not.toBeNull()
+    await click($('look-main'))
+    expect(meta().updateFlow).toEqual({ version: CURRENT, page: 'done', told: { logs: CURRENT } })
+  })
+
+  it.each([
+    ['old logs', { logs: LOGS }],
+    ['screen recording', { screen: 'none' as const }],
+  ])('%s shown at an earlier version does not open page 2 again', async (_, left) => {
+    before(TOLD)
+    world({ setUp: nothingElse, ...left })
+    await open()
+    expect($('look-main')!.textContent).toBe('Open my sessions')
+    await click($('look-main'))
+    expect($('look-finish')).toBeNull()
+    expect(onDone).toHaveBeenCalledTimes(1)
+    expect(meta().updateFlow).toEqual({ version: CURRENT, page: 'done', told: TOLD.told })
+  })
+
+  it('stands on page 2 when something else is due', async () => {
+    before(TOLD)
+    world({ logs: LOGS, screen: 'none' })
+    await open(due({ page: 'finish' }))
+    expect(machineCards()).toHaveLength(1)
+    expect($('look-sub-logs')).not.toBeNull()
+    expect($('look-sub-screen')).not.toBeNull()
+  })
+
+  it('closed on page 2: the same version shows it once more, rows and all', async () => {
+    before({ version: CURRENT, page: 'finish', told: { logs: CURRENT } })
+    world({ setUp: nothingElse, logs: LOGS })
+    await open(due({ page: 'finish', again: true }))
+    expect($('look-sub-logs')).not.toBeNull()
+    expect(meta().updateFlow).toEqual({ version: CURRENT, page: 'finish', again: true, told: { logs: CURRENT } })
+  })
+
+  it('a permission a policy blocks never opens page 2, and stands there when something else is due', async () => {
+    world({ setUp: nothingElse, screen: 'blocked' })
+    await open()
+    expect($('look-main')!.textContent).toBe('Open my sessions')
+    await click($('look-main'))
+    expect($('look-finish')).toBeNull()
+    unmount()
+    resetMachineSetup()
+    useAppMetaStore.setState({ meta: {}, isLoaded: true })
+    world({ screen: 'blocked' })
+    await open(due({ page: 'finish' }))
+    expect($('look-sub-screen')).not.toBeNull()
+    expect(meta().updateFlow?.told).toBeUndefined()
   })
 })
 
