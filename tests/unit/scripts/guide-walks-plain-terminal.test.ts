@@ -18,6 +18,7 @@ const plain = req('./lib/plain-terminal.cjs') as {
   PLAIN: { id: string; label: string }[]
   visit: (page: unknown, how: { press: (ref: { within: string }) => Promise<void>; rest: () => Promise<void>; within?: number; every?: number }) => Promise<void>
   check: (page: unknown) => Promise<void>
+  owed: (page: unknown) => Promise<boolean>
 }
 
 const STORE = 'a4f0c2d19e7b6358a1c0d2e4'
@@ -184,6 +185,28 @@ describe('a picture that shows a plain terminal asking', () => {
   })
 })
 
+// A cover can go between two looks at the screen. A frame that shows the mark the visit has still to clear is not kept.
+describe('a mark the visit has still to clear', () => {
+  const go = (w: ReturnType<typeof window_>) => plain.visit(w.page, { press: w.press, rest: w.rest, within: 300, every: 5 })
+
+  it('is said of a plain terminal that asks where a picture can show it, until the visit', async () => {
+    const w = window_({ asking: [INFRA] })
+    expect(await plain.owed(w.page)).toBe(true)
+    await go(w)
+    expect(await plain.owed(w.page)).toBe(false)
+    // Marked again after the visit: that is for the check to end the run on, not to drop.
+    w.app.asking = [INFRA]
+    w.draw()
+    expect(await plain.owed(w.page)).toBe(false)
+  })
+
+  it('is not said under a cover, behind a panel, or where nothing asks', async () => {
+    for (const over of [{ asking: [INFRA], covered: true }, { asking: [INFRA], held: true }, { asking: [API] }]) {
+      expect(await plain.owed(window_(over).page)).toBe(false)
+    }
+  })
+})
+
 // The recorder's own wiring: what it runs before a picture, and when it makes the visit.
 describe('the recorder and the plain terminal', () => {
   const rec = req('./record.cjs') as {
@@ -260,6 +283,36 @@ describe('the recorder and the plain terminal', () => {
     expect(out.steps[0].acts[0].tookMs).toBeLessThan(1200)
   }, 30000)
 
+  it('keeps no frame that shows the mark it has still to clear', async () => {
+    const run = folders()
+    const developed: string[] = []
+    let n = 0
+    let looks = 0
+    let visited = false
+    const page = recorded({ front: null, tabs: [], cards: [], asking: [], covered: false })
+    const rest = page.evaluate
+    page.evaluate = async (fn: unknown, args: unknown) => {
+      if (Array.isArray(args) && args.length === 2) developed.push(Buffer.from(args[1] as string, 'base64').toString())
+      return rest(fn, args)
+    }
+    const picture = async () => Buffer.from(`${visited ? 'clean' : 'marked'} ${Math.min(n++, 6)}`)
+    const ctx = {
+      page,
+      cam: { still: picture, quick: picture },
+      screen,
+      read: async () => {},
+      terms: [],
+      aside: run.aside,
+      // The tab can be reached only at the third look.
+      visit: async () => { if (++looks >= 3) visited = true },
+      owed: async () => !visited,
+    }
+    const act = { do: 'key', key: 'Enter', expect: { gone: { file: 'src/renderer/nowhere.tsx', testid: 'gone' } } }
+    await rec.recordWalk(ctx, walkOf([act]), run.dir)
+    expect(developed.length).toBeGreaterThan(0)
+    expect(developed.filter((x) => x.startsWith('marked'))).toEqual([])
+  }, 30000)
+
   it('makes no visit for an act that waits for nothing', async () => {
     const run = folders()
     const visit = vi.fn(async () => {})
@@ -268,6 +321,12 @@ describe('the recorder and the plain terminal', () => {
     await rec.recordWalk(ctx, walkOf([{ do: 'wait' }]), run.dir)
     expect(visit).not.toHaveBeenCalled()
   }, 20000)
+
+  it('asks of the walk’s own page whether a mark is still to be cleared', async () => {
+    const ctx = rec.contextOf({ id: 'ask', walk: walkOf([]), theme: 'dark', terms: [], aside: folders().aside })
+    ctx.page = recorded(asking)
+    expect(await ctx.owed()).toBe(true)
+  })
 
   it('hands the walk’s own page and pointer to the visit', async () => {
     const ctx = rec.contextOf({ id: 'ask', walk: walkOf([]), theme: 'dark', terms: [], aside: folders().aside })
