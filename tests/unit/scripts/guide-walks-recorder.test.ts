@@ -113,7 +113,7 @@ describe('a page beside the window that gives no picture', () => {
       ctx.cam.quick = (async (how?: { frame?: boolean }) => (how?.frame ? null : picture)) as typeof ctx.cam.quick
       const recorded = await record(ctx) as unknown as { steps: { acts: { frames: unknown[] }[] }[] }
       expect(recorded.steps[0].acts[0].frames).toEqual([])
-      expect(said.join('\n')).toMatch(/note: [1-9]\d* frame\(s\) left out: the page beside the window gave no picture/)
+      expect(said.join('\n')).toMatch(/note: [1-9]\d* frame\(s\) left out: a page over or beside the window gave no picture/)
     } finally {
       log.mockRestore()
     }

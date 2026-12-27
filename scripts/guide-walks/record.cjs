@@ -503,7 +503,7 @@ async function film(page, cam, action, expect, { base, hashFrame = hashOf, read,
   await doing
   if (failed) throw failed
   await visited()
-  if (left) console.log(`  note: ${left} frame(s) left out: the page beside the window gave no picture`)
+  if (left) console.log(`  note: ${left} frame(s) left out: a page over or beside the window gave no picture`)
   const tookMs = frames.length ? frames[frames.length - 1].ms : 0
   const kept = frames.length <= MAX_FRAMES ? frames : Array.from({ length: MAX_FRAMES }, (_, i) => frames[Math.round((i * (frames.length - 1)) / (MAX_FRAMES - 1))])
   return { frames: kept, tookMs }
