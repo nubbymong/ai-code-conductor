@@ -5,7 +5,7 @@
  * tests/unit/architecture/guide-walks.test.ts's.
  */
 import { describe, it, expect } from 'vitest'
-import { GUIDE_NAMES, GUIDE_WALKS, type GuideOpens, type Walk } from '../../../src/shared/guide'
+import { GUIDE_NAMES, GUIDE_WALKS, type GuideName, type GuideOpens, type Walk } from '../../../src/shared/guide'
 import { CONTENT, MAP, drawn, faults, mapIdOf, opensFaults, parts } from '../../helpers/guide-walk-rules'
 
 describe('where a walk goes and what it names', () => {
@@ -117,5 +117,42 @@ describe('the walks of Ask Conductor, of coming back and of Snap', () => {
     const walk = GUIDE_WALKS[key]
     const named = parts(walk).filter(([at]) => at !== 'button')
     expect(named.filter(([, t]) => t.map === undefined && !!mapIdOf(MAP, t)).map(([at, t]) => `${at}: ${mapIdOf(MAP, t)}`)).toEqual([])
+  })
+})
+
+// What a sentence says is pressed has to be there for the one who reads it: a press that comes only under a condition
+// says the condition, or a person looks for a window or a choice the app never shows them.
+describe('a press that comes only under a condition', () => {
+  const says = (key: GuideName, title: string) => GUIDE_WALKS[key].steps.find((s) => s.title === title)?.says ?? ''
+
+  // The window that asks for an account comes only where two or more could be meant (utils/sessionLaunch.ts).
+  it('every sentence that names Launch says that it comes when the app asks for an account', () => {
+    const named = GUIDE_NAMES.flatMap((key) => GUIDE_WALKS[key].steps.filter((s) => /\bLaunch\b/.test(s.says)).map((s) => ({ key, says: s.says })))
+    expect(named.length).toBeGreaterThanOrEqual(5)
+    expect(named.filter((s) => !s.says.includes('If it asks for an account, press Launch.'))).toEqual([])
+  })
+
+  it.each<[GuideName, string, RegExp]>([
+    // Open and Reveal, and Delete, are on this computer's files alone (components/memory/memory-tree.ts).
+    ['memory', 'One memory', /on this computer/],
+    // A tab that is on no conversation, and a Codex tab, are not asked.
+    ['switch-account', 'Choose one', /With a Claude Code conversation open/],
+    // The list beside New run is drawn for two accounts or more.
+    ['insights', 'Choose an account', /With two or more accounts/],
+    // The choice of an assistant is there where an account of either can be added.
+    ['accounts', 'Add an account', /Where it offers both assistants/],
+    // A month with no credits used has a line that says so, and nothing to press.
+    ['credits', 'What each model used', /With credits used this month/],
+    // Submit takes no press until Approve or Reject is chosen.
+    ['canvas', 'Send the review', /With Approve or Reject chosen/],
+    // The same key is Option+V on a Mac.
+    ['excalidraw', 'Paste it into the session', /Option\+V on a Mac/],
+  ])('%s, "%s", names its condition', (key, title, condition) => {
+    expect(says(key, title)).toMatch(condition)
+  })
+
+  // A session's card shows the machine's name; the mark of its system is on the Machines page.
+  it('the card of a session on a machine is said to name it', () => {
+    expect(says('remote-sessions', 'The machine on its card')).toBe('Its card names the machine, so you see where it runs while it works.')
   })
 })
