@@ -320,7 +320,7 @@ export const TIPS_LIBRARY: Tip[] = [
     
     variants: {
       primary: {
-        shortText: 'A second shell beside your session',
+        shortText: 'A second shell for your session',
         title: 'A second shell in the same tab',
         body: "Press **Partner** on the command bar for a shell in the same tab, for a dev server, tests or git. On a session on another machine it runs on that machine, in the config's folder there (your home folder if that folder is not there), and a second one can run on This computer.",
       },
@@ -516,8 +516,8 @@ export const TIPS_LIBRARY: Tip[] = [
     priority: 55,
     variants: {
       primary: {
-        shortText: 'A browser beside every session',
-        title: 'The browser beside a session',
+        shortText: 'A browser in every session',
+        title: 'The browser in a session',
         body: 'Press **Browser** on the command bar to open a web page in place of the terminal, with favourites and a button to open it in your own browser. A command button with Page watch turns the Browser button green when its page answers.',
       },
     },
@@ -608,7 +608,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Draw on a web page before you share it',
         title: 'Draw on a page and share it',
-        body: 'In the browser beside a session press **Freeze** to take a picture of the page and draw on it. Copy to clipboard, then paste it into a session with Alt+V.',
+        body: 'In a session\'s browser press **Freeze** to take a picture of the page and draw on it. Copy to clipboard, then paste it into a session with Alt+V.',
       },
     },
   },
@@ -2364,7 +2364,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Leave a session out when the app opens',
         title: 'Choose what comes back',
-        body: "When the app opens again, **Resume sessions** lists your saved sessions, all ticked; press one to leave it out, then Resume. Don't open opens none of them. Nothing is ended or deleted either way.",
+        body: "When you open the app again after a quit, **Resume sessions** lists your saved sessions, all ticked; press one to leave it out, then Resume. Don't open opens none of them. Nothing is ended or deleted either way.",
         actionLabel: 'Got it',
       },
     },
