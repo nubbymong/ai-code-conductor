@@ -105,7 +105,7 @@ export const SETUP_FEATURES = [
     name: 'After an update: what\'s new',
     files: [R + 'setup/WhatsNewPage.tsx', R + 'setup/look/WhatsNewLook.tsx', R + 'setup/FullListDialog.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['coming-back'],
     elements: [
       { id: 'setup.update-new.change', name: 'A change', anchor: { testid: 'look-pick-*' }, kinds: ['choice', 'hover'], states: ['chosen', 'not-chosen'], hover: 'Its picture, a real part of the app' },
       { id: 'setup.update-new.full-list', name: 'Everything that changed', anchor: { testid: 'look-full-list' }, kinds: ['action'], does: 'Opens the full list of changes' },
@@ -117,7 +117,7 @@ export const SETUP_FEATURES = [
     name: 'After an update: the foot of a page',
     files: [R + 'setup/look/LookFrame.tsx', R + 'setup/UpdateFlow.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['coming-back'],
     elements: [
       { id: 'setup.update-frame.back', name: 'Back', anchor: { testid: 'look-back' }, kinds: ['action'], does: 'Goes back to the page before' },
       { id: 'setup.update-frame.main', name: 'Continue', anchor: { testid: 'look-main' }, kinds: ['action'], does: 'Goes to the next page, or opens your sessions' },
@@ -128,7 +128,7 @@ export const SETUP_FEATURES = [
     name: 'After an update: finish setting up',
     files: [R + 'setup/FinishPage.tsx', R + 'setup/look/FinishLook.tsx', R + 'setup/look/LookFrame.tsx', R + 'parts/SavedRowPart.tsx', R + 'parts/SessionHeadPart.tsx'],
     knowledge: [],
-    guide: [],
+    guide: ['coming-back'],
     elements: [
       { id: 'setup.update-finish.computer-name', name: 'This computer\'s name', anchor: { testid: 'look-computer-name' }, kinds: ['input'] },
       { id: 'setup.update-finish.runs-where', name: 'Local, and this computer\'s name, on a session', anchor: { testid: 'session-head-part-where' }, kinds: ['status'], states: ['shown'] },

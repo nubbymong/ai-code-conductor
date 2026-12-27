@@ -517,6 +517,7 @@ async function restart(ctx, act, pressAnswer) {
     visible: async (ref) => (await visibleCount(ctx.page, ref)) > 0,
     press: (ref) => (ref === act.target && pressAnswer ? pressAnswer() : click(ctx.page, ref)),
     ended: () => ended(ctx.env),
+    closed: () => ctx.closed?.(),
     start: async () => {
       await ctx.browser.close().catch(() => {})
       script(ctx.env, 'launch.js', LAUNCH_ARGS)
@@ -894,6 +895,7 @@ async function main() {
         ctx.cam = await camera(got.page, ctx.zone)
       }
       ctx.running = () => hooks.run('running', id, { id, theme, env: ctx.env, main: inMain })
+      ctx.closed = () => hooks.run('closed', id, { id, theme, env: ctx.env, stage: STAGE_ROOTS.resolveStage(ctx.env), exe: EXE })
       try {
         ctx.env = await startApp(id, walk, theme)
         await ctx.running()

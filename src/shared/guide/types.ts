@@ -33,7 +33,7 @@ export type GuideName = (typeof GUIDE_NAMES)[number]
 /** Features whose walk may still be empty, or shorter than 4 steps, until it
  *  is recorded. PR 11 takes this away. */
 export const STILL_TO_COME: readonly GuideName[] = [
-  'snap', 'coming-back',
+  'snap',
 ]
 
 /** The rules of a step (held by walk-files.test.ts). */
