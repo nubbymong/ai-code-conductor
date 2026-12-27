@@ -221,7 +221,7 @@
     },
     {
       "title": "Add an account",
-      "says": "Add account opens here. Where it offers both assistants, pick one, then a name and a colour. Press Sign in. On a Mac you add Codex accounts only.",
+      "says": "Add account opens here. Pick an assistant where it offers both, a name, a colour. Press Sign in. On a Mac you add Codex accounts only, with Codex on.",
       "words": "add new another account sign in login",
       "view": [
         "page"

@@ -18,6 +18,7 @@ process.stdout._handle.getWindowSize = (out) => {
 }
 process.on('message', ({ rows, told }) => {
   size.rows = rows
+  process.send({ rows })
   if (!told) return
   last.rows = rows
   process.stdout.emit('resize')

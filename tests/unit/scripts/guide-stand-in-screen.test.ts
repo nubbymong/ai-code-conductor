@@ -97,7 +97,10 @@ function start(label: string, { rows = 30, platform = 'win32', pieces = false, b
   const rowsNow = async (next: number, told: boolean): Promise<void> => {
     await new Promise<void>((done) => term.write('', done))
     term.resize(COLUMNS, next)
-    await new Promise<void>((done) => child.send({ rows: next, told }, () => done()))
+    // A console's rows are there to be read at once: the program has them before anything else happens.
+    const has = new Promise<void>((done) => void child.once('message', () => done()))
+    child.send({ rows: next, told })
+    await has
     drewAt = Date.now()
   }
   /** The screen holds `words`, and nothing has been drawn and no row has changed for as long as the app waits. */

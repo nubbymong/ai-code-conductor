@@ -171,10 +171,16 @@ exports.run = function run({ argv, STAGE }) {
     blockRows = 0
     return s
   }
-  function drawBlock(above = '') {
+  function writeBlock(above) {
     const lines = blockLines()
     out(erase() + above + lines.join('\n') + '\n')
     blockRows = lines.length
+  }
+  // With other rows than at the last whole drawing, the lines at the bottom
+  // alone would stand where the console moved them, so all of it is drawn.
+  function drawBlock(above = '') {
+    if (consoleRows() !== drawnRows) paint()
+    else writeBlock(above)
   }
   // The rows the console has now. Node's own `rows` is the number it was last
   // told of, so the handle under it is asked.
@@ -190,7 +196,7 @@ exports.run = function run({ argv, STAGE }) {
     let all = `${ESC}?25l${ESC}2J${ESC}3J${ESC}H`
     for (const it of items) { const rows = renderItem(it); if (rows.length) all += rows.join('\n') + '\n' }
     blockRows = 0
-    drawBlock(all)
+    writeBlock(all)
   }
   function push(it) {
     items.push(it)

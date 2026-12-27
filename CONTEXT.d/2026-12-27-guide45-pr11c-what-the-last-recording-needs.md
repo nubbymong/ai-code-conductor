@@ -42,7 +42,8 @@
 ### ADR-009 note
 
 Release tooling; the app gains no channel, permission, argument or credential handling. What ships changes only in
-the walk files (views, three versions, sentences), a few sentences of the app's own guide and the guide's search index,
+the walk files (views, three versions, sentences), a few sentences of the app's own guide, two tips on changing
+accounts, one sentence of the browser's start page and the guide's search index,
 which has no entry left for a feature without steps.
 
 - `accept.cjs` now starts Python on the packs it has just checked against the run's own artifact and held to their
@@ -64,7 +65,7 @@ Until that commit README's six image lines name files that are not in the tree.
 - What is new: none of its own. The Feature Guide's line covers it.
 - app-knowledge: after an update Finish setting up shows Codex where a saved config uses it, and Switch account is
   said with what a Mac does (in this lane).
-- Tips: none.
+- Tips: the two on changing accounts say that it takes two accounts, and one has a text for the Mac (in this lane).
 - README: the six picture lines and the sentence about Codex, in this lane.
 
 ### Left
