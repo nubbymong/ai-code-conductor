@@ -99,9 +99,11 @@ export function FinishPage(p: FinishPageProps) {
     return () => { gone = true }
   }, [rows.askName]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  // An emptied field stands for the computer's own name, as when it is left (Enter leaves the page before that).
   const keepName = useCallback(() => {
-    if (rows.askName && name.trim()) void useSettingsStore.getState().updateSettings({ localMachineName: name.trim() })
-  }, [rows.askName, name])
+    const kept = name.trim() || (ownName || saved).trim()
+    if (rows.askName && kept) void useSettingsStore.getState().updateSettings({ localMachineName: kept })
+  }, [rows.askName, name, ownName, saved])
 
   const { looks: machines, calls } = useMachineLooks(rows.machines.map((m) => m.target))
   const assistantRows = rows.assistants.flatMap((id) => assistants.rows.filter((r) => r.id === id))
