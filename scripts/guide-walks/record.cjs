@@ -50,8 +50,8 @@ const STILL_FRAMES = 4
 const FILM_MS = 2000
 const MAX_FRAMES = 24
 const WAIT_MS = 30000
-/** How long the screen is left alone before the act that opens Snap. */
-const SNAP_SETTLE_MS = 500
+/** How long the window has to draw its own frames again before the act that opens Snap. */
+const DRAWN_MS = 10000
 /** How long another page of the app has to give its picture. */
 const OTHER_MS = 4000
 /** How long the app is waited for to end after it was closed. */
@@ -420,14 +420,34 @@ async function camera(page, zone, { ownScale = false, otherMs = OTHER_MS } = {})
   }
 }
 
+/** (In the page.) Done once the window has drawn two frames of its own: three
+ *  animation frames on end, each at the window's own size and a pixel ratio of
+ *  1. A picture asked for at another scale draws the window at that scale while
+ *  it is taken; after these it has left the screen. */
+function drawnOwn({ width, height, within }) {
+  return new Promise((resolve, reject) => {
+    let own = 0
+    let over = false
+    const late = setTimeout(() => { over = true; reject(new Error(`the window did not draw at its own size for ${within / 1000} s`)) }, within)
+    const next = () => {
+      if (over) return
+      own = innerWidth === width && innerHeight === height && devicePixelRatio === 1 ? own + 1 : 0
+      if (own < 3) { requestAnimationFrame(next); return }
+      clearTimeout(late)
+      resolve()
+    }
+    requestAnimationFrame(next)
+  })
+}
+
 /** Do something and film the screen until what is expected has come about and
  *  the screen has stopped changing, or has had two seconds to. Frames equal to
  *  the one before (the first: to `base`) are left out. */
 async function film(page, cam, action, expect, { base, hashFrame = hashOf, read } = {}) {
   // Snap takes its picture of the screen as it opens, and a picture asked for at another scale draws the window at that
-  // scale meanwhile: none is asked for until Snap's page is up, and the last one asked for has left the screen.
+  // scale meanwhile: none is asked for until Snap's page is up, and the window has drawn its own frames since the last one.
   const opensSnap = [].concat(expect || []).some((e) => e.snap === 'shown')
-  if (opensSnap) await sleep(SNAP_SETTLE_MS)
+  if (opensSnap) await page.evaluate(drawnOwn, { width: WINDOW.width, height: WINDOW.height, within: DRAWN_MS })
   const t0 = Date.now()
   let done = false
   let failed = null
@@ -1005,7 +1025,7 @@ async function main() {
   process.exit(0)
 }
 
-module.exports = { camera, recordWalk, stepsFile, heldDirOf, locate, nameOfRef, met, stageEnv, rootOf, clearRoot, startApp, attach }
+module.exports = { camera, recordWalk, stepsFile, heldDirOf, locate, nameOfRef, met, drawnOwn, stageEnv, rootOf, clearRoot, startApp, attach }
 
 // Run as a program, it refuses before anything else: the app starts only on a
 // GitHub-hosted Windows runner.
