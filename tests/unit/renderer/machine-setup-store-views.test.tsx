@@ -45,6 +45,7 @@ beforeEach(() => {
   useHostAccountsStore.setState({ loaded: true, available: true, machines: [] })
   useConfigStore.setState({ configs: [CONFIG] as never })
   useSessionStore.setState({ sessions: [] })
+  useTabLinkStore.setState({ links: {}, nothing: {} })
 })
 afterEach(() => { vi.useRealTimers() })
 
@@ -282,6 +283,8 @@ describe('a saved connection is set up at its own address', () => {
   const other = { did: 'other', target: 'dev@10.0.0.9:22' }
   it('the password road says so to main, and the set-up of the new machine is named and the tab starts once', async () => {
     useSessionStore.setState({ sessions: [{ id: 's1', configId: 'c1', sessionType: 'ssh', ptyExited: true }] as never })
+    // The tab's start came to nothing: its machine was not set up.
+    useTabLinkStore.setState({ nothing: { s1: 'refused' } })
     known()
     remote.connect.mockResolvedValue({ ok: true, kind: 'new', seen: {}, ask: { ok: true, token: 't2' } })
     remote.state.mockResolvedValue({ available: true, machines: [other, { did: 'm1', target: TARGET }] })
