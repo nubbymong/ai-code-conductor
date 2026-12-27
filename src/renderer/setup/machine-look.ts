@@ -6,6 +6,8 @@ import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { useRemoteSignInStore } from '../stores/remoteSignInStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { canStop, useMachineSetupStore, type MachineRecord } from '../stores/machineSetupStore'
+import { isStartAwaited, useTabLinkStore } from '../stores/tabLinkStore'
+import { hasSpawned, onSpawned } from '../ptyTracker'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { entryHarness } from '../components/sidebar/Badges'
 import { bucketLegacyColorToKey, resolveIdentityColor } from '../../shared/identity-colors'
@@ -42,6 +44,17 @@ export function waitingOf(record: MachineRecord, tabs: readonly Session[]): Wait
   return [...out.values()]
 }
 
+/** Where a session that waited stands once its machine is set up, from its own tab: running, ended or not started, or
+ *  still on the way (no tab yet, a start that has not come back, a screen that is still held back). */
+function arrival(id: string, tabs: readonly Session[]): 'back' | 'gone' | 'coming' {
+  const tab = tabs.find((t) => t.id === id)
+  if (!tab || isStartAwaited(id)) return 'coming'
+  const { links, nothing } = useTabLinkStore.getState()
+  // A refusal noted before the start now under way was issued is that start's to clear.
+  if (tab.ptyExited || tab.neverStarted || links[id] === 'off' || (nothing[id] === 'refused' && hasSpawned(id))) return 'gone'
+  return hasSpawned(id) && links[id] === undefined && nothing[id] === undefined ? 'back' : 'coming'
+}
+
 /** The machines named, as their views take them, and what their controls call. While one of them runs a step, this place asks ssh's question itself. */
 export function useMachineLooks(targets: readonly string[]): { looks: MachineLook[]; calls: MachineCalls } {
   const records = useMachineSetupStore((s) => s.records)
@@ -49,6 +62,12 @@ export function useMachineLooks(targets: readonly string[]): { looks: MachineLoo
   const tabs = useSessionStore((s) => s.sessions)
   const machines = useHostAccountsStore((s) => s.machines)
   const theme = useResolvedTheme()
+  // What a session's arrival is read from: its link and its refusal, a start that comes back, and a spawn. All end with this place.
+  useTabLinkStore((s) => s.links)
+  useTabLinkStore((s) => s.nothing)
+  useTabLinkStore((s) => s.answers)
+  const [, setSpawns] = useState(0)
+  useEffect(() => onSpawned(() => setSpawns((n) => n + 1)), [])
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set())
   const [keyFiles, setKeyFiles] = useState<Readonly<Record<string, string>>>({})
 
@@ -78,7 +97,8 @@ export function useMachineLooks(targets: readonly string[]): { looks: MachineLoo
       question: r.question ? { kind: r.question.kind, again: r.question.again } : null,
       canStop: canStop(r),
       progress: progressOf(state),
-      coming: state.kind === 'done' ? r.coming : undefined,
+      coming: state.kind === 'done' ? sessions.filter((x) => arrival(x.id, tabs) === 'coming').map((x) => x.id) : undefined,
+      gone: state.kind === 'done' ? sessions.filter((x) => arrival(x.id, tabs) === 'gone').map((x) => x.id) : undefined,
       asked: asked.has(target),
       keyFile: keyFiles[target],
     }]

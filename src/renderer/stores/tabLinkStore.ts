@@ -56,6 +56,8 @@ interface TabLinkStore {
   links: Record<string, TabLinkState>
   /** By tab: how its last start that started nothing ended; cleared by the tab's next start (noteStartIssued). */
   nothing: Record<string, NothingStarted>
+  /** How many starts have come back: what reads isStartAwaited is told to look again. */
+  answers: number
   set: (tabId: string, state: TabLinkState | null) => void
   /** The tab's start started nothing, for `how`. A reading that the machine was not reached stands: a refusal said after it does not soften it. */
   noteNothing: (tabId: string, how: NothingStarted) => void
@@ -66,6 +68,7 @@ interface TabLinkStore {
 export const useTabLinkStore = create<TabLinkStore>((set) => ({
   links: {},
   nothing: {},
+  answers: 0,
   set: (tabId, state) => {
     // Live again: nothing is held back, so a start still on its way, and a
     // grace running for it, no longer matter to the link.
@@ -154,6 +157,7 @@ export function noteStartAnswered(tabId: string, token: number, started: boolean
   const start = awaitedStarts.get(tabId)
   if (!start || start.token !== token) return
   awaitedStarts.delete(tabId)
+  useTabLinkStore.setState((s) => ({ answers: s.answers + 1 }))
   if (!started || !start.early) return
   graceTimers.set(tabId, setTimeout(() => {
     graceTimers.delete(tabId)

@@ -55,10 +55,6 @@ export interface MachineRecord extends Target {
   starts: readonly WaitingStart[]
   /** The "Set up this machine" window is asked for. */
   windowOpen: boolean
-  /** Once set up: every session that waited is back. */
-  back: boolean
-  /** Once set up: the sessions (by id) that are not back yet. */
-  coming?: readonly string[]
 }
 
 export interface MachineSetupState {
@@ -89,10 +85,6 @@ interface Answer {
   did?: string
   failure?: RemoteFailure
 }
-
-/** How long a restarted session is watched before "Coming back" is left as it is. */
-const BACK_WAIT_MS = 30_000
-const BACK_LOOK_MS = 500
 
 /** Whether Stop can be offered: ssh is asking, or the machine is looked at or the helper is put there, where a Stop ends
  *  the step. Not while the sessions come back: the set-up is done by then. */
@@ -161,21 +153,6 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
     }
   }
 
-  /** "Coming back" until every restarted session reads as back. */
-  async function watchBack(target: string, ids: readonly string[]): Promise<void> {
-    const { readTab } = await import('../lib/restore-run-app')
-    const until = Date.now() + BACK_WAIT_MS
-    const look = (): void => {
-      const now = get().records[target]
-      if (now?.state.kind !== 'done') return
-      const coming = ids.filter((id) => { const r = readTab(id); return r !== 'ready' && r !== 'gone' })
-      const same = now.coming?.length === coming.length && coming.every((id, i) => now.coming![i] === id)
-      if (!same || (coming.length === 0 && !now.back)) patch(target, { coming, back: coming.length === 0 })
-      if (coming.length > 0 && Date.now() < until) setTimeout(look, BACK_LOOK_MS)
-    }
-    look()
-  }
-
   /** The helper is in place: the name is kept, the machine is read again, and what waited comes back. */
   async function finish(target: string, did: string): Promise<void> {
     const r = get().records[target]
@@ -199,9 +176,7 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
     await restartTabs(restarted)
     for (const s of now.starts) s.then()
     set((st) => ({ windows: st.windows.filter((w) => w !== target) }))
-    const back = [...restarted, ...[...asked].map(String)]
-    patch(target, { state: { kind: 'done', did }, starts: [], windowOpen: false, back: false, coming: back })
-    void watchBack(target, back)
+    patch(target, { state: { kind: 'done', did }, starts: [], windowOpen: false })
   }
 
   return {
@@ -220,7 +195,7 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
           } else {
             records[row.target] = {
               target: row.target, user: row.user, host: row.host, port: row.port, configId: row.configId, startingName: row.name,
-              name: row.name, state: { kind: 'ready' }, question: null, sessions: row.sessions, starts: [], windowOpen: false, back: false,
+              name: row.name, state: { kind: 'ready' }, question: null, sessions: row.sessions, starts: [], windowOpen: false,
             }
           }
           changed = true
@@ -237,7 +212,7 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
       const had = get().records[t.target]
       const base: MachineRecord = had ?? {
         ...t, configId: config.id, startingName: startingName(t.host, config.label), name: startingName(t.host, config.label),
-        state: { kind: 'ready' }, question: null, sessions: [], starts: [], windowOpen: false, back: false,
+        state: { kind: 'ready' }, question: null, sessions: [], starts: [], windowOpen: false,
       }
       const starts = base.starts.some((x) => x.config.id === config.id && x.tabId === tabId) ? base.starts : [...base.starts, { config, tabId, then }]
       // Set up once and taken off the machines list since: it is to set up again.

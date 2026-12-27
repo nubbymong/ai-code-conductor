@@ -20,8 +20,6 @@ import { failedState } from '../../../src/renderer/setup/machine-setup'
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
 const restart = vi.hoisted(() => vi.fn())
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ restartSessionNow: restart }))
-const tabs = vi.hoisted(() => ({ read: {} as Record<string, string> }))
-vi.mock('../../../src/renderer/lib/restore-run-app', () => ({ readTab: (id: string) => tabs.read[id] ?? 'coming' }))
 
 const TARGET = 'dev@build.lan:22'
 const CONFIG = { id: 'c1', label: 'API tests', sessionType: 'ssh', sshConfig: { host: 'build.lan', port: 22, username: 'dev', remotePath: '/w' } } as never
@@ -30,7 +28,6 @@ let remote: Record<string, ReturnType<typeof vi.fn>>
 beforeEach(() => {
   vi.useFakeTimers()
   restart.mockReset()
-  tabs.read = {}
   remote = {
     prepare: vi.fn(async () => ({ ok: true, token: 't1' })),
     add: vi.fn(async () => ({ ok: true, message: '', did: 'm1' })),

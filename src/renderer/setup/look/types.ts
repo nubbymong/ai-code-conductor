@@ -50,6 +50,8 @@ export interface MachineLook {
   progress?: number
   /** Once set up: the sessions (by id) that are not back yet. */
   coming?: readonly string[]
+  /** Once set up: those that ended, or could not start: neither back nor on the way. */
+  gone?: readonly string[]
   /** Not supported: the page on GitHub was opened. */
   asked?: boolean
   /** The key file chosen so far. */

@@ -7,7 +7,7 @@ import helperThere from '../../../../helper/assets/tray/grey.ico'
 import helperGreen from '../../../../helper/assets/tray/green.ico'
 import helperRed from '../../../../helper/assets/tray/red.ico'
 import { BROWSE, DONE, THE_HELPER } from '../update-words'
-import { machineSays, type MachineSays } from './machine-says'
+import { isBack, machineSays, type MachineSays } from './machine-says'
 import { typingElsewhere } from '../../lib/typing-elsewhere'
 import type { MachineCalls, MachineLook, SessionLook } from './types'
 
@@ -131,7 +131,7 @@ export function WaitCards({ m, says }: { m: MachineLook; says: MachineSays }) {
     <div className="lk-wait" role="list" aria-label={says.waitSay} data-testid="look-machine-sessions">
       <span className="lk-wait-l" aria-hidden="true" data-testid="look-machine-sessions-label">{says.waitLabel}</span>
       <div className="lk-wait-cards">
-        {m.sessions.map((s) => <div key={s.id} role="listitem" className="lk-wait-i"><SessionCardLook s={s} machine={m.name} back={m.state.kind === 'done' && !(m.coming ?? []).includes(s.id)} /></div>)}
+        {m.sessions.map((s) => <div key={s.id} role="listitem" className="lk-wait-i"><SessionCardLook s={s} machine={m.name} back={isBack(m, s.id)} /></div>)}
       </div>
     </div>
   )

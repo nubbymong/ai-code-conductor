@@ -26,6 +26,9 @@ export interface MachineSays {
   waitSay: string
 }
 
+/** Whether a session that waited for `m` is back: the machine is set up and its tab is neither on the way nor ended. */
+export const isBack = (m: MachineLook, id: string): boolean => m.state.kind === 'done' && !m.coming?.includes(id) && !m.gone?.includes(id)
+
 export function machineSays(m: MachineLook, start: boolean): MachineSays {
   const s = m.state
   const at = userAt(m.user, m.address)
@@ -46,7 +49,8 @@ export function machineSays(m: MachineLook, start: boolean): MachineSays {
     case 'unsupported': return { ...base, state: 'nobuild', line: unsupportedLine(s.machine), button: ASK_ON_GITHUB, plain: true, note: m.asked ? GITHUB_OPENED : GITHUB_NOTE, waitLabel: m.sessions.length === 1 ? STAYS_SAVED : STAY_SAVED, waitSay: SESSIONS_STAY }
     case 'done': {
       const coming = (m.coming ?? []).length > 0
-      return { ...base, state: 'done', line: at, button: null, waitLabel: coming ? COMING_BACK : BACK_LABEL, waitSay: coming ? SESSIONS_COMING : SESSIONS_BACK }
+      const back = m.sessions.some((x) => isBack(m, x.id))
+      return { ...base, state: 'done', line: at, button: null, waitLabel: coming ? COMING_BACK : back ? BACK_LABEL : '', waitSay: coming ? SESSIONS_COMING : back ? SESSIONS_BACK : SESSIONS_WAIT }
     }
   }
 }
