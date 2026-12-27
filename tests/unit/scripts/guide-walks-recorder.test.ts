@@ -77,7 +77,7 @@ describe('the views the README’s pictures are cut by', () => {
   it('are measured on their step beside the step’s own, and are written with the walk’s views', async () => {
     const walk = { ...WALK, views: { all: { parts: ['window'] }, cut: { parts: ['window'], pad: 2 } } }
     const run = setUp()
-    const out = await recordWalk({ ...window_(), aside: run.aside, asked: new Map([[1, ['cut']]]) }, walk, run.dir) as unknown as { views: Record<string, { b: number[]; pad?: number }> }
+    const out = await recordWalk({ ...window_(), aside: run.aside, pictures: [{ step: 1, view: 'cut', name: 'cut', file: 'guide-cut.png' }] }, walk, run.dir) as unknown as { views: Record<string, { b: number[]; pad?: number }> }
     expect(out.views.cut).toEqual({ b: [0, 0, 1500, 940], pad: 2 })
     const none = setUp()
     const without = await recordWalk({ ...window_(), aside: none.aside }, walk, none.dir) as unknown as { views: Record<string, unknown> }

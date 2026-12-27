@@ -50,13 +50,10 @@ function readList(repo = REPO) {
 /** The line README shows a picture by. */
 const imageLine = (e) => `<img src="${PICTURES}/${e.file}" alt="${e.alt}"${e.width === undefined ? '' : ` width="${e.width}"`}>`
 
-/** The views the list asks of a walk, by step number: the recorder measures them
- *  on that step, though the page looks through none of them. */
-function viewsAsked(walk, list = readList()) {
-  const asked = new Map()
-  for (const e of list.filter((x) => x.walk === walk)) asked.set(e.step, [...(asked.get(e.step) || []), e.view])
-  return asked
-}
+/** The pictures the list cuts from a walk: the recorder measures each one's view
+ *  on its step, though the page may look through none of them, and ends the walk
+ *  where a part of it is not on the screen there. */
+const picturesOf = (walk, list = readList()) => list.filter((e) => e.walk === walk)
 
 /** The box an entry's picture is cut by: its view as the pack holds it, widened by the pad. */
 function boxOf(entry, header) {
@@ -106,4 +103,4 @@ function cutPictures({ list, packs, headers, into, sha256, cut = cutWithPython }
   })
 }
 
-module.exports = { LIST_FILE, PICTURES, FILE, readList, imageLine, viewsAsked, boxOf, cutWithPython, cutPictures }
+module.exports = { LIST_FILE, PICTURES, FILE, readList, imageLine, picturesOf, boxOf, cutWithPython, cutPictures }

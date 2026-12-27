@@ -24,7 +24,7 @@ const readme = () => req('./lib/readme.cjs') as {
   readList: () => Entry[]
   imageLine: (entry: Entry) => string
   boxOf: (entry: Partial<Entry>, header: unknown) => number[]
-  viewsAsked: (walk: string) => Map<number, string[]>
+  picturesOf: (walk: string) => Entry[]
 }
 const recordedLib = () => req('./lib/recorded.cjs') as { RECORDED_FILE: string; parseRecorded: (text: string) => Recorded }
 
@@ -57,9 +57,9 @@ describe('the list of the README’s pictures', () => {
     expect(readme().boxOf({ view: 'v', step: 1, pad: [1, 2, 3, 4] }, header)).toEqual([6, 19, 36, 44])
   })
 
-  it('has the recorder measure each view on its step, whether or not the page looks through it', () => {
-    for (const e of readme().readList()) expect(readme().viewsAsked(e.walk).get(e.step), e.name).toContain(e.view)
-    expect(readme().viewsAsked('ask').size).toBe(0)
+  it('gives the recorder each walk’s own pictures, with the step and the view each is cut at', () => {
+    for (const e of readme().readList()) expect(readme().picturesOf(e.walk), e.name).toContainEqual(e)
+    expect(readme().picturesOf('ask')).toEqual([])
   })
 })
 

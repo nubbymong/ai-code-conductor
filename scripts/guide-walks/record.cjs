@@ -794,17 +794,19 @@ async function shownNow(page, wanted, before) {
 /** Widen each view a step names by the parts of it that stand on the screen now:
  *  one box for a view, the same for every step that looks through it. A part
  *  that names one of several (`nth`) is that one. `asked` are the views the
- *  README's pictures are cut by on this step (lib/readme.cjs). */
-async function lookAt(page, walk, step, views, asked = []) {
+ *  README's pictures are cut by on this step (lib/readme.cjs); `seen` notes each
+ *  part that was on the screen, by its view and its place in it. */
+async function lookAt(page, walk, step, views, asked = [], seen = new Set()) {
   const names = new Set([...step.view, ...(step.shows || []).map((s) => s.view).filter(Boolean), ...asked])
   for (const name of names) {
     const view = (walk.views || {})[name]
     if (!view) throw new Error(`the walk has no view called ${name}`)
-    for (const part of view.parts) {
+    for (const [at, part] of view.parts.entries()) {
       let box = null
       if (part === 'window') box = [0, 0, WINDOW.width, WINDOW.height]
       else if ((await visibleCount(page, part)) > (part.nth || 0)) box = rounded(await boxOfPart(page, part, locate(page, part).filter({ visible: true }).nth(part.nth || 0)))
       if (!box) continue
+      seen.add(`${name} ${at}`)
       const was = views[name]
       if (!was) { views[name] = box; continue }
       const x = Math.min(was[0], box[0])
@@ -812,6 +814,14 @@ async function lookAt(page, walk, step, views, asked = []) {
       views[name] = [x, y, Math.max(was[0] + was[2], box[0] + box[2]) - x, Math.max(was[1] + was[3], box[1] + box[3]) - y]
     }
   }
+}
+
+/** What a README picture cut on step `n` lacks: the parts of its view that were
+ *  never on the screen there (`seen`, lookAt). */
+function lacking(walk, step, n, picture, seen) {
+  const missing = walk.views[picture.view].parts.filter((part, at) => !seen.has(`${picture.view} ${at}`))
+  if (!missing.length) return []
+  return [`the README’s picture ${picture.name} (${picture.file}) lacks ${missing.map(nameOfRef).join(' and ')}, which is not on the screen at step ${n} "${step.title}"`]
 }
 
 async function recordWalk(ctx, walk, dir) {
@@ -825,6 +835,8 @@ async function recordWalk(ctx, walk, dir) {
   const release = () => { for (const f of fs.readdirSync(ctx.aside)) fs.renameSync(path.join(ctx.aside, f), path.join(dir, f)) }
   const steps = []
   const views = {}
+  const pictured = ctx.pictures || []
+  const short = pictured.filter((p) => p.step > walk.steps.length).map((p) => `the README’s picture ${p.name} (${p.file}) is cut at step ${p.step}, and the walk has ${walk.steps.length}`)
   let previous = null
   // The lists that were open when each picture was taken, by its file.
   const listsAt = new Map()
@@ -847,14 +859,17 @@ async function recordWalk(ctx, walk, dir) {
       // A step that scrolls moves its parts across the window: its views are
       // measured where its acts leave them, or they would hold both places.
       const scrolls = step.acts.some((a) => a.do === 'scroll')
-      const asked = ctx.asked?.get(n)
-      if (!scrolls) await lookAt(ctx.page, walk, step, views, asked)
+      const cut = pictured.filter((p) => p.step === n)
+      const asked = cut.map((p) => p.view)
+      const seen = new Set()
+      if (!scrolls) await lookAt(ctx.page, walk, step, views, asked, seen)
       const record = { n, title: step.title, says: step.says, view: step.view, ...(step.cut ? { cut: true } : {}), ...(step.rest ? { rest: step.rest } : {}), ...(step.words ? { words: step.words } : {}), acts: [] }
       for (const [j, act] of step.acts.entries()) {
         record.acts.push(await recordAct(ctx, act, step, dir, `${pad(n)}-${j + 1}`, picture, write))
-        if (!scrolls) await lookAt(ctx.page, walk, step, views, asked)
+        if (!scrolls) await lookAt(ctx.page, walk, step, views, asked, seen)
       }
-      if (scrolls) await lookAt(ctx.page, walk, step, views, asked)
+      if (scrolls) await lookAt(ctx.page, walk, step, views, asked, seen)
+      short.push(...cut.flatMap((p) => lacking(walk, step, n, p, seen)))
       // The names and boxes of what is shown have to fit the picture, and a
       // terminal can move a line between the two: taken again until nothing
       // has moved.
@@ -901,7 +916,7 @@ async function recordWalk(ctx, walk, dir) {
     const { pad, min, max } = walk.views[name]
     return [name, { b: box, ...(pad === undefined ? {} : { pad }), ...(min === undefined ? {} : { min }), ...(max === undefined ? {} : { max }) }]
   }))
-  return { steps, views: through, wrong: await judgeBoxes(ctx, walk, steps, through, dir) }
+  return { steps, views: through, wrong: [...short, ...await judgeBoxes(ctx, walk, steps, through, dir)] }
 }
 
 /** How much of the stage is one colour, in a step's picture at rest. */
@@ -972,7 +987,7 @@ function stepsFile({ feature, source, theme, build, views, steps, toMap }) {
 function contextOf({ id, walk, theme, terms, aside }) {
   // One zone for the walk, where it asks: a start in between keeps the same hours.
   const ctx = { env: null, browser: null, page: null, cam: null, terms, aside, zone: clock.zoneOf(walk, new Date().getUTCHours()) }
-  ctx.asked = readme.viewsAsked(id)
+  ctx.pictures = readme.picturesOf(id)
   ctx.screen = privateText.reader(() => ctx.page)
   // Before a picture is kept: the sample's plain terminal must not be asking, and its text is read.
   ctx.read = async () => {
