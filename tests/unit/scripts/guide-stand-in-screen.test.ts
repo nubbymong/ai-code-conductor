@@ -65,14 +65,18 @@ function start(label: string, { rows = 30, platform = 'win32', pieces = false, b
   children.push(child)
   let said = ''
   let drewAt = Date.now()
+  const onQuestion: (() => void)[] = []
+  let kept: string[] | null = null // the console's answers, while they are kept back
   child.stdout!.on('data', (d) => {
     const s = String(d)
     said += s
     // A question about the cursor draws nothing.
     if (s.split('\x1b[6n').join('')) drewAt = Date.now()
     term.write(s)
+    if (s.includes('\x1b[6n')) for (const done of onQuestion.splice(0)) done()
   })
   term.onData((answer) => {
+    if (kept) return void kept.push(answer)
     if (!pieces) return void child.stdin!.write(answer)
     child.stdin!.write(answer.slice(0, 2))
     setTimeout(() => child.stdin!.write(answer.slice(2)), 20)
@@ -94,8 +98,21 @@ function start(label: string, { rows = 30, platform = 'win32', pieces = false, b
   const stands = async (words: string): Promise<void> => {
     await expect.poll(() => under(words) >= 0 && Date.now() - drewAt >= QUIET_MS, { timeout: 15000, interval: 50 }).toBe(true)
   }
-  return { lines, under, rowsNow, stands, said: () => said }
+  /** Resolves as the program next asks where its cursor is. */
+  const asks = (): Promise<void> => new Promise<void>((done) => onQuestion.push(done))
+  /** From now the console's answers are kept back; `release` sends what was kept, and every later one goes at once. */
+  const keep = (): string[] => (kept = [])
+  const release = (): void => {
+    for (const answer of kept ?? []) child.stdin!.write(answer)
+    kept = null
+  }
+  const type = (text: string): void => void child.stdin!.write(text)
+  return { lines, under, rowsNow, stands, asks, keep, release, type, said: () => said }
 }
+
+const wait = (ms: number): Promise<void> => new Promise((done) => setTimeout(done, ms))
+/** What the app's redraw leaves between the row it takes and the row it gives back (TerminalView). */
+const APP_GAP_MS = 60
 
 describe('the guide’s stand-in, when its console loses a row and has it back', () => {
   it('stands where it was drawn when the rows changed before it wrote', async () => {
@@ -114,6 +131,23 @@ describe('the guide’s stand-in, when its console loses a row and has it back',
     await s.stands('3. No')
     expect(s.under('3. No')).toBe(2)
   })
+
+  // The stand-in asks every 100 ms, so the app's own gap can hold a whole question and its answer: it then draws while
+  // the row is away, and that drawing is a row up once the row is back, with the cursor where the drawing left it. The
+  // row is taken a little before the next question is due, so that one falls in the gap, three times over.
+  it('draws it again where the row is away for the app’s own 60 ms, in which it draws, with no resize told', async () => {
+    const s = start('api-gateway')
+    await s.stands('3. No')
+    for (let round = 1; round <= 3; round++) {
+      await s.asks()
+      await wait(70)
+      await s.rowsNow(29, false)
+      await wait(APP_GAP_MS)
+      await s.rowsNow(30, false)
+      await s.stands('3. No')
+      expect(s.under('3. No'), `round ${round}`).toBe(2)
+    }
+  }, 60_000)
 
   it('draws it again on a resize it is told of', async () => {
     const s = start('api-gateway')
