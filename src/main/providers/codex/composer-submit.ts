@@ -1076,12 +1076,14 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
    *  goes behind it all the same (Codex takes keys in the order they came),
    *  unless one already stands there (`behind`). Reads that give no screen are
    *  waited out (readBox). `clear`: whether the composer is clear again;
-   *  `held`: what the read before the Backspace showed in the box. */
-  const removeSlash = async (atSlash: number, behind = false): Promise<{ clear: boolean; held: string | null }> => {
+   *  `held`: what the read before the Backspace showed in the box; `asked`: a
+   *  question of Codex's is up, so the answer says that one is. */
+  const removeSlash = async (atSlash: number, behind = false): Promise<{ clear: boolean; held: string | null; asked?: true }> => {
     const shot = await readBox(true)
     const held = shot?.lines ? codexPromptBoxText(shot.lines, models) : null
     const not = { clear: false, held }
-    if (!shot?.lines || stateOf(shot) === 'blocked') return not
+    if (!shot?.lines) return not
+    if (stateOf(shot) === 'blocked') return { ...not, asked: true }
     // No composer on screen is not a clear one.
     if (held !== '' && held !== '/') return not
     if (userKeys() !== atSlash) {
@@ -1102,10 +1104,12 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       else deps.late?.()
       const state = stateOf(after, true)
       if (state === 'ready' || state === 'turn') return { clear: true, held }
-      const end = after.lines ? until as number : pressLatest()
-      if (state === 'blocked' || from >= end) return not
+      if (state === 'blocked') return { ...not, asked: true }
+      if (from >= (after.lines ? until as number : pressLatest())) return not
     }
   }
+  /** The answer where the "/" was not seen taken back. */
+  const unsent = (back: { asked?: true }): SubmitTextResult => notDelivered(back.asked ? 'prompt-on-screen' : 'not-drawn')
 
   /** #853, #851: the turn rule. `atRest`: typed at a prompt that read ready,
    *  with no turn running. In the last two answers what it typed is taken back:
@@ -1169,7 +1173,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       const back = await removeSlash(atSlash)
       log(back.clear ? 'the "/" was not shown in time; taken back' : 'the "/" was not shown in time; not seen taken back')
       if (!wanted()) return withdrawn()
-      if (!back.clear) return notDelivered('not-drawn')
+      if (!back.clear) return unsent(back)
       // A view that does not take the "/": missing on a box read in time, and the take-back read none either.
       if (!seen && looked === '' && back.held !== '/') return 'later'
       // A "/" that stood on a box read in time and never read as typed counts; one read late does not.
@@ -1221,12 +1225,14 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
           // Counted only where the read that ends the wait shows the "/" still standing and came in time: Codex did
           // not take the Backspace. A read with no screen, or one before the Backspace, says nothing of that.
           const counted = stillAt === from && deps.now() - from <= holdMs
-          return (await removeSlash(atSlash, true)).clear ? { again: notDelivered('not-drawn'), counted } : notDelivered('not-drawn')
+          const back = await removeSlash(atSlash, true)
+          return back.clear ? { again: notDelivered('not-drawn'), counted } : unsent(back)
         }
       }
       if (deps.now() - goneAt > holdMs || deps.now() - stillAt > clock()) {
         log('the screen was read too long ago; no text typed')
-        return (await removeSlash(atSlash, true)).clear ? { again: notDelivered('not-drawn'), counted: false } : notDelivered('not-drawn')
+        const back = await removeSlash(atSlash, true)
+        return back.clear ? { again: notDelivered('not-drawn'), counted: false } : unsent(back)
       }
       if (!wanted(true)) return withdrawn()
       wroteAt = deps.now()

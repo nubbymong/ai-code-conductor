@@ -1538,7 +1538,7 @@ describe('SLSH44: a "/" that Codex draws late is not gone because the box reads 
       s.deps.readScreen = () => { const lines = read(); const footerless = asked; if (s.now >= until) asked = true; return footerless && lines ? lines.filter((l) => !l.text.includes('/tmp/work')).flatMap((l) => l.text.startsWith(P) ? [plain(''), l] : [l]) : lines }
       s.deps.asking = () => asked
     }
-    expect(await press(s, PATH)).toEqual({ outcome: 'not-sent', reason: 'not-drawn' })
+    expect(await press(s, PATH)).toEqual({ outcome: 'not-sent', reason: 'prompt-on-screen' })
     expect(s.writes).toEqual(['/'])
     expect(s.sent).toEqual([])
   })
