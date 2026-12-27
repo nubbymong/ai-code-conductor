@@ -350,6 +350,17 @@ describe('the other rows', () => {
     expect(useSettingsStore.getState().settings.localMachineName).toBe('Study')
   })
 
+  it('Enter in an emptied name field keeps the computer\'s own name', async () => {
+    world({ setUp: ['dev@build.lan:22'] })
+    useSettingsStore.setState((s) => ({ settings: { ...s.settings, localMachineName: '' } }))
+    await open(due({ page: 'finish' }))
+    await type($('look-computer-name'), '')
+    await act(async () => { $('look-computer-name')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true })) })
+    await settle()
+    expect(onDone).toHaveBeenCalled()
+    expect(useSettingsStore.getState().settings.localMachineName).toBe('DESK')
+  })
+
   // A person who came from 2.1.2 was never asked: the name alone is enough for page 2, and a name of their own is never asked again.
   it('the name is the only thing due: page 2 comes for it from page 1; with a name already given there is no page 2', async () => {
     world({ setUp: ['dev@build.lan:22'] })
