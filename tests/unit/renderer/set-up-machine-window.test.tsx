@@ -7,6 +7,7 @@ import { $, click, install, mount, settle, text, type, unmount } from './update-
 import { SetUpMachineDialog } from '../../../src/renderer/setup/SetUpMachineDialog'
 import { resetMachineSetup, useMachineSetupStore } from '../../../src/renderer/stores/machineSetupStore'
 import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
+import { useConfigStore } from '../../../src/renderer/stores/configStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useRemoteSignInStore } from '../../../src/renderer/stores/remoteSignInStore'
 import { useLaunchConfig } from '../../../src/renderer/hooks/useLaunchConfig'
@@ -30,10 +31,13 @@ beforeEach(() => {
   resetMachineSetup()
   useRemoteSignInStore.setState({ asks: [], claimed: [] })
   useHostAccountsStore.setState({ loaded: true, available: true, machines: [] })
+  useConfigStore.setState({ configs: [] })
 })
 afterEach(unmount)
 
 const ask = async (id: string) => {
+  // A config asked about is a saved one.
+  useConfigStore.setState((s) => ({ configs: [...s.configs.filter((c) => c.id !== id), config(id)] }))
   await act(async () => { useMachineSetupStore.getState().ask(config(id), () => { ran.push(id) }) })
   await settle()
 }

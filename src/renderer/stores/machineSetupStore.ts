@@ -20,6 +20,7 @@ import { tabShowsSetUp } from '../components/sidebar/useMachineNotSetUp'
 import { STEP_CONNECTING, STEP_HELPER, STEP_KEY, STEP_PASSWORD, stepBringing } from '../setup/update-words'
 import type { RemoteSignInAsk } from '../../shared/remote-sign-in'
 import type { RemoteFailure } from '../../shared/remote-machines'
+import { machineReasonText } from '../../shared/machine-reason-words'
 
 /** ssh's question while a step runs. */
 export interface MachineQuestion {
@@ -108,6 +109,12 @@ const passwordGiven = new Set<string>()
 const adds = new Map<string, string>()
 
 const tabTargetOf = (tab: Session): string | null => targetOf(useConfigStore.getState().configs.find((c) => c.id === tab.configId))?.target ?? null
+
+/** The saved config a set-up of `r` goes by: one whose address is this machine's now, the record's own where it still is. */
+function configFor(r: MachineRecord): TerminalConfig | undefined {
+  const here = useConfigStore.getState().configs.filter((c) => targetOf(c)?.target === r.target)
+  return here.find((c) => c.id === r.configId) ?? here[0]
+}
 
 /** The tabs of `target` that show nothing running, or are waiting for it. */
 function waitingTabs(r: MachineRecord): Session[] {
@@ -249,6 +256,8 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
     run: async (target, typed) => {
       const r = get().records[target]
       if (!r || r.state.kind === 'working' || r.state.kind === 'done' || running.has(target)) return
+      const config = configFor(r)
+      if (!config) { patch(target, { state: { kind: 'helper', reason: machineReasonText('config-not-found') }, question: null }); return }
       running.add(target)
       stopped.delete(target)
       passwordGiven.delete(target)
@@ -273,7 +282,7 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
         let token: string
         if (typed?.password || typed?.keyFile) {
           const c = await remote.connect({
-            host: r.host, user: r.user, port: r.port, fromConfig: r.configId, thisAddress: true,
+            host: r.host, user: r.user, port: r.port, fromConfig: config.id, thisAddress: true,
             ...(typed.keyFile ? { signIn: 'key' as const, keyFile: typed.keyFile } : { signIn: 'password' as const, password: typed.password }),
           })
           if (!c.ok) return failed(c)
@@ -281,7 +290,7 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
           if (c.kind === 'existing') { await finish(target, c.existing.did); return }
           token = c.ask.token
         } else {
-          const q = await remote.prepare(r.configId)
+          const q = await remote.prepare(config.id)
           if (!q.ok) return failed(q)
           if (stopped.has(target)) return failed({})
           token = q.token
