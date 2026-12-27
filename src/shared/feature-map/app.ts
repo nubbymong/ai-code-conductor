@@ -2,6 +2,7 @@
 // whose writer the log's table (writers.ts) calls app.minute; what a user touches of it is the way to the log. The app's
 // name at the top of the window is here too.
 import type { MapFeature } from './types'
+import { APP_NAME } from '../app-name'
 
 const R = 'src/renderer/'
 
@@ -23,7 +24,7 @@ export const APP_FEATURES = [
     id: 'app.name',
     name: 'App name',
     files: [R + 'components/TitleBar.tsx'],
-    knowledge: [{ section: 'names', starts: 'This app is', covers: 'It was called AI Code Conductor before' }],
+    knowledge: [{ section: 'names', starts: 'This app is', covers: `This app is ${APP_NAME}. It was called` }],
     guide: [],
     elements: [
       { id: 'app.name.title', name: 'App name', anchor: { testid: 'titlebar-app-name' }, kinds: ['status'], states: ['shown'] },
