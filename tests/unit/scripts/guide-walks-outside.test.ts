@@ -68,8 +68,9 @@ describe('the sample CLI and a pasted picture', () => {
 
   it('reads the key the app presses for an image paste on Windows, and nothing else of it reaches the prompt', () => {
     const handler = /process\.stdin\.on\('data', \(d\) => \{([\s\S]*?)\r?\n {2}\}\)/.exec(made())![1]
-    const typed = new Function('d', 'process', 'submit', 'drawBlock', `let input = ''\n${handler}\nreturn input`) as (...given: unknown[]) => string
-    expect(typed(claudeImagePasteKey('win32', null).bytes, { exit: () => {} }, () => {}, () => {})).toBe('[Image #1] ')
+    // `answered` takes the console's own answers out of what arrived; none arrives here.
+    const typed = new Function('d', 'process', 'submit', 'drawBlock', 'answered', `let input = ''\n${handler}\nreturn input`) as (...given: unknown[]) => string
+    expect(typed(claudeImagePasteKey('win32', null).bytes, { exit: () => {} }, () => {}, () => {}, (text: string) => text)).toBe('[Image #1] ')
   })
 
   it('answers Snap’s sentence where the walk asks, and no other prompt', () => {

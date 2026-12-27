@@ -62,7 +62,15 @@ exports.run = function run({ argv, STAGE }) {
   const YELLOW = light ? rgb(150, 100, 10) : rgb(249, 226, 175)
   const USER_BG = light ? bg(228, 229, 238) : bg(49, 50, 68)
 
-  const out = (s) => process.stdout.write(s)
+  // The screen writes so far, and the row the console says the cursor was on
+  // after the last of them.
+  let writes = 0
+  let rest = null
+  const out = (s) => {
+    writes++
+    rest = null
+    process.stdout.write(s)
+  }
   const width = () => Math.max(60, Math.min(process.stdout.columns || 120, 160)) - 2
   const cut = (s, n) => (s.length > n ? s.slice(0, Math.max(0, n - 1)) + '…' : s)
 
@@ -177,6 +185,38 @@ exports.run = function run({ argv, STAGE }) {
   function push(it) {
     items.push(it)
     drawBlock(renderItem(it).join('\n') + '\n')
+  }
+
+  // ── a screen the console moved ───────────────────────────────────────────
+  // A console of Windows keeps the screen itself. The app has a resumed
+  // session draw again by taking a row away and giving it back 60 ms later;
+  // the console then holds the text a row higher, and a program that looks
+  // only afterwards is told of no resize. So the stand-in asks where its
+  // cursor is, which the console answers by itself, and draws again where that
+  // is not where its last write left it. Another system's terminal keeps the
+  // screen itself and moves nothing, and is not asked.
+  const asks = process.platform === 'win32' && !!process.stdout.isTTY
+  let asked = null // `writes` as the question not yet answered was put
+  let begun = '' // an answer whose end has not arrived
+  function ask() {
+    if (asked !== null) return
+    asked = writes
+    process.stdout.write(`${ESC}6n`)
+  }
+  /** What arrived, without the console's answers; a screen they say has moved is drawn again. */
+  function answered(text) {
+    let all = begun + text
+    const tail = asked === null ? null : /\x1b(\[[\d;]*)?$/.exec(all)
+    begun = tail ? tail[0] : ''
+    if (tail) all = all.slice(0, tail.index)
+    return all.replace(/\x1b\[(\d+);\d+R/g, (_, row) => {
+      // One put before the last write says nothing about the screen as it is now.
+      const current = asked === writes
+      asked = null
+      if (current && rest === null) rest = row
+      else if (current && rest !== row) paint()
+      return ''
+    })
   }
 
   // ── the status file and the hooks ────────────────────────────────────────
@@ -327,6 +367,7 @@ exports.run = function run({ argv, STAGE }) {
   process.stdin.on('data', (d) => {
     let s = String(d)
     if (s.includes('\x03')) process.exit(0)
+    s = answered(s)
     s = s.replace(/\x1b\[[0-9;?<>=]*[ -/]*[@-~]/g, '').replace(/\x1bO./g, '').replace(/\x1b./g, '')
     for (const ch of s) {
       if (ch === '\r') submit()
@@ -334,7 +375,7 @@ exports.run = function run({ argv, STAGE }) {
       else if (ch === '\x15') input = ''
       else if (ch >= ' ') input += ch
     }
-    drawBlock()
+    if (s) drawBlock()
   })
   let resized = null
   process.stdout.on('resize', () => { clearTimeout(resized); resized = setTimeout(paint, 120) })
@@ -344,6 +385,7 @@ exports.run = function run({ argv, STAGE }) {
   setInterval(writeStatus, 5000)
   if (want === 'needs-you') state = 'needs-you'
   paint()
+  if (asks) setInterval(ask, 100)
   if (want === 'working') {
     work('')
     setTimeout(() => hook('UserPromptSubmit', { prompt: 'keep going' }), 1500)
