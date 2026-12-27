@@ -169,6 +169,34 @@ async function stop(): Promise<void> {
 
 const shoot = (name: string): Promise<void> => shootSizes(page, SHOTS, name)
 
+/**
+ * Claude Code's row asks nothing of a person who is signed in. Where it does ask, what the app holds of the account and
+ * what its own check answers are written beside the pictures (stand-in data only), and the run goes on to the rest of
+ * the pictures before it fails.
+ */
+async function claudeAsksNothing(): Promise<void> {
+  const act = page.getByTestId('look-assistant-claude').getByTestId('look-assistant-act')
+  await act.waitFor({ state: 'detached', timeout: 30_000 }).catch(() => undefined)
+  if (await act.count()) {
+    const held = await page.evaluate(async () => {
+      type Account = { id: string; providerId: string }
+      const api = (window as unknown as { electronAPI: { providerAccounts: {
+        snapshot: () => Promise<{ providers: Array<{ providerId: string }>; accounts: Account[] } | null>
+        refreshStatus: (id: string) => Promise<unknown>
+      } } }).electronAPI.providerAccounts
+      const snapshot = await api.snapshot()
+      const accounts = (snapshot?.accounts ?? []).filter((a) => a.providerId === 'claude')
+      const checks: unknown[] = []
+      for (const a of accounts) checks.push({ id: a.id, answer: await api.refreshStatus(a.id) })
+      return { provider: snapshot?.providers.find((p) => p.providerId === 'claude') ?? null, accounts, checks, row: document.querySelector('[data-testid="look-assistant-claude"]')?.textContent ?? '' }
+    })
+    fs.mkdirSync(SHOTS, { recursive: true })
+    fs.writeFileSync(path.join(SHOTS, 'claude-account.json'), JSON.stringify(held, null, 2))
+    console.log('claude-account', JSON.stringify(held))
+  }
+  await expect.soft(act).toHaveCount(0)
+}
+
 /** Page 1 is up: each of its lines is lifted in turn and shot, and the first is chosen again. */
 async function shootLines(prefix: string): Promise<string[]> {
   const picks = page.locator('[data-testid^="look-pick-"]')
@@ -266,7 +294,7 @@ test('from 2.1.2: What is new on one page, each line with its part lifted, then 
   await expect(page.getByTestId('look-computer-name')).toBeVisible()
   // Codex is asked for by its saved config. The person is signed in to Claude Code, so nothing is asked of them for it.
   await expect(page.getByTestId('look-assistant-codex')).toBeVisible()
-  await expect(page.getByTestId('look-assistant-claude').getByTestId('look-assistant-act')).toHaveCount(0, { timeout: 30_000 })
+  await claudeAsksNothing()
   // The words of a session's status never stand on this page.
   await expect(page.getByTestId('look-finish')).not.toContainText(/needs you/i)
   await shoot('p2-default')
@@ -337,7 +365,7 @@ test('nothing left to do: page 1 goes straight to the sessions; a name only: pag
   await toPageOne()
   await toPageTwo()
   await expect(page.locator('[data-kind="machine"]')).toHaveCount(0)
-  await expect(page.getByTestId('look-assistant-claude').getByTestId('look-assistant-act')).toHaveCount(0, { timeout: 30_000 })
+  await claudeAsksNothing()
   await shoot('p2-name-only')
 })
 
