@@ -49,6 +49,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Remove on a Left running card whose saved config now points elsewhere ends a session the session helper keeps on the machine it was left on, not only the card.
 - Restart on the Watchdog in Services goes on watching the sessions that are open.
 - On a busy computer, a prompt for a working Codex still goes in while it works.
+- On a busy computer, a Codex tab waits for a slow version check and is no longer refused.
 
 ## [2.1.3-beta.44] - 2026-12-26
 

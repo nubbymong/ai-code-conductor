@@ -79,6 +79,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'Remove on a Left running card whose saved config now points elsewhere ends a session the session helper keeps on the machine it was left on, not only the card.' },
       { type: 'fix', description: 'Restart on the Watchdog in Services goes on watching the sessions that are open.' },
       { type: 'fix', description: 'On a busy computer, a prompt for a working Codex still goes in while it works.' },
+      { type: 'fix', description: 'On a busy computer, a Codex tab waits for a slow version check and is no longer refused.' },
     ],
   },
   {
