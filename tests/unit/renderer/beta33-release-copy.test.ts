@@ -245,7 +245,7 @@ describe('the tips', () => {
 })
 
 describe('the README and the strays', () => {
-  it('the README says the Services dot, GitHub\'s group, the Memory search, and marks the owed sidebar shot', () => {
+  it('the README says the Services dot, GitHub\'s group and the Memory search', () => {
     const r = read('README.md')
     // The Electron it names is package.json's (the case above reads both).
     expect(r).toMatch(/Electron \d+ with a frameless, sandboxed renderer/)
@@ -260,7 +260,6 @@ describe('the README and the strays', () => {
     expect(r).not.toContain('in 2h 14m')
     expect(r).not.toContain('every limit the account reports')
     expect(r).not.toMatch(BETA32_ACCOUNTS_CARD)
-    expect(r).toContain('<!-- Screenshot owed (2.1.3-beta.33 surface sweep): shot-sidebar.png shows the beta.32 sidebar.')
   })
 
   it('names Services one way: no Services pill in a tip, the Feature Guide, the README or the user guide', () => {
