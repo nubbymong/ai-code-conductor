@@ -124,6 +124,17 @@ describe('set up this machine', () => {
     expect(text()).not.toContain('was not taken. Type it again.')
   })
 
+  it('a window that becomes a notice has the focus on Close, so Enter closes it and opens nothing', async () => {
+    remote.add.mockResolvedValue({ ok: false, message: 'no row', failure: { unsupported: { system: 'FreeBSD', processor: 'x86-64' } } })
+    await mount(<SetUpMachineDialog />)
+    await ask('a')
+    ;($('look-machine-act') as HTMLButtonElement).focus()
+    await click($('look-machine-act'))
+    await settle()
+    expect($('look-window-title')!.textContent).toBe('This machine is not supported')
+    expect(document.activeElement).toBe($('look-window-cancel'))
+  })
+
   it('waits while another page stands', async () => {
     await mount(<SetUpMachineDialog suppressed />)
     await ask('a')

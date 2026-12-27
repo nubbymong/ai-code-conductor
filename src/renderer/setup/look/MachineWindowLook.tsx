@@ -24,13 +24,16 @@ export function MachineWindowLook({ m, calls, onCancel }: MachineWindowLookProps
   const s = m.state
   const unsupported = s.kind === 'unsupported'
   const kept = s.kind === 'done' || unsupported
-  // Opened, the window has the focus on its way on (Close where there is none); a field that is asked for has taken it itself.
+  // Opened, the window has the focus on its way on; a field that is asked for has taken it itself. A window that is, or
+  // becomes, a notice has it on Close, so Enter closes it and opens nothing.
   const first = useRef<HTMLButtonElement>(null)
+  const close = useRef<HTMLButtonElement>(null)
   const host = useRef<HTMLDivElement>(null)
   useContainFocus(host, true)
   const asks = says.field !== null
   // eslint-disable-next-line react-hooks/exhaustive-deps -- once, as the window opens
   useEffect(() => { if (!asks) first.current?.focus() }, [])
+  useEffect(() => { if (unsupported) close.current?.focus() }, [unsupported])
   return (
     <div ref={host} className="lk-root lk-host" data-testid="look-machine-window-host">
     <DialogOverlay className="lk-dlg-ov" dim={0.62} testId="look-machine-window-overlay">
@@ -48,9 +51,9 @@ export function MachineWindowLook({ m, calls, onCancel }: MachineWindowLookProps
         <WaitCards m={m} says={says} />
         {!unsupported && <p className="lk-sup-what" data-testid="look-window-what">{HELPER_LINE}</p>}
         <div className="lk-sup-f">
-          {!says.busy && <button ref={unsupported ? first : undefined} type="button" className="lk-quiet" onClick={onCancel} data-testid="look-window-cancel">{unsupported ? CLOSE : CANCEL}</button>}
+          {!says.busy && <button ref={close} type="button" className="lk-quiet" onClick={onCancel} data-testid="look-window-cancel">{unsupported ? CLOSE : CANCEL}</button>}
           {says.button && (
-            <button ref={unsupported ? undefined : first} type="button" className={`lk-act ${says.plain ? 'lk-plain' : 'lk-pri'}`} aria-disabled={says.busy || undefined} aria-describedby="look-sup-line" onClick={says.busy ? undefined : answer.press} data-testid="look-machine-act">{says.button}</button>
+            <button ref={first} type="button" className={`lk-act ${says.plain ? 'lk-plain' : 'lk-pri'}`} aria-disabled={says.busy || undefined} aria-describedby="look-sup-line" onClick={says.busy ? undefined : answer.press} data-testid="look-machine-act">{says.button}</button>
           )}
           {m.canStop && <button type="button" className="lk-stopb" onClick={() => calls.onStop(m.id)} data-testid="look-machine-stop">{STOP}</button>}
           {s.kind === 'done' && <Tick testId="look-machine-done" />}
