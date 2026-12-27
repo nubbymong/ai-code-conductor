@@ -169,6 +169,20 @@ async function stop(): Promise<void> {
 
 const shoot = (name: string): Promise<void> => shootSizes(page, SHOTS, name)
 
+/** The page as it stands fits without scrolling, with every line of a command box in view. */
+async function standsWhole(): Promise<void> {
+  const own = await page.evaluate(() => ({ width: window.innerWidth, height: window.innerHeight }))
+  for (const size of [{ width: 1280, height: 720 }, { width: 1500, height: 940 }]) {
+    await page.setViewportSize(size)
+    await expect.poll(() => page.evaluate(() => {
+      const p = document.querySelector('.lk-p2')!
+      const boxes = [...p.querySelectorAll('.lk-ac-out')]
+      return { over: Math.max(0, p.scrollHeight - p.clientHeight), cut: boxes.filter((b) => b.scrollHeight > b.clientHeight).length }
+    })).toEqual({ over: 0, cut: 0 })
+  }
+  await page.setViewportSize(own)
+}
+
 /** Page 1 is up: each of its lines is lifted in turn and shot, and the first is chosen again. */
 async function shootLines(prefix: string): Promise<string[]> {
   const picks = page.locator('[data-testid^="look-pick-"]')
@@ -270,6 +284,8 @@ test('from 2.1.2: What is new on one page, each line with its part lifted, then 
   // The words of a session's status never stand on this page.
   await expect(page.getByTestId('look-finish')).not.toContainText(/needs you/i)
   await shoot('p2-default')
+  // One machine, this computer not yet named and Codex not installed: the page stands whole at the app's smallest window.
+  if ((await page.getByTestId('look-sub-screen').count()) === 0) await standsWhole()
 })
 
 test('Set up that cannot get there says why on the row, and the way on stays open: the two local sessions come back and the remote one waits', async () => {

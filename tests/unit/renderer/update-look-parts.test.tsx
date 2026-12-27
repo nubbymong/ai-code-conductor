@@ -164,6 +164,16 @@ describe('the parts are pictures of the app, from plain values', () => {
     expect(body).toContain('background: color-mix(in srgb, var(--text-primary) 7%, transparent)')
   })
 
+  it('the page is placed with what stands before a press: only what a press opens is left out, and the command box cuts no line', () => {
+    const rest = LOOK_CSS.split('\n').filter((l) => l.includes('[data-rest]')).join('\n')
+    expect(rest).not.toContain('.lk-ac-more')
+    expect(rest).toContain('.lk-ac-lines')
+    expect(rest).toContain('.lk-mc .lk-sub-note')
+    expect(rest).not.toContain('.lk-nd[data-rest] .lk-sub-note')
+    // Whole lines of 15px inside 6px of padding and 1px of edge on each side.
+    expect(LOOK_CSS).toContain('.lk-root .lk-ac-out { margin: 0; max-height: calc(8 * 15px + 14px);')
+  })
+
   it('the Restoring cover shows every session ticked', () => {
     const chips = D.CARDS.slice(0, 4).map((c) => ({ name: c.name, machine: c.machine, color: c.color, provider: c.harness as never }))
     const el = show(<RestoringPart chips={chips} />)

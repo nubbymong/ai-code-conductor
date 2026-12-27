@@ -476,6 +476,10 @@ describe('what an assistant\'s press will run, and what it printed', () => {
     expect(need('look-assistant-note', row).textContent).toBe('Update downloads a script from example.com and runs it:')
     expect(need('look-assistant-output', row).textContent).toContain('example update')
     expect(need('look-assistant-output', row).textContent).toContain('the download stopped')
+    // What a press printed is marked: the page's place is measured without it, and with the command it ran.
+    const printed = need('look-assistant-output', row).querySelector('.lk-ac-lines')!
+    expect(printed.textContent).toContain('the download stopped')
+    expect(printed.textContent).not.toContain('example update')
   })
 
   it('a row with nothing of the sort shows none of it, as drawn', () => {
