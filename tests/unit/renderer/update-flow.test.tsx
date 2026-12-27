@@ -19,7 +19,7 @@ import { canStop, resetMachineSetup, useMachineSetupStore } from '../../../src/r
 import { useDetachedRemotesStore } from '../../../src/renderer/stores/detachedRemotesStore'
 import { readOldData } from '../../../src/shared/upgrade/old-data'
 import { composeRendererProviders } from '../../../src/renderer/providers'
-import { provider, snapshot } from './accounts-snapshot-harness'
+import { account, provider, snapshot } from './accounts-snapshot-harness'
 import { LOGGING_CONSENT_VERSION } from '../../../src/shared/logging-consent-version'
 import type { UpdateDue } from '../../../src/renderer/setup/update-due'
 import * as W from '../../../src/renderer/setup/update-words'
@@ -386,6 +386,26 @@ describe('an assistant after an update (WP1.5, WP1.34)', () => {
     useConfigStore.setState({ configs: USED })
     await open(due(), [])
     expect(switched.mock.calls).toEqual([['codex', true]])
+  })
+
+  it('a sign-in check that could not tell is no reason for page 2, and nothing asks for a sign-in', async () => {
+    world({ setUp: ['dev@build.lan:22'] })
+    const unknown = account({ id: 'acc-work', providerId: 'codex', identityId: 'id-work', lastKnownAuthState: 'unknown' })
+    const check = vi.fn(async () => ({ ok: true, state: 'unknown' }))
+    Object.assign((window.electronAPI as unknown as { providerAccounts: Record<string, unknown> }).providerAccounts, {
+      snapshot: vi.fn(async () => snapshot({ providers: [provider({ providerId: 'codex', displayName: 'Codex CLI', preference: 'on' })], accounts: [unknown] })),
+      discover: vi.fn(async () => ({ ok: true, installation: provider({ providerId: 'codex', displayName: 'Codex CLI' }) })),
+      installRecipes: vi.fn(async () => []),
+      refreshStatus: check,
+    })
+    useSettingsStore.setState((s) => ({ settings: { ...s.settings, codexAnswered: true, codexEnabled: true, loggingConsentVersion: 2 } }))
+    useConfigStore.setState({ configs: [SERVER, ...USED] as never })
+    await open()
+    expect(check).toHaveBeenCalled()
+    expect($('look-main')!.textContent).toBe('Open my sessions')
+    await click($('look-main'))
+    expect($('look-finish')).toBeNull()
+    expect(onDone).toHaveBeenCalledTimes(1)
   })
 
   it('switched off on purpose: it stays off', async () => {

@@ -490,6 +490,22 @@ describe('an assistant that was switched off', () => {
       expect(state(id)).toBe('signing-in')
     })
 
+    it('an account whose check could not tell is said not checked, not signed out, and Try again asks again', async () => {
+      nowIs(id, found(id, { preference: 'on' }))
+      accounts = [{ id: 'a1', providerId: id, identityId: 'i1', lifecycle: 'active', isProviderDefault: true, isReviewerDefault: false, authMethod: 'browser', providerLabel: 'jane@example.com', lastKnownAuthState: 'unknown', operationalState: 'ready', identityAssurance: 'user-asserted', realmLifecycle: 'active', external: false, unverified: false, legacyLinked: false }]
+      providerAccounts.refreshStatus.mockImplementation(async () => ({ ok: true, state: 'unknown' }))
+      await open()
+      await flush()
+      expect(state(id)).toBe('unchecked')
+      expect(text(`assistant-account-${id}`)).toBe('Could not be checked')
+      expect(text(`assistant-action-${id}`)).toBe('Try again')
+      expect(text('setup-assistants-need')).toBe('Sign in with your account.')
+      await press(`assistant-action-${id}`)
+      await flush()
+      expect(providerAccounts.refreshStatus).toHaveBeenCalledTimes(2)
+      expect(firstSetup.signIn).not.toHaveBeenCalled()
+    })
+
     it('starts no sign-in when the check could not tell: the row says why, and the next press signs in', async () => {
       providerAccounts.refreshStatus.mockImplementation(async () => ({ ok: false, code: 'internal', message: 'The check did not run.' }) as any)
       await open()
