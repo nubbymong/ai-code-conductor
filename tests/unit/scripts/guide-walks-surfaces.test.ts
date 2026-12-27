@@ -241,6 +241,32 @@ describe('Snap’s page over the screen', () => {
     expect([await met(up.page, { snap: 'shown' }), await met(up.page, { snap: 'gone' })]).toEqual([true, false])
     expect([await met(gone.page, { snap: 'shown' }), await met(gone.page, { snap: 'gone' })]).toEqual([false, true])
   })
+
+  // Under Snap's page stands the window as it was before the screen dimmed: a
+  // picture of it would show neither the dimmed screen nor the region.
+  it.each(['still', 'quick'] as const)('is still up and gives no picture: the %s picture fails', async (kind) => {
+    const w = window_([other(OVERLAY)])
+    noPicture(w)
+    const cam = await camera(w.page, null, { ownScale: true, otherMs: 30 })
+    await expect(cam[kind]()).rejects.toThrow('Snap’s page gave no picture')
+    expect(w.shots).toEqual([])
+  })
+
+  it('is still up and gives no picture: a frame of a move is left out', async () => {
+    const w = window_([other(OVERLAY)])
+    noPicture(w)
+    const cam = await camera(w.page, null, { ownScale: true, otherMs: 30 })
+    expect(await cam.quick({ frame: true })).toBeNull()
+    expect(w.shots).toEqual([])
+  })
+
+  it.each([['hidden', 'still'], ['hidden', 'quick'], ['closed', 'still'], ['closed', 'quick']] as const)('gives no picture and is %s meanwhile: the %s picture is the window’s', async (what, kind) => {
+    const over = other(OVERLAY)
+    const w = window_([over])
+    noPicture(w, () => { if (what === 'hidden') over.now.visible = false; else over.now.closed = true })
+    const cam = await camera(w.page, null, { ownScale: true, otherMs: 30 })
+    expect(String(await cam[kind]())).toBe(kind === 'still' ? 'window as webp' : 'window as jpeg')
+  })
 })
 
 const made: string[] = []
