@@ -1294,10 +1294,11 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       const counted = deps.now() - unseenAt <= holdMs
       const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true, keys, slash: true })
       if (!back.cleared) return { ...back.answer, typed: true } as ComposerSubmitResult
+      // SLSH44: no second try once the text's longest wait is over.
+      if (pressEnds !== null && deps.now() >= pressEnds) return back.answer
       // A text too tall for this view is no late read.
       if (!back.answer.delivered && back.answer.reason === 'too-tall') return 'later'
-      // SLSH44: no second try once the text's longest wait is over.
-      return pressEnds !== null && deps.now() >= pressEnds ? back.answer : { again: back.answer, counted }
+      return { again: back.answer, counted }
     }
 
     // Then Delete and Enter. Delivered only once the composer reads without
