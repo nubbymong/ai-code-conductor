@@ -1450,6 +1450,12 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       waitUntil = Math.min(waitUntil + Math.max(0, deps.now() - from), readyBy)
       continue
     }
+    // Once a text was taken back to be typed again in its turn, a read with no screen says nothing of the prompt: the
+    // door's wait for it starts again from there, and only the longest wait ends it.
+    if (againBy !== null && !shot.lines) {
+      deps.late?.()
+      waitUntil = Math.min(deps.now() + Math.max(0, opts.readyWaitMs), againBy, readyBy)
+    }
     if (deps.now() >= waitUntil) return timedOut(state, shot)
     await deps.sleep(SUBMIT_READY_POLL_MS)
   }
