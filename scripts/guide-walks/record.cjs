@@ -1072,7 +1072,7 @@ async function main() {
   process.exit(0)
 }
 
-module.exports = { camera, contextOf, recordWalk, stepsFile, heldDirOf, locate, nameOfRef, met, drawnOwn, stageEnv, rootOf, clearRoot, startApp, attach }
+module.exports = { camera, contextOf, recordWalk, runAct, stepsFile, heldDirOf, locate, nameOfRef, met, drawnOwn, stageEnv, rootOf, clearRoot, startApp, attach }
 
 // Run as a program, it refuses before anything else: the app starts only on a
 // GitHub-hosted Windows runner.

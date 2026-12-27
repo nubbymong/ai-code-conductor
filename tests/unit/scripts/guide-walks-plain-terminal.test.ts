@@ -41,7 +41,6 @@ function window_(over: Partial<App> = {}) {
   const app: App = { front: STORE, tabs: [STORE, API, INFRA], cards: [STORE, API, INFRA], asking: [], prompt: 'PS C:\\dev\\platform\\infra>', covered: false, held: false, ...over }
   const pressed: string[] = []
   const rested: number[] = []
-  let under: Element | null = null
   const document = dom.document
   const draw = () => {
     const mark = (id: string) => (app.asking.includes(id) ? ' data-state="waiting"' : ' data-state="idle"')
@@ -52,11 +51,16 @@ function window_(over: Partial<App> = {}) {
         ${app.tabs.map((id) => `<div class="xterm-rows"${app.front === id ? '' : ' hidden'}><div>${id === INFRA ? app.prompt : 'accept edits on'}</div><div>  </div></div>`).join('')}
       </div>
       ${app.covered ? '<div data-testid="restoring-overlay"></div>' : ''}`
-    under = document.querySelector(`[data-tab-key="${INFRA}"] button`)
   }
   draw()
   dom.Element.prototype.checkVisibility = function (this: Element) { return !this.closest('[hidden]') } as Element['checkVisibility']
-  document.elementFromPoint = () => (app.covered ? document.querySelector('[data-testid="restoring-overlay"]') : under)
+  // Where a tab stands, so that a point is answered by what is there: a tab is reachable whenever nothing lies over it,
+  // the one pressed last or not.
+  const at = (el: Element) => app.tabs.indexOf(el.closest('.session-tab-shell')?.getAttribute('data-tab-key') ?? '')
+  dom.Element.prototype.getBoundingClientRect = function (this: Element) { return { x: at(this) * 100, y: 0, width: 80, height: 20 } as DOMRect }
+  document.elementFromPoint = (x: number) => (app.covered
+    ? document.querySelector('[data-testid="restoring-overlay"]')
+    : document.querySelectorAll('[data-testid="session-tab"]')[Math.floor(x / 100)] ?? null)
   vi.stubGlobal('document', document)
   const page = { evaluate: async (fn: (arg?: unknown) => unknown, arg?: unknown) => fn(arg) }
   const press = async (ref: { within: string }) => {
@@ -65,7 +69,6 @@ function window_(over: Partial<App> = {}) {
     app.front = id
     app.asking = app.asking.filter((x) => x !== id)
     draw()
-    under = document.querySelector(`[data-tab-key="${id}"] button`)
   }
   const rest = async () => { rested.push(pressed.length) }
   return { app, page, press, rest, pressed, rested, draw }
@@ -212,6 +215,7 @@ describe('the recorder and the plain terminal', () => {
   const rec = req('./record.cjs') as {
     contextOf: (given: { id: string; walk: unknown; theme: string; terms: string[]; aside: string }) => Record<string, any>
     recordWalk: (ctx: unknown, walk: unknown, dir: string) => Promise<{ steps: { acts: { tookMs: number }[] }[] }>
+    runAct: (ctx: unknown, act: unknown) => Promise<void>
   }
   const made: string[] = []
   afterEach(() => { for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true }); vi.restoreAllMocks() })
@@ -314,6 +318,15 @@ describe('the recorder and the plain terminal', () => {
     expect(developed.length).toBeGreaterThan(0)
     expect(developed.filter((x) => x.startsWith('marked'))).toEqual([])
   }, 30000)
+
+  // Every walk's setup comes before its first picture: that is where the sample's mark is taken away.
+  it('makes the visit in the walk’s setup too, where an act waits', async () => {
+    const visit = vi.fn(async () => {})
+    const picture = async () => Buffer.from('a picture')
+    const ctx = { page: recorded(asking), cam: { still: picture, quick: picture }, screen, read: async () => {}, visit }
+    await rec.runAct(ctx, { do: 'key', key: 'Enter', expect: { gone: { file: 'src/renderer/nowhere.tsx', testid: 'gone' } } })
+    expect(visit).toHaveBeenCalled()
+  }, 20000)
 
   it('makes no visit for an act that waits for nothing', async () => {
     const run = folders()
