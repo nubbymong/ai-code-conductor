@@ -24,12 +24,14 @@ function lay(root) {
   return session
 }
 
-/** Starts it in a console of `rows` rows. `answered()` counts the cursor
- *  reports the terminal gave, so the questions the console passed on to it. */
+/** Starts it in a console of `rows` rows. The terminal that shows it has ROWS
+ *  rows throughout, as the app's has: the app takes a row from the program
+ *  alone. `answered()` counts the cursor reports the terminal gave, so the
+ *  questions the console passed on to it. */
 function open(root, session, { rows = ROWS } = {}) {
   const pty = require('node-pty')
   const home = path.join(root, 'home')
-  const term = new Terminal({ cols: COLUMNS, rows, scrollback: 1000, allowProposedApi: true })
+  const term = new Terminal({ cols: COLUMNS, rows: ROWS, scrollback: 1000, allowProposedApi: true })
   const run = pty.spawn(process.execPath, [path.join(root, 'bin', 'fake-claude.js'), '--resume', session.resumeUuid], {
     name: 'xterm-256color',
     cols: COLUMNS,
