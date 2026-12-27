@@ -9,6 +9,12 @@
 // before that, Claude Command Center, and Command Center alone; the first, Claude Conductor; and the former short form,
 // AICC as a word of its own (the marker words AICC-RESULT and the like, and AICC_ variables, are not the word).
 //
+// THE OLDER LETTERS, CCC as a word of their own in capitals (CCC_ variables, the ccc command, ccc- files and .ccc-canvas
+// are not the word), are looked for in the documents and in the two files that hold, inside code, a text a person or an
+// assistant is shown: the canvas skills' text and what scripts/session-guard.mjs prints. CODE COMMENTS ARE NOT READ FOR
+// THEM: in those two files a line that begins as a comment is passed over. The other strings of the program and the
+// scripts are not read for these letters, because telling a string from a comment there needs a parser.
+//
 // WHAT IS NOT READ: the tests, the recorded screens of other programs, the lock files, and what is history
 // (CONTEXT.d, architecture, docs/wp1, docs/wp2, the changelog). Files that are not text are not read.
 //
@@ -25,6 +31,11 @@ const ROOT = resolve(__dirname, '..', '..', '..')
 
 const OLDER = /\b(?:AI Code Conductor|Claude Command Center|Claude Conductor|AI Code|Code Conductor|Command Center)\b/gi
 const SHORT = /\bAICC\b(?!-)/g
+const LETTERS = /\bCCC\b/g
+
+/** Where the older letters are looked for, and in a code file which lines are a comment's. */
+const LETTERS_IN = /\.md$|^src\/main\/canvas\/canvas-plugin-text\.ts$|^scripts\/session-guard\.mjs$/
+const COMMENT_LINE = /^\s*(?:\/\/|\/\*|\*(?:\s|\/|$))/
 
 const HISTORY = /^(?:CONTEXT\.d\/|architecture\/|docs\/wp1\/|docs\/wp2\/)|^(?:CHANGELOG\.md|src\/renderer\/changelog\.ts)$/
 const NOT_OURS = /^(?:tests\/|helper\/tests\/|helper\/fixtures\/)|(?:^|\/)(?:package-lock\.json|Cargo\.lock)$/
@@ -45,7 +56,8 @@ function findsIn(source: string, file: string): Find[] {
   lines.forEach((line, i) => {
     const next = (lines[i + 1] ?? '').replace(/^\s*(?:\/\/+|\*|;|#|rem\s|--)?\s*/i, '')
     const text = next === '' ? line : `${line} ${next}`
-    for (const pattern of [OLDER, SHORT]) {
+    const letters = LETTERS_IN.test(file) && (file.endsWith('.md') || !COMMENT_LINE.test(line))
+    for (const pattern of letters ? [OLDER, SHORT, LETTERS] : [OLDER, SHORT]) {
       for (const m of text.matchAll(pattern)) {
         const at = m.index ?? 0
         if (at >= line.length) continue
@@ -72,10 +84,12 @@ function covers(f: Find, words: string | RegExp): boolean {
 
 // --- what may keep an older name -------------------------------------------------------------------------------
 
-/** Names the app is found by on a disk or in the registry, wherever they are written. */
+/** Names the app, or a program that speaks with it, is found by: on a disk, in the registry or on the wire, wherever they
+ *  are written. */
 const KEPT: ReadonlyArray<readonly [RegExp, string]> = [
   [/\b(?:AI Code Conductor|Claude Command Center|Claude Conductor)\\?\.(?:exe|app)\b/i, 'a program file or app file, whose name an update and the system find it by'],
   [/[\\/](?:AI Code Conductor|Claude Command Center|Claude Conductor)\b/i, 'a folder on a disk or a registry key: an install and its data are found by it'],
+  [/\bX-CCC-Hook-Token\b/, 'the name of a header the hooks send, which both ends match letter by letter'],
 ]
 
 const OLD = 'a former name said as a former name, so a person who knew the app by it finds it'
@@ -255,6 +269,18 @@ describe('the app has one name', () => {
     expect(words('name === "ai code conductor.exe"')).toEqual(['1:ai code conductor'])
     expect(words('the AICC app and the AICC mark')).toEqual(['1:AICC', '1:AICC'])
     expect(words("'AICC-RESULT ' + $N; AICC_SESSION_ID; OpenAI Codex; ai-code-conductor; aicc-helper.exe")).toEqual([])
+  })
+
+  it('finds the older letters in a document and in the text two code files show, and not in a comment or a name kept', () => {
+    const words = (file: string, s: string) => findsIn(s, file).map((f) => `${f.line}:${f.word}`)
+    expect(words('docs/x.md', 'CCC asks you once. Under CCC, CCC-maintained.')).toEqual(['1:CCC', '1:CCC', '1:CCC'])
+    expect(words('docs/x.md', 'run `ccc`, set CCC_WT_ROOT, render under .ccc-canvas/ or ccc-wt')).toEqual([])
+    for (const file of ['scripts/session-guard.mjs', 'src/main/canvas/canvas-plugin-text.ts']) {
+      expect(words(file, "  print(`note: CCC designated ${dir}`)"), file).toEqual(['1:CCC'])
+      expect(words(file, "**Under CCC** the app chooses"), file).toEqual(['1:CCC'])
+      expect(words(file, '  // the directory CCC designated\n/** CCC designated */\n * of this CCC session'), file).toEqual([])
+    }
+    expect(words('src/main/index.ts', "const x = 'CCC'")).toEqual([])
   })
 
   it('an entry excuses the name it covers, and no other near it', () => {
