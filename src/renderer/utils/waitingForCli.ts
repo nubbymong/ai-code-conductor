@@ -3,9 +3,9 @@
  * (stores/pasteHintStore, components/TabToast): "Waiting for" and the assistant's name, held until the start answers
  * (or a Restart of the tab resolves it). Main sends the word (shared/cli-check-note.ts).
  */
+import { ANY_AGENTS, waitingName } from '../lib/commandBroadcast'
 import { waitingFor } from '../lib/tab-toast-words'
 import { usePasteHintStore } from '../stores/pasteHintStore'
-import { providerView, useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { useSessionStore } from '../stores/sessionStore'
 import { tabRunStamp } from '../components/TabToast'
 
@@ -15,22 +15,17 @@ export const CLI_CHECK_ORIGIN = 'cli-check'
  *  reached the window after that answer. */
 export const CLI_CHECK_SAID_LONGEST_MS = 90_000
 
-// The tabs told they wait: a start takes down only what was put up.
-const told = new Set<string>()
-
-/** Tab `tabId`'s start waits for its program's check: its toast says so. Nothing where the tab, or the name of its
- *  assistant, is not known. */
+/** Tab `tabId`'s start waits for its program's check: its toast says so, worded as every Waiting for toast is. Nothing
+ *  where the tab is not known or runs no assistant to name. */
 export function sayWaitingForCli(tabId: string): void {
   const tab = useSessionStore.getState().getSession(tabId)
-  if (!tab?.provider) return
-  const name = providerView(useProviderAccountsStore.getState().snapshot, tab.provider)?.displayName
-  if (!name) return
-  told.add(tabId)
+  if (!tab) return
+  const name = waitingName([tab], [tabId])
+  if (name === ANY_AGENTS) return
   usePasteHintStore.getState().notify(tabId, { text: waitingFor(name), tone: 'info', ms: CLI_CHECK_SAID_LONGEST_MS, origin: CLI_CHECK_ORIGIN, run: tabRunStamp(tab) })
 }
 
-/** The start answered, one way or the other: the toast goes. */
+/** The start answered, one way or the other: the toast goes, if the check put one up. */
 export function endWaitingForCli(tabId: string): void {
-  if (!told.delete(tabId)) return
   usePasteHintStore.getState().resolve(tabId, CLI_CHECK_ORIGIN)
 }
