@@ -3,18 +3,19 @@
 // Plain values in, calls out: no store, no bridge. Exactly one button on the page is blue: which one comes in as `blue`.
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import type { MachineKind } from '../../../shared/machine-kinds'
-import { APP_NAME } from '../../../shared/app-name'
+import { MAC_FILE_NAME } from '../../../shared/app-name'
 import { MachineGlyph } from '../../components/MachineMark'
 import { HarnessGlyph, harnessName } from '../../components/sidebar/Badges'
 import { PROVIDER_NAMES } from '../../provider-names'
 import SavedRowPart from '../../parts/SavedRowPart'
 import SessionHeadPart from '../../parts/SessionHeadPart'
+import { WaitEdge } from '../../components/ui/Waiting'
 import {
-  ALLOW, CANCEL, DELETE, DELETED, HELPER_LINE, LOGS_LINE, LOGS_TITLE, MACHINE_NAME_LABEL, NAME_LINE, NAME_MAX, NOT_ALLOWED, OK, OPEN_SESSIONS, OPEN_SETTINGS,
-  QUIT_REOPEN, SCREEN_LINE, SCREEN_TITLE, STOPPED, THIS_COMPUTER, TRANSCRIPTS_LINE, TRANSCRIPTS_TITLE, deleteSize, screenHow,
+  ALLOW, BLOCKED, CANCEL, COMPUTER_NAME_LABEL, DELETE, DELETED, DELETING, HELPER_LINE, LOGS_DONE, LOGS_LINE, LOGS_TITLE, MACHINE_NAME_LABEL, NAME_LINE, NAME_MAX,
+  NOT_ALLOWED, OK, OPEN_SESSIONS, OPEN_SETTINGS, QUIT_REOPEN, SCREEN_LINE, SCREEN_TITLE, STOP, STOPPED, THIS_COMPUTER, TRANSCRIPTS_DONE, TRANSCRIPTS_LINE,
+  TRANSCRIPTS_TITLE, deleteSize, deletingSize, savedConfig, screenHow,
 } from '../update-words'
 import { LookFrame } from './LookFrame'
-import { COMPUTER_NAME_LABEL, DELETING, deletingSize, LOGS_DONE, STOP, TRANSCRIPTS_DONE, savedConfig } from './look-words'
 import { HelperMark, MachineUnder, PlainMachine, ProgressLine, Tick, WaitCards, useMachineAnswer } from './MachineParts'
 import { machineSays } from './machine-says'
 import type { AssistantLook, Blue, MachineCalls, MachineLook, SubLook } from './types'
@@ -32,14 +33,14 @@ export function MachineCardLook({ m, calls, first, lead, blue }: { m: MachineLoo
   return (
     <div className="lk-tcard lk-mc lk-nrow" role="listitem" data-row={m.id} data-kind="machine" data-state={says.state} data-met={m.os ? '' : undefined} data-lead={lead ? '' : undefined} data-testid={`look-machine-${m.id}`}>
       <span className="lk-wire" aria-hidden="true" />
-      {s.kind === 'working' && <ProgressLine className="lk-wire-run" value={s.progress} testId="look-machine-progress" />}
+      {s.kind === 'working' && <ProgressLine className="lk-wire-run" value={m.progress ?? 0} testId="look-machine-progress" />}
       <HelperMark />
       <div className="lk-tc-head">
         <span className="lk-mmark" data-os={m.os ? '' : undefined} aria-hidden="true">{m.os ? <MachineGlyph kind={m.os} size={24} /> : <PlainMachine />}</span>
         <div className="lk-tc-t">
           {kept
             ? <div className="lk-nm" data-testid="look-machine-name-kept">{m.name}</div>
-            : <input className="lk-field lk-nmf" type="text" value={m.name} maxLength={NAME_MAX} spellCheck={false} autoComplete="off" aria-label={MACHINE_NAME_LABEL} aria-describedby={lineId} onChange={(e) => calls.onName(m.id, e.target.value)} data-testid="look-machine-name" />}
+            : <input className="lk-field lk-nmf" type="text" value={m.name} maxLength={NAME_MAX} spellCheck={false} autoComplete="off" aria-label={MACHINE_NAME_LABEL} aria-describedby={lineId} onChange={(e) => calls.onName(m.id, e.target.value)} onBlur={() => { if (!m.name.trim() && m.fallback) calls.onName(m.id, m.fallback) }} data-testid="look-machine-name" />}
           <div className="lk-kind" role="status" id={lineId} data-testid="look-machine-line">{says.line}</div>
           {says.note && <div className="lk-sub-note" data-testid="look-machine-sent">{says.note}</div>}
           <MachineUnder m={m} says={says} answer={answer} calls={calls} />
@@ -50,7 +51,7 @@ export function MachineCardLook({ m, calls, first, lead, blue }: { m: MachineLoo
               {says.button}
             </button>
           )}
-          {says.busy && <button type="button" className="lk-stopb" onClick={() => calls.onStop(m.id)} data-testid="look-machine-stop">{STOP}</button>}
+          {m.canStop && <button type="button" className="lk-stopb" onClick={() => calls.onStop(m.id)} data-testid="look-machine-stop">{STOP}</button>}
           {s.kind === 'done' && <Tick testId="look-machine-done" />}
         </div>
       </div>
@@ -60,8 +61,10 @@ export function MachineCardLook({ m, calls, first, lead, blue }: { m: MachineLoo
   )
 }
 
-/** One assistant: its mark and name from its own entry, who uses it, and its button. */
-export function AssistantCardLook({ a, lead, blue, onPress, onStop }: { a: AssistantLook; lead: boolean; blue: boolean; onPress: () => void; onStop: () => void }) {
+/** One assistant: its mark and name from its own entry, who uses it, its button, and under them what a press will run and what it printed. */
+export function AssistantCardLook({ a, lead, blue, onPress, onStop, onWay }: { a: AssistantLook; lead: boolean; blue: boolean; onPress: () => void; onStop: () => void; onWay: (way: string) => void }) {
+  const notes = a.notes ?? []
+  const printed = !!a.command || !!a.lines?.length
   const busy = !!a.action?.busy
   const lineId = `look-${a.id}-line`
   const name = (PROVIDER_NAMES as Readonly<Record<string, string | undefined>>)[a.id] ?? harnessName(a.id)
@@ -85,6 +88,23 @@ export function AssistantCardLook({ a, lead, blue, onPress, onStop }: { a: Assis
         <div className="lk-facts"><span className="lk-ver" data-testid="look-assistant-version">{a.version ?? ''}</span><span data-testid="look-assistant-fact">{a.fact ?? ''}</span></div>
         {a.uses && <span className="lk-ac-uses"><SavedRowPart name={a.uses.name} color={a.uses.color} harness={a.id} label={savedConfig(a.uses.name)} /></span>}
       </div>
+      {(notes.length > 0 || printed || !!a.ways?.length) && (
+        <div className="lk-ac-more">
+          {notes.map((n) => <div key={n} className="lk-sub-note" data-testid="look-assistant-note">{n}</div>)}
+          {printed && (
+            // A sign-in's address is one line, cut at its end: the text stays whole for selecting and copying.
+            <pre className="lk-ac-out" tabIndex={-1} data-testid="look-assistant-output">
+              {a.command && <><span aria-hidden="true">&gt; </span><b>{a.command}</b></>}
+              {(a.lines ?? []).map((l, i) => `${i === 0 && !a.command ? '' : '\n'}${l}`).join('')}
+            </pre>
+          )}
+          {!!a.ways?.length && (
+            <div className="lk-ac-ways">
+              {a.ways.map((w) => <button key={w.id} type="button" className="lk-stopb" onClick={() => onWay(w.id)} data-testid={`look-assistant-way-${w.id}`}>{w.title}</button>)}
+            </div>
+          )}
+        </div>
+      )}
       {busy && a.progress !== undefined && <ProgressLine value={a.progress} testId="look-assistant-progress" />}
     </div>
   )
@@ -105,6 +125,8 @@ export function SubRowLook({ sub, calls }: { sub: SubLook; calls: SubCalls }) {
   const lineId = `look-${sub.kind}-line`
   let state = 'open', title = '', line = '', fact = '', spill = '', word: string | null = null, busy = false
   let press: () => void = () => {}
+  /** Deleting, with no figure for how far: the app's own line says it runs. */
+  const unmeasured = sub.kind === 'logs' && sub.state === 'deleting' && sub.progress === undefined
   if (sub.kind === 'transcripts') {
     title = TRANSCRIPTS_TITLE
     if (sub.done) { state = 'done'; line = TRANSCRIPTS_DONE } else { line = TRANSCRIPTS_LINE; word = OK; press = calls.onTranscriptsOk }
@@ -118,7 +140,8 @@ export function SubRowLook({ sub, calls }: { sub: SubLook; calls: SubCalls }) {
     title = SCREEN_TITLE
     if (sub.state === 'done') { state = 'done'; line = SCREEN_LINE }
     else if (sub.state === 'open') { line = SCREEN_LINE; spill = NOT_ALLOWED; word = ALLOW; press = () => calls.onScreen('allow') }
-    else { state = sub.state; line = screenHow(APP_NAME, !!sub.olderMac); spill = NOT_ALLOWED; word = sub.state === 'how' ? OPEN_SETTINGS : QUIT_REOPEN; press = () => calls.onScreen(sub.state === 'how' ? 'settings' : 'reopen') }
+    else if (sub.state === 'blocked') { state = 'blocked'; line = SCREEN_LINE; spill = BLOCKED }
+    else { state = sub.state; line = screenHow(MAC_FILE_NAME, !!sub.olderMac); spill = NOT_ALLOWED; word = sub.state === 'how' ? OPEN_SETTINGS : QUIT_REOPEN; press = () => calls.onScreen(sub.state === 'how' ? 'settings' : 'reopen') }
   }
   return (
     <div className="lk-nrow lk-sub" role="listitem" data-row={sub.kind} data-state={state} onKeyDown={(e) => { if (e.key === 'Escape' && state === 'confirm') { e.stopPropagation(); setAsking(false) } }} data-testid={`look-sub-${sub.kind}`}>
@@ -135,6 +158,7 @@ export function SubRowLook({ sub, calls }: { sub: SubLook; calls: SubCalls }) {
         {state === 'done' && <Tick testId="look-sub-done" />}
       </div>
       {sub.kind === 'logs' && sub.state === 'deleting' && sub.progress !== undefined && <ProgressLine value={sub.progress} testId="look-sub-progress" />}
+      {unmeasured && <WaitEdge word={DELETING} lineOnly appearAfterMs={0} testId="look-sub-wait" />}
     </div>
   )
 }
@@ -165,6 +189,8 @@ export interface FinishLookProps {
     onComputerName: (name: string) => void
     onAssistant: (id: string) => void
     onAssistantStop: (id: string) => void
+    /** Another way to sign in, by its id. */
+    onAssistantWay: (id: string, way: string) => void
     onSetUpAll: () => void
     onOpen: () => void
     /** Left out where there is no page before. */
@@ -238,7 +264,7 @@ export function FinishLook(p: FinishLookProps) {
             )}
             {assistants.length > 0 && (
               <div className="lk-sc-aux">
-                {assistants.map((a) => <AssistantCardLook key={a.id} a={a} lead={lead === a.id} blue={isRow(blue, a.id)} onPress={() => calls.onAssistant(a.id)} onStop={() => calls.onAssistantStop(a.id)} />)}
+                {assistants.map((a) => <AssistantCardLook key={a.id} a={a} lead={lead === a.id} blue={isRow(blue, a.id)} onPress={() => calls.onAssistant(a.id)} onStop={() => calls.onAssistantStop(a.id)} onWay={(way) => calls.onAssistantWay(a.id, way)} />)}
               </div>
             )}
             <div className="lk-sc-here">

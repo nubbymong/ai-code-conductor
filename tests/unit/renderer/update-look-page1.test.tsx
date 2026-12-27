@@ -19,8 +19,8 @@ const bridge: string[] = []
 
 const { WhatsNewLook, REST_MS } = await import('../../../src/renderer/setup/look/WhatsNewLook')
 const { growth, DRAWN_SMALL, DRAWN_LARGE } = await import('../../../src/renderer/setup/look/LookFrame')
-const { isNow, pageOf, BACK, FINISH_UPDATE, FINISHING, FINISHING_LINE, NOT_FINISHED, NOTHING_LOST } = await import('../../../src/renderer/setup/look/look-words')
 const W = await import('../../../src/renderer/setup/update-words')
+const { isNow, pageOf, BACK } = W
 const { APP_NAME } = await import('../../../src/shared/app-name')
 const { COMPUTER, MACHINE, ACCOUNT, MODEL, MAIN, OTHER } = await import('../../../src/renderer/setup/look/demo')
 
@@ -46,7 +46,7 @@ function show(o: Partial<Props> = {}, c = calls()) {
   act(() => {
     root.render(
       <WhatsNewLook
-        oldLine={isNow(W.APP_WAS)} sub={{ text: W.SAME_APP }} picks={FROM_STABLE} dots={{ at: 1, of: 2 }}
+        oldLine={isNow(W.APP_WAS)} sub={W.SAME_APP} picks={FROM_STABLE} dots={{ at: 1, of: 2 }}
         main={{ word: W.CONTINUE, onPress: c.onPress }} onFullList={c.onFullList} onPick={c.onPick} {...o}
       />,
     )
@@ -79,7 +79,6 @@ describe('page 1 shows what is new, as written', () => {
     }
     expect(text('look-full-list')).toBe(W.FULL_LIST_LINK)
     expect(text('look-main')).toBe(W.CONTINUE)
-    expect($('look-new-safe')).toBeNull()
   })
 
   it('the first line is chosen, and the picture shows its part and says it', () => {
@@ -109,16 +108,12 @@ describe('page 1 shows what is new, as written', () => {
     expect(picture().getAttribute('data-on')).toBe('switch')
   })
 
-  it('an update that stopped half way: says so as a status, the way on finishes it, and nothing can be pressed while it runs', () => {
-    const c = show({ sub: { text: NOT_FINISHED, warn: true }, safe: NOTHING_LOST, main: { word: FINISH_UPDATE, onPress: vi.fn() } })
-    expect(text('look-new-sub')).toBe(NOT_FINISHED)
-    expect(need('look-new-sub').getAttribute('role')).toBe('status')
-    expect(text('look-new-safe')).toBe(NOTHING_LOST)
-    expect(text('look-main')).toBe(FINISH_UPDATE)
+  it('a way on that waits for an answer says so, shows that it waits, and cannot be pressed', () => {
     const run = vi.fn()
-    show({ sub: { text: FINISHING_LINE, warn: true }, main: { word: FINISHING, onPress: run, busy: true } }, c)
-    expect(text('look-main')).toBe(FINISHING)
+    show({ main: { word: W.CONTINUE, onPress: run, busy: true } })
     expect(need('look-main').getAttribute('aria-disabled')).toBe('true')
+    expect(need('look-main').getAttribute('aria-busy')).toBe('true')
+    expect(need('look-main-wait').getAttribute('data-wait-form')).toBe('edge')
     press(need('look-main'))
     expect(run).not.toHaveBeenCalled()
   })
@@ -239,10 +234,37 @@ describe('page 1 for a screen reader and the keys', () => {
     expect(c.onPick.mock.calls.map((x) => x[0])).toEqual(['machines', 'needs', 'back'])
   })
 
-  it('the heading can be given the focus by the page, and is no Tab stop', () => {
+  it('the heading has the focus as the page opens, and is no Tab stop', () => {
     show()
     expect(need('look-new-heading').tagName).toBe('H1')
     expect(need('look-new-heading').getAttribute('tabindex')).toBe('-1')
+    expect(document.activeElement).toBe(need('look-new-heading'))
+  })
+
+  it('the top of the page moves the window, as the app\'s own title bar does, and its buttons are no part of that', () => {
+    show({ windowControls: <button type="button" data-testid="window-button">x</button> })
+    expect(container.querySelector('.lk-top')!.classList.contains('titlebar-drag')).toBe(true)
+  })
+
+  it('Enter on the page is the way on; on a button it is that button\'s own; Escape closes nothing', () => {
+    const c = show()
+    key(need('look-new-heading'), 'Enter')
+    expect(c.onPress).toHaveBeenCalledTimes(1)
+    key(need('look-pick-needs'), 'Enter')
+    expect(c.onPress).toHaveBeenCalledTimes(1)
+    const outside = vi.fn()
+    window.addEventListener('keydown', outside)
+    key(need('look-new-heading'), 'Escape')
+    window.removeEventListener('keydown', outside)
+    expect(outside).not.toHaveBeenCalled()
+    expect(c.onPress).toHaveBeenCalledTimes(1)
+  })
+
+  it('Tab stays on the page: from the last stop it goes round to the first', () => {
+    show({ onBack: () => {} })
+    act(() => need('look-main').focus())
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })) })
+    expect(document.activeElement).toBe(need(`look-pick-${FROM_STABLE[0].id}`))
   })
 })
 

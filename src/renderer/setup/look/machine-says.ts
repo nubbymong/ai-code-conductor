@@ -1,14 +1,11 @@
 // What a machine's set-up says in each state (2.1.3-beta.45, the approved drawing): its line, its button and what stands under them. One reading for the
 // card of page 2, the window of an older config and the tab of a machine that is not set up, so the three never say different things.
 import {
-  BACK_LABEL, BAD_PASSWORD, COMING_BACK, GO_ON, KEY_FIRST, NO_KEY, PASSWORD_FIRST, SET_UP, SET_UP_AND_START, SILENT, STAYS_SAVED, STAY_SAVED, TRY_AGAIN,
-  WAITING_FOR, helperFailed, passwordFor,
+  BACK_LABEL, BAD_PASSPHRASE, BAD_PASSWORD, COMING_BACK, GO_ON, KEY_FIELD, KEY_FIRST, NO_KEY, PASSPHRASE_FIELD, PASSPHRASE_FIRST, PASSPHRASE_LINE,
+  PASSWORD_FIELD, PASSWORD_FIRST, SESSIONS_BACK, SESSIONS_COMING, SESSIONS_STAY, SESSIONS_WAIT, SETTING_UP, SET_UP, SET_UP_AND_START, SILENT,
+  STAYS_SAVED, STAY_SAVED, TRY_AGAIN, WAITING_FOR, helperFailed, keyLabel, passphraseLabel, passwordFor, passwordLabel, userAt,
 } from '../update-words'
 import { ASK_ON_GITHUB, GITHUB_NOTE, GITHUB_OPENED, unsupportedLine } from '../../../shared/unsupported-machine'
-import {
-  BAD_PASSPHRASE, KEY_FIELD, PASSPHRASE_FIELD, PASSPHRASE_FIRST, PASSPHRASE_LINE, PASSWORD_FIELD, SESSIONS_BACK, SESSIONS_COMING, SESSIONS_STAY,
-  SESSIONS_WAIT, SETTING_UP, keyLabel, passphraseLabel, passwordLabel, userAt,
-} from './look-words'
 import type { MachineLook } from './types'
 
 export interface MachineSays {
@@ -33,19 +30,21 @@ export function machineSays(m: MachineLook, start: boolean): MachineSays {
   const s = m.state
   const at = userAt(m.user, m.address)
   const base = { busy: false, plain: false, field: null, note: '', waitLabel: WAITING_FOR, waitSay: SESSIONS_WAIT }
+  /** The machine asks for a secret: the account's password, or the passphrase of a key. */
+  const secret = (kind: 'password' | 'passphrase', again: boolean): MachineSays => kind === 'passphrase'
+    ? { ...base, state: again ? 'badpw' : 'ask', line: again ? BAD_PASSPHRASE : PASSPHRASE_LINE, button: GO_ON, field: { secret: true, placeholder: PASSPHRASE_FIELD, label: passphraseLabel(m.user), missing: PASSPHRASE_FIRST } }
+    : { ...base, state: again ? 'badpw' : 'ask', line: again ? BAD_PASSWORD : passwordFor(m.user, m.address), button: GO_ON, field: { secret: true, placeholder: PASSWORD_FIELD, label: passwordLabel(m.user), missing: PASSWORD_FIRST } }
   switch (s.kind) {
     case 'ready': return { ...base, state: 'open', line: at, button: start ? SET_UP_AND_START : SET_UP }
-    case 'working': return { ...base, state: 'setting-up', line: s.step, button: SETTING_UP, busy: true }
-    case 'ask': {
-      if (s.what === 'key') return { ...base, state: 'key', line: NO_KEY, button: GO_ON, field: { secret: false, placeholder: KEY_FIELD, label: keyLabel(m.user), missing: KEY_FIRST } }
-      if (s.what === 'passphrase') return { ...base, state: s.again ? 'badpw' : 'ask', line: s.again ? BAD_PASSPHRASE : PASSPHRASE_LINE, button: GO_ON, field: { secret: true, placeholder: PASSPHRASE_FIELD, label: passphraseLabel(m.user), missing: PASSPHRASE_FIRST } }
-      return { ...base, state: s.again ? 'badpw' : 'ask', line: s.again ? BAD_PASSWORD : passwordFor(m.user, m.address), button: GO_ON, field: { secret: true, placeholder: PASSWORD_FIELD, label: passwordLabel(m.user), missing: PASSWORD_FIRST } }
-    }
+    case 'working':
+      return m.question ? secret(m.question.kind, m.question.again) : { ...base, state: 'setting-up', line: s.step, button: SETTING_UP, busy: true }
+    case 'password': return secret('password', !!s.again)
+    case 'key': return { ...base, state: 'key', line: NO_KEY, button: GO_ON, field: { secret: false, placeholder: KEY_FIELD, label: keyLabel(m.user), missing: KEY_FIRST } }
     case 'silent': return { ...base, state: 'silent', line: SILENT, button: TRY_AGAIN }
-    case 'helper': return { ...base, state: 'helper', line: helperFailed(s.said), button: TRY_AGAIN }
-    case 'unsupported': return { ...base, state: 'nobuild', line: unsupportedLine(s.system), button: ASK_ON_GITHUB, plain: true, note: s.asked ? GITHUB_OPENED : GITHUB_NOTE, waitLabel: m.sessions.length === 1 ? STAYS_SAVED : STAY_SAVED, waitSay: SESSIONS_STAY }
+    case 'helper': return { ...base, state: 'helper', line: helperFailed(s.reason), button: TRY_AGAIN }
+    case 'unsupported': return { ...base, state: 'nobuild', line: unsupportedLine(s.machine), button: ASK_ON_GITHUB, plain: true, note: m.asked ? GITHUB_OPENED : GITHUB_NOTE, waitLabel: m.sessions.length === 1 ? STAYS_SAVED : STAY_SAVED, waitSay: SESSIONS_STAY }
     case 'done': {
-      const coming = (s.coming ?? []).length > 0
+      const coming = (m.coming ?? []).length > 0
       return { ...base, state: 'done', line: at, button: null, waitLabel: coming ? COMING_BACK : BACK_LABEL, waitSay: coming ? SESSIONS_COMING : SESSIONS_BACK }
     }
   }

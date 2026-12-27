@@ -72,7 +72,6 @@
 .lk-root .lk-field:focus-visible { outline-offset: 0; }
 .lk-root .lk-field::placeholder { color: var(--text-muted); opacity: 1; }
 .lk-root .lk-cta[aria-disabled="true"] { background: var(--surface-raised); color: var(--text-muted); box-shadow: inset 0 0 0 1px var(--border-strong); cursor: default; filter: none; }
-.lk-root .lk-why { color: var(--status-warning); }
 .lk-root .lk-spill { --tone: var(--text-secondary); display: inline-flex; align-items: center; height: 22px; padding: 0 10px; border-radius: 999px; font-size: 11.5px; font-weight: 650; white-space: nowrap; color: var(--tone); background: color-mix(in srgb, var(--tone) 12%, transparent); }
 .lk-root .lk-spill[data-tone="warn"] { --tone: var(--status-warning); }
 .lk-root .lk-spill[data-tone="bad"] { --tone: var(--status-danger); }
@@ -82,6 +81,7 @@
 .lk-root .lk-top-lock { flex: none; display: block; height: 40px; width: auto; -webkit-user-drag: none; }
 .lk-root .lk-foot { min-height: 94px; }
 .lk-root .lk-foot-gap { flex: 1; }
+.lk-root .lk-main-wrap { position: relative; display: inline-flex; }
 .lk-root .lk-foot .lk-dots { margin-left: 0; }
 .lk-root .lk-cta.lk-second { background: transparent; color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--border-strong); font-weight: 600; }
 .lk-root .lk-cta.lk-second:hover { box-shadow: inset 0 0 0 1px var(--text-secondary); filter: none; }
@@ -133,10 +133,6 @@
 .lk-root .lk-keyrow .lk-field { font-family: var(--lk-mono); font-size: 11.5px; }
 .lk-root .lk-sub-note { font-size: 11.5px; line-height: 15px; color: var(--text-secondary); }
 .lk-root .lk-sub-note:empty, .lk-root .lk-mid-note:empty { display: none; }
-.lk-root .lk-nrow .lk-stopb, .lk-root .lk-sup .lk-stopb, .lk-root .lk-need .lk-stopb { display: none; }
-.lk-root .lk-nrow .lk-act[aria-disabled="true"] ~ .lk-stopb, .lk-root .lk-sup .lk-act[aria-disabled="true"] ~ .lk-stopb, .lk-root .lk-need .lk-go[aria-disabled="true"] ~ .lk-stopb { display: inline-block; }
-.lk-root .lk-nrow[data-state="confirm"] .lk-stopb { display: inline-block; }
-.lk-root .lk-nrow[data-state="deleting"] .lk-stopb { display: none !important; }
 .lk-root .lk-nrow[data-state="confirm"] .lk-act { min-width: 0; padding: 0 12px; }
 .lk-root .lk-sup .lk-arow-run { position: absolute; left: 0; right: 0; bottom: 0; display: block; padding: 0; }
 .lk-root .lk-nrow .lk-run-bar, .lk-root .lk-sup .lk-run-bar, .lk-root .lk-need .lk-run-bar { display: block; }
@@ -156,8 +152,6 @@
 .lk-root .lk-wn-old { font-size: 14.5px; line-height: 20px; font-weight: 500; color: var(--text-secondary); }
 .lk-root .lk-wn-lock { display: block; width: 286px; max-width: 100%; height: auto; margin-left: -5px; -webkit-user-drag: none; }
 .lk-root .lk-wn-sub { margin: 10px 0 0; font-size: 13.5px; line-height: 19px; color: var(--text-secondary); text-wrap: balance; }
-.lk-root .lk-wn-sub.lk-why { color: var(--status-warning); }
-.lk-root .lk-wn-safe { margin: 4px 0 0; font-size: 13px; line-height: 19px; color: var(--text-secondary); }
 .lk-root .lk-wn-lab { margin: 16px 0 6px; font-size: 12px; line-height: 16px; font-weight: 650; letter-spacing: .01em; color: var(--text-secondary); }
 .lk-root .lk-wn-list { display: grid; gap: 2px; width: 100%; }
 .lk-root .lk-wn-item { position: relative; display: grid; width: 100%; padding: 6px 12px 7px 14px; border-radius: 9px; border: 1px solid transparent; text-align: left; cursor: default; }
@@ -253,6 +247,12 @@
 .lk-root .lk-ac-foot .lk-facts { display: flex; gap: 0; }
 .lk-root .lk-ac-foot .lk-facts > span + span:not(:empty)::before { content: "\00B7"; display: inline-block; width: 16px; text-align: center; color: var(--text-secondary); }
 .lk-root .lk-ac-uses { display: grid; width: min(230px, 100%); }
+/* What a press will run and what it printed (the drawing has no case of them on this card). */
+.lk-root .lk-ac-more { display: grid; gap: 6px; margin: 8px 0 0 56px; min-width: 0; }
+.lk-root .lk-ac-out { margin: 0; max-height: 72px; overflow: auto; padding: 6px 8px; border-radius: 8px; border: 1px solid var(--border-subtle); background: var(--surface-sunken); font-family: var(--lk-mono); font-size: 11px; line-height: 15px; white-space: pre-wrap; overflow-wrap: anywhere; color: var(--text-secondary); user-select: text; }
+.lk-root .lk-ac-out b { color: var(--text-primary); font-weight: 600; }
+.lk-root .lk-ac-ways { display: flex; flex-wrap: wrap; gap: 4px 10px; }
+.lk-root .lk-nd[data-rest] .lk-ac-more { display: none !important; }
 .lk-root .lk-ac .lk-arow-run { position: absolute; left: 0; right: 0; bottom: 0; display: block; padding: 0; }
 .lk-root .lk-here { display: grid; grid-template-columns: 44px minmax(0, 1fr); column-gap: 12px; align-items: center; }
 .lk-root .lk-here > .lk-mmark { grid-area: 1 / 1 / span 2 / 2; align-self: start; }
@@ -381,7 +381,6 @@
 /* The view fills its tab's pane, as drawn there. */
 .lk-root .lk-need { gap: 10px; }
 /* The tab's Stop is drawn only while its machine is being set up. */
-.lk-root .lk-need .lk-stopb { display: inline-block; }
 /* The window's cards have no meter: the room the app's narrow card leaves over it goes. */
 .lk-root .lk-sup .session-card .cd-mach { margin-top: 1px; }
 .lk-root .lk-ac-uses .q2-row { margin: 0; }
@@ -396,7 +395,8 @@
 .lk-root .lk-nd[data-many] .lk-here-strip > div { padding-inline: 9px; gap: 7px; }
 
 /* The light theme: the drawing is dark only. The tokens turn by themselves; what the drawing wrote as plain black and white is said again here. */
-[data-theme="light"] .lk-root .lk-pic { box-shadow: 0 34px 70px -34px rgba(40,54,74,.55), -20px 22px 90px -46px rgba(22,104,196,.45); }
+/* In light the shadow runs out within the room under the picture: a longer one ended in a hard line at the page's edge. */
+[data-theme="light"] .lk-root .lk-pic { box-shadow: 0 12px 32px -22px rgba(40,54,74,.55), -20px 0 70px -40px rgba(22,104,196,.45); }
 [data-theme="light"] .lk-root .lk-pic-dim { background: rgba(223,228,236,.52); }
 [data-theme="light"] .lk-root .lk-lift .session-card { box-shadow: 0 0 0 1px rgba(17,22,31,.10), 0 22px 46px -14px rgba(40,54,74,.5), -12px 0 30px -14px rgb(var(--sc) / .7); }
 [data-theme="light"] .lk-root .lk-lf-ask .lk-t-ask { box-shadow: 0 0 0 1px rgba(17,22,31,.06), 0 22px 46px -14px rgba(40,54,74,.5), 0 0 36px -14px rgb(var(--amber-rgb) / .5); }

@@ -13,10 +13,8 @@ export const REST_MS = 120
 export interface WhatsNewLookProps {
   /** The line over the brand label ("AI Code Conductor is now"); left out for a person who already had the new name. */
   oldLine?: string
-  /** The sentence under the label. `warn`: it says something went wrong. */
-  sub?: { text: string; warn?: boolean }
-  /** A second, quiet sentence (nothing is lost). */
-  safe?: string
+  /** The sentence under the label. */
+  sub?: string
   /** The lines of what is new, the first one chosen. */
   picks: readonly Pick[]
   /** The line chosen at first; the first one when left out. */
@@ -26,7 +24,7 @@ export interface WhatsNewLookProps {
   computer?: string
   windowControls?: React.ReactNode
   dots?: { at: number; of: number }
-  /** The way on: Continue, Open my sessions, or Finish the update. */
+  /** The way on: Continue, or Open my sessions. */
   main: FootButton & { busy?: boolean }
   onBack?: () => void
   onFullList: () => void
@@ -57,8 +55,7 @@ export function WhatsNewLook(p: WhatsNewLookProps) {
               {p.oldLine && <span className="lk-wn-old" data-testid="look-old-name">{p.oldLine}</span>}
               <img className="lk-wn-lock" alt={APP_NAME} src={lockup} />
             </h1>
-            {p.sub && <p className={`lk-wn-sub${p.sub.warn ? ' lk-why' : ''}`} role={p.sub.warn ? 'status' : undefined} data-testid="look-new-sub">{p.sub.text}</p>}
-            {p.safe && <p className="lk-wn-safe" role="status" data-testid="look-new-safe">{p.safe}</p>}
+            {p.sub && <p className="lk-wn-sub" data-testid="look-new-sub">{p.sub}</p>}
             <h2 className="lk-wn-lab" id="look-new-changes">{WHATS_NEW}</h2>
             <div ref={list} className="lk-wn-list" role="group" aria-labelledby="look-new-changes" data-few={p.picks.length <= 3 ? '' : undefined}>
               {p.picks.map((x) => (

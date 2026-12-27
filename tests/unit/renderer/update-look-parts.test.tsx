@@ -249,10 +249,11 @@ describe('the views are views only', () => {
     }
   })
 
-  it('the only hook of the app a view calls is the theme\'s', () => {
+  it('the hooks of the app a view calls read no state of it: the theme\'s, and the one that keeps Tab inside', () => {
     const allowed = new Set([
       'useState', 'useEffect', 'useLayoutEffect', 'useRef', 'useMemo', 'useCallback', 'useId',
-      'useResolvedTheme', 'useLockup', 'useGrowth', 'useMachineAnswer',
+      // useContainFocus is the keyboard half of a surface that covers the window (onboarding/contain-focus.ts): the DOM only.
+      'useResolvedTheme', 'useContainFocus', 'useLockup', 'useGrowth', 'useMachineAnswer',
     ])
     const own = new Set(['useLockup', 'useGrowth', 'useMachineAnswer'])
     for (const { f, src } of sources) {

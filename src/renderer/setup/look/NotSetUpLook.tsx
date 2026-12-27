@@ -1,8 +1,7 @@
 // The tab of a session whose machine is not set up (2.1.3-beta.45, the approved drawing): in the middle of the pane, the machine's
 // name and that it is not set up, one line, the field it asks for, and Set up and start. A view: plain values in, calls out.
 import React from 'react'
-import { MAY_STILL_RUN, STOPPED, UNSUPPORTED_TITLE, notSetUp, setUpWaiting } from '../update-words'
-import { STOP } from './look-words'
+import { MAY_STILL_RUN, STOP, STOPPED, UNSUPPORTED_TITLE, notSetUp, setUpWaiting } from '../update-words'
 import { MachineUnder, ProgressLine, Tick, useMachineAnswer } from './MachineParts'
 import { machineSays } from './machine-says'
 import type { MachineCalls, MachineLook } from './types'
@@ -19,7 +18,8 @@ export function NotSetUpLook({ m, calls, kept = false }: NotSetUpLookProps) {
   const says = machineSays(m, true)
   const answer = useMachineAnswer(m, calls)
   const s = m.state
-  const title = s.kind === 'working' ? setUpWaiting(m.name) : s.kind === 'unsupported' ? UNSUPPORTED_TITLE : notSetUp(m.name)
+  // Asking, it is still not set up: the title says it is being set up only while nothing waits for the person.
+  const title = says.busy ? setUpWaiting(m.name) : s.kind === 'unsupported' ? UNSUPPORTED_TITLE : notSetUp(m.name)
   const line = s.kind === 'ready' ? (s.stopped ? STOPPED : kept ? MAY_STILL_RUN : '') : s.kind === 'done' ? '' : says.line
   return (
     <div className="lk-root lk-host">
@@ -31,11 +31,11 @@ export function NotSetUpLook({ m, calls, kept = false }: NotSetUpLookProps) {
         {says.button && !says.busy && (
           <button type="button" className={`lk-go${says.plain ? ' lk-plain' : ''}`} aria-describedby="look-need-line" onClick={answer.press} data-testid="look-machine-act">{says.button}</button>
         )}
-        {says.busy && <button type="button" className="lk-stopb" onClick={() => calls.onStop(m.id)} data-testid="look-machine-stop">{STOP}</button>}
+        {m.canStop && <button type="button" className="lk-stopb" onClick={() => calls.onStop(m.id)} data-testid="look-machine-stop">{STOP}</button>}
         {s.kind === 'done' && <Tick testId="look-machine-done" />}
       </div>
       <p className="lk-need-note" data-testid="look-machine-sent">{says.note}</p>
-      {s.kind === 'working' && <ProgressLine value={s.progress} testId="look-machine-progress" />}
+      {s.kind === 'working' && <ProgressLine value={m.progress ?? 0} testId="look-machine-progress" />}
     </div>
     </div>
   )

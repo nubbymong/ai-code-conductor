@@ -20,17 +20,19 @@ const bridge: string[] = []
 const { MachineWindowLook } = await import('../../../src/renderer/setup/look/MachineWindowLook')
 const { NotSetUpLook } = await import('../../../src/renderer/setup/look/NotSetUpLook')
 const { machineSays } = await import('../../../src/renderer/setup/look/machine-says')
-const L = await import('../../../src/renderer/setup/look/look-words')
 const W = await import('../../../src/renderer/setup/update-words')
 const U = await import('../../../src/shared/unsupported-machine')
 const { MAIN } = await import('../../../src/renderer/setup/look/demo')
 import type { MachineLook, MachineState } from '../../../src/renderer/setup/look/types'
 
 const FREEBSD = { system: 'FreeBSD', processor: 'x86-64' }
-const mach = (state: MachineState = { kind: 'ready' }, sessions = 1): MachineLook => ({
+const mach = (state: MachineState = { kind: 'ready' }, sessions = 1, extra: Partial<MachineLook> = {}): MachineLook => ({
   id: 'staging', name: 'staging-box', user: 'jane', address: 'staging-box.example.com', state,
   sessions: [{ id: 'load', name: 'Load tests', color: '#74b2f5', harness: MAIN, machine: '' }, { id: 'soak', name: 'Soak tests', color: '#e8915c', harness: MAIN, machine: '' }].slice(0, sessions),
+  ...extra,
 })
+/** ssh asks while a step runs: the record is still working, and holds the question. */
+const ASKS = (kind: 'password' | 'passphrase', again = false): [MachineState, Partial<MachineLook>] => [{ kind: 'working', step: W.STEP_CONNECTING }, { question: { kind, again }, canStop: true }]
 
 let container: HTMLDivElement
 let root: Root
@@ -46,14 +48,14 @@ afterEach(() => {
 })
 
 const newCalls = () => ({ onName: vi.fn(), onGo: vi.fn(), onAnswer: vi.fn(), onBrowse: vi.fn(), onStop: vi.fn(), onAskGitHub: vi.fn(), onCancel: vi.fn() })
-function showWindow(state?: MachineState, c = newCalls()) {
+function showWindow(state?: MachineState, c = newCalls(), extra: Partial<MachineLook> = {}) {
   const { onCancel, ...calls } = c
-  act(() => { root.render(<MachineWindowLook m={mach(state)} calls={calls} onCancel={onCancel} />) })
+  act(() => { root.render(<MachineWindowLook m={mach(state, 1, extra)} calls={calls} onCancel={onCancel} />) })
   return c
 }
-function showTab(state?: MachineState, kept = false, c = newCalls()) {
+function showTab(state?: MachineState, kept = false, c = newCalls(), extra: Partial<MachineLook> = {}) {
   const { onCancel: _unused, ...calls } = c
-  act(() => { root.render(<NotSetUpLook m={mach(state)} calls={calls} kept={kept} />) })
+  act(() => { root.render(<NotSetUpLook m={mach(state, 1, extra)} calls={calls} kept={kept} />) })
   return c
 }
 const $ = (id: string) => container.querySelector<HTMLElement>(`[data-testid="${id}"]`)
@@ -70,53 +72,57 @@ const stops = () => Array.from(container.querySelectorAll<HTMLElement>('button, 
   .map((el) => el.getAttribute('data-testid'))
 
 describe('one wording for the card, the window and the tab', () => {
-  const says = (state: MachineState, start = false) => machineSays(mach(state), start)
+  const says = (state: MachineState, start = false, extra: Partial<MachineLook> = {}) => machineSays(mach(state, 1, extra), start)
   it('names each state as the drawing does', () => {
     const states: Array<[MachineState, string]> = [
-      [{ kind: 'ready' }, 'open'], [{ kind: 'working', step: W.STEP_CONNECTING, progress: 0 }, 'setting-up'], [{ kind: 'ask', what: 'password' }, 'ask'],
-      [{ kind: 'ask', what: 'password', again: true }, 'badpw'], [{ kind: 'ask', what: 'passphrase' }, 'ask'], [{ kind: 'ask', what: 'key' }, 'key'],
-      [{ kind: 'silent' }, 'silent'], [{ kind: 'helper', said: 'x' }, 'helper'], [{ kind: 'unsupported', system: FREEBSD }, 'nobuild'], [{ kind: 'done' }, 'done'],
+      [{ kind: 'ready' }, 'open'], [{ kind: 'working', step: W.STEP_CONNECTING }, 'setting-up'], [{ kind: 'password' }, 'ask'],
+      [{ kind: 'password', again: true }, 'badpw'], [{ kind: 'key' }, 'key'],
+      [{ kind: 'silent' }, 'silent'], [{ kind: 'helper', reason: 'x' }, 'helper'], [{ kind: 'unsupported', machine: FREEBSD }, 'nobuild'], [{ kind: 'done', did: 'm1' }, 'done'],
     ]
     for (const [state, name] of states) expect(says(state).state, JSON.stringify(state)).toBe(name)
+    // ssh asking while a step runs is what the machine asks, whatever the step.
+    expect(says(ASKS('passphrase')[0], false, ASKS('passphrase')[1]).state).toBe('ask')
+    expect(says(ASKS('password', true)[0], false, ASKS('password', true)[1]).state).toBe('badpw')
   })
 
   it('the button starts the session too where there is one to start, and is the same word everywhere else', () => {
     expect(says({ kind: 'ready' }).button).toBe(W.SET_UP)
     expect(says({ kind: 'ready' }, true).button).toBe(W.SET_UP_AND_START)
     for (const start of [false, true]) {
-      expect(says({ kind: 'working', step: 's', progress: 0 }, start).button).toBe(L.SETTING_UP)
-      expect(says({ kind: 'ask', what: 'password' }, start).button).toBe(W.GO_ON)
+      expect(says({ kind: 'working', step: 's' }, start).button).toBe(W.SETTING_UP)
+      expect(says({ kind: 'password' }, start).button).toBe(W.GO_ON)
       expect(says({ kind: 'silent' }, start).button).toBe(W.TRY_AGAIN)
-      expect(says({ kind: 'helper', said: 'x' }, start).button).toBe(W.TRY_AGAIN)
-      expect(says({ kind: 'unsupported', system: FREEBSD }, start).button).toBe(U.ASK_ON_GITHUB)
-      expect(says({ kind: 'done' }, start).button).toBeNull()
+      expect(says({ kind: 'helper', reason: 'x' }, start).button).toBe(W.TRY_AGAIN)
+      expect(says({ kind: 'unsupported', machine: FREEBSD }, start).button).toBe(U.ASK_ON_GITHUB)
+      expect(says({ kind: 'done', did: 'm1' }, start).button).toBeNull()
     }
   })
 
   it('only a machine that is being set up is busy, and only the GitHub button is the quiet one', () => {
-    expect(says({ kind: 'working', step: 's', progress: 0 }).busy).toBe(true)
-    expect(says({ kind: 'unsupported', system: FREEBSD }).plain).toBe(true)
-    for (const state of [{ kind: 'ready' }, { kind: 'ask', what: 'key' }, { kind: 'silent' }, { kind: 'done' }] as MachineState[]) {
+    expect(says({ kind: 'working', step: 's' }).busy).toBe(true)
+    expect(says(ASKS('password')[0], false, ASKS('password')[1]).busy).toBe(false)
+    expect(says({ kind: 'unsupported', machine: FREEBSD }).plain).toBe(true)
+    for (const state of [{ kind: 'ready' }, { kind: 'key' }, { kind: 'silent' }, { kind: 'done', did: 'm1' }] as MachineState[]) {
       expect(says(state).busy).toBe(false)
       expect(says(state).plain).toBe(false)
     }
   })
 
   it('a field stands under the line only where the machine asks, secret for a password and a passphrase', () => {
-    expect(says({ kind: 'ask', what: 'password' }).field).toMatchObject({ secret: true, placeholder: L.PASSWORD_FIELD, missing: W.PASSWORD_FIRST })
-    expect(says({ kind: 'ask', what: 'passphrase' }).field).toMatchObject({ secret: true, placeholder: L.PASSPHRASE_FIELD, missing: L.PASSPHRASE_FIRST })
-    expect(says({ kind: 'ask', what: 'key' }).field).toMatchObject({ secret: false, placeholder: L.KEY_FIELD, missing: W.KEY_FIRST })
-    for (const state of [{ kind: 'ready' }, { kind: 'working', step: 's', progress: 0 }, { kind: 'silent' }, { kind: 'helper', said: 'x' }, { kind: 'done' }] as MachineState[]) {
+    expect(says({ kind: 'password' }).field).toMatchObject({ secret: true, placeholder: W.PASSWORD_FIELD, missing: W.PASSWORD_FIRST })
+    expect(says(ASKS('passphrase')[0], false, ASKS('passphrase')[1]).field).toMatchObject({ secret: true, placeholder: W.PASSPHRASE_FIELD, missing: W.PASSPHRASE_FIRST })
+    expect(says({ kind: 'key' }).field).toMatchObject({ secret: false, placeholder: W.KEY_FIELD, missing: W.KEY_FIRST })
+    for (const state of [{ kind: 'ready' }, { kind: 'working', step: 's' }, { kind: 'silent' }, { kind: 'helper', reason: 'x' }, { kind: 'done', did: 'm1' }] as MachineState[]) {
       expect(says(state).field).toBeNull()
     }
   })
 
   it('the sessions are "Waiting for it:" until it is set up, then "Coming back:" and at last "Back:"', () => {
     expect(says({ kind: 'ready' }).waitLabel).toBe(W.WAITING_FOR)
-    expect(says({ kind: 'working', step: 's', progress: 0.9 }).waitLabel).toBe(W.WAITING_FOR)
-    expect(says({ kind: 'done', coming: ['load'] }).waitLabel).toBe(W.COMING_BACK)
-    expect(says({ kind: 'done', coming: [] }).waitLabel).toBe(W.BACK_LABEL)
-    expect(says({ kind: 'done' }).waitLabel).toBe(W.BACK_LABEL)
+    expect(says({ kind: 'working', step: 's' }).waitLabel).toBe(W.WAITING_FOR)
+    expect(says({ kind: 'done', did: 'm1' }, false, { coming: ['load'] }).waitLabel).toBe(W.COMING_BACK)
+    expect(says({ kind: 'done', did: 'm1' }, false, { coming: [] }).waitLabel).toBe(W.BACK_LABEL)
+    expect(says({ kind: 'done', did: 'm1' }).waitLabel).toBe(W.BACK_LABEL)
     expect(W.BACK_LABEL).toBe('Back:')
   })
 })
@@ -155,28 +161,25 @@ describe('the window that sets up one machine', () => {
     type(need('look-machine-name'), 'Staging')
     expect(c.onName.mock.calls).toEqual([['staging', 'Staging']])
     press(need('look-window-cancel'))
-    key(need('look-machine-name'), 'Escape')
-    expect(c.onCancel).toHaveBeenCalledTimes(2)
+    expect(c.onCancel).toHaveBeenCalledTimes(1)
   })
 
-  it('while it is set up: the step, how far, and Stop in place of Cancel; Escape does not close it', () => {
-    const c = showWindow({ kind: 'working', step: W.STEP_HELPER, progress: 0.4 })
-    expect(text('look-machine-line')).toBe(W.STEP_HELPER)
-    expect(text('look-machine-act')).toBe(L.SETTING_UP)
+  it('while it is set up: the step, how far, and Stop in place of Cancel', () => {
+    const c = showWindow({ kind: 'working', step: W.STEP_CONNECTING }, newCalls(), { progress: 0.4, canStop: true })
+    expect(text('look-machine-line')).toBe(W.STEP_CONNECTING)
+    expect(text('look-machine-act')).toBe(W.SETTING_UP)
     expect(need('look-machine-act').getAttribute('aria-disabled')).toBe('true')
     expect($('look-window-cancel')).toBeNull()
     press(need('look-machine-act'))
     expect(c.onGo).not.toHaveBeenCalled()
     press(need('look-machine-stop'))
     expect(c.onStop.mock.calls).toEqual([['staging']])
-    key(need('look-machine-stop'), 'Escape')
-    expect(c.onCancel).not.toHaveBeenCalled()
     expect(need('look-machine-progress').querySelector('i')!.style.getPropertyValue('--f')).toBe('0.4')
     expect(need('look-machine-window').getAttribute('data-state')).toBe('setting-up')
   })
 
   it('a password is asked for in the window: the field has the focus, and Go on hands out what was typed', () => {
-    const c = showWindow({ kind: 'ask', what: 'password' })
+    const c = showWindow({ kind: 'password' })
     expect(text('look-machine-line')).toBe(W.passwordFor('jane', 'staging-box.example.com'))
     expect(document.activeElement).toBe(need('look-machine-secret'))
     expect(stops()).toEqual(['look-machine-name', 'look-machine-secret', 'look-window-cancel', 'look-machine-act'])
@@ -200,7 +203,7 @@ describe('the window that sets up one machine', () => {
   })
 
   it('a machine that is not supported: another title, its name as it is, the quiet GitHub button and Close, which has the focus', () => {
-    const c = showWindow({ kind: 'unsupported', system: FREEBSD })
+    const c = showWindow({ kind: 'unsupported', machine: FREEBSD })
     expect(text('look-window-title')).toBe(W.UNSUPPORTED_TITLE)
     expect($('look-machine-name')).toBeNull()
     expect(text('look-machine-name-kept')).toBe('staging-box')
@@ -208,7 +211,7 @@ describe('the window that sets up one machine', () => {
     expect(text('look-machine-sent')).toBe(U.GITHUB_NOTE)
     expect(text('look-machine-sessions-label')).toBe(W.STAYS_SAVED)
     expect($('look-window-what')).toBeNull()
-    expect(text('look-window-cancel')).toBe(L.CLOSE)
+    expect(text('look-window-cancel')).toBe(W.CLOSE)
     expect(document.activeElement).toBe(need('look-window-cancel'))
     expect(need('look-machine-act').classList.contains('lk-plain')).toBe(true)
     expect(container.querySelectorAll('.lk-pri').length).toBe(0)
@@ -219,9 +222,18 @@ describe('the window that sets up one machine', () => {
   })
 
   it('never reaches for the bridge', () => {
-    showWindow({ kind: 'ask', what: 'key' })
+    showWindow({ kind: 'key' })
     press(need('look-machine-browse')); press(need('look-machine-act'))
     expect(bridge).toEqual([])
+  })
+})
+
+describe('the window keeps the focus inside it', () => {
+  it('from its last stop Tab goes round to its first', () => {
+    showWindow()
+    act(() => need('look-machine-act').focus())
+    act(() => { window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Tab', bubbles: true, cancelable: true })) })
+    expect(document.activeElement).toBe(need('look-machine-name'))
   })
 })
 
@@ -245,10 +257,10 @@ describe('the tab of a session whose machine is not set up', () => {
   })
 
   it('while its machine is being set up the tab is titled so, with the step, how far and Stop', () => {
-    const c = showTab({ kind: 'working', step: W.STEP_HELPER, progress: 0.6 })
+    const c = showTab({ kind: 'working', step: W.STEP_CONNECTING }, false, newCalls(), { progress: 0.6, canStop: true })
     expect(text('look-need-title')).toBe(W.setUpWaiting('staging-box'))
     expect(text('look-need-title')).toBe('Setting up staging-box')
-    expect(text('look-machine-line')).toBe(W.STEP_HELPER)
+    expect(text('look-machine-line')).toBe(W.STEP_CONNECTING)
     expect($('look-machine-act')).toBeNull()
     press(need('look-machine-stop'))
     expect(c.onStop.mock.calls).toEqual([['staging']])
@@ -261,7 +273,7 @@ describe('the tab of a session whose machine is not set up', () => {
   })
 
   it('a password is asked for in the tab itself', () => {
-    const c = showTab({ kind: 'ask', what: 'password' })
+    const c = showTab({ kind: 'password' })
     expect(text('look-need-title')).toBe(W.notSetUp('staging-box'))
     expect(text('look-machine-line')).toBe(W.passwordFor('jane', 'staging-box.example.com'))
     expect(document.activeElement).toBe(need('look-machine-secret'))
@@ -276,7 +288,7 @@ describe('the tab of a session whose machine is not set up', () => {
     showTab({ kind: 'silent' }, false, c)
     expect(text('look-machine-line')).toBe(W.SILENT)
     press(need('look-machine-act'))
-    showTab({ kind: 'helper', said: 'No space left on device' }, false, c)
+    showTab({ kind: 'helper', reason: 'No space left on device' }, false, c)
     expect(text('look-machine-line')).toBe(W.helperFailed('No space left on device'))
     expect(text('look-machine-act')).toBe(W.TRY_AGAIN)
     press(need('look-machine-act'))
@@ -285,19 +297,19 @@ describe('the tab of a session whose machine is not set up', () => {
 
   it('a machine that is not supported: says so in the title, with the quiet GitHub button and what it sends', () => {
     const c = newCalls()
-    showTab({ kind: 'unsupported', system: FREEBSD }, false, c)
+    showTab({ kind: 'unsupported', machine: FREEBSD }, false, c)
     expect(text('look-need-title')).toBe(W.UNSUPPORTED_TITLE)
     expect(text('look-machine-line')).toBe(U.unsupportedLine(FREEBSD))
     expect(need('look-machine-act').classList.contains('lk-plain')).toBe(true)
     expect(text('look-machine-sent')).toBe(U.GITHUB_NOTE)
     press(need('look-machine-act'))
     expect(c.onAskGitHub.mock.calls).toEqual([['staging']])
-    showTab({ kind: 'unsupported', system: FREEBSD, asked: true }, false, c)
+    showTab({ kind: 'unsupported', machine: FREEBSD }, false, c, { asked: true })
     expect(text('look-machine-sent')).toBe(U.GITHUB_OPENED)
   })
 
   it('never reaches for the bridge', () => {
-    showTab({ kind: 'ask', what: 'key' })
+    showTab({ kind: 'key' })
     press(need('look-machine-browse')); press(need('look-machine-act'))
     expect(bridge).toEqual([])
   })

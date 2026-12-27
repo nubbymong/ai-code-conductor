@@ -6,8 +6,8 @@ import { cardStateLabel, harnessName } from '../../components/sidebar/Badges'
 import helperThere from '../../../../helper/assets/tray/grey.ico'
 import helperGreen from '../../../../helper/assets/tray/green.ico'
 import helperRed from '../../../../helper/assets/tray/red.ico'
-import { BROWSE, DONE, THE_HELPER } from './look-words'
-import type { MachineSays } from './machine-says'
+import { BROWSE, DONE, THE_HELPER } from '../update-words'
+import { machineSays, type MachineSays } from './machine-says'
 import type { MachineCalls, MachineLook, SessionLook } from './types'
 
 export function Tick({ testId }: { testId?: string }) {
@@ -49,17 +49,18 @@ export interface MachineAnswer {
 
 /** What is typed into a machine's field, and what its button does in each state. */
 export function useMachineAnswer(m: MachineLook, calls: MachineCalls): MachineAnswer {
-  const ask = m.state.kind === 'ask' ? m.state : null
-  const file = ask?.file ?? ''
-  const question = ask ? `${ask.what}:${ask.again ? 'again' : 'first'}` : ''
+  const says = machineSays(m, false)
+  const file = m.state.kind === 'key' ? m.keyFile ?? '' : ''
+  const question = says.field ? `${says.field.placeholder}:${says.state}` : ''
   const [value, setValue] = useState(file)
   const [missing, setMissing] = useState(false)
   // A new question starts empty, and a key file that was chosen fills the field.
   useEffect(() => { setValue(file); setMissing(false) }, [question, file])
   const press = (): void => {
     const s = m.state
-    if (s.kind === 'ask') {
-      if (value.trim() === '') { setMissing(true); return }
+    if (says.field) {
+      // A secret is taken as typed; a path of blanks is no path.
+      if ((says.field.secret ? value : value.trim()) === '') { setMissing(true); return }
       calls.onAnswer(m.id, value)
     } else if (s.kind === 'unsupported') calls.onAskGitHub(m.id)
     else if (s.kind === 'ready' || s.kind === 'silent' || s.kind === 'helper') calls.onGo(m.id)
@@ -117,7 +118,7 @@ export function WaitCards({ m, says }: { m: MachineLook; says: MachineSays }) {
     <div className="lk-wait" role="list" aria-label={says.waitSay} data-testid="look-machine-sessions">
       <span className="lk-wait-l" aria-hidden="true" data-testid="look-machine-sessions-label">{says.waitLabel}</span>
       <div className="lk-wait-cards">
-        {m.sessions.map((s) => <div key={s.id} role="listitem" className="lk-wait-i"><SessionCardLook s={s} machine={m.name} back={m.state.kind === 'done' && !(m.state.coming ?? []).includes(s.id)} /></div>)}
+        {m.sessions.map((s) => <div key={s.id} role="listitem" className="lk-wait-i"><SessionCardLook s={s} machine={m.name} back={m.state.kind === 'done' && !(m.coming ?? []).includes(s.id)} /></div>)}
       </div>
     </div>
   )

@@ -132,3 +132,34 @@ export const screenHow = (appName: string, older: boolean): string =>
   `Switch on ${appName} under ${older ? 'Screen Recording' : 'Screen & System Audio Recording'}, then quit and reopen the app.`
 export const TOO_OLD_FOR_TWO = 'Too old for more than one account'
 export const usesIt = (name: string): string => `${name} uses it.`
+
+// The views' own words (the two pages, the window that sets up one machine and the tab of a machine not set up).
+/** The line over the brand label, for a person who had the app under its old name. */
+export const isNow = (oldName: string): string => `${oldName} is now`
+export const BACK = 'Back'
+export const STOP = 'Stop'
+export const SETTING_UP = 'Setting up'
+export const BROWSE = 'Browse'
+export const PASSWORD_FIELD = 'Password'
+export const KEY_FIELD = 'Key file'
+export const passwordLabel = (user: string): string => `Password for ${user} on this machine`
+export const keyLabel = (user: string): string => `Key file for ${user} on this machine`
+export const userAt = (user: string, address: string): string => `${user} at ${address}`
+export const COMPUTER_NAME_LABEL = "This computer's name"
+export const THE_HELPER = 'The helper'
+export const DONE = 'Done'
+export const SESSIONS_WAIT = 'Sessions that wait for it'
+export const SESSIONS_COMING = 'Sessions that are coming back'
+export const SESSIONS_BACK = 'Sessions that are back'
+export const SESSIONS_STAY = 'Sessions that stay in Saved'
+export const pageOf = (n: number, of: number): string => `Page ${n} of ${of}`
+export const DELETING = 'Deleting'
+export const deletingSize = (size: string): string => `Deleting ${size}`
+export const TRANSCRIPTS_DONE = 'This app lists your conversations so you can search them.'
+export const LOGS_DONE = 'Recorded by older versions.'
+export const savedConfig = (name: string): string => `A saved config: ${name}`
+export const BLOCKED = 'Blocked'
+// A key's passphrase (the drawing has no case for one).
+export const PASSPHRASE_FIELD = 'Passphrase'
+export const PASSPHRASE_LINE = 'Your key has a passphrase. Type it.'
+export const passphraseLabel = (user: string): string => `Passphrase of the key for ${user} on this machine`

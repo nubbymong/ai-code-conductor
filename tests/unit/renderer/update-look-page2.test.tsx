@@ -18,11 +18,11 @@ const bridge: string[] = []
 })
 
 const { FinishLook, isMany } = await import('../../../src/renderer/setup/look/FinishLook')
-const L = await import('../../../src/renderer/setup/look/look-words')
 const W = await import('../../../src/renderer/setup/update-words')
 const U = await import('../../../src/shared/unsupported-machine')
 const { MAIN, OTHER } = await import('../../../src/renderer/setup/look/demo')
 const { PROVIDER_NAMES } = await import('../../../src/renderer/provider-names')
+const { MAC_FILE_NAME } = await import('../../../src/shared/app-name')
 import type { AssistantLook, Blue, MachineLook, MachineState, SessionLook, SubLook } from '../../../src/renderer/setup/look/types'
 
 type Props = React.ComponentProps<typeof FinishLook>
@@ -30,7 +30,9 @@ const ses = (id: string, name: string, state?: SessionLook['state']): SessionLoo
 const READY: MachineState = { kind: 'ready' }
 const mach = (id: string, name: string, state: MachineState = READY, sessions: SessionLook[] = [ses('search', 'Search index', 'working'), ses('deploy', 'Deploy scripts', 'idle')]): MachineLook =>
   ({ id, name, user: 'jane', address: `${name}.example.com`, sessions, state })
-const build = (state: MachineState = READY) => mach('build', 'build-server', state)
+const build = (state: MachineState = READY, extra: Partial<MachineLook> = {}): MachineLook => ({ ...mach('build', 'build-server', state), ...extra })
+/** ssh asks while a step runs: the record is still working, and holds the question. */
+const sshAsks = (kind: 'password' | 'passphrase', again = false): MachineLook => build({ kind: 'working', step: W.STEP_CONNECTING }, { question: { kind, again }, canStop: true })
 const other: AssistantLook = { id: OTHER, line: 'Staging API uses it.', version: '0.177.1', fact: 'Not signed in', uses: { name: 'Staging API', color: '#74b2f5' }, action: { word: 'Sign in' } }
 const FREEBSD = { system: 'FreeBSD', processor: 'x86-64' }
 
@@ -49,7 +51,7 @@ afterEach(() => {
 
 const newCalls = () => ({
   onName: vi.fn(), onGo: vi.fn(), onAnswer: vi.fn(), onBrowse: vi.fn(), onStop: vi.fn(), onAskGitHub: vi.fn(), onTranscriptsOk: vi.fn(), onLogsDelete: vi.fn(),
-  onScreen: vi.fn(), onComputerName: vi.fn(), onAssistant: vi.fn(), onAssistantStop: vi.fn(), onSetUpAll: vi.fn(), onOpen: vi.fn(), onBack: vi.fn(),
+  onScreen: vi.fn(), onComputerName: vi.fn(), onAssistant: vi.fn(), onAssistantStop: vi.fn(), onAssistantWay: vi.fn(), onSetUpAll: vi.fn(), onOpen: vi.fn(), onBack: vi.fn(),
 })
 interface Opt { machines?: MachineLook[]; assistants?: AssistantLook[]; subs?: SubLook[]; blue?: Blue; lead?: string; askName?: boolean; name?: string; heading?: string; mac?: boolean; back?: boolean }
 function show(o: Opt = {}, c = newCalls()) {
@@ -118,17 +120,35 @@ describe('a machine before the press', () => {
   })
 })
 
+describe('Stop', () => {
+  it('stands only where the record says it can hold, never by the state\'s name alone', () => {
+    show({ machines: [build({ kind: 'working', step: W.STEP_HELPER }, { canStop: false })] })
+    expect($('look-machine-stop', card())).toBeNull()
+    show({ machines: [sshAsks('password')] })
+    expect(inCard('look-machine-stop').textContent).toBe(W.STOP)
+  })
+})
+
+describe('a machine\'s name left empty', () => {
+  it('goes back to the name it started with', () => {
+    const c = show({ machines: [build(READY, { name: '  ', fallback: 'build-server' })] })
+    act(() => { inCard('look-machine-name').focus() })
+    act(() => { inCard('look-machine-name').blur() })
+    expect(c.onName.mock.calls).toEqual([['build', 'build-server']])
+  })
+})
+
 describe('a machine while it is set up', () => {
   it('shows the step, how far it is and Stop; its button cannot be pressed', () => {
-    const c = show({ machines: [build({ kind: 'working', step: W.STEP_HELPER, progress: 0.5 })] })
-    expect(inCard('look-machine-line').textContent).toBe(W.STEP_HELPER)
-    expect(inCard('look-machine-act').textContent).toBe(L.SETTING_UP)
+    const c = show({ machines: [build({ kind: 'working', step: W.STEP_CONNECTING }, { progress: 0.5, canStop: true })] })
+    expect(inCard('look-machine-line').textContent).toBe(W.STEP_CONNECTING)
+    expect(inCard('look-machine-act').textContent).toBe(W.SETTING_UP)
     expect(inCard('look-machine-act').getAttribute('aria-disabled')).toBe('true')
     expect(inCard('look-machine-act').classList.contains('lk-pri')).toBe(false)
     press(inCard('look-machine-act'))
     expect(c.onGo).not.toHaveBeenCalled()
     expect(inCard('look-machine-progress').querySelector('i')!.style.getPropertyValue('--f')).toBe('0.5')
-    expect(inCard('look-machine-stop').textContent).toBe(L.STOP)
+    expect(inCard('look-machine-stop').textContent).toBe(W.STOP)
     press(inCard('look-machine-stop'))
     expect(c.onStop.mock.calls).toEqual([['build']])
     expect(card().getAttribute('data-state')).toBe('setting-up')
@@ -136,19 +156,19 @@ describe('a machine while it is set up', () => {
   })
 
   it('the progress never runs outside its line', () => {
-    show({ machines: [build({ kind: 'working', step: W.STEP_CONNECTING, progress: 7 })] })
+    show({ machines: [build({ kind: 'working', step: W.STEP_CONNECTING }, { progress: 7 })] })
     expect(inCard('look-machine-progress').querySelector('i')!.style.getPropertyValue('--f')).toBe('1')
   })
 })
 
 describe('a machine that asks', () => {
   it('a password: a secret field with the focus, named for a screen reader; Go on hands out what was typed', () => {
-    const c = show({ machines: [build({ kind: 'ask', what: 'password' })] })
+    const c = show({ machines: [build({ kind: 'password' })] })
     const field = inCard('look-machine-secret') as HTMLInputElement
     expect(inCard('look-machine-line').textContent).toBe(W.passwordFor('jane', 'build-server.example.com'))
     expect(field.type).toBe('password')
-    expect(field.placeholder).toBe(L.PASSWORD_FIELD)
-    expect(field.getAttribute('aria-label')).toBe(L.passwordLabel('jane'))
+    expect(field.placeholder).toBe(W.PASSWORD_FIELD)
+    expect(field.getAttribute('aria-label')).toBe(W.passwordLabel('jane'))
     expect(field.getAttribute('autocomplete')).toBe('off')
     expect(document.activeElement).toBe(field)
     expect(inCard('look-machine-act').textContent).toBe(W.GO_ON)
@@ -159,7 +179,7 @@ describe('a machine that asks', () => {
   })
 
   it('Go on with nothing typed says what is missing, as an alert, and hands out nothing', () => {
-    const c = show({ machines: [build({ kind: 'ask', what: 'password' })] })
+    const c = show({ machines: [build({ kind: 'password' })] })
     press(inCard('look-machine-act'))
     expect(c.onAnswer).not.toHaveBeenCalled()
     expect(inCard('look-machine-missing').textContent).toBe(W.PASSWORD_FIRST)
@@ -170,7 +190,7 @@ describe('a machine that asks', () => {
   })
 
   it('Enter in the field is Go on', () => {
-    const c = show({ machines: [build({ kind: 'ask', what: 'password' })] })
+    const c = show({ machines: [build({ kind: 'password' })] })
     type(inCard('look-machine-secret'), 'example-secret')
     key(inCard('look-machine-secret'), 'Enter')
     expect(c.onAnswer.mock.calls).toEqual([['build', 'example-secret']])
@@ -178,44 +198,44 @@ describe('a machine that asks', () => {
 
   it('a wrong password says so and starts the field empty again', () => {
     const c = newCalls()
-    show({ machines: [build({ kind: 'ask', what: 'password' })] }, c)
+    show({ machines: [build({ kind: 'password' })] }, c)
     type(inCard('look-machine-secret'), 'wrong-example')
-    show({ machines: [build({ kind: 'ask', what: 'password', again: true })] }, c)
+    show({ machines: [build({ kind: 'password', again: true })] }, c)
     expect(inCard('look-machine-line').textContent).toBe(W.BAD_PASSWORD)
     expect((inCard('look-machine-secret') as HTMLInputElement).value).toBe('')
     expect(card().getAttribute('data-state')).toBe('badpw')
   })
 
   it('a key\'s passphrase: a secret field with its own words', () => {
-    const c = show({ machines: [build({ kind: 'ask', what: 'passphrase' })] })
+    const c = show({ machines: [sshAsks('passphrase')] })
     const field = inCard('look-machine-secret') as HTMLInputElement
-    expect(inCard('look-machine-line').textContent).toBe(L.PASSPHRASE_LINE)
+    expect(inCard('look-machine-line').textContent).toBe(W.PASSPHRASE_LINE)
     expect(field.type).toBe('password')
-    expect(field.placeholder).toBe(L.PASSPHRASE_FIELD)
-    expect(field.getAttribute('aria-label')).toBe(L.passphraseLabel('jane'))
+    expect(field.placeholder).toBe(W.PASSPHRASE_FIELD)
+    expect(field.getAttribute('aria-label')).toBe(W.passphraseLabel('jane'))
     press(inCard('look-machine-act'))
-    expect(inCard('look-machine-missing').textContent).toBe(L.PASSPHRASE_FIRST)
+    expect(inCard('look-machine-missing').textContent).toBe(W.PASSPHRASE_FIRST)
     type(field, 'example words')
     press(inCard('look-machine-act'))
     expect(c.onAnswer.mock.calls).toEqual([['build', 'example words']])
-    show({ machines: [build({ kind: 'ask', what: 'passphrase', again: true })] }, c)
-    expect(inCard('look-machine-line').textContent).toBe(L.BAD_PASSPHRASE)
+    show({ machines: [sshAsks('passphrase', true)] }, c)
+    expect(inCard('look-machine-line').textContent).toBe(W.BAD_PASSPHRASE)
   })
 
   it('a key file: a plain field with Browse; the file chosen fills it and Go on hands it out', () => {
     const c = newCalls()
-    show({ machines: [build({ kind: 'ask', what: 'key' })] }, c)
+    show({ machines: [build({ kind: 'key' })] }, c)
     const field = () => inCard('look-machine-key') as HTMLInputElement
     expect(inCard('look-machine-line').textContent).toBe(W.NO_KEY)
     expect(field().type).toBe('text')
-    expect(field().placeholder).toBe(L.KEY_FIELD)
-    expect(field().getAttribute('aria-label')).toBe(L.keyLabel('jane'))
-    expect(inCard('look-machine-browse').textContent).toBe(L.BROWSE)
+    expect(field().placeholder).toBe(W.KEY_FIELD)
+    expect(field().getAttribute('aria-label')).toBe(W.keyLabel('jane'))
+    expect(inCard('look-machine-browse').textContent).toBe(W.BROWSE)
     press(inCard('look-machine-act'))
     expect(inCard('look-machine-missing').textContent).toBe(W.KEY_FIRST)
     press(inCard('look-machine-browse'))
     expect(c.onBrowse.mock.calls).toEqual([['build']])
-    show({ machines: [build({ kind: 'ask', what: 'key', file: 'example-key' })] }, c)
+    show({ machines: [build({ kind: 'key' }, { keyFile: 'example-key' })] }, c)
     expect(field().value).toBe('example-key')
     expect($('look-machine-missing', card())).toBeNull()
     press(inCard('look-machine-act'))
@@ -235,7 +255,7 @@ describe('a machine that could not be set up', () => {
   })
 
   it('the helper could not be put there: says what the machine said, and Try again starts it', () => {
-    const c = show({ machines: [build({ kind: 'helper', said: 'No space left on device' })] })
+    const c = show({ machines: [build({ kind: 'helper', reason: 'No space left on device' })] })
     expect(inCard('look-machine-line').textContent).toBe(W.helperFailed('No space left on device'))
     expect(inCard('look-machine-act').textContent).toBe(W.TRY_AGAIN)
     press(inCard('look-machine-act'))
@@ -245,7 +265,7 @@ describe('a machine that could not be set up', () => {
 
   it('not supported: its name stands as it is, its sessions stay in Saved, and the quiet button asks on GitHub', () => {
     const c = newCalls()
-    show({ machines: [build({ kind: 'unsupported', system: FREEBSD })], blue: 'open' }, c)
+    show({ machines: [build({ kind: 'unsupported', machine: FREEBSD })], blue: 'open' }, c)
     expect($('look-machine-name', card())).toBeNull()
     expect(inCard('look-machine-name-kept').textContent).toBe('build-server')
     expect(inCard('look-machine-line').textContent).toBe(U.unsupportedLine(FREEBSD))
@@ -253,16 +273,16 @@ describe('a machine that could not be set up', () => {
     expect(inCard('look-machine-act').classList.contains('lk-plain')).toBe(true)
     expect(inCard('look-machine-sent').textContent).toBe(U.GITHUB_NOTE)
     expect(inCard('look-machine-sessions-label').textContent).toBe(W.STAY_SAVED)
-    expect(inCard('look-machine-sessions').getAttribute('aria-label')).toBe(L.SESSIONS_STAY)
+    expect(inCard('look-machine-sessions').getAttribute('aria-label')).toBe(W.SESSIONS_STAY)
     press(inCard('look-machine-act'))
     expect(c.onAskGitHub.mock.calls).toEqual([['build']])
-    show({ machines: [build({ kind: 'unsupported', system: FREEBSD, asked: true })], blue: 'open' }, c)
+    show({ machines: [build({ kind: 'unsupported', machine: FREEBSD }, { asked: true })], blue: 'open' }, c)
     expect(inCard('look-machine-sent').textContent).toBe(U.GITHUB_OPENED)
     expect(card().getAttribute('data-state')).toBe('nobuild')
   })
 
   it('one session that stays is said in the singular', () => {
-    show({ machines: [mach('build', 'build-server', { kind: 'unsupported', system: FREEBSD }, [ses('search', 'Search index')])], blue: 'open' })
+    show({ machines: [mach('build', 'build-server', { kind: 'unsupported', machine: FREEBSD }, [ses('search', 'Search index')])], blue: 'open' })
     expect(inCard('look-machine-sessions-label').textContent).toBe(W.STAYS_SAVED)
   })
 })
@@ -270,21 +290,21 @@ describe('a machine that could not be set up', () => {
 describe('a machine that is set up', () => {
   it('is ticked, has no button, and its sessions come back one by one: "Coming back:" until the last, then "Back:"', () => {
     const c = newCalls()
-    show({ machines: [build({ kind: 'done', coming: ['search', 'deploy'] })], blue: { row: OTHER } }, c)
+    show({ machines: [build({ kind: 'done', did: 'm1' }, { coming: ['search', 'deploy'] })], blue: { row: OTHER } }, c)
     expect(inCard('look-machine-done').getAttribute('role')).toBe('img')
-    expect(inCard('look-machine-done').getAttribute('aria-label')).toBe(L.DONE)
+    expect(inCard('look-machine-done').getAttribute('aria-label')).toBe(W.DONE)
     expect($('look-machine-act', card())).toBeNull()
     expect(inCard('look-machine-name-kept').textContent).toBe('build-server')
     expect(inCard('look-machine-sessions-label').textContent).toBe(W.COMING_BACK)
-    expect(inCard('look-machine-sessions').getAttribute('aria-label')).toBe(L.SESSIONS_COMING)
+    expect(inCard('look-machine-sessions').getAttribute('aria-label')).toBe(W.SESSIONS_COMING)
     expect(waiting().map((x) => x.hasAttribute('data-tick'))).toEqual([false, false])
-    show({ machines: [build({ kind: 'done', coming: ['deploy'] })], blue: { row: OTHER } }, c)
+    show({ machines: [build({ kind: 'done', did: 'm1' }, { coming: ['deploy'] })], blue: { row: OTHER } }, c)
     expect(inCard('look-machine-sessions-label').textContent).toBe(W.COMING_BACK)
     expect(waiting().map((x) => x.hasAttribute('data-tick'))).toEqual([true, false])
     expect(waiting().map((x) => x.getAttribute('data-state'))).toEqual(['working', 'sleeping'])
-    show({ machines: [build({ kind: 'done' })], blue: { row: OTHER } }, c)
+    show({ machines: [build({ kind: 'done', did: 'm1' })], blue: { row: OTHER } }, c)
     expect(inCard('look-machine-sessions-label').textContent).toBe(W.BACK_LABEL)
-    expect(inCard('look-machine-sessions').getAttribute('aria-label')).toBe(L.SESSIONS_BACK)
+    expect(inCard('look-machine-sessions').getAttribute('aria-label')).toBe(W.SESSIONS_BACK)
     expect(waiting().map((x) => x.hasAttribute('data-tick'))).toEqual([true, true])
     expect(waiting().map((x) => x.getAttribute('data-state'))).toEqual(['working', 'idle'])
     expect(card().getAttribute('data-state')).toBe('done')
@@ -294,7 +314,7 @@ describe('a machine that is set up', () => {
     const c = newCalls()
     show({}, c)
     expect(container.querySelector('.lk-sc')!.hasAttribute('data-any-joined')).toBe(false)
-    show({ machines: [build({ kind: 'done' })], blue: { row: OTHER } }, c)
+    show({ machines: [build({ kind: 'done', did: 'm1' })], blue: { row: OTHER } }, c)
     expect(container.querySelector('.lk-sc')!.hasAttribute('data-any-joined')).toBe(true)
   })
 
@@ -376,7 +396,7 @@ describe('this computer', () => {
     const c = show({ name: 'Studio' })
     const field = need('look-computer-name') as HTMLInputElement
     expect(field.value).toBe('Studio')
-    expect(field.getAttribute('aria-label')).toBe(L.COMPUTER_NAME_LABEL)
+    expect(field.getAttribute('aria-label')).toBe(W.COMPUTER_NAME_LABEL)
     expect(document.getElementById(field.getAttribute('aria-describedby')!)!.textContent).toBe(W.NAME_LINE)
     expect(field.maxLength).toBe(W.NAME_MAX)
     expect(need('look-name-shown').getAttribute('aria-hidden')).toBe('true')
@@ -420,6 +440,42 @@ describe('this computer', () => {
   })
 })
 
+describe('a screen recording that is blocked, and the name System Settings lists', () => {
+  it('a blocked one says so and has nothing to press', () => {
+    show({ mac: true, subs: [{ kind: 'screen', state: 'blocked' }] })
+    expect(need('look-sub-state', need('look-sub-screen')).textContent).toBe(W.BLOCKED)
+    expect($('look-sub-act', need('look-sub-screen'))).toBeNull()
+  })
+
+  it('the steps name the app by the file name System Settings lists it under', () => {
+    show({ mac: true, subs: [{ kind: 'screen', state: 'how' }] })
+    expect(need('look-sub-line', need('look-sub-screen')).textContent).toBe(W.screenHow(MAC_FILE_NAME, false))
+  })
+})
+
+describe('what an assistant\'s press will run, and what it printed', () => {
+  it('says it before the press, with the command, and shows the lines of a run that failed', () => {
+    show({ assistants: [{ ...other, notes: ['Update downloads a script from example.com and runs it:'], command: 'example update', lines: ['the download stopped'] }] })
+    const row = need(`look-assistant-${OTHER}`)
+    expect(need('look-assistant-note', row).textContent).toBe('Update downloads a script from example.com and runs it:')
+    expect(need('look-assistant-output', row).textContent).toContain('example update')
+    expect(need('look-assistant-output', row).textContent).toContain('the download stopped')
+  })
+
+  it('a row with nothing of the sort shows none of it, as drawn', () => {
+    show()
+    const row = need(`look-assistant-${OTHER}`)
+    expect($('look-assistant-note', row)).toBeNull()
+    expect($('look-assistant-output', row)).toBeNull()
+  })
+
+  it('offers the other ways to sign in that the row names', () => {
+    const c = show({ assistants: [{ ...other, ways: [{ id: 'apiKey', title: 'Use an API key' }] }] })
+    press(need('look-assistant-way-apiKey', need(`look-assistant-${OTHER}`)))
+    expect(c.onAssistantWay.mock.calls).toEqual([[OTHER, 'apiKey']])
+  })
+})
+
 describe('an assistant', () => {
   const row = () => need(`look-assistant-${OTHER}`)
   it('shows its own name and mark, its line, version and state, and the saved config that uses it', () => {
@@ -429,7 +485,7 @@ describe('an assistant', () => {
     expect(need('look-assistant-line', row()).textContent).toBe('Staging API uses it.')
     expect(need('look-assistant-version', row()).textContent).toBe('0.177.1')
     expect(need('look-assistant-fact', row()).textContent).toBe('Not signed in')
-    expect(need('saved-row-part', row()).getAttribute('aria-label')).toBe(L.savedConfig('Staging API'))
+    expect(need('saved-row-part', row()).getAttribute('aria-label')).toBe(W.savedConfig('Staging API'))
     expect(need('saved-row-part', row()).getAttribute('role')).toBe('img')
     expect(row().getAttribute('data-state')).toBe('open')
   })
@@ -454,7 +510,7 @@ describe('an assistant', () => {
   it('done, it is ticked and has no button', () => {
     show({ assistants: [{ ...other, done: true }], blue: 'open' })
     expect($('look-assistant-act', row())).toBeNull()
-    expect(need('look-assistant-done', row()).getAttribute('aria-label')).toBe(L.DONE)
+    expect(need('look-assistant-done', row()).getAttribute('aria-label')).toBe(W.DONE)
     expect(row().getAttribute('data-state')).toBe('done')
   })
 
@@ -480,8 +536,8 @@ describe('the small rows under this computer', () => {
     expect(c.onTranscriptsOk).toHaveBeenCalledTimes(1)
     show({ subs: [{ kind: 'transcripts', done: true }] }, c)
     expect($('look-sub-act', sub('transcripts'))).toBeNull()
-    expect(need('look-sub-done', sub('transcripts')).getAttribute('aria-label')).toBe(L.DONE)
-    expect(need('look-sub-line', sub('transcripts')).textContent).toBe(L.TRANSCRIPTS_DONE)
+    expect(need('look-sub-done', sub('transcripts')).getAttribute('aria-label')).toBe(W.DONE)
+    expect(need('look-sub-line', sub('transcripts')).textContent).toBe(W.TRANSCRIPTS_DONE)
   })
 
   it('old logs: Delete asks once more in its place, with the size; nothing is deleted before the second press', () => {
@@ -513,15 +569,15 @@ describe('the small rows under this computer', () => {
   it('old logs: while they are deleted the row says so with how far, and after it says Deleted, ticked', () => {
     const c = newCalls()
     show({ subs: [{ kind: 'logs', size: '212 MB', state: 'deleting', progress: 0.3 }] }, c)
-    expect(need('look-sub-line', sub('logs')).textContent).toBe(L.deletingSize('212 MB'))
-    expect(need('look-sub-act', sub('logs')).textContent).toBe(L.DELETING)
+    expect(need('look-sub-line', sub('logs')).textContent).toBe(W.deletingSize('212 MB'))
+    expect(need('look-sub-act', sub('logs')).textContent).toBe(W.DELETING)
     expect(need('look-sub-act', sub('logs')).getAttribute('aria-disabled')).toBe('true')
     press(need('look-sub-act', sub('logs')))
     expect(c.onLogsDelete).not.toHaveBeenCalled()
     expect(need('look-sub-progress', sub('logs')).querySelector('i')!.style.getPropertyValue('--f')).toBe('0.3')
     show({ subs: [{ kind: 'logs', size: '212 MB', state: 'done' }] }, c)
     expect(need('look-sub-fact', sub('logs')).textContent).toBe(W.DELETED)
-    expect(need('look-sub-line', sub('logs')).textContent).toBe(L.LOGS_DONE)
+    expect(need('look-sub-line', sub('logs')).textContent).toBe(W.LOGS_DONE)
     expect($('look-sub-act', sub('logs'))).toBeNull()
     expect($('look-sub-done', sub('logs'))).not.toBeNull()
   })
@@ -569,9 +625,9 @@ describe('page 2 for a screen reader and the keys', () => {
     expect(inCard('look-machine-act').getAttribute('aria-describedby')).toBe(line.id)
     expect(inCard('look-machine-name').getAttribute('aria-describedby')).toBe(line.id)
     expect(inCard('look-machine-name').getAttribute('aria-label')).toBe(W.MACHINE_NAME_LABEL)
-    expect(inCard('look-helper-mark').getAttribute('aria-label')).toBe(L.THE_HELPER)
+    expect(inCard('look-helper-mark').getAttribute('aria-label')).toBe(W.THE_HELPER)
     expect(inCard('look-machine-sessions').getAttribute('role')).toBe('list')
-    expect(inCard('look-machine-sessions').getAttribute('aria-label')).toBe(L.SESSIONS_WAIT)
+    expect(inCard('look-machine-sessions').getAttribute('aria-label')).toBe(W.SESSIONS_WAIT)
     expect(waiting().map((c) => c.getAttribute('aria-label'))).toEqual([expect.stringContaining('Search index'), expect.stringContaining('Deploy scripts')])
   })
 
@@ -582,7 +638,7 @@ describe('page 2 for a screen reader and the keys', () => {
   })
 
   it('Tab goes through the machines, the assistants, this computer\'s name and rows, then Back and the way on', () => {
-    show({ machines: [build({ kind: 'ask', what: 'key' }), mach('mini', 'mac-mini')], subs: [{ kind: 'logs', size: '212 MB', state: 'open' }], blue: { all: W.SET_UP_BOTH } })
+    show({ machines: [build({ kind: 'key' }), mach('mini', 'mac-mini')], subs: [{ kind: 'logs', size: '212 MB', state: 'open' }], blue: { all: W.SET_UP_BOTH } })
     expect(stops()).toEqual([
       'build/look-machine-name', 'build/look-machine-key', 'build/look-machine-browse', 'build/look-machine-act',
       'mini/look-machine-name', 'mini/look-machine-act',
@@ -595,23 +651,23 @@ describe('page 2 for a screen reader and the keys', () => {
 
   it('Back, the dots and the way on are as on page 1; no Back where there is no page before', () => {
     const c = show()
-    expect(need('look-back').textContent).toBe(L.BACK)
+    expect(need('look-back').textContent).toBe(W.BACK)
     press(need('look-back'))
     expect(c.onBack).toHaveBeenCalledTimes(1)
-    expect(need('look-dots').getAttribute('aria-label')).toBe(L.pageOf(2, 2))
+    expect(need('look-dots').getAttribute('aria-label')).toBe(W.pageOf(2, 2))
     expect(need('look-main').textContent).toBe(W.OPEN_SESSIONS)
     show({ back: false })
     expect($('look-back')).toBeNull()
   })
 
   it('with everything done the heading says so and the way on is the blue button', () => {
-    show({ heading: W.ALL_SET, machines: [build({ kind: 'done' })], assistants: [{ ...other, done: true }], blue: 'open', lead: '' })
+    show({ heading: W.ALL_SET, machines: [build({ kind: 'done', did: 'm1' })], assistants: [{ ...other, done: true }], blue: 'open', lead: '' })
     expect(need('look-finish-heading').textContent).toBe(W.ALL_SET)
     expect(blues()).toEqual([`look-main:${W.OPEN_SESSIONS}`])
   })
 
   it('the view never reaches for the bridge', () => {
-    const c = show({ machines: [build({ kind: 'ask', what: 'password' }), mach('mini', 'mac-mini', { kind: 'done' })], subs: [{ kind: 'logs', size: '212 MB', state: 'open' }] })
+    const c = show({ machines: [build({ kind: 'password' }), mach('mini', 'mac-mini', { kind: 'done', did: 'm1' })], subs: [{ kind: 'logs', size: '212 MB', state: 'open' }] })
     press(inCard('look-machine-act')); press(need('look-main')); press(need('look-sub-act'))
     expect(c.onOpen).toHaveBeenCalledTimes(1)
     expect(bridge).toEqual([])
