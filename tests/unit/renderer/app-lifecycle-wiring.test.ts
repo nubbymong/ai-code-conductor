@@ -227,12 +227,13 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     // starts TRUE (startup is unsettled) and is cleared only once the load
     // POSITIVELY resolves -- never in the catch.
     expect(APP, 'restoreUnsettledRef initialised true').toContain('const restoreUnsettledRef = useRef(true)')
-    const go = async (returned: unknown, throws = false, atOnce = false, live: ReadonlySet<string> | null = null) => {
+    const go = async (returned: unknown, throws = false, atOnce = false, live: ReadonlySet<string> | null = null, updateNow: { again: boolean } | null = null) => {
       const load = vi.fn(async () => { if (throws) throw new Error('synthetic load failure'); return returned })
       const loadSavedStateAtStartup = vi.fn(async (deps: { load: () => Promise<unknown> }) => { const r = await deps.load(); return r })
       const setPendingRestore = vi.fn()
       const setRestoreAtOnce = vi.fn()
       const setRestoreTally = vi.fn()
+      const setUpdateSessions = vi.fn()
       const reconcile = vi.fn()
       // What this start offers, and whether at once, is
       // the plan's answer for the saved set and this version (restoreOfferAtStart's;
@@ -240,7 +241,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       // with the tabs main kept live after a crash (`live`), and main told at
       // this load which tabs come back (its own cases are in
       // session-persistence-crash-restore.test.ts).
-      const restorePlanAtStart = vi.fn(async (s: unknown, _v: string) => ({ offer: atOnce ? { ...(s as object), unmarked: true } : s, atOnce, live: live ?? null, stopped: live ? new Set(['stopped-1']) : null }))
+      const restorePlanAtStart = vi.fn(async (s: unknown, _v: string, _u: boolean) => ({ offer: atOnce ? { ...(s as object), unmarked: true } : s, atOnce, live: live ?? null, stopped: live ? new Set(['stopped-1']) : null }))
       // The mark is used up by this start, whatever the offer (its own cases
       // are in restore-after-update.test.tsx).
       const dropUpdateMarkOnDisk = vi.fn(async () => {})
@@ -249,21 +250,28 @@ describe('App.tsx wires the R6/R7 helpers', () => {
       const restoreUnsettledRef = { current: true } // as the component initialises it
       const fn = run<() => Promise<void>>(`async () => { ${stmt} }`, {
         loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, crashStoppedRef, __APP_VERSION__: '2.1.3-beta.28',
-        setRestoreTally, restoreUnsettledRef, console,
+        setRestoreTally, setUpdateSessions, restoreUnsettledRef, updateNow, console,
         useCommandBarStore: { getState: () => ({ reconcile }) }, useSessionStore: { getState: () => ({ sessions: [] }) },
         useDetachedRemotesStore: { getState: () => ({ entries: REGISTRY }) },
         window: { electronAPI: { session: { load } } },
       })
       await fn()
-      return { load, loadSavedStateAtStartup, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, setRestoreTally, reconcile, restoreUnsettledRef, crashStoppedRef }
+      return { load, loadSavedStateAtStartup, setUpdateSessions, setPendingRestore, setRestoreAtOnce, setLiveAtOnce, restorePlanAtStart, dropUpdateMarkOnDisk, setRestoreTally, reconcile, restoreUnsettledRef, crashStoppedRef }
     }
     const REGISTRY = [{ sessionId: 'left-1' }]
     const saved = { sessions: [{ id: 'a' }], activeSessionId: 'a', savedAt: 1 }
     const withCards = await go(saved)
+    // 2.1.3-beta.45: the pages after an update are told which sessions come back, for their machine rows.
+    expect(withCards.setUpdateSessions).toHaveBeenCalledWith([{ id: 'a', label: undefined, configId: undefined }])
     expect(withCards.loadSavedStateAtStartup).toHaveBeenCalledTimes(1)
     expect(withCards.load).toHaveBeenCalledTimes(1)
     expect(withCards.setPendingRestore).toHaveBeenCalledWith(saved)
-    expect(withCards.restorePlanAtStart).toHaveBeenCalledWith(saved, '2.1.3-beta.28')
+    expect(withCards.restorePlanAtStart).toHaveBeenCalledWith(saved, '2.1.3-beta.28', false)
+    // 2.1.3-beta.45: the start after an update says so, and the sessions that ran come back with nothing asked; a start that only
+    // shows the page again is an ordinary one.
+    expect((await go(saved, false, false, null, { again: false })).restorePlanAtStart).toHaveBeenCalledWith(saved, '2.1.3-beta.28', true)
+    expect((await go(saved, false, false, null, { again: true })).restorePlanAtStart).toHaveBeenCalledWith(saved, '2.1.3-beta.28', false)
+    expect(APP).toContain('setUpdateRun(updateNow)')
     expect(withCards.setRestoreAtOnce).toHaveBeenCalledWith(false)
     expect(withCards.setLiveAtOnce).toHaveBeenCalledWith(null)
     expect(withCards.dropUpdateMarkOnDisk).toHaveBeenCalledWith(saved, saved)
@@ -508,7 +516,8 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     const gate = APP.slice(at, APP.indexOf('<ResumeWindow', at))
     expect(gate.replace(/\s+/g, ' ')).toContain("{turnGate === 'resume' && pendingRestore && ( bootGate === 'resume' && ")
     expect(APP).not.toContain('RestoreAfterUpdate')
-    const effectAt = APP.indexOf("if (turnGate !== 'restoring' || restoreStartedRef.current || !pendingRestore) return")
+    // 2.1.3-beta.45: behind the pages after an update too, so nothing on them holds a session back.
+    const effectAt = APP.indexOf("if ((turnGate !== 'restoring' && turnGate !== 'update') || restoreStartedRef.current || !pendingRestore) return")
     expect(effectAt, 'the effect that starts the restore').toBeGreaterThan(-1)
     const effect = APP.slice(effectAt, APP.indexOf('}, [turnGate', effectAt))
     expect(effect).toContain("if (restoreAtOnce) {")
@@ -548,7 +557,7 @@ describe('App.tsx wires the R6/R7 helpers', () => {
     // offer to the tabs it did not restore (resumeLive).
     expect(setters).toEqual(['setPendingRestore(offer)', 'setPendingRestore(parts.rest)'])
     const init = block(APP, APP.indexOf('async function postConfigInit()')).text
-    expect(init).toContain('const { offer, atOnce, live, stopped } = await restorePlanAtStart(savedState, __APP_VERSION__)')
+    expect(init).toContain('const { offer, atOnce, live, stopped } = await restorePlanAtStart(savedState, __APP_VERSION__, updateNow !== null && !updateNow.again)')
     // Fix round 1: the tabs the load found stopped, for the notice after Resume.
     expect(init).toContain('crashStoppedRef.current = stopped')
     expect(init).toContain('setPendingRestore(offer)')

@@ -790,7 +790,7 @@ async function endTmuxOf(d: RemoteHelperDeps, m: RemoteMachineRecord, sessionId:
       d.log(`[remote-helper] ${sessionId}: its tmux session on ${m.user}@${m.host}:${m.port} was ended`)
       return { outcome: 'completed' }
     }
-    d.log(`[remote-helper] ${sessionId}: its tmux session on ${m.user}@${m.host}:${m.port} was not ended (${r.kind === 'notReached' ? r.why : r.kind})`)
+    d.log(`[remote-helper] ${sessionId}: its tmux session on ${m.user}@${m.host}:${m.port} was not ended (${r.why})`)
   } catch (err) {
     d.log(`[remote-helper] ${sessionId}: its tmux session on ${m.user}@${m.host}:${m.port} was not ended (${(err as Error).message})`)
   }

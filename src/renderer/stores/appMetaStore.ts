@@ -8,12 +8,6 @@ export interface AppMeta {
    *  decision has read the previous value. The witness that a "seen" stamp was written by the
    *  build it names (#369); `lastRunVersionOf` falls back to setupVersion on metas older than it. */
   lastRunVersion?: string
-  /** The build running when the one-time "Replace this sign-in with a Codex
-   *  account" page was left (Add a Codex account finished, or Not now), shown
-   *  to someone who chose the Codex sign-in already on this computer in
-   *  2.1.1-beta.2 (O5). Presence is what counts: once written, it is never
-   *  shown again. See onboarding/codex-replace-gate.ts. */
-  codexReplaceSeenVersion?: string
   /** 2.1.3-beta.40 (lane STAT40, PR 2; the title bar's fold, T5): the Sentinel findings and failed checks it has been opened
    *  on (a finding's id, or `<assistant>|failed|<checkedAt>`), the newest 200. A breaking finding or a failed check that is
    *  not in it is news, and slides the Sentinel part out of the fold; opening Sentinel adds every key that counts. */
@@ -26,7 +20,6 @@ export interface AppMeta {
   /** Set once the saved config the RETIRED "Ask the Conductor" path used to
    *  create has been removed from Saved Configs. See retireAskConfig. */
   askConfigRetired?: boolean
-  accountWizardDismissed?: boolean
   lastSeenGlobalAccount?: string    // global ~/.claude.json oauth email at last launch
   completedSteps?: Record<string, string>   // onboarding: stepId -> app version at completion (presence = settled)
   onboardingCompletedVersion?: string       // written at the finish of the setup before 2.1.3-beta.45: read to tell a computer that was set up (shared/first-setup.ts)
@@ -38,6 +31,8 @@ export interface AppMeta {
   setupDone?: string
   /** Skip for now was pressed: the setup has no first session page. */
   setupSkipped?: boolean
+  /** 2.1.3-beta.45: the page of "after an update" this version is on, or done (setup/update-due.ts). */
+  updateFlow?: { version: string; page: 'new' | 'finish' | 'done'; again?: true }
 }
 
 interface AppMetaState {

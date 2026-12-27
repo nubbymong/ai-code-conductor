@@ -32,7 +32,7 @@ const LISTS: Record<string, readonly string[]> = {
   'src/main/upgrade/move-plan.ts': ['../../shared/machine-reason-words', '../../shared/remote-machines', '../../shared/detached-destination', '../../shared/types', '../../shared/upgrade/container-map', '../../shared/upgrade/old-data'],
   'src/main/upgrade/move-record.ts': ['./move-plan'],
   'src/main/upgrade/move-engine.ts': ['../../shared/container-entries', '../../shared/upgrade/container-map', '../../shared/upgrade/old-data', './move-plan', './move-record'],
-  'src/main/upgrade/end-left-tmux.ts': ['../../shared/container-command', '../../shared/shell-quote', '../../shared/types', '../../shared/upgrade/old-data', '../remote-helper/ssh-exec', './move-plan'],
+  'src/main/upgrade/end-left-tmux.ts': ['../../shared/shell-quote', '../remote-helper/ssh-exec'],
 }
 
 function importsOf(source: string): string[] {

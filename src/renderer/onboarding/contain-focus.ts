@@ -1,6 +1,5 @@
-// Keyboard focus for the surfaces that cover the whole window: the onboarding
-// pages and the one-time pages, which are drawn in the same onboarding
-// shell (OnboardingShell). While one is
+// Keyboard focus for the surfaces that cover the whole window: the setup's
+// pages and the pages after an update. While one is
 // showing, Tab and Shift+Tab stay inside it: without this they walked out to
 // the title bar and sidebar hidden underneath (VM audit, 2026-09-25). The app
 // behind is also made inert (App.tsx); this is the keyboard half, and it holds

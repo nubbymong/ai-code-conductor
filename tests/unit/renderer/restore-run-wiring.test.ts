@@ -58,9 +58,9 @@ describe('a restore begins the run and, once its tabs are in, runs it', () => {
     expect(flat(run)).toContain('if (tabs.length === 0) { stopHearing(ids); setRestoreRunOn(false); return }')
   })
 
-  it('the restore that asks nothing starts once, at the restoring turn', () => {
+  it('the restore that asks nothing starts once, at the restoring turn or behind the pages after an update', () => {
     expect(flat(APP)).toContain("const unaskedRestore = pendingRestore !== null && (restoreAtOnce || liveAtOnce !== null)")
-    const at = APP.indexOf("if (turnGate !== 'restoring' || restoreStartedRef.current || !pendingRestore) return")
+    const at = APP.indexOf("if ((turnGate !== 'restoring' && turnGate !== 'update') || restoreStartedRef.current || !pendingRestore) return")
     const effect = APP.slice(at, APP.indexOf('}, [turnGate', at))
     expect(effect.match(/restoreStartedRef\.current = true/g)).toHaveLength(2)
   })
@@ -73,30 +73,28 @@ describe('the restoring turn', () => {
   })
 
   it('is covered: the app under it is inert, and its cover is drawn at the turn that is drawn', () => {
-    expect(APP).toContain("bootGate === 'restoring' || bootGate === 'codexReconfirm'")
+    expect(APP).toContain("bootGate === 'resume' || bootGate === 'restoring'\n")
     expect(APP).toContain("{bootGate === 'restoring' && restoreView !== null && <RestoringCover view={restoreView} />}")
   })
 
-  it('the release notes wait for the start-up load of the saved sessions: the hold ends at its answer, at its failure, or after a bound', () => {
-    expect(APP).toContain('savedSessionsUnread: !savedSessionsRead,')
-    // The bound is set before the start-up's first await, so a step that never answers does not keep the notes from being read.
-    const hold = APP.indexOf('const notesHold = setTimeout(() => setSavedSessionsRead(true), SAVED_SESSIONS_HOLD_MAX_MS)')
-    const firstAwait = APP.indexOf('await loadSavedStateAtStartup(', hold)
-    expect(hold, 'the bound').toBeGreaterThan(0)
-    expect(firstAwait, 'the load of the saved sessions comes after it').toBeGreaterThan(hold)
-    expect(APP.slice(hold, firstAwait).split('\n').filter((l) => !l.trim().startsWith('//') && /\bawait\b/.test(l))).toEqual([])
-    // After the load's try and its catch, so a load that failed ends the hold as one that answered does.
-    expect(APP).toMatch(/Failed to load saved sessions:', err\)[\s\S]*?\n      \}\r?\n\s*clearTimeout\(notesHold\)\r?\n\s*setSavedSessionsRead\(true\)/)
+  it('the sidebar holds the colour notice for the whole of a start that shows those pages', () => {
+    expect(APP).toContain('if (updateNow !== null) setStartedAfterUpdate(true)')
+    expect(APP).toMatch(/<Sidebar [^\n]*afterUpdate=\{startedAfterUpdate\}/)
+    expect(read('src/renderer/components/Sidebar.tsx')).toMatch(/<ColourMigrationNotice\s+held=\{afterUpdate\}/)
+  })
+
+  it('the pages after an update are decided before anything stamps, and get the sessions about to come back once they are read', () => {
+    const decided = APP.indexOf('const updateNow = useConfigWriteLockStore.getState().lockedReason !== null ? null : updateDue({')
+    const stamp = APP.indexOf('useAppMetaStore.getState().update({ lastRunVersion: __APP_VERSION__ })')
+    expect(decided).toBeGreaterThan(0)
+    expect(stamp, 'the stamp comes after the decision').toBeGreaterThan(decided)
+    expect(APP).toContain('setUpdateSessions((offer?.sessions ?? []).map(')
+    // A load that failed still answers, so page 2 does not wait for it for ever.
+    expect(APP).toMatch(/Failed to load saved sessions:', err\)[\s\S]*?setUpdateSessions\(\(read\) => read \?\? \[\]\)/)
   })
 
   it('a sign-in question of main waits under it: the dialog that would take a password is held at the restoring turn and under the Resume sessions window, like the launch dialogs', () => {
     expect(APP).toContain("<RemoteSignInDialog suppressed={splashUp || turnGate === 'restoring' || turnGate === 'resume'} />")
-  })
-
-  it('whether the notes run stays ahead is the value read when it was armed, not the machines page plan of this render', () => {
-    expect(APP).toContain('const { whatsNewOnly, notesRunAhead, setWhatsNewOnly } = useNotesRunArm()')
-    expect(APP).toContain('machinesPageDue: notesRunAhead })')
-    expect(APP).not.toContain('upgradeMoveDue')
   })
 
   it('app:ready says restoring while the run is under way (or its restore has not landed), and nothing once it has ended', () => {

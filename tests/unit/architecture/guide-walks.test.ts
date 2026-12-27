@@ -45,6 +45,10 @@ const NO_ENTRY: Readonly<Record<string, string>> = {
   'setup.mac': 'the setup is walked once by a new install: its page of the Mac permissions',
   'setup.name': 'the setup is walked once by a new install: its page that names this computer',
   'setup.first': 'the setup is walked once by a new install: its last page, the first session',
+  'setup.update-new': 'no walk shows the pages after an update, which show once for a version: what is new',
+  'setup.update-frame': 'no walk shows the pages after an update: their Back and main button',
+  'setup.update-finish': 'no walk shows the pages after an update: the rows still to finish',
+  'setup.update-machines': 'no walk shows the pages after an update or the window that sets up one machine',
 }
 
 /** The sessions view is the app itself, and Help is the guide. */

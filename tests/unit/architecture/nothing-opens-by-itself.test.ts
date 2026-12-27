@@ -25,17 +25,16 @@ function gates(): string[] {
 describe('nothing opens by itself', () => {
   it('the boot gates are exactly the ones a start can need an answer from', () => {
     expect(gates()).toEqual([
-      'logsWipe',
       // The one short setup (2.1.3-beta.45, the approved drawing): a computer the app was never used on. It takes the place
       // of the old setup window and its pages.
       'setup',
-      'onboarding',
+      // "After an update" (2.1.3-beta.45, the approved drawing): what is new and what is left to do, once for each
+      // version. It takes the place of the harness run, the Codex question and the Codex replacement page.
+      'update',
       'guidedConfig',
-      'codexReconfirm',
       'loggingConsent',
       'restoring',
       'resume',
-      'codexReplace',
     ])
   })
 })

@@ -20,6 +20,7 @@ import { PROVIDER_IDS } from '../../../src/shared/providers'
 import { PROVIDER_NAMES } from '../../../src/renderer/provider-names'
 import { PROVIDER_ENABLED_SETTING } from '../../../src/renderer/stores/providerAccountsStore'
 import { formatPictureBytes } from '../../../src/shared/pictures'
+import { formatLogBytes } from '../../../src/shared/logs-retention'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import pageHostSource from '../../../src/renderer/components/PageHost.tsx?raw'
@@ -119,6 +120,65 @@ describe('Settings, General: the Logs group', () => {
   }
   const dialog = () => document.querySelector('[data-testid="settings-logs-keep-dialog"]') as HTMLElement | null
   const dialogButton = (text: string) => ([...(dialog()?.querySelectorAll('button') ?? [])] as HTMLElement[]).find((b) => b.textContent?.trim() === text)
+
+  // Old terminal logs of earlier betas: deleted here or on page 2 of an update, and asked about in no window.
+  describe('Old terminal logs', () => {
+    const MB212 = 212 * 1024 * 1024
+    let detect: ReturnType<typeof vi.fn>
+    let confirm: ReturnType<typeof vi.fn>
+    beforeEach(() => {
+      detect = vi.fn(async () => ({ present: true, totalBytes: MB212 }))
+      confirm = vi.fn(async () => ({ deleted: true }))
+      ;(window as any).electronAPI.logsWipe = { detect, confirm }
+    })
+    afterEach(() => { delete (window as any).electronAPI.logsWipe })
+
+    it('a line says their size, only while the files exist', async () => {
+      await render()
+      expect(byId('settings-logs-row-old').textContent).toContain('Old terminal logs')
+      expect(byId('settings-logs-row-old').textContent).toContain(formatLogBytes(MB212))
+      expect(byId('settings-logs-row-size').nextElementSibling).toBe(byId('settings-logs-row-old'))
+    })
+
+    it('no files: no line', async () => {
+      detect.mockResolvedValue({ present: false, totalBytes: 0 })
+      await render()
+      expect(byId('settings-logs-row-old')).toBeNull()
+    })
+
+    it('Delete asks once in the same place, Cancel keeps them, and the delete takes the line away', async () => {
+      await render()
+      await press(byId('settings-logs-old-delete'))
+      expect(byId('settings-logs-old-delete')).toBeNull()
+      expect(byId('settings-logs-old-sure').textContent).toBe(`Delete ${formatLogBytes(MB212)}`)
+      expect(confirm).not.toHaveBeenCalled()
+      await press(byId('settings-logs-old-cancel'))
+      expect(byId('settings-logs-old-delete')).not.toBeNull()
+      await press(byId('settings-logs-old-delete'))
+      detect.mockResolvedValue({ present: false, totalBytes: 0 })
+      await press(byId('settings-logs-old-sure'))
+      expect(confirm).toHaveBeenCalledTimes(1)
+      expect(byId('settings-logs-row-old')).toBeNull()
+    })
+
+    it('while they go, the line says Deleting', async () => {
+      confirm.mockReturnValue(new Promise(() => {}))
+      await render()
+      await press(byId('settings-logs-old-delete'))
+      await press(byId('settings-logs-old-sure'))
+      expect(byId('settings-logs-old-wait').getAttribute('data-wait-form')).toBe('edge')
+      expect(byId('settings-logs-row-old').textContent).toContain('Deleting')
+    })
+
+    it('a delete that failed keeps the line and its Delete', async () => {
+      confirm.mockRejectedValue(new Error('in use'))
+      await render()
+      await press(byId('settings-logs-old-delete'))
+      await press(byId('settings-logs-old-sure'))
+      expect(byId('settings-logs-old-delete')).not.toBeNull()
+      expect(byId('settings-logs-row-old').textContent).toContain('Not deleted')
+    })
+  })
 
   it('one group "Transcripts" straight after Sentinel, with a row each for Indexing, every assistant, Index subagents, Keep for and Size, in that order', async () => {
     await render()

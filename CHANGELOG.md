@@ -15,6 +15,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Ask Conductor answers where you ask. Press its card, type your question and read the answer right under it. Open as a session is still there for a longer talk.
 - The Feature Guide shows the app itself, step by step, in your theme.
 - Setting up takes one short walk: your assistants, how sessions work, what the app adds and keeps, the name of this computer, and your first session.
+- After an update: what is new, on one page, then your sessions.
 
 ### Changed
 - Each feature's button opens the thing itself: its page, its Settings tab or its place in the sidebar or the session.
@@ -27,6 +28,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Stricter checks on the folder that is added to PATH and on the fixed install address.
 - On a Mac or Linux, Claude Code and Codex are now found where their own installers put them, even when your shell's PATH does not include that folder.
 - No tour, no showcase and no introduction opens by itself any more.
+- An update no longer asks which sessions to resume: they open again by themselves.
+- Remote sessions from an older version set up their machine in one press.
 - A usage figure more than 6 hours old says its age, and Refresh reads it again.
 - A prompt that Codex takes in slowly says Waiting for Codex until it is sent.
 - After a code review the app runs with Codex or Claude, the account's usage is read again.

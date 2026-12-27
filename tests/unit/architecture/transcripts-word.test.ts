@@ -152,7 +152,7 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
   'src/renderer/components/CapturedRunModal.tsx': [['Stop showing this log', 'the output of a command the user ran, not a conversation']],
   'src/shared/feature-map/settings.ts': [['Logs before 2.1.3', 'the feature map\'s name for the Settings group\'s hover: the old name once']],
   'src/renderer/components/ui/menuWords.ts': [['Open logs', MENU]],
-  'src/renderer/components/settings/LogsSettings.tsx': [['Logs before 2.1.3', 'the Settings group\'s hover: the old name once, so a search for logs finds where the group went']],
+  'src/renderer/components/settings/LogsSettings.tsx': [['Logs before 2.1.3', 'the Settings group\'s hover: the old name once, so a search for logs finds where the group went'], ['Old terminal logs', 'the recordings older versions made of the terminal\'s bytes, which nothing reads: not the list of conversations']],
   'src/renderer/components/settings/AccountLogFoldersPanel.tsx': [
     ['keeps its own logs', 'an assistant\'s own log files, in the account\'s log folder'],
     ['sign-in log', 'an assistant\'s own log file'],
@@ -160,6 +160,7 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
     ['writes a log there', 'an assistant\'s own log file'],
   ],
   'src/renderer/components/github/config/github-feature-meta.tsx': [['Workflow runs, logs', 'a GitHub Actions run\'s logs']],
+  'src/renderer/setup/update-words.ts': [['Old terminal logs', 'the recordings older versions made of the terminal\'s bytes, which nothing reads: not the list of conversations']],
   'src/shared/app-knowledge.ts': [
     ['sign-in log', 'an assistant\'s own log file'], ['its session log', 'an assistant\'s own log file'],
     ['called Logging in older versions', OLD_NAME], ['Open logs', MENU],
@@ -171,7 +172,7 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
   'PRIVACY.md': [['logs nothing from that file', 'the verb: the app writes nothing of it to its log'], ['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['- application logs', 'the app\'s own log files'], ['writes it to disk or to a log', 'the app\'s own log: the sign-in secret is never written to it']],
 }
 /** The most entries ALLOWED may hold: a new entry raises it here, where a reviewer sees it. */
-const MAX_ALLOWED = 36
+const MAX_ALLOWED = 38
 
 function allFinds(): Find[] {
   const out: Find[] = []

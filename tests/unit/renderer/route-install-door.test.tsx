@@ -22,6 +22,7 @@ const { sayRouteNote, appRouteActionDeps } = await import('../../../src/renderer
 const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHintStore')
 const { useConfigStore } = await import('../../../src/renderer/stores/configStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+const { resetMachineSetup, useMachineSetupStore } = await import('../../../src/renderer/stores/machineSetupStore')
 
 const ADD_LIST = [
   { target: 'ops@lab-host.lan:2222', host: 'lab-host.lan', user: 'ops', port: 2222, configs: [{ configId: 'cfg-lab', label: 'Lab host' }] },
@@ -48,23 +49,22 @@ afterEach(() => {
   useSessionStore.setState({ sessions: [], activeSessionId: null })
 })
 
-describe('Install on a Needs helper tab', () => {
-  it('opens the Add panel filled with that tab\'s config, and connects to nothing', async () => {
+describe('Set up and start on a tab whose machine is not set up', () => {
+  it('opens the window that sets up that machine alone, and connects to nothing', async () => {
     const f = install({ remote: remoteState([], { addMachines: ADD_LIST as never }) })
     ;(f.remote as Record<string, unknown>).prepare = (await import('vitest')).vi.fn()
-    await mount(<Root />)
-    expect($('not-shown')).not.toBeNull()
+    resetMachineSetup()
     // The tab's note, as main sends it, raised as its toast; its action pressed.
     let action: (() => void) | undefined
-    usePasteHintStore.setState({ notify: (_id: string, n: { text: string; action?: { label: string; run: () => void } }) => { if (n.text === 'Needs helper') action = n.action?.run }, resolve: () => {} } as never)
+    let words: string[] = []
+    usePasteHintStore.setState({ notify: (_id: string, n: { text: string; action?: { label: string; run: () => void } }) => { words = [n.text, n.action!.label]; action = n.action?.run }, resolve: () => {} } as never)
     expect(sayRouteNote('tab-1', routeNoteOf('notAdded', 'its machine is not added on the Machines page'), appRouteActionDeps())).toBe(true)
-    expect(action).toBeTypeOf('function')
+    expect(words).toEqual(['lab-host is not set up', 'Set up and start'])
     await act(async () => { action!() })
-    await flush(10)
-    expect(field('host')?.value).toBe('lab-host.lan')
-    expect(field('user')?.value).toBe('ops')
-    expect(field('port')?.value).toBe('2222')
-    // Nothing connected, prepared or installed: those wait for Connect and Install.
+    const { windows, records } = useMachineSetupStore.getState()
+    expect(windows).toEqual(['ops@lab-host.lan:2222'])
+    expect(records[windows[0]].starts.map((x) => [x.config.id, x.tabId])).toEqual([['cfg-lab', 'tab-1']])
+    // Nothing connected, prepared or installed: those wait for the window's own press.
     expect(f.remote.connect).not.toHaveBeenCalled()
     expect(f.remote.add).not.toHaveBeenCalled()
     expect((f.remote as Record<string, { mock: { calls: unknown[] } }>).prepare.mock.calls).toHaveLength(0)

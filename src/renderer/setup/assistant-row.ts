@@ -10,6 +10,8 @@ export type AccountFact =
   | { kind: 'none' }
   /** Switched off, so its account was never read: nothing is said of who is signed in. */
   | { kind: 'unread' }
+  /** Its program was asked and could not tell. */
+  | { kind: 'untold' }
   | { kind: 'checking' }
   /** name null: signed in, and the account was not read. */
   | { kind: 'signed-in'; name: string | null }
@@ -28,6 +30,8 @@ export interface RowFacts {
   /** The lines the run has printed. */
   lines: string[]
   adding: boolean
+  /** The person pressed Sign in here. */
+  signAsked?: boolean
   signing: boolean
   /** The addresses the sign-in's program printed. */
   signInLines: string[]
@@ -94,6 +98,11 @@ export interface RowView {
   bar?: { stopWord?: 'Stop' | 'Cancel' }
   /** The package's other ways to sign in, offered under the row. */
   otherWays: SignInMethod[]
+  /** The program is there, though who is signed in could not be told. */
+  found?: true
+  /** A quiet Sign in under the row, beside what its button does: the first setup alone draws it, so a check that keeps
+   *  not telling never holds its page. */
+  signInLink?: true
 }
 
 export const SIGNING_IN_NOTE = 'Your browser is open. Finish signing in there.'
@@ -175,8 +184,11 @@ export function rowView(f: RowFacts): RowView {
   if (f.account.kind === 'signed-in') {
     return { state: 'ready', f1: version, f2: f.account.name ? `Signed in as ${f.account.name}` : 'Signed in, account not checked', lines: [], otherWays: [] }
   }
+  // A check that could not answer is not "Not signed in": it asks for no sign-in unless the person has pressed Sign in.
+  const untold = f.account.kind === 'untold'
+  if (untold && !f.signAsked) return view({ state: 'unchecked', f1: version, f2: 'Could not be checked', found: true, action: { word: 'Try again', do: 'look', busy: false }, signInLink: true })
   return view({
-    state: 'signin', f1: version, f2: f.account.kind === 'unread' ? '' : 'Not signed in', action: { word: 'Sign in', do: 'sign-in', busy: false },
+    state: 'signin', f1: version, f2: f.account.kind === 'unread' ? '' : untold ? 'Could not be checked' : 'Not signed in', action: { word: 'Sign in', do: 'sign-in', busy: false },
     note: f.signInEnded ? SIGN_IN_ENDED_NOTE : undefined,
     otherWays: f.signInEnded ? otherSignInWays(v) : [],
   })

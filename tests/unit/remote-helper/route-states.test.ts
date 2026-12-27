@@ -43,20 +43,20 @@ describe('every reason key has a state and at most one action', () => {
     }
   })
 
-  it('an action is one to three words, or none', () => {
+  it('an action is one to three words, or none; a machine not set up has the approved drawing\'s four', () => {
     for (const k of KEYS) {
       const { action } = REMOTE_ROUTE_STATES[k]
       if (action === null) continue
       const words = REMOTE_ROUTE_ACTION_WORDS[action]
       expect(wordsOf(words), k).toBeGreaterThanOrEqual(1)
-      expect(wordsOf(words), k).toBeLessThanOrEqual(3)
+      expect(wordsOf(words), k).toBeLessThanOrEqual(k === 'notAdded' ? 4 : 3)
       expect(words, k).not.toMatch(/[.:;,]/)
     }
   })
 
   it('the states by class, as the brief names them', () => {
     const want: Record<RemoteRouteReason, [string, string | null]> = {
-      notAdded: ['Needs helper', 'Install'],
+      notAdded: ['Not set up', 'Set up and start'],
       notChecked: ['Not checked', 'Check'],
       cleanUpUnknown: ['Not checked', 'Check'],
       oldHelper: ['Helper update failed', 'Retry'],
@@ -98,7 +98,7 @@ describe('every reason key has a state and at most one action', () => {
 
 describe('one state, one wording, across the surfaces', () => {
   it('the terminal line is the state, then its action', () => {
-    expect(routeStateLine('notAdded')).toBe('Needs helper: Install')
+    expect(routeStateLine('notAdded')).toBe('Not set up: Set up and start')
     expect(routeStateLine('noHelper')).toBe('No helper build')
     for (const k of KEYS) expect(routeStateLine(k).startsWith(REMOTE_ROUTE_STATES[k].state), k).toBe(true)
   })
@@ -179,6 +179,7 @@ describe('the toast: the state and the action by key, the sentence on its title'
     restart: (id: string) => { calls.push(`restart ${id}`); return true },
     end: async (id: string) => { calls.push(`end ${id}`) },
     openMachines: (d: { addConfig?: string }) => { calls.push(`machines ${d.addConfig ?? ''}`) },
+    setUp: (configId: string) => { calls.push(`set up ${configId}`); return true },
     editConfig: (id: string) => { calls.push(`edit ${id}`) },
   })
 
@@ -220,8 +221,9 @@ describe('the toast: the state and the action by key, the sentence on its title'
       await new Promise((r) => setTimeout(r, 0))
       return n.action!.label
     }
-    expect(await press('notAdded')).toBe('Install')
-    expect(calls).toEqual(['machines cfgA'])
+    // 2.1.3-beta.45: the window for this machine, not the whole Add a machine form.
+    expect(await press('notAdded')).toBe('Set up and start')
+    expect(calls).toEqual(['set up cfgA'])
     calls = []
     expect(await press('notChecked')).toBe('Check')
     expect(calls).toEqual(['check did-1', 'restart tab-1'])

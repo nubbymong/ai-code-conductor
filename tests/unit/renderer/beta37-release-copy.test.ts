@@ -198,9 +198,6 @@ describe('a sign-in link in a private window', () => {
     expect(source('README.md')).toContain('A sign-in link the app opens goes to a private window of your default browser, so it does not start from the browser\'s own sign-in (a Claude account\'s own sign-in link in a sign-in tab on another machine opens in that account\'s own window in the app instead, when this computer holds the account and it does not sign in with SSO)')
   })
 
-  it('is qualified on the update screen', () => {
-    expect(source('src/renderer/onboarding/WhatsNewV2Step.tsx')).toContain('title: \'Sign-in in a private window.\', desc: \'Most sign-in links the app opens go to a private window of your default browser.\'')
-  })
 })
 
 describe('the lines brought up to date', () => {

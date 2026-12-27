@@ -4,7 +4,7 @@
  * added machine as one radio tray, replacing the three connection cards and the
  * free-text host, port, user and machine name. A pick writes the SSH block; a
  * saved config whose target is no added machine opens with its own target drawn
- * as a picked row ("Needs helper") and saves unchanged. The container fields
+ * as a picked row ("Not set up") and saves unchanged. The container fields
  * (Runs on, Engine, Name, Mode, Directory, Shell, Needs sudo and the Convert
  * offer) stay inside it with the old dialog's values and rules. Beta.39 (lane
  * CFG39B): a container has ONE place, those container rows; the tray draws
@@ -99,12 +99,12 @@ describe('MACHINE: the tray', () => {
     expect(config.machineName).toBeUndefined()
   })
 
-  it('a saved config on a machine that is not added opens with its own target picked, as Needs helper, and saves unchanged', async () => {
+  it('a saved config on a machine that is not added opens with its own target picked, as Not set up, and saves unchanged', async () => {
     const n = await mount({ machines: [buildBox()], initial: remote({ host: 'old-host', username: 'root' }) })
     const own = n.ux('machine-own')!
     expect(own.getAttribute('aria-checked')).toBe('true')
     expect(own.textContent).toContain('root@old-host')
-    expect(own.textContent).toContain('Needs helper')
+    expect(own.textContent).toContain('Not set up')
     await n.save()
     expect(n.onConfirm.mock.calls[0][0].sshConfig).toMatchObject({ host: 'old-host', username: 'root', port: 22 })
   })

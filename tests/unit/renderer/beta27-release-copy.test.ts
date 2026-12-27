@@ -167,7 +167,7 @@ describe('the surfaces beside the entry name the Accounts page', () => {
   it('every surface names the page Accounts, never the Account usage page', () => {
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('Account usage page')
     for (const t of TIPS_LIBRARY) expect(JSON.stringify(t.variants), t.id).not.toContain('Account usage page')
-    for (const file of ['src/renderer/onboarding/WhatsNewV2Step.tsx', 'README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']) {
+    for (const file of ['README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']) {
       expect(read(file), file).not.toContain('Account usage page')
     }
   })

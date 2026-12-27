@@ -519,7 +519,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
   })
 
   it('still said elsewhere: Codex sessions (P3.5 to P3.8, P3.13): models, Plan mode, Compact, the model pill, the status line and Multi Spawn', () => {
-    const checks = 'whenever you press Re-run in Sentinel\'s panel or the app checks for Codex and finds it: Check again or Add it to PATH for me, the Set up Codex page opening or your return to it from its terminal, the end of a Codex install or update tab, the app\'s own update of Codex, and the Codex row in Settings, Accounts looking again by itself while it shows Codex as not found'
+    const checks = 'whenever you press Re-run in Sentinel\'s panel or the app checks for Codex and finds it: Check again or Add it to PATH for me, the Codex row looking for Codex as the app is set up, the end of a Codex install or update tab, the app\'s own update of Codex, and the Codex row in Settings, Accounts looking again by itself while it shows Codex as not found'
     const policy = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'PRIVACY.md'), 'utf8').replace(/\s+/g, ' ')
     expect(policy).toContain(`Right after that account's usage check, at most once every 6 hours for each account; and, in one idle account, ${checks}. Never for an API-key account`)
     expect(policy).not.toContain('and when you press Re-run in Sentinel\'s panel, or Check again for Codex, in one idle account')
@@ -558,7 +558,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
 
   it('still said: an account\'s own list of models is read from OpenAI when the guide says, and only names and levels are kept', () => {
     expect(body('codex')).toMatch(/in an account no session is open on, right after that account's usage check and at most once every 6 hours for each account, and whenever you press Re-run in Sentinel's panel or the app checks for Codex and finds it \(see Privacy and data\); it keeps the models it lists for 7 days, never which account listed them/)
-    const checks = 'whenever you press Re-run in Sentinel\'s panel or the app checks for Codex and finds it: Check again or Add it to PATH for me, the Set up Codex page opening or your return to it from its terminal, the end of a Codex install or update tab, the app\'s own update of Codex, and the Codex row in Settings, Accounts looking again by itself while it shows Codex as not found'
+    const checks = 'whenever you press Re-run in Sentinel\'s panel or the app checks for Codex and finds it: Check again or Add it to PATH for me, the Codex row looking for Codex as the app is set up, the end of a Codex install or update tab, the app\'s own update of Codex, and the Codex row in Settings, Accounts looking again by itself while it shows Codex as not found'
     expect(body('privacy')).toContain(`Right after such a check, at most once every 6 hours for each account, and in one account no session is open on ${checks}, Codex is also asked in that folder`)
     expect(body('privacy')).toMatch(/Codex is also asked in that folder for the account's own list of models, which it fetches from OpenAI with that account's sign-in unless it fetched it in the last few minutes; the app keeps only the models' names and levels, for 7 days, never which account listed them\./)
   })
@@ -1059,7 +1059,8 @@ describe('app knowledge after the 2.1.1-beta.3 sweep', () => {
     // Said as the exception it is, after "does not use": an account of an older version's, which no screen adds now.
     expect(c).toMatch(/The one exception is an account listed as This computer's Codex, which cannot be added any more: it uses that sign-in and keeps working\. A sign-in this app did not create must be confirmed at each launch/)
     expect(c).not.toMatch(/An older version offered|If you chose it/)
-    expect(c).toMatch(/Replace this sign-in with a Codex account/)
+    // 2.1.3-beta.45: the one-time page that offered to replace it went with the old update pages.
+    expect(c).not.toMatch(/Replace this sign-in with a Codex account/)
     expect(c).toMatch(/Sign in again is not offered on it\./)
     expect(c).not.toMatch(/signs it in again in place/)
     expect(c).toMatch(/Sign Codex out on this computer\.\.\., at the end, signs the Codex CLI out everywhere on this computer/)
@@ -1105,12 +1106,11 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
     expect(all).not.toMatch(/already on this computer \(in `~\/\.codex`/)
     expect(all).not.toMatch(/on its row, which first signs out every app that uses that sign-in/)
   })
-  it("the Feature Guide tip says an update shows a short summary, and the full notes stay in What's New", () => {
+  it("the Feature Guide tip says an update shows one page of what is new, and the full notes stay in Settings", () => {
     const b = titled('Feature Guide').body
     expect(b).not.toMatch(/the same notes you are shown after an update/)
-    // Owner rule (2026-10-11): every prerelease of a release shows its whole
-    // story, so the tip says so, as the Feature Guide and the README do.
-    expect(b).toMatch(/After an update you see a short summary of what is new since the version you came from, and every prerelease of a release shows that release's whole story/)
+    // 2.1.3-beta.45: one page, and the full list behind it.
+    expect(b).toMatch(/After an update you see one page of what is new since the version you came from; Everything that changed opens the full list/)
     expect(b).not.toMatch(/since your last version/)
     const top = changelog.find((e) => e.version === '2.1.1-beta.3')!
     expect(top.highlights).toMatch(/What's New shows what is new since the release you came from, and every prerelease of 2\.1\.1 shows the whole 2\.1\.1 story\./)
@@ -1130,10 +1130,6 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
     expect(tip('tip.ssh-persistence').body).not.toMatch(/for a plain one/)
     expect(tip('tip.resume-list-needs-node').body).toMatch(/Without Node\.js the session starts Claude Code or Codex directly instead/)
     expect(tip('tip.claude-powershell-profile').body).toMatch(/restart the app so it looks again/)
-  })
-  it('the What\'s New marks line names SSH by its kind', () => {
-    const src = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'onboarding', 'WhatsNewV2Step.tsx'), 'utf8')
-    expect(src).not.toMatch(/Plain SSH, persistent and container sessions/)
   })
 })
 
@@ -1806,13 +1802,13 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(`${all}\n${notes}`).not.toMatch(/\bchoos(?:e|ing) (?:\*\*)?Save\b(?! sessions)/)
   })
 
-  it('the one-time Codex question is put before the sessions, never after the release notes', () => {
-    // 2.1.3-beta.42 (WAIT42 PR 7, #825): the question decides how a session starts, so it comes before the sessions; the release notes come after them.
+  it('after an update no question about Codex is asked: the guide and the user guide say what happens instead', () => {
+    // 2.1.3-beta.45: the question went with the old update pages; Codex is on where a saved config or a sign-in uses it.
     const userGuide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
     const guide = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join(' ')
-    expect(guide).toContain('After updating, the app asks you once whether you use Codex, before your sessions come back: Yes, set up Codex, or No')
-    expect(userGuide).toContain('After updating, before your sessions come back, the app asks you once **Do you use Codex?**:')
-    expect(`${guide} ${userGuide}`).not.toMatch(/after the release notes,? the app asks/i)
+    expect(guide).toContain('The app does not ask whether you use Codex.')
+    expect(userGuide).toContain('The app does not ask whether you use Codex.')
+    expect(`${guide} ${userGuide}`).not.toMatch(/asks you (?:once )?whether you use Codex|Do you use Codex\?/)
   })
 
   it('a Windows tip for Save sessions at an update, and the README says it', () => {
@@ -2362,11 +2358,6 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
   it('the summary lines limit a review on a machine to Linux x86-64', () => {
     const b21 = changelog.find((e) => e.version === '2.1.3-beta.21')!
     expect(b21.highlights).toContain('and a Codex review asked for from it runs on that machine (Linux x86-64 so far).')
-    const whatsNew = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/onboarding/WhatsNewV2Step.tsx'), 'utf8')
-    // 2.1.3-beta.38 release sweep: remote sessions are no longer a Windows
-    // preview behind a setting, so the line names neither.
-    // 2.1.3-beta.43: a tab on a Mac or a Windows machine takes pictures too (since beta.42); only the review is Linux's own.
-    expect(whatsNew).toContain('Remote sessions: a tab takes pictures; on a Linux machine its Codex review runs there too (x86-64 so far).')
     expect(TIPS_LIBRARY.find((x) => x.id === 'tip.review-on-machine')!.variants.primary.shortText).toBe('A review from a Linux x86-64 tab runs there')
   })
 
@@ -3867,6 +3858,6 @@ describe('the first start is told once, as the one short setup does it', () => {
     expect(all).not.toMatch(/pages that are new (after|since) your version/)
     expect(body('providers')).toContain("The app data folder holds the app's settings, configs and transcript index.")
     expect(body('known-issues')).toContain('The setup page What the app keeps can say a folder could not be saved')
-    expect(all).toContain("as do, beside the app's name in their top bar, the setup's pages, the release notes page and the one-time pages shown after an upgrade, which cover the title bar too.")
+    expect(all).toContain("as do, beside the app's name in their top bar, the setup's pages and the pages after an update, which cover the title bar too.")
   })
 })

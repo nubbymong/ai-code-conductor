@@ -39,7 +39,7 @@ function thirdDescriptor(id: string): RendererProviderDescriptor {
   return {
     id: id as RendererProviderDescriptor['id'], displayName: 'Kite', shortName: 'Kite', maturity: 'beta', accentToken: '--kite',
     icon: { viewBox: '0 0 10 10', strokeWidth: 1.5, paths: ['M1 1L9 9', 'M9 1L1 9'] },
-    copy: { enableQuestion: '', enabledSubtitle: '', cliMissing: '', cliMissingHint: '', notSignedIn: '', signedInHint: '' },
+    copy: { enabledSubtitle: '', cliMissing: '', cliMissingHint: '', notSignedIn: '', signedInHint: '' },
     setupSteps: [{ id: 'detect', kind: 'detect', title: 'Find it' }], authMethods: [], actions: () => [],
   }
 }

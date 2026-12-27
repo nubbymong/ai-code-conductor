@@ -358,3 +358,19 @@ describe('Don\'t open keeps a remote session its machine holds in sight (2.1.3-b
     expect(killed).toEqual([])
   })
 })
+
+// 2.1.3-beta.45: after an update the sessions that ran come back with nothing asked, whatever version saved them.
+describe('the start after an update, from a set with no mark of its own', () => {
+  it('is restored at once: main hears every tab at the load, and no window asks', async () => {
+    const saved = state([tab(A), tab(B)])
+    const plan = await restorePlanAtStart(saved, '2.1.3-beta.45', true)
+    expect(plan).toEqual({ offer: saved, atOnce: true, live: null, stopped: null })
+    expect(comingBack).toEqual([[A, B]])
+    expect(asked).toEqual([])
+  })
+
+  it('a start that is no update is offered as before', async () => {
+    const saved = state([tab(A)])
+    expect((await restorePlanAtStart(saved, '2.1.3-beta.45', false)).atOnce).toBe(false)
+  })
+})

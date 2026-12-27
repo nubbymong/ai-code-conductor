@@ -75,7 +75,7 @@ import { containerMap } from '../../shared/upgrade/container-map'
 import { readOldData } from '../../shared/upgrade/old-data'
 import type { ProviderRemoteReview } from '../providers/core'
 import {
-  SSH_NOT_CONNECTED, afterHashLine, hostKeyNotKnown, isFinalSshFailure, keyFileProblem, localSshEnd, newNonce, reachOf, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshBeforeSessionLine, sshConnectionLine, sshEndUnexplained, sshFailure, sshUserProblem, targetProblem,
+  SSH_NOT_CONNECTED, afterHashLine, hostKeyNotKnown, isFinalSshFailure, keyFileProblem, localSshEnd, newNonce, reachOf, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshBeforeSessionLine, sshConnectionLine, sshCut, sshEndUnexplained, sshFailure, sshUserProblem, targetProblem,
   type ExecResult, type ScriptResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
 import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId, type HostSystem } from './manifest'
@@ -93,7 +93,8 @@ import { persistentReasonCode, reasonDataText, type MachineReasonCode } from '..
 import { PASSWORD_SIGN_IN_ABSENT, type SavedPasswordRead, type SshSignIn } from './askpass'
 import { signInAnswerProblem } from '../../shared/remote-sign-in'
 import { archName, boardName, machineKind, systemName, type HostRelease } from '../../shared/machine-kinds'
-import type { RemoteActionResult, RemoteAddCandidate, RemoteAddMachine, RemoteConnectAnswer, RemoteConnectSeen, RemoteConsent, RemoteConsentAsk, RemoteMachineView, RemoteRemoveOptions, RemoteSignInKind } from '../../shared/remote-machines'
+import type { RemoteActionResult, RemoteAddCandidate, RemoteAddMachine, RemoteConnectAnswer, RemoteConnectSeen, RemoteConsent, RemoteConsentAsk, RemoteFailure, RemoteMachineView, RemoteRemoveOptions, RemoteSignInKind } from '../../shared/remote-machines'
+import { unsupportedSystemOf, type UnsupportedSystem } from '../../shared/unsupported-machine'
 import { REMOTE_ADDRESS_MAX, REMOTE_MACHINE_NAME_MAX, REMOTE_NO_CLAUDE_NOTE, REMOTE_PORT_MAX, REMOTE_NO_CLAUDE_NOTE_WINDOWS, REMOTE_NO_CLI_NOTE, REMOTE_OTHER_HELPER, REMOTE_TOKEN_RE, REMOTE_WSL_NOTE, WINDOWS_CONSENT_LEAD, WINDOWS_REMOTE_OS_SET, remoteAiccFolder, windowsShellName } from '../../shared/remote-machines'
 import type { ScriptContainer, ScriptHost } from './host-scripts'
 import type { ContainerDeps } from './container'
@@ -427,6 +428,19 @@ function noCliRow(m: Pick<RemoteMachineRecord, 'os' | 'arch'>): boolean {
  *  question (the view's name, PR 763 fix round 9). */
 export function machineName(m: Pick<RemoteMachineRecord, 'label' | 'user' | 'host' | 'port'>): string {
   return `${hostText(m.label, 200) ?? `${m.user}@${m.host}`} (${m.user}@${m.host}:${m.port})`
+}
+
+/**
+ * Another entry of `list` that is the computer `m` describes: the same user
+ * and a host key in common (2.1.3-beta.32, plan D40), never `m`'s own entry
+ * (`did`; a look not added yet has none). Connect's rule once it has looked,
+ * and Remove's: what that user keeps there outside an entry's own folder (the
+ * accounts signed in, the app's skills) serves the other entry too. An entry
+ * with no host key on record matches nothing.
+ */
+function sameComputer(list: readonly RemoteMachineRecord[], m: { did?: string; user: string; hostKeys?: readonly string[] }): RemoteMachineRecord | undefined {
+  const keys = m.hostKeys ?? []
+  return list.find((o) => o.did !== m.did && o.user === m.user && (o.hostKeys ?? []).some((k) => keys.includes(k)))
 }
 
 const LOGIND_WORD = /^(yes|no)$/
@@ -1011,6 +1025,8 @@ export const MACHINE_TEXT = {
   addedAlready: 'Added already.',
   addedUseCheck: 'That machine is added already. Use Check.',
   beingAdded: 'That machine is being added already.',
+  // 2.1.3-beta.45: Stop, while an Add runs.
+  stopped: 'The Add was stopped.',
   busy: 'That machine is busy with another action.',
   configNotFound: 'That saved config is not an SSH config this computer has.',
   noWindowsHelper: 'This build of the app carries no session helper for a Windows machine, so its remote OS set to Windows cannot be added from it.',
@@ -1068,6 +1084,7 @@ export const MACHINE_TEXT_CODES: Readonly<Record<keyof typeof MACHINE_TEXT, Mach
   addedAlready: 'added-already',
   addedUseCheck: 'added-already',
   beingAdded: 'being-added',
+  stopped: null,
   busy: 'machine-busy',
   configNotFound: 'config-not-found',
   noWindowsHelper: 'no-system-helper',
@@ -1538,7 +1555,7 @@ interface ProvisionSeen { at: number; release?: HostRelease }
  *  `again` (2.1.3-beta.30, plan C12): an Add whose machine is not the
  *  system its question was for, before anything was sent: the helper of the
  *  machine's row, and what the probe read, for the question asked again. */
-interface ProvisionRefused { ok: false; message: string; unreachable?: true; reach?: CheckReach; hostKeyUnknown?: true; seen?: ProvisionSeen; again?: { system: HostFlavour; helper: BundledHostHelper; os: string; arch: string; release?: HostRelease; hostName?: string; hostKeys?: string[] }; looked?: true }
+interface ProvisionRefused { ok: false; message: string; unreachable?: true; reach?: CheckReach; hostKeyUnknown?: true; seen?: ProvisionSeen; again?: { system: HostFlavour; helper: BundledHostHelper; os: string; arch: string; release?: HostRelease; hostName?: string; hostKeys?: string[] }; looked?: true; unsupported?: UnsupportedSystem }
 /** `swept`: what a Check's sweep removed and kept there, of the earlier
  *  builds' helper folders and of the sessions' own folders (none at an Add,
  *  or when the sweep did not run). */
@@ -1634,6 +1651,15 @@ function withContainersOf(rec: RemoteMachineRecord, from: Pick<RemoteMachineReco
   return from.containers && from.containers.length > 0 ? { ...out, containers: from.containers } : out
 }
 
+/** 2.1.3-beta.45: a refused Add's or Connect's kind of failure, for the page to say what to press next. */
+function failureKind(made: ProvisionRefused): { failure?: RemoteFailure } {
+  const failure: RemoteFailure = {
+    ...(made.reach ? { reach: made.reach.how, ...(made.reach.missed ? { missed: made.reach.missed } : {}) } : {}),
+    ...(made.unsupported ? { unsupported: made.unsupported } : {}),
+  }
+  return Object.keys(failure).length > 0 ? { failure } : {}
+}
+
 export class RemoteMachines {
   private readonly pending = new Map<string, Pending>()
   /** 2.1.3-beta.32 lane L5's fix round (plan A9): for each question that
@@ -1654,6 +1680,10 @@ export class RemoteMachines {
   /** 2.1.3-beta.32 (step L5.5): the key file given at Connect, by
    *  `user@host:port`, while that machine's Connect and Add run (keyFileFor). */
   private readonly keyFiles = new Map<string, string>()
+  /** 2.1.3-beta.45: the Adds under way, by the token each was asked with, so Stop can cut one. */
+  private readonly cuts = new Map<string, AbortController>()
+  /** 2.1.3-beta.45: the id a stopped Add had, by `user@host:port`: the next Add of it goes on under the same one. */
+  private readonly cutDids = new Map<string, string>()
   /** 2.1.3-beta.39: the lines droppedLog has said this run. */
   private readonly droppedSeen = new Set<string>()
 
@@ -1872,7 +1902,8 @@ export class RemoteMachines {
    *  architecture. A machine holding another reads not checked, and says
    *  Check updates it, as the routing sends its tabs the usual way (route.ts). */
   views(bundledSha256: (host: HostPair) => string | null): RemoteMachineView[] {
-    return this.list().map((m) => {
+    const all = this.list()
+    return all.map((m) => {
       const want = bundledSha256(m)
       const other = want !== null && m.helper.sha256 !== want
       const lastCheck = other ? { at: m.check.at, ok: false, detail: REMOTE_OTHER_HELPER } : m.check
@@ -1925,6 +1956,8 @@ export class RemoteMachines {
         // sleep's time), for the Setup section of its bar and the count on its card. Never anything the machine printed.
         ...(setupView ? { setup: setupView } : {}),
         ...(m.pictureShown ? { pictureShown: true as const } : {}),
+        // Another entry on the list is the same computer, so Remove signs no account out there.
+        ...(sameComputer(all, m) ? { sameComputerListed: true as const } : {}),
       }
     })
   }
@@ -2003,7 +2036,7 @@ export class RemoteMachines {
    *  store (container.ts): the runner, this install's id, this build's helper files (read at each call, as the Add
    *  and the Check read them), the log and the CLI folders whose app skills go with the helper's folder. */
   containerDeps(): ContainerDeps {
-    return { runner: this.deps.runner, installId: () => this.installId(), bundled: () => this.deps.bundled(), log: (line) => this.deps.log(line), ...(this.deps.readFile ? { readFile: this.deps.readFile } : {}), ...(this.deps.skillHomes ? { skillHomes: this.deps.skillHomes } : {}) }
+    return { runner: this.deps.runner, installId: () => this.installId(), bundled: () => this.deps.bundled(), log: (line) => this.deps.log(line), sharedComputer: (m) => !!sameComputer(this.list(), m), ...(this.deps.readFile ? { readFile: this.deps.readFile } : {}), ...(this.deps.skillHomes ? { skillHomes: this.deps.skillHomes } : {}) }
   }
 
   /**
@@ -2071,6 +2104,14 @@ export class RemoteMachines {
     }
   }
 
+  /** 2.1.3-beta.45: Stop, while an Add runs, or a Connect given a name (stopToken): its ssh ends and no other is started,
+   *  so the machine is left as by a lost link. False when none runs under `token`. */
+  stopAdd(token: unknown): boolean {
+    const cut = typeof token === 'string' ? this.cuts.get(token) : undefined
+    cut?.abort()
+    return !!cut
+  }
+
   /** Steps 2 to 5, on the token prepare made (the user's yes). */
   async add(token: unknown): Promise<RemoteActionResult> {
     const p = typeof token === 'string' && REMOTE_TOKEN_RE.test(token) ? this.pending.get(token) : undefined
@@ -2082,6 +2123,8 @@ export class RemoteMachines {
     // The user's own press: a saved password the machine refused earlier this run is tried again (askpass.ts).
     this.deps.runner.signIn?.retry(p.target)
     this.busy.add(key)
+    const cut = new AbortController()
+    this.cuts.set(token as string, cut)
     // 2.1.3-beta.32 (plan D41): the password typed at Connect signs in this
     // Add's ssh (machinePasswordFor), for this Add only.
     if (p.password) this.adding.set(key, p.password)
@@ -2095,16 +2138,24 @@ export class RemoteMachines {
       const now = hashesOf(b.helpers)
       for (const [id, sha256] of Object.entries(p.offered)) if (now[id as HostRowId] !== sha256) return { ok: false, message: MACHINE_TEXT.changed }
       // 2.1.3-beta.32 (plan D38): a machine from Connect keeps the id its look used.
-      const did = p.did && DID_RE.test(p.did) ? p.did : this.rand()
-      const made = await this.provision({ did, target: p.target, label: p.label, helpers: b.helpers, offered: p.offered, system: p.system, first: true, ownPassword: p.ownPassword || !!p.password, addedAt: this.now() })
+      const did = p.did && DID_RE.test(p.did) ? p.did : this.cutDids.get(key) ?? this.rand()
+      const made = await sshCut.run(cut.signal, () => this.provision({ did, target: p.target, label: p.label, helpers: b.helpers, offered: p.offered, system: p.system, first: true, ownPassword: p.ownPassword || !!p.password, addedAt: this.now() }))
+      // 2.1.3-beta.45: stopped, so nothing is recorded, whatever the steps already done say.
+      if (cut.signal.aborted) {
+        this.cutDids.set(key, did)
+        this.deps.log(`[remote-helper] ${key}: its Add was stopped`)
+        return { ok: false, message: MACHINE_TEXT.stopped }
+      }
       // 2.1.3-beta.30 (plan C12): the other system's machine: nothing was sent; the question again, for its own files.
       if (!made.ok && made.again) {
         const ask = this.askAgain(p, made.again)
         this.deps.log(`[remote-helper] ${key} is ${made.again.os}, not the system its question was for; asked again`)
         return { ok: false, message: ask.again ?? '', messageCode: 'other-system', again: ask }
       }
-      // Its sentence only: what the probe read stays here (an Add that did not pass keeps no record).
-      if (!made.ok) return { ok: false, message: made.message }
+      // Its sentence and its kind of failure only: what the probe read stays here (an Add that did not pass keeps no record).
+      if (!made.ok) return { ok: false, message: made.message, ...failureKind(made) }
+      // From here the machine is recorded: there is nothing left to stop, and a Stop says so.
+      this.cuts.delete(token as string)
       // 2.1.3-beta.32 (plan D39): named after the machine itself, else `user@host`.
       const named = namedRecord(made.record, null)
       // 2.1.3-beta.32 (plan D41, D56): a machine from Connect signs in as its
@@ -2127,10 +2178,12 @@ export class RemoteMachines {
       const f = this.load(true)
       f.machines = [...f.machines.filter((m) => m.did !== did), added]
       await this.save(f)
+      this.cutDids.delete(key)
       this.deps.log(`[remote-helper] added ${key} (${did.slice(0, 8)}): ${added.check.ok ? 'checked' : `not checked: ${added.check.detail ?? ''}`}`)
       const name = machineName(added)
       return { ok: true, did, message: added.check.ok ? `Added ${name}. Its self-test passed.` : `Added ${name}, but it is not checked: ${added.check.detail}. Press Check to try again, or Remove.` }
     } finally {
+      this.cuts.delete(token as string)
       this.busy.delete(key)
       this.adding.delete(key)
       this.keyFiles.delete(key)
@@ -2360,10 +2413,13 @@ export class RemoteMachines {
 
   /** Remove: refused while a tab or a held session runs there; then (2.1.3-beta.20
    *  section 3.1.8) each account signed in there is signed out, then the one
-   *  fixed removal script. `forget` (the machine did not answer, and the user
-   *  chose to remove it anyway): the app forgets it without reaching it, and
-   *  the answer names the accounts still signed in there and where to end
-   *  each. */
+   *  fixed removal script, then the app's skills go. `forget` (the machine did
+   *  not answer, and the user chose to remove it anyway): the app forgets it
+   *  without reaching it, and the answer names the accounts still signed in
+   *  there and where to end each. With another entry that is the same computer
+   *  (sameComputer) no account is signed out and no skill is taken: this
+   *  entry's own folder, record and password go, and the answer says why the
+   *  accounts stay. */
   async remove(did: unknown, opts: RemoteRemoveOptions = {}): Promise<RemoteActionResult> {
     const m = typeof did === 'string' && DID_RE.test(did) ? this.get(did) : undefined
     if (!m) return { ok: false, message: MACHINE_TEXT.notFound }
@@ -2372,8 +2428,10 @@ export class RemoteMachines {
     const left = async (): Promise<string> => {
       try { return (await this.deps.accountsLeft?.(m)) ?? '' } catch { return '' }
     }
+    const stays = (other: RemoteMachineRecord): string => ` The accounts stay signed in there, because ${machineName(other)} on the list is the same computer.`
     if (opts.forget === true) {
-      const text = await left()
+      const other = sameComputer(this.list(), m)
+      const text = other ? stays(other) : await left()
       await this.forget(m)
       this.deps.log(`[remote-helper] forgot ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)}) without reaching it`)
       return { ok: true, message: `The app forgot ${machineName(m)}; its folder in ${aiccFolderOf(m)} there stays.${text}` }
@@ -2402,15 +2460,18 @@ export class RemoteMachines {
     // 2.1.3-beta.20 section 3.1.8: the accounts signed in there, signed out first.
     // 2.1.3-beta.30 (lane L8 part 2, step L8.1): on a Windows machine too,
     // by the Windows table's own sign-out (scripts-windows.ts `signout`).
+    // Not where another entry is the same computer: they serve it too.
+    const other = sameComputer(this.list(), m)
     let signedOut = ''
-    if (this.deps.signOutAccounts) {
+    if (!other && this.deps.signOutAccounts) {
       const s = await this.deps.signOutAccounts(m)
       if (!s.ok) return { ok: false, message: s.message }
       signedOut = s.message ? ` ${s.message}` : ''
     }
     const removed = await this.runRemove(target, m.did, install, scriptHostOf(m))
     if (!removed.ok) return signedOut ? { ok: false, message: `${removed.message}${signedOut}` } : removed
-    await this.takeSkillsAway(m, 'every')
+    if (other) signedOut = stays(other)
+    else await this.takeSkillsAway(m, 'every')
     await this.forget(m)
     this.deps.log(`[remote-helper] removed ${m.user}@${m.host}:${m.port} (${m.did.slice(0, 8)})`)
     return { ok: true, message: `Removed the session helper from ${machineName(m)}.${signedOut}` }
@@ -2491,9 +2552,26 @@ export class RemoteMachines {
    */
   async connect(req: unknown, configs?: unknown): Promise<RemoteConnectAnswer> {
     const r = req && typeof req === 'object' ? (req as Record<string, unknown>) : {}
-    const { host, user, port, signIn, keyFile, password, fromConfig } = r
+    // A Stop (stopAdd, by the window's own name for this Connect) works from the first moment: the cut is named before
+    // anything is awaited, and let go of on every way out.
+    const name = typeof r.stopToken === 'string' && REMOTE_TOKEN_RE.test(r.stopToken) ? r.stopToken : undefined
+    if (name !== undefined && this.cuts.has(name)) return { ok: false, message: MACHINE_TEXT.beingAdded, messageCode: 'being-added' }
+    const cut = new AbortController()
+    if (name !== undefined) this.cuts.set(name, cut)
+    try {
+      return await this.connectUnder(cut, r, configs)
+    } finally {
+      if (name !== undefined) this.cuts.delete(name)
+    }
+  }
+
+  /** connect's steps, under the `cut` a Stop aborts: after each thing awaited, a Connect that was stopped goes no further. */
+  private async connectUnder(cut: AbortController, r: Record<string, unknown>, configs: unknown): Promise<RemoteConnectAnswer> {
+    const { host, user, port, signIn, keyFile, password, fromConfig, stopToken } = r
+    const stopped = { ok: false as const, message: MACHINE_TEXT.stopped }
     if (typeof host !== 'string' || host.length > REMOTE_ADDRESS_MAX || typeof user !== 'string' || typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > REMOTE_PORT_MAX || (signIn !== 'key' && signIn !== 'password')
       || (fromConfig !== undefined && (typeof fromConfig !== 'string' || !CONFIG_ID_RE.test(fromConfig)))
+      || (stopToken !== undefined && (typeof stopToken !== 'string' || !REMOTE_TOKEN_RE.test(stopToken)))
       || (keyFile !== undefined && signIn !== 'key') || (password !== undefined && signIn !== 'password')) {
       const why = 'that is not an address, a user, a port and a sign-in the app takes'
       return { ok: false, message: MACHINE_TEXT.connectRefused(why), messageCode: 'target-refused', messageData: reasonDataText(why) }
@@ -2508,11 +2586,14 @@ export class RemoteMachines {
     const target: SshTarget = { host, port, user }
     const before = this.findByTarget({ host, port, username: user })
     if (before) return { ok: true, kind: 'existing', existing: { did: before.did, name: machineName(before) } }
-    const userProblem = sshUserProblem(user, await this.deps.runner.version())
+    const version = await this.deps.runner.version()
+    if (cut.signal.aborted) return stopped
+    const userProblem = sshUserProblem(user, version)
     if (userProblem) return { ok: false, message: MACHINE_TEXT.connectRefused(userProblem), messageCode: 'target-refused', messageData: reasonDataText(userProblem) }
     if (signIn === 'password') {
       // 2.1.3-beta.39 (lane LEG39, PR 5, round 2): an ssh updated since the sign-in last noted its version is seen by this press too.
       await this.refreshSshVersion()
+      if (cut.signal.aborted) return stopped
       const sign = this.deps.runner.signIn
       let why: string | null = sign ? null : PASSWORD_SIGN_IN_ABSENT
       if (sign) { try { why = sign.problem() } catch (err) { why = (err as Error).message } }
@@ -2522,6 +2603,7 @@ export class RemoteMachines {
       if (!store) return { ok: false, message: MACHINE_TEXT.passwordNoStore, messageCode: 'password-no-store' }
     }
     const b = await this.deps.bundled()
+    if (cut.signal.aborted) return stopped
     // Its code (no-host-helper, changed-host-helper) is set at the door (remote-machines-handlers.ts codedConnect).
     if (!b.ok) return { ok: false, message: b.why }
     const key = `${user}@${host}:${port}`
@@ -2537,10 +2619,16 @@ export class RemoteMachines {
     let ownPassword = signIn === 'password' && !given && typeof fromConfig === 'string' && configKeepsPassword(configs, fromConfig, target)
     this.busy.add(key)
     if (typeof keyFile === 'string') this.keyFiles.set(key, keyFile)
+    // From here a Stop ends its ssh and frees the address at once, so a press after it is not turned away.
+    const free = (): void => { this.busy.delete(key); this.keyFiles.delete(key) }
+    cut.signal.addEventListener('abort', free, { once: true })
+    const looked = <T>(run: () => Promise<T>): Promise<T> => sshCut.run(cut.signal, run)
     try {
-      const did = this.rand()
+      // The id of an Add of this address that was stopped, so the machine keeps one folder on both roads (add, above).
+      const did = this.cutDids.get(key) ?? this.rand()
       const look1 = { did, target, label: `${user}@${host}`, helpers: b.helpers, first: true, look: true as const, addedAt: this.now() }
-      let made = await this.provision({ ...look1, ...(ownPassword ? { ownPassword: true } : {}) })
+      let made = await looked(() => this.provision({ ...look1, ...(ownPassword ? { ownPassword: true } : {}) }))
+      if (cut.signal.aborted) return stopped
       // Fix round (finding 3): the saved password is sent only on a host key
       // ssh already knows (strict checking). A machine this computer has not
       // met is looked at again as an Add with no saved password is: accept-new,
@@ -2549,16 +2637,17 @@ export class RemoteMachines {
       if (ownPassword && !made.ok && made.hostKeyUnknown) {
         this.deps.log(`[remote-helper] ${key}: its host key is not known yet, so the saved password was not sent; looking again as ssh asks`)
         ownPassword = false
-        made = await this.provision(look1)
+        made = await looked(() => this.provision(look1))
+        if (cut.signal.aborted) return stopped
       }
       // A refusal from the look (an ssh error, another machine's answer) crosses as data, bounded at the door.
-      if (made.ok || !made.looked || !made.again) return made.ok ? { ok: false, message: MACHINE_TEXT.noConsent, messageCode: 'question-expired' } : { ok: false, message: made.message }
+      if (made.ok || !made.looked || !made.again) return made.ok ? { ok: false, message: MACHINE_TEXT.noConsent, messageCode: 'question-expired' } : { ok: false, message: made.message, ...failureKind(made) }
       const look = made.again
       const seen: RemoteConnectSeen = { target: key, ...(look.hostName ? { hostName: look.hostName } : {}), kind: machineKind(look.os, look.release), os: systemName(look.os, look.release), arch: archName(look.arch) }
       // D40, after contact: the same host key and the same user.
-      const keys = look.hostKeys ?? []
-      const same = keys.length > 0 ? this.list().find((m) => m.user === user && (m.hostKeys ?? []).some((k) => keys.includes(k))) : undefined
-      if (same) {
+      const same = sameComputer(this.list(), { user, hostKeys: look.hostKeys })
+      // The set-up of a saved connection asks for its own address: a machine at another one is not it.
+      if (same && !(r.thisAddress === true && (same.host !== host || same.port !== port))) {
         this.deps.log(`[remote-helper] ${key}: its host key is that of ${same.user}@${same.host}:${same.port} (${same.did.slice(0, 8)}), added already`)
         return { ok: true, kind: 'existing', existing: { did: same.did, name: machineName(same) }, seen }
       }
@@ -2593,8 +2682,8 @@ export class RemoteMachines {
       }
       return { ok: true, kind: 'new', seen, ask }
     } finally {
-      this.busy.delete(key)
-      this.keyFiles.delete(key)
+      // A stopped one freed them as it was stopped; a later press may hold them now.
+      if (!cut.signal.aborted) free()
     }
   }
 
@@ -2782,7 +2871,7 @@ export class RemoteMachines {
       const arch = p.arch
       if (p.archMachine && p.archMachine !== p.arch) this.deps.log(`[remote-helper] ${target.host}: PowerShell there answers ${p.arch} for itself and ${p.archMachine} for the machine; the ${p.arch} files go there`)
       const row = hostHelperRow(WINDOWS_SYSTEM, arch)
-      if (!row) return no(MACHINE_TEXT.noRow(WINDOWS_SYSTEM, arch, a.helpers.map(rowName)))
+      if (!row) return { ...no(MACHINE_TEXT.noRow(WINDOWS_SYSTEM, arch, a.helpers.map(rowName))), unsupported: unsupportedSystemOf(WINDOWS_SYSTEM, arch) }
       const helper = a.helpers.find((h) => h.id === row.id && h.path === row.path)
       if (!helper) return no(MACHINE_TEXT.noArchHelper(row.name))
       // 2.1.3-beta.32 (plan D38): Connect's look ends here, before anything is sent.
@@ -2940,7 +3029,7 @@ export class RemoteMachines {
     // ARM Linux row on HOLD (plan step L5.11), armv6l, armv7l and armv8l are
     // such hosts, each refused with that one sentence.
     const row = hostHelperRow(os, arch)
-    if (!row) return no(MACHINE_TEXT.noRow(os, arch, a.helpers.map(rowName)))
+    if (!row) return { ...no(MACHINE_TEXT.noRow(os, arch, a.helpers.map(rowName))), unsupported: unsupportedSystemOf(os, arch) }
     const helper = a.helpers.find((h) => h.id === row.id && h.path === row.path)
     if (!helper) return no(MACHINE_TEXT.noArchHelper(row.name))
     // 2.1.3-beta.30 (plan C12): a question for a Windows machine, and this is not one: asked again, nothing sent.

@@ -5,7 +5,8 @@
  */
 import type { ContainerEntryView } from './container-entries'
 import type { MachineKind } from './machine-kinds'
-import type { CheckReach } from './machine-reach'
+import type { CheckReach, ReachState, SignInMissed } from './machine-reach'
+import type { UnsupportedSystem } from './unsupported-machine'
 import type { MachineReasonCode } from './machine-reason-words'
 import type { MachineSetupView } from './machine-setup-rows'
 import type { MachineToolsReading } from './machine-tools'
@@ -187,7 +188,7 @@ export type RemoteRouteAction = 'install' | 'check' | 'retry' | 'end' | 'editCon
 
 /** Each action's words, one to three words. */
 export const REMOTE_ROUTE_ACTION_WORDS: Readonly<Record<RemoteRouteAction, string>> = Object.freeze({
-  install: 'Install',
+  install: 'Set up and start',
   check: 'Check',
   retry: 'Retry',
   end: 'End',
@@ -218,7 +219,7 @@ export const REMOTE_UNDER_TMUX_STATE = 'Under tmux'
  * name the difference.
  */
 export const REMOTE_ROUTE_STATES: Readonly<Record<RemoteRouteReason, Readonly<RemoteRouteState>>> = Object.freeze({
-  notAdded: { state: 'Needs helper', action: 'install' },
+  notAdded: { state: 'Not set up', action: 'install' },
   notChecked: { state: 'Not checked', action: 'check' },
   cleanUpUnknown: { state: 'Not checked', action: 'check' },
   noHelper: { state: 'No helper build', action: null },
@@ -411,6 +412,9 @@ export interface RemoteMachineView {
   setup?: MachineSetupView
   /** 2.1.3-beta.44: a picture has shown in a session there. */
   pictureShown?: true
+  /** Another entry on the list is the same computer (the same user and a host key in common): Remove signs no account
+   *  out and takes no skill away there, and its question says so. A yes only; no fingerprint crosses. */
+  sameComputerListed?: true
 }
 
 /** 2.1.3-beta.30 (plan C4): the card's line for a Linux distribution of WSL
@@ -585,6 +589,8 @@ export interface RemoteActionResult {
   /** 2.1.3-beta.32 (plan D39): an Add that worked names the machine it added,
    *  so the page can rename it at once. */
   did?: string
+  /** 2.1.3-beta.45: what kind of failure a refused Add or Connect was, for a row that says what to press next. */
+  failure?: RemoteFailure
 }
 
 /** What main sends the SSH flow overlay when a tab starts through the session
@@ -657,6 +663,13 @@ export interface RemoteConnectRequest {
   password?: string
   /** The saved config's id Fill from config used (its saved password, above). */
   fromConfig?: string
+  /** The set-up of a saved connection asks for this address: a machine added at
+   *  another one is not taken for it, whatever host key it shows, so the question
+   *  goes on for this address. True or absent; the Add panel never sends it. */
+  thisAddress?: true
+  /** A name the window gives this Connect (32 hex, its own making), by which
+   *  addStop ends it while its ssh runs, as it ends an Add. Absent: no Stop. */
+  stopToken?: string
 }
 
 /** What a Connect read of the machine (D38): its system, and its own name. */
@@ -683,7 +696,15 @@ export interface RemoteConnectSeen {
 export type RemoteConnectAnswer =
   | { ok: true; kind: 'new'; seen: RemoteConnectSeen; ask: RemoteConsentAsk }
   | { ok: true; kind: 'existing'; existing: { did: string; name: string }; seen?: RemoteConnectSeen }
-  | { ok: false; message: string; messageCode?: MachineReasonCode; messageData?: string }
+  | { ok: false; message: string; messageCode?: MachineReasonCode; messageData?: string; failure?: RemoteFailure }
+
+/** 2.1.3-beta.45: why a machine was not set up, in the app's own kinds: how the ssh failed (machine-reach.ts),
+ *  what its sign-in was not given, or a system the app carries no helper for. */
+export interface RemoteFailure {
+  reach?: ReachState
+  missed?: SignInMissed
+  unsupported?: UnsupportedSystem
+}
 
 /** 2.1.3-beta.32 (plan D40): one entry of the Add list,
  *  one per user and address, never one per saved config. */

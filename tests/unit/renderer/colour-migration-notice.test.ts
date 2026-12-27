@@ -72,6 +72,16 @@ describe('ColourMigrationNotice', () => {
     expect(container.textContent).toBe('')
   })
 
+  // 2.1.3-beta.45: at the start that shows the pages after an update nothing else asks for attention.
+  it('renders nothing at a start held for the pages after an update, and keeps its turn for the next start', () => {
+    STATE.settings = { colourMigrationNoticePending: true }
+    act(() => { root.render(React.createElement(ColourMigrationNotice, { held: true })) })
+    expect(container.textContent).toBe('')
+    expect(updateSettings).not.toHaveBeenCalled()
+    act(() => { root.render(React.createElement(ColourMigrationNotice, {})) })
+    expect(container.textContent).not.toBe('')
+  })
+
   it('renders nothing when pending && dismissed', () => {
     STATE.settings = { colourMigrationNoticePending: true, colourMigrationNoticeDismissed: true }
     act(() => { root.render(React.createElement(ColourMigrationNotice, {})) })

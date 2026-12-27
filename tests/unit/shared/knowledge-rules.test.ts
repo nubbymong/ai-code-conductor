@@ -148,7 +148,7 @@ describe('a known issue says what happens and what to do, briefly', () => {
   const WAY_OUT_IN_FIRST = [
     'On Windows, give a Claude config its folder',
     'If you ran a test build, a session it left running',
-    'The Machines page shown after an update',
+    'Setting a machine up after an update',
     'With a screen reader or the keyboard',
   ]
   const sentences = (p: string) => p.split(/(?<=[.!?])\s+/)

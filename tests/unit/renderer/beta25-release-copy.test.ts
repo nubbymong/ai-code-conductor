@@ -94,7 +94,6 @@ describe('the tips library', () => {
 describe('the remote Codex preview is named as one, in the app on every system', () => {
   // Each sentence that tells every user, on any system, where Codex runs.
   const PINS: Array<[string, string]> = [
-    ['src/renderer/onboarding/CodexReconfirmPage.tsx', 'or on another machine through the session helper (a preview).'],
     // 2.1.3-beta.30 (plan section 7, L9): the preview runs in the app on every system, and a Codex
     // config runs on a Mac or a Windows machine you added too, so README says so.
     // 2.1.3-beta.39: every remote session does, so one sentence names the three kinds it runs.
@@ -108,7 +107,7 @@ describe('the remote Codex preview is named as one, in the app on every system',
   }
 
   it('no surface still says the preview is in the app on Windows only, or that Codex there runs on Linux only', () => {
-    for (const file of ['src/renderer/onboarding/CodexReconfirmPage.tsx', 'src/renderer/tips-library.ts']) {
+    for (const file of ['src/renderer/tips-library.ts']) {
       expect(read(file), file).not.toMatch(/a preview in the app on Windows|in a Windows preview|\(Windows preview\)|In the app on Windows, SSH|\(Windows, a preview|\*\*off by default\*\* \(Windows\)/)
     }
     expect(read('src/renderer/tips-library.ts')).not.toContain('a Codex config runs on Linux through the session helper only')

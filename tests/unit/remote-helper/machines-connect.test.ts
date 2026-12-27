@@ -5,7 +5,7 @@
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { createHash } from 'crypto'
-import { CONSENT_TTL_MS, HOST_KEYS_MAX, RemoteMachines, hostKeyFingerprint, readHostKeys, type MachineStore, type MachinesDeps } from '../../../src/main/remote-helper/machines'
+import { CONSENT_TTL_MS, HOST_KEYS_MAX, MACHINE_TEXT, RemoteMachines, hostKeyFingerprint, readHostKeys, type MachineStore, type MachinesDeps } from '../../../src/main/remote-helper/machines'
 import { HOST_KEY_READS, HOST_KEY_TYPES, scriptText } from '../../../src/main/remote-helper/scripts'
 import { windowsScriptSpec } from '../../../src/main/remote-helper/scripts-windows'
 import { ASKPASS_TEXT, machineThenConfigsPassword, type LeaseOptions, type SavedPasswordRead, type SshSignIn } from '../../../src/main/remote-helper/askpass'
@@ -258,6 +258,241 @@ describe('Connect makes the first connection and only looks (D38)', () => {
   })
 })
 
+describe('a connection asked for at its own address (the set-up of a saved connection)', () => {
+  /** A machine added at node.lan, and the same computer seen again. */
+  async function added() {
+    const ssh = new FakeSsh(host({ name: 'node', key: KEY_A.line }))
+    const m = machines(ssh)
+    const first = await m.connect(REQ)
+    if (!first.ok || first.kind !== 'new') throw new Error('not new')
+    expect((await m.add(first.ask.token)).ok).toBe(true)
+    return { ssh, m, did: m.list()[0].did }
+  }
+
+  it('a machine with its host key at another address is not taken for it: the question goes on, and each stays under its own address', async () => {
+    const { m, did } = await added()
+    const other = await m.connect({ ...REQ, host: '10.0.0.9', thisAddress: true })
+    if (!other.ok || other.kind !== 'new') throw new Error(JSON.stringify(other))
+    const done = await m.add(other.ask.token)
+    expect(done).toMatchObject({ ok: true })
+    expect(done.ok && done.did).not.toBe(did)
+    expect(m.list().map((x) => `${x.user}@${x.host}:${x.port}`).sort()).toEqual(['dev@10.0.0.9:22', 'dev@node.lan:22'])
+  })
+
+  it('at the same user, address and port it is still the machine added already', async () => {
+    const { m, did } = await added()
+    expect(await m.connect({ ...REQ, thisAddress: true })).toMatchObject({ ok: true, kind: 'existing', existing: { did } })
+  })
+
+  it('only true counts: any other value leaves the machine added already as the answer', async () => {
+    const { m, did } = await added()
+    for (const given of ['true', 1, {}, false]) {
+      expect(await m.connect({ ...REQ, host: '10.0.0.9', thisAddress: given })).toMatchObject({ ok: true, kind: 'existing', existing: { did } })
+    }
+  })
+})
+
+describe('Stop while a Connect runs (the Add\'s own stop, by the name the window gave it)', () => {
+  const NAME = 'ab'.repeat(16)
+  /** A machine that never answers its first look until `free` is called. */
+  function held() {
+    let hold = true
+    let reached: () => void = () => {}
+    const at = new Promise<void>((r) => { reached = r })
+    const ssh = new FakeSsh({ ...host({ name: 'node' }), hang: (c) => { if (!hold || c.script !== 'probe') return false; reached(); return true } })
+    ssh.signIn = signIn('typed-pw')
+    return { ssh, m: machines(ssh), at, free: () => { hold = false } }
+  }
+
+  it.each([
+    ['a password', { signIn: 'password' as const, password: 'typed-pw' }],
+    ['a key file', { keyFile: '/home/dev/k' }],
+  ])('%s: that ssh ends, the Connect says it was stopped, and the address is free at once', async (_what, typed) => {
+    const { ssh, m, at, free } = held()
+    const first = m.connect({ ...REQ, ...typed, stopToken: NAME })
+    await at
+    expect(m.stopAdd(NAME)).toBe(true)
+    free()
+    const second = m.connect(REQ)
+    expect(await second).toMatchObject({ ok: true, kind: 'new' })
+    expect(ssh.children[0].killed).toBe(true)
+    expect(await first).toEqual({ ok: false, message: 'The Add was stopped.' })
+    expect(m.stopAdd(NAME)).toBe(false)
+  })
+
+  it.each([
+    ['this computer\'s ssh version is read', 'version'],
+    ['an updated ssh is read again', 'again'],
+    ['the helper files are read', 'helpers'],
+  ])('works from the first moment: a Stop while %s, no ssh runs, and a press after it goes on', async (_what, at) => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    let waiting = false
+    const wait = async (): Promise<void> => { waiting = true; await gate }
+    const ssh = new FakeSsh(host({ name: 'node' }))
+    ssh.signIn = { ...signIn('typed-pw'), ...(at === 'again' ? { sshTooOld: () => true, noteVersion: () => {} } : {}) }
+    let versions = 0
+    ssh.version = async () => { if (++versions === (at === 'version' ? 1 : at === 'again' ? 2 : 0)) await wait(); return [9, 5] }
+    let reads = 0
+    const m = machines(ssh, memoryStore(), passwords(), { bundled: async () => { if (++reads === 1 && at === 'helpers') await wait(); return { ok: true, helpers: [HELPER] } } })
+    const req = { ...REQ, signIn: 'password' as const, password: 'typed-pw' }
+    const first = m.connect({ ...req, stopToken: NAME })
+    await vi.waitFor(() => expect(waiting).toBe(true))
+    expect(m.stopAdd(NAME)).toBe(true)
+    release()
+    expect(await first).toEqual({ ok: false, message: 'The Add was stopped.' })
+    expect(ssh.calls).toEqual([])
+    expect(m.stopAdd(NAME)).toBe(false)
+    expect(await m.connect(req)).toMatchObject({ ok: true, kind: 'new' })
+  })
+
+  it('a stopped Connect that ends while a later press holds the address leaves that press its hold', async () => {
+    const { ssh, m, at, free } = held()
+    const first = m.connect({ ...REQ, stopToken: NAME })
+    await at
+    expect(m.stopAdd(NAME)).toBe(true)
+    const later = 'cd'.repeat(16)
+    const second = m.connect({ ...REQ, stopToken: later })
+    expect(await first).toEqual({ ok: false, message: 'The Add was stopped.' })
+    await vi.waitFor(() => expect(ssh.children).toHaveLength(2))
+    free()
+    expect(await m.connect(REQ)).toMatchObject({ ok: false, messageCode: 'being-added' })
+    expect(m.stopAdd(later)).toBe(true)
+    expect(await second).toEqual({ ok: false, message: 'The Add was stopped.' })
+  })
+
+  it('a Connect refused before any ssh lets go of its name', async () => {
+    const ssh = new FakeSsh(host({ name: 'node' }))
+    const m = machines(ssh, memoryStore(), passwords(), { bundled: async () => ({ ok: false, why: 'no helper' }) })
+    expect(await m.connect({ ...REQ, stopToken: NAME })).toMatchObject({ ok: false, message: 'no helper' })
+    expect(m.stopAdd(NAME)).toBe(false)
+  })
+
+  it('a name the door does not take is refused, and nothing is reached', async () => {
+    const { ssh, m } = held()
+    for (const stopToken of ['x', 42, NAME.toUpperCase()]) expect(await m.connect({ ...REQ, stopToken })).toMatchObject({ ok: false, messageCode: 'target-refused' })
+    expect(ssh.calls).toEqual([])
+  })
+})
+
+describe('a Connect after a stopped Add', () => {
+  it('takes the id that Add used, so the machine keeps one folder on the password road too', async () => {
+    let stop: () => void = () => {}
+    const base = host({ name: 'node' })
+    const ssh = new FakeSsh({ answer: (c) => { if (c.script === 'install') { stop(); return {} } return base.answer(c) } })
+    ssh.signIn = signIn('typed-pw')
+    const m = machines(ssh)
+    const asked = async () => {
+      const a = await m.connect({ ...REQ, signIn: 'password', password: 'typed-pw' })
+      if (!a.ok || a.kind !== 'new') throw new Error(JSON.stringify(a))
+      return a.ask.token
+    }
+    const first = await asked()
+    stop = () => { m.stopAdd(first) }
+    expect(await m.add(first)).toMatchObject({ ok: false, message: 'The Add was stopped.' })
+    ssh.host = base
+    const done = await m.add(await asked())
+    expect(done).toMatchObject({ ok: true })
+    const ids = [...new Set(ssh.calls.filter((c) => c.script === 'probe').map((c) => c.values[1]))]
+    expect(ids).toEqual([done.ok && done.did])
+  })
+})
+
+describe('Remove of one of two entries of one computer (the same user and a host key in common)', () => {
+  const HOMES = [{ home: '.one', on: true }, { home: '.other', on: false }]
+  const ACCOUNTS_STAY = ' The accounts stay signed in there, because node (dev@10.0.0.9:22) on the list is the same computer.'
+  /** Two entries: dev@node.lan, then the same computer under another address (and, where given, another user or another key). */
+  async function two(o: { user?: string; key?: string | null; secondKey?: string; inUse?: (did: string) => number } = {}) {
+    const first = o.key === null ? undefined : o.key ?? KEY_A.line
+    const ssh = new FakeSsh(host({ name: 'node', ...(first ? { key: first } : {}) }))
+    const signOut = vi.fn(async (_m: unknown) => ({ ok: true, message: 'Signed out Own there first.' }))
+    const left = vi.fn(async (_m: unknown) => ' Own stays signed in there.')
+    const m = machines(ssh, memoryStore(), passwords(), { signOutAccounts: signOut, accountsLeft: left, skillHomes: () => HOMES, ...(o.inUse ? { inUse: o.inUse } : {}) })
+    const add = async (req: Record<string, unknown>): Promise<string> => {
+      const a = await m.connect(req)
+      if (!a.ok || a.kind !== 'new') throw new Error(JSON.stringify(a))
+      const done = await m.add(a.ask.token)
+      if (!done.ok || !done.did) throw new Error(JSON.stringify(done))
+      return done.did
+    }
+    const a = await add(REQ)
+    if (o.secondKey) ssh.host = host({ name: 'node', key: o.secondKey })
+    const b = await add({ ...REQ, host: '10.0.0.9', thisAddress: true, ...(o.user ? { user: o.user } : {}) })
+    ssh.calls.length = 0
+    return { ssh, m, a, b, signOut, left }
+  }
+  const views = (m: RemoteMachines) => m.views(() => SHA)
+
+  it('signs no account out and takes no skill away: its own folder goes, it is forgotten, and the answer says why the accounts stay', async () => {
+    const { ssh, m, a, b, signOut } = await two()
+    expect(await m.remove(a)).toEqual({ ok: true, message: `Removed the session helper from node (dev@node.lan:22).${ACCOUNTS_STAY}` })
+    expect(signOut).not.toHaveBeenCalled()
+    expect(ssh.scripts()).toEqual(['list', 'remove'])
+    expect(ssh.calls[1].values.slice(1, 2)).toEqual([a])
+    expect(m.list().map((x) => x.did)).toEqual([b])
+  })
+
+  it('Remove anyway says the same in place of the accounts left there', async () => {
+    const { ssh, m, a, left } = await two()
+    expect(await m.remove(a, { forget: true })).toEqual({ ok: true, message: `The app forgot node (dev@node.lan:22); its folder in ~/.aicc there stays.${ACCOUNTS_STAY}` })
+    expect(left).not.toHaveBeenCalled()
+    expect(ssh.calls).toEqual([])
+  })
+
+  it('is still refused while a tab runs or a session is held on its own entry, and a tab on the other entry holds nothing', async () => {
+    let busy = ''
+    const { ssh, m, a, b } = await two({ inUse: (did) => (did === busy ? 1 : 0) })
+    busy = a
+    expect(await m.remove(a)).toMatchObject({ ok: false, message: MACHINE_TEXT.inUse(1) })
+    expect(ssh.calls).toEqual([])
+    busy = b
+    expect((await m.remove(a)).ok).toBe(true)
+  })
+
+  it('a Check and a Remove of one entry run every script with its own device id, never the other entry\'s', async () => {
+    const { ssh, m, a, b } = await two()
+    expect((await m.check(a)).ok).toBe(true)
+    expect((await m.remove(a)).ok).toBe(true)
+    // The skills of an assistant that is off in the app go at a Check, whichever entry; every other script names its own folder.
+    expect(ssh.calls.filter((c) => c.script === 'homeskills').map((c) => c.values.slice(4))).toEqual([['.other', '-']])
+    expect(ssh.calls.map((c) => c.values[1]).filter((did) => did === b)).toEqual([])
+    expect(m.list().map((x) => x.did)).toEqual([b])
+  })
+
+  it.each([
+    ['another user', { user: 'ops' }],
+    ['another host key', { secondKey: KEY_B.line }],
+    ['no host key on record', { key: null }],
+  ])('with %s, the other entry is another computer: the accounts are signed out and the skills go', async (_what, o) => {
+    const { ssh, m, a, signOut } = await two(o)
+    expect(await m.remove(a)).toEqual({ ok: true, message: 'Removed the session helper from node (dev@node.lan:22). Signed out Own there first.' })
+    expect(signOut).toHaveBeenCalledTimes(1)
+    expect(ssh.scripts()).toEqual(['list', 'remove', 'homeskills', 'homeskills'])
+  })
+
+  it('one entry alone is as before: signed out, skills taken, and Remove anyway names the accounts left', async () => {
+    const ssh = new FakeSsh(host({ name: 'node', key: KEY_A.line }))
+    const signOut = vi.fn(async () => ({ ok: true, message: '' }))
+    const m = machines(ssh, memoryStore(), passwords(), { signOutAccounts: signOut, accountsLeft: async () => ' Own stays signed in there.', skillHomes: () => HOMES })
+    const q = await m.connect(REQ)
+    if (!q.ok || q.kind !== 'new') throw new Error('not new')
+    await m.add(q.ask.token)
+    const did = m.list()[0].did
+    expect(await m.remove(did, { forget: true })).toEqual({ ok: true, message: 'The app forgot node (dev@node.lan:22); its folder in ~/.aicc there stays. Own stays signed in there.' })
+    expect(views(m)).toEqual([])
+  })
+
+  it('the machine as the window sees it says yes where another entry is the same computer, and holds no fingerprint', async () => {
+    const { m } = await two()
+    expect(views(m).map((v) => v.sameComputerListed)).toEqual([true, true])
+    expect(JSON.stringify(views(m))).not.toContain('SHA256:')
+    for (const o of [{ user: 'ops' }, { secondKey: KEY_B.line }, { key: null }]) {
+      const other = await two(o)
+      expect(views(other.m).map((v) => v.sameComputerListed), JSON.stringify(o)).toEqual([undefined, undefined])
+    }
+  })
+})
+
 describe('the machine\'s own sign-in (D41, D56)', () => {
   it('the password typed at Connect signs in its Add, and goes into the credential store under the machine\'s id, never the record', async () => {
     const ssh = new FakeSsh(host({ name: 'node' }))
@@ -275,7 +510,7 @@ describe('the machine\'s own sign-in (D41, D56)', () => {
     let during: SavedPasswordRead = null
     ssh.host = { answer: (c) => { if (c.script === 'install') during = m.machinePasswordFor(target); return host({ name: 'node' }).answer(c) } }
     const done = await m.add(a.ask.token)
-    expect(done.ok).toBe(true)
+    expect(done).toMatchObject({ ok: true })
     expect(during).toEqual({ password: 'typed-pw' })
     // The Add's first connection takes it as the machine's own.
     expect(sign.leases[1]).toEqual({ firstConnection: true, ownPassword: true })

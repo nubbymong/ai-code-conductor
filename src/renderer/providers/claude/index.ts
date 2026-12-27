@@ -19,7 +19,6 @@ export const claudeDescriptor: RendererProviderDescriptor = {
     paths: ['M12 2v8.5M12 13.5V22M2 12h8.5M13.5 12H22M4.93 4.93l6.01 6.01M13.06 13.06l6.01 6.01M19.07 4.93l-6.01 6.01M10.94 13.06l-6.01 6.01'],
   },
   copy: {
-    enableQuestion: 'Do you use Claude Code?',
     enabledSubtitle: 'Anthropic’s Claude Code CLI, run in your own terminal sessions with per-account isolation.',
     cliMissing: 'We couldn’t find the Claude Code CLI',
     cliMissingHint: 'Install it from Anthropic’s official instructions, then re-check.',
@@ -38,6 +37,8 @@ export const claudeDescriptor: RendererProviderDescriptor = {
   // Main starts Claude Code in a sign-in tab, so
   // the user only signs in, when it asks or with /login.
   localSignInTab: true,
+  // Main's floor is that of the managed launch, which is how a second account runs.
+  versionFloorFromAccounts: 2,
   // 2.1.3-beta.42 (PARI42 PR 4, D28): on another machine its launch opens its own list for a pick (main's package: resumeArgs).
   remoteConversationList: true,
   // #875: the four Terminal switches reach its sessions (main's package reads each one at a launch).

@@ -3587,8 +3587,11 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
   // in one sentence (remoteFolderRefusal).
   it('the spawn door takes a Windows drive path as a Windows config\'s folder, with a space and an apostrophe, and refuses what Windows forbids in a path (lane L7 part 2f)', () => {
     const door = read('src/main/ipc/pty-handlers.ts')
-    expect(door).toContain("const folder = remoteFolderRefusal(s.remotePath, s.remoteOs === 'windows')")
+    expect(door).toContain('for (const issue of sshDoorIssues(s)) ctx.addIssue(')
     expect(door).not.toContain("'remote path has invalid characters')")
+    const rule = read('src/shared/remote-names.ts')
+    expect(rule).toContain("const windows = s.remoteOs === 'windows'")
+    expect(rule).toContain('const folder = remoteFolderRefusal(s.remotePath, windows)')
     const parse = (remotePath: string, remoteOs?: 'windows') => spawnOptionsSchema.safeParse({ ssh: { host: '127.0.0.1', port: 22, username: 'aicc sp', remotePath, ...(remoteOs ? { remoteOs } : {}) } })
     for (const folder of ['C:\\Users\\aicc-std\\aicc-app-e2e-0123456789ab', 'C:/Users/aicc sp/My Work', "C:\\Users\\aicc O'Brien\\My Work"]) {
       expect(parse(folder, 'windows').success, folder).toBe(true)
@@ -3598,8 +3601,9 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
 
   // Lane L7 part 2g (item D): E8's live refusal reads the door's own sentence, for the system its config
   // names, as the real schema gives it for the run's folder with `&x` after it; E9 opens a Terminal only
-  // tab (Windows), after E7 took the machine away: from 2.1.3-beta.38 (the remote cutover) it starts
-  // nothing and says Needs helper, where it took the usual SSH path until then.
+  // config (Windows), after E7 took the machine away: from 2.1.3-beta.38 (the remote cutover) it starts
+  // nothing, where it took the usual SSH path until then; from 2.1.3-beta.45 the window that sets the
+  // machine up stands instead of a tab.
   it('E8 reads the spawn door\'s own sentence for a folder holding &, and E9 starts nothing for a machine not added (lane L7 part 2g; 2.1.3-beta.38)', () => {
     const spec = read(APP_SPEC)
     const sentence = (os: 'windows' | 'posix') => new RegExp(`${os === 'windows' ? '\\? ' : ': '}'(The remote directory cannot hold & [^']+)'`).exec(spec.slice(spec.indexOf('const AMPERSAND_REFUSED = IS_WIN')))?.[1]?.replace(/\\\\/g, '\\')
@@ -3614,9 +3618,9 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     expect(spec).toContain("test('E8: a Terminal only config whose folder holds & is refused at the spawn\\'s door with its sentence, and its tab starts nothing (lane L7 part 2g)'")
     expect(spec).toContain('const want = flat(`ssh.remotePath: ${AMPERSAND_REFUSED}`)')
     expect(spec).toContain("expect(started, 'a main-process line says the refused tab started').toEqual([])")
-    expect(spec).toContain("  if (IS_WIN) {\n    test('E9: with the machine removed, a Terminal only tab starts nothing and says Needs helper, with Install (lane L7 part 2g; 2.1.3-beta.38, the remote cutover)'")
-    expect(spec).toContain('const nothingLine = `[remote-helper] ${id}: nothing started, because its machine is not added on the Machines page`')
-    expect(spec).toContain("await shows(page, id, /Needs helper: Install/, 'E9-state', 30_000)")
+    expect(spec).toContain("  if (IS_WIN) {\n    test('E9: with the machine removed, the start of a Terminal only config asks to set the machine up and starts nothing (lane L7 part 2g; 2.1.3-beta.45)'")
+    expect(spec).toContain("await expect(setUp).toContainText('Set up this machine')")
+    expect(spec).toContain("await expect(page.locator('.session-card').filter({ hasText: USUAL.label })).toHaveCount(0)")
     expect(spec.indexOf("test('E9:")).toBeGreaterThan(spec.indexOf("test('E7:"))
   })
 
@@ -3627,8 +3631,10 @@ describe('ci.yml: the real app on the windows-x64 entry (plan 2.1.3-beta.30, ste
     const door = read('src/main/ipc/pty-handlers.ts')
     // Lane L7 part 2f's fix round: the shared rule for a config that names Windows, the door's
     // earlier rule widened for any other (usualPathUserNameProblem), asked with the folder's.
-    expect(door).toContain("const user = usualPathUserNameProblem(s.username, s.remoteOs === 'windows')")
-    expect(door).toContain("if (user) ctx.addIssue({ code: 'custom', path: ['username'], message: `username has invalid characters: ${user}` })")
+    expect(door).toContain('for (const issue of sshDoorIssues(s)) ctx.addIssue(')
+    const rule = read('src/shared/remote-names.ts')
+    expect(rule).toContain('const user = usualPathUserNameProblem(s.username, windows)')
+    expect(rule).toContain("if (user) issues.push({ path: 'username', message: `username has invalid characters: ${user}` })")
     expect(door).not.toContain("username: z.string().min(1).regex(sshFieldRe, 'username has invalid characters')")
     for (const name of ['aicc-std', 'aicc sp', "aicc O'Brien", 'aicc-\u00e9l\u00e9ve', 'aicc-prof', 'aicc darcy']) {
       for (const remoteOs of [undefined, 'windows'] as const) {

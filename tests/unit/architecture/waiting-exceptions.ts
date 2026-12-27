@@ -41,15 +41,12 @@ export const WAIT_EXCEPTIONS: readonly WaitException[] = [
   button(C + 'github/config/AddProfileModal.tsx', 'Starting', 1, 'Sign in with GitHub, while its sign-in starts'),
   button(C + 'HostSignInNotice.tsx', 'Adopting...', 1, 'Adopt; the dialog also draws the line on the button\'s edge'),
   button(C + 'InsightsPage.tsx', 'Checking…', 2, 'Re-check sign-ins and Refresh'),
-  button(C + 'LogsWipeModal.tsx', 'Deleting…', 1, 'the delete; the dialog also draws the line on the button\'s edge'),
   button(C + 'NewAccountPrompt.tsx', 'Adding...'),
   button(C + 'NewAgentDialog.tsx', 'Dispatching...'),
   button(C + 'settings/accounts/ProvidersCard.tsx', 'Checking...', 1, 'Check now and Check again'),
   button(C + 'tokenomics/GitHubCopilotCard.tsx', 'Refreshing', 1, 'Refresh, while the GitHub usage is read again'),
   button(C + 'SettingsPage.tsx', 'Checking...', 1, 'Check now, while an update check runs'),
   button(C + 'SettingsPage.tsx', 'Installing...', 1, 'Install now; the window then closes behind the Updating cover'),
-  button(O + 'CodexReconfirmPage.tsx', 'Saving...'),
-  button(O + 'CodexSetupStep.tsx', 'Checking...', 1, 'Check again; the page also draws the line on the button\'s edge'),
   button(O + 'PathHintNotice.tsx', 'Adding…'),
 
   // ── A hover or an accessible name of the control beside it ────────────────

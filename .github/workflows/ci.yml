@@ -82,7 +82,7 @@ on:
         required: false
         default: false
       snap_e2e:
-        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the title bar statuses shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check, the crash keepers check, the helper not-started check, the session restore check, the first launch after an update check, the upgrade Codex question check, the stamped-ahead release notes check, the Codex right press check and the Ask in place check in the same built app, and, in a job of its own (back-after-update), the check that every tab is back after an update, and in another (guide-page) the Feature Guide page check with the recorder''s pictures; the readings are uploaded'
+        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the title bar statuses shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check, the crash keepers check, the helper not-started check, the session restore check, the Codex right press check and the Ask in place check in the same built app, and, in a job of its own (back-after-update), the check that every tab is back after an update, and in another (guide-page) the Feature Guide page check with the recorder''s pictures; the readings are uploaded'
         type: boolean
         required: false
         default: false
@@ -387,6 +387,28 @@ jobs:
           sudo apt-get install -y -q xvfb
           xvfb-run -a --server-args="-screen 0 1920x1080x24" npx playwright test tests/e2e/spell-dictionary.spec.ts --retries=0 --workers=1 --reporter=list
 
+      # 2.1.3-beta.45: after an update, What is new and Finish setting up in the built app, from the data of 2.1.2 and of the beta before; its pictures are kept.
+      - name: After an update, in the built app
+        if: steps.scope.outputs.suite != 'false'
+        shell: bash
+        env:
+          UPDATE_FLOW_SHOTS: ${{ runner.temp }}/update-flow
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a --server-args="-screen 0 1920x1080x24" npx playwright test tests/e2e/update-flow.spec.ts --retries=0 --workers=1 --reporter=list
+          else
+            npx playwright test tests/e2e/update-flow.spec.ts --retries=0 --workers=1 --reporter=list
+          fi
+
+      - name: Keep the after-update pictures
+        if: ${{ !cancelled() && steps.scope.outputs.suite != 'false' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-flow-${{ matrix.os }}
+          path: ${{ runner.temp }}/update-flow
+          if-no-files-found: warn
+          retention-days: 14
+
       # 2.1.3-beta.44 (SIDE44): the left panel's lists with no scrollbar, thirty cards in the built app; its pictures are kept.
       - name: Left panel edges with thirty cards
         if: steps.scope.outputs.suite != 'false'
@@ -632,6 +654,22 @@ jobs:
       - name: Spelling check fetches no dictionary
         if: steps.scope.outputs.suite != 'false'
         run: npx playwright test tests/e2e/spell-dictionary.spec.ts --retries=0 --workers=1 --reporter=list
+
+      # 2.1.3-beta.45: after an update, What is new and Finish setting up in the built app, from the data of 2.1.2 and of the beta before; its pictures are kept.
+      - name: After an update, in the built app
+        if: steps.scope.outputs.suite != 'false'
+        env:
+          UPDATE_FLOW_SHOTS: ${{ runner.temp }}/update-flow
+        run: npx playwright test tests/e2e/update-flow.spec.ts --retries=0 --workers=1 --reporter=list
+
+      - name: Keep the after-update pictures
+        if: ${{ !cancelled() && steps.scope.outputs.suite != 'false' }}
+        uses: actions/upload-artifact@v7
+        with:
+          name: update-flow-${{ matrix.os }}
+          path: ${{ runner.temp }}/update-flow
+          if-no-files-found: warn
+          retention-days: 14
 
       # 2.1.3-beta.44 (SIDE44): the left panel's lists with no scrollbar, thirty cards in the built app; its pictures are kept.
       - name: Left panel edges with thirty cards
@@ -2167,7 +2205,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 333 || inputs.snap_e2e_paste == 'probe' && 318 || 286 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 316 || inputs.snap_e2e_paste == 'probe' && 302 || 269 }}
     permissions:
       contents: read
     strategy:
@@ -2768,61 +2806,6 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/snap-e2e/session-restore-report.json
-        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
-
-      # 2.1.3-beta.42, WAIT42 PR 7: the first launch after an update, in the
-      # built app: the Resume sessions window first, then the release notes and the
-      # pages after them, one surface at a time. No job ran this spec before.
-      # Same rules: retries off, and a retried or flaky test fails the job.
-      - name: Run the first launch check
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/first-launch-report.json
-          FIRST_LAUNCH_RESULTS: ${{ runner.temp }}/snap-e2e/first-launch-results
-        run: npx playwright test tests/e2e/first-launch-whats-new.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$FIRST_LAUNCH_RESULTS"
-
-      - name: Fail a first launch run Playwright retried or reported flaky
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          REPORT: ${{ runner.temp }}/snap-e2e/first-launch-report.json
-        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
-
-      # 2.1.3-beta.42, WAIT42 PR 7: after an update the one question about
-      # Codex comes before the release notes. The upgrade spec walks it for a
-      # Claude-only, a Codex-only and a dual upgrader (WP1.60's upgrade row),
-      # and the stamped-ahead spec reads the notes with it answered. No job
-      # ran either before. Same rules: retries off, and a retried or flaky
-      # test fails the job.
-      - name: Run the upgrade Codex question check
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/upgrade-question-report.json
-          UPGRADE_QUESTION_RESULTS: ${{ runner.temp }}/snap-e2e/upgrade-question-results
-        run: npx playwright test tests/e2e/codex-reconfirm-upgrade.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$UPGRADE_QUESTION_RESULTS"
-
-      - name: Fail an upgrade Codex question run Playwright retried or reported flaky
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          REPORT: ${{ runner.temp }}/snap-e2e/upgrade-question-report.json
-        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
-
-      - name: Run the stamped-ahead notes check
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/stamped-ahead-report.json
-          STAMPED_AHEAD_RESULTS: ${{ runner.temp }}/snap-e2e/stamped-ahead-results
-        run: npx playwright test tests/e2e/whats-new-stamped-ahead.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$STAMPED_AHEAD_RESULTS"
-
-      - name: Fail a stamped-ahead notes run Playwright retried or reported flaky
-        if: ${{ !cancelled() }}
-        shell: bash
-        env:
-          REPORT: ${{ runner.temp }}/snap-e2e/stamped-ahead-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       # 2.1.3-beta.38 (lane PICKM38): the strip at the default 1280 by 768

@@ -123,6 +123,7 @@ import { generateId } from '../utils/id'
 import { useTerminalSizeWaitStore, useStartNowStore } from './terminal/coveredPane'
 import { terminalSize } from './terminal/terminalSize'
 import { isFrontCovered } from '../stores/restoreCoverStore'
+import { TabMachineView } from '../setup/TabMachineView'
 
 // Re-export for consumers
 export { killSessionPty } from '../ptyTracker'
@@ -2946,6 +2947,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           onRetry={sshRestart}
         />
       )}
+      {isActive && ssh && <TabMachineView sessionId={sessionId} />}
       {earlierView.row && (
         // #848: the row at the top of the earlier lines. A session whose transcripts this app does not read yet shows it
         // dim, with the reason the Transcripts button gives.

@@ -1,41 +1,25 @@
 /**
  * Boot-gate sequencing unit tests.
  *
- * First-launch gates (LogsWipe, the onboarding harness, logging consent,
- * resume) each have an independent trigger, so
- * without a shared priority they mount simultaneously and stack (VM finding #1,
- * 2026-06-13: consent dialog painted on top of the What's New modal; and
- * 2026-08-21: release notes, the resume prompt and the Sentinel panel all at
- * once). The machine-name prompt gate is gone (2.1.1): nothing ever set
- * showMachineNamePrompt to true, so it was dead code.
- *
- * pickBootGate is the single priority chain: it returns the one gate allowed
- * to render right now, or null when none should.
- *
- * The `whatsNew` gate is GONE as of 2026-08-21 — the harness is the only
- * release-notes surface, so a notes launch arrives here as `onboardingDue`.
+ * First-launch gates (the setup, "after an update", logging consent, the restore) each have an
+ * independent trigger, so without a shared priority they mount simultaneously and stack (VM finding #1, 2026-06-13).
+ * pickBootGate is the single priority chain: it returns the one gate allowed to render right now, or null when none
+ * should.
  */
 import { describe, it, expect } from 'vitest'
-import { pickBootGate, appReadyWord, pageDueNotDrawn, type BootGateState } from '../../../src/renderer/utils/bootGates'
+import { pickBootGate, appReadyWord, pageDueNotDrawn, launchDialogsSuppressed, type BootGateState } from '../../../src/renderer/utils/bootGates'
 
 function makeState(overrides: Partial<BootGateState> = {}): BootGateState {
   return {
     configLoaded: true,
-    logsWipeBytes: 0,
-    onboardingDue: false,
     showGuidedConfig: false,
     loggingConsentSeen: true,
     resumePending: false,
-    whatsNewDue: false,
     ...overrides,
   }
 }
 
-// #609: a gate this returns MUST render. The resume prompt kept a condition it
-// needed back when it rendered OUTSIDE the chain, while an overlay required
-// `bootGate === null` -- so a boot with saved sessions AND that overlay selected
-// 'resume', rendered neither surface, and stranded pendingRestore along with
-// every gate below it. The first-config dialog is an input of the chain too.
+// #609: a gate this returns MUST render. The first-config dialog is an input of the chain too.
 describe('pickBootGate — the first-config dialog owns a turn (#609)', () => {
   it('the first-config dialog outranks resume, rather than suppressing it', () => {
     expect(pickBootGate(makeState({ showGuidedConfig: true, resumePending: true }))).toBe('guidedConfig')
@@ -46,16 +30,6 @@ describe('pickBootGate — the first-config dialog owns a turn (#609)', () => {
     expect(pickBootGate(makeState({ showGuidedConfig: true, loggingConsentSeen: true }))).toBe('guidedConfig')
   })
 
-  it('it waits behind the release-notes harness', () => {
-    expect(pickBootGate(makeState({ showGuidedConfig: true, onboardingDue: true }))).toBe('onboarding')
-  })
-
-  it('it is not starved by a pending boot timer', () => {
-    // It is opened by a user action that has ALREADY happened, so unlike the
-    // one-time notices it must not wait on the *Due short-circuit.
-    expect(pickBootGate(makeState({ showGuidedConfig: true, whatsNewDue: true }))).toBe('guidedConfig')
-  })
-
   it('it is absent === false, like the other optional gates', () => {
     const { showGuidedConfig, ...without } = makeState({ showGuidedConfig: true })
     expect(showGuidedConfig).toBe(true)
@@ -63,18 +37,8 @@ describe('pickBootGate — the first-config dialog owns a turn (#609)', () => {
   })
 
   it('NO input combination selects a gate that has no turn — exhaustive sweep', () => {
-    // The deadlock was one selected-but-unrendered gate. Sweep every boolean
-    // combination and assert the result is always a real gate or null; a new
-    // input that can produce an unknown value fails here.
-    const known = new Set([
-      'logsWipe', 'onboarding', 'guidedConfig',
-      'codexReconfirm', 'loggingConsent', 'restoring', 'resume', 'codexReplace',
-    ])
-    const flags = [
-      'onboardingDue', 'showGuidedConfig',
-      'codexReconfirmDue', 'loggingConsentSeen', 'resumePending',
-      'codexReplaceDue', 'whatsNewDue', 'restoring', 'onboardingBehind', 'savedSessionsUnread',
-    ] as const
+    const known = new Set(['setup', 'update', 'guidedConfig', 'loggingConsent', 'restoring', 'resume'])
+    const flags = ['setupDue', 'updateDue', 'updateUndecided', 'showGuidedConfig', 'loggingConsentSeen', 'resumePending', 'restoring'] as const
     for (let mask = 0; mask < (1 << flags.length); mask++) {
       const over: Record<string, boolean> = {}
       flags.forEach((f, i) => { over[f] = Boolean(mask & (1 << i)) })
@@ -85,65 +49,25 @@ describe('pickBootGate — the first-config dialog owns a turn (#609)', () => {
 })
 
 describe('pickBootGate', () => {
-  it('shows nothing before config loads', () => {
-    expect(pickBootGate(makeState({ configLoaded: false, onboardingDue: true, loggingConsentSeen: false }))).toBeNull()
+  it('shows nothing before config loads, or before "after an update" is decided', () => {
+    expect(pickBootGate(makeState({ configLoaded: false, loggingConsentSeen: false }))).toBeNull()
+    expect(pickBootGate(makeState({ updateUndecided: true, resumePending: true, loggingConsentSeen: false }))).toBeNull()
   })
 
-  it('shows nothing while logs-wipe detection is unresolved', () => {
-    expect(pickBootGate(makeState({ logsWipeBytes: null, onboardingDue: true, loggingConsentSeen: false }))).toBeNull()
+  it('old terminal logs take no turn of the start: no window asks about them', () => {
+    expect(pickBootGate({ ...makeState(), logsWipeBytes: 12345 } as BootGateState)).toBeNull()
   })
 
-  it('logs wipe outranks every other pending gate', () => {
-    const state = makeState({
-      logsWipeBytes: 12345,
-      onboardingDue: true,
-      loggingConsentSeen: false,
-      resumePending: true,
-    })
-    expect(pickBootGate(state)).toBe('logsWipe')
-  })
-
-  it('shows only the harness when it stacks with pending consent (VM finding #1)', () => {
-    expect(pickBootGate(makeState({ onboardingDue: true, loggingConsentSeen: false }))).toBe('onboarding')
-  })
-
-  it('the harness outranks resume', () => {
-    const state = makeState({
-      onboardingDue: true,
-      resumePending: true,
-    })
-    expect(pickBootGate(state)).toBe('onboarding')
-  })
-
-  it('the resume prompt never paints alongside the release notes (2026-08-21)', () => {
-    // The reported defect: a launch showed the full-screen notes, the resume
-    // prompt and the Sentinel panel at once. Resume was outside the chain
-    // entirely, gated only on "not the onboarding harness" — and the notes
-    // were their own separate gate, so that guard did not cover them. Now the
-    // notes ARE the harness, and resume is a gate below it.
-    expect(pickBootGate(makeState({ onboardingDue: true, resumePending: true }))).toBe('onboarding')
-  })
-
-  it('resume shows once every gate above it is resolved', () => {
+  it('resume shows once every gate above it is resolved, after the one-time consent notice', () => {
     expect(pickBootGate(makeState({ resumePending: true }))).toBe('resume')
-  })
-
-  it('resume does not wait for the release notes (#825: the sessions come first, then the notes)', () => {
-    // The flash guard (a due-but-not-yet-armed surface) moved below the restore. The notes' run is armed before the saved sessions are read,
-    // so the offer is never swapped out from under the user.
-    expect(pickBootGate(makeState({ resumePending: true, whatsNewDue: true }))).toBe('resume')
-  })
-
-  it('the one-time consent notice goes before the every-boot resume prompt', () => {
     expect(pickBootGate(makeState({ resumePending: true, loggingConsentSeen: false }))).toBe('loggingConsent')
   })
 
-  it('logging consent shows only when every other gate is resolved', () => {
-    expect(pickBootGate(makeState({ loggingConsentSeen: false }))).toBe('loggingConsent')
-  })
-
-  it('the indexing notice decides how a session starts, so it is not held for the release notes (#825)', () => {
-    expect(pickBootGate(makeState({ loggingConsentSeen: false, whatsNewDue: true }))).toBe('loggingConsent')
+  it('a run due or under way is the restoring turn, and it stands before the prompt for the rest', () => {
+    expect(pickBootGate(makeState({ restoring: true }))).toBe('restoring')
+    expect(pickBootGate(makeState({ restoring: true, resumePending: true }))).toBe('restoring')
+    expect(pickBootGate(makeState({ restoring: true, loggingConsentSeen: false }))).toBe('loggingConsent')
+    expect(pickBootGate(makeState({ restoring: true, showGuidedConfig: true }))).toBe('guidedConfig')
   })
 
   it('returns null when every gate is seen or resolved', () => {
@@ -151,142 +75,43 @@ describe('pickBootGate', () => {
   })
 })
 
-/**
- * O5 (owner-agreed 2026-10-11): "Replace this sign-in with a Codex account",
- * shown once to a 2.1.1-beta.2 user who chose the Codex sign-in already on
- * this computer. Armed from the first accounts snapshot of a start, which can
- * land after a page below the notes is already showing, so it sits after
- * every surface it could otherwise take the screen from.
- */
-describe('pickBootGate: the one-time replace page for the retired Codex sign-in', () => {
-  it('takes its turn when nothing else is up', () => {
-    expect(pickBootGate(makeState({ codexReplaceDue: true }))).toBe('codexReplace')
+describe('pickBootGate: after an update (2.1.3-beta.45)', () => {
+  it('has the screen over the notice, the restore and the prompt: the sessions come back behind it, or after it', () => {
+    const state = makeState({ updateDue: true, loggingConsentSeen: false, restoring: true, resumePending: true })
+    expect(pickBootGate(state)).toBe('update')
+    expect(pickBootGate({ ...state, updateDue: false })).toBe('loggingConsent')
   })
 
-  it('waits for every gate above it, the resume prompt included', () => {
-    for (const over of [
-      { onboardingDue: true }, { showGuidedConfig: true },
-      { codexReconfirmDue: true }, { loggingConsentSeen: false }, { resumePending: true },
-    ] as Partial<BootGateState>[]) {
-      const gate = pickBootGate(makeState({ codexReplaceDue: true, ...over }))
-      expect(gate, JSON.stringify(over)).not.toBe('codexReplace')
-      expect(gate, JSON.stringify(over)).not.toBeNull()
-    }
-    expect(pickBootGate(makeState({ codexReplaceDue: true, whatsNewDue: true }))).toBeNull()
-  })
-
-  it('holds the launch confirmations back while it is up, like every gate', async () => {
-    const { launchDialogsSuppressed } = await import('../../../src/renderer/utils/bootGates')
-    expect(launchDialogsSuppressed('codexReplace')).toBe(true)
+  it('holds the launch dialogs back, and tells the splash that a screen needs the user', () => {
+    expect(launchDialogsSuppressed('update')).toBe(true)
+    expect(appReadyWord({ boot: makeState({ updateDue: true }), restoring: false })).toBe(false)
   })
 })
 
-/**
- * 2.1.3-beta.42 (WAIT42 PR 7, #825): every session back behind one cover, and the sessions come BEFORE the release notes. The chain after the change:
- *   logsWipe, the pages that decide how a session starts (the first-run set-up, the Codex sign-in page, a machines page an upgrade still has to ask),
- *   the pages a user opened, the Codex question, the indexing notice, THEN restoring (an unasked run, or one under way), THEN resume (the prompt),
- *   THEN the release notes, THEN the one-time pages (the `*Due` short-circuit sits here), THEN the Codex pages.
- * `restoring` is the run's turn and the Restoring cover; `onboardingBehind` marks the harness run that only brings the release notes (it waits).
- */
-describe('pickBootGate: the restoring turn and the resume turn come before the release notes (#825)', () => {
-  const T = (over: Partial<BootGateState>): BootGateState => makeState(over)
-  const r = (o: Record<string, boolean>): Partial<BootGateState> => o as Partial<BootGateState>
-
-  it('a run due or under way is the restoring turn, and it stands before the prompt for the rest', () => {
-    expect(pickBootGate(T(r({ restoring: true })))).toBe('restoring')
-    expect(pickBootGate(T(r({ restoring: true, resumePending: true })))).toBe('restoring')
-    expect(pickBootGate(T({ resumePending: true }))).toBe('resume')
-  })
-
-  it('the release notes wait behind it, and so does the prompt: the sessions first, then the notes', () => {
-    const notes = r({ onboardingDue: true, onboardingBehind: true, whatsNewDue: true })
-    expect(pickBootGate(T({ ...notes, ...r({ restoring: true }) }))).toBe('restoring')
-    expect(pickBootGate(T({ ...notes, resumePending: true }))).toBe('resume')
-    expect(pickBootGate(T(notes))).toBe('onboarding')
-  })
-
-  it('release notes that are due but not armed yet hold neither the run nor the prompt, and still hold the page below', () => {
-    expect(pickBootGate(T({ ...r({ restoring: true }), whatsNewDue: true }))).toBe('restoring')
-    expect(pickBootGate(T({ resumePending: true, whatsNewDue: true }))).toBe('resume')
-    expect(pickBootGate(T({ codexReplaceDue: true, whatsNewDue: true }))).toBeNull()
-  })
-
-  it('what decides how a session starts stays ahead of it: the first-run set-up, the Codex question and its sign-in page, the indexing notice, the delete of old transcripts', () => {
-    expect(pickBootGate(T(r({ restoring: true, logsWipeBytes: 10 } as never)))).toBe('logsWipe')
-    expect(pickBootGate(T(r({ restoring: true, onboardingDue: true })))).toBe('onboarding')
-    expect(pickBootGate(T(r({ restoring: true, codexReconfirmDue: true })))).toBe('codexReconfirm')
-    expect(pickBootGate(T(r({ restoring: true, loggingConsentSeen: false })))).toBe('loggingConsent')
-    expect(pickBootGate(T({ resumePending: true, codexReconfirmDue: true }))).toBe('codexReconfirm')
-    expect(pickBootGate(T({ resumePending: true, loggingConsentSeen: false }))).toBe('loggingConsent')
-  })
-
-  it('the Codex question comes before the release notes now, so it is not held for them', () => {
-    expect(pickBootGate(T(r({ codexReconfirmDue: true, whatsNewDue: true })))).toBe('codexReconfirm')
-    expect(pickBootGate(T(r({ codexReconfirmDue: true, onboardingDue: true, onboardingBehind: true })))).toBe('codexReconfirm')
-  })
-
-  it('the page a user opened keeps its turn ahead of the run (nothing opens it under the cover)', () => {
-    expect(pickBootGate(T(r({ restoring: true, showGuidedConfig: true })))).toBe('guidedConfig')
-  })
-
-  it('an upgrade with machines still to set up shows its notes first, whole: that run is not behind', () => {
-    // The machines page is one page of the notes' run, so the run stays ahead of the sessions (onboardingBehind false).
-    expect(pickBootGate(T(r({ onboardingDue: true, restoring: true })))).toBe('onboarding')
-    expect(pickBootGate(T(r({ onboardingDue: true, resumePending: true })))).toBe('onboarding')
-  })
-
-  it('what follows takes its turn after the sessions: the notes, then the Codex replace page', () => {
-    expect(pickBootGate(T(r({ onboardingDue: true, onboardingBehind: true })))).toBe('onboarding')
-    expect(pickBootGate(T(r({ codexReplaceDue: true })))).toBe('codexReplace')
-    expect(pickBootGate(T(r({ restoring: true, codexReplaceDue: true })))).toBe('restoring')
-    expect(pickBootGate(T(r({ resumePending: true, codexReplaceDue: true })))).toBe('resume')
-  })
-
-  it('until the start-up load of the saved sessions has answered, the release notes are not drawn: a restore may still come first', () => {
-    const notes = r({ onboardingDue: true, onboardingBehind: true, whatsNewDue: true, savedSessionsUnread: true })
-    expect(pickBootGate(T(notes))).toBeNull()
-    expect(pickBootGate(T({ ...notes, resumePending: true }))).toBe('resume')
-    expect(pickBootGate(T({ ...notes, ...r({ restoring: true }) }))).toBe('restoring')
-    // The load over (read, failed, or given up on): the notes take their turn.
-    expect(pickBootGate(T({ ...notes, ...r({ savedSessionsUnread: false }) }))).toBe('onboarding')
-    // Nothing else waits for the load: what decides how a session starts, and a run that is not behind (the first-run set-up, a machines page).
-    expect(pickBootGate(T({ ...notes, codexReconfirmDue: true }))).toBe('codexReconfirm')
-    expect(pickBootGate(T(r({ onboardingDue: true, savedSessionsUnread: true })))).toBe('onboarding')
-  })
-
-  it('both are absent === false, like the other optional gates', () => {
-    expect(pickBootGate(T({}))).toBeNull()
-  })
-})
-
-describe('launchDialogsSuppressed: the restoring turn and the Resume sessions window hold the launch dialogs (#825)', () => {
-  it('held while the cover is up and while the window stands, shown after them', async () => {
-    const { launchDialogsSuppressed } = await import('../../../src/renderer/utils/bootGates')
-    expect(launchDialogsSuppressed('restoring' as never)).toBe(true)
-    expect(launchDialogsSuppressed('resume')).toBe(true)
-    expect(launchDialogsSuppressed(null)).toBe(false)
-    for (const gate of ['logsWipe', 'onboarding', 'guidedConfig', 'codexReconfirm', 'loggingConsent', 'codexReplace'] as const) {
+describe('launchDialogsSuppressed: every gate holds the launch dialogs (#825)', () => {
+  it('held while a gate stands, shown after', () => {
+    for (const gate of ['setup', 'update', 'guidedConfig', 'loggingConsent', 'restoring', 'resume'] as const) {
       expect(launchDialogsSuppressed(gate), gate).toBe(true)
     }
+    expect(launchDialogsSuppressed(null)).toBe(false)
   })
 })
 
-// 2.1.3-beta.42 (#825): the tab in front is not told it is shown while a page is due and about to cover it.
-describe('a page that is due and not yet drawn', () => {
+// 2.1.3-beta.42 (#825): the tab in front is not told it is shown while a page may be about to cover it.
+describe('a page that may be due and is not yet drawn', () => {
   const due = (s: BootGateState): boolean => pageDueNotDrawn(pickBootGate(s), s)
 
-  it('the release notes before they are armed: a page due too; under another turn (the resume prompt) nothing is added', () => {
-    expect(due(makeState({ whatsNewDue: true }))).toBe(true)
-    expect(due(makeState({ whatsNewDue: true, resumePending: true }))).toBe(false)
+  it('holds only until "after an update" is decided', () => {
+    expect(due(makeState({ updateUndecided: true }))).toBe(true)
+    expect(due(makeState())).toBe(false)
+    expect(due(makeState({ resumePending: true }))).toBe(false)
   })
 })
 
 describe('pickBootGate — the one short setup (2.1.3-beta.45)', () => {
-  it('has the screen on a computer the app was never used on, over every other turn but the wipe', () => {
-    const state = makeState({ setupDue: true, loggingConsentSeen: false, onboardingDue: true, showGuidedConfig: true, resumePending: true, codexReconfirmDue: true, restoring: true })
+  it('has the screen on a computer the app was never used on, over every other turn', () => {
+    const state = makeState({ setupDue: true, loggingConsentSeen: false, showGuidedConfig: true, resumePending: true, restoring: true })
     expect(pickBootGate(state)).toBe('setup')
-    expect(pickBootGate({ ...state, logsWipeBytes: 10 })).toBe('logsWipe')
-    expect(pickBootGate({ ...state, logsWipeBytes: null })).toBeNull()
     expect(pickBootGate({ ...state, configLoaded: false })).toBeNull()
   })
 

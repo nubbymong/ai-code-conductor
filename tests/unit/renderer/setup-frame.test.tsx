@@ -88,6 +88,16 @@ describe('the setup page', () => {
     expect(css).toContain('.setup-root .setup-top-mac { padding-left: 92px; }')
   })
 
+  // The frame is fixed and hides its overflow, so a page taller than the window must scroll inside it,
+  // or the footer's buttons would be pushed out of reach. jsdom lays nothing out: the rule itself is pinned.
+  it('a page taller than the window scrolls between the top bar and the footer', () => {
+    const css = readFileSync(path.resolve(__dirname, '../../../src/renderer/setup/setup.css'), 'utf8')
+    const rule = css.match(/\.setup-root \.setup-scroll \{([^}]*)\}/)![1]
+    expect(rule).toContain('min-height: 0')
+    expect(rule).toContain('overflow-y: auto')
+    expect(rule).not.toContain('justify-content: center')
+  })
+
   it('has no Back on the first page', async () => {
     await show({ onBack: undefined })
     expect(container.querySelector('[data-testid="setup-back"]')).toBeNull()

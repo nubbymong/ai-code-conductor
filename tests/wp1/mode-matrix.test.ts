@@ -195,6 +195,8 @@ const CELLS: Cell[] = [
 const RETIRED: Record<string, string> = {
   // 2.1.3-beta.45: the onboarding it walked gave way to the one short setup.
   'tests/e2e/onboarding-provider-select.spec.ts': 'tests/e2e/first-start.spec.ts',
+  // 2.1.3-beta.45: the question about Codex after an update went; an upgrade is walked by the after-update pages' spec.
+  'tests/e2e/codex-reconfirm-upgrade.spec.ts': 'tests/e2e/update-flow.spec.ts',
 }
 
 /** The rows of the record's "The mode matrix" table: the cell, its items and

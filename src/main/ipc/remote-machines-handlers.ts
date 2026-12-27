@@ -405,7 +405,7 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     logNamesChanged()
     // 2.1.3-beta.44: the versions its last Check read go into Sentinel's own comparison, now and at every change of the list.
     setSentinelMachines(() => machines?.list().map((m) => ({ did: m.did, name: m.label, versions: { claude: m.claudeVersion, codex: m.codex?.version ?? undefined } })) ?? [])
-    registerUpgradeMoveHandlers({ trusted, machines: () => machines, runner, recordsFile, version: () => app.getVersion(), log: logInfo })
+    registerUpgradeMoveHandlers({ trusted, machines: () => machines, recordsFile, version: () => app.getVersion(), log: logInfo })
     // 2.1.3-beta.20 section 3.1.6: each read of a machine's accounts reaches the renderer as it lands.
     setHostAccountsListener((m) => {
       const win = getWindow()
@@ -586,6 +586,12 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
       if (r.ok && r.did) void readRemoteAccounts([r.did]).catch((err: Error) => logWarn(`[remote-helper] the accounts after an Add were not read (${err.message})`))
       return r
     }, () => refuse(MACHINES_NO_ANSWER)))
+  })
+
+  // 2.1.3-beta.45: Stop, while an Add runs (machines.ts stopAdd): the Add itself answers that it was stopped.
+  ipcMain.handle(IPC.MACHINES_REMOTE_ADD_STOP, async (event, token: unknown): Promise<boolean> => {
+    if (!trusted(event)) { logWarn('[machines] remote add stop refused: not the app window'); return false }
+    return typeof token === 'string' && REMOTE_TOKEN_RE.test(token) && machines ? machines.stopAdd(token) : false
   })
 
   ipcMain.handle(IPC.MACHINES_REMOTE_CHECK, async (event, did: unknown): Promise<RemoteActionResult> => {

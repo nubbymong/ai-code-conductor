@@ -8,7 +8,7 @@
 import React, { useState } from 'react'
 import { useOnChange } from '../../stores/paneOcclusionStore'
 import type { MachineReasonCode, SetupNeedId } from '../../../shared/machine-reason-words'
-import { MACHINE_ACTIONS, MACHINE_REASON_WORDS, MACHINE_WORDS, accountsSignedInLine, checkedLine, lastCheckLine } from '../../../shared/machine-reason-words'
+import { MACHINE_ACTIONS, MACHINE_REASON_WORDS, MACHINE_WORDS, accountsSignedInLine, accountsStaySignedInLine, checkedLine, lastCheckLine } from '../../../shared/machine-reason-words'
 import type { SetupModel } from '../../../shared/machine-setup-rows'
 import type { MachineToolStamp, MachineToolsReading } from '../../../shared/machine-tools'
 import type { SelfTestResult } from '../../../shared/machines'
@@ -124,7 +124,7 @@ export interface HarnessRow { provider: ProviderId; version?: string; code?: Mac
 /** One row of a machine's Connection section: a code's "<row>: <line>". */
 export interface ConnectionRow { code: MachineReasonCode; title?: string; warn?: boolean }
 
-export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, lit, onLitDone, onCopy, rows, tools, toolsAge, busy, checking, accounts, onSignOut, connection, helperVersion, harnesses, lastSeen, tone, stateWord, onCheck, onRename, removing, signedIn, onRemoveConfirm, onRemoveKeep, read, onRead, stoppingRead, onStopReadConfirm, onStopReadKeep }: {
+export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, lit, onLitDone, onCopy, rows, tools, toolsAge, busy, checking, accounts, onSignOut, connection, helperVersion, harnesses, lastSeen, tone, stateWord, onCheck, onRename, removing, signedIn, sameComputerListed, onRemoveConfirm, onRemoveKeep, read, onRead, stoppingRead, onStopReadConfirm, onStopReadKeep }: {
   name: string
   address: string
   /** Why it needs a Check, or did not answer: its reason. */
@@ -159,8 +159,10 @@ export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, l
   onRename: (name: string) => Promise<boolean>
   /** Remove asked: 'ask' (the question), 'not-answering' (asked again), or null. */
   removing: 'ask' | 'not-answering' | null
-  /** The accounts Remove signs out there first (its question names how many). */
+  /** The accounts signed in there (Remove's question names how many). */
   signedIn: number
+  /** Another entry is the same computer: Remove signs none of them out. */
+  sameComputerListed?: boolean
   onRemoveConfirm: () => void
   onRemoveKeep: () => void
   /** 2.1.3-beta.44: whether its transcripts are read, and the switch; turning it off asks first (stoppingRead). */
@@ -188,7 +190,7 @@ export function RemoteBar({ name, address, needsCheck, setup, setupHeadingRef, l
             name={name}
             confirm={removing === 'not-answering' ? MACHINE_ACTIONS.removeAnyway : MACHINE_ACTIONS.remove}
             line={removing === 'not-answering' ? MACHINE_WORDS.removeUnreachable : undefined}
-            more={removing === 'ask' && signedIn > 0 ? accountsSignedInLine(signedIn) : undefined}
+            more={removing === 'ask' && signedIn > 0 ? (sameComputerListed ? accountsStaySignedInLine : accountsSignedInLine)(signedIn) : undefined}
             onConfirm={onRemoveConfirm}
             onKeep={onRemoveKeep}
             testId="machines-remove-question"

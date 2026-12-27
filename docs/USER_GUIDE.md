@@ -17,13 +17,12 @@ next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
    **Permissions on this Mac**, **Name this computer** and **Your first
    session**, where **Start** saves your first config and opens it. The setup
    pages and the ones after it
-   (the release notes page, and the one-time pages shown after an upgrade, such
-   as the **Do you use Codex?** question) all have the window's own minimize,
+   and the pages after an update all have the window's own minimize,
    maximize and close at the top right on Windows and Linux, and the bar along
    their top moves the window; on a Mac the window's usual buttons stay at the
    top left. While the beta channel is in effect (the default on a beta or rc
-   build), the bar of the setup pages, the release notes page and the one-time
-   pages shows a Beta
+   build), the bar of the setup pages and of the pages after an
+   update shows a Beta
    (or RC) mark beside the app's name, as the title bar does. No mark shows
    anywhere while the stable channel is in effect: a stable build with nothing
    else saved, or any build where you chose Stable only.
@@ -62,8 +61,8 @@ instance of it. You can run many sessions from the same config.
   conversation of this computer is on the **Transcripts** page (while Indexing
   is on), one of another machine stays on that machine (start its config and
   type `/resume` there), and a Terminal only one stays closed. **Don't open**
-  opens none; nothing is ended or deleted. After an update where you chose
-  **Keep running**, they come back with nothing asked.
+  opens none; nothing is ended or deleted. The first start of a new version
+  asks nothing: after an update they come back by themselves.
 - **Long tabs** (from 2.1.3-beta.43). A terminal keeps its newest 1,000 lines on
   screen, and scrolling to the top draws the earlier ones from a copy kept in
   memory only. A tab you leave gives back the graphics memory its terminal used
@@ -513,23 +512,19 @@ are listed.
   attaches to its session (it starts nothing by itself). A new tab that has
   not run there yet still says it, with **Retry**. Until a tab starts there,
   the machine reads **Needs Check**, and **Check** does the same install.
-- **Your saved SSH configs after an update** (from 2.1.3-beta.38). Once, at
-  the first start after an update from 2.1.2 or an earlier beta, a
-  **Machines** page follows the release notes, listing each machine your
-  saved SSH configs reach, with its configs beside it. Nothing connects to a
-  machine until you press its **Install**, which asks **Install helper on**
-  the machine, with **Details**, as Add a machine does; **Install all** asks
-  for each machine in turn. **Skip** leaves a machine for its tabs' own
-  **Install**. Under **Sessions**, a session an older version left running
-  under tmux has **End**. **Continue** records what you did not answer as
-  skipped, and the page is not shown again on this computer. Nothing an
-  older version saved is rewritten, except that **End** removes the session
-  it ended from the saved list of running sessions.
+- **Your machines after an update** (from 2.1.3-beta.45). **Finish setting
+  up** lists each machine that a session about to come back runs on and that
+  is not set up, with the sessions that wait for it. **Set up** connects, asks
+  for a password only if the machine does, adds the session helper and brings
+  those sessions back. A session left running there is not ended. **Stop** ends
+  a set-up that is waiting for your answer or putting the helper there. A config
+  started later on such a machine asks first, with **Set up and start**.
 - **Accounts on a machine.** An account signs in on a machine from the
   **Accounts** page: open it, and choose **Sign in on** the machine in its
   **Machines** row's menu. The tab that runs the sign-in closes itself once
   it is done. A machine's bar lists the accounts signed in there, with
-  **Sign out**. A Claude Code account can also use its setup token there, a
+  **Sign out**. **Remove** signs them out first, unless another machine on the
+  list is the same Mac or Linux computer under the same user. A Claude Code account can also use its setup token there, a
   preview (see Setup token below).
 
 ### The Statuses button
@@ -1034,23 +1029,16 @@ A fresh install's setup begins with **Your assistants**: the ones that are ready
 when you go on from that page are switched on, and one the app found not ready
 is switched off. You can change this at any time on the Providers card.
 
-Coming from an earlier version? After updating, before your sessions come
-back, the app asks you once **Do you use Codex?**: **Yes, set up Codex** or **No,
-I don't use Codex**. Codex now has accounts of its own, so nothing carries
-over from your earlier Codex setting: everyone who updates answers again, and until
-you answer, Codex is *not set up* and nothing of it starts (the Providers card
-says so, and a Codex config says *Codex is not set up yet*). **Yes** turns Codex
-on and opens the **Set up Codex** page, where you sign in to a Codex account.
-Codex now signs in inside the app's own folder for each account, so a 2.1.0
-Codex user signs in once more. The Codex CLI's own sign-in in `~/.codex` is left
-as it is, and your earlier Codex conversations stay there, for the Codex CLI to
-resume; the app does not resume them. To pick one up, open a terminal in its
-project folder and run `codex resume`, which offers the Codex CLI's own
+Coming from an earlier version? The app does not ask whether you use Codex.
+Where a saved config or a sign-in here already uses it and you never switched
+it off, Codex is on, and **Finish setting up** after the update shows what it
+still needs. Codex now signs in inside the app's own folder for each account, so a
+2.1.0 Codex user signs in once more. The Codex CLI's own sign-in in `~/.codex`
+is left as it is, and your earlier Codex conversations stay there, for the
+Codex CLI to resume; the app does not resume them. To pick one up, open a terminal
+in its project folder and run `codex resume`, which offers the Codex CLI's own
 earlier conversations; it runs on the Codex CLI's own sign-in, not on one of the
-accounts you added. **No** turns Codex off; you can set it
-up later in Settings → Accounts. With Claude Code off, **No** cannot be chosen,
-because one assistant always stays on. Your Claude Code setting is not
-changed. The old Settings Codex tab is gone: its switch and install commands
+accounts you added. The old Settings Codex tab is gone: its switch and install commands
 are on this Providers card, your Codex accounts are on the **Accounts** page,
 and *Test connection* is now **Check sign-in**, in the Sign-in part of each
 account's details. The ChatGPT plan label is no longer shown.
@@ -1116,7 +1104,7 @@ Claude and Codex.
 ### Managed Codex accounts and this computer's own sign-in
 
 **Managed accounts** are the ones you add with **Add account** on the
-**Accounts** page (or **Add Codex account** on the Set up Codex page):
+**Accounts** page (or with **Sign in** on the Codex row while the app is set up):
 
 - Each one gets a sign-in folder of its own inside the app's resources folder
   (`codex-realms/`), and Codex signs in there, so sessions never mix
@@ -1146,8 +1134,8 @@ Claude and Codex.
 `~/.codex`, or the folder `CODEX_HOME` pointed at when the app started.
 
 - The app does not use it for sign-in. Since 2.1.1-beta.3 a Codex account is
-  always one you add yourself, as a Claude account is: the Set up Codex page
-  and the Accounts page offer only adding a Codex account. (The conversation
+  always one you add yourself, as a Claude account is: the Accounts page and
+  the Codex row of a setup offer only adding a Codex account. (The conversation
   files Codex writes there are still read, for Tokenomics; see
   [PRIVACY.md](../PRIVACY.md).)
 - Only 2.1.1-beta.2 offered **Use this sign-in**. If you chose it, that
@@ -1165,9 +1153,7 @@ Claude and Codex.
   lists **Archive** first; **Sign Codex out on this computer...**, at the end, signs
   the Codex CLI out everywhere on this computer, so do not choose it to move
   off the sign-in.
-- At a start after updating to 2.1.1-beta.3, the app shows one page, once:
-  *Replace this sign-in with a Codex account*, with **Add a Codex account**
-  and **Not now**. It signs nothing out. When a session on that sign-in
+- When a session on that sign-in
   next starts, its confirmation marks the account retiring, and its
   **More** menu has **Use another account**, which opens **Switch account**
   for that tab. A saved config starts on the account it last ran on, so once
@@ -1404,9 +1390,10 @@ update, each saying which install it updates.
 
 ### Installing from setup
 
-The same commands, run the same way, are on the **Set up Codex** page and in
-the CLI help at the foot of the window (a new install's setup installs from the
-row of each assistant on **Your assistants**, with its lines and **Stop**).
+The same commands are in the CLI help at the foot of the window, and the app's
+setup installs from the row of each assistant (on **Your assistants** in a new
+install, and on **Finish setting up** after an update), with its lines and
+**Stop**.
 Claude Code's come from Anthropic's setup page:
 the native installer first (`irm https://claude.ai/install.ps1 | iex` in
 PowerShell, `curl -fsSL https://claude.ai/install.sh | bash` on macOS and
@@ -1420,13 +1407,9 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   it, and nothing with administrator rights; a system-wide npm on macOS or Linux
   may ask for them itself.
 - The line ends its terminal when the command ends, also when it fails (and,
-  on Windows, when you press Ctrl+C), and the app checks again then: once the
-  tool is found, the page carries on. **Check again** works while the command runs
-  too. If that check finds the tool while the command still runs, the command is
-  left to finish: the page says so, and carries on when it ends; on macOS and
-  Linux, **Stop it and continue** ends a terminal left at a prompt. On
-  Windows, **Back** stops a running install. On Windows each check first
-  reads the PATH Windows now gives new
+  on Windows, when you press Ctrl+C), and the app checks again then. **Check again**
+  works while the command runs too. On Windows each check first reads the PATH
+  Windows now gives new
   programs, so a tool installed while the app was open is found without
   restarting it.
 - Anthropic's installer puts Claude Code in `%USERPROFILE%\.local\bin` on

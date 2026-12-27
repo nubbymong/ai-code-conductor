@@ -13,7 +13,7 @@ interface SidebarNavProps {
   collapsed?: boolean
 }
 
-const navItems: { view: ViewType; icon: React.ReactNode; label: string }[] = [
+export const navItems: { view: ViewType; icon: React.ReactNode; label: string }[] = [
   {
     // The view id keeps its old name (saved page tabs, the data-tour anchor); the button reads Orchestration preview.
     view: 'cloud-agents',
@@ -106,7 +106,7 @@ const navItems: { view: ViewType; icon: React.ReactNode; label: string }[] = [
 ]
 
 // The pages in the rail's first group; every other nav item sits after the divider.
-const PRIMARY_VIEWS: readonly ViewType[] = ['cloud-agents', 'insights', 'tokenomics', 'machines', 'accounts']
+export const PRIMARY_VIEWS: readonly ViewType[] = ['cloud-agents', 'insights', 'tokenomics', 'machines', 'accounts']
 
 // The expanded rail's geometry. Its buttons are flex-1 with min-w-0: they share the row and
 // shrink with it. Without min-w-0 each is at least its 20px icon wide: with the Accounts button
@@ -129,8 +129,8 @@ const PRIMARY_VIEWS: readonly ViewType[] = ['cloud-agents', 'insights', 'tokenom
 // follow it, as the collapsed rail's w-10 h-10 already does. At 1.3 (a 20.8px root) the row
 // needs 48.8px beside the buttons, so at 200 a button is 15.1px and the icon about 15px, a
 // little under 16; the row is 46.8px tall (28.8px at 0.8). The icon still fits its pill.
-const RAIL_BUTTON_EXPANDED = 'flex-1 min-w-0 h-9'
-const RAIL_ICON_FIT = 'min-w-0 [&>svg]:max-w-full [&>svg]:h-auto'
+export const RAIL_BUTTON_EXPANDED = 'flex-1 min-w-0 h-9'
+export const RAIL_ICON_FIT = 'min-w-0 [&>svg]:max-w-full [&>svg]:h-auto'
 
 function NavButton({ item, currentView, onViewChange, insightsStatus, insightsMessage, tokenomicsIndexComplete, isCollapsed, loggingEnabled, tooltipAlign = 'start' }: {
   item: typeof navItems[0]

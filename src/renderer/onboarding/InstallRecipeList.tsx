@@ -25,7 +25,7 @@
 import { useEffect, useRef, useState } from 'react'
 import type { InstallRecipeView } from '../../shared/providers'
 import { DialogButton } from '../components/ui/Dialog'
-import './onboarding.css'
+import './install-recipes.css'
 
 export type RunnableRecipe = InstallRecipeView & { runLine: string }
 

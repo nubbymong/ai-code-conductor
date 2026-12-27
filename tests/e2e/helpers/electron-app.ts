@@ -192,11 +192,10 @@ export function seedCleanConfig(dataDir: string): void {
   // lastSeenVersion is now compared against __APP_VERSION__ TOO (2026-08-21 —
   // it used to be compared against changelog[0].version, which is exactly the
   // bug that shipped a wall-of-text modal on every unreleased build; see
-  // onboarding/whats-new-gate.ts). So it must be seeded from the package
-  // version, not the changelog: the changelog head is AHEAD of the running
-  // version on any build between two releases, which would read as an upgrade,
-  // open the harness in what's-new-only mode, and block every test behind a
-  // full-screen page.
+  // setup/update-due.ts). So it must be seeded from the package version, not
+  // the changelog: the changelog head is AHEAD of the running version on any
+  // build between two releases, which would read as an upgrade, open the pages
+  // after an update, and block every test behind them.
   const appVersion = JSON.parse(
     fs.readFileSync(path.resolve(__dirname, '../../../package.json'), 'utf-8'),
   ).version as string

@@ -247,8 +247,7 @@ function ProviderRow({ p, first }: { p: ProviderInstallationView; first: boolean
   }, [purpose, offersCheck, p.providerId])
 
   // First view of a CLI shown as not found: the row looks again by itself,
-  // once per provider while the renderer runs, as the Set up Codex page does
-  // on entry. Main says what helps (its install folder is off PATH, or a
+  // once per provider while the renderer runs. Main says what helps (its install folder is off PATH, or a
   // restart) only in a check's answer, not in the snapshot, so without this
   // the notice showed only after the row's own Check again.
   // Not once the row has checked by other means (its
@@ -285,10 +284,8 @@ function ProviderRow({ p, first }: { p: ProviderInstallationView; first: boolean
   // Still not found after its install ended, or after the user's own Check
   // again. (A CLI found but too old says so in its status line.) When main
   // said what helps (its install folder is off PATH, or a restart), that
-  // takes the place of the not-found status line and the install commands,
-  // as on the Set up Codex page (the setup screen replaces only its not-found
-  // words): the CLI is installed,
-  // and installing it again would not help. It stays while a check runs,
+  // takes the place of the not-found status line and the install commands:
+  // the CLI is installed, and installing it again would not help. It stays while a check runs,
   // and a Check again that still finds nothing says so under it. A restart
   // that only may help (pathHintIsNote) is a note: the status line, the
   // commands and this line stay, and the note follows them.

@@ -50,8 +50,6 @@ const UNFINISHED = /\(a preview\b|\ba preview\)|\b(?:is|are|as) a preview\b|\bin
 
 /** Files that another piece of this release removes: it takes their words with them. */
 const GOES_WITH_ANOTHER: Readonly<Record<string, string>> = {
-  'src/renderer/onboarding/CodexReconfirmPage.tsx': 'goes with SET45 PR 5',
-  'src/renderer/onboarding/WhatsNewV2Step.tsx': 'goes with SET45 PR 5',
 }
 
 const spans = (text: string, words: RegExp): Array<[number, number]> =>

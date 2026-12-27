@@ -9,11 +9,13 @@
 // profile home, never by CLAUDE_CONFIG_DIR. WP1's provider-neutral launch
 // handoff (WP1.38) must keep exactly this env shape for Claude. C7 (the CLI
 // setup terminal and its readiness check) went with that terminal in
-// 2.1.3-beta.45, when the one short setup took the old setup window's place.
+// 2.1.3-beta.45, when the one short setup took the old setup window's place,
+// and C6 (the stamps of the release notes' own run) with the old update pages:
+// what a start after an update stamps is held by tests/unit/renderer/update-due.test.ts.
 //
 // WP1.4: these characterizations are the ordinary Claude operation an existing
 // Claude-only install keeps across the upgrade (C1 profile isolation, C5 the
-// account handlers, C6 the onboarding stamps).
+// account handlers).
 vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import fs from 'node:fs'
@@ -306,24 +308,6 @@ describe('C8: AccountProfile.colourKey is never written by the main process on t
       for (const m of text.matchAll(/\b(?:require|import)\s*\(\s*['"]([^'"]+)['"]/g)) bad.push(`${f}: dynamic ${m[1]}`)
     }
     expect(bad).toEqual([])
-  })
-})
-
-// ---------------------------------------------------------------------------
-// C6: onboarding settle stamps.
-// ---------------------------------------------------------------------------
-describe('C6: settleWhatsNewOnly stamped shape', () => {
-  const updates: Array<Record<string, unknown>> = []
-  const state = { seen: 0 }
-  beforeEach(() => { updates.length = 0; state.seen = 0 })
-  it('stamps the app version the notes were shown for and marks them seen; it never touches completedSteps', async () => {
-    vi.doMock('../../src/renderer/stores/appMetaStore', () => ({ useAppMetaStore: { getState: () => ({ update: (u: Record<string, unknown>) => updates.push(u) }) } }))
-    vi.doMock('../../src/renderer/onboarding/whats-new-gate', () => ({ markWhatsNewSeen: () => { state.seen++ } }))
-    ;(globalThis as any).__APP_VERSION__ = '9.9.9-wp1'
-    const { settleWhatsNewOnly } = await import('../../src/renderer/onboarding/settle')
-    settleWhatsNewOnly()
-    expect(updates).toEqual([{ onboardingAppVersion: '9.9.9-wp1' }])
-    expect(state.seen).toBe(1)
   })
 })
 

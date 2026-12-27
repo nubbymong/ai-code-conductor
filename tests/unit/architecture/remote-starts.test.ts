@@ -203,6 +203,8 @@ const RESTARTS: Readonly<Record<string, WhyRestarts>> = {
   'src/renderer/lib/remoteProgramRestart.ts': 'press',
   'src/renderer/lib/restartRun.ts': 'press',
   'src/renderer/lib/routeStateToast.ts': 'press',
+  // The one place a machine's set-up runs from: it restarts the sessions that waited, after the person's press.
+  'src/renderer/stores/machineSetupStore.ts': 'press',
   'src/renderer/utils/keptLink.ts': 'press',
   'src/renderer/utils/reachToast.ts': 'press',
   'src/renderer/utils/startedWithoutAppTools.ts': 'press',

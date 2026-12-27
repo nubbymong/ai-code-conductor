@@ -211,15 +211,12 @@ const PLACES: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>>
   'src/main/session-helper/install.ts': [
     ['\'AI Code Conductor\', \'helper\'', FOLDER],
   ],
-  'src/renderer/components/LogsWipeModal.tsx': [
-    ['AI Code Conductor&apos;s recorded', SET45],
-  ],
   'src/renderer/lib/askConductor.ts': [
     ['\'Ask Command Center\'', 'a label an earlier release wrote into a saved config, read so that config is still ours'],
   ],
-  'src/renderer/onboarding/WhatsNewV2Step.tsx': [
-    ['rename from Claude Command Center', SET45],
-    ['Claude Command Center is now', SET45],
+  'src/renderer/setup/update-words.ts': [
+    ['APP_WAS = \'AI Code Conductor\'', 'What is new after an update says the former name to a person who knows the app by it'],
+    ['APP_WAS_FIRST = \'Claude Command Center\'', 'What is new after an update says the first name to a person who comes from it'],
   ],
   'src/renderer/utils/configHydration.ts': [
     ['"Ask Command Center"', 'the history of that saved label, beside the code that reads it'],

@@ -2,6 +2,7 @@ import React, { useRef } from 'react'
 import { useSessionStore, type Session } from '../../stores/sessionStore'
 import { CARD_ALERTS, CardHarnessPill, CardStatePill, harnessName, rgbChannels, useHarnessFit, useSinceLabel, useWatchdogLeft } from './Badges'
 import { cardConnOf, cardMeterClass, cardRunOf, cardStateOf, cardWorking } from './cardState'
+import { useNotSetUpRule } from './useMachineNotSetUp'
 import { tryGetRendererProvider } from '../../providers/core'
 import { containerNameOf } from './transportBadge'
 import { isAsleep, useSleepStore } from '../../stores/sleepStore'
@@ -92,38 +93,14 @@ function ExtraArgsRowMark({ marks }: { marks: ExtraArgsMarks | null }) {
 }
 
 /**
- * A session card (2.1.3-beta.32 lane L16), as the approved
- * "Sidebar session cards" mockup v7 draws it: the name and one pill for where
- * it runs and its state; the machine by its own name; the context bar and its
- * figure; the account, and the harness pill (logo, model, effort).
- *
- * A card is on or off. Selected, its own colour is switched on from its left
- * edge. Off (every other card) it steps back, by colour and never by opacity:
- * a dimmer left line, a lower surface, dimmer ink and weaker pills. A card
- * that needs you, or carries an alert (an error, a Watchdog retry or give-up,
- * a lost connection), is the exception: it keeps its line and its name.
- * Needs you also breathes amber in from the card's right edge, a lobe that is
- * gone before the card's centre, and its mark in the pill beats (three times,
- * as an asking signal: lib/windowMotion.ts). The styles are styles.css's card
- * block; nothing here animates by itself.
+ * What a card says of a live session: its state, its context figure, its account, its model and its effort. The
+ * sidebar's card and every other card of a live tab read them here; what the app does not know is left undefined.
+ * `needsAttention`: the card asks for the person now (cardState.ts attentionShown).
  */
-export default function SessionRow({ session, isActive, needsAttention, isRenaming, renameValue, renameRef, onRenameChange, onRenameFinish, onRenameCancel, onClick, onContextMenu, isSelected, isFocused, ordinal, draggable, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd, dropLine, dim }: SessionRowProps) {
+export function useCardReadings(session: Session, needsAttention: boolean) {
   const theme = useResolvedTheme()
   // The card's one figure, read from its own record: the sidebar's list is not told of a status tick (lib/sessionsOn.ts).
   const contextPercent = useSessionStore((s) => (s.sessions.find((x) => x.id === session.id) ?? session).contextPercent)
-  const identity = identityOf(session, theme)
-  // The share used, the one the status strip shows: the tokens over Claude
-  // Code's auto-compact level where the session has one below its window,
-  // else over the window (statusContextReading). The card's
-  // percentage, its meter and the meter's colour all read it, so the card
-  // reads 64% where the strip reads "258k / 400k (1.0m)" and 64%.
-  const pct = contextPercent ?? 0
-  // The share as shown, a whole percent. The share itself is unrounded (the
-  // tokens over the level or the window), so the meter's
-  // colour reads the shown figure: 69.6 shows as 70% in the 70% colour, as
-  // the strip does.
-  const shownPct = Math.round(pct)
-
   // Sleeping (canvas "Session sleep indicator"): Watchdog-only source, agent
   // sessions (owner calls, 2026-08-27; P3.10, row 46: a Codex session too,
   // now that the Watchdog watches it). Attention outranks the moon inside
@@ -153,41 +130,13 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   // counts as working too.
   const outputMoving = useActiveStore((s) => s.activeIds.has(session.id) || s.running[session.id] !== undefined)
   const working = cardWorking({ agent: isAgentSession, outputMoving, asleep, needsAttention: needsAttention || session.needsAttention === true })
-  const state = cardStateOf(session, { needsAttention, working, asleep })
-  const conn = cardConnOf(session)
+  const notSetUp = useNotSetUpRule()(session)
+  const state = cardStateOf(session, { needsAttention, working, asleep, notSetUp })
   // 2.1.3-beta.33 (lane V1; the approved "Notices and dialogs" mockup v1, its
   // re-attaching): while its session is not there yet (stores/tabLinkStore.ts)
   // the pill is the grey dots and the card asks nothing (its needs-you waits
   // for the session); a link that is off is the disconnected alert.
   const link = useTabLinkStore((s) => s.links[session.id])
-  const linking = link === 'attaching' || link === 'restarting'
-  const sleptFor = useSinceLabel(state === 'sleeping' ? silentSince : null)
-  const retryIn = useWatchdogLeft(state === 'retry' ? session.watchdog : undefined)
-  const stateTime = state === 'sleeping' ? sleptFor : state === 'retry' ? retryIn : undefined
-
-  const shownName = session.customName?.trim() || session.label
-  // S31, S34: the tab's extra CLI arguments mark.
-  const argMarks = isClaudeCodeTab(session) ? claudeTabArgMarks(session, window.electronPlatform) : null
-  const harness = session.shellOnly ? 'shell' : provider
-  const shell = session.shellOnly === true
-  // An assistant this version does not have: the card says so, and shows no reading of a session of it.
-  const missing = unavailableAssistantOf(session)
-  const plain = shell || missing !== undefined
-  const run = plain ? undefined : cardRunOf(running, tryGetRendererProvider(provider)?.shellCalled)
-
-  // The machine, by its own name (L5's machineLabel), never a session's or a
-  // config's: the machine record this session runs on once the machines are
-  // read (the app reads them at its start: HostSignInNotice), else the host
-  // it was started on. This computer is "Local".
-  const remote = conn !== 'local'
-  const machineName = useHostAccountsStore((s) => {
-    if (!remote) return undefined
-    const m = sessionMachine(session, s.machines)
-    return m ? machineLabel(m) : undefined
-  })
-  const machine = remote ? (machineName ?? session.sshConfig?.host ?? '') : 'Local'
-  const machineTitle = remote ? `${machine}${session.sshConfig ? `, ${session.sshConfig.username ? `${session.sshConfig.username}@` : ''}${session.sshConfig.host}` : ''}` : 'Local: this computer'
-
   // Persistent account stamp -- resolved by LIVE email so a mid-session /login
   // that changes accountEmail immediately shows the right name/colour without
   // waiting for a respawn. Selector form (never destructure the whole store).
@@ -240,6 +189,71 @@ export default function SessionRow({ session, isActive, needsAttention, isRenami
   const model = codexCard ? (codexCard.name ?? undefined) : (named && named !== 'default' ? named : undefined)
   const effort = codexCard ? (codexCard.level ?? undefined) : (session.effortLive && session.effortLevel ? session.effortLevel : undefined)
   const fast = session.fastMode === true
+  const account = accountName && accountDot ? { name: accountName, color: accountDot } : undefined
+  return { contextPercent, provider, silentSince, running, state, link, account, accountName, accountDot, accountTitle, model, effort, fast }
+}
+
+/**
+ * A session card (2.1.3-beta.32 lane L16), as the approved
+ * "Sidebar session cards" mockup v7 draws it: the name and one pill for where
+ * it runs and its state; the machine by its own name; the context bar and its
+ * figure; the account, and the harness pill (logo, model, effort).
+ *
+ * A card is on or off. Selected, its own colour is switched on from its left
+ * edge. Off (every other card) it steps back, by colour and never by opacity:
+ * a dimmer left line, a lower surface, dimmer ink and weaker pills. A card
+ * that needs you, or carries an alert (an error, a Watchdog retry or give-up,
+ * a lost connection), is the exception: it keeps its line and its name.
+ * Needs you also breathes amber in from the card's right edge, a lobe that is
+ * gone before the card's centre, and its mark in the pill beats (three times,
+ * as an asking signal: lib/windowMotion.ts). The styles are styles.css's card
+ * block; nothing here animates by itself.
+ */
+export default function SessionRow({ session, isActive, needsAttention, isRenaming, renameValue, renameRef, onRenameChange, onRenameFinish, onRenameCancel, onClick, onContextMenu, isSelected, isFocused, ordinal, draggable, onDragStart, onDragOver, onDragLeave, onDrop, onDragEnd, dropLine, dim }: SessionRowProps) {
+  const theme = useResolvedTheme()
+  const identity = identityOf(session, theme)
+  const conn = cardConnOf(session)
+  const { contextPercent, provider, silentSince, running, state, link, accountName, accountDot, accountTitle, model, effort, fast } = useCardReadings(session, needsAttention)
+  // The share used, the one the status strip shows: the tokens over Claude
+  // Code's auto-compact level where the session has one below its window,
+  // else over the window (statusContextReading). The card's
+  // percentage, its meter and the meter's colour all read it, so the card
+  // reads 64% where the strip reads "258k / 400k (1.0m)" and 64%.
+  const pct = contextPercent ?? 0
+  // The share as shown, a whole percent. The share itself is unrounded (the
+  // tokens over the level or the window), so the meter's
+  // colour reads the shown figure: 69.6 shows as 70% in the 70% colour, as
+  // the strip does.
+  const shownPct = Math.round(pct)
+
+  const linking = link === 'attaching' || link === 'restarting'
+  const sleptFor = useSinceLabel(state === 'sleeping' ? silentSince : null)
+  const retryIn = useWatchdogLeft(state === 'retry' ? session.watchdog : undefined)
+  const stateTime = state === 'sleeping' ? sleptFor : state === 'retry' ? retryIn : undefined
+
+  const shownName = session.customName?.trim() || session.label
+  // S31, S34: the tab's extra CLI arguments mark.
+  const argMarks = isClaudeCodeTab(session) ? claudeTabArgMarks(session, window.electronPlatform) : null
+  const harness = session.shellOnly ? 'shell' : provider
+  const shell = session.shellOnly === true
+  // An assistant this version does not have: the card says so, and shows no reading of a session of it.
+  const missing = unavailableAssistantOf(session)
+  const plain = shell || missing !== undefined
+  const run = plain ? undefined : cardRunOf(running, tryGetRendererProvider(provider)?.shellCalled)
+
+  // The machine, by its own name (L5's machineLabel), never a session's or a
+  // config's: the machine record this session runs on once the machines are
+  // read (the app reads them at its start: HostSignInNotice), else the host
+  // it was started on. This computer is "Local".
+  const remote = conn !== 'local'
+  const machineName = useHostAccountsStore((s) => {
+    if (!remote) return undefined
+    const m = sessionMachine(session, s.machines)
+    return m ? machineLabel(m) : undefined
+  })
+  const machine = remote ? (machineName ?? session.sshConfig?.host ?? '') : 'Local'
+  const machineTitle = remote ? `${machine}${session.sshConfig ? `, ${session.sshConfig.username ? `${session.sshConfig.username}@` : ''}${session.sshConfig.host}` : ''}` : 'Local: this computer'
+
   const rowRef = useRef<HTMLSpanElement>(null)
   const pillRef = useRef<HTMLSpanElement>(null)
   const fit = useHarnessFit(rowRef, pillRef, shell ? { selector: '.cd-mach-n', extra: 0 } : { selector: '.cd-acct-n', extra: 11 }, [model, effort, fast, accountName, shell, machine])

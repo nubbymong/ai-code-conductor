@@ -145,19 +145,4 @@ describe('a check or a sign-in that waits on main', () => {
     await kit.tick(300)
     expectPart(kit.host, 'column', 'Decrypting', 'note-decrypting-wait')
   })
-
-  it('the one-time transcript reset: the button keeps its busy word and the line runs on its edge', async () => {
-    kit = startKit()
-    putApi({ logsWipe: { confirm: () => new Promise(() => undefined) } })
-    const LogsWipeModal = (await import('../../../src/renderer/components/LogsWipeModal')).default
-    await kit.draw(<LogsWipeModal totalBytes={5 * 1024 * 1024 * 1024} onComplete={() => undefined} />)
-    await press(kit.q('[data-testid="logs-wipe-wait"]') ?? [...kit.host.querySelectorAll('button')].find((b) => /Delete old transcripts/.test(b.textContent ?? '')) ?? null)
-    const line = kit.q('[data-testid="logs-wipe-wait"]')
-    expect(line, 'the line on the button').not.toBeNull()
-    expect(line!.getAttribute('data-wait-form')).toBe('edge')
-    expect(line!.querySelector('.wt-light')).not.toBeNull()
-    // The button changed to its own busy word, so the part draws the line alone.
-    expect(line!.querySelector('output')).toBeNull()
-    expect([...kit.host.querySelectorAll('button')].some((b) => /Deleting/.test(b.textContent ?? ''))).toBe(true)
-  })
 })

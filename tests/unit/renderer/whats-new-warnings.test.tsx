@@ -54,7 +54,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
 })
 
 const { WhatsNewEntries, formatChangelogDate } = await import('../../../src/renderer/components/WhatsNewEntries')
-const { default: WhatsNewModal } = await import('../../../src/renderer/components/WhatsNewModal')
+const { FullListDialog, fullListFor } = await import('../../../src/renderer/setup/FullListDialog')
 const { releaseWarnings } = await import('../../../src/renderer/components/WhatsNewEntries')
 
 let container: HTMLDivElement
@@ -170,13 +170,13 @@ describe('WhatsNewEntries: a release without warnings', () => {
   })
 })
 
-describe("the What's New dialog", () => {
+describe("the full list (What's New)", () => {
   it("shows a release's warnings first", () => {
     act(() => {
-      root.render(createElement(WhatsNewModal, { onClose: () => {}, showAllVersions: true }))
+      root.render(createElement(FullListDialog, { list: fullListFor({ road: 'stable', current: '9.9.9', all: true }), onClose: () => {} }))
     })
     expect(blocks()).toHaveLength(1)
-    const text = container.textContent ?? ''
+    const text = document.body.textContent ?? ''
     expect(text.indexOf(FIRST_WARNING)).toBeGreaterThan(text.indexOf('v9.9.9'))
     expect(text.indexOf(SECOND_WARNING)).toBeLessThan(text.indexOf('A bigger release.'))
     // The older release, which has none, is still listed below it.

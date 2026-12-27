@@ -103,18 +103,6 @@ describe('the Feature Guide, Ask Conductor, the tips, the README and the user gu
     expect(tipText('tip.freeze-report')).not.toContain('Froze 8 s')
   })
 
-  it('the What\'s New row for the freeze record says Slow and no Froze toast: the toast is gone on every build', () => {
-    // The row is read from the source, not imported: WhatsNewV2Step pulls in the renderer's stores.
-    const page = read('src/renderer/onboarding/WhatsNewV2Step.tsx')
-    const row = /title: 'Freezes are recorded\.', desc: '([^']*)'/.exec(page)
-    expect(row, 'the Freezes are recorded row').not.toBeNull()
-    const desc = row![1]
-    expect(desc).toContain('Every freeze of 2 s or more is logged and counted in Services, Advanced; a slow one makes Services say Slow.')
-    expect(desc).not.toContain('Froze')
-    expect(desc).not.toContain('on a beta')
-    expect(desc).not.toContain('Copy report')
-  })
-
   it('the README and the user guide say the same, and neither says the dot beats', () => {
     const readme = read('README.md')
     const guide = read('docs/USER_GUIDE.md')

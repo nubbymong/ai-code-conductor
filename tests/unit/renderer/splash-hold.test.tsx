@@ -244,7 +244,7 @@ describe('the first window, under a splash and after it', () => {
 })
 
 describe('what is shown of the turn that stands', () => {
-  it.each(['logsWipe', 'onboarding', 'guidedConfig', 'codexReconfirm', 'loggingConsent', 'resume', 'codexReplace'] as const)('%s is not drawn under a splash, and is at the word', (gate) => {
+  it.each(['onboarding', 'guidedConfig', 'codexReconfirm', 'loggingConsent', 'resume', 'codexReplace'] as const)('%s is not drawn under a splash, and is at the word', (gate) => {
     expect(shownGate(gate, true)).toBeNull()
     expect(shownGate(gate, false)).toBe(gate)
   })
@@ -350,7 +350,7 @@ describe('App wires it (source)', () => {
 
   it('reads the splash once at the top, with the rest of the hooks', () => {
     expect(nth(/const splashUp = useSplashUp\(\)/g)).toBe(1)
-    const firstReturn = APP.indexOf('if (!configLoaded || logsWipeBytes === null) {')
+    const firstReturn = APP.indexOf('if (!configLoaded) {')
     expect(firstReturn, 'App\'s first early return').toBeGreaterThan(0)
     expect(APP.indexOf('const splashUp = useSplashUp()')).toBeLessThan(firstReturn)
   })
@@ -363,7 +363,8 @@ describe('App wires it (source)', () => {
 
   it('draws the turn that stands only when the splash is gone; the launch dialogs and the cards wait too', () => {
     expect(APP).toMatch(/const turnGate = pickBootGate\(bootGateState\)\s*\n\s*const bootGate = shownGate\(turnGate, splashUp\)/)
-    expect(nth(/suppressed=\{launchDialogsHeld\(turnGate, splashUp\)\}/g)).toBe(3)
+    // Four launch dialogs since 2.1.3-beta.45: the set-up-this-machine window waits as the others do.
+    expect(nth(/suppressed=\{launchDialogsHeld\(turnGate, splashUp\)\}/g)).toBe(4)
     expect(APP).toMatch(/showTipCard && bootGate === null && !splashUp/)
     expect(APP).toMatch(/newAccountDetected && window\.electronPlatform !== 'darwin' && bootGate === null && !splashUp/)
   })
@@ -373,7 +374,7 @@ describe('App wires it (source)', () => {
     // hand-over) under the splash, and starts once; the window is the resume turn, drawn only at the word.
     expect(APP).toMatch(/\{turnGate === 'resume' && pendingRestore && \(\s*\n\s*bootGate === 'resume' && <ResumeWindow/)
     expect(APP).not.toMatch(/\{bootGate === 'resume' && pendingRestore/)
-    expect(APP).toMatch(/if \(turnGate !== 'restoring' \|\| restoreStartedRef\.current \|\| !pendingRestore\) return/)
+    expect(APP).toMatch(/if \(\(turnGate !== 'restoring' && turnGate !== 'update'\) \|\| restoreStartedRef\.current \|\| !pendingRestore\) return/)
     expect(shownGate('restoring', true), 'the Restoring cover is drawn under the splash').toBe('restoring')
     expect(shownGate('resume', true)).toBeNull()
   })
