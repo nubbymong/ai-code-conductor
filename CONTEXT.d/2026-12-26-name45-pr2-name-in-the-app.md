@@ -8,8 +8,8 @@ The name comes from APP_NAME (src/shared/app-name.ts).
 tests/unit/architecture/one-name.test.ts reads every tracked file of the program, the installer, the
 helper, the scripts and the documents and fails on a former name or the former short form. It was red
 with 342 finds before the changes. What keeps a former name stands on its list with a reason: two
-rules for program files, folders and registry keys, one for a header name the hooks send, and 65
-places in 34 files (former names said as former names, markers earlier releases wrote, names earlier
+rules for program files, folders and registry keys, one for a header name the hooks send, and places
+in 34 files (former names said as former names, markers earlier releases wrote, names earlier
 installs are recognised by). The list only shrinks. The mac permission messages and the training step named in the first pull request's fragment
 needed nothing: the file name is already taken from MAC_FILE_NAME and the tour is gone.
 
