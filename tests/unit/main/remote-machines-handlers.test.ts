@@ -115,7 +115,7 @@ function watch() {
   const p = RemoteMachines.prototype
   return {
     views: vi.spyOn(p, 'views'), candidates: vi.spyOn(p, 'candidates'), prepare: vi.spyOn(p, 'prepare'),
-    add: vi.spyOn(p, 'add'), check: vi.spyOn(p, 'check'), remove: vi.spyOn(p, 'remove'),
+    add: vi.spyOn(p, 'add'), check: vi.spyOn(p, 'check'), remove: vi.spyOn(p, 'remove'), stopAdd: vi.spyOn(p, 'stopAdd'),
   }
 }
 
@@ -134,7 +134,7 @@ beforeEach(() => {
 afterEach(() => vi.restoreAllMocks())
 
 describe('registerRemoteMachinesHandlers', () => {
-  it('registers exactly the eighteen machines:remote:* channels and the upgrade migration\'s two (2.1.3-beta.39: a container\'s entry saved; 2.1.3-beta.34 lane MB: a machine\'s memory; 2.1.3-beta.32: Rename and Connect, and step L5.5\'s Browse for a key file; 2.1.3-beta.19 section 1.2: the kept sessions, End of one, End of a tab\'s own; 2.1.3-beta.20 section 3: the accounts and a sign-out; 2.1.3-beta.26: a sign-in answer; and a restart of a CLI on its machine)', () => {
+  it('registers exactly the nineteen machines:remote:* channels and the upgrade migration\'s two (2.1.3-beta.39: a container\'s entry saved; 2.1.3-beta.34 lane MB: a machine\'s memory; 2.1.3-beta.32: Rename and Connect, and step L5.5\'s Browse for a key file; 2.1.3-beta.19 section 1.2: the kept sessions, End of one, End of a tab\'s own; 2.1.3-beta.20 section 3: the accounts and a sign-out; 2.1.3-beta.26: a sign-in answer; and a restart of a CLI on its machine; 2.1.3-beta.45: Stop while an Add runs)', () => {
     register()
     expect([...handlers.keys()].sort()).toEqual([
       IPC.MACHINES_REMOTE_STATE, IPC.MACHINES_REMOTE_PREPARE, IPC.MACHINES_REMOTE_ADD, IPC.MACHINES_REMOTE_CHECK, IPC.MACHINES_REMOTE_REMOVE,
@@ -147,6 +147,8 @@ describe('registerRemoteMachinesHandlers', () => {
       IPC.MACHINES_REMOTE_PICK_KEY_FILE,
       // 2.1.3-beta.34 (lane MB): a machine's memory for the Memory page.
       IPC.MACHINES_REMOTE_MEMORY,
+      // 2.1.3-beta.45: Stop, while an Add runs.
+      IPC.MACHINES_REMOTE_ADD_STOP,
       // 2.1.3-beta.39 (containers under machines): save one container's entry.
       IPC.MACHINES_REMOTE_SAVE_CONTAINER,
       // 2.1.3-beta.38 (the upgrade migration): its two doors, registered with the machines list they need.
@@ -244,11 +246,13 @@ describe('who may ask', () => {
     for (const stranger of strangers) {
       expect(await handlers.get(IPC.MACHINES_REMOTE_PREPARE)!(stranger, 'cfg-key')).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
       expect(await handlers.get(IPC.MACHINES_REMOTE_ADD)!(stranger, TOKEN)).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
+      expect(await handlers.get(IPC.MACHINES_REMOTE_ADD_STOP)!(stranger, TOKEN)).toBe(false)
       expect(await handlers.get(IPC.MACHINES_REMOTE_CHECK)!(stranger, DID)).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
       expect(await handlers.get(IPC.MACHINES_REMOTE_REMOVE)!(stranger, DID)).toEqual({ ok: false, message: MACHINES_NOT_APP, messageCode: 'refused' })
     }
     expect(w.prepare).not.toHaveBeenCalled()
     expect(w.add).not.toHaveBeenCalled()
+    expect(w.stopAdd).not.toHaveBeenCalled()
     expect(w.check).not.toHaveBeenCalled()
     expect(w.remove).not.toHaveBeenCalled()
     expect(ssh.calls).toHaveLength(0)
@@ -275,6 +279,7 @@ describe('what each door takes', () => {
     }
     for (const token of [undefined, 7, '', 'c'.repeat(31), 'c'.repeat(33), 'C'.repeat(32), 'g'.repeat(32), `${'c'.repeat(31)}\n`]) {
       expect(await call(IPC.MACHINES_REMOTE_ADD, token), `add ${JSON.stringify(token)}`).toEqual({ ok: false, message: 'Nothing was sent: the question was not answered.', messageCode: 'refused' })
+      expect(await call(IPC.MACHINES_REMOTE_ADD_STOP, token), `add-stop ${JSON.stringify(token)}`).toBe(false)
     }
     for (const did of [undefined, 7, '', 'ABC', DID.toUpperCase(), `${DID}0`, DID.slice(1), '../x', `${DID.slice(1)}\n`]) {
       expect(await call(IPC.MACHINES_REMOTE_CHECK, did), `check ${JSON.stringify(did)}`).toEqual({ ok: false, message: 'That machine is not on this computer\'s list.', messageCode: 'machine-not-listed' })
@@ -282,6 +287,7 @@ describe('what each door takes', () => {
     }
     expect(w.prepare).not.toHaveBeenCalled()
     expect(w.add).not.toHaveBeenCalled()
+    expect(w.stopAdd).not.toHaveBeenCalled()
     expect(w.check).not.toHaveBeenCalled()
     expect(w.remove).not.toHaveBeenCalled()
     expect(ssh.calls).toHaveLength(0)
@@ -292,7 +298,9 @@ describe('what each door takes', () => {
     const w = watch()
     expect((await call(IPC.MACHINES_REMOTE_PREPARE, 'cfg-key')).ok).toBe(true)
     await call(IPC.MACHINES_REMOTE_ADD, TOKEN)
+    expect(await call(IPC.MACHINES_REMOTE_ADD_STOP, TOKEN)).toBe(false)
     await call(IPC.MACHINES_REMOTE_CHECK, DID)
+    expect(w.stopAdd).toHaveBeenCalledWith(TOKEN)
     expect(w.prepare).toHaveBeenCalledWith(CONFIGS, 'cfg-key')
     expect(w.add).toHaveBeenCalledWith(TOKEN)
     expect(w.check).toHaveBeenCalledWith(DID)

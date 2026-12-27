@@ -1116,6 +1116,8 @@ export interface ElectronAPI {
       state: () => Promise<import('../shared/remote-machines').RemoteMachinesState>
       prepare: (configId: string) => Promise<import('../shared/remote-machines').RemoteConsent>
       add: (token: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
+      /** 2.1.3-beta.45: Stop, while that Add runs. */
+      addStop: (token: string) => Promise<boolean>
       check: (did: string) => Promise<import('../shared/remote-machines').RemoteActionResult>
       /** 2.1.3-beta.34 (lane MB): the Memory page's reading of the machine, through its session helper. */
       memory: (did: string) => Promise<import('../shared/memory-map').RemoteMemoryAnswer>
@@ -1913,6 +1915,8 @@ const electronAPI: ElectronAPI = {
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_PREPARE, configId),
       add: (token: string): Promise<import('../shared/remote-machines').RemoteActionResult> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_ADD, token),
+      addStop: (token: string): Promise<boolean> =>
+        ipcRenderer.invoke(IPC.MACHINES_REMOTE_ADD_STOP, token),
       check: (did: string): Promise<import('../shared/remote-machines').RemoteActionResult> =>
         ipcRenderer.invoke(IPC.MACHINES_REMOTE_CHECK, did),
       memory: (did: string): Promise<import('../shared/memory-map').RemoteMemoryAnswer> =>

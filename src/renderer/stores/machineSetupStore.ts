@@ -93,14 +93,17 @@ interface Answer {
 const BACK_WAIT_MS = 30_000
 const BACK_LOOK_MS = 500
 
-/** Whether Stop can be offered: ssh is asking, or the machine is only being looked at, so nothing is written there yet. */
+/** Whether Stop can be offered: ssh is asking, or the machine is looked at or the helper is put there, where a Stop ends
+ *  the step. Not while the sessions come back: the set-up is done by then. */
 export function canStop(record: Pick<MachineRecord, 'state' | 'question'>): boolean {
-  return record.state.kind === 'working' && (record.question !== null || (!record.state.bringing && record.state.step !== STEP_HELPER))
+  return record.state.kind === 'working' && (record.question !== null || !record.state.bringing)
 }
 
 /** The steps under way, and the ones the person stopped. */
 const running = new Set<string>()
 const stopped = new Set<string>()
+/** By target: the token of the Add under way, which is what a Stop of it names. */
+const adds = new Map<string, string>()
 
 const tabTargetOf = (tab: Session): string | null => targetOf(useConfigStore.getState().configs.find((c) => c.id === tab.configId))?.target ?? null
 
@@ -272,10 +275,11 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
           if (stopped.has(target)) return failed({})
           token = q.token
         }
+        const add = (asked: string): Promise<Answer & { again?: { token: string } }> => { adds.set(target, asked); return remote.add(asked) }
         patch(target, { state: { kind: 'working', step: STEP_HELPER } })
-        let res: Answer & { again?: { token: string } } = await remote.add(token)
+        let res = await add(token)
         // The machine is the other system: nothing was sent, and the same press adds the files for it.
-        if (res.again) res = await remote.add(res.again.token)
+        if (res.again && !stopped.has(target)) res = await add(res.again.token)
         if (!res.ok || !res.did) return failed(res)
         await finish(target, res.did)
       } catch {
@@ -283,6 +287,7 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
       } finally {
         unwatch()
         running.delete(target)
+        adds.delete(target)
       }
     },
 
@@ -298,7 +303,9 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
       if (!r || !canStop(r)) return
       stopped.add(target)
       const q = r.question
-      // The step under way ends on its own, and nothing is added after it.
+      // An Add under way is ended in main, which records nothing; any other step ends on its own, and nothing is added after it.
+      const under = adds.get(target)
+      if (under !== undefined) void Promise.resolve(window.electronAPI.machines.remote.addStop(under)).catch(() => undefined)
       if (!q) return
       void Promise.resolve(window.electronAPI.machines.remote.signInAnswer({ id: q.id, answer: null, keep: false })).catch(() => undefined)
       useRemoteSignInStore.getState().drop(q.id)
@@ -317,5 +324,6 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
 export function resetMachineSetup(): void {
   running.clear()
   stopped.clear()
+  adds.clear()
   useMachineSetupStore.setState({ records: {}, windows: [] })
 }

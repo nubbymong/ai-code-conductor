@@ -41,6 +41,7 @@ describe('Machines channel names', () => {
     expect(ipc.MACHINES_REMOTE_STATE).toBe('machines:remote:state')
     expect(ipc.MACHINES_REMOTE_PREPARE).toBe('machines:remote:prepare')
     expect(ipc.MACHINES_REMOTE_ADD).toBe('machines:remote:add')
+    expect(ipc.MACHINES_REMOTE_ADD_STOP).toBe('machines:remote:add-stop')
     expect(ipc.MACHINES_REMOTE_CHECK).toBe('machines:remote:check')
     expect(ipc.MACHINES_REMOTE_REMOVE).toBe('machines:remote:remove')
   })
@@ -57,6 +58,7 @@ describe('Machines preload bridge', () => {
       [() => api.machines.remote.state(), IPC.MACHINES_REMOTE_STATE, []],
       [() => api.machines.remote.prepare('cfg-1'), IPC.MACHINES_REMOTE_PREPARE, ['cfg-1']],
       [() => api.machines.remote.add('a'.repeat(32)), IPC.MACHINES_REMOTE_ADD, ['a'.repeat(32)]],
+      [() => api.machines.remote.addStop('a'.repeat(32)), IPC.MACHINES_REMOTE_ADD_STOP, ['a'.repeat(32)]],
       [() => api.machines.remote.check('b'.repeat(32)), IPC.MACHINES_REMOTE_CHECK, ['b'.repeat(32)]],
       [() => api.machines.remote.remove('b'.repeat(32)), IPC.MACHINES_REMOTE_REMOVE, ['b'.repeat(32)]],
     ]
@@ -87,7 +89,8 @@ describe('Machines preload bridge', () => {
     // step L5.5: Browse for a key file (asked).
     // 2.1.3-beta.34 (lane MB): the Memory page's reading of a machine (asked).
     // 2.1.3-beta.39 (lane CON39): saving a container's entry under its machine (asked).
-    expect(Object.keys(api.machines.remote).sort()).toEqual(['accountSignOut', 'accounts', 'accountsAdopt', 'add', 'check', 'connect', 'endSession', 'endTab', 'memory', 'onAccountNotice', 'onAccountsChanged', 'onHelperUpdate', 'onSignInAsk', 'pickKeyFile', 'prepare', 'remove', 'rename', 'restartProgram', 'saveContainer', 'sessions', 'signInAnswer', 'state'])
+    // 2.1.3-beta.45: Stop while an Add runs (asked).
+    expect(Object.keys(api.machines.remote).sort()).toEqual(['accountSignOut', 'accounts', 'accountsAdopt', 'add', 'addStop', 'check', 'connect', 'endSession', 'endTab', 'memory', 'onAccountNotice', 'onAccountsChanged', 'onHelperUpdate', 'onSignInAsk', 'pickKeyFile', 'prepare', 'remove', 'rename', 'restartProgram', 'saveContainer', 'sessions', 'signInAnswer', 'state'])
   })
 
   it('2.1.3-beta.32 (lane L15): a tab helper update listens on its own channel, and only a notice that reads is handed on', () => {

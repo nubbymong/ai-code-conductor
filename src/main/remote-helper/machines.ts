@@ -75,7 +75,7 @@ import { containerMap } from '../../shared/upgrade/container-map'
 import { readOldData } from '../../shared/upgrade/old-data'
 import type { ProviderRemoteReview } from '../providers/core'
 import {
-  SSH_NOT_CONNECTED, afterHashLine, hostKeyNotKnown, isFinalSshFailure, keyFileProblem, localSshEnd, newNonce, reachOf, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshBeforeSessionLine, sshConnectionLine, sshEndUnexplained, sshFailure, sshUserProblem, targetProblem,
+  SSH_NOT_CONNECTED, afterHashLine, hostKeyNotKnown, isFinalSshFailure, keyFileProblem, localSshEnd, newNonce, reachOf, notStartedLogLine, readHashLine, readScriptLines, readScriptResult, runScript, sshBeforeSessionLine, sshConnectionLine, sshCut, sshEndUnexplained, sshFailure, sshUserProblem, targetProblem,
   type ExecResult, type ScriptResult, type SshRunner, type SshTarget,
 } from './ssh-exec'
 import { HOST_HELPER_ROWS, hostHelperRow, hostHelperRowById, readBundledHostHelpers, type BundledHostHelper, type HostPair, type HostRowId, type HostSystem } from './manifest'
@@ -1012,6 +1012,8 @@ export const MACHINE_TEXT = {
   addedAlready: 'Added already.',
   addedUseCheck: 'That machine is added already. Use Check.',
   beingAdded: 'That machine is being added already.',
+  // 2.1.3-beta.45: Stop, while an Add runs.
+  stopped: 'The Add was stopped.',
   busy: 'That machine is busy with another action.',
   configNotFound: 'That saved config is not an SSH config this computer has.',
   noWindowsHelper: 'This build of the app carries no session helper for a Windows machine, so its remote OS set to Windows cannot be added from it.',
@@ -1069,6 +1071,7 @@ export const MACHINE_TEXT_CODES: Readonly<Record<keyof typeof MACHINE_TEXT, Mach
   addedAlready: 'added-already',
   addedUseCheck: 'added-already',
   beingAdded: 'being-added',
+  stopped: null,
   busy: 'machine-busy',
   configNotFound: 'config-not-found',
   noWindowsHelper: 'no-system-helper',
@@ -1664,6 +1667,10 @@ export class RemoteMachines {
   /** 2.1.3-beta.32 (step L5.5): the key file given at Connect, by
    *  `user@host:port`, while that machine's Connect and Add run (keyFileFor). */
   private readonly keyFiles = new Map<string, string>()
+  /** 2.1.3-beta.45: the Adds under way, by the token each was asked with, so Stop can cut one. */
+  private readonly cuts = new Map<string, AbortController>()
+  /** 2.1.3-beta.45: the id a stopped Add had, by `user@host:port`: the next Add of it goes on under the same one. */
+  private readonly cutDids = new Map<string, string>()
   /** 2.1.3-beta.39: the lines droppedLog has said this run. */
   private readonly droppedSeen = new Set<string>()
 
@@ -2082,6 +2089,14 @@ export class RemoteMachines {
   }
 
   /** Steps 2 to 5, on the token prepare made (the user's yes). */
+  /** 2.1.3-beta.45: Stop, while an Add runs: its ssh ends and no other is started, so the machine is left as by a lost
+   *  link. False when no Add runs under `token`. */
+  stopAdd(token: unknown): boolean {
+    const cut = typeof token === 'string' ? this.cuts.get(token) : undefined
+    cut?.abort()
+    return !!cut
+  }
+
   async add(token: unknown): Promise<RemoteActionResult> {
     const p = typeof token === 'string' && REMOTE_TOKEN_RE.test(token) ? this.pending.get(token) : undefined
     if (typeof token === 'string') this.drop(token)
@@ -2092,6 +2107,8 @@ export class RemoteMachines {
     // The user's own press: a saved password the machine refused earlier this run is tried again (askpass.ts).
     this.deps.runner.signIn?.retry(p.target)
     this.busy.add(key)
+    const cut = new AbortController()
+    this.cuts.set(token as string, cut)
     // 2.1.3-beta.32 (plan D41): the password typed at Connect signs in this
     // Add's ssh (machinePasswordFor), for this Add only.
     if (p.password) this.adding.set(key, p.password)
@@ -2105,8 +2122,14 @@ export class RemoteMachines {
       const now = hashesOf(b.helpers)
       for (const [id, sha256] of Object.entries(p.offered)) if (now[id as HostRowId] !== sha256) return { ok: false, message: MACHINE_TEXT.changed }
       // 2.1.3-beta.32 (plan D38): a machine from Connect keeps the id its look used.
-      const did = p.did && DID_RE.test(p.did) ? p.did : this.rand()
-      const made = await this.provision({ did, target: p.target, label: p.label, helpers: b.helpers, offered: p.offered, system: p.system, first: true, ownPassword: p.ownPassword || !!p.password, addedAt: this.now() })
+      const did = p.did && DID_RE.test(p.did) ? p.did : this.cutDids.get(key) ?? this.rand()
+      const made = await sshCut.run(cut.signal, () => this.provision({ did, target: p.target, label: p.label, helpers: b.helpers, offered: p.offered, system: p.system, first: true, ownPassword: p.ownPassword || !!p.password, addedAt: this.now() }))
+      // 2.1.3-beta.45: stopped, so nothing is recorded, whatever the steps already done say.
+      if (cut.signal.aborted) {
+        this.cutDids.set(key, did)
+        this.deps.log(`[remote-helper] ${key}: its Add was stopped`)
+        return { ok: false, message: MACHINE_TEXT.stopped }
+      }
       // 2.1.3-beta.30 (plan C12): the other system's machine: nothing was sent; the question again, for its own files.
       if (!made.ok && made.again) {
         const ask = this.askAgain(p, made.again)
@@ -2137,10 +2160,12 @@ export class RemoteMachines {
       const f = this.load(true)
       f.machines = [...f.machines.filter((m) => m.did !== did), added]
       await this.save(f)
+      this.cutDids.delete(key)
       this.deps.log(`[remote-helper] added ${key} (${did.slice(0, 8)}): ${added.check.ok ? 'checked' : `not checked: ${added.check.detail ?? ''}`}`)
       const name = machineName(added)
       return { ok: true, did, message: added.check.ok ? `Added ${name}. Its self-test passed.` : `Added ${name}, but it is not checked: ${added.check.detail}. Press Check to try again, or Remove.` }
     } finally {
+      this.cuts.delete(token as string)
       this.busy.delete(key)
       this.adding.delete(key)
       this.keyFiles.delete(key)

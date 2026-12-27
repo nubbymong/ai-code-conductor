@@ -588,6 +588,12 @@ export function registerRemoteMachinesHandlers(getWindow: () => BrowserWindow | 
     }, () => refuse(MACHINES_NO_ANSWER)))
   })
 
+  // 2.1.3-beta.45: Stop, while an Add runs (machines.ts stopAdd): the Add itself answers that it was stopped.
+  ipcMain.handle(IPC.MACHINES_REMOTE_ADD_STOP, async (event, token: unknown): Promise<boolean> => {
+    if (!trusted(event)) { logWarn('[machines] remote add stop refused: not the app window'); return false }
+    return typeof token === 'string' && REMOTE_TOKEN_RE.test(token) && machines ? machines.stopAdd(token) : false
+  })
+
   ipcMain.handle(IPC.MACHINES_REMOTE_CHECK, async (event, did: unknown): Promise<RemoteActionResult> => {
     if (!trusted(event)) { logWarn('[machines] remote check refused: not the app window'); return refuse(MACHINES_NOT_APP) }
     const m = machines

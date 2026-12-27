@@ -68,6 +68,7 @@
  */
 import { spawn as nodeSpawn, execFile } from 'child_process'
 import type { ChildProcess, SpawnOptions } from 'child_process'
+import { AsyncLocalStorage } from 'async_hooks'
 import { randomBytes } from 'crypto'
 import { Duplex } from 'stream'
 import type { ScriptName } from './scripts'
@@ -852,6 +853,10 @@ function signInMissedBy(lease: SignInLease | null, keyMissed: SignInMissed | und
   return cancelled ? 'not-given' : lease ? lease.missed?.() : keyMissed
 }
 
+/** 2.1.3-beta.45: the cut of the work under way (an Add's Stop, machines.ts stopAdd): every ssh of that work ends by it,
+ *  and none starts after it. */
+export const sshCut = new AsyncLocalStorage<AbortSignal>()
+
 /**
  * Run one fixed script on `target` and collect what it prints. Never throws
  * for a failed ssh: the result says how it ended. `stdin`, when given, is
@@ -876,6 +881,9 @@ export async function runScript(
   values: readonly string[],
   opts: { firstConnection?: boolean; ownPassword?: boolean; stdin?: Buffer; timeoutMs?: number; stdoutMax?: number; signal?: AbortSignal; openWhen?: (stdout: string) => boolean; host?: ScriptHost } = {},
 ): Promise<ExecResult> {
+  // 2.1.3-beta.45: work that was cut (sshCut) starts no ssh, as if the link to the machine were gone.
+  const cut = sshCut.getStore()
+  if (cut?.aborted) return { code: null, stdout: '', stderr: '', timedOut: false, notStarted: true }
   // A host read's exec prints its files as hex (2.1.3-beta.18 section 3.2), so it may keep more.
   const stdoutMax = opts.stdoutMax ?? EXEC_STDOUT_MAX
   const { command, status, stdinHead } = hostScriptCommand(script, values, opts.host)
@@ -916,15 +924,16 @@ export async function runScript(
     // 2.1.3-beta.21: a stop (a review's cancel) ends ssh, so the exec closes
     // on the host and what it started there is ended (the run mode, run.rs).
     const stop = () => { try { child.kill() } catch { /* gone */ } }
-    if (opts.signal?.aborted) stop()
-    else opts.signal?.addEventListener('abort', stop, { once: true })
+    const stopOn = opts.signal ?? cut
+    if (stopOn?.aborted) stop()
+    else stopOn?.addEventListener('abort', stop, { once: true })
     // An open exec's end, once it answered (openWhen).
     let ended: ((r: ExecResult) => void) | undefined
     let signedIn = false
     const answerOpen = () => {
       settled = true
       timer.clear()
-      opts.signal?.removeEventListener('abort', stop)
+      stopOn?.removeEventListener('abort', stop)
       // It answered, so it signed in: its sign-in ends now, and not again at its end.
       signedIn = true
       const note = lease ? lease.end({ code: 0, stderr: err.head }) : null
@@ -973,7 +982,7 @@ export async function runScript(
       if (settled) return
       settled = true
       timer.clear()
-      opts.signal?.removeEventListener('abort', stop)
+      stopOn?.removeEventListener('abort', stop)
       resolve(end(Buffer.concat(out).toString('utf8')))
     }
     // A spawn that failed (no process id) never started ssh.

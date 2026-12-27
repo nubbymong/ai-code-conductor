@@ -15,7 +15,7 @@ import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useRemoteSignInStore } from '../../../src/renderer/stores/remoteSignInStore'
 import { usePasteHintStore } from '../../../src/renderer/stores/pasteHintStore'
 import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
-import { resetMachineSetup, useMachineSetupStore } from '../../../src/renderer/stores/machineSetupStore'
+import { canStop, resetMachineSetup, useMachineSetupStore } from '../../../src/renderer/stores/machineSetupStore'
 import { useDetachedRemotesStore } from '../../../src/renderer/stores/detachedRemotesStore'
 import { readOldData } from '../../../src/shared/upgrade/old-data'
 import { composeRendererProviders } from '../../../src/renderer/providers'
@@ -199,8 +199,8 @@ describe('a machine to set up', () => {
     expect(remote.add).not.toHaveBeenCalled()
   })
 
-  // Nothing is written on the machine while it is looked at, so Stop holds there; once the helper is being put there it is not offered.
-  it('Stop while connecting adds nothing and the row is ready again; no Stop while the helper is added', async () => {
+  // Nothing is written on the machine while it is looked at, so Stop holds there; while the helper is put there Stop ends the Add itself.
+  it('Stop while connecting adds nothing; Stop while the helper is added ends that Add; either way the row goes on from there', async () => {
     world()
     let answered: (v: unknown) => void = () => {}
     remote.prepare.mockReturnValue(new Promise((res) => { answered = res }))
@@ -212,11 +212,34 @@ describe('a machine to set up', () => {
     expect(remote.add).not.toHaveBeenCalled()
     expect(text()).toContain('Stopped. Set up goes on from here.')
     remote.prepare.mockResolvedValue({ ok: true, token: 't2' })
-    remote.add.mockReturnValue(new Promise(() => {}))
+    let added: (v: unknown) => void = () => {}
+    remote.add.mockReturnValue(new Promise((res) => { added = res }))
+    remote.addStop = vi.fn(async () => true)
     await click($('look-machine-act'))
     expect(remote.add).toHaveBeenCalledWith('t2')
     expect($('look-machine-line')!.textContent).toBe('Adding the helper')
+    expect(remote.addStop).not.toHaveBeenCalled()
+    await click($('look-machine-stop'))
+    expect(remote.addStop).toHaveBeenCalledWith('t2')
+    await act(async () => { added({ ok: false, message: 'The Add was stopped.' }) })
+    await settle()
     expect($('look-machine-stop')).toBeNull()
+    expect(text()).toContain('Stopped. Set up goes on from here.')
+    expect(remote.rename).not.toHaveBeenCalled()
+    // The Add that is over has nothing left to stop.
+    remote.add.mockReturnValue(new Promise(() => {}))
+    remote.prepare.mockResolvedValue({ ok: true, token: 't3' })
+    await click($('look-machine-act'))
+    await click($('look-machine-stop'))
+    expect(remote.addStop).toHaveBeenLastCalledWith('t3')
+  })
+
+  it('Stop is offered for every step of a set-up but the bringing back of its sessions', () => {
+    const at = (step: string, more: Record<string, unknown> = {}) => canStop({ state: { kind: 'working', step, ...more } as never, question: null })
+    expect(at(W.STEP_CONNECTING)).toBe(true)
+    expect(at(W.STEP_HELPER)).toBe(true)
+    expect(at(W.stepBringing(2, 'API tests'), { bringing: true })).toBe(false)
+    expect(canStop({ state: { kind: 'ready' }, question: null })).toBe(false)
   })
 
   it('the store picks a key file through the app\'s own file door; a pick that fails or is left is nothing', async () => {
