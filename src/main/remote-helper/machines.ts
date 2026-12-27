@@ -2581,7 +2581,8 @@ export class RemoteMachines {
     const looked = <T>(run: () => Promise<T>): Promise<T> => sshCut.run(cut.signal, run)
     const stopped = { ok: false as const, message: MACHINE_TEXT.stopped }
     try {
-      const did = this.rand()
+      // The id of an Add of this address that was stopped, so the machine keeps one folder on both roads (add, above).
+      const did = this.cutDids.get(key) ?? this.rand()
       const look1 = { did, target, label: `${user}@${host}`, helpers: b.helpers, first: true, look: true as const, addedAt: this.now() }
       let made = await looked(() => this.provision({ ...look1, ...(ownPassword ? { ownPassword: true } : {}) }))
       if (cut.signal.aborted) return stopped
