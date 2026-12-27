@@ -2232,7 +2232,9 @@ describe('reads that give no screen in a running turn', () => {
       await sleep(ms)
     }
     expect(await take(s)).toMatchObject({ delivered: false, reason: 'not-drawn' })
+    expect(s.now).toBeGreaterThan(CODEX_TEXT_LONGEST_MS - 20_000)
     expect(s.now).toBeLessThan(CODEX_TEXT_LONGEST_MS + 20_000)
+    expect(s.sent).toEqual([])
   })
 
   // The look for a prompt box in front of a take-back: a screen with none says nothing, and nor does no screen after it.
