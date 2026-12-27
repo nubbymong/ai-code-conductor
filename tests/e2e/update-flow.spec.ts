@@ -198,6 +198,21 @@ async function onToTheApp(): Promise<void> {
   await expect(page.getByTestId('resume-sessions-dont-open')).toHaveCount(0)
 }
 
+/**
+ * Leaves the last page in light and takes the real Restoring cover as it stands,
+ * for the sheet that sets the drawing's last picture beside it. The cover passes
+ * by itself, so a run that ends before it is drawn leaves no picture.
+ */
+async function shootCover(): Promise<void> {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(page.locator('html[data-theme="light"]')).toHaveCount(1)
+  await page.getByTestId('look-main').click()
+  const drawn = await page.getByTestId('restoring-cover').waitFor({ timeout: 15_000 }).then(() => true, () => false)
+  if (drawn) await page.screenshot({ path: path.join(SHOTS, 'restoring-cover-light.png') })
+  await expect(flow()).toHaveCount(0, { timeout: 20_000 })
+  await page.emulateMedia({ colorScheme: 'dark' })
+}
+
 /** The app itself is up and no page of the flow covers it. */
 async function noPage(): Promise<void> {
   await expect(page.locator('[data-tour="new-config"]')).toBeVisible({ timeout: 30_000 })
@@ -248,6 +263,7 @@ test('Set up that cannot get there says why on the row, and the way on stays ope
   await expect(row).toHaveAttribute('data-state', /^(helper|silent)$/, { timeout: 90_000 })
   const state = await row.getAttribute('data-state')
   await shoot(state === 'silent' ? 'p2-no-answer' : 'p2-helper-failed')
+  await shootCover()
   await onToTheApp()
   // The remote session has its card and waits for its machine: no window to set it up opens by itself.
   await expect(card('API tests')).toBeVisible({ timeout: 30_000 })
