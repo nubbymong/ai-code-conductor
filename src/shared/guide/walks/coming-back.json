@@ -199,7 +199,7 @@
     {
       "title": "Your sessions come back",
       "says": "Press Open my sessions. They are back, with no list to choose from.",
-      "words": "open my sessions back restore",
+      "words": "open my sessions back restore after closing app crash",
       "view": [
         "all"
       ],
