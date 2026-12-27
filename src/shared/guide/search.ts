@@ -82,14 +82,14 @@ export const holdsAny = (set: ReadonlySet<string>, forms: readonly string[]): bo
 
 export interface GuideHit {
   name: GuideName
-  /** The step that answers, or null for a feature that has no steps yet. */
+  /** The step that answers, or null for a feature that is kept while no step of it does. */
   step: number | null
   score: number
 }
 
 interface Entry {
   name: GuideName
-  step: number | null
+  step: number
   /** The feature's name, then the step's title, its own words and its sentence. */
   feature: ReadonlySet<string>
   title: ReadonlySet<string>
@@ -107,8 +107,6 @@ function index(): { steps: Entry[]; features: ReadonlyMap<GuideName, ReadonlySet
   entries ??= GUIDE_NAMES.flatMap((name): Entry[] => {
     const walk = GUIDE_WALKS[name]
     const feature = set(walk.name)
-    // A feature with no steps yet is one entry: its words and its line.
-    if (walk.steps.length === 0) return [{ name, step: null, feature, title: set(), keys: set(walk.words), says: set(walk.line) }]
     return walk.steps.map((s, i) => ({ name, step: i, feature, title: set(s.title), keys: set(s.words), says: set(s.says) }))
   })
   whole ??= new Map(GUIDE_NAMES.map((name) => {
@@ -140,7 +138,7 @@ export function guideFind(query: string): GuideHit[] | null {
     if (!fits.has(e.name)) continue
     // A name that holds all of the question counts for more than one that holds a part.
     const wholeName = forms.every((f) => holdsAny(e.feature, f))
-    const first = e.step === null || e.step === 0
+    const first = e.step === 0
     let score = 0
     let got = 0
     let own = 0

@@ -12,7 +12,7 @@ import { createRequire } from 'module'
 
 const ROOT = resolve(__dirname, '..', '..', '..')
 const req = createRequire(join(ROOT, 'scripts', 'guide-walks', 'guide-itself.cjs'))
-type Guide = { names: string[]; stillToCome: string[]; themes: string[] }
+type Guide = { names: string[]; themes: string[] }
 const itself = req('./guide-itself.cjs') as {
   packsOf: (folder: string) => Map<string, Set<string>>
   lacking: (packs: Map<string, Set<string>>, guide: Guide) => string[]
@@ -21,10 +21,10 @@ const itself = req('./guide-itself.cjs') as {
   check: (page: unknown, theme: string, packs: Map<string, Set<string>>, how: { guide: Guide; ms: number }) => Promise<number>
 }
 
-const GUIDE: Guide = { names: ['one', 'two', 'later'], stillToCome: ['later'], themes: ['dark', 'light'] }
+const GUIDE: Guide = { names: ['one', 'two'], themes: ['dark', 'light'] }
 const PACKS = new Map([['one-dark', new Set(['a.avif'])], ['two-dark', new Set(['b.avif'])]])
 
-interface Faults { pinLost?: boolean; keepsWhenLeft?: boolean; keepsWhenClosed?: boolean; showsAnother?: boolean; flat?: boolean; asks?: string; drawsLater?: boolean; drawsNone?: boolean; socket?: string; viewStays?: boolean; noneOnReturn?: boolean; unloaded?: boolean; deaf?: boolean }
+interface Faults { pinLost?: boolean; keepsWhenLeft?: boolean; keepsWhenClosed?: boolean; showsAnother?: boolean; flat?: boolean; asks?: string; drawsNone?: boolean; socket?: string; viewStays?: boolean; noneOnReturn?: boolean; unloaded?: boolean; deaf?: boolean }
 
 /** The app as the check sees it: the feature open, and which page is on screen. */
 function fakeApp(faults: Faults = {}) {
@@ -40,7 +40,7 @@ function fakeApp(faults: Faults = {}) {
   let opened = 0
   const done: string[] = []
   const pictures = () => {
-    const own = open === 'one' ? 'a.avif' : open === 'two' ? 'b.avif' : faults.drawsLater ? 'a.avif' : null
+    const own = open === 'one' ? 'a.avif' : open === 'two' ? 'b.avif' : null
     if (on === 'closed' && !faults.keepsWhenClosed) return []
     if (on === 'other' && !faults.keepsWhenLeft) return []
     if (!own || faults.drawsNone || (faults.noneOnReturn && opened > 1)) return []
@@ -98,7 +98,7 @@ describe('the guide checked in a built app', () => {
     const app = fakeApp()
     expect(await itself.check(app.page, 'dark', PACKS, { guide: GUIDE, ms: 1 })).toBe(2)
     expect(app.done[0]).toBe('motion reduce')
-    expect(app.done.filter((d) => d.includes('guide-name-')).map((d) => /guide-name-([a-z]+)/.exec(d)![1])).toEqual(['one', 'two', 'later', 'two'])
+    expect(app.done.filter((d) => d.includes('guide-name-')).map((d) => /guide-name-([a-z]+)/.exec(d)![1])).toEqual(['one', 'two', 'two'])
     // The tab is pinned before the page is left, so the page left is one the app keeps.
     const pin = app.done.findIndex((d) => d.includes('page-tab-menu-pin'))
     expect(app.done[pin - 1]).toBe('right [data-testid="page-tab"][data-page="help"]')
@@ -110,7 +110,6 @@ describe('the guide checked in a built app', () => {
     ['a feature draws no picture', { drawsNone: true }, /one \(dark\): no picture drew/],
     ['a picture of another feature stays', { showsAnother: true }, /two \(dark\): 1 picture\(s\) of another/],
     ['the picture is one colour', { flat: true }, /one \(dark\): the stage is 100 % one colour/],
-    ['a feature still to come draws one', { drawsLater: true }, /later \(dark\), still to come/],
     ['the page left keeps its pictures', { keepsWhenLeft: true }, /the guide left \(dark\): 1 picture\(s\) are still/],
     ['the page left is given up and so was never kept', { pinLost: true }, /the guide left \(dark\): the page left is not kept/],
     ['the page closed keeps its pictures', { keepsWhenClosed: true }, /the guide closed \(dark\)/],
@@ -133,7 +132,7 @@ describe('the guide checked in a built app', () => {
 })
 
 describe('what it reads and counts', () => {
-  it('the pictures of each laid-out pack; an entry still to come needs none', () => {
+  it('the pictures of each laid-out pack; an entry without them in both themes is lacking', () => {
     const folder = mkdtempSync(join(tmpdir(), 'ccc-guide-itself-'))
     try {
       mkdirSync(join(folder, 'texts'))

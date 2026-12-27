@@ -2,10 +2,10 @@
  * [host] From a run of the recorder to recorded.json
  * (scripts/guide-walks/accept.cjs): it takes only a run of this repository's
  * guide-walks.yml that ended green, started from guide-walks/all, from a commit
- * that is an ancestor of the one checked out, holding every feature that is not
- * still to come in both themes, each step with its picture and its text, with
- * nothing of the private list in it. Anything else is refused and nothing is
- * written.
+ * that is an ancestor of the one checked out, holding every feature in both
+ * themes, each step with its picture and its text, with nothing of the private
+ * list in it. Anything else is refused and nothing is written. The README's pictures are cut out of the accepted packs and named in
+ * the list; the cutter here is a function of this file.
  *
  * GitHub and git are functions of this file; the run's folder, the checkout and
  * the private list (a made-up one) are folders of each test's own. No program is
@@ -16,15 +16,16 @@ import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpath
 import { tmpdir } from 'os'
 import { dirname, join, resolve } from 'path'
 import { createRequire } from 'module'
-import { packOf, picture, walkText, walkValue, zipOf } from '../../helpers/guide-packs'
+import { entryOf, packOf, picture, walkText, walkValue, zipOf } from '../../helpers/guide-packs'
 
 const REPO = resolve(__dirname, '..', '..', '..')
 const req = createRequire(join(REPO, 'scripts', 'guide-walks', 'accept.cjs'))
 
-type Recorded = { run: number; commit: string; version: string; packs: { name: string; size: number; sha256: string }[] }
+type Recorded = { run: number; commit: string; version: string; packs: { name: string; size: number; sha256: string }[]; readme?: { name: string; size: number; sha256: string }[] }
+type Job = { pack: string; step: number; box: number[]; out: string }
 type Ask = (path: string, how?: { raw?: boolean }) => unknown
 type Git = { isAncestor: (commit: string) => string; show: (commit: string, file: string) => string | null }
-type Accept = (of: { run: string | number; folder: string; repo: string; env: Record<string, string | undefined>; ask: Ask; git: Git; print: (line: string) => void }) => number
+type Accept = (of: { run: string | number; folder: string; repo: string; env: Record<string, string | undefined>; ask: Ask; git: Git; print: (line: string) => void; cut: (job: Job[]) => void; out?: string }) => number
 const tool = () => req('./accept.cjs') as { accept: Accept }
 const lib = () => req('./lib/recorded.cjs') as {
   RECORDED_FILE: string
@@ -41,6 +42,13 @@ const COMMIT = 'd'.repeat(40)
 const EMPTY = '{\n  "v": 1,\n  "run": null,\n  "commit": null,\n  "version": null,\n  "packs": []\n}\n'
 const TERM = 'Quibbleton'
 const nameOf = (pack: string) => ({ feature: pack.replace(/-(dark|light)\.pack$/, ''), theme: (/-(dark|light)\.pack$/.exec(pack)![1]) as 'dark' | 'light' })
+const PICTURES = 'docs/screenshots'
+/** The README's list of this checkout: two pictures of views these packs hold. */
+const LIST = [
+  { name: 'first', walk: 'canvas', step: 1, theme: 'dark', view: 'seen', pad: 4, file: 'guide-first.png', alt: 'The first' },
+  { name: 'second', walk: 'memory', step: 2, theme: 'light', view: 'other', pad: 0, file: 'guide-second.png', width: 300, alt: 'The second' },
+]
+const VIEWS: Record<string, Record<string, { b: number[] }>> = { canvas: { seen: { b: [10, 20, 30, 40] } }, memory: { other: { b: [100, 200, 300, 400] } } }
 
 interface World {
   run?: Record<string, unknown> | null
@@ -58,6 +66,10 @@ interface World {
   noPackage?: boolean
   /** What GitHub says the size of the run's packs is. */
   artifactSize?: number
+  /** The README's list of the checkout; null: it has none. */
+  list?: Array<Record<string, unknown>> | null
+  /** What the cutter does in place of writing each picture. */
+  cut?: (job: Job[]) => void
 }
 
 /** A checkout with its walks and the empty list, and the folder a run's artifacts were laid in. */
@@ -67,12 +79,13 @@ function world(over: World = {}) {
   const list = join(folder(), 'private.txt')
   write(list, `# a made-up list\n${TERM}\n`)
   write(join(repo, lib().RECORDED_FILE), EMPTY)
+  if (over.list !== null) write(join(repo, 'scripts', 'guide-walks', 'readme.json'), JSON.stringify(over.list ?? LIST))
   const packs: Array<[string, Buffer]> = []
   for (const name of lib().requiredPacks()) {
     const { feature, theme } = nameOf(name)
     const walk = walkText(feature, ['One', 'Two'])
     write(join(repo, 'src', 'shared', 'guide', 'walks', `${feature}.json`), over.walk ? over.walk(feature) : walk)
-    const whole = packOf({ feature, theme, walk, build: over.build ?? '1.2.3', steps: over.steps?.(feature) })
+    const whole = packOf({ feature, theme, walk, build: over.build ?? '1.2.3', steps: over.steps?.(feature), extra: VIEWS[feature] ? { views: VIEWS[feature] } : undefined })
     const data = over.packs ? over.packs(name, whole) : whole
     if (!data) continue
     packs.push([name, data])
@@ -102,13 +115,20 @@ function world(over: World = {}) {
     isAncestor: () => over.ancestor ?? 'yes',
     show: (commit, file) => (!over.noPackage && commit === COMMIT && file === 'package.json' ? JSON.stringify({ version: over.version ?? '1.2.3' }) : null),
   }
-  const accept = ({ env = { CCC_SHOTS_DENYLIST: list } as Record<string, string | undefined>, run = 7 as string | number } = {}) => {
+  const jobs: Job[][] = []
+  /** Each picture's bytes say which it is, and the pack it was handed is the run's. */
+  const fake = (job: Job[]) => {
+    jobs.push(job)
+    for (const one of job) writeFileSync(one.out, `picture ${one.step} ${one.box.join(',')} ${readFileSync(one.pack).length}`)
+  }
+  const accept = ({ env = { CCC_SHOTS_DENYLIST: list } as Record<string, string | undefined>, run = 7 as string | number, out = undefined as string | undefined } = {}) => {
     const said: string[] = []
-    const code = tool().accept({ run, folder: rec, repo, env, ask, git, print: (line) => said.push(line) })
+    const code = tool().accept({ run, folder: rec, repo, env, ask, git, print: (line) => said.push(line), cut: over.cut ?? fake, ...(out ? { out } : {}) })
     return { code, said: said.join('\n') }
   }
   const written = () => readFileSync(join(repo, lib().RECORDED_FILE), 'utf8')
-  return { repo, rec, list, accept, written, asked, packs }
+  const pictured = () => (existsSync(join(repo, PICTURES)) ? readdirSync(join(repo, PICTURES)).sort() : [])
+  return { repo, rec, list, accept, written, asked, packs, jobs, pictured }
 }
 
 /** Refused, and the list as it was, with nothing left beside it. */
@@ -118,6 +138,7 @@ function refused(box: ReturnType<typeof world>, why: RegExp, code = 1) {
   expect(got.code).toBe(code)
   expect(box.written()).toBe(EMPTY)
   expect(readdirSync(dirname(join(box.repo, lib().RECORDED_FILE))).filter((n) => n.startsWith('recorded'))).toEqual(['recorded.json'])
+  expect(box.pictured()).toEqual([])
   return got
 }
 
@@ -139,6 +160,51 @@ describe('a whole, green run of this checkout’s past', () => {
     const box = world()
     write(box.list, `${walkValue(walkText('canvas', ['One', 'Two'])).slice(4, 12)}\n`)
     expect(box.accept().code).toBe(0)
+  })
+})
+
+describe('the README’s pictures of an accepted run', () => {
+  it('are cut from the run’s packs by their views and pads, written to docs/screenshots and named in the list', () => {
+    const box = world()
+    expect(box.accept().code).toBe(0)
+    expect(box.pictured()).toEqual(['guide-first.png', 'guide-second.png'])
+    const bytes = (name: string) => box.packs.find(([n]) => n === name)![1].length
+    expect(readFileSync(join(box.repo, PICTURES, 'guide-first.png'), 'utf8')).toBe(`picture 1 6,16,38,48 ${bytes('canvas-dark.pack')}`)
+    expect(readFileSync(join(box.repo, PICTURES, 'guide-second.png'), 'utf8')).toBe(`picture 2 100,200,300,400 ${bytes('memory-light.pack')}`)
+    const list = lib().parseRecorded(box.written())
+    expect(list.readme).toEqual(['guide-first.png', 'guide-second.png'].map((name) => entryOf(name, readFileSync(join(box.repo, PICTURES, name)))))
+  })
+
+  it('go beside --out with the list, and leave the checkout as it was', () => {
+    const box = world()
+    const away = join(folder(), 'trial', 'recorded.json')
+    mkdirSync(dirname(away), { recursive: true })
+    expect(box.accept({ out: away }).code).toBe(0)
+    expect(box.written()).toBe(EMPTY)
+    expect(box.pictured()).toEqual([])
+    expect(readdirSync(dirname(away)).sort()).toEqual(['guide-first.png', 'guide-second.png', 'recorded.json'])
+  })
+
+  it('leave nothing of their cutting behind, whether the run is taken or not', () => {
+    const taken = world()
+    expect(taken.accept().code).toBe(0)
+    expect(existsSync(dirname(taken.jobs[0][0].out))).toBe(false)
+    const made: string[] = []
+    const failed = world({ cut: (job) => { made.push(dirname(job[0].out)); throw new Error('no') } })
+    expect(failed.accept().code).toBe(1)
+    expect(made).toHaveLength(1)
+    expect(existsSync(made[0])).toBe(false)
+  })
+
+  it.each<[string, World, RegExp]>([
+    ['a view the pack does not hold', { list: [{ ...LIST[0], view: 'gone' }] }, /canvas dark: the pack holds no view gone/],
+    ['a step the pack does not hold', { list: [{ ...LIST[0], step: 3 }] }, /canvas dark: the pack holds no step 3/],
+    ['a walk that is none of the run’s', { list: [{ ...LIST[0], walk: 'nothing' }] }, /no pack nothing-dark\.pack/],
+    ['a checkout with no list of them', { list: null }, /readme\.json cannot be read/],
+    ['a cutter that fails', { cut: () => { throw new Error('the README’s pictures could not be cut: no Pillow') } }, /could not be cut: no Pillow/],
+    ['a cutter that makes none', { cut: () => {} }, /guide-first\.png was not cut/],
+  ])('refuse the run for %s', (_what, over, why) => {
+    refused(world(over), why)
   })
 })
 

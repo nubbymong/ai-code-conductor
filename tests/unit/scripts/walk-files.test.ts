@@ -5,7 +5,7 @@
  * tests/unit/architecture/guide-walks.test.ts's.
  */
 import { describe, it, expect } from 'vitest'
-import { GUIDE_NAMES, GUIDE_WALKS, type GuideOpens, type Walk } from '../../../src/shared/guide'
+import { GUIDE_NAMES, GUIDE_WALKS, type GuideName, type GuideOpens, type Walk } from '../../../src/shared/guide'
 import { CONTENT, MAP, drawn, faults, mapIdOf, opensFaults, parts } from '../../helpers/guide-walk-rules'
 
 describe('where a walk goes and what it names', () => {
@@ -107,5 +107,78 @@ describe('the first step of Session marks', () => {
     expect(shows).toHaveLength(1)
     const ringed = shows.flatMap((t) => [t, ...(t.with ?? [])]).map((t) => t.session)
     expect([...ringed].sort()).toEqual(CONTENT.SESSIONS.map((c) => c.label).sort())
+  })
+})
+
+// The last three walks name each part by its place on the feature map, where it has one: a part that moves or is
+// renamed is then found in one place. The button's own target stays as the app opens it, by its file and mark.
+describe('the walks of Ask Conductor, of coming back and of Snap', () => {
+  it.each(['ask', 'coming-back', 'snap'] as const)('%s names by its map id every part that has one', (key) => {
+    const walk = GUIDE_WALKS[key]
+    const named = parts(walk).filter(([at]) => at !== 'button')
+    expect(named.filter(([, t]) => t.map === undefined && !!mapIdOf(MAP, t)).map(([at, t]) => `${at}: ${mapIdOf(MAP, t)}`)).toEqual([])
+  })
+})
+
+// What a sentence says is pressed has to be there for the one who reads it: a press that comes only under a condition
+// says the condition, or a person looks for a window or a choice the app never shows them.
+describe('a press that comes only under a condition', () => {
+  const says = (key: GuideName, title: string) => GUIDE_WALKS[key].steps.find((s) => s.title === title)?.says ?? ''
+
+  // The window that asks for an account comes only where two or more could be meant (utils/sessionLaunch.ts).
+  it('every sentence that names Launch says that it comes when the app asks for an account', () => {
+    const named = GUIDE_NAMES.flatMap((key) => GUIDE_WALKS[key].steps.filter((s) => /\bLaunch\b/.test(s.says)).map((s) => ({ key, says: s.says })))
+    expect(named.length).toBeGreaterThanOrEqual(5)
+    expect(named.filter((s) => !s.says.includes('If it asks for an account, press Launch.'))).toEqual([])
+  })
+
+  it.each<[GuideName, string, RegExp]>([
+    // Open and Reveal, and Delete, are on this computer's files alone (components/memory/memory-tree.ts).
+    ['memory', 'One memory', /on this computer/],
+    // A tab that is on no conversation is not asked, nor is one whose assistant always keeps it.
+    ['switch-account', 'Choose one', /With a Claude Code conversation open/],
+    // The list beside New run is drawn for two accounts or more.
+    ['insights', 'Choose an account', /With two or more accounts/],
+    // The choice of an assistant is there where an account of either can be added, and a Mac adds no second Claude one
+    // (components/accounts/AccountsPage.tsx, canAdd).
+    ['accounts', 'Add an account', /an assistant where it offers both, .* On a Mac you add Codex accounts only, with Codex on\.$/],
+    // A month with no credits used has a line that says so, and nothing to press.
+    ['credits', 'What each model used', /With credits used this month/],
+    // Submit takes no press until Approve or Reject is chosen.
+    ['canvas', 'Send the review', /With Approve or Reject chosen/],
+    // The same key is Option+V on a Mac.
+    ['excalidraw', 'Paste it into the session', /Option\+V on a Mac/],
+    // The account under the terminal is pressed only with a second account of the session's own assistant, and on a
+    // Mac never for a Claude Code session on that computer (utils/sessionLaunch.ts, canSwitchAccountForSession).
+    ['switch-account', 'Open it from the session', /^With two or more accounts of the session's assistant, .* On a Mac, a local Claude Code session keeps its account\.$/],
+    ['switch-account', 'A Codex session too', /With two or more Codex accounts/],
+  ])('%s, "%s", names its condition', (key, title, condition) => {
+    expect(says(key, title)).toMatch(condition)
+  })
+
+  // A session's card shows the machine's name; the mark of its system is on the Machines page.
+  it('the card of a session on a machine is said to name it', () => {
+    expect(says('remote-sessions', 'The machine on its card')).toBe('Its card names the machine, so you see where it runs while it works.')
+  })
+})
+
+// The guide's words are read one feature after another, so their marks are the same in each.
+describe('the words of the walks', () => {
+  const words = (key: GuideName) => [GUIDE_WALKS[key].line, ...GUIDE_WALKS[key].steps.flatMap((s) => [s.title, s.says])]
+
+  it('write an apostrophe and a quotation mark straight', () => {
+    expect(GUIDE_NAMES.flatMap((key) => words(key).filter((w) => /[\u2018\u2019\u201C\u201D]/.test(w)).map((w) => `${key}: ${w}`))).toEqual([])
+  })
+
+  // With one account there is nothing to choose, and a Mac holds one Claude Code account.
+  it('say in the lines of Accounts and of Saved configs what one account or a Mac can do too', () => {
+    expect(GUIDE_WALKS.accounts.line).toBe("Sign in to your accounts and see each one's limits.")
+    expect(GUIDE_WALKS['saved-configs'].line).toBe('A saved config starts a session just as you set it up.')
+  })
+
+  // Its four steps are the update channel, the transcripts, the usage figures and the app's log: none says where the
+  // configs are kept.
+  it('promise under What is kept, what is sent only what its steps show', () => {
+    expect(GUIDE_WALKS['kept-and-sent'].line).toBe('What the app keeps on this computer, and which updates it looks for.')
   })
 })

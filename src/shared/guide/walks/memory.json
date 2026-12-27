@@ -132,7 +132,7 @@
     },
     {
       "title": "One memory",
-      "says": "Press a note in an open project: Open, Reveal, Copy path and Delete work on that file.",
+      "says": "Press a note in an open project on this computer: Open, Reveal, Copy path and Delete work on that file.",
       "words": "note file open reveal copy path read",
       "view": [
         "page"

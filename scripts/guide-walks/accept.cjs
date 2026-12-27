@@ -1,5 +1,5 @@
-// From a run of the recorder to src/shared/guide/recorded.json, given the run's
-// number and the folder its artifacts were laid in:
+// From a run of the recorder to src/shared/guide/recorded.json and the README's
+// pictures, given the run's number and the folder its artifacts were laid in:
 //
 //   gh run download <run> -D <folder>
 //   CCC_SHOTS_DENYLIST=<private list> node scripts/guide-walks/accept.cjs <run> <folder> [--out <file>] [--repo <checkout>]
@@ -7,19 +7,24 @@
 // It takes only a run of this repository's guide-walks.yml that ended green,
 // started from guide-walks/all, of a commit that is an ancestor of the one
 // checked out. The folder's packs must be the run's own and hold every feature
-// that is not still to come, in both themes, once each, recorded from the walks
-// of this tree and the version of that commit, with every step of its walk, by
-// number and title, each with its picture and its text. The run's text and the
+// in both themes, once each, recorded from the walks of this tree and the
+// version of that commit, with every step of its walk, by number and title, each
+// with its picture and its text. The run's text and the
 // words each pack holds are read against the private list, a file outside the
-// checkout; without it nothing is accepted. Nothing is written unless all of
-// this passes.
+// checkout; without it nothing is accepted. The README's pictures (readme.json)
+// are then cut out of those packs with Python (readme-cut.py) into
+// docs/screenshots, and recorded.json names each by its size and SHA-256. With
+// --out both go beside that file and the checkout is left as it is. Nothing is
+// written unless all of this passes.
 //
 // It ends with 0 when recorded.json is written, 1 when anything is refused and 2
 // when there is no list, so nothing was checked.
 'use strict'
 
 const fs = require('fs')
+const os = require('os')
 const path = require('path')
+const { PICTURES, readList, cutPictures, cutWithPython } = require('./lib/readme.cjs')
 const { REPO, RECORDED_FILE, PACK_NAME, guideNames, requiredPacks, parseRecorded, formatRecorded, sha256, checkPack, gitOf } = require('./lib/recorded.cjs')
 const { REPOSITORY, askGitHub, runPacks, zipEntries } = require('./lib/github.cjs')
 const { checkRun, judge, stringsOf } = require('./lib/private-text.cjs')
@@ -144,29 +149,37 @@ function listOf({ run, folder, repo, ask, git, terms }) {
   }
   wholeSteps(headers, files, walks)
   nothingPrivate(folder, headers, terms)
-  return { v: 1, run: id, commit, version, packs: names.map((name) => ({ name, size: packs.get(name).length, sha256: sha256(packs.get(name)) })) }
+  return { list: { v: 1, run: id, commit, version, packs: names.map((name) => ({ name, size: packs.get(name).length, sha256: sha256(packs.get(name)) })) }, packs, headers }
 }
 
-function accept({ run, folder, repo = REPO, out, env = process.env, ask = askGitHub, git = gitOf(repo), print = console.log } = {}) {
+function accept({ run, folder, repo = REPO, out, env = process.env, ask = askGitHub, git = gitOf(repo), print = console.log, cut = cutWithPython } = {}) {
   let terms
   try { terms = loadDenyList(env, repo).terms } catch {
     // Not the reason given: it names the list's file.
     print('CCC_SHOTS_DENYLIST names no private list that can be read outside the checkout: nothing is accepted')
     return 2
   }
+  let made
   try {
-    const list = listOf({ run, folder, repo, ask, git, terms })
-    const text = formatRecorded(list)
+    const { list, packs, headers } = listOf({ run, folder, repo, ask, git, terms })
+    made = fs.mkdtempSync(path.join(os.tmpdir(), 'guide-readme-'))
+    const readme = cutPictures({ list: readList(repo), packs, headers, into: made, sha256, cut })
+    const text = formatRecorded({ ...list, readme })
     parseRecorded(text)
     const target = out || path.join(repo, RECORDED_FILE)
+    const pictures = out ? path.dirname(path.resolve(out)) : path.join(repo, PICTURES)
+    fs.mkdirSync(pictures, { recursive: true })
+    for (const p of readme) fs.copyFileSync(path.join(made, p.name), path.join(pictures, p.name))
     fs.writeFileSync(`${target}.new`, text)
     fs.renameSync(`${target}.new`, target)
     const bytes = list.packs.reduce((all, p) => all + p.size, 0)
-    print(`accepted run ${list.run} (commit ${list.commit}, version ${list.version}): ${list.packs.length} packs, ${Math.round(bytes / 1024)} KB, written to ${out ? target : RECORDED_FILE}`)
+    print(`accepted run ${list.run} (commit ${list.commit}, version ${list.version}): ${list.packs.length} packs, ${Math.round(bytes / 1024)} KB, written to ${out ? target : RECORDED_FILE}; ${readme.length} README pictures in ${out ? pictures : PICTURES}`)
     return 0
   } catch (e) {
     print(`refused: ${e.message}`)
     return 1
+  } finally {
+    if (made) fs.rmSync(made, { recursive: true, force: true })
   }
 }
 

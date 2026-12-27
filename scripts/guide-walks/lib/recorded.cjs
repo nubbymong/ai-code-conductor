@@ -10,6 +10,7 @@ const path = require('path')
 const { spawnSync } = require('child_process')
 const { RECORDED } = require('./made-of.cjs')
 const { walkMismatch } = require('./walk-hash.cjs')
+const { FILE } = require('./readme.cjs')
 const { readPack } = require('../unpack.cjs')
 
 const REPO = path.resolve(__dirname, '..', '..', '..')
@@ -23,12 +24,12 @@ const THEMES = ['dark', 'light']
 const PACK_NAME = /^([a-z0-9-]+)-(dark|light)\.pack$/
 const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$/
 
-/** The guide's features, those still to come, and the themes. types.ts holds
- *  types and plain data only, which Node reads as it is, so a job that installs
- *  no packages reads it too. */
+/** The guide's features and the themes. types.ts holds types and plain data
+ *  only, which Node reads as it is, so a job that installs no packages reads it
+ *  too. */
 function guideNames() {
   const types = require(path.join(REPO, 'src', 'shared', 'guide', 'types.ts'))
-  return { names: [...types.GUIDE_NAMES], stillToCome: [...types.STILL_TO_COME], themes: [...THEMES] }
+  return { names: [...types.GUIDE_NAMES], themes: [...THEMES] }
 }
 
 const hasKeys = (value, keys) => !!value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).sort().join() === [...keys].sort().join()
@@ -38,11 +39,25 @@ function parseRecorded(text) {
   const no = (why) => { throw new Error(`recorded.json ${why}`) }
   let list
   try { list = JSON.parse(text) } catch { no('is not JSON') }
-  if (!hasKeys(list, ['v', 'run', 'commit', 'version', 'packs'])) no('has not the keys v, run, commit, version and packs')
+  const keys = ['v', 'run', 'commit', 'version', 'packs']
+  if (!hasKeys(list, keys) && !hasKeys(list, [...keys, 'readme'])) no('has not the keys v, run, commit, version and packs (and readme, the README\'s pictures)')
   if (list.v !== 1) no('is not of form 1')
   if (!Array.isArray(list.packs)) no('has no list of packs')
+  if (list.readme !== undefined) {
+    if (!Array.isArray(list.readme)) no('has no list of README pictures')
+    const pictured = new Set()
+    for (const p of list.readme) {
+      if (!hasKeys(p, ['name', 'size', 'sha256'])) no('has a README picture without its name, size and SHA-256 alone')
+      if (typeof p.name !== 'string' || !FILE.test(p.name)) no(`names a README picture that is none: ${JSON.stringify(p.name)}`)
+      if (pictured.has(p.name)) no(`names ${p.name} twice`)
+      pictured.add(p.name)
+      if (!Number.isSafeInteger(p.size) || p.size < 1 || p.size > LIMITS.pack) no(`gives ${p.name} no size a picture may have`)
+      if (typeof p.sha256 !== 'string' || !/^[0-9a-f]{64}$/.test(p.sha256)) no(`gives ${p.name} no SHA-256`)
+    }
+  }
   if (!list.packs.length) {
     if (list.run !== null || list.commit !== null || list.version !== null) no('names a run, a commit or a version and no pack')
+    if (list.readme && list.readme.length) no('names README pictures and no pack')
     return list
   }
   if (!Number.isSafeInteger(list.run) || list.run < 1) no('names no run')
@@ -68,9 +83,9 @@ function parseRecorded(text) {
 
 const formatRecorded = (list) => `${JSON.stringify(list, null, 2)}\n`
 
-/** The packs a whole list holds: each feature that is not still to come, in both themes. */
-function requiredPacks({ names, stillToCome, themes } = guideNames()) {
-  return names.filter((n) => !stillToCome.includes(n)).flatMap((n) => themes.map((t) => `${n}-${t}.pack`))
+/** The packs a whole list holds: each feature, in both themes. */
+function requiredPacks({ names, themes } = guideNames()) {
+  return names.flatMap((n) => themes.map((t) => `${n}-${t}.pack`))
 }
 
 function missingPacks(list, guide) {

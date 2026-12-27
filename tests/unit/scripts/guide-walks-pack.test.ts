@@ -6,7 +6,8 @@
  *
  * The packer's own check runs where Python has Pillow and numpy (the packing
  * job of guide-walks.yml installs them at fixed versions and runs it there
- * too). It packs made-up walks, some of them in up to three Python processes
+ * too), and so does the check of the README's cutter (readme-cut.py). The
+ * packer's packs made-up walks, some of them in up to three Python processes
  * of their own that end with it. Every file is made in a folder of its own.
  */
 import { describe, it, expect, afterEach } from 'vitest'
@@ -66,6 +67,24 @@ describe('a pack laid out', () => {
   })
 })
 
+// The compare of two takes and the README's cutter read the packs the packer writes: the form is read in one place, so
+// a change of it is a change of one file.
+describe('a pack read in Python', () => {
+  const scripts = readdirSync(WALKS).filter((f) => f.endsWith('.py')).sort()
+  const source = (f: string) => readFileSync(join(WALKS, f), 'utf8')
+  const holding = (what: RegExp) => scripts.filter((f) => what.test(source(f)))
+
+  it('its opening mark is written once', () => {
+    expect(scripts.flatMap((f) => [...source(f).matchAll(/b'AICCGPK1'/g)].map(() => f))).toEqual(['packfile.py'])
+  })
+
+  it('has one reader and one laying of its layers, which the compare and the README’s cutter both use', () => {
+    expect(holding(/^def read_pack\(/m)).toEqual(['packfile.py'])
+    expect(holding(/layer\['x'\] \*/)).toEqual(['packfile.py'])
+    expect(holding(/^from packfile import .*\blay\b/m)).toEqual(['compare.py', 'readme-cut.py'])
+  })
+})
+
 const python = process.platform === 'win32' ? 'python' : 'python3'
 const hasPillow = (() => {
   try {
@@ -89,6 +108,11 @@ describe('the sheets', () => {
 })
 
 describe('the packer', () => {
+  it.runIf(hasPillow)('cuts a README picture out of a made-up walk’s pack, its pixels alone', () => {
+    const out = execFileSync(python, ['-B', join(WALKS, 'readme-cut.py'), '--self-test'], { encoding: 'utf8', timeout: 120000 })
+    expect(out).toContain('self-test: ok')
+  }, 130000)
+
   it.runIf(hasPillow)('packs made-up walks into whole pictures and what changed, reads them back, and packs side by side as one after the other', () => {
     const out = execFileSync(python, ['-B', join(WALKS, 'pack.py'), '--self-test'], { encoding: 'utf8', timeout: 120000 })
     expect(out).toContain('self-test: ok')

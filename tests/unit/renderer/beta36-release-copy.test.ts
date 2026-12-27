@@ -11,8 +11,7 @@
 //   - the short button dialog's names, as the dialog shows them (Broadcast
 //     under More, Page watch, a Page button) in the knowledge, the tips and
 //     the README;
-//   - the update screen's Sentinel line, which says where to turn it on;
-//   - the README's shot of the far session's button dialog.
+//   - the update screen's Sentinel line, which says where to turn it on.
 // No word of the second assistant is in this file, for the WP1 gate (the
 // legacy-assistant manifest lists every file that names it).
 import { describe, it, expect } from 'vitest'
@@ -114,15 +113,6 @@ describe('the version check Sentinel shows for a newer assistant', () => {
 })
 
 describe('the README', () => {
-  it('shows the far session\'s button dialog, as taken, and says what it shows', () => {
-    const r = source('README.md')
-    expect(r).toContain('<img src="docs/screenshots/shot-command-dialog.png" alt="The New button dialog on a session on another machine: Prompt, Command or Page, the label and the command, then Where it runs, with that machine by its name and This computer, and More closed" width="440">')
-    const png = readFileSync(resolve(ROOT, 'docs/screenshots/shot-command-dialog.png'))
-    expect(png.subarray(1, 4).toString('latin1')).toBe('PNG')
-    expect(png.readUInt32BE(16)).toBe(440)
-    expect(r).not.toContain('Screenshot owed (2.1.3-beta.36')
-  })
-
   it('says the Services figures are read once, as the page opens (2.1.3-beta.43, #850: no press, no chevron)', () => {
     const r = source('README.md')
     expect(r).toContain('The CPU and memory are read once, as the page opens')

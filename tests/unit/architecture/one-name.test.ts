@@ -99,13 +99,12 @@ const SEEN = 'a name an earlier install, its programs or its uninstall record ar
 const WRITTEN = 'a marker an earlier release wrote into a file, found by it letter by letter'
 const PROC = 'the program file name a process is told by'
 const SET45 = 'goes with SET45 PR 5, which replaces the file'
-const GUIDE45 = 'goes with GUIDE45 PR 11, which owns the README'
 
 /** file -> [the words around the older name, why they keep it]. */
 const PLACES: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>> = {
   'README.md': [
-    ['AI Code Conductor', GUIDE45],
-    ['Claude Command Center', GUIDE45],
+    ['Formerly **AI Code Conductor**, and before that **Claude Command Center**', OLD],
+    ['open-sourced in April 2026 as Claude Command Center', 'the name the project had when it was opened, said as history'],
   ],
   'build/installer.nsh': [
     ['CccNameIs "Claude Command Center', SEEN],

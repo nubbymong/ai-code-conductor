@@ -292,7 +292,7 @@
     },
     {
       "title": "The machine on its card",
-      "says": "Its card carries the machine’s mark, so you see where it runs while it works.",
+      "says": "Its card names the machine, so you see where it runs while it works.",
       "words": "card mark machine working where",
       "view": [
         "all"

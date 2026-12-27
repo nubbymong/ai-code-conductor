@@ -45,19 +45,10 @@ describe('a typed question opens the step that answers it', () => {
     expect(guideFind('   ')).toBeNull()
   })
 
-  it('finds a feature that has no steps yet by its name, its line or its words', () => {
-    const bare = GUIDE_NAMES.filter((n) => GUIDE_WALKS[n].steps.length === 0)
-    for (const name of bare) {
-      expect(guideFind(GUIDE_WALKS[name].name)!.map((h) => h.name), name).toContain(name)
-    }
-    if (bare.includes('saved-configs')) expect(opens('saved configs')).toEqual(['saved-configs', null])
-  })
-
   it('finds a feature by its words where none of its steps holds them, after the steps that answer', () => {
     let tried = 0
     for (const name of GUIDE_NAMES) {
       const walk = GUIDE_WALKS[name]
-      if (walk.steps.length === 0) continue
       const stepWords = new Set(walk.steps.flatMap((x) => wordsOf([x.title, x.says, x.words ?? ''].join(' '))))
       const only = askTokens(walk.words ?? '').find((w) => !holds(stepWords, w) && !holds(new Set(wordsOf(walk.name)), w))
       if (!only) continue
@@ -92,10 +83,11 @@ describe('a question as a person types it', () => {
     ['When does my limit reset?', 'status-line'],
     ['How can I change the colour?', 'first-config'],
     ['Where are my old conversations?', 'transcripts'],
+    ['How do I get my sessions back after closing the app?', 'coming-back'],
   ] as const)('%s', (question, feature) => {
     const hits = guideFind(question)!
     expect(hits[0]?.name).toBe(feature)
-    if (GUIDE_WALKS[feature].steps.length) expect(hits[0].step, 'a feature with steps opens one').not.toBeNull()
+    expect(hits[0].step, 'a step of it opens').not.toBeNull()
     for (const hit of hits) expect(holdsAll(hit.name, question), `${hit.name} is left without all of the question`).toBe(true)
   })
 
@@ -117,7 +109,6 @@ describe('a question no feature holds every word of', () => {
   // the two differ, the one that answers is listed below the one opened.
   it.each([
     ['How do I open a web page inside a session?', 'web-page', 'web-page'],
-    ['How do I get my sessions back after closing the app?', 'coming-back', 'coming-back'],
     ['Can I start several sessions from one config?', 'first-config', 'first-config'],
     ['Please show me how to add a machine', 'machines', 'machines'],
   ] as const)('%s: keeps the features that hold the most of its words', (question, opened, answers) => {
@@ -135,17 +126,17 @@ describe('a question no feature holds every word of', () => {
   })
 })
 
-/** Ordinary questions, each with the feature and the step Enter must open (null: a feature with no steps yet). */
-const ASKED: readonly (readonly [string, GuideName, string | null])[] = [
+/** Ordinary questions, each with the feature and the step Enter must open. */
+const ASKED: readonly (readonly [string, GuideName, string])[] = [
   ['How do I add another account?', 'accounts', 'Add an account'],
   ['Which account is used for new sessions by default?', 'accounts', 'The default accounts'],
   ['How do I switch a tool off?', 'agent-tools', 'Switch one off'],
-  ['Can I ask a question about the app?', 'ask', null],
+  ['Can I ask a question about the app?', 'ask', 'Press Ask Conductor'],
   ['How do I turn on Codex?', 'assistants', 'Switch Codex on'],
   ['reject a mockup', 'canvas', 'Reject this version'],
   ['Can another assistant give a second opinion on my changes?', 'code-review', 'Ask for a review'],
-  ['How do I get my sessions back after closing the app?', 'coming-back', null],
-  ['What happens to my sessions after a crash?', 'coming-back', null],
+  ['How do I get my sessions back after closing the app?', 'coming-back', 'Your sessions come back'],
+  ['What happens to my sessions after a crash?', 'coming-back', 'Your sessions come back'],
   ['make my own button', 'command-buttons', 'Add a command button'],
   ['How many copilot credits have I used?', 'credits', 'The figure under the terminal'],
   ['How do I run many agents at once?', 'dynamic-workflows', 'Ask for one in a prompt'],
@@ -170,7 +161,7 @@ const ASKED: readonly (readonly [string, GuideName, string | null])[] = [
   ['what does the bell mean', 'session-marks', 'Needs you'],
   ['change the font size', 'settings', 'The size of the text'],
   ['How do I switch to dark mode?', 'settings', 'Dark or light'],
-  ['How do I take a screenshot?', 'snap', null],
+  ['How do I take a screenshot?', 'snap', 'Press Snap'],
   ['how full is the context', 'status-line', 'How full the context is'],
   ['change the model', 'status-line', 'Pick another model'],
   ['when does my limit reset', 'status-line', 'When a limit resets'],

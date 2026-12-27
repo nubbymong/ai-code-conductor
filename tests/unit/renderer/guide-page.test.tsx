@@ -87,7 +87,7 @@ beforeEach(() => {
   less = false
   environment()
   vi.useFakeTimers({ toFake: ['requestAnimationFrame', 'cancelAnimationFrame', 'setTimeout', 'clearTimeout'] })
-  vi.mocked(loadPack).mockImplementation(async (name, theme) => (GUIDE_WALKS[name].steps.length ? packOf(name, theme) : null))
+  vi.mocked(loadPack).mockImplementation(async (name, theme) => packOf(name, theme))
 })
 afterEach(() => {
   act(() => { root.unmount() })

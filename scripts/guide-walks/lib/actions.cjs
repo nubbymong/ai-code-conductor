@@ -31,7 +31,7 @@ async function prepare(page, act, find) {
     const button = act.do === 'right-press' ? 'right' : 'left'
     await page.mouse.down({ button })
     if (to) {
-      const end = pointIn(to.box)
+      const end = pointIn(to.box, act.toAt)
       await page.mouse.move(end[0], end[1], { steps: 16 })
     }
     await page.mouse.up({ button })
@@ -58,4 +58,42 @@ async function maskedHash(page, data, boxes, scale) {
   return crypto.createHash('sha1').update(pixels).digest('hex')
 }
 
-module.exports = { ACTS, prepare, pointIn, maskedHash }
+/** (In the page.) Pictures (base64) as coarse grids of grey, 48 by 30, each
+ *  without the top `skip` of its height. */
+async function coarseGrids({ pictures, skip }) {
+  const grid = async (b64) => {
+    const bitmap = await createImageBitmap(new Blob([Uint8Array.from(atob(b64), (c) => c.charCodeAt(0))]))
+    const canvas = new OffscreenCanvas(480, 300)
+    const g = canvas.getContext('2d', { willReadFrequently: true })
+    g.imageSmoothingQuality = 'high'
+    const top = Math.round(bitmap.height * skip)
+    g.drawImage(bitmap, 0, top, bitmap.width, bitmap.height - top, 0, 0, 480, 300)
+    const { data } = g.getImageData(0, 0, 480, 300)
+    const cells = new Array(48 * 30).fill(0)
+    for (let i = 0; i < data.length; i += 4) {
+      const x = (i / 4) % 480
+      const y = Math.floor(i / 4 / 480)
+      cells[Math.floor(y / 10) * 48 + Math.floor(x / 10)] += (data[i] * 0.299 + data[i + 1] * 0.587 + data[i + 2] * 0.114) / 100
+    }
+    return cells
+  }
+  return Promise.all(pictures.map(grid))
+}
+
+/** How alike two grids are in their shapes, however much brighter one is
+ *  (Pearson's r); 0 where one is a single grey. */
+function alike(a, b) {
+  const mean = (list) => list.reduce((sum, v) => sum + v, 0) / list.length
+  const [ma, mb] = [mean(a), mean(b)]
+  let both = 0
+  let one = 0
+  let two = 0
+  for (const [i, v] of a.entries()) {
+    both += (v - ma) * (b[i] - mb)
+    one += (v - ma) ** 2
+    two += (b[i] - mb) ** 2
+  }
+  return one && two ? both / Math.sqrt(one * two) : 0
+}
+
+module.exports = { ACTS, prepare, pointIn, maskedHash, coarseGrids, alike }

@@ -79,21 +79,23 @@ describe('the 2.1.3-beta.32 changelog entry', () => {
 describe('README: the pictures are of the UI this beta ships', () => {
   const readme = (): string => read('README.md')
 
-  it('shows the new sidebar from its CI shot and no shot of the old UI', () => {
+  it('shows no shot of the old UI', () => {
     const r = readme()
-    // 2.1.3-beta.38 surface sweep: the beta.32 shot is off the page (its rail
-    // predates Agent tools), and the README's comment says a current one is owed.
+    // 2.1.3-beta.38 surface sweep: the beta.32 shot is off the page (its rail predates Agent tools). The sidebar is
+    // the guide's session cards picture now (tests/unit/scripts/guide-readme.test.ts).
     expect(r).not.toContain('<img src="docs/screenshots/shot-sidebar.png"')
-    expect(r).toContain('Taken off this page at the 2.1.3-beta.38 surface sweep')
     for (const old of ['hero-banner.png', 'shot-sessions.png', 'shot-canvas.png', 'shot-tokenomics.png', 'shot-logs.png', 'shot-insights.png']) {
       expect(r, old).not.toContain(`docs/screenshots/${old}`)
     }
   })
 
-  it('names only pictures that are in the tree', () => {
+  it('names only pictures that are in the tree, or one the take has still to cut', () => {
     const named = [...readme().matchAll(/src="(docs\/screenshots\/[^"]+)"/g)].map((m) => m[1])
     expect(named.length).toBeGreaterThan(0)
-    for (const file of named) expect(existsSync(resolve(ROOT, file)), file).toBe(true)
+    // The guide's pictures come with the take (scripts/guide-walks/readme.json); guide-readme.test.ts holds each to
+    // recorded.json: not there before the take, there with its size and SHA-256 after it.
+    const coming = new Set((JSON.parse(read('scripts/guide-walks/readme.json')) as { file: string }[]).map((e) => `docs/screenshots/${e.file}`))
+    for (const file of named) if (!coming.has(file)) expect(existsSync(resolve(ROOT, file)), file).toBe(true)
   })
 
   it('the sidebar shot is a small PNG with no text chunk (nothing but the picture)', () => {

@@ -1,10 +1,10 @@
 // The Feature Guide itself in a built app (2.1.3-beta.45, GUIDE45). In each
 // theme, on the sample data, the guide is opened and every feature in its list:
 // each draws pictures of its own, in that theme, not one colour, and no picture
-// of another; an entry still to come (types.ts STILL_TO_COME) draws none. The
-// pictures leave the document when the page is left and when it is closed, and
-// the page asks nothing of the network, which counts only where the pictures it
-// does ask for were heard. Runs only on a GitHub-hosted Windows runner.
+// of another. The pictures leave the document when the page is left and when it
+// is closed, and the page asks nothing of the network, which counts only where
+// the pictures it does ask for were heard. Runs only on a GitHub-hosted Windows
+// runner.
 //
 // The app is this checkout's own build, made with the pictures laid out
 // (unpack.cjs or fetch.cjs, then `npm run build`), run by Electron itself:
@@ -35,9 +35,9 @@ function packsOf(folder = path.join(REPO, FOLDERS.texts)) {
   return new Map(files.map((f) => [f.replace(/\.json$/, ''), new Set(JSON.parse(fs.readFileSync(path.join(folder, f), 'utf8')).images.map((i) => i.name))]))
 }
 
-/** The entries whose pictures this build lacks, in either theme; an entry still to come needs none. */
+/** The entries whose pictures this build lacks, in either theme. */
 function lacking(packs, guide = guideNames()) {
-  return guide.names.filter((n) => !guide.stillToCome.includes(n)).flatMap((n) => guide.themes.map((t) => `${n}-${t}`)).filter((key) => !packs.get(key)?.size)
+  return guide.names.flatMap((n) => guide.themes.map((t) => `${n}-${t}`)).filter((key) => !packs.get(key)?.size)
 }
 
 /** The drawn pictures (their names) that are not of `pack`. */
@@ -120,10 +120,6 @@ async function check(page, theme, packs, { guide = guideNames(), ms = LOOK_MS } 
   let drew = 0
   for (const name of guide.names) {
     await choose(page, name, ms)
-    if (guide.stillToCome.includes(name)) {
-      await wait(drawsNothing(page), `${name} (${theme}), still to come`)
-      continue
-    }
     await wait(drawsOnly(page, packs.get(`${name}-${theme}`)), `${name} (${theme})`)
     await wait(async () => {
       const shot = (await page.locator(test('guide-stage')).screenshot()).toString('base64')
@@ -132,7 +128,7 @@ async function check(page, theme, packs, { guide = guideNames(), ms = LOOK_MS } 
     }, `${name} (${theme})`)
     drew++
   }
-  const last = [...guide.names].reverse().find((n) => !guide.stillToCome.includes(n))
+  const last = guide.names.at(-1)
   await choose(page, last, ms)
   const pack = packs.get(`${last}-${theme}`)
   // The page left. Its tab is pinned first: the app's one page tab would give the page up for the next, and the

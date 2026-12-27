@@ -1,0 +1,65 @@
+[
+  {
+    "name": "session-cards",
+    "walk": "session-marks",
+    "step": 1,
+    "theme": "dark",
+    "view": "cards",
+    "pad": 4,
+    "file": "guide-session-cards.png",
+    "width": 300,
+    "alt": "Session cards in the sidebar: each session's name and where it runs, with its context bar, account and model where it has them, and a mark for needs you, working or idle"
+  },
+  {
+    "name": "status-line",
+    "walk": "status-line",
+    "step": 1,
+    "theme": "dark",
+    "view": "line",
+    "pad": 8,
+    "file": "guide-status-line.png",
+    "width": 700,
+    "alt": "The start of a session's status line, under its prompt: the account, how full its context is, and the five hour and weekly limits with when each resets"
+  },
+  {
+    "name": "command-button",
+    "walk": "command-buttons",
+    "step": 3,
+    "theme": "dark",
+    "view": "main",
+    "pad": 0,
+    "file": "guide-command-button.png",
+    "width": 456,
+    "alt": "The New button window: Prompt, Command or Page, the button's label and the words it sends, with the button drawn at the top as you fill it in"
+  },
+  {
+    "name": "canvas",
+    "walk": "canvas",
+    "step": 4,
+    "theme": "dark",
+    "view": "pane",
+    "pad": [10, 0, 12, 0],
+    "file": "guide-canvas.png",
+    "alt": "The Agent Canvas: a page Claude made with one part picked and a note being written for it, the earlier review beside it, and Approve or Reject below"
+  },
+  {
+    "name": "transcripts",
+    "walk": "transcripts",
+    "step": 2,
+    "theme": "dark",
+    "view": "whole",
+    "pad": [4, 4, 0, 4],
+    "file": "guide-transcripts.png",
+    "alt": "The Transcripts page: conversations in groups, newest first, on the left, and the open conversation with its messages on the right"
+  },
+  {
+    "name": "machines",
+    "walk": "machines",
+    "step": 5,
+    "theme": "dark",
+    "view": "page",
+    "pad": [8, 8, 8, 16],
+    "file": "guide-machines.png",
+    "alt": "The Machines page: this computer, a machine added to it, and that machine's bar with its address, its accounts and its software"
+  }
+]

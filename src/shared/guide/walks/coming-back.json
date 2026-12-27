@@ -12,5 +12,281 @@
       }
     }
   },
-  "steps": []
+  "sample": {
+    "states": {
+      "storefront": "idle",
+      "api-gateway": "needs-you",
+      "pipeline": "working"
+    },
+    "setup": [
+      {
+        "do": "press",
+        "target": {
+          "map": "app.resume.resume"
+        },
+        "expect": [
+          {
+            "gone": {
+              "map": "app.resume.window"
+            }
+          },
+          {
+            "terminal": "accept edits on"
+          },
+          {
+            "gone": {
+              "map": "app.resume.overlay"
+            }
+          },
+          {
+            "gone": {
+              "map": "app.resume.cover"
+            }
+          }
+        ]
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "sidebar.lists.running-tab"
+        },
+        "expect": {
+          "map": "sidebar.lists.running"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "sidebar.cards.card",
+          "session": "docs-site"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "sidebar.cards.card",
+          "session": "api-gateway"
+        },
+        "expect": {
+          "terminal": "Do you want to proceed?"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "sidebar.cards.card",
+          "session": "pipeline"
+        },
+        "expect": {
+          "terminal": "accept edits on"
+        }
+      },
+      {
+        "do": "press",
+        "target": {
+          "map": "sidebar.cards.card",
+          "session": "storefront"
+        },
+        "expect": [
+          {
+            "map": "sidebar.cards.card",
+            "session": "api-gateway",
+            "attr": [
+              "data-state",
+              "waiting"
+            ]
+          },
+          {
+            "map": "sidebar.cards.card",
+            "session": "pipeline",
+            "attr": [
+              "data-state",
+              "working"
+            ]
+          },
+          {
+            "map": "sidebar.cards.card",
+            "session": "storefront",
+            "attr": [
+              "data-state",
+              "idle"
+            ]
+          }
+        ]
+      }
+    ]
+  },
+  "views": {
+    "all": {
+      "parts": [
+        "window"
+      ],
+      "min": 0
+    },
+    "card": {
+      "parts": [
+        {
+          "file": "src/renderer/setup/look/FinishLook.tsx",
+          "testid": "look-this-computer"
+        }
+      ],
+      "pad": 40
+    }
+  },
+  "steps": [
+    {
+      "title": "What is new",
+      "says": "Close the app and open the new version. It shows what is new, on one page.",
+      "words": "update new version close open page",
+      "view": [
+        "all"
+      ],
+      "cut": true,
+      "rest": "after",
+      "acts": [
+        {
+          "do": "restart",
+          "target": {
+            "map": "app.close.keep"
+          },
+          "expect": {
+            "file": "src/renderer/setup/look/WhatsNewLook.tsx",
+            "testid": "look-whats-new"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Finish setting up",
+      "says": "Finish setting up shows only when something is left, such as a name for this computer.",
+      "words": "finish setting up computer name left",
+      "view": [
+        "card"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "map": "setup.update-finish.computer-name"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "map": "setup.update-frame.main"
+          },
+          "expect": {
+            "file": "src/renderer/setup/look/FinishLook.tsx",
+            "testid": "look-finish"
+          }
+        }
+      ]
+    },
+    {
+      "title": "Your sessions come back",
+      "says": "Press Open my sessions. They are back, with no list to choose from.",
+      "words": "open my sessions back restore after closing app crash",
+      "view": [
+        "all"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "map": "sidebar.lists.running"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "map": "setup.update-frame.main"
+          },
+          "expect": [
+            {
+              "gone": {
+                "file": "src/renderer/setup/look/FinishLook.tsx",
+                "testid": "look-finish"
+              }
+            },
+            {
+              "terminal": "accept edits on"
+            },
+            {
+              "gone": {
+                "map": "app.resume.overlay"
+              }
+            },
+            {
+              "gone": {
+                "map": "app.resume.cover"
+              }
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "title": "They go on where they were",
+      "says": "Press a session. Its conversation is there, and the work goes on.",
+      "words": "conversation work goes on press session",
+      "view": [
+        "all"
+      ],
+      "rest": "after",
+      "varies": [
+        {
+          "terminal": "Working"
+        }
+      ],
+      "shows": [
+        {
+          "map": "sidebar.cards.card",
+          "session": "pipeline"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "map": "sidebar.cards.card",
+            "session": "pipeline"
+          },
+          "expect": {
+            "terminal": "Working"
+          }
+        }
+      ]
+    },
+    {
+      "title": "One that needs you",
+      "says": "A bell means needs you: this session asked something and waits for your answer.",
+      "words": "bell needs you question waits",
+      "view": [
+        "all"
+      ],
+      "rest": "after",
+      "shows": [
+        {
+          "map": "sidebar.cards.card",
+          "session": "api-gateway"
+        },
+        {
+          "terminal": "Do you want to proceed?",
+          "through": "3. No"
+        }
+      ],
+      "acts": [
+        {
+          "do": "press",
+          "target": {
+            "map": "sidebar.cards.card",
+            "session": "api-gateway"
+          },
+          "expect": {
+            "terminal": "Do you want to proceed?"
+          }
+        }
+      ]
+    }
+  ]
 }

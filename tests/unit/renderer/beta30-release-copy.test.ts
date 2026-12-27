@@ -326,13 +326,13 @@ describe('a tip says how to add a Windows machine', () => {
 
 // Item F: README's remote section and its downloads say what beta.30 ships, and
 // the release workflow's installer name is the one README gives.
-describe('README: a Windows machine, the preview on every system, and one Windows installer for x64 and Arm64', () => {
+describe('README: a Windows machine, the Machines page, and one Windows installer for x64 and Arm64', () => {
   const readme = (): string => read('README.md')
 
-  it('adds a Windows machine in the preview that runs in the app on every system', () => {
+  it('adds a Windows machine on the Machines page, which is no preview', () => {
     const r = readme()
-    // 2.1.3-beta.38: agent sessions through the session helper are on by default, so this is not a third preview.
-    expect(r).toContain('A preview, in the app on Windows, macOS and Linux alike: the Machines page adds a Linux machine (x86-64 or arm64), a Mac (Apple silicon or Intel) or a Windows machine (x64 or Arm64; Windows 10 version 1809, Windows Server 2019 or later, with its OpenSSH server on)')
+    // 2.1.3-beta.45: remote sessions, the Machines page and the session helper are no preview.
+    expect(r).toContain('In the app on Windows, macOS and Linux alike, the Machines page adds a Linux machine (x86-64 or arm64), a Mac (Apple silicon or Intel) or a Windows machine (x64 or Arm64; Windows 10 version 1809, Windows Server 2019 or later, with its OpenSSH server on)')
     expect(r).toContain('or for a Windows machine the helper and its two console files put in your local application data there by PowerShell commands, each checked by its SHA-256')
     // 2.1.3-beta.32 (lane L10): the Machines page as cards with a right bar (lane L6)
     expect(r).toContain('a plain laptop outline for a Mac, or the Windows mark) and names the system and its version, and its bar says when the machine was last seen or that it is unreachable (for a Windows machine also its SSH shell, and whether SSH Persistent tabs are kept there)')

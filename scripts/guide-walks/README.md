@@ -23,11 +23,22 @@ to start anywhere else. The sample data is that of `scripts/readme-shots/stage`.
   field. A recording ends by pressing it, and what it names must be on the screen.
 - `sample` says what each session is doing and what is done before the first
   step. A walk that needs more has `states/<name>.cjs` (its own sample data),
-  `before/<name>.cjs` / `.ps1` (the runner, before the app starts) or
+  `before/<name>.cjs` / `.ps1` (the runner, before the app starts),
   `running/<name>.cjs` (what is given to the app once it is up, for the recorder
-  alone).
-- A walk that is not whole yet is named in `STILL_TO_COME` (`types.ts`), and
-  nothing else leaves a walk out.
+  alone) or `closed/<name>.cjs` (the sample data, between the close and the new
+  start of a restart).
+- A walk of Snap asks for the screen's own scale (`sample.ownScale`): Snap
+  matches the screen to the app only there. Its pointer and keys go to Snap's
+  page where an act says `"on": "snap"`, and no picture is taken while Snap
+  takes its own.
+- The app takes the prompt of the sample's plain terminal for a question and
+  marks it needs you (issue #893). So each time the app has its sessions again
+  the recorder goes to that tab, waits for the prompt and comes back, between two
+  pictures; a walk does nothing for it. A frame taken before that visit with the
+  mark in view is not kept, and a picture that would still show the mark ends the
+  run.
+- Every feature of the guide has a walk of 4 to 12 steps, and a whole run
+  records them all.
 
 On your own machine, the rules of the files and no app:
 
@@ -83,8 +94,23 @@ gh run download <run> -D <folder>
 CCC_SHOTS_DENYLIST=<private list> node scripts/guide-walks/accept.cjs <run> <folder>
 ```
 
-It writes `src/shared/guide/recorded.json` (the run, the commit, the version, and
-each pack's size and SHA-256). Commit that file on its own.
+It writes `src/shared/guide/recorded.json` (the run, the commit, the version, each
+pack's size and SHA-256, and each of the README's pictures') and the README's
+pictures into `docs/screenshots`. Commit those files on their own.
+
+## The README's pictures
+
+`readme.json` lists the pictures the repository's README shows: each a walk, a
+step, a theme, a view of the walk and a pad around it, its file in
+`docs/screenshots`, its width on the page and the words that say what it shows.
+The recorder measures each listed view on its step, whether or not the guide's
+page looks through it, and ends the walk, naming the picture and the part, where
+a part of the view is not on the screen there. `accept.cjs` cuts the pictures
+out of the accepted packs with `readme-cut.py` (Python with Pillow, as `requirements.txt` names it;
+`CCC_PYTHON` names another Python). No hand makes or changes one:
+`tests/unit/scripts/guide-readme.test.ts` holds the list to the walks, README's
+image lines to the list and each file to `recorded.json`. A picture is added by a
+line in the list, a line in the README and a take.
 
 ## How a release takes the pictures
 

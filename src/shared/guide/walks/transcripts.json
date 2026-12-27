@@ -74,6 +74,22 @@
     ]
   },
   "views": {
+    "whole": {
+      "parts": [
+        {
+          "file": "src/renderer/components/logs/ConversationList.tsx",
+          "testid": "logs-list"
+        },
+        {
+          "file": "src/renderer/components/logs/OpenConversation.tsx",
+          "testid": "logs-conversation"
+        },
+        {
+          "file": "src/renderer/components/GlobalLogsView.tsx",
+          "testid": "logs-search"
+        }
+      ]
+    },
     "nav": {
       "parts": [
         {
@@ -319,7 +335,7 @@
     },
     {
       "title": "Carry on",
-      "says": "Launch starts the session with what was said before, ready for your next message.",
+      "says": "If it asks for an account, press Launch. The session starts with what was said before, ready for you.",
       "words": "carry launch before next message",
       "view": [
         "page",

@@ -155,6 +155,36 @@
     ]
   },
   "views": {
+    "line": {
+      "parts": [
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-account-pill"
+        },
+        {
+          "file": "src/renderer/components/SessionStatusStrip.tsx",
+          "testid": "strip-context"
+        },
+        {
+          "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+          "within": "[data-strip]",
+          "testid": "limit-meter-5h",
+          "titled": true
+        },
+        {
+          "file": "src/renderer/components/terminal/RateLimitBar.tsx",
+          "within": "[data-strip]",
+          "testid": "limit-meter-weekly",
+          "titled": true
+        },
+        {
+          "terminal": ">"
+        },
+        {
+          "terminal": "accept edits on"
+        }
+      ]
+    },
     "strip": {
       "parts": [
         {

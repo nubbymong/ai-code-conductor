@@ -72,6 +72,99 @@ async function record(ctx: ReturnType<typeof window_>) {
   return recordWalk({ ...ctx, aside: run.aside }, WALK, run.dir)
 }
 
+describe('the views the README’s pictures are cut by', () => {
+  // The page may look through none of them; the recorder measures each on its step all the same (lib/readme.cjs).
+  it('are measured on their step beside the step’s own, and are written with the walk’s views', async () => {
+    const walk = { ...WALK, views: { all: { parts: ['window'] }, cut: { parts: ['window'], pad: 2 } } }
+    const run = setUp()
+    const out = await recordWalk({ ...window_(), aside: run.aside, pictures: [{ step: 1, view: 'cut', name: 'cut', file: 'guide-cut.png' }] }, walk, run.dir) as unknown as { views: Record<string, { b: number[]; pad?: number }> }
+    expect(out.views.cut).toEqual({ b: [0, 0, 1500, 940], pad: 2 })
+    const none = setUp()
+    const without = await recordWalk({ ...window_(), aside: none.aside }, walk, none.dir) as unknown as { views: Record<string, unknown> }
+    expect(Object.keys(without.views)).toEqual(['all'])
+  }, 20000)
+})
+
+// The views the README's pictures are cut by: the recorder is handed them for its walk, and measures each as its step
+// goes, after the acts as well as before them.
+describe('the view a README picture is cut by', () => {
+  const PICTURES = [{ step: 1, view: 'cut', name: 'cut-picture', file: 'guide-cut.png' }]
+  const WHERE = '[data-testid="late"]'
+  /** A window with one part that is there once `shown()` says so, as the recorder asks for it. */
+  const withPart = (shown: () => boolean) => {
+    const one = {
+      waitFor: async () => {},
+      evaluate: async (fn: { name: string }) => (fn.name === 'wordsOfRow' ? null : /disabled/.test(String(fn)) ? '' : { name: 'late', title: '' }),
+      boundingBox: async () => ({ x: 300, y: 400, width: 50, height: 20 }),
+    }
+    const rows = { count: async () => (shown() ? 1 : 0), first: () => one, nth: () => one, filter: () => rows }
+    const ctx = window_()
+    const locator = ctx.page.locator
+    ctx.page.locator = ((css: string) => (css === WHERE ? rows : locator(css))) as typeof locator
+    return ctx
+  }
+  const walkOf = (act: object) => ({
+    ...WALK,
+    views: { all: { parts: ['window'] }, cut: { parts: [{ testid: 'late' }] } },
+    steps: [{ ...WALK.steps[0], rest: 'after', acts: [act] }],
+  })
+  type Views = { views: Record<string, { b: Box }>; wrong: string[] }
+
+  it('is measured after each act, so a part the act brings up is in it', async () => {
+    let shown = false
+    const ctx = withPart(() => shown)
+    // Up once the act's first picture, the one before it, is taken.
+    const still = ctx.cam.still
+    ctx.cam.still = async () => { const out = await still(); shown = true; return out }
+    const run = setUp()
+    const out = (await recordWalk({ ...ctx, aside: run.aside, pictures: PICTURES }, walkOf({ do: 'wait' }), run.dir)) as unknown as Views
+    expect(out.views.cut.b).toEqual([300, 400, 50, 20])
+    expect(out.wrong).toEqual([])
+  }, 20000)
+
+  it('is measured after a step that scrolls, where its acts leave the parts', async () => {
+    let scrolled = false
+    const ctx = withPart(() => scrolled)
+    Object.assign(ctx.page, { mouse: { move: async () => {}, wheel: async () => { scrolled = true } } })
+    // The part that is scrolled stands before the scroll too; the view's own does not.
+    const locator = ctx.page.locator
+    const there = { count: async () => 1, first: () => still, nth: () => still, filter: () => there }
+    const still = { waitFor: async () => {}, evaluate: async (fn: { name: string }) => (fn.name === 'wordsOfRow' ? null : /disabled/.test(String(fn)) ? '' : { name: 'list', title: '' }), boundingBox: async () => ({ x: 0, y: 0, width: 100, height: 100 }) }
+    ctx.page.locator = ((css: string) => (css === '[data-testid="list"]' ? there : locator(css))) as typeof locator
+    const run = setUp()
+    const out = (await recordWalk({ ...ctx, aside: run.aside, pictures: PICTURES }, walkOf({ do: 'scroll', target: { testid: 'list' }, by: [0, 100] }), run.dir)) as unknown as Views
+    expect(out.views.cut.b).toEqual([300, 400, 50, 20])
+    expect(out.wrong).toEqual([])
+  }, 20000)
+
+  it('is that of the walk’s own pictures in readme.json', () => {
+    const { contextOf } = req('./record.cjs') as { contextOf: (of: object) => { pictures: { name: string; step: number; view: string }[] } }
+    const of = (id: string) => contextOf({ id, walk: JSON.parse(readFileSync(resolve(WALKS, '..', '..', 'src', 'shared', 'guide', 'walks', `${id}.json`), 'utf8')), theme: 'dark', terms: [], aside: 'unused' })
+    expect(of('status-line').pictures.map((p) => [p.name, p.step, p.view])).toEqual([['status-line', 1, 'line']])
+    expect(of('canvas').pictures.map((p) => [p.name, p.step, p.view])).toEqual([['canvas', 4, 'pane']])
+    expect(of('tips').pictures).toEqual([])
+  })
+})
+
+// A picture cut round less than it lists shows less than its words say, and nothing else would tell it.
+describe('a part of a README picture that is not on the screen', () => {
+  const walk = { ...WALK, views: { all: { parts: ['window'] }, cut: { parts: ['window', { file: 'src/renderer/nowhere.tsx', testid: 'gone' }] } } }
+  const of = async (pictures: unknown[]) => {
+    const run = setUp()
+    return recordWalk({ ...window_(), aside: run.aside, pictures }, walk, run.dir)
+  }
+
+  it('ends the walk, naming the picture and the part', async () => {
+    const out = await of([{ step: 1, view: 'cut', name: 'cut-picture', file: 'guide-cut.png' }])
+    expect(out.wrong).toEqual(['the README’s picture cut-picture (guide-cut.png) lacks src/renderer/nowhere.tsx: testid gone, which is not on the screen at step 1 "One"'])
+  }, 20000)
+
+  it('so does a picture cut at a step the walk has not', async () => {
+    const out = await of([{ step: 2, view: 'cut', name: 'cut-picture', file: 'guide-cut.png' }])
+    expect(out.wrong).toEqual(['the README’s picture cut-picture (guide-cut.png) is cut at step 2, and the walk has 1'])
+  }, 20000)
+})
+
 describe('a step’s pictures', () => {
   const pictures = (folder: string) => (existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.webp')) : [])
 
@@ -113,7 +206,7 @@ describe('a page beside the window that gives no picture', () => {
       ctx.cam.quick = (async (how?: { frame?: boolean }) => (how?.frame ? null : picture)) as typeof ctx.cam.quick
       const recorded = await record(ctx) as unknown as { steps: { acts: { frames: unknown[] }[] }[] }
       expect(recorded.steps[0].acts[0].frames).toEqual([])
-      expect(said.join('\n')).toMatch(/note: [1-9]\d* frame\(s\) left out: the page beside the window gave no picture/)
+      expect(said.join('\n')).toMatch(/note: [1-9]\d* frame\(s\) left out: a page over or beside the window gave no picture/)
     } finally {
       log.mockRestore()
     }
@@ -154,7 +247,7 @@ describe('a block of a terminal', () => {
   const holding = (text: string) => {
     const found = ROWS.flatMap((r, i) => (r.includes(text) ? [i] : []))
     const none = { waitFor: async () => { throw new Error('nothing to wait for') } }
-    const rows = { count: async () => found.length, all: async () => found.map(row), first: () => (found.length ? row(found[0]) : none), last: () => row(found[found.length - 1]), filter: () => rows }
+    const rows = { count: async () => found.length, all: async () => found.map(row), first: () => (found.length ? row(found[0]) : none), last: () => row(found[found.length - 1]), nth: (k: number) => row(found[k]), filter: () => rows }
     return rows
   }
   const shown = async (part: Record<string, unknown>) => {
@@ -165,6 +258,19 @@ describe('a block of a terminal', () => {
     const walk = { ...WALK, steps: [{ ...WALK.steps[0], shows: [part] }] }
     return recordWalk({ ...ctx, aside: run.aside }, walk, run.dir)
   }
+
+  // A terminal part is the last row that holds its words, in a view as where the part is shown or pressed: the prompt's
+  // own row is the last of the rows that start as a message does.
+  it('in a view is the last row that holds its words', async () => {
+    const ctx = window_()
+    const locator = ctx.page.locator
+    ctx.page.locator = ((css: string) => (css === '.xterm-rows > div' ? { filter: (o: { hasText: string }) => holding(o.hasText) } : locator(css))) as typeof locator
+    const run = setUp()
+    const walk = { ...WALK, views: { all: { parts: ['window'] }, prompt: { parts: [{ terminal: '>' }] } } }
+    const out = (await recordWalk({ ...ctx, aside: run.aside, pictures: [{ step: 1, view: 'prompt', name: 'p', file: 'guide-p.png' }] }, walk, run.dir)) as unknown as { views: Record<string, { b: Box }>; wrong: string[] }
+    expect(out.wrong).toEqual([])
+    expect(out.views.prompt.b).toEqual([100, 260, 140, 20])
+  }, 20000)
 
   it('is one box round the words of its rows, from the first row through the last', async () => {
     const out = await shown({ terminal: '/model sonnet', through: 'Set effort level to high' })
@@ -278,6 +384,26 @@ describe('a part that is a section of a panel', () => {
   })
 })
 
+// A session's card has a place on the map of its own, and a walk names it by that and the session.
+describe('a session’s card named by its map id', () => {
+  const { locate, nameOfRef } = req('./record.cjs') as { locate: (page: unknown, ref: object) => unknown; nameOfRef: (ref: object) => string }
+
+  it('is called by its id and its session in a failure line', () => {
+    expect(nameOfRef({ map: 'sidebar.cards.card', session: 'infra' })).toBe('sidebar.cards.card (session infra)')
+  })
+
+  it('is the card itself, not a part looked for inside it', () => {
+    const asked: string[] = []
+    const scope = (css: string) => { asked.push(css); return { locator: (inner: string) => { asked.push(`inside ${inner}`); return {} } } }
+    locate({ locator: scope }, { map: 'sidebar.cards.card', session: 'infra' })
+    expect(asked).toEqual(['[data-session-id="e2c4a6b73f1d5c80e6a4b8c9"][data-state]'])
+    // A part of the card is still looked for inside it.
+    asked.length = 0
+    locate({ locator: scope }, { file: 'src/renderer/components/sidebar/SessionRow.tsx', session: 'infra', testid: 'card-state-pill' })
+    expect(asked).toEqual(['[data-session-id="e2c4a6b73f1d5c80e6a4b8c9"][data-state]', 'inside [data-testid="card-state-pill"]'])
+  })
+})
+
 // The drawing tool is a library's: its parts carry no test id of ours.
 describe('a part of the drawing tool', () => {
   const { locate, nameOfRef } = req('./record.cjs') as {
@@ -355,4 +481,39 @@ describe("a walk's folder and the sample person's home", () => {
     await expect(clearRoot(other)).rejects.toThrow(/no staging marker/)
     expect(existsSync(join(other, 'kept'))).toBe(true)
   })
+})
+
+// A walk draws a region by a drag from one part to another, each at a place of its own. The page's pointer is drawn
+// where the step says it goes, so what is written must be where the recorder's own pointer went.
+describe('a drag', () => {
+  it('writes where it starts and where it ends, by the shares the walk gives', async () => {
+    const boxes: Record<string, Box> = { '[data-testid="from"]': [100, 200, 40, 20], '[data-testid="to"]': [600, 500, 100, 50] }
+    const moved: number[][] = []
+    const found = (css: string) => {
+      const [x, y, width, height] = boxes[css]
+      const el = {
+        parentElement: null, disabled: false, innerText: css, contains: () => false, closest: () => null, getAttribute: () => null,
+        scrollIntoView: () => {}, getBoundingClientRect: () => ({ x, y, width, height }), ownerDocument: { elementFromPoint: (): unknown => el },
+      }
+      const one = { evaluate: async (fn: (e: unknown) => unknown) => fn(el), boundingBox: async () => ({ x, y, width, height }) }
+      const all = { filter: () => all, first: () => ({ waitFor: async () => {} }), count: async () => 1, nth: () => one }
+      return all
+    }
+    const run = setUp()
+    const base = window_()
+    const page = {
+      ...base.page,
+      locator: (css: string) => (css in boxes ? found(css) : base.page.locator(css)),
+      mouse: { move: async (x: number, y: number) => { moved.push([x, y]) }, down: async () => {}, up: async () => {} },
+    }
+    const part = (testid: string) => ({ file: 'src/renderer/nowhere.tsx', testid })
+    const walk = {
+      name: 'Made up',
+      views: { all: { parts: ['window'] } },
+      steps: [{ title: 'One', says: 'It is drawn.', view: ['all'], acts: [{ do: 'drag', target: part('from'), at: [0, 0], to: part('to'), toAt: [1.5, 2] }] }],
+    }
+    const out = (await recordWalk({ ...base, page, aside: run.aside }, walk, run.dir)) as unknown as { steps: { acts: { toPoint: number[] }[] }[] }
+    expect(out.steps[0].acts[0].toPoint).toEqual([750, 600])
+    expect(moved).toEqual([[100, 200], [750, 600]])
+  }, 20000)
 })

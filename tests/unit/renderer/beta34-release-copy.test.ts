@@ -14,8 +14,8 @@
 //   - the tips: the freeze report, the notice after an update, the session
 //     name, Ask Conductor's band, and the Services tip's Relaunch;
 //   - the onboarding pages, the README and the user guide: nothing
-//     names the Restart menu or the update pill as live, nothing says SSH
-//     sessions read Not recorded, and the sidebar shot is still marked owed.
+//     names the Restart menu or the update pill as live, and nothing says SSH
+//     sessions read Not recorded.
 import { describe, it, expect } from 'vitest'
 import { readFileSync, readdirSync } from 'node:fs'
 import { resolve } from 'node:path'
@@ -265,12 +265,6 @@ describe('the onboarding pages, the README and the user guide (beta.34)', () => 
     expect(r).toContain('has the same **Restart** as every tab, at the right of its status line')
     expect(r).toContain('On Claude Code 2.1.337 or later it has a look of its own: a band above its prompt')
     expect(r).toContain('is recorded in `freezes.jsonl` beside `app.log`')
-  })
-
-  it('the README still marks the sidebar shot as owed to the owner, and the shot is not replaced', () => {
-    const raw = readFileSync(resolve(ROOT, 'README.md'), 'utf8')
-    expect(flat(raw)).toContain('<!-- Screenshot owed (2.1.3-beta.33 surface sweep): shot-sidebar.png shows the beta.32 sidebar. Still owed to the owner at the 2.1.3-beta.34 surface sweep')
-    expect(raw).toContain('docs/screenshots/shot-sidebar.png')
   })
 
   it('the user guide says the one Restart, the freeze record, /rename and what Tokenomics counts', () => {

@@ -47,7 +47,7 @@ export function Names({ fits, open, step, onFeature, onStep }: NamesProps) {
                     <button type="button" className="fg-nm focus-ring" data-testid={`guide-name-${name}`} data-ux-id={`guide-name-${name}`} aria-current={current ? 'true' : undefined} onClick={() => onFeature(name)}>
                       {walk.name}
                     </button>
-                    {current && walk.steps.length > 0 && (
+                    {current && (
                       <ol className="fg-steps" data-ux-id="guide-steps">
                         {walk.steps.map((s, i) => (
                           <li key={i}>

@@ -102,6 +102,30 @@
     ]
   },
   "views": {
+    "pane": {
+      "parts": [
+        {
+          "file": "src/renderer/components/AgentCanvasPane.tsx",
+          "testid": "canvas-mode-keel"
+        },
+        {
+          "file": "src/renderer/components/AgentCanvasPane.tsx",
+          "testid": "canvas-library-open"
+        },
+        {
+          "file": "src/renderer/components/CanvasNotesPanel.tsx",
+          "testid": "composer-textarea"
+        },
+        {
+          "file": "src/renderer/components/CanvasNotesPanel.tsx",
+          "testid": "canvas-submit"
+        },
+        {
+          "file": "src/renderer/components/CanvasNotesPanel.tsx",
+          "testid": "canvas-submit-blocked"
+        }
+      ]
+    },
     "bar": {
       "parts": [
         {
@@ -305,7 +329,7 @@
     },
     {
       "title": "Send the review",
-      "says": "One press sends all your notes to the session as one review.",
+      "says": "With Approve or Reject chosen, one press sends all your notes to the session as one review.",
       "words": "send sends submit review deliver",
       "view": [
         "canvas",

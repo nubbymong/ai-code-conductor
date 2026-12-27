@@ -1802,13 +1802,19 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(`${all}\n${notes}`).not.toMatch(/\bchoos(?:e|ing) (?:\*\*)?Save\b(?! sessions)/)
   })
 
-  it('after an update no question about Codex is asked: the guide and the user guide say what happens instead', () => {
+  it('after an update no question about Codex is asked: the guide, the user guide and README say what happens instead', () => {
     // 2.1.3-beta.45: the question went with the old update pages; Codex is on where a saved config or a sign-in uses it.
     const userGuide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
     const guide = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join(' ')
     expect(guide).toContain('The app does not ask whether you use Codex.')
     expect(userGuide).toContain('The app does not ask whether you use Codex.')
-    expect(`${guide} ${userGuide}`).not.toMatch(/asks you (?:once )?whether you use Codex|Do you use Codex\?/)
+    const readme = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8').replace(/\s+/g, ' ')
+    expect(readme).toContain('The app does not ask whether you use Codex:')
+    expect(`${guide} ${userGuide} ${readme}`).not.toMatch(/asks (?:you )?(?:once )?whether you use Codex|Do you use Codex\?/)
+    // Finish setting up has a row for an assistant that a saved config on this computer uses, and none for a sign-in
+    // alone (setup/finish-rows.ts, assistantDue).
+    const said = `${guide} ${userGuide} ${readme}`.replace(/\*\*/g, '')
+    expect(said.match(/Codex is on\. If a saved config uses it, Finish setting up after the update shows what it still needs\./g)).toHaveLength(3)
   })
 
   it('a Windows tip for Save sessions at an update, and the README says it', () => {
@@ -3859,5 +3865,26 @@ describe('the first start is told once, as the one short setup does it', () => {
     expect(body('providers')).toContain("The app data folder holds the app's settings, configs and transcript index.")
     expect(body('known-issues')).toContain('The setup page What the app keeps can say a folder could not be saved')
     expect(all).toContain("as do, beside the app's name in their top bar, the setup's pages and the pages after an update, which cover the title bar too.")
+  })
+})
+
+// Switch account is not there for every session: a Claude Code session on a Mac never moves to another account.
+describe('what is said of Switch account on a Mac', () => {
+  const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')
+
+  it('stands beside each place the account is said to be pressed for it', () => {
+    const offers = all.match(/press it for Switch account[^)]*\)/g) ?? []
+    expect(offers).toHaveLength(2)
+    for (const offer of offers) expect(offer).toBe('press it for Switch account; on a Mac a local Claude Code session keeps its account)')
+  })
+
+  it('stands where the sessions it applies to are named', () => {
+    expect(all).toContain('Switching accounts applies to local sessions (on a Mac, not to a Claude Code one, which keeps its account)')
+  })
+
+  it('stands in the user guide, beside the two ways to it', () => {
+    const guide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
+    expect(guide).toContain("With a second account for its assistant, switch a session's account from its sidebar right-click menu")
+    expect(guide).toContain('(On macOS a local Claude Code session keeps its account:')
   })
 })

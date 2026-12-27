@@ -102,6 +102,8 @@ describe('the start page', () => {
     const word = byTest('browser-start-masthead')!.querySelector('h2')
     expect(word?.textContent).toBe('Browser')
     expect(word?.className).toContain('bsp-mast-word')
+    // The pane takes the terminal's place (App.tsx), it does not stand beside it.
+    expect(byTest('browser-start-masthead')!.parentElement!.textContent).toContain("A page of your own, in the terminal's place. Type an address, or pick a favourite.")
   })
   it('typing a scheme-less local address and submitting loads http://… and creates the view at the placeholder bounds', async () => {
     open()

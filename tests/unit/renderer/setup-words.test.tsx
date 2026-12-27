@@ -5,6 +5,8 @@
  * Left out of the list, with why:
  *   "Checkout flow, a saved config. Start it": the saved row is a picture here, not a button that replays.
  *   "C:\\Users\\jane\\AppData\\Local\\AI Dev Conductor": the folder is the app's own, shown as it is.
+ * Three versions are not the drawing's: each is the first public release whose tree has the feature, so the
+ * Machines page is from 2.2, and Snap and Tokenomics are from 1.3.
  */
 import React, { act } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
@@ -141,12 +143,13 @@ const DRAWN: Record<string, readonly string[]> = {
     "since 2.1",
     "A review surface for anything visual the agent makes.",
     "Machines",
+    "since 2.2",
     "Every machine as a card.",
     "Snap Screenshot",
-    "since 1.4",
+    "since 1.3",
     "Capture a region of any screen.",
     "Tokenomics",
-    "since 1.5",
+    "since 1.3",
     "Track every dollar Claude and Codex cost you.",
   ],
   name: [

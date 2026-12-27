@@ -11,49 +11,51 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [2.2.0-beta.1] - 2026-12-28
 
+### Warnings
+- Coming from 2.1.2, each computer your remote sessions run on needs to be set up once. The page after the update lists those your open sessions run on, each with a Set up button; any other asks the first time you start a session on it.
+- If you go back to 2.1.3-beta.44, it shows its What's new again and asks which sessions to resume; your data stays.
+
+> The app is now called AI Dev Conductor; your data and settings stay. Setting up is one short walk, and after an update you see what is new and your sessions open again by themselves. Ask Conductor answers where you ask, and the Feature Guide shows the app itself, step by step.
+
 ### Added
-- Ask Conductor answers where you ask. Press its card, type your question and read the answer right under it. Open as a session is still there for a longer talk.
-- The Feature Guide shows the app itself, step by step, in your theme.
+- The app is now called AI Dev Conductor. Your data and settings stay, and the Windows installer has its own icon.
 - Setting up takes one short walk: your assistants, how sessions work, what the app adds and keeps, the name of this computer, and your first session.
-- After an update: what is new, on one page, then your sessions.
+- After an update, what is new is on one page, then your sessions open again by themselves, with no list to choose from.
+- Ask Conductor answers where you ask. Press its card, type your question and read the answer right under it. Open as a session is still there for a longer talk.
+- The Feature Guide shows the app itself, step by step, in your theme, with pictures of the version you run.
 
 ### Changed
-- Each feature's button opens the thing itself: its page, its Settings tab or its place in the sidebar or the session.
-- The Feature Guide's pictures are taken from the version you run.
-- The app is now called AI Dev Conductor. Your data and settings stay.
-- The installer has its own icon.
-- If the account's limit is reached, the box says when it is back, where the app already knows.
-- Setup on Windows no longer asks for the data and resources folders. A new install uses the default folder, which its first setup can change; an install that has them keeps them.
-- Run it for me shows one line, the one it will type.
-- Stricter checks on the folder that is added to PATH and on the fixed install address.
-- On a Mac or Linux, Claude Code and Codex are now found where their own installers put them, even when your shell's PATH does not include that folder.
+- Remote sessions from an older version have their machine set up with one button.
 - No tour, no showcase and no introduction opens by itself any more.
-- An update no longer asks which sessions to resume: they open again by themselves.
-- Remote sessions from an older version set up their machine in one press.
-- A usage figure more than 6 hours old says its age, and Refresh reads it again.
-- A prompt that Codex takes in slowly says Waiting for Codex until it is sent.
-- After a code review the app runs with Codex or Claude, the account's usage is read again.
+- In the Feature Guide, each feature's button opens the thing itself: its page, its Settings tab, its window, or its place in the sidebar or the session.
+- When a limit is reached, Ask Conductor says when it resets, where the app already knows, also for an account with no session open.
+- Setup on Windows no longer asks for the data and resources folders. A new install uses the default folder, which its first setup can change; an install that has them keeps them.
+- When you let the app install or update an assistant with Run it for me, it shows the one line it will type.
+- On a Mac or Linux, Claude Code and Codex are now found where their own installers put them, even when your shell's PATH does not include that folder.
+- Stricter checks on the folder that is added to PATH and on the fixed install address.
+- On the Accounts page, a usage figure more than 6 hours old says its age, and Refresh reads it again.
+- After a code review the app runs on this computer with Codex or Claude, that account's usage is read again.
+- When Codex is slow to take in a prompt the app sends it, the tab says Waiting for Codex until it is sent.
 - Ask Conductor and the guide's texts were read again, sentence by sentence, against this version.
 - The next release is 2.2.0. The betas before this one were numbered 2.1.3.
 
 ### Fixed
-- A folder that is not a full path is refused, and a save that did not happen leaves no new folder behind.
-- A saved folder that is not a full path is read where your data is, and saved as a full path.
+- A session you restart no longer reads as ended while it is running, with the old "Process exited" line above its new screen (#908).
+- After an app update, a session that finished its turn or asked you something while the app was updating still shows that it needs you (#906).
+- On a busy computer, a prompt for a working Codex still goes in while it works.
+- On a busy computer, a Codex tab waits for a slow version check and is no longer refused.
+- /resume from a command button is no longer said to be not sent when Codex has opened its list of conversations.
+- A Codex account with no session open is read again in the background with newer Codex versions too.
+- Remove on a Left running card whose saved config now points elsewhere ends a session the session helper keeps on the machine it was left on, not only the card.
+- Removing one of two entries of the same computer under one user leaves the accounts signed in there and the app's skills for the other, and Remove says the accounts stay.
+- Restart on the Watchdog in Services goes on watching the sessions that are open.
+- The title bar says Slow only while the app is slow.
+- In the light theme, the command button window, the note window and the command bar's questions no longer turn the app nearly black, and + Add on the command bar can be read.
+- A folder that is not a full path is refused, and a save that does not happen leaves no new folder behind. One saved earlier is read where your data is and saved as a full path.
 - When a saved folder cannot be used, the app says so at start and names the folder it uses instead.
 - With csh or tcsh, the line that adds a folder to PATH goes to ~/.tcshrc or ~/.cshrc.
 - When Windows does not announce a PATH change, the app says to quit it and open it again.
 - While the app says Claude Code is installed but not yet usable, the footer's CLI help no longer offers to install it again or asks whether it is already installed, also while it is checking.
-- The title bar says Slow only while the app is slow.
-- In the light theme, three windows no longer turn the app nearly black, and + Add on the command bar can be read.
-- A Codex account with no session open is read again in the background with newer Codex versions too.
-- /resume from a command button is no longer said to be not sent when Codex has opened its list of conversations.
-- Ask Conductor also says when a limit is over for an account with no session open, where the app has its last reading.
-- A session you restart no longer reads as ended while it is running, with the old "Process exited" line above its new screen (#908).
-- After an app update, a session that finished its turn or asked you something while the app was updating still shows that it needs you (#906).
-- Remove on a Left running card whose saved config now points elsewhere ends a session the session helper keeps on the machine it was left on, not only the card.
-- Restart on the Watchdog in Services goes on watching the sessions that are open.
-- On a busy computer, a prompt for a working Codex still goes in while it works.
-- On a busy computer, a Codex tab waits for a slow version check and is no longer refused.
 
 ## [2.1.3-beta.44] - 2026-12-26
 

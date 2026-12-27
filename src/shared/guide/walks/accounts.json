@@ -1,7 +1,7 @@
 {
   "name": "Accounts",
   "group": "set-up",
-  "line": "Sign in to several accounts and see each one's limits.",
+  "line": "Sign in to your accounts and see each one's limits.",
   "button": {
     "label": "Open Accounts",
     "opens": {
@@ -221,7 +221,7 @@
     },
     {
       "title": "Add an account",
-      "says": "Add account opens here: choose Claude or Codex, a name and a colour, then press Sign in.",
+      "says": "Add account opens here. Pick an assistant where it offers both, a name, a colour. Press Sign in. On a Mac you add Codex accounts only, with Codex on.",
       "words": "add new another account sign in login",
       "view": [
         "page"

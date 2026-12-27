@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "3c0f945d4a44293444e34d4fca2d6983249a7417b62e1d0e0d02c3621838ce4a",
-  "manifestHead": "fd9ec6e9562c053d3d878848bb713d255387acef",
+  "manifestPathDigest": "9cc795dd075c74d16a379beae5bb757cb2370ee66bb16391a1a0b183e6d9e19d",
+  "manifestHead": "6c94967886b0140ed353266405ea5cf237449bbb",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -17062,6 +17062,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.11 CI work: the watch script's version rules, the de-duplication, the dispatch and the reading of the rc legs, with npm, gh, the files and the clock injected (WP1.71); tests/unit/scripts/upstream-cli-watch.test.ts",
       "note": "P04 is a false hit: `.codex` is the property of the table of CLIs, not a Codex home; P13: Codex is one of the two CLIs the watch checks, as a name and a version string; no Codex behaviour is exercised"
+    },
+    {
+      "path": "tests/unit/scripts/walk-files.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.1.3-beta.45 test (tests/unit/scripts/walk-files.test.ts): where each walk of the Feature Guide goes and what its sentences say, over the walk files as they are; the word Codex stands in a step's title and in the condition its sentence names, and no Codex code path of the app is run (WP1.68); tests/unit/scripts/walk-files.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/scripts/whole-json-lines.test.ts",

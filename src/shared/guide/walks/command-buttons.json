@@ -1,7 +1,7 @@
 {
   "name": "Command buttons",
   "group": "work",
-  "line": "Your own buttons type a command into the session.",
+  "line": "Your own buttons send a prompt, run a command or open a page.",
   "button": {
     "label": "Show the command buttons",
     "opens": {

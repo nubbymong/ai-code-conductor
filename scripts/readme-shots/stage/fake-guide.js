@@ -62,7 +62,15 @@ exports.run = function run({ argv, STAGE }) {
   const YELLOW = light ? rgb(150, 100, 10) : rgb(249, 226, 175)
   const USER_BG = light ? bg(228, 229, 238) : bg(49, 50, 68)
 
-  const out = (s) => process.stdout.write(s)
+  // The screen writes so far, and the row the console says the cursor was on
+  // after the last of them.
+  let writes = 0
+  let rest = null
+  const out = (s) => {
+    writes++
+    rest = null
+    process.stdout.write(s)
+  }
   const width = () => Math.max(60, Math.min(process.stdout.columns || 120, 160)) - 2
   const cut = (s, n) => (s.length > n ? s.slice(0, Math.max(0, n - 1)) + '…' : s)
 
@@ -163,24 +171,78 @@ exports.run = function run({ argv, STAGE }) {
     blockRows = 0
     return s
   }
-  function drawBlock(above = '') {
+  function writeBlock(above) {
     const lines = blockLines()
     out(erase() + above + lines.join('\n') + '\n')
     blockRows = lines.length
   }
+  // With other rows than at the last whole drawing, the lines at the bottom
+  // alone would stand where the console moved them, so all of it is drawn.
+  function drawBlock(above = '') {
+    if (consoleRows() !== drawnRows) paint()
+    else writeBlock(above)
+  }
+  // The rows the console has now. Node's own `rows` is the number it was last
+  // told of, so the handle under it is asked.
+  function consoleRows() {
+    const size = [0, 0]
+    const handle = process.stdout._handle
+    if (handle && typeof handle.getWindowSize === 'function' && handle.getWindowSize(size) === 0) return size[1]
+    return process.stdout.rows
+  }
+  let drawnRows = 0 // the rows it had as the whole screen was last drawn
   function paint() {
+    drawnRows = consoleRows()
     let all = `${ESC}?25l${ESC}2J${ESC}3J${ESC}H`
     for (const it of items) { const rows = renderItem(it); if (rows.length) all += rows.join('\n') + '\n' }
     blockRows = 0
-    drawBlock(all)
+    writeBlock(all)
   }
   function push(it) {
     items.push(it)
     drawBlock(renderItem(it).join('\n') + '\n')
   }
 
+  // ── a screen the console moved ───────────────────────────────────────────
+  // A console of Windows keeps the screen itself. The app has a resumed
+  // session draw again by taking a row away and giving it back 60 ms later;
+  // the console then holds the text a row higher, and a program that looks
+  // only afterwards is told of no resize. So the stand-in asks where its
+  // cursor is, which the console answers by itself, and draws again where that
+  // is not where its last write left it. One that drew while the row was away
+  // finds its cursor where that drawing left it once the row is back, so it
+  // also reads how many rows the console has, and draws again where that is not
+  // what it had as the whole screen was last drawn. Another system's terminal
+  // keeps the screen itself and moves nothing, and is not asked.
+  const asks = process.platform === 'win32' && !!process.stdout.isTTY
+  let asked = null // `writes` as the question not yet answered was put
+  let begun = '' // an answer whose end has not arrived
+  function ask() {
+    if (asked !== null) return
+    asked = writes
+    process.stdout.write(`${ESC}6n`)
+  }
+  function look() {
+    if (consoleRows() !== drawnRows) paint()
+    ask()
+  }
+  /** What arrived, without the console's answers; a screen they say has moved is drawn again. */
+  function answered(text) {
+    let all = begun + text
+    const tail = asked === null ? null : /\x1b(\[[\d;]*)?$/.exec(all)
+    begun = tail ? tail[0] : ''
+    if (tail) all = all.slice(0, tail.index)
+    return all.replace(/\x1b\[(\d+);\d+R/g, (_, row) => {
+      // One put before the last write says nothing about the screen as it is now.
+      const current = asked === writes
+      asked = null
+      if (current && rest === null) rest = row
+      else if (current && rest !== row) paint()
+      return ''
+    })
+  }
+
   // ── the status file and the hooks ────────────────────────────────────────
-  const t0 = Date.now()
   const base = seeded || {
     id: CCC_SESSION, accountKey: account.key, configKey: 'cfg-store', resumeUuid: convId,
     status: { ctxPct: 2, ctxWindow: 1000000, inTok: 18240, outTok: 160, cost: 0.04, durMs: 4000, added: 0, removed: 0 },
@@ -192,7 +254,8 @@ exports.run = function run({ argv, STAGE }) {
       // The account of the home this start was given, not the one the sample
       // session was first started on: after a switch the limits are its own.
       const session = { ...base, accountKey: account.key, effort, status: { ...base.status, model: model.label, modelId: model.id } }
-      const data = C.statusFor(session, Date.now(), HOME, { seconds: Math.round((Date.now() - t0) / 1000), ctxPlus: 0 })
+      // No drift by the clock: a picture of one step shows the same figures whenever it is recorded.
+      const data = C.statusFor(session, Date.now(), HOME)
       data.sessionId = CCC_SESSION
       data.transcriptPath = transcriptPath()
       fs.mkdirSync(STATUS_DIR, { recursive: true })
@@ -327,6 +390,7 @@ exports.run = function run({ argv, STAGE }) {
   process.stdin.on('data', (d) => {
     let s = String(d)
     if (s.includes('\x03')) process.exit(0)
+    s = answered(s)
     s = s.replace(/\x1b\[[0-9;?<>=]*[ -/]*[@-~]/g, '').replace(/\x1bO./g, '').replace(/\x1b./g, '')
     for (const ch of s) {
       if (ch === '\r') submit()
@@ -334,7 +398,7 @@ exports.run = function run({ argv, STAGE }) {
       else if (ch === '\x15') input = ''
       else if (ch >= ' ') input += ch
     }
-    drawBlock()
+    if (s) drawBlock()
   })
   let resized = null
   process.stdout.on('resize', () => { clearTimeout(resized); resized = setTimeout(paint, 120) })
@@ -344,6 +408,7 @@ exports.run = function run({ argv, STAGE }) {
   setInterval(writeStatus, 5000)
   if (want === 'needs-you') state = 'needs-you'
   paint()
+  if (asks) setInterval(look, 100)
   if (want === 'working') {
     work('')
     setTimeout(() => hook('UserPromptSubmit', { prompt: 'keep going' }), 1500)

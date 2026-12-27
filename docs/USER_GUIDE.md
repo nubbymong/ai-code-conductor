@@ -874,14 +874,15 @@ Clear the name (blank + Enter) to revert to the config's label.
 ## Multiple accounts
 
 The app isolates accounts per session so you can run different Claude logins
-side by side. Switch a session's account from its sidebar right-click menu →
-*Switch account* (its accounts open beside the menu), or from the account pill at the far left of its status line. A Codex
-session moves between your Codex accounts the same way and keeps its
-conversation (see [Codex accounts](#codex-accounts)). A Codex account you add
+side by side. With a second account for its assistant, switch a session's
+account from its sidebar right-click menu → *Switch account* (its accounts
+open beside the menu), or from the account pill at the far left of its status
+line. A Codex session moves between your Codex accounts the same way and keeps
+its conversation (see [Codex accounts](#codex-accounts)). A Codex account you add
 also gets your own Codex settings and instructions (see
 [Your own Codex settings and instructions](#your-own-codex-settings-and-instructions)).
-(On macOS only one Claude
-account can be used, because Claude Code keeps its sign-in in the login
+(On macOS a local Claude Code session keeps its account: only one Claude
+account can be used there, because Claude Code keeps its sign-in in the login
 Keychain. Codex accounts are not limited this way.)
 
 Claude Code keeps each conversation with the account that started it. So
@@ -1031,8 +1032,8 @@ is switched off. You can change this at any time on the Providers card.
 
 Coming from an earlier version? The app does not ask whether you use Codex.
 Where a saved config or a sign-in here already uses it and you never switched
-it off, Codex is on, and **Finish setting up** after the update shows what it
-still needs. Codex now signs in inside the app's own folder for each account, so a
+it off, Codex is on. If a saved config uses it, **Finish setting up** after the
+update shows what it still needs. Codex now signs in inside the app's own folder for each account, so a
 2.1.0 Codex user signs in once more. The Codex CLI's own sign-in in `~/.codex`
 is left as it is, and your earlier Codex conversations stay there, for the
 Codex CLI to resume; the app does not resume them. To pick one up, open a terminal

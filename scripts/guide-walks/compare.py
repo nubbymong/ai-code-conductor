@@ -20,7 +20,6 @@ import io
 import json
 import os
 import re
-import struct
 import sys
 import tempfile
 
@@ -29,6 +28,7 @@ from PIL import Image, ImageDraw, ImageFont
 
 sys.dont_write_bytecode = True
 import pack  # noqa: E402
+from packfile import lay, read_pack  # noqa: E402
 from sheets import font  # noqa: E402
 
 NAME = re.compile(r'^[a-z0-9-]+-(dark|light)\.pack$')
@@ -48,39 +48,9 @@ AGAIN = 'To look at again:'
 SMALL = 'Small differences only (no part over a line of text high, under 1 % of the picture), where x,y wide x high in the window:'
 
 
-def read_pack(path):
-    """A pack's header and its pictures' bytes, in the header's order."""
-    with open(path, 'rb') as f:
-        data = f.read()
-    if len(data) < 12 or data[:8] != pack.MAGIC:
-        raise ValueError('%s is not a guide pack' % os.path.basename(path))
-    length = struct.unpack('<I', data[8:12])[0]
-    if length > len(data) - 12:
-        raise ValueError('%s is not whole' % os.path.basename(path))
-    header = json.loads(data[12:12 + length].decode('utf-8'))
-    pictures, at = [], 12 + length
-    for image in header['images']:
-        pictures.append(data[at:at + image['bytes']])
-        at += image['bytes']
-    if at != len(data):
-        raise ValueError('%s is not whole' % os.path.basename(path))
-    return header, pictures
-
-
 def rest(taken, count, seen):
-    """The picture the first `count` layers give: the last whole picture among them, then what changed."""
-    header, pictures = taken
-    layers = header['layers'][:count]
-    start = max(k for k, layer in enumerate(layers) if layer.get('plate'))
-    canvas = None
-    for layer in layers[start:]:
-        if layer['i'] not in seen:
-            seen[layer['i']] = Image.open(io.BytesIO(pictures[layer['i']])).convert('RGB')
-        if canvas is None:
-            canvas = seen[layer['i']].copy()
-        else:
-            canvas.paste(seen[layer['i']], (round(layer['x'] * 2), round(layer['y'] * 2)))
-    return np.asarray(canvas)
+    """The picture the first `count` layers give, as the numbers the parts are compared in."""
+    return np.asarray(lay(taken, count, seen))
 
 
 def parts(a, b):

@@ -9,7 +9,7 @@
     }
   },
   "words": "tokenomics cost costs spend price money tokens usage dashboard model account session",
-  "since": "1.5",
+  "since": "1.3",
   "small": "Track every dollar Claude and Codex cost you.",
   "sample": {
     "setup": [

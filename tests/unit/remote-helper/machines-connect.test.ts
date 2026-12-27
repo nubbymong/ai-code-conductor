@@ -514,7 +514,7 @@ describe('Remove of one of two entries of one computer (the same user and a host
   }
   const LAST = 'Removed the session helper from node (dev@10.0.0.9:22). Own stays signed in there.'
 
-  it('two Removes at once end like one after the other: the app\'s skills are taken, and the last answer names what is still signed in there', async () => {
+  it('of two Removes at once the one that ends last takes the app\'s skills, and its answer names what is still signed in there', async () => {
     const { ssh, m, a, b, bothHeld, letGo } = await overlapping()
     const first = m.remove(a)
     const second = m.remove(b)

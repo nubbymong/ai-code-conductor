@@ -12,11 +12,13 @@ const { execFileSync } = require('child_process')
 const CLOSE = { file: 'src/renderer/components/WindowControls.tsx', testid: 'window-close-button' }
 
 /** Press Close (unless the question `act.target` answers is already open),
- *  answer its question, wait for the app to end, then start it again. */
-async function closeAndStart({ act, visible, press, ended, start }) {
+ *  answer its question, wait for the app to end, do what the walk does while
+ *  it is closed, then start it again. */
+async function closeAndStart({ act, visible, press, ended, closed, start }) {
   if (!act.target || !(await visible(act.target))) await press(CLOSE)
   if (act.target) await press(act.target)
   await ended()
+  if (closed) await closed()
   await start()
 }
 

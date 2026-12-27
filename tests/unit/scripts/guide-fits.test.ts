@@ -231,7 +231,7 @@ describe('the real answers the gate reads', () => {
     made.push(bare)
     const tools = join(bare, 'scripts', 'guide-walks')
     mkdirSync(join(tools, 'lib'), { recursive: true })
-    for (const file of ['fits.cjs', 'used-by.mjs', 'unpack.cjs', 'lib/made-of.cjs', 'lib/recorded.cjs', 'lib/walk-hash.cjs', 'lib/map.cjs']) {
+    for (const file of ['fits.cjs', 'used-by.mjs', 'unpack.cjs', 'lib/made-of.cjs', 'lib/recorded.cjs', 'lib/readme.cjs', 'lib/walk-hash.cjs', 'lib/map.cjs']) {
       copyFileSync(join(REPO, 'scripts', 'guide-walks', file), join(tools, file))
     }
     mkdirSync(join(bare, 'src', 'shared', 'guide'), { recursive: true })

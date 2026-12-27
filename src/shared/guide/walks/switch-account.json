@@ -14,7 +14,7 @@
   "steps": [
     {
       "title": "Open it from the session",
-      "says": "Press the account under the terminal. The list opens right there.",
+      "says": "With two or more accounts of the session's assistant, press the account under the terminal. On a Mac, a local Claude Code session keeps its account.",
       "words": "open account pill strip list switch different",
       "view": [
         "all"
@@ -41,7 +41,7 @@
     },
     {
       "title": "What each account has used",
-      "says": "Each account shows how much of its week is used and when that resets. The tick marks this session’s.",
+      "says": "Each account shows how much of its week is used and when that resets. The tick marks this session's.",
       "words": "usage used week resets limit share",
       "view": [
         "menu"
@@ -65,7 +65,7 @@
     },
     {
       "title": "Choose one",
-      "says": "Press an account. The list asks whether this conversation goes with you.",
+      "says": "Press an account. With a Claude Code conversation open, the list asks whether it goes with you.",
       "words": "choose pick account ask conversation carry",
       "view": [
         "menu"
@@ -152,7 +152,7 @@
     },
     {
       "title": "A Codex session too",
-      "says": "A Codex session has the same list, with your Codex accounts.",
+      "says": "With two or more Codex accounts, a Codex session has the same list.",
       "words": "codex accounts switch session other assistant",
       "view": [
         "all"
