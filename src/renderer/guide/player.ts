@@ -8,7 +8,9 @@
 // A pack's picture of a step is a number k: its first k layers, from the last
 // whole window before k (scripts/guide-walks/pack.py).
 import type { WalkActKind } from '../../shared/guide/types'
-import { clamp, ease, inside, mixView, pickView, sameView, wholeView, type Box, type PackView, type Size, type Stage, type View } from './view'
+import { clamp, ease, inside, mixView, restsOn, ringsOf as ringsIn, sameView, stepViews, type Box, type PackView, type Size, type Stage, type View } from './view'
+
+export { restsOn }
 
 export interface PackLayer { i: number; x: number; y: number; w: number; h: number; plate?: number }
 export interface PackAct {
@@ -22,7 +24,7 @@ export interface PackAct {
   frames?: { ms: number; end: number }[]
 }
 export interface PackShow { box: Box | null; boxBefore?: Box | null; view?: string; name?: string }
-export interface PackStep { view: string[]; cut?: boolean; rest?: 'after'; acts: PackAct[]; shows?: PackShow[]; still: number }
+export interface PackStep { view: string[]; cut?: boolean; rest?: 'after'; acts: PackAct[]; shows?: PackShow[]; lists?: { box: Box }[]; still: number }
 export interface GuidePack {
   v: number
   feature: string
@@ -59,20 +61,8 @@ const PRESS_MS = 440
 const RING_BEAT = 560
 const REST_AFTER = 120
 
-/** Which picture a step rests on (the recorder's rule, scripts/guide-walks/lib/boxes.cjs): a press on the press, and everything else on the screen after. */
-export function restsOn(step: Pick<PackStep, 'rest' | 'acts'>): 'over' | 'before' | 'after' {
-  const last = step.acts[step.acts.length - 1]
-  if (step.rest === 'after' || !last || !PRESSES.has(last.do)) return 'after'
-  return last.over !== undefined ? 'over' : 'before'
-}
-
-/** What is ringed at rest: what the step shows, or what its last act pointed at. */
-export function ringsOf(step: PackStep): PackShow[] {
-  if (step.shows?.length) return step.shows
-  if (step.cut && restsOn(step) === 'after') return []
-  const act = [...step.acts].reverse().find((a) => a.target)
-  return act?.target ? [act.target] : []
-}
+/** What is ringed at rest (view.ts's rule, of a pack's step). */
+export const ringsOf = (step: PackStep): PackShow[] => ringsIn<PackShow>(step)
 
 /** How long a step is held at rest while the feature plays: by the words to read. */
 export const holdOf = (title: string, says: string): number => clamp(1500 + `${title} ${says}`.length * 34, 2800, 7000)
@@ -83,7 +73,8 @@ function compileStep(
   step: PackStep, words: { title: string; says: string }, from: Carry,
   views: Readonly<Record<string, PackView>>, stage: Stage, window: Size,
 ): { plan: StepPlan; to: Carry } {
-  let view = pickView(step.view, views, stage, window) ?? wholeView(stage, window)
+  const held = stepViews<PackShow>(step, views, stage, window)
+  let view = held.view
   const plan: StepPlan = {
     skip: 0, h0: 0, end: 0, k0: from.k, states: [], v0: view, views: [], pos0: null, moves: [], hides: [], presses: [], rings: [],
   }
@@ -163,11 +154,11 @@ function compileStep(
   if (rest === 'after' && pointing && PRESSES.has(pointing.do) && pos) { plan.hides.push(x); pos = null }
   show(x, step.still)
 
-  for (const ring of ringsOf(step)) {
+  for (const [i, ring] of ringsOf(step).entries()) {
     const box = (rest !== 'after' && ring.boxBefore) || ring.box
     if (!box) continue
-    const next = ring.view ? pickView([ring.view], views, stage, window) : null
-    if (next && !sameView(view, next)) {
+    const next = held.ofRing[i]
+    if (!sameView(view, next)) {
       // A ring the new view would cut goes out as the view starts to move.
       for (const r of plan.rings) if (r.until === null && !inside(r.box, next, stage, 2)) r.until = x
       plan.views.push([x, x + VIEW_MS, view, next])

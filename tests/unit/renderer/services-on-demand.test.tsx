@@ -18,6 +18,7 @@ import { act } from 'react'
 import type { DiagnosticsSnapshot, ServiceHealth, ServiceState } from '../../../src/shared/service-health'
 import { createInitialHealth } from '../../../src/shared/service-health'
 import { restartOf, serviceState } from '../../../src/renderer/components/services/servicesModel'
+import { worstService } from '../../../src/renderer/lib/services-reading'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -172,8 +173,8 @@ describe('Tokenomics switched off reads off, not stopped', () => {
   it('the model: stopped, not on demand, is off in Settings; another stopped row is still stopped', () => {
     expect(serviceState(plainRow('tokenomics', 'stopped'))).toEqual({ tone: 'off', word: 'off' })
     expect(restartOf(plainRow('tokenomics', 'stopped'))).toEqual({ enabled: false, why: 'Off in Settings' })
-    expect(serviceState(plainRow('watchdog', 'stopped'))).toEqual({ tone: 'off', word: 'stopped' })
-    expect(restartOf(plainRow('watchdog', 'stopped'))).toEqual({ enabled: false, why: 'Stopped' })
+    expect(serviceState(plainRow('logging', 'stopped'))).toEqual({ tone: 'off', word: 'stopped' })
+    expect(restartOf(plainRow('logging', 'stopped'))).toEqual({ enabled: false, why: 'Stopped' })
   })
 
   it('the row says off, and its menu says Off in Settings', async () => {
@@ -189,5 +190,40 @@ describe('Tokenomics switched off reads off, not stopped', () => {
 
   it('a worker that is stopped for a reason of its own (crashed) is not "off"', () => {
     expect(serviceState(plainRow('tokenomics', 'crashed'))).toEqual({ tone: 'needs', word: 'down' })
+  })
+})
+
+// 2.1.3-beta.45: the Watchdog watches a session only where its watching is on, so with no session
+// to watch its row comes as stopped. The row says idle, never stopped, under a head that says all
+// running.
+describe('the Watchdog with no session to watch', () => {
+  let unmount: () => void
+  afterEach(() => { unmount?.(); vi.clearAllMocks() })
+
+  it('the model: idle, grey, and its Restart says there is no session to watch', () => {
+    expect(serviceState(plainRow('watchdog', 'stopped'))).toEqual({ tone: 'off', word: 'idle' })
+    expect(restartOf(plainRow('watchdog', 'stopped'))).toEqual({ enabled: false, why: 'No session to watch' })
+  })
+
+  it('with a session to watch it is running, with its Restart; one that is down is down', () => {
+    expect(serviceState(plainRow('watchdog', 'listening'))).toEqual({ tone: 'ok', word: 'running' })
+    expect(restartOf(plainRow('watchdog', 'listening'))).toEqual({ enabled: true, why: null })
+    expect(serviceState(plainRow('watchdog', 'crashed'))).toEqual({ tone: 'needs', word: 'down' })
+  })
+
+  it('the services as a whole read as before: all running beside it', () => {
+    const rows = [plainRow('hooks', 'listening'), plainRow('watchdog', 'stopped')]
+    expect(worstService(rows)).toEqual({ tone: 'green', word: null, tip: 'Services: all running' })
+  })
+
+  it('the row says idle, and its menu says why it has no Restart', async () => {
+    mockApi(snapOf(plainRow('hooks', 'listening'), plainRow('watchdog', 'stopped')))
+    const r = await mount(React.createElement(ConductorServicesPanel, { onClose: () => {} }))
+    unmount = r.unmount
+    expect(stateWord(r.container, 'watchdog')).toBe('idle')
+    const items = await menuOf(rowOf(r.container, 'watchdog'))
+    const restart = items.find((b) => b.textContent === 'Restart') as HTMLButtonElement
+    expect(restart.getAttribute('aria-disabled')).toBe('true')
+    expect(restart.nextElementSibling?.textContent).toBe('No session to watch')
   })
 })

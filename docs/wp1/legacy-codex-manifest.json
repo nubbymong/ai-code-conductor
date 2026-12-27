@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-27T00:39:59.717Z",
-  "head": "c9dbbfc43ef37b6af5fc921411d7aa96577c2adc",
-  "tree": "34b62451ca7283664078aa26bf7f2039aa0d97e2",
+  "generatedAt": "2026-12-27T01:16:19.464Z",
+  "head": "44914ffc6d1c6bac4c6617a4ab08a85aae33240c",
+  "tree": "9b3650ad0204f3a3384613d8028f1aa2ae748f86",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6824,
-  "excludedFileCount": 1214,
-  "scannedFileCount": 5610,
+  "trackedFileCount": 6836,
+  "excludedFileCount": 1215,
+  "scannedFileCount": 5621,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1471,
-  "pathDigest": "9c8bc65829af7372763adac6a1194a27a6d588123a5c4d12455e581b394e8c66",
+  "matchedPathCount": 1475,
+  "pathDigest": "77f56ca2a1deeb59c4ce0fefd12f89a66fd0598a830333a22616606b7b614c40",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2685,7 +2685,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 21
+      "lineCount": 19
     },
     {
       "path": "src/main/providers/core/package.ts",
@@ -3450,7 +3450,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 4
+      "lineCount": 3
     },
     {
       "path": "src/renderer/components/settings/accounts/ProvidersCard.tsx",
@@ -4084,6 +4084,20 @@
       "lineCount": 37
     },
     {
+      "path": "src/shared/feature-map/accounts.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
+    },
+    {
+      "path": "src/shared/feature-map/agent-tools.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "src/shared/feature-map/browser.ts",
       "predicates": [
         "P14"
@@ -4506,7 +4520,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 4
+      "lineCount": 10
     },
     {
       "path": "tests/e2e/update-keeps-sessions.spec.ts",
@@ -5674,6 +5688,13 @@
         "P13"
       ],
       "lineCount": 5
+    },
+    {
+      "path": "tests/unit/architecture/feature-map.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/unit/architecture/log-no-private-text.test.ts",
@@ -11516,6 +11537,13 @@
         "P13"
       ],
       "lineCount": 23
+    },
+    {
+      "path": "tests/unit/shared/guide-search.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/unit/shared/insights-codex-report.test.ts",

@@ -109,7 +109,9 @@ function isSwitchable(s: ServiceHealth): boolean {
 
 /** A service's pill. A stopped hooks gateway or Tokenomics is off in Settings
  *  (Tokenomics read stopped before 2.1.3-beta.39); a stopped row that wakes
- *  on demand is asleep; any other stopped row is stopped. */
+ *  on demand is asleep; the Watchdog's stopped row is idle (it watches a session
+ *  only where its watching is on, so it has none to watch); any other stopped
+ *  row is stopped. */
 export function serviceState(s: ServiceHealth): ItemState {
   switch (s.state) {
     case 'listening': return { tone: 'ok', word: 'running' }
@@ -121,6 +123,7 @@ export function serviceState(s: ServiceHealth): ItemState {
     case 'crashed': return { tone: 'needs', word: 'down' }
     case 'stopped':
       if (s.onDemand === true) return { tone: 'off', word: 'asleep' }
+      if (s.id === SERVICE_ID.watchdog) return { tone: 'off', word: 'idle' }
       return { tone: 'off', word: isSwitchable(s) ? 'off' : 'stopped' }
     default: {
       // Every state has its case: a new one fails typecheck here. A row read from an older or newer main says its own word.
@@ -137,6 +140,7 @@ export function serviceState(s: ServiceHealth): ItemState {
 export function restartOf(s: ServiceHealth): { enabled: boolean; why: string | null } {
   if (s.state === 'stopped') {
     if (s.onDemand === true) return { enabled: false, why: 'Wakes on open' }
+    if (s.id === SERVICE_ID.watchdog) return { enabled: false, why: 'No session to watch' }
     return { enabled: false, why: isSwitchable(s) ? 'Off in Settings' : 'Stopped' }
   }
   if (isHooksFallback(s)) return { enabled: false, why: 'Restarts with the app' }

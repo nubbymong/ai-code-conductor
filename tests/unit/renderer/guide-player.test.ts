@@ -9,7 +9,7 @@ import {
   openStep, pressStep, togglePlay, tick, playLabel, restsOn, ringsOf,
   type PackStep, type PackAct, type PackLayer, type PlayState,
 } from '../../../src/renderer/guide/player'
-import type { PackView } from '../../../src/renderer/guide/view'
+import { inside, type PackView } from '../../../src/renderer/guide/view'
 
 const LIB = resolve(__dirname, '../../../scripts/guide-walks/lib')
 const boxes = createRequire(join(LIB, 'boxes.cjs'))('./boxes.cjs') as {
@@ -124,6 +124,19 @@ describe('a step is a line of times, as the approved page\'s', () => {
     expect(viewAt(b, shown, SMALL).name).toBe('b')
     expect(pointerAt(b, b.h0)).toBeNull()
     expect(ringsAt(b, b.h0)).toEqual([])
+  })
+
+  it('holds what a step points at in the picture at the smallest window too, and the next step goes on from there', () => {
+    const stage = { w: 756, h: 420 }
+    const views: Record<string, PackView> = { pane: { b: [200, 200, 1000, 600], pad: 10 } }
+    const low: Box = [600, 800, 100, 40]
+    const open: Box = [600, 780, 150, 60]
+    const [a, b] = compileSteps([
+      step({ view: ['pane'], still: 1, shows: [{ name: 'low', box: low }] }),
+      step({ view: ['pane'], still: 1, lists: [{ box: open }], shows: [{ name: 'high', box: [600, 450, 50, 20] }] }),
+    ], [says('a'), says('b')], views, stage, WINDOW)
+    expect(inside(low, viewAt(a, a.h0, stage), stage)).toBe(true)
+    expect(inside(open, viewAt(b, b.h0, stage), stage)).toBe(true)
   })
 
   it('chooses the rest picture and the rings by the recorder\'s own rule', () => {

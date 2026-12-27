@@ -2,6 +2,7 @@
   "name": "Snap",
   "group": "work",
   "line": "Drag a region of the screen. The session gets the picture.",
+  "words": "snap screenshot take picture screen region capture window",
   "button": {
     "label": "Show the Snap button",
     "opens": {

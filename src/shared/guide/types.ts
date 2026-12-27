@@ -187,6 +187,8 @@ export interface Walk {
   button: { label: string; opens: GuideOpens }
   /** Words that find the feature. */
   words?: string
+  /** What a reader of the recordings should know about their data; shown nowhere. */
+  note?: string
   /** For the setup's page of the guide: the version the feature came with, and its words there. */
   since?: string
   small?: string

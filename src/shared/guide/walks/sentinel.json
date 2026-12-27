@@ -70,7 +70,7 @@
         },
         {
           "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
-          "testid": "services-menu"
+          "testid": "sentinel-menu"
         }
       ],
       "pad": 6
@@ -173,14 +173,14 @@
           },
           "expect": {
             "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
-            "testid": "services-menu"
+            "testid": "sentinel-menu"
           }
         },
         {
           "do": "press",
           "target": {
             "file": "src/renderer/components/sentinel/SentinelPanel.tsx",
-            "testid": "services-menu"
+            "testid": "sentinel-menu"
           },
           "expect": {
             "file": "src/renderer/components/sentinel/SentinelPanel.tsx",

@@ -1585,6 +1585,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowTi
         return (
           <ItemMenu
             label="Config"
+            testId="config-menu"
             items={configMenu({
               running: (runningCounts.get(id) ?? 0) > 0,
               quick: contextMenuConfig.quick,

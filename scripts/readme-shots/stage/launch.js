@@ -27,6 +27,7 @@ const path = require('path')
 const http = require('http')
 const { spawn, execFileSync } = require('child_process')
 const S = require('./stage-root')
+const { withMain, mainEval } = require('../../perf/main-inspector.cjs')
 
 const REPO = path.resolve(__dirname, '..', '..', '..')
 const DEAD_PROXY = { HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost' }
@@ -36,6 +37,14 @@ function installedExe(env) {
   if (env.CCC_STAGE_APP_EXE) return path.resolve(env.CCC_STAGE_APP_EXE)
   const local = env.LOCALAPPDATA || path.join(require('os').homedir(), 'AppData', 'Local')
   return path.join(local, 'Programs', 'AI Code Conductor', 'AI Code Conductor.exe')
+}
+
+/** `home` as the app's home, with the folders a Windows home has: its variables. */
+function homeAt(home) {
+  const local = path.join(home, 'AppData', 'Local')
+  const roaming = path.join(home, 'AppData', 'Roaming')
+  for (const d of [path.join(home, '.claude'), local, roaming]) fs.mkdirSync(d, { recursive: true })
+  return { USERPROFILE: home, HOME: home, LOCALAPPDATA: local, APPDATA: roaming }
 }
 
 /**
@@ -50,6 +59,9 @@ function planLaunch(env, captureLaunchEnv, opts = {}) {
   const port = opts.port || 9335
   const inspectPort = opts.inspectPort || 9229
   const launchEnv = captureLaunchEnv(stage.DATA, { ...env, ...DEAD_PROXY })
+  // CCC_STAGE_HOME (the Feature Guide recordings): the app's home is that folder, where the seed writes what a
+  // home holds, so a path of it that the app shows names it. Without it, the capture's own home.
+  if (env.CCC_STAGE_HOME) Object.assign(launchEnv, homeAt(stage.HOME))
   for (const k of ['USERPROFILE', 'HOME', 'LOCALAPPDATA', 'APPDATA', 'TEMP', 'TMP', 'CCC_E2E_DATA_DIR']) {
     if (!launchEnv[k] || !S.sameOrInside(launchEnv[k], stage.ROOT)) throw new S.StageRefusal(`the launch environment's ${k} is not inside the staging root`)
   }
@@ -92,17 +104,8 @@ function appRunning() {
 
 /** The main window resized from the main process (the inspector), as the VM run did. */
 async function sizeWindow(inspectPort, w, h) {
-  const list = await getJson(`http://127.0.0.1:${inspectPort}/json/list`)
-  const ws = new WebSocket(list[0].webSocketDebuggerUrl)
-  await new Promise((resolve, reject) => { ws.onopen = resolve; ws.onerror = reject })
   const body = `const bw = require("electron").BrowserWindow.getAllWindows().filter(b => b.isVisible()).sort((a, b) => b.getBounds().width - a.getBounds().width)[0]; bw.unmaximize(); bw.setBounds({ x: 0, y: 0, width: ${Number(w)}, height: ${Number(h)} }); return JSON.stringify(bw.getContentBounds())`
-  const expr = `(() => { const require = process.mainModule ? process.mainModule.require.bind(process.mainModule) : globalThis.require; ${body} })()`
-  const r = await new Promise((resolve) => {
-    ws.addEventListener('message', (ev) => { const m = JSON.parse(ev.data); if (m.id === 1) resolve(m) })
-    ws.send(JSON.stringify({ id: 1, method: 'Runtime.evaluate', params: { expression: expr, returnByValue: true, includeCommandLineAPI: true } }))
-  })
-  ws.close()
-  return r.result && r.result.result && r.result.result.value
+  return withMain((cdp) => mainEval(cdp, body), inspectPort)
 }
 
 async function start(argv) {

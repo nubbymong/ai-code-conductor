@@ -72,7 +72,7 @@ const CCC_SESSION = process.env.CLAUDE_MULTI_SESSION_ID || null
 // is redrawn every 120 ms and the status file written every 2 s. A harness
 // CLI looks at the file every 2 s (fake-mode.js reads it again only when it
 // changed), so a run can switch the mode while the app runs. With no mode in
-// the file (the README pipeline) none of this runs: the CLI is busy for good,
+// the file (a plain staging run) none of this runs: the CLI is busy for good,
 // exactly as it always was.
 // fill (the beta.33 probes): the CLI prints its fill lines once on entering
 // the mode (fake-mode.js fillLine, 10,000 unless `load` says otherwise), then
@@ -412,8 +412,8 @@ function ownTranscriptPath() {
   let tokens = 640
   let working = mode === 'busy' || !HARNESS
   // A harness CLI draws its bottom block at once, so an idle one shows its
-  // prompt without waiting for a tick; the README pipeline's first frame comes
-  // with the first tick, as it always did.
+  // prompt without waiting for a tick; the first frame of a run with no mode
+  // comes with the first tick, as it always did.
   if (HARNESS) spinnerBlock(spinnerWord, tick, 4, tokens, working)
   // Idle and fill rest at the prompt: the working line goes once, then nothing
   // is drawn. Fill prints its lines first, once each time the mode begins.

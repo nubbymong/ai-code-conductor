@@ -50,7 +50,7 @@
       "parts": [
         {
           "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-          "tour": "nav-tokenomics"
+          "testid": "nav-tokenomics"
         }
       ],
       "max": 1
@@ -76,7 +76,7 @@
       "parts": [
         {
           "file": "src/renderer/components/tokenomics/SessionDetailDrawer.tsx",
-          "label": "Session detail"
+          "testid": "tk-session-detail"
         },
         {
           "file": "src/renderer/components/tokenomics/CostOverTimeChart.tsx",
@@ -112,7 +112,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-            "tour": "nav-tokenomics"
+            "testid": "nav-tokenomics"
           },
           "expect": {
             "file": "src/renderer/components/tokenomics/KpiRow.tsx",
@@ -125,7 +125,7 @@
     {
       "title": "What it has cost",
       "says": "Life-to-date and the last 7 days, each with its tokens. The figures are estimates.",
-      "words": "cost total week seven days life tokens estimate",
+      "words": "cost total week seven days life tokens estimate money spent",
       "view": [
         "page"
       ],
@@ -133,21 +133,11 @@
       "shows": [
         {
           "file": "src/renderer/components/tokenomics/KpiRow.tsx",
-          "testid": "tk-kpi-tokens-life",
+          "testid": "tk-kpi-life",
           "with": [
             {
               "file": "src/renderer/components/tokenomics/KpiRow.tsx",
-              "testid": "tk-kpi-split",
-              "nth": 0
-            },
-            {
-              "file": "src/renderer/components/tokenomics/KpiRow.tsx",
-              "testid": "tk-kpi-tokens-7d"
-            },
-            {
-              "file": "src/renderer/components/tokenomics/KpiRow.tsx",
-              "testid": "tk-kpi-split",
-              "nth": 1
+              "testid": "tk-kpi-week"
             }
           ]
         }
@@ -169,7 +159,7 @@
       "shows": [
         {
           "file": "src/renderer/components/tokenomics/FilterBar.tsx",
-          "button": "30d"
+          "testid": "tk-range-30d"
         },
         {
           "file": "src/renderer/components/tokenomics/CostOverTimeChart.tsx",
@@ -181,12 +171,12 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/tokenomics/FilterBar.tsx",
-            "button": "30d"
+            "testid": "tk-range-30d"
           },
           "expect": {
             "file": "src/renderer/components/tokenomics/FilterBar.tsx",
-            "button": "30d",
-            "within": "body:has(button[style*=\"var(--accent)\"]:text-is(\"30d\"))"
+            "within": "body:has(button[aria-pressed=\"true\"]:text-is(\"30d\"))",
+            "testid": "tk-range-30d"
           }
         }
       ]
@@ -219,6 +209,12 @@
       ],
       "cut": true,
       "rest": "after",
+      "shows": [
+        {
+          "file": "src/renderer/components/tokenomics/ModelCacheDonut.tsx",
+          "testid": "tk-model-cache"
+        }
+      ],
       "acts": [
         {
           "do": "scroll",
@@ -244,7 +240,7 @@
       "shows": [
         {
           "file": "src/renderer/components/tokenomics/SessionDetailDrawer.tsx",
-          "label": "Session detail"
+          "testid": "tk-session-detail"
         }
       ],
       "acts": [
@@ -257,7 +253,7 @@
           },
           "expect": {
             "file": "src/renderer/components/tokenomics/SessionDetailDrawer.tsx",
-            "label": "Session detail"
+            "testid": "tk-session-detail"
           }
         }
       ]

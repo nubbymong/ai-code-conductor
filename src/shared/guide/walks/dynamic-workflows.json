@@ -12,7 +12,7 @@
     {
       "title": "Ask for one in a prompt",
       "says": "Ask for a job and say workflow: Claude Code writes a script that shares it between agents.",
-      "words": "workflow ask prompt agents script job",
+      "words": "workflow ask prompt agents script job run many at once",
       "view": [
         "talk"
       ],

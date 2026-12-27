@@ -18,7 +18,7 @@ import React, { useEffect, useRef, useState } from 'react'
  * `value` is the stored value in the range's own units; `onCommit` gets a
  * value in the same units, and saves it as the page always did.
  */
-export function SettingsRange({ value, min, max, step, onCommit, format, onDraft, className, labelClassName, ariaLabel }: {
+export function SettingsRange({ value, min, max, step, onCommit, format, onDraft, className, labelClassName, ariaLabel, testId }: {
   value: number
   min: number
   max: number
@@ -31,6 +31,7 @@ export function SettingsRange({ value, min, max, step, onCommit, format, onDraft
   className?: string
   labelClassName?: string
   ariaLabel?: string
+  testId?: string
 }) {
   const [draft, setDraftState] = useState<number | null>(null)
   // The drag lives in refs: a release heard on the window must read the last
@@ -87,6 +88,7 @@ export function SettingsRange({ value, min, max, step, onCommit, format, onDraft
         step={step}
         value={shown}
         aria-label={ariaLabel}
+        data-testid={testId}
         onPointerDown={onPointerDown}
         onPointerUp={release}
         onPointerCancel={release}

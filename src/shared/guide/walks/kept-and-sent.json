@@ -79,7 +79,7 @@
         },
         {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "uxid": "settings-ask-conductor-runs-on"
+          "testid": "settings-ask-conductor-runs-on"
         }
       ],
       "pad": 40
@@ -95,12 +95,18 @@
       ],
       "rest": "after",
       "cut": true,
+      "shows": [
+        {
+          "file": "src/renderer/components/SettingsPage.tsx",
+          "testid": "settings-update-channel"
+        }
+      ],
       "acts": [
         {
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-            "tour": "nav-settings"
+            "testid": "nav-settings"
           },
           "expect": {
             "file": "src/renderer/components/SettingsPage.tsx",

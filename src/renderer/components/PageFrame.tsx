@@ -94,6 +94,7 @@ export default function PageFrame({
           <button
             onClick={onClose}
             aria-label="Close"
+            data-testid="page-close"
             title="Close (back to sessions)"
             className="ml-1 w-6 h-6 flex items-center justify-center rounded shrink-0 text-[var(--text-muted)] hover:text-text hover:bg-surface0 transition-colors"
           >

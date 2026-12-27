@@ -20,6 +20,9 @@ export const LAYERS = [
   { id: 'config-window', name: 'Config window', where: 'the window New and Edit open for a saved config' },
   { id: 'transcripts', name: 'Transcripts', where: 'the Transcripts page' },
   { id: 'setup', name: 'Setup', where: 'the pages a new install walks through once, over the whole window' },
+  { id: 'agent-tools', name: 'Agent tools', where: 'the Agent tools page, and what stands beside it for agents: Sentinel and the orchestration preview' },
+  { id: 'look-back', name: 'Look back', where: 'the Tokenomics, Insights and Memory pages' },
+  { id: 'github-panel', name: 'GitHub panel', where: "the panel at the right of a session, the button that opens it, GitHub's part of Settings, and AI credits" },
 ] as const
 
 export type LayerId = (typeof LAYERS)[number]['id']

@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "9c8bc65829af7372763adac6a1194a27a6d588123a5c4d12455e581b394e8c66",
-  "manifestHead": "c9dbbfc43ef37b6af5fc921411d7aa96577c2adc",
+  "manifestPathDigest": "77f56ca2a1deeb59c4ce0fefd12f89a66fd0598a830333a22616606b7b614c40",
+  "manifestHead": "44914ffc6d1c6bac4c6617a4ab08a85aae33240c",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -348,11 +348,6 @@
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with src/renderer/components/logs/slot-key.ts, the key of a session's slot in the Logs tree; the page lists conversations by their own id, held by tests/unit/renderer/global-logs-view.test.tsx, and the conversation a session is in is answered by the index, held by tests/unit/logging/transcripts-db.native.test.ts (the conversation of the session's latest run), and passed on by the logs channel, held by tests/unit/main/logs2-ipc-handlers.test.ts"
     },
     {
-      "path": "tests/unit/renderer/logs-wipe-modal.test.tsx",
-      "disposition": "delete",
-      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 removed the window that asked at a start to delete the old terminal logs; page 2 after an update asks once, and Settings keeps the way to delete them later, covered by tests/unit/renderer/update-flow.test.tsx and tests/unit/renderer/settings-logs.test.tsx"
-    },
-    {
       "path": "tests/unit/renderer/logs/timeline-rail.test.tsx",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.40 deleted this baseline test with the timeline rail of every turn (src/renderer/components/logs/TimelineRail.tsx); in its place the outline has a mark for each prompt and each resume, their places, the match marks, the band of what is on screen and the jumps held by tests/unit/renderer/logs/outline.test.tsx"
@@ -601,6 +596,11 @@
       "path": "tests/unit/renderer/canvas-explained-page.test.tsx",
       "disposition": "replace",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 removed this baseline test's two cases on the Canvas Explained card of the old Feature Guide, with the card data itself; the cases on the page and on what the app knows stay; tests/unit/renderer/canvas-explained-page.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/logs-wipe-modal.test.tsx",
+      "disposition": "delete",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 removed the window that asked at a start to delete the old terminal logs; page 2 after an update asks once, and Settings keeps the way to delete them later, covered by tests/unit/renderer/update-flow.test.tsx and tests/unit/renderer/settings-logs.test.tsx"
     },
     {
       "path": "tests/unit/renderer/boot-gate-onboarding.test.ts",
@@ -6700,6 +6700,26 @@
       "note": "created by WP2 PR 3 P3.11 round 1; moved out of sanitize-restored-spawn-options.ts, which re-exports it"
     },
     {
+      "path": "src/shared/feature-map/accounts.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3 lane GUIDE45 PR 9: the Accounts page's parts are on the feature map, and its link to the app's guide quotes the paragraph that begins with the second assistant's name (its own sign-in folder for each account); words of a link only, no provider name is compared and no Codex code path is added (WP1.68); tests/unit/architecture/feature-map.test.ts",
+      "note": "words of a link only; nothing here starts or reads Codex"
+    },
+    {
+      "path": "src/shared/feature-map/agent-tools.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3 lane GUIDE45 PR 9 file: the Agent tools, Sentinel and orchestration preview parts of the feature map; a link to the app's guide quotes the words that name the second assistant's review; words of a link only, no provider name is compared and no Codex code path is added (WP1.68); tests/unit/architecture/feature-map.test.ts",
+      "note": "words of a link only; nothing here starts or reads Codex"
+    },
+    {
       "path": "src/shared/feature-map/browser.ts",
       "predicates": [
         "P14"
@@ -8922,6 +8942,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): one list of Codex permission choices, in src/shared/types.ts, and no copy of it elsewhere (WP1.33); tests/unit/architecture/codex-preset-list.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/architecture/feature-map.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 GUIDE45 PR 9: the feature map's judge also holds that a help topic is linked from the part it explains, and one of its lines names the topic 'codex', whose words about the Accounts page are linked from that page; no Codex code path (WP1.33); tests/unit/architecture/feature-map.test.ts",
+      "note": "newly names Codex in GUIDE45 PR 9"
     },
     {
       "path": "tests/unit/architecture/log-no-private-text.test.ts",
@@ -17325,6 +17355,16 @@
       "disposition": "added",
       "evidence": "new 2.1.1-beta.2 test (tests/unit/shared/extra-args.test.ts): Claude's extra CLI arguments: the options the app leaves to the user pass; every option that changes the session's conversation, folder, permission mode or settings is refused in any spelling, a managed option's one-letter form too; a word claude would read as a command, a word that names a server for the session to run on and a word PowerShell would expand are refused with how to give the value; a Codex session refuses its CLI's helper modes the same way; the character guard comes first (WP1.68); tests/unit/shared/extra-args.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/shared/guide-search.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3 lane GUIDE45 PR 9: the list of ordinary questions asked of the guide's field has one that turns on the second assistant, by its name; words of a question only, no provider name is compared and no Codex code path is added (WP1.68); tests/unit/shared/guide-search.test.ts",
+      "note": "newly names Codex in GUIDE45 PR 9"
     },
     {
       "path": "tests/unit/shared/insights-codex-report.test.ts",

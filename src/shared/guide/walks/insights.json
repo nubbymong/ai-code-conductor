@@ -48,7 +48,7 @@
       "parts": [
         {
           "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-          "tour": "nav-insights"
+          "testid": "nav-insights"
         }
       ],
       "max": 1
@@ -57,7 +57,7 @@
       "parts": [
         {
           "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-          "tour": "nav-insights"
+          "testid": "nav-insights"
         },
         {
           "file": "src/renderer/components/InsightsPage.tsx",
@@ -92,7 +92,7 @@
     {
       "title": "Open Insights",
       "says": "Insights reads your recent sessions and writes a report on how you work.",
-      "words": "insights open report",
+      "words": "insights open",
       "view": [
         "nav"
       ],
@@ -101,7 +101,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-            "tour": "nav-insights"
+            "testid": "nav-insights"
           },
           "expect": {
             "file": "src/renderer/components/InsightsPage.tsx",
@@ -142,6 +142,16 @@
         "report"
       ],
       "cut": true,
+      "shows": [
+        {
+          "file": "src/renderer/components/insights/InsightsSections.tsx",
+          "testid": "insights-section-glance"
+        },
+        {
+          "file": "src/renderer/components/KpiSidebar.tsx",
+          "testid": "insights-summary"
+        }
+      ],
       "acts": [
         {
           "do": "wait"
@@ -157,6 +167,12 @@
       ],
       "rest": "after",
       "cut": true,
+      "shows": [
+        {
+          "file": "src/renderer/components/insights/InsightsSections.tsx",
+          "testid": "insights-section-features"
+        }
+      ],
       "acts": [
         {
           "do": "scroll",
@@ -178,7 +194,7 @@
     {
       "title": "Run it anew",
       "says": "New run writes another report. It can take a few minutes.",
-      "words": "new run again refresh report",
+      "words": "new run again refresh insights report",
       "view": [
         "head"
       ],

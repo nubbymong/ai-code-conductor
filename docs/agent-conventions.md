@@ -238,8 +238,8 @@ shortcut, a drag handle.
   has a test id (an id stub, the anchor, the kinds the scan derived, a slot for what an action does, for
   states and for the hover), every one of them, and lists the line of every site that has none, which wants a
   `data-testid` first. A count that falls is lowered to the
-  number the judge gives. A new screen file starts at zero. A lane that adds a menu, setting, page, shortcut, tip, guide entry,
-  tour step or knowledge section adds its node, or the rest of that list rises above its ceiling
+  number the judge gives. A new screen file starts at zero. A lane that adds a menu, setting, page, shortcut, tip, guide entry
+  or knowledge section adds its node, or the rest of that list rises above its ceiling
   (`CEILINGS` in the judge). A ceiling is lowered by the PR that maps something, and never raised.
 - **The anchor is the test id the element already has** (`data-testid`, or a menu entry's `testId`). Add no
   second attribute. An element with no test id gets one in the PR that maps its layer. An id a file only
@@ -266,7 +266,7 @@ shortcut, a drag handle.
 - **Names are as the user sees them**: an action is one to three words. Every hover says what it shows. No two
   keys of a layer are one key.
 - **Links live in the map.** A feature links the knowledge section (or one paragraph of it, by its opening
-  words), the guide entries (src/shared/guide) and the tour steps that explain it; a tip names its node with its `map` field (a
+  words) and the guide entries (src/shared/guide) that explain it; a tip names its node with its `map` field (a
   tip's id never changes: a user's saved usage is keyed by it). `app-knowledge.ts` is not edited for the map.
   A link by paragraph is `{ section, starts, covers }`: `covers` quotes the words of that paragraph that explain
   the feature, so a reader can see whether they do, and the judge fails the link when the paragraph no longer

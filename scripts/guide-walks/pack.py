@@ -262,6 +262,10 @@ def pack_walk(folder):
                 out['after'] = chain.state(act['after'])
             step['acts'].append(out)
         step['shows'] = [pick(t, ['id', 'file', 'name', 'box', 'boxBefore', 'in', 'view']) for t in s.get('shows') or []]
+        # The lists open in that picture, their places alone: the page moves its view to hold them (guide/view.ts).
+        lists = [{'box': one['box']} for one in s.get('lists') or []]
+        if lists:
+            step['lists'] = lists
         step['still'] = chain.state((s.get('atRest') or {}).get('picture') or s['after'])
         steps.append(step)
     header = {
@@ -342,7 +346,8 @@ def self_test():
         for name, a in (('01-1-before.webp', first), ('01-after.webp', second)):
             Image.fromarray(a).save(os.path.join(walk, name), 'WEBP', lossless=True)
         act = {'do': 'press', 'before': '01-1-before.webp', 'after': '01-after.webp', 'frames': [], 'target': {'name': 'Launch', 'box': [1, 2, 3, 4], 'anchor': {}}}
-        step = {'n': 1, 'title': 'Launch it', 'says': 'Launch starts it.', 'view': ['all'], 'acts': [act], 'shows': [], 'after': '01-after.webp'}
+        step = {'n': 1, 'title': 'Launch it', 'says': 'Launch starts it.', 'view': ['all'], 'acts': [act], 'shows': [], 'after': '01-after.webp',
+                'lists': [{'name': 'Choices', 'box': [5, 6, 7, 8]}]}
         with open(os.path.join(walk, 'steps.json'), 'w', encoding='utf-8') as f:
             json.dump({'feature': 'made-up', 'theme': 'dark', 'name': 'Made up', 'build': '0.0.0', 'walkSha256': 'a' * 64, 'window': {'width': 160, 'height': 96, 'scale': 2},
                        'views': {'all': {'b': [0, 0, 160, 96]}}, 'steps': [step], 'toMap': []}, f)
@@ -362,6 +367,8 @@ def self_test():
     act = header['steps'][0]['acts'][0]
     assert (act['before'], act['after'], header['steps'][0]['still']) == (1, 2, 2), act
     assert act['target'] == {'name': 'Launch', 'box': [1, 2, 3, 4]}
+    # The open lists of the picture at rest go to the page, their places alone: it holds them in view.
+    assert header['steps'][0]['lists'] == [{'box': [5, 6, 7, 8]}], header['steps'][0]
     at = 12 + length
     for image in header['images']:
         picture = Image.open(io.BytesIO(data[at:at + image['bytes']]))

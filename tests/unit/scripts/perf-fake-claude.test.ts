@@ -1,7 +1,7 @@
 /**
  * [host] The fake Claude CLI's performance-harness switch
  * (scripts/readme-shots/stage/fake-claude.js and fake-mode.js): with no
- * `mode` in its fake-stage.json (the README pipeline) it behaves exactly as
+ * `mode` in its fake-stage.json (a plain staging run) it behaves exactly as
  * before the harness (status every 2 s, first frame on the first tick, the
  * file read once); with a mode, an idle CLI rests at its prompt, a switch to
  * busy is picked up from the file, a half-written file keeps the last mode,
@@ -194,7 +194,7 @@ const tick = (f: Fake, ms: number) => { for (const i of f.intervals) if (i.ms ==
 const WORKING = 'esc to interrupt'
 const PROMPT = 'accept edits on'
 
-describe('the README pipeline: no mode in fake-stage.json', () => {
+describe('a run with no mode in fake-stage.json', () => {
   it('writes its status on a plain 2 s timer, reads the file once, and draws its first frame on the first tick', async () => {
     const f = runFake(JSON.stringify({ statusDir: '', home: '' }))
     await f.settle()

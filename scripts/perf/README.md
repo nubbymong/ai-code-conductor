@@ -60,8 +60,8 @@ window's own table.
 It reuses the README staging (`scripts/readme-shots/stage`): `seed.js` makes the throwaway root,
 `launch.js` starts the installed app on it with `--remote-debugging-port` and `--inspect` in an
 isolated environment, and `fake-claude.js` draws the sessions. `fake-claude.js` reads the `mode`
-`gen-sessions.cjs` writes (through `fake-mode.js`); with no mode in its `fake-stage.json`, as in the
-README pipeline, it runs exactly as it did before the harness.
+`gen-sessions.cjs` writes (through `fake-mode.js`); with no mode in its `fake-stage.json`, it runs
+exactly as it did before the harness.
 
 ## The grid
 
@@ -123,7 +123,7 @@ Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments @{ Comma
 
 It returns at once with the new process's id. Follow the run from SSH with
 `Get-Content '<run folder>\perf-run.log' -Tail 20`; the results folder's `run.log` has the same lines.
-`--prepare` seeds the root as the README pipeline does (seed, first start and stop, re-seed, all with
+`--prepare` seeds the root with the staging's scripts (seed, first start and stop, re-seed, all with
 `--dom-terminals`). Results land in `<root>\perf-out\<time>` (or `--out`, which must be inside the
 root). Then, anywhere:
 
@@ -131,8 +131,8 @@ root). Then, anywhere:
 node scripts\perf\report.cjs <results folder> [<second results folder>] [--functions RateLimitBar,handleSelectionChanged]
 ```
 
-Copy the results folder out of the root before removing it, then undo the staging as the README
-pipeline does: `seed.js --restore` (it removes the marked `C:\dev` project folders), then delete the
+Copy the results folder out of the root before removing it, then undo the staging:
+`seed.js --restore` (it removes the marked `C:\dev` project folders), then delete the
 root.
 
 ## What the report holds

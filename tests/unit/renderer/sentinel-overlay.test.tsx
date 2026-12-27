@@ -683,6 +683,9 @@ describe('the head', () => {
     await show(snap)
     press(toggle(B))
     press(q('[data-testid="sentinel-panel-menu"]'))
+    // Its menu has an id of its own: the Services panel's is services-menu.
+    expect(document.querySelectorAll('[data-testid="sentinel-menu"]')).toHaveLength(1)
+    expect(document.querySelectorAll('[data-testid="services-menu"]')).toHaveLength(0)
     const item = (label: string) => [...document.querySelectorAll('[data-item-menu] [role="menuitem"]')].find((e) => e.textContent === label) as HTMLElement
     expect([...document.querySelectorAll('[data-item-menu] [role="menuitem"]')].map((e) => e.textContent)).toEqual(['Copy report', 'Open logs'])
     await act(async () => { item('Copy report').click() })

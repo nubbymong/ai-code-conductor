@@ -8,9 +8,8 @@ export const SETUP_FEATURES = [
     id: 'setup.frame',
     name: 'Back and Next',
     files: [R + 'setup/SetupPage.tsx'],
-    knowledge: [],
+    knowledge: [{ section: 'first-run', starts: 'What happens on the first start of the app', covers: 'one short walk with one thing on each page and Back to return' }],
     guide: [],
-    tour: [],
     elements: [
       { id: 'setup.frame.back', name: 'Back', anchor: { testid: 'setup-back' }, kinds: ['action'], does: 'Goes to the page before' },
       { id: 'setup.frame.next', name: 'Next', anchor: { testid: 'setup-next' }, kinds: ['action'], does: 'Goes to the next page, or starts the first session; held until the page has what it needs' },
@@ -22,7 +21,6 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/AssistantsPage.tsx', R + 'setup/AssistantRow.tsx'],
     knowledge: [],
     guide: [],
-    tour: [],
     elements: [
       { id: 'setup.assistants.action', name: 'Row button', anchor: { testid: 'assistant-action-*' }, kinds: ['action'], does: 'Installs, updates, adds to PATH or signs in, after saving that the assistant is used' },
       { id: 'setup.assistants.ready', name: 'Ready', anchor: { testid: 'assistant-ready-*' }, kinds: ['status'], states: ['ready'] },
@@ -39,7 +37,6 @@ export const SETUP_FEATURES = [
     files: [R + 'parts/SessionCardPart.tsx'],
     knowledge: [],
     guide: [],
-    tour: [],
     elements: [
       { id: 'setup.sessions.card', name: 'A session card', anchor: { testid: 'setup-card-part' }, kinds: ['status'], states: ['needs-you', 'working', 'idle', 'ended', 'disconnected'] },
     ],
@@ -50,7 +47,6 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/KeepsPage.tsx'],
     knowledge: [],
     guide: [],
-    tour: [],
     elements: [
       { id: 'setup.keeps.folder', name: 'App data folder', anchor: { testid: 'setup-folder-input' }, kinds: ['input'] },
       { id: 'setup.keeps.change', name: 'Change or Done', anchor: { testid: 'setup-folder-change' }, kinds: ['action'], does: 'Opens the data folder to change, then takes what was chosen; another folder restarts the app once' },
@@ -64,7 +60,6 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/HelpPage.tsx'],
     knowledge: [],
     guide: [],
-    tour: [],
     elements: [
       { id: 'setup.help.ask-card', name: 'Ask Conductor', anchor: { testid: 'setup-help-ask-card' }, kinds: ['action'], does: 'Puts the cursor in the question field' },
     ],
@@ -75,7 +70,6 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/MacPage.tsx'],
     knowledge: [],
     guide: [],
-    tour: [],
     elements: [
       { id: 'setup.mac.act', name: 'Screen recording', anchor: { testid: 'setup-perm-act' }, kinds: ['action'], does: 'Asks macOS, opens its pane of System Settings, then quits and reopens the app' },
     ],
@@ -86,7 +80,6 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/NamePage.tsx'],
     knowledge: [],
     guide: [],
-    tour: [],
     elements: [
       { id: 'setup.name.field', name: 'This computer\'s name', anchor: { testid: 'setup-computer-name' }, kinds: ['input'] },
       { id: 'setup.name.why', name: 'Type a name', anchor: { testid: 'setup-name-why' }, kinds: ['notice'] },
@@ -98,7 +91,6 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/FirstSessionPage.tsx'],
     knowledge: [],
     guide: [],
-    tour: [],
     elements: [
       { id: 'setup.first.folder', name: 'Project folder', anchor: { testid: 'setup-project-folder' }, kinds: ['input'] },
       { id: 'setup.first.browse', name: 'Browse', anchor: { testid: 'setup-project-browse' }, kinds: ['action'], does: 'Picks the project folder' },
@@ -113,7 +105,6 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/WhatsNewPage.tsx', R + 'setup/look/WhatsNewLook.tsx', R + 'setup/FullListDialog.tsx'],
     knowledge: [],
     guide: [],
-    tour: [],
     elements: [
       { id: 'setup.update-new.change', name: 'A change', anchor: { testid: 'look-pick-*' }, kinds: ['choice', 'hover'], states: ['chosen', 'not-chosen'], hover: 'Its picture, a real part of the app' },
       { id: 'setup.update-new.full-list', name: 'Everything that changed', anchor: { testid: 'look-full-list' }, kinds: ['action'], does: 'Opens the full list of changes' },
@@ -126,7 +117,6 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/look/LookFrame.tsx', R + 'setup/UpdateFlow.tsx'],
     knowledge: [],
     guide: [],
-    tour: [],
     elements: [
       { id: 'setup.update-frame.back', name: 'Back', anchor: { testid: 'look-back' }, kinds: ['action'], does: 'Goes back to the page before' },
       { id: 'setup.update-frame.main', name: 'Continue', anchor: { testid: 'look-main' }, kinds: ['action'], does: 'Goes to the next page, or opens your sessions' },
@@ -138,7 +128,6 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/FinishPage.tsx', R + 'setup/look/FinishLook.tsx', R + 'setup/look/LookFrame.tsx', R + 'parts/SavedRowPart.tsx', R + 'parts/SessionHeadPart.tsx'],
     knowledge: [],
     guide: [],
-    tour: [],
     elements: [
       { id: 'setup.update-finish.computer-name', name: 'This computer\'s name', anchor: { testid: 'look-computer-name' }, kinds: ['input'] },
       { id: 'setup.update-finish.runs-where', name: 'Local, and this computer\'s name, on a session', anchor: { testid: 'session-head-part-where' }, kinds: ['status'], states: ['shown'] },
@@ -158,7 +147,6 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/look/FinishLook.tsx', R + 'setup/look/MachineParts.tsx', R + 'setup/look/MachineWindowLook.tsx', R + 'setup/look/NotSetUpLook.tsx', R + 'setup/SetUpMachineDialog.tsx', R + 'setup/UnsupportedNotice.tsx'],
     knowledge: [],
     guide: [],
-    tour: [],
     elements: [
       { id: 'setup.update-machines.name', name: 'Machine name', anchor: { testid: 'look-machine-name' }, kinds: ['input'] },
       { id: 'setup.update-machines.line', name: 'Where the set-up stands', anchor: { testid: 'look-machine-line' }, kinds: ['status'], states: ['shown'] },

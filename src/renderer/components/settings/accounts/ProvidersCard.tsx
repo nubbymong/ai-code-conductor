@@ -372,6 +372,7 @@ function ProviderRow({ p, first }: { p: ProviderInstallationView; first: boolean
             state={on ? 'on' : 'off'}
             onToggle={() => { void toggle() }}
             label={on ? `Turn ${p.displayName} off` : `Turn ${p.displayName} on`}
+            testId={`provider-switch-${p.providerId}`}
             disabled={busy}
           />
         </div>

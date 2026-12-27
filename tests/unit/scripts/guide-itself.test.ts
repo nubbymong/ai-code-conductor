@@ -77,7 +77,7 @@ function fakeApp(faults: Faults = {}) {
   })
   const page = {
     locator: at,
-    context: () => ({ on: (_e: string, fn: typeof listener) => { listener = fn } }),
+    context: () => ({ on: (event: string, fn: typeof listener) => { if (event === 'request') listener = fn } }),
     on: (event: string, fn: typeof socket) => { if (event === 'websocket') socket = fn },
     emulateMedia: async (how: { reducedMotion: string }) => { done.push(`motion ${how.reducedMotion}`) },
     evaluate: async (fn: { name: string }) => {

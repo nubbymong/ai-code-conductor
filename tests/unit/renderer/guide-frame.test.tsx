@@ -235,6 +235,19 @@ describe('a second question while the first is being answered', () => {
     expect(launchAskConductor, 'the question the panel shows, not the one this page asked').toHaveBeenLastCalledWith(SECOND)
   })
 
+  it('once its own question is answered, hands on the one another place asked next', async () => {
+    const come = held()
+    await page()
+    await type(QUESTION)
+    await key('Enter')
+    await come('Press New, then pick a folder.')
+    expect(byId('ask-answer').textContent).toContain('Press New, then pick a folder.')
+    await act(async () => { useAskAnswerStore.getState().ask(SECOND) })
+    expect(shownQuestion()).toBe(`> ${SECOND}`)
+    await openSession()
+    expect(launchAskConductor).toHaveBeenCalledExactlyOnceWith(SECOND)
+  })
+
   it('Escape closes the panel and cancels the run this page started, and the next Enter asks', async () => {
     const come = held()
     const cancel = vi.fn()

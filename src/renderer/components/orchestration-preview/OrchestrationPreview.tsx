@@ -58,6 +58,7 @@ export function OrchestrationPreview({ actions }: { actions?: ReactNode } = {}) 
         </header>
         <nav
           className="nc-chapters"
+          data-testid="orchestration-chapters"
           aria-label={ui.walkthroughChapters}
           onKeyDown={(e) => {
             const focused = Array.from(e.currentTarget.querySelectorAll('button')).indexOf(
@@ -78,7 +79,7 @@ export function OrchestrationPreview({ actions }: { actions?: ReactNode } = {}) 
           }}
         >
           {chapters.map((item, i) => (
-            <button key={item.label} aria-current={i === step ? 'step' : undefined} onClick={() => go(i)}>
+            <button key={item.label} data-testid={`orchestration-chapter-${i + 1}`} aria-current={i === step ? 'step' : undefined} onClick={() => go(i)}>
               <span>{i + 1}</span> {item.label}
             </button>
           ))}

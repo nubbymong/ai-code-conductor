@@ -710,7 +710,7 @@ describe('change 8: Add account and the view editor, without sentences', () => {
     await click(tick)
     expect(one('accounts-add-throwaway-day')?.textContent).toContain('Drops to free')
     expect(one('accounts-add-throwaway-date')).not.toBeNull()
-    const panel = one('accounts-add')!.closest('[data-testid="accounts-bar"]') ?? document.body
+    const panel = one('accounts-add-form')!.closest('[data-testid="accounts-bar"]') ?? document.body
     expect(panel.textContent).not.toContain('cannot detect')
     expect(panel.textContent).not.toContain('it drops to the free plan on a day')
     expect((one('accounts-add-name') as HTMLInputElement).placeholder).toBe('Name')

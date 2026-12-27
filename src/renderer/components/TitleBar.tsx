@@ -419,7 +419,7 @@ export default function TitleBar({ sidebarOpen, onToggleSidebar, onOpenMachine }
             rather than presenting a dead click target. aria-hidden lives on the
             svg itself: the window title already names the app. */}
         <BrandMark className="w-[18px] h-[18px] shrink-0 mr-2 opacity-95" />
-        <span>{APP_NAME}</span>
+        <span data-testid="titlebar-app-name">{APP_NAME}</span>
         {isDev && (
           <span
             className="ml-2 px-1.5 py-px rounded-full text-[10px] font-bold align-middle tracking-wide"

@@ -9,7 +9,7 @@
 const { execFileSync } = require('child_process')
 
 /** The app's own way out: its window's Close button. */
-const CLOSE = { file: 'src/renderer/components/WindowControls.tsx', label: 'Close window' }
+const CLOSE = { file: 'src/renderer/components/WindowControls.tsx', testid: 'window-close-button' }
 
 /** Press Close (unless the question `act.target` answers is already open),
  *  answer its question, wait for the app to end, then start it again. */

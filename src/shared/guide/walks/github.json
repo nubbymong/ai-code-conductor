@@ -34,7 +34,7 @@
           },
           "expect": {
             "file": "src/renderer/components/session/SessionGitHubConfig.tsx",
-            "button": "Use this"
+            "testid": "github-session-use"
           }
         }
       ]
@@ -55,24 +55,24 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/session/SessionGitHubConfig.tsx",
-            "button": "Use this"
+            "testid": "github-session-use"
           }
         },
         {
           "do": "press",
           "target": {
             "file": "src/renderer/components/session/SessionGitHubConfig.tsx",
-            "button": "Save"
+            "testid": "github-session-save"
           },
           "expect": [
             {
               "file": "src/renderer/components/github/GitHubPanel.tsx",
-              "label": "GitHub panel"
+              "testid": "github-panel"
             },
             {
               "file": "src/renderer/components/github/sections/ActivePRSection.tsx",
-              "button": "Open in GitHub",
-              "within": "[data-section-id=\"activePR\"]"
+              "within": "[data-section-id=\"activePR\"]",
+              "testid": "github-open-pr"
             }
           ]
         }
@@ -89,16 +89,15 @@
         {
           "do": "rest",
           "target": {
-            "file": "src/renderer/components/github/sections/LocalGitSection.tsx",
-            "button": "Local Git 3 changes",
-            "within": "[data-section-id=\"localGit\"]"
+            "file": "src/renderer/components/github/SectionFrame.tsx",
+            "testid": "github-toggle-localGit"
           }
         }
       ],
       "shows": [
         {
-          "file": "src/renderer/components/github/sections/LocalGitSection.tsx",
-          "section": "localGit"
+          "file": "src/renderer/components/github/SectionFrame.tsx",
+          "testid": "github-section-localGit"
         }
       ]
     },
@@ -114,22 +113,22 @@
           "do": "rest",
           "target": {
             "file": "src/renderer/components/github/sections/ActivePRSection.tsx",
-            "button": "Open in GitHub",
-            "within": "[data-section-id=\"activePR\"]"
+            "within": "[data-section-id=\"activePR\"]",
+            "testid": "github-open-pr"
           }
         }
       ],
       "shows": [
         {
-          "file": "src/renderer/components/github/sections/ActivePRSection.tsx",
-          "section": "activePR"
+          "file": "src/renderer/components/github/SectionFrame.tsx",
+          "testid": "github-section-activePR"
         }
       ]
     },
     {
       "title": "Its checks",
       "says": "CI / Actions lists each workflow once, with its latest result. Re-run runs a failed one again.",
-      "words": "checks ci actions workflow failed passing rerun",
+      "words": "checks ci actions workflow failed passing pass pull request rerun",
       "view": [
         "panel"
       ],
@@ -137,16 +136,15 @@
         {
           "do": "rest",
           "target": {
-            "file": "src/renderer/components/github/sections/CISection.tsx",
-            "button": "CI / Actions 1 failed",
-            "within": "[data-section-id=\"ci\"]"
+            "file": "src/renderer/components/github/SectionFrame.tsx",
+            "testid": "github-toggle-ci"
           }
         }
       ],
       "shows": [
         {
-          "file": "src/renderer/components/github/sections/CISection.tsx",
-          "section": "ci"
+          "file": "src/renderer/components/github/SectionFrame.tsx",
+          "testid": "github-section-ci"
         }
       ]
     },
@@ -159,17 +157,16 @@
       ],
       "shows": [
         {
-          "file": "src/renderer/components/github/sections/ReviewsSection.tsx",
-          "section": "reviews"
+          "file": "src/renderer/components/github/SectionFrame.tsx",
+          "testid": "github-section-reviews"
         }
       ],
       "acts": [
         {
           "do": "rest",
           "target": {
-            "file": "src/renderer/components/github/sections/ReviewsSection.tsx",
-            "button": "Reviews & Comments 0 open",
-            "within": "[data-section-id=\"reviews\"]"
+            "file": "src/renderer/components/github/SectionFrame.tsx",
+            "testid": "github-toggle-reviews"
           }
         }
       ]
@@ -186,12 +183,12 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/github/PanelHeader.tsx",
-            "label": "Hide GitHub panel"
+            "testid": "github-panel-hide"
           },
           "expect": {
             "gone": {
               "file": "src/renderer/components/github/GitHubPanel.tsx",
-              "label": "GitHub panel"
+              "testid": "github-panel"
             }
           }
         }
@@ -242,29 +239,29 @@
         },
         "expect": {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "button": "GitHub"
+          "testid": "settings-tab-github"
         }
       },
       {
         "do": "press",
         "target": {
           "file": "src/renderer/components/SettingsPage.tsx",
-          "button": "GitHub"
+          "testid": "settings-tab-github"
         },
         "expect": {
           "file": "src/renderer/components/github/config/AccountsSection.tsx",
-          "button": "Sign in with GitHub / Add account"
+          "testid": "github-add-account"
         }
       },
       {
         "do": "press",
         "target": {
           "file": "src/renderer/components/github/config/AccountsSection.tsx",
-          "button": "Sign in with GitHub / Add account"
+          "testid": "github-add-account"
         },
         "expect": {
           "file": "src/renderer/components/github/config/AddProfileModal.tsx",
-          "button": "Sign in with GitHub"
+          "testid": "github-add-sign-in"
         }
       },
       {
@@ -280,7 +277,7 @@
         "key": "Enter",
         "expect": {
           "file": "src/renderer/components/github/config/AddProfileModal.tsx",
-          "button": "Save PAT"
+          "testid": "github-add-pat-save"
         }
       },
       {
@@ -339,11 +336,11 @@
         "do": "press",
         "target": {
           "file": "src/renderer/components/github/config/AddProfileModal.tsx",
-          "button": "Save PAT"
+          "testid": "github-add-pat-save"
         },
         "expect": {
           "file": "src/renderer/components/github/config/AccountPanel.tsx",
-          "label": "alex-larkspur avatar"
+          "testid": "github-account-avatar"
         }
       },
       {
@@ -381,11 +378,11 @@
       "parts": [
         {
           "file": "src/renderer/components/session/SessionGitHubConfig.tsx",
-          "button": "Save"
+          "testid": "github-session-save"
         },
         {
           "file": "src/renderer/components/github/GitHubSetupDialog.tsx",
-          "label": "Close GitHub configuration"
+          "testid": "github-config-close"
         },
         {
           "file": "src/renderer/components/SessionHeader.tsx",
@@ -399,7 +396,7 @@
       "parts": [
         {
           "file": "src/renderer/components/github/GitHubPanel.tsx",
-          "label": "GitHub panel"
+          "testid": "github-panel"
         },
         {
           "file": "src/renderer/components/SessionHeader.tsx",

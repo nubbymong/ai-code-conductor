@@ -200,7 +200,8 @@ async function waitShown({ timeoutMs = 60000, pollMs = 50, deps = {} } = {}, p =
   return { timedOut: true, lastHidden, attachedUp, pollMs }
 }
 
-module.exports = { snapshot, profile, sources, installProbe, installRestoreProbe, readRestoreProbe, stopRestoreProbe, heap, frames, focus, waitShown }
+// withMain and mainEval are also the one client of the stage's launcher and of the guide's recorder.
+module.exports = { withMain, mainEval, snapshot, profile, sources, installProbe, installRestoreProbe, readRestoreProbe, stopRestoreProbe, heap, frames, focus, waitShown }
 
 if (require.main === module) {
   const [cmd, a1, a2] = process.argv.slice(2)

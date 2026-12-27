@@ -320,7 +320,7 @@ export function Groups(p: GroupsProps) {
           </MoreRow>
         )}
         {only('session-new-conversation') && (
-          <MoreRow name="New conversation each time" uxId="session-new-conversation" title={HINTS.newConversation}>
+          <MoreRow name="New conversation each time" uxId="session-new-conversation" testId="session-new-conversation" title={HINTS.newConversation}>
             <Switch label="New conversation each time" checked={d.alwaysNew} onChange={(on) => update((x) => ({ ...x, alwaysNew: on }))} testId="session-new-conversation-switch" />
           </MoreRow>
         )}

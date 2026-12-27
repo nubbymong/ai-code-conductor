@@ -273,7 +273,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                     className="bg-crust/60 border border-surface0/80 rounded-lg px-3 py-2 text-sm text-text w-full focus-ring-strong focus:border-blue/50 placeholder:text-[var(--text-muted)] transition-colors"
                   />
                 </Field>
-                <Field label="Update Channel">
+                <Field label="Update Channel" testId="settings-update-channel">
                   <select
                     value={settings.updateChannel}
                     // updateChannelChosen records a real choice, kept either way:
@@ -285,7 +285,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                     <option value="beta">Beta -- stable + pre-release builds</option>
                   </select>
                 </Field>
-                <Field label="Theme">
+                <Field label="Theme" testId="settings-theme">
                   <select
                     value={settings.theme}
                     onChange={(e) => save({ theme: e.target.value as ThemeMode })}
@@ -326,7 +326,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                     Claude Code by default; turning a provider off never rewrites
                     the saved choice. Only Ask Conductor reads it. */}
                 {askConductorChoiceShown(settings) && (
-                  <div data-ux-id="settings-ask-conductor-runs-on" className="mt-2">
+                  <div data-ux-id="settings-ask-conductor-runs-on" data-testid="settings-ask-conductor-runs-on" className="mt-2">
                     <Field label="Ask Conductor runs on">
                       <select
                         value={askConductorProviderChoice(settings)}
@@ -693,6 +693,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                 <ShortcutRow keys="Ctrl+1-9" action="Jump to session" />
               </div>
               <button
+                data-testid="settings-shortcuts-reset"
                 onClick={() => save({ keyboardShortcuts: { ...DEFAULT_SHORTCUTS } })}
                 className="mt-3 text-[11px] text-blue hover:text-blue/80 transition-colors"
               >
@@ -727,6 +728,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                 <BuildIdentityLine className="pt-0.5" />
                 <div className="pt-1 flex items-center gap-1.5">
                   <button
+                    data-testid="settings-view-changelog"
                     onClick={() => setShowWhatsNew(true)}
                     className="text-[11px] text-blue hover:text-blue/80 transition-colors"
                   >
@@ -1385,7 +1387,7 @@ function FontSizeTab({ settings, save }: {
         <Field label="Font">
           <FamilyPicker value={typography.globalFontFamily} onPick={(f) => setGlobal({ globalFontFamily: f ?? 'inter' })} />
         </Field>
-        <Field label="Size">
+        <Field label="Size" testId="settings-typography-size-row">
           <div className="flex items-center gap-3">
             <SettingsRange
               min={0.8}
@@ -1394,6 +1396,7 @@ function FontSizeTab({ settings, save }: {
               value={typography.globalScale}
               onCommit={(v) => setGlobal({ globalScale: v })}
               ariaLabel="Size"
+              testId="settings-typography-size"
               onDraft={setGlobalDraft}
               format={asPercent}
               className="w-32"
@@ -1421,7 +1424,7 @@ function FontSizeTab({ settings, save }: {
           const scale = region.scale ?? 1
           const overridden = region.scale !== undefined || region.fontFamily !== undefined
           return (
-            <div key={r.key} className="rounded-lg border border-surface0/60 bg-surface0/15 px-3 py-2.5 space-y-2">
+            <div key={r.key} data-testid={`settings-typography-region-${r.key}`} className="rounded-lg border border-surface0/60 bg-surface0/15 px-3 py-2.5 space-y-2">
               <div className="flex items-center justify-between gap-3">
                 <div className="min-w-0">
                   <div className="text-sm text-text leading-tight">{r.label}</div>
@@ -1442,6 +1445,7 @@ function FontSizeTab({ settings, save }: {
                   value={scale}
                   onCommit={(v) => setRegion(r.key, { scale: v })}
                   ariaLabel={`${r.label} size`}
+                  testId={`settings-typography-${r.key}-size`}
                   format={asPercent}
                   className="w-28"
                   labelClassName="text-sm text-subtext0 tabular-nums w-10"
@@ -1636,6 +1640,7 @@ export function TabsRail({ activeTab, onChange }: { activeTab: SettingsTab; onCh
         return (
           <button
             key={tab.id}
+            data-testid={`settings-tab-${tab.id}`}
             onClick={() => onChange(tab.id)}
             className="w-full text-left px-3 py-1.5 text-xs transition-colors focus-ring-strong-inset"
             style={{
@@ -1736,6 +1741,7 @@ function ShortcutEditor({ action, label, shortcut, allShortcuts, onSave }: {
         ) : (
           <>
             <button
+              data-testid={`shortcut-keys-${action}`}
               onClick={() => setEditing(true)}
               className={`px-1 py-1 rounded-md transition-colors border ${
                 conflict ? 'bg-red/10 border-red/30' : 'border-transparent hover:bg-surface0'
@@ -1745,6 +1751,7 @@ function ShortcutEditor({ action, label, shortcut, allShortcuts, onSave }: {
               <Kbd>{shortcut}</Kbd>
             </button>
             <button
+              data-testid={`shortcut-test-${action}`}
               onClick={() => setTesting(true)}
               className="px-1.5 py-1 rounded-md text-[10px] bg-surface0/40 text-[var(--text-muted)] hover:text-text transition-colors border border-transparent hover:border-surface0/60"
               title="Test this shortcut"
