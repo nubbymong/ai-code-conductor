@@ -36,7 +36,7 @@ import os from 'os'
 import path from 'path'
 import { isolatedHomeDir, isolatedLaunchEnv } from './helpers/isolated-env'
 import { closeIsolatedApp, seedCleanConfig } from './helpers/electron-app'
-import { shootSizes } from './helpers/flow-shots'
+import { settled, shootSizes } from './helpers/flow-shots'
 
 const APP_PATH = path.resolve(__dirname, '../../out/main/index.js')
 const SHOTS = process.env.UPDATE_FLOW_SHOTS ?? path.resolve(__dirname, '../../test-results/update-flow')
@@ -189,7 +189,7 @@ async function shootLines(prefix: string): Promise<string[]> {
   const ids = await picks.evaluateAll((els) => els.map((e) => (e as HTMLElement).dataset.testid!.slice('look-pick-'.length)))
   for (const id of ids) {
     await page.getByTestId(`look-pick-${id}`).click()
-    await page.waitForTimeout(700)
+    await settled(page)
     await shoot(`${prefix}-${id}`)
   }
   if (ids.length) await page.getByTestId(`look-pick-${ids[0]}`).click()
@@ -209,12 +209,37 @@ async function toPageTwo(): Promise<void> {
 
 const card = (label: string) => page.locator('.session-card').filter({ hasText: label }).first()
 
+/** Codex's row has its answer: its card stands with the button that goes on. */
+const codexAnswered = () => expect(page.getByTestId('look-assistant-codex').getByTestId('look-assistant-act')).toHaveText(/^(Install|Sign in)$/, { timeout: 40_000 })
+
+/** Which page of the flow stands. */
+const pageNow = (): Promise<'new' | 'finish' | 'none'> => page.evaluate(() =>
+  document.querySelector('[data-testid="look-whats-new"]') ? 'new' : document.querySelector('[data-testid="look-finish"]') ? 'finish' : 'none')
+
 /** Press the way on until no page of the flow is left. The sessions of this computer then come back, with no window asking. */
 async function onToTheApp(): Promise<void> {
   for (let i = 0; i < 3 && (await flow().count()) > 0; i++) {
+    const before = await pageNow()
     await page.getByTestId('look-main').click()
-    await page.waitForTimeout(500)
+    await expect.poll(pageNow, { timeout: 30_000 }).not.toBe(before)
   }
+  await theSessionsAreBack()
+}
+
+/** Page 1 has nothing after it: its one press leaves for the app, and page 2 never stands. */
+async function straightToTheApp(): Promise<void> {
+  const main = page.getByTestId('look-main')
+  await expect(main).toHaveText('Open my sessions', { timeout: 40_000 })
+  await page.evaluate(() => {
+    const seen = window as unknown as { pageTwoStood?: boolean }
+    new MutationObserver(() => { if (document.querySelector('[data-testid="look-finish"]')) seen.pageTwoStood = true }).observe(document.body, { childList: true, subtree: true })
+  })
+  await main.click()
+  await theSessionsAreBack()
+  expect(await page.evaluate(() => (window as unknown as { pageTwoStood?: boolean }).pageTwoStood ?? false), 'page 2 stood').toBe(false)
+}
+
+async function theSessionsAreBack(): Promise<void> {
   await expect(flow()).toHaveCount(0, { timeout: 20_000 })
   await expect(page.locator('[data-tour="new-config"]')).toBeVisible({ timeout: 30_000 })
   await page.locator('[data-testid="panel-tab-running"]').click()
@@ -279,7 +304,7 @@ test('from 2.1.2: What is new on one page, each line with its part lifted, then 
   // The computer was never named: the page asks, and the name stands on a session's header beside it.
   await expect(page.getByTestId('look-computer-name')).toBeVisible()
   // Codex is asked for by its saved config. The person is signed in to Claude Code, so nothing is asked of them for it.
-  await expect(page.getByTestId('look-assistant-codex')).toBeVisible()
+  await codexAnswered()
   await expect(page.getByTestId('look-assistant-claude').getByTestId('look-assistant-act')).toHaveCount(0, { timeout: 30_000 })
   // The words of a session's status never stand on this page.
   await expect(page.getByTestId('look-finish')).not.toContainText(/needs you/i)
@@ -331,8 +356,9 @@ test('from the beta before: page 1 with what is new since, on to the app, and no
   const folder = seed('2.1.3-beta.43', { named: true })
   await start(folder)
   await toPageOne()
+  await expect(page.getByTestId('look-main')).toHaveText('Open my sessions', { timeout: 40_000 })
   expect(await shootLines('p1-from-one-back')).toContain('switch')
-  await onToTheApp()
+  await straightToTheApp()
   await start(folder)
   await noPage()
 })
@@ -340,18 +366,21 @@ test('from the beta before: page 1 with what is new since, on to the app, and no
 test('from a beta further back: page 1 with what is new since', async () => {
   await start(seed('2.1.3-beta.42', { named: true }))
   await toPageOne()
+  await expect(page.getByTestId('look-main')).toHaveText('Open my sessions', { timeout: 40_000 })
   await shoot('p1-from-a-beta')
-  await onToTheApp()
+  await straightToTheApp()
 })
 
 test('nothing left to do: page 1 goes straight to the sessions; a name only: page 2 asks just that', async () => {
   await start(seed('2.1.2', { named: true }))
   await toPageOne()
+  await expect(page.getByTestId('look-main')).toHaveText('Open my sessions', { timeout: 40_000 })
   await shoot('p1-nothing')
-  await onToTheApp()
+  await straightToTheApp()
   await start(seed('2.1.2'))
   await toPageOne()
   await toPageTwo()
+  await expect(page.getByTestId('look-computer-name')).toBeVisible()
   await expect(page.locator('[data-kind="machine"]')).toHaveCount(0)
   await expect(page.getByTestId('look-assistant-claude').getByTestId('look-assistant-act')).toHaveCount(0, { timeout: 30_000 })
   await shoot('p2-name-only')
@@ -363,6 +392,7 @@ test('two and three machines, each with its sessions', async () => {
     await toPageOne()
     await toPageTwo()
     await expect(page.locator('[data-kind="machine"]')).toHaveCount(remotes)
+    await codexAnswered()
     await shoot(name)
   }
 })
@@ -374,6 +404,7 @@ test('the old terminal logs: Delete asks once more, deletes them and says so', a
   await toPageTwo()
   const logs = page.getByTestId('look-sub-logs')
   await expect(logs).toBeVisible()
+  await codexAnswered()
   await shoot('p2-logs')
   await logs.getByTestId('look-sub-act').click()
   await expect(logs).toHaveAttribute('data-state', 'confirm')
@@ -392,5 +423,7 @@ test('closed on page 2, the next start shows page 2 again', async () => {
   await start(folder)
   await expect(page.getByTestId('look-finish')).toBeVisible({ timeout: 40_000 })
   await expect(page.getByTestId('look-whats-new')).toHaveCount(0)
+  await expect(page.getByTestId(`look-machine-${MACHINE}`)).toBeVisible()
+  await codexAnswered()
   await shoot('p2-closed-on-page-2')
 })

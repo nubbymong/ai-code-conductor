@@ -16,12 +16,18 @@ const THEMES = ['light', 'dark'] as const
 const twoFrames = (page: Page): Promise<void> =>
   page.evaluate(() => new Promise<void>((resolve) => requestAnimationFrame(() => requestAnimationFrame(() => resolve()))))
 
-/** The page in the theme given, once the app has it and every picture in it has arrived. */
+/** Nothing on the page is still changing: every transition, and every animation that ends, has ended. */
+export const settled = async (page: Page): Promise<void> => {
+  await twoFrames(page)
+  await page.waitForFunction(() => document.getAnimations().every((a) => a.playState !== 'running' || a.effect?.getComputedTiming().iterations === Infinity))
+}
+
+/** The page in the theme given, once the app has it, every picture in it has arrived and its colours have changed. */
 async function inTheme(page: Page, theme: (typeof THEMES)[number]): Promise<void> {
   await page.emulateMedia({ colorScheme: theme })
   await expect(page.locator(`html[data-theme="${theme}"]`)).toHaveCount(1)
   await page.waitForFunction(() => [...document.images].every((i) => i.complete))
-  await twoFrames(page)
+  await settled(page)
 }
 
 /** What stands now, at each size in each theme, as `<name>-<width>x<height>-<theme>.png`; the window is left dark at its own size. */
@@ -35,7 +41,6 @@ export async function shootSizes(page: Page, dir: string, name: string): Promise
       // The pointer is off every control, so no picture shows one hovered.
       await page.mouse.move(1, 1)
       await inTheme(page, theme)
-      await page.waitForTimeout(350)
       await page.screenshot({ path: path.join(dir, `${name}-${size.width}x${size.height}-${theme}.png`) })
     }
   }
@@ -43,7 +48,7 @@ export async function shootSizes(page: Page, dir: string, name: string): Promise
   await page.emulateMedia({ colorScheme: 'dark' })
 }
 
-/** A state that passes by itself: the window as it is, in both themes, with no wait beyond the drawing of it. */
+/** A state that passes by itself: the window as it is, in both themes, with no wait beyond the drawing of it and the change of its colours. */
 export async function shootNow(page: Page, dir: string, name: string): Promise<void> {
   fs.mkdirSync(dir, { recursive: true })
   const size = await page.evaluate(() => `${window.innerWidth}x${window.innerHeight}`)
