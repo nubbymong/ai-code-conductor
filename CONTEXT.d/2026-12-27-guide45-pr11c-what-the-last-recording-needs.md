@@ -13,14 +13,29 @@
   shows them where its text speaks of each part.
 - Older screenshots that no file, published release or open issue names are removed. The ones that only history
   names (dated fragments, records, tests of earlier betas) stay.
-- Your other computers says since 2.2 (the Machines page is in no release before this line) and Snap since 1.1
-  (the changelog's first screenshots).
+- Your other computers says since 2.2 (the Machines page is in no release before this line), Snap since 1.1
+  (the changelog's first screenshots) and Tokenomics since 1.3 (the first public release, which has its page).
+
+### What the review of the pass mended
+
+- The canvas picture's view named the pane's own test id, a word the start measure looks for in the start scripts,
+  and the walk files load with the window. It takes other parts of the pane, and a test holds that no file under
+  `src` but a late part's own writes its word.
+- A guide sentence that names a press says when the press comes: the account window, this computer's files, a
+  conversation that is open, two accounts, credits used this month, a decision before Submit, the Mac's key.
+- `compare.py` and `readme-cut.py` read and lay a pack through `packfile.py`; the pack's mark is written once.
+- A walk whose README picture lacks a part, or is cut at a step the walk has not, ends naming the picture and the
+  part. The trial found one: the Transcripts view listed a close button that page does not draw.
+- A walk with no steps is refused by name instead of being left out of a run.
+- The status line's picture is the start of the line, with the prompt above it. A terminal part of a view is now the
+  last row that holds its words, as where the part is shown or pressed.
+- README, the user guide and the app's own guide say that Finish setting up shows Codex where a saved config uses it.
 
 ### ADR-009 note
 
 Release tooling; the app gains no channel, permission, argument or credential handling. What ships changes only in
-the walk files (more views, two versions) and in the guide's search index, which has no entry left for a feature
-without steps.
+the walk files (views, three versions, sentences), one sentence of the app's own guide and the guide's search index,
+which has no entry left for a feature without steps.
 
 - `accept.cjs` now starts Python on the packs it has just checked against the run's own artifact and held to their
   walks. It writes each pack it needs and the job into a temporary folder of its own. `CCC_PYTHON`, set by the
@@ -39,10 +54,12 @@ Until that commit README's six image lines name files that are not in the tree.
 ### Lines for the beta.45 entry
 
 - What is new: none of its own. The Feature Guide's line covers it.
-- app-knowledge: none. Nothing it says is made untrue.
+- app-knowledge: after an update Finish setting up shows Codex where a saved config uses it (in this lane).
 - Tips: none.
-- README: the six picture lines, in this lane.
+- README: the six picture lines and the sentence about Codex, in this lane.
 
 ### Left
 
-The last recording of all 32 walks from the reviewed commit, its sheets looked at, and `accept.cjs`.
+The last recording of all 32 walks from the reviewed commit, its sheets looked at, and `accept.cjs`. In the trial of
+eight walks on their own branches, Session marks once rested with its terminal one row apart between the dark and
+the light take; its README picture (the cards) is not of the terminal.
