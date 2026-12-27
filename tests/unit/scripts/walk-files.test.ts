@@ -156,3 +156,18 @@ describe('a press that comes only under a condition', () => {
     expect(says('remote-sessions', 'The machine on its card')).toBe('Its card names the machine, so you see where it runs while it works.')
   })
 })
+
+// The guide's words are read one feature after another, so their marks are the same in each.
+describe('the words of the walks', () => {
+  const words = (key: GuideName) => [GUIDE_WALKS[key].line, ...GUIDE_WALKS[key].steps.flatMap((s) => [s.title, s.says])]
+
+  it('write an apostrophe and a quotation mark straight', () => {
+    expect(GUIDE_NAMES.flatMap((key) => words(key).filter((w) => /[\u2018\u2019\u201C\u201D]/.test(w)).map((w) => `${key}: ${w}`))).toEqual([])
+  })
+
+  // Its four steps are the update channel, the transcripts, the usage figures and the app's log: none says where the
+  // configs are kept.
+  it('promise under What is kept, what is sent only what its steps show', () => {
+    expect(GUIDE_WALKS['kept-and-sent'].line).toBe('What the app keeps on this computer, and which updates it looks for.')
+  })
+})
