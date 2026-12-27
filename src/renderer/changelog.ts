@@ -77,6 +77,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'fix', description: 'A session you restart no longer reads as ended while it is running, with the old "Process exited" line above its new screen (#908).' },
       { type: 'fix', description: 'After an app update, a session that finished its turn or asked you something while the app was updating still shows that it needs you (#906).' },
       { type: 'fix', description: 'Remove on a Left running card whose saved config now points elsewhere ends a session the session helper keeps on the machine it was left on, not only the card.' },
+      { type: 'fix', description: 'Restart on the Watchdog in Services goes on watching the sessions that are open.' },
     ],
   },
   {
