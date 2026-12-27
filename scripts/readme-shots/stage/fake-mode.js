@@ -2,7 +2,7 @@
 // (scripts/perf/gen-sessions.cjs writes `mode`, idle, busy or fill, into the
 // fake-stage.json beside fake-claude.js, and with --load its `load` knobs;
 // seed.js copies this file there too). fake-claude.js requires it only when
-// that file holds a mode, so the README pipeline never loads it.
+// that file holds a mode, so a run with no mode never loads it.
 //
 // The load knobs (the beta.33 probes, scripts/perf/README.md): each is off
 // unless fake-stage.json's `load` sets it, so a CLI with no `load` runs
