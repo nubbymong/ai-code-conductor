@@ -8,6 +8,7 @@ import helperGreen from '../../../../helper/assets/tray/green.ico'
 import helperRed from '../../../../helper/assets/tray/red.ico'
 import { BROWSE, DONE, THE_HELPER } from '../update-words'
 import { machineSays, type MachineSays } from './machine-says'
+import { typingElsewhere } from '../../lib/typing-elsewhere'
 import type { MachineCalls, MachineLook, SessionLook } from './types'
 
 export function Tick({ testId }: { testId?: string }) {
@@ -45,6 +46,8 @@ export interface MachineAnswer {
   missing: boolean
   /** The machine's one button. */
   press: () => void
+  /** What was typed has been sent: once its field is gone, the next one that waits may have the keyboard. */
+  sent: React.MutableRefObject<boolean>
 }
 
 /** What is typed into a machine's field, and what its button does in each state. */
@@ -54,6 +57,7 @@ export function useMachineAnswer(m: MachineLook, calls: MachineCalls): MachineAn
   const question = says.field ? `${says.field.placeholder}:${says.state}` : ''
   const [value, setValue] = useState(file)
   const [missing, setMissing] = useState(false)
+  const sent = useRef(false)
   // A new question starts empty, and a key file that was chosen fills the field.
   useEffect(() => { setValue(file); setMissing(false) }, [question, file])
   const press = (): void => {
@@ -61,18 +65,27 @@ export function useMachineAnswer(m: MachineLook, calls: MachineCalls): MachineAn
     if (says.field) {
       // A secret is taken as typed; a path of blanks is no path.
       if ((says.field.secret ? value : value.trim()) === '') { setMissing(true); return }
+      sent.current = true
       calls.onAnswer(m.id, value)
     } else if (s.kind === 'unsupported') calls.onAskGitHub(m.id)
     else if (s.kind === 'ready' || s.kind === 'silent' || s.kind === 'helper') calls.onGo(m.id)
   }
-  return { value, setValue: (v) => { setValue(v); if (v.trim() !== '') setMissing(false) }, missing, press }
+  return { value, setValue: (v) => { setValue(v); if (v.trim() !== '') setMissing(false) }, missing, press, sent }
 }
 
 /** The field under a machine's line: a password or a passphrase, or a key file with Browse; and what is missing when the button was pressed too early. */
 export function MachineUnder({ m, says, answer, calls }: { m: MachineLook; says: MachineSays; answer: MachineAnswer; calls: MachineCalls }) {
   const field = useRef<HTMLInputElement>(null)
   const shown = says.field ? says.state : ''
-  useEffect(() => { if (shown) field.current?.focus() }, [shown])
+  useEffect(() => {
+    if (shown) {
+      if (!typingElsewhere(field.current)) field.current?.focus()
+    } else if (answer.sent.current) {
+      answer.sent.current = false
+      const next = document.querySelector<HTMLInputElement>('[data-testid="look-machine-secret"], [data-testid="look-machine-key"]')
+      if (next && !typingElsewhere(next)) next.focus()
+    }
+  }, [shown, answer.sent])
   if (!says.field) return null
   const common = {
     ref: field,

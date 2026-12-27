@@ -21,6 +21,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { remoteSignInText, signInAnswerProblem } from '../../shared/remote-sign-in'
 import { useRemoteSignInStore, type QueuedSignIn } from '../stores/remoteSignInStore'
 import { savingASecret } from './NoKeyStoreAsk'
+import { typingElsewhere } from '../lib/typing-elsewhere'
 import {
   DialogOverlay, DialogPanel, DialogHeader, DialogBody, DialogFooter, DialogButton,
   DIALOG_INPUT_CLASS, DIALOG_INPUT_STYLE, DIALOG_LABEL_CLASS, DIALOG_LABEL_STYLE, DIALOG_HINT_CLASS, DIALOG_HINT_STYLE, useDialogEscape,
@@ -30,6 +31,8 @@ function Question({ ask, onDone }: { ask: QueuedSignIn; onDone: (id: string) => 
   const [value, setValue] = useState('')
   const [keep, setKeep] = useState(false)
   const sent = useRef(false)
+  const field = useRef<HTMLInputElement>(null)
+  useEffect(() => { if (!typingElsewhere(field.current)) field.current?.focus() }, [])
   const words = remoteSignInText(ask)
   const problem = value === '' ? null : signInAnswerProblem(value)
   const send = (answer: string | null) => {
@@ -70,7 +73,7 @@ function Question({ ask, onDone }: { ask: QueuedSignIn; onDone: (id: string) => 
               id="remote-sign-in-value"
               type="password"
               autoComplete="off"
-              autoFocus
+              ref={field}
               className={DIALOG_INPUT_CLASS}
               style={DIALOG_INPUT_STYLE}
               value={value}

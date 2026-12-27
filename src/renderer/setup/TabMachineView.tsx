@@ -8,6 +8,7 @@ import { useSessionStore } from '../stores/sessionStore'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { useMachineSetupStore } from '../stores/machineSetupStore'
 import { usePasteHintStore } from '../stores/pasteHintStore'
+import { typingElsewhere } from '../lib/typing-elsewhere'
 import { useNotSetUpRule } from '../components/sidebar/useMachineNotSetUp'
 import { appRouteActionDeps, routeNoteOrigin } from '../lib/routeStateToast'
 import { persistsThere, targetOf } from './finish-rows'
@@ -41,7 +42,10 @@ function Missing({ sessionId, config, target }: { sessionId: string; config: Ter
   // A field that is asked for takes the keyboard, after the terminal of a tab just brought to the front has taken it.
   useEffect(() => {
     let second = 0
-    const first = requestAnimationFrame(() => { second = requestAnimationFrame(() => { pane.current?.querySelector('input')?.focus() }) })
+    const first = requestAnimationFrame(() => { second = requestAnimationFrame(() => {
+      const field = pane.current?.querySelector('input')
+      if (field && !typingElsewhere(field)) field.focus()
+    }) })
     return () => { cancelAnimationFrame(first); cancelAnimationFrame(second) }
   }, [asks])
 
