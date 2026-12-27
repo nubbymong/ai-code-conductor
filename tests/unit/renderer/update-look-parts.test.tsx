@@ -36,6 +36,7 @@ const { PAGE_TAB_META } = await import('../../../src/renderer/page-tab-meta')
 const { accountsCountText, sessionsCountText } = await import('../../../src/renderer/components/machines/words')
 const { APP_NAME } = await import('../../../src/shared/app-name')
 const D = await import('../../../src/renderer/setup/look/demo')
+const { AppPicture } = await import('../../../src/renderer/setup/look/AppPicture')
 import registry from '../../../resources/model-registry.json'
 
 const ROOT = path.resolve(__dirname, '../../..')
@@ -147,6 +148,12 @@ describe('the parts are pictures of the app, from plain values', () => {
     expect(rows[2].querySelector('.sw-name .sw-role')).toBeNull()
     expect(rows[2].querySelector('.sw-name + .sw-role')!.textContent).toBe('Primary')
     expect(el.querySelectorAll('.sw-gh').length).toBe(2)
+  })
+
+  it.each([['win32', 'windows'], ['darwin', 'macos'], ['linux', 'linux']])('the picture of the Machines page marks this computer as its system: %s', (platform, kind) => {
+    const el = show(<AppPicture on="machines" say="x" platform={platform} mac={platform === 'darwin'} />)
+    const here = el.querySelector<HTMLElement>('[data-testid="machine-card-part"]')!
+    expect(here.querySelector('[data-testid="machine-mark"]')!.getAttribute('data-kind')).toBe(kind)
   })
 
   it('the Restoring cover shows every session ticked', () => {

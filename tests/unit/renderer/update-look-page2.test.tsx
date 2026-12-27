@@ -49,15 +49,22 @@ afterEach(() => {
   container.remove()
 })
 
+describe('this computer has its own system\'s mark', () => {
+  it.each([['win32', 'windows'], ['darwin', 'macos'], ['linux', 'linux']])('%s', (platform, kind) => {
+    show({ platform, mac: platform === 'darwin', machines: [], assistants: [] })
+    expect(need('look-this-computer').querySelector('.lk-mmark [data-testid="machine-glyph"]')!.getAttribute('data-kind')).toBe(kind)
+  })
+})
+
 const newCalls = () => ({
   onName: vi.fn(), onGo: vi.fn(), onAnswer: vi.fn(), onBrowse: vi.fn(), onStop: vi.fn(), onAskGitHub: vi.fn(), onTranscriptsOk: vi.fn(), onLogsDelete: vi.fn(),
   onScreen: vi.fn(), onComputerName: vi.fn(), onAssistant: vi.fn(), onAssistantStop: vi.fn(), onAssistantWay: vi.fn(), onSetUpAll: vi.fn(), onOpen: vi.fn(), onBack: vi.fn(),
 })
-interface Opt { machines?: MachineLook[]; assistants?: AssistantLook[]; subs?: SubLook[]; blue?: Blue; lead?: string; askName?: boolean; name?: string; heading?: string; mac?: boolean; back?: boolean }
+interface Opt { machines?: MachineLook[]; assistants?: AssistantLook[]; subs?: SubLook[]; blue?: Blue; lead?: string; askName?: boolean; name?: string; heading?: string; mac?: boolean; platform?: string; back?: boolean }
 function show(o: Opt = {}, c = newCalls()) {
   const { onBack, ...rest } = c
   const props: Props = {
-    heading: o.heading ?? W.FINISH_HEADING, mac: o.mac, dots: { at: 2, of: 2 },
+    heading: o.heading ?? W.FINISH_HEADING, mac: o.mac, platform: o.platform, dots: { at: 2, of: 2 },
     computer: { name: o.name ?? 'STUDIO-PC', own: 'STUDIO-PC', askName: o.askName ?? true, sample: { name: 'API tests', color: '#6ea8fe' }, subs: o.subs ?? [] },
     machines: o.machines ?? [build()], assistants: o.assistants ?? [other], blue: o.blue ?? { row: 'build' }, lead: o.lead ?? 'build',
     calls: o.back === false ? rest : c,
