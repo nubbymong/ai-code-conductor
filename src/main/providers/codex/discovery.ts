@@ -11,8 +11,14 @@
 //
 // A busy computer can take far longer than usual to answer `--version` (2.1.3-beta.45).
 // Where the very same file has answered before, that answer stands when the new
-// read runs out of its time; where it has not, the read is given longer. A file
-// that has changed, and an answer with an error of its own, are read as ever.
+// read runs out of its time; where it has not, the read is given longer, at
+// every check while no answer is kept, so a person who presses again on a busy
+// computer is let in rather than refused sooner. A file that has changed, and an
+// answer with an error of its own, are read as ever. The kept answer is the
+// file's that was run: a Windows launcher (codex.cmd) an update leaves as it
+// was, over a program it did update, could be answered with the old version
+// while reads run out of time (verifyCodexExecutable proves no more than the
+// same file).
 //
 // `codex --version` is NOT side-effect free: the CLI prepares its home (loads
 // CODEX_HOME/.env, creates helper directories) before it parses arguments. So
@@ -64,6 +70,8 @@ export interface CodexDiscoveryDeps {
   run(cmd: CodexCommand, env: Record<string, string>, timeoutMs?: number): Promise<CodexRunResult>
   /** The answers `--version` gave before, by the file that gave them. Absent: none is kept. */
   versions?: CodexKeptVersions
+  /** One log line of this check's own. Absent: none is written. */
+  note?: (line: string) => void
   /** The environment to allowlist from -- on macOS and Linux with the login
    *  shell's PATH, which is the one that found the CLI. */
   env: Readonly<Record<string, string | undefined>>
@@ -240,6 +248,8 @@ export async function discoverCodex(deps: CodexDiscoveryDeps): Promise<CodexDisc
     return { ...base, state: 'invalid', executable: canonical, identity, detail: 'the Codex CLI disappeared while it was being checked' }
   }
   if (!sameFile(after, identity)) return { ...base, state: 'invalid', executable: canonical, identity, detail: 'the Codex CLI changed while it was being checked' }
+  // The file's name only: a folder can name the account that holds it.
+  if (late) deps.note?.(`[codex] --version of ${canonical.split(/[\\/]/).pop()} ran out of its time; the ${known} it answered before stands`)
   const version = late ? known : run.exitCode === 0 ? parseCodexVersion(run.stdout) : null
   if (!late) { try { await deps.versions?.keep(after, version) } catch { /* read again next time */ } }
   if (!version) return { ...base, state: 'invalid', executable: canonical, identity: after, detail: 'the Codex CLI did not report a version this app recognises' }
