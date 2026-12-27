@@ -180,7 +180,6 @@ exports.run = function run({ argv, STAGE }) {
   }
 
   // ── the status file and the hooks ────────────────────────────────────────
-  const t0 = Date.now()
   const base = seeded || {
     id: CCC_SESSION, accountKey: account.key, configKey: 'cfg-store', resumeUuid: convId,
     status: { ctxPct: 2, ctxWindow: 1000000, inTok: 18240, outTok: 160, cost: 0.04, durMs: 4000, added: 0, removed: 0 },
@@ -192,7 +191,8 @@ exports.run = function run({ argv, STAGE }) {
       // The account of the home this start was given, not the one the sample
       // session was first started on: after a switch the limits are its own.
       const session = { ...base, accountKey: account.key, effort, status: { ...base.status, model: model.label, modelId: model.id } }
-      const data = C.statusFor(session, Date.now(), HOME, { seconds: Math.round((Date.now() - t0) / 1000), ctxPlus: 0 })
+      // No drift by the clock: a picture of one step shows the same figures whenever it is recorded.
+      const data = C.statusFor(session, Date.now(), HOME, { seconds: 0, ctxPlus: 0 })
       data.sessionId = CCC_SESSION
       data.transcriptPath = transcriptPath()
       fs.mkdirSync(STATUS_DIR, { recursive: true })
