@@ -119,8 +119,8 @@
 .lk-root .lk-need-note { max-width: 48ch; font-size: 11.5px; line-height: 16px; color: var(--text-secondary); }
 .lk-root .lk-need .lk-go[aria-disabled="true"] { display: none; }
 .lk-root .lk-need .lk-under-say { text-align: center; }
-.lk-root .lk-need .lk-go.lk-plain { background: transparent; color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--border-strong); }
-.lk-root .lk-need .lk-go.lk-plain:hover { background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+.lk-root .lk-need .lk-go.lk-plain { background: color-mix(in srgb, var(--text-primary) 7%, transparent); color: var(--text-primary); box-shadow: inset 0 0 0 1px var(--border-strong); }
+.lk-root .lk-need .lk-go.lk-plain:hover { background: color-mix(in srgb, var(--text-primary) 12%, transparent); }
 .lk-root .lk-need .lk-arow-run { display: block; width: 220px; padding: 0; }
 .lk-root .lk-need .lk-pline { border-radius: 1px; }
 .lk-root .lk-p2-inner.lk-xw.lk-nd { width: min(1040px, 100%); }
@@ -138,8 +138,8 @@
 .lk-root .lk-act.lk-pri { border-color: transparent; background: linear-gradient(135deg, var(--ob-bright), var(--ob-deep)); color: var(--ob-on); box-shadow: 0 8px 24px var(--ob-soft); }
 .lk-root .lk-act.lk-pri:hover { background: linear-gradient(135deg, var(--ob-bright), var(--ob-deep)); filter: brightness(1.06); }
 .lk-root .lk-act.lk-pri[aria-disabled="true"] { background: color-mix(in srgb, var(--brand) 8%, transparent); color: var(--brand); box-shadow: none; filter: none; }
-.lk-root .lk-act.lk-plain { border-color: var(--border-strong); background: transparent; }
-.lk-root .lk-act.lk-plain:hover { background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+.lk-root .lk-act.lk-plain { border-color: var(--border-strong); background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+.lk-root .lk-act.lk-plain:hover { background: color-mix(in srgb, var(--text-primary) 12%, transparent); }
 .lk-root[data-at="new"] .lk-top-lock { visibility: hidden; }
 .lk-root .lk-page[data-page="new"] .lk-p2 { align-items: stretch; padding: 0 0 0 34px; overflow: hidden; }
 .lk-root .lk-p2-inner.lk-xw.lk-wn { width: 100%; height: 100%; margin: 0; }
