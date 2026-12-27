@@ -53,6 +53,10 @@ const MAX_FRAMES = 24
 const WAIT_MS = 30000
 /** How long the window has to draw its own frames again before the act that opens Snap. */
 const DRAWN_MS = 10000
+/** How alike Snap's picture of the screen must be to the window before it opened,
+ *  and the share of each from the top that is not compared (Snap's own hint). */
+const SNAP_ALIKE = 0.8
+const SNAP_HINT = 0.08
 /** How long another page of the app has to give its picture. */
 const OTHER_MS = 4000
 /** How long the app is waited for to end after it was closed. */
@@ -444,14 +448,17 @@ function drawnOwn({ width, height, within }) {
   })
 }
 
+/** Whether an act waits for Snap's page to come up. */
+const opensSnap = (expect) => [].concat(expect || []).some((e) => e.snap === 'shown')
+
 /** Do something and film the screen until what is expected has come about and
  *  the screen has stopped changing, or has had two seconds to. Frames equal to
  *  the one before (the first: to `base`) are left out. */
 async function film(page, cam, action, expect, { base, hashFrame = hashOf, read, visit } = {}) {
   // Snap takes its picture of the screen as it opens, and a picture asked for at another scale draws the window at that
   // scale meanwhile: none is asked for until Snap's page is up, and the window has drawn its own frames since the last one.
-  const opensSnap = [].concat(expect || []).some((e) => e.snap === 'shown')
-  if (opensSnap) await page.evaluate(drawnOwn, { width: WINDOW.width, height: WINDOW.height, within: DRAWN_MS })
+  const snap = opensSnap(expect)
+  if (snap) await page.evaluate(drawnOwn, { width: WINDOW.width, height: WINDOW.height, within: DRAWN_MS })
   let t0 = Date.now()
   let done = false
   let failed = null
@@ -473,7 +480,7 @@ async function film(page, cam, action, expect, { base, hashFrame = hashOf, read,
   for (;;) {
     await visited()
     const started = Date.now()
-    const held = opensSnap && metAt === null
+    const held = snap && metAt === null
     const data = held ? null : await cam.quick({ frame: true })
     if (data) {
       const h = await hashFrame(data)
@@ -662,6 +669,13 @@ async function recordAct(ctx, act, step, dir, stem, picture, write) {
   if (act.leave) await film(page, cam, () => hand.mouse.move(AWAY[0], AWAY[1], { steps: 4 }), undefined, { read: ctx.read })
   await ctx.read()
   const after = await cam.still()
+  // Snap's page shows the screen as Snap took it: dimmed, but the same shapes as the window before. It has
+  // shown the window at another scale, which the frames of its own waited for above are there to prevent.
+  if (opensSnap(act.expect)) {
+    const [was, is] = await page.evaluate(actions.coarseGrids, { pictures: [before.toString('base64'), after.toString('base64')], skip: SNAP_HINT })
+    const likeness = actions.alike(was, is)
+    if (!(likeness >= SNAP_ALIKE)) throw new Error(`Snap’s picture is not of the screen as it was before it opened (alike ${likeness.toFixed(2)}, at least ${SNAP_ALIKE})`)
+  }
   const last = await cam.quick()
   const cut = (name, part) => ({ file: write(name, Buffer.from(part.data, 'base64')), x: part.x, y: part.y, w: part.w, h: part.h })
   record.frames = []
