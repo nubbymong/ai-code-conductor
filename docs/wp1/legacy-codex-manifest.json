@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-27T07:59:55.877Z",
-  "head": "fd9ec6e9562c053d3d878848bb713d255387acef",
-  "tree": "57b73a65a8aa5c15e857f00eb52929950e4c5c47",
+  "generatedAt": "2026-12-27T15:21:24.713Z",
+  "head": "5b9206ec5b01a7c49e962f92d3a70c48fb6b3558",
+  "tree": "9b88969c54d6f5cf35687945c4bbbc4a55028bdf",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6848,
-  "excludedFileCount": 1218,
+  "trackedFileCount": 6849,
+  "excludedFileCount": 1219,
   "scannedFileCount": 5630,
   "unscopedFileCount": 16,
   "unscoped": [
@@ -4144,7 +4144,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 4
+      "lineCount": 5
     },
     {
       "path": "src/shared/guide/walks/assistants.json",
@@ -5729,7 +5729,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 7
+      "lineCount": 9
     },
     {
       "path": "tests/unit/architecture/terminal-feel.test.ts",
@@ -11430,7 +11430,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 539,
+      "lineCount": 540,
       "truncated": true
     },
     {
