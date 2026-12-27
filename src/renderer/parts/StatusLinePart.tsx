@@ -35,7 +35,7 @@ export default function StatusLinePart({ label, account, figure, contextPercent,
         </span>
         <div className={STRIP_TELEMETRY_CLASS}>
           <div className={STRIP_MIDDLE_ROW_CLASS}>
-            <span className="tabular-nums shrink-0">{figure}</span>
+            {figure && <span className="tabular-nums shrink-0">{figure}</span>}
             <span className={STRIP_CONTEXT_TRACK_CLASS} style={{ background: 'var(--surface-sunken)' }}>
               <span className="block h-full rounded-full" style={{ width: meterWidth(contextPercent), background: 'var(--text-muted)' }} />
             </span>

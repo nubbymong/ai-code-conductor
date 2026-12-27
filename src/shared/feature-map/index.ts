@@ -268,5 +268,15 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/WindowControls.tsx': 3,
     'src/renderer/components/WindowPickerModal.tsx': 1,
     'src/renderer/onboarding/InstallRecipeList.tsx': 1,
+    // 2.1.3-beta.45: the views of the pages after an update (src/renderer/setup/look) and two parts of their picture are drawn and not mounted
+    // yet, so no user sees them. The round that mounts them maps each one and takes these eight rows out: none of them is to stay.
+    'src/renderer/parts/SavedRowPart.tsx': 1,
+    'src/renderer/parts/SessionHeadPart.tsx': 1,
+    'src/renderer/setup/look/FinishLook.tsx': 10,
+    'src/renderer/setup/look/LookFrame.tsx': 3,
+    'src/renderer/setup/look/MachineParts.tsx': 4,
+    'src/renderer/setup/look/MachineWindowLook.tsx': 6,
+    'src/renderer/setup/look/NotSetUpLook.tsx': 3,
+    'src/renderer/setup/look/WhatsNewLook.tsx': 4,
   },
 }
