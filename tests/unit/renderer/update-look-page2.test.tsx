@@ -673,3 +673,46 @@ describe('page 2 for a screen reader and the keys', () => {
     expect(bridge).toEqual([])
   })
 })
+
+describe('a field that appears leaves the keyboard where it is while you type in another one', () => {
+  const asking = (id: string, name: string): MachineLook => ({ ...mach(id, name, { kind: 'working', step: W.STEP_CONNECTING }), question: { kind: 'password', again: false }, canStop: true })
+  const secret = (id: string) => inCard('look-machine-secret', id) as HTMLInputElement
+
+  it('with two machines asking, the first keeps the keyboard and what was typed, and Enter sends it to that machine only', () => {
+    const c = newCalls()
+    show({ machines: [asking('build', 'build-server'), mach('mini', 'mac-mini')] }, c)
+    type(secret('build'), 'half')
+    expect(document.activeElement).toBe(secret('build'))
+    show({ machines: [asking('build', 'build-server'), asking('mini', 'mac-mini')] }, c)
+    expect(document.activeElement).toBe(secret('build'))
+    expect(secret('build').value).toBe('half')
+    key(secret('build'), 'Enter')
+    expect(c.onAnswer.mock.calls).toEqual([['build', 'half']])
+    expect(secret('mini').value).toBe('')
+  })
+
+  it('a name being typed keeps the keyboard when a password is asked', () => {
+    show({ machines: [build()] })
+    const name = inCard('look-machine-name') as HTMLInputElement
+    name.focus()
+    show({ machines: [asking('build', 'build-server')] })
+    expect(document.activeElement).toBe(name)
+  })
+
+  it('once the field just sent is gone, the next one that waits takes the keyboard', () => {
+    const c = newCalls()
+    show({ machines: [asking('build', 'build-server'), asking('mini', 'mac-mini')] }, c)
+    expect(document.activeElement).toBe(secret('build'))
+    type(secret('build'), 'first')
+    key(secret('build'), 'Enter')
+    show({ machines: [mach('build', 'build-server', { kind: 'working', step: W.STEP_CONNECTING }), asking('mini', 'mac-mini')] }, c)
+    expect(document.activeElement).toBe(secret('mini'))
+  })
+
+  it('a field that goes without being sent hands the keyboard to no other field', () => {
+    show({ machines: [asking('build', 'build-server'), asking('mini', 'mac-mini')] })
+    type(secret('build'), 'hal')
+    show({ machines: [mach('build', 'build-server', { kind: 'silent' }), asking('mini', 'mac-mini')] })
+    expect(document.activeElement).not.toBe(secret('mini'))
+  })
+})

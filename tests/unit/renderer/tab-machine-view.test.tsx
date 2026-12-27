@@ -162,3 +162,33 @@ describe('the notices of such a tab', () => {
     expect(text()).toContain(W.TRY_AGAIN)
   })
 })
+
+describe('the keyboard of the pane', () => {
+  /** A question of ssh in the pane, the keyboard held where `at` is. */
+  async function asked(at: HTMLElement) {
+    let done: (v: unknown) => void = () => {}
+    remote.add.mockReturnValue(new Promise((res) => { done = res }))
+    await open()
+    document.body.appendChild(at)
+    at.focus()
+    await act(async () => { void state().run(TARGET) })
+    await settle()
+    await act(async () => { useRemoteSignInStore.getState().add({ id: 'q1', kind: 'password', subject: 'dev@build.lan', machine: TARGET } as never) })
+    await settle()
+    await act(async () => { await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(() => r(undefined)))) })
+    done({ ok: false, message: 'no' })
+  }
+
+  it('stays in a field that is typed in elsewhere', async () => {
+    const field = document.createElement('input')
+    await asked(field)
+    expect(document.activeElement).toBe(field)
+  })
+
+  it('goes to the pane\'s field from the terminal it covers', async () => {
+    const terminal = document.createElement('textarea')
+    terminal.className = 'xterm-helper-textarea'
+    await asked(terminal)
+    expect(document.activeElement).toBe($('look-machine-secret'))
+  })
+})

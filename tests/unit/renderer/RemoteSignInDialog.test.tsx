@@ -202,3 +202,20 @@ describe('RemoteSignInDialog under the Restoring cover', () => {
     }
   })
 })
+
+describe('the keyboard of the sign-in box', () => {
+  it('stays in a field that is typed in when the box comes', () => {
+    const field = document.createElement('input')
+    document.body.appendChild(field)
+    field.focus()
+    act(() => push(ASK('a')))
+    expect(q('remote-sign-in')).not.toBeNull()
+    expect(document.activeElement).toBe(field)
+    field.remove()
+  })
+
+  it('goes to the box\'s own field when no other field is typed in', () => {
+    act(() => push(ASK('a')))
+    expect(document.activeElement).toBe(q('remote-sign-in-value'))
+  })
+})
