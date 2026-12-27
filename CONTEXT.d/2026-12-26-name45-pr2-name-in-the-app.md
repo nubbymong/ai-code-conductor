@@ -34,10 +34,15 @@ Lines for the beta.45 entry: What is new is covered by the first pull request's 
 The guide (app-knowledge), the tips and the user guide are changed here. The README is the guide
 work's (GUIDE45 PR 11).
 
-Left for other pull requests: src/renderer/onboarding/WhatsNewV2Step.tsx and
-src/renderer/components/LogsWipeModal.tsx (the update flow replaces them, SET45 PR 5; the first and
-CodexReconfirmPage.tsx also still call remote sessions a preview), and README.md. Both tests list
-these; whichever merges second removes the entries that no longer match.
+Left for other pull requests, and which test lists what:
+- tests/unit/architecture/one-name.test.ts lists src/renderer/onboarding/WhatsNewV2Step.tsx and
+  src/renderer/components/LogsWipeModal.tsx (the update flow replaces them, SET45 PR 5) and README.md
+  (the guide work's).
+- tests/unit/architecture/preview-word.test.ts lists WhatsNewV2Step.tsx and
+  src/renderer/onboarding/CodexReconfirmPage.tsx, which still call remote sessions a preview (SET45 PR 5).
+- The README still calls remote sessions a preview in several lines, and no test holds those yet: the
+  preview test does not read it.
+Both tests fail on an entry that no longer matches, so whichever merges second removes it.
 
 Review note (ADR-009): touches the text of the Conductor MCP server's tool descriptions and
 refusals, one recovery sentence of that server, the app's account refusals, and deployed scripts'

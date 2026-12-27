@@ -65,6 +65,13 @@ const said = (text: string, phrase: string): Array<[number, number]> => {
   return out
 }
 
+/** Whether a source file calls something unfinished, the word in another sense aside. */
+const callsUnfinished = (file: string): boolean => {
+  const text = flat(file)
+  const other = OTHER_SENSE.flatMap((words) => spans(text, words))
+  return spans(text, UNFINISHED).some(([at, end]) => !other.some(([a, z]) => a < end && at < z))
+}
+
 describe('the word "preview" stays only on the four parts tried in part', () => {
   for (const [file, statements] of Object.entries(GUIDE)) {
     it(`${file}: every use is one of the listed statements, or the word in another sense`, () => {
@@ -89,12 +96,12 @@ describe('the word "preview" stays only on the four parts tried in part', () => 
       .filter((f) => /\.(?:ts|tsx|mjs|json)$/.test(f) && f !== 'src/renderer/changelog.ts' && !(f in GUIDE) && !(f in GOES_WITH_ANOTHER))
       .filter((f) => existsSync(path.join(ROOT, f)))
     expect(files.length).toBeGreaterThan(500)
-    const unfinished = files.filter((f) => {
-      const text = flat(f)
-      const other = OTHER_SENSE.flatMap((words) => spans(text, words))
-      return spans(text, UNFINISHED).some(([at, end]) => !other.some(([a, z]) => a < end && at < z))
-    })
-    expect(unfinished).toEqual([])
+    expect(files.filter(callsUnfinished)).toEqual([])
+  })
+
+  it('keeps no file on the list that is gone or no longer calls anything unfinished, so no entry outlives its file', () => {
+    const stale = Object.keys(GOES_WITH_ANOTHER).filter((f) => !existsSync(path.join(ROOT, f)) || !callsUnfinished(f))
+    expect(stale).toEqual([])
   })
 
   it('the Machines page carries no such word beside its title', () => {
