@@ -135,7 +135,7 @@ describe('a press that comes only under a condition', () => {
   it.each<[GuideName, string, RegExp]>([
     // Open and Reveal, and Delete, are on this computer's files alone (components/memory/memory-tree.ts).
     ['memory', 'One memory', /on this computer/],
-    // A tab that is on no conversation, and a Codex tab, are not asked.
+    // A tab that is on no conversation is not asked, nor is one whose assistant always keeps it.
     ['switch-account', 'Choose one', /With a Claude Code conversation open/],
     // The list beside New run is drawn for two accounts or more.
     ['insights', 'Choose an account', /With two or more accounts/],
