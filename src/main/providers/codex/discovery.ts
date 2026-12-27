@@ -71,7 +71,7 @@ export interface CodexDiscoveryDeps {
   /** The answers `--version` gave before, by the file that gave them. Absent: none is kept. */
   versions?: CodexKeptVersions
   /** One log line of this check's own. Absent: none is written. */
-  note?: (line: string) => void
+  note?: (msg: string) => void
   /** The environment to allowlist from -- on macOS and Linux with the login
    *  shell's PATH, which is the one that found the CLI. */
   env: Readonly<Record<string, string | undefined>>

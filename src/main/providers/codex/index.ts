@@ -1271,7 +1271,7 @@ async function realDiscoveryDeps(): Promise<CodexDiscoveryDeps> {
     warm: (executable, env) => warmFirstStart(executable, () => ({ env })),
     env: await codexOperationBaseEnv(process.env, platform),
     versionHome: () => codexVersionHome(),
-    note: (line) => logInfo(line),
+    note: (msg) => logInfo(msg),
     now: () => Date.now(),
   }
 }
