@@ -38,12 +38,12 @@ npx electron-builder --win "-c.win.signtoolOptions.certificateSha1=<thumbprint>"
 (For a hypothetical file-based cert, electron-builder's standard
 `CSC_LINK`/`CSC_KEY_PASSWORD` — or the Windows-scoped `WIN_CSC_*` variants —
 still work with no code change.) Output installer:
-`dist/ClaudeCommandCenter-<version>.exe`.
+`dist/AI-Code-Conductor-<version>.exe`.
 
 Verify the signature:
 
 ```powershell
-Get-AuthenticodeSignature "dist\ClaudeCommandCenter-<version>.exe" | Format-List Status, SignerCertificate
+Get-AuthenticodeSignature "dist\AI-Code-Conductor-<version>.exe" | Format-List Status, SignerCertificate
 ```
 
 > The key never leaves your machine and is never seen by tooling beyond
