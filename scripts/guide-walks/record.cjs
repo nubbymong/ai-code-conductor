@@ -50,6 +50,8 @@ const STILL_FRAMES = 4
 const FILM_MS = 2000
 const MAX_FRAMES = 24
 const WAIT_MS = 30000
+/** How long the screen is left alone before the act that opens Snap. */
+const SNAP_SETTLE_MS = 500
 /** How long another page of the app has to give its picture. */
 const OTHER_MS = 4000
 /** How long the app is waited for to end after it was closed. */
@@ -415,6 +417,10 @@ async function camera(page, zone, { ownScale = false, otherMs = OTHER_MS } = {})
  *  the screen has stopped changing, or has had two seconds to. Frames equal to
  *  the one before (the first: to `base`) are left out. */
 async function film(page, cam, action, expect, { base, hashFrame = hashOf, read } = {}) {
+  // Snap takes its picture of the screen as it opens, and a picture asked for at another scale draws the window at that
+  // scale meanwhile: none is asked for until Snap's page is up, and the last one asked for has left the screen.
+  const opensSnap = [].concat(expect || []).some((e) => e.snap === 'shown')
+  if (opensSnap) await sleep(SNAP_SETTLE_MS)
   const t0 = Date.now()
   let done = false
   let failed = null
@@ -427,7 +433,8 @@ async function film(page, cam, action, expect, { base, hashFrame = hashOf, read 
   let metAt = null
   for (;;) {
     const started = Date.now()
-    const data = await cam.quick({ frame: true })
+    const held = opensSnap && metAt === null
+    const data = held ? null : await cam.quick({ frame: true })
     if (data) {
       const h = await hashFrame(data)
       // A blinking caret alternates between two pictures: that is a still screen.
@@ -438,7 +445,7 @@ async function film(page, cam, action, expect, { base, hashFrame = hashOf, read 
         if (read) await read()
       } else same++
       if (h !== last) { prior = last; last = h }
-    } else left++
+    } else if (!held) left++
     if (metAt === null && done && (failed || (await met(page, expect)))) metAt = Date.now() - t0
     if (metAt !== null && (failed || same >= STILL_FRAMES || Date.now() - t0 - metAt >= FILM_MS)) break
     if (metAt === null && Date.now() - t0 > WAIT_MS) throw new Error(`waited ${WAIT_MS / 1000} s for ${expectWords(expect) || 'the action'}`)

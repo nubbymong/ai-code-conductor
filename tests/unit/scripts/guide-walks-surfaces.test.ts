@@ -273,3 +273,30 @@ describe('an act on Snap’s page', () => {
     expect(pressed).toEqual(['snap Enter'])
   }, 20000)
 })
+
+// Snap takes its picture of the screen as it opens. A picture the recorder asks for at another scale draws the window at
+// that scale meanwhile, and Snap would take that: so none is asked for until its page is up.
+describe('the act that opens Snap’s page', () => {
+  it('has no picture taken between it and that page being up', async () => {
+    let up = false
+    let pressed = 0
+    const taken: string[] = []
+    const over = { url: () => OVERLAY, evaluate: async () => up, frames: () => [] }
+    const page = {
+      context: () => ({ pages: () => [page, over] }),
+      locator: () => ({ filter: () => ({ all: async () => [], count: async () => 0 }) }),
+      keyboard: { press: async () => { pressed = Date.now(); setTimeout(() => { up = true }, 500) } },
+      evaluate: async (_fn: unknown, args: unknown[]) => (args.length === 3 ? Buffer.alloc(237 * 155 * 4, 7).map((_v, i) => (i * 7) % 256).toString('base64') : { full: '', part: null }),
+    }
+    const picture = async () => { taken.push(!pressed ? 'before' : up ? 'up' : 'coming up'); return Buffer.from(up ? 'snap' : 'window') }
+    const root = mkdtempSync(join(tmpdir(), 'guide-surfaces-'))
+    made.push(root)
+    const dir = join(root, 'rec', 'made-up', 'dark')
+    mkdirSync(dir, { recursive: true })
+    const ctx = { page, cam: { still: picture, quick: picture }, screen: { reset: () => {}, read: async () => {}, text: () => 'Sessions', joined: () => [], unread: () => [] }, read: async () => {}, terms: [], aside: join(root, 'aside') }
+    const walk = { name: 'Made up', views: { all: { parts: ['window'] } }, steps: [{ title: 'One', says: 'It opens.', view: ['all'], acts: [{ do: 'key', key: 'Enter', expect: { snap: 'shown' } }] }] }
+    await recordWalk(ctx, walk, dir)
+    expect(taken).not.toContain('coming up')
+    expect(taken).toContain('up')
+  }, 20000)
+})
