@@ -1,0 +1,151 @@
+/**
+ * The guide's stand-in (scripts/readme-shots/stage/fake-guide.js) draws its
+ * screen again where its console moved it.
+ *
+ * A console of Windows keeps a session's screen itself. The app has a resumed
+ * session draw again by taking a row away and giving it back 60 ms later. The
+ * console then holds the text one row higher, and where the program looked
+ * only afterwards its size reads as before: it is told of no resize, so
+ * nothing draws the screen again, and whether that happened is a race. A walk
+ * recorded that way has its dark and light pictures a row apart.
+ *
+ * Here the console is a terminal of xterm's with its rule for such consoles (a
+ * row added is added at the bottom); it answers where its cursor is, as the
+ * console does. guide-stand-in-conpty.test.ts holds the same on a real one.
+ */
+import { describe, it, expect, beforeAll, afterAll } from 'vitest'
+import { spawn, type ChildProcess } from 'child_process'
+import { copyFileSync, mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join, resolve } from 'path'
+import { createRequire } from 'module'
+import { Terminal } from '@xterm/headless'
+
+const STAGE_DIR = resolve(__dirname, '..', '..', '..', 'scripts', 'readme-shots', 'stage')
+const PRELOAD = resolve(__dirname, '..', '..', 'helpers', 'stand-in-console.cjs')
+const content = createRequire(__filename)(join(STAGE_DIR, 'content.js')) as { SESSIONS: { id: string; label: string; resumeUuid?: string }[] }
+const sample = (label: string) => content.SESSIONS.find((s) => s.label === label)!
+const COLUMNS = 150
+/** What the app waits for, with nothing drawn, before it has a session draw again (TerminalView). */
+const QUIET_MS = 600
+
+let root: string
+let bin: string
+const children: ChildProcess[] = []
+
+beforeAll(() => {
+  root = realpathSync.native(mkdtempSync(join(tmpdir(), 'guide-stand-in-screen-')))
+  bin = join(root, 'bin')
+  for (const d of [bin, join(root, 'home'), join(root, 'status')]) mkdirSync(d, { recursive: true })
+  for (const f of ['fake-claude.js', 'fake-guide.js', 'fake-mode.js', 'content.js']) copyFileSync(join(STAGE_DIR, f), join(bin, f))
+  const states = { [sample('api-gateway').id]: 'needs-you', [sample('pipeline').id]: 'idle' }
+  writeFileSync(join(bin, 'fake-stage.json'), JSON.stringify({ mode: 'guide', root, home: join(root, 'home'), statusDir: join(root, 'status'), guide: { theme: 'dark', states } }))
+})
+
+afterAll(async () => {
+  await Promise.all(children.map((child) => new Promise<void>((done) => {
+    if (child.exitCode !== null || child.signalCode !== null) return done()
+    child.once('close', () => done())
+    child.kill()
+  })))
+  rmSync(root, { recursive: true, force: true, maxRetries: 5, retryDelay: 100 })
+})
+
+/** The stand-in on a sample conversation, with the console that shows it. `pieces`: an answer arrives in two. */
+function start(label: string, { rows = 30, platform = 'win32', pieces = false, before = [] as number[] } = {}) {
+  const term = new Terminal({ cols: COLUMNS, rows: before[0] ?? rows, scrollback: 1000, convertEol: true, allowProposedApi: true, windowsPty: { backend: 'conpty', buildNumber: 26100 } })
+  for (const r of before.slice(1)) term.resize(COLUMNS, r)
+  const home = join(root, 'home')
+  const session = sample(label)
+  const child = spawn(process.execPath, ['-r', PRELOAD, join(bin, 'fake-claude.js'), '--resume', session.resumeUuid!], {
+    cwd: root,
+    env: { ...process.env, CLAUDE_MULTI_SESSION_ID: session.id, CCC_E2E_DATA_DIR: join(root, 'e2e-data'), HOME: home, USERPROFILE: home, APPDATA: join(root, 'appdata'), LOCALAPPDATA: join(root, 'localappdata'), STAND_IN_COLUMNS: String(COLUMNS), STAND_IN_ROWS: String(term.rows), STAND_IN_PLATFORM: platform },
+    stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
+  })
+  children.push(child)
+  let said = ''
+  let drewAt = Date.now()
+  child.stdout!.on('data', (d) => {
+    const s = String(d)
+    said += s
+    // A question about the cursor draws nothing.
+    if (s.split('\x1b[6n').join('')) drewAt = Date.now()
+    term.write(s)
+  })
+  term.onData((answer) => {
+    if (!pieces) return void child.stdin!.write(answer)
+    child.stdin!.write(answer.slice(0, 2))
+    setTimeout(() => child.stdin!.write(answer.slice(2)), 20)
+  })
+  const lines = (): string[] => Array.from({ length: term.rows }, (_, i) => term.buffer.active.getLine(term.buffer.active.viewportY + i)?.translateToString(true) ?? '')
+  /** How many rows stand under the last one that says `words`. */
+  const under = (words: string): number => {
+    const at = lines().map((l) => l.includes(words)).lastIndexOf(true)
+    return at < 0 ? -1 : term.rows - 1 - at
+  }
+  /** The console takes another number of rows; `told`: the program is told. */
+  const rowsNow = async (next: number, told: boolean): Promise<void> => {
+    await new Promise<void>((done) => term.write('', done))
+    term.resize(COLUMNS, next)
+    await new Promise<void>((done) => child.send({ rows: next, told }, () => done()))
+    drewAt = Date.now()
+  }
+  /** The screen holds `words`, and nothing has been drawn and no row has changed for as long as the app waits. */
+  const stands = async (words: string): Promise<void> => {
+    await expect.poll(() => under(words) >= 0 && Date.now() - drewAt >= QUIET_MS, { timeout: 15000, interval: 50 }).toBe(true)
+  }
+  return { lines, under, rowsNow, stands, said: () => said }
+}
+
+describe('the guide’s stand-in, when its console loses a row and has it back', () => {
+  it('stands where it was drawn when the rows changed before it wrote', async () => {
+    const s = start('api-gateway', { before: [30, 29, 30] })
+    await s.stands('3. No')
+    expect(s.under('3. No')).toBe(2)
+  })
+
+  it('draws its screen again when they change after it wrote, with no resize told', async () => {
+    const s = start('api-gateway')
+    await s.stands('3. No')
+    expect(s.under('3. No')).toBe(2)
+    await s.rowsNow(29, false)
+    await s.rowsNow(30, false)
+    await expect.poll(() => s.under('3. No'), { timeout: 5000, interval: 50 }).toBe(2)
+    await s.stands('3. No')
+    expect(s.under('3. No')).toBe(2)
+  })
+
+  it('draws it again on a resize it is told of', async () => {
+    const s = start('api-gateway')
+    await s.stands('3. No')
+    await s.rowsNow(29, true)
+    await s.rowsNow(30, true)
+    await s.stands('3. No')
+    expect(s.under('3. No')).toBe(2)
+  })
+
+  it('writes nothing more while its screen stands', async () => {
+    const s = start('api-gateway')
+    await s.stands('3. No')
+    const from = s.said().length
+    await new Promise((done) => setTimeout(done, QUIET_MS))
+    expect(s.said().slice(from).split('\x1b[6n').join('')).toBe('')
+  })
+
+  it('types nothing of the console’s answers at its prompt, whole or in two pieces', async () => {
+    const s = start('pipeline', { rows: 16, pieces: true })
+    await s.stands('accept edits on')
+    await s.rowsNow(15, false)
+    await s.rowsNow(16, false)
+    await expect.poll(() => s.under('accept edits on'), { timeout: 5000, interval: 50 }).toBe(1)
+    await s.stands('accept edits on')
+    // The prompt stands between the two rules above the last drawn row.
+    expect(s.lines()[16 - 4].trim()).toBe('>')
+  })
+
+  it('asks nothing where the terminal keeps the screen itself', async () => {
+    const s = start('api-gateway', { platform: 'linux' })
+    await s.stands('3. No')
+    expect(s.said()).not.toContain('\x1b[6n')
+  })
+})
