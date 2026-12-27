@@ -2077,12 +2077,24 @@ describe('reads that come late in a running turn', () => {
 describe('reads that give no screen in a running turn', () => {
   const PASTED = `${TAKE_BACK_JOIN_KEY}${paste(TEXT)}`
   const LONG = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
-  /** No read gives a screen for `ms` from the first write `when` names. */
-  const noScreen = (s: ReturnType<typeof codex>, how: 'pane' | 'holder', when: (data: string) => boolean, ms: number): void => {
+  /** No read gives a screen for `ms` from a write `when` names (the first `times` of them), or, with `good`, from the
+   *  read after the first `good` reads that follow it. */
+  const noScreen = (s: ReturnType<typeof codex>, how: 'pane' | 'holder', when: (data: string) => boolean, ms: number, { good = 0, times = 1 } = {}): void => {
+    let gaps = 0
+    let armed = false
+    let left = 0
     let until: number | null = null
     const write = s.deps.write
-    s.deps.write = (d) => { if (until === null && when(d)) until = s.now + ms; write(d) }
-    const none = (): boolean => until !== null && s.now < until
+    s.deps.write = (d) => {
+      if (gaps < times && when(d)) { gaps++; armed = true; left = good; until = good ? null : s.now + ms }
+      write(d)
+    }
+    const none = (): boolean => {
+      if (!armed) return false
+      if (left > 0) { left--; return false }
+      until ??= s.now + ms
+      return s.now < until
+    }
     if (how === 'pane') s.deps.settle = async () => !none()
     else { const read = s.deps.readScreen; s.deps.readScreen = () => (none() ? null : read()) }
   }
@@ -2119,6 +2131,44 @@ describe('reads that give no screen in a running turn', () => {
     expect(await take(s, LONG, { paste: true })).toEqual({ delivered: true })
     expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', TAKE_BACK_JOIN_KEY, paste(LONG), SEND])
     expect(s.sent).toEqual([{ text: LONG, inTurn: true }])
+  })
+
+  // A wait for the prompt to read clear, behind each of the two keys of a take-back: a read with no screen neither starts
+  // nor ends its clock. Read late, the "/" is taken back by a Backspace and the text by Ctrl+U.
+  const BACKSPACE = { after: 0, key: TAKE_BACK_JOIN_KEY, writes: ['/', TAKE_BACK_JOIN_KEY, '/', PASTED, SEND] }
+  const CTRL_U = { after: 1, key: TAKE_BACK_KEY, writes: ['/', PASTED, TAKE_BACK_KEY, '/', PASTED, SEND] }
+  it.each([
+    ['the Backspace behind the "/", one read that still shows it and then no screen for 3 s', BACKSPACE, 1, 3_000, 'pane'],
+    ['the Ctrl+U behind the text, one read that still shows it and then no screen for 3 s', CTRL_U, 1, 3_000, 'holder'],
+    ['the Backspace behind the "/", no screen at all for 6 s', BACKSPACE, 0, 6_000, 'holder'],
+    ['the Ctrl+U behind the text, no screen at all for 6 s', CTRL_U, 0, 6_000, 'pane'],
+  ] as const)('after %s: it goes into the turn once, before its end', async (_what, k, good, ms, how) => {
+    // Codex takes the key 300 ms late, so a first read after it still shows what it takes back.
+    const s = codex({ turnEndsAt: 600_000, stall: { after: k.after, ms: 900 }, backspaceTakes: 300, takeBackTakes: 300 })
+    noScreen(s, how, (d) => d === k.key, ms, { good })
+    let told = 0
+    expect(await take(s, TEXT, { onWaiting: () => { told++ } })).toEqual({ delivered: true })
+    expect(s.writes).toEqual(k.writes)
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+    expect(told).toBe(1)
+    expect(s.now).toBeLessThan(ms + 30_000)
+  })
+
+  // The look for a prompt box in front of a take-back: a screen with none says nothing, and nor does no screen after it.
+  it('a screen with no prompt box and then none for 3 s, as the box is looked at for the take-back: looked at again once a screen is read', async () => {
+    const s = codex({ turnEndsAt: 600_000, stall: { after: 1, ms: 900 } })
+    let until: number | null = null
+    let looked = false
+    const read = s.deps.readScreen
+    s.deps.readScreen = () => {
+      if (until === null) return read()
+      if (!looked) { looked = true; return [plain('  p11 reply')] }
+      return s.now < until ? null : read()
+    }
+    s.deps.log = (msg) => { if (until === null && msg.includes('not shown in time; no Enter')) until = s.now + 3_000 }
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.writes).toEqual(CTRL_U.writes)
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
   })
 
   // The last reads of the wait give no screen, and the take-back's own read shows the "/" Codex drew meanwhile.
