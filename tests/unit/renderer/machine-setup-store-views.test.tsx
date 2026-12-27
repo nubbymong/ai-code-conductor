@@ -129,3 +129,27 @@ describe('a saved connection is set up at its own address', () => {
     expect(restart).not.toHaveBeenCalled()
   })
 })
+
+describe('a set-up uses a saved config whose address is this machine\'s now', () => {
+  const moved = { ...(CONFIG as object), sshConfig: { host: 'other.lan', port: 22, username: 'dev', remotePath: '/w' } }
+  const second = { ...(CONFIG as object), id: 'c2', label: 'Soak' }
+
+  it('takes the config that asked second when the first was moved to another address since', async () => {
+    known()
+    useConfigStore.setState({ configs: [moved, second] as never })
+    useMachineSetupStore.getState().ask(second as never, vi.fn(), undefined, { window: false })
+    await act(async () => { await useMachineSetupStore.getState().run(TARGET) })
+    await settle()
+    expect(remote.prepare).toHaveBeenCalledWith('c2')
+  })
+
+  it('says so, and sends nothing, when no saved config has this address any more', async () => {
+    known()
+    useConfigStore.setState({ configs: [moved] as never })
+    await act(async () => { await useMachineSetupStore.getState().run(TARGET, { password: 'p' }) })
+    await settle()
+    expect(record().state).toMatchObject({ kind: 'helper', reason: 'Saved config not found' })
+    expect(remote.prepare).not.toHaveBeenCalled()
+    expect(remote.connect).not.toHaveBeenCalled()
+  })
+})
