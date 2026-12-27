@@ -2068,6 +2068,19 @@ describe('reads that come late in a running turn', () => {
     expect(s.sent).toEqual([{ text: long, inTurn: true }])
   })
 
+  it('a long text whose "/" a late read still shows after its Backspace, twice: neither try counts, and it goes into the turn once', async () => {
+    const long = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
+    const backspaces = (writes: readonly string[]): number => writes.filter((w) => w === TAKE_BACK_JOIN_KEY).length
+    // Codex takes the Backspace after 1.1 s, so the late read that ends the wait for it still shows the "/".
+    const o = { turnEndsAt: 600_000, backspaceTakes: 1_100, lateReads: { ms: 900, when: (writes: readonly string[]) => writes.at(-1) === TAKE_BACK_JOIN_KEY && backspaces(writes) <= 2 } }
+    const s = codex(o)
+    // Quick again from the second pause on.
+    s.deps.log = (msg) => { if (msg.includes('after a pause of 2000')) o.backspaceTakes = 50 }
+    expect(await take(s, long, { paste: true })).toEqual({ delivered: true })
+    expect(s.writes).toEqual(['/', TAKE_BACK_JOIN_KEY, '/', TAKE_BACK_JOIN_KEY, '/', TAKE_BACK_JOIN_KEY, paste(long), SEND])
+    expect(s.sent).toEqual([{ text: long, inTurn: true }])
+  })
+
   it('the turn ends early in a long pause: it goes at the prompt well before that pause would be over', async () => {
     const s = codex({ turnEndsAt: 600_000, lateReads: { ms: 900, when: lateText(5) } })
     // The fifth take-back is followed by the longest pause; the turn ends a little way into it.
@@ -2194,8 +2207,10 @@ describe('reads that give no screen in a running turn', () => {
     ['the Backspace behind the "/", no screen at all for 6 s', BACKSPACE, 0, 6_000, 'holder'],
     ['the Ctrl+U behind the text, no screen at all for 6 s', CTRL_U, 0, 6_000, 'pane'],
   ] as const)('after %s: it goes into the turn once, before its end', async (_what, k, good, ms, how) => {
-    // Codex takes the key 300 ms late, so a first read after it still shows what it takes back.
-    const s = codex({ turnEndsAt: 600_000, stall: { after: k.after, ms: 900 }, backspaceTakes: 300, takeBackTakes: 300 })
+    // Codex takes the key late, so the first read that gives a screen after it still shows what it takes back: 300 ms
+    // late where one read comes before the gap, and only after the gap where none does.
+    const takes = good ? 300 : ms + 400
+    const s = codex({ turnEndsAt: 600_000, stall: { after: k.after, ms: 900 }, backspaceTakes: takes, takeBackTakes: takes })
     noScreen(s, how, (d) => d === k.key, ms, { good })
     let told = 0
     expect(await take(s, TEXT, { onWaiting: () => { told++ } })).toEqual({ delivered: true })
@@ -2203,6 +2218,21 @@ describe('reads that give no screen in a running turn', () => {
     expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
     expect(told).toBe(1)
     expect(s.now).toBeLessThan(ms + 30_000)
+  })
+
+  // The other end of those two waits: with no screen ever again, the longest wait ends each.
+  it.each([['Backspace', BACKSPACE], ['Ctrl+U', CTRL_U]] as const)('no screen ever again after the %s: not sent once the longest wait is over', async (_what, k) => {
+    const s = codex({ turnEndsAt: 900_000, stall: { after: k.after, ms: 900 } })
+    noScreen(s, 'pane', (d) => d === k.key, Number.POSITIVE_INFINITY)
+    // A step limit: a wait with no end fails here, and does not hang the run.
+    let steps = 0
+    const sleep = s.deps.sleep
+    s.deps.sleep = async (ms) => {
+      if (++steps > 20_000) throw new Error('a wait with no end')
+      await sleep(ms)
+    }
+    expect(await take(s)).toMatchObject({ delivered: false, reason: 'not-drawn' })
+    expect(s.now).toBeLessThan(CODEX_TEXT_LONGEST_MS + 20_000)
   })
 
   // The look for a prompt box in front of a take-back: a screen with none says nothing, and nor does no screen after it.
@@ -2217,6 +2247,33 @@ describe('reads that give no screen in a running turn', () => {
       return s.now < until ? null : read()
     }
     s.deps.log = (msg) => { if (until === null && msg.includes('not shown in time; no Enter')) until = s.now + 3_000 }
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.writes).toEqual(CTRL_U.writes)
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+
+  // The other order: the clock of that look starts at the first read that gives a screen, not at a read with none.
+  it('no screen for 3 s and then one with no prompt box for 1 s, as the box is looked at for the take-back: it goes into the turn', async () => {
+    const s = codex({ turnEndsAt: 600_000, stall: { after: 1, ms: 900 } })
+    let until: number | null = null
+    const read = s.deps.readScreen
+    s.deps.readScreen = () => {
+      if (until === null || s.now >= until + 1_000) return read()
+      return s.now < until ? null : [plain('  p11 reply')]
+    }
+    s.deps.log = (msg) => { if (until === null && msg.includes('not shown in time; no Enter')) until = s.now + 3_000 }
+    expect(await take(s)).toEqual({ delivered: true })
+    expect(s.writes).toEqual(CTRL_U.writes)
+    expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+  })
+
+  // The second look, a poll after the first and just before the key that clears the box, waits out a read with no screen.
+  it('one read with no screen at the second look before Ctrl+U: it is looked at again, and the text goes into the turn', async () => {
+    const s = codex({ turnEndsAt: 600_000, stall: { after: 1, ms: 900 } })
+    /** Reads since the text was given up as not shown; the second of them is the second look. */
+    let looks = -1
+    s.deps.log = (msg) => { if (msg.includes('not shown in time; no Enter')) looks = 0 }
+    s.deps.settle = async () => looks < 0 || ++looks !== 2
     expect(await take(s)).toEqual({ delivered: true })
     expect(s.writes).toEqual(CTRL_U.writes)
     expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
