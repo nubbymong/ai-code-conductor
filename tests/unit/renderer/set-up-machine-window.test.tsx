@@ -25,7 +25,7 @@ beforeEach(() => {
     prepare: vi.fn(async () => ({ ok: true, token: 't1' })),
     add: vi.fn(async () => ({ ok: true, message: '', did: 'm1' })),
     rename: vi.fn(async () => ({ ok: true, message: '' })),
-    signInAnswer: vi.fn(async () => undefined),
+    signInAnswer: vi.fn(async () => true),
   }
   install({ machines: { remote } })
   resetMachineSetup()

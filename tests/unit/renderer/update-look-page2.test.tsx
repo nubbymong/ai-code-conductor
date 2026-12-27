@@ -222,6 +222,15 @@ describe('a machine that asks', () => {
     expect(inCard('look-machine-line').textContent).toBe(W.BAD_PASSPHRASE)
   })
 
+  it('a passphrase the machine took no key with: it says so, and the press asks for it again', () => {
+    const c = show({ machines: [build({ kind: 'passphrase' })] })
+    expect(inCard('look-machine-line').textContent).toBe(W.BAD_PASSPHRASE)
+    expect($('look-machine-secret', card())).toBeNull()
+    expect($('look-machine-key', card())).toBeNull()
+    press(inCard('look-machine-act'))
+    expect(c.onGo.mock.calls).toEqual([['build']])
+  })
+
   it('a key file: a plain field with Browse; the file chosen fills it and Go on hands it out', () => {
     const c = newCalls()
     show({ machines: [build({ kind: 'key' })] }, c)

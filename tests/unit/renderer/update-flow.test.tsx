@@ -51,7 +51,7 @@ function world(opts: { setUp?: string[]; logs?: number; screen?: 'none' | 'asked
     add: vi.fn(async () => opts.add ?? { ok: true, message: '', did: 'm1' }),
     rename: vi.fn(async () => ({ ok: true, message: '' })),
     connect: vi.fn(async () => ({ ok: false, message: 'no' })),
-    signInAnswer: vi.fn(async () => undefined),
+    signInAnswer: vi.fn(async () => true),
   }
   answer = vi.fn(async () => undefined)
   install({

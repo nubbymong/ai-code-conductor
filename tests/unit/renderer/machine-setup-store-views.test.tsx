@@ -35,7 +35,7 @@ beforeEach(() => {
     add: vi.fn(async () => ({ ok: true, message: '', did: 'm1' })),
     rename: vi.fn(async () => ({ ok: true, message: '' })),
     connect: vi.fn(async () => ({ ok: false, message: 'no', failure: { reach: 'sign-in' } })),
-    signInAnswer: vi.fn(async () => undefined),
+    signInAnswer: vi.fn(async () => true),
     addStop: vi.fn(async () => true),
     state: vi.fn(async () => ({ available: true, machines: [] })),
   }
@@ -72,6 +72,85 @@ describe('an answer that was not taken', () => {
     expect(record().question).toMatchObject({ kind: 'password', again: false })
     done({ ok: false, message: 'no' })
     await settle()
+  })
+})
+
+describe('the answer given to ssh', () => {
+  const SIGN_IN_REFUSED = { ok: false, message: 'no', failure: { reach: 'sign-in' } }
+  /** A set-up whose Add stands open while ssh asks; `end` answers it. */
+  async function asking(kind: 'password' | 'passphrase') {
+    let end: (v: unknown) => void = () => {}
+    remote.add.mockReturnValueOnce(new Promise((res) => { end = res }))
+    known()
+    void useMachineSetupStore.getState().run(TARGET)
+    await settle()
+    await act(async () => { useRemoteSignInStore.setState({ asks: [ask('q1', kind, 'the thing asked for')] }) })
+    expect(record().question).toMatchObject({ id: 'q1' })
+    return { end: async (v: unknown) => { await act(async () => { end(v) }); await settle() } }
+  }
+  const give = (value: string) => act(async () => { useMachineSetupStore.getState().answer(TARGET, value) })
+
+  it('the question goes once main has taken the answer, not before', async () => {
+    let took: (v: boolean) => void = () => {}
+    remote.signInAnswer.mockReturnValueOnce(new Promise((res) => { took = res }))
+    const a = await asking('password')
+    await give('p')
+    await give('p')
+    expect(remote.signInAnswer).toHaveBeenCalledTimes(1)
+    expect(useRemoteSignInStore.getState().asks).toHaveLength(1)
+    await act(async () => { took(true) })
+    expect(useRemoteSignInStore.getState().asks).toHaveLength(0)
+    await a.end(SIGN_IN_REFUSED)
+    expect(record().state).toEqual({ kind: 'password', again: true })
+  })
+
+  it('an answer main did not take keeps the question, and no password counts as tried', async () => {
+    remote.signInAnswer.mockResolvedValueOnce(false)
+    const a = await asking('password')
+    await give('p')
+    await settle()
+    expect(record().question).toMatchObject({ id: 'q1' })
+    await a.end(SIGN_IN_REFUSED)
+    expect(record().state).toEqual({ kind: 'key' })
+    // Main has no such question any more: it is not left to be asked at the next press.
+    expect(useRemoteSignInStore.getState().asks).toHaveLength(0)
+  })
+
+  it('a passphrase the machine then took no key with is said not taken, and a press asks for it again: no key file is asked for', async () => {
+    const a = await asking('passphrase')
+    await give('open sesame')
+    await a.end(SIGN_IN_REFUSED)
+    expect(record().state).toEqual({ kind: 'passphrase' })
+    await act(async () => { await useMachineSetupStore.getState().run(TARGET) })
+    expect(remote.prepare).toHaveBeenCalledTimes(2)
+  })
+
+  it('with no passphrase given, a machine that took no key asks for a key file as before', async () => {
+    remote.add.mockResolvedValueOnce(SIGN_IN_REFUSED)
+    known()
+    await act(async () => { await useMachineSetupStore.getState().run(TARGET) })
+    await settle()
+    expect(record().state).toEqual({ kind: 'key' })
+  })
+
+  it('the key file typed goes again with the press that asks for its passphrase again', async () => {
+    let end: (v: unknown) => void = () => {}
+    remote.connect.mockReturnValueOnce(new Promise((res) => { end = res }))
+    known()
+    void useMachineSetupStore.getState().run(TARGET, { keyFile: 'C:/keys/rack' })
+    await settle()
+    await act(async () => { useRemoteSignInStore.setState({ asks: [ask('q1', 'passphrase', 'C:/keys/rack')] }) })
+    await give('open sesame')
+    await act(async () => { end(SIGN_IN_REFUSED) })
+    await settle()
+    expect(record().state).toEqual({ kind: 'passphrase', keyFile: 'C:/keys/rack' })
+    await act(async () => { await useMachineSetupStore.getState().run(TARGET) })
+    expect(remote.connect).toHaveBeenLastCalledWith(expect.objectContaining({ signIn: 'key', keyFile: 'C:/keys/rack' }))
+  })
+
+  it('the row says it, with Try again and no field', () => {
+    const says = machineSays({ id: TARGET, name: 'build', user: 'dev', address: 'build.lan', state: { kind: 'passphrase' }, sessions: [] } as never, false)
+    expect(says).toMatchObject({ state: 'badpw', line: W.BAD_PASSPHRASE, button: W.TRY_AGAIN, field: null })
   })
 })
 
