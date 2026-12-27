@@ -19,7 +19,7 @@
 const fs = require('fs')
 const path = require('path')
 const { checkPack, THEMES } = require('./lib/recorded.cjs')
-const { lists } = require('./lib/pick.cjs')
+const { walkNames } = require('./lib/pick.cjs')
 const { WALKS } = require('./lib/walk-hash.cjs')
 
 /** The walks the check's cases look at. */
@@ -43,7 +43,7 @@ function ownRuns(answer, repository) {
 }
 
 function newestFit({ out, runs, walks = WALKS, needs = JSON.parse(fs.readFileSync(NEEDS, 'utf8')), summary, print = console.log }) {
-  const wanted = lists(walks).whole.flatMap((walk) => THEMES.map((theme) => `${walk}-${theme}`))
+  const wanted = walkNames(walks).flatMap((walk) => THEMES.map((theme) => `${walk}-${theme}`))
   const fitting = new Set()
   const without = []
   for (const name of wanted) {

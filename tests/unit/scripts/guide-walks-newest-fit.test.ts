@@ -33,7 +33,7 @@ const BEFORE = walkText('canvas', ['One', 'The same number of steps'])
 /** A case that looks at canvas, or else memory. */
 const NEEDS: Needs = { opens: [['canvas', 2], ['memory', 1]] }
 
-/** A walks folder (canvas, memory, and one with no steps yet) and runs, newest first. */
+/** A walks folder (canvas and memory) and runs, newest first. */
 function world(...runs: Array<Record<string, Buffer>>) {
   return worldOf(NEEDS, ...runs)
 }
@@ -44,7 +44,6 @@ function worldOf(needs: Needs, ...runs: Array<Record<string, Buffer>>) {
   mkdirSync(walks)
   writeFileSync(join(walks, 'canvas.json'), NOW)
   writeFileSync(join(walks, 'memory.json'), walkText('memory', ['One']))
-  writeFileSync(join(walks, 'ask.json'), walkText('ask', []))
   const dirs = runs.map((packs, i) => {
     const dir = join(root, `run-${runs.length - i}`)
     mkdirSync(dir)
@@ -77,7 +76,6 @@ describe('the newest recording that fits', () => {
     expect(got.taken).toEqual(['canvas-dark.pack', 'memory-dark.pack'])
     expect(got.said).toMatch(new RegExp(`no recording fits: canvas-light .*${walkValue(NOW)}.*${walkValue(BEFORE)}`))
     expect(got.said).toMatch(/no recording fits: memory-light \(no run holds it\)/)
-    expect(got.said).not.toMatch(/ask/)
     expect(got.said).toMatch(/2 of 4/)
   })
 

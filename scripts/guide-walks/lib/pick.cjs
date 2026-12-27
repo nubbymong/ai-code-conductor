@@ -1,8 +1,9 @@
 // Which walks a run records, from the branch's name: guide-walks/all (every
-// walk that has steps), guide-walks/<name> (that walk) or guide-walks/guide
-// (none: only the check of the guide itself, guide-itself.cjs, which every run
-// of all runs too). The name is matched against the walk files there are and
-// never put into a command as text: what is written out comes from that list.
+// walk), guide-walks/<name> (that walk) or guide-walks/guide (none: only the
+// check of the guide itself, guide-itself.cjs, which every run of all runs too).
+// A walk with no steps is refused. The name is matched against the walk files
+// there are and never put into a command as text: what is written out comes from
+// that list.
 //
 // The run records them on several runners at once: the walks of a machine on a
 // runner of their own, the others shared out, four or more to a runner.
@@ -23,24 +24,28 @@ const GUIDE_ONLY = 'guide'
 /** Whether a run of this branch checks the guide itself. */
 const checksGuide = (ref) => ref === 'guide-walks/all' || ref === `guide-walks/${GUIDE_ONLY}`
 
-/** The names of the walk files, and of those that have steps. */
-function lists(dir = WALKS) {
-  const all = fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, '')).sort()
-  const whole = all.filter((n) => JSON.parse(fs.readFileSync(path.join(dir, `${n}.json`), 'utf8')).steps.length > 0)
-  return { all, whole }
+/** The names of the walk files. */
+function walkNames(dir = WALKS) {
+  return fs.readdirSync(dir).filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, '')).sort()
+}
+
+/** `names`, each a walk with steps to record, or an Error that names those with none. */
+function withSteps(names, dir = WALKS) {
+  const bare = names.filter((n) => !JSON.parse(fs.readFileSync(path.join(dir, `${n}.json`), 'utf8')).steps.length)
+  if (bare.length) throw new Error(`the walk ${bare.join(', ')} has no steps`)
+  return names
 }
 
 /** The walks of a branch name, or an Error that says why none. */
 function pick(ref, dir = WALKS) {
   const m = /^guide-walks\/([a-z][a-z-]{0,40})$/.exec(String(ref || ''))
   if (!m) throw new Error('a run starts from a branch called guide-walks/all, guide-walks/guide or guide-walks/<walk>')
-  const { all, whole } = lists(dir)
-  if (m[1] === 'all') return whole
+  const all = walkNames(dir)
+  if (m[1] === 'all') return withSteps(all, dir)
   if (m[1] === GUIDE_ONLY) return []
   const name = all.find((n) => n === m[1])
   if (!name) throw new Error('that branch names no walk')
-  if (!whole.includes(name)) throw new Error(`the walk ${name} has no steps yet`)
-  return [name]
+  return withSteps([name], dir)
 }
 
 /** The runners of a run: each with the walks it records. */
@@ -54,7 +59,7 @@ function matrix(walks) {
   return { include }
 }
 
-module.exports = { MACHINE_WALKS, lists, pick, matrix, checksGuide }
+module.exports = { MACHINE_WALKS, walkNames, withSteps, pick, matrix, checksGuide }
 
 if (require.main === module) {
   try {

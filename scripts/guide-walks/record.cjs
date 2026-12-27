@@ -11,7 +11,7 @@
 //   node scripts/guide-walks/record.cjs --exe <app exe> --app-version <v> --out <dir>
 //        [--walks first-config,canvas] [--themes dark,light] [--walk-file <file>]
 //
-// Without --walks, every walk that has steps. Boxes are in CSS pixels of a 1500
+// Without --walks, every walk; one with no steps is refused. Boxes are in CSS pixels of a 1500
 // by 940 window; pictures have twice as many.
 //
 // A test loads this file for the code that records one walk (recordWalk), with
@@ -39,6 +39,7 @@ const boxes = require('./lib/boxes.cjs')
 const clock = require('./lib/clock.cjs')
 const button = require('./lib/button.cjs')
 const readme = require('./lib/readme.cjs')
+const { walkNames, withSteps } = require('./lib/pick.cjs')
 
 const { chromium } = require(path.join(REPO, 'node_modules', 'playwright-core'))
 const STAGE_DIR = path.join(REPO, 'scripts', 'readme-shots', 'stage')
@@ -81,14 +82,14 @@ const hashOf = (buf) => crypto.createHash('sha1').update(buf).digest('hex')
 const pad = (n) => String(n).padStart(2, '0')
 const MAP = loadMap()
 
-/** The walks to run: the named ones, or every walk that has steps. */
+/** The walks to run: the named ones, or every walk. */
 function walkFiles() {
   if (opt('--walk-file')) return [path.resolve(opt('--walk-file'))]
   const asked = opt('--walks')
-  const all = fs.readdirSync(WALK_DIR).filter((f) => f.endsWith('.json')).map((f) => f.replace(/\.json$/, ''))
-  const names = asked ? asked.split(',').filter(Boolean) : all.filter((n) => JSON.parse(fs.readFileSync(path.join(WALK_DIR, `${n}.json`), 'utf8')).steps.length)
+  const all = walkNames(WALK_DIR)
+  const names = asked ? asked.split(',').filter(Boolean) : all
   for (const n of names) if (!all.includes(n)) throw new Error(`no walk is called ${n}`)
-  return names.map((n) => path.join(WALK_DIR, `${n}.json`))
+  return withSteps(names, WALK_DIR).map((n) => path.join(WALK_DIR, `${n}.json`))
 }
 
 /** A sample session, by the label on its card. */

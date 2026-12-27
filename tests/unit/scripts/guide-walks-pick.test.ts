@@ -16,8 +16,8 @@ import { STEP_RULES } from '../../../src/shared/guide/types'
 
 const REPO = resolve(__dirname, '..', '..', '..')
 const req = createRequire(join(REPO, 'scripts', 'guide-walks', 'lib', 'pick.cjs'))
-const { lists, pick, matrix, checksGuide } = req('./pick.cjs') as {
-  lists: (dir?: string) => { all: string[]; whole: string[] }
+const { walkNames, pick, matrix, checksGuide } = req('./pick.cjs') as {
+  walkNames: (dir?: string) => string[]
   pick: (ref: unknown, dir?: string) => string[]
   matrix: (walks: string[]) => { include: { shard: string; walks: string }[] }
   checksGuide: (ref: unknown) => boolean
@@ -70,7 +70,7 @@ describe('how a run shares the walks among its runners', () => {
 describe('which walks a branch name records', () => {
   it('all: every walk, each with its steps', () => {
     expect(pick('guide-walks/all')).toEqual([...GUIDE_NAMES].sort())
-    expect(lists().all).toHaveLength(32)
+    expect(walkNames()).toHaveLength(32)
   })
 
   it('one walk by its name', () => {
@@ -80,7 +80,7 @@ describe('which walks a branch name records', () => {
   it('guide: no walk at all, only the check of the guide itself, which all runs too', () => {
     expect(pick('guide-walks/guide')).toEqual([])
     expect(matrix([])).toEqual({ include: [] })
-    expect(lists().all).not.toContain('guide')
+    expect(walkNames()).not.toContain('guide')
     for (const ref of ['guide-walks/guide', 'guide-walks/all']) expect(checksGuide(ref), ref).toBe(true)
     for (const ref of ['guide-walks/canvas', 'guide-walks/guides', 'main', undefined]) expect(checksGuide(ref), String(ref)).toBe(false)
   })
@@ -101,7 +101,7 @@ describe('which walks a branch name records', () => {
     const bare = mkdtempSync(join(tmpdir(), 'guide-walks-pick-'))
     writeFileSync(join(bare, 'bare.json'), JSON.stringify({ steps: [] }))
     try {
-      expect(() => pick('guide-walks/bare', bare)).toThrow(/no steps yet/)
+      expect(() => pick('guide-walks/bare', bare)).toThrow('the walk bare has no steps')
     } finally {
       rmSync(bare, { recursive: true, force: true })
     }
