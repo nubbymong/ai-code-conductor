@@ -20,6 +20,7 @@ export interface WhatsNewLookProps {
   /** The line chosen at first; the first one when left out. */
   first?: PickId
   mac?: boolean
+  platform?: string
   /** This computer's name as the picture shows it. */
   computer?: string
   windowControls?: React.ReactNode
@@ -71,7 +72,7 @@ export function WhatsNewLook(p: WhatsNewLookProps) {
             <div className="lk-wn-more"><button type="button" className="lk-quiet" onClick={p.onFullList} data-testid="look-full-list">{FULL_LIST_LINK}</button></div>
           </div>
           <div className="lk-wn-stage">
-            {chosen && <AppPicture on={chosen.id} say={chosen.say} mac={p.mac} computer={p.computer} />}
+            {chosen && <AppPicture on={chosen.id} say={chosen.say} mac={p.mac} platform={p.platform} computer={p.computer} />}
           </div>
         </div>
       </div>

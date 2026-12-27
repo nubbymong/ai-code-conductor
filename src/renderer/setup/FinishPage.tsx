@@ -146,6 +146,7 @@ export function FinishPage(p: FinishPageProps) {
       <FinishLook
         heading={settled ? ALL_SET : FINISH_HEADING}
         mac={window.electronPlatform === 'darwin'}
+        platform={window.electronPlatform}
         windowControls={<WindowControls />}
         dots={{ at: step, of: steps }}
         computer={{ name, own: ownName || saved, askName: rows.askName, sample: sampleCard ? { name: sampleCard.name, color: sampleCard.color } : undefined, subs }}

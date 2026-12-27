@@ -31,6 +31,7 @@ export function WhatsNewPage({ road, seen, current, step, steps, busy, onNext }:
         sub={oldName ? SAME_APP : undefined}
         picks={picksFor(road, seen)}
         mac={window.electronPlatform === 'darwin'}
+        platform={window.electronPlatform}
         computer={computer.trim() || undefined}
         windowControls={<WindowControls />}
         dots={{ at: step, of: steps }}

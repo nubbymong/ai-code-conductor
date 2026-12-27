@@ -17,6 +17,7 @@ import { cardStateLabel, harnessName } from '../../components/sidebar/Badges'
 import { Chip, RowName, Tray, TrayRow } from '../../components/machines/parts'
 import { MACHINES_PAGE_WORDS, machinesScopeText } from '../../components/machines/words'
 import { MACHINE_ACTIONS, MACHINE_STATE_WORDS } from '../../../shared/machine-reason-words'
+import { thisComputerKind } from '../../../shared/machine-kinds'
 import { PAGE_TAB_META } from '../../page-tab-meta'
 import type { PickId } from '../update-words'
 import { ACCOUNT, CARDS, CHECKOUT_LINES, COMPUTER, EFFORT, MACHINE, MAIN, MODEL, NOTES_LINES, NOTES_WORKING, OTHER, QUESTION, SAVED, SWITCH_FREE, SWITCH_USED, type DemoCard } from './demo'
@@ -138,11 +139,14 @@ export interface AppPictureProps {
   /** What a screen reader hears of the picture. */
   say: string
   mac?: boolean
+  /** This computer's system, for its mark; from `mac` where it is left out. */
+  platform?: string
   /** This computer's name as the picture shows it. */
   computer?: string
 }
 
-export function AppPicture({ on, say, mac = false, computer = COMPUTER }: AppPictureProps) {
+export function AppPicture({ on, say, mac = false, platform, computer = COMPUTER }: AppPictureProps) {
+  const kind = thisComputerKind(undefined, platform ?? (mac ? 'darwin' : 'win32'))
   const pic = useRef<HTMLDivElement>(null)
   const fit = useRef<HTMLDivElement>(null)
   const view = viewOf(on)
@@ -199,7 +203,7 @@ export function AppPicture({ on, say, mac = false, computer = COMPUTER }: AppPic
                 <section className="lk-mpage" data-pshot="machines">
                   <div className="lk-mp-head"><span className="lk-mp-ico">{PAGE_TAB_META.machines?.icon}</span><b>{MACHINES_PAGE_WORDS.title}</b><span className="lk-mp-ctx">{machinesScopeText(2, here.length + there.length)}</span></div>
                   <div className="lk-mp-list">
-                    <MachineCardPart name={MACHINES_PAGE_WORDS.thisComputer} kind={mac ? 'macos' : 'windows'} account={RUNS_ON} accounts={1} tone="green" word={MACHINE_STATE_WORDS.ready} facts={mac ? ['macOS 26', 'arm64'] : ['Windows 11', 'x64']} sessions={here.map((c) => c.name)} />
+                    <MachineCardPart name={MACHINES_PAGE_WORDS.thisComputer} kind={kind} account={RUNS_ON} accounts={1} tone="green" word={MACHINE_STATE_WORDS.ready} facts={mac ? ['macOS 26', 'arm64'] : kind === 'linux' ? ['Ubuntu 24.04', 'x86-64'] : ['Windows 11', 'x64']} sessions={here.map((c) => c.name)} />
                     <div className="lk-mp-sec"><b>{MACHINES_PAGE_WORDS.otherMachines}</b><span className="lk-mp-add"><svg viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round"><path d="M6 2.5v7M2.5 6h7" /></svg>{MACHINE_ACTIONS.addMachine}</span></div>
                     <div className="lk-mp-grid">
                       <span data-mc="build"><MachineCardPart name={MACHINE} kind="linux" account={RUNS_ON} accounts={1} tone="green" word={MACHINE_STATE_WORDS.reachable} facts={['Ubuntu 24.04', 'x86-64']} sessions={there.map((c) => c.name)} /></span>

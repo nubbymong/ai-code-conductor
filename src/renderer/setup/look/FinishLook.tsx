@@ -2,7 +2,7 @@
 // session's header showing the name as typed, the assistants under it, and the other machines at the right, each joined to this computer by a line.
 // Plain values in, calls out: no store, no bridge. Exactly one button on the page is blue: which one comes in as `blue`.
 import React, { useLayoutEffect, useRef, useState } from 'react'
-import type { MachineKind } from '../../../shared/machine-kinds'
+import { thisComputerKind } from '../../../shared/machine-kinds'
 import { MAC_FILE_NAME } from '../../../shared/app-name'
 import { MachineGlyph } from '../../components/MachineMark'
 import { HarnessGlyph, harnessName } from '../../components/sidebar/Badges'
@@ -169,6 +169,8 @@ export interface FinishLookProps {
   /** "Finish setting up", or "You're all set". */
   heading: string
   mac?: boolean
+  /** This computer's system, for its mark; from `mac` where it is left out. */
+  platform?: string
   windowControls?: React.ReactNode
   computer: {
     /** The name as typed so far. */
@@ -209,7 +211,7 @@ export function FinishLook(p: FinishLookProps) {
   const { computer, machines, assistants, blue, lead, calls } = p
   const inner = useRef<HTMLDivElement>(null)
   const many = isMany(p)
-  const kind: MachineKind = p.mac ? 'macos' : 'windows'
+  const kind = thisComputerKind(undefined, p.platform ?? (p.mac ? 'darwin' : 'win32'))
   const shown = computer.name.trim() || computer.own
   const rows = [...machines.map((m) => m.id), ...assistants.map((a) => a.id), computer.askName ? 'name' : '', ...computer.subs.map((s) => s.kind)].join(' ')
   const joined = machines.map((m) => (m.state.kind === 'done' ? '1' : '0')).join('')
