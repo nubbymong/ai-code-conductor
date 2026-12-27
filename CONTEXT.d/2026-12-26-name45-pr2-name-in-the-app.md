@@ -49,6 +49,9 @@ Left for other pull requests, and which test lists what:
   preview test does not read it.
 Both tests fail on an entry that no longer matches, so whichever merges second removes it.
 
+Also with this merge: Restart in Services keeps the picture of each session's screen and starts its
+watcher afresh.
+
 Review note (ADR-009): touches the text of the Conductor MCP server's tool descriptions and
 refusals, one recovery sentence of that server, the app's account refusals, and deployed scripts'
 messages and comments. No channel, argument, path, check or permission changed. The one change of

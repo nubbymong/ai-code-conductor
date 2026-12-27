@@ -322,6 +322,17 @@ describe('watchdog services-view Restart (2.1.3-beta.45)', () => {
     expect(disposed).toHaveBeenCalledTimes(1)
   })
 
+  it('reads a control sequence whole when the Restart falls inside it', async () => {
+    const m = new WatchdogManager(makeHost())
+    m.startWatchdog('s1')
+    m.feedData('s1', 'abc\x1b[3')  // the sequence's first half is held back
+    m.manualRestart('watchdog')
+    m.feedData('s1', '1mred')
+    await vi.advanceTimersByTimeAsync(1000)
+    const { term } = (m as any).entries.get('s1')
+    expect(term.buffer.active.getLine(0).translateToString(true)).toBe('abcred')
+  })
+
   it('starts nothing for a session that has ended, and drops its screen', () => {
     const ended = new Set<string>()
     const m = new WatchdogManager({ ...makeHost(), isSessionAlive: (id: string) => !ended.has(id) })
