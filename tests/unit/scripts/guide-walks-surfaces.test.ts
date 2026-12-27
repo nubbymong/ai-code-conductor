@@ -342,6 +342,9 @@ describe('an act on Snap’s page', () => {
 
 // Snap takes its picture of the screen as it opens. A picture the recorder asks for at another scale draws the window at
 // that scale meanwhile, and Snap would take that: so none is asked for until its page is up.
+/** A picture as the recorder looks at it: a coarse grid of grey. */
+const SHAPES = Array.from({ length: 48 * 30 }, (_v, i) => (i * 37) % 251)
+
 describe('the act that opens Snap’s page', () => {
   it('has no picture taken between it and that page being up', async () => {
     let up = false
@@ -352,7 +355,10 @@ describe('the act that opens Snap’s page', () => {
       context: () => ({ pages: () => [page, over] }),
       locator: () => ({ filter: () => ({ all: async () => [], count: async () => 0 }) }),
       keyboard: { press: async () => { pressed = Date.now(); setTimeout(() => { up = true }, 500) } },
-      evaluate: async (_fn: unknown, args: unknown[]) => (args.length === 3 ? Buffer.alloc(237 * 155 * 4, 7).map((_v, i) => (i * 7) % 256).toString('base64') : { full: '', part: null }),
+      evaluate: async (_fn: unknown, args: unknown[]) => {
+        if ((args as { pictures?: unknown }).pictures) return [SHAPES, SHAPES]
+        return args.length === 3 ? Buffer.alloc(237 * 155 * 4, 7).map((_v, i) => (i * 7) % 256).toString('base64') : { full: '', part: null }
+      },
     }
     const picture = async () => { taken.push(!pressed ? 'before' : up ? 'up' : 'coming up'); return Buffer.from(up ? 'snap' : 'window') }
     const root = mkdtempSync(join(tmpdir(), 'guide-surfaces-'))
@@ -378,6 +384,7 @@ describe('the act that opens Snap’s page', () => {
       keyboard: { press: async () => { said.push('act'); up = true } },
       evaluate: async (fn: unknown, args: unknown) => {
         if (String(fn).includes('requestAnimationFrame')) { said.push(`drawn ${JSON.stringify(args)}`); return undefined }
+        if ((args as { pictures?: unknown }).pictures) return [SHAPES, SHAPES]
         return Array.isArray(args) && args.length === 3 ? Buffer.alloc(237 * 155 * 4, 7).map((_v, i) => (i * 7) % 256).toString('base64') : { full: '', part: null }
       },
     }
@@ -433,4 +440,52 @@ describe('the act that opens Snap’s page', () => {
     vi.useRealTimers()
     vi.unstubAllGlobals()
   })
+})
+// Snap once showed the window at twice its size. Its first picture has to be of
+// the screen as the recorder's picture before it has it: dimmed, but the same
+// shapes (its own hint, at the top, left out).
+describe('Snap’s first picture, against the one before it', () => {
+  const { alike } = req('./lib/actions.cjs') as { alike: (a: number[], b: number[]) => number }
+  const zoomed = SHAPES.map((_v, i) => SHAPES[(Math.floor(Math.floor(i / 48) / 2) * 48) + Math.floor((i % 48) / 2)])
+
+  it('is alike however much dimmer, and not where the shapes are others', () => {
+    expect(alike(SHAPES, SHAPES)).toBeCloseTo(1, 6)
+    expect(alike(SHAPES, SHAPES.map((v) => v * 0.4 + 5))).toBeCloseTo(1, 6)
+    expect(alike(SHAPES, zoomed)).toBeLessThan(0.5)
+    expect(alike(SHAPES, SHAPES.map(() => 7))).toBe(0)
+  })
+
+  const opening = (second: number[]) => {
+    let up = false
+    const asked: { pictures: string[]; skip: number }[] = []
+    const over = { url: () => OVERLAY, evaluate: async () => up, frames: () => [] }
+    const page = {
+      context: () => ({ pages: () => [page, over] }),
+      locator: () => ({ filter: () => ({ all: async () => [], count: async () => 0 }) }),
+      keyboard: { press: async () => { up = true } },
+      evaluate: async (_fn: unknown, args: unknown) => {
+        const look = args as { pictures?: string[]; skip: number } | undefined
+        if (look?.pictures) { asked.push(look as { pictures: string[]; skip: number }); return [SHAPES, second] }
+        return Array.isArray(args) && args.length === 3 ? Buffer.alloc(237 * 155 * 4, 7).map((_v, i) => (i * 7) % 256).toString('base64') : { full: '', part: null }
+      },
+    }
+    const picture = async () => Buffer.from(up ? 'snap' : 'window')
+    const root = mkdtempSync(join(tmpdir(), 'guide-surfaces-'))
+    made.push(root)
+    const dir = join(root, 'rec', 'made-up', 'dark')
+    mkdirSync(dir, { recursive: true })
+    const ctx = { page, cam: { still: picture, quick: picture }, screen: { reset: () => {}, read: async () => {}, text: () => 'Sessions', joined: () => [], unread: () => [] }, read: async () => {}, terms: [], aside: join(root, 'aside') }
+    const walk = { name: 'Made up', views: { all: { parts: ['window'] } }, steps: [{ title: 'One', says: 'It opens.', view: ['all'], acts: [{ do: 'key', key: 'Enter', expect: { snap: 'shown' } }] }] }
+    return { run: () => recordWalk(ctx, walk, dir), asked }
+  }
+
+  it('is taken as it is where it is of the screen as it was', async () => {
+    const w = opening(SHAPES)
+    await w.run()
+    expect(w.asked).toEqual([{ pictures: [Buffer.from('window').toString('base64'), Buffer.from('snap').toString('base64')], skip: 0.08 }])
+  }, 20000)
+
+  it('fails the step where it is not', async () => {
+    await expect(opening(zoomed).run()).rejects.toThrow('WALK FAILED Made up: step 1 "One": Snap’s picture is not of the screen as it was before it opened')
+  }, 20000)
 })
