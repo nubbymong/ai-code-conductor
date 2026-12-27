@@ -158,6 +158,23 @@ describe('the guide’s stand-in, when its console loses a row and has it back',
     expect(s.under('3. No')).toBe(2)
   })
 
+  // A question put before the last write is answered with the row the cursor stood on then. Taken for the row it
+  // stands on now, the next answer would differ from it and the whole screen would be drawn again for nothing. The
+  // console here has room for every row, so the cursor goes down with what is typed.
+  it('takes no answer to a question it put before its last write', async () => {
+    const s = start('pipeline', { rows: 200 })
+    await s.stands('accept edits on')
+    const kept = s.keep()
+    await expect.poll(() => kept.length, { timeout: 5000, interval: 20 }).toBe(1)
+    const from = s.said().length
+    s.type('/effort max\r')
+    await expect.poll(() => s.said().slice(from), { timeout: 5000, interval: 20 }).toContain('Set effort level to max')
+    s.release()
+    await s.stands('accept edits on')
+    // The screen is cleared only where all of it is drawn again.
+    expect(s.said().slice(from)).not.toContain('\x1b[2J')
+  })
+
   it('writes nothing more while its screen stands', async () => {
     const s = start('api-gateway')
     await s.stands('3. No')
