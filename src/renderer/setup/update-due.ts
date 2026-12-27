@@ -9,11 +9,18 @@ export interface VersionedEntry {
   version: string
 }
 
-/** Where the flow was when the app last ran (app-meta.json `updateFlow`). `again`: that page has been shown a second time. */
+/** The rows of page 2 that open it by themselves only the first time they are shown. */
+export type OnceRow = 'logs' | 'screen'
+/** For each of them that page 2 has shown, the version that first showed it. */
+export type ToldRows = Partial<Record<OnceRow, string>>
+
+/** Where the flow was when the app last ran (app-meta.json `updateFlow`). `again`: that page has been shown a second time.
+ *  `told` is kept from version to version. */
 export interface UpdateMark {
   version: string
   page: 'new' | 'finish' | 'done'
   again?: true
+  told?: ToldRows
 }
 
 export interface UpdateMarks {
@@ -77,8 +84,12 @@ export function readUpdateMark(v: unknown): UpdateMark | undefined {
   const m = v as Partial<UpdateMark> | null | undefined
   if (!m || typeof m !== 'object' || typeof m.version !== 'string') return undefined
   if (m.page !== 'new' && m.page !== 'finish' && m.page !== 'done') return undefined
-  return { version: m.version, page: m.page, ...(m.again === true ? { again: true as const } : {}) }
+  const told: ToldRows = {}
+  for (const row of ['logs', 'screen'] as const) if (typeof m.told?.[row] === 'string') told[row] = m.told[row]
+  return { version: m.version, page: m.page, ...(m.again === true ? { again: true as const } : {}), ...kept(told) }
 }
+
+const kept = (told: ToldRows | undefined): { told?: ToldRows } => (told && Object.keys(told).length ? { told } : {})
 
 export interface UpdateInput {
   meta: UpdateMarks & object
@@ -102,11 +113,11 @@ export function updateDue({ meta, current, releases, savedConfigs }: UpdateInput
 }
 
 /** The mark written as `page` is shown: once shown again, it is never shown a third time. */
-export function markShown(current: string, page: 'new' | 'finish', again: boolean): { updateFlow: UpdateMark } {
-  return { updateFlow: { version: current, page, ...(again ? { again: true as const } : {}) } }
+export function markShown(current: string, page: 'new' | 'finish', again: boolean, told?: ToldRows): { updateFlow: UpdateMark } {
+  return { updateFlow: { version: current, page, ...(again ? { again: true as const } : {}), ...kept(told) } }
 }
 
 /** The flow is over (or had nothing left): the notes are seen and this version's pages never come again. */
-export function markDone(current: string): { lastSeenVersion: string; updateFlow: UpdateMark } {
-  return { lastSeenVersion: current, updateFlow: { version: current, page: 'done' } }
+export function markDone(current: string, told?: ToldRows): { lastSeenVersion: string; updateFlow: UpdateMark } {
+  return { lastSeenVersion: current, updateFlow: { version: current, page: 'done', ...kept(told) } }
 }

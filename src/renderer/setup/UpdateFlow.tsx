@@ -12,12 +12,12 @@ import { useMachineSetupStore } from '../stores/machineSetupStore'
 import { LOGGING_CONSENT_VERSION, loggingConsentDue } from '../utils/logging-consent'
 import type { ProviderId } from '../../shared/providers'
 import type { FirstSetupScreen } from '../../shared/first-setup'
-import { FinishPage, hasRows, rowKeys, type FinishRows, type LogsState } from './FinishPage'
+import { FinishPage, opensPage, rowKeys, type FinishRows, type LogsState } from './FinishPage'
 import { WhatsNewPage } from './WhatsNewPage'
 import { picksFor } from './update-words'
 import { useAssistants } from './useAssistants'
 import { assistantDue, assistantsSettled, firstUserOf, machineRows, type WaitingSession } from './finish-rows'
-import { markDone, markShown, type UpdateDue } from './update-due'
+import { markDone, markShown, readUpdateMark, type ToldRows, type UpdateDue } from './update-due'
 
 export interface UpdateFlowProps {
   due: UpdateDue
@@ -76,6 +76,9 @@ export function UpdateFlow({ due, current, sessions, onDone, shown = true }: Upd
   const seenDue = useRef<Set<string>>(new Set())
   const done = useRef(false)
   const pageTwoSeen = useRef(false)
+  // The rows page 2 has shown before, read once; what this flow shows is added to it.
+  const told = useRef<ToldRows | undefined>(undefined)
+  told.current ??= readUpdateMark(useAppMetaStore.getState().meta.updateFlow)?.told ?? {}
 
   useEffect(() => {
     readFacts((part) => setFacts((f) => ({ ...f, ...part })))
@@ -87,7 +90,7 @@ export function UpdateFlow({ due, current, sessions, onDone, shown = true }: Upd
   useEffect(() => {
     if (!shown || marked.current) return
     marked.current = true
-    useAppMetaStore.getState().update(markShown(current, opening, due.again))
+    useAppMetaStore.getState().update(markShown(current, opening, due.again, told.current))
   }, [shown]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const settings = useSettingsStore.getState().settings
@@ -116,13 +119,15 @@ export function UpdateFlow({ due, current, sessions, onDone, shown = true }: Upd
     done.current = true
     // A person who was on page 2 with the Transcripts row has been told, pressed or not: no window says it again.
     if (pageTwoSeen.current && askTold.current) void useSettingsStore.getState().updateSettings({ loggingConsentSeen: true, loggingConsentVersion: LOGGING_CONSENT_VERSION })
-    useAppMetaStore.getState().update(markDone(current))
+    useAppMetaStore.getState().update(markDone(current, told.current))
     void window.electronAPI.upgradeMove.answer({ kind: 'pass', notReached: [] }).catch(() => undefined)
     onDone()
   }, [current, onDone])
 
-  const nothing = known && !hasRows(rows)
-  const inHand = hasRows(rows)
+  // Page 2 is due for a row that opens it; once it has been shown it stays.
+  const due2 = useCallback((r: FinishRows) => pageTwoSeen.current || opensPage(r, told.current ?? {}, current), [current])
+  const inHand = due2(rows)
+  const nothing = known && !inHand
   const rowsRef = useRef(rows)
   rowsRef.current = rows
   // The rows only an update has keep where they stand while the person goes back and forward.
@@ -147,10 +152,10 @@ export function UpdateFlow({ due, current, sessions, onDone, shown = true }: Upd
   const [waiting, setWaiting] = useState(false)
   const go = useCallback(() => {
     setWaiting(false)
-    if (!hasRows(rowsRef.current)) { finish(); return }
-    useAppMetaStore.getState().update(markShown(current, 'finish', false))
+    if (!due2(rowsRef.current)) { finish(); return }
+    useAppMetaStore.getState().update(markShown(current, 'finish', false, told.current))
     setPage('finish')
-  }, [current, finish])
+  }, [current, finish, due2])
   const goRef = useRef(go)
   goRef.current = go
   useEffect(() => { if (waiting && known) goRef.current() }, [waiting, known])
@@ -162,9 +167,21 @@ export function UpdateFlow({ due, current, sessions, onDone, shown = true }: Upd
   }, [waiting])
   useEffect(() => {
     if (!shown || opening !== 'finish') return
-    const late = setTimeout(() => { if (!hasRows(rowsRef.current)) goRef.current() }, WAIT_FOR_READS_MS)
+    const late = setTimeout(() => { if (!due2(rowsRef.current)) goRef.current() }, WAIT_FOR_READS_MS)
     return () => clearTimeout(late)
   }, [shown])
+
+  // What page 2 shows is kept with the mark as it is drawn, so a close keeps it too.
+  useEffect(() => {
+    if (!shown || page !== 'finish' || !inHand) return
+    const add: ToldRows = {}
+    if (rows.logsBytes > 0 && !told.current?.logs) add.logs = current
+    if (rows.screen && rows.screen.state !== 'blocked' && !told.current?.screen) add.screen = current
+    if (!Object.keys(add).length) return
+    told.current = { ...told.current, ...add }
+    const mark = readUpdateMark(useAppMetaStore.getState().meta.updateFlow)
+    useAppMetaStore.getState().update(markShown(current, 'finish', mark?.again === true, told.current))
+  }, [shown, page, inHand, rows, current])
 
   if (!shown) return null
   if (page === 'new') {

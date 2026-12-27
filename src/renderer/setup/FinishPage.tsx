@@ -13,6 +13,8 @@ import { useResolvedTheme } from '../hooks/useThemeController'
 import { LOGGING_CONSENT_VERSION, loggingConsentDue } from '../utils/logging-consent'
 import type { FirstSetupScreen } from '../../shared/first-setup'
 import type { SignInMethod } from '../../shared/providers'
+import { compareVersions } from '../../shared/version-order'
+import type { ToldRows } from './update-due'
 import { FinishLook } from './look/FinishLook'
 import type { Blue, MachineLook, SubLook } from './look/types'
 import { sessionLook, useMachineLooks } from './machine-look'
@@ -37,7 +39,14 @@ export const rowKeys = (r: FinishRows): string[] => [
   ...(r.askName ? ['name'] : []), ...(r.askTold ? ['told'] : []), ...(r.logsBytes > 0 ? ['logs'] : []), ...(r.screen ? ['screen'] : []),
 ]
 
-export const hasRows = (r: FinishRows): boolean => rowKeys(r).length > 0
+/** Is there a row that opens the page by itself? The old logs and screen recording do only the first time they are
+ *  shown, and for the rest of that version; a permission a policy blocks never does. */
+export const opensPage = (r: FinishRows, told: ToldRows, current: string): boolean => rowKeys(r).some((key) => {
+  if (key !== 'logs' && key !== 'screen') return true
+  if (key === 'screen' && r.screen?.state === 'blocked') return false
+  const first = told[key]
+  return first === undefined || compareVersions(first, current) === 0
+})
 
 /** Where the deleting of the old logs stands: held above the page, so Back and forward find it as it is. */
 export type LogsState = 'open' | 'deleting' | 'done'
