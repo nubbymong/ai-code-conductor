@@ -85,6 +85,17 @@ describe('which walks a branch name records', () => {
     for (const ref of ['guide-walks/canvas', 'guide-walks/guides', 'main', undefined]) expect(checksGuide(ref), String(ref)).toBe(false)
   })
 
+  it('refuses a whole run while a walk has no steps, so none is left out of one unsaid', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'guide-walks-pick-'))
+    try {
+      writeFileSync(join(dir, 'whole.json'), JSON.stringify({ steps: [{}] }))
+      writeFileSync(join(dir, 'bare.json'), JSON.stringify({ steps: [] }))
+      expect(() => pick('guide-walks/all', dir)).toThrow('the walk bare has no steps')
+    } finally {
+      rmSync(dir, { recursive: true, force: true })
+    }
+  })
+
   it('refuses a name that is no walk, a walk with no steps, and a name with anything else in it', () => {
     expect(() => pick('guide-walks/nothing-like-it')).toThrow(/names no walk/)
     const bare = mkdtempSync(join(tmpdir(), 'guide-walks-pick-'))
