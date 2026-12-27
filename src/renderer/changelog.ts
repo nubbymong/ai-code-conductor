@@ -43,8 +43,8 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
-    version: '2.1.3-beta.45',
-    date: '2026-12-25',
+    version: '2.2.0-beta.1',
+    date: '2026-12-28',
     changes: [
       { type: 'feature', description: 'Ask Conductor answers where you ask. Press its card, type your question and read the answer right under it. Open as a session is still there for a longer talk.' },
       { type: 'feature', description: 'The Feature Guide shows the app itself, step by step, in your theme.' },
@@ -66,6 +66,7 @@ export const changelog: ChangelogEntry[] = [
       { type: 'improvement', description: 'A prompt that Codex takes in slowly says Waiting for Codex until it is sent.' },
       { type: 'improvement', description: 'After a code review the app runs with Codex or Claude, the account\'s usage is read again.' },
       { type: 'improvement', description: 'Ask Conductor and the guide\'s texts were read again, sentence by sentence, against this version.' },
+      { type: 'improvement', description: 'The next release is 2.2.0. The betas before this one were numbered 2.1.3.' },
       { type: 'fix', description: 'A folder that is not a full path is refused, and a save that did not happen leaves no new folder behind.' },
       { type: 'fix', description: 'A saved folder that is not a full path is read where your data is, and saved as a full path.' },
       { type: 'fix', description: 'When a saved folder cannot be used, the app says so at start and names the folder it uses instead.' },

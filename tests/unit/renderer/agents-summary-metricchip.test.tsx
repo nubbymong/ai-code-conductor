@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 /**
- * Cloud agents is retired in 2.1.3 and replaced in 2.2. Opening the page that
+ * Cloud agents is retired in 2.1.3 and replaced in a later version. Opening the page that
  * keeps its view id (the Orchestration preview from 2.1.3-beta.39) asks main for
  * the saved agents once (Earlier agents, nothing lost) and for nothing else: no
  * output, no start, no stop, and no listener for an agent's progress. An output

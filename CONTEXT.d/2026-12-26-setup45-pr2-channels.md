@@ -1,4 +1,4 @@
-## 2026-12-26 -- One short setup, PR 2, second pass: the channels and the move at start (2.1.3-beta.45)
+## 2026-12-26 -- One short setup, PR 2, second pass: the channels and the move at start (2.2.0-beta.1)
 
 The second of two passes. No page of the new setup is built here, so the channels have no caller in the window yet.
 
@@ -46,7 +46,7 @@ Left for PR 4 (the pages):
 
 Other surfaces:
 
-- What's New: no line in the 2.1.3-beta.45 entry from this pass; the setup's own line comes with its pages.
+- What's New: no line in the 2.2.0-beta.1 entry from this pass; the setup's own line comes with its pages.
 - app-knowledge (with the pages): the app names the folder it uses when a saved one cannot be used; how the setup
   changes the data folder, that the app starts again once to do it, and that a start which cannot read the chosen
   folder says so and closes.

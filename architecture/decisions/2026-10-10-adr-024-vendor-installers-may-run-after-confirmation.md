@@ -127,7 +127,7 @@ Three mechanisms come with it:
   when that would help: the tool is in a folder the registry's PATH names
   that the running app could not take in.
 
-## Amendment, 2026-12-26: the one short setup (2.1.3-beta.45)
+## Amendment, 2026-12-26: the one short setup (2.2.0-beta.1)
 
 Points 3 and 4 above describe Settings and the first-run screen, where the
 window types the line into a terminal. The pages of the one short setup run an

@@ -1,4 +1,4 @@
-## 2026-12-26 -- A new install is one short setup (2.1.3-beta.45, SET45 PR 4)
+## 2026-12-26 -- A new install is one short setup (2.2.0-beta.1, SET45 PR 4)
 
 A computer the app was never used on opens one walk: Your assistants, Your sessions, What the app adds, What the app
 keeps, There is a lot more, Permissions on this Mac (macOS only), Name this computer, Your first session. It takes the

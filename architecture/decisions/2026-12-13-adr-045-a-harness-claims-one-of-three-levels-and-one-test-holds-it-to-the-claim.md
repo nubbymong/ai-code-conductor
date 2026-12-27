@@ -40,6 +40,7 @@ its work through the app's own modules rather than its package.
    `src/main/providers/core/harness.ts` returns a claim's problems as plain
    strings. The registry does not refuse a package by it. That would be a
    behaviour path, and 2.2 decides it when a third harness exists.
+   *2026-12-27: 2.2 is now the number of the release in work, so read that as "a later version decides it".*
 4. **One test holds every registered package to its claim.**
    `tests/wp1/provider-conformance.test.ts` checks for each registered
    package: the claim exists; both shipped harnesses claim Full (pinned) and

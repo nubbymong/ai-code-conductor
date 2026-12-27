@@ -2252,6 +2252,9 @@ describe('reads that give no screen in a running turn', () => {
     expect(await take(s)).toEqual({ delivered: true })
     expect(s.writes).toEqual(CTRL_U.writes)
     expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+    // The gap took place: it starts from the words of that log line, at the take-back's own look.
+    expect(until).not.toBeNull()
+    expect(looked).toBe(true)
   })
 
   // The other order: the clock of that look starts at the first read that gives a screen, not at a read with none.
@@ -2311,6 +2314,8 @@ describe('reads that give no screen in a running turn', () => {
     expect(await take(s)).toEqual({ delivered: true })
     expect(s.writes).toEqual(CTRL_U.writes)
     expect(s.sent).toEqual([{ text: TEXT, inTurn: true }])
+    // The gap took place: it starts from the words of that log line.
+    expect(until).toBeGreaterThan(0)
   })
 
   it('no screen from a pause on: not sent once its longest wait is over, and no key meanwhile', async () => {

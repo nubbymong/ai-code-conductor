@@ -110,8 +110,8 @@ describe('config:loadAll', () => {
   })
 })
 
-// 2.1.3-beta.37: cloud agents is retired and replaced in 2.2, and the saved
-// list is kept byte for byte for 2.2 to take over. Nothing in the app reads
+// 2.1.3-beta.37: cloud agents is retired and replaced in a later version, and the saved
+// list is kept byte for byte for that version to take over. Nothing in the app reads
 // it, so it is not a renderer key: not handed over (an unreadable one no
 // longer stops every config write) and not writable from the renderer.
 describe('the saved cloud agents', () => {

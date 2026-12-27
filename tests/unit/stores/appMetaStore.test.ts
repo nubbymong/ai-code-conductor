@@ -38,8 +38,8 @@ describe('appMetaStore', () => {
   describe('a mark an earlier build wrote', () => {
     it('is kept by a later write', () => {
       useAppMetaStore.getState().hydrate({ lastSeenVersion: '2.1.3-beta.44', lastTrainingVersion: '2.1.3' } as AppMeta)
-      useAppMetaStore.getState().update({ lastSeenVersion: '2.1.3-beta.45' })
-      expect(useAppMetaStore.getState().meta).toMatchObject({ lastTrainingVersion: '2.1.3', lastSeenVersion: '2.1.3-beta.45' })
+      useAppMetaStore.getState().update({ lastSeenVersion: '2.2.0-beta.1' })
+      expect(useAppMetaStore.getState().meta).toMatchObject({ lastTrainingVersion: '2.1.3', lastSeenVersion: '2.2.0-beta.1' })
     })
   })
 

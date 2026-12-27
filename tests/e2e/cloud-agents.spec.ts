@@ -1,7 +1,7 @@
 /**
  * Playwright E2E -- the page that keeps the view id cloud-agents: from
  * 2.1.3-beta.39 the Orchestration preview (cloud agents is retired in 2.1.3 and
- * replaced in 2.2), with Earlier agents in its header (nothing lost).
+ * replaced in a later version), with Earlier agents in its header (nothing lost).
  *
  * Runs against an isolated temp data dir (helpers/electron-app), seeded with a
  * saved agent list as an earlier version left it: a Claude Code agent a quit

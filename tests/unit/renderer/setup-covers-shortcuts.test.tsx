@@ -85,7 +85,7 @@ describe('the shortcuts under the setup', () => {
 
   it('work once it is done, in the same run, with no mark of the older setup in the file', () => {
     expect(editorShown()).toBe(false)
-    act(() => { useAppMetaStore.setState({ meta: { setupDone: '2.1.3-beta.45' } as any }) })
+    act(() => { useAppMetaStore.setState({ meta: { setupDone: '2.2.0-beta.1' } as any }) })
     newConfig()
     expect(editorShown(), 'new config').toBe(true)
     capture()

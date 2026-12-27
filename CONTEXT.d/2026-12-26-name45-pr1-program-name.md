@@ -56,7 +56,7 @@ icon and its Open item (src/renderer/training-steps.ts:679)), the permission mes
 src/main/mac-permission.ts (they write the macOS file name out instead of MAC_FILE_NAME), and the
 general prose of app-knowledge and the README.
 
-The changelog lines are in the 2.1.3-beta.45 entry, and CHANGELOG.md's own head line now gives the
+The changelog lines are in the 2.2.0-beta.1 entry, and CHANGELOG.md's own head line now gives the
 new name (scripts/gen-changelog.js, with its test). The tray, notice, keeper and uninstall lines of
 app-knowledge and the tips, and the uninstall question and the tray menu's Open item that README
 quotes, are changed with this pull request.

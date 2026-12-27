@@ -17,11 +17,11 @@ here** — opus is for `StartLoop` execution, not planning.
 ## INPUT (scope)
 
 - `/LoopReady` with no argument → default scope is the open work for the current
-  release line: issues carrying the line label `release-2.1` OR one of its patch
-  labels (`release-2.1.1`, ...) AND NOT `in-beta`/`in-release` (an
+  release line: issues carrying the line label `release-2.2` OR one of its patch
+  labels (`release-2.2.1`, ...) AND NOT `in-beta`/`in-release` (an
   issue with either lifecycle label is already merged — on beta or in a cut rc;
   there is nothing to run). Confirm the current line from AGENTS.md "Release
-  Process" — it may be `release-2.2` later.
+  Process".
 - `/LoopReady <label>` → issues carrying that label, still open, not
   `in-beta`/`in-release`.
 - `/LoopReady #A #B #C` → exactly those issues.

@@ -68,7 +68,7 @@ describe('which release the installed app takes itself to', () => {
 
   it('takes an installer under every name the app takes, the newest name first, and says which file it is', () => {
     const only = (tag: string, assets: string[]) => [rel(tag, { assets })]
-    expect(newestFor(only('v2.1.3-beta.45', ['AI-Dev-Conductor-2.1.3-beta.45.exe', 'CHECKSUMS.txt']), '2.1.3-beta.44')).toEqual({ version: '2.1.3-beta.45', installer: 'AI-Dev-Conductor-2.1.3-beta.45.exe' })
+    expect(newestFor(only('v2.2.0-beta.1', ['AI-Dev-Conductor-2.2.0-beta.1.exe', 'CHECKSUMS.txt']), '2.1.3-beta.44')).toEqual({ version: '2.2.0-beta.1', installer: 'AI-Dev-Conductor-2.2.0-beta.1.exe' })
     expect(newestFor(only('v2.1.3-beta.46', ['AI-Code-Conductor-2.1.3-beta.46.exe', 'AI-Dev-Conductor-2.1.3-beta.46.exe', 'other.exe']), '2.1.3-beta.44').installer).toBe('AI-Dev-Conductor-2.1.3-beta.46.exe')
     expect(newestFor(only('v2.1.3-beta.47', ['ClaudeCommandCenter-2.1.3-beta.47.exe']), '2.1.3-beta.44').installer).toBe('ClaudeCommandCenter-2.1.3-beta.47.exe')
     expect(() => newestFor(only('v2.1.3-beta.48', ["AI-Dev-Conductor-2.1.3-beta.48 it's.exe"]), '2.1.3-beta.44')).toThrow(/a name this job cannot hand on/)

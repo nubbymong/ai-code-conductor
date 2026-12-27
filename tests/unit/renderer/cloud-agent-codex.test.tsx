@@ -15,7 +15,7 @@
  *     of an agent whose sign-in needs confirming asks first and sends the
  *     acknowledgement only on a yes.
  *
- * The page itself is retired with cloud agents in 2.1.3 (replaced in 2.2):
+ * The page itself is retired with cloud agents in 2.1.3 (replaced in a later version):
  * it shows one line, so its summary's check went with it.
  */
 import React from 'react'

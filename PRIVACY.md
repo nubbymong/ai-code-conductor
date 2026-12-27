@@ -412,8 +412,8 @@ a terminal. A code review works the same way: a Codex review asked for from a
 Claude session sends the change under review to OpenAI through Codex, and a
 Claude review asked for from a Codex session sends it to Anthropic through
 Claude Code; each review direction can be switched off in Settings. Cloud
-agents is being replaced in 2.2 with new features, and no cloud agent runs in
-this version. Signing in
+agents is being replaced in a later version with new features, and no cloud
+agent runs in this version. Signing in
 to a Codex account runs Codex's own sign-in, which talks to OpenAI directly. The app does not add to, intercept, or copy that traffic.
 See Anthropic's and OpenAI's privacy policies for how they handle it.
 

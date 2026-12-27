@@ -1,7 +1,7 @@
 // Earlier agents (2.1.3-beta.39): the agents a user saved with cloud agents
 // before it was retired, read and shown, never started. Cloud agents is
-// retired in 2.1.3 (replaced in 2.2), and its saved list, CONFIG/cloud-agents.json,
-// is kept byte for byte for 2.2 to take over. This module is the one place the
+// retired in 2.1.3 (replaced in a later version), and its saved list,
+// CONFIG/cloud-agents.json, is kept byte for byte for it. This module is the one place the
 // app reads it, so a past user can still see every agent they saved and copy its
 // prompt and output.
 //
@@ -12,7 +12,7 @@
 //    never the persist latch, never the cloud agent manager (whose start-up
 //    sweeps the agents a quit left running and writes the list back);
 //  - nothing is written, moved, created or removed, so the file's bytes and its
-//    time are as they were, for 2.2;
+//    time are as they were, for the later version;
 //  - a list that is missing, is not a list or does not parse is an empty one.
 //
 // What it answers is what a reader needs and no more (EarlierAgentRow): no

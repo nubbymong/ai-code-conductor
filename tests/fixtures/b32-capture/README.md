@@ -20,7 +20,7 @@ dispatched with `b32_capture=true` and `remote_helper_e2e=true`, and was green a
 | `second-linux-pinned/` | The conformance job of the second CLI, pinned leg on ubuntu-latest (job 147499300668) | `Record ...'s long commands for the beta.32 capture run (plan 2.1.3-beta.32, lane L11.1: fact F15)`, where `...` is that CLI's name | That job's artifact for the leg (16172807632), folder `b32-capture` |
 
 Each step ran one command, a driver script of the repository. The driver, its tests and the
-CI input that ran it were removed in 2.1.3-beta.45 (the files here are what it wrote).
+CI input that ran it were removed in 2.2.0-beta.1 (the files here are what it wrote).
 
 `linux-x64-border-name/` comes from a later run of the first step (lane L18b):
 run 48125486280 (under `actions/runs/48125486280`), on commit

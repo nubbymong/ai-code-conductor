@@ -48,7 +48,7 @@ describe('shown-name-check', () => {
     expect(plistProblems({ ...good, CFBundleName: MAC_FILE_NAME }, NAMES)).toHaveLength(1)
     expect(plistProblems({ ...good, CFBundleExecutable: APP_NAME }, NAMES)).toHaveLength(1)
     expect(plistProblems(undefined, NAMES)).toHaveLength(4)
-    expect(volumeProblems(`${APP_NAME} 2.1.3-beta.45-arm64`, APP_NAME)).toEqual([])
+    expect(volumeProblems(`${APP_NAME} 2.2.0-beta.1-arm64`, APP_NAME)).toEqual([])
     expect(volumeProblems('AI Code Conductor 2.1.3', APP_NAME)).toHaveLength(1)
     expect(volumeProblems(undefined, APP_NAME)).toHaveLength(1)
   })

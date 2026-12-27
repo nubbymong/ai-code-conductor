@@ -93,5 +93,5 @@ three that stood here: account-launch-confirm, logs-resume and log-conversation)
 walks still to come (ask, snap and coming-back; dynamic-workflows comes with
 GUIDE45 PR 8); the answers and the app's own knowledge.
 
-**Other surfaces.** Nothing a user sees yet, so the 2.1.3-beta.45 entry gains no
+**Other surfaces.** Nothing a user sees yet, so the 2.2.0-beta.1 entry gains no
 line. App knowledge, tips and README: nothing is made untrue by this change.

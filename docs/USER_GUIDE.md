@@ -512,7 +512,7 @@ are listed.
   attaches to its session (it starts nothing by itself). A new tab that has
   not run there yet still says it, with **Retry**. Until a tab starts there,
   the machine reads **Needs Check**, and **Check** does the same install.
-- **Your machines after an update** (from 2.1.3-beta.45). **Finish setting
+- **Your machines after an update** (from 2.2.0-beta.1). **Finish setting
   up** lists each machine that a session about to come back runs on and that
   is not set up, with the sessions that wait for it. **Set up** connects, asks
   for a password only if the machine does, adds the session helper and brings
@@ -1599,7 +1599,7 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
 Every local Claude and Codex session's conversation is indexed locally (never
 leaves your machine); a Codex session's is read from its own Codex account's
 folder. A tab on a machine you added has its conversation copied to this
-computer and indexed the same way (below). The **Transcripts** tab (called Logs before 2.1.3) is a
+computer and indexed the same way (below). The **Transcripts** tab (called Logs before 2.2.0) is a
 list of conversations with a chat-style transcript viewer and search beside it.
 A conversation that was resumed into a new file is one conversation, and the
 copy is hidden. A conversation is called by the name
@@ -1705,7 +1705,7 @@ offered for these (**Other machine**). The tab of a machine left out says
 Machines**; a tab whose helper gives no conversations says the machine's name
 over **Not read**.
 
-**Indexing** (called Logging before 2.1.3; Settings, General, in the Transcripts group after Sentinel, or one saved
+**Indexing** (called Logging before 2.2.0; Settings, General, in the Transcripts group after Sentinel, or one saved
 config's own setting) turns indexing off at once, for sessions already running
 too; turning it on applies to sessions started after, and after a start with
 Indexing off it takes effect once you restart the app (until then the Transcripts page

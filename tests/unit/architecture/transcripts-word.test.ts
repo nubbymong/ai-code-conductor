@@ -150,9 +150,9 @@ const OLD_NAME = 'the old name once, beside the new, so the Feature Guide, the t
 const MENU = 'the word of Sentinel\'s menu (Open logs): the app\'s own log, not a conversation'
 const ALLOWED: Record<string, Array<[string, string]>> = {
   'src/renderer/components/CapturedRunModal.tsx': [['Stop showing this log', 'the output of a command the user ran, not a conversation']],
-  'src/shared/feature-map/settings.ts': [['Logs before 2.1.3', 'the feature map\'s name for the Settings group\'s hover: the old name once']],
+  'src/shared/feature-map/settings.ts': [['Logs before 2.2.0', 'the feature map\'s name for the Settings group\'s hover: the old name once']],
   'src/renderer/components/ui/menuWords.ts': [['Open logs', MENU]],
-  'src/renderer/components/settings/LogsSettings.tsx': [['Logs before 2.1.3', 'the Settings group\'s hover: the old name once, so a search for logs finds where the group went'], ['Old terminal logs', 'the recordings older versions made of the terminal\'s bytes, which nothing reads: not the list of conversations']],
+  'src/renderer/components/settings/LogsSettings.tsx': [['Logs before 2.2.0', 'the Settings group\'s hover: the old name once, so a search for logs finds where the group went'], ['Old terminal logs', 'the recordings older versions made of the terminal\'s bytes, which nothing reads: not the list of conversations']],
   'src/renderer/components/settings/AccountLogFoldersPanel.tsx': [
     ['keeps its own logs', 'an assistant\'s own log files, in the account\'s log folder'],
     ['sign-in log', 'an assistant\'s own log file'],
@@ -167,8 +167,8 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
     ['logs nothing from it', 'the verb: the app writes nothing of it to its log'],
     ['sessions and logs from before', OWN], ['(sessions, logs, CONFIG', OWN],
   ],
-  'docs/USER_GUIDE.md': [['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['sessions and logs from before', OWN], ['`logs`, `CONFIG`', OWN], ['called Logs before 2.1.3', OLD_NAME], ['called Logging before 2.1.3', OLD_NAME]],
-  'README.md': [['called Logs before 2.1.3', OLD_NAME]],
+  'docs/USER_GUIDE.md': [['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['sessions and logs from before', OWN], ['`logs`, `CONFIG`', OWN], ['called Logs before 2.2.0', OLD_NAME], ['called Logging before 2.2.0', OLD_NAME]],
+  'README.md': [['called Logs before 2.2.0', OLD_NAME]],
   'PRIVACY.md': [['logs nothing from that file', 'the verb: the app writes nothing of it to its log'], ['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['- application logs', 'the app\'s own log files'], ['writes it to disk or to a log', 'the app\'s own log: the sign-in secret is never written to it']],
 }
 /** The most entries ALLOWED may hold: a new entry raises it here, where a reviewer sees it. */
@@ -228,8 +228,8 @@ describe('no screen, tip or guide calls conversations logs', () => {
   })
 
   it('an allowed phrase excuses the word it contains and no other near it', () => {
-    expect(leftOf('Transcripts (called Logs before 2.1.3) keeps each', 'README.md')).toEqual([])
-    expect(leftOf('(called Logs before 2.1.3) and Logs keeps each', 'README.md').map((f) => f.word)).toEqual(['Logs'])
+    expect(leftOf('Transcripts (called Logs before 2.2.0) keeps each', 'README.md')).toEqual([])
+    expect(leftOf('(called Logs before 2.2.0) and Logs keeps each', 'README.md').map((f) => f.word)).toEqual(['Logs'])
   })
 
   it('every user-read find is the app\'s own log or history, with its reason', () => {

@@ -119,6 +119,7 @@ const PLACES: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>>
     ['AI Code Conductor or a name the app had before', FOLDER],
     ['removes AI Code Conductor and claude-conductor', FOLDER],
     ['never makes AI Code Conductor in the roaming folder', FOLDER],
+    ['does not have the app\'s own folder name, AI Code Conductor', FOLDER],
   ],
   'docs/USER_GUIDE.md': [
     ['named after AI Code Conductor', FOLDER],
