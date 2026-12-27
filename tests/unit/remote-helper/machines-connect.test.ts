@@ -327,6 +327,29 @@ describe('Stop while a Connect runs (the Add\'s own stop, by the name the window
   })
 })
 
+describe('a Connect after a stopped Add', () => {
+  it('takes the id that Add used, so the machine keeps one folder on the password road too', async () => {
+    let stop: () => void = () => {}
+    const base = host({ name: 'node' })
+    const ssh = new FakeSsh({ answer: (c) => { if (c.script === 'install') { stop(); return {} } return base.answer(c) } })
+    ssh.signIn = signIn('typed-pw')
+    const m = machines(ssh)
+    const asked = async () => {
+      const a = await m.connect({ ...REQ, signIn: 'password', password: 'typed-pw' })
+      if (!a.ok || a.kind !== 'new') throw new Error(JSON.stringify(a))
+      return a.ask.token
+    }
+    const first = await asked()
+    stop = () => { m.stopAdd(first) }
+    expect(await m.add(first)).toMatchObject({ ok: false, message: 'The Add was stopped.' })
+    ssh.host = base
+    const done = await m.add(await asked())
+    expect(done).toMatchObject({ ok: true })
+    const ids = [...new Set(ssh.calls.filter((c) => c.script === 'probe').map((c) => c.values[1]))]
+    expect(ids).toEqual([done.ok && done.did])
+  })
+})
+
 describe('the machine\'s own sign-in (D41, D56)', () => {
   it('the password typed at Connect signs in its Add, and goes into the credential store under the machine\'s id, never the record', async () => {
     const ssh = new FakeSsh(host({ name: 'node' }))
@@ -344,7 +367,7 @@ describe('the machine\'s own sign-in (D41, D56)', () => {
     let during: SavedPasswordRead = null
     ssh.host = { answer: (c) => { if (c.script === 'install') during = m.machinePasswordFor(target); return host({ name: 'node' }).answer(c) } }
     const done = await m.add(a.ask.token)
-    expect(done.ok).toBe(true)
+    expect(done).toMatchObject({ ok: true })
     expect(during).toEqual({ password: 'typed-pw' })
     // The Add's first connection takes it as the machine's own.
     expect(sign.leases[1]).toEqual({ firstConnection: true, ownPassword: true })
