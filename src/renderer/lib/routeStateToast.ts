@@ -37,6 +37,7 @@ import { useConfigStore } from '../stores/configStore'
 import { useMachineSetupStore } from '../stores/machineSetupStore'
 import { persistsThere, startingName, targetOf } from '../setup/finish-rows'
 import { machineTabNotice, routeNoteOrigin } from '../setup/machine-tab'
+import { tabShowsSetUp } from '../components/sidebar/useMachineNotSetUp'
 import { terminalNoteLine } from '../utils/launchNote'
 
 /** The sidebar's door to a config's editor (Sidebar requestEditConfig). */
@@ -145,6 +146,8 @@ export function sayRouteNote(ptyId: string, note: string, deps: RouteActionDeps 
   const { state, action } = REMOTE_ROUTE_STATES[read.reason]
   // A machine that was never set up: said of the machine, as its set-up's record says it.
   const setUp = action === 'install' ? machineNoticeOf(tab) : null
+  // The tab's own pane says it, with its button (setup/TabMachineView.tsx): no notice says it beside it.
+  if (setUp && ptyId === tabId && tabShowsSetUp(tab)) { usePasteHintStore.getState().resolve(tabId, routeNoteOrigin(ptyId)); return true }
   const started = routeNoteOfStartedTab(read.reason)
   const title = terminalNoteLine(read.sentence)
   const notice: TabNoticeInput = {

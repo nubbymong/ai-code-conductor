@@ -122,7 +122,7 @@ export function FinishPage(p: FinishPageProps) {
 
   // The name as typed stands on the header of a session that runs on this computer.
   const here = sessions.find((s) => !targetOf(configs.find((c) => c.id === s.configId)))
-  const hereConfig = here ? configs.find((c) => c.id === here.configId) : configs.find((c) => c.sessionType !== 'ssh')
+  const hereConfig = here ? configs.find((c) => c.id === here.configId) : configs.find((c) => !targetOf(c))
   const sample = here ?? (hereConfig ? { id: hereConfig.id, label: hereConfig.label } : undefined)
   const sampleCard = sample ? sessionLook(sample, hereConfig, theme) : undefined
 

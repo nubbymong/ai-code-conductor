@@ -16,6 +16,7 @@ import { sessionMachine } from '../utils/hostAccounts'
 import { failedState, type MachineState } from '../setup/machine-setup'
 import { persistsThere, startingName, targetOf, type MachineRow, type Target, type WaitingSession } from '../setup/finish-rows'
 import { machineTabNotice, routeNoteOrigin } from '../setup/machine-tab'
+import { tabShowsSetUp } from '../components/sidebar/useMachineNotSetUp'
 import { STEP_CONNECTING, STEP_HELPER, STEP_KEY, STEP_PASSWORD, stepBringing } from '../setup/update-words'
 import type { RemoteSignInAsk } from '../../shared/remote-sign-in'
 import type { RemoteFailure } from '../../shared/remote-machines'
@@ -123,7 +124,8 @@ export const useMachineSetupStore = create<MachineSetupState>((set, get) => {
     for (const tab of waitingTabs(r)) {
       const origin = routeNoteOrigin(tab.id)
       const notice = machineTabNotice({ name: r.name.trim() || r.startingName, state: r.state, asks: r.question?.kind ?? null, persistent: persistsThere(useConfigStore.getState().configs.find((c) => c.id === tab.configId)) })
-      if (!notice) { usePasteHintStore.getState().resolve(tab.id, origin); continue }
+      // A tab whose own pane says it gets no notice beside it.
+      if (!notice || tabShowsSetUp(tab)) { usePasteHintStore.getState().resolve(tab.id, origin); continue }
       const config = useConfigStore.getState().configs.find((c) => c.id === tab.configId)
       usePasteHintStore.getState().notify(tab.id, {
         text: notice.text,
