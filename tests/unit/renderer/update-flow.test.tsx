@@ -120,6 +120,28 @@ describe('the pages and their marks', () => {
     expect(onDone).toHaveBeenCalledTimes(1)
   })
 
+  // Page 1 lists what arrived since the version the person had. With no such line it has nothing to say.
+  it.each(['2.1.3-beta.45', '2.2.0-beta.1'])('a person from %s has no line on page 1: page 2 opens at once, one page, without Back', async (seen) => {
+    world()
+    await open(due({ road: 'beta', seen }))
+    expect($('look-whats-new')).toBeNull()
+    expect($('look-finish')).not.toBeNull()
+    expect($('look-back')).toBeNull()
+    expect(meta().updateFlow).toEqual({ version: CURRENT, page: 'finish' })
+    expect(onDone).not.toHaveBeenCalled()
+    await click($('look-main'))
+    expect(meta().updateFlow).toEqual({ version: CURRENT, page: 'done' })
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
+  it('no line on page 1 and nothing left: it is over without a page', async () => {
+    world({ setUp: ['dev@build.lan:22'] })
+    await open(due({ road: 'beta', seen: '2.2.0-beta.1' }))
+    expect($('look-frame')).toBeNull()
+    expect(meta().lastSeenVersion).toBe(CURRENT)
+    expect(onDone).toHaveBeenCalledTimes(1)
+  })
+
   it('never says a session status of anything on page 2', async () => {
     world({ logs: 5 * 1024 * 1024 })
     await open(due({ page: 'finish' }))
