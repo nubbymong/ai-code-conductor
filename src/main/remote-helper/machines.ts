@@ -2552,7 +2552,23 @@ export class RemoteMachines {
    */
   async connect(req: unknown, configs?: unknown): Promise<RemoteConnectAnswer> {
     const r = req && typeof req === 'object' ? (req as Record<string, unknown>) : {}
+    // A Stop (stopAdd, by the window's own name for this Connect) works from the first moment: the cut is named before
+    // anything is awaited, and let go of on every way out.
+    const name = typeof r.stopToken === 'string' && REMOTE_TOKEN_RE.test(r.stopToken) ? r.stopToken : undefined
+    if (name !== undefined && this.cuts.has(name)) return { ok: false, message: MACHINE_TEXT.beingAdded, messageCode: 'being-added' }
+    const cut = new AbortController()
+    if (name !== undefined) this.cuts.set(name, cut)
+    try {
+      return await this.connectUnder(cut, r, configs)
+    } finally {
+      if (name !== undefined) this.cuts.delete(name)
+    }
+  }
+
+  /** connect's steps, under the `cut` a Stop aborts: after each thing awaited, a Connect that was stopped goes no further. */
+  private async connectUnder(cut: AbortController, r: Record<string, unknown>, configs: unknown): Promise<RemoteConnectAnswer> {
     const { host, user, port, signIn, keyFile, password, fromConfig, stopToken } = r
+    const stopped = { ok: false as const, message: MACHINE_TEXT.stopped }
     if (typeof host !== 'string' || host.length > REMOTE_ADDRESS_MAX || typeof user !== 'string' || typeof port !== 'number' || !Number.isInteger(port) || port < 1 || port > REMOTE_PORT_MAX || (signIn !== 'key' && signIn !== 'password')
       || (fromConfig !== undefined && (typeof fromConfig !== 'string' || !CONFIG_ID_RE.test(fromConfig)))
       || (stopToken !== undefined && (typeof stopToken !== 'string' || !REMOTE_TOKEN_RE.test(stopToken)))
@@ -2570,11 +2586,14 @@ export class RemoteMachines {
     const target: SshTarget = { host, port, user }
     const before = this.findByTarget({ host, port, username: user })
     if (before) return { ok: true, kind: 'existing', existing: { did: before.did, name: machineName(before) } }
-    const userProblem = sshUserProblem(user, await this.deps.runner.version())
+    const version = await this.deps.runner.version()
+    if (cut.signal.aborted) return stopped
+    const userProblem = sshUserProblem(user, version)
     if (userProblem) return { ok: false, message: MACHINE_TEXT.connectRefused(userProblem), messageCode: 'target-refused', messageData: reasonDataText(userProblem) }
     if (signIn === 'password') {
       // 2.1.3-beta.39 (lane LEG39, PR 5, round 2): an ssh updated since the sign-in last noted its version is seen by this press too.
       await this.refreshSshVersion()
+      if (cut.signal.aborted) return stopped
       const sign = this.deps.runner.signIn
       let why: string | null = sign ? null : PASSWORD_SIGN_IN_ABSENT
       if (sign) { try { why = sign.problem() } catch (err) { why = (err as Error).message } }
@@ -2584,10 +2603,11 @@ export class RemoteMachines {
       if (!store) return { ok: false, message: MACHINE_TEXT.passwordNoStore, messageCode: 'password-no-store' }
     }
     const b = await this.deps.bundled()
+    if (cut.signal.aborted) return stopped
     // Its code (no-host-helper, changed-host-helper) is set at the door (remote-machines-handlers.ts codedConnect).
     if (!b.ok) return { ok: false, message: b.why }
     const key = `${user}@${host}:${port}`
-    if (this.busy.has(key) || (typeof stopToken === 'string' && this.cuts.has(stopToken))) return { ok: false, message: MACHINE_TEXT.beingAdded, messageCode: 'being-added' }
+    if (this.busy.has(key)) return { ok: false, message: MACHINE_TEXT.beingAdded, messageCode: 'being-added' }
     // The user's own press: its ssh may ask them (askpass.ts asking).
     const sign = this.deps.runner.signIn
     sign?.retry(target)
@@ -2599,13 +2619,10 @@ export class RemoteMachines {
     let ownPassword = signIn === 'password' && !given && typeof fromConfig === 'string' && configKeepsPassword(configs, fromConfig, target)
     this.busy.add(key)
     if (typeof keyFile === 'string') this.keyFiles.set(key, keyFile)
-    // A Stop (stopAdd, by the window's own name for this Connect) ends its ssh and frees the address at once, so a press after it is not turned away.
-    const cut = new AbortController()
+    // From here a Stop ends its ssh and frees the address at once, so a press after it is not turned away.
     const free = (): void => { this.busy.delete(key); this.keyFiles.delete(key) }
     cut.signal.addEventListener('abort', free, { once: true })
-    if (typeof stopToken === 'string') this.cuts.set(stopToken, cut)
     const looked = <T>(run: () => Promise<T>): Promise<T> => sshCut.run(cut.signal, run)
-    const stopped = { ok: false as const, message: MACHINE_TEXT.stopped }
     try {
       // The id of an Add of this address that was stopped, so the machine keeps one folder on both roads (add, above).
       const did = this.cutDids.get(key) ?? this.rand()
@@ -2665,7 +2682,6 @@ export class RemoteMachines {
       }
       return { ok: true, kind: 'new', seen, ask }
     } finally {
-      if (typeof stopToken === 'string') this.cuts.delete(stopToken)
       // A stopped one freed them as it was stopped; a later press may hold them now.
       if (!cut.signal.aborted) free()
     }
