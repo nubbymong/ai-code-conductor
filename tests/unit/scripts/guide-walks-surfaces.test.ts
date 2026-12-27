@@ -1,36 +1,43 @@
 /**
- * [host] A session's web page is a page of its own, laid over the window by the
- * app (scripts/guide-walks/lib/surfaces.cjs). The recorder photographs it at
- * its own target, puts it where the screen has it, and reads its text like the
- * window's.
+ * [host] The things the screen shows over the app's window that are pages of
+ * their own: the web page in a session and Snap's page over the screen
+ * (scripts/guide-walks/lib/surfaces.cjs). The recorder photographs each at its
+ * own target and puts it where the screen has it, reads its text like the
+ * window's, and sends a walk's pointer and keys to Snap's page where the walk
+ * says so. A walk of Snap runs the app at the screen's own scale, where nothing
+ * is emulated and each picture is asked for at the pictures' scale.
  *
  * No browser and no app: every page is a few functions that answer as told.
  */
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { mkdtempSync, mkdirSync, rmSync } from 'fs'
+import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { createRequire } from 'module'
 
 const WALKS = resolve(__dirname, '..', '..', '..', 'scripts', 'guide-walks')
 const req = createRequire(join(WALKS, 'record.cjs'))
-const { camera, met } = req('./record.cjs') as {
+const { camera, met, recordWalk, stageEnv } = req('./record.cjs') as {
   camera: (page: unknown, zone: unknown, how?: object) => Promise<{ still: () => Promise<Buffer>; quick: (how?: { frame?: boolean }) => Promise<Buffer | null> }>
   met: (page: unknown, expect: unknown) => Promise<boolean>
+  recordWalk: (ctx: unknown, walk: unknown, dir: string) => Promise<{ wrong: string[] }>
+  stageEnv: (root: string, walk?: unknown) => Record<string, string | undefined>
 }
 const surfaces = req('./lib/surfaces.cjs') as { webPageOf: (page: unknown) => Promise<unknown> }
 const privateText = req('./lib/private-text.cjs') as { reader: (page: () => unknown) => { read: () => Promise<void>; text: () => string; unread: () => string[] } }
 
-type Shot = { format: string }
+type Shot = { format: string; clip?: { x: number; y: number; width: number; height: number; scale: number } }
 type Layer = { data: string; x: number; y: number }
 
 /** A page that is not the window: its address, what it says, how big it is and
  *  whether it is on screen. What it is asked to run, it runs over a document of
  *  its own, so that the code's own questions are the ones answered. */
-function other(url: string, { text = '', width = 1244, height = 686, visible = true } = {}) {
+function other(url: string, { text = '', width = 1244, height = 686, visible = true, pictured = true } = {}) {
   const now = { visible, closed: false }
   const inPage = (fn: () => unknown) => {
     const g = globalThis as Record<string, unknown>
     const was = { document: g.document, innerWidth: g.innerWidth, innerHeight: g.innerHeight }
-    Object.assign(g, { document: { visibilityState: now.visible ? 'visible' : 'hidden', body: { innerText: text } }, innerWidth: width, innerHeight: height })
+    Object.assign(g, { document: { visibilityState: now.visible ? 'visible' : 'hidden', body: { innerText: text, classList: { contains: (c: string) => c === 'pictured' && pictured } } }, innerWidth: width, innerHeight: height })
     try { return fn() } finally { Object.assign(g, was) }
   }
   return {
@@ -42,15 +49,17 @@ function other(url: string, { text = '', width = 1244, height = 686, visible = t
   }
 }
 
-/** The window: `viewport` is the box of the browser pane's page, or null. */
-function window_(rest: ReturnType<typeof other>[], viewport: { x: number; y: number; width: number; height: number } | null = null) {
+/** The window: `viewport` is the box of the browser pane's page, or null; `own` is its size and pixel ratio. */
+function window_(rest: ReturnType<typeof other>[], viewport: { x: number; y: number; width: number; height: number } | null = null, own: number[] = [1500, 940, 1]) {
   const shots: { of: string; how: Shot }[] = []
   const laid: { base: string; layers: Layer[]; mime: string }[] = []
-  const session = (of: string) => ({ send: async (what: string, how: Shot) => { if (what !== 'Page.captureScreenshot') return {}; shots.push({ of, how }); return { data: Buffer.from(`${of} as ${how.format}`).toString('base64') } } })
+  const asked: string[] = []
+  const session = (of: string) => ({ send: async (what: string, how: Shot) => { asked.push(what); if (what !== 'Page.captureScreenshot') return {}; shots.push({ of, how }); return { data: Buffer.from(`${of} as ${how.format}`).toString('base64') } } })
   const page = {
     url: () => 'file:///app/out/renderer/index.html',
     context: () => ({ newCDPSession: async (p: unknown) => session(p === page ? 'window' : (p as { url: () => string }).url()), pages: () => [page, ...rest] }),
-    evaluate: async (_fn: unknown, arg: unknown) => {
+    evaluate: async (fn: unknown, arg: unknown) => {
+      if (arg === undefined && String(fn).includes('devicePixelRatio')) return own
       if (typeof arg === 'string') return viewport
       const [base, layers, mime] = arg as [string, Layer[], string]
       laid.push({ base: Buffer.from(base, 'base64').toString(), layers: layers.map((l) => ({ ...l, data: Buffer.from(l.data, 'base64').toString() })), mime })
@@ -59,7 +68,7 @@ function window_(rest: ReturnType<typeof other>[], viewport: { x: number; y: num
     frames: () => [{ evaluate: async () => ({ title: '', text: 'Sessions', values: [], terminals: [], sizes: [], drawn: [] }) }],
     mainFrame: () => null,
   }
-  return { page, shots, laid }
+  return { page, shots, laid, asked }
 }
 
 /** From now on a page other than the window gives no picture. `meanwhile` is what it does when asked for one. */
@@ -72,6 +81,8 @@ function noPicture(w: ReturnType<typeof window_>, meanwhile: () => void = () => 
 }
 
 const WEB = 'http://localhost:5173/'
+const OVERLAY = 'file:///app/out/renderer/snap-overlay.html?display=1'
+const WHOLE = { x: 0, y: 0, width: 1500, height: 940, scale: 2 }
 const BOX = { x: 256, y: 149, width: 1244, height: 686 }
 
 describe('a web page in a session, in the picture', () => {
@@ -178,3 +189,87 @@ describe('what a walk says of these pages', () => {
   })
 })
 
+
+describe('a walk that runs the app at the screen’s own scale', () => {
+  it('starts the app with no scale of its own where the walk asks, and at the pictures’ scale else', () => {
+    expect(stageEnv('C:\\guide\\made-up', { sample: { ownScale: true } }).CCC_STAGE_SCALE).toBe('')
+    expect(stageEnv('C:\\guide\\made-up', { sample: {} }).CCC_STAGE_SCALE).toBe('2')
+  })
+
+  it('emulates nothing, and takes every picture of the window at the pictures’ scale', async () => {
+    const w = window_([])
+    const cam = await camera(w.page, null, { ownScale: true })
+    await cam.still()
+    await cam.quick()
+    expect(w.asked.filter((a) => a.startsWith('Emulation.'))).toEqual([])
+    expect(w.shots.map((s) => s.how.clip)).toEqual([WHOLE, WHOLE])
+  })
+
+  it('takes a walk of the pictures’ scale as before: its size held, no clip', async () => {
+    const w = window_([])
+    const cam = await camera(w.page, null)
+    await cam.still()
+    expect(w.asked).toContain('Emulation.setDeviceMetricsOverride')
+    expect(w.shots.map((s) => s.how.clip)).toEqual([undefined])
+  })
+
+  it.each([[[1280, 800, 1]], [[1500, 940, 1.5]]])('refuses a window that is not the pictures’ size at the screen’s own scale: %s', async (own) => {
+    await expect(camera(window_([], null, own).page, null, { ownScale: true })).rejects.toThrow(/1500 by 940 at scale 1/)
+  })
+})
+
+describe('Snap’s page over the screen', () => {
+  it('is the picture while it is up, cut to where the window stands, at the pictures’ size', async () => {
+    const w = window_([other(OVERLAY)])
+    const cam = await camera(w.page, null, { ownScale: true })
+    expect(String(await cam.still())).toBe(`${OVERLAY} as webp`)
+    expect(w.shots.map((s) => [s.of, s.how.clip])).toEqual([[OVERLAY, WHOLE]])
+  })
+
+  it.each([
+    ['is made and not yet on screen', { visible: false }],
+    ['has no picture yet', { pictured: false }],
+  ])('is not the picture while it %s', async (_why, how) => {
+    const w = window_([other(OVERLAY, how)])
+    const cam = await camera(w.page, null, { ownScale: true })
+    expect(String(await cam.still())).toBe('window as webp')
+  })
+
+  it('is waited for, to show and to go', async () => {
+    const up = window_([other(OVERLAY)])
+    const gone = window_([other(OVERLAY, { visible: false })])
+    expect([await met(up.page, { snap: 'shown' }), await met(up.page, { snap: 'gone' })]).toEqual([true, false])
+    expect([await met(gone.page, { snap: 'shown' }), await met(gone.page, { snap: 'gone' })]).toEqual([false, true])
+  })
+})
+
+const made: string[] = []
+afterEach(() => { for (const d of made.splice(0)) rmSync(d, { recursive: true, force: true }) })
+
+describe('an act on Snap’s page', () => {
+  it('goes to that page’s keys, and its closing under the key is no failure', async () => {
+    let up = true
+    const pressed: string[] = []
+    const over = {
+      url: () => OVERLAY,
+      evaluate: async () => up,
+      frames: () => [],
+      keyboard: { press: async (k: string) => { pressed.push(`snap ${k}`); up = false; throw new Error('keyboard.press: Target page, context or browser has been closed') } },
+    }
+    const page = {
+      context: () => ({ pages: () => [page, over] }),
+      locator: () => ({ filter: () => ({ all: async () => [], count: async () => 0 }) }),
+      keyboard: { press: async (k: string) => { pressed.push(`window ${k}`) } },
+      evaluate: async (_fn: unknown, args: unknown[]) => (args.length === 3 ? Buffer.alloc(237 * 155 * 4, 7).map((_v, i) => (i * 7) % 256).toString('base64') : { full: '', part: null }),
+    }
+    const picture = async () => Buffer.from(up ? 'snap' : 'window')
+    const root = mkdtempSync(join(tmpdir(), 'guide-surfaces-'))
+    made.push(root)
+    const dir = join(root, 'rec', 'made-up', 'dark')
+    mkdirSync(dir, { recursive: true })
+    const ctx = { page, cam: { still: picture, quick: picture }, screen: { reset: () => {}, read: async () => {}, text: () => 'Sessions', joined: () => [], unread: () => [] }, read: async () => {}, terms: [], aside: join(root, 'aside') }
+    const walk = { name: 'Made up', views: { all: { parts: ['window'] } }, steps: [{ title: 'One', says: 'It is taken.', view: ['all'], acts: [{ do: 'key', key: 'Enter', on: 'snap', expect: { snap: 'gone' } }] }] }
+    await recordWalk(ctx, walk, dir)
+    expect(pressed).toEqual(['snap Enter'])
+  }, 20000)
+})
