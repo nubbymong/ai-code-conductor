@@ -3,7 +3,9 @@
  * that load when first opened, and they and the stylesheets stay under fixed ceilings. A build over one is told what to do.
  */
 import { describe, it, expect } from 'vitest'
-import { startFileProblems, type StartFiles } from '../../e2e/helpers/start-files'
+import { readdirSync, readFileSync } from 'fs'
+import { join, relative, resolve } from 'path'
+import { LATE_MARKERS, startFileProblems, type StartFiles } from '../../e2e/helpers/start-files'
 
 const KB = 1024
 const files = (over: Partial<StartFiles> = {}): StartFiles => ({ scripts: [], styles: [], scriptBytes: 8000 * KB, styleBytes: 450 * KB, holds: [], ...over })
@@ -32,4 +34,25 @@ describe('what the start measure holds on a build', () => {
     const said = startFileProblems(files({ holds: ['the canvas pane', 'the drawing library'] }))
     expect(said).toEqual(['the start scripts hold the canvas pane, the drawing library: load it when it is first opened (components/latePanes.tsx), not with the window.'])
   })
+})
+
+// The check finds a part in the start scripts by one word of its code, so nothing that loads with the window may write
+// that word: a walk file of the Feature Guide that names the pane by that test id loads with the window, and did.
+describe('the words the late parts are found by', () => {
+  const REPO = resolve(__dirname, '..', '..', '..')
+  /** The files of src that write each word: the part's own code, and none for the drawing library's. */
+  const OWN: Record<string, string[]> = {
+    'the drawing library': [],
+    'the canvas pane': ['src/renderer/components/AgentCanvasPane.tsx'],
+    'the browser pane': ['src/renderer/components/WebviewPane.tsx'],
+  }
+
+  it('stand in no file under src but the part’s own', () => {
+    const files = readdirSync(join(REPO, 'src'), { recursive: true, withFileTypes: true })
+      .filter((e) => e.isFile())
+      .map((e) => join(e.parentPath, e.name))
+    const texts = files.map((file) => [relative(REPO, file).replace(/\\/g, '/'), readFileSync(file, 'utf8')] as const)
+    const found = Object.fromEntries(Object.entries(LATE_MARKERS).map(([part, word]) => [part, texts.filter(([, text]) => text.includes(word)).map(([file]) => file).sort()]))
+    expect(found).toEqual(OWN)
+  }, 60000)
 })
