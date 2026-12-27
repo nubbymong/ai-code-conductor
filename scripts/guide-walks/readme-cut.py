@@ -13,49 +13,24 @@ import io
 import json
 import math
 import os
-import struct
 import sys
 import tempfile
 
 from PIL import Image
 
-MAGIC = b'AICCGPK1'
+from packfile import SCALE, lay, read_pack
 
 
-def read_pack(path):
-    """A pack's header and its pictures' bytes, in the header's order."""
-    with open(path, 'rb') as f:
-        data = f.read()
-    if data[:8] != MAGIC:
-        raise ValueError('%s is not a guide pack' % os.path.basename(path))
-    length = struct.unpack('<I', data[8:12])[0]
-    header = json.loads(data[12:12 + length].decode('utf-8'))
-    pictures, at = [], 12 + length
-    for image in header['images']:
-        pictures.append(data[at:at + image['bytes']])
-        at += image['bytes']
-    if at != len(data):
-        raise ValueError('%s does not hold what it names' % os.path.basename(path))
-    return header, pictures
-
-
-def step_picture(header, pictures, n):
-    """The window as step n rests: the layers up to the step's still, laid in their order."""
+def step_picture(taken, n):
+    """The window as step n rests: the layers up to the step's still (`taken` as read_pack gave it)."""
+    header = taken[0]
     step = next((s for s in header['steps'] if s['n'] == n), None)
     if step is None:
         raise ValueError('%s %s holds no step %s' % (header['feature'], header['theme'], n))
-    scale = 2
-    whole = Image.new('RGB', (header['window']['width'] * scale, header['window']['height'] * scale))
-    decoded = {}
-    for layer in header['layers'][:step['still']]:
-        i = layer['i']
-        if i not in decoded:
-            decoded[i] = Image.open(io.BytesIO(pictures[i])).convert('RGB')
-        whole.paste(decoded[i], (round(layer['x'] * scale), round(layer['y'] * scale)))
-    return whole
+    return lay(taken, step['still'], {})
 
 
-def crop_of(box, size, scale=2):
+def crop_of(box, size, scale=SCALE):
     """The box in the picture's pixels: outward to whole window pixels, inside the picture."""
     x, y, w, h = box
     left, top = max(0, math.floor(x)) * scale, max(0, math.floor(y)) * scale
@@ -70,8 +45,7 @@ def cut(job):
     """Every picture of a job, all of them made before the first is written."""
     made = []
     for one in job:
-        header, pictures = read_pack(one['pack'])
-        whole = step_picture(header, pictures, one['step'])
+        whole = step_picture(read_pack(one['pack']), one['step'])
         picture = whole.crop(crop_of(one['box'], whole.size))
         out = io.BytesIO()
         picture.save(out, 'PNG', optimize=True)

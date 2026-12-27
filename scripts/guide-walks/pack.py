@@ -29,7 +29,8 @@ from concurrent.futures.process import BrokenProcessPool
 import numpy as np
 from PIL import Image
 
-MAGIC = b'AICCGPK1'
+from packfile import MAGIC
+
 QUALITY, QUALITY_PLATE, SUBSAMPLING = 46, 40, '4:4:4'
 # A cell, in picture pixels; a change is looked for in blocks of half a cell, averaged, so that the noise of the two
 # kinds of capture goes and a real change stays.
