@@ -492,6 +492,71 @@ describe('Remove of one of two entries of one computer (the same user and a host
     expect(views(m)).toEqual([])
   })
 
+  /** `two()`, with each removal script held until it is let go, so two Removes overlap, and a sign-out that answers as
+   *  the real one does: with the entry's folder gone there, nothing is signed out and it names what stays. */
+  async function overlapping(failing?: 'a' | 'b') {
+    const t = await two()
+    const fails = failing ? t[failing] : ''
+    const base = t.ssh.host.answer
+    const gone = new Set<string>()
+    t.ssh.host.answer = (c) => {
+      if (c.script !== 'remove') return base(c)
+      if (c.values[1] === fails) return { stdout: result(c.values[0], {}, 'refused not-this-install') }
+      gone.add(c.values[1])
+      return base(c)
+    }
+    t.signOut.mockImplementation(async (x: unknown) => ({ ok: true, message: gone.has((x as { did: string }).did) ? 'Own stays signed in there.' : 'Signed out Own there first.' }))
+    const held = new Map<string, () => void>()
+    t.ssh.host.signIn = (c) => (c.script === 'remove' ? new Promise((done) => { held.set(c.values[1], () => done(null)) }) : Promise.resolve(null))
+    const bothHeld = () => vi.waitFor(() => expect(held.size).toBe(2))
+    const letGo = (did: string) => held.get(did)!()
+    return { ...t, bothHeld, letGo }
+  }
+  const LAST = 'Removed the session helper from node (dev@10.0.0.9:22). Own stays signed in there.'
+
+  it('two Removes at once end like one after the other: the app\'s skills are taken, and the last answer names what is still signed in there', async () => {
+    const { ssh, m, a, b, bothHeld, letGo } = await overlapping()
+    const first = m.remove(a)
+    const second = m.remove(b)
+    await bothHeld()
+    letGo(a)
+    expect(await first).toEqual({ ok: true, message: `Removed the session helper from node (dev@node.lan:22).${ACCOUNTS_STAY}` })
+    expect(ssh.scripts()).not.toContain('homeskills')
+    letGo(b)
+    expect(await second).toEqual({ ok: true, message: LAST })
+    expect(ssh.calls.filter((c) => c.script === 'homeskills').map((c) => c.values[1])).toEqual([b, b])
+    expect(m.list()).toEqual([])
+  })
+
+  it('Remove anyway of one while the other\'s Remove runs ends the same way', async () => {
+    const { ssh, m, a, b, letGo } = await overlapping()
+    const first = m.remove(b)
+    await vi.waitFor(() => expect(ssh.scripts()).toContain('remove'))
+    expect((await m.remove(a, { forget: true })).ok).toBe(true)
+    letGo(b)
+    expect(await first).toEqual({ ok: true, message: LAST })
+    expect(ssh.calls.filter((c) => c.script === 'homeskills').map((c) => c.values[1])).toEqual([b, b])
+    expect(m.list()).toEqual([])
+  })
+
+  it.each([
+    ['ends first', ['a', 'b'] as const],
+    ['ends last', ['b', 'a'] as const],
+  ])('of two Removes at once, one that fails and %s keeps its entry, and the other leaves the accounts and the skills for it', async (_when, order) => {
+    const t = await overlapping('a')
+    const answers = { a: t.m.remove(t.a), b: t.m.remove(t.b) }
+    await t.bothHeld()
+    for (const which of order) {
+      t.letGo(t[which])
+      await answers[which]
+    }
+    expect((await answers.a).ok).toBe(false)
+    expect(await answers.b).toEqual({ ok: true, message: 'Removed the session helper from node (dev@10.0.0.9:22). The accounts stay signed in there, because node (dev@node.lan:22) on the list is the same computer.' })
+    expect(t.signOut).not.toHaveBeenCalled()
+    expect(t.ssh.scripts()).not.toContain('homeskills')
+    expect(t.m.list().map((x) => x.did)).toEqual([t.a])
+  })
+
   it('the machine as the window sees it says yes where another entry is the same computer, and holds no fingerprint', async () => {
     const { m } = await two()
     expect(views(m).map((v) => v.sameComputerListed)).toEqual([true, true])
