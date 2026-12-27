@@ -64,13 +64,19 @@
 // clears a choice that is not held. The held-turn cases of the
 // codex-conformance job run this on the real Codex.
 //
-// 2.1.3-beta.45: a busy computer. Where what was typed is taken back only
-// because the reads came late, the text stays a text for this turn: it is
-// typed again inside the turn after a pause that grows (TURN_AGAIN_PAUSES_MS,
-// the run's keys given up meanwhile), until it goes, until something true
-// stops it (a question, a list, the user's text, the run ended, the press
-// taken back) or until its longest wait is over. A "/" that was never read is
-// counted instead (TURN_TRIES), and then the text waits for the turn's end.
+// 2.1.3-beta.45: a busy computer. One rule for every answer of the turn rule
+// that types again or waits: A TRY COUNTS ONLY WHERE THE APP LOOKED IN TIME
+// AND CODEX DID NOT SHOW WHAT IT SHOULD (the "/" on a box read in time, or
+// gone once its Backspace went; the whole text within its own wait; a text
+// that fits the view). Where no read answered in time, nothing was learned
+// about Codex: what was typed is taken back once a screen is read, and the
+// text is typed again inside the turn, not counted. It goes again after a
+// pause that grows (TURN_AGAIN_PAUSES_MS, the run's keys given up meanwhile),
+// until it goes, until something true stops it (a question, a list, the
+// user's text, the run ended, the press taken back) or until its longest wait
+// is over. After a "/" missing on a box read in time (a view that does not
+// take it), and after a text too tall for the view, it waits for the turn's
+// end instead. TURN_TRIES counted tries, and it is said not sent.
 //
 // 2.1.3-beta.31 (plan 3.5): a caller that asks
 // for it (`paste`, the command bar's prompt door) may hand a text holding a
@@ -417,11 +423,11 @@ export interface ComposerSubmitOptions {
   explain?: boolean
 }
 
-/** #880: how many times the "/" is typed for one text that is never read
- *  showing it: a view that does not take it gets no more than these, each with
- *  its Backspace behind it (unless a question is up or the user pressed a key),
- *  and no text. A "/" read too late is not counted: that text is typed again
- *  inside the turn. */
+/** #880: how many counted tries one text gets by the turn rule (the head's
+ *  rule: the app looked in time and Codex did not show what it should). A view
+ *  that does not take the "/" gets no more than these, each with its Backspace
+ *  behind it (unless a question is up or the user pressed a key), and no text.
+ *  Past them it is said not sent. */
 const TURN_TRIES = 2
 /** The pauses before a text taken back for late reads is typed again inside its
  *  turn; the last one serves every try after it. */
@@ -1098,11 +1104,11 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
 
   /** #853, #851: the turn rule. `atRest`: typed at a prompt that read ready,
    *  with no turn running. In the last two answers what it typed is taken back:
-   *  'later', the text goes once the turn has ended (a "/" never read, or a
-   *  text too tall for this view); `again`, only the reads were late, so it is
-   *  typed again inside this turn, `again` being the answer if its longest wait
-   *  ends first. */
-  const typeIntoTurn = async (atRest: boolean): Promise<ComposerSubmitResult | 'later' | { again: ComposerSubmitResult }> => {
+   *  'later', the text goes once the turn has ended (a "/" missing on a box
+   *  read in time, or a text too tall for this view), a counted try; `again`,
+   *  it is typed again inside this turn, `again` being the answer if it is
+   *  given up, and `counted` whether this try counts (the head's rule). */
+  const typeIntoTurn = async (atRest: boolean): Promise<ComposerSubmitResult | 'later' | { again: ComposerSubmitResult; counted: boolean }> => {
     const turn = { working: true }
     const written = `${TAKE_BACK_JOIN_KEY}${PASTE_START}${body}${PASTE_END}`
     const own = [body, kept.text, `${PASTE_START}${body}${PASTE_END}`.split(String.fromCharCode(27)).join('')]
@@ -1160,7 +1166,9 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       if (!wanted()) return withdrawn()
       if (!back.clear) return notDelivered('not-drawn')
       // A view that does not take the "/": missing on a box read in time, and the take-back read none either.
-      return !seen && looked === '' && back.held !== '/' ? 'later' : { again: notDelivered('not-drawn') }
+      if (!seen && looked === '' && back.held !== '/') return 'later'
+      // A "/" that stood on a box read in time and never read as typed counts; one read late does not.
+      return { again: notDelivered('not-drawn'), counted: !seen && looked === '/' }
     }
 
     // Then Backspace and the text as one paste; a long text's Backspace first
@@ -1205,12 +1213,14 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         if (codexPromptBoxText(shot.lines, models) === '/') stillAt = from
         if (deps.now() >= backAt + clock()) {
           log('the "/" was not shown gone in time; no text typed')
-          return (await removeSlash(atSlash, true)).clear ? { again: notDelivered('not-drawn') } : notDelivered('not-drawn')
+          // Read standing a hold or less ago: Codex did not take the Backspace.
+          const counted = deps.now() - stillAt <= holdMs
+          return (await removeSlash(atSlash, true)).clear ? { again: notDelivered('not-drawn'), counted } : notDelivered('not-drawn')
         }
       }
       if (deps.now() - goneAt > holdMs || deps.now() - stillAt > clock()) {
         log('the screen was read too long ago; no text typed')
-        return (await removeSlash(atSlash, true)).clear ? { again: notDelivered('not-drawn') } : notDelivered('not-drawn')
+        return (await removeSlash(atSlash, true)).clear ? { again: notDelivered('not-drawn'), counted: false } : notDelivered('not-drawn')
       }
       if (!wanted(true)) return withdrawn()
       wroteAt = deps.now()
@@ -1265,12 +1275,14 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     }
     if (!sent || deps.now() - unseenAt > holdMs) {
       log('the text was not shown in time; no Enter')
+      // Read a hold or less ago and still not the whole text: Codex did not show it.
+      const counted = deps.now() - unseenAt <= holdMs
       const back = await takeBackText({ wroteAt, own, entered: false, tallest, turn: true, keys, slash: true })
       if (!back.cleared) return { ...back.answer, typed: true } as ComposerSubmitResult
       // A text too tall for this view is no late read.
       if (!back.answer.delivered && back.answer.reason === 'too-tall') return 'later'
       // SLSH44: no second try once the text's longest wait is over.
-      return pressEnds !== null && deps.now() >= pressEnds ? back.answer : { again: back.answer }
+      return pressEnds !== null && deps.now() >= pressEnds ? back.answer : { again: back.answer, counted }
     }
 
     // Then Delete and Enter. Delivered only once the composer reads without
@@ -1338,8 +1350,8 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
     if (state === 'blocked') return notDelivered('prompt-on-screen')
     return says ? { delivered: false, reason: 'busy-timeout', why: whyNot(shot, models) } : notDelivered('busy-timeout')
   }
-  /** How many times a text was taken back for late reads, and when its longest wait in this turn ends. */
-  let lateTries = 0
+  /** How many times a text was taken back to be typed again in the turn (the pauses grow), and when its longest wait in this turn ends. */
+  let againTries = 0
   let againBy: number | null = null
   /** The pause before a text is typed again inside the turn, the run's keys
    *  given up. It ends early once the turn that ran has ended (the text then
@@ -1386,18 +1398,22 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
         const typed = await typeIntoTurn(state === 'ready')
         if (typed !== 'later' && !('again' in typed)) return typed
         wanted(false) // taken back: not written while it waits, so its caller may still take it off
+        if ((typed === 'later' || typed.counted) && ++turnTries >= TURN_TRIES) {
+          if (typed === 'later') return timedOut(state, shot)
+          log(`Codex did not show it though it was read in time, ${turnTries} times; not typed again`)
+          return typed.again
+        }
         if (typed === 'later') {
-          if (++turnTries >= TURN_TRIES) return timedOut(state, shot)
           rule = 'after'
           tellWaiting()
           waitUntil = Math.min(deps.now() + Math.max(0, opts.readyWaitMs), readyBy)
           continue
         }
-        // Only the reads were late: it stays a text for this turn, and the tab says that it waits.
+        // It stays a text for this turn, and the tab says that it waits.
         tellWaiting()
         againBy ??= pressLatest()
-        const pause = TURN_AGAIN_PAUSES_MS[Math.min(lateTries++, TURN_AGAIN_PAUSES_MS.length - 1)]
-        log(`the reads were late; the text is tried again after a pause of ${pause} ms`)
+        const pause = TURN_AGAIN_PAUSES_MS[Math.min(againTries++, TURN_AGAIN_PAUSES_MS.length - 1)]
+        log(`${typed.counted ? 'Codex did not show it though it was read in time' : 'read late'}; the text is tried again after a pause of ${pause} ms`)
         await pauseInTurn(Math.min(deps.now() + pause, againBy, readyBy), turnRan)
         if (!deps.live()) return notDelivered('session-gone')
         if (!wanted()) return withdrawn()
@@ -1414,7 +1430,7 @@ export async function submitToCodexComposer(text: string, deps: ComposerSubmitDe
       tellWaiting()
       // A wait for the turn's end: the longest wait of what is typed after it starts again.
       pressEnds = againBy = firstSlashAt = null
-      lateTries = 0
+      againTries = 0
       const from = deps.now()
       const over = async (): Promise<boolean> => !deps.live() || !wanted() || deps.now() >= readyBy || !turnRunning(await read(), models)
       if (deps.whileWaiting) await deps.whileWaiting(over)
