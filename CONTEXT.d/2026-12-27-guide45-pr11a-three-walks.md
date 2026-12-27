@@ -14,7 +14,16 @@
   machine's.
 - Snap: the app runs at the screen's own scale on a 1920 by 1080 runner screen, nothing is emulated,
   and each picture is asked for at the pictures' scale. No picture is asked for while Snap takes its
-  own: the first recording showed Snap's page at twice the size for that reason.
+  own: the first recording showed Snap's page at twice the size for that reason. Before the act that
+  opens Snap the window draws two frames of its own (at its own size and a pixel ratio of 1), and a
+  Snap page that is up and gives no picture fails the step, or drops the frame: the window under it
+  is not put in its place.
+- The sample's plain terminal no longer shows a needs-you bell where nothing was asked. The app takes
+  its prompt for a question (issue #893), so each time the app has its sessions again the recorder
+  goes to that tab, waits for the prompt and comes back, between two pictures and in none of an act's
+  time; going there and back may not change the order of the tabs or the cards, nor take a mark off
+  another session. A picture that would still show the mark ends the run.
+- The three new walks name their parts by feature map id wherever the map has one.
 - The sample session's figures are one for each step, so two recordings of a step show the same.
 - The two Snap pictures of its own page (steps 2 and 3) hold the screen as Snap took it, at the
   screen's own scale, so their text is softer than the other pictures'. That is what Snap shows on
@@ -33,6 +42,9 @@ and `record.cjs` refuses to run anywhere but a GitHub-hosted Windows runner.
 - An act with `"on": "snap"` gives the walk's pointer and keys to Snap's page of the app under
   recording, over the same debugging port as before; that page is photographed and its text is read
   for private words like the window's.
+- The visit to the plain terminal presses two tabs of the app under recording with the recorder's own
+  pointer and reads the tabs, cards and terminal rows of its window. Nothing of the app's state is set
+  from outside.
 
 ### Lines for the beta.45 entry
 

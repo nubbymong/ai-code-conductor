@@ -31,6 +31,11 @@ to start anywhere else. The sample data is that of `scripts/readme-shots/stage`.
   matches the screen to the app only there. Its pointer and keys go to Snap's
   page where an act says `"on": "snap"`, and no picture is taken while Snap
   takes its own.
+- The app takes the prompt of the sample's plain terminal for a question and
+  marks it needs you (issue #893). So each time the app has its sessions again
+  the recorder goes to that tab, waits for the prompt and comes back, between two
+  pictures; a walk does nothing for it. A picture that would still show the mark
+  ends the run.
 - A walk that is not whole yet is named in `STILL_TO_COME` (`types.ts`), and
   nothing else leaves a walk out.
 
