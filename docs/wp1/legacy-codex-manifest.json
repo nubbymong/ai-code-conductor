@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-27T03:44:51.598Z",
-  "head": "510fb85334be448449fd0a38e5363c95bd3db50c",
-  "tree": "0ac0934b34dc45dac710544c46ccac7cbfbf3e6f",
+  "generatedAt": "2026-12-27T04:20:20.320Z",
+  "head": "39234c2c8deb482b72bd0a6f37d33be58ef7bc70",
+  "tree": "41a6e0240885a30d0243166d7972eb2c1ff5ebd5",
   "scannedWorkingTree": true,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6842,
-  "excludedFileCount": 1218,
-  "scannedFileCount": 5624,
+  "trackedFileCount": 6848,
+  "excludedFileCount": 1220,
+  "scannedFileCount": 5628,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -4520,7 +4520,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 12
+      "lineCount": 18
     },
     {
       "path": "tests/e2e/update-keeps-sessions.spec.ts",
@@ -10980,7 +10980,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 23
+      "lineCount": 28
     },
     {
       "path": "tests/unit/renderer/update-from-beta41-saved-tabs.test.ts",
