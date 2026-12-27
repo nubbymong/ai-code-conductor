@@ -1811,6 +1811,10 @@ describe('the 2.1.3-beta.8 sweep', () => {
     const readme = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8').replace(/\s+/g, ' ')
     expect(readme).toContain('The app does not ask whether you use Codex:')
     expect(`${guide} ${userGuide} ${readme}`).not.toMatch(/asks (?:you )?(?:once )?whether you use Codex|Do you use Codex\?/)
+    // Finish setting up has a row for an assistant that a saved config on this computer uses, and none for a sign-in
+    // alone (setup/finish-rows.ts, assistantDue).
+    const said = `${guide} ${userGuide} ${readme}`.replace(/\*\*/g, '')
+    expect(said.match(/Codex is on\. If a saved config uses it, Finish setting up after the update shows what it still needs\./g)).toHaveLength(3)
   })
 
   it('a Windows tip for Save sessions at an update, and the README says it', () => {
