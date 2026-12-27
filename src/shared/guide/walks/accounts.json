@@ -1,7 +1,7 @@
 {
   "name": "Accounts",
   "group": "set-up",
-  "line": "Sign in to several accounts and see each one's limits.",
+  "line": "Sign in to your accounts and see each one's limits.",
   "button": {
     "label": "Open Accounts",
     "opens": {

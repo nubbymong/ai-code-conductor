@@ -874,14 +874,15 @@ Clear the name (blank + Enter) to revert to the config's label.
 ## Multiple accounts
 
 The app isolates accounts per session so you can run different Claude logins
-side by side. Switch a session's account from its sidebar right-click menu →
-*Switch account* (its accounts open beside the menu), or from the account pill at the far left of its status line. A Codex
-session moves between your Codex accounts the same way and keeps its
-conversation (see [Codex accounts](#codex-accounts)). A Codex account you add
+side by side. With a second account for its assistant, switch a session's
+account from its sidebar right-click menu → *Switch account* (its accounts
+open beside the menu), or from the account pill at the far left of its status
+line. A Codex session moves between your Codex accounts the same way and keeps
+its conversation (see [Codex accounts](#codex-accounts)). A Codex account you add
 also gets your own Codex settings and instructions (see
 [Your own Codex settings and instructions](#your-own-codex-settings-and-instructions)).
-(On macOS only one Claude
-account can be used, because Claude Code keeps its sign-in in the login
+(On macOS a local Claude Code session keeps its account: only one Claude
+account can be used there, because Claude Code keeps its sign-in in the login
 Keychain. Codex accounts are not limited this way.)
 
 Claude Code keeps each conversation with the account that started it. So
