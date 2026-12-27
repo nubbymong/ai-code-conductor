@@ -32,6 +32,8 @@ const QUIET_MS = 600
 let root: string
 let bin: string
 const children: ChildProcess[] = []
+/** The cases are over and their programs are being ended: the console has nobody left to answer. */
+let ending = false
 
 beforeAll(() => {
   root = realpathSync.native(mkdtempSync(join(tmpdir(), 'guide-stand-in-screen-')))
@@ -43,6 +45,7 @@ beforeAll(() => {
 })
 
 afterAll(async () => {
+  ending = true
   await Promise.all(children.map((child) => new Promise<void>((done) => {
     if (child.exitCode !== null || child.signalCode !== null) return done()
     child.once('close', () => done())
@@ -63,6 +66,9 @@ function start(label: string, { rows = 30, platform = 'win32', pieces = false, b
     stdio: ['pipe', 'pipe', 'pipe', 'ipc'],
   })
   children.push(child)
+  // An answer already on its way as the program is ended finds no reader; before that, a failed write fails the run.
+  child.stdin!.on('error', (e) => { if (!ending) throw e })
+  const send = (text: string): void => { if (!ending) child.stdin!.write(text) }
   let said = ''
   let drewAt = Date.now()
   const onQuestion: (() => void)[] = []
@@ -77,9 +83,9 @@ function start(label: string, { rows = 30, platform = 'win32', pieces = false, b
   })
   term.onData((answer) => {
     if (kept) return void kept.push(answer)
-    if (!pieces) return void child.stdin!.write(answer)
-    child.stdin!.write(answer.slice(0, 2))
-    setTimeout(() => child.stdin!.write(answer.slice(2)), 20)
+    if (!pieces) return send(answer)
+    send(answer.slice(0, 2))
+    setTimeout(() => send(answer.slice(2)), 20)
   })
   const lines = (): string[] => Array.from({ length: term.rows }, (_, i) => term.buffer.active.getLine(term.buffer.active.viewportY + i)?.translateToString(true) ?? '')
   /** How many rows stand under the last one that says `words`. */
@@ -103,10 +109,10 @@ function start(label: string, { rows = 30, platform = 'win32', pieces = false, b
   /** From now the console's answers are kept back; `release` sends what was kept, and every later one goes at once. */
   const keep = (): string[] => (kept = [])
   const release = (): void => {
-    for (const answer of kept ?? []) child.stdin!.write(answer)
+    for (const answer of kept ?? []) send(answer)
     kept = null
   }
-  const type = (text: string): void => void child.stdin!.write(text)
+  const type = send
   return { lines, under, rowsNow, stands, asks, keep, release, type, said: () => said }
 }
 
