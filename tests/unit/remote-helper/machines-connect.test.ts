@@ -320,6 +320,39 @@ describe('Stop while a Connect runs (the Add\'s own stop, by the name the window
     expect(m.stopAdd(NAME)).toBe(false)
   })
 
+  it.each([
+    ['this computer\'s ssh version is read', 'version'],
+    ['an updated ssh is read again', 'again'],
+    ['the helper files are read', 'helpers'],
+  ])('works from the first moment: a Stop while %s, no ssh runs, and a press after it goes on', async (_what, at) => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    let waiting = false
+    const wait = async (): Promise<void> => { waiting = true; await gate }
+    const ssh = new FakeSsh(host({ name: 'node' }))
+    ssh.signIn = { ...signIn('typed-pw'), ...(at === 'again' ? { sshTooOld: () => true, noteVersion: () => {} } : {}) }
+    let versions = 0
+    ssh.version = async () => { if (++versions === (at === 'version' ? 1 : at === 'again' ? 2 : 0)) await wait(); return [9, 5] }
+    let reads = 0
+    const m = machines(ssh, memoryStore(), passwords(), { bundled: async () => { if (++reads === 1 && at === 'helpers') await wait(); return { ok: true, helpers: [HELPER] } } })
+    const req = { ...REQ, signIn: 'password' as const, password: 'typed-pw' }
+    const first = m.connect({ ...req, stopToken: NAME })
+    await vi.waitFor(() => expect(waiting).toBe(true))
+    expect(m.stopAdd(NAME)).toBe(true)
+    release()
+    expect(await first).toEqual({ ok: false, message: 'The Add was stopped.' })
+    expect(ssh.calls).toEqual([])
+    expect(m.stopAdd(NAME)).toBe(false)
+    expect(await m.connect(req)).toMatchObject({ ok: true, kind: 'new' })
+  })
+
+  it('a Connect refused before any ssh lets go of its name', async () => {
+    const ssh = new FakeSsh(host({ name: 'node' }))
+    const m = machines(ssh, memoryStore(), passwords(), { bundled: async () => ({ ok: false, why: 'no helper' }) })
+    expect(await m.connect({ ...REQ, stopToken: NAME })).toMatchObject({ ok: false, message: 'no helper' })
+    expect(m.stopAdd(NAME)).toBe(false)
+  })
+
   it('a name the door does not take is refused, and nothing is reached', async () => {
     const { ssh, m } = held()
     for (const stopToken of ['x', 42, NAME.toUpperCase()]) expect(await m.connect({ ...REQ, stopToken })).toMatchObject({ ok: false, messageCode: 'target-refused' })
