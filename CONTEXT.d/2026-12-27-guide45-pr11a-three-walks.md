@@ -25,7 +25,8 @@
   goes to that tab, waits for the prompt and comes back, between two pictures and in none of an act's
   time; going there and back may not change the order of the tabs or the cards, nor take a mark off
   another session. A picture that would still show the mark ends the run.
-- The three new walks name their parts by feature map id wherever the map has one.
+- The three new walks name their parts by feature map id wherever the map has one, except a button's own
+  target, which the app opens by file and mark.
 - The sample session's figures are one for each step, so two recordings of a step show the same.
 - The two Snap pictures of its own page (steps 2 and 3) hold the screen as Snap took it, at the
   screen's own scale, so their text is softer than the other pictures'. That is what Snap shows on

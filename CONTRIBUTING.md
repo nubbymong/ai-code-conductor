@@ -172,7 +172,7 @@ Orthogonal to the `in-beta` lifecycle above, these release labels say **which
 release line, or which patch on a shipped line,** an issue belongs to:
 
 - **`release-2.2`** — the line in work: the release that was to be 2.1.3 ships as
-  2.2.0 (owner decision, 2026-12-26). **Apply it** to any issue or PR on this line
+  2.2.0 (2026-12-26). **Apply it** to any issue or PR on this line
   while 2.2.0 is unreleased; in particular, every `in-beta` issue then also carries
   `release-2.2`, so a "what ships in 2.2?" query stays accurate. An open issue of
   this release that still carries a 2.1 label takes `release-2.2` in its place.
