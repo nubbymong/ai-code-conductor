@@ -23,14 +23,12 @@
       {
         "do": "press",
         "target": {
-          "file": "src/renderer/components/ResumeWindow.tsx",
-          "testid": "resume-window-resume"
+          "map": "app.resume.resume"
         },
         "expect": [
           {
             "gone": {
-              "file": "src/renderer/components/ResumeWindow.tsx",
-              "testid": "resume-window"
+              "map": "app.resume.window"
             }
           },
           {
@@ -38,14 +36,12 @@
           },
           {
             "gone": {
-              "file": "src/renderer/components/RestoringCover.tsx",
-              "testid": "restoring-overlay"
+              "map": "app.resume.overlay"
             }
           },
           {
             "gone": {
-              "file": "src/renderer/components/RestoringCover.tsx",
-              "testid": "restoring-cover"
+              "map": "app.resume.cover"
             }
           }
         ]
@@ -93,8 +89,7 @@
         {
           "do": "press",
           "target": {
-            "file": "src/renderer/components/ScreenshotButton.tsx",
-            "testid": "snap-button"
+            "map": "command-row.snap.button"
           },
           "expect": {
             "file": "src/renderer/components/ScreenshotButton.tsx",

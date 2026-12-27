@@ -280,7 +280,11 @@ describe('a part that is a section of a panel', () => {
 
 // A session's card has a place on the map of its own, and a walk names it by that and the session.
 describe('a session’s card named by its map id', () => {
-  const { locate } = req('./record.cjs') as { locate: (page: unknown, ref: object) => unknown }
+  const { locate, nameOfRef } = req('./record.cjs') as { locate: (page: unknown, ref: object) => unknown; nameOfRef: (ref: object) => string }
+
+  it('is called by its id and its session in a failure line', () => {
+    expect(nameOfRef({ map: 'sidebar.cards.card', session: 'infra' })).toBe('sidebar.cards.card (session infra)')
+  })
 
   it('is the card itself, not a part looked for inside it', () => {
     const asked: string[] = []

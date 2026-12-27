@@ -22,14 +22,12 @@
       {
         "do": "press",
         "target": {
-          "file": "src/renderer/components/ResumeWindow.tsx",
-          "testid": "resume-window-resume"
+          "map": "app.resume.resume"
         },
         "expect": [
           {
             "gone": {
-              "file": "src/renderer/components/ResumeWindow.tsx",
-              "testid": "resume-window"
+              "map": "app.resume.window"
             }
           },
           {
@@ -37,14 +35,12 @@
           },
           {
             "gone": {
-              "file": "src/renderer/components/RestoringCover.tsx",
-              "testid": "restoring-overlay"
+              "map": "app.resume.overlay"
             }
           },
           {
             "gone": {
-              "file": "src/renderer/components/RestoringCover.tsx",
-              "testid": "restoring-cover"
+              "map": "app.resume.cover"
             }
           }
         ]
@@ -52,32 +48,30 @@
       {
         "do": "press",
         "target": {
-          "file": "src/renderer/components/Sidebar.tsx",
-          "testid": "panel-tab-running"
+          "map": "sidebar.lists.running-tab"
         },
         "expect": {
-          "file": "src/renderer/components/Sidebar.tsx",
-          "testid": "running-list"
+          "map": "sidebar.lists.running"
         }
       },
       {
         "do": "press",
         "target": {
-          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "map": "sidebar.cards.card",
           "session": "infra"
         }
       },
       {
         "do": "press",
         "target": {
-          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "map": "sidebar.cards.card",
           "session": "docs-site"
         }
       },
       {
         "do": "press",
         "target": {
-          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "map": "sidebar.cards.card",
           "session": "api-gateway"
         },
         "expect": {
@@ -87,7 +81,7 @@
       {
         "do": "press",
         "target": {
-          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "map": "sidebar.cards.card",
           "session": "pipeline"
         },
         "expect": {
@@ -97,12 +91,12 @@
       {
         "do": "press",
         "target": {
-          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "map": "sidebar.cards.card",
           "session": "storefront"
         },
         "expect": [
           {
-            "file": "src/renderer/components/sidebar/SessionRow.tsx",
+            "map": "sidebar.cards.card",
             "session": "api-gateway",
             "attr": [
               "data-state",
@@ -110,7 +104,7 @@
             ]
           },
           {
-            "file": "src/renderer/components/sidebar/SessionRow.tsx",
+            "map": "sidebar.cards.card",
             "session": "pipeline",
             "attr": [
               "data-state",
@@ -118,7 +112,7 @@
             ]
           },
           {
-            "file": "src/renderer/components/sidebar/SessionRow.tsx",
+            "map": "sidebar.cards.card",
             "session": "storefront",
             "attr": [
               "data-state",
@@ -160,8 +154,7 @@
         {
           "do": "restart",
           "target": {
-            "file": "src/renderer/components/KeepRunningDialog.tsx",
-            "testid": "close-dialog-save"
+            "map": "app.close.keep"
           },
           "expect": {
             "file": "src/renderer/setup/look/WhatsNewLook.tsx",
@@ -227,14 +220,12 @@
             },
             {
               "gone": {
-                "file": "src/renderer/components/RestoringCover.tsx",
-                "testid": "restoring-overlay"
+                "map": "app.resume.overlay"
               }
             },
             {
               "gone": {
-                "file": "src/renderer/components/RestoringCover.tsx",
-                "testid": "restoring-cover"
+                "map": "app.resume.cover"
               }
             }
           ]
@@ -256,7 +247,7 @@
       ],
       "shows": [
         {
-          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "map": "sidebar.cards.card",
           "session": "pipeline"
         }
       ],
@@ -264,7 +255,7 @@
         {
           "do": "press",
           "target": {
-            "file": "src/renderer/components/sidebar/SessionRow.tsx",
+            "map": "sidebar.cards.card",
             "session": "pipeline"
           },
           "expect": {
@@ -283,7 +274,7 @@
       "rest": "after",
       "shows": [
         {
-          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "map": "sidebar.cards.card",
           "session": "api-gateway"
         },
         {
@@ -295,7 +286,7 @@
         {
           "do": "press",
           "target": {
-            "file": "src/renderer/components/sidebar/SessionRow.tsx",
+            "map": "sidebar.cards.card",
             "session": "api-gateway"
           },
           "expect": {

@@ -57,6 +57,8 @@ const OTHER_MS = 4000
 /** How long the app is waited for to end after it was closed. */
 const END_MS = 60000
 const PORT = 9335
+/** A session's card on the feature map. */
+const CARD_ID = 'sidebar.cards.card'
 /** Where the pointer goes when a step takes it away: the title bar's own name, which has no words of its own. */
 const AWAY = [WINDOW.width / 2, 12]
 
@@ -167,7 +169,7 @@ async function attach() {
 const KEYS = ['testid', 'uxid', 'tour', 'label', 'button', 'section', 'sketch']
 /** What a part is called in a failure line and in steps.json. */
 function nameOfRef(t) {
-  if (t.map) return `${t.map}${t.text ? ` "${t.text}"` : ''}`
+  if (t.map) return `${t.map}${t.text ? ` "${t.text}"` : ''}${t.session ? ` (session ${t.session})` : ''}`
   if (t.terminal) return `terminal text "${t.terminal}"`
   const key = KEYS.find((k) => t[k])
   const extra = [t.dataValue && `value ${t.dataValue}`, t.text && `"${t.text}"`, t.session && `session ${t.session}`].filter(Boolean).join(', ')
@@ -200,7 +202,8 @@ function locate(page, t) {
     const card = session
       ? scope.locator(`[data-session-id="${session.id}"][data-state]`)
       : scope.locator('[data-session-id][data-state]').filter({ hasText: t.session })
-    found = css ? card.locator(css) : card
+    // The card's own map id names the card itself, not a part inside it.
+    found = css && t.map !== CARD_ID ? card.locator(css) : card
   } else found = scope.locator(css)
   if (t.text) found = found.filter({ hasText: t.text })
   if (t.titled) found = found.locator('xpath=ancestor-or-self::*[@title][1]')
