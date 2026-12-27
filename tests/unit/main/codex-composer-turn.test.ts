@@ -416,6 +416,34 @@ describe('a question is never answered', () => {
     })
   }
 
+  // Where the app's own "/" is to be taken out and a question stands there instead, the answer says so, as every other does.
+  const LONG = `carry on ${'abcdefghij '.repeat(110).trimEnd()}`
+  /** The question comes up as `when` is logged. */
+  const askedAtLog = (s: ReturnType<typeof codex>, when: string): void => { s.deps.log = (msg) => { if (msg.includes(when)) s.asksAt(s.now) } }
+  it.each([
+    ['a short text, up as the screen is looked at to take the "/" back', TEXT, {}, (s: ReturnType<typeof codex>) => {
+      // No screen for longer than the "/" is waited for, and the question comes up meanwhile.
+      const write = s.deps.write
+      let until = 0
+      s.deps.write = (d) => { write(d); if (d === '/') { until = s.now + 6_000; s.asksAt(s.now + 1_000) } }
+      s.deps.settle = async () => s.now >= until
+    }, ['/']],
+    ['a short text, up while the "/" is being taken back', TEXT, { stall: { after: 0, ms: 900 } }, (s: ReturnType<typeof codex>) => {
+      const write = s.deps.write
+      s.deps.write = (d) => { write(d); if (d === TAKE_BACK_JOIN_KEY) s.asksAt(s.now + 50) }
+    }, ['/', TAKE_BACK_JOIN_KEY]],
+    ['a long text whose "/" stays', LONG, { backspaceTakes: 900 }, (s: ReturnType<typeof codex>) => askedAtLog(s, 'was not shown gone in time'), ['/', TAKE_BACK_JOIN_KEY]],
+    ['a long text whose "/" is read gone late', LONG, { slow: { write: 1, ms: 900 } }, (s: ReturnType<typeof codex>) => askedAtLog(s, 'read too long ago'), ['/', TAKE_BACK_JOIN_KEY]],
+  ] as const)('met as the app takes its "/" back, it is said as a question: %s', async (_what, text, options, arrange, writes) => {
+    const s = codex(options)
+    arrange(s)
+    expect(await take(s, text, { paste: true })).toEqual({ delivered: false, reason: 'prompt-on-screen' })
+    expect(s.writes).toEqual(writes)
+    expect(s.answered).toBe(false)
+    expect(s.asked, 'it is still there').toBe(true)
+    expect(s.sent).toEqual([])
+  })
+
   it('one already up at the start: nothing is typed', async () => {
     const s = codex({ askedAtStart: true })
     expect(await take(s)).toEqual({ delivered: false, reason: 'prompt-on-screen' })
