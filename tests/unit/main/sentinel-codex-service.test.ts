@@ -394,6 +394,26 @@ describe('the Codex checks at start (rows 39, 42)', () => {
     expect(fs.readFileSync(path.join(dir, 'sentinel', 'sentinel-state.json'), 'utf8')).not.toContain('AI Code Conductor')
   })
 
+  // The user's own choice outlives the change of words: a muted or dismissed finding under the former name is not
+  // dropped and raised again, which would show it as open once more after the update.
+  for (const status of ['muted', 'dismissed'] as const) {
+    it(`a ${status} finding beta.44 stored under the former name stays ${status} as it was, and so does an unrelated open one`, async () => {
+      svc.installation = { discoveryState: 'found', version: '0.150.0', compatibility: 'too-old' }
+      const beta44 = {
+        ...storedOld('0.150.0', status),
+        title: 'Codex 0.150.0 is older than AI Code Conductor supports',
+        evidence: 'The installed Codex CLI reports version 0.150.0. AI Code Conductor needs Codex 0.153.4 or newer.',
+      }
+      const unrelated = { id: 'note:unrelated', kind: 'info', severity: 'info', title: 'A note of another subject', evidence: 'x', provider: 'codex', status: 'open', createdAt: 1 }
+      const s = await sentinel({ lastSeenCodexVersion: '0.150.0', highestCheckedCodexVersion: '0.150.0', findings: [beta44, unrelated] })
+      await s.sentinelStartupCheck()
+      const said = (list: ReadonlyArray<{ id: string; status: string; title: string }>) => list.map((f) => [f.id, f.status, f.title])
+      const want = [[beta44.id, status, beta44.title], [unrelated.id, 'open', unrelated.title]]
+      expect(said(s.getSentinelState()!.snapshot().findings)).toEqual(want)
+      expect(said((JSON.parse(fs.readFileSync(path.join(dir, 'sentinel', 'sentinel-state.json'), 'utf8')) as SentinelStateSnapshot).findings)).toEqual(want)
+    })
+  }
+
   it('a Codex that was not found or whose version could not be read closes nothing (it cannot be told whether the cause is gone)', async () => {
     svc.installation = { discoveryState: 'missing', compatibility: 'unknown' }
     svc.catalogue = { ok: false, code: 'not-proven', detail: 'x' }
