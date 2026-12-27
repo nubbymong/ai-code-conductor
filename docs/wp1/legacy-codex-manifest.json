@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-27T06:53:59.713Z",
-  "head": "b1961e214d55517e394e460025191eaff0649e52",
-  "tree": "04cc0850ddfbb7d143b567bb816f4bd2a371897e",
+  "generatedAt": "2026-12-27T07:54:14.506Z",
+  "head": "eb4a5284a69893ef21ef542ef138b58c27f63671",
+  "tree": "30578ac50a9ff3c5bec298eaf3a05089805c5ff2",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -4451,7 +4451,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 5
+      "lineCount": 4
     },
     {
       "path": "tests/e2e/helpers/fake-codex.ts",
