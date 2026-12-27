@@ -307,18 +307,31 @@ describe('what a tab on a machine says of its conversation\'s copy (2.1.3-beta.4
 
 // 2.1.3-beta.45: main's one word while a start waits for the check of its assistant's program.
 describe('a start that waits for the check of its program', () => {
+  // The name is the app's own (the one every Waiting for toast gives), so it needs no read of the accounts first.
   it('says Waiting for it in the tab\'s toast, held until the start answers', async () => {
+    let answer = (_v: unknown): void => {}
+    spawn.mockImplementationOnce(() => new Promise((r) => { answer = r }))
+    await mounted()
+    act(() => { usualPathCb?.('cli-check-waiting') })
+    expect(hintNotes.list.map((n) => [n.id, n.text, n.origin, (n as { ms?: unknown }).ms])).toEqual([['s-1', 'Waiting for Claude Code', 'cli-check', 90_000]])
+    hintNotes.resolved.length = 0
+    await act(async () => { answer({ started: true }); await microtasks() })
+    expect(hintNotes.resolved).toContainEqual(['s-1', 'cli-check'])
+  })
+
+  it('a start that answers takes its toast down by the store\'s own resolve, which keeps to what the check put up', async () => {
+    await mounted()
+    expect(hintNotes.resolved).toContainEqual(['s-1', 'cli-check'])
+  })
+
+  it('says nothing where the tab runs no assistant it can name', async () => {
     const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
     useProviderAccountsStore.setState({ snapshot: { providers: [{ providerId: 'claude', displayName: 'Claude Code' }], accounts: [] } as never })
     try {
-      let answer = (_v: unknown): void => {}
-      spawn.mockImplementationOnce(() => new Promise((r) => { answer = r }))
+      H.sessionState.sessions = [{ id: 's-1', label: 'shell', workingDirectory: 'C:/proj', color: '#89b4fa', sessionType: 'local', provider: 'claude', shellOnly: true }]
       await mounted()
       act(() => { usualPathCb?.('cli-check-waiting') })
-      expect(hintNotes.list.map((n) => [n.id, n.text, n.origin, (n as { ms?: unknown }).ms])).toEqual([['s-1', 'Waiting for Claude Code', 'cli-check', 90_000]])
-      hintNotes.resolved.length = 0
-      await act(async () => { answer({ started: true }); await microtasks() })
-      expect(hintNotes.resolved).toContainEqual(['s-1', 'cli-check'])
+      expect(hintNotes.list).toEqual([])
     } finally {
       useProviderAccountsStore.setState({ snapshot: null })
     }
