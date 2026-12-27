@@ -20,7 +20,7 @@ import { MACHINE_ACTIONS, MACHINE_STATE_WORDS } from '../../../shared/machine-re
 import { thisComputerKind } from '../../../shared/machine-kinds'
 import { PAGE_TAB_META } from '../../page-tab-meta'
 import type { PickId } from '../update-words'
-import { ACCOUNT, CARDS, CHECKOUT_LINES, COMPUTER, EFFORT, MACHINE, MAIN, MODEL, NOTES_LINES, NOTES_WORKING, OTHER, QUESTION, SAVED, SWITCH_FREE, SWITCH_USED, type DemoCard } from './demo'
+import { ACCOUNT, CARDS, CHECKOUT_LINES, COMPUTER, EFFORT, MACHINE, MAC_COMPUTER, MAIN, MODEL, NOTES_LINES, NOTES_WORKING, OTHER, QUESTION, SAVED, SWITCH_FREE, SWITCH_USED, type DemoCard } from './demo'
 
 type View = 'front' | 'away' | 'machines'
 const viewOf = (on: PickId): View => (on === 'away' ? 'away' : on === 'machines' ? 'machines' : 'front')
@@ -145,7 +145,7 @@ export interface AppPictureProps {
   computer?: string
 }
 
-export function AppPicture({ on, say, mac = false, platform, computer = COMPUTER }: AppPictureProps) {
+export function AppPicture({ on, say, mac = false, platform, computer = mac ? MAC_COMPUTER : COMPUTER }: AppPictureProps) {
   const kind = thisComputerKind(undefined, platform ?? (mac ? 'darwin' : 'win32'))
   const pic = useRef<HTMLDivElement>(null)
   const fit = useRef<HTMLDivElement>(null)

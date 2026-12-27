@@ -24,6 +24,8 @@ const effort = (value: string): string => EFFORTS.find((e) => e.value === value)
 export const EFFORT = { high: effort('high'), medium: effort('medium') }
 
 export const COMPUTER = 'STUDIO-PC'
+/** The same on a Mac, as its own drawing names it. */
+export const MAC_COMPUTER = "Jane's MacBook Pro"
 export const ACCOUNT = { name: 'jane@example.com', color: '#5ec9a4' }
 export const MACHINE = 'build-server'
 export const SAVED = 10
