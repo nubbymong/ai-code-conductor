@@ -55,7 +55,8 @@ export function MachineWindowLook({ m, calls, onCancel }: MachineWindowLookProps
           {says.button && (
             <button ref={first} type="button" className={`lk-act ${says.plain ? 'lk-plain' : 'lk-pri'}`} aria-disabled={says.busy || undefined} aria-describedby="look-sup-line" onClick={says.busy ? undefined : answer.press} data-testid="look-machine-act">{says.button}</button>
           )}
-          {m.canStop && <button type="button" className="lk-stopb" onClick={() => calls.onStop(m.id)} data-testid="look-machine-stop">{STOP}</button>}
+          {/* Stop stands only where Cancel does not: while a question is open, Cancel ends the set-up there. */}
+          {says.busy && m.canStop && <button type="button" className="lk-stopb" onClick={() => calls.onStop(m.id)} data-testid="look-machine-stop">{STOP}</button>}
           {s.kind === 'done' && <Tick testId="look-machine-done" />}
         </div>
         {s.kind === 'working' && <ProgressLine value={m.progress ?? 0} testId="look-machine-progress" />}
