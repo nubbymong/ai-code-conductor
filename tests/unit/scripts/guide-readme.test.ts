@@ -10,9 +10,10 @@
  */
 import { describe, it, expect } from 'vitest'
 import { createHash } from 'crypto'
-import { existsSync, readFileSync } from 'fs'
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { createRequire } from 'module'
-import { join, resolve } from 'path'
+import { tmpdir } from 'os'
+import { dirname, join, resolve } from 'path'
 import { GUIDE_NAMES, GUIDE_WALKS, type GuideName, type PartRef, type WalkAct } from '../../../src/shared/guide'
 
 const ROOT = resolve(__dirname, '..', '..', '..')
@@ -21,7 +22,7 @@ type Entry = { name: string; walk: GuideName; step: number; theme: 'dark' | 'lig
 type Recorded = { packs: unknown[]; readme?: { name: string; size: number; sha256: string }[] }
 const readme = () => req('./lib/readme.cjs') as {
   PICTURES: string
-  readList: () => Entry[]
+  readList: (repo?: string) => Entry[]
   imageLine: (entry: Entry) => string
   boxOf: (entry: Partial<Entry>, header: unknown) => number[]
   picturesOf: (walk: string) => Entry[]
@@ -70,6 +71,57 @@ describe('the list of the README’s pictures', () => {
   it('gives the recorder each walk’s own pictures, with the step and the view each is cut at', () => {
     for (const e of readme().readList()) expect(readme().picturesOf(e.walk), e.name).toContainEqual(e)
     expect(readme().picturesOf('ask')).toEqual([])
+  })
+})
+
+// accept.cjs writes files by the names the list gives and README shows them by its words: a list that is not in its form
+// is refused before anything is made of it.
+describe('a list that is not in its form', () => {
+  const GOOD: Entry = { name: 'first', walk: 'canvas', step: 1, theme: 'dark', view: 'seen', pad: 4, file: 'guide-first.png', alt: 'The first' }
+  const OTHER: Entry = { ...GOOD, name: 'second', file: 'guide-second.png' }
+
+  /** readList of a checkout of this test's own whose list is `content` (a text as it is). */
+  const read = (content: unknown) => {
+    const root = mkdtempSync(join(tmpdir(), 'guide-list-'))
+    try {
+      const file = join(root, 'scripts', 'guide-walks', 'readme.json')
+      mkdirSync(dirname(file), { recursive: true })
+      writeFileSync(file, typeof content === 'string' ? content : JSON.stringify(content))
+      return readme().readList(root)
+    } finally {
+      rmSync(root, { recursive: true, force: true })
+    }
+  }
+
+  it('takes one that is', () => {
+    expect(read([GOOD, { ...OTHER, width: 300, pad: [1, 2, 3, 4] }])).toHaveLength(2)
+  })
+
+  const without = ({ alt: _alt, ...rest }: Entry) => rest
+
+  it.each<[string, unknown, RegExp]>([
+    ['is not JSON', '{', /cannot be read/],
+    ['lists nothing', [], /lists no picture/],
+    ['is no list', { one: GOOD }, /lists no picture/],
+    ['has an entry without its words', [without(GOOD)], /without its/],
+    ['has an entry with a key of its own', [{ ...GOOD, note: 'x' }], /without its/],
+    ['names a file in another folder', [{ ...GOOD, file: '../guide-first.png' }], /names a file that is none/],
+    ['names a file under a folder', [{ ...GOOD, file: 'guide-a/first.png' }], /names a file that is none/],
+    ['names a file of another kind', [{ ...GOOD, file: 'guide-first.svg' }], /names a file that is none/],
+    ['names a file that is not one of the guide’s', [{ ...GOOD, file: 'README.md' }], /names a file that is none/],
+    ['gives no theme', [{ ...GOOD, theme: 'mauve' }], /no theme/],
+    ['gives no step', [{ ...GOOD, step: 0 }], /no step/],
+    ['gives a pad below nothing', [{ ...GOOD, pad: -1 }], /no pad/],
+    ['gives a pad of three sides', [{ ...GOOD, pad: [1, 2, 3] }], /no pad/],
+    ['gives words that end the alt', [{ ...GOOD, alt: 'a "quoted" word' }], /no words that can stand in an alt/],
+    ['gives words with a tag', [{ ...GOOD, alt: 'a <b> word' }], /no words that can stand in an alt/],
+    ['gives words on two lines', [{ ...GOOD, alt: 'one\ntwo' }], /no words that can stand in an alt/],
+    ['gives no words', [{ ...GOOD, alt: '' }], /no words that can stand in an alt/],
+    ['gives a width that is none', [{ ...GOOD, width: 0 }], /no width/],
+    ['names a picture twice', [GOOD, { ...OTHER, name: 'first' }], /names first twice/],
+    ['names a file twice', [GOOD, { ...OTHER, file: 'guide-first.png' }], /names guide-first\.png twice/],
+  ])('refuses one that %s', (_what, content, why) => {
+    expect(() => read(content)).toThrow(why)
   })
 })
 

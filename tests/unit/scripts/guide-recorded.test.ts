@@ -85,6 +85,9 @@ describe('the text that names the pictures', () => {
     ['names a README picture outside its folder', filled([oneEntry()], { readme: [oneEntry({ name: '../guide-a.png' })] }), /README picture that is none/],
     ['names a README picture twice', filled([oneEntry()], { readme: [oneEntry({ name: 'guide-a.png' }), oneEntry({ name: 'guide-a.png' })] }), /guide-a\.png twice/],
     ['gives a README picture no SHA-256', filled([oneEntry()], { readme: [oneEntry({ name: 'guide-a.png', sha256: 'xyz' })] }), /SHA-256/],
+    ['gives a README picture a size of nothing', filled([oneEntry()], { readme: [oneEntry({ name: 'guide-a.png', size: 0 })] }), /no size a picture may have/],
+    ['gives a README picture half a byte', filled([oneEntry()], { readme: [oneEntry({ name: 'guide-a.png', size: 1.5 })] }), /no size a picture may have/],
+    ['gives a README picture more than one may be', filled([oneEntry()], { readme: [oneEntry({ name: 'guide-a.png', size: 5 * 1024 * 1024 })] }), /no size a picture may have/],
   ])('is refused when it %s', (_what, value, why) => {
     const text = typeof value === 'string' ? value : JSON.stringify(value)
     expect(() => lib().parseRecorded(text)).toThrow(why)

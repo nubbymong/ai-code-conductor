@@ -186,6 +186,17 @@ describe('the README’s pictures of an accepted run', () => {
     expect(readdirSync(dirname(away)).sort()).toEqual(['guide-first.png', 'guide-second.png', 'recorded.json'])
   })
 
+  it('leave nothing of their cutting behind, whether the run is taken or not', () => {
+    const taken = world()
+    expect(taken.accept().code).toBe(0)
+    expect(existsSync(dirname(taken.jobs[0][0].out))).toBe(false)
+    const made: string[] = []
+    const failed = world({ cut: (job) => { made.push(dirname(job[0].out)); throw new Error('no') } })
+    expect(failed.accept().code).toBe(1)
+    expect(made).toHaveLength(1)
+    expect(existsSync(made[0])).toBe(false)
+  })
+
   it.each<[string, World, RegExp]>([
     ['a view the pack does not hold', { list: [{ ...LIST[0], view: 'gone' }] }, /canvas dark: the pack holds no view gone/],
     ['a step the pack does not hold', { list: [{ ...LIST[0], step: 3 }] }, /canvas dark: the pack holds no step 3/],

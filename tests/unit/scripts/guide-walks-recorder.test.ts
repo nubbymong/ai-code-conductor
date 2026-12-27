@@ -85,6 +85,67 @@ describe('the views the README’s pictures are cut by', () => {
   }, 20000)
 })
 
+// The views the README's pictures are cut by: the recorder is handed them for its walk, and measures each as its step
+// goes, after the acts as well as before them.
+describe('the view a README picture is cut by', () => {
+  const PICTURES = [{ step: 1, view: 'cut', name: 'cut-picture', file: 'guide-cut.png' }]
+  const WHERE = '[data-testid="late"]'
+  /** A window with one part that is there once `shown()` says so, as the recorder asks for it. */
+  const withPart = (shown: () => boolean) => {
+    const one = {
+      waitFor: async () => {},
+      evaluate: async (fn: { name: string }) => (fn.name === 'wordsOfRow' ? null : /disabled/.test(String(fn)) ? '' : { name: 'late', title: '' }),
+      boundingBox: async () => ({ x: 300, y: 400, width: 50, height: 20 }),
+    }
+    const rows = { count: async () => (shown() ? 1 : 0), first: () => one, nth: () => one, filter: () => rows }
+    const ctx = window_()
+    const locator = ctx.page.locator
+    ctx.page.locator = ((css: string) => (css === WHERE ? rows : locator(css))) as typeof locator
+    return ctx
+  }
+  const walkOf = (act: object) => ({
+    ...WALK,
+    views: { all: { parts: ['window'] }, cut: { parts: [{ testid: 'late' }] } },
+    steps: [{ ...WALK.steps[0], rest: 'after', acts: [act] }],
+  })
+  type Views = { views: Record<string, { b: Box }>; wrong: string[] }
+
+  it('is measured after each act, so a part the act brings up is in it', async () => {
+    let shown = false
+    const ctx = withPart(() => shown)
+    // Up once the act's first picture, the one before it, is taken.
+    const still = ctx.cam.still
+    ctx.cam.still = async () => { const out = await still(); shown = true; return out }
+    const run = setUp()
+    const out = (await recordWalk({ ...ctx, aside: run.aside, pictures: PICTURES }, walkOf({ do: 'wait' }), run.dir)) as unknown as Views
+    expect(out.views.cut.b).toEqual([300, 400, 50, 20])
+    expect(out.wrong).toEqual([])
+  }, 20000)
+
+  it('is measured after a step that scrolls, where its acts leave the parts', async () => {
+    let scrolled = false
+    const ctx = withPart(() => scrolled)
+    Object.assign(ctx.page, { mouse: { move: async () => {}, wheel: async () => { scrolled = true } } })
+    // The part that is scrolled stands before the scroll too; the view's own does not.
+    const locator = ctx.page.locator
+    const there = { count: async () => 1, first: () => still, nth: () => still, filter: () => there }
+    const still = { waitFor: async () => {}, evaluate: async (fn: { name: string }) => (fn.name === 'wordsOfRow' ? null : /disabled/.test(String(fn)) ? '' : { name: 'list', title: '' }), boundingBox: async () => ({ x: 0, y: 0, width: 100, height: 100 }) }
+    ctx.page.locator = ((css: string) => (css === '[data-testid="list"]' ? there : locator(css))) as typeof locator
+    const run = setUp()
+    const out = (await recordWalk({ ...ctx, aside: run.aside, pictures: PICTURES }, walkOf({ do: 'scroll', target: { testid: 'list' }, by: [0, 100] }), run.dir)) as unknown as Views
+    expect(out.views.cut.b).toEqual([300, 400, 50, 20])
+    expect(out.wrong).toEqual([])
+  }, 20000)
+
+  it('is that of the walk’s own pictures in readme.json', () => {
+    const { contextOf } = req('./record.cjs') as { contextOf: (of: object) => { pictures: { name: string; step: number; view: string }[] } }
+    const of = (id: string) => contextOf({ id, walk: JSON.parse(readFileSync(resolve(WALKS, '..', '..', 'src', 'shared', 'guide', 'walks', `${id}.json`), 'utf8')), theme: 'dark', terms: [], aside: 'unused' })
+    expect(of('status-line').pictures.map((p) => [p.name, p.step, p.view])).toEqual([['status-line', 1, 'line']])
+    expect(of('canvas').pictures.map((p) => [p.name, p.step, p.view])).toEqual([['canvas', 4, 'pane']])
+    expect(of('tips').pictures).toEqual([])
+  })
+})
+
 // A picture cut round less than it lists shows less than its words say, and nothing else would tell it.
 describe('a part of a README picture that is not on the screen', () => {
   const walk = { ...WALK, views: { all: { parts: ['window'] }, cut: { parts: ['window', { file: 'src/renderer/nowhere.tsx', testid: 'gone' }] } } }
