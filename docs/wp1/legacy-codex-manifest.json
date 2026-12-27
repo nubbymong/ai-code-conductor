@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-27T15:52:14.294Z",
-  "head": "958a7266f486ca98c3123d404cf6308969f65642",
-  "tree": "5d95ae39fdb04f3d024a4406100a604f813f98b9",
+  "generatedAt": "2026-12-27T17:06:43.299Z",
+  "head": "a4a703c59557ce690879dc0115d8aacb6693ced1",
+  "tree": "eeb7b86af43f02e9b954faf1304003b8c92884bc",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6860,
+  "trackedFileCount": 6861,
   "excludedFileCount": 1216,
-  "scannedFileCount": 5644,
+  "scannedFileCount": 5645,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -4137,7 +4137,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 4
+      "lineCount": 3
     },
     {
       "path": "src/shared/guide/walks/agent-tools.json",
@@ -11430,7 +11430,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 540,
+      "lineCount": 541,
       "truncated": true
     },
     {
