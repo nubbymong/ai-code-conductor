@@ -471,6 +471,16 @@ describe('Remove of one of two entries of one computer (the same user and a host
   })
 
   it('one entry alone is as before: signed out, skills taken, and Remove anyway names the accounts left', async () => {
+    // A normal Remove of the one entry left: the second Remove, after the first of two entries.
+    const t = await two()
+    expect((await t.m.remove(t.a)).ok).toBe(true)
+    expect(t.signOut).not.toHaveBeenCalled()
+    t.ssh.calls.length = 0
+    expect(await t.m.remove(t.b)).toEqual({ ok: true, message: 'Removed the session helper from node (dev@10.0.0.9:22). Signed out Own there first.' })
+    expect(t.signOut).toHaveBeenCalledTimes(1)
+    expect(t.ssh.scripts()).toEqual(['list', 'remove', 'homeskills', 'homeskills'])
+    expect(t.m.list()).toEqual([])
+
     const ssh = new FakeSsh(host({ name: 'node', key: KEY_A.line }))
     const signOut = vi.fn(async () => ({ ok: true, message: '' }))
     const m = machines(ssh, memoryStore(), passwords(), { signOutAccounts: signOut, accountsLeft: async () => ' Own stays signed in there.', skillHomes: () => HOMES })
