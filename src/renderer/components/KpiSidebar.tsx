@@ -81,7 +81,7 @@ function SummarySection({ summary }: { summary: NonNullable<InsightsData['summar
   if (sections.length === 0) return null
 
   return (
-    <div className="border-b border-surface0">
+    <div className="border-b border-surface0" data-testid="insights-summary">
       {sections.map(({ key, items, color, bgColor, borderColor, icon, label }) => (
         <div key={key} className={`px-3 py-2 ${bgColor} border-b ${borderColor} last:border-b-0`}>
           <div className={`text-[10px] font-semibold uppercase tracking-wider ${color} mb-1.5`}>
@@ -279,7 +279,7 @@ export default function KpiSidebar({ current, previous }: Props) {
 
       {/* Dynamic KPI categories */}
       {hasKpis && (
-        <div className="p-2">
+        <div className="p-2" data-testid="insights-kpis">
           {Object.entries(trends).map(([category, metrics]) => (
             <KpiCategory key={category} category={category} metrics={metrics} />
           ))}
@@ -293,7 +293,7 @@ export default function KpiSidebar({ current, previous }: Props) {
 
       {/* Dynamic lists */}
       {hasLists && (
-        <div className="border-t border-surface0 pt-2">
+        <div className="border-t border-surface0 pt-2" data-testid="insights-lists">
           {Object.entries(current.lists!).map(([name, items]) => (
             <ListSection key={name} name={name} items={items} />
           ))}

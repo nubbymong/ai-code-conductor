@@ -401,7 +401,11 @@ const Cs = req('./cdp-sample.cjs') as {
   holdFocus: (p: number, o: { open: () => Promise<unknown>; settleMs?: number }) => Promise<{ page: Rec; release: () => Promise<Rec> }>
   measureWindow: (seconds: number, p: number, o: { open: () => Promise<unknown> }) => Promise<Rec>
 }
-const Mi = req('./main-inspector.cjs') as { waitShown: (o: Rec, p: number) => Promise<Rec> }
+const Mi = req('./main-inspector.cjs') as {
+  waitShown: (o: Rec, p: number) => Promise<Rec>
+  withMain: (fn: (cdp: unknown) => Promise<unknown>, p?: number) => Promise<unknown>
+  mainEval: (cdp: { send: (method: string, params: Rec) => Promise<Rec> }, body: string) => Promise<unknown>
+}
 
 describe("a phase's order: the focused window holds the page's focus through its frames", () => {
   /** Stand-in steps: each records itself, and whether the focus hold was on as it ran. */
@@ -454,6 +458,19 @@ describe("a phase's order: the focused window holds the page's focus through its
     f.ops.window = async () => { throw new Error('the sampler did not start') }
     await expect(Mr.runPhase(phase('focused'), f.ops)).rejects.toThrow('the sampler did not start')
     expect(f.said).toEqual(['hold', 'focus focused (held)', 'settle (held)', 'release'])
+  })
+})
+
+describe("main's own inspector: one client, for the harness, the stage's launcher and the guide's recorder", () => {
+  it('runs a body in main with its own require, waits for it and gives what it returns; what it throws is an error', async () => {
+    const sent: [string, Rec][] = []
+    const cdp = { send: async (method: string, params: Rec) => { sent.push([method, params]); return { result: { value: 'given' } } } }
+    await expect(Mi.mainEval(cdp, 'return await 1')).resolves.toBe('given')
+    expect(sent).toEqual([['Runtime.evaluate', expect.objectContaining({ awaitPromise: true, returnByValue: true, includeCommandLineAPI: true })]])
+    expect(String(sent[0][1].expression)).toMatch(/^\(async \(\) => \{ const require = .*return await 1 \}\)\(\)$/s)
+    const refused = { send: async () => ({ exceptionDetails: { exception: { description: 'Error: it is not there' } } }) }
+    await expect(Mi.mainEval(refused, 'x')).rejects.toThrow('main: Error: it is not there')
+    expect(typeof Mi.withMain).toBe('function')
   })
 })
 

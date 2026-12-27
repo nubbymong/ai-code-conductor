@@ -6728,6 +6728,26 @@
       "note": "created by WP2 PR 3 P3.11 round 1; moved out of sanitize-restored-spawn-options.ts, which re-exports it"
     },
     {
+      "path": "src/shared/feature-map/accounts.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "2.1.3 lane GUIDE45 PR 9: the Accounts page's parts are on the feature map, and its link to the app's guide quotes the paragraph that begins with the second assistant's name (its own sign-in folder for each account); words of a link only, no provider name is compared and no Codex code path is added (WP1.68); tests/unit/architecture/feature-map.test.ts",
+      "note": "words of a link only; nothing here starts or reads Codex"
+    },
+    {
+      "path": "src/shared/feature-map/agent-tools.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new 2.1.3 lane GUIDE45 PR 9 file: the Agent tools, Sentinel and orchestration preview parts of the feature map; a link to the app's guide quotes the words that name the second assistant's review; words of a link only, no provider name is compared and no Codex code path is added (WP1.68); tests/unit/architecture/feature-map.test.ts",
+      "note": "words of a link only; nothing here starts or reads Codex"
+    },
+    {
       "path": "src/shared/feature-map/browser.ts",
       "predicates": [
         "P14"
@@ -8974,6 +8994,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): one list of Codex permission choices, in src/shared/types.ts, and no copy of it elsewhere (WP1.33); tests/unit/architecture/codex-preset-list.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/architecture/feature-map.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3-beta.45 GUIDE45 PR 9: the feature map's judge also holds that a help topic is linked from the part it explains, and one of its lines names the topic 'codex', whose words about the Accounts page are linked from that page; no Codex code path (WP1.33); tests/unit/architecture/feature-map.test.ts",
+      "note": "newly names Codex in GUIDE45 PR 9"
     },
     {
       "path": "tests/unit/architecture/log-no-private-text.test.ts",
@@ -17524,6 +17554,16 @@
       "disposition": "added",
       "evidence": "new 2.1.1-beta.2 test (tests/unit/shared/extra-args.test.ts): Claude's extra CLI arguments: the options the app leaves to the user pass; every option that changes the session's conversation, folder, permission mode or settings is refused in any spelling, a managed option's one-letter form too; a word claude would read as a command, a word that names a server for the session to run on and a word PowerShell would expand are refused with how to give the value; a Codex session refuses its CLI's helper modes the same way; the character guard comes first (WP1.68); tests/unit/shared/extra-args.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/shared/guide-search.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.1.3 lane GUIDE45 PR 9: the list of ordinary questions asked of the guide's field has one that turns on the second assistant, by its name; words of a question only, no provider name is compared and no Codex code path is added (WP1.68); tests/unit/shared/guide-search.test.ts",
+      "note": "newly names Codex in GUIDE45 PR 9"
     },
     {
       "path": "tests/unit/shared/insights-codex-report.test.ts",

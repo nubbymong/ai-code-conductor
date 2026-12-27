@@ -111,7 +111,8 @@
         },
         {
           "file": "src/renderer/components/TabBar.tsx",
-          "label": "Close promo codes"
+          "testid": "session-tab-close",
+          "within": "div:has(> [data-testid=\"session-tab\"][aria-label=\"promo codes\"])"
         }
       ],
       "pad": 24
@@ -156,7 +157,7 @@
       "parts": [
         {
           "file": "src/renderer/components/ConfigEditor.tsx",
-          "uxid": "dialog"
+          "testid": "config-editor-window"
         }
       ],
       "max": 1,
@@ -269,14 +270,16 @@
           "do": "rest",
           "target": {
             "file": "src/renderer/components/TabBar.tsx",
-            "label": "Close promo codes"
+            "testid": "session-tab-close",
+            "within": "div:has(> [data-testid=\"session-tab\"][aria-label=\"promo codes\"])"
           }
         },
         {
           "do": "press",
           "target": {
             "file": "src/renderer/components/TabBar.tsx",
-            "label": "Close promo codes"
+            "testid": "session-tab-close",
+            "within": "div:has(> [data-testid=\"session-tab\"][aria-label=\"promo codes\"])"
           },
           "expect": {
             "gone": {
@@ -308,7 +311,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-            "tour": "nav-logs"
+            "testid": "nav-logs"
           },
           "expect": {
             "file": "src/renderer/components/logs/ConversationList.tsx",
@@ -323,7 +326,7 @@
     {
       "title": "Resume it",
       "says": "Open it, press Resume and then Launch, and it goes on where it was.",
-      "words": "resume launch back reopen",
+      "words": "resume launch back reopen conversation again",
       "view": [
         "page",
         "term"
@@ -417,7 +420,7 @@
       "shows": [
         {
           "file": "src/renderer/components/config-editor/groups.tsx",
-          "uxid": "session-new-conversation"
+          "testid": "session-new-conversation"
         }
       ],
       "acts": [
@@ -453,25 +456,25 @@
           },
           "expect": {
             "file": "src/renderer/components/config-editor/groups.tsx",
-            "uxid": "group-session"
+            "testid": "config-group-session"
           }
         },
         {
           "do": "press",
           "target": {
             "file": "src/renderer/components/config-editor/groups.tsx",
-            "uxid": "group-session"
+            "testid": "config-group-session"
           },
           "expect": {
             "file": "src/renderer/components/config-editor/groups.tsx",
-            "uxid": "session-new-conversation"
+            "testid": "session-new-conversation"
           }
         },
         {
           "do": "rest",
           "target": {
             "file": "src/renderer/components/config-editor/groups.tsx",
-            "uxid": "session-new-conversation"
+            "testid": "session-new-conversation"
           }
         }
       ]

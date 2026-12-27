@@ -11,7 +11,6 @@ export const CANVAS_FEATURES = [
     files: [R + 'AgentCanvasButton.tsx'],
     knowledge: [],
     guide: ['canvas'],
-    tour: [],
     elements: [
       {
         id: 'canvas.open.button', name: 'Canvas', anchor: { testid: 'canvas-button' }, kinds: ['action', 'hover'],
@@ -23,9 +22,8 @@ export const CANVAS_FEATURES = [
     id: 'canvas.page',
     name: 'Canvas page',
     files: [R + 'AgentCanvasPane.tsx'],
-    knowledge: [],
+    knowledge: [{ section: 'canvas-review-model', starts: 'The Agent Canvas is where the agent shows you work to review', covers: 'a mockup, a plan, or the app to test' }],
     guide: ['canvas'],
-    tour: [],
     elements: [
       { id: 'canvas.page.frame', name: 'Canvas page', anchor: { testid: 'canvas-content-frame' }, kinds: ['status'], states: ['shown'], does: 'The page the agent made, marked up in place' },
     ],
@@ -36,7 +34,6 @@ export const CANVAS_FEATURES = [
     files: [R + 'CanvasNotesPanel.tsx'],
     knowledge: [],
     guide: ['canvas'],
-    tour: [],
     elements: [
       { id: 'canvas.notes.text', name: 'Note', anchor: { testid: 'composer-textarea' }, kinds: ['input'] },
       { id: 'canvas.notes.clear-target', name: 'Clear the target', anchor: { testid: 'composer-clear-focus' }, kinds: ['action'], does: 'Takes the chosen part off the note' },

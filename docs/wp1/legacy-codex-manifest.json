@@ -4163,6 +4163,20 @@
       "lineCount": 37
     },
     {
+      "path": "src/shared/feature-map/accounts.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
+    },
+    {
+      "path": "src/shared/feature-map/agent-tools.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "src/shared/feature-map/browser.ts",
       "predicates": [
         "P14"
@@ -5778,6 +5792,13 @@
         "P13"
       ],
       "lineCount": 5
+    },
+    {
+      "path": "tests/unit/architecture/feature-map.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/unit/architecture/log-no-private-text.test.ts",
@@ -11741,6 +11762,13 @@
         "P13"
       ],
       "lineCount": 23
+    },
+    {
+      "path": "tests/unit/shared/guide-search.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/unit/shared/insights-codex-report.test.ts",

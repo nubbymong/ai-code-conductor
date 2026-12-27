@@ -8,7 +8,13 @@
 const WINDOW = { width: 1500, height: 940 }
 /** The stage of the guide's page in a window of that size, inside its border. */
 const STAGE = { w: 948, h: 618 }
+/** And in the smallest window the app takes, 1280 by 720 (src/main/splash-plan.ts). */
+const STAGE_SMALL = { w: 756, h: 420 }
 const SCALE = { least: 0.6, most: 1.25 }
+/** The smallest size the page brings a view down to, so that what a step points at is in it (guide/view.ts). */
+const HELD_LEAST = 0.5
+/** The room kept round what a view holds, where the view says none. */
+const EDGE = 8
 /** A picture at rest where more than this share of the stage is one colour is nearly empty. */
 const FLAT_MOST = 0.85
 /** The most room, in the app's pixels, between a part of one ring and the next:
@@ -47,6 +53,57 @@ function inside(box, view, stage = STAGE) {
   const x = view.tx + box[0] * view.s
   const y = view.ty + box[1] * view.s
   return x >= -1 && y >= -1 && x + box[2] * view.s <= stage.w + 1 && y + box[3] * view.s <= stage.h + 1
+}
+
+/** A view's place on one side of the stage: a window shorter than it stands in its middle, a longer one covers it. */
+const place = (size, stage, want) => (size <= stage ? (stage - size) / 2 : clamp(want, stage - size, 0))
+
+/** One side of a view moved by the least that brings a stretch of the window in (guide/view.ts, the same). */
+function along(at, from, long, whole, s, stage, edge) {
+  const start = at + from * s
+  if (start >= -1 && start + long * s <= stage + 1) return place(whole * s, stage, at)
+  const first = edge - from * s
+  const last = stage - edge - (from + long) * s
+  return place(whole * s, stage, first > last ? first : clamp(at, first, last))
+}
+
+/** The view moved by the least that holds every box, as the page moves it (guide/view.ts, the same). */
+function holding(view, boxes, edge, stage) {
+  if (boxes.every((b) => inside(b, view, stage))) return view
+  const x = Math.min(...boxes.map((b) => b[0]))
+  const y = Math.min(...boxes.map((b) => b[1]))
+  const w = Math.max(...boxes.map((b) => b[0] + b[2])) - x
+  const h = Math.max(...boxes.map((b) => b[1] + b[3])) - y
+  const fit = Math.min((stage.w - 2 * edge) / w, (stage.h - 2 * edge) / h)
+  const s = fit < view.s ? Math.max(fit, Math.min(view.s, HELD_LEAST)) : view.s
+  const at = (t, long) => (s === view.s ? t : long / 2 - ((long / 2 - t) / view.s) * s)
+  return { s, tx: along(at(view.tx, stage.w), x, w, WINDOW.width, s, stage.w, edge), ty: along(at(view.ty, stage.h), y, h, WINDOW.height, s, stage.h, edge), name: view.name }
+}
+
+/** The views the page looks at a step through on a stage of this size (guide/view.ts stepViews, the same): the one its
+ *  names pick and, for each ring, the one it is seen through, each moved to hold what the step points at through it.
+ *  Null where none of the step's views was on the screen. */
+function stepViews(step, views, stage = STAGE) {
+  const picked = pickView(step.view, views, stage)
+  if (!picked) return null
+  const rest = restsOn(step)
+  const holds = new Map([[picked.name, { view: picked, boxes: [] }]])
+  const first = holds.get(picked.name).boxes
+  for (const list of step.lists || []) first.push(list.box)
+  if (!step.cut && step.rest !== 'after') for (const act of step.acts) if (act.target && act.target.box) first.push(act.target.box)
+  let through = picked.name
+  const seen = ringsOf(step).map((ring) => {
+    const own = ring.view ? pickView([ring.view], views, stage) : null
+    if (own) {
+      through = own.name
+      if (!holds.has(through)) holds.set(through, { view: own, boxes: [] })
+    }
+    const box = (rest !== 'after' && ring.boxBefore) || ring.box
+    if (box) holds.get(through).boxes.push(box)
+    return through
+  })
+  const done = new Map([...holds].map(([name, h]) => [name, holding(h.view, h.boxes, (views[name] && views[name].pad) ?? EDGE, stage)]))
+  return { view: done.get(picked.name), ofRing: seen.map((name) => done.get(name)) }
 }
 
 /** Where the page's pointer stands at a part: never on the words or the mark it points at. */
@@ -126,16 +183,27 @@ function ringsOf(step) {
   return act ? [act.target] : []
 }
 
-/** What is wrong with a recorded step, or nothing. */
-function faultsOf(step, views, stage = STAGE) {
-  const view = pickView(step.view, views, stage)
+/** What is wrong with a recorded step, or nothing. `held`: judged as the page holds it on a smaller stage (each view
+ *  moved to what the step points at, down to half the real size), not by the view as it is picked. A view that is picked
+ *  smaller than that there (one that may show the whole window) stands at its own size. */
+function faultsOf(step, views, stage = STAGE, { held = false } = {}) {
+  const moved = held ? stepViews(step, views, stage) : null
+  const view = held ? moved && moved.view : pickView(step.view, views, stage)
   if (!view) return [`no part of its views (${step.view.join(', ')}) was on the screen`]
+  const least = held ? HELD_LEAST : SCALE.least
+  // A part longer than the stage even at half the real size cannot be held whole: the rule shows its upper left.
+  const seen = (box, v) => {
+    if (inside(box, v, stage)) return true
+    const edge = (views[v.name] && views[v.name].pad) ?? EDGE
+    const longer = box[2] * HELD_LEAST > stage.w - 2 * edge || box[3] * HELD_LEAST > stage.h - 2 * edge
+    return held && longer && inside([box[0], box[1], 1, 1], v, stage)
+  }
   const faults = []
   const used = new Map([[view.name, view]])
   const picture = restsOn(step)
   const at = picture === 'after' ? 'after' : 'before'
   const boxAt = (t) => (picture !== 'after' && t.boxBefore) || t.box
-  for (const t of ringsOf(step)) {
+  for (const [i, t] of ringsOf(step).entries()) {
     const named = `"${t.name}"`
     const gone = (t.parts || [t]).filter((p) => p.in && !p.in.includes(at))
     if (gone.length) { faults.push(...gone.map((p) => `"${p.name}" is not in the picture at rest`)); continue }
@@ -144,28 +212,36 @@ function faultsOf(step, views, stage = STAGE) {
       const far = cutOff(t.parts.map(boxAt), RING_GAP)
       for (const p of t.parts) if (far.includes(boxAt(p))) faults.push(`"${p.name}" is more than ${RING_GAP} px from the rest of its ring`)
     }
-    const through = t.view ? pickView([t.view], views, stage) : view
-    if (!through) { faults.push(`${named}: its view ${t.view} was not on the screen`); continue }
+    if (t.view && !pickView([t.view], views, stage)) { faults.push(`${named}: its view ${t.view} was not on the screen`); continue }
+    const through = held ? moved.ofRing[i] : t.view ? pickView([t.view], views, stage) : view
     used.set(through.name, through)
     const box = boxAt(t)
     if (!box) faults.push(`${named} has no box`)
-    else if (!inside(box, through, stage)) faults.push(`${named} is not wholly inside the picture`)
+    else if (!seen(box, through)) faults.push(`${named} is not wholly inside the picture`)
   }
   // A list that is open in the picture at rest is never cut by its edge.
   for (const list of step.lists || []) {
-    if (!inside(list.box, view, stage)) faults.push(`the open list "${list.name}" is not wholly inside the picture`)
+    if (!seen(list.box, view)) faults.push(`the open list "${list.name}" is not wholly inside the picture`)
   }
   for (const [name, v] of used) {
-    if (v.s < SCALE.least - 0.001 || v.s > SCALE.most + 0.001) faults.push(`the view ${name} is at size ${v.s.toFixed(2)}, not between ${SCALE.least} and ${SCALE.most}`)
+    const picked = held && pickView([name], views, stage)
+    const floor = picked ? Math.min(least, picked.s) : least
+    if (v.s < floor - 0.001 || v.s > SCALE.most + 0.001) faults.push(`the view ${name} is at size ${v.s.toFixed(2)}, not between ${least} and ${SCALE.most}`)
   }
   // The pointer goes to each part pressed: it is in view, but where the step
   // cuts to another screen, or rests on the screen after.
   if (!step.cut && step.rest !== 'after') {
     for (const act of step.acts) {
-      if (act.target && act.target.box && !inside(act.target.box, view, stage)) faults.push(`"${act.target.name}", pressed at step ${step.n}, is not wholly inside the picture`)
+      if (act.target && act.target.box && !seen(act.target.box, view)) faults.push(`"${act.target.name}", pressed at step ${step.n}, is not wholly inside the picture`)
     }
   }
   return faults
+}
+
+/** A step judged at both stages: the large one by the view as it is picked, so that a walk says where to look, and
+ *  the small one as the page holds it. */
+function faultsAt(step, views) {
+  return [...faultsOf(step, views, STAGE), ...faultsOf(step, views, STAGE_SMALL, { held: true }).map((f) => `at the small stage: ${f}`)]
 }
 
 /** The share of RGBA bytes that are the most common colour, within the small
@@ -208,4 +284,4 @@ function themesAgree(dark, light, views) {
   return dark.flatMap((step, i) => (moment(step, views.dark) === moment(light[i], views.light) ? [] : [`step ${i + 1}: dark rests on ${moment(step, views.dark)}, light on ${moment(light[i], views.light)}`]))
 }
 
-module.exports = { WINDOW, STAGE, SCALE, FLAT_MOST, RING_GAP, pickView, inside, aim, restsOn, restPicture, together, ringsOf, unionOf, faultsOf, oneColourShare, stageShare, shown, themesAgree }
+module.exports = { WINDOW, STAGE, STAGE_SMALL, SCALE, HELD_LEAST, FLAT_MOST, RING_GAP, pickView, stepViews, faultsAt, inside, aim, restsOn, restPicture, together, ringsOf, unionOf, faultsOf, oneColourShare, stageShare, shown, themesAgree }

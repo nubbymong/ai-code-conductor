@@ -38,8 +38,8 @@ export type Anchor =
   | { shortcut: string }
   /** A fixed key and the file that handles it. */
   | { chord: string; file: string }
-  /** A page's own surface (a ViewType). */
-  | { page: string }
+  /** A page's own surface (a ViewType); testid: the one its surface carries, where a walk names it. */
+  | { page: string; testid?: string }
   /** A Settings row (an AppSettings key). */
   | { setting: string }
 
@@ -64,8 +64,6 @@ export interface Explainers {
   knowledge?: readonly KnowledgeLink[]
   /** Feature Guide entries: the walks of src/shared/guide that show it, by name. */
   guide?: readonly string[]
-  /** Tour step ids. There are none: the tour went in SET45, and the field stays empty until the guide's next pass takes it out. */
-  tour?: readonly string[]
 }
 
 export interface MapElement {

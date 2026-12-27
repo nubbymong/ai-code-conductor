@@ -11,18 +11,17 @@ export const TRANSCRIPTS_FEATURES = [
     files: [R + 'GlobalLogsView.tsx'],
     knowledge: [],
     guide: ['transcripts'],
-    tour: [],
     elements: [
       { id: 'transcripts.search.field', name: 'Search', anchor: { testid: 'logs-search' }, kinds: ['input'] },
+      { id: 'transcripts.search.page', name: 'Transcripts', anchor: { page: 'logs' }, kinds: ['status'], states: ['shown'] },
     ],
   },
   {
     id: 'transcripts.list',
     name: 'Conversation list',
-    files: [R + 'logs/ConversationList.tsx'],
+    files: [R + 'logs/ConversationList.tsx', R + 'LogsButton.tsx'],
     knowledge: [],
     guide: ['transcripts'],
-    tour: [],
     elements: [
       {
         id: 'transcripts.list.conversations', name: 'Conversations', anchor: { testid: 'logs-list' }, kinds: [],
@@ -32,6 +31,7 @@ export const TRANSCRIPTS_FEATURES = [
           { id: 'transcripts.list.conversations.match-count', name: '[data]', anchor: { testid: 'log-match-count' }, kinds: ['status'], states: ['shown'] },
         ],
       },
+      { id: 'transcripts.list.from-session', name: 'Transcripts', anchor: { testid: 'logs-toggle' }, kinds: ['action', 'hover'], does: "Opens this session's transcripts", hover: 'What it opens' },
     ],
   },
   {
@@ -40,7 +40,6 @@ export const TRANSCRIPTS_FEATURES = [
     files: [R + 'logs/OpenConversation.tsx', R + 'logs/ConversationButtons.tsx', R + 'logs/ConversationParts.tsx'],
     knowledge: [],
     guide: ['transcripts'],
-    tour: [],
     elements: [
       {
         id: 'transcripts.conversation.open', name: '[data]', anchor: { testid: 'logs-conversation' }, kinds: [],

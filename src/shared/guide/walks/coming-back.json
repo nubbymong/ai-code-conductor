@@ -2,6 +2,7 @@
   "name": "Sessions come back after an update",
   "group": "work",
   "line": "After an update your sessions are there again.",
+  "words": "crash restart update reopen",
   "button": {
     "label": "Show the session cards",
     "opens": {

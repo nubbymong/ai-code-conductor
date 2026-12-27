@@ -174,6 +174,7 @@ function AiUsageChip({ onOpenSettings }: { onOpenSettings?: (tab?: 'github' | 's
         ref={chipRef}
         type="button"
         data-ai-usage-chip
+        data-testid="ai-usage-chip"
         aria-label={ariaLabel}
         aria-haspopup="dialog"
         aria-expanded={popoverOpen}

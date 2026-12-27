@@ -69,7 +69,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/sidebar/SidebarNav.tsx",
-            "tour": "nav-cloud-agents"
+            "testid": "nav-cloud-agents"
           },
           "expect": {
             "file": "src/renderer/components/CloudAgentsPage.tsx",
@@ -92,18 +92,14 @@
         {
           "do": "press",
           "target": {
-            "file": "src/renderer/components/orchestration-preview/scenario.ts",
-            "label": "Walkthrough chapters"
+            "file": "src/renderer/components/orchestration-preview/OrchestrationPreview.tsx",
+            "testid": "orchestration-chapter-2"
           },
           "expect": {
             "file": "src/renderer/components/CloudAgentsPage.tsx",
             "testid": "cloud-agents-page",
             "has": "Check where the team can work"
-          },
-          "at": [
-            0.188,
-            0.5
-          ]
+          }
         }
       ]
     },
@@ -119,18 +115,14 @@
         {
           "do": "press",
           "target": {
-            "file": "src/renderer/components/orchestration-preview/scenario.ts",
-            "label": "Walkthrough chapters"
+            "file": "src/renderer/components/orchestration-preview/OrchestrationPreview.tsx",
+            "testid": "orchestration-chapter-3"
           },
           "expect": {
             "file": "src/renderer/components/CloudAgentsPage.tsx",
             "testid": "cloud-agents-page",
             "has": "Assign five sessions"
-          },
-          "at": [
-            0.312,
-            0.5
-          ]
+          }
         }
       ]
     },
@@ -146,18 +138,14 @@
         {
           "do": "press",
           "target": {
-            "file": "src/renderer/components/orchestration-preview/scenario.ts",
-            "label": "Walkthrough chapters"
+            "file": "src/renderer/components/orchestration-preview/OrchestrationPreview.tsx",
+            "testid": "orchestration-chapter-4"
           },
           "expect": {
             "file": "src/renderer/components/CloudAgentsPage.tsx",
             "testid": "cloud-agents-page",
             "has": "The API is waiting for Jess"
-          },
-          "at": [
-            0.438,
-            0.5
-          ]
+          }
         }
       ]
     },
@@ -173,18 +161,14 @@
         {
           "do": "press",
           "target": {
-            "file": "src/renderer/components/orchestration-preview/scenario.ts",
-            "label": "Walkthrough chapters"
+            "file": "src/renderer/components/orchestration-preview/OrchestrationPreview.tsx",
+            "testid": "orchestration-chapter-6"
           },
           "expect": {
             "file": "src/renderer/components/CloudAgentsPage.tsx",
             "testid": "cloud-agents-page",
             "has": "Hand the dashboard to a Reviewer"
-          },
-          "at": [
-            0.688,
-            0.5
-          ]
+          }
         }
       ]
     },
@@ -200,18 +184,14 @@
         {
           "do": "press",
           "target": {
-            "file": "src/renderer/components/orchestration-preview/scenario.ts",
-            "label": "Walkthrough chapters"
+            "file": "src/renderer/components/orchestration-preview/OrchestrationPreview.tsx",
+            "testid": "orchestration-chapter-8"
           },
           "expect": {
             "file": "src/renderer/components/CloudAgentsPage.tsx",
             "testid": "cloud-agents-page",
             "has": "The dashboard has merged"
-          },
-          "at": [
-            0.938,
-            0.5
-          ]
+          }
         }
       ]
     }

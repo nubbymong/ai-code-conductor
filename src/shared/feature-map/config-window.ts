@@ -12,7 +12,6 @@ export const CONFIG_WINDOW_FEATURES = [
     files: [R + 'ConfigEditor.tsx'],
     knowledge: [],
     guide: ['first-config', 'assistants'],
-    tour: [],
     elements: [
       {
         id: 'config-window.window.editor', name: '[data]', anchor: { testid: 'config-editor-window' }, kinds: [],
@@ -28,6 +27,7 @@ export const CONFIG_WINDOW_FEATURES = [
           { id: 'config-window.window.editor.save', name: '[data]', anchor: { testid: 'config-editor-submit' }, kinds: ['action', 'hover'], does: 'Makes the config, or saves it', hover: 'Why it cannot yet' },
         ],
       },
+      { id: 'config-window.window.dialog', name: 'Config window', anchor: { testid: 'config-editor' }, kinds: ['status'], states: ['shown'] },
     ],
   },
   {
@@ -36,18 +36,17 @@ export const CONFIG_WINDOW_FEATURES = [
     files: [R + 'config-editor/groups.tsx'],
     knowledge: [],
     guide: ['first-config'],
-    tour: [],
     elements: [
       { id: 'config-window.groups.group', name: '[data]', anchor: { testid: 'config-group-*' }, kinds: ['action'], does: 'Opens or shuts Permissions, Startup, Session or Organise' },
+      { id: 'config-window.groups.fresh', name: 'New conversation each time', anchor: { testid: 'session-new-conversation' }, kinds: ['choice', 'hover'], states: ['ticked', 'unticked'], hover: 'What a fresh start does' },
     ],
   },
   {
     id: 'config-window.machine',
     name: 'Machine of a config',
     files: [R + 'config-editor/MachineField.tsx'],
-    knowledge: [],
+    knowledge: [{ section: 'remote-sessions', starts: 'A remote session runs Claude on another machine over SSH', covers: "Pick the machine in the config's Machine row" }],
     guide: ['first-config', 'remote-sessions'],
-    tour: [],
     elements: [
       {
         id: 'config-window.machine.field', name: 'Machine', anchor: { testid: 'config-machine' }, kinds: [],
@@ -56,6 +55,7 @@ export const CONFIG_WINDOW_FEATURES = [
           { id: 'config-window.machine.field.connection', name: 'SSH', anchor: { testid: 'config-machine-conn' }, kinds: ['hover'], hover: 'How a session on the machine is kept' },
         ],
       },
+      { id: 'config-window.machine.container', name: 'Container', anchor: { testid: 'config-editor-container' }, kinds: ['status'], states: ['shown'] },
     ],
   },
   {
@@ -64,7 +64,6 @@ export const CONFIG_WINDOW_FEATURES = [
     files: [R + 'config-editor/ModelEffortFields.tsx'],
     knowledge: [],
     guide: ['first-config'],
-    tour: [],
     elements: [
       { id: 'config-window.model.model', name: 'Model', anchor: { testid: 'model-control' }, kinds: ['action'], does: 'Opens the Model menu', opens: 'status-strip.effort.model-menu' },
       { id: 'config-window.model.effort', name: 'Effort', anchor: { testid: 'effort-control' }, kinds: ['action', 'hover'], does: 'Opens the Effort menu', hover: 'Why it cannot, on a model that runs none', opens: 'status-strip.effort.effort-menu' },

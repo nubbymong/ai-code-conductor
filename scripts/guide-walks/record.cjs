@@ -26,6 +26,9 @@ const { execFileSync } = require('child_process')
 const { hostedRunnerRefusal } = require('../perf/lib/guard.cjs')
 const { REPO, loadMap, selectorOf, mapIdOf } = require('./lib/map.cjs')
 const hooks = require('./lib/hooks.cjs')
+// The one client of the app's main process (the performance harness's), on the port stage/launch.js starts the app with.
+const { withMain, mainEval } = require('../perf/main-inspector.cjs')
+const inMain = (body) => withMain((cdp) => mainEval(cdp, body), 9229)
 const actions = require('./lib/actions.cjs')
 const surfaces = require('./lib/surfaces.cjs')
 const again = require('./lib/again.cjs')
@@ -83,18 +86,32 @@ const sampleSession = (label) => CONTENT.SESSIONS.find((x) => x.label === label)
 
 // ── the sample data and the app ──────────────────────────────────────────────
 function stageEnv(root) {
-  return { ...process.env, CCC_STAGE_ROOT: root, CCC_STAGE_APP_EXE: EXE, CCC_STAGE_SCALE: String(WINDOW.scale) }
+  return { ...process.env, CCC_STAGE_ROOT: root, CCC_STAGE_HOME: homeOf(root), CCC_STAGE_APP_EXE: EXE, CCC_STAGE_SCALE: String(WINDOW.scale) }
 }
 function script(env, file, args) {
   execFileSync(process.execPath, [path.join(STAGE_DIR, file), ...args], { env, stdio: 'inherit', timeout: 180000 })
 }
 
-/** Each theme has a start and a data folder of its own. */
+/** Each theme has a start and a data folder of its own, made in the walk's one folder: the app shows paths of
+ *  it (the Memory page), and they read the same in both themes. */
 const LAUNCH_ARGS = ['start', '--size', `${WINDOW.width}x${WINDOW.height}`]
-const rootOf = (id, theme) => `C:\\guide\\${id}-${theme}`
+const rootOf = (id) => `C:\\guide\\${id}`
+/** The app's home in that folder, named for the sample person. */
+const homeOf = (root) => path.join(root, CONTENT.ACCOUNTS.find((a) => a.primary).key)
+
+/** Removes what the other theme's recording left in the folder: only a folder the stage marked as its own. */
+async function clearRoot(root) {
+  if (!fs.existsSync(root)) return
+  STAGE_ROOTS.ensureMarker(root, { create: false })
+  for (let i = 0; ; i++) {
+    // A process that has just ended can hold a file a little longer.
+    try { return STAGE_ROOTS.removeNoFollow(root) } catch (e) { if (i >= 20) throw e; await sleep(500) }
+  }
+}
 
 async function startApp(id, walk, theme) {
-  const root = rootOf(id, theme)
+  const root = rootOf(id)
+  await clearRoot(root)
   const env = stageEnv(root)
   const seed = ['--app-version', VERSION, '--dom-terminals', '--guide', '--theme', theme]
   script(env, 'seed.js', seed)
@@ -503,6 +520,7 @@ async function restart(ctx, act, pressAnswer) {
     start: async () => {
       await ctx.browser.close().catch(() => {})
       script(ctx.env, 'launch.js', LAUNCH_ARGS)
+      await ctx.running?.()
       await ctx.attach()
     },
   })
@@ -674,7 +692,8 @@ async function shownNow(page, wanted, before) {
 }
 
 /** Widen each view a step names by the parts of it that stand on the screen now:
- *  one box for a view, the same for every step that looks through it. */
+ *  one box for a view, the same for every step that looks through it. A part
+ *  that names one of several (`nth`) is that one. */
 async function lookAt(page, walk, step, views) {
   const names = new Set([...step.view, ...(step.shows || []).map((s) => s.view).filter(Boolean)])
   for (const name of names) {
@@ -683,7 +702,7 @@ async function lookAt(page, walk, step, views) {
     for (const part of view.parts) {
       let box = null
       if (part === 'window') box = [0, 0, WINDOW.width, WINDOW.height]
-      else if (await visibleCount(page, part)) box = rounded(await boxOfPart(page, part, locate(page, part).filter({ visible: true }).first()))
+      else if ((await visibleCount(page, part)) > (part.nth || 0)) box = rounded(await boxOfPart(page, part, locate(page, part).filter({ visible: true }).nth(part.nth || 0)))
       if (!box) continue
       const was = views[name]
       if (!was) { views[name] = box; continue }
@@ -724,12 +743,16 @@ async function recordWalk(ctx, walk, dir) {
         for (const part of partsOf(t)) was.push((await visibleCount(ctx.page, part)) ? await describe(ctx.page, part) : null)
         shownBefore.push(was)
       }
-      await lookAt(ctx.page, walk, step, views)
+      // A step that scrolls moves its parts across the window: its views are
+      // measured where its acts leave them, or they would hold both places.
+      const scrolls = step.acts.some((a) => a.do === 'scroll')
+      if (!scrolls) await lookAt(ctx.page, walk, step, views)
       const record = { n, title: step.title, says: step.says, view: step.view, ...(step.cut ? { cut: true } : {}), ...(step.rest ? { rest: step.rest } : {}), ...(step.words ? { words: step.words } : {}), acts: [] }
       for (const [j, act] of step.acts.entries()) {
         record.acts.push(await recordAct(ctx, act, step, dir, `${pad(n)}-${j + 1}`, picture, write))
-        await lookAt(ctx.page, walk, step, views)
+        if (!scrolls) await lookAt(ctx.page, walk, step, views)
       }
+      if (scrolls) await lookAt(ctx.page, walk, step, views)
       // The names and boxes of what is shown have to fit the picture, and a
       // terminal can move a line between the two: taken again until nothing
       // has moved.
@@ -801,7 +824,7 @@ async function flatShare(page, file, view) {
 async function judgeBoxes(ctx, walk, steps, views, dir) {
   const wrong = []
   for (const step of steps) {
-    const faults = boxes.faultsOf(step, views)
+    const faults = boxes.faultsAt(step, views)
     const view = boxes.pickView(step.view, views)
     if (view) {
       const picture = boxes.restPicture(step)
@@ -870,8 +893,10 @@ async function main() {
         ctx.page = got.page
         ctx.cam = await camera(got.page, ctx.zone)
       }
+      ctx.running = () => hooks.run('running', id, { id, theme, env: ctx.env, main: inMain })
       try {
         ctx.env = await startApp(id, walk, theme)
+        await ctx.running()
         await ctx.attach()
         for (const [i, act] of ((walk.sample || {}).setup || []).entries()) {
           try { await runAct(ctx, act) } catch (e) {
@@ -930,7 +955,7 @@ async function main() {
   process.exit(0)
 }
 
-module.exports = { camera, recordWalk, stepsFile, heldDirOf, locate, nameOfRef, met, stageEnv, startApp, attach }
+module.exports = { camera, recordWalk, stepsFile, heldDirOf, locate, nameOfRef, met, stageEnv, rootOf, clearRoot, startApp, attach }
 
 // Run as a program, it refuses before anything else: the app starts only on a
 // GitHub-hosted Windows runner.

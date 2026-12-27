@@ -46,7 +46,7 @@
     {
       "title": "Ask for a review",
       "says": "In a Claude Code session, ask for it in your own words.",
-      "words": "ask request prompt second opinion review my changes",
+      "words": "ask request prompt second opinion review my changes another assistant give",
       "view": [
         "talk"
       ],
@@ -210,16 +210,14 @@
           },
           "expect": {
             "file": "src/renderer/components/SettingsPage.tsx",
-            "button": "Accounts",
-            "nth": 1
+            "testid": "settings-tab-accounts"
           }
         },
         {
           "do": "press",
           "target": {
             "file": "src/renderer/components/SettingsPage.tsx",
-            "button": "Accounts",
-            "nth": 1
+            "testid": "settings-tab-accounts"
           },
           "expect": {
             "file": "src/renderer/components/settings/accounts/AccountsSurface.tsx",

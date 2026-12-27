@@ -23,7 +23,6 @@ const FAKE_MAP = [
         files: ['src/renderer/components/One.tsx'],
         knowledge: ['kn-a', { section: 'kn-b', starts: 'The second', covers: 'The second' }],
         guide: ['gd-a'],
-        tour: ['tr-a'],
         elements: [
           { id: 'demo.one.go', name: 'Go <b>now</b>', anchor: { testid: 'go' }, kinds: ['action', 'hover'], hover: '[data]', does: 'Goes <script>alert(1)</script>', opens: 'demo.one.menu', when: { harness: ['claude'], place: ['local'] }, states: ['open'] },
           { id: 'demo.one.menu', name: 'The menu', anchor: { menu: 1 }, kinds: [], items: [{ id: 'demo.one.menu.pick', name: 'Pick', anchor: { menu: 1, item: 'pick' }, kinds: ['action'] }] },
@@ -37,12 +36,11 @@ const FAKE_MAP = [
         files: ['src/renderer/components/Two.tsx'],
         knowledge: [],
         guide: [],
-        tour: [],
         elements: [{ id: 'demo.two.lonely', name: 'Lonely', anchor: { testid: 'lonely' }, kinds: ['input'] }],
       },
     ],
   },
-  { id: 'other', name: 'Other', where: 'elsewhere', features: [{ id: 'other.f', name: 'F', files: ['src/x.ts'], knowledge: [], guide: [], tour: [], elements: [{ id: 'other.f.e', name: 'E', anchor: { testid: 'e' }, kinds: ['drag', 'notice'] }] }] },
+  { id: 'other', name: 'Other', where: 'elsewhere', features: [{ id: 'other.f', name: 'F', files: ['src/x.ts'], knowledge: [], guide: [], elements: [{ id: 'other.f.e', name: 'E', anchor: { testid: 'e' }, kinds: ['drag', 'notice'] }] }] },
 ] as unknown as readonly MapLayer[]
 
 const input = (over: Partial<PageInput> = {}): PageInput => ({
@@ -51,7 +49,6 @@ const input = (over: Partial<PageInput> = {}): PageInput => ({
   tips: [{ id: 'tip.one', title: 'Tip <one>', map: 'demo.one.go' }, { id: 'tip.two', title: 'Tip two', map: 'demo.one' }],
   knowledge: [{ id: 'kn-a', title: 'Knowledge A' }, { id: 'kn-b', title: 'Knowledge B' }],
   guide: [{ id: 'gd-a', title: 'Guide A' }],
-  tour: [{ id: 'tr-a', title: 'Tour A' }],
   harnesses: ['claude', 'opencode', 'terminal'],
   at: { 'demo.one.go': { file: 'src/renderer/components/One.tsx', line: 12 } },
   notYet: { lists: { menus: 4, tips: 9 }, sites: 30, files: 6, mappedSites: 5 },
@@ -148,12 +145,12 @@ describe('names are escaped, and nothing is fetched', () => {
 describe('every explainer link resolves inside the page', () => {
   const html = renderFeatureMapPage(input())
 
-  it('a tip, a knowledge section, a guide entry, a tour step and an opens each link to a node the page has', () => {
+  it('a tip, a knowledge section, a guide entry and an opens each link to a node the page has', () => {
     const doc = parse(html)
     const links = [...doc.querySelectorAll<HTMLAnchorElement>('a[href^="#"]')].map((a) => a.getAttribute('href')!.slice(1))
     expect(links.length).toBeGreaterThan(6)
     for (const id of links) expect(doc.getElementById(id), `#${id}`).not.toBeNull()
-    expect(links).toEqual(expect.arrayContaining(['tip-tip.one', 'tip-tip.two', 'knowledge-kn-a', 'knowledge-kn-b', 'guide-gd-a', 'tour-tr-a', 'demo.one.menu']))
+    expect(links).toEqual(expect.arrayContaining(['tip-tip.one', 'tip-tip.two', 'knowledge-kn-a', 'knowledge-kn-b', 'guide-gd-a', 'demo.one.menu']))
   })
 
   it('an explainer is drawn with its title and its id', () => {

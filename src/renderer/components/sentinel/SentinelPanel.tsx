@@ -300,7 +300,7 @@ export default function SentinelPanel({ open, onClose, returnFocusTo, inUse }: P
           </div>
         </div>
       </div>
-      {menu && <ItemMenu label="Sentinel actions" items={menu.items} at={menu.at} onClose={closeMenu} testId="services-menu" />}
+      {menu && <ItemMenu label="Sentinel actions" items={menu.items} at={menu.at} onClose={closeMenu} testId="sentinel-menu" />}
     </>
   )
 }

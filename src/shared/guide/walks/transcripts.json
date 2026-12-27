@@ -127,7 +127,7 @@
       "parts": [
         {
           "file": "src/renderer/components/AccountLaunchGate.tsx",
-          "label": "Choose account for this session"
+          "testid": "account-launch-gate"
         }
       ],
       "max": 1
@@ -136,7 +136,7 @@
   "steps": [
     {
       "title": "Open Transcripts",
-      "says": "Transcripts keeps your sessions' conversations, to search, read and go back to.",
+      "says": "Transcripts keeps your sessions' conversations. Open it in the left panel, or with Transcripts under a session.",
       "words": "transcripts transcript history conversations conversation past old earlier logs",
       "view": [
         "nav"
@@ -178,6 +178,27 @@
             "file": "src/renderer/components/logs/ConversationList.tsx",
             "testid": "logs-list"
           }
+        }
+      ]
+    },
+    {
+      "title": "From another machine",
+      "says": "A conversation from one of your other machines is here too, marked with its name.",
+      "words": "machine machines remote server elsewhere",
+      "view": [
+        "page",
+        "tl"
+      ],
+      "shows": [
+        {
+          "file": "src/renderer/components/logs/ConversationList.tsx",
+          "testid": "log-conversation",
+          "text": "studio"
+        }
+      ],
+      "acts": [
+        {
+          "do": "wait"
         }
       ]
     },

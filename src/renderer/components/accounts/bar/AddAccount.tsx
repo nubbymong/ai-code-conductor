@@ -81,7 +81,7 @@ export function AddAccount({ providers, initialProvider, items, now, theme, onAd
   }
 
   return (
-    <RightBarSection testId="accounts-add">
+    <RightBarSection testId="accounts-add-form">
       <div className="flex flex-col gap-2.5">
         {providers.length > 1 && (
           <div className={`grid ${FORM_LABEL_TRACK} gap-x-3 items-center`}>

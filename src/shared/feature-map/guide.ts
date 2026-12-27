@@ -11,7 +11,6 @@ export const GUIDE_FEATURES = [
     files: [R + 'Names.tsx', R + 'Feature.tsx', R + 'Step.tsx', R + 'Stage.tsx', R + 'Field.tsx'],
     knowledge: [],
     guide: [],
-    tour: [],
     elements: [
       { id: 'guide.page.name', name: '[data]', anchor: { testid: 'guide-name-*' }, kinds: ['action'], does: 'Opens the feature, which plays through at its first visit' },
       { id: 'guide.page.step', name: '[data]', anchor: { testid: 'guide-step-*' }, kinds: ['action'], does: 'Plays that step once' },
@@ -20,6 +19,7 @@ export const GUIDE_FEATURES = [
       { id: 'guide.page.play', name: 'Play or pause', anchor: { testid: 'guide-play' }, kinds: ['action', 'hover'], does: 'Plays or holds the steps', hover: 'Play or Pause (Space)' },
       { id: 'guide.page.next', name: 'Next step', anchor: { testid: 'guide-next' }, kinds: ['action', 'hover'], does: 'Plays the step after', hover: 'Next step (Right arrow)' },
       { id: 'guide.page.ask-off', name: 'Nothing can be asked', anchor: { testid: 'guide-ask-off' }, kinds: ['notice'] },
+      { id: 'guide.page.surface', name: 'Feature Guide', anchor: { page: 'help' }, kinds: ['status'], states: ['shown'] },
     ],
   },
 ] as const satisfies readonly MapFeature[]

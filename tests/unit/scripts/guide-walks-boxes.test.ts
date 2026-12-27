@@ -20,6 +20,8 @@ type View = { s: number; tx: number; ty: number; name: string }
 type Step = Record<string, unknown>
 const B = req('./boxes.cjs') as {
   STAGE: { w: number; h: number }
+  STAGE_SMALL: { w: number; h: number }
+  faultsAt: (step: Step, views: Views) => string[]
   pickView: (names: string[], views: Views) => View | null
   inside: (box: Box, view: View) => boolean
   aim: (box: Box, how?: string) => [number, number]
@@ -46,6 +48,10 @@ const step = (extra: Record<string, unknown> = {}) => ({ n: 1, title: 'Launch it
 describe('the stage’s view, as the approved page takes it', () => {
   it('is 948 by 618 in a 1500 by 940 window', () => {
     expect(B.STAGE).toEqual({ w: 948, h: 618 })
+  })
+
+  it('is 756 by 420 at the smallest window the app takes, 1280 by 720', () => {
+    expect(B.STAGE_SMALL).toEqual({ w: 756, h: 420 })
   })
 
   it('takes the first view that fits at a readable size, never larger than its own limit or 1.25', () => {
@@ -211,5 +217,38 @@ describe('one ring round several parts of the app', () => {
 
   it('has to stand wholly inside the picture as one', () => {
     expect(B.faultsOf(ringed(part('a', [1150, 300, 40, 16]), part('b', [1196, 300, 40, 16])), views).join()).toMatch(/"a" is not wholly inside/)
+  })
+})
+
+describe('both sizes of the stage', () => {
+  it('a step whose ring the small stage would cut passes: there the picture moves to it, as the page does', () => {
+    const low = step({ acts: [{ do: 'wait' }], shows: [{ box: [600, 660, 100, 40] as Box, name: 'Row', in: ['before', 'after'] }] })
+    expect(B.faultsOf(low, views)).toEqual([])
+    expect(B.faultsAt(low, views)).toEqual([])
+  })
+
+  it('a part longer than the small stage even at half the real size stands by its upper left, which is no fault', () => {
+    const panel = step({ view: ['side'], acts: [{ do: 'wait' }], shows: [{ box: [0, 0, 360, 940] as Box, name: 'Detail', in: ['before', 'after'] }] })
+    expect(B.faultsOf(panel, { side: { b: [0, 0, 500, 940] } })).toEqual([])
+    expect(B.faultsAt(panel, { side: { b: [0, 0, 500, 940] } })).toEqual([])
+  })
+
+  it('parts that cannot be held together at half the real size are a fault of the small stage, named', () => {
+    const apart = step({ view: ['whole'], acts: [{ do: 'wait' }], shows: [{ box: [0, 0, 100, 40] as Box, name: 'Top', in: ['before', 'after'] }, { box: [1400, 900, 100, 40] as Box, name: 'Foot', in: ['before', 'after'] }] })
+    const near = { whole: { b: [200, 100, 900, 600] as Box } }
+    expect(B.faultsAt(apart, near).join()).toMatch(/at the small stage: "Foot" is not wholly inside/)
+  })
+
+  // A view that may show the whole window (min 0) is under half the real size on the small stage, and the page shows it
+  // so, with everything in the picture. That is the view's own size, not one the page brought it down to.
+  it('a whole window view with no floor is no fault of the small stage', () => {
+    const all = { whole: { b: [0, 0, 1500, 940] as Box, min: 0 } }
+    const s = step({ view: ['whole'], acts: [{ do: 'wait' }], shows: [{ box: [1400, 900, 100, 40] as Box, name: 'Foot', in: ['before', 'after'] }] })
+    expect(B.faultsAt(s, all)).toEqual([])
+  })
+
+  it('the large stage is judged by the view as it is picked, so a walk still says where to look', () => {
+    const out = step({ acts: [press([1150, 300, 200, 30])] })
+    expect(B.faultsAt(out, views).join()).toMatch(/^"Launch" is not wholly inside the picture/)
   })
 })

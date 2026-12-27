@@ -205,7 +205,7 @@ export function MachineField({ d, update, machines, isNew, initial, held, loadin
       <Pill problem={problem('field-machine')} />
 
       {onMachine && (
-        <div className="cb-tray" data-ux-id="container">
+        <div className="cb-tray" data-ux-id="container" data-testid="config-editor-container">
           <MoreRow name="Runs on" uxId="container-runs">
             <span className="cb-sw2 cb-sw2--two" role="radiogroup" aria-label="Runs on" data-v={d.runtime.type === 'container' ? '2' : '1'}>
               <button type="button" role="radio" aria-checked={d.runtime.type === 'host'} onClick={() => update(pickHost)} data-ux-id="container-runs-host">Host</button>

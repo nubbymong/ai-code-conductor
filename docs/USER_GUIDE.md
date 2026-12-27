@@ -611,6 +611,9 @@ helper measured meanwhile.
   under Sessions in Advanced).
 - **A card's menu** has **Open machine**, which shows that machine on the
   Machines page. It also has **Copy report**.
+- **The Watchdog row** reads *idle* while it has no session to watch (it watches
+  a session only where its watching is on), and **Restart** in its menu says *No
+  session to watch*.
 - **A server that could not start** says why (for example *Port 19333 is in
   use*), and the MCP server has **Relaunch**, which starts it again without
   restarting the app.

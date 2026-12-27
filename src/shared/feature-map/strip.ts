@@ -12,7 +12,6 @@ export const STRIP_FEATURES = [
     files: [R + 'components/strip/ModeControl.tsx'],
     knowledge: [],
     guide: [],
-    tour: [],
     harnessItems: ['mode'],
     elements: [
       {
@@ -36,9 +35,8 @@ export const STRIP_FEATURES = [
     id: 'status-strip.account',
     name: 'Switch account',
     files: [R + 'components/SessionStatusStrip.tsx', R + 'components/switch-account/SwitchMenu.tsx', R + 'components/SessionHeader.tsx', R + 'components/sidebar/SessionContextMenu.tsx', R + 'components/LaunchAckConfirm.tsx'],
-    knowledge: [{ section: 'accounts', starts: 'Claude Code and Codex each have accounts of their own', covers: 'Switch account is one list, opened at what you pressed' }],
+    knowledge: [{ section: 'accounts', starts: 'Claude Code and Codex each have accounts of their own', covers: 'Switch account is one list, opened at what you pressed' }, { section: 'statusline', starts: 'Each Claude session can show a live status line', covers: 'From the left: the account' }],
     guide: ['switch-account', 'status-line'],
-    tour: [],
     elements: [
       {
         id: 'status-strip.account.pill', name: '[data]', anchor: { testid: 'strip-account-pill' }, kinds: ['action', 'hover'],
@@ -73,6 +71,7 @@ export const STRIP_FEATURES = [
         id: 'status-strip.account.answer', name: '[data]', anchor: { testid: 'switch-ask-*' }, kinds: ['action'],
         does: 'Cancels, waits for the work to end, switches now, starts a new conversation or carries the conversation on',
       },
+      { id: 'status-strip.account.rows', name: 'Accounts to switch to', anchor: { testid: 'switch-list-rows' }, kinds: ['status'], states: ['shown'] },
     ],
   },
   {
@@ -80,9 +79,8 @@ export const STRIP_FEATURES = [
     name: 'Model and effort',
     // The config window draws the two menus again, beside a config's own model and effort.
     files: [R + 'components/strip/ModelEffortControls.tsx', R + 'components/config-editor/ModelEffortFields.tsx'],
-    knowledge: [],
+    knowledge: [{ section: 'model-list', starts: 'The Model menu, the config editor and the review tools offer', covers: 'offer what an account is served' }],
     guide: ['status-line', 'first-config'],
-    tour: [],
     elements: [
       {
         id: 'status-strip.effort.pill', name: '[data]', anchor: { testid: 'strip-effort' }, kinds: ['action', 'hover'],
@@ -113,7 +111,6 @@ export const STRIP_FEATURES = [
     files: [R + 'components/SessionStatusStrip.tsx'],
     knowledge: [],
     guide: ['status-line', 'first-config'],
-    tour: [],
     elements: [
       {
         id: 'status-strip.context.meter', name: 'Context', anchor: { testid: 'strip-context' }, kinds: [],
@@ -127,14 +124,25 @@ export const STRIP_FEATURES = [
     id: 'status-strip.limits',
     name: 'Usage limits',
     files: [R + 'components/terminal/RateLimitBar.tsx'],
-    knowledge: [],
+    knowledge: [{ section: 'statusline', starts: 'Each Claude session can show a live status line', covers: 'your 5-hour and weekly rate limits' }],
     guide: ['status-line'],
-    tour: [],
     elements: [
       {
         id: 'status-strip.limits.meter', name: '[data]', anchor: { testid: 'limit-meter-*' }, kinds: ['status', 'hover'], states: ['shown'],
         hover: 'The figure used, when it was read and when it resets',
       },
+    ],
+  },
+  {
+    id: 'status-strip.restart',
+    name: 'Restart',
+    files: [R + 'components/RestartControl.tsx'],
+    knowledge: [{ section: 'statusline', starts: 'Restart, at the right of every session', covers: 'it ends the assistant (or the terminal) where it runs' }],
+    guide: ['restart'],
+    elements: [
+      { id: 'status-strip.restart.button', name: 'Restart', anchor: { testid: 'strip-restart' }, kinds: ['action', 'hover'], does: 'Asks, then restarts the session', hover: 'What Restart does' },
+      { id: 'status-strip.restart.warning', name: 'Restart warning', anchor: { testid: 'restart-warning' }, kinds: ['status'], states: ['shown'] },
+      { id: 'status-strip.restart.confirm', name: 'Restart now', anchor: { testid: 'restart-warning-restart' }, kinds: ['action'], does: 'Ends the assistant and starts it again' },
     ],
   },
 ] as const satisfies readonly MapFeature[]

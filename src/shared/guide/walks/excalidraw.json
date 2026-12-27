@@ -24,12 +24,11 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/WebviewPane.tsx",
-            "button": "Freeze",
-            "within": "[data-testid=\"browser-nav\"]"
+            "testid": "browser-freeze"
           },
           "expect": {
             "file": "src/renderer/components/ExcalidrawModal.tsx",
-            "button": "Copy to clipboard"
+            "testid": "excalidraw-copy"
           }
         }
       ]
@@ -109,7 +108,7 @@
       "shows": [
         {
           "file": "src/renderer/components/ExcalidrawModal.tsx",
-          "button": "Copy to clipboard"
+          "testid": "excalidraw-copy"
         }
       ],
       "acts": [
@@ -117,11 +116,12 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/ExcalidrawModal.tsx",
-            "button": "Copy to clipboard"
+            "testid": "excalidraw-copy"
           },
           "expect": {
             "file": "src/renderer/components/ExcalidrawModal.tsx",
-            "button": "Copied"
+            "testid": "excalidraw-copy",
+            "has": "Copied"
           }
         }
       ]
@@ -145,8 +145,7 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/ExcalidrawModal.tsx",
-            "button": "Close",
-            "within": "[role=\"dialog\"]"
+            "testid": "excalidraw-close"
           },
           "expect": {
             "gone": {
