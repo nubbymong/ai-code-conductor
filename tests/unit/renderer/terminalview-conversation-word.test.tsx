@@ -132,12 +132,12 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
 })
 // Lane L19 recheck MINOR 2: a start's note is the tab's toast (the store's
 // notify), never a bar above the terminal; each one given is recorded.
-const hintNotes = vi.hoisted(() => ({ list: [] as Array<{ id: string; text: string; origin?: string; queue?: boolean; untilSeen?: boolean }> }))
+const hintNotes = vi.hoisted(() => ({ list: [] as Array<{ id: string; text: string; origin?: string; queue?: boolean; untilSeen?: boolean }>, resolved: [] as Array<[string, string]> }))
 vi.mock('../../../src/renderer/stores/pasteHintStore', () => {
   const st = {
     show: () => {},
     notify: (id: string, n: Record<string, unknown>) => { hintNotes.list.push({ id, ...n } as never) },
-    resolve: () => {},
+    resolve: (id: string, origin: string) => { hintNotes.resolved.push([id, origin]) },
     // What a tab's Conversation not found toast reads to know it is up (it keeps nothing here, so nothing listens for a prompt).
     notices: {} as Record<string, unknown>,
     held: {} as Record<string, unknown>,
@@ -229,6 +229,7 @@ beforeEach(() => {
   usualPathCb = undefined
   flowCbs.clear()
   hintNotes.list.length = 0
+  hintNotes.resolved.length = 0
   useTabLinkStore.setState({ links: {}, nothing: {} })
   H.calls.length = 0
   H.updates.length = 0
@@ -301,5 +302,38 @@ describe('what a tab on a machine says of its conversation\'s copy (2.1.3-beta.4
     expect(said()).toEqual([])
     act(() => { flowCbs.get('s-1')!({ state: 'connected' }) })
     expect(said()).toEqual([undefined])
+  })
+})
+
+// 2.1.3-beta.45: main's one word while a start waits for the check of its assistant's program.
+describe('a start that waits for the check of its program', () => {
+  // The name is the app's own (the one every Waiting for toast gives), so it needs no read of the accounts first.
+  it('says Waiting for it in the tab\'s toast, held until the start answers', async () => {
+    let answer = (_v: unknown): void => {}
+    spawn.mockImplementationOnce(() => new Promise((r) => { answer = r }))
+    await mounted()
+    act(() => { usualPathCb?.('cli-check-waiting') })
+    expect(hintNotes.list.map((n) => [n.id, n.text, n.origin, (n as { ms?: unknown }).ms])).toEqual([['s-1', 'Waiting for Claude Code', 'cli-check', 90_000]])
+    hintNotes.resolved.length = 0
+    await act(async () => { answer({ started: true }); await microtasks() })
+    expect(hintNotes.resolved).toContainEqual(['s-1', 'cli-check'])
+  })
+
+  it('a start that answers takes its toast down by the store\'s own resolve, which keeps to what the check put up', async () => {
+    await mounted()
+    expect(hintNotes.resolved).toContainEqual(['s-1', 'cli-check'])
+  })
+
+  it('says nothing where the tab runs no assistant it can name', async () => {
+    const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
+    useProviderAccountsStore.setState({ snapshot: { providers: [{ providerId: 'claude', displayName: 'Claude Code' }], accounts: [] } as never })
+    try {
+      H.sessionState.sessions = [{ id: 's-1', label: 'shell', workingDirectory: 'C:/proj', color: '#89b4fa', sessionType: 'local', provider: 'claude', shellOnly: true }]
+      await mounted()
+      act(() => { usualPathCb?.('cli-check-waiting') })
+      expect(hintNotes.list).toEqual([])
+    } finally {
+      useProviderAccountsStore.setState({ snapshot: null })
+    }
   })
 })

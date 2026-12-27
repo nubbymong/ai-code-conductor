@@ -9,6 +9,17 @@
 // shadowing, canonical-path drift or a changed executable identity until the
 // user re-runs setup").
 //
+// A busy computer can take far longer than usual to answer `--version` (2.1.3-beta.45).
+// Where the very same file has answered before, that answer stands when the new
+// read runs out of its time; where it has not, the read is given longer, at
+// every check while no answer is kept, so a person who presses again on a busy
+// computer is let in rather than refused sooner. A file that has changed, and an
+// answer with an error of its own, are read as ever. The kept answer is the
+// file's that was run: a Windows launcher (codex.cmd) an update leaves as it
+// was, over a program it did update, could be answered with the old version
+// while reads run out of time (verifyCodexExecutable proves no more than the
+// same file).
+//
 // `codex --version` is NOT side-effect free: the CLI prepares its home (loads
 // CODEX_HOME/.env, creates helper directories) before it parses arguments. So
 // it runs against a fresh, empty, throwaway home -- never the user's own
@@ -55,7 +66,12 @@ export interface CodexDiscoveryDeps {
   realpath(p: string): string
   /** Throws when it cannot be read. */
   stat(p: string): CodexFileStat
-  run(cmd: CodexCommand, env: Record<string, string>): Promise<CodexRunResult>
+  /** `timeoutMs`: how long this read is given (CODEX_VERSION_READ_MS or the longer first one). */
+  run(cmd: CodexCommand, env: Record<string, string>, timeoutMs?: number): Promise<CodexRunResult>
+  /** The answers `--version` gave before, by the file that gave them. Absent: none is kept. */
+  versions?: CodexKeptVersions
+  /** One log line of this check's own. Absent: none is written. */
+  note?: (msg: string) => void
   /** The environment to allowlist from -- on macOS and Linux with the login
    *  shell's PATH, which is the one that found the CLI. */
   env: Readonly<Record<string, string | undefined>>
@@ -71,6 +87,74 @@ export interface CodexDiscoveryDeps {
 }
 
 export type CodexDiscovery = DiscoveryResult & { identity?: CodexExecutableIdentity }
+
+/** How long `--version` is given where the same file has answered before: past
+ *  it that answer stands. */
+export const CODEX_VERSION_READ_MS = 10_000
+/** How long it is given where no answer of the file is known. */
+export const CODEX_VERSION_FIRST_READ_MS = 60_000
+
+/** The versions `--version` has answered, by the file that answered. */
+export interface CodexKeptVersions {
+  /** The version this very file (its path, size, times, device and id) last answered, or null. */
+  read(identity: CodexExecutableIdentity): Promise<string | null>
+  /** Keep what this file answered; null: it answered no version, so nothing is kept for its path. */
+  keep(identity: CodexExecutableIdentity, version: string | null): Promise<void>
+}
+
+/** Where the answers are kept between runs of the app. */
+export interface CodexVersionStore {
+  load(): Promise<unknown>
+  save(data: unknown): Promise<void>
+}
+
+/** A machine has a few installations of the CLI at most. */
+const KEPT_VERSIONS_MAX = 8
+
+interface KeptVersion { identity: CodexExecutableIdentity; version: string }
+
+/** What a stored document holds, each entry checked whole; anything else is nothing. */
+function keptVersionsIn(data: unknown): KeptVersion[] {
+  const doc = data as { schemaVersion?: unknown; answers?: unknown } | null
+  if (!doc || typeof doc !== 'object' || doc.schemaVersion !== 1 || !Array.isArray(doc.answers)) return []
+  const count = (n: unknown): n is number => typeof n === 'number' && Number.isSafeInteger(n) && n >= 0
+  const fileId = (s: unknown): s is string => typeof s === 'string' && /^\d{1,40}$/.test(s)
+  return doc.answers.slice(-KEPT_VERSIONS_MAX).filter((a: unknown): a is KeptVersion => {
+    const { identity: i, version } = (a ?? {}) as Partial<KeptVersion>
+    return !!i && typeof i === 'object' && typeof i.path === 'string' && i.path.length > 0 && i.path.length <= 4096
+      && count(i.size) && count(i.mtimeMs) && count(i.ctimeMs) && fileId(i.dev) && fileId(i.ino)
+      && typeof version === 'string' && parseCodexVersion(`codex-cli ${version}`) === version
+  })
+}
+
+/** The kept answers, read once from `store` and written back as they change.
+ *  A store that cannot be read holds none, and one that cannot be written keeps
+ *  them for this run only. */
+export function createCodexKeptVersions(store?: CodexVersionStore): CodexKeptVersions {
+  let kept: Map<string, KeptVersion> | null = null
+  const all = async (): Promise<Map<string, KeptVersion>> => {
+    if (kept) return kept
+    let data: unknown = null
+    try { data = (await store?.load()) ?? null } catch { data = null }
+    kept ??= new Map(keptVersionsIn(data).map((a) => [a.identity.path, a]))
+    return kept
+  }
+  return {
+    read: async (identity) => {
+      const a = (await all()).get(identity.path)
+      return a && sameIdentity(a.identity, identity) ? a.version : null
+    },
+    keep: async (identity, version) => {
+      const map = await all()
+      const was = map.get(identity.path)
+      if (version === null ? !was : was?.version === version && sameIdentity(was.identity, identity)) return
+      map.delete(identity.path)
+      if (version !== null) map.set(identity.path, { identity, version })
+      while (map.size > KEPT_VERSIONS_MAX) map.delete(map.keys().next().value as string)
+      try { await store?.save({ schemaVersion: 1, answers: [...map.values()] }) } catch { /* read again next run */ }
+    },
+  }
+}
 
 /** A Windows path with a folder or file name that ends in a dot or a space
  *  (`C:\tools.\codex.exe`), or a `.` or `..` step. Node reads such a name as
@@ -125,6 +209,8 @@ export async function discoverCodex(deps: CodexDiscoveryDeps): Promise<CodexDisc
   const identity = identityOf(canonical, st)
   const cmd = codexCommandLine(canonical, 'version', deps.platform, codexShellEnv(deps.env, deps.platform))
   if ('refused' in cmd) return { ...base, state: 'invalid', executable: canonical, identity, detail: cmd.refused }
+  let known: string | null = null
+  try { known = (await deps.versions?.read(identity)) ?? null } catch { known = null }
   let run: CodexRunResult
   let scratch: { home: string; dispose(): void } | null = null
   // A run whose processes have not all ended (a stop still under way, a root
@@ -137,7 +223,7 @@ export async function discoverCodex(deps: CodexDiscoveryDeps): Promise<CodexDisc
     // Often the first start of a Codex just installed or updated: that start
     // runs off the main thread first, with this same environment (ADR-025).
     if (deps.warm) { try { await deps.warm(canonical, env) } catch { /* the run goes ahead */ } }
-    run = await deps.run(cmd, env)
+    run = await deps.run(cmd, env, known === null ? CODEX_VERSION_FIRST_READ_MS : CODEX_VERSION_READ_MS)
     if (run && run.killSettled instanceof Promise) kill = run.killSettled
   } catch {
     return { ...base, state: 'error', executable: canonical, identity, detail: 'the Codex CLI could not be started' }
@@ -147,7 +233,9 @@ export async function discoverCodex(deps: CodexDiscoveryDeps): Promise<CodexDisc
     if (kill) void kill.then(dispose, dispose)
     else dispose()
   }
-  if (run.spawnError || run.timedOut) {
+  // Only time ran out, and this very file has answered before: that answer stands.
+  const late = run.timedOut && !run.spawnError && known !== null
+  if (run.spawnError || (run.timedOut && !late)) {
     return { ...base, state: 'error', executable: canonical, identity, detail: run.timedOut ? 'the Codex CLI did not answer --version in time' : 'the Codex CLI could not be started' }
   }
   // The file that answered must still be the file that was checked. Its
@@ -160,7 +248,10 @@ export async function discoverCodex(deps: CodexDiscoveryDeps): Promise<CodexDisc
     return { ...base, state: 'invalid', executable: canonical, identity, detail: 'the Codex CLI disappeared while it was being checked' }
   }
   if (!sameFile(after, identity)) return { ...base, state: 'invalid', executable: canonical, identity, detail: 'the Codex CLI changed while it was being checked' }
-  const version = run.exitCode === 0 ? parseCodexVersion(run.stdout) : null
+  // The file's name only: a folder can name the account that holds it.
+  if (late) deps.note?.(`[codex] --version of ${canonical.split(/[\\/]/).pop()} ran out of its time; the ${known} it answered before stands`)
+  const version = late ? known : run.exitCode === 0 ? parseCodexVersion(run.stdout) : null
+  if (!late) { try { await deps.versions?.keep(after, version) } catch { /* read again next time */ } }
   if (!version) return { ...base, state: 'invalid', executable: canonical, identity: after, detail: 'the Codex CLI did not report a version this app recognises' }
   return { state: 'found', executable: canonical, identity: after, version, compatibility: classifyCodexVersion(version), checkedAt }
 }

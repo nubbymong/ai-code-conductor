@@ -42,6 +42,7 @@ import { logWarn } from '../debug-logger'
 import { IPC, ptyEarlierChannel, ptyReplayAtHolderSizeChannel } from '../../shared/ipc-channels'
 import { setHeldLinkNotice, setHeldTerminalLostNotice, setLinkRetryNotice, setNotHeldNotice, setReplayAtHolderSizeNotice, setReplayGapNotice, takeNotHeldNote, type HandReconnect } from '../session-helper/helper-pty'
 import { sendStartNote } from '../start-notes'
+import { CLI_CHECK_WAITING_NOTE } from '../../shared/cli-check-note'
 import { heldTerminalForItsTab, keptForItsTab, keptTabClosed, keptTabShown, keptTabsComingBack, keptTabsRestored } from '../sessions/kept-launches'
 import { getPtyIntegrityMonitor } from '../services/pty-integrity-monitor'
 import type { PtyIntegrityReport } from '../../shared/service-health'
@@ -1643,6 +1644,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
           ...(options?.providerAccountId !== undefined ? { providerAccountId: options.providerAccountId } : {}),
           ...(options?.acknowledgeRealmOnly === true ? { acknowledgeRealmOnly: true } : {}),
           remote: false,
+          // 2.1.3-beta.45: a slow check of the CLI says on the tab that it waits.
+          onWaiting: () => { const win = getWindow(); if (win) sendStartNote(win, sessionId, CLI_CHECK_WAITING_NOTE) },
         })
         if (!prepared.ok) {
           claim.why = `its account was refused (${prepared.code})`

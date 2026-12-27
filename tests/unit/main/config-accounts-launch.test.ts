@@ -271,7 +271,7 @@ describe('a start on the provider default, named only to carry its acknowledgeme
     await spawn(SID(), { configId: CFG, provider: REGISTRY, freshConversation: true, providerAccountId: DEF_A, acknowledgeRealmOnly: true, accountFromDefault: true })
     await spawn(SID(), { configId: CFG, provider: REGISTRY, freshConversation: true, providerAccountId: DEF_A, acknowledgeRealmOnly: true })
     // The launch's own request, without the ids each launch is given.
-    const asked = (r: unknown) => { const { ownerId: _o, sessionId: _s, ...rest } = r as Record<string, unknown>; return rest }
+    const asked = (r: unknown) => { const { ownerId: _o, onWaiting: _w, sessionId: _s, ...rest } = r as Record<string, unknown>; return rest }
     expect(h.prepared).toHaveLength(2)
     expect(asked(h.prepared[0])).toEqual(asked(h.prepared[1]))
     expect(asked(h.prepared[0])).toMatchObject({ providerAccountId: DEF_A, acknowledgeRealmOnly: true })

@@ -40,7 +40,7 @@ const SID = 'turn2222turn2222turn2222'
 /** A fake Codex in a turn until `end()`: it draws what it holds, takes each
  *  write as keys, and submits on Enter. On another machine (`remote`) its
  *  screen is read there, as the session helper's holder gives it. */
-function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix'; sid?: string; asks?: boolean; asksAfterEnter?: boolean; version?: string; unseen?: boolean } = {}) {
+function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix'; sid?: string; asks?: boolean; asksAfterEnter?: boolean; version?: string; unseen?: boolean; lateText?: number } = {}) {
   const SID_OF = opts.sid ?? SID
   const sent: string[] = []
   const submitted: Array<{ text: string; inTurn: boolean }> = []
@@ -97,6 +97,8 @@ function fakeCodex(opts: { running?: boolean; remote?: 'windows' | 'posix'; sid?
             system: opts.remote,
             models: () => null,
             read: async () => {
+              // CDXB45: a busy computer: late while the text of one of the first `lateText` tries stands written.
+              if (opts.lateText && sent.at(-1)?.includes(PASTE_START) && sent.filter((w) => w.includes(PASTE_START)).length <= opts.lateText) await new Promise((r) => setTimeout(r, 850))
               await new Promise<void>((r) => there.write('', r))
               return { cols: 100, rows: 30, cut: false, title: title(), lines: readXtermScreen(there) }
             },
@@ -122,6 +124,21 @@ afterEach(() => {
 
 const drawn = (): Promise<void> => new Promise((r) => setTimeout(r, 40))
 const submit = (text: string, opts: Record<string, unknown> = {}) => screen.submitCodexText(SID, text, { readyWaitMs: 4_000, whileWorking: 'take', ...opts })
+
+// CDXB45: a text taken back because its reads were late is tried again inside the turn; its pause gives the run's keys up.
+describe('a text taken back for late reads', () => {
+  it('goes into the running turn, past a text that waits for the turn to end', async () => {
+    const codex = fakeCodex({ remote: 'posix', lateText: 1 })
+    await drawn()
+    const note = submit('after the turn', { whileWorking: 'after' })
+    await new Promise((r) => setTimeout(r, 600))
+    expect(await submit('carry on')).toEqual({ delivered: true })
+    expect(codex.submitted).toEqual([{ text: 'carry on', inTurn: true }])
+    codex.endTurn()
+    expect(await note).toEqual({ delivered: true })
+    expect(codex.submitted.at(-1)).toEqual({ text: 'after the turn', inTurn: false })
+  }, 20_000)
+})
 
 // The version a run was started with decides what may go into its turn where Codex reads a paste as keys.
 describe('a text with a digit on a Windows machine', () => {

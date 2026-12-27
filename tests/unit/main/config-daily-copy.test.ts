@@ -67,6 +67,7 @@ const CONFIG_WRITES: Readonly<Record<string, Answer>> = {
   'openai-model-pricing.json': { leftOut: 'a price list, fetched again' },
   'codex-account-models.json': { leftOut: 'read again from each Codex account' },
   'codex-sandbox-readings.json': { leftOut: 'checked again on this computer' },
+  'codex-version-answers.json': { leftOut: 'read again from the Codex CLI' },
   'usage-history.json': { leftOut: 'usage readings, taken again as the app runs' },
   // Set aside by the app itself.
   'session-state.json.bak': { leftOut: 'the save before the last one; session-state.json is copied' },
@@ -149,7 +150,7 @@ const TAKES_CONFIG: Readonly<Record<string, { uses: number; elsewhere?: readonly
   'src/main/providers/claude/pricing.ts': { uses: 0 },
   'src/main/providers/codex/index.ts': { uses: 0 },
   'src/main/providers/codex/spawn.ts': { uses: 2, elsewhere: ['pick.json'] },
-  'src/main/providers/compose.ts': { uses: 2 },
+  'src/main/providers/compose.ts': { uses: 3 },
   'src/main/pty-manager.ts': { uses: 2 },
   'src/main/session-state.ts': { uses: 4 },
   'src/main/setup-token-app.ts': { uses: 2 },

@@ -10,7 +10,7 @@ import { registerProviderPackage, listProviderPackages, tryGetProviderPackage } 
 import { declareInstallFolder } from '../assistant-install-folder'
 import { createClaudePackage, claudeUsageRead } from './claude'
 import type { ClaudeLegacyAccountsIo, ClaudeReviewPorts, ClaudeAuthPorts, ClaudeFirstSignInPorts } from './claude'
-import { createCodexPackage, cliCommandLine, codexShellEnv, runCodexCli, defaultCodexRunDeps, flushPendingCodexKills, codexMxcFileStore } from './codex'
+import { createCodexPackage, cliCommandLine, codexShellEnv, runCodexCli, defaultCodexRunDeps, flushPendingCodexKills, codexMxcFileStore, codexVersionFileStore } from './codex'
 import type { CodexRealmSource, CodexCommand, CodexRunOptions, CodexRunResult } from './codex'
 import { findRealm, realmOperable } from '../../shared/providers'
 import { readProfilesStrict, updateProfilesStrict, mkdirSecure, profileRealmLaunch, profileReviewRefusal, recordProfileReviewPreflight, getProfileConfigDir } from '../account-profiles'
@@ -167,8 +167,9 @@ const PACKAGE_FACTORIES: Readonly<Record<ProviderId, ProviderPackageFactory>> = 
       usage: { lookupRealm: (ref) => claudeReviewPorts.lookupRealm(ref), liveFigure: liveUsageFigure, lastSeenFigure: lastSeenUsageFigure },
     })
   },
-  // CXSB (2.1.3-beta.35): this machine's MXC check answers, kept in CONFIG between runs.
-  codex: () => createCodexPackage({ realms: codexRealmSource, auth: { takeSecret: (handle) => takeProviderSecret(handle) }, carryMarksPort, mxcStore: codexMxcFileStore(() => getConfigDir()) }),
+  // CXSB (2.1.3-beta.35): this machine's MXC check answers, kept in CONFIG between runs; and (2.1.3-beta.45) its
+  // answers to `--version`, for a read that runs out of its time on a busy computer.
+  codex: () => createCodexPackage({ realms: codexRealmSource, auth: { takeSecret: (handle) => takeProviderSecret(handle) }, carryMarksPort, mxcStore: codexMxcFileStore(() => getConfigDir()), versionStore: codexVersionFileStore(() => getConfigDir()) }),
 }
 
 /** Idempotent against the registry itself (no separate flag that could desync
