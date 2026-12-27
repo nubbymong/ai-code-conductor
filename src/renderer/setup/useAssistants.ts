@@ -31,6 +31,8 @@ interface Local {
   signing: boolean
   signInLines: string[]
   signInEnded: boolean
+  /** The person pressed Sign in. */
+  signAsked?: boolean
   signedIn?: SignedInHere
   /** The accounts whose state was asked of the program, once each. */
   asked: string[]
@@ -102,9 +104,10 @@ function accountOf(snapshot: ReturnType<typeof useProviderAccountsStore.getState
   }
   if (said) return { fact: { kind: 'signed-in', name: said.who.checked ? said.who.name : null }, accountId: said.accountId }
   const mine = selectProviderAccounts(snapshot, id).filter((a) => a.lifecycle === 'active' && !a.external && !a.unverified && a.operationalState !== 'blocked')
-  const unread = mine.some((a) => a.lastKnownAuthState === 'unknown' && !local.asked.includes(a.id))
+  const unknown = mine.filter((a) => a.lastKnownAuthState === 'unknown')
+  const unread = unknown.some((a) => !local.asked.includes(a.id))
   if (local.asking > 0 || (unread && switchedOn(snapshot, id))) return { fact: { kind: 'checking' } }
-  return { fact: { kind: unread ? 'unread' : 'none' } }
+  return { fact: { kind: unread ? 'unread' : unknown.length > 0 ? 'untold' : 'none' } }
 }
 
 /** `prepare` runs once for each assistant before its first look: a look at one that is not switched on is refused. */
@@ -211,6 +214,7 @@ export function useAssistants(prepare?: (id: ProviderId) => Promise<void>): Assi
       ran: l.ran,
       lines: l.lines,
       adding: l.adding,
+      signAsked: l.signAsked,
       signing: l.signing,
       signInLines: l.signInLines,
       signInEnded: l.signInEnded,
@@ -251,7 +255,7 @@ export function useAssistants(prepare?: (id: ProviderId) => Promise<void>): Assi
   const signIn = useCallback(async (id: ProviderId) => {
     // Accounts nobody has read (an assistant that is off is never asked) are read before anything is signed in.
     const never = unreadAccounts(useProviderAccountsStore.getState().snapshot, id).filter((a) => !askedRef.current.has(a.id))
-    patch(id, { problem: undefined })
+    patch(id, { problem: undefined, signAsked: true })
     if (!(await switchOn(id))) return
     if (never.length > 0) {
       const answers = await Promise.all(never.map((a) => askAccount(id, a.id)))
@@ -302,12 +306,12 @@ export function useAssistants(prepare?: (id: ProviderId) => Promise<void>): Assi
    *  awaited, so a second press starts nothing. */
   const pressed = useRef(new Set<ProviderId>())
   const press = useCallback((id: ProviderId, what: RowDo) => {
-    if (what === 'look') { patch(id, { looked: false, problem: undefined }); void look(id); return }
+    if (what === 'look') { askAgain(id); patch(id, { looked: false, problem: undefined }); void look(id); return }
     if (pressed.current.has(id)) return
     pressed.current.add(id)
     const under = what === 'sign-in' ? signIn(id) : what === 'add-path' ? addPath(id) : run(id, what)
     void under.finally(() => pressed.current.delete(id))
-  }, [signIn, addPath, run, look, patch])
+  }, [signIn, addPath, run, look, patch, askAgain])
 
   const stop = useCallback((id: ProviderId) => {
     if (localsRef.current[id]?.signing) void api().cancelSignIn(id)

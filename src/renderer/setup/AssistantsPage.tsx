@@ -42,7 +42,7 @@ export function AssistantsPage({ assistants, step, steps, onNext, onBack, onSkip
   const [saving, setSaving] = useState(false)
   const [problem, setProblem] = useState<string | undefined>(undefined)
   const held = ready.length === 0
-  const installed = rows.some((r) => r.view.state === 'signin' || r.view.state === 'nopath' || r.view.state === 'signing-in' || r.view.state === 'adding')
+  const installed = rows.some((r) => r.view.found || r.view.state === 'signin' || r.view.state === 'nopath' || r.view.state === 'signing-in' || r.view.state === 'adding')
   const text = needLine(ready.length, installed, rows.length)
 
   // A button that went with its row's work leaves the focus nowhere: it goes to the main button.
