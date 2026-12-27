@@ -1413,9 +1413,9 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   an installer, names the site the script comes from (claude.ai or
   chatgpt.com) and says it downloads and runs it. Only **Run it** starts
   anything. The line runs in a visible terminal: a tab that is never saved or
-  restored. Each page runs one install at a time. No line is run on its own, and
-  none with administrator rights; a system-wide npm on macOS or Linux may ask for
-  them itself.
+  restored. Each page runs one install at a time. Nothing runs until you press
+  it, and nothing with administrator rights; a system-wide npm on macOS or Linux
+  may ask for them itself.
 - The line ends its terminal when the command ends, also when it fails (and,
   on Windows, when you press Ctrl+C), and the app checks again then: once the
   tool is found, the page carries on. **Check again** works while the command runs
