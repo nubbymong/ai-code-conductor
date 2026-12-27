@@ -3213,6 +3213,28 @@ describe('a slow version read (a busy computer)', () => {
     expect(await check()).toMatchObject({ state: 'error', detail: 'the Codex CLI could not be started' })
   })
 
+  // The ruling on a program no answer of which is known: each check is given the longer time, so a person who presses
+  // again on a busy computer is let in rather than refused sooner.
+  it('a program no answer of which is known is given the longer time at every check, the second as the first', async () => {
+    const d = slow(() => 5 * 60_000)
+    const check = checker(d.deps)
+    expect(await check()).toMatchObject({ state: 'error' })
+    expect(await check()).toMatchObject({ state: 'error' })
+    expect(d.given).toEqual([60_000, 60_000])
+  })
+
+  it('where a kept answer stands in for a read that ran out of time, one line says so: the version and the file\'s name, no folder', async () => {
+    let takes = 500
+    const d = slow(() => takes)
+    const notes: string[] = []
+    const check = checker({ ...d.deps, note: (line: string) => { notes.push(line) } })
+    await check()
+    expect(notes).toEqual([])
+    takes = 5 * 60_000
+    await check()
+    expect(notes).toEqual(['[codex] --version of codex.cmd ran out of its time; the 0.155.1 it answered before stands'])
+  })
+
   it('what a file answered is kept between runs of the app, and a damaged file of them is read as nothing', async () => {
     let saved: unknown = null
     const store = { load: async () => saved, save: async (data: unknown) => { saved = JSON.parse(JSON.stringify(data)) } }
