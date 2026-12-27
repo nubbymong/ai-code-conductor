@@ -318,6 +318,18 @@ describe('the picture is the app, with the drawing\'s example names', () => {
     expect(picture().textContent).toContain('Example MacBook')
     expect(picture().textContent).not.toContain(COMPUTER)
   })
+
+  it('with no name of its own, the picture on a Mac names this computer as the Mac drawing does, and elsewhere as the other does', () => {
+    show({ mac: true })
+    // Every header of this computer's session that the picture draws, the lifted copy among them.
+    const heads = () => Array.from(picture().querySelectorAll('[data-testid="session-head-part"]'), (h) => h.textContent ?? '').filter((t) => t.startsWith('Checkout flow'))
+    expect(heads()).toHaveLength(2)
+    for (const head of heads()) expect(head).toContain("Jane's MacBook Pro")
+    expect(picture().textContent).not.toContain(COMPUTER)
+    show({ mac: false })
+    for (const head of heads()) expect(head).toContain('STUDIO-PC')
+    expect(picture().textContent).not.toContain("Jane's MacBook Pro")
+  })
 })
 
 describe('the page grows evenly between the two drawn sizes', () => {
