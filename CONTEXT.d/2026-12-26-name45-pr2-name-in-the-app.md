@@ -54,7 +54,7 @@ watcher afresh.
 
 Review note (ADR-009): touches the text of the Conductor MCP server's tool descriptions and
 refusals, one recovery sentence of that server, the app's account refusals, and deployed scripts'
-messages and comments. No channel, argument, path, check or permission changed. The one change of
-behaviour is Sentinel's: an open version finding is dropped and raised again when its title differs.
+messages and comments. No channel, argument, path, check or permission changed. The lane's one change
+of behaviour is Sentinel's: an open version finding is dropped and raised again when its title differs.
 To try against it: a muted or dismissed finding must stay as it is, and a finding of another subject
 must not be dropped.
