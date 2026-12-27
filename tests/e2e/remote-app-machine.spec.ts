@@ -2823,21 +2823,22 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
         await shows(page, bId, 'aicc-after-42', 'E24-tab-started', 90_000)
         await shootSizes(page, shots, 'c-tab-started')
 
-        // The machines taken away again, then a start of the password config: the window that sets it up.
+        // The password machine taken away again, then a start of its config: the window that sets it up. The key machine
+        // stays, as taking it away would ask for the passphrase once more.
         await closeTab(page, B.label, false)
         await closeTab(page, A.label, false)
-        const removeAll = async (on: Page): Promise<void> => {
+        const removePasswordMachine = async (on: Page): Promise<void> => {
+          const target = `${passwordUser}@${hosts.host}:${passwordPort}`
+          const did = await on.evaluate(async (t) => {
+            const api = (window as unknown as { electronAPI: { machines: { remote: { state: () => Promise<{ machines: Array<{ did: string; target: string }> }> } } } }).electronAPI
+            return (await api.machines.remote.state()).machines.find((m) => m.target === t)?.did ?? null
+          }, target)
+          expect(did, `${target} is not on the Machines page`).toBeTruthy()
           await openPage(on, 'machines')
-          const cards = on.locator('[data-testid="remote-machine"]')
-          for (let i = 0; i < 3 && (await cards.count()) > 0; i++) {
-            const did = await cards.first().getAttribute('data-did')
-            if (!did) break
-            await holdersGone(did, 180_000)
-            await removeMachine(on, did, 'E24')
-          }
-          await expect(cards).toHaveCount(0, { timeout: 30_000 })
+          await holdersGone(did!, 180_000)
+          await removeMachine(on, did!, 'E24')
         }
-        await removeAll(page)
+        await removePasswordMachine(page)
         // A new run of the app holds nothing typed for these machines, so ssh asks for the password again.
         await quitWithNoTabs('E24-window')
         live = await relaunch('24w')
@@ -2864,7 +2865,7 @@ test.describe('the remote preview from a macOS, Linux or Windows app machine, th
         await type(again, aId, 'echo aicc-after-$((40+3))\r')
         await shows(again, aId, 'aicc-after-43', 'E24-window-started', 90_000)
         await closeTab(again, A.label, false)
-        await removeAll(again)
+        await removePasswordMachine(again)
         expect(mainLines.some((l) => l.includes(password) || l.includes(passphrase)), 'a secret is in a main-process line').toBe(false)
       } finally {
         fs.writeFileSync(authorized, authorizedAsFound)
