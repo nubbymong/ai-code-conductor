@@ -25,9 +25,13 @@ export interface SessionCardPartProps {
   uxId?: string
   /** The picture's own words for where it runs, for its state pill. */
   where?: string
+  /** The card of the session that is open: lit, as the sidebar lights it. */
+  current?: boolean
+  /** The session is back, or done: a page that ticks its cards lights this one. */
+  ticked?: boolean
 }
 
-export default function SessionCardPart({ name, state, conn, machine, harness, color, label, contextPercent, account, model, effort, uxId, where }: SessionCardPartProps) {
+export default function SessionCardPart({ name, state, conn, machine, harness, color, label, contextPercent, account, model, effort, uxId, where, current, ticked }: SessionCardPartProps) {
   const attention = state === 'waiting'
   useEffect(() => { if (attention) injectAttentionStyles() }, [attention])
   const pct = contextPercent ?? 0
@@ -44,6 +48,8 @@ export default function SessionCardPart({ name, state, conn, machine, harness, c
       data-alert={CARD_ALERTS.has(state) ? 'true' : undefined}
       data-asleep={state === 'sleeping' ? 'true' : undefined}
       data-ux-id={uxId}
+      aria-current={current ? 'true' : undefined}
+      data-tick={ticked ? '' : undefined}
       data-testid="setup-card-part"
     >
       {attention && <span className="cd-need attention-pulse-bg" aria-hidden="true" data-testid="card-need-glow" />}

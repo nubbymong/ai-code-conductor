@@ -90,6 +90,8 @@ export const PLACES: readonly Place[] = [
   P('Closing or updating cover', C + 'ClosingCover.tsx', 'cover', ['Updating', 'Closing'], 'closing-wait', T + 'closing-cover.test.tsx'),
   // 2.1.3-beta.42 (#825, WAIT42 PR 7): the cover every restored session comes back behind. Its 300 ms quiet is the run's (the cover is not drawn before it).
   P('Restoring cover', C + 'RestoringCover.tsx', 'cover', 'Restoring', 'restoring-wait', T + 'restoring-cover.test.tsx'),
+  // 2.1.3-beta.45: the picture of that cover on the page after an update. It is the cover's own part, held at its end: nothing is waited for there.
+  P('After an update: the picture of the Restoring cover', 'src/renderer/parts/RestoringPart.tsx', 'cover', 'Restoring', 'restoring-part-wait', T + 'update-look-parts.test.tsx'),
   P('SSH connect', C + 'SshFlowOverlay.tsx', 'cover', null, 'ssh-flow-wait', HERE),
   // 2.1.3-beta.45 (GUIDE45): the answer in place. A thin line on the lower edge of the answer while the assistant works it out.
   P('Ask Conductor, a question being answered', C + 'ask/AskBox.tsx', 'edge', 'Asking', 'ask-wait', T + 'ask-box.test.tsx', { own: 'kept' }),
@@ -259,12 +261,12 @@ function proofGaps(p: Place, body: string): string[] {
 }
 
 describe('the places that wait: each mount of the part is one place, held by its id', () => {
-  it('names every one of the 55 mounts in 36 files, once (a mount nobody registered, or one that is gone, fails)', () => {
+  it('names every one of the 56 mounts in 37 files, once (a mount nobody registered, or one that is gone, fails)', () => {
     const mounts = allMounts()
-    expect(mounts.length).toBe(55)
-    expect(new Set(mounts.map((m) => m.file)).size).toBe(36)
-    expect(PLACES.length).toBe(55)
-    expect(new Set(PLACES.map((p) => p.file)).size).toBe(36)
+    expect(mounts.length).toBe(56)
+    expect(new Set(mounts.map((m) => m.file)).size).toBe(37)
+    expect(PLACES.length).toBe(56)
+    expect(new Set(PLACES.map((p) => p.file)).size).toBe(37)
     const problems: string[] = []
     for (const m of mounts) {
       if (m.testIds.length !== 1) problems.push(`${m.file}: a ${m.form} of the part with ${m.testIds.length} test ids (each mount names itself, once): ${m.words.join(' / ')}`)
