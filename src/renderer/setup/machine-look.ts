@@ -7,7 +7,7 @@ import { useRemoteSignInStore } from '../stores/remoteSignInStore'
 import { useSessionStore, type Session } from '../stores/sessionStore'
 import { canStop, useMachineSetupStore, type MachineRecord } from '../stores/machineSetupStore'
 import { isStartAwaited, useTabLinkStore } from '../stores/tabLinkStore'
-import { hasSpawned, onSpawned } from '../ptyTracker'
+import { hasSpawned } from '../ptyTracker'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { entryHarness } from '../components/sidebar/Badges'
 import { bucketLegacyColorToKey, resolveIdentityColor } from '../../shared/identity-colors'
@@ -63,12 +63,10 @@ export function useMachineLooks(targets: readonly string[]): { looks: MachineLoo
   const tabs = useSessionStore((s) => s.sessions)
   const machines = useHostAccountsStore((s) => s.machines)
   const theme = useResolvedTheme()
-  // What a session's arrival is read from: its link and its refusal, a start that comes back, and a spawn. All end with this place.
+  // What a session's arrival is read from: its link, its refusal, and a start that comes back.
   useTabLinkStore((s) => s.links)
   useTabLinkStore((s) => s.nothing)
   useTabLinkStore((s) => s.answers)
-  const [, setSpawns] = useState(0)
-  useEffect(() => onSpawned(() => setSpawns((n) => n + 1)), [])
   const [asked, setAsked] = useState<ReadonlySet<string>>(new Set())
   const [keyFiles, setKeyFiles] = useState<Readonly<Record<string, string>>>({})
 
