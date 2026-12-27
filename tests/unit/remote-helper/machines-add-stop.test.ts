@@ -28,7 +28,8 @@ function world() {
   let press: () => void = () => {}
   // The ssh that Stop ends prints nothing more.
   const ssh = new FakeSsh({ answer: (c) => { if (c.script === stopAt) { press(); return {} } return answerOf(c) } })
-  const store = { value: null as unknown, read: () => store.value, write: (v: unknown) => { store.value = JSON.parse(JSON.stringify(v)) } }
+  let onWrite: () => void = () => {}
+  const store = { value: null as unknown, read: () => store.value, write: (v: unknown) => { onWrite(); store.value = JSON.parse(JSON.stringify(v)) } }
   const logs: string[] = []
   const m = new RemoteMachines({
     runner: ssh, store: store as MachineStore, bundled: async () => ({ ok: true, helpers: [HELPER] }), readFile: async () => Buffer.alloc(4096, 7), inUse: () => 0, log: (l) => { logs.push(l) },
@@ -52,7 +53,8 @@ function world() {
   /** The id each probe was run for. */
   const ids = (): string[] => ssh.calls.filter((c) => c.script === 'probe').map((c) => c.values[1])
   const recorded = (): unknown[] => (store.value as { machines?: unknown[] } | null)?.machines ?? []
-  return { m, ssh, ask, addStoppedAt, ran, ids, recorded, logs }
+  const whileWriting = (fn: () => void): void => { onWrite = fn }
+  return { m, ssh, ask, addStoppedAt, ran, ids, recorded, logs, whileWriting }
 }
 
 describe('Stop while an Add runs', () => {
@@ -68,6 +70,16 @@ describe('Stop while an Add runs', () => {
     expect(w.ran()).toEqual([...ran])
     expect(w.ssh.children[w.ssh.children.length - 1].killed).toBe(true)
     expect(w.recorded()).toEqual([])
+  })
+
+  it('once the machine is being recorded there is nothing left to stop', async () => {
+    const w = world()
+    const token = await w.ask()
+    let pressed: boolean | undefined
+    w.whileWriting(() => { pressed = w.m.stopAdd(token) })
+    expect((await w.m.add(token)).ok).toBe(true)
+    expect(pressed).toBe(false)
+    expect(w.recorded()).toHaveLength(1)
   })
 
   it('the next Add goes on under the same id and finishes', async () => {
