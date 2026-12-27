@@ -186,7 +186,7 @@ describe('a block of a terminal', () => {
   const holding = (text: string) => {
     const found = ROWS.flatMap((r, i) => (r.includes(text) ? [i] : []))
     const none = { waitFor: async () => { throw new Error('nothing to wait for') } }
-    const rows = { count: async () => found.length, all: async () => found.map(row), first: () => (found.length ? row(found[0]) : none), last: () => row(found[found.length - 1]), filter: () => rows }
+    const rows = { count: async () => found.length, all: async () => found.map(row), first: () => (found.length ? row(found[0]) : none), last: () => row(found[found.length - 1]), nth: (k: number) => row(found[k]), filter: () => rows }
     return rows
   }
   const shown = async (part: Record<string, unknown>) => {
@@ -197,6 +197,19 @@ describe('a block of a terminal', () => {
     const walk = { ...WALK, steps: [{ ...WALK.steps[0], shows: [part] }] }
     return recordWalk({ ...ctx, aside: run.aside }, walk, run.dir)
   }
+
+  // A terminal part is the last row that holds its words, in a view as where the part is shown or pressed: the prompt's
+  // own row is the last of the rows that start as a message does.
+  it('in a view is the last row that holds its words', async () => {
+    const ctx = window_()
+    const locator = ctx.page.locator
+    ctx.page.locator = ((css: string) => (css === '.xterm-rows > div' ? { filter: (o: { hasText: string }) => holding(o.hasText) } : locator(css))) as typeof locator
+    const run = setUp()
+    const walk = { ...WALK, views: { all: { parts: ['window'] }, prompt: { parts: [{ terminal: '>' }] } } }
+    const out = (await recordWalk({ ...ctx, aside: run.aside, pictures: [{ step: 1, view: 'prompt', name: 'p', file: 'guide-p.png' }] }, walk, run.dir)) as unknown as { views: Record<string, { b: Box }>; wrong: string[] }
+    expect(out.wrong).toEqual([])
+    expect(out.views.prompt.b).toEqual([100, 260, 140, 20])
+  }, 20000)
 
   it('is one box round the words of its rows, from the first row through the last', async () => {
     const out = await shown({ terminal: '/model sonnet', through: 'Set effort level to high' })

@@ -51,6 +51,16 @@ describe('the list of the README’s pictures', () => {
     expect(step.view.includes(e.view) || [...acted, ...shown].some((p) => held.has(key(p)))).toBe(true)
   })
 
+  // The status line's picture is the start of the line, where the text beside it speaks of it, with where it stands.
+  it('cuts the status line round the account, the context, both limits and the two rows above them, at a step that opens no menu', () => {
+    const e = readme().readList().find((x) => x.name === 'status-line')!
+    const walk = GUIDE_WALKS[e.walk]
+    const named = (part: PartRef | string) => (typeof part === 'string' ? part : (part.testid ?? part.terminal))
+    expect(walk.views![e.view].parts.map(named)).toEqual(['strip-account-pill', 'strip-context', 'limit-meter-5h', 'limit-meter-weekly', '>', 'accept edits on'])
+    expect(walk.steps[e.step - 1].acts.map((a) => a.do).filter((d) => d !== 'wait')).toEqual([])
+    expect(e.theme).toBe('dark')
+  })
+
   it('widens a view by its pad, the same on every side or one for each', () => {
     const header = { views: { v: { b: [10, 20, 30, 40] } }, steps: [{ n: 1 }] }
     expect(readme().boxOf({ view: 'v', step: 1, pad: 4 }, header)).toEqual([6, 16, 38, 48])
