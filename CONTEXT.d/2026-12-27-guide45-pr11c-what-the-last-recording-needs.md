@@ -31,6 +31,9 @@
 - The status line's picture is the start of the line, with the prompt above it. A terminal part of a view is now the
   last row that holds its words, as where the part is shown or pressed.
 - README, the user guide and the app's own guide say that Finish setting up shows Codex where a saved config uses it.
+- A walk's dark and light pictures could stand a terminal row apart: the app's redraw nudge takes a row and gives it
+  back, and a console of Windows leaves the text a row up where the program is told of no resize. The sample CLI now
+  asks where its cursor is and draws again when its screen was moved.
 
 ### ADR-009 note
 
@@ -61,6 +64,4 @@ Until that commit README's six image lines name files that are not in the tree.
 
 ### Left
 
-The last recording of all 32 walks from the reviewed commit, its sheets looked at, and `accept.cjs`. In the trial of
-eight walks on their own branches, Session marks once rested with its terminal one row apart between the dark and
-the light take; its README picture (the cards) is not of the terminal.
+The last recording of all 32 walks from the reviewed commit, its sheets looked at, and `accept.cjs`.
