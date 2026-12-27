@@ -85,6 +85,25 @@ describe('the views the README’s pictures are cut by', () => {
   }, 20000)
 })
 
+// A picture cut round less than it lists shows less than its words say, and nothing else would tell it.
+describe('a part of a README picture that is not on the screen', () => {
+  const walk = { ...WALK, views: { all: { parts: ['window'] }, cut: { parts: ['window', { file: 'src/renderer/nowhere.tsx', testid: 'gone' }] } } }
+  const of = async (pictures: unknown[]) => {
+    const run = setUp()
+    return recordWalk({ ...window_(), aside: run.aside, pictures }, walk, run.dir)
+  }
+
+  it('ends the walk, naming the picture and the part', async () => {
+    const out = await of([{ step: 1, view: 'cut', name: 'cut-picture', file: 'guide-cut.png' }])
+    expect(out.wrong).toEqual(['the README’s picture cut-picture (guide-cut.png) lacks src/renderer/nowhere.tsx: testid gone, which is not on the screen at step 1 "One"'])
+  }, 20000)
+
+  it('so does a picture cut at a step the walk has not', async () => {
+    const out = await of([{ step: 2, view: 'cut', name: 'cut-picture', file: 'guide-cut.png' }])
+    expect(out.wrong).toEqual(['the README’s picture cut-picture (guide-cut.png) is cut at step 2, and the walk has 1'])
+  }, 20000)
+})
+
 describe('a step’s pictures', () => {
   const pictures = (folder: string) => (existsSync(folder) ? readdirSync(folder).filter((f) => f.endsWith('.webp')) : [])
 
