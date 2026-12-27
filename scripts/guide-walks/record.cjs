@@ -11,8 +11,8 @@
 //   node scripts/guide-walks/record.cjs --exe <app exe> --app-version <v> --out <dir>
 //        [--walks first-config,canvas] [--themes dark,light] [--walk-file <file>]
 //
-// Without --walks, every walk; one with no steps is refused. Boxes are in CSS pixels of a 1500
-// by 940 window; pictures have twice as many.
+// Without --walks, every walk; one with no steps is refused. Boxes are in CSS
+// pixels of a 1500 by 940 window; pictures have twice as many.
 //
 // A test loads this file for the code that records one walk (recordWalk), with
 // a page and a camera of its own: loading it starts nothing.
