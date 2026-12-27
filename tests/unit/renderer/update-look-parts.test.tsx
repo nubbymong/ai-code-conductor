@@ -204,6 +204,12 @@ describe('the parts are pictures of the app, from plain values', () => {
     expect(el.hasAttribute('data-tick')).toBe(true)
   })
 
+  it('a terminal\'s card has no line for a context bar, as the sidebar\'s card has none', () => {
+    const card = (harness: string) => show(<SessionCardPart name="Search index" state="idle" conn="helper" machine="build-server" harness={harness} color="#9a8cf0" label="Search index" contextPercent={40} />)
+    expect(card(D.MAIN).querySelector('.cd-bar')).not.toBeNull()
+    expect(card('shell').querySelector('.cd-bar')).toBeNull()
+  })
+
   it('a status line with no figure draws no empty place for one', () => {
     const line = (figure: string) => show(<StatusLinePart label="" account={D.ACCOUNT} figure={figure} contextPercent={38} meters={[{ label: '5h', percent: 12 }]} controls={[]} />)
     expect(Array.from(line('380k / 1.0m').querySelectorAll('.tabular-nums')).some((x) => x.textContent === '380k / 1.0m')).toBe(true)
