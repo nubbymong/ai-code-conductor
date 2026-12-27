@@ -270,6 +270,11 @@ describe('the tab of a session whose machine is not set up', () => {
     expect(need('look-machine-progress').querySelector('i')!.style.getPropertyValue('--f')).toBe('0.6')
   })
 
+  it('once it is set up, the title no longer says it is not', () => {
+    showTab({ kind: 'done', did: 'm1' })
+    expect(text('look-need-title')).toBe('staging-box')
+  })
+
   it('after a Stop it says set up goes on from there', () => {
     showTab({ kind: 'ready', stopped: true }, true)
     expect(text('look-machine-line')).toBe(W.STOPPED)

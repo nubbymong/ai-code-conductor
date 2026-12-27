@@ -143,7 +143,9 @@ describe('the parts are pictures of the app, from plain values', () => {
     expect(rows.map((r) => r.dataset.row)).toEqual([...D.SWITCH_FREE, ...D.SWITCH_USED].map((r) => r.name))
     expect(rows.map((r) => r.getAttribute('aria-current'))).toEqual([null, null, 'true'])
     expect(rows.map((r) => r.dataset.action)).toEqual(['switch', 'switch', 'current'])
-    expect(rows[2].querySelector('.sw-role')!.textContent).toBe('Primary')
+    // The word stands in its own place, past the name's, as drawn.
+    expect(rows[2].querySelector('.sw-name .sw-role')).toBeNull()
+    expect(rows[2].querySelector('.sw-name + .sw-role')!.textContent).toBe('Primary')
     expect(el.querySelectorAll('.sw-gh').length).toBe(2)
   })
 
