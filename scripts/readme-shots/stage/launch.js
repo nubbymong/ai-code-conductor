@@ -1,6 +1,8 @@
-// README staging: start or stop the INSTALLED app on a seeded staging root
-// (WP2 PR 4, P4.11 review C-4). The only way the README pipeline starts the
-// app: there is no start on the operator's real environment.
+// README staging: start or stop the app on a seeded staging root (WP2 PR 4,
+// P4.11 review C-4), the installed app or a built folder run by Electron. It is
+// how the Feature Guide is recorded and checked (scripts/guide-walks) and how
+// the app is measured (scripts/perf): there is no start on the operator's real
+// environment.
 //
 //   CCC_STAGE_ROOT=<root> node launch.js start [--port 9335] [--size 1600x1100]
 //   CCC_STAGE_ROOT=<root> node launch.js stop
@@ -57,7 +59,9 @@ function planLaunch(env, captureLaunchEnv, opts = {}) {
     exe: installedExe(env),
     // CCC_STAGE_SCALE (the Feature Guide recordings): the app draws at this
     // many pixels to one, as on a sharp display, so a part can be shown large.
-    args: [`--remote-debugging-port=${port}`, `--inspect=${inspectPort}`, `--user-data-dir=${userData}`, ...(env.CCC_STAGE_SCALE ? [`--force-device-scale-factor=${Number(env.CCC_STAGE_SCALE)}`] : [])],
+    // CCC_STAGE_APP_DIR (guide-itself.cjs): the exe is Electron itself, and
+    // this is the built app's folder it runs.
+    args: [...(env.CCC_STAGE_APP_DIR ? [path.resolve(env.CCC_STAGE_APP_DIR)] : []), `--remote-debugging-port=${port}`, `--inspect=${inspectPort}`, `--user-data-dir=${userData}`, ...(env.CCC_STAGE_SCALE ? [`--force-device-scale-factor=${Number(env.CCC_STAGE_SCALE)}`] : [])],
     env: launchEnv,
     cwd: stage.DATA,
     port,

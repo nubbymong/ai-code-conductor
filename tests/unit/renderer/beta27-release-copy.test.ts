@@ -164,7 +164,7 @@ describe('the 2.1.3-beta.27 changelog entry', () => {
 })
 
 describe('the surfaces beside the entry name the Accounts page', () => {
-  it('has an Accounts card in the Feature Guide, and every surface names the page Accounts', () => {
+  it('every surface names the page Accounts, never the Account usage page', () => {
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('Account usage page')
     for (const t of TIPS_LIBRARY) expect(JSON.stringify(t.variants), t.id).not.toContain('Account usage page')
     for (const file of ['README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']) {

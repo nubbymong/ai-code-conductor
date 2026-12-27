@@ -25,6 +25,7 @@ import { join } from 'path'
 import yaml from 'js-yaml'
 import { shippedUpdateCheck } from '../../fixtures/updater/shipped-update-check'
 import { expandArtifactName } from '../../../src/main/artifact-name'
+import { createRequire } from 'module'
 
 const h = vi.hoisted(() => ({ releases: [] as unknown[], channel: 'beta', running: '2.1.3-beta.29' }))
 
@@ -50,6 +51,8 @@ vi.mock('../../../src/main/data-paths', () => ({ getDataDirectory: () => '/mock/
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logError: () => {} }))
 
 const ROOT = join(__dirname, '../../..')
+// The name the release gives its file of guide pictures, from the tool that writes it.
+const { releaseFile } = createRequire(__filename)('../../../scripts/guide-walks/lib/github.cjs') as { releaseFile: (version: string) => string }
 const pkg = JSON.parse(readFileSync(join(ROOT, 'package.json'), 'utf8'))
 type Step = { name?: string; uses?: string; run?: string; with?: Record<string, unknown> }
 type Job = { needs?: string | string[]; steps: Step[] }
@@ -144,7 +147,9 @@ describe('a release carries exactly one file the Windows update check can take (
     ])
     // The release attaches only the Windows, macOS and Linux artifacts (and the checksums it makes), none of them another .exe.
     const downloads = release.release.steps.filter((s) => s.uses?.startsWith('actions/download-artifact@')).map((s) => s.with?.name)
-    expect(downloads).toEqual(['windows-installer', 'macos-dmg', 'linux-appimage'])
+    expect(downloads).toEqual(['windows-installer', 'macos-dmg', 'linux-appimage', 'guide-packs-release'])
+    // The guide's packs are not attached as they come: they go outside artifacts/ and into one zip there.
+    expect(release.release.steps.find((s) => s.with?.name === 'guide-packs-release')!.with!.path).toBe('guide-packs-release')
     for (const [job, artifact] of [['build-macos', 'macos-dmg'], ['build-linux', 'linux-appimage']]) {
       const paths = String(release[job].steps.find((s) => s.with?.name === artifact)!.with!.path).trim().split('\n')
       for (const p of paths) expect(p, `${artifact}: ${p}`).not.toMatch(/\.exe$|\*$/)
@@ -178,5 +183,46 @@ describe('a release carries exactly one file the Windows update check can take (
     // With a name holding ${arch} and both architectures, electron-builder makes the shared one and one for each.
     expect(installersMade({ archs: ['x64', 'arm64'], pattern: 'AI-Code-Conductor-${version}-${arch}.${ext}', universal: true }))
       .toEqual([`AI-Code-Conductor-${VERSION}.exe`, `AI-Code-Conductor-${VERSION}-x64.exe`, `AI-Code-Conductor-${VERSION}-arm64.exe`])
+  })
+})
+
+// 2.1.3-beta.45 (GUIDE45 PR 10): a release also keeps the Feature Guide's
+// pictures, guide-pictures-<version>.zip. No update check takes it for an
+// installer, on any system, wherever it stands among the release's files.
+describe('the release’s file of guide pictures is no installer', () => {
+  const ZIP = releaseFile(VERSION)
+  const proc = process as unknown as { getSystemVersion?: () => string }
+  const realGetSystemVersion = proc.getSystemVersion
+  afterEach(() => {
+    if (realGetSystemVersion) proc.getSystemVersion = realGetSystemVersion
+    else delete proc.getSystemVersion
+  })
+
+  /** What the current update check takes of a release carrying `names`, on `platform`. */
+  async function pickOn(platform: NodeJS.Platform, names: string[]): Promise<string | null> {
+    Object.defineProperty(process, 'platform', { value: platform, configurable: true })
+    proc.getSystemVersion = () => '26.0'
+    vi.resetModules()
+    const u = await import('../../../src/main/github-update')
+    h.releases = [asRelease(names)]
+    return (await u.checkGitHubRelease())?.installerName ?? null
+  }
+
+  it.each(['win32', 'darwin', 'linux'] as NodeJS.Platform[])('on %s: taken neither alone nor first, in the middle or last', async (platform) => {
+    expect(ZIP).toBe(`guide-pictures-${VERSION}.zip`)
+    const files = releaseFiles(installersMade(windowsTarget()))
+    const taken = await pickOn(platform, files)
+    expect(taken, platform).not.toBeNull()
+    expect(await pickOn(platform, [ZIP])).toBeNull()
+    for (const at of [0, Math.floor(files.length / 2), files.length]) {
+      const withZip = [...files.slice(0, at), ZIP, ...files.slice(at)]
+      expect(await pickOn(platform, withZip), `${platform}, at ${at}`).toBe(taken)
+    }
+  })
+
+  it('the shipped Windows check does not take it either, and reads the same installer beside it', async () => {
+    const files = releaseFiles(installersMade(windowsTarget()))
+    expect(await shippedPick([ZIP])).toBeNull()
+    expect(await shippedPick([ZIP, ...files])).toBe(`AI-Code-Conductor-${VERSION}.exe`)
   })
 })

@@ -2,12 +2,14 @@ name: Guide walks
 
 # Records the Feature Guide's walks (src/shared/guide/walks) against the app of
 # the pushed commit, on sample data (scripts/guide-walks). A walk whose element
-# is not there, is hidden or cannot be pressed fails the run. It reads the
-# repository, publishes nothing and holds no secret.
+# is not there, is hidden or cannot be pressed fails the run, and so does one
+# whose guide button does not show what it names. A run of all, or of guide,
+# also checks the Feature Guide itself in a built app (guide-itself.cjs). It
+# reads the repository, publishes nothing and holds no secret.
 #
-# Started by a branch name, guide-walks/all or guide-walks/<walk>, pushed to the
-# commit to record and taken away after (or by hand, once this file is on the
-# default branch, from such a branch).
+# Started by a branch name, guide-walks/all, guide-walks/guide or
+# guide-walks/<walk>, pushed to the commit to record and taken away after (or by
+# hand, once this file is on the default branch, from such a branch).
 
 on:
   push:
@@ -31,6 +33,8 @@ jobs:
     timeout-minutes: 10
     outputs:
       matrix: ${{ steps.pick.outputs.matrix }}
+      walks: ${{ steps.pick.outputs.walks }}
+      guide: ${{ steps.pick.outputs.guide }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
         with:
@@ -54,6 +58,8 @@ jobs:
   build:
     name: Build the app
     needs: pick
+    # No walk (guide-walks/guide): nothing to record, so no app to record it from.
+    if: needs.pick.outputs.walks != ''
     runs-on: windows-2025
     timeout-minutes: 45
     outputs:
@@ -205,8 +211,9 @@ jobs:
           if-no-files-found: warn
           retention-days: 7
 
-  # The check bites: each of these two walks names something that is not there,
-  # and this job passes only when the recorder fails each one for that reason.
+  # The check bites: each of these walks names something that is not there, two
+  # in a step and one in its guide button, and this job passes only when the
+  # recorder fails each one for that reason.
   red:
     name: A walk naming what is not there fails
     needs: build
@@ -232,7 +239,7 @@ jobs:
           key: ${{ needs.build.outputs.key }}
           fail-on-cache-miss: true
 
-      - name: Both walks fail, each at its first step
+      - name: Each walk fails for what it names
         shell: bash
         env:
           EXE: ${{ github.workspace }}\guide-app\AI Code Conductor.exe
@@ -249,6 +256,15 @@ jobs:
               exit 1
             fi
           done
+          if node scripts/guide-walks/record.cjs --exe "$EXE" --app-version "$VERSION" --out red-gone-button --walk-file scripts/guide-walks/red/gone-button.json 2>&1 | tee red-gone-button.txt; then
+            echo "::error::gone-button passed, and its button names a place that is not there"
+            exit 1
+          fi
+          # Its step passes: the button is the first thing the line says is wrong.
+          if ! grep -qE "WALK FAILED [^:]*: its button .* is not there" red-gone-button.txt; then
+            echo "::error::gone-button failed for another reason"
+            exit 1
+          fi
 
   # The recorder's own walk that closes the app, starts it again and finds its
   # session: the close by the window's own button, the question answered by a
@@ -364,3 +380,78 @@ jobs:
           path: guide-sheets
           if-no-files-found: error
           retention-days: 7
+
+  # The Feature Guide itself in a built app, in both themes (guide-itself.cjs):
+  # every feature draws its own pictures, none of them one colour; none stays
+  # when the page is left or closed; nothing is asked of the network. Run by
+  # guide-walks/all and guide-walks/guide. The pictures are this run's own, the
+  # accepted ones where src/shared/guide/recorded.json names them, or else the
+  # newest of this repository's recordings that fit this tree's walks.
+  guide:
+    name: The guide itself in a built app
+    needs: [pick, pack]
+    if: ${{ !cancelled() && needs.pick.outputs.guide == 'true' }}
+    runs-on: windows-2025
+    timeout-minutes: 45
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Take this run's packs
+        if: needs.pack.result == 'success'
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: guide-packs
+          path: ${{ runner.temp }}/guide-runs/this-run
+
+      - name: Take the pictures and lay them out for the build
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mine="$RUNNER_TEMP/guide-runs/this-run"
+          if [ ! -d "$mine" ] && node -e "process.exit(require('./src/shared/guide/recorded.json').packs.length ? 0 : 1)"; then
+            node scripts/guide-walks/fetch.cjs
+            echo "pictures: the accepted ones"
+            exit 0
+          fi
+          taken=()
+          if [ -d "$mine" ]; then
+            taken+=("$mine")
+            echo "pictures: this run's"
+          else
+            gh api "repos/$GITHUB_REPOSITORY/actions/workflows/guide-walks.yml/runs?status=completed&per_page=60" > "$RUNNER_TEMP/guide-walks-runs.json"
+            runs="$(node scripts/guide-walks/newest-fit.cjs --own-runs "$RUNNER_TEMP/guide-walks-runs.json" "$GITHUB_REPOSITORY")"
+            for run in $runs; do
+              if gh run download "$run" -R "$GITHUB_REPOSITORY" -n guide-packs -D "$RUNNER_TEMP/guide-runs/$run"; then
+                taken+=("$RUNNER_TEMP/guide-runs/$run")
+              fi
+            done
+          fi
+          node scripts/guide-walks/newest-fit.cjs "$RUNNER_TEMP/guide-packs" "${taken[@]}"
+          node scripts/guide-walks/unpack.cjs "$RUNNER_TEMP"/guide-packs/*.pack --pictures src/renderer/public/guide-pictures --text src/renderer/guide/pictures
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install the Electron binary
+        run: node node_modules/electron/install.js
+
+      - name: Build
+        run: npm run build
+
+      - name: Check the guide
+        shell: bash
+        env:
+          EXE: ${{ github.workspace }}\node_modules\electron\dist\electron.exe
+        run: node scripts/guide-walks/guide-itself.cjs --exe "$EXE" --app-version "$(node -p "require('./package.json').version")" --themes "$THEMES"

@@ -35,10 +35,9 @@ Left for later pieces:
 
 - Features not yet recorded show their name, line and button.
 - How the pictures reach a release (accept, fetch, the release gate).
-- `training-steps.ts` stays: `scripts/capture-training-screenshots.ts`, the
-  release-copy tests and a few sentence tests still read it (the feature map's
-  judge and its page read the walks from GUIDE45 PR 8 on). No app code does; its
-  Canvas Explained entry still names a route through the guide that is gone.
+- `training-steps.ts` stayed with this piece, for the tests that still read it
+  (the feature map's judge and its page read the walks from GUIDE45 PR 8 on); no
+  app code did. A later merge of this beta removed the file.
 - Two onboarding sentences still say the full notes are in Feature Guide,
   What's New (`CommandBarStep.tsx`, `WhatsNewV2Step.tsx`). The notes are in
   Settings, About, View full changelog.

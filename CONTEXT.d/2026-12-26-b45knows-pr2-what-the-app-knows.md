@@ -62,8 +62,8 @@ requests; each is named by how it opens.
 - With what an update shows (SET45, PR 5):
   - updates: "An update asks first", "Before you choose", and from "Every session
     comes back behind one Restoring cover" down to "A notice then names".
-  - shortcuts: "After an update, What's New shows", "The pages that are new",
-    "A release's notes can open with warnings".
+  - shortcuts: "After an update, What's New shows", "A release's notes can open
+    with warnings".
   - codex: "After updating, the app asks you once", "Yes turns Codex on", "Codex
     now signs in inside the app's own folder" (the 2.1.0 words).
   - machines: "At the first start after an update from 2.1.2". known-issues: "The

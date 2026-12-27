@@ -93,3 +93,9 @@ not change. The line cap came down.
 - The Windows PowerShell row of the machine step judges its four starts by their
   median against the same limit and prints each: one stalled start no longer
   fails it, a cost at every start still does. Test only.
+
+### What the app knows
+
+No known-issue entry for 906 or 908: both are mended here.
+
+Tips and README: nothing of theirs is made untrue.

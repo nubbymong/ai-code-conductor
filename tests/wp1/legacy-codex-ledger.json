@@ -2,7 +2,7 @@
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "manifestPathDigest": "a95b786628136622f0bcffb14b60d6629f10aa9ff29b781267f5aafc3a3b1002",
-  "manifestHead": "2e49054abf469c61eee147c2fe3034b7f52be980",
+  "manifestHead": "be7aded52c86e903ef0a55c93f23c1f91dd57543",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -6097,7 +6097,7 @@
       ],
       "category": "SETUP",
       "disposition": "added",
-      "evidence": "WP2 commit 6e provider choice rules (WP1.1, WP1.2, WP1.3); tests/unit/renderer/setup-flow.test.tsx; WP2 reconfirm (owner decision 2026-09-26): Use Codex only records the answer (codexAnswered), and the in-memory Yes of the one-time Codex question (WP1.34); tests/unit/renderer/setup-flow.test.tsx; WP2 PR 3 P3.4 review fix: onlyAssistantInUse, the one assistant in use when only one is (from usesClaude and usesCodex; null for both or neither), shared by the guided tour and the Feature Guide (WP1.2); SET45: the guided tour went, and the Feature Guide is its reader (WP1.2); tests/unit/renderer/claude-off-launch.test.tsx; 2.1.3-beta.45: the old Feature Guide's card data went, and the Agent Hub's first-run text reads it (WP1.2); tests/unit/renderer/agent-hub-onboarding.test.tsx",
+      "evidence": "WP2 commit 6e provider choice rules (WP1.1, WP1.2, WP1.3); tests/unit/renderer/setup-flow.test.tsx; WP2 reconfirm (owner decision 2026-09-26): Use Codex only records the answer (codexAnswered), and the in-memory Yes of the one-time Codex question (WP1.34); tests/unit/renderer/setup-flow.test.tsx; WP2 PR 3 P3.4 review fix: onlyAssistantInUse, the one assistant in use when only one is (from usesClaude and usesCodex; null for both or neither), shared by the guided tour and the Feature Guide (WP1.2); SET45: the guided tour went, and the Feature Guide is its reader (WP1.2); tests/unit/renderer/claude-off-launch.test.tsx; 2.1.3-beta.45: the old Feature Guide's card data went, and the Agent Hub's first-run text reads it (WP1.2); tests/unit/renderer/cloud-agent-retry-copy.test.tsx",
       "note": "pure"
     },
     {
