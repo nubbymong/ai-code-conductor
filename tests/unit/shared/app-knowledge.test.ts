@@ -650,12 +650,12 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(guide).not.toMatch(/for Claude Code also cloud agents and Insights/)
     // The guide wraps its lines, so a phrase is matched across a line break.
     const known = guide.slice(guide.indexOf('## Known issues with Codex'), guide.indexOf('## Transcripts viewer')).replace(/\s+/g, ' ')
-    for (const said of [/On the Auto preset, Codex refuses the app's own tools/, /CCC copies its three canvas skills into your own Codex skills folder/, /cannot pass on emoji/, /documentation folder cannot be rebuilt/]) expect(known).toMatch(said)
+    for (const said of [/On the Auto preset, Codex refuses the app's own tools/, /The app copies its three canvas skills into your own Codex skills folder/, /cannot pass on emoji/, /documentation folder cannot be rebuilt/]) expect(known).toMatch(said)
     expect(known).not.toMatch(/cloud agent/i)
     // 2.1.3-beta.35 (CXSB fix round, review MINOR): the old advice to choose
     // Codex's administrator setup is gone from the guide.
     expect(known).not.toMatch(/choose \*1\. Set up default sandbox\*/)
-    expect(known).toMatch(/On Windows, CCC picks Codex's sandbox for each session\./)
+    expect(known).toMatch(/On Windows, the app picks Codex's sandbox for each session\./)
   })
 
   it('privacy: the staged skills, the copies in your own Codex folder and the record of it, the Memory page and log folders, and cloud agents', () => {
@@ -1811,8 +1811,8 @@ describe('the 2.1.3-beta.8 sweep', () => {
     const userGuide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
     const guide = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join(' ')
     expect(guide).toContain('After updating, the app asks you once whether you use Codex, before your sessions come back: Yes, set up Codex, or No')
-    expect(userGuide).toContain('After updating, before your sessions come back, CCC asks you once **Do you use Codex?**:')
-    expect(`${guide} ${userGuide}`).not.toMatch(/after the release notes,? (?:the app|CCC) asks/i)
+    expect(userGuide).toContain('After updating, before your sessions come back, the app asks you once **Do you use Codex?**:')
+    expect(`${guide} ${userGuide}`).not.toMatch(/after the release notes,? the app asks/i)
   })
 
   it('a Windows tip for Save sessions at an update, and the README says it', () => {
@@ -2538,14 +2538,14 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     expect(flat).not.toContain('stays until Windows next restarts')
     // The same default data folder condition, and the same administrator
     // prompt and refusal, as the Feature Guide.
-    expect(flat).toContain('If your data folder is not the default one, what CCC made in its default data folder (`%LOCALAPPDATA%\\AI Code Conductor`) goes too: what a first start wrote there before you chose folders, and any sessions and logs from before you moved your data.')
+    expect(flat).toContain('If your data folder is not the default one, what the app made in its default data folder (`%LOCALAPPDATA%\\AI Code Conductor`) goes too: what a first start wrote there before you chose folders, and any sessions and logs from before you moved your data.')
     expect(flat).not.toContain('If you chose other folders at first-run setup')
     expect(flat).toContain('An uninstall for everyone needs administrator rights, and Windows asks for them before the first page; the pages then show the folders of the Windows user who signed in at that prompt.')
     expect(flat).toContain('If an install just for you exists too and you start the uninstaller from its own folder, Windows asks later, after **Your data**. If it then runs as a different Windows user from the one who chose **Remove them**, it removes none of the data and tells you so before it finishes.')
     expect(flat).not.toContain('its details list says so')
     // The same folder rule, message, registry rule and flag as the Feature Guide.
     expect(flat).toContain('From a folder that is not named after AI Code Conductor, such as one you chose, only what no other program makes is removed: names another program could also use (`sessions`, `logs`, `CONFIG`, `scripts`, `skills` and the like) stay there, and so does the folder, whatever else is in it.')
-    expect(flat).toContain("Before it finishes, the uninstaller names in one message any folder it kept. Whichever you chose, that covers a downloaded update or the in-app browser's profile it could not remove (a file still in use, say). If you chose **Remove them**, it also covers any folder where something of CCC's stayed: a file still in use, a name another program could also use in a folder not named after CCC, or a folder it could not read, such as one on a drive that is not connected. When it left a whole data or resources folder as it is, the registry key stays too, so a reinstall finds that folder again. A silent uninstall shows no message.")
+    expect(flat).toContain("Before it finishes, the uninstaller names in one message any folder it kept. Whichever you chose, that covers a downloaded update or the in-app browser's profile it could not remove (a file still in use, say). If you chose **Remove them**, it also covers any folder where something of the app's stayed: a file still in use, a name another program could also use in a folder not named after the app, or a folder it could not read, such as one on a drive that is not connected. When it left a whole data or resources folder as it is, the registry key stays too, so a reinstall finds that folder again. A silent uninstall shows no message.")
     expect(flat).not.toContain("The uninstaller's details list names anything else it could not remove.")
     expect(flat).toContain('A silent uninstall (`/S`) keeps your data unless you add `--delete-app-data`, which then removes what **Remove them** removes and nothing more.')
   })
@@ -2723,7 +2723,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(privacy).toContain('at most once every 5 minutes for each account, and on this computer none while the app waits out a rate limit')
     expect(privacy).toContain(`in the app\'s slow background check (one request at a time, at least 10 minutes apart), each account ${PACE}. Only while the account\'s stored sign-in is still valid`)
     expect(privacy).toContain(`| In the app\'s slow background check of idle accounts (one request at a time, at least 10 minutes apart), each account ${PACE}. About a second each.`)
-    expect(guide).toContain('that CCC\'s slow background check of idle accounts asks Codex to run in that account\'s own folder')
+    expect(guide).toContain('that the app\'s slow background check of idle accounts asks Codex to run in that account\'s own folder')
     for (const text of [readme, privacy, guide]) {
       expect(text).not.toContain('Read usage again')
       expect(text).not.toContain('renews its sign-in by itself')

@@ -16,10 +16,11 @@ const sha = (s: string): string => createHash('sha256').update(s, 'utf8').digest
 
 /** The SHA-256 of each file's text (beta.41's, when the text moved, but for what was changed on purpose since); the manifest's is that of
  *  version 1.5.2 (PARI42 PR 8: the form for a session on another machine no longer tells it to render a built site; NAME45:
- *  the three texts that named the app by a former name say "the app" or need no name). */
+ *  the three texts that named the app by a former name say "the app" or need no name, and agent-canvas says "the app" where it
+ *  had the older letters). */
 const PATH_HASHES: Record<string, string> = {
   '.claude-plugin/plugin.json': '6943ffbc066e3dff8ebea297f3c4ccc153f7251297418c32a6c481df64845be9',
-  'skills/agent-canvas/SKILL.md': '2a7ff2ddfc0811cbf20076a094858761539468f06305f4bebda9773a1a45cde3',
+  'skills/agent-canvas/SKILL.md': '9cc4dbda01b7facf610576a28028437e3350e5582e654c86399411b08e620bc8',
   'skills/canvas-plan/SKILL.md': '880c66af645b0b954e7c912320ca3d51e9a3e1d1f3b71593d2b6482ac0f164fc',
   'skills/conductor-vision/SKILL.md': '0f042ef11bacff73d0e5978106d9f31b7a4278d15972696f9fe21b409cb010d0',
 }

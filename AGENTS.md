@@ -231,7 +231,7 @@ sessions did exactly that on 2026-08-20.
 Two traps worth knowing before you hit them:
 
 - **The canvas serves ONLY this session's configured project folder and the
-  worktree CCC set aside for it.** A scratch or temp directory is refused, and
+  worktree the app set aside for it.** A scratch or temp directory is refused, and
   the standing "put temporary files in the scratchpad" instruction does not
   apply to anything you intend to render. Write it under
   `<your worktree>/.ccc-canvas/`.

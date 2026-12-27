@@ -84,7 +84,7 @@ The dev switch activates whenever the build is **unpackaged** (`app.isPackaged
 
 ## Caveats
 
-- CCC's own state is isolated, but the underlying **Claude CLI global home
+- The app's own state is isolated, but the underlying **Claude CLI global home
   (`~/.claude`) is shared** between dev and prod. Avoid running the *same
   account's* Claude session in both instances at the same time — OAuth refresh
   tokens ROTATE, and this is not theoretical: observed on 2026-08-12, two profile

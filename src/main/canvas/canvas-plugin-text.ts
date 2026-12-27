@@ -39,9 +39,9 @@ const PAGE_WORDS: Readonly<Record<PluginPage, PageWords>> = {
 
    canvas_render { mode: "design", htmlPath: "<absolute path>", title: "<what it is of>", ready: false }`,
     designFolder: `   The canvas only reads files under THIS session's own project folder — the
-   directory configured for this session in CCC — and, if the project uses
+   directory configured for this session in the app — and, if the project uses
    session isolation (\`node scripts/session-guard.mjs claim\`), the worktree
-   CCC set aside for this session (the directory \`claim\` printed; also in
+   the app set aside for this session (the directory \`claim\` printed; also in
    \`CCC_SESSION_WORKTREE\`). Write the mockup in whichever of those you are
    working in. A path anywhere else is refused, so do not write it to a temp
    or scratch directory, and note that another session's project folder or
