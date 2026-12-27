@@ -43,8 +43,8 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
-    version: '2.1.3-beta.45',
-    date: '2026-12-25',
+    version: '2.2.0-beta.1',
+    date: '2026-12-28',
     changes: [
       { type: 'feature', description: 'Ask Conductor answers where you ask. Press its card, type your question and read the answer right under it. Open as a session is still there for a longer talk.' },
       { type: 'feature', description: 'The Feature Guide shows the app itself, step by step, in your theme.' },

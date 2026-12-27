@@ -9,7 +9,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
-## [2.1.3-beta.45] - 2026-12-25
+## [2.2.0-beta.1] - 2026-12-28
 
 ### Added
 - Ask Conductor answers where you ask. Press its card, type your question and read the answer right under it. Open as a session is still there for a longer talk.
@@ -3340,7 +3340,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
-[2.1.3-beta.45]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.45
+[2.2.0-beta.1]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.2.0-beta.1
 [2.1.3-beta.44]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.44
 [2.1.3-beta.43]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.43
 [2.1.3-beta.42]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.42
