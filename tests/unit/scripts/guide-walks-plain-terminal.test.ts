@@ -236,13 +236,15 @@ describe('the recorder and the plain terminal', () => {
   const asking = { front: STORE, tabs: [STORE, INFRA], cards: [STORE, INFRA], asking: [INFRA], covered: false }
   const walkOf = (acts: object[]) => ({ name: 'Made up', views: { all: { parts: ['window'] } }, steps: [{ title: 'One', says: 'It is there.', view: ['all'], acts }] })
 
-  it('reads the screen for private words and then looks for the mark, at each picture', async () => {
+  it('looks for the mark and then reads the screen for private words, at each picture', async () => {
     const run = folders()
     const read = vi.fn(async () => {})
     const ctx = rec.contextOf({ id: 'ask', walk: walkOf([]), theme: 'dark', terms: [], aside: run.aside })
     ctx.screen = { ...screen, read }
     ctx.page = recorded(asking)
     await expect(ctx.read()).rejects.toThrow('the plain terminal "infra" says needs you')
+    ctx.page = recorded({ ...asking, asking: [] })
+    await ctx.read()
     expect(read).toHaveBeenCalledTimes(1)
   })
 
