@@ -11,18 +11,24 @@ and Codex did not show what it should. Where no read answered in time (late, or
 no screen at all), nothing was learned about Codex: what was typed is taken back
 once a screen can be read, the tab says it waits (Waiting for Codex), the run's
 keys are given up for a pause of 1, 2, 4, 8 and then 15 seconds, and the text is
-typed again, in the turn or, where the turn has ended meanwhile, at the prompt.
-It stops for something true (a question, a list, the user's own text, the session
-gone, the press taken back) or at the end of its longest wait
-(CODEX_TEXT_LONGEST_MS, five minutes), and then says why.
+typed again, in the turn or, where the turn has ended meanwhile, at the prompt,
+until the end of its longest wait (CODEX_TEXT_LONGEST_MS, five minutes). A read
+that gives no screen neither starts nor ends a take-back's wait for the box to
+read clear, nor the wait for the ready prompt that follows a pause. It stops
+sooner, and says why, on a question, on a list or other text holding the prompt
+for the button's own wait, on the user's own text or key, on the session gone or
+the press taken back, and on a take-back the screen does not show done (two
+seconds after a screen is first read the box still holds what was typed or no
+prompt box can be read; or it did not show the text at all, which is then never
+typed again).
 
 Two counted tries, in a turn and at rest alike: a "/" missing on a prompt box
 read in time (a view that does not take it) and a text too tall for the view wait
 for the turn's end after the first and are said not sent after the second; a "/"
-read in time that stands without reading as typed or stays after its Backspace,
-and a text not whole within its own wait on reads in time, are typed again inside
-the turn and said not sent after the second. The log says which kind each try
-was. ADR-053 has the paragraph.
+read in time that stands without reading as typed, or that the read ending the
+wait for its Backspace still shows, and a text not whole within its own wait on
+reads in time, are typed again inside the turn and said not sent after the
+second. The log says which kind each try was. ADR-053 has the paragraph.
 
 The version read. codex --version was given 10 s, and a tab restarted on a loaded
 computer was refused. The answer of a successful read is now kept with the file

@@ -199,10 +199,23 @@ is taken back once a screen can be read (no key goes on a screen that was not
 read), and the text stays a text for the turn: the run's keys are given up for a
 pause (1, 2, 4, 8, then 15 seconds), and it is typed again inside the turn, or
 at the prompt where the turn has ended meanwhile. That is not counted, and goes
-on until the text's longest wait ends. It stops before that only for something
-true (a question, a list, the user's own text, the session gone, the press taken
-back), and then says why. The tab reads that it waits for Codex from the first
-take-back on.
+on until the text's longest wait ends. The tab reads that it waits for Codex from
+the first take-back on.
+
+A read that gives no screen neither starts nor ends a take-back's wait for the
+box to read clear, nor the wait for the ready prompt that follows a pause: only
+the longest wait bounds those. The tries stop before the longest wait, and the
+answer says why, for what a read showed or what happened:
+
+- a question;
+- no empty prompt on the screens read for the door's own wait (a list, text at
+  the prompt);
+- the user's own text or key;
+- the session gone, or the press taken back;
+- a take-back the screen does not show done: two seconds after a screen is first
+  read the box still holds what was typed, unchanged, or no prompt box can be
+  read; or the box did not show the text at all when it was to be taken back, so
+  the take-back goes behind it and it is not typed again.
 
 Counted, two in all, in a turn and at a prompt at rest alike:
 
@@ -211,9 +224,10 @@ Counted, two in all, in a turn and at a prompt at rest alike:
   it is said not sent.
 - A text too tall for the view: the same, the turn's end after the first, said
   not sent after the second.
-- A "/" read in time that stands without reading as typed, or that still stands
-  after its Backspace, and a text not whole within its own wait on reads in
-  time: typed again inside the turn; after the second it is said not sent.
+- A "/" read in time that stands without reading as typed, or that the read
+  ending the wait for its Backspace still shows standing, and a text not whole
+  within its own wait on reads in time: typed again inside the turn; after the
+  second it is said not sent.
 
 Nothing of the safety moved: the same hold and the same take-back, no Enter on a
 text not read, no retyping unless the prompt was read clear, and none once an

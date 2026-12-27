@@ -72,11 +72,14 @@
 // about Codex: what was typed is taken back once a screen is read, and the
 // text is typed again inside the turn, not counted. It goes again after a
 // pause that grows (TURN_AGAIN_PAUSES_MS, the run's keys given up meanwhile),
-// until it goes, until something true stops it (a question, a list, the
-// user's text, the run ended, the press taken back) or until its longest wait
-// is over. After a "/" missing on a box read in time (a view that does not
-// take it), and after a text too tall for the view, it waits for the turn's
-// end instead. TURN_TRIES counted tries, and it is said not sent.
+// until it goes or its longest wait is over. It stops sooner for what a read
+// showed or what happened: a question, a list, the user's text or key, the run
+// ended, the press taken back, or a take-back the screen does not show done. A
+// read that gives no screen neither starts nor ends a take-back's wait for the
+// box to read clear, nor the wait for the ready prompt that follows a pause:
+// the longest wait bounds those. After a "/" missing on a box read in time (a
+// view that does not take it), and after a text too tall for the view, it waits
+// for the turn's end instead. TURN_TRIES counted tries, and it is said not sent.
 //
 // 2.1.3-beta.31 (plan 3.5): a caller that asks
 // for it (`paste`, the command bar's prompt door) may hand a text holding a
