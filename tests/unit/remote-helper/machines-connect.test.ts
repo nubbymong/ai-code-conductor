@@ -346,6 +346,21 @@ describe('Stop while a Connect runs (the Add\'s own stop, by the name the window
     expect(await m.connect(req)).toMatchObject({ ok: true, kind: 'new' })
   })
 
+  it('a stopped Connect that ends while a later press holds the address leaves that press its hold', async () => {
+    const { ssh, m, at, free } = held()
+    const first = m.connect({ ...REQ, stopToken: NAME })
+    await at
+    expect(m.stopAdd(NAME)).toBe(true)
+    const later = 'cd'.repeat(16)
+    const second = m.connect({ ...REQ, stopToken: later })
+    expect(await first).toEqual({ ok: false, message: 'The Add was stopped.' })
+    await vi.waitFor(() => expect(ssh.children).toHaveLength(2))
+    free()
+    expect(await m.connect(REQ)).toMatchObject({ ok: false, messageCode: 'being-added' })
+    expect(m.stopAdd(later)).toBe(true)
+    expect(await second).toEqual({ ok: false, message: 'The Add was stopped.' })
+  })
+
   it('a Connect refused before any ssh lets go of its name', async () => {
     const ssh = new FakeSsh(host({ name: 'node' }))
     const m = machines(ssh, memoryStore(), passwords(), { bundled: async () => ({ ok: false, why: 'no helper' }) })

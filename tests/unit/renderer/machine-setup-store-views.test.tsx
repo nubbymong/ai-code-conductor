@@ -198,6 +198,22 @@ describe('the sessions that come back', () => {
     expect(ticked()).toEqual([true, true])
   })
 
+  it('a start that is on its way is coming back, until it is answered', async () => {
+    await setUp()
+    await starts('s1')
+    let token = 0
+    await act(async () => {
+      useSessionStore.getState().updateSession('s2', { ptyExited: undefined })
+      token = markSpawned('s2')
+      noteStartIssued('s2', token)
+    })
+    expect(label()).toBe(W.COMING_BACK)
+    expect(ticked()).toEqual([true, false])
+    await act(async () => { noteStartAnswered('s2', token, true) })
+    expect(label()).toBe(W.BACK_LABEL)
+    expect(ticked()).toEqual([true, true])
+  })
+
   it('does not say a tab is coming back once it ended or could not start', async () => {
     await setUp()
     await starts('s1')

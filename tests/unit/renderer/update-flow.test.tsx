@@ -696,6 +696,15 @@ describe('rows that ask once', () => {
     expect($('look-sub-screen')).not.toBeNull()
   })
 
+  it('the mark keeps what page 2 shows as soon as it is drawn, so a close keeps it too', async () => {
+    world({ setUp: nothingElse, logs: LOGS, screen: 'none' })
+    await open()
+    await click($('look-main'))
+    expect($('look-sub-logs')).not.toBeNull()
+    expect($('look-sub-screen')).not.toBeNull()
+    expect(meta().updateFlow).toEqual({ version: CURRENT, page: 'finish', told: { logs: CURRENT, screen: CURRENT } })
+  })
+
   it('closed on page 2: the same version shows it once more, rows and all', async () => {
     before({ version: CURRENT, page: 'finish', told: { logs: CURRENT } })
     world({ setUp: nothingElse, logs: LOGS })
