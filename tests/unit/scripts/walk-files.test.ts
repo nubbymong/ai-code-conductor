@@ -141,7 +141,7 @@ describe('a press that comes only under a condition', () => {
     ['insights', 'Choose an account', /With two or more accounts/],
     // The choice of an assistant is there where an account of either can be added, and a Mac adds no second Claude one
     // (components/accounts/AccountsPage.tsx, canAdd).
-    ['accounts', 'Add an account', /Where it offers both assistants, .* On a Mac you add Codex accounts only\.$/],
+    ['accounts', 'Add an account', /an assistant where it offers both, .* On a Mac you add Codex accounts only, with Codex on\.$/],
     // A month with no credits used has a line that says so, and nothing to press.
     ['credits', 'What each model used', /With credits used this month/],
     // Submit takes no press until Approve or Reject is chosen.

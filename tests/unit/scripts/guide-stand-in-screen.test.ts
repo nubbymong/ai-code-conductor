@@ -155,6 +155,23 @@ describe('the guide’s stand-in, when its console loses a row and has it back',
     }
   }, 60_000)
 
+  // A key is typed while the row is away, just after a question: only the lines at the bottom are drawn for it, and by
+  // the next question the row is back.
+  it('draws all of it again where a key is typed while the row is away', async () => {
+    const s = start('pipeline')
+    await s.stands('accept edits on')
+    const stood = s.under('accept edits on')
+    for (let round = 1; round <= 3; round++) {
+      await s.asks()
+      await s.rowsNow(29, false)
+      s.type('x')
+      await wait(APP_GAP_MS)
+      await s.rowsNow(30, false)
+      await s.stands('accept edits on')
+      expect(s.under('accept edits on'), `round ${round}`).toBe(stood)
+    }
+  }, 60_000)
+
   it('draws it again on a resize it is told of', async () => {
     const s = start('api-gateway')
     await s.stands('3. No')
