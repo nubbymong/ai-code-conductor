@@ -37,8 +37,8 @@ to start anywhere else. The sample data is that of `scripts/readme-shots/stage`.
   pictures; a walk does nothing for it. A frame taken before that visit with the
   mark in view is not kept, and a picture that would still show the mark ends the
   run.
-- A walk that is not whole yet is named in `STILL_TO_COME` (`types.ts`), and
-  nothing else leaves a walk out.
+- Every feature of the guide has a walk of 4 to 12 steps, and a whole run
+  records them all.
 
 On your own machine, the rules of the files and no app:
 

@@ -45,19 +45,10 @@ describe('a typed question opens the step that answers it', () => {
     expect(guideFind('   ')).toBeNull()
   })
 
-  it('finds a feature that has no steps yet by its name, its line or its words', () => {
-    const bare = GUIDE_NAMES.filter((n) => GUIDE_WALKS[n].steps.length === 0)
-    for (const name of bare) {
-      expect(guideFind(GUIDE_WALKS[name].name)!.map((h) => h.name), name).toContain(name)
-    }
-    if (bare.includes('saved-configs')) expect(opens('saved configs')).toEqual(['saved-configs', null])
-  })
-
   it('finds a feature by its words where none of its steps holds them, after the steps that answer', () => {
     let tried = 0
     for (const name of GUIDE_NAMES) {
       const walk = GUIDE_WALKS[name]
-      if (walk.steps.length === 0) continue
       const stepWords = new Set(walk.steps.flatMap((x) => wordsOf([x.title, x.says, x.words ?? ''].join(' '))))
       const only = askTokens(walk.words ?? '').find((w) => !holds(stepWords, w) && !holds(new Set(wordsOf(walk.name)), w))
       if (!only) continue
@@ -96,7 +87,7 @@ describe('a question as a person types it', () => {
   ] as const)('%s', (question, feature) => {
     const hits = guideFind(question)!
     expect(hits[0]?.name).toBe(feature)
-    if (GUIDE_WALKS[feature].steps.length) expect(hits[0].step, 'a feature with steps opens one').not.toBeNull()
+    expect(hits[0].step, 'a step of it opens').not.toBeNull()
     for (const hit of hits) expect(holdsAll(hit.name, question), `${hit.name} is left without all of the question`).toBe(true)
   })
 

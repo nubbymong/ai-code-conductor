@@ -23,12 +23,12 @@ const THEMES = ['dark', 'light']
 const PACK_NAME = /^([a-z0-9-]+)-(dark|light)\.pack$/
 const VERSION = /^\d+\.\d+\.\d+(-[0-9A-Za-z]+(\.[0-9A-Za-z]+)*)?$/
 
-/** The guide's features, those still to come, and the themes. types.ts holds
- *  types and plain data only, which Node reads as it is, so a job that installs
- *  no packages reads it too. */
+/** The guide's features and the themes. types.ts holds types and plain data
+ *  only, which Node reads as it is, so a job that installs no packages reads it
+ *  too. */
 function guideNames() {
   const types = require(path.join(REPO, 'src', 'shared', 'guide', 'types.ts'))
-  return { names: [...types.GUIDE_NAMES], stillToCome: [...types.STILL_TO_COME], themes: [...THEMES] }
+  return { names: [...types.GUIDE_NAMES], themes: [...THEMES] }
 }
 
 const hasKeys = (value, keys) => !!value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).sort().join() === [...keys].sort().join()
@@ -68,9 +68,9 @@ function parseRecorded(text) {
 
 const formatRecorded = (list) => `${JSON.stringify(list, null, 2)}\n`
 
-/** The packs a whole list holds: each feature that is not still to come, in both themes. */
-function requiredPacks({ names, stillToCome, themes } = guideNames()) {
-  return names.filter((n) => !stillToCome.includes(n)).flatMap((n) => themes.map((t) => `${n}-${t}.pack`))
+/** The packs a whole list holds: each feature, in both themes. */
+function requiredPacks({ names, themes } = guideNames()) {
+  return names.flatMap((n) => themes.map((t) => `${n}-${t}.pack`))
 }
 
 function missingPacks(list, guide) {

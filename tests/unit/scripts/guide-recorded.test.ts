@@ -22,7 +22,7 @@ const req = createRequire(join(REPO, 'scripts', 'guide-walks', 'fetch.cjs'))
 
 type Entry = { name: string; size: number; sha256: string }
 type Recorded = { v: number; run: number | null; commit: string | null; version: string | null; packs: Entry[] }
-type Guide = { names: string[]; stillToCome: string[]; themes: string[] }
+type Guide = { names: string[]; themes: string[] }
 const lib = () => req('./lib/recorded.cjs') as {
   RECORDED_FILE: string
   FOLDERS: { pictures: string; texts: string }
@@ -55,14 +55,11 @@ describe('the text that names the pictures', () => {
     const guide = guideNames()
     expect(guide.names).toHaveLength(32)
     expect(guide.themes).toEqual(['dark', 'light'])
-    const all = { ...guide, stillToCome: [] }
-    const names = requiredPacks(all)
+    const names = requiredPacks(guide)
     expect(names).toHaveLength(64)
     const whole = parseRecorded(JSON.stringify(filled(names.map((name) => oneEntry({ name })))))
-    expect(missingPacks(whole, all)).toEqual([])
-    expect(missingPacks({ ...whole, packs: whole.packs.filter((p) => p.name !== 'memory-light.pack') }, all)).toEqual(['memory-light.pack'])
-    // A feature still to come is not asked for.
-    expect(requiredPacks(guide)).toHaveLength((32 - guide.stillToCome.length) * 2)
+    expect(missingPacks(whole, guide)).toEqual([])
+    expect(missingPacks({ ...whole, packs: whole.packs.filter((p) => p.name !== 'memory-light.pack') }, guide)).toEqual(['memory-light.pack'])
   })
 
   it.each<[string, unknown, RegExp]>([
@@ -90,7 +87,7 @@ describe('the text that names the pictures', () => {
   it('is refused when the packs are more than 30 MB in all', () => {
     const { LIMITS, parseRecorded, guideNames, requiredPacks } = lib()
     expect(LIMITS.whole).toBe(30 * 1024 * 1024)
-    const names = requiredPacks({ ...guideNames(), stillToCome: [] })
+    const names = requiredPacks(guideNames())
     const each = Math.ceil(LIMITS.whole / names.length) + 1
     expect(() => parseRecorded(JSON.stringify(filled(names.map((name) => oneEntry({ name, size: each })))))).toThrow(/30 MB/)
   })

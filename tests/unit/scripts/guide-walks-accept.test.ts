@@ -3,7 +3,7 @@
  * (scripts/guide-walks/accept.cjs): it takes only a run of this repository's
  * guide-walks.yml that ended green, started from guide-walks/all, from a commit
  * that is an ancestor of the one checked out, holding every feature that is not
- * still to come in both themes, each step with its picture and its text, with
+ * in both themes, each step with its picture and its text, with
  * nothing of the private list in it. Anything else is refused and nothing is
  * written.
  *

@@ -30,10 +30,6 @@ export const GUIDE_NAMES = [
 ] as const
 export type GuideName = (typeof GUIDE_NAMES)[number]
 
-/** Features whose walk may still be empty, or shorter than 4 steps, until it
- *  is recorded. PR 11 takes this away. */
-export const STILL_TO_COME: readonly GuideName[] = []
-
 /** The rules of a step (held by walk-files.test.ts). */
 export const STEP_RULES = { fewest: 4, most: 12, sentence: 150, wordsNotToUse: ['tmux', 'pty', 'mcp', 'hook', 'hooks'] } as const
 

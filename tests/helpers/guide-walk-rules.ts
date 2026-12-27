@@ -6,7 +6,7 @@
 import { existsSync, readFileSync } from 'fs'
 import { join, resolve } from 'path'
 import { createRequire } from 'module'
-import { GUIDE_PAGE_NAMES, GUIDE_POPOVERS, GUIDE_SETTINGS_TABS, STILL_TO_COME, STEP_RULES, type GuideName, type GuideOpens, type PartRef, type Walk, type WalkAct } from '../../src/shared/guide'
+import { GUIDE_PAGE_NAMES, GUIDE_POPOVERS, GUIDE_SETTINGS_TABS, STEP_RULES, type GuideOpens, type PartRef, type Walk, type WalkAct } from '../../src/shared/guide'
 
 export const REPO = resolve(__dirname, '..', '..')
 const req = createRequire(join(REPO, 'scripts', 'guide-walks', 'lib', 'map.cjs'))
@@ -113,11 +113,11 @@ export const texts = (walk: Walk): [string, string][] => [
 
 /** What a step, its walk or a view of it does that the rules of a step do not allow. `step` is the step's number
  *  from 1, where the fault is in one. */
-export function stepFaults(key: GuideName, walk: Walk): { step?: number; what: string }[] {
+export function stepFaults(walk: Walk): { step?: number; what: string }[] {
   const out: { step?: number; what: string }[] = []
   const at = (what: string, step?: number) => out.push({ what, ...(step ? { step } : {}) })
   const n = walk.steps.length
-  if (n > STEP_RULES.most || (!STILL_TO_COME.includes(key) && n < STEP_RULES.fewest)) at(`${n} steps, and a recorded walk has ${STEP_RULES.fewest} to ${STEP_RULES.most}`)
+  if (n > STEP_RULES.most || n < STEP_RULES.fewest) at(`${n} steps, and a recorded walk has ${STEP_RULES.fewest} to ${STEP_RULES.most}`)
   const inside = new RegExp(`\\b(${STEP_RULES.wordsNotToUse.join('|')})\\b`, 'i')
   for (const [where, t] of texts(walk)) {
     if (/[\u2013\u2014]/.test(t)) at(`${where}: a long dash`)

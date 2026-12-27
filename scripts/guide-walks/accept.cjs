@@ -7,9 +7,9 @@
 // It takes only a run of this repository's guide-walks.yml that ended green,
 // started from guide-walks/all, of a commit that is an ancestor of the one
 // checked out. The folder's packs must be the run's own and hold every feature
-// that is not still to come, in both themes, once each, recorded from the walks
-// of this tree and the version of that commit, with every step of its walk, by
-// number and title, each with its picture and its text. The run's text and the
+// in both themes, once each, recorded from the walks of this tree and the
+// version of that commit, with every step of its walk, by number and title, each
+// with its picture and its text. The run's text and the
 // words each pack holds are read against the private list, a file outside the
 // checkout; without it nothing is accepted. Nothing is written unless all of
 // this passes.

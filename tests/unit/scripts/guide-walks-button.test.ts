@@ -8,14 +8,14 @@ import { describe, it, expect, afterEach, vi } from 'vitest'
 import { existsSync, readFileSync, readdirSync } from 'fs'
 import { join, resolve } from 'path'
 import { createRequire } from 'module'
-import { GUIDE_NAMES, GUIDE_WALKS, STILL_TO_COME, type GuideOpens, type Walk } from '../../../src/shared/guide'
+import { GUIDE_NAMES, GUIDE_WALKS, type GuideOpens, type Walk } from '../../../src/shared/guide'
 import { GUIDE_SETTINGS_TABS } from '../../../src/shared/guide/types'
 
 const ROOT = resolve(__dirname, '..', '..', '..')
 const req = createRequire(join(ROOT, 'scripts', 'guide-walks', 'record.cjs'))
 type Part = { testid?: string; uxid?: string; tour?: string }
 const button = req('./lib/button.cjs') as {
-  entryOf: (id: string, walk: { entry?: string }, guide?: { names: string[]; stillToCome: string[] }) => string | null
+  entryOf: (id: string, walk: { entry?: string }, guide?: { names: string[] }) => string | null
   settingsLabels: () => Record<string, string>
   selectorOf: (part: Part | 'terminal') => string | null
   ringAt: (selector: string) => string
@@ -66,17 +66,14 @@ const walkWith = (opens: GuideOpens) => ({ button: { label: 'Open it', opens } }
 const fault = (page: unknown, opens: GuideOpens) => button.buttonFault(page, { entry: 'canvas', walk: walkWith(opens) }, { timeout: 1 })
 
 describe('which entry a walk presses', () => {
-  it('is its own, for each of the guide’s features but those still to come', () => {
-    for (const name of GUIDE_NAMES) {
-      expect(button.entryOf(name, GUIDE_WALKS[name]), name).toBe(STILL_TO_COME.includes(name) ? null : name)
-    }
+  it('is its own, for each of the guide’s features', () => {
+    for (const name of GUIDE_NAMES) expect(button.entryOf(name, GUIDE_WALKS[name]), name).toBe(name)
   })
 
-  it('is left out by that list and by nothing else: a name the guide has not has none, a walk of the tools may say its own', () => {
+  it('is none for a name the guide has not, and a walk of the tools may say its own', () => {
     expect(button.entryOf('close-and-start', {})).toBeNull()
     expect(button.entryOf('gone-button', { entry: 'session-marks' })).toBe('session-marks')
-    expect(button.entryOf('ask', {}, { names: ['ask'], stillToCome: [] })).toBe('ask')
-    expect(button.entryOf('canvas', {}, { names: ['canvas'], stillToCome: ['canvas'] })).toBeNull()
+    expect(button.entryOf('canvas', {}, { names: ['ask'] })).toBeNull()
   })
 })
 

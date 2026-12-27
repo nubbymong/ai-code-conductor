@@ -2,8 +2,7 @@
 // button, and what the walk file says the button opens must be on the screen
 // (record.cjs calls buttonFault once a walk is recorded). The places a button
 // can name, and the marks a part is rung by, are those of
-// src/renderer/guide/opens.ts. An entry still to come (types.ts STILL_TO_COME)
-// is not pressed, and nothing else leaves one out.
+// src/renderer/guide/opens.ts.
 'use strict'
 
 const fs = require('fs')
@@ -19,12 +18,11 @@ const SETTINGS_FILE = 'src/renderer/components/SettingsPage.tsx'
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-/** The guide entry whose button a walk ends by pressing, or null: the walk's own
- *  name (a walk of these tools' own says it as `entry`), and none for an entry
- *  still to come. */
+/** The guide entry whose button a walk ends by pressing, or null for a walk of
+ *  these tools' own: the walk's own name, or the one it says as `entry`. */
 function entryOf(id, walk, guide = guideNames()) {
   const entry = walk.entry ?? id
-  return guide.names.includes(entry) && !guide.stillToCome.includes(entry) ? entry : null
+  return guide.names.includes(entry) ? entry : null
 }
 
 /** What the Settings page's head calls each tab, read from its own list of tabs. */

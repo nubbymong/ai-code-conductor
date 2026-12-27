@@ -15,7 +15,7 @@
  */
 import { beforeAll, describe, expect, it } from 'vitest'
 import { FEATURE_MAP, NOT_YET } from '../../../src/shared/feature-map'
-import { GUIDE_NAMES, GUIDE_WALKS, STILL_TO_COME, type GuideName, type Walk } from '../../../src/shared/guide'
+import { GUIDE_NAMES, GUIDE_WALKS, type GuideName, type Walk } from '../../../src/shared/guide'
 import { MAP, faults, mapIdOf, parts, stepFaults } from '../../helpers/guide-walk-rules'
 import { flat, unionMembers } from './feature-map-world'
 
@@ -89,14 +89,13 @@ function featuresWithoutEntry(w: GuideWorld): string[] {
   return out
 }
 
-/** 1 too: a feature that names an entry whose walk shows and presses nothing of it. A walk still to come holds only
- *  words and is not judged. */
+/** 1 too: a feature that names an entry whose walk shows and presses nothing of it. */
 function entriesThatShowNothing(w: GuideWorld): string[] {
   const out: string[] = []
   for (const f of w.features) {
     for (const key of new Set(f.entries)) {
       const walk = w.walks[key]
-      if (!walk || (STILL_TO_COME as readonly string[]).includes(key)) continue
+      if (!walk) continue
       if (parts(walk).some(([, t]) => f.ids.includes(t.map ?? mapIdOf(MAP, t) ?? '') || (!!t.file && f.files.includes(t.file)))) continue
       out.push(`Feature "${f.name}" (${f.id}) names the guide entry "${walk.name}", and no step of it shows or presses anything of that feature. Take ${key} out of its guide list in src/shared/feature-map; with no entry left, list the feature on NO_ENTRY.`)
     }
@@ -134,7 +133,7 @@ function partsGone(w: GuideWorld): string[] {
 
 /** 4: a step outside the rules of a step. */
 function stepsOutsideTheRules(w: GuideWorld): string[] {
-  return Object.entries(w.walks).flatMap(([key, walk]) => stepFaults(key as GuideName, walk).map((f) => `${where(walk, f.step)}: ${f.what}. ${mend(key)}`))
+  return Object.entries(w.walks).flatMap(([key, walk]) => stepFaults(walk).map((f) => `${where(walk, f.step)}: ${f.what}. ${mend(key)}`))
 }
 
 let world: GuideWorld
@@ -196,11 +195,6 @@ describe('each rule bites', () => {
     const tab = w.features.find((f) => f.id === 'tab-strip.page-tab')!
     tab.entries = ['tips']
     expect(entriesThatShowNothing(w)).toEqual([expect.stringMatching(/^Feature "Page tab" \(tab-strip\.page-tab\) names the guide entry "Tips and shortcuts", and no step of it shows or presses anything of that feature\..*list the feature on NO_ENTRY\.$/)])
-    // A walk still to come holds words only: a link to one is not judged.
-    for (const key of STILL_TO_COME) {
-      tab.entries = [key]
-      expect(entriesThatShowNothing(w), key).toEqual([])
-    }
   })
 
   it('2: a page no button opens', () => {
