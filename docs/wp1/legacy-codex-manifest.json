@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-27T19:56:40.027Z",
-  "head": "93e9e5764dce9faff0c07f678e7e9b3078ba0d9b",
-  "tree": "b66e44990ffec4353eac90e7cbca149698e374e3",
+  "generatedAt": "2026-12-27T20:03:27.846Z",
+  "head": "e4737c1b5ecaac3772c25531d51c3ea664326c7d",
+  "tree": "48fc7221b696039579ca28a3256f4ca260bb90b6",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -3891,7 +3891,7 @@
         "P11",
         "P12"
       ],
-      "lineCount": 280
+      "lineCount": 282
     },
     {
       "path": "src/renderer/types/electron.d.ts",
@@ -4137,7 +4137,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 3
+      "lineCount": 4
     },
     {
       "path": "src/shared/guide/walks/agent-tools.json",
@@ -11341,7 +11341,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 1
+      "lineCount": 2
     },
     {
       "path": "tests/unit/scripts/whole-json-lines.test.ts",
