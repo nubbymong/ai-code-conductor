@@ -3,7 +3,8 @@
  * is new on one page, Finish setting up only when something is left, then the
  * sessions.
  *
- * Each start is on a data folder as an earlier build left it:
+ * Each start is on a data folder as an earlier build left it, with the account
+ * it kept for the person's Claude Code sign-in:
  *  - 2.1.2: two sessions of this computer and one on a remote config whose
  *    machine is not set up (an address that resolves nowhere), a saved Codex
  *    config nobody was ever asked about, and a computer never named. Page 1,
@@ -100,11 +101,22 @@ const HOSTS = ['build-server', 'mac-mini', 'data-box'] as const
 const SESSION_NAMES = ['API tests', 'Search index', 'Nightly reports'] as const
 const SESSION_COLOURS = ['#a6e3a1', '#89b4fa', '#f9e2af'] as const
 
-/** A data folder of an earlier build: the clean config, then that build's marks and saved sessions. */
+/** The account an earlier build kept: the person's own sign-in, listed as the first one, with its own folder. */
+function seedAccount(dataDir: string): void {
+  const profiles = path.join(dataDir, 'resources', 'account-profiles')
+  const home = path.join(profiles, 'e2e-jane')
+  fs.mkdirSync(path.join(home, '.claude'), { recursive: true })
+  fs.writeFileSync(path.join(profiles, 'profiles.json'), JSON.stringify({ profiles: [{ id: 'e2e-jane', name: 'Jane', accountEmail: EMAIL, createdAt: 1, isPrimary: true }] }))
+  fs.writeFileSync(path.join(home, '.claude.json'), JSON.stringify({ oauthAccount: { emailAddress: EMAIL }, hasCompletedOnboarding: true }))
+  fs.writeFileSync(path.join(home, '.claude', '.credentials.json'), JSON.stringify({ claudeAiOauth: { accessToken: 'stand-in', refreshToken: 'stand-in', expiresAt: Date.now() + 3_600_000, scopes: ['user:inference'] } }))
+}
+
+/** A data folder of an earlier build: the clean config, then that build's account, marks and saved sessions. */
 function seed(from: string, opts: Seed = {}): string {
   const dataDir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-e2e-update-flow-'))
   folders.push(dataDir)
   seedCleanConfig(dataDir)
+  seedAccount(dataDir)
   const config = path.join(dataDir, 'resources', 'CONFIG')
   const write = (name: string, v: unknown) => fs.writeFileSync(path.join(config, name), JSON.stringify(v, null, 2))
   write('app-meta.json', {
@@ -252,6 +264,9 @@ test('from 2.1.2: What is new on one page, each line with its part lifted, then 
   await expect(row.getByTestId('look-machine-name')).toHaveValue('build-server')
   // The computer was never named: the page asks, and the name stands on a session's header beside it.
   await expect(page.getByTestId('look-computer-name')).toBeVisible()
+  // Codex is asked for by its saved config. The person is signed in to Claude Code, so nothing is asked of them for it.
+  await expect(page.getByTestId('look-assistant-codex')).toBeVisible()
+  await expect(page.getByTestId('look-assistant-claude').getByTestId('look-assistant-act')).toHaveCount(0, { timeout: 30_000 })
   // The words of a session's status never stand on this page.
   await expect(page.getByTestId('look-finish')).not.toContainText(/needs you/i)
   await shoot('p2-default')
@@ -322,6 +337,7 @@ test('nothing left to do: page 1 goes straight to the sessions; a name only: pag
   await toPageOne()
   await toPageTwo()
   await expect(page.locator('[data-kind="machine"]')).toHaveCount(0)
+  await expect(page.getByTestId('look-assistant-claude').getByTestId('look-assistant-act')).toHaveCount(0, { timeout: 30_000 })
   await shoot('p2-name-only')
 })
 
