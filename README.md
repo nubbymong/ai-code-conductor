@@ -126,6 +126,7 @@ On-demand reports over your own usage, Claude Code's and Codex's, runnable acros
 | **Windows** | 10 or 11, x64, or Windows 11 on Arm64: the one installer installs the app that matches the PC (not yet tried on a real Windows on Arm PC). Installers are code-signed (SSL.com, publisher "Nicholas Moger"); SmartScreen may still prompt on a brand-new release — More info → Run anyway |
 | **macOS** | 13 (Ventura) or later on Apple Silicon; on macOS 12, stay on 2.1.0. Builds are signed and notarised |
 | **Linux** | Experimental — glibc 2.39+ (Ubuntu 24.04+, Rocky 10+, Fedora 40+), x64. `chmod +x` the AppImage; needs FUSE 2 and GTK 3. Known issue: start the AppImage with `--appimage-extract-and-run` where FUSE 2's `fusermount` is missing, as on the Rocky Linux 10.2 host it was tested on, because the AppImage cannot mount there. The vision browser needs a deb/rpm Chrome — the snap build's confinement blocks the debug profile |
+| **Machines for remote sessions** | 64-bit Linux, a Mac, or Windows (Windows 10 version 1809, Windows Server 2019 or later), x86-64 or Arm64, with its SSH server on. Not a 32-bit system, and not FreeBSD |
 
 ## Under the hood
 
