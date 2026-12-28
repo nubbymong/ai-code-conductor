@@ -485,7 +485,7 @@ A tab that says Under tmux shows a session an older version left running: no sta
 
 On a Linux machine whose logind ends your processes when you sign out (KillUserProcesses), or gives the Check no answer, tabs are not kept: they end when you close them, quit or disconnect. An administrator can set KillUserProcesses=no or exempt you; then press Check.
 
-A key with a passphrase, or a password no config saves, is asked for only when you press Add, Check or Remove, or open or re-attach a tab; nothing else retries it. Tick Keep when asked, run ssh-add once, or save the password in the config.
+A key\'s passphrase, or a password no config saves, is asked for only when you press Add, Check or Remove, or open a tab. Tick Keep, run ssh-add once, or save the password in the config. A machine that asks for a one-time code cannot be set up: use ssh there in a Terminal only session on this computer.
 
 In a Terminal only tab on a machine, the After connecting command runs before your shell, so its aliases and functions are lost (the folder and exported variables are kept) and rc files run twice. Put them in your rc files, or type the command yourself.
 
