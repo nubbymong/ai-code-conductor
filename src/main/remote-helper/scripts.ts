@@ -4,10 +4,11 @@
  *
  * Each one runs as `/bin/sh -c '<script>' aicc <values...>`. ssh joins those
  * words into one string the host's login shell parses, so the script text
- * holds no single quote, backslash or line end (checked when this module
- * loads), and every value is checked against its own alphabet here, before
- * ssh starts. No value a host reported is put on a command line: every path
- * is built from `$HOME` in the script. The one exception is the first contact
+ * holds no single quote, backslash or line end, and no `!` that csh and tcsh
+ * read as history (NEGATE; checked when this module loads), and every value is
+ * checked against its own alphabet here, before ssh starts. No value a host
+ * reported is put on a command line: every path is built from `$HOME` in the
+ * script. The one exception is the first contact
  * (`probe`), which may meet any ssh shell: it runs as `/bin/sh -s <values...>`
  * with the script's text as the first line of the exec's input, so that
  * cmd.exe, which would run the pieces of a `-c` text as commands of its own,
@@ -186,8 +187,14 @@ export const ANCHOR_HELD = 'anchored yes'
 const DIGITS = '0123456789'
 const LOWER = 'abcdefghijklmnopqrstuvwxyz'
 const UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+/** csh and tcsh as the login shell read a `!` as a history word, inside single
+ *  quotes too, unless a blank, a `=` or a `(` follows it, and stop there
+ *  (#911). So a script keeps its `!` in `nt`, set here, once, before its first
+ *  pattern (CHECKS; the container script's own head), and a pattern names `nt`: an unquoted expansion's
+ *  characters are the pattern's own in every sh. */
+const NEGATE = 'nt="! "; nt="${nt% }"'
 /** A pattern's one character that is none of `chars`. */
-const noneOf = (chars: string): string => `[!${chars}]`
+const noneOf = (chars: string): string => `[\${nt}${chars}]`
 /** A digit. */
 const DIGIT = `[${DIGITS}]`
 /** Not a digit; not a lower-case hex digit. */
@@ -230,6 +237,7 @@ const NOT_PLAIN_PATH = noneOf(`${DIGITS}${UPPER}${LOWER}._/-`)
  *  refused. Neither GNU nor BusyBox `ls` prints `@`. */
 const CHECKS = [
   'set -f',
+  NEGATE,
   'u=$(id -u)',
   'r() { echo "AICC-RESULT $N $*"; }',
   'no() { r end refused "$1"; exit 0; }',
@@ -613,7 +621,7 @@ export const SETUP_READS: readonly string[] = [
   '[ "$os" = Linux ] && { i=$($W loginctl show-session -p IdleAction -p IdleActionUSec 2>/dev/null </dev/null) || i=; r setup-idle "$(printf "%s" "$i" | head -n 2 | head -c 128 | hx)"; }',
   '[ "$os" = Linux ] && { m=$($W systemctl is-enabled sleep.target suspend.target 2>/dev/null </dev/null); e=$?; r setup-masked "$(printf "%s" "$m" | head -n 2 | head -c 64 | hx)"; r setup-maskexit $e; }',
   '[ "$os" = Linux ] && { $W systemd-detect-virt --container --quiet >/dev/null 2>&1 </dev/null; r setup-container $?; }',
-  'gs() { l=$($W loginctl list-sessions --no-legend 2>/dev/null </dev/null) || return 1; ids=$(pt "$l" | head -n 17 | while read -r a b; do case "$a" in ("") ;; (*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]*) printf "! ";; (*) printf "%s " "$a";; esac; done); case "$ids" in (*!*) return 1;; esac; set -- $ids; [ $# -le 16 ] || return 1; if [ $# -gt 0 ]; then t=$($W loginctl show-session $ids -p Type 2>/dev/null </dev/null) || return 1; fi; echo ok; pt "$t" | grep "^Type="; return 0; }',
+  'gs() { l=$($W loginctl list-sessions --no-legend 2>/dev/null </dev/null) || return 1; ids=$(pt "$l" | head -n 17 | while read -r a b; do case "$a" in ("") ;; (*[${nt}abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]*) printf "! ";; (*) printf "%s " "$a";; esac; done); case "$ids" in (*"$nt"*) return 1;; esac; set -- $ids; [ $# -le 16 ] || return 1; if [ $# -gt 0 ]; then t=$($W loginctl show-session $ids -p Type 2>/dev/null </dev/null) || return 1; fi; echo ok; pt "$t" | grep "^Type="; return 0; }',
   '[ "$os" = Linux ] && r setup-sessions "$(gs | head -n 17 | head -c 300 | hx)"',
 ]
 
@@ -1038,6 +1046,7 @@ const SPECS = {
       'mac=0',
       ENGINE_FOLDERS_STEP,
       'N=$1; O=$4; E=$5; P=$6; C=$7; set -f; pw=; M=plain; A=',
+      NEGATE,
       'r() { echo "AICC-RESULT $N $*"; }',
       'no() { r end refused "$1"; exit 0; }',
       'qn() { sudo -n "$E" "$@"; }',
@@ -1455,7 +1464,7 @@ const SPECS = {
       HEX,
       'umask 077',
       'case "$Z" in */*|.|..|"") no bad-settings-name;; esac',
-      'vp() { case "$1" in -) return 0;; ""|-*|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*) return 1;; esac; [ ${#1} -le 128 ]; }; vp "$P" && vp "$Q" || no bad-account',
+      'vp() { case "$1" in -) return 0;; ""|-*|*[${nt}abcdefghijklmnopqrstuvwxyz0123456789-]*) return 1;; esac; [ ${#1} -le 128 ]; }; vp "$P" && vp "$Q" || no bad-account',
       'IFS= read -r W || no bad-folder',
       'case "$W" in /*) ;; *) no bad-folder;; esac',
       'fin() { r carried "$1"; [ -z "$2" ] || r why "$2"; r end ok; exit 0; }',
@@ -1729,9 +1738,10 @@ export type ScriptName = keyof typeof SPECS
  *  so a script added there cannot be left out of them). */
 export const SCRIPT_NAMES = Object.keys(SPECS) as ScriptName[]
 
-/** A script's text holds no single quote, backslash or line end (section 4). */
+/** A script's text holds no single quote, backslash or line end, and no `!` that csh and tcsh read as history (section 4, NEGATE). */
 export function scriptTextProblem(text: string): string | null {
   if (/['\\\r\n]/.test(text)) return 'it holds a single quote, a backslash or a line end'
+  if (/!(?![ =(])/.test(text)) return 'it holds a ! that csh and tcsh read as history'
   return null
 }
 

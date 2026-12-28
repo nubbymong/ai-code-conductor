@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-28T02:55:31.226Z",
-  "head": "47866c9a34e02e0f9fb5d34e638ccd33adbcfb35",
-  "tree": "ad75419a181e7989d57616fc1f1b57bb635c0368",
+  "generatedAt": "2026-12-28T03:33:14.215Z",
+  "head": "47ee98ac28c03e992de0e415631c63a02f70dc2f",
+  "tree": "4fd69997241dfe25c0b182d092414f72587a660c",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6873,
-  "excludedFileCount": 1224,
-  "scannedFileCount": 5649,
+  "trackedFileCount": 6875,
+  "excludedFileCount": 1223,
+  "scannedFileCount": 5652,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1482,
-  "pathDigest": "4f4907772b429cc6750de739c228d3da49191fa7d77ea4ed8a3cb3c035798658",
+  "matchedPathCount": 1480,
+  "pathDigest": "9cc795dd075c74d16a379beae5bb757cb2370ee66bb16391a1a0b183e6d9e19d",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -149,7 +149,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 278
+      "lineCount": 277
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 254
+      "lineCount": 253
     },
     {
       "path": "docs/ci-notes.md",
@@ -4461,7 +4461,7 @@
         "P09",
         "P13"
       ],
-      "lineCount": 55
+      "lineCount": 53
     },
     {
       "path": "tests/e2e/helpers/first-start.ts",
@@ -4516,13 +4516,6 @@
       "lineCount": 261
     },
     {
-      "path": "tests/e2e/terminal-graphics.spec.ts",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 11
-    },
-    {
       "path": "tests/e2e/update-flow.spec.ts",
       "predicates": [
         "P13"
@@ -4536,7 +4529,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 77
+      "lineCount": 76
     },
     {
       "path": "tests/e2e/web-signin-update.spec.ts",
@@ -10823,13 +10816,6 @@
       "lineCount": 33
     },
     {
-      "path": "tests/unit/renderer/terminal-agent-cursor.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 1
-    },
-    {
       "path": "tests/unit/renderer/terminal-input.test.ts",
       "predicates": [
         "P13"
@@ -10879,7 +10865,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 2
+      "lineCount": 1
     },
     {
       "path": "tests/unit/renderer/terminalview-program-right-press.test.tsx",

@@ -160,6 +160,10 @@
     {
       "path": "tests/unit/scripts/perf-report.test.ts",
       "reason": "Starts only this Node on scripts/perf/report.cjs, on folders it makes in the temp folder and removes: no link, no access list, no other program."
+    },
+    {
+      "path": "tests/unit/remote-helper/scripts-csh-history.test.ts",
+      "reason": "Its processes are the system's own shells (csh, tcsh, sh, dash, bash, ksh, zsh, busybox), found by their fixed paths, so none on Windows. Each prints the text it is given, or says which of a few characters a pattern takes: no script is run, no file is written and nothing is connected to."
     }
   ],
   "headerRequired": [

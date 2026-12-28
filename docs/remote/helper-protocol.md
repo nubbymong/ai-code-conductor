@@ -474,8 +474,11 @@ item's alphabet (no space, quote, backslash or metacharacter) is checked first.
 
 No value a host reported (home, tool or CLI path) is put on a command line:
 scripts build paths from `$HOME` and find their tools themselves. Script text
-holds no single quote, backslash or newline, so POSIX shells, csh, tcsh and
-fish pass it to `/bin/sh` unchanged (**pending probe P6** for the last three).
+holds no single quote, backslash or newline, and no `!` other than before a
+blank, a `=` or a `(` (csh and tcsh read any other as history, inside single
+quotes too), so POSIX shells, csh, tcsh and fish pass it to `/bin/sh`
+unchanged. The remote helper test checks a machine and starts a program on it
+with fish (Linux) and tcsh (Mac) as the login shell.
 Values come as arguments after the script; content comes on stdin.
 
 | Command, through the launcher (section 13) | Connection | From |
@@ -614,7 +617,7 @@ session folder.
 
 No script's shell pattern holds a character range (from 2.1.3-beta.25):
 each bracket names its characters one by one
-(`[!0123456789abcdef]`, not `[!0-9a-f]`). A range follows the host's locale
+(`[${nt}0123456789abcdef]`, not `[!0-9a-f]`; `nt` is the `!`, section 4). A range follows the host's locale
 where bash before 5.0 runs as `/bin/sh` (globasciiranges is off; RHEL and
 Rocky 8 ship bash 4.4), so under a UTF-8 locale `[A-Za-z]` also takes an e
 with an acute accent, and a name check such as the sweep's would let through a

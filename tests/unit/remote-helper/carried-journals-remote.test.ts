@@ -100,8 +100,8 @@ describe('the journals script, in both tables', () => {
 
     it('checks every value again: a home folder that is a path or a dot, a folder starting with a dot or holding another character, an id of another shape or length, the same id twice', () => {
       expect(t()).toContain('case "$R" in */*|.|..|"") no bad-home-folder;; esac')
-      expect(t()).toContain(`case "$F" in .*|*[!${ALNUM}._-]*|"") no bad-folder;; esac`)
-      expect(t()).toContain('for x in "$O" "$T"; do case "$x" in *[!0123456789abcdefABCDEF-]*|"") no bad-id;; esac; [ ${#x} -eq 36 ] || no bad-id; done')
+      expect(t()).toContain(`case "$F" in .*|*[\${nt}${ALNUM}._-]*|"") no bad-folder;; esac`)
+      expect(t()).toContain('for x in "$O" "$T"; do case "$x" in *[${nt}0123456789abcdefABCDEF-]*|"") no bad-id;; esac; [ ${#x} -eq 36 ] || no bad-id; done')
       expect(t()).toContain('|| no same-id')
     })
 
@@ -148,7 +148,7 @@ describe('the journals script, in both tables', () => {
 
     it('reads no `..` and only paths of plain names; writes only under <project>/<new id>/ in the projects folder of the CLI\'s own folder in the home folder', () => {
       expect(t()).toContain('case "$x" in ./*) ;; *) cs=$((cs+1)); continue;; esac; y=${x#./}; case "/$y/" in */./*|*/../*|*//*) cs=$((cs+1)); continue;; esac')
-      expect(t()).toContain(`case "$y" in *[!${ALNUM}._/-]*|"") cs=$((cs+1)); continue;; esac`)
+      expect(t()).toContain(`case "$y" in *[\${nt}${ALNUM}._/-]*|"") cs=$((cs+1)); continue;; esac`)
       expect(t()).toContain('J=$h/$R/projects')
       expect(t()).toContain('P=$(cd -- "$J" 2>/dev/null && pwd -P) || k no-projects-folder; W=$P/$F')
       expect(t()).toContain('Z=$W/$T/subagents')

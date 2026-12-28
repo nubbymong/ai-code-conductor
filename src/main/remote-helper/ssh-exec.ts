@@ -12,12 +12,12 @@
  *
  * On a POSIX machine the command is `/bin/sh -c '<script>' aicc
  * <values...>`: ssh joins its words into one string the host's login shell
- * parses, so the script text holds no single quote, backslash or line end
- * (scripts.ts checks it), and every value is checked against its own small
- * alphabet before ssh starts. The first contact's is `/bin/sh -s <values...>`
- * with the script on the input (scripts.ts), as the ssh shell there may be
- * cmd.exe. On a Windows machine (2.1.3-beta.30, plan C1,
- * step L5.7) it is `powershell.exe ... -EncodedCommand <base64>`, the same
+ * parses, so the script text holds no single quote, backslash or line end,
+ * and no `!` that csh and tcsh read as history (scripts.ts checks it), and
+ * every value is checked against its own small alphabet before ssh starts.
+ * The first contact's is `/bin/sh -s <values...>` with the script on the
+ * input (scripts.ts), as the ssh shell there may be cmd.exe. On a Windows
+ * machine (2.1.3-beta.30, plan C1, step L5.7) it is `powershell.exe ... -EncodedCommand <base64>`, the same
  * text under every ssh shell there, with the values checked the same way
  * and written into the script (scripts-windows.ts); the machine's flavour
  * picks the table (host-scripts.ts). Either way the command is one argument

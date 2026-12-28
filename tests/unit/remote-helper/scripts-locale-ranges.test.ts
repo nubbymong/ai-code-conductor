@@ -26,7 +26,7 @@ function outsideCLocale(text: string): string {
  *  character on each side of it inside the brackets. A `-` first or last is
  *  that character itself, and a test such as `[ -e "$A" ]` is not one. */
 function ranges(text: string): string[] {
-  return [...text.matchAll(/\[!?([^\s\]"]+)\]/g)].filter((m) => /.-./.test(m[1])).map((m) => m[0])
+  return [...text.matchAll(/\[(?:!|\$\{nt\})?([^\s\]"]+)\]/g)].filter((m) => /.-./.test(m[1])).map((m) => m[0])
 }
 
 /** A shell pattern as a regular expression that reads each bracket as the
@@ -76,7 +76,8 @@ describe('the fixed scripts read no character range by the host\'s locale', () =
     const m = /case "\$X" in ([^)]*)\) continue;; esac; \[ \$\{#X\} -ge ([0-9]+) \] && \[ \$\{#X\} -le ([0-9]+) \] \|\| continue; pv "\$S\/\$X"/.exec(scriptText('sweep'))
     expect(m, 'the sweep\'s name check').not.toBeNull()
     const [, pattern, min, max] = m!
-    const skips = pattern.split('|').map(listReading)
+    // A script says a pattern's `!` by the variable nt (scripts.ts NEGATE).
+    const skips = pattern.split('|').map((p) => listReading(p.replaceAll('[${nt}', '[!')))
     const takes = (name: string): boolean => !skips.some((re) => re.test(name)) && [...name].length >= Number(min) && [...name].length <= Number(max)
     const names = [
       'rm0123456789abcdef0123456789abcd', 'abcdefghijklmnopqrstuvwxyz012345', 'ABCDEFGHIJKLMNOPQRSTUVWXYZ6789_-', 'a-------', '0_______', 'Z1234567',

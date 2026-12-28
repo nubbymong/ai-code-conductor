@@ -1732,9 +1732,10 @@ describe('ci.yml: the Remote helper e2e macOS job, its second part (plan section
     // Every Ctrl-C the file sends (the two plain-tab tests and the Claude Code tab's D8 test) waits for the command's program on the host first: zsh runs its INT trap only after a program it started ends (run 47359658149).
     // 2.1.3-beta.37: so does the Ctrl-C reading's (ctrlCThenShell, its two calls), each after the wait for its sleep.
     // 2.1.3-beta.44: the token start's case sends one, to the sh that took the login shell's place, once that program has said it waits.
+    // 2.2.0-rc.1: one helper sends it for both token starts (through a login shell, and a program that starts itself).
     expect(live.match(/pty\.write\('\\x03'\)/g)).toHaveLength(4)
-    expect(live).toContain("await until(`the program under ${shell}`, () => run.out.includes('ready-to-read'))")
-    expect(live.match(/const run = await begin\(shell\)\n(?:(?![^\n]*pty\.write)[^\n]*\n)*\s+run\.pty\.write\('\\x03'\)/g)).toHaveLength(1)
+    expect(live).toContain("await until(`the program under ${under}`, () => run.out.includes('ready-to-read'))")
+    expect(live.match(/await tokenTabReady\(run, under\)\n(?:(?![^\n]*pty\.write)[^\n]*\n)*\s+run\.pty\.write\('\\x03'\)/g)).toHaveLength(1)
     expect(live.match(/await untilHost\('the command\\'s sleep to run on the host', 'pgrep -u "\$\(id -u\)" -f -- "\^sleep 120\$" \| wc -l', '1'\)\n\s+pty\.write\('\\x03'\)/g)).toHaveLength(2)
     expect(live.match(/const ctrlCThenShell = async \(line: string, marker: string\): Promise<number> => \{\n\s+const from = out\.length\n\s+const at = Date\.now\(\)\n\s+pty\.write\('\\x03'\)/g)).toHaveLength(1)
     expect(live.match(/await ctrlCThenShell\(/g)).toHaveLength(2)
@@ -4182,7 +4183,8 @@ describe('ci.yml: the machine step\'s real-shell rows on every Linux and Mac ent
   // 2.1.3-beta.39 (lane LEG39, PR 2): the same report also holds a post-connect command on a login shell outside the sh family (post-connect-login-shells-real.test.ts).
   const RUN = 'npx vitest run tests/unit/remote-helper/machine-step-real-shell.test.ts tests/unit/remote-helper/post-connect-login-shells-real.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-machine-step-real-shell.json"'
   // Lane MACP43: the Linux legs, which install fish, run the picture folder's PATH step on the real shells in the same step.
-  const LINUX_RUN = RUN.replace('post-connect-login-shells-real.test.ts ', 'post-connect-login-shells-real.test.ts tests/unit/remote-helper/picture-bin-real-shell.test.ts ')
+  // #911: and, with the Berkeley csh and tcsh both there, every fixed script handed over by each.
+  const LINUX_RUN = RUN.replace('post-connect-login-shells-real.test.ts ', 'post-connect-login-shells-real.test.ts tests/unit/remote-helper/picture-bin-real-shell.test.ts tests/unit/remote-helper/scripts-csh-history.test.ts ')
   const rows: Array<[string, () => Job, () => Entry[], string]> = [
     ['Linux', () => job, () => [entry(job, 'linux-x64'), entry(job, 'linux-arm64')], LINUX_RUN],
     ['macOS', () => mac, () => macLegs(), RUN],
