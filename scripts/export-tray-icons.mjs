@@ -1,46 +1,45 @@
 #!/usr/bin/env node
-// The helper tray's four icons (2.1.3-beta.37, lane TRAY37): helper/assets/tray/
-// grey.ico, green.ico, amber.ico and red.ico, which helper/src/tray.rs embeds
-// with include_bytes! (nothing is drawn or composited at run time).
+// The helper tray's four icons (2.1.3-beta.37, lane TRAY37; flat from 2.2.0):
+// helper/assets/tray/grey.ico, green.ico, amber.ico and red.ico, which
+// helper/src/tray.rs embeds with include_bytes! (nothing is drawn or composited
+// at run time).
 //
-// Each ICO holds seven PNG frames, 16, 20, 24, 32, 40, 48 and 64 px square, so
-// Windows has a frame at every notification-area size from 100% to 400%
-// scaling. A frame is the key from the brand kit with its status shape at the
-// lower right:
-//   grey   the key in grey, and a dash        (the tray has no first reading yet)
-//   green  a circle with a tick               (the app runs and answers)
-//   amber  a triangle                         (sessions held and the app closed,
-//                                              or the app not answering, with
-//                                              or without a session held)
-//   red    a rounded square with a "!"        (the first held session ends
-//                                              within 5 minutes)
-// (the states from 2.1.3-beta.38, on the keepers' 30-minute clock; the icons
-// themselves did not change)
-// The key is the kit's shift-key-small.svg up to 24 px (at 16 px and below its
-// own media query shows the bare mark) and shift-key.svg from 32 px up.
+// Each ICO holds seven PNG frames, 16, 20, 24, 32, 40, 48 and 64 px square: the
+// notification area's size at 100, 125, 150, 200, 250, 300 and 400% scaling;
+// between them the next larger frame is scaled down (tray.rs pick). A frame is one flat drawing on a 256 grid (traySvg): a tile with
+// round corners, the brand mark on it, and a plain dot at the lower right:
+//   grey   the mark in grey, a grey dot   (the tray has no first reading yet)
+//   green                                 (the app runs and answers)
+//   amber                                 (sessions held and the app closed,
+//                                          or the app not answering, with
+//                                          or without a session held)
+//   red                                   (the first held session ends
+//                                          within 5 minutes)
+// (the states from 2.1.3-beta.38, on the keepers' 30-minute clock). The dot
+// holds no symbol: the icon's tooltip says the state in words
+// (helper/src/tray.rs tooltip), so colour is never the only sign. The mark is
+// read from the app's own brand drawing (resources/splash/index.html).
 //
 // A fifth, key.ico (2.1.3-beta.38, RECP3), is the notice's title-bar icon
-// (helper/src/notice.rs KEY_ICON): the key alone, with no status shape and
-// no grey, drawn from shift-key-small.svg at every size, as the approved
-// notice (helper tray v1) shows it in its title bar. The tray's light does
-// not reach the notice's title bar.
+// (helper/src/notice.rs KEY_ICON): the brand kit's shift-key-small.svg alone at
+// every size, as the approved notice (helper tray v1) shows it in its title
+// bar. The tray's light does not reach the notice's title bar.
 //
 // It renders with Playwright's headless Chromium (playwright-core, already a dev
 // dependency; its browser from the usual Playwright folder, or the Chromium
 // --chromium names when that folder holds another build): each frame is one
 // page of exactly that many CSS pixels at a device scale of 1, shot with a
-// transparent background. The kit is read, never written: it is named on the
-// command line and only its two SVG files are opened.
+// transparent background, so every size is drawn from the vector itself.
 //
 // Usage:
-//   node scripts/export-tray-icons.mjs --kit <kit folder> [--chromium <chrome.exe>] [--only <icon>]
+//   node scripts/export-tray-icons.mjs [--chromium <chrome.exe>] [--only <light>]
+//   node scripts/export-tray-icons.mjs --only key --kit <kit folder> [--chromium <chrome.exe>]
 //
-// The kit folder is the one holding shift-key-small.svg and shift-key.svg.
-// --only exports one icon (grey, green, amber, red or key) and leaves the
-// others as they are; key needs only shift-key-small.svg. The
-// ICO layout (readIco, packIco) and the badge drawing are exported for
-// tests/unit/scripts/export-tray-icons.test.ts, which checks the committed
-// files; the test never starts a browser.
+// With no --only it writes the four lights. The key alone is drawn from the
+// brand kit, which is read, never written: its folder is the one holding
+// shift-key-small.svg. The ICO layout (readIco, packIco) and the drawing are
+// exported for tests/unit/scripts/export-tray-icons.test.ts, which checks the
+// committed files; the test never starts a browser.
 
 import { existsSync, mkdirSync, readFileSync, realpathSync, writeFileSync } from 'node:fs'
 import path from 'node:path'
@@ -54,14 +53,21 @@ export const SIZES = [16, 20, 24, 32, 40, 48, 64]
 export const LIGHTS = ['grey', 'green', 'amber', 'red']
 /** The notice's title-bar icon: the key alone. */
 export const KEY = 'key'
-/** Every icon written, each to <name>.ico: the lights, then the key. */
+/** Every icon it can write, each to <name>.ico: the lights, then the key. */
 export const ICONS = [...LIGHTS, KEY]
-/** The largest frame drawn from shift-key-small.svg; larger ones use shift-key.svg. */
-export const SMALL_UP_TO = 24
+/** The kit file the key is drawn from. */
+export const KEY_FILE = 'shift-key-small.svg'
 /** Where the ICOs go, from the repo root. */
 export const OUT_DIR = 'helper/assets/tray'
-/** The status shape's side, as a share of the frame's. */
-export const BADGE_SHARE = 0.56
+/** The tile and the mark once the tray has a reading; the mark's middle stroke
+ *  keeps the brand's own blue. */
+export const TILE = '#221F2B'
+const MARK = '#D9DBE0'
+/** Before the first reading: the tile, and the whole mark. */
+export const TILE_GREY = '#222222'
+const MARK_GREY = '#BBBBBB'
+/** The dot of each light. */
+export const DOTS = { grey: '#999999', green: '#29C780', amber: '#FFB828', red: '#FC4858' }
 
 const PNG_SIGNATURE = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a])
 
@@ -121,55 +127,58 @@ export function readIco(ico) {
 }
 
 /**
- * The status shape of `light`, as an SVG of a 100-unit square. Each shape has
- * a dark rim, so it reads on a light taskbar and on a dark one, and each light
- * has its own shape, so the state never rests on colour alone.
- * @param {string} light
+ * The brand mark, out of the app's own brand drawing: the C and the I, and the
+ * A between them with its blue. The word beside it is left out.
+ * @param {string} html resources/splash/index.html
  */
-export function badgeSvg(light) {
-  const rim = '#0b1220'
-  const body = {
-    grey: `<rect x="8" y="34" width="84" height="32" rx="16" fill="#a3a9b7" stroke="${rim}" stroke-width="9"/>`,
-    green: `<circle cx="50" cy="50" r="43" fill="#2fb36b" stroke="${rim}" stroke-width="9"/><path d="M29 51l14 14 29-30" fill="none" stroke="#ffffff" stroke-width="12" stroke-linecap="round" stroke-linejoin="round"/>`,
-    amber: `<path d="M50 9L94 88H6Z" fill="#f2a516" stroke="${rim}" stroke-width="9" stroke-linejoin="round"/>`,
-    red: `<rect x="7" y="7" width="86" height="86" rx="20" fill="#e5484d" stroke="${rim}" stroke-width="9"/><rect x="43" y="22" width="14" height="36" rx="7" fill="#ffffff"/><circle cx="50" cy="74" r="8" fill="#ffffff"/>`,
-  }[light]
-  if (!body) throw new Error(`no light ${light}`)
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 100 100">${body}</svg>`
-}
-
-/** Which kit file draws the key at `size`, for `icon`: the notice's key is
- *  the small one at every size, as its title bar shows it. */
-export function keyFile(size, icon) {
-  return icon === KEY || size <= SMALL_UP_TO ? 'shift-key-small.svg' : 'shift-key.svg'
+export function brandMark(html) {
+  const svg = /<script type="text\/x-logo-src" id="logoSrc">([\s\S]*?)<\/script>/.exec(html)?.[1]
+  if (!svg) throw new Error('the brand drawing is not in resources/splash/index.html')
+  const paths = [...svg.matchAll(/<path d="([^"]+)"[^>]*? fill="(#[0-9A-Fa-f]{6})"/g)]
+  const a = paths.find((p) => p[2].toUpperCase() !== '#F4F7FA')
+  const light = paths.find((p) => p[2].toUpperCase() === '#F4F7FA')
+  if (paths.length !== 2 || !a || !light) throw new Error('the brand drawing has changed: expected one light path and one coloured one')
+  // The C and the I start left of the word's first letter.
+  const ci = light[1].split(/(?=M )/).map((s) => s.trim()).filter((s) => s !== '' && Number.parseFloat(s.slice(2)) < 265)
+  if (ci.length !== 3) throw new Error(`the brand mark has ${ci.length} light parts, not 3`)
+  return { light: ci.join(' '), a: a[1].trim(), blue: a[2].toUpperCase() }
 }
 
 /**
- * The page one frame is shot from: the key filling the square, the status
- * shape over its lower right (none for the notice's key), on nothing (the
- * shot keeps the transparency).
- * @param {string} keySvg the kit file's text
- * @param {string} light a light, or KEY
+ * One frame's drawing, on a 256 grid: the tile, the mark, and the dot with a
+ * ring of the tile's own colour, which lifts it off the mark.
+ * @param {{ light: string, a: string, blue: string }} mark
+ * @param {string} light
  * @param {number} size
  */
-export function framePage(keySvg, light, size) {
-  const badge = Math.round(size * BADGE_SHARE)
-  const key = `data:image/svg+xml;base64,${Buffer.from(keySvg, 'utf8').toString('base64')}`
-  const grey = light === 'grey' ? 'filter:grayscale(1);' : ''
-  const shape = light === KEY ? '' : `<img id="b" src="data:image/svg+xml;base64,${Buffer.from(badgeSvg(light), 'utf8').toString('base64')}" width="${badge}" height="${badge}" alt="">`
-  return `<!DOCTYPE html><html><head><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}#f{position:relative;width:${size}px;height:${size}px}#k{position:absolute;left:0;top:0;width:${size}px;height:${size}px;${grey}}#b{position:absolute;right:0;bottom:0;width:${badge}px;height:${badge}px}</style></head><body><div id="f"><img id="k" src="${key}" width="${size}" height="${size}" alt="">${shape}</div></body></html>`
+export function traySvg(mark, light, size) {
+  const dot = Object.hasOwn(DOTS, light) ? DOTS[light] : null
+  if (!dot) throw new Error(`no light ${light}`)
+  const grey = light === 'grey'
+  const tile = grey ? TILE_GREY : TILE
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 256 256" width="${size}" height="${size}">`
+    + `<rect width="256" height="256" rx="54" fill="${tile}"/>`
+    + `<g transform="translate(-38 -36)" fill-rule="evenodd"><path fill="${grey ? MARK_GREY : MARK}" d="${mark.light}"/><path fill="${grey ? MARK_GREY : mark.blue}" d="${mark.a}"/></g>`
+    + `<circle cx="202" cy="202" r="43" fill="${dot}" stroke="${tile}" stroke-width="12"/></svg>`
 }
 
-/** The kit files `icon` is drawn from, at every size. */
-function kitFiles(icon) {
-  return [...new Set(SIZES.map((size) => keyFile(size, icon)))]
+/**
+ * The page one frame is shot from: `svg` filling the square, on nothing (the
+ * shot keeps the transparency).
+ * @param {string} svg
+ * @param {number} size
+ */
+export function framePage(svg, size) {
+  const src = `data:image/svg+xml;base64,${Buffer.from(svg, 'utf8').toString('base64')}`
+  return `<!DOCTYPE html><html><head><style>html,body{margin:0;padding:0;background:transparent;overflow:hidden}img{display:block;width:${size}px;height:${size}px}</style></head><body><img src="${src}" alt=""></body></html>`
 }
 
-/** Render every frame of each icon (all, or `only`) from the kit and write its ICO. */
+/** Render every frame of each icon (the lights, or `only`) and write its ICO. */
 async function exportIcons(kit, executablePath, only) {
   const { chromium } = await import('playwright-core')
-  const icons = only ? [only] : ICONS
-  const keys = new Map([...new Set(icons.flatMap(kitFiles))].map((f) => [f, readFileSync(path.join(kit, f), 'utf8')]))
+  const icons = only ? [only] : LIGHTS
+  const key = kit ? readFileSync(path.join(kit, KEY_FILE), 'utf8') : ''
+  const mark = only === KEY ? null : brandMark(readFileSync(path.join(ROOT, 'resources', 'splash', 'index.html'), 'utf8'))
   const browser = await chromium.launch({ headless: true, ...(executablePath ? { executablePath } : {}) })
   const out = path.join(ROOT, OUT_DIR)
   mkdirSync(out, { recursive: true })
@@ -179,7 +188,7 @@ async function exportIcons(kit, executablePath, only) {
       for (const size of SIZES) {
         const page = await browser.newPage({ viewport: { width: size, height: size }, deviceScaleFactor: 1 })
         try {
-          await page.setContent(framePage(keys.get(keyFile(size, light)), light, size))
+          await page.setContent(framePage(light === KEY ? key : traySvg(mark, light, size), size))
           await page.waitForFunction(() => [...document.images].every((i) => i.complete && i.naturalWidth > 0))
           const png = await page.screenshot({ type: 'png', omitBackground: true, clip: { x: 0, y: 0, width: size, height: size } })
           const got = pngSize(png)
@@ -198,14 +207,13 @@ async function exportIcons(kit, executablePath, only) {
   }
 }
 
-const USAGE = 'usage: node scripts/export-tray-icons.mjs --kit <kit folder> [--chromium <chrome.exe>] [--only <icon>]'
+const USAGE = 'usage: node scripts/export-tray-icons.mjs [--only <icon>] [--chromium <chrome.exe>] [--kit <kit folder>, with --only key]'
 
 /**
- * The kit folder `--kit` names, the Chromium `--chromium` names (none:
- * Playwright's own) and the one icon `--only` names (none: every icon), or
- * an error. The kit is outside the repo only: the script writes into the
- * repo, and the kit must stay as it is. It must hold the key files the icons
- * to export are drawn from.
+ * The one icon `--only` names (none: the four lights), the Chromium
+ * `--chromium` names (none: Playwright's own) and, for the key alone, the kit
+ * folder `--kit` names, or an error. The kit is outside the repo only: the
+ * script writes into the repo, and the kit must stay as it is.
  * @param {string[]} argv
  */
 export function parseArgs(argv) {
@@ -215,15 +223,16 @@ export function parseArgs(argv) {
     if (!['--kit', '--chromium', '--only'].includes(name) || !value || opts.has(name)) return { error: USAGE }
     opts.set(name, value)
   }
-  if (!opts.has('--kit')) return { error: USAGE }
   const only = opts.get('--only')
   if (only !== undefined && !ICONS.includes(only)) return { error: USAGE }
+  if (opts.has('--kit') !== (only === KEY)) return { error: USAGE }
   const chromium = opts.has('--chromium') ? path.resolve(opts.get('--chromium')) : undefined
   if (chromium && !existsSync(chromium)) return { error: `there is no ${chromium}` }
+  if (only !== KEY) return { chromium, only }
   const kit = path.resolve(opts.get('--kit'))
   const rel = path.relative(ROOT, kit)
   if (rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel))) return { error: 'the kit folder is inside this repo; name the brand kit itself' }
-  for (const f of [...new Set((only ? [only] : ICONS).flatMap(kitFiles))]) if (!existsSync(path.join(kit, f))) return { error: `the kit folder has no ${f}` }
+  if (!existsSync(path.join(kit, KEY_FILE))) return { error: `the kit folder has no ${KEY_FILE}` }
   return { kit, chromium, only }
 }
 
