@@ -534,6 +534,8 @@ function ClaudeGroup({ session, status, profileId, refresh }: {
       showClosedSignIn(r, session.id, { profileId })
       if (!r.ok) error = r.error
       else if (r.state?.phase === 'failed') error = typeof r.state.error === 'string' && r.state.error ? r.state.error : SIGN_IN_DID_NOT_FINISH
+      // A sign-in makes an inactive account active (#910).
+      else void useAccountProfilesStore.getState().hydrate()
     } catch {
       error = SIGN_IN_COULD_NOT_START
     }

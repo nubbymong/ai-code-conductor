@@ -140,11 +140,11 @@ export function removeAsk(name: string): string {
 }
 
 /** A claude.ai sign-in opened in a session's browser pane, or in the window
- *  because no session could host the pane. */
+ *  because no session on that account could host the pane. */
 export const PANE_OPENED = 'Opened in pane'
-export const PANE_OPENED_TITLE = 'The sign-in opened in that session’s browser pane: sign in there once, and this line updates itself.'
+export const PANE_OPENED_TITLE = 'The sign-in opened in the browser pane of a session on this account. A pane opened for it closes by itself once you are signed in as this account, and this line updates itself.'
 export const WINDOW_OPENED = 'Opened in window'
-export const WINDOW_OPENED_TITLE = 'No session is open to host the browser pane, so the sign-in window was used instead.'
+export const WINDOW_OPENED_TITLE = 'No open session runs on this account, so the sign-in window was used instead of the browser pane.'
 /** A claude.ai sign-in in flight, by the phase main reports, and its hover. */
 export const WEB_OPENING = 'Opening window'
 export const WEB_OPENING_TITLE = 'Opening the sign-in window'

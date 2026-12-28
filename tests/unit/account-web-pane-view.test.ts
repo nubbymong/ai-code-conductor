@@ -1,7 +1,7 @@
 // #439/#475 — the pane's account VIEW: the invariants a mutation could break
 // silently (same lesson as the artifacts-window tests: partition, sandbox,
 // nav guards and teardown live in side-effecting code no pure test covers).
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import * as vm from 'node:vm'
 
 const createdViews: { opts: any; view: any }[] = []
@@ -91,14 +91,16 @@ vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.f
 const followed: string[] = []
 vi.mock('../../src/main/account-web/web-session-expiry', () => ({ refreshClaudeWebExpiry: async (id: string) => { followed.push(id) } }))
 import * as logErrorOf from '../../src/main/debug-logger'
+import { onWebSignedIn } from '../../src/main/account-web/signed-in'
 
-/** In-memory session-store file so recording is observable without disk. */
-const fake = { disk: null as unknown }
+/** In-memory session-store file so recording is observable without disk; it
+ *  can be made unreadable, or given a set-aside copy beside it. */
+const fake = { disk: null as unknown, unreadable: false, setAside: null as string | null }
 vi.mock('../../src/main/channel-storage', () => ({
   readJsonFile: (_n: string, seed: () => unknown) => (fake.disk ?? seed()),
   writeJsonFile: (_n: string, v: unknown) => { fake.disk = JSON.parse(JSON.stringify(v)); return true },
-  peekJsonFile: () => (fake.disk == null ? { kind: 'absent' } : { kind: 'ok', value: fake.disk }),
-  quarantinedCopyOf: () => null,
+  peekJsonFile: () => (fake.unreadable ? { kind: 'unreadable' } : fake.disk == null ? { kind: 'absent' } : { kind: 'ok', value: fake.disk }),
+  quarantinedCopyOf: () => fake.setAside,
 }))
 
 const {
@@ -124,6 +126,8 @@ beforeEach(() => {
   openedExternal.length = 0
   for (const k of Object.keys(partitions)) delete partitions[k]
   fake.disk = null
+  fake.unreadable = false
+  fake.setAside = null
 })
 
 describe('the account view', () => {
@@ -586,6 +590,397 @@ describe('sign-in recording from the pane', () => {
     } finally {
       vi.useRealTimers()
     }
+  })
+})
+
+// #910: a sign-in made in this view ends with a word to the renderer (a pane
+// opened for it closes) and to the accounts (an inactive one is active again).
+describe('a sign-in made in the account view, done', () => {
+  const SESSION_COOKIE = [{ name: 'sessionKey', expirationDate: 4102444800 }]
+  const flush = async () => { for (let i = 0; i < 4; i++) await new Promise((r) => setTimeout(r, 0)) }
+  const told: Array<{ owner: unknown; email: string | null }> = []
+  let answer: 'own' | 'other' | 'unknown' = 'own'
+  beforeEach(() => {
+    told.length = 0
+    answer = 'own'
+    onWebSignedIn((owner, email) => { told.push({ owner, email }); return answer })
+  })
+  afterEach(() => onWebSignedIn(null))
+  const prior = (profileId: string) => ({ schemaVersion: 4, sessions: [{ profileId, accountEmail: 'old@example.com', acquiredAt: 1, expiresAt: null, origin: 'in-pane' }], authMethods: {}, authBrowser: {} })
+  const open = async (sessionId: string, profileId: string, cookies: unknown[] = [], forSignIn = false) => {
+    const win = new FakeParentWindow()
+    const ses = fakeSession(webPartitionForProfile(profileId))
+    ses.cookies.get.mockResolvedValue(cookies)
+    openAccountPane(win as never, sessionId, profileId, BOUNDS, forSignIn)
+    const wc = createdViews.at(-1)!.view.webContents
+    wc.executeJavaScript.mockResolvedValue('me@example.com')
+    await flush()
+    const states = () => (win.webContents.send as unknown as { mock: { calls: any[][] } }).mock.calls.filter((c) => c[0] === 'accountWeb:paneState').map((c) => c[1])
+    const change = async (domain: string, cause: string, removed = false) => { ses.cookies.listeners[0](null, { name: 'sessionKey', domain }, cause, removed); await flush() }
+    /** The view commits a page. */
+    const moved = async (url: string) => { wc.currentUrl = url; wc.handlers['did-navigate'](); await flush() }
+    /** The pane's open again, on the view that is there: same window, session and account. */
+    const again = async (forSignIn = true) => { openAccountPane(win as never, sessionId, profileId, BOUNDS, forSignIn); await flush() }
+    return { ses, wc, states, change, moved, again, written: (removed = false) => change('.claude.ai', 'explicit', removed) }
+  }
+  const done = (p: { states: () => Array<{ signInDone?: true }> }) => p.states().some((s) => s.signInDone === true)
+
+  it('signed out, then signed in: said once the record is written, with the email', async () => {
+    const p = await open('sess-in1', 'profile-in1')
+    expect(p.states().at(-1)).not.toHaveProperty('signInDone')
+    p.ses.cookies.get.mockResolvedValue(SESSION_COOKIE)
+    await p.written()
+    expect(told).toEqual([{ owner: { profileId: 'profile-in1' }, email: 'me@example.com' }])
+    expect(p.states().at(-1)).toEqual({ sessionId: 'sess-in1', profileId: 'profile-in1', authed: true, email: 'me@example.com', signInDone: true })
+    // Later writes of the same session's cookie are no sign-in.
+    await p.written()
+    expect(told).toHaveLength(1)
+    closeAccountPane('sess-in1')
+  })
+
+  it('over an older session: its cookie never went, the sign-in page and the new cookie say it', async () => {
+    fake.disk = prior('profile-in2')
+    const p = await open('sess-in2', 'profile-in2', SESSION_COOKIE)
+    p.wc.currentUrl = 'https://claude.ai/login?returnTo=%2Fartifacts'
+    p.wc.handlers['did-navigate']()
+    await flush()
+    expect(told).toEqual([])
+    p.wc.currentUrl = 'https://claude.ai/new'
+    await p.written()
+    expect(told).toEqual([{ owner: { profileId: 'profile-in2' }, email: 'me@example.com' }])
+    expect(p.states().at(-1)).toMatchObject({ authed: true, signInDone: true })
+    closeAccountPane('sess-in2')
+  })
+
+  it('a view that opens signed in is no sign-in, whatever its cookie does; nor is the sign-in page alone, or a cookie that goes', async () => {
+    fake.disk = prior('profile-in3')
+    const p = await open('sess-in3', 'profile-in3', SESSION_COOKIE)
+    await p.written()
+    p.wc.currentUrl = 'https://claude.ai/login'
+    p.wc.handlers['did-navigate-in-page']()
+    await p.written(true)
+    expect(told).toEqual([])
+    expect(p.states().some((s: { signInDone?: true }) => s.signInDone)).toBe(false)
+    closeAccountPane('sess-in3')
+  })
+
+  it('the sign-in page left for another page: the same cookie written again later is no sign-in', async () => {
+    fake.disk = prior('profile-in6')
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(1_000_000)
+    try {
+      const p = await open('sess-in6', 'profile-in6', SESSION_COOKIE)
+      await p.moved('https://claude.ai/login')
+      await p.moved('https://claude.ai/new')
+      clock.mockReturnValue(1_000_000 + 5_001)
+      await p.written()
+      // Not when another page of the service follows, either.
+      await p.moved('https://claude.ai/chat/1')
+      await p.written()
+      expect(told).toEqual([])
+      expect(done(p)).toBe(false)
+      closeAccountPane('sess-in6')
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('a write right after the view moved on still counts, and so does a write before it moved', async () => {
+    const clock = vi.spyOn(performance, 'now').mockReturnValue(2_000_000)
+    try {
+      fake.disk = prior('profile-in7')
+      const after = await open('sess-in7', 'profile-in7', SESSION_COOKIE)
+      await after.moved('https://claude.ai/login')
+      await after.moved('https://claude.ai/new')
+      clock.mockReturnValue(2_000_000 + 5_000)
+      await after.written()
+      expect(told).toHaveLength(1)
+      expect(done(after)).toBe(true)
+      closeAccountPane('sess-in7')
+
+      told.length = 0
+      fake.disk = prior('profile-in8')
+      const before = await open('sess-in8', 'profile-in8', SESSION_COOKIE)
+      await before.moved('https://claude.ai/login')
+      await before.written()
+      await before.moved('https://claude.ai/new')
+      expect(told).toHaveLength(1)
+      expect(done(before)).toBe(true)
+      closeAccountPane('sess-in8')
+    } finally {
+      clock.mockRestore()
+    }
+  })
+
+  it('what was said is taken back on a sign-out: a signed-out view says no sign-in was made in it', async () => {
+    const p = await open('sess-out', 'profile-out')
+    p.ses.cookies.get.mockResolvedValue(SESSION_COOKIE)
+    await p.written()
+    expect(p.states().at(-1)).toMatchObject({ authed: true, signInDone: true })
+    p.ses.cookies.get.mockResolvedValue([])
+    await p.written(true)
+    expect(p.states().at(-1)).toMatchObject({ authed: false })
+    expect(p.states().at(-1)).not.toHaveProperty('signInDone')
+    closeAccountPane('sess-out')
+  })
+
+  it('only the service\'s own cookie, changed in value, is a sign-in', async () => {
+    fake.disk = prior('profile-in9')
+    const p = await open('sess-in9', 'profile-in9', SESSION_COOKIE)
+    await p.moved('https://claude.ai/login')
+    for (const domain of ['example.com', '.example.com', 'claude.ai.example.com', 'api.claude.ai']) await p.change(domain, 'explicit')
+    await p.change('.claude.ai', 'inserted-no-change-overwrite')
+    await p.change('claude.ai', 'inserted-no-value-change-overwrite')
+    expect(told).toEqual([])
+    expect(done(p)).toBe(false)
+    await p.change('claude.ai', 'inserted')
+    expect(told).toHaveLength(1)
+    closeAccountPane('sess-in9')
+  })
+
+  it('opened for a sign-in over a session that is still there: the account\'s own email counts', async () => {
+    fake.disk = prior('profile-ina')
+    const p = await open('sess-ina', 'profile-ina', SESSION_COOKIE, true)
+    expect(told).toEqual([{ owner: { profileId: 'profile-ina' }, email: 'me@example.com' }])
+    expect(p.states().at(-1)).toMatchObject({ authed: true, signInDone: true })
+    // Once: a later write of the cookie is no second sign-in.
+    await p.written()
+    expect(told).toHaveLength(1)
+    closeAccountPane('sess-ina')
+  })
+
+  it.each(['other', 'unknown'] as const)('opened for a sign-in over a session whose email is %s to the account: the view stays for the sign-in', async (match) => {
+    answer = match
+    const id = `profile-inb${match}`
+    fake.disk = prior(id)
+    const p = await open(`sess-inb${match}`, id, SESSION_COOKIE, true)
+    expect(done(p)).toBe(false)
+    // The user then signs in: that one counts.
+    answer = 'own'
+    await p.moved('https://claude.ai/login')
+    await p.written()
+    expect(done(p)).toBe(true)
+    closeAccountPane(`sess-inb${match}`)
+  })
+
+  it('opened for a sign-in over a session whose email is not read: nothing is told', async () => {
+    fake.disk = prior('profile-inc')
+    vi.useFakeTimers()
+    try {
+      const win = new FakeParentWindow()
+      const ses = fakeSession(webPartitionForProfile('profile-inc'))
+      ses.cookies.get.mockResolvedValue(SESSION_COOKIE)
+      openAccountPane(win as never, 'sess-inc', 'profile-inc', BOUNDS, true)
+      createdViews.at(-1)!.view.webContents.executeJavaScript.mockResolvedValue(null)
+      await vi.advanceTimersByTimeAsync(10_000)
+      expect(told).toEqual([])
+      expect((win.webContents.send as unknown as { mock: { calls: any[][] } }).mock.calls.some((c) => c[1]?.signInDone === true)).toBe(false)
+      closeAccountPane('sess-inc')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('a session found with no record of it is read as a sign-in made here', async () => {
+    const p = await open('sess-ind', 'profile-ind', SESSION_COOKIE)
+    expect(told).toEqual([{ owner: { profileId: 'profile-ind' }, email: 'me@example.com' }])
+    expect(done(p)).toBe(true)
+    closeAccountPane('sess-ind')
+  })
+
+  it.each([
+    ['cannot be read', () => { fake.unreadable = true }],
+    ['has a set-aside copy beside it', () => { fake.setAside = 'account-web-sessions.json.corrupt-1' }],
+  ])('a session found while the record list %s is not read as a sign-in made here', async (_what, arrange) => {
+    arrange()
+    const p = await open('sess-ine', 'profile-ine', SESSION_COOKIE)
+    expect(told).toEqual([])
+    expect(done(p)).toBe(false)
+    closeAccountPane('sess-ine')
+  })
+
+  /** A view opened for a sign-in over a session that is still there, whose
+   *  email is not read at first; `pages` more pages are committed like that. */
+  const openWithNoEmail = async (sessionId: string, profileId: string, pages: number) => {
+    fake.disk = prior(profileId)
+    const win = new FakeParentWindow()
+    fakeSession(webPartitionForProfile(profileId)).cookies.get.mockResolvedValue(SESSION_COOKIE)
+    openAccountPane(win as never, sessionId, profileId, BOUNDS, true)
+    const wc = createdViews.at(-1)!.view.webContents
+    wc.executeJavaScript.mockResolvedValue(null)
+    await vi.advanceTimersByTimeAsync(10_000)
+    const nextPage = async () => { wc.handlers['did-navigate'](); await vi.advanceTimersByTimeAsync(10_000) }
+    for (let i = 0; i < pages; i++) await nextPage()
+    const done = () => (win.webContents.send as unknown as { mock: { calls: any[][] } }).mock.calls.some((c) => c[1]?.signInDone === true)
+    return { win, wc, nextPage, done }
+  }
+
+  it.each([
+    [0, 'the second read still counts', true],
+    [3, 'the fifth and last read still counts', true],
+    [4, 'there is no sixth read', false],
+  ])('opened for a sign-in, %i more pages with no email: %s', async (pages, _read, counts) => {
+    vi.useFakeTimers()
+    try {
+      const p = await openWithNoEmail('sess-inf', 'profile-inf', pages)
+      expect(told).toEqual([])
+      p.wc.executeJavaScript.mockResolvedValue('me@example.com')
+      await p.nextPage()
+      expect(told).toEqual(counts ? [{ owner: { profileId: 'profile-inf' }, email: 'me@example.com' }] : [])
+      expect(p.done()).toBe(counts)
+      closeAccountPane('sess-inf')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    ['as it opened', [] as string[]],
+    ['that has left the sign-in page', ['https://claude.ai/login', 'https://claude.ai/new']],
+  ])('a sign-in asked of an open view %s: read at once, as a view opened for one', async (_which, pages) => {
+    fake.disk = prior('profile-ask')
+    const p = await open('sess-ask', 'profile-ask', SESSION_COOKIE)
+    for (const url of pages) await p.moved(url)
+    // A reopen that asks nothing reads nothing.
+    await p.again(false)
+    expect(told).toEqual([])
+    await p.again()
+    expect(createdViews).toHaveLength(1)
+    expect(told).toEqual([{ owner: { profileId: 'profile-ask' }, email: 'me@example.com' }])
+    expect(p.states().at(-1)).toMatchObject({ authed: true, signInDone: true })
+    closeAccountPane('sess-ask')
+  })
+
+  it('asked again of a view that ended one: signed in as somebody else since, it is no longer told as done', async () => {
+    fake.disk = prior('profile-ag')
+    const p = await open('sess-ag', 'profile-ag', SESSION_COOKIE)
+    await p.again()
+    expect(p.states().at(-1)).toMatchObject({ signInDone: true })
+    answer = 'other'
+    p.wc.executeJavaScript.mockResolvedValue('somebody@example.com')
+    await p.again()
+    expect(told.at(-1)).toMatchObject({ email: 'somebody@example.com' })
+    expect(p.states().at(-1)?.signInDone).not.toBe(true)
+    closeAccountPane('sess-ag')
+  })
+
+  it('a sign-in asked of a view while one is under way in it: still that one, whether or not its email is known to be the account\'s', async () => {
+    answer = 'unknown'
+    const p = await open('sess-uw', 'profile-uw')
+    let answerEmail: (v: string) => void = () => {}
+    p.wc.executeJavaScript.mockImplementationOnce(() => new Promise((r) => { answerEmail = r }))
+    p.ses.cookies.get.mockResolvedValue(SESSION_COOKIE)
+    await p.written()
+    await p.again()
+    answerEmail('me@example.com')
+    await flush()
+    expect(done(p)).toBe(true)
+    closeAccountPane('sess-uw')
+  })
+
+  it('a sign-in asked of a view that shows the sign-in page: what is written there is still the sign-in', async () => {
+    answer = 'other'
+    fake.disk = prior('profile-op')
+    const p = await open('sess-op', 'profile-op', SESSION_COOKIE)
+    await p.moved('https://claude.ai/login')
+    await p.again()
+    answer = 'own'
+    await p.written()
+    expect(done(p)).toBe(true)
+    closeAccountPane('sess-op')
+  })
+
+  it('a sign-in asked of an open view counts its email reads afresh', async () => {
+    vi.useFakeTimers()
+    try {
+      // Four reads of this view have given no email.
+      const p = await openWithNoEmail('sess-af', 'profile-af', 3)
+      openAccountPane(p.win as never, 'sess-af', 'profile-af', BOUNDS, true)
+      await vi.advanceTimersByTimeAsync(10_000)
+      await p.nextPage()
+      p.wc.executeJavaScript.mockResolvedValue('me@example.com')
+      await p.nextPage()
+      expect(told).toHaveLength(1)
+      expect(p.done()).toBe(true)
+      closeAccountPane('sess-af')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it.each([
+    ['signed out, then signed in', false],
+    ['opened for a sign-in over a session', true],
+  ])('%s: an email read that a new session cookie overtook says nothing, and the read after it decides', async (_how, forSignIn) => {
+    onWebSignedIn((owner, email) => { told.push({ owner, email }); return email === 'me@example.com' ? 'own' : 'other' })
+    fake.disk = prior('profile-ov')
+    const win = new FakeParentWindow()
+    const ses = fakeSession(webPartitionForProfile('profile-ov'))
+    ses.cookies.get.mockResolvedValue(forSignIn ? SESSION_COOKIE : [])
+    openAccountPane(win as never, 'sess-ov', 'profile-ov', BOUNDS, forSignIn)
+    const wc = createdViews.at(-1)!.view.webContents
+    let answerEmail: (v: string) => void = () => {}
+    wc.executeJavaScript.mockResolvedValue('me@example.com').mockImplementationOnce(() => new Promise((r) => { answerEmail = r }))
+    const written = async () => { ses.cookies.listeners[0](null, { name: 'sessionKey', domain: '.claude.ai' }, 'explicit', false); await flush() }
+    await flush()
+    if (!forSignIn) {
+      ses.cookies.get.mockResolvedValue(SESSION_COOKIE)
+      await written()
+    }
+    // A new session cookie lands while that read is out.
+    await written()
+    answerEmail('was@example.com')
+    await flush()
+    expect(told).toEqual([{ owner: { profileId: 'profile-ov' }, email: 'me@example.com' }])
+    expect((win.webContents.send as unknown as { mock: { calls: any[][] } }).mock.calls.at(-1)?.[1]).toMatchObject({ signInDone: true })
+    closeAccountPane('sess-ov')
+  })
+
+  it('a session cookie written anew at every read does not put the sign-in off for ever', async () => {
+    const p = await open('sess-ev', 'profile-ev')
+    let reads = 0
+    p.wc.executeJavaScript.mockImplementation(async () => {
+      if (++reads < 20) {
+        p.ses.cookies.listeners[0](null, { name: 'sessionKey', domain: '.claude.ai' }, 'explicit', false)
+        await new Promise((r) => setTimeout(r, 0))
+      }
+      return 'me@example.com'
+    })
+    p.ses.cookies.get.mockResolvedValue(SESSION_COOKIE)
+    await p.written()
+    for (let i = 0; i < 40 && !told.length; i++) await flush()
+    expect(told).toHaveLength(1)
+    expect(reads).toBeLessThanOrEqual(7)
+    // Asked again later: a read that a new cookie overtook says nothing then either.
+    let answerEmail: (v: string) => void = () => {}
+    p.wc.executeJavaScript.mockResolvedValue('me@example.com').mockImplementationOnce(() => new Promise((r) => { answerEmail = r }))
+    await p.again()
+    await p.written()
+    answerEmail('was@example.com')
+    await flush()
+    expect(told.map((t) => t.email)).toEqual(['me@example.com', 'me@example.com'])
+    closeAccountPane('sess-ev')
+  })
+
+  it('signed in as somebody else: recorded, and the renderer is not told it is done', async () => {
+    answer = 'other'
+    const p = await open('sess-in4', 'profile-in4')
+    p.ses.cookies.get.mockResolvedValue(SESSION_COOKIE)
+    await p.written()
+    expect(told).toHaveLength(1)
+    expect(p.states().at(-1)).toEqual({ sessionId: 'sess-in4', profileId: 'profile-in4', authed: true, email: 'me@example.com' })
+    closeAccountPane('sess-in4')
+  })
+
+  it('a pane closed while it signs in tells nothing', async () => {
+    const p = await open('sess-in5', 'profile-in5')
+    let answerEmail: (v: string) => void = () => {}
+    p.wc.executeJavaScript.mockImplementation(() => new Promise((r) => { answerEmail = r }))
+    p.ses.cookies.get.mockResolvedValue(SESSION_COOKIE)
+    await p.written()
+    closeAccountPane('sess-in5')
+    answerEmail('me@example.com')
+    await flush()
+    expect(told).toEqual([])
   })
 })
 

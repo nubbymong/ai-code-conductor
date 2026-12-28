@@ -54,7 +54,9 @@ import { sessionLaunchedWithoutAppStatusLine } from './hooks/per-session-setting
 import { getProvider, providerMembers, tryGetProvider } from './providers'
 import { composeProviders, flushPendingProviderCliKills } from './providers/compose'
 import { initAccountRegistry, reconcileLegacyAccountStores, getConsumerLeases } from './provider-account-registry'
-import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId, markRegistryThrowawayExpired } from './provider-accounts'
+import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId, markRegistryThrowawayExpired, makeRegistryInactiveForItsDay } from './provider-accounts'
+import { webSignInFinished } from './account-signed-in'
+import { onWebSignedIn } from './account-web/signed-in'
 import { probeClaudeCliVersion, peekClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
 import { startClaudeAtBoot } from './claude-start-lookup'
 import { startClaudeProfileRead } from './login-env'
@@ -1049,6 +1051,8 @@ if (!gotTheLock) {
     // here so it never has to import their heavy graphs. Both run synchronously.
     onPartitionRevoked(removeWebSession)
     onPartitionRevoked(closeAccountPanesForProfile)
+    // #910: a web sign-in to an inactive account makes it active again.
+    onWebSignedIn(webSignInFinished)
     // Before a wipe of an account's claude.ai partition, its views and its
     // artifacts window close; at start, a session that has no record is wiped
     // (account-web/claude-web-wiring.ts).
@@ -1901,11 +1905,8 @@ if (!gotTheLock) {
         const snap = getAccountsService()?.snapshot()
         return snap && snap.registry.mode === 'ready' ? (snap.accounts as readonly ThrowawayRegistryAccount[]) : null
       },
-      setRegistryInactive: async (id) => {
-        const r = await getAccountsService()?.setLifecycle({ accountId: id, lifecycle: 'inactive' })
-        return !!r && r.ok === true
-      },
-      markRegistry: (id, day) => markRegistryThrowawayExpired(id, day),
+      setRegistryInactive: (id) => makeRegistryInactiveForItsDay(id),
+      markRegistry: (id, day, byHand) => markRegistryThrowawayExpired(id, day, byHand),
       log: (m) => logInfo(m),
     }
     setUsageCheckerTurnHook(() => { void throwawayExpiryTurn(throwawayDeps) })

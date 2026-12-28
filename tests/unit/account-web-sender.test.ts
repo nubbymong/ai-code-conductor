@@ -210,6 +210,14 @@ describe('the pane and the artifacts window attach to the app window', () => {
     expect(parent).not.toBe(elsewhere)
   })
 
+  it('paneOpen says the view is for a sign-in only for a boolean true', async () => {
+    for (const [said, passed] of [[undefined, false], [true, true], ['true', false], [1, false], [false, false]] as const) {
+      acted.openAccountPane.mockClear()
+      await handlers.get(IPC.ACCOUNT_WEB_PANE_OPEN)!(APP, { sessionId: 's1', profileId: PROFILE, bounds: BOUNDS, ...(said === undefined ? {} : { forSignIn: said }) })
+      expect((acted.openAccountPane.mock.calls[0] as unknown[])[4], String(said)).toBe(passed)
+    }
+  })
+
   it('openArtifacts parents on the app window', async () => {
     const res = await call(IPC.ACCOUNT_WEB_OPEN_ARTIFACTS, APP)
     expect(res).toEqual({ ok: true })

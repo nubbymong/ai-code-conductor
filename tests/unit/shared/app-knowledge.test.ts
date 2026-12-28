@@ -3868,6 +3868,15 @@ describe('the first start is told once, as the one short setup does it', () => {
   })
 })
 
+describe('what the user guide says of a sign-in started on the Accounts page', () => {
+  const guide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
+
+  it('closes once you have signed in where a claude.ai address could not be read; becoming active stays with that account', () => {
+    expect(guide).toContain('closes by itself once you are signed in as that account; a claude.ai sign-in whose address could not be read closes once you have signed in.')
+    expect(guide).toContain('on an inactive account, as that account, makes it active again.')
+  })
+})
+
 // Switch account is not there for every session: a Claude Code session on a Mac never moves to another account.
 describe('what is said of Switch account on a Mac', () => {
   const all = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join('\n')

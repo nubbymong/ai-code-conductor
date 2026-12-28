@@ -107,6 +107,19 @@ describe('an app profile', () => {
     expect(lines.join('\n')).not.toContain('made inactive')
   })
 
+  // #910: clearing the mark brings back only an account its day made inactive.
+  it('inactive before its day: the user made it so, and its record says it; inactive from an earlier day: it does not', () => {
+    const list = [prof('main', { isPrimary: true }), throwaway('parked', DAY, { active: false }), throwaway('expired', DAY, { active: false, throwawayExpiredOn: '2026-12-02' }), throwaway('spare', DAY)]
+    expect(expireProfiles(list, NEXT)).toEqual(['parked', 'expired', 'spare'])
+    expect(list.map((p) => p.inactiveByHand)).toEqual([undefined, true, undefined, undefined])
+  })
+
+  it('an expiry that takes an active account leaves no mark of the user\'s on it', () => {
+    const list = [prof('main', { isPrimary: true }), throwaway('spare', DAY, { active: true, inactiveByHand: true })]
+    expect(expireProfiles(list, NEXT)).toEqual(['spare'])
+    expect(list[1]).toEqual(throwaway('spare', DAY, { active: false, throwawayExpiredOn: NEXT }))
+  })
+
   it('made inactive as its day began by an older version and made active again: inactive once more after it', async () => {
     const { s, editProfiles } = profileStore([prof('main', { isPrimary: true }), throwaway('spare', DAY, { active: true, throwawayExpiredOn: DAY })])
     expect((await applyThrowawayExpiry({ today: () => NEXT, editProfiles })).expired).toEqual(['spare'])
@@ -151,6 +164,108 @@ describe('a registry account', () => {
     }
     return { deps, calls, marks }
   }
+  /** A registry that answers copies, so a reading taken earlier stays as it was. */
+  function live(start: ThrowawayRegistryAccount[], onInactive: (id: string, now: ThrowawayRegistryAccount[]) => void = () => {}) {
+    const s = { accounts: start }
+    const calls: string[] = []
+    const marks: Array<[string, boolean | undefined]> = []
+    const writes = { fail: 0 }
+    const deps: ThrowawayExpiryDeps = {
+      today: () => NEXT,
+      editProfiles: () => true,
+      registryAccounts: () => s.accounts.map((a) => ({ ...a })),
+      setRegistryInactive: async (id) => { calls.push(id); s.accounts.find((x) => x.id === id)!.lifecycle = 'inactive'; onInactive(id, s.accounts); return true },
+      markRegistry: (id, day, byHand) => {
+        marks.push([id, byHand])
+        if (writes.fail > 0) { writes.fail--; return false }
+        s.accounts.find((x) => x.id === id)!.throwawayExpiredOn = day
+        return true
+      },
+    }
+    return { s, deps, calls, marks, writes }
+  }
+  const due = { throwaway: true, throwawayUntil: DAY }
+
+  it.each([
+    ['its day has moved on', (now: ThrowawayRegistryAccount[]) => { now[1].throwawayUntil = '2026-12-30' }],
+    ['it is no longer a throwaway', (now: ThrowawayRegistryAccount[]) => { delete now[1].throwawayUntil; delete now[1].throwaway }],
+    ['it is gone', (now: ThrowawayRegistryAccount[]) => { now.splice(1, 1) }],
+  ])('each account is read afresh before it is acted on: %s', async (_what, change) => {
+    _resetThrowawayExpiryForTest()
+    const t = live([acct('acct-a', due), acct('acct-b', due), acct('acct-c')], (id, now) => { if (id === 'acct-a') change(now) })
+    expect(await applyThrowawayExpiry(t.deps)).toEqual({ expired: ['acct-a'], refused: [], waiting: false })
+    expect(t.calls).toEqual(['acct-a'])
+    expect(t.marks.map((m) => m[0])).toEqual(['acct-a'])
+  })
+
+  it('never the last active of its provider, as the accounts stand by then', async () => {
+    _resetThrowawayExpiryForTest()
+    const t = live([acct('acct-a', due), acct('acct-b', due)])
+    expect((await applyThrowawayExpiry(t.deps)).expired).toEqual(['acct-a'])
+    expect(t.calls).toEqual(['acct-a'])
+  })
+
+  it('says whose act the inactive state was: the expiry\'s, the user\'s, or as it was', async () => {
+    _resetThrowawayExpiryForTest()
+    const t = live([
+      acct('acct-a', due),
+      acct('acct-parked', { ...due, lifecycle: 'inactive' }),
+      acct('acct-rearmed', { ...due, lifecycle: 'inactive', throwawayExpiredOn: '2026-12-02' }),
+      acct('acct-z'),
+    ])
+    await applyThrowawayExpiry(t.deps)
+    expect(t.marks).toEqual([['acct-a', false], ['acct-parked', true], ['acct-rearmed', undefined]])
+  })
+
+  it('an account the pass made inactive is never the user\'s own when the write of its day failed', async () => {
+    _resetThrowawayExpiryForTest()
+    const t = live([acct('acct-a', due), acct('acct-b')])
+    t.writes.fail = 1
+    await throwawayExpiryTurn(t.deps)
+    await throwawayExpiryTurn(t.deps)
+    expect(t.calls).toEqual(['acct-a'])
+    expect(t.marks).toEqual([['acct-a', false], ['acct-a', false]])
+    // Once its day is written, a later day of an account the user has since made inactive is theirs again.
+    const a = t.s.accounts[0]
+    a.throwawayExpiredOn = undefined
+    await applyThrowawayExpiry(t.deps)
+    expect(t.marks.at(-1)).toEqual(['acct-a', true])
+  })
+
+  it('one the user has put away by hand since the pass took it keeps its mark', async () => {
+    _resetThrowawayExpiryForTest()
+    const t = live([acct('acct-a', due), acct('acct-b')])
+    t.writes.fail = 1
+    await applyThrowawayExpiry(t.deps)
+    // Made active and put away again by the user, the day still not written.
+    t.s.accounts[0].inactiveByHand = true
+    await applyThrowawayExpiry(t.deps)
+    expect(t.marks).toEqual([['acct-a', false], ['acct-a', true]])
+  })
+
+  it.each([
+    [
+      'seen active',
+      (now: ThrowawayRegistryAccount[]) => { now[0].lifecycle = 'active'; now[1].lifecycle = 'inactive' },
+      (now: ThrowawayRegistryAccount[]) => { now[0].lifecycle = 'inactive'; now[1].lifecycle = 'active' },
+    ],
+    [
+      'no longer due',
+      (now: ThrowawayRegistryAccount[]) => { now[0].throwawayUntil = '2026-12-30' },
+      (now: ThrowawayRegistryAccount[]) => { now[0].throwawayUntil = DAY },
+    ],
+  ])('one the pass took is no longer its own once it is %s', async (_what, away, back) => {
+    _resetThrowawayExpiryForTest()
+    const t = live([acct('acct-a', due), acct('acct-b')])
+    t.writes.fail = 1
+    await applyThrowawayExpiry(t.deps)
+    away(t.s.accounts)
+    await applyThrowawayExpiry(t.deps)
+    back(t.s.accounts)
+    await applyThrowawayExpiry(t.deps)
+    expect(t.calls).toEqual(['acct-a'])
+    expect(t.marks).toEqual([['acct-a', false], ['acct-a', true]])
+  })
 
   it('through the service, then its day kept; never the last active of its provider; a mirrored, archived or not-due one is left alone', async () => {
     const accounts = [

@@ -238,7 +238,7 @@ export default function App() {
       if (!store.sessions.some((s) => s.id === detail.sessionId)) return
       store.setActiveSession(detail.sessionId)
       setView('sessions')
-      useWebviewStore.getState().openAccountPane(detail.sessionId, detail.profileId)
+      useWebviewStore.getState().openAccountPane(detail.sessionId, detail.profileId, { forSignIn: true })
     }
     window.addEventListener('app:openAccountPane', onOpenAccountPane)
     return () => window.removeEventListener('app:openAccountPane', onOpenAccountPane)

@@ -10,7 +10,7 @@ import {
   captureDetectedAccount, backupProfileHomeToCanonical, restoreProfileIdentityFromCanonical,
   readProfileCredentialStamp, startProfileStepsSettled,
 } from '../account-profiles'
-import { isAccountActive, type AccountProfile } from '../../shared/account-types'
+import { isAccountActive, localDay, withActive, withPassedDayApplied, type AccountProfile } from '../../shared/account-types'
 import { getAccountIdentity, getDefaultAccountEmail, getWatchedProfileId, isProfileInUseByLiveSession, sessionsOnProfile, detectedNewAccountEmail } from '../claude-account-identity'
 import { profileConsumerCount } from '../profile-consumers'
 import { appWindowSender } from './trusted-sender'
@@ -231,7 +231,7 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
   // chosen when switching a session's account (enforced in the switch surfaces
   // and, as a backstop, in useSwitchAccount).
   handle(IPC.ACCOUNT_PROFILES_SET_ACTIVE, (_e, p: { id: string; active: boolean }) => refusingUnreadable(() => {
-    if (!p || !isValidProfileId(p.id)) return { ok: false }
+    if (!p || !isValidProfileId(p.id) || typeof p.active !== 'boolean') return { ok: false }
     const profs = profilesForEdit()
     const prof = profs.find((x) => x.id === p.id)
     if (!prof) return { ok: false }
@@ -259,7 +259,8 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
     if (running.length) {
       return { ok: false, code: 'in-use', error: 'This account is in use by an open session. Close its sessions and try again.', sessions: running }
     }
-    upsertProfile({ ...prof, active: p.active !== false })
+    const next = withActive(prof, p.active)
+    upsertProfile(p.active && !isAccountActive(prof) ? withPassedDayApplied(next, localDay(Date.now())) : next)
     return { ok: true }
   }))
 
@@ -295,9 +296,10 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
     // true, and it fails closed — the account survives to be deleted again.
     closeArtifacts(p.id)
     // The pane's account surfaces hold the same session (#439) — and the
-    // in-use guard above cannot cover them: the Settings route deliberately
-    // hosts account X's pane inside a session bound to another profile, so a
-    // delete of X passes that guard with X's view still live.
+    // in-use guard above does not cover them all: a session on another machine
+    // signed in as account X shows X's view here while no session of this
+    // computer runs on X, so a delete of X passes that guard with the view
+    // still live.
     closeAccountPanesForProfile(p.id)
     try {
       await clearWebSession(p.id)

@@ -16,7 +16,7 @@ import type { IdentityColorKey } from '../../../shared/identity-colors'
 import type { UsageSignInProblem } from '../../../shared/usage-types'
 import { useAddAccount } from '../../hooks/useAddAccount'
 import { useReauthAccount } from '../../hooks/useReauthAccount'
-import { paneHostSession, resolveSignInOpenTarget } from '../../lib/claude-web-targets'
+import { paneHostForAccount, resolveSignInOpenTarget } from '../../lib/claude-web-targets'
 import { goToSession } from '../../lib/goToSession'
 import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
 import { useCodexWebStore } from '../../stores/codexWebStore'
@@ -460,11 +460,11 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         }
         // #439: an in-app pane, when Settings chose one (or, until it has, the
         // account's own choice from before that was one for every account)
-        // and a session can host it; else the sign-in window.
+        // and a session on this account can host it; else the sign-in window.
         let note: string | undefined
         const legacyPane = src().data.profiles.webSignInMode?.[key.id] === 'internal-pane'
         if (resolveSignInOpenTarget(useSettingsStore.getState().settings, legacyPane) === 'pane') {
-          const host = paneHostSession()
+          const host = paneHostForAccount(key.id)
           if (host) {
             window.dispatchEvent(new CustomEvent('app:openAccountPane', { detail: { sessionId: host, profileId: key.id } }))
             return { ok: true, note: PANE_SIGN_IN_NOTE, title: PANE_OPENED_TITLE }
@@ -480,6 +480,8 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         await refreshWeb(key)
         if (!r.ok) return failed(r.error)
         if (r.state?.phase === 'failed') return failed(r.state.error ?? SIGN_IN_FAILED)
+        // A sign-in makes an inactive account active (#910).
+        if (profileOf(key.id)?.active === false) await listChanged()
         const notice = typeof r.state?.notice === 'string' && r.state.notice ? r.state.notice : note
         if (!notice) return OK
         return notice === PANE_FALLBACK_NOTE ? { ok: true, note: notice, title: WINDOW_OPENED_TITLE } : { ok: true, note: notice }

@@ -30,13 +30,15 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi
 
 import {
   DashboardAccountsService, RegistryDashboardFields, dashboardFieldsOf, setRegistryThrowaway,
-  _setAccountsServiceForTest, _setRegistryDashboardFieldsForTest, markRegistryThrowawayExpired,
+  _setAccountsServiceForTest, _setRegistryDashboardFieldsForTest, markRegistryThrowawayExpired, makeRegistryInactiveForItsDay, makeRegistryAccountActive,
 } from '../../../src/main/provider-accounts'
+import { logError, logWarn } from '../../../src/main/debug-logger'
 import { AccountsService } from '../../../src/main/providers/core'
 import type { AccountsServiceDeps } from '../../../src/main/providers/core'
 import { UsageHistoryStore, _setUsageHistoryForTest } from '../../../src/main/usage/usage-history'
 import { PROVIDER_IDS, type AccountsSnapshot } from '../../../src/shared/providers'
 import type { UsageBucket } from '../../../src/shared/usage-types'
+import { localDay } from '../../../src/shared/account-types'
 
 const [, SECOND] = PROVIDER_IDS
 const A1 = 'acct-00000000000000a1'
@@ -134,44 +136,303 @@ describe("a registry account's three fields, as they are kept", () => {
 })
 
 describe('the throwaway write for a registry account (accounts:set-throwaway)', () => {
-  it("marks it, with its day, on the registry's snapshot, and publishes the snapshot again", () => {
+  it("marks it, with its day, on the registry's snapshot, and publishes the snapshot again", async () => {
     const svc = service()
     _setAccountsServiceForTest(svc)
     const changed = vi.fn()
     svc.subscribe(changed)
-    expect(setRegistryThrowaway(A1, { throwaway: true, throwawayUntil: '2026-12-09' })).toEqual({ ok: true })
+    expect(await setRegistryThrowaway(A1, { throwaway: true, throwawayUntil: '2026-12-09' })).toEqual({ ok: true })
     expect(changed).toHaveBeenCalledTimes(1)
     expect(svc.snapshot().accounts.find((a) => a.id === A1)).toMatchObject({ throwaway: true, throwawayUntil: '2026-12-09' })
     // A mark with no day drops the day; clearing it drops both.
-    expect(setRegistryThrowaway(A1, { throwaway: true })).toEqual({ ok: true })
+    expect(await setRegistryThrowaway(A1, { throwaway: true })).toEqual({ ok: true })
     expect(svc.snapshot().accounts.find((a) => a.id === A1)).not.toHaveProperty('throwawayUntil')
-    expect(setRegistryThrowaway(A1, { throwaway: false })).toEqual({ ok: true })
+    expect(await setRegistryThrowaway(A1, { throwaway: false })).toEqual({ ok: true })
     expect(svc.snapshot().accounts.find((a) => a.id === A1)).not.toHaveProperty('throwaway')
   })
 
-  it('refuses an account the registry does not list, one that mirrors an app profile, and a day no calendar has', () => {
+  it('refuses an account the registry does not list, one that mirrors an app profile, and a day no calendar has', async () => {
     _setAccountsServiceForTest(service())
-    expect(setRegistryThrowaway('acct-00000000000000ff', { throwaway: true })).toMatchObject({ ok: false })
-    expect(setRegistryThrowaway(LINKED, { throwaway: true })).toMatchObject({ ok: false })
-    expect(setRegistryThrowaway(A1, { throwaway: true, throwawayUntil: '2026-02-31' })).toMatchObject({ ok: false })
+    expect(await setRegistryThrowaway('acct-00000000000000ff', { throwaway: true })).toMatchObject({ ok: false })
+    expect(await setRegistryThrowaway(LINKED, { throwaway: true })).toMatchObject({ ok: false })
+    expect(await setRegistryThrowaway(A1, { throwaway: true, throwawayUntil: '2026-02-31' })).toMatchObject({ ok: false })
     expect(fields.all().size).toBe(0)
   })
 
-  it('refuses while the accounts are not ready', () => {
-    expect(setRegistryThrowaway(A1, { throwaway: true })).toMatchObject({ ok: false })
+  it('refuses while the accounts are not ready', async () => {
+    expect(await setRegistryThrowaway(A1, { throwaway: true })).toMatchObject({ ok: false })
   })
 
   // Owner, 12 Dec 2026: the expiry keeps the day it was applied beside the other
   // fields; a new day the user enters keeps it (a later day re-arms the rule).
-  it('the day an expiry was applied is kept, on the snapshot, and stays when the day is changed', () => {
+  it('the day an expiry was applied is kept, on the snapshot, and stays when the day is changed', async () => {
     const svc = service()
     _setAccountsServiceForTest(svc)
-    expect(setRegistryThrowaway(A1, { throwaway: true, throwawayUntil: '2026-12-09' })).toEqual({ ok: true })
+    expect(await setRegistryThrowaway(A1, { throwaway: true, throwawayUntil: '2026-12-09' })).toEqual({ ok: true })
     expect(markRegistryThrowawayExpired(A1, '2026-12-10')).toBe(true)
     expect(svc.snapshot().accounts.find((a) => a.id === A1)).toMatchObject({ throwawayUntil: '2026-12-09', throwawayExpiredOn: '2026-12-10' })
-    expect(setRegistryThrowaway(A1, { throwaway: true, throwawayUntil: '2026-12-20' })).toEqual({ ok: true })
+    expect(await setRegistryThrowaway(A1, { throwaway: true, throwawayUntil: '2026-12-20' })).toEqual({ ok: true })
     expect(fields.get(A1)).toEqual({ throwaway: true, throwawayUntil: '2026-12-20', throwawayExpiredOn: '2026-12-10' })
     expect(markRegistryThrowawayExpired(A1, 'not-a-day')).toBe(false)
+  })
+})
+
+// #910: an account its day made inactive comes back once that day no longer
+// stands; one the user made inactive stays so. Signing in makes it active.
+describe('an inactive registry account that comes back (#910)', () => {
+  let lifecycle: 'active' | 'inactive' | 'archived' = 'active'
+  let answer: { ok: true } | { ok: false; code: string; message: string } = { ok: true }
+  let asked: string[] = []
+  let svc: DashboardAccountsService
+  const account = () => svc.snapshot().accounts.find((a) => a.id === A1) as unknown as { lifecycle: string; inactiveByHand?: boolean }
+  beforeEach(() => {
+    lifecycle = 'active'
+    answer = { ok: true }
+    asked = []
+    vi.spyOn(AccountsService.prototype, 'snapshot').mockImplementation(() => {
+      const s = snapshotOf()
+      return { ...s, accounts: s.accounts.map((a) => (a.id === A1 ? { ...a, lifecycle } : a)) }
+    })
+    vi.spyOn(AccountsService.prototype, 'setLifecycle').mockImplementation(async (i) => {
+      asked.push(i.lifecycle)
+      if (answer.ok) lifecycle = i.lifecycle as typeof lifecycle
+      return answer as never
+    })
+    svc = service()
+    _setAccountsServiceForTest(svc)
+  })
+  /** Its day passed: what the expiry does. */
+  const expire = async () => {
+    fields.update(A1, () => ({ throwaway: true, throwawayUntil: '2026-12-09' }))
+    expect(await makeRegistryInactiveForItsDay(A1)).toBe(true)
+    expect(markRegistryThrowawayExpired(A1, '2026-12-10')).toBe(true)
+    asked = []
+  }
+
+  it('its throwaway mark cleared: active again', async () => {
+    await expire()
+    expect(account()).not.toHaveProperty('inactiveByHand')
+    expect(await setRegistryThrowaway(A1, { throwaway: false }, '2026-12-28')).toEqual({ ok: true })
+    expect(asked).toEqual(['active'])
+    expect(account().lifecycle).toBe('active')
+    // The day it applied goes with the lift.
+    expect(fields.get(A1)).toBeUndefined()
+  })
+
+  it('its mark cleared on an account the user made active meanwhile: the applied day goes with it', async () => {
+    await expire()
+    await svc.setLifecycle({ accountId: A1, lifecycle: 'active' })
+    asked = []
+    expect(fields.get(A1)).toHaveProperty('throwawayExpiredOn')
+    expect(await setRegistryThrowaway(A1, { throwaway: false }, '2026-12-28')).toEqual({ ok: true })
+    expect(asked).toEqual([])
+    expect(fields.get(A1)).toBeUndefined()
+  })
+
+  it('its day moved to one that has not passed: active again; to one that has, or no day: not', async () => {
+    await expire()
+    for (const mark of [{ throwaway: true, throwawayUntil: '2026-12-27' }, { throwaway: true }]) {
+      expect(await setRegistryThrowaway(A1, mark, '2026-12-28')).toEqual({ ok: true })
+      expect(asked, JSON.stringify(mark)).toEqual([])
+    }
+    expect(await setRegistryThrowaway(A1, { throwaway: true, throwawayUntil: '2026-12-28' }, '2026-12-28')).toEqual({ ok: true })
+    expect(asked).toEqual(['active'])
+  })
+
+  it('made inactive by the user: clearing the mark changes nothing else, also after its day', async () => {
+    await expire()
+    expect(await svc.setLifecycle({ accountId: A1, lifecycle: 'active' })).toEqual({ ok: true })
+    expect(await svc.setLifecycle({ accountId: A1, lifecycle: 'inactive' })).toEqual({ ok: true })
+    expect(account().inactiveByHand).toBe(true)
+    asked = []
+    expect(await setRegistryThrowaway(A1, { throwaway: false }, '2026-12-28')).toEqual({ ok: true })
+    expect(asked).toEqual([])
+    expect(account().lifecycle).toBe('inactive')
+    // Its own Make active takes the mark away.
+    await svc.setLifecycle({ accountId: A1, lifecycle: 'active' })
+    expect(account()).not.toHaveProperty('inactiveByHand')
+  })
+
+  it('a check of its sign-in that refuses leaves it inactive: the mark is written all the same, and the answer carries the refusal', async () => {
+    await expire()
+    answer = { ok: false, code: 'not-signed-in', message: 'Signed out.' }
+    expect(await setRegistryThrowaway(A1, { throwaway: false }, '2026-12-28')).toEqual({ ok: false, error: 'Signed out.' })
+    expect(account().lifecycle).toBe('inactive')
+    // Still one its day made inactive: the next change can lift it.
+    expect(fields.get(A1)).toEqual({ throwawayExpiredOn: '2026-12-10' })
+    // The same when the change of state throws.
+    vi.mocked(AccountsService.prototype.setLifecycle).mockRejectedValueOnce(new TypeError('no'))
+    expect(await setRegistryThrowaway(A1, { throwaway: false }, '2026-12-28')).toEqual({ ok: true })
+    expect(fields.get(A1)).toEqual({ throwawayExpiredOn: '2026-12-10' })
+    answer = { ok: true }
+    expect(await setRegistryThrowaway(A1, { throwaway: false }, '2026-12-28')).toEqual({ ok: true })
+    expect(account().lifecycle).toBe('active')
+  })
+
+  /** The next change of state waits until `answerIt` is called. */
+  const holdCheck = () => {
+    const held = { answerIt: () => {} }
+    vi.mocked(AccountsService.prototype.setLifecycle).mockImplementationOnce((i) => new Promise((done) => {
+      held.answerIt = () => { lifecycle = i.lifecycle as typeof lifecycle; done({ ok: true } as never) }
+    }))
+    return held
+  }
+
+  it('the applied day is kept until the check of its sign-in answers, and goes with the answer', async () => {
+    await expire()
+    const held = holdCheck()
+    const pending = setRegistryThrowaway(A1, { throwaway: false }, '2026-12-28')
+    // A stop here leaves the day as it was.
+    expect(fields.get(A1)).toEqual({ throwawayExpiredOn: '2026-12-10' })
+    held.answerIt()
+    expect(await pending).toEqual({ ok: true })
+    expect(fields.get(A1)).toBeUndefined()
+  })
+
+  it('an applied day that could not be taken off is warned of, by id', async () => {
+    await expire()
+    vi.mocked(logWarn).mockClear()
+    const held = holdCheck()
+    const pending = setRegistryThrowaway(A1, { throwaway: false }, '2026-12-28')
+    vi.spyOn(fields, 'update').mockReturnValue(false)
+    held.answerIt()
+    expect(await pending).toEqual({ ok: true })
+    expect(vi.mocked(logWarn).mock.calls.map((c) => String(c[0]))).toEqual([expect.stringContaining(A1)])
+  })
+
+  it('a day marked as passed again while the check is under way keeps its applied day', async () => {
+    await expire()
+    const held = holdCheck()
+    const first = setRegistryThrowaway(A1, { throwaway: false }, '2026-12-28')
+    expect(await setRegistryThrowaway(A1, { throwaway: true, throwawayUntil: '2026-12-09' }, '2026-12-28')).toEqual({ ok: true })
+    held.answerIt()
+    expect(await first).toEqual({ ok: true })
+    expect(fields.get(A1)).toEqual({ throwaway: true, throwawayUntil: '2026-12-09', throwawayExpiredOn: '2026-12-10' })
+    // Inactive again, as its day makes it: nothing says the user did it.
+    expect(asked).toEqual(['inactive'])
+    expect(account().lifecycle).toBe('inactive')
+    expect(account()).not.toHaveProperty('inactiveByHand')
+  })
+
+  it('a passed day set during the check, on an account that cannot go back to inactive: the day is left to apply', async () => {
+    await expire()
+    const held = holdCheck()
+    const first = setRegistryThrowaway(A1, { throwaway: false }, '2026-12-28')
+    await setRegistryThrowaway(A1, { throwaway: true, throwawayUntil: '2026-12-09' }, '2026-12-28')
+    answer = { ok: false, code: 'in-use', message: 'In use.' }
+    held.answerIt()
+    expect(await first).toEqual({ ok: true })
+    expect(account().lifecycle).toBe('active')
+    expect(fields.get(A1)).toEqual({ throwaway: true, throwawayUntil: '2026-12-09' })
+  })
+
+  it('lifted a second time while the check is under way: active, and it stays so', async () => {
+    await expire()
+    const held = holdCheck()
+    const first = setRegistryThrowaway(A1, { throwaway: false }, '2026-12-28')
+    expect(await setRegistryThrowaway(A1, { throwaway: false }, '2026-12-28')).toEqual({ ok: true })
+    held.answerIt()
+    expect(await first).toEqual({ ok: true })
+    expect(asked).toEqual(['active'])
+    expect(account().lifecycle).toBe('active')
+    expect(fields.get(A1)).toBeUndefined()
+  })
+
+  it('a sign in again whose account the check refuses to make active answers with the refusal', async () => {
+    await change('inactive')
+    vi.spyOn(AccountsService.prototype, 'signInAgain').mockResolvedValue({ ok: true, state: 'signed-in' } as never)
+    answer = { ok: false, code: 'in-use', message: 'In use.' }
+    expect(await svc.signInAgain({ accountId: A1, method: 'browser', sameAccount: true } as never)).toEqual(answer)
+    expect(account().lifecycle).toBe('inactive')
+  })
+
+  it('made active on an account whose day has passed and was not applied yet: today is kept as applied', async () => {
+    await change('inactive')
+    fields.update(A1, (p) => ({ ...p, throwaway: true, throwawayUntil: '2020-01-01' }))
+    await change('active')
+    expect(fields.get(A1)).toEqual({ throwaway: true, throwawayUntil: '2020-01-01', throwawayExpiredOn: localDay(Date.now()) })
+    // A day still to come is left to apply.
+    await change('inactive')
+    fields.update(A1, () => ({ throwaway: true, throwawayUntil: '2099-01-01' }))
+    await change('active')
+    expect(fields.get(A1)).toEqual({ throwaway: true, throwawayUntil: '2099-01-01' })
+  })
+
+  it('a change the service throws on is logged by its code or name, never its message', async () => {
+    await expire()
+    vi.mocked(logError).mockClear()
+    vi.mocked(AccountsService.prototype.setLifecycle).mockRejectedValueOnce(Object.assign(new Error('me@example.com'), { code: 'EBUSY' }))
+    expect(await makeRegistryAccountActive(A1)).toBe(false)
+    vi.mocked(AccountsService.prototype.setLifecycle).mockRejectedValueOnce(new TypeError('me@example.com'))
+    expect(await makeRegistryAccountActive(A1)).toBe(false)
+    expect(vi.mocked(logError).mock.calls.map((c) => c.join(' '))).toEqual([
+      `[accounts] ${A1} was not made active: EBUSY`,
+      `[accounts] ${A1} was not made active: TypeError`,
+    ])
+  })
+
+  const change = (to: 'active' | 'inactive' | 'archived') => svc.setLifecycle({ accountId: A1, lifecycle: to })
+
+  it('the mark is written as an active account is put away, stays between inactive and archived, and goes on Make active', async () => {
+    for (const first of ['inactive', 'archived'] as const) {
+      await change(first)
+      expect(account().inactiveByHand, first).toBe(true)
+      await change(first === 'inactive' ? 'archived' : 'inactive')
+      expect(account().inactiveByHand, first).toBe(true)
+      await change('active')
+      expect(account(), first).not.toHaveProperty('inactiveByHand')
+    }
+  })
+
+  it('one its day made inactive is not called the user\'s by being archived and restored', async () => {
+    await expire()
+    await change('archived')
+    await change('inactive')
+    expect(account()).not.toHaveProperty('inactiveByHand')
+  })
+
+  it('a mark that could not be written is warned of, by id', async () => {
+    vi.mocked(logWarn).mockClear()
+    vi.spyOn(fields, 'update').mockReturnValue(false)
+    await change('inactive')
+    expect(vi.mocked(logWarn).mock.calls).toHaveLength(1)
+    expect(String(vi.mocked(logWarn).mock.calls[0][0])).toContain(A1)
+  })
+
+  it('the day an expiry writes: with the user\'s mark, without it, or leaving it as it was', () => {
+    const on = (byHand?: boolean) => {
+      expect(markRegistryThrowawayExpired(A1, '2026-12-10', byHand)).toBe(true)
+      return fields.get(A1)?.inactiveByHand
+    }
+    expect(on(true)).toBe(true)
+    expect(on()).toBe(true)
+    expect(on(false)).toBeUndefined()
+    expect(on()).toBeUndefined()
+    expect(fields.get(A1)).toEqual({ throwawayExpiredOn: '2026-12-10' })
+  })
+
+  it('Make inactive that the service refuses keeps no mark', async () => {
+    answer = { ok: false, code: 'in-use', message: 'In use.' }
+    await svc.setLifecycle({ accountId: A1, lifecycle: 'inactive' })
+    expect(fields.get(A1)).toBeUndefined()
+  })
+
+  it('signing in to it again makes it active; a failed sign-in, one that set up another account, or an active account: nothing', async () => {
+    const again = vi.spyOn(AccountsService.prototype, 'signInAgain')
+    const signIn = () => svc.signInAgain({ accountId: A1, method: 'browser', sameAccount: true } as never)
+    again.mockResolvedValue({ ok: true, state: 'signed-in' } as never)
+    await signIn()
+    expect(asked).toEqual([])
+    await svc.setLifecycle({ accountId: A1, lifecycle: 'inactive' })
+    asked = []
+    for (const r of [{ ok: false, code: 'cancelled', message: '' }, { ok: true, state: 'signed-out' }, { ok: true, state: 'signed-in', separateAccountId: A2 }]) {
+      again.mockResolvedValueOnce(r as never)
+      expect(await signIn()).toEqual(r)
+      expect(asked, JSON.stringify(r)).toEqual([])
+    }
+    expect(await signIn()).toEqual({ ok: true, state: 'signed-in' })
+    expect(asked).toEqual(['active'])
+    expect(fields.get(A1)).toBeUndefined()
   })
 })
 

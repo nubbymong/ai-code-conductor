@@ -397,12 +397,14 @@ describe('a web sign-in in flight', () => {
 })
 
 describe('the web layer offers what the Settings row did', () => {
-  it('signed in: Open my artifacts, Sign out, and a quiet Sign in again', async () => {
+  it('signed in: Open my artifacts, Sign out, and a quiet Sign in to claude.ai again', async () => {
     const s = ownerSeed()
     const web = { ...s.profiles.web, [pid('w0rk')]: { profileId: pid('w0rk'), accountEmail: 'w***@example.com', acquiredAt: NOW - 86_400_000, expiresAt: NOW + 30 * 86_400_000, origin: 'in-pane' as const } }
     const actions = await draw({ ...s, profiles: { ...s.profiles, web } })
     const row = rowOf(profileKey('w0rk'))
     expect(one('accounts-open-artifacts', row)).not.toBeNull()
+    // Its site by name: Claude Code's own Sign in again is another button (#910).
+    expect(one('accounts-web-sign-in-again', row)!.textContent).toBe('Sign in to claude.ai again')
     await click(one('accounts-web-sign-in-again', row))
     expect(actions.webSignIn).toHaveBeenCalledWith(pk('w0rk'))
     await click(one('accounts-web-sign-out', row))
@@ -426,6 +428,7 @@ describe('chatgpt.com on a Codex line, as its Settings row offered it', () => {
     const row = rowOf(registryKey(1))
     expect(one('accounts-layer-web', row)!.textContent).toContain('chatgpt.com')
     expect(one('accounts-open-artifacts', row)).toBeNull()
+    expect(one('accounts-web-sign-in-again', row)!.textContent).toBe('Sign in to chatgpt.com again')
     await click(one('accounts-web-sign-in-again', row))
     expect(actions.webSignIn).toHaveBeenCalledWith(rk(1))
     await click(one('accounts-web-sign-out', row))
@@ -935,6 +938,32 @@ describe('while one claude.ai sign-in runs', () => {
     const again = one('accounts-web-sign-in-again', rowOf(registryKey(1))) as HTMLButtonElement
     expect(again.disabled).toBe(false)
     expect(again.getAttribute('title')).toBeNull()
+  })
+})
+
+// #910: the way back of an inactive account, on its own sign-in row.
+describe('an inactive account', () => {
+  it("one of the app's own: Make active where Sign in again was, and it makes that account active", async () => {
+    const actions = await draw({ ...ownerSeed(), initialOpen: profileKey('t3ach') })
+    const row = rowOf(profileKey('t3ach'))
+    expect(one('accounts-sign-in-again', row)).toBeNull()
+    expect(one('accounts-cli-make-active', row)!.textContent).toBe('Make active')
+    await click(one('accounts-cli-make-active', row))
+    expect(actions.setActive).toHaveBeenCalledWith(pk('t3ach'), true)
+  })
+
+  it('a registry account: Make active before Sign in again', async () => {
+    const actions = await draw(withRegistry(ownerSeed(), 1, { lifecycle: 'inactive' }))
+    const row = rowOf(registryKey(1))
+    const make = one('accounts-cli-make-active', row)!
+    expect(make.compareDocumentPosition(one('accounts-sign-in-again', row)!) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    await click(make)
+    expect(actions.setActive).toHaveBeenCalledWith(rk(1), true)
+  })
+
+  it('an active account has no Make active', async () => {
+    await draw(withRegistry(ownerSeed(), 1, {}))
+    expect(one('accounts-cli-make-active', rowOf(registryKey(1)))).toBeNull()
   })
 })
 

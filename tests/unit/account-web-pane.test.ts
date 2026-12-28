@@ -2,6 +2,8 @@
 // store, and the pure navigation policy that keeps a session-bearing view
 // from roaming.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 /** In-memory stand-in for the JSON file (same harness as the auth-browser tests). */
 const fake = { disk: null as unknown }
@@ -147,6 +149,14 @@ describe('accountPaneNavDecision — the session-bearing view does not roam', ()
     expect(isClaudePaneUrl('https://claude.ai./artifacts')).toBe(true)
     expect(accountPaneNavDecision('https://claude.ai./artifacts', true)).toBe('allow')
     expect(accountPaneNavDecision('https://www.claude.ai./login', null)).toBe('allow')
+  })
+})
+
+describe('the note on the sign-in page', () => {
+  it('names a function this file has as the one that ends its grace', () => {
+    const src = readFileSync(resolve(__dirname, '../../src/main/account-web/account-pane.ts'), 'utf8')
+    const named = /and a little after: (\w+)\)/.exec(src)?.[1]
+    expect(src).toContain(`function ${named}(`)
   })
 })
 

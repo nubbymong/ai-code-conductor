@@ -2638,6 +2638,16 @@
       "note": ""
     },
     {
+      "path": "src/main/account-signed-in.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "new in 2.2.0-rc.1 (#910): a finished claude.ai or chatgpt.com sign-in makes an inactive account active: a Claude account by its profile, a registry account (Codex) by its id, only when the email that signed in is the account's own (WP1.68); tests/unit/main/account-signed-in.test.ts",
+      "note": "newly names Codex in 2.2.0-rc.1"
+    },
+    {
       "path": "src/main/account-web/account-email-read.ts",
       "predicates": [
         "P14"
@@ -9528,6 +9538,16 @@
       "disposition": "added",
       "evidence": "new WP2 P3 usage track MP9 (394b09c7 code-quality review) test (tests/unit/main/account-registry-load-settled.test.ts): the account registry load counts as run once it has, a load that threw included, and the runtime hands the accounts service that answer (WP1.2)",
       "note": "created by WP2 usage track MP13 round 1"
+    },
+    {
+      "path": "tests/unit/main/account-signed-in.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.2.0-rc.1 (#910): test, whose web sign-in it was (the account's own email, another's, none read) and what it makes active, for a Claude and a registry account (WP1.68); tests/unit/main/account-signed-in.test.ts",
+      "note": "newly names chatgpt.com in 2.2.0-rc.1"
     },
     {
       "path": "tests/unit/main/accounts-failed-sign-in.test.ts",

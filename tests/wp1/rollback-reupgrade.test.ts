@@ -139,9 +139,11 @@ describe('rollback: the base build still reads what this build wrote (WP1.31)', 
     // Same top-level shape; a key no build declares is kept as it was.
     expect(Object.keys(after).sort()).toEqual(Object.keys(before).sort())
     expect(after.windowLayout).toStrictEqual(before.windowLayout)
-    // No profile gains a key outside the base AccountProfile key set.
+    // No profile gains a key outside the base AccountProfile key set, but the
+    // mark that goes with the inactive state this build wrote (#910): the base
+    // build keeps a key it does not know.
     after.profiles.forEach((p, i) => {
-      expect(Object.keys(p).filter((k) => !(k in before.profiles[i]) && !BASE_KEYS.includes(k))).toEqual([])
+      expect(Object.keys(p).filter((k) => !(k in before.profiles[i]) && !BASE_KEYS.includes(k))).toEqual(p.id === 'profile-d4' ? ['inactiveByHand'] : [])
     })
     // Through the base reader: base-typed fields, the same accounts, the base active rule.
     const base = baseList(text)
@@ -153,11 +155,12 @@ describe('rollback: the base build still reads what this build wrote (WP1.31)', 
       ['profile-a1', 'Personal', true, 'pink'], ['profile-b2', 'Office', true, null],
       ['profile-c3', 'Setup pending', true, 'rose'], ['profile-d4', 'Spare', false, 'indigo'],
     ])
-    // Every base-era key and value kept; only name, active and colourKey moved.
+    // Every base-era key and value kept; only name, active (with its mark) and colourKey moved.
     const want = fixture()
     want.profiles[1].name = 'Office'
     want.profiles[2].colourKey = 'rose'
     want.profiles[3].active = false
+    want.profiles[3].inactiveByHand = true
     expect(after).toStrictEqual(want)
   })
 })

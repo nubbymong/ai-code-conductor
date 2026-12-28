@@ -424,7 +424,10 @@ export function useAccountsPageData(): AccountsPageSource {
   useEffect(() => {
     if (claudeOff) return
     const off = window.electronAPI.accountWeb?.onPaneState?.((st) => {
-      if (st && typeof st.profileId === 'string' && st.authed === true) void readProfileWeb(st.profileId)
+      if (!st || typeof st.profileId !== 'string') return
+      if (st.authed === true) void readProfileWeb(st.profileId)
+      // The account may be active again by it (#910).
+      if (st.signInDone) void loadClaude()
     })
     return () => { if (typeof off === 'function') off() }
   }, [claudeOff, readProfileWeb])

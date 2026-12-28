@@ -606,7 +606,7 @@ export interface ElectronAPI {
     setAuthBrowser: (args: { profileId: string; browser: 'chrome' | 'edge' }) => Promise<{ ok: true } | { ok: false; error: string }>
     setSignInMode: (args: { profileId: string; mode: 'auto' | 'internal-pane' }) => Promise<{ ok: true } | { ok: false; error: string }>
     /** The pane's account surface (#439/#475): claude.ai on the account's partition. */
-    paneOpen: (args: { sessionId: string; profileId: string; bounds: { x: number; y: number; width: number; height: number } }) => Promise<{ ok: boolean; error?: string }>
+    paneOpen: (args: { sessionId: string; profileId: string; bounds: { x: number; y: number; width: number; height: number }; forSignIn?: boolean }) => Promise<{ ok: boolean; error?: string }>
     paneClose: (sessionId: string) => Promise<{ ok: boolean }>
     paneBounds: (args: { sessionId: string; bounds: { x: number; y: number; width: number; height: number } }) => Promise<{ ok: boolean }>
     paneVisible: (args: { sessionId: string; visible: boolean }) => Promise<{ ok: boolean }>

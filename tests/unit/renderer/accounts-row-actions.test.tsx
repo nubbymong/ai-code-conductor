@@ -244,9 +244,9 @@ describe('a profile\'s actions', () => {
     expect(api.accountWeb.openArtifacts).toHaveBeenCalledWith(pid('w0rk'))
   })
 
-  it('claude.ai in the in-app pane, when Settings chose it and a session can host it; else the window, saying so', async () => {
+  it('claude.ai in the in-app pane, when Settings chose it and a session on that account can host it; else the window, saying so', async () => {
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, signInOpenTarget: 'pane' }, isLoaded: true })
-    useSessionStore.setState({ sessions: [{ id: 's-9', title: 'api', sessionType: 'local', provider: 'claude' }] as never, activeSessionId: 's-9' } as never)
+    useSessionStore.setState({ sessions: [{ id: 's-1', title: 'web', sessionType: 'local', provider: 'claude', profileId: pid('w0rk') }, { id: 's-9', title: 'api', sessionType: 'local', provider: 'claude', profileId: pid('res3arch') }] as never, activeSessionId: 's-1' } as never)
     const opened: unknown[] = []
     const on = (e: Event) => opened.push((e as CustomEvent).detail)
     window.addEventListener('app:openAccountPane', on)
@@ -255,26 +255,28 @@ describe('a profile\'s actions', () => {
     expect(opened).toEqual([{ sessionId: 's-9', profileId: pid('res3arch') }])
     expect(api.accountWeb.signIn).not.toHaveBeenCalled()
     // Review F3: a state's few words; the sentence is the note's hover.
-    expect(r).toEqual({ ok: true, note: 'Opened in pane', title: 'The sign-in opened in that session’s browser pane: sign in there once, and this line updates itself.' })
+    expect(r).toEqual({ ok: true, note: 'Opened in pane', title: 'The sign-in opened in the browser pane of a session on this account. A pane opened for it closes by itself once you are signed in as this account, and this line updates itself.' })
     useSessionStore.setState({ sessions: [] } as never)
-    expect(await A().webSignIn(profile('res3arch'))).toEqual({ ok: true, note: 'Opened in window', title: 'No session is open to host the browser pane, so the sign-in window was used instead.' })
+    expect(await A().webSignIn(profile('res3arch'))).toEqual({ ok: true, note: 'Opened in window', title: 'No open session runs on this account, so the sign-in window was used instead of the browser pane.' })
     expect(api.accountWeb.signIn).toHaveBeenCalledWith(pid('res3arch'))
   })
 
-  it('the pane: the active Claude session hosts it, SSH included (a local webview); a shell-only session never does (moved from Settings)', async () => {
+  it('the pane: the session in front on that account hosts it, SSH included (a local webview); a shell-only session never does (moved from Settings)', async () => {
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, signInOpenTarget: 'pane' }, isLoaded: true })
     const opened: unknown[] = []
     const on = (e: Event) => opened.push((e as CustomEvent).detail)
     window.addEventListener('app:openAccountPane', on)
     try {
-      useSessionStore.setState({ sessions: [{ id: 's-one', sessionType: 'local', provider: 'claude' }, { id: 's-two', sessionType: 'local', provider: 'claude' }] as never, activeSessionId: 's-two' } as never)
+      useSessionStore.setState({ sessions: [{ id: 's-one', sessionType: 'local', provider: 'claude', profileId: pid('res3arch') }, { id: 's-two', sessionType: 'local', provider: 'claude', profileId: pid('res3arch') }] as never, activeSessionId: 's-two' } as never)
       await A().webSignIn(profile('res3arch'))
-      useSessionStore.setState({ sessions: [{ id: 's-ssh', sessionType: 'ssh', provider: 'claude' }, { id: 's-shell', sessionType: 'local', shellOnly: true }] as never, activeSessionId: 's-ssh' } as never)
+      // By the account it is signed in as there.
+      useAccountProfilesStore.setState({ profiles: [{ id: pid('res3arch'), name: 'Research', accountEmail: 'research@example.com' }] } as never)
+      useSessionStore.setState({ sessions: [{ id: 's-ssh', sessionType: 'ssh', provider: 'claude', accountEmail: 'research@example.com' }, { id: 's-shell', sessionType: 'local', shellOnly: true }] as never, activeSessionId: 's-ssh' } as never)
       await A().webSignIn(profile('res3arch'))
       expect(opened).toEqual([{ sessionId: 's-two', profileId: pid('res3arch') }, { sessionId: 's-ssh', profileId: pid('res3arch') }])
       expect(api.accountWeb.signIn).not.toHaveBeenCalled()
       useSessionStore.setState({ sessions: [{ id: 's-shell', sessionType: 'local', shellOnly: true }] as never, activeSessionId: 's-shell' } as never)
-      expect(await A().webSignIn(profile('res3arch'))).toEqual({ ok: true, note: 'Opened in window', title: 'No session is open to host the browser pane, so the sign-in window was used instead.' })
+      expect(await A().webSignIn(profile('res3arch'))).toEqual({ ok: true, note: 'Opened in window', title: 'No open session runs on this account, so the sign-in window was used instead of the browser pane.' })
       expect(opened).toHaveLength(2)
       expect(api.accountWeb.signIn).toHaveBeenCalledWith(pid('res3arch'))
     } finally {
@@ -366,6 +368,31 @@ describe('lane 1.2: what the Settings rows did, bound for the line', () => {
     expect(clear.mock.calls).toEqual([[pid('stud10')], [pid('res3arch')]])
   })
 
+  it('claude.ai on an inactive account: the accounts are read again after its sign-in; an active one is not (#910)', async () => {
+    const list = data.profiles.list!.map((p) => (p.id === pid('res3arch') ? { ...p, active: false } : p))
+    const mine: AccountsPageSource = { ...source, data: { ...data, profiles: { ...data.profiles, list } } }
+    let local: AccountsPageActions | null = null
+    function Mine() { local = useAccountsPageActions(mine, nav).actions; return null }
+    await act(async () => { root.render(<Mine />) })
+    expect(await local!.webSignIn(profile('w0rk'))).toEqual({ ok: true })
+    expect(source.reload).not.toHaveBeenCalled()
+    expect(await local!.webSignIn(profile('res3arch'))).toEqual({ ok: true })
+    expect(source.reload).toHaveBeenCalledTimes(1)
+  })
+
+  it.each(['pane', 'window'] as const)('a sign-in on the Accounts page moves no session, in the %s: every tab stays on its account (#910)', async (target) => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, signInOpenTarget: target }, isLoaded: true })
+    const tabs = [{ id: 's-1', sessionType: 'local', provider: 'claude', profileId: pid('w0rk') }, { id: 's-9', sessionType: 'local', provider: 'claude', profileId: pid('res3arch') }]
+    useSessionStore.setState({ sessions: structuredClone(tabs) as never, activeSessionId: 's-1' } as never)
+    try {
+      await A().webSignIn(profile('res3arch'))
+      await A().webSignIn(registry(1))
+      expect(useSessionStore.getState().sessions).toEqual(tabs)
+    } finally {
+      useSessionStore.setState({ sessions: [] } as never)
+    }
+  })
+
   it("claude.ai: main's notice for the run is said on the line", async () => {
     api.accountWeb.signIn.mockResolvedValueOnce({ ok: true, state: { phase: 'done', notice: 'Opened in the sign-in window.' } })
     expect(await A().webSignIn(profile('res3arch'))).toEqual({ ok: true, note: 'Opened in the sign-in window.' })
@@ -377,7 +404,7 @@ describe('lane 1.2: what the Settings rows did, bound for the line', () => {
     function Mine() { local = useAccountsPageActions(mine, nav).actions; return null }
     await act(async () => { root.render(<Mine />) })
     useSessionStore.setState({ sessions: [] } as never)
-    expect(await local!.webSignIn(profile('res3arch'))).toEqual({ ok: true, note: 'Opened in window', title: 'No session is open to host the browser pane, so the sign-in window was used instead.' })
+    expect(await local!.webSignIn(profile('res3arch'))).toEqual({ ok: true, note: 'Opened in window', title: 'No open session runs on this account, so the sign-in window was used instead of the browser pane.' })
     // Settings' own choice, once made, wins.
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, signInOpenTarget: 'window' }, isLoaded: true })
     expect(await local!.webSignIn(profile('res3arch'))).toEqual({ ok: true })

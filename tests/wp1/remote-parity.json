@@ -2004,6 +2004,13 @@
    "why": "The browser pane’s claude.ai start page is shown for a local Claude session; a remote session’s browser has none (D54)."
   },
   {
+   "file": "src/renderer/components/WebviewPane.tsx",
+   "in": "WebviewPane",
+   "asks": "sess?.sessionType === 'ssh'",
+   "entry": "D54",
+   "why": "Where two accounts have one email, an account surface stays on the machine session it was started on; a local session’s account is its own profile, with no second reading."
+  },
+  {
    "file": "src/renderer/components/config-editor/AccountField.tsx",
    "in": "useAccountView",
    "asks": "initial?.sessionType === 'ssh'",
@@ -2547,17 +2554,24 @@
   },
   {
    "file": "src/renderer/lib/claude-web-targets.ts",
-   "in": "paneHostSession",
+   "in": "hostSessions",
    "asks": "s.sessionType === 'local'",
    "entry": "D54",
    "why": "The browser pane may be hosted by a local or a remote Claude session, so claude.ai links go to whichever is chosen (D54: the start page of a remote pane has none)."
   },
   {
    "file": "src/renderer/lib/claude-web-targets.ts",
-   "in": "paneHostSession",
+   "in": "hostSessions",
    "asks": "s.sessionType === 'ssh'",
    "entry": "D54",
    "why": "The remote half of the same filter: a remote Claude session may host the pane, with its account mapped to a local profile."
+  },
+  {
+   "file": "src/renderer/lib/claude-web-targets.ts",
+   "in": "paneHostForAccount",
+   "asks": "s.sessionType === 'ssh'",
+   "entry": "D54",
+   "why": "Where two accounts have one email, a remote session hosts a sign-in only for the one it was started on; a local session’s account is its own profile."
   },
   {
    "file": "src/renderer/lib/claude-web-targets.ts",

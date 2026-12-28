@@ -38,6 +38,13 @@ function setPaneOpen(kind: AltPaneKind, sessionId: string, open: boolean): void 
   else useLogsStore.getState().setOpen(sessionId, open)
 }
 
+/** The canvas or logs surface open for this session, for one that puts it away
+ *  for a while and means to bring it back (the browser pane, for a sign-in). */
+export function openSurfaceBesidesBrowser(sessionId: string): 'canvas' | 'logs' | undefined {
+  if (isPaneOpen('canvas', sessionId)) return 'canvas'
+  return isPaneOpen('logs', sessionId) ? 'logs' : undefined
+}
+
 /**
  * Close every alt-pane for this session EXCEPT `keep`. The primitive under
  * `openAltPane` and `toggleAltPane` below, and what the browser store calls

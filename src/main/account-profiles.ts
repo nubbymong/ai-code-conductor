@@ -37,7 +37,7 @@ import { realmEnvForProvider, ambientAuthVariablesForProvider, settingsPartFor, 
 import { canonicaliseEmail } from '../shared/account-chip-color'
 import { lowerAsciiLetters } from '../shared/profile-id'
 import type { AccountProfile } from '../shared/account-types'
-import { isAccountActive, defaultAccountName, isCalendarDay, ACCOUNT_NAME_MAX } from '../shared/account-types'
+import { isAccountActive, defaultAccountName, isCalendarDay, localDay, throwawayDayLifted, withActive, withPassedDayApplied, ACCOUNT_NAME_MAX } from '../shared/account-types'
 import { MANAGED_LAUNCH_REFUSAL, launchRefusalText, refusalSentenceOrMessage } from './launch-refusal'
 import type { ProjectGateResult } from '../shared/providers'
 import { logNamesChanged } from './log-facts'
@@ -3227,10 +3227,13 @@ export type ThrowawayMark = { throwaway: true; throwawayUntil?: string } | { thr
  * switch: the list read strictly, the account's record replaced where it
  * stands, every other entry and key as it was. A day must be a calendar day
  * (isCalendarDay) and goes only with `throwaway`; clearing the mark clears
- * the day too. False when there is no such account (nothing is written);
- * ProfilesUnreadableError when the list cannot be read.
+ * the day too. Once the day no longer stands (#910, throwawayDayLifted) the
+ * applied day is dropped and an account it made inactive is active again, in
+ * the same write; one the user made inactive stays so. False when there is no
+ * such account (nothing is written); ProfilesUnreadableError when the list
+ * cannot be read.
  */
-export function setProfileThrowaway(id: string, mark: ThrowawayMark): boolean {
+export function setProfileThrowaway(id: string, mark: ThrowawayMark, today: string = localDay(Date.now())): boolean {
   if (!isValidProfileId(id)) return false
   if (mark.throwaway && mark.throwawayUntil !== undefined && !isCalendarDay(mark.throwawayUntil)) return false
   const top = assertProfilesReadable()
@@ -3240,7 +3243,22 @@ export function setProfileThrowaway(id: string, mark: ThrowawayMark): boolean {
   const next: AccountProfile = mark.throwaway
     ? { ...rest, throwaway: true, ...(mark.throwawayUntil !== undefined ? { throwawayUntil: mark.throwawayUntil } : {}) }
     : rest
-  rewriteProfiles(withProfile(next), top)
+  const lifted = throwawayDayLifted(prof, mark, today)
+  if (lifted) delete next.throwawayExpiredOn
+  rewriteProfiles(withProfile(lifted && !isAccountActive(prof) ? withActive(next, true) : next), top)
+  return true
+}
+
+/** Make one of the app's own accounts active where its record stands (#910, a
+ *  sign-in to it). True when it was inactive and is active now; false when
+ *  there was nothing to change. ProfilesUnreadableError when the list cannot
+ *  be read. */
+export function makeProfileActive(id: string, today: string = localDay(Date.now())): boolean {
+  if (!isValidProfileId(id)) return false
+  const top = assertProfilesReadable()
+  const prof = top.profiles.find((x): x is AccountProfile => isProfileRecord(x) && x.id === id)
+  if (!prof || isAccountActive(prof)) return false
+  rewriteProfiles(withProfile(withPassedDayApplied(withActive(prof, true), today)), top)
   return true
 }
 

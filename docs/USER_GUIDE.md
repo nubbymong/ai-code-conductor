@@ -915,6 +915,13 @@ attention**; point at it for the sentence. A **throwaway** account drops to
 the free plan on a day you enter in its details (the app cannot detect it):
 from 7 days out its card counts the days left, on the day itself it says **Last
 day**, and after midnight it says **Free plan** and becomes inactive.
+Signing in to claude.ai, Codex or chatgpt.com on an inactive account, as that
+account, makes it active again. So does taking off **Throwaway**, or giving it a
+day still to come, when its day made it inactive. Claude Code's own sign-in needs
+the account active first: its Sign-in part then has **Make active**. A sign-in
+you start on the Accounts page opens in a session on that account, or in its own
+window. What it opened closes by itself once you are signed in as that account; a
+claude.ai sign-in whose address could not be read closes once you have signed in.
 An account added with no name takes its assistant's name and the next number,
 and its details ask for a better one.
 
@@ -1124,7 +1131,9 @@ Claude and Codex.
   inactive, **Archive**. The details also hold **Sign in again** (not on *This
   computer's Codex*, the account kept for a 2.1.1-beta.2 **Use this sign-in**;
   see below), **Check sign-in**, and the **Active** switch, which makes the
-  account inactive or active.
+  account inactive or active. The Sign-in part of an inactive account also has
+  **Make active**, and signing in to Codex or chatgpt.com on it, as that account,
+  makes it active again.
   Inactive and archived accounts are not offered at launch. Archived accounts
   are listed in Settings → Accounts under **Archived**, each with **Restore**,
   except *This computer's Codex* (see below).

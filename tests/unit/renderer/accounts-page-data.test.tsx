@@ -1163,6 +1163,20 @@ describe('the web sign-in, as the Settings rows followed it', () => {
     webStatus.mockImplementation(async () => ({ ok: true, web: null }))
   })
 
+  it('a sign-in finished in a pane reads the accounts again: the account may be active by it (#910)', async () => {
+    list.mockResolvedValue([profile('a', { active: false })])
+    await probe()
+    const reads = list.mock.calls.length
+    await act(async () => { paneState!({ profileId: 'a', authed: true }) })
+    await flush()
+    expect(list.mock.calls.length).toBe(reads)
+    list.mockResolvedValue([profile('a')])
+    await act(async () => { paneState!({ profileId: 'a', authed: true, signInDone: true } as never) })
+    await flush()
+    expect(list.mock.calls.length).toBe(reads + 1)
+    expect(src!.data.profiles.list!.map((p) => p.active)).toEqual([undefined])
+  })
+
   it('a claude.ai sign-in the line started: its phase and notice every WEB_SIGN_IN_POLL_MS, until it ends', async () => {
     vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
     list.mockResolvedValue([profile('a')])
