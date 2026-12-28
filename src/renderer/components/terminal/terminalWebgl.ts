@@ -166,6 +166,41 @@ function releaseCanvases(taken: HTMLCanvasElement[]): void {
   }
 }
 
+/** What is let go of inside the addon (0.19), which has no public way to it. terminal-webgl-memory.test.ts reads both on
+ *  the real addon and goes red if a new version names them otherwise. */
+interface AddonRenderer {
+  _cursorBlinkStateManager?: { dispose?: () => void }
+  _charAtlas?: { _pages?: Array<{ _glyphs?: unknown[]; _usedPixels?: number; version?: number }> }
+}
+const rendererOf = (addon: WebglAddon): AddonRenderer | undefined => (addon as unknown as { _renderer?: AddonRenderer })._renderer
+
+/**
+ * Rebuilds the glyph atlas and lets go of the glyphs it wiped. The addon empties each page's picture and keeps the
+ * page's list of glyphs, so a rebuild left one more record of each glyph on screen for as long as the atlas lived.
+ * Only the records from before the rebuild go, and only of a page it emptied (its version changed); the page's count of
+ * used pixels, by which the addon picks the pages it merges, goes down with them. One record stays: the addon reads a
+ * page's place from its first one when it merges.
+ */
+function rebuildAtlas(addon: WebglAddon): void {
+  const pages = rendererOf(addon)?._charAtlas?._pages ?? []
+  const before = pages.map((page) => ({ page, version: page.version, glyphs: page._glyphs?.length ?? 0, pixels: page._usedPixels ?? 0 }))
+  addon.clearTextureAtlas()
+  for (const { page, version, glyphs, pixels } of before) {
+    if (page.version === version || glyphs < 2) continue
+    page._glyphs!.splice(1, glyphs - 1)
+    page._usedPixels = Math.max(0, (page._usedPixels ?? 0) - pixels)
+  }
+}
+
+/**
+ * Disposes the addon and ends its cursor's blink timer, which it leaves running where the terminal has the keyboard:
+ * the timer held the renderer and its whole atlas for as long as the window lived.
+ */
+function disposeAddon(addon: WebglAddon): void {
+  const blink = rendererOf(addon)?._cursorBlinkStateManager
+  try { addon.dispose() } finally { blink?.dispose?.() }
+}
+
 /**
  * Loads a WebGL addon onto `term` and wires a self-reloading context-loss handler.
  *
@@ -231,7 +266,7 @@ export function installWebglWithRecovery(term: Terminal, opts: WebglRecoveryOpti
       // before disposing so a repaint racing the recovery no-ops instead of
       // touching a dead addon.
       currentAddon = null
-      addon.dispose()
+      disposeAddon(addon)
       // A loss that arrives after the context has held for stablePeriodMs is a
       // new incident, not the continuation of a storm — start its count afresh.
       // Must run BEFORE the cap check, or a terminal that recovered cleanly
@@ -273,7 +308,7 @@ export function installWebglWithRecovery(term: Terminal, opts: WebglRecoveryOpti
     clearTextureAtlas() {
       if (!currentAddon) return false
       try {
-        currentAddon.clearTextureAtlas()
+        rebuildAtlas(currentAddon)
         return true
       } catch {
         // Addon disposed mid-call, or an internal WebGL error — treat as "not
@@ -293,7 +328,7 @@ export function installWebglWithRecovery(term: Terminal, opts: WebglRecoveryOpti
       // Disposing the addon is what returns xterm to its DOM renderer. The
       // viewport it leaves behind is whatever WebGL last drew, so repaint --
       // the same thing the context-loss path does.
-      try { addon?.dispose() } catch { /* already gone */ }
+      try { if (addon) disposeAddon(addon) } catch { /* already gone */ }
       releaseCanvases(canvases.filter((canvas) => !canvas.parentNode))
       if (addon) forceDomRepaint()
     },
