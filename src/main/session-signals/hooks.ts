@@ -132,13 +132,55 @@ export interface HelperHookEvent {
   lost?: number
 }
 
+/** How soon after an agent's end a start that names it is that agent's own
+ *  start heard late, where no start of it was heard before the end. */
+export const LATE_AGENT_START_MS = 5_000
+
+/** How many agents of one session are remembered, at work and ended each; the
+ *  latest are kept. */
+export const AGENTS_KEPT = 64
+
+/** Tells an agent's start heard after that agent's own end from a real one.
+ *  Claude Code runs the helper's hook of an agent's start in the background
+ *  (helper-hook-commands.ts helperHooksBlockFor), so the start can arrive last;
+ *  dropped, nothing counts an agent that is gone. An end whose start was heard
+ *  is not followed by a late one: a start after it is the agent taken up again,
+ *  at once or later. A dropped start was heard too, so an agent that ends and
+ *  goes on again and again loses one of its starts at most. */
+class AgentStarts {
+  private readonly atWork = new Set<string>()
+  private readonly endedUnheard = new Map<string, number>()
+
+  /** Whether `e` is such a late start. Each event of the session's run is given
+   *  here, in the order it is heard; one that names no agent is never one. */
+  isLate(e: HookEvent): boolean {
+    const id = e.agentId
+    if (!id) return false
+    if (e.event === 'SubagentStop') {
+      if (!this.atWork.delete(id)) {
+        this.endedUnheard.delete(id)
+        this.endedUnheard.set(id, e.ts)
+        if (this.endedUnheard.size > AGENTS_KEPT) this.endedUnheard.delete(this.endedUnheard.keys().next().value as string)
+      }
+      return false
+    }
+    if (e.event !== 'SubagentStart') return false
+    const endedAt = this.endedUnheard.get(id)
+    this.endedUnheard.delete(id)
+    this.atWork.add(id)
+    if (this.atWork.size > AGENTS_KEPT) this.atWork.delete(this.atWork.keys().next().value as string)
+    return endedAt !== undefined && Math.abs(e.ts - endedAt) < LATE_AGENT_START_MS
+  }
+}
+
 /** Where HOOKS_EVENT goes: the window, as the gateway's own emit sends it.
  *  Set once, at boot. */
 let feedEmit: ((channel: string, payload: unknown) => void) | null = null
 /** The tabs whose hook events come through their session's holder now
  *  (beginHelperHooks to endHelperHooks), what a live token is on the gateway;
- *  and for each whether its lost events were logged (once a run). */
-const helperRuns = new Map<string, { lostLogged: boolean }>()
+ *  and for each whether its lost events were logged (once a run), and what
+ *  tells an agent's late start (AgentStarts). */
+const helperRuns = new Map<string, { lostLogged: boolean; agents: AgentStarts }>()
 
 export function setHookFeedEmit(emit: ((channel: string, payload: unknown) => void) | null): void {
   feedEmit = emit
@@ -175,6 +217,10 @@ export function helperHooksTaken(): boolean {
  * session helper on another machine. Its transcript path is a path on that
  * host: display text the consumers compare (the canvas marker queue, the
  * background-context rule), never handed to the transcript binder.
+ *
+ * An agent's start heard after that agent's own end reaches no consumer and not
+ * the window (AgentStarts). The gateway's own hooks run in order and need no
+ * such rule.
  */
 export function helperHookEvent(sessionId: string, e: HelperHookEvent, opts: { remote?: boolean } = {}): void {
   if (!helperHooksTaken()) return
@@ -193,6 +239,7 @@ export function helperHookEvent(sessionId: string, e: HelperHookEvent, opts: { r
     }
   }
   const entry = feedEntryOf(sessionId, e.kind, parsed)
+  if (run?.agents.isLate(entry)) return
   // As the gateway's: an event of a run that is over, or of an id that never
   // began, is still handed on, but sets nothing.
   if (run) heard.add(sessionId)
@@ -204,7 +251,7 @@ export function helperHookEvent(sessionId: string, e: HelperHookEvent, opts: { r
  *  its holder took, a take-over, a remote tab's connection. Before its first
  *  event; again for the same run changes nothing. */
 export function beginHelperHooks(sessionId: string): void {
-  if (!helperRuns.has(sessionId)) helperRuns.set(sessionId, { lostLogged: false })
+  if (!helperRuns.has(sessionId)) helperRuns.set(sessionId, { lostLogged: false, agents: new AgentStarts() })
 }
 
 /** The session's run through the helper is over: it was heard no more, and its

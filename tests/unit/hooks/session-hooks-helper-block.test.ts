@@ -206,6 +206,9 @@ describe('the hook mode command, quoted for the launcher', () => {
   })
 })
 
+/** What a kind's entry carries beside the hook mode's own fields: an agent's start alone runs in the background. */
+const background = (kind: string): { async?: true } => (kind === 'SubagentStart' ? { async: true } : {})
+
 describe('buildHelperHooksBlock', () => {
   it('the app\'s command entries, PreToolUse one of them (2.1.3-beta.14), and nothing of the gateway\'s', () => {
     const block = buildHelperHooksBlock(win)!
@@ -216,7 +219,7 @@ describe('buildHelperHooksBlock', () => {
     expect(MVP_EVENTS).toContain('PreToolUse')
     const command = helperHookCommand(win)
     for (const kind of ASKED) {
-      expect(block[kind], kind).toEqual([{ matcher: '', hooks: [{ type: 'command', command, timeout: 10 }] }])
+      expect(block[kind], kind).toEqual([{ matcher: '', hooks: [{ type: 'command', command, timeout: 10, ...background(kind) }] }])
     }
     // The PreToolUse entry runs the hook mode, not an http hook.
     expect(block.PreToolUse).toEqual([{ matcher: '', hooks: [{ type: 'command', command, timeout: 10 }] }])
@@ -331,7 +334,7 @@ const SHELL_WORD_RE = /(^|\s)(bash|sh|cmd|powershell|pwsh)(\.exe)?(\s|$)|\s-c\s|
 /** The entries as the program form writes them, for `exe` and `store`. */
 function programEntries(exe: string, store: string, kinds: readonly string[] = ASKED): Record<string, unknown[]> {
   const out: Record<string, unknown[]> = {}
-  for (const kind of kinds) out[kind] = [{ matcher: '', hooks: [{ type: 'command', command: exe, args: ['hook', '--store', store, '--session', SID], timeout: 10 }] }]
+  for (const kind of kinds) out[kind] = [{ matcher: '', hooks: [{ type: 'command', command: exe, args: ['hook', '--store', store, '--session', SID], timeout: 10, ...background(kind) }] }]
   return out
 }
 
@@ -368,7 +371,7 @@ describe('the hook mode as a program and its arguments (Claude Code at the floor
       // The command is the program alone; every other word is an argument; no shell is named anywhere.
       for (const kind of ASKED) {
         const hook = (block[kind][0] as { hooks: Array<Record<string, unknown>> }).hooks[0]
-        expect(Object.keys(hook), kind).toEqual(['type', 'command', 'args', 'timeout'])
+        expect(Object.keys(hook), kind).toEqual(['type', 'command', 'args', 'timeout', ...Object.keys(background(kind))])
         expect(hook.command, kind).toBe(exe)
         expect(hook.args, kind).toEqual(['hook', '--store', store, '--session', SID])
       }
@@ -386,7 +389,7 @@ describe('the hook mode as a program and its arguments (Claude Code at the floor
     const before = buildHelperHooksBlock(win)!
     // As this build wrote it before the program form: entries of the command string and a timeout of 10.
     const command = helperHookCommand(win)
-    for (const kind of ASKED) expect(JSON.stringify(before[kind]), kind).toBe(JSON.stringify([{ matcher: '', hooks: [{ type: 'command', command, timeout: 10 }] }]))
+    for (const kind of ASKED) expect(JSON.stringify(before[kind]), kind).toBe(JSON.stringify([{ matcher: '', hooks: [{ type: 'command', command, timeout: 10, ...background(kind) }] }]))
     for (const v of ['2.1.277', '2.0.0', null, undefined, '', 'not a version', '2.1', `${HOOK_ARGS_MIN_CLAUDE}-rc.1`, `${HOOK_ARGS_MIN_CLAUDE} (Claude Code)`]) {
       expect(JSON.stringify(buildHelperHooksBlock(win, v)), String(v)).toBe(JSON.stringify(before))
       expect(JSON.stringify(buildHelperHooksBlock(nix, v)), String(v)).toBe(JSON.stringify(buildHelperHooksBlock(nix)))
@@ -430,9 +433,25 @@ describe('the hook mode as a program and its arguments (Claude Code at the floor
     }
   })
 
-  it('the entry a kind gets is the same for every kind (a later step gives two of them an address)', () => {
-    const entry = helperHookEntry(win, HOOK_ARGS_MIN_CLAUDE)
-    for (const kind of ASKED) expect(((buildHelperHooksBlock(win, HOOK_ARGS_MIN_CLAUDE)![kind][0]) as { hooks: unknown[] }).hooks[0], kind).toEqual(entry)
+  it('the entry a kind gets is the same for every kind (a later step gives two of them an address), but that an agent\'s start also runs in the background', () => {
+    const entry = helperHookEntry(win, HOOK_ARGS_MIN_CLAUDE)!
+    for (const kind of ASKED) expect(((buildHelperHooksBlock(win, HOOK_ARGS_MIN_CLAUDE)![kind][0]) as { hooks: unknown[] }).hooks[0], kind).toEqual({ ...entry, ...background(kind) })
+  })
+
+  // Claude Code waits for a hook and draws a row for it while it runs. In the
+  // background it does not wait and the row is hardly ever there, and only a
+  // command hook can run there. A
+  // prompt's and a turn's end must be heard in order, so no other kind does.
+  it('only an agent\'s start runs in the background, in either form, with the tool events posted or not', () => {
+    const post = { port: 50123, token: 'ab'.repeat(32) }
+    for (const v of [HOOK_ARGS_MIN_CLAUDE, '2.1.277', null]) {
+      for (const target of [win, nix, { ...win, post }]) {
+        const block = buildHelperHooksBlock(target, v)!
+        const hooks = Object.entries(block).map(([kind, entries]) => [kind, (entries[0] as { hooks: Array<Record<string, unknown>> }).hooks[0]] as const)
+        expect(hooks.filter(([, hook]) => 'async' in hook).map(([kind]) => kind), String(v)).toEqual(['SubagentStart'])
+        expect(hooks.find(([kind]) => kind === 'SubagentStart')![1], String(v)).toMatchObject({ type: 'command', async: true })
+      }
+    }
   })
 })
 

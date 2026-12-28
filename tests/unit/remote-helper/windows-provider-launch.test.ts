@@ -246,7 +246,9 @@ describe('the form of the hook entries on a host follows the version its record 
     const hooks = hooksOf(m)
     expect(Object.keys(hooks).sort()).toEqual(asked(HOOK_ARGS_MIN_CLAUDE).sort())
     for (const kind of asked(HOOK_ARGS_MIN_CLAUDE)) {
-      expect(hooks[kind], kind).toEqual([{ matcher: '', hooks: [{ type: 'command', command: helper.helperPath, args: ['hook', '--store', helper.store, '--session', SID], timeout: 10 }] }])
+      // An agent's start alone runs in the background.
+      const background = kind === 'SubagentStart' ? { async: true } : {}
+      expect(hooks[kind], kind).toEqual([{ matcher: '', hooks: [{ type: 'command', command: helper.helperPath, args: ['hook', '--store', helper.store, '--session', SID], timeout: 10, ...background }] }])
     }
     expect(JSON.stringify(hooks)).not.toMatch(/\bhook --store\b/)
     // Only the hook entries change: the status line stays the command string it was.
@@ -268,6 +270,7 @@ describe('the form of the hook entries on a host follows the version its record 
       for (const kind of asked()) {
         expect(asBefore[kind][0].hooks[0].args, `${base.os} ${kind}`).toBeUndefined()
         expect(asBefore[kind][0].hooks[0].command, `${base.os} ${kind}`).toContain(' hook --store ')
+        expect('async' in asBefore[kind][0].hooks[0], `${base.os} ${kind}`).toBe(kind === 'SubagentStart')
       }
     }
   })
@@ -296,5 +299,36 @@ describe('the form of the hook entries on a host follows the version its record 
     const helper = remoteHelperCommands(odd, SID)
     expect(() => claudeRemoteSettings(helper, [], false, HOOK_ARGS_MIN_CLAUDE)).toThrow(/cannot be put in a status line or hook command safely/)
     expect(() => claudeRemoteSettings(helper, [], false)).toThrow(/cannot be put in a status line or hook command safely/)
+  })
+})
+
+// Claude Code puts the synchronized-output marks round each redraw when the
+// variable says so. A Windows host's console sends the marks on ahead of the
+// text they stand around, so no launch there is given it.
+describe('Claude Code on another machine draws its redraws whole, except on a Windows host', () => {
+  const NAME = 'CLAUDE_CODE_FORCE_SYNC_OUTPUT'
+  const MAC: RemoteMachineRecord = { ...POSIX, host: 'mac.lan', label: 'Mac', os: 'Darwin', arch: 'arm64', home: '/Users/dev', shell: '/bin/zsh', shellIsSh: false, claudePath: '/Users/dev/.local/bin/claude' }
+  const TAB: RemoteLaunchOptions = { reconnect: false, cwd: '/work', settings: null, tools: true }
+  const EVERY_SETTING_OFF: RemoteLaunchOptions = { ...TAB, settings: { classicTerminalCopyPaste: false, clickableQuestions: true, disableBackgroundTasks: false } }
+  /** The variables of every start of Claude Code a tab on `m` can make: its session, a sign-in, and the run that renews its limits. */
+  const starts = (m: RemoteMachineRecord, o: RemoteLaunchOptions): Record<string, Readonly<Record<string, string>>> => {
+    const helper = remoteHelperCommands(m, SID)
+    return {
+      session: claudeRemoteLaunch.launch(o, m, helper, []).env,
+      'sign-in': claudeRemoteLaunch.launch({ ...o, configDir: '.aicc-accounts/p1', signIn: {} }, m, helper, []).env,
+      limits: claudeRemoteLaunch.limitsReading!(o, m, helper)!.env,
+    }
+  }
+
+  it.each([['Linux', POSIX], ['macOS', MAC]] as const)('%s: each start carries it, whatever the settings', (_name, m) => {
+    for (const o of [TAB, EVERY_SETTING_OFF]) {
+      for (const [start, env] of Object.entries(starts(m, o))) expect(env[NAME], start).toBe('1')
+    }
+  })
+
+  it('Windows: no start is given it', () => {
+    for (const o of [TAB, EVERY_SETTING_OFF]) {
+      for (const [start, env] of Object.entries(starts(WINDOWS, o))) expect(env, start).not.toHaveProperty(NAME)
+    }
   })
 })

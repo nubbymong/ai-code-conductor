@@ -187,8 +187,9 @@ export function claudeRemoteArgs(o: RemoteLaunchOptions, windowsHost = false, pr
 }
 
 /** The CLI's own switches the config and the app's settings set, as the usual
- *  SSH launch sets them. */
-export function claudeRemoteEnv(o: RemoteLaunchOptions): Record<string, string> {
+ *  SSH launch sets them; on a host that is not Windows, the whole redraws too
+ *  (CLAUDE_SYNC_OUTPUT_VAR). */
+export function claudeRemoteEnv(o: RemoteLaunchOptions, windowsHost: boolean): Record<string, string> {
   const env: Record<string, string> = {}
   const settings = o.settings
   if (o.disableAutoMemory) env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1'
@@ -198,6 +199,7 @@ export function claudeRemoteEnv(o: RemoteLaunchOptions): Record<string, string> 
   }
   if (settings?.clickableQuestions !== true) env.CLAUDE_CODE_DISABLE_MOUSE_CLICKS = '1'
   if (settings?.disableBackgroundTasks !== false) env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = '1'
+  if (!windowsHost) env[CLAUDE_SYNC_OUTPUT_VAR] = CLAUDE_SYNC_OUTPUT_ON
   // 2.1.3-beta.20 section 3.1.7: the account's own folder on the host, when it is signed in there.
   // #862: under the name core gives it there, when it gives one.
   const configDir = remoteConfigDir(o)
@@ -207,6 +209,13 @@ export function claudeRemoteEnv(o: RemoteLaunchOptions): Record<string, string> 
 
 /** The variable that names Claude Code's config folder. */
 export const CLAUDE_CONFIG_VAR = 'CLAUDE_CONFIG_DIR'
+
+/** Set for every Claude Code the app starts in a tab whose terminal is not a Windows console: Claude Code then puts the
+ *  synchronized-output marks (mode 2026) round each redraw, whether or not it knows the terminal, so the app's terminal draws
+ *  a redraw whole and not piece by piece as it arrives. A Windows console sends the marks on ahead of the text they stand
+ *  around, so there they would protect nothing. */
+export const CLAUDE_SYNC_OUTPUT_VAR = 'CLAUDE_CODE_FORCE_SYNC_OUTPUT'
+export const CLAUDE_SYNC_OUTPUT_ON = '1'
 
 /** The variable that names the session to its hook and status commands, its tool server and the CLI's children (a local launch sets
  *  it to the tab's id, providers/claude/spawn.ts). */
@@ -600,7 +609,7 @@ function sessionFileArgs(helper: RemoteHelperCommands, tools: boolean): string[]
  *  for a sign-in with no account folder: it would sign in the host's own. */
 function claudeSignInLaunch(o: RemoteLaunchOptions, m: RemoteLaunchMachine): RemoteLaunch {
   if (!o.configDir) throw new Error('a sign-in on the host needs the account\'s own folder there')
-  return { program: claudeRemoteProgram(m), args: claudeSignInArgs(o.signIn?.email, o.signIn?.method), env: claudeRemoteEnv(o), files: [], statusKeep: [], hookKeep: [] }
+  return { program: claudeRemoteProgram(m), args: claudeSignInArgs(o.signIn?.email, o.signIn?.method), env: claudeRemoteEnv(o, m.flavour === 'windows'), files: [], statusKeep: [], hookKeep: [] }
 }
 
 /**
@@ -657,7 +666,7 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   limitsReading: (o, m, helper) => (o.signIn ? null : {
     program: claudeRemoteProgram(m),
     args: [...CLAUDE_USAGE_RUN_ARGS],
-    env: { ...claudeRemoteEnv(o), [CLAUDE_SESSION_ID_VAR]: helper.sid },
+    env: { ...claudeRemoteEnv(o, m.flavour === 'windows'), [CLAUDE_SESSION_ID_VAR]: helper.sid },
     minimumVersion: CLAUDE_MIN_MANAGED_CLI_VERSION,
     // Its status line says which version runs there, as `version`; from untrusted input, three short numbers or nothing.
     versionOf: (status) => (typeof status.version === 'string' && /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(status.version) ? status.version : null),
@@ -680,7 +689,7 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
     args: [...sessionFileArgs(helper, o.tools), ...claudeRemoteArgs(o, m.flavour === 'windows', claudeRemoteProgram(m))],
     // 2.1.3-beta.42 (PARI42 PR 6, D46): the session's id, as a local launch sets it: the helper's own for the tab, which its
     // hook, status and tool commands name it by.
-    env: { ...claudeRemoteEnv(o), [CLAUDE_SESSION_ID_VAR]: helper.sid },
+    env: { ...claudeRemoteEnv(o, m.flavour === 'windows'), [CLAUDE_SESSION_ID_VAR]: helper.sid },
     files: [
       { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir, claudeRemoteHostVersion(m), claudeRemoteSettingsApp(o)), null, 2)}\n` },
       ...(o.tools ? [{ name: REMOTE_MCP_FILE, content: `${JSON.stringify(claudeRemoteMcp(helper), null, 2)}\n` }, ...pluginFlatFiles('text', o.skillsOff)] : []),

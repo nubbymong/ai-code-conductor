@@ -407,8 +407,8 @@ describe('the launch\'s binding (3.1.7): the config\'s account decides', () => {
 
   it('the CLI runs with that folder as its config folder, and without one on the machine\'s own sign-in', () => {
     const o = { reconnect: false, cwd: '/home/dev', settings: null, tools: false }
-    expect(claudeRemoteEnv({ ...o, configDir: '/home/dev/.aicc/accounts/profile-personal' }).CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-personal')
-    expect(claudeRemoteEnv(o)).not.toHaveProperty('CLAUDE_CONFIG_DIR')
+    expect(claudeRemoteEnv({ ...o, configDir: '/home/dev/.aicc/accounts/profile-personal' }, false).CLAUDE_CONFIG_DIR).toBe('/home/dev/.aicc/accounts/profile-personal')
+    expect(claudeRemoteEnv(o, false)).not.toHaveProperty('CLAUDE_CONFIG_DIR')
     // Its label is read from that folder's own file, the host's own otherwise.
     expect(claudeAccountField({ ...o, configDir: '/home/dev/.aicc/accounts/profile-personal' }, MACHINE)).toEqual({ file: '.aicc/accounts/profile-personal/.claude.json', key: 'oauthAccount.emailAddress' })
     expect(claudeAccountField(o, MACHINE)).toEqual({ file: '.claude.json', key: 'oauthAccount.emailAddress' })
@@ -421,7 +421,7 @@ describe('the launch\'s binding (3.1.7): the config\'s account decides', () => {
     const win = { ...MACHINE, home: 'C:\\Users\\ops', flavour: 'windows' as const }
     const folder = accountFolder(win, 'profile-personal')
     expect(folder).toBe('C:\\Users\\ops\\.aicc\\accounts\\profile-personal')
-    expect(claudeRemoteEnv({ ...o, configDir: folder }).CLAUDE_CONFIG_DIR).toBe(folder)
+    expect(claudeRemoteEnv({ ...o, configDir: folder }, true).CLAUDE_CONFIG_DIR).toBe(folder)
     expect(claudeAccountField({ ...o, configDir: folder }, win)).toEqual({ file: '.aicc/accounts/profile-personal/.claude.json', key: 'oauthAccount.emailAddress' })
     expect(claudeAccountField({ ...o, configDir: `${folder}\\` }, { ...win, home: 'C:\\Users\\ops\\' })).toEqual({ file: '.aicc/accounts/profile-personal/.claude.json', key: 'oauthAccount.emailAddress' })
     // Outside the profile folder, or the profile folder itself, or one that only starts with its name: none.

@@ -1221,7 +1221,7 @@ export const CLAUDE_LOCAL_START: readonly CallRow[] = [
   { file: CLAUDE_SPAWN, fn: 'withAskModPluginDir', read: 'all' },
   { file: WINDOWS_PROGRAMS, fn: 'withFullyQualifiedProgramLookup', read: 'all' },
   { file: WINDOWS_PROGRAMS, fn: 'withoutCurrentFolderLookup', read: 'all' },
-  { file: CLAUDE_SPAWN, fn: 'elevatedKeptVariables', read: 'no', why: 'it reads four names of the environment and gives NAME=value words for sudo to run; it writes no environment' },
+  { file: CLAUDE_SPAWN, fn: 'elevatedKeptVariables', read: 'no', why: 'it reads five names of the environment and gives NAME=value words for sudo to run; it writes no environment' },
   ...ACCOUNT_LAUNCH_FUNCTIONS.map((fn): CallRow => ({ file: ACCOUNT_PROFILES, fn, read: 'all' })),
   { file: 'src/main/providers/core/registry.ts', fn: 'realmEnvForProvider', read: 'no', why: 'it hands the base and the patch withProfileHome builds (profileRealmSet\'s names, read) to applyRealmEnvPatch, with the package\'s ambient and owned names; it writes nothing' },
   { file: 'src/shared/providers/realm-env.ts', fn: 'applyRealmEnvPatch', read: 'no', why: 'it copies the base, takes the package\'s ambient authority variables away and sets the names of the patch it is handed, which are read where the patch is built' },

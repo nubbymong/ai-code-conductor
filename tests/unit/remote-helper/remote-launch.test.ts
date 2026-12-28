@@ -75,6 +75,8 @@ function beforeCliEnv(settings: Record<string, unknown> | null, o: RemoteSpawnOp
   }
   if (settings?.clickableQuestions !== true) env.CLAUDE_CODE_DISABLE_MOUSE_CLICKS = '1'
   if (settings?.disableBackgroundTasks !== false) env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = '1'
+  // Added since d0be048e: no machine of this table is Windows, so Claude Code's redraws are drawn whole on each.
+  env.CLAUDE_CODE_FORCE_SYNC_OUTPUT = '1'
   // 2.1.3-beta.42 (PARI42 PR 6, D46): the session's id, as a local launch sets it.
   env.CLAUDE_MULTI_SESSION_ID = sid
   const theme = typeof settings?.theme === 'string' ? settings.theme : undefined

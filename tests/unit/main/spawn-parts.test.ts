@@ -23,8 +23,9 @@ import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 
-// The host's platform, for the one case that needs a POSIX host (an elevated shell
-// there starts through sudo); every other case reads this computer's own.
+// The host's platform, for the cases that say which they are on (what a tab carries
+// differs off Windows, and an elevated shell there starts through sudo); every other
+// case reads this computer's own.
 const host = vi.hoisted(() => ({ platform: process.platform }))
 vi.mock('os', async (importOriginal) => {
   const real = await importOriginal<typeof import('os')>()
@@ -264,11 +265,18 @@ describe('the one adapter for today\'s flat fields', () => {
 describe('the variables a terminal tab carries', () => {
   const FIRST_VARS = ['CLAUDE_CODE_DISABLE_MOUSE', 'CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN', 'CLAUDE_CODE_DISABLE_MOUSE_CLICKS', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS']
 
-  it('come from the registered providers, each by the settings it reads', () => {
-    expect(terminalTabEnvOf(null)).toEqual(Object.fromEntries(FIRST_VARS.map((v) => [v, '1'])))
-    expect(terminalTabEnvOf({})).toEqual(Object.fromEntries(FIRST_VARS.map((v) => [v, '1'])))
-    expect(terminalTabEnvOf({ classicTerminalCopyPaste: false, clickableQuestions: true, disableBackgroundTasks: false })).toEqual({})
-    expect(terminalTabEnvOf({ clickableQuestions: true })).toEqual({ CLAUDE_CODE_DISABLE_MOUSE: '1', CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1' })
+  it.each(['win32', 'linux', 'darwin'] as const)('come from the registered providers, each by the settings it reads (%s)', (platform) => {
+    host.platform = platform
+    // No setting governs this one: it is carried wherever a tab's terminal is not a Windows console.
+    const whole: Record<string, string> = platform === 'win32' ? {} : { CLAUDE_CODE_FORCE_SYNC_OUTPUT: '1' }
+    try {
+      expect(terminalTabEnvOf(null)).toEqual({ ...Object.fromEntries(FIRST_VARS.map((v) => [v, '1'])), ...whole })
+      expect(terminalTabEnvOf({})).toEqual({ ...Object.fromEntries(FIRST_VARS.map((v) => [v, '1'])), ...whole })
+      expect(terminalTabEnvOf({ classicTerminalCopyPaste: false, clickableQuestions: true, disableBackgroundTasks: false })).toEqual(whole)
+      expect(terminalTabEnvOf({ clickableQuestions: true })).toEqual({ CLAUDE_CODE_DISABLE_MOUSE: '1', CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: '1', CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1', ...whole })
+    } finally {
+      host.platform = process.platform
+    }
   })
 
   it('are asked of every registered provider that offers them, in the registry\'s order', () => {
@@ -322,7 +330,7 @@ describe('the variables a terminal tab carries', () => {
     try {
       const tab = claude.buildSpawnCommand({ sessionId: 'tab-5', shellOnly: true, elevated: true }, terminalTabEnvOf(null))
       expect(tab.cmd).toBe('sudo')
-      for (const v of FIRST_VARS) expect(tab.args).toContain(`${v}=1`)
+      for (const v of [...FIRST_VARS, 'CLAUDE_CODE_FORCE_SYNC_OUTPUT']) expect(tab.args).toContain(`${v}=1`)
     } finally {
       host.platform = process.platform
       vi.unstubAllEnvs()

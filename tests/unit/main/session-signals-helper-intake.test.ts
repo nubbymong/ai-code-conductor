@@ -377,3 +377,120 @@ describe('a tool event posted by http may overtake an event sent by command', ()
     })
   }
 })
+
+// An agent's start runs in the background there, so it can arrive after that
+// agent's own end, and then reaches nobody. Where a start of the agent was heard
+// before its end, the next one is the agent taken up again, however soon.
+describe('an agent\'s start heard after its own end, through the helper', () => {
+  const OTHER = '0123456789abcdef01234567'
+  let now = 0
+  beforeEach(() => {
+    now = 1_700_000_000_000
+    vi.spyOn(Date, 'now').mockImplementation(() => now)
+    beginHelperHooks(SID)
+    beginHelperHooks(OTHER)
+  })
+
+  const send = (sid: string, kind: string, agentId?: string): void => {
+    helperHookEvent(sid, { kind, payload: { hook_event_name: kind, ...(agentId !== undefined ? { agent_id: agentId } : {}) } })
+  }
+  /** Whether a start of `agentId` in `sid`, heard now, reaches the consumers and the window alike. */
+  const startHeard = (sid: string, agentId?: string): boolean => {
+    const consumed = seen.length
+    const shown = feedEvents().length
+    send(sid, 'SubagentStart', agentId)
+    expect(feedEvents().length - shown, 'the window hears what the consumers hear').toBe(seen.length - consumed)
+    return seen.length > consumed
+  }
+
+  it('is dropped within 5 s of the end; another agent\'s, another tab\'s, one with no id and one 5 s on are heard', () => {
+    send(SID, 'SubagentStop', 'x1')
+    send(SID, 'SubagentStop', 'x3')
+    send(SID, 'SubagentStop')
+    now += 4_999
+    expect(startHeard(SID, 'x1')).toBe(false)
+    expect(startHeard(SID, 'x2')).toBe(true)
+    expect(startHeard(OTHER, 'x1')).toBe(true)
+    expect(startHeard(SID)).toBe(true)
+    now += 1
+    expect(startHeard(SID, 'x3')).toBe(true)
+  })
+
+  it('an agent taken up again at once is heard each time, and once more after a late start of it', () => {
+    const stop = onHookEvent(trackEffort)
+    for (let i = 0; i < 10; i++) {
+      expect(startHeard(SID, 'x1'), `start ${i}`).toBe(true)
+      expect(workAtWork([SID]).agents).toBe(1)
+      send(SID, 'SubagentStop', 'x1')
+      now += 30
+    }
+    send(SID, 'SubagentStop', 'x2')
+    expect(startHeard(SID, 'x2')).toBe(false)
+    expect(startHeard(SID, 'x2')).toBe(true)
+    stop()
+  })
+
+  it('an agent whose first start was not heard loses one start at most, however soon it goes on', () => {
+    send(SID, 'SubagentStop', 'x1')
+    const heardStarts = Array.from({ length: 6 }, () => {
+      now += 30
+      const heard = startHeard(SID, 'x1')
+      now += 30
+      send(SID, 'SubagentStop', 'x1')
+      return heard
+    })
+    expect(heardStarts).toEqual([false, true, true, true, true, true])
+  })
+
+  it('a session that starts again, or compacts, forgets no agent at work', () => {
+    for (const source of ['startup', 'resume', 'clear', 'compact']) {
+      expect(startHeard(SID, source), source).toBe(true)
+      helperHookEvent(SID, { kind: 'SessionStart', payload: { hook_event_name: 'SessionStart', source } })
+      send(SID, 'SubagentStop', source)
+      now += 100
+      expect(startHeard(SID, source), source).toBe(true)
+    }
+  })
+
+  it('a late start leaves the agent beside it counted', () => {
+    trackEffort({ sessionId: SID, event: 'SessionStart', payload: {}, ts: now } as HookEvent)
+    const stop = onHookEvent(trackEffort)
+    startHeard(SID, 'b')
+    send(SID, 'SubagentStop', 'a')
+    expect(startHeard(SID, 'a')).toBe(false)
+    expect(backgroundStoresForTest(SID).depthBySession).toBe(true)
+    send(SID, 'SubagentStop', 'b')
+    expect(backgroundStoresForTest(SID).depthBySession).toBe(false)
+    stop()
+  })
+
+  it('a clock set back holds no start for long', () => {
+    send(SID, 'SubagentStop', 'x1')
+    now -= 3_600_000
+    expect(startHeard(SID, 'x1')).toBe(true)
+  })
+
+  it('remembers the latest 64 ends, and the latest 64 agents at work', () => {
+    for (let i = 0; i < 64; i++) send(SID, 'SubagentStop', `x${i}`)
+    send(SID, 'SubagentStop', 'x0')
+    send(SID, 'SubagentStop', 'x64')
+    expect(startHeard(SID, 'x1'), 'the oldest was let go').toBe(true)
+    for (const id of ['x0', 'x2', 'x63', 'x64']) expect(startHeard(SID, id), id).toBe(false)
+
+    // x1 is at work from above; 64 more let it go, so its end counts as one with no start heard.
+    for (let i = 0; i < 64; i++) startHeard(SID, `y${i}`)
+    for (const id of ['x1', 'y0']) send(SID, 'SubagentStop', id)
+    expect(startHeard(SID, 'x1')).toBe(false)
+    expect(startHeard(SID, 'y0')).toBe(true)
+  })
+
+  it('the ends go with the run; the same run begun again keeps them', () => {
+    send(SID, 'SubagentStop', 'x1')
+    beginHelperHooks(SID)
+    expect(startHeard(SID, 'x1'), 'the same run').toBe(false)
+    send(SID, 'SubagentStop', 'x1')
+    endHelperHooks(SID)
+    beginHelperHooks(SID)
+    expect(startHeard(SID, 'x1'), 'a run ended and begun again').toBe(true)
+  })
+})

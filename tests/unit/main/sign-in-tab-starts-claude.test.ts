@@ -274,32 +274,35 @@ describe('a sign-in tab starts the Claude Code a Claude tab would start, so the 
 // file here is empty, so each variable is at its default, whatever this
 // computer's own environment says.
 describe('a shell tab is handed the variables a terminal tab carries', () => {
-  const FOUR = {
+  const CARRIED = {
     CLAUDE_CODE_DISABLE_MOUSE: '1',
     CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN: '1',
     CLAUDE_CODE_DISABLE_MOUSE_CLICKS: '1',
     CLAUDE_CODE_DISABLE_BACKGROUND_TASKS: '1',
+    // Where a tab's terminal is not a Windows console, Claude Code's redraws are drawn whole. This file runs as the
+    // computer it is on; both kinds are in providers/claude/session-launch-env.test.ts.
+    ...(WIN ? {} : { CLAUDE_CODE_FORCE_SYNC_OUTPUT: '1' }),
   }
 
   // Mutation to prove this can fail: drop the second argument of the shell
   // build in pty-manager (the call that hands terminalTabEnvOf's answer on).
-  it('a sign-in tab: every build of it is handed all four', async () => {
+  it('a sign-in tab: every build of it is handed them all', async () => {
     spawn(signIn(account()))
     await until(() => h.writes.length > 0, 'the sign-in tab to start')
     expect(h.tabEnv.length).toBeGreaterThan(0)
-    for (const env of h.tabEnv) expect(env).toEqual(FOUR)
+    for (const env of h.tabEnv) expect(env).toEqual(CARRIED)
   })
 
-  it('a terminal tab the user opens: handed all four', async () => {
+  it('a terminal tab the user opens: handed them all', async () => {
     spawn({ shellOnly: true, provider: 'claude' })
     await launchWrite()
-    expect(h.tabEnv).toEqual([FOUR])
+    expect(h.tabEnv).toEqual([CARRIED])
   })
 
-  it('a terminal tab that is elevated: handed all four too (sudo keeps them from the builder\'s side)', async () => {
+  it('a terminal tab that is elevated: handed them all too (sudo keeps them from the builder\'s side)', async () => {
     spawn({ shellOnly: true, provider: 'claude', elevated: true })
     await launchWrite()
-    expect(h.tabEnv).toEqual([FOUR])
+    expect(h.tabEnv).toEqual([CARRIED])
   })
 
   it('a session that starts Claude Code is handed none (it stamps them from its own part)', async () => {

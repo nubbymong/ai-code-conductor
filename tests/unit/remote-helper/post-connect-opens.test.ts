@@ -248,9 +248,10 @@ describe('the launch (remoteLaunchSpec): the CLI is the shell\'s own command', (
   })
 
   it('the start is an argument of the opened shell\'s process: the provider\'s variable names today are paths, switches and ids (a pin: a name added here is read for a secret first)', () => {
-    const all = Object.keys(claudeRemoteEnv({ disableAutoMemory: true, settings: { classicTerminalCopyPaste: true, clickableQuestions: false, disableBackgroundTasks: true }, configDir: '/home/dev/.claude-b' } as never)).sort()
+    // For a host that is not Windows, which is given one name more.
+    const all = Object.keys(claudeRemoteEnv({ disableAutoMemory: true, settings: { classicTerminalCopyPaste: true, clickableQuestions: false, disableBackgroundTasks: true }, configDir: '/home/dev/.claude-b' } as never, false)).sort()
     expect(all).toEqual([
-      'CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', 'CLAUDE_CODE_DISABLE_MOUSE', 'CLAUDE_CODE_DISABLE_MOUSE_CLICKS', 'CLAUDE_CONFIG_DIR',
+      'CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN', 'CLAUDE_CODE_DISABLE_AUTO_MEMORY', 'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS', 'CLAUDE_CODE_DISABLE_MOUSE', 'CLAUDE_CODE_DISABLE_MOUSE_CLICKS', 'CLAUDE_CODE_FORCE_SYNC_OUTPUT', 'CLAUDE_CONFIG_DIR',
     ])
     for (const n of all) expect(n, n).not.toMatch(/TOKEN|SECRET|PASSW|CREDENTIAL|API_?KEY|PRIVATE_?KEY|AUTH/i)
   })
