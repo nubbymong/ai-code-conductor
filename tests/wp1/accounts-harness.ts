@@ -169,6 +169,8 @@ export interface HarnessOpts {
   /** Awaited at the start of every Codex CLI discovery (WP2 6g): a test
    *  holds a discovery in flight with it. */
   beforeDiscovery?: () => Promise<void> | void
+  /** Runs each time the auth operations ask where the CLI is, before the answer. */
+  beforeLookup?: () => Promise<void> | void
   /** The environment the app inherited, as the Codex package reads it
    *  (CODEX_HOME). Absent: none set. */
   hostEnv?: Record<string, string>
@@ -321,14 +323,14 @@ export async function harness(o: HarnessOpts = {}) {
       discoveries++
       await o.beforeDiscovery?.()
       return {
-        resolve: () => (state.cli ? EXE : null), realpath: (p) => p, stat: () => STAT,
+        resolve: () => (state.cli ? EXE : null), realpath: (p) => p, stat: () => state.exeStat,
         run: async () => ({ exitCode: 0, stdout: `${state.cliVersion}\n`, stderr: '', timedOut: false, truncated: false }),
         env: { SystemRoot: 'C:\\Windows' }, platform: 'win32',
         versionHome: () => ({ home: 'C:\\tmp\\v', dispose: () => {} }), now: () => 1,
       }
     },
     authPorts: {
-      executablePorts: { resolve: () => EXE, realpath: (p) => p, stat: () => state.exeStat, platform: 'win32' },
+      executablePorts: { resolve: () => EXE, ...(o.beforeLookup ? { lookUp: async () => { await o.beforeLookup!(); return EXE } } : {}), realpath: (p) => p, stat: () => state.exeStat, platform: 'win32' },
       baseEnv: async () => { baseEnvReads++; return { PATH: 'C:\\Tools', SystemRoot: 'C:\\Windows', OPENAI_API_KEY: 'sk-ambient-0000000000000000' } },
       envFilePresent: (home) => state.envFile.has(home.toLowerCase()),
       ...(o.signInIdentity ? { signInIdentity: o.signInIdentity } : {}),

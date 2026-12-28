@@ -186,6 +186,8 @@ export const ACCOUNT_MODEL_LIST_WAIT_MS = 45_000
 export const ACCOUNT_FOLDER_RETRY_MS: readonly number[] = [250, 750, 2_000]
 /** How long a launch waits for the check of its CLI before its caller is told it waits (a busy computer). */
 export const LAUNCH_CHECK_SAID_AFTER_MS = 3_000
+/** How often a launch asks again after a check of the CLI that was in its way (afterChecks). */
+export const LAUNCH_CHECK_WAITS_MAX = 3
 
 /** One fresh read of one account (MP8): joined by a second asker, stopped
  *  by a launch, sign-in, sign-out, archive or inactivate on it. `done`
@@ -929,6 +931,23 @@ export class AccountsService {
     }
     if (this.installations.get(p.id)?.state === 'found') return
     await this.discoverOnce(p)
+  }
+
+  /** A launch's step that needs the proven CLI. While a check of the CLI runs
+   *  the package holds no proof, so the step is refused as `cli-unavailable`:
+   *  where a check was under way at any moment of the step, that is no answer
+   *  yet. The newest check is waited for, with nothing of the package's held
+   *  (a launch that has its account keeps it), and the step is asked again. A
+   *  refusal with no check beside it stands. */
+  private async afterChecks<T extends { ok?: boolean; code?: string } | null>(p: ProviderPackage, step: () => Promise<T>): Promise<T> {
+    for (let waits = 0; ; waits++) {
+      const before = p.setup?.checks?.()
+      const answer = await step()
+      const now = p.setup?.checks?.()
+      if (!answer || answer.ok === true || answer.code !== 'cli-unavailable' || waits >= LAUNCH_CHECK_WAITS_MAX) return answer
+      if (!before || !now || (!before.over && now.begun === before.begun)) return answer
+      if (now.over) await now.over
+    }
   }
 
   /** One discovery per provider at a time: a caller while one runs joins it,
@@ -2288,7 +2307,7 @@ export class AccountsService {
    *  either way and is reported as such. Runs under the caller's hold. */
   private async externalStillMatches(
     store: AccountRegistryStore, p: ProviderPackage, accountId: string, realmId: string,
-    opts: { unansweredBlocks: boolean },
+    opts: { unansweredBlocks: boolean; launch?: boolean },
   ): Promise<AccountsFailure | null> {
     // Blocked is sticky: an account already blocked stays refused, answer or not.
     const blocked = () => (store.current() && findAccount(store.current()!, accountId)?.operationalState === 'blocked' ? failure('sign-in-changed') : null)
@@ -2296,7 +2315,16 @@ export class AccountsService {
     if (notNow) return opts.unansweredBlocks ? notNow : blocked()
     if (!this.capability(p, 'auth.status').enabled) return opts.unansweredBlocks ? failure('capability-disabled') : blocked()
     await this.ensureDiscovered(p)
-    const status = await p.auth!.status({ authRealmId: realmId }).catch((): AuthOperationResult & { state: KnownAuthState } => ({ ok: false, code: 'not-started', state: 'error' }))
+    // A check of the CLI can be a long wait: the rule is asked again right
+    // before the CLI is.
+    const off: { now: AccountsFailure | null } = { now: null }
+    const ask = async (): Promise<AuthOperationResult & { state: KnownAuthState }> => {
+      off.now = this.cliRefusal(p.id)
+      if (off.now) return { ok: false, code: 'not-started', state: 'error' }
+      return p.auth!.status({ authRealmId: realmId }).catch((): AuthOperationResult & { state: KnownAuthState } => ({ ok: false, code: 'not-started', state: 'error' }))
+    }
+    const status = opts.launch === true ? await this.afterChecks(p, ask) : await ask()
+    if (off.now) return opts.unansweredBlocks ? off.now : blocked()
     if (!status.ok) return opts.unansweredBlocks ? this.fromAuth(status) : blocked()
     const recorded = await store.mutate((d, t) => recordAuthCheck(d, accountId, this.checkInput(status), t))
     if (!recorded.ok) return this.fromStore(recorded)
@@ -4059,7 +4087,8 @@ export class AccountsService {
     acknowledgeRealmOnly?: boolean
     /** The launch would run on another machine (an SSH session). */
     remote?: boolean
-    /** Told, once, where the check of the CLI is still running after LAUNCH_CHECK_SAID_AFTER_MS. */
+    /** Told, once, where a check of the CLI runs: looked at every LAUNCH_CHECK_SAID_AFTER_MS, counted from the
+     *  launch's start until it has its account, and anew while it is prepared. */
     onWaiting?: () => void
   }): Promise<PreparedLaunchResult> {
     if (!LAUNCH_LEASE_KINDS.includes(input.kind)) return failure('invalid-request')
@@ -4106,23 +4135,28 @@ export class AccountsService {
     }
     // A check of the CLI can be slow on a busy computer (its version read is
     // given longer where nothing is known of the program yet): the caller is
-    // told that the launch waits, while a check is still running.
-    const said = typeof input.onWaiting === 'function'
-      ? setTimeout(() => { if (this.discoveries.has(p.id)) { try { input.onWaiting!() } catch { /* the caller's own */ } } }, LAUNCH_CHECK_SAID_AFTER_MS)
-      : null
+    // told, once, that the launch waits, while a check is still running: here,
+    // or beside the preparation below, where one can begin at any moment.
+    let told = typeof input.onWaiting !== 'function'
+    const sayIfSlow = () => setInterval(() => {
+      if (told || !(this.discoveries.has(p.id) || p.setup?.checks?.().over)) return
+      told = true
+      try { input.onWaiting!() } catch { /* the caller's own */ }
+    }, LAUNCH_CHECK_SAID_AFTER_MS)
+    let said = sayIfSlow()
     try {
       // Design 5.5: before every launch on an external home, check it still
-      // holds the sign-in on record. (A blocked or inactive account is refused
-      // by the binding below without running anything.)
+      // holds the sign-in on record. (An account that is blocked or inactive
+      // now is refused by the binding below without running anything.)
       if (a && external && a.lifecycle === 'active' && a.operationalState !== 'blocked' && a.providerId === p.id) {
-        const changed = await this.externalStillMatches(ready.store, p, a.id, a.authRealmId, { unansweredBlocks: true })
+        const changed = await this.externalStillMatches(ready.store, p, a.id, a.authRealmId, { unansweredBlocks: true, launch: true })
         if (changed) return changed
       }
       // The executable the launch runs is the one discovery proved: the first
       // launch after a start proves it here rather than refusing.
       await this.ensureDiscovered(p)
     } finally {
-      if (said !== null) clearTimeout(said)
+      clearInterval(said)
     }
     const leased = await this.acquireLaunchLease({
       kind: input.kind, providerId: p.id, providerAccountId: chosen.accountId, ownerId: input.ownerId,
@@ -4132,8 +4166,13 @@ export class AccountsService {
     if (!leased.ok) return leased
     const release = (r: AccountsFailure): AccountsFailure => { leased.lease.release(); return r }
     let prep: Awaited<ReturnType<NonNullable<ProviderPackage['launch']>['prepare']>>
-    try { prep = await p.launch.prepare({ authRealmId: leased.binding.authRealmId }) } catch { prep = { ok: false, code: 'not-started' } }
+    const { launch } = p
+    said = sayIfSlow()
+    try { prep = await this.afterChecks(p, () => launch.prepare({ authRealmId: leased.binding.authRealmId })) } catch { prep = { ok: false, code: 'not-started' } } finally { clearInterval(said) }
     if (!prep || prep.ok !== true) return release(this.fromAuth(prep && prep.ok === false ? prep : { ok: false, code: 'not-started' }))
+    // The preparation may have waited: the launch rule is asked once more.
+    const notAfterAll = this.cliRefusal(p.id)
+    if (notAfterAll) return release(notAfterAll)
     const text = (v: unknown): v is string => typeof v === 'string' && v.length > 0
     if (!text(prep.home) || !text(prep.executable) || !text(prep.sessionsDir) || !prep.baseEnv || typeof prep.baseEnv !== 'object' || !prep.realmEnv || typeof prep.realmEnv !== 'object') {
       return release(failure('internal', 'The launch could not be prepared.'))
