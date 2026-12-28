@@ -132,7 +132,6 @@ vi.mock('../../../src/renderer/hooks/useStatuslineSubscription', () => ({ useSta
 vi.mock('../../../src/renderer/hooks/useEffortSubscription', () => ({ useEffortSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useWatchdogSubscription', () => ({ useWatchdogSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useAccountIdentitySubscription', () => ({ useAccountIdentitySubscription: () => {} }))
-vi.mock('../../../src/renderer/hooks/useCursorLayerVisibility', () => ({ useCursorLayerVisibility: () => {} }))
 
 // window.electronAPI: setup.ts installed a base; extend with what TerminalView touches.
 ;(globalThis as any).window.electronAPI = {

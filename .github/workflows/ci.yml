@@ -3308,7 +3308,9 @@ jobs:
   # terminals it reads the WebGL contexts made, alive and not lost and the
   # graphics process's memory as the tabs are changed, and fails where more than
   # one context is not lost, the graphics process grows with the rounds, or a
-  # tab shown again does not draw its text.
+  # tab shown again does not draw its text. It also takes one picture, of a Codex
+  # tab on a stand-in: the letter under the cursor is drawn, with GPU rendering
+  # on and off.
   #
   # It runs ONLY on a dispatch that names it (`terminal_memory`), never on a pull
   # request or a push: not one of the checks a PR waits for, not in release.yml
@@ -3317,7 +3319,7 @@ jobs:
   # helper, so nothing is built in Rust. Playwright runs with retries off, and a
   # retried or flaky test fails the job. The readings are uploaded as
   # terminal-memory-<os>. The job timeout: about 10 minutes of install, native
-  # rebuild and build, then the two specs (their own bounds: 41 and 19 minutes at
+  # rebuild and build, then the two specs (their own bounds: 41 and 23 minutes at
   # most).
   # tests/unit/scripts/terminal-memory-job.test.ts reads it.
   terminal-memory:

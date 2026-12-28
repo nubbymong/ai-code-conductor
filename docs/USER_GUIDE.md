@@ -1979,8 +1979,8 @@ the system temp folder until the system clears it.
 - **A tab reads "Not started" and names a provider:** that provider is off. Turn
   it on in Settings → Accounts, then Restart the tab.
 - **No terminal cursor:** the caret is a thin bar; it shows a hollow outline when
-  the terminal isn't focused. (Claude/TUI sessions deliberately hide it — they
-  draw their own.)
+  the terminal isn't focused. (A Claude Code or Codex tab draws no terminal
+  cursor, on purpose.)
 - **Slow first paint in dev:** use a current build — the boot-time backfill and
   dev source-watcher now run deferred/async.
 - **Where's my data?** Prod uses the data dir chosen at setup. A **new** install

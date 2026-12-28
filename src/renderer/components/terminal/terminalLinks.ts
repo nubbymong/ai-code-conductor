@@ -68,15 +68,10 @@ export function decorateTerminalLinks(
 }
 
 /**
- * The class the hover control toggles for the hand cursor. APP-OWNED, and its
- * name is load-bearing: it must NEVER contain the substring "xterm-cursor".
- * Claude sessions carry a full-nuke stylesheet
- * (`.claude-session [class*="xterm-cursor"]` -> display:none !important,
- * terminalTheme.ts) that hides Claude's redundant terminal caret — and it
- * catches xterm's own `xterm-cursor-pointer` link class too. That collision is
- * what made the pre-fix hover flicker so VISIBLE: xterm strobed its pointer
- * class on the screen element at render cadence, and each strobe display:noned
- * the whole screen. terminalTheme.ts pairs this class with the cursor rule.
+ * The class the hover control toggles for the hand cursor. APP-OWNED, never one
+ * of xterm's: xterm adds and removes its own `xterm-cursor-pointer` on the
+ * screen element at render cadence, so the hand would strobe with it.
+ * terminalTheme.ts pairs this class with the cursor rule.
  */
 export const LINK_HOVER_CLASS = 'ccc-link-hover'
 
@@ -101,9 +96,8 @@ export interface LinkHoverControl {
 }
 
 /** The class xterm puts on its screen while a link with its own hand cursor
- *  is hovered. A marked link (OSC 8) always has it (xterm gives those no way
- *  to turn it off), and terminalTheme.ts hides every element of a Claude
- *  tab whose class names a cursor, the screen with that class included. */
+ *  is hovered. A marked link (OSC 8) always has it: xterm gives those no way
+ *  to turn it off. */
 export const XTERM_POINTER_CLASS = 'xterm-cursor-pointer'
 
 export function createLinkHoverControl(
@@ -125,8 +119,7 @@ export function createLinkHoverControl(
       el?.classList.add(LINK_HOVER_CLASS)
       // xterm added its own hand cursor's class to the screen just before
       // this call (the same call, so nothing is painted between): it goes,
-      // so a hovered marked link never blanks a Claude tab, and the hand
-      // above is the one cursor (plan 2.1.3-beta.32, L9.1).
+      // and the hand above is the one cursor (plan 2.1.3-beta.32, L9.1).
       if (typeof el?.querySelector === 'function') el.querySelector('.xterm-screen')?.classList.remove(XTERM_POINTER_CLASS)
     },
     leave: () => {

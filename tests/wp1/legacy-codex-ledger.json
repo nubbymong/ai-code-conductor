@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "9cc795dd075c74d16a379beae5bb757cb2370ee66bb16391a1a0b183e6d9e19d",
-  "manifestHead": "6c94967886b0140ed353266405ea5cf237449bbb",
+  "manifestPathDigest": "4f4907772b429cc6750de739c228d3da49191fa7d77ea4ed8a3cb3c035798658",
+  "manifestHead": "47866c9a34e02e0f9fb5d34e638ccd33adbcfb35",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -626,6 +626,11 @@
       "path": "tests/unit/renderer/whats-new-range.test.tsx",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 replaced the old update pages, gates and modal with the two after-update pages; the range of entries a person sees is the one rule of the new page, covered by tests/unit/renderer/update-whats-new.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/terminal-links.test.ts",
+      "disposition": "replace",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.2.0-rc.1 renamed one case: the app's stylesheet hides no element by a cursor class any more, and the case holds that the hand cursor's class is the app's own; the other cases are kept; tests/unit/renderer/terminal-links.test.ts"
     }
   ],
   "entries": [
@@ -7324,6 +7329,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.18 section 7.5: part two presses Snap, Rectangle and Whole screen, into a real Codex 0.157.1 tab while Codex shows its warning count, on the GitHub Windows runner in the snap-e2e job only; one managed Codex account, the loopback model stand-in, the 9.2 rules (WP1.60, WP1.2); tests/unit/scripts/snap-e2e-job.test.ts; 2.1.3-beta.22 (ADR-032): GATE C2's path-route group and the launch's test switch deleted with the path route; the clipboard route's C2 and C4 groups unchanged (WP1.2); tests/unit/scripts/snap-e2e-job.test.ts",
       "note": "P04: CODEX_HOME is the spec's own empty folder in its data dir for the app, and the account folder for the CLI's made-up-key sign-in (isolation, not a resolver)"
+    },
+    {
+      "path": "tests/e2e/terminal-graphics.spec.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new match of 2.2.0-rc.1 (the letter under the cursor): the built-app graphics spec takes one picture of a Codex tab on the e2e stand-in, the cell under the cursor against the same letter two rows lower; no legacy Codex code path (WP1.68); tests/e2e/terminal-graphics.spec.ts",
+      "note": "matched for the picture case of the letter under the cursor"
     },
     {
       "path": "tests/e2e/update-flow.spec.ts",
@@ -16324,6 +16339,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.44 UNI44 PR 3 (3.5): one reader reads every open tab's footer and background terminals, a hidden one too, only after its output came to rest and at most once in ten seconds for a tab (WP1.68); tests/unit/renderer/tab-screen-reader.test.ts",
       "note": "the rules come from each package's descriptor (footerShown, runningFromScreenOnly), never a provider name"
+    },
+    {
+      "path": "tests/unit/renderer/terminal-agent-cursor.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.0-rc.1 (the letter under the cursor): the real xterm with the app's looks: an agent tab draws every letter and no cursor of the terminal's own; no legacy Codex code path (WP1.68); tests/unit/renderer/terminal-agent-cursor.test.ts",
+      "note": "matched for the hint row its cases write"
     },
     {
       "path": "tests/unit/renderer/terminal-input.test.ts",

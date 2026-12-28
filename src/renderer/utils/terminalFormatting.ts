@@ -2,7 +2,8 @@
  * Strip the narrow set of escape sequences that fight our xterm
  * preferences: cursor blink mode and cursor-style (DECSCUSR). Claude's
  * TUI sometimes asks for a blinking block cursor that overrides the
- * user's `cursorBlink: false` / `cursorStyle: 'bar'` settings.
+ * user's `cursorBlink: false` / `cursorStyle: 'bar'` settings. It runs
+ * for agent tabs, which draw no terminal cursor: nothing seen rests on it.
  *
  * Reverse-video, backgrounds, and spinner glyphs are NO LONGER
  * stripped here. With ConPTY + alternate-screen rendering

@@ -34,6 +34,8 @@
  * It does not react to a mouse press itself. Typing `plain` and Enter stops
  * the tracking and prints numbered lines into the terminal's own history (#874,
  * the wheel reading).
+ * With `hint` (2.2.0-rc.1) a session writes a row as Codex writes its composer's hint, leaves the cursor shown on
+ * that row's first letter, and writes the same row two rows lower for a picture to compare the two.
  * On Windows it sits behind the same npm-style `.cmd` shim (npm's cmd-shim
  * template), with node's absolute path where the template runs a bare `node`,
  * so it needs no node on the PATH it is given. That fake is a constant inside
@@ -50,7 +52,7 @@ const CODEX_NAMES = ['codex', 'codex.exe', 'codex.cmd', 'codex.bat', 'codex.ps1'
 
 export const FAKE_CODEX_VERSION = CODEX_PINNED_CLI_VERSION
 
-function fakeScript(version: string, mouse: boolean, answer: boolean, login: boolean): string {
+function fakeScript(version: string, mouse: boolean, answer: boolean, login: boolean, hint: boolean): string {
   return [
     "const fs = require('fs'), path = require('path')",
     'const NL = String.fromCharCode(10)',
@@ -67,6 +69,8 @@ function fakeScript(version: string, mouse: boolean, answer: boolean, login: boo
     '  const ESC = String.fromCharCode(27)',
     "  const picked = (on) => ESC + '[5;1H' + 'pick ' + (on ? ESC + '[7m' : '') + 'this' + (on ? ESC + '[27m' : '') + ' word' + ESC + '[K' + ESC + '[8;1H'",
     `  if (${mouse}) process.stdout.write(ESC + '[?1000h' + ESC + '[?1006h' + picked(true))`,
+    "  const row = '> Ask Codex to do anything'",
+    `  if (${hint}) process.stdout.write(ESC + '[2J' + ESC + '[H' + row + ESC + '[3;1H' + row + ESC + '[1;3H' + ESC + '[?25h')`,
     "  const quit = () => { process.stdout.write('Fake Codex: bye' + CRLF); process.exit(0) }",
     "  let typed = ''",
     '  if (process.stdin.isTTY && process.stdin.setRawMode) process.stdin.setRawMode(true)',
@@ -177,9 +181,9 @@ function fakeScript(version: string, mouse: boolean, answer: boolean, login: boo
 }
 
 /** Write the fake into `dir` (created). Returns the folder to put on PATH. */
-export function installFakeCodex(dir: string, version: string = FAKE_CODEX_VERSION, opts: { mouse?: boolean; answer?: boolean; login?: boolean } = {}): string {
+export function installFakeCodex(dir: string, version: string = FAKE_CODEX_VERSION, opts: { mouse?: boolean; answer?: boolean; login?: boolean; hint?: boolean } = {}): string {
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'fake-codex.js'), fakeScript(version, opts.mouse === true, opts.answer === true, opts.login === true))
+  fs.writeFileSync(path.join(dir, 'fake-codex.js'), fakeScript(version, opts.mouse === true, opts.answer === true, opts.login === true, opts.hint === true))
   if (IS_WIN) {
     // npm's cmd-shim template (as the wp1 fake uses), `_prog` pinned to this
     // node. %~dp0 ends in a backslash already.

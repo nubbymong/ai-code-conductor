@@ -153,7 +153,6 @@ vi.mock('../../../src/renderer/hooks/useEffortSubscription', () => ({ useEffortS
 vi.mock('../../../src/renderer/hooks/useWatchdogSubscription', () => ({ useWatchdogSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useAccountIdentitySubscription', () => ({ useAccountIdentitySubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useActiveTabEffect', () => ({ useActiveTabEffect: () => {} }))
-vi.mock('../../../src/renderer/hooks/useCursorLayerVisibility', () => ({ useCursorLayerVisibility: () => {} }))
 
 // pty:spawn calls are deferreds the test settles; pty:exit and the output go
 // to whichever view is listening now.

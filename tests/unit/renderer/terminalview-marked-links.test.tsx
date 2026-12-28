@@ -162,7 +162,6 @@ vi.mock('../../../src/renderer/hooks/useEffortSubscription', () => ({ useEffortS
 vi.mock('../../../src/renderer/hooks/useWatchdogSubscription', () => ({ useWatchdogSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useAccountIdentitySubscription', () => ({ useAccountIdentitySubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useActiveTabEffect', () => ({ useActiveTabEffect: () => {} }))
-vi.mock('../../../src/renderer/hooks/useCursorLayerVisibility', () => ({ useCursorLayerVisibility: () => {} }))
 
 const openExternal = vi.fn(async () => {})
 const openTerminalLink = vi.fn(async (_url: string, _sessionId: string) => ({ opened: true }))

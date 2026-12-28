@@ -62,7 +62,11 @@ const H = vi.hoisted(() => {
     getSelection() { return this.selection }
     scrollPages(n: number) { this.pages.push(n) }
     resize(cols: number, rows: number) { this.cols = cols; this.rows = rows }
-    write(_data: string, cb?: () => void) { cb?.() }
+    /** The library's own state of its cursor, as the shows and hides of the output set it. */
+    _core = { coreService: { isCursorHidden: false } }
+    /** What was written to it. */
+    written: string[] = []
+    write(data: string, cb?: () => void) { this.written.push(data); cb?.() }
     writeln(_data: string) {}
     dispose() {}
   }
@@ -204,7 +208,6 @@ vi.mock('../../../src/renderer/hooks/useEffortSubscription', () => ({ useEffortS
 vi.mock('../../../src/renderer/hooks/useWatchdogSubscription', () => ({ useWatchdogSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useAccountIdentitySubscription', () => ({ useAccountIdentitySubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useActiveTabEffect', () => ({ useActiveTabEffect: () => {} }))
-vi.mock('../../../src/renderer/hooks/useCursorLayerVisibility', () => ({ useCursorLayerVisibility: () => {} }))
 
 const dataListeners = new Map<string, (data: string) => void>()
 const replayListeners = new Map<string, (notice: unknown) => void>()
@@ -495,6 +498,27 @@ describe('copy, the right click and the mouse ask which terminal is on view', ()
     act(() => { host().dispatchEvent(new MouseEvent('mousedown', { bubbles: true, button: 2 })) })
     act(() => { host().dispatchEvent(new MouseEvent('mouseup', { bubbles: true, button: 2 })) })
     expect(write.mock.calls.length).toBe(before)
+  })
+})
+
+describe('the terminal\'s own cursor', () => {
+  it.each(['claude', 'codex'])('a %s tab: the tab\'s terminal and its earlier lines\' are each told to draw none', async (provider) => {
+    await mount({ provider })
+    for (const term of [live(), reader().host.make(10)]) {
+      term._core.coreService.isCursorHidden = false
+      expect(term._core.coreService.isCursorHidden).toBe(true)
+      expect(term.written.join(''), 'nothing of the app\'s own goes into the output').not.toContain('\x1b[?25l')
+    }
+  })
+
+  it('a plain terminal and its earlier lines keep theirs', async () => {
+    await mount({ provider: 'claude', shellOnly: true })
+    for (const term of [live(), reader().host.make(10)]) {
+      expect(term._core.coreService.isCursorHidden).toBe(false)
+      term._core.coreService.isCursorHidden = true
+      term._core.coreService.isCursorHidden = false
+      expect(term._core.coreService.isCursorHidden).toBe(false)
+    }
   })
 })
 

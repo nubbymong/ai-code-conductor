@@ -159,7 +159,6 @@ vi.mock('../../../src/renderer/hooks/useEffortSubscription', () => ({ useEffortS
 vi.mock('../../../src/renderer/hooks/useWatchdogSubscription', () => ({ useWatchdogSubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useAccountIdentitySubscription', () => ({ useAccountIdentitySubscription: () => {} }))
 vi.mock('../../../src/renderer/hooks/useActiveTabEffect', () => ({ useActiveTabEffect: () => {} }))
-vi.mock('../../../src/renderer/hooks/useCursorLayerVisibility', () => ({ useCursorLayerVisibility: () => {} }))
 
 /** The PTY output listener TerminalView registers, per session, and its
  *  listener for a replay at the holder's size (C8). */

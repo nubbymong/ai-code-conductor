@@ -293,11 +293,10 @@ describe('a marked link whose text is another address, clicked in the real termi
 })
 
 describe('hovering the marked sign-in address in a Claude tab', () => {
-  it('the screen never carries xterm\'s own hand cursor class (a Claude tab hides any element whose class names a cursor); the app\'s hand is on', async () => {
+  it('the screen never carries xterm\'s own hand cursor class; the app\'s hand is on', async () => {
     const f = fixture('f11-sign-in-ctrl-c')
     const restore = domStubs()
     const host = document.createElement('div')
-    host.className = 'claude-session'
     document.body.appendChild(host)
     const hover = createLinkHoverControl(() => term.element ?? null)
     const term: Terminal = new Terminal({

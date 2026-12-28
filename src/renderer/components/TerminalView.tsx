@@ -4,7 +4,7 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import { WebglAddon } from '@xterm/addon-webgl'
 import { createLinkHoverControl, openTerminalLink, type LinkHoverControl } from './terminal/terminalLinks'
-import { installTerminalLinks, terminalLooks } from './terminal/terminalLooks'
+import { installTerminalLinks, terminalLooks, keepAgentCursorHidden } from './terminal/terminalLooks'
 import { createEarlierReader, type EarlierReader, type ReaderTerminal } from './terminal/terminalReader'
 import { openReaderPane, topRowOf, type ReaderPane } from './terminal/readerPane'
 import { EARLIER_NOT_HELD } from '../../shared/earlier-output'
@@ -104,7 +104,6 @@ import { useEffortSubscription } from '../hooks/useEffortSubscription'
 import { useWatchdogSubscription } from '../hooks/useWatchdogSubscription'
 import { useAccountIdentitySubscription } from '../hooks/useAccountIdentitySubscription'
 import { useActiveTabEffect } from '../hooks/useActiveTabEffect'
-import { useCursorLayerVisibility } from '../hooks/useCursorLayerVisibility'
 import { noteActivityGrace, noteUserInput } from '../stores/activeStore'
 import type { ProviderId, CodexOptions, TerminalOptions } from '../../shared/types'
 import { spawnRefusalOf, refusedTabText, DEFAULT_PROVIDER_ID } from '../../shared/providers'
@@ -463,7 +462,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
   useWatchdogSubscription(sessionId)
   useAccountIdentitySubscription(sessionId)
   useActiveTabEffect(sessionId, isActive, terminalRef, attentionTimerRef, attentionAckedRef)
-  useCursorLayerVisibility(xtermContainerRef, isActive, shellOnly)
 
   // SSH-specific: when the SshFlowOverlay's Launch Claude button is the
   // last thing the user clicked, focus stays on it. The overlay unmounts
@@ -703,10 +701,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       const raf = requestAnimationFrame(() => {
         const live = terminalRef.current
         if (!live) return
-        const palette = getTerminalTheme(useSettingsStore.getState().settings.terminal?.background)
-        live.options.theme = shellOnly
-          ? palette
-          : { ...palette, cursor: palette.background, cursorAccent: palette.background }
+        live.options.theme = getTerminalTheme(useSettingsStore.getState().settings.terminal?.background)
         // Keep the light-mode contrast floor in lockstep with the theme flip
         // (see constructor): on in light, off in dark.
         live.options.minimumContrastRatio = document.documentElement.getAttribute('data-theme') === 'light' ? 4.5 : 1
@@ -720,16 +715,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           live.refresh(0, live.rows - 1)
         } catch {
           /* terminal may have been disposed mid-flip */
-        }
-        // Theme flip can recreate the cursor canvas; re-stamp the
-        // inline hide for Claude sessions. Cheap & idempotent.
-        if (!shellOnly && live.element) {
-          live.element.querySelectorAll('.xterm-cursor-layer').forEach((el) => {
-            const node = el as HTMLElement
-            node.style.setProperty('display', 'none', 'important')
-            node.style.setProperty('visibility', 'hidden', 'important')
-            node.style.setProperty('opacity', '0', 'important')
-          })
         }
       })
       return raf
@@ -749,7 +734,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       observer.disconnect()
       if (pendingRaf !== undefined) cancelAnimationFrame(pendingRaf)
     }
-  }, [shellOnly, terminalReady])
+  }, [terminalReady])
 
   // 2.1.3-beta.37 lane TFONT: a committed terminal font change (family, size,
   // weight, line height) reaches this terminal while it is open. The font
@@ -1066,12 +1051,11 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       }
 
       const ts = useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS
-      if (!shellOnly) {
-        container.classList.add('claude-session')
-      }
 
-      // One function gives the options of the tab's terminal and of its earlier lines' (terminal/terminalLooks.ts).
-      term = new Terminal(terminalLooks({ ts, shellOnly: !!shellOnly, scrollback: TERMINAL_SCROLLBACK_LINES }))
+      // One function gives the options of the tab's terminal and of its earlier lines', and one says whether it draws a
+      // cursor (terminal/terminalLooks.ts).
+      term = new Terminal(terminalLooks({ ts, scrollback: TERMINAL_SCROLLBACK_LINES }))
+      keepAgentCursorHidden(term, !!shellOnly)
       // #854 (ADR-069): every terminal takes a program's write to the clipboard
       // (OSC 52) by the one rule; a right press the program acts on counts a
       // written one as the sign of a copy. Handled here: a query is answered
@@ -1273,31 +1257,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         term.options.cursorInactiveStyle = 'outline'
       }
 
-      // Belt-and-braces hide for xterm's caret in Claude sessions.
-      // The .claude-session class + global CSS rule should already
-      // hide it, but xterm sets inline styles on the cursor canvas
-      // each time it (re)creates the layer — on open, theme flip,
-      // resize — and inline styles can race the CSS class. So we
-      // also walk the DOM and stamp display:none directly with
-      // !important. Idempotent and cheap.
-      const hideClaudeCursorLayer = () => {
-        if (shellOnly) return
-        container.querySelectorAll('.xterm-cursor-layer').forEach((el) => {
-          const node = el as HTMLElement
-          node.style.setProperty('display', 'none', 'important')
-          node.style.setProperty('visibility', 'hidden', 'important')
-          node.style.setProperty('opacity', '0', 'important')
-        })
-        container.querySelectorAll('.xterm-screen [class*="cursor"]').forEach((el) => {
-          const node = el as HTMLElement
-          node.style.setProperty('background', 'transparent', 'important')
-          node.style.setProperty('color', 'inherit', 'important')
-          node.style.setProperty('border', '0', 'important')
-          node.style.setProperty('outline', '0', 'important')
-        })
-      }
-      hideClaudeCursorLayer()
-
       terminalRef.current = term
       fitAddonRef.current = fitAddon
       // #848: the tab keeps 1,000 lines; scrolling near the top draws the earlier ones over it, from main's copy of what
@@ -1327,13 +1286,17 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           if (consoleRepaint) consoleRepaint.write('', done)
           else live.write('', done)
         }),
-        make: (scrollback) => new Terminal({
-          ...terminalLooks({ ts: useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS, shellOnly: !!shellOnly, scrollback }),
-          cols: live.cols,
-          rows: live.rows,
-        }) as unknown as ReaderTerminal,
+        make: (scrollback) => {
+          const made = new Terminal({
+            ...terminalLooks({ ts: useSettingsStore.getState().settings.terminal || DEFAULT_TERMINAL_SETTINGS, scrollback }),
+            cols: live.cols,
+            rows: live.rows,
+          })
+          keepAgentCursorHidden(made, !!shellOnly)
+          return made as unknown as ReaderTerminal
+        },
         open: (t, whole) => {
-          const pane = openReaderPane({ reader: t as unknown as Terminal, live, container, whole, links, opened: () => hideClaudeCursorLayer() })
+          const pane = openReaderPane({ reader: t as unknown as Terminal, live, container, whole, links })
           return {
             show: () => {
               pane.show()
@@ -1407,9 +1370,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
           readerPaneRef.current?.place()
           earlier?.sized(live.cols, live.rows)
           earlierSaidRef.current?.()
-          // xterm recreates / resizes the cursor canvas after a resize;
-          // re-stamp the inline hide so the caret stays gone.
-          hideClaudeCursorLayer()
         },
       })
       // Tell the theme-observer effect the terminal is live now so it
@@ -2189,9 +2149,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // Claude Code's TUI in alternate-screen mode (CLAUDE_CODE_NO_FLICKER=1)
       // handles its own cursor visibility / repaint; xterm renders
       // faithfully on top of ConPTY. The narrow stripCursorSequences
-      // call still fights cursor blink and DECSCUSR styles that would
-      // override our settings, but no longer touches reverse video,
-      // backgrounds, or spinner glyphs.
+      // call takes out cursor blink and DECSCUSR styles only (nothing
+      // that is seen: an agent tab draws no terminal cursor), never
+      // reverse video, backgrounds, or spinner glyphs.
       //
       // writeOutput is the write path for one piece of
       // output: the follow decision, the write and the repaint scheduling. The
@@ -2496,8 +2456,6 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         // The earlier lines on view take the same font.
         const over = overTerm()
         if (over) setTerminalFontOptions(over.options as unknown as Record<string, unknown>, next)
-        // xterm resized its canvases for the new cell: the caret stays hidden.
-        hideClaudeCursorLayer()
         terminalSize.refit(sessionId)
         readerPaneRef.current?.place()
         earlierSaidRef.current?.()
