@@ -6,7 +6,7 @@ import { tryGetRendererProvider } from '../providers/core'
 import { readSessionScreen } from '../components/terminal/screenRegistry'
 import { quietScreenRead } from '../components/terminal/hiddenOutputQueue'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
-import type { HookEventSignal, RunningCount, ScreenRunning } from '../../shared/hook-types'
+import { TASKS_MAY_BE_CUT, type HookEventSignal, type RunningCount, type ScreenRunning } from '../../shared/hook-types'
 
 /**
  * Active sessions (the inverse of the sleep moon — owner call, 2026-08-27):
@@ -58,19 +58,32 @@ import type { HookEventSignal, RunningCount, ScreenRunning } from '../../shared/
  *  - WHAT IS RUNNING holds it (2.1.3-beta.44): a turn's end and an agent's
  *    end say how many agents, shells and watchers are still at work (main's
  *    one reading, shared/hook-types.ts), and a session with any is working
- *    and never asleep. A turn's end is the truth and replaces what was held;
- *    an agent's end only lowers it. So does the screen, by each assistant's
- *    own rule and only for the kinds it speaks of, while no turn is on (its
- *    end heard, or its silence).
+ *    and never asleep. A turn's end is the truth and replaces what was held
+ *    (but not a higher count of the screen by a list another machine cut
+ *    short); an agent's end only lowers it, or, where nothing of it is left,
+ *    puts the shells and monitors started since in its place.
+ *  - THE SCREEN'S COUNT, where a harness's screen says what it keeps running
+ *    (descriptor screenCountsRunning), a turn on or not: a higher number is
+ *    taken at once, a lower one when two looks ten seconds apart both say
+ *    less. Where the screen says its own total, that is the number, a
+ *    workflow as one: its kinds as far as they are known, the rest as tasks,
+ *    and no agent heard one by one is added to it (a workflow's agents are
+ *    counted in the workflow). Else only the kinds it speaks of are moved.
  *    The session's end and a restart clear it, and a tab that is not live
  *    shows none. A count whose assistant's prompt is gone from the screen,
  *    with nothing heard for AGENT_LOST_MS, is dropped (a killed program).
+ *  - A WORKFLOW IS ONE, NEVER ITS AGENTS, heard one by one too: their events
+ *    say whose they are (HookEventSignal workflowAgent). Two workflows of one
+ *    turn are one until a list or the screen counts them. An agent a workflow
+ *    starts as a named kind may say that kind alone: it is then one of its
+ *    own, until the same.
  *  - A SCREEN THAT SAYS MORE is read for every open tab (2.1.3-beta.44): where
- *    a harness says its model, or what it keeps running, only on its screen
- *    (descriptor footerShown, runningFromScreenOnly). A tab that printed is
- *    read once its output has come to rest, at most once in HIDDEN_READ_MS,
- *    and not at all while it printed nothing; the tab on show is read by its
- *    status line as it prints (readShownTab).
+ *    a harness says its model, or what it keeps running, on its screen
+ *    (descriptor footerShown, runningFromScreenOnly, screenCountsRunning). A
+ *    tab that printed is read once its output has come to rest, at most once in
+ *    HIDDEN_READ_MS, and not at all while it printed nothing; one that never
+ *    rests is read all the same where its screen counts what runs. The tab on
+ *    show is read by its status line as it prints (readShownTab).
  */
 
 /** A working session with no output for this long is idle: a minute, and 5 s
@@ -110,6 +123,8 @@ const TURN_ON_EVENTS: ReadonlySet<string> = new Set(['UserPromptSubmit', 'PreToo
 const TURN_END_EVENTS: ReadonlySet<string> = new Set(['Stop', 'StopFailure', 'Interrupt'])
 /** The events that, with an agent's id, say that agent ended. */
 const AGENT_END_EVENTS: ReadonlySet<string> = new Set(['SubagentStop', ...TURN_END_EVENTS])
+/** The one entry of the agents heard that stands for the agents of workflows: no agent's id is empty. */
+const WORKFLOW_AGENTS = ''
 
 interface ActiveState {
   /** Session ids that are working: their PTY output moved within the last IDLE_AFTER_MS. */
@@ -124,7 +139,7 @@ export const useActiveStore = create<ActiveState>(() => ({ activeIds: new Set<st
 const NOTHING: RunningCount = Object.freeze({ agents: 0, shells: 0, watchers: 0 })
 /** How many things a count holds. */
 export function runningTotal(c: RunningCount | undefined): number {
-  return c ? c.agents + c.shells + c.watchers : 0
+  return c ? c.agents + c.shells + c.watchers + (c.tasks ?? 0) : 0
 }
 
 // Module-local, per WORKING session (it holds a stamp exactly while it is in
@@ -145,17 +160,20 @@ const typedUntil = new Map<string, number>()
 // Sessions whose main agent's turn ended while agents heard running held the
 // mark: the check takes the end once no agent holds it.
 const endedUnderAgents = new Set<string>()
-// Per session: the agents heard running, by agent id, epoch ms of their last event.
+// Per session: the agents heard running, by agent id (those of workflows as one, WORKFLOW_AGENTS), epoch ms of their
+// last event.
 const agentsHeard = new Map<string, Map<string, number>>()
 // Per session: what its last turn's end, or an agent's end after it, said is still running.
 const listed = new Map<string, RunningCount>()
 // Sessions whose main turn is on: from a prompt or a tool of the main agent until its end, its silence or the run's end.
-// While it is not on, the screen may lower what the session holds.
+// While it is not on, the check looks at the screen of a session that holds a count.
 const turnOn = new Set<string>()
 // Per session (epoch ms): when a lowering to none that an agent's end asked for is taken, unless a list replaces it.
 const noneAt = new Map<string, number>()
-// Per session: what its screen said at the last look, where that was less than was held. The next look must agree.
-const saidLess = new Map<string, ScreenRunning>()
+// Per session: what its screen said, where that was less than was held, and when it first said so. A later look must agree.
+const saidLess = new Map<string, { said: ScreenRunning; at: number }>()
+// Sessions whose screen's own count says nothing runs: the agents heard one by one are not counted for them.
+const screenNone = new Set<string>()
 // Per session (epoch ms): its last hook event, and when it was last heard as of the look that found its prompt on its
 // screen: it is not looked at for a lost program again until it is heard.
 const toldAt = new Map<string, number>()
@@ -234,18 +252,20 @@ function isLive(id: string): boolean {
 
 function sameRunning(a: Readonly<Record<string, RunningCount>>, b: Readonly<Record<string, RunningCount>>): boolean {
   const ids = Object.keys(a)
-  return ids.length === Object.keys(b).length && ids.every((id) => !!b[id] && a[id].agents === b[id].agents && a[id].shells === b[id].shells && a[id].watchers === b[id].watchers)
+  return ids.length === Object.keys(b).length && ids.every((id) => !!b[id] && a[id].agents === b[id].agents && a[id].shells === b[id].shells && a[id].watchers === b[id].watchers
+    && a[id].tasks === b[id].tasks && a[id].whole === b[id].whole)
 }
 
 /** Write what the cards read of what runs, when it changed. While a turn is on (or its end is kept), the agents heard
- *  one by one count too, the greater of the two: what the last end listed is older than this turn's starts. */
+ *  one by one count too, the greater of the two: what the last end listed is older than this turn's starts. Not where
+ *  the screen has said its own count, which is all that runs. */
 function publishRunning(): void {
   const now = Date.now()
   const next: Record<string, RunningCount> = {}
   for (const id of new Set([...counted(), ...agentsHeard.keys()])) {
     if (!dataSubs.has(id) || !isLive(id)) continue
     const said = listed.get(id) ?? onScreen.get(id)?.count ?? NOTHING
-    const heard = turnOn.has(id) || endedUnderAgents.has(id) ? agentsNow(id, now) : 0
+    const heard = !said.whole && !screenNone.has(id) && (turnOn.has(id) || endedUnderAgents.has(id)) ? agentsNow(id, now) : 0
     const count = heard > said.agents ? { ...said, agents: heard } : said
     if (runningTotal(count) > 0) next[id] = count
   }
@@ -267,6 +287,7 @@ function forgetRun(id: string): void {
   toldAt.delete(id)
   promptAt.delete(id)
   onScreen.delete(id)
+  screenNone.delete(id)
   unread.delete(id)
   readDue.delete(id)
 }
@@ -274,31 +295,46 @@ function forgetRun(id: string): void {
 /** Hold what a session says it runs; nothing running is no entry. */
 function holdRunning(id: string, count: RunningCount): void {
   if (runningTotal(count) === 0) forgetRunning(id)
-  else { noneAt.delete(id); listed.set(id, { agents: count.agents, shells: count.shells, watchers: count.watchers }) }
+  else {
+    noneAt.delete(id)
+    listed.set(id, { agents: count.agents, shells: count.shells, watchers: count.watchers, ...(count.tasks ? { tasks: count.tasks } : {}), ...(count.whole ? { whole: true as const } : {}) })
+  }
 }
 
 /** Take what an event says is running (main's one reading). The main agent's turn's end is the truth and replaces what
  *  was held, so a count that was never told down is put right; an agent's end only lowers it (its list can hold the
- *  agent itself); a turn's end with no list (an older version) clears it. */
+ *  agent itself), and where that leaves nothing, the shells and monitors it names are what runs; a turn's end with no
+ *  list (an older version) clears it. */
 function noteRunning(id: string, e: HookEventSignal): void {
   const said = e.running
   if (sessionOf(id)?.ptyExited === true) return
   if (e.event === 'SubagentStop') {
-    const was = listed.get(id)
-    if (was && said) {
-      const low = { agents: Math.min(was.agents, said.agents), shells: Math.min(was.shells, said.shells), watchers: Math.min(was.watchers, said.watchers) }
-      if (runningTotal(low) === 0) noneAt.set(id, Date.now() + AGENT_END_HOLD_MS)
-      else holdRunning(id, low)
+    const held = listed.get(id)
+    // In a turn that began with nothing held, the list still says which shells and monitors it started.
+    if (said && (held || turnOn.has(id))) {
+      const was = held ?? NOTHING
+      const low = { ...was, agents: Math.min(was.agents, said.agents), shells: Math.min(was.shells, said.shells), watchers: Math.min(was.watchers, said.watchers) }
+      // A list of nothing says all of it ended, what the screen counted of no kind too. Where nothing of what was held
+      // is left, the shells and monitors it names were started since, and are what runs.
+      if (runningTotal(low) > 0 && runningTotal(said) > 0) holdRunning(id, low)
+      else if (said.shells + said.watchers > 0) holdRunning(id, { agents: 0, shells: said.shells, watchers: said.watchers })
+      else if (held) noneAt.set(id, Date.now() + AGENT_END_HOLD_MS)
     }
+    // A whole list with no agent in it names no workflow either; a workflow's own agent's end says nothing of that.
+    if (said?.agents === 0 && !e.workflowAgent && runningTotal(said) < TASKS_MAY_BE_CUT) agentsHeard.get(id)?.delete(WORKFLOW_AGENTS)
   } else if (e.agentId) {
     return
   } else if (said) {
-    holdRunning(id, said)
+    // A list another machine cut short does not lower what the screen counted past it.
+    const was = listed.get(id)
+    if (!(was?.whole && runningTotal(said) >= TASKS_MAY_BE_CUT && runningTotal(was) > runningTotal(said))) holdRunning(id, said)
+    screenNone.delete(id)
     saidLess.delete(id)
     // The list says which agents run, so what was heard of them one by one is done with; a fresh start has none.
     if (TURN_END_EVENTS.has(e.event) || e.event === 'SessionStart') agentsHeard.delete(id)
   } else if (e.event === 'Stop') {
     forgetRunning(id)
+    screenNone.delete(id)
   } else {
     return
   }
@@ -330,7 +366,7 @@ function dropLost(now: number): void {
     if (now - heard < AGENT_LOST_MS || promptAt.get(id) === heard || !isLive(id)) continue
     const said = runningOnScreen(id)
     if (said) promptAt.set(id, heard)
-    else if (said === null) { forgetRunning(id); onScreen.delete(id); agentsHeard.delete(id) }
+    else if (said === null) { forgetRunning(id); onScreen.delete(id); screenNone.delete(id); agentsHeard.delete(id) }
   }
 }
 
@@ -341,20 +377,62 @@ function lostDue(): number {
   return due
 }
 
-/** `held` with each kind a screen says fewer of lowered to what it says, or null where it says fewer of none. */
-function lowered(held: RunningCount, said: ScreenRunning): RunningCount | null {
-  const low = {
-    agents: Math.min(held.agents, said.agents ?? held.agents),
-    shells: Math.min(held.shells, said.shells ?? held.shells),
-    watchers: Math.min(held.watchers, said.watchers ?? held.watchers),
-  }
-  return runningTotal(low) < runningTotal(held) ? low : null
-}
-
 /** What two looks both say: of each kind the higher number, and nothing where either says nothing of it. */
 function agreed(a: ScreenRunning, b: ScreenRunning): ScreenRunning {
   const higher = (x: number | null, y: number | null): number | null => (x === null || y === null ? null : Math.max(x, y))
-  return { agents: higher(a.agents, b.agents), shells: higher(a.shells, b.shells), watchers: higher(a.watchers, b.watchers), total: Math.max(a.total, b.total) }
+  return { agents: higher(a.agents, b.agents), shells: higher(a.shells, b.shells), watchers: higher(a.watchers, b.watchers), total: Math.max(a.total, b.total), ...(a.whole && b.whole ? { whole: true as const } : {}) }
+}
+
+/** What a look would make of `held`. Where the screen says its own total, that total: the kinds it names, and the ones
+ *  known from the last list where they all fit in what is left (else which of them ended is not known); the rest as
+ *  tasks. Else `held` with the kinds the screen speaks of at its numbers. */
+function heldBy(held: RunningCount, said: ScreenRunning): RunningCount {
+  if (!said.whole) return { agents: said.agents ?? held.agents, shells: said.shells ?? held.shells, watchers: said.watchers ?? held.watchers }
+  let left = said.total
+  const take = (n: number): number => { const t = Math.min(n, left); left -= t; return t }
+  const named = { agents: said.agents === null ? null : take(said.agents), shells: said.shells === null ? null : take(said.shells), watchers: said.watchers === null ? null : take(said.watchers) }
+  const fits = (named.agents === null ? held.agents : 0) + (named.shells === null ? held.shells : 0) + (named.watchers === null ? held.watchers : 0) <= left
+  const known = (kind: 'agents' | 'shells' | 'watchers'): number => named[kind] ?? (fits ? take(held[kind]) : 0)
+  const count = { agents: known('agents'), shells: known('shells'), watchers: known('watchers') }
+  return { ...count, ...(left > 0 ? { tasks: left } : {}), whole: true }
+}
+
+/** A look that said less is made again: the screen is due once more. */
+function lookAgain(id: string): void {
+  unread.add(id)
+  readDue.set(id, { at: Date.now() + HIDDEN_READ_MS })
+  armCheck()
+}
+
+/** A look at the screen of a session whose events list what runs: a higher count is taken at once, a lower one once two
+ *  looks, CHECK_EVERY_MS apart or more, both say less (a footer can show another line for a moment). A screen that cannot
+ *  say keeps the count, and a count an agent's end lowered to none is left to be taken. */
+function lookAt(id: string, said: ScreenRunning | null | undefined): void {
+  // A screen that shows something running no longer says nothing runs, whether or not it says all of it.
+  if (said && said.total > 0) screenNone.delete(id)
+  if (!said || (!said.whole && said.agents === null && said.shells === null && said.watchers === null)) { saidLess.delete(id); return }
+  if (noneAt.has(id)) return
+  const held = listed.get(id) ?? NOTHING
+  const fewer = (s: ScreenRunning): boolean => {
+    if (s.whole) return s.total < runningTotal(useActiveStore.getState().running[id] ?? held)
+    const next = heldBy(held, s)
+    return next.agents < held.agents || next.shells < held.shells || next.watchers < held.watchers || !!held.tasks
+  }
+  let take = said
+  if (fewer(said)) {
+    const before = saidLess.get(id)
+    const now = Date.now()
+    if (!before || now - before.at < CHECK_EVERY_MS) {
+      saidLess.set(id, before ? { said: agreed(before.said, said), at: before.at } : { said, at: now })
+      lookAgain(id)
+      return
+    }
+    take = agreed(before.said, said)
+  }
+  saidLess.delete(id)
+  holdRunning(id, heldBy(held, take))
+  if (take.whole && take.total === 0) screenNone.add(id)
+  else screenNone.delete(id)
 }
 
 /** Whether a session whose turn is not on holds a count its screen may lower. */
@@ -363,10 +441,11 @@ function mayLower(): boolean {
   return false
 }
 
-/** The harness of a session, where it has anything to read off its screen. */
-export function screenRules(session: Pick<Session, 'provider'> | undefined) {
+/** The harness of a session, where it has anything to read off its screen. A plain terminal's card says nothing of what
+ *  runs, so its screen is not read for that. */
+export function screenRules(session: Pick<Session, 'provider' | 'shellOnly'> | undefined) {
   const rules = session && tryGetRendererProvider(session.provider ?? DEFAULT_PROVIDER_ID)
-  return rules && (rules.footerShown || rules.runningFromScreenOnly) ? rules : null
+  return rules && (rules.footerShown || rules.runningFromScreenOnly || (rules.screenCountsRunning && !session.shellOnly)) ? rules : null
 }
 
 /** Whether a tab's harness has anything to read off its screen (asked once a tab). */
@@ -390,12 +469,15 @@ export function readTabScreen(id: string): boolean {
     readDue.delete(id)
     const patch = rules.footerShown?.(lines, id, session)
     if (patch) useSessionStore.getState().updateSession?.(id, patch as Partial<Session>)
-    const said = rules.runningFromScreenOnly ? rules.backgroundTasksOnScreen?.(lines) : null
-    if (said) {
+    const said = rules.backgroundTasksOnScreen?.(lines)
+    if (rules.runningFromScreenOnly && said) {
       const was = onScreen.get(id)?.count ?? NOTHING
       const count = { agents: said.agents ?? was.agents, shells: said.shells ?? was.shells, watchers: said.watchers ?? was.watchers }
       if (runningTotal(count) > 0) onScreen.set(id, { count, run: session.createdAt })
       else onScreen.delete(id)
+      publishRunning()
+    } else if (rules.screenCountsRunning) {
+      lookAt(id, said)
       publishRunning()
     }
     return true
@@ -431,8 +513,12 @@ function readScreens(now: number): void {
   for (const [id, due] of readDue) {
     if (due.at > now) continue
     if (!unread.has(id)) { readDue.delete(id); continue }
+    // Read since it was set (the check's own look): not twice in HIDDEN_READ_MS.
+    const last = readAt.get(id)
+    if (last !== undefined && now - last < HIDDEN_READ_MS) { readDue.set(id, { ...due, at: last + HIDDEN_READ_MS }); continue }
     const rested = (printedAt.get(id) ?? 0) + SCREEN_REST_MS
-    if (now < rested) { readDue.set(id, { ...due, at: due.again ? now + CHECK_EVERY_MS : rested, again: true }); continue }
+    // A screen that never rests (a turn's spinner) is read all the same where it counts what runs.
+    if (now < rested && !(due.again && screenRules(sessionOf(id))?.screenCountsRunning)) { readDue.set(id, { ...due, at: due.again ? now + CHECK_EVERY_MS : rested, again: true }); continue }
     // No screen there (a batch not yet parsed, a link that is not up): once more, ten seconds on, and then when it is
     // next heard from or comes back.
     if (readTabScreen(id)) continue
@@ -441,19 +527,16 @@ function readScreens(now: number): void {
   }
 }
 
-/** The screen may lower what is held while no turn is on, never raise it, and only the kinds it speaks of. Two looks
- *  running must say less: a footer can show another line for a moment. A screen that cannot say keeps the count, and a
- *  count an agent's end lowered to none is left to be taken: only a list from an event keeps it. */
+/** While no turn is on, a session that holds a count is looked at by the check too: what it holds may end with nothing
+ *  printed after it. Not where its screen was read within HIDDEN_READ_MS. */
 function lowerByScreen(): void {
-  for (const [id, held] of listed) {
+  const now = Date.now()
+  for (const id of [...listed.keys()]) {
     if (turnOn.has(id) || noneAt.has(id) || !isLive(id)) continue
-    const said = runningOnScreen(id)
-    if (!said || !lowered(held, said)) { saidLess.delete(id); continue }
-    const before = saidLess.get(id)
-    if (!before) { saidLess.set(id, said); continue }
-    saidLess.delete(id)
-    const low = lowered(held, agreed(before, said))
-    if (low) holdRunning(id, low)
+    const last = readAt.get(id)
+    if (last !== undefined && now - last < HIDDEN_READ_MS) continue
+    readAt.set(id, now)
+    lookAt(id, runningOnScreen(id))
   }
   publishRunning()
 }
@@ -528,15 +611,18 @@ function noteOutput(id: string): void {
   stampWork(id, now, starts)
 }
 
-/** Keep which agents a session has running, from the events that carry an agent's id. */
+/** Keep which agents a session has running, from the events that carry an agent's id. A workflow is one, never its
+ *  agents: theirs are one entry between them, which no agent's end takes out, so it stays between two of its phases,
+ *  until a list says what runs, the run ends, or AGENT_LOST_MS passes with no word of any of them. */
 function noteAgent(id: string, e: HookEventSignal, now: number): void {
   if (!e.agentId) return
+  const agent = e.workflowAgent ? WORKFLOW_AGENTS : e.agentId
   let agents = agentsHeard.get(id)
-  if (AGENT_END_EVENTS.has(e.event)) { agents?.delete(e.agentId); return }
+  if (!e.workflowAgent && AGENT_END_EVENTS.has(e.event)) { agents?.delete(agent); return }
   // Only its start adds an agent: its tools' events say nothing of whether its end will be heard.
-  if (e.event !== 'SubagentStart' && !agents?.has(e.agentId)) return
+  if (e.event !== 'SubagentStart' && !agents?.has(agent)) return
   if (!agents) agentsHeard.set(id, (agents = new Map()))
-  agents.set(e.agentId, now)
+  agents.set(agent, now)
 }
 
 /** How many agents heard running run still. One not heard of for AGENT_LOST_MS is forgotten, as lost. */
@@ -655,7 +741,7 @@ export function setupActiveListeners(): () => void {
   sessionUnsub = useSessionStore.subscribe((state) => {
     applyIds(state.sessions.map((s) => s.id))
     // A session that ended runs nothing, at once; a new run of a tab starts with nothing read off its screen.
-    if (listed.size === 0 && onScreen.size === 0 && agentsHeard.size === 0) return
+    if (listed.size === 0 && onScreen.size === 0 && agentsHeard.size === 0 && screenNone.size === 0) return
     for (const s of state.sessions) {
       if (s.ptyExited === true) forgetRun(s.id)
       else if (onScreen.has(s.id) && onScreen.get(s.id)!.run !== s.createdAt) onScreen.delete(s.id)
@@ -705,6 +791,7 @@ export function teardownActiveListeners(): void {
   turnOn.clear()
   saidLess.clear()
   onScreen.clear()
+  screenNone.clear()
   toldAt.clear()
   promptAt.clear()
   noneAt.clear()

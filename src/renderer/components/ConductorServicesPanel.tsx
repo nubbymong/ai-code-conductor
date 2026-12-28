@@ -390,6 +390,8 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
     // Nothing read and nothing to wait for: every figure is a dash, its sessions still named. It has no time of its own (0).
     const machine: MachineUsage | null = figures ?? (reading || underWay ? null : { machine: card.key, at: 0, helper: NONE, sessions: [] })
     const named = usageNames(card, machine)
+    // With no link now, the kept figures are still shares of the machine they were read on.
+    const cpus = card.cpus ?? lastKnown.get(card.key)?.report?.cpus
     const times = [data?.app?.at, machine?.at].filter((x): x is number => !!x)
     return {
       data,
@@ -398,7 +400,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
         reading,
         app: data?.app ?? null,
         report: card.report ?? figuresOf(away ? lastKnown.get(card.key)?.report : undefined, Date.now()),
-        groups: [...(card.remote ? [] : appUsageGroups(data?.app ?? null)), ...machineUsageGroups(machine, named.nameOf, named.missing, named.known)],
+        groups: [...(card.remote ? [] : appUsageGroups(data?.app ?? null, cpus)), ...machineUsageGroups(machine, named.nameOf, named.missing, named.known, cpus)],
       },
     }
   }
@@ -531,6 +533,7 @@ export default function ConductorServicesPanel({ open = true, onClose, onOpenMac
               key={s.id}
               s={s}
               now={Date.now()}
+              cpus={cards.find((c) => !c.remote)?.cpus}
               advanced={advanced}
               menuOpen={menu?.key === key}
               onMenu={(at) => openMenu(key, `${s.label} actions`, items, at)}

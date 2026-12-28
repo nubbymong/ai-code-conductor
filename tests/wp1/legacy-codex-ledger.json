@@ -14100,6 +14100,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/account-address-hover.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.0 test (tests/unit/renderer/account-address-hover.test.ts): the hover of a session's account says the address the app knows for it, a Codex account among them; no legacy Codex code path (WP1.68)",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/account-log-folders-panel.test.tsx",
       "predicates": [
         "P05",

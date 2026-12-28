@@ -51,6 +51,20 @@ describe('the entry built where an event is taken in', () => {
   })
 })
 
+describe('whose an agent\'s event is', () => {
+  const signal = (p: Record<string, unknown>) => hookEventSignal(feedEntryOf('tab', String(p.hook_event_name), p))
+
+  it('the window is told that an agent is a workflow\'s, as a flag, and never its kind', () => {
+    const started = captured.filter((p) => p.hook_event_name === 'SubagentStart').map(signal)
+    expect(started.map((s) => s.workflowAgent)).toEqual([undefined, true])
+    expect(JSON.stringify(started)).not.toMatch(/general-purpose|workflow-subagent/)
+  })
+
+  it('the main thread\'s own agent_type, with no agent id, says nothing', () => {
+    expect(signal({ hook_event_name: 'PreToolUse', agent_type: 'workflow-subagent' })).not.toHaveProperty('workflowAgent')
+  })
+})
+
 describe('whether one listed may ask a question', () => {
   const asks = (types: string[]) => runningReadingOf('Stop', { background_tasks: types.map((type) => ({ type })) })!.asks
 

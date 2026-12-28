@@ -29,7 +29,8 @@ export function cardMeterClass(pct: number): string {
   return 'meter-neutral'
 }
 
-/** The most a card's count of what runs says (2.1.3-beta.44): the events another machine keeps list no more. */
+/** The most a card's count of what runs says (2.1.3-beta.44): the events another machine keeps list no more. A count
+ *  that is the screen's own total (`whole`) is shown as it is. */
 export const RUN_SHOWN_MAX = 16
 
 /** What a card says of what its session runs: the number, and the words its hover and its pill say. */
@@ -39,11 +40,13 @@ export interface CardRun { n: number; words: string }
  *  `shellCalled`: what the session's assistant calls a shell it keeps running (its descriptor's). */
 export function cardRunOf(count: RunningCount | undefined, shellCalled = 'shell'): CardRun | undefined {
   if (!count) return undefined
-  const kinds: Array<[number, string]> = [[count.agents, 'agent'], [count.shells, shellCalled], [count.watchers, 'watcher']]
-  const said = kinds.filter(([n]) => n > 0).map(([n, kind]) => `${Math.min(n, RUN_SHOWN_MAX)} ${kind}${n === 1 ? '' : 's'}`)
+  const most = count.whole ? Number.MAX_SAFE_INTEGER : RUN_SHOWN_MAX
+  // What no kind is known for is a background task.
+  const kinds: Array<[number, string]> = [[count.agents, 'agent'], [count.shells, shellCalled], [count.watchers, 'watcher'], [count.tasks ?? 0, 'background task']]
+  const said = kinds.filter(([n]) => n > 0).map(([n, kind]) => `${Math.min(n, most)} ${kind}${n === 1 ? '' : 's'}`)
   const last = said.pop()
   if (last === undefined) return undefined
-  return { n: Math.min(count.agents + count.shells + count.watchers, RUN_SHOWN_MAX), words: `${said.length ? `${said.join(', ')} and ${last}` : last} running` }
+  return { n: Math.min(kinds.reduce((sum, [n]) => sum + n, 0), most), words: `${said.length ? `${said.join(', ')} and ${last}` : last} running` }
 }
 
 /**

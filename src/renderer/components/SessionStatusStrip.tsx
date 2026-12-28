@@ -18,8 +18,8 @@ import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
 import { openSwitchMenu } from './switch-account/switchMenuStore'
 import { useSwitchNext } from './switch-account/useSwitchNext'
-import { machineOwnAccountName, nameByEmail, sessionProviderAccount } from '../utils/accountChip'
-import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems } from '../hooks/useAccountChip'
+import { machineOwnAccountName, nameByEmail, sessionProviderAccount, switchHover } from '../utils/accountChip'
+import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems, useSessionAccountAddress } from '../hooks/useAccountChip'
 import { resolveIdentityColor } from '../../shared/identity-colors'
 import { TabToast } from './TabToast'
 import { ModelEffortControls } from './strip/ModelEffortControls'
@@ -223,6 +223,8 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const canSwitchAccount = canSwitchAccountForSession({ provider: session?.provider, isSsh: !!session?.sshConfig, viaHelper: helperTab.viaHelper, shellOnly: !!session?.shellOnly, profileCount: profiles.length, providerAccountCount: switchItems.length })
   // 2.1.3-beta.44: what the account of this line says of a switch.
   const next = useSwitchNext(session, switchItems)
+  // What the account hovers with: the address the app knows for it.
+  const address = useSessionAccountAddress(session, profiles)
   useShownTabReading(session, !!session && !!screenRules(session) && !session.ptyExited && !session.neverStarted)
   const isCodexSession = !!session && session.provider === 'codex'
   // Copilot AI-credit meter gate. The chip self-gates on githubAiUsageEnabled
@@ -508,7 +510,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
             }}
             onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-overlay)'; e.currentTarget.style.color = 'var(--text-primary)' }}
             onMouseLeave={(e) => { if (next.open) return; e.currentTarget.style.background = 'var(--surface-raised)'; e.currentTarget.style.color = 'var(--text-secondary)' }}
-            title={next.address || 'Switch account'}
+            title={address ? switchHover(address) : (next.address || switchHover(''))}
           >
             <span className="flex items-center gap-1.5">
               <span

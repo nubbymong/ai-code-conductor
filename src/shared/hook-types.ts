@@ -33,6 +33,11 @@ export interface RunningCount {
   agents: number
   shells: number
   watchers: number
+  /** How many more an assistant's screen counts, of no kind the app knows. */
+  tasks?: number
+  /** The count is the screen's own total: everything that runs, a workflow as one, and not cut at what another machine's
+   *  events list. Never set by an event. */
+  whole?: true
 }
 
 /** What an assistant's screen says runs (2.1.3-beta.44): by kind, null where it says nothing of that kind (never 0
@@ -42,6 +47,9 @@ export interface ScreenRunning {
   shells: number | null
   watchers: number | null
   total: number
+  /** `total` is everything that runs, as the assistant counts it itself (0: nothing runs). Absent: the screen speaks only
+   *  of the kinds it names. */
+  whole?: true
 }
 
 /** The one reading of Claude Code's `background_tasks` (and of a program
@@ -92,17 +100,20 @@ export function runningReadingOf(event: string, payload: unknown, agentId?: stri
 /**
  * What the window is told of a hook event: the session, the event's name, the
  * agent that fired it (set on a subagent's or a workflow agent's, never on the
- * main agent's), when, and, where the event says what is still running, how
- * many of each kind. Nothing else leaves main for the window: the tool name,
- * the summary and the payload stay with the parts of main that act on an
- * event, which get it whole (HookEvent). The window's readers want these and
- * no more: the canvas page's "any turn event yet" line, the image paste hint
- * that goes when the prompt is sent, and the card's count of what runs.
+ * main agent's) and whether that one is a workflow's, when, and, where the
+ * event says what is still running, how many of each kind. Nothing else leaves
+ * main for the window: the tool name, the summary and the payload stay with the
+ * parts of main that act on an event, which get it whole (HookEvent). The
+ * window's readers want these and no more: the canvas page's "any turn event
+ * yet" line, the image paste hint that goes when the prompt is sent, and the
+ * card's count of what runs.
  */
 export interface HookEventSignal {
   sessionId: string
   event: string
   agentId?: string
+  /** The agent is a workflow's (Claude Code's `agent_type`, of which only this is passed on). */
+  workflowAgent?: true
   running?: RunningCount
   ts: number
 }
@@ -110,10 +121,13 @@ export interface HookEventSignal {
 /** The window's view of one hook event (HookEventSignal), about 100 bytes
  *  whatever the size of the event. */
 export function hookEventSignal(e: HookEvent): HookEventSignal {
+  const agentId = typeof e.agentId === 'string' && e.agentId !== '' ? e.agentId : undefined
   return {
     sessionId: e.sessionId,
     event: e.event,
-    ...(typeof e.agentId === 'string' && e.agentId !== '' ? { agentId: e.agentId } : {}),
+    ...(agentId ? { agentId } : {}),
+    // With an agent's id only: the main thread of a session started as a named agent has an agent_type of its own.
+    ...(agentId && e.payload?.agent_type === 'workflow-subagent' ? { workflowAgent: true as const } : {}),
     // The counts alone: whether one may ask is main's question.
     ...(e.running ? { running: { agents: e.running.agents, shells: e.running.shells, watchers: e.running.watchers } } : {}),
     ts: e.ts,

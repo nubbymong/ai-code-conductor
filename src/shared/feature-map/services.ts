@@ -41,6 +41,8 @@ export const SERVICES_FEATURES = [
       { id: 'services.state.card-kept', name: 'Kept', anchor: { testid: 'services-card-kept-*' }, kinds: ['hover'], hover: '[data]' },
       { id: 'services.state.usage-read', name: 'Read', anchor: { testid: 'services-usage-read-*' }, kinds: ['hover'], hover: 'Read at' },
       { id: 'services.state.usage-name', name: 'Figure name', anchor: { testid: 'services-usage-name-*' }, kinds: ['hover'], hover: '[data]' },
+      { id: 'services.state.card-cpu', name: 'CPU', anchor: { testid: 'services-card-cpu-*' }, kinds: ['hover'], hover: '[data]' },
+      { id: 'services.state.usage-cpu', name: 'CPU figure', anchor: { testid: 'services-usage-cpu-*' }, kinds: ['hover'], hover: '[data]' },
       { id: 'services.state.history', name: 'Half hour', anchor: { testid: 'services-card-history-*' }, kinds: ['hover'], hover: 'The last 30 minutes' },
       { id: 'services.state.pill', name: 'Services', anchor: { testid: 'status-bar-services' }, kinds: ['action', 'hover'], does: 'Opens or closes Services', hover: 'What the pill reads' },
       { id: 'services.state.pill-folded', name: 'Services, folded', anchor: { testid: 'status-services' }, kinds: ['action', 'hover'], does: 'Opens or closes Services', hover: 'What the pill reads' },

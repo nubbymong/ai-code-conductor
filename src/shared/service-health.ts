@@ -312,6 +312,10 @@ export interface HelperHealthMachine {
   /** Their CPU, added up: hundredths of a percent of one core (100 is 1 %);
    *  null where none of them gave it. */
   cpu: number | null
+  /** The processors that machine's CPU figures are shares of: this computer's
+   *  logical processors (main), another's as its holders' hellos say (helper
+   *  0.7.1). Absent where none says: its figures stay of one core. */
+  cpus?: number
   /** Their resident memory, added up, in bytes; null where none gave it. */
   mem: number | null
   /** The longest uptime among them, in seconds, by its holder's own clock;

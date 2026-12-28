@@ -490,16 +490,19 @@ export const CLAUDE_STATUS_KEEP: readonly string[] = [
  * What of a hook event the app keeps (the same section): the hook's name,
  * the remote CLI session id, the notification's text and kind, the tool's
  * name; the transcript path and agent id as display text, which the canvas
- * marker queue and the background-context rule compare; the effort level the
- * status strip shows; a StopFailure's error words, which the Watchdog reads;
+ * marker queue and the background-context rule compare; the agent's kind, of
+ * which the window is told only whether it is a workflow's (hook-types.ts
+ * hookEventSignal), so a workflow counts as one; the effort level the status
+ * strip shows; a StopFailure's error words, which the Watchdog reads;
  * a SessionStart's source; and for Needs you (#861) a call's id and the kinds
- * of the background work a turn's end lists, never what it does. Prompts, tool
+ * and ids of the background work an end lists (an agent's own end lists that
+ * agent too, which its id tells apart), never what it does. Prompts, tool
  * inputs and results are dropped.
  */
 export const CLAUDE_HOOK_KEEP: readonly string[] = [
   'hook_event_name', 'session_id', 'message', 'notification_type', 'tool_name',
-  'transcript_path', 'agent_id', 'effort.level', 'error', 'reason', 'error_type', 'source',
-  'tool_use_id', 'background_tasks[].type',
+  'transcript_path', 'agent_id', 'agent_type', 'effort.level', 'error', 'reason', 'error_type', 'source',
+  'tool_use_id', 'background_tasks[].type', 'background_tasks[].id',
 ]
 
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)

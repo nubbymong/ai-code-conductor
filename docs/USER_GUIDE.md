@@ -561,9 +561,13 @@ on This computer, **App** (its total, then main, window and GPU), its
 machine, its **Helper** and its **Sessions**. The figures are read once, as the
 page opens (a machine whose link comes back while it is open is read then, and
 **Check now** reads a card again), never in the background; the app's own
-figures are also noted once a minute, in the `[minute]` line. CPU is a share of
-one core, over up to the last minute for the app and 0.4 s for a machine; a
-dash is a figure that could not be read
+figures are also noted once a minute, in the `[minute]` line. CPU on the cards
+is a share of the whole computer, as Task Manager says it (hover it for how many
+processors that is), over up to the last minute for the app and 0.4 s for a
+machine; the `[minute]` line's figures are still of one processor. A machine
+whose session helper is older than 0.7.1 does not say how many processors it
+has, so its figures are of one processor until its sessions start again, and
+their hover says so. A dash is a figure that could not be read
 (a session on a helper older than 0.4.0 shows a line of dashes until its tab
 restarts, and one with no tab open in this window until you open its tab).
 Sessions stand in the sidebar's order, each with its colour, and a partner
@@ -877,7 +881,8 @@ The app isolates accounts per session so you can run different Claude logins
 side by side. With a second account for its assistant, switch a session's
 account from its sidebar right-click menu → *Switch account* (its accounts
 open beside the menu), or from the account pill at the far left of its status
-line. A Codex session moves between your Codex accounts the same way and keeps
+line. Point at the account there, or in the tab's header, for the address it is
+signed in with. A Codex session moves between your Codex accounts the same way and keeps
 its conversation (see [Codex accounts](#codex-accounts)). A Codex account you add
 also gets your own Codex settings and instructions (see
 [Your own Codex settings and instructions](#your-own-codex-settings-and-instructions)).

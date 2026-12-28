@@ -147,8 +147,10 @@ describe('a hidden tab', () => {
     expect([readsOf('a'), readsOf('b')]).toEqual([0, 0])
   })
 
-  it('a harness with nothing to read off its screen has its screen left alone', () => {
-    open(['c'], 'claude')
+  it('a plain terminal, whose card says nothing of what runs, is not read for it', () => {
+    useSessionStore.setState({ sessions: [{ ...tab('c', 'claude'), shellOnly: true }] as never })
+    unregister.push(registerScreenReader('c', () => { reads.set('c', (reads.get('c') ?? 0) + 1); return screens.get('c') ?? null }))
+    setupActiveListeners()
     print('c', codex())
     vi.advanceTimersByTime(HIDDEN_READ_MS * 3)
     expect(readsOf('c')).toBe(0)

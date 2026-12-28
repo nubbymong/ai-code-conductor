@@ -10,7 +10,7 @@ import { useAccountAuthStore, claudeCodeNotChecked, type AccountAuthStatus } fro
 import { useClaudeOff } from '../lib/claudeOff'
 import { useSettingsStore } from '../stores/settingsStore'
 import { resolveAccountName, resolveAccountNameByEmail, middleTruncateEmail } from '../../shared/account-chip-color'
-import { chipColourKeyForEmail, cliSignInOf, cliSignInPart, machineOwnAccountName, nameByEmail } from '../utils/accountChip'
+import { chipColourKeyForEmail, cliSignInOf, cliSignInPart, machineOwnAccountName, nameByEmail, switchHover } from '../utils/accountChip'
 import { claudeCliHere, codexCliHere } from '../utils/cliSignIn'
 import { useCliSignInMachines } from '../hooks/useCliSignInMachines'
 import { providerAccountActions, useProviderAccountsStore } from '../stores/providerAccountsStore'
@@ -34,7 +34,7 @@ import GitHubSetupDialog from './github/GitHubSetupDialog'
 import { openSwitchMenu, useSwitchMenuStore } from './switch-account/switchMenuStore'
 import { addressWhereNamedAlike } from './switch-account/useSwitchNext'
 import { useHelperTabHost } from '../hooks/useHelperTabHost'
-import { useProviderAccountChip, useSwitchAccountItems } from '../hooks/useAccountChip'
+import { useProviderAccountChip, useSwitchAccountItems, useSessionAccountAddress } from '../hooks/useAccountChip'
 import { canSwitchAccountForSession } from '../utils/sessionLaunch'
 import { sessionProviderAccount } from '../utils/accountChip'
 import { codexWebActionAccountId, showClosedSignIn } from '../lib/claude-web-targets'
@@ -221,8 +221,8 @@ function AccountPart({ name, colour, title, switchTitle = 'Switch account', sess
   colour?: string
   /** Its hover where it opens nothing. */
   title: string
-  /** Its hover where it opens the list: the address, where two accounts have
-   *  one name. */
+  /** Its hover where it opens the list: the account's address, then what the
+   *  press does (switchHover). */
   switchTitle?: string
   sessionId: string
   switchable: boolean
@@ -791,7 +791,9 @@ function AccountGroups({ session }: { session: Session }) {
   // registry's, and the account's hover reads them for two of one name.
   const switchItems = useSwitchAccountItems(codexTab || profiles.length > 1 ? session : null, { profiles, aliases: accountAliases }, helperTab.host)
   const switchable = !isAsk && canSwitchAccountForSession({ provider: session.provider, isSsh: !!session.sshConfig, viaHelper: helperTab.viaHelper, shellOnly: !!session.shellOnly, profileCount: profiles.length, providerAccountCount: switchItems.length })
-  const switchTitle = addressWhereNamedAlike(switchItems, switchItems.find((i) => i.active)) || undefined
+  // It hovers with the address the app knows for this session's account; with none, with the address of one of two accounts named alike.
+  const address = useSessionAccountAddress(session, profiles)
+  const switchTitle = address ? switchHover(address) : (addressWhereNamedAlike(switchItems, switchItems.find((i) => i.active)) || undefined)
   // A session that runs under a registry account (Codex) names it by the
   // footer's label rule, as its status line does (P3.6, row 20).
   const providerChip = useProviderAccountChip(codexTab ? session : null)

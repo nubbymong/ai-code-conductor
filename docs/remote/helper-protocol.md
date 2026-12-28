@@ -1062,6 +1062,11 @@ tool result can carry a screenshot); raw 64 KiB both ways; JSON depth 32.
 
 The hello carries `proto` (versions spoken), `helper` (version and `sha256`,
 information only), `os`, `arch`, `caps`, and `session`: its `sid` and a state.
+From helper 0.7.1 a holder's hello also carries `cpus`, a whole number from 1
+to 4096: the processors its process may run on, which the app shows CPU figures
+as shares of. It is left out where the system does not say, a helper before it
+sends none, and an app before it ignores it; a `cpus` that is anything else is
+taken as none.
 A hello with another `sid` or a broken schema fails as `no-hello`; unknown
 hello fields are ignored. The app answers `hello.ack` `{proto, caps}`. States:
 
@@ -1590,7 +1595,8 @@ passes it on, and the fast mode, kept only as true or false, reach the tab as
 and `resets_at` of `rate_limits.five_hour` and `rate_limits.seven_day`.
 `event` keeps `hook_event_name`, `session_id`, `message`,
 `notification_type`, `tool_name`, `transcript_path`, `agent_id`,
-`effort.level`, `error`, `reason`, `error_type` and `source`. A kept value
+`agent_type` (whether the agent is a workflow's is all the window is told of
+it), `effort.level`, `error`, `reason`, `error_type` and `source`. A kept value
 is a string of at most 4,096 characters, a finite number or a boolean;
 anything else is dropped. A status is delivered under the tab's own id,
 never a session id from the payload. Its strings are then bounded at 256

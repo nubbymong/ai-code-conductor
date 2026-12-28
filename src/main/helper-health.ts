@@ -69,6 +69,8 @@ export interface HolderLink {
   readonly holder: { readonly session: string; readonly started: number }
   /** The connection acked `health`. */
   readonly health: boolean
+  /** The processors the holder may run on, from its hello (helper 0.7.1); null or absent from an earlier one. */
+  readonly cpus?: number | null
   readonly isClosed: boolean
   readHealth(): Promise<{ reply: unknown; size: number }>
 }
@@ -195,6 +197,8 @@ interface HolderState {
 export interface HelperHealthOptions {
   /** The connections open now (session-helper/connection.ts openHolderLinks). */
   links: () => Iterable<HolderLink>
+  /** This computer's logical processors (this computer's row takes these, not what its holders say). */
+  processors?: () => number
   /** When a tab gave up its link to each machine (linksGivenUp, the default). */
   givenUp?: () => ReadonlyMap<string, number>
   now?: () => number
@@ -231,6 +235,8 @@ export class HelperHealthCollector {
   /** When each machine last had a link open (HELPER_HEALTH_THIS_COMPUTER or a device id). */
   private readonly linked = new Map<string, number>()
   private readonly hadReport = new Map<string, boolean>()
+  /** The processors another machine's holders last named, kept as long as the machine is listed. */
+  private readonly named = new Map<string, number>()
   /** By machine: when its figures were last written, the read time they had, the holders they were of, and whether it
    *  had no link since. This and the next go with a machine that is no longer listed. */
   private readonly lines = new Map<string, { at: number; readAt: number; unlinked: boolean; holders: ReadonlySet<string> }>()
@@ -320,6 +326,7 @@ export class HelperHealthCollector {
       this.holders.set(key, { machine, link, inFlight: false, waiting: null, askedAt: back?.askedAt ?? null, report: back?.report ?? null, readAt: back?.readAt ?? null, lastErrors: back?.lastErrors ?? null, errorsSince: 0 })
     }
     while (this.linked.size > HELPER_HEALTH_MACHINES_MAX) this.linked.delete(this.linked.keys().next().value as string)
+    for (const id of [...this.named.keys()]) if (!this.linked.has(id)) this.named.delete(id)
   }
 
   /** Asks every holder that is due and has no ask on its way; resolves once
@@ -477,8 +484,13 @@ export class HelperHealthCollector {
       }
       const longest = reports.reduce<HelperStatusReport | null>((a, r) => (a === null || r.up > a.up ? r : a), null)
       const newest = answered.reduce<HolderState | null>((a, h) => (a === null || (h.readAt ?? 0) > (a.readAt ?? 0) ? h : a), null)
+      // This computer's own count; another's is the most any of its holders may run on (one may be held to fewer).
+      const said = list.reduce((n, h) => Math.max(n, h.link.cpus ?? 0), 0)
+      if (said > 0) this.named.set(id, said)
+      const cpus = id === HELPER_HEALTH_THIS_COMPUTER ? this.o.processors?.() ?? 0 : this.named.get(id) ?? 0
       return {
         id,
+        ...(cpus > 0 ? { cpus } : {}),
         holders: list.length,
         answered: answered.length,
         older: list.filter((h) => !h.link.health).length,

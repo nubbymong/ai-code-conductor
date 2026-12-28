@@ -187,7 +187,8 @@ describe('the session strip shows a Codex session\'s account (P3.6, row 20)', ()
     // 2.1.3-beta.44: it opens the one Switch account list for its tab
     // (switch-account/SwitchMenu.tsx, its own rows and their rules), and draws
     // no list of its own.
-    expect(pill()!.title).toBe('Switch account')
+    // It hovers with the account's address, then what a press does.
+    expect(pill()!.title).toBe(`${personal.providerLabel}\nSwitch account`)
     useSwitchMenuStore.setState({ open: null })
     const buttons = container.querySelectorAll('button').length
     await act(async () => { pill()!.click() })

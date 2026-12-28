@@ -2668,7 +2668,7 @@ impl Serve {
 
     fn hello_line(&self) -> Result<String, hello::HelloError> {
         let state = if self.holder().is_some() { "live" } else { "new" };
-        hello::hello_line(&Hello {
+        let h = Hello {
             nonce: &self.nonce,
             helper_version: crate::VERSION,
             sha256: None,
@@ -2677,7 +2677,8 @@ impl Serve {
             caps: &HOLDER_CAPS,
             sid: &self.opts.sid,
             state,
-        })
+        };
+        hello::hello_line_counting(&h, health::processors())
     }
 
     /// Read a whole frame within `limit`, its JSON at most `max_json` bytes;

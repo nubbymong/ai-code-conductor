@@ -1,4 +1,5 @@
 import { app, ipcMain } from 'electron'
+import { cpus } from 'os'
 import { IPC } from '../../shared/ipc-channels'
 import { USAGE_MACHINE_KEY_MAX, type AppUsage, type HelperHealthSnapshot, type MachineUsage } from '../../shared/service-health'
 import type { ServiceRegistry } from '../services/service-registry'
@@ -26,7 +27,7 @@ let helpers: HelperHealthCollector | null = null
  *  made at the handlers' registration, and asking in the background from then. */
 function helperHealth(): HelperHealthCollector {
   if (!helpers) {
-    helpers = new HelperHealthCollector({ links: openHolderLinks, log: (line) => logWarn(line), note: (line) => logInfo(line) })
+    helpers = new HelperHealthCollector({ links: openHolderLinks, processors: () => cpus().length, log: (line) => logWarn(line), note: (line) => logInfo(line) })
     helpers.start()
   }
   return helpers

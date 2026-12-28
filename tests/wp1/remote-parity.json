@@ -2890,6 +2890,13 @@
    "why": "A second-assistant session on a machine whose record names no account of this computer is on the machine’s own sign-in and is named by the email its start read there; one here has its registry account, and the strip and the header take the same rule."
   },
   {
+   "file": "src/renderer/utils/accountChip.ts",
+   "in": "sessionAccountAddress",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "K3",
+   "why": "The address an account hovers with, before the session read one: on a machine the launch profile stands in only until the machine is heard from (sshMappedProfileId), here it is the session's own profile. One hover for both."
+  },
+  {
    "file": "src/renderer/utils/cliSignIn.ts",
    "in": "claudeCodeMenuState",
    "asks": "cliSignInOf(session, claudeCliHere(status ?? undefined, claudeOff), machines)",

@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-28T09:11:43.249Z",
-  "head": "5920d84450fb2e025c2996fda4b250d2d53f9530",
-  "tree": "effd61a0e62778828621ddb0478f71f63e98bf48",
+  "generatedAt": "2026-12-28T09:36:54.154Z",
+  "head": "e7db40339d7fcd7c75e9d654e3573fb35224862e",
+  "tree": "dd9afc20923879ef0ccfa34029737b7269458de7",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6877,
-  "excludedFileCount": 1225,
-  "scannedFileCount": 5652,
+  "trackedFileCount": 6880,
+  "excludedFileCount": 1226,
+  "scannedFileCount": 5654,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1484,
-  "pathDigest": "5297c84eb82aeb9d7664391d41cecbd2394c1035f55525f070e91853502f97c0",
+  "matchedPathCount": 1483,
+  "pathDigest": "c0815646ef5cb24059ec21e35c30bfb9a3179abab1313acd7ee59168505cecb7",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 256
+      "lineCount": 254
     },
     {
       "path": "docs/ci-notes.md",
@@ -1572,13 +1572,6 @@
       "lineCount": 3
     },
     {
-      "path": "src/main/account-signed-in.ts",
-      "predicates": [
-        "P14"
-      ],
-      "lineCount": 1
-    },
-    {
       "path": "src/main/account-web/account-email-read.ts",
       "predicates": [
         "P14"
@@ -1590,7 +1583,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 46
+      "lineCount": 45
     },
     {
       "path": "src/main/account-web/claude-cli-auth.ts",
@@ -3290,7 +3283,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 51
+      "lineCount": 50
     },
     {
       "path": "src/renderer/components/accounts/SignInLayers.tsx",
@@ -5867,7 +5860,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 137
+      "lineCount": 118
     },
     {
       "path": "tests/unit/codex-web-sign-in.test.ts",
@@ -6098,13 +6091,6 @@
     },
     {
       "path": "tests/unit/main/account-registry-load-settled.test.ts",
-      "predicates": [
-        "P13"
-      ],
-      "lineCount": 1
-    },
-    {
-      "path": "tests/unit/main/account-signed-in.test.ts",
       "predicates": [
         "P13"
       ],
@@ -9367,6 +9353,13 @@
       "lineCount": 11
     },
     {
+      "path": "tests/unit/renderer/account-address-hover.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 8
+    },
+    {
       "path": "tests/unit/renderer/account-log-folders-panel.test.tsx",
       "predicates": [
         "P05",
@@ -9658,7 +9651,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 29
+      "lineCount": 27
     },
     {
       "path": "tests/unit/renderer/cli-sign-in-of.test.ts",
@@ -11068,7 +11061,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 45
+      "lineCount": 44
     },
     {
       "path": "tests/unit/renderer/webview-pane-key-store.test.tsx",

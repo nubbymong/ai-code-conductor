@@ -46,9 +46,26 @@ export function spanText(seconds: number): string {
   return h ? `${Math.floor(s / 86400)}d ${h}h` : `${Math.floor(s / 86400)}d`
 }
 
-/** CPU from the report (hundredths of a percent of one core): "0.3%". */
-export function cpuText(hundredths: number): string {
-  return `${(hundredths / 100).toFixed(1)}%`
+/** A CPU number as it is written: two decimals where that reads under 1, else one. */
+function cpuNumber(n: number): string {
+  const two = n.toFixed(2)
+  return Number(two) < 1 ? two : n.toFixed(1)
+}
+
+/** A CPU figure from a report or a read (hundredths of a percent of one processor, added up), as a share of the whole
+ *  computer of `cpus` processors, as Task Manager says it: "40.0%", two decimals under 1 %. With no count of them (an
+ *  earlier helper), of one processor, as it came. Never over 100 %: a count can be under what a machine really has. */
+export function cpuText(hundredths: number, cpus?: number): string {
+  if (!cpus) return `${(hundredths / 100).toFixed(1)}%`
+  return `${cpuNumber(Math.min(100, hundredths / 100 / cpus))}%`
+}
+
+/** What a CPU figure's hover says: how many processors a share is worth ("6.4 of 16 processors"), or that the figure
+ *  is of one processor. */
+export function cpuTitle(hundredths: number, cpus?: number): string {
+  if (!cpus) return 'of one processor'
+  const used = cpuNumber(Math.min(cpus, hundredths / 10_000))
+  return `${used === '0.00' ? 'under 0.01' : used} of ${cpus} ${cpus === 1 ? 'processor' : 'processors'}`
 }
 
 /** Memory in bytes: "76 MB", "1.2 GB". */
@@ -183,7 +200,7 @@ export interface Figure { k: string; v: string; title: string; hot?: boolean; wi
 
 /** A row's counters for its fold: what it keeps, then the main loop's stalls
  *  (with the child's, where its child reports them), then its measured cost. */
-export function serviceFigures(s: ServiceHealth, now: number): Figure[] {
+export function serviceFigures(s: ServiceHealth, now: number, cpus?: number): Figure[] {
   const kept = Object.prototype.hasOwnProperty.call(COUNTERS_KEPT, s.id) ? COUNTERS_KEPT[s.id as ServiceId] : EVERY_COUNTER
   const own = s.host === 'in-process' || s.host === 'in-process-fallback' ? kept.filter((c) => c !== 'pid' && c !== 'childStalls') : kept
   const out: Figure[] = []
@@ -208,7 +225,10 @@ export function serviceFigures(s: ServiceHealth, now: number): Figure[] {
   const m = s.measured
   if (m) {
     const cells: Figure[] = []
-    if (typeof m.cpuPercent === 'number' && Number.isFinite(m.cpuPercent)) cells.push({ k: 'CPU', v: `${m.cpuPercent.toFixed(1)}%`, title: 'Measured CPU' })
+    if (typeof m.cpuPercent === 'number' && Number.isFinite(m.cpuPercent)) {
+      const hundredths = Math.round(m.cpuPercent * 100)
+      cells.push({ k: 'CPU', v: cpuText(hundredths, cpus), title: `Measured CPU, ${cpuTitle(hundredths, cpus)}` })
+    }
     if (typeof m.filesTouchedLastScan === 'number' && Number.isFinite(m.filesTouchedLastScan)) cells.push({ k: 'Files', v: String(m.filesTouchedLastScan), title: 'Files the last scan touched' })
     if (cells.length > 0 && typeof m.sampledAt === 'number' && Number.isFinite(m.sampledAt) && m.sampledAt > 0) {
       cells.push({ k: 'Measured', v: spanText((now - m.sampledAt) / 1000), title: 'Since it was measured', wide: true })
@@ -261,6 +281,8 @@ export interface HelperCardModel {
   state: ItemState
   /** "Windows 11 · x86-64 · helper 0.3.0". */
   system: string
+  /** The processors its CPU figures are a share of (cpuText); absent: not known. */
+  cpus?: number
   /** Its sessions: those its answered holders hold, and one for each holder
    *  that gave no report (each holder holds one); with no holder link, the
    *  tabs the app has open there. */
@@ -337,7 +359,7 @@ const NOT_REPORTING: ItemState = { tone: 'needs', word: 'not reporting' }
 export function figuresOf(m: HelperHealthMachine | undefined, capturedAt: number): HelperFigures | null {
   if (!m || m.answered === 0) return null
   return {
-    cpu: m.cpu !== null ? cpuText(m.cpu) : null,
+    cpu: m.cpu !== null ? cpuText(m.cpu, m.cpus) : null,
     mem: m.mem !== null ? memText(m.mem) : null,
     up: m.up !== null ? spanText(m.up) : null,
     errors: m.errors,
@@ -576,6 +598,7 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
     remote: false,
     state: localState,
     system: [status?.system?.name ? reasonDataText(status.system.name) : KIND_NAME[kind], status?.system?.arch ? reasonDataText(status.system.arch) : null, localVersion ? `helper ${localVersion}` : null].filter((x) => !!x).join(' · '),
+    ...(local?.cpus ? { cpus: local.cpus } : {}),
     sessions: local ? local.held + (local.holders - local.answered) : 0,
     report: figuresOf(local, at),
     unreported: local && local.answered > 0 ? local.holders - local.answered : 0,
@@ -639,6 +662,7 @@ export function helperCards(input: HelperCardsInput): HelperCardModel[] {
       remote: true,
       state,
       system: [reasonDataText(v.os), reasonDataText(v.arch), version ? `helper ${version}` : null].filter((x) => !!x).join(' · '),
+      ...(m?.cpus ? { cpus: m.cpus } : {}),
       sessions: m && holders > 0 ? m.held + (holders - m.answered) : Math.max(0, v.inUse),
       report: figuresOf(m, at),
       unreported: m && m.answered > 0 ? holders - m.answered : 0,
@@ -725,6 +749,8 @@ export interface UsageRowModel {
   /** "2.3%", "-" for a figure not read, "" before the answer. */
   cpu: string
   mem: string
+  /** The CPU figure's hover (cpuTitle); absent with no figure. */
+  cpuTitle?: string
 }
 
 export interface UsageGroupModel {
@@ -767,9 +793,10 @@ export function terminalName<T extends NamedTab>(id: string, tabs: readonly T[])
 
 /** A figure's two cells: "" before the answer (`f` undefined), a dash where
  *  it was not read. */
-export function usageCells(f: UsageFigure | null | undefined): { cpu: string; mem: string } {
+export function usageCells(f: UsageFigure | null | undefined, cpus?: number): { cpu: string; mem: string; cpuTitle?: string } {
   if (f === undefined) return { cpu: '', mem: '' }
-  return { cpu: f?.cpu != null ? cpuText(f.cpu) : '-', mem: f?.mem != null ? memText(f.mem) : '-' }
+  const mem = f?.mem != null ? memText(f.mem) : '-'
+  return f?.cpu != null ? { cpu: cpuText(f.cpu, cpus), mem, cpuTitle: cpuTitle(f.cpu, cpus) } : { cpu: '-', mem }
 }
 
 /** Figures added up: what was read; null where none of them was. */
@@ -807,23 +834,23 @@ export function uniqueSlugs(slugs: readonly string[]): string[] {
   })
 }
 
-function row(key: string, kind: UsageRowModel['kind'], name: string, tip: string, f: UsageFigure | null | undefined, color?: string): UsageRowModel {
-  return { key, kind, name, tip, ...(color ? { color } : {}), ...usageCells(f) }
+function row(cpus: number | undefined, key: string, kind: UsageRowModel['kind'], name: string, tip: string, f: UsageFigure | null | undefined, color?: string): UsageRowModel {
+  return { key, kind, name, tip, ...(color ? { color } : {}), ...usageCells(f, cpus) }
 }
 
 /** The app's read: one group, the app, its total then its three parts.
  *  `u` null: the read is under way, no figure yet. */
-export function appUsageGroups(u: AppUsage | null): UsageGroupModel[] {
+export function appUsageGroups(u: AppUsage | null, cpus?: number): UsageGroupModel[] {
   const at = (f: UsageFigure) => (u ? f : undefined)
   const none: UsageFigure = { cpu: null, mem: null }
   return [{
     key: 'app',
     label: 'App',
     rows: [
-      row('total', 'total', 'App', 'The app: main, window and GPU, with its services', u ? addUsage([u.main, u.window, u.gpu]) : undefined),
-      row('main', 'part', 'main', 'Main process, with the app services', at(u?.main ?? none)),
-      row('window', 'part', 'window', 'Window process', at(u?.window ?? none)),
-      row('gpu', 'part', 'GPU', 'GPU process', at(u?.gpu ?? none)),
+      row(cpus, 'total', 'total', 'App', 'The app: main, window and GPU, with its services', u ? addUsage([u.main, u.window, u.gpu]) : undefined),
+      row(cpus, 'main', 'part', 'main', 'Main process, with the app services', at(u?.main ?? none)),
+      row(cpus, 'window', 'part', 'window', 'Window process', at(u?.window ?? none)),
+      row(cpus, 'gpu', 'part', 'GPU', 'GPU process', at(u?.gpu ?? none)),
     ],
   }]
 }
@@ -850,21 +877,22 @@ export function machineUsageGroups(
   nameOf: (session: string) => UsageName | null,
   missing: readonly UsageName[] = [],
   known: readonly UsageName[] = [],
+  cpus?: number,
 ): UsageGroupModel[] {
   const lines: Array<{ rank?: number; row: UsageRowModel }> = []
   if (u) {
     u.sessions.forEach((s, i) => {
       const n = nameOf(s.session)
-      lines.push({ rank: n?.rank, row: row(`s${i}`, 'session', n?.name ?? 'Session', n?.name ?? 'Session', { cpu: s.cpu, mem: s.mem }, n?.color) })
+      lines.push({ rank: n?.rank, row: row(cpus, `s${i}`, 'session', n?.name ?? 'Session', n?.name ?? 'Session', { cpu: s.cpu, mem: s.mem }, n?.color) })
     })
-    missing.forEach((n, i) => lines.push({ rank: n.rank, row: row(`m${i}`, 'session', n.name, n.name, { cpu: null, mem: null }, n.color) }))
+    missing.forEach((n, i) => lines.push({ rank: n.rank, row: row(cpus, `m${i}`, 'session', n.name, n.name, { cpu: null, mem: null }, n.color) }))
   } else {
-    known.forEach((n, i) => lines.push({ rank: n.rank, row: row(`s${i}`, 'session', n.name, n.name, undefined, n.color) }))
+    known.forEach((n, i) => lines.push({ rank: n.rank, row: row(cpus, `s${i}`, 'session', n.name, n.name, undefined, n.color) }))
   }
   const sessions = ranked(lines)
   return [
-    { key: 'helper', label: 'Helper', rows: [row('total', 'total', 'Helper', 'The session helper process', u ? u.helper : undefined)] },
-    { key: 'sessions', label: 'Sessions', rows: [row('total', 'total', 'Sessions', 'Sessions the helper holds', u ? addUsage(u.sessions) : undefined), ...sessions] },
+    { key: 'helper', label: 'Helper', rows: [row(cpus, 'total', 'total', 'Helper', 'The session helper process', u ? u.helper : undefined)] },
+    { key: 'sessions', label: 'Sessions', rows: [row(cpus, 'total', 'total', 'Sessions', 'Sessions the helper holds', u ? addUsage(u.sessions) : undefined), ...sessions] },
   ]
 }
 
@@ -909,13 +937,13 @@ export interface CardRead {
 
 /** A card's line: what the machine spends on the app's work. Null: not said (nothing read yet, or a machine with no link,
  *  whose last figures are old and the line has no time to say so). */
-export interface CardSum { cpu: string | null; mem: string | null; noReport: number }
+export interface CardSum { cpu: string | null; mem: string | null; noReport: number; cpuTitle?: string }
 
 /** The sum of a card's blocks: the app (this computer), the helper and the sessions. What was not read is left out, and
  *  of the sessions the line counts, those the read did not answer with both figures are said beside it ("n no report"),
  *  never more than the line counts. A part missing with no such words makes its figure a dash, so no sum looks whole
  *  when it is not: the app's own (without its largest part the sum would mislead) and a running helper's. */
-export function cardSum(c: Pick<HelperCardModel, 'remote' | 'running' | 'sessions'>, read: CardRead | null): CardSum {
+export function cardSum(c: Pick<HelperCardModel, 'remote' | 'running' | 'sessions' | 'cpus'>, read: CardRead | null): CardSum {
   if (!read) return { cpu: null, mem: null, noReport: 0 }
   // With no link the machine's part of the last reading is old: it stays in its blocks, under their read time.
   const machine = c.running ? read.machine : null
@@ -928,7 +956,8 @@ export function cardSum(c: Pick<HelperCardModel, 'remote' | 'running' | 'session
   const total = addUsage([app, machine?.helper, ...(machine?.sessions ?? [])])
   const gap = (key: 'cpu' | 'mem') => total[key] === null || (app !== null && app[key] === null) || (noReport === 0 && machine !== null && machine.helper[key] === null)
   return {
-    cpu: gap('cpu') ? '-' : cpuText(total.cpu!),
+    cpu: gap('cpu') ? '-' : cpuText(total.cpu!, c.cpus),
+    ...(gap('cpu') ? {} : { cpuTitle: cpuTitle(total.cpu!, c.cpus) }),
     mem: gap('mem') ? '-' : memText(total.mem!),
     noReport,
   }

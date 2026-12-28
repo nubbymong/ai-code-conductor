@@ -106,6 +106,16 @@ pub struct Figures<'a> {
     pub history: &'a [Sample],
 }
 
+/// The most processors a hello names (src/main/session-helper/protocol.ts
+/// HELPER_CPUS_MAX). A larger count is sent as this.
+pub const MAX_PROCESSORS: u64 = 4096;
+
+/// The processors this process may run on (from helper 0.7.1, the hello's
+/// `cpus`); None where the system does not say.
+pub fn processors() -> Option<u64> {
+    std::thread::available_parallelism().ok().map(|n| u64::try_from(n.get()).unwrap_or(MAX_PROCESSORS).min(MAX_PROCESSORS))
+}
+
 /// This process now.
 pub fn own_usage() -> Usage {
     Usage { cpu_us: own_cpu_us(), rss: own_rss() }
@@ -442,6 +452,12 @@ mod tests {
         ] {
             assert_eq!(rss_of_status(bad), None, "{bad:?}");
         }
+    }
+
+    #[test]
+    fn the_processors_are_at_least_one_and_bounded() {
+        let n = processors().expect("the test machine says its processors");
+        assert!((1..=MAX_PROCESSORS).contains(&n));
     }
 
     #[test]

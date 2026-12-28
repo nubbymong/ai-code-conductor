@@ -8,8 +8,8 @@
 // utils/accountChip's and utils/switchAccountItems'.
 import { useMemo } from 'react'
 import { useProviderAccountsStore, accountDisplayName } from '../stores/providerAccountsStore'
-import { providerAccountChip, chipColourKeyForEmail } from '../utils/accountChip'
-import type { ChipSources, ProviderAccountChip } from '../utils/accountChip'
+import { providerAccountChip, chipColourKeyForEmail, sessionAccountAddress } from '../utils/accountChip'
+import type { AddressedSession, ChipSources, ProviderAccountChip } from '../utils/accountChip'
 import { switchAccountItems } from '../utils/switchAccountItems'
 import type { SwitchAccountItem } from '../utils/switchAccountItems'
 import type { IdentityColorKey } from '../../shared/identity-colors'
@@ -28,6 +28,12 @@ export function useProviderAccountChip(session: ChipSession | null | undefined):
     () => (accountId !== null && name !== null && colourKey !== null && title !== null ? { accountId, name, colourKey, title } : null),
     [accountId, name, colourKey, title],
   )
+}
+
+/** The address the app knows for the account a session runs on, or '' (see
+ *  sessionAccountAddress). */
+export function useSessionAccountAddress(session: AddressedSession | null | undefined, profiles: Parameters<typeof sessionAccountAddress>[1]['profiles']): string {
+  return useProviderAccountsStore((s) => (session ? sessionAccountAddress(session, { profiles, snapshot: s.snapshot }) : ''))
 }
 
 /** The colour key of a chip that names a Claude account by its email (see

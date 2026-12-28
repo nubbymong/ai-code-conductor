@@ -230,10 +230,15 @@ export interface RendererProviderDescriptor {
   readonly updateInstalledOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => boolean
   /** 2.1.3-beta.34 (Restart session v2, D3): what the harness's screen says it
    *  runs, which a restart ends (the warning's chip: `total`). null: its prompt
-   *  is not on this screen, so a count the app holds stands (2.1.3-beta.44: the
-   *  screen may lower the kinds it speaks of, never raise them,
-   *  stores/activeStore.ts). Absent: none is read. */
+   *  is not on this screen, so a count the app holds stands. Absent: none is
+   *  read. */
   readonly backgroundTasksOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => ScreenRunning | null
+  /** The harness's events list what it keeps running only when a turn or an
+   *  agent ends, and its screen counts it at any moment: read for every open
+   *  tab (stores/activeStore.ts readTabScreen), a turn on or not, it raises and
+   *  lowers the count, and where it says its own total (`whole`) that is the
+   *  number. Absent: the events alone say it (or runningFromScreenOnly). */
+  readonly screenCountsRunning?: true
   /** 2.1.3-beta.44: the harness's events list nothing of what it keeps
    *  running, so its screen's count is the count: read for every open tab
    *  (stores/activeStore.ts readTabScreen), it raises and lowers, and the

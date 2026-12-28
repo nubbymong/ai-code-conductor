@@ -1,5 +1,5 @@
 import { describe, it, expect } from 'vitest'
-import { READING_CAP, READING_DONE, READING_RUN, READING_WAIT_MS } from '../../../src/main/session-helper/protocol'
+import { HELPER_CPUS_MAX, READING_CAP, READING_DONE, READING_RUN, READING_WAIT_MS } from '../../../src/main/session-helper/protocol'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 
@@ -222,6 +222,7 @@ describe('helper fixtures: limits are the ones the protocol and the helper state
     expect(num('helper/src/hello.rs', 'MAX_RESULT_LINE')).toBe(limits.result_line)
     expect(num('helper/src/hello.rs', 'MAX_ERROR_TEXT_CHARS')).toBe(limits.error_text_chars)
     expect(num('helper/src/ring.rs', 'DEFAULT_RING_BYTES')).toBe(limits.ring_bytes)
+    expect(num('helper/src/health.rs', 'MAX_PROCESSORS')).toBe(HELPER_CPUS_MAX)
     const states = /pub const STATES: \[&str; (\d+)\] = \[([^\]]*)\];/.exec(text('helper/src/hello.rs'))
     expect(states, 'STATES in hello.rs').not.toBeNull()
     const listed = [...states![2].matchAll(/"([a-z]+)"/g)].map((m) => m[1])

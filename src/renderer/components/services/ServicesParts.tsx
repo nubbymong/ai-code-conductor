@@ -39,9 +39,11 @@ export function FigureCell({ f }: { f: Figure }) {
 /** A service: its name, where it listens, its state and its menu; why it is
  *  down with the one action that fixes it; its counters in Advanced. Nothing
  *  opens at a press; its menu is its dots, or a right click on it. */
-export function ServiceRow({ s, now, advanced, menuOpen, onMenu, onRestart, onRelaunch }: {
+export function ServiceRow({ s, now, cpus, advanced, menuOpen, onMenu, onRestart, onRelaunch }: {
   s: ServiceHealth
   now: number
+  /** This computer's processors, which a measured CPU figure is a share of. */
+  cpus?: number
   advanced: boolean
   menuOpen: boolean
   onMenu: (at: MenuAt) => void
@@ -53,7 +55,7 @@ export function ServiceRow({ s, now, advanced, menuOpen, onMenu, onRestart, onRe
   // The MCP server, down: Relaunch starts it again (2.1.3-beta.34).
   const relaunch = !restart.enabled && !!onRelaunch && relaunchOf(s)
   const reason = serviceReason(s)
-  const figures = serviceFigures(s, now)
+  const figures = serviceFigures(s, now, cpus)
   const why = state.tone === 'needs' && (reason !== null || restart.enabled || relaunch)
   return (
     <div

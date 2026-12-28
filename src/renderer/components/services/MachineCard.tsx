@@ -29,9 +29,9 @@ export interface CardUsageView {
 
 /** The figures of a card's line, each its own part, with a separator between them that is not seen (so its text and a
  *  screen reader read "2 sessions, 0.3% CPU, 76 MB", never "2 sessions0.3% CPU76 MB"). */
-function statParts(c: HelperCardModel, sum: CardSum, advanced: boolean): React.ReactNode[] {
+function statParts(c: HelperCardModel, sum: CardSum, advanced: boolean, slug: string): React.ReactNode[] {
   const parts: React.ReactNode[] = [<span key="s" data-part="sessions"><b>{c.sessions}</b> {c.sessions === 1 ? 'session' : 'sessions'}</span>]
-  if (sum.cpu !== null) parts.push(<span key="c" data-part="cpu"><b>{sum.cpu}</b> CPU</span>)
+  if (sum.cpu !== null) parts.push(<span key="c" data-part="cpu" data-testid={`services-card-cpu-${slug}`} title={sum.cpuTitle}><b>{sum.cpu}</b> CPU</span>)
   if (sum.mem !== null) parts.push(<span key="m" data-part="mem"><b>{sum.mem}</b></span>)
   if (sum.noReport > 0) parts.push(<span key="u" data-part="unreported" data-no-report><b>{sum.noReport}</b> no report</span>)
   // Simple has no Helper block to say it in.
@@ -104,7 +104,7 @@ function UsageRow({ r, testId }: { r: UsageRowModel; testId: string }) {
         {r.kind === 'session' && <span className="svc-use-dot" aria-hidden="true" />}
         {r.name}
       </span>
-      <span className="svc-v" data-cell="cpu">{r.cpu}</span>
+      <span className="svc-v" data-cell="cpu" data-testid={`services-usage-cpu-${testId}`} title={r.cpuTitle}>{r.cpu}</span>
       <span className="svc-v" data-cell="mem">{r.mem}</span>
     </div>
   )
@@ -196,7 +196,7 @@ export function MachineCard({ c, slug, advanced, sum, usage, menuOpen, busy, onA
         <span className="svc-sub svc-meta" data-system data-testid={`services-card-system-${slug}`} title={c.system}>{c.system}</span>
         {!advanced && <Kept c={c} slug={slug} />}
         <div className="svc-foot">
-          <div className="svc-stats svc-meta" data-stats>{statParts(c, sum, advanced)}</div>
+          <div className="svc-stats svc-meta" data-stats>{statParts(c, sum, advanced, slug)}</div>
           <div className="svc-why">
             <span className="svc-why-t svc-meta" data-reason data-testid={`services-card-reason-${slug}`} title={c.reason ?? undefined}>{c.reason ?? ''}</span>
             {c.action && <button type="button" className="svc-act" data-testid={`services-card-action-${slug}`} data-action={c.action} onClick={onAct} disabled={busy} tabIndex={needs ? 0 : -1}>{HELPER_ACTION[c.action].label}</button>}

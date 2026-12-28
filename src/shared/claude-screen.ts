@@ -546,43 +546,68 @@ const MONITOR_COUNT_RE = /\b(\d{1,3}) monitors?\b/i
 const SHELL_COUNT_RE = /\b(\d{1,3}) (?:background )?(?:shells?|bash(?:es)?)\b/i
 /** A count of another kind, or of none: Claude Code names one kind only where all it counts are of it, else it says
  *  "background tasks". */
-const OTHER_COUNT_RE = /\b\d{1,3} (?:(?:background|local) )?(?:tasks?|agents?|workflows?|teams?|cloud sessions?|MCP tasks?)\b/i
+const OTHER_COUNT_RE = /\b\d{1,3} (?:(?:background|local|dynamic) )?(?:tasks?|agents?|workflows?|teams?|cloud sessions?|MCP tasks?)\b/i
+/** A count of agents by name. */
+const AGENT_COUNT_RE = /\b(\d{1,3}) (?:(?:background|local) )?agents?\b/i
+/** Every count the footer's count rows hold, of any kind: its total is their sum. */
+const ANY_COUNT_RE = /\b(\d{1,3}) (?:(?:background|local|dynamic) )?(?:tasks?|agents?|workflows?|teams?|cloud sessions?|MCP tasks?|shells?|bash(?:es)?|monitors?)\b/gi
+/** The footer's hint that there is something to manage (a down arrow and these words). */
+const MANAGE_RE = /\u2193 to manage\b/i
+/** A wait for workflows near the prompt, beside the one for agents (BACKGROUND_WAIT_RE). */
+const WORKFLOW_WAIT_RE = /\bwaiting for \d{1,3} (?:dynamic )?workflows? to finish\b/i
 /** A task row under the footer, led by its mark: its words are the session's own, and count nothing. */
 const TASK_ROW_RE = /^[\u25c9\u25cb\u25cf\u25ef] /
 /** The footer row that carries the counts, by how it starts (no row of a list in the footer's place starts so): the
  *  mode's name behind its glyph, the shortcuts hint, vim's mode mark, or a count. */
-const COUNT_ROW_RE = /^(?:(?:[^ -~]{1,2}|>>|\|\|) )?(?:(?:(?:auto-)?accept edits|(?:auto|plan|manual|delegate) mode|bypass permissions|don.t ask) on\b|\? for shortcuts\b|-- [A-Z][A-Z ]* --|\d{1,3} (?:background )?(?:shells?|bash(?:es)?|monitors?)\b)/
+const COUNT_ROW_RE = /^(?:(?:[^ -~]{1,2}|>>|\|\|) )?(?:(?:(?:auto-)?accept edits|(?:auto|plan|manual|delegate) mode|bypass permissions|don.t ask) on\b|\? for shortcuts\b|-- [A-Z][A-Z ]* --|\d{1,3} (?:(?:background|local) (?:tasks?|agents?|shells?|workflows?)|(?:dynamic )?workflows?|cloud sessions?|MCP tasks?|shells?|bash(?:es)?|monitors?)\b)/
 /** A row cut short by a narrow pane: an ellipsis ends its left part, or a count drawn further right. */
 const countCut = (row: string): boolean => row.split(/ {2,}/).some((part, i) => part.endsWith('\u2026') && (i === 0 || /^\d/.test(part)))
 
 /**
- * 2.1.3-beta.44: what Claude Code's screen says runs under the session: the
- * shells and monitors its footer counts, and nothing of agents or workflows,
- * which its footer never counts and whose task rows stay drawn after they
- * end. A kind the footer does not name is none only where the row that carries
- * the count is drawn whole and counts no other kind, else null (a menu, the
- * help or a file list in its place, a cut row, "background tasks"); all 0
- * after its own words as it exits to a shell. null where no prompt box is
+ * 2.1.3-beta.44: what Claude Code's screen says runs under the session.
+ *
+ * By kind: the shells and monitors its footer counts, and agents where it
+ * counts them by that name. A kind the footer does not name is none only where
+ * the row that carries the count is drawn whole and counts no other kind, else
+ * null (a menu, the help or a file list in its place, a cut row, "background
+ * tasks").
+ *
+ * `whole`: `total` is Claude Code's own count of everything that runs, a
+ * workflow as one, and 0 says nothing runs. So where the count row is drawn
+ * whole and either counts agents, workflows or tasks ("7 background tasks"),
+ * or lists none of them under the footer: no task row, no wait for one near the
+ * prompt and no "to manage" hint with no count. A version that lists them there
+ * without counting them speaks only of its shells and monitors.
+ *
+ * All 0 after its own words as it exits to a shell. null where no prompt box is
  * drawn (a question, a picker, another view).
  */
 export function claudeRunningOnScreen(lines: readonly ScreenRow[] | null | undefined): ScreenRunning | null {
   if (!lines || lines.length === 0) return null
   const box = promptBox(lines)
-  if (lines.slice(box ? box.bottom + 1 : 0).some((l) => EXITED_RE.test(l.text))) return { agents: 0, shells: 0, watchers: 0, total: 0 }
+  if (lines.slice(box ? box.bottom + 1 : 0).some((l) => EXITED_RE.test(l.text))) return { agents: 0, shells: 0, watchers: 0, total: 0, whole: true }
   if (!box) return null
-  const under = lines.slice(box.bottom + 1, box.bottom + 1 + MAX_FOOTER_ROWS).filter((l) => FOOTER_ROW_RE.test(l.text)).map((l) => l.text.trim())
-    .filter((text) => !TASK_ROW_RE.test(text))
+  const rows = lines.slice(box.bottom + 1, box.bottom + 1 + MAX_FOOTER_ROWS).filter((l) => FOOTER_ROW_RE.test(l.text)).map((l) => l.text.trim())
+  const under = rows.filter((text) => !TASK_ROW_RE.test(text))
   const footer = under.join(' ').replace(/\s+/g, ' ')
   const shells = SHELL_COUNT_RE.exec(footer)?.[1]
   const watchers = MONITOR_COUNT_RE.exec(footer)?.[1]
   const at = under.findIndex((row) => COUNT_ROW_RE.test(row))
   // The rows from that one on: a count the pane wrapped onto the next row may be the cut one.
-  const unnamed = at >= 0 && !under.slice(at).some(countCut) && !OTHER_COUNT_RE.test(footer) ? 0 : null
+  const counts = at >= 0 && !under.slice(at).some(countCut) ? under.slice(at).join(' ').replace(/\s+/g, ' ') : null
+  const unnamed = counts !== null && !OTHER_COUNT_RE.test(footer) ? 0 : null
+  const agents = counts === null ? undefined : AGENT_COUNT_RE.exec(counts)?.[1]
+  const own = counts === null ? 0 : Array.from(counts.matchAll(ANY_COUNT_RE), (m) => Number(m[1])).reduce((sum, n) => sum + n, 0)
+  const near = lines.slice(Math.max(0, box.top - BUSY_ROWS_ABOVE), box.top).map((l) => l.text.trim()).join(' ').replace(/\s+/g, ' ')
+  const waited = Number((BACKGROUND_WAIT_RE.exec(near) ?? BACKGROUND_WAIT_RE.exec(footer))?.[1] ?? 0)
+  const listedBelow = rows.length > under.length || (own === 0 && (MANAGE_RE.test(footer) || WORKFLOW_WAIT_RE.test(near)))
+  const whole = counts !== null && waited <= own && (OTHER_COUNT_RE.test(counts) || !listedBelow)
   return {
-    agents: null,
+    agents: agents === undefined ? null : Number(agents),
     shells: shells === undefined ? unnamed : Number(shells),
     watchers: watchers === undefined ? unnamed : Number(watchers),
-    total: claudeBackgroundTasks(lines) + Number(watchers ?? 0),
+    total: whole ? own : Math.max(own, claudeBackgroundTasks(lines) + Number(watchers ?? 0)),
+    ...(whole ? { whole: true as const } : {}),
   }
 }
 
