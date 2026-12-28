@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, realpathSync } from 'fs'
 import { registerPtyHandlers } from './ipc/pty-handlers'
 import { createSplashWindow, closeSplashWindow, revealAppWindow, splashWord, appPageQuery, withSplashFlag, noteAppPageLoaded } from './splash-window'
 import { APP_WINDOW_MIN_WIDTH, APP_WINDOW_MIN_HEIGHT } from './splash-plan'
+import { showWhenReady } from './first-show'
 import { registerAccountWebHandlers } from './ipc/account-web-handlers'
 import { sweepAbandonedProfiles } from './account-web/sign-in'
 import { setSignInWindowsQuitting } from './account-web/in-app-sign-in'
@@ -556,20 +557,25 @@ function createWindow(): void {
     return { action: 'deny' }
   })
 
-  mainWindow.on('ready-to-show', () => {
-    if (process.env.E2E_HEADLESS === '1') {
-      mainWindow!.setPosition(-10000, -10000)
-      mainWindow!.showInactive()
-      closeSplashWindow()
-    } else {
-      // 2.1.3-beta.42 (WAIT42 PR 6, #825): the window is shown now, UNDER the splash, which stays on its own time (5.2 s from its first frame, or
-      // until the window says app:ready) and then hands over. The app's own work runs under it; nothing is held here.
-      revealAppWindow(mainWindow!, { maximize: state.isMaximized })
-    }
-    // The ledger's clean-up deletes files: it waits for the window's first draw.
-    startLedgerCleanup()
-    // What the app left behind: old unfinished writes in account homes and old set-aside copies (leftover-sweep.ts).
-    startLeftoverSweep()
+  // At Electron's ready-to-show, or a set time after the page's load where that word has not come (first-show.ts).
+  showWhenReady(mainWindow, {
+    mayShow: () => !windowHiddenForClose(),
+    log: logInfo,
+    show: () => {
+      if (process.env.E2E_HEADLESS === '1') {
+        mainWindow!.setPosition(-10000, -10000)
+        mainWindow!.showInactive()
+        closeSplashWindow()
+      } else {
+        // 2.1.3-beta.42 (WAIT42 PR 6, #825): the window is shown now, UNDER the splash, which stays on its own time (5.2 s from its first frame, or
+        // until the window says app:ready) and then hands over. The app's own work runs under it; nothing is held here.
+        revealAppWindow(mainWindow!, { maximize: state.isMaximized })
+      }
+      // The ledger's clean-up deletes files: it waits until the window is shown.
+      startLedgerCleanup()
+      // What the app left behind: old unfinished writes in account homes and old set-aside copies (leftover-sweep.ts).
+      startLeftoverSweep()
+    },
   })
 
   // The end of every page load: with no splash up the window is told again that it is gone (a reload keeps its address).
@@ -1035,12 +1041,13 @@ if (!gotTheLock) {
       closeSplashWindow()
       throw err
     }
-    // A saved folder this start could not use: said once, with the folder used instead.
+    // A saved folder this start could not use: said once, with the folder used instead, when the window is shown.
     const folderLine = startFolderLine(savedFoldersNotUsed())
     if (folderLine) {
-      mainWindow?.once('ready-to-show', () => {
-        if (mainWindow) void dialog.showMessageBox(mainWindow, { type: 'none', title: APP_NAME, message: folderLine }).catch(() => {})
-      })
+      // After the show, not in the middle of it: a window that is maximised first says 'show' there.
+      mainWindow?.once('show', () => setImmediate(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) void dialog.showMessageBox(mainWindow, { type: 'none', title: APP_NAME, message: folderLine }).catch(() => {})
+      }))
     }
 
     const getWindow = () => mainWindow

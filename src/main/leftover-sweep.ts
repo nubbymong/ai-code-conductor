@@ -1,6 +1,6 @@
 /**
  * WHAT THE START REMOVES (2.1.3-beta.43, SWEP43), so that what the app leaves on the disk stops growing. Each place by an exact
- * name and an age, through leftover-files.ts, after the window has drawn:
+ * name and an age, through leftover-files.ts, once the window is shown:
  *
  *   - in each account home the app made (its two roots): the unfinished writes a provider's program left there
  *     (ProviderPackage.homeLeftovers names them), 30 days old;
@@ -97,7 +97,7 @@ export async function sweepLeftovers(now: number = Date.now(), temp: string | nu
   return sum
 }
 
-/** The window has drawn: remove what is left over. Never holds anything up. */
+/** The window is shown: remove what is left over. Never holds anything up. */
 export function startLeftoverSweep(): void {
   void sweepLeftovers(Date.now(), tmpdir()).catch((err) => logWarn(`[leftovers] the clean-up failed: ${String(err)}`))
 }

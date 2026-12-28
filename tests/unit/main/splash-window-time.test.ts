@@ -1,6 +1,6 @@
 // The splash's time (2.1.3-beta.42, WAIT42 PR 6, #825). It stands for 5.2 s from its first frame, or until the app is ready, whichever
 // is later; 1.6 s with reduced motion; a cover is never started on a restore younger than 0.3 s; the 15 s backstop stays. The app's
-// own window is shown at its own ready-to-show, not when the splash's hold ends. A fake clock throughout: nothing here waits for real.
+// own window is shown at its first show (first-show.ts), not when the splash's hold ends. A fake clock throughout: nothing here waits for real.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -179,7 +179,7 @@ describe('a cover is never started on a restore younger than 0.3 s', () => {
   })
 })
 
-describe('the app window is shown at its own ready-to-show, not when the splash is done', () => {
+describe('the app window is shown at its first show, not when the splash is done', () => {
   // Under a splash the window is shown without being made the active window (showInactive; splash-window-place.test.ts holds the keyboard's side).
   it('shows at once, maximised first, and the splash is still up under the same word', async () => {
     await start()
@@ -208,7 +208,7 @@ describe('the app window is shown at its own ready-to-show, not when the splash 
   it('index.ts does not hold the window for the splash: no timer, no minimum, no beat after ready', () => {
     const src = readFileSync(join(__dirname, '../../../src/main/index.ts'), 'utf-8')
     expect(src.match(/SPLASH_MIN_MS|SPLASH_POST_READY_MS|splashShownAt/)?.[0] ?? null).toBeNull()
-    const start = src.indexOf("mainWindow.on('ready-to-show'")
+    const start = src.indexOf('showWhenReady(mainWindow')
     const end = src.indexOf("mainWindow.on('close'", start)
     expect(start).toBeGreaterThan(0)
     expect(src.slice(start, end).match(/setTimeout/)?.[0] ?? null).toBeNull()

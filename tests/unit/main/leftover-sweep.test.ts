@@ -207,9 +207,9 @@ describe('the start', () => {
   })
 
   // index.ts builds the window and cannot be imported here: its text is read, as other start-order tests do.
-  it('runs at the window\'s first draw, and nowhere earlier', () => {
+  it('runs when the window is first shown, and nowhere earlier', () => {
     const index = readFileSync(join(__dirname, '../../../src/main/index.ts'), 'utf8').replace(/\r\n/g, '\n')
-    const from = index.indexOf("mainWindow.on('ready-to-show'")
+    const from = index.indexOf('showWhenReady(mainWindow')
     expect(from).toBeGreaterThan(0)
     const handler = index.slice(from, index.indexOf('\n  })\n', from))
     expect(handler).toMatch(/^\s*startLeftoverSweep\(\)$/m)
