@@ -10,8 +10,8 @@
 // answer is kept in a file of the app's own (Electron's userData, never in a
 // folder judged here): another account's folder is asked about at the next
 // start. A start waits only for a folder whose owner was known and that is now
-// another folder, and for a question not yet answered. No line goes to the log
-// file, which is in the data folder, until this step is done.
+// another folder, and for a question not yet answered. While this step runs no
+// line goes to the log file, which is in the data folder.
 import { app, dialog } from 'electron'
 import { promises as fsp } from 'fs'
 import * as path from 'path'
@@ -125,7 +125,8 @@ export const folderOfAnotherQuestion = (role: FolderRole, dir: string, name: str
 export const folderNotAskedLine = (role: FolderRole, dir: string): string =>
   `The app could not ask you whether to use your ${called(role)} folder ${dir}, which may belong to another account. Nothing was changed. Start the app again.`
 
-/** The identity of a folder this user may not look at: one like no other's. */
+/** The identity of a folder this user may not look at. Such folders at one path count as one folder, so a choice to
+ *  use it stands; none is kept as this user's by it. */
 const NOT_LOOKED_AT: FolderIdentity = { dev: '', ino: '', born: '' }
 
 /** The identity of the folder at `dir`, a link followed, or null when no folder is there. macOS and Linux number a
@@ -256,8 +257,10 @@ async function foldersNow(ports: FolderOwnerPorts): Promise<Folder[]> {
 function note(kept: KeptFolders, f: Folder, whose: Whose, version: string): void {
   const rec = kept[f.key]
   const known = rec?.kind === 'other' && sameIdentity(rec.id, f.id) ? rec : null
-  if (whose.kind === 'ours') kept[f.key] = { kind: 'ours', id: f.id }
-  else if (known && (whose.kind === 'unknown' || !whose.owner)) return
+  if (whose.kind === 'ours') {
+    if (!sameIdentity(f.id, NOT_LOOKED_AT)) kept[f.key] = { kind: 'ours', id: f.id }
+    else if (rec?.kind === 'other') delete kept[f.key]
+  } else if (known && (whose.kind === 'unknown' || !whose.owner)) return
   else if (whose.kind === 'other') kept[f.key] = { kind: 'other', id: f.id, owner: whose.owner, name: whose.name, accepted: known?.accepted === true && known.owner === whose.owner }
   else kept[f.key] = { kind: 'unknown', version }
 }

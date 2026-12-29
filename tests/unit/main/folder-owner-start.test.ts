@@ -548,6 +548,25 @@ describe('the step stays out of the way', () => {
     expect(hold).not.toHaveBeenCalled()
   })
 
+  // Mutation to prove this can fail: keep a folder as this user's by the identity of one that may not be looked at.
+  it('Windows: a folder of this user whose identity cannot be read this once is not kept by it', async () => {
+    const pc = computer()
+    const none = { dev: '', ino: '', born: '' }
+    await run(pc, { identity: async () => none })
+    expect(pc.kept()).toEqual({})
+    await run(pc)
+    const before = pc.kept()
+    await run(pc, { identity: async () => none })
+    expect(pc.kept()).toEqual(before)
+    // One kept as not let see, which turns out to be this user's, is not asked about.
+    const other = computer()
+    other.owner.set(DATA, NOT_LET_SEE)
+    await run(other, { identity: async () => none })
+    other.owner.set(DATA, OURS)
+    expect((await run(other, { identity: async () => none })).asked).toEqual([])
+    expect(other.kept()).toEqual({})
+  })
+
   // Mutation to prove this can fail: hold after the wait for the app to be ready.
   it('holds the windows back before it waits for anything', async () => {
     const pc = computer('linux')

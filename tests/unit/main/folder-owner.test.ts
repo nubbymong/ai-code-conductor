@@ -2,6 +2,7 @@
 // comes from recorded texts and values handed in; no program is started and no
 // right is read from this computer.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+import * as path from 'path'
 
 const h = vi.hoisted(() => ({
   execFile: vi.fn(),
@@ -108,6 +109,9 @@ const USERS_MAY_WRITE = 'D:AI(A;ID;FA;;;BA)(A;OICIIOID;GA;;;BA)(A;ID;FA;;;SY)(A;
 
 const whoami = { run: vi.fn(async () => ({ code: 0, stdout: `"PC\\me","${USER}"\r\n` })) }
 const answering = (folders: unknown[]) => vi.fn(async (_script: string, _env: Record<string, string>) => JSON.stringify(folders))
+const refusedErr = (): Error => Object.assign(new Error('EPERM'), { code: 'EPERM' })
+/** A drive of this computer: its root leads nowhere else, and each path on it leads where `leads` says. */
+const onDisk = (leads: () => Promise<string>) => async (p: string): Promise<string> => (path.win32.parse(p).root === p ? p : leads())
 /** Whose each of these folders is, with the read's answer recorded and a folder's real path as named. */
 async function judge(dirs: string[], folders: unknown[], realpath: (p: string) => Promise<string> = async (p) => p, isLink = false) {
   const read = answering(folders)
@@ -129,6 +133,14 @@ describe('Windows: who owns a folder, read in one call', () => {
     expect(read).toHaveBeenCalledTimes(1)
     expect(read.mock.calls[0][0]).toBe(OWNER_ONLY_READ_SCRIPT)
     expect(read.mock.calls[0][1]).toMatchObject({ [OWNER_ONLY_NAMES_ENV]: '1' })
+  })
+
+  // Mutation to prove this can fail: take every read that failed for a refused one.
+  it('only an error Windows gives for a refused read counts as refused', async () => {
+    const failed = (over: Record<string, unknown>) => ({ missing: false, attributes: 16, sddl: null, error: true, ...over })
+    const got = await readFolderOwnersWindows(['D:\\a', 'D:\\b', 'D:\\c', 'D:\\d'], whoami, answering([failed({ refused: true }), failed({ refused: false }), failed({}), { ...folder(`O:${USER}G:DUD:AI`, 'PC\\me'), refused: true }]))
+    expect(got?.folders.map((f) => f.refused)).toEqual([true, false, false, false])
+    expect(OWNER_ONLY_READ_SCRIPT).toContain('$r.refused = [string]$_.FullyQualifiedErrorId -like "*Unauthorized*"')
   })
 
   it('a name in any language comes back whole', async () => {
@@ -185,7 +197,7 @@ describe('Windows: who owns a folder, read in one call', () => {
     const refused = { missing: false, attributes: 22, sddl: null, error: true, refused: true }
     const NOT_LET_SEE = { kind: 'other', name: '', owner: '' }
     expect((await judge(['D:\\data'], [refused])).out).toEqual([NOT_LET_SEE])
-    expect((await judge(['D:\\data'], [refused], async () => { throw new Error('EPERM') })).out).toEqual([NOT_LET_SEE])
+    expect((await judge(['D:\\data'], [refused], onDisk(async () => { throw refusedErr() }))).out).toEqual([NOT_LET_SEE])
     // An answer that says it was refused and holds no error is no refusal.
     expect((await judge(['D:\\data'], [folder(`O:${USER}G:DUD:AI`, 'PC\\me', { refused: true })])).out).toEqual([{ kind: 'ours' }])
   })
@@ -261,11 +273,28 @@ describe('Windows: a folder whose path leads elsewhere', () => {
 
   // Mutation to prove this can fail: leave a link unread where it leads to a share.
   it('a link of another account that leads to a share, or that cannot be followed, is that account\'s; one of this user is not known', async () => {
-    for (const leads of [async () => '\\\\server\\share\\data', async () => { throw new Error('EPERM') }]) {
+    for (const leads of [onDisk(async () => '\\\\server\\share\\data'), onDisk(async () => { throw new Error('ENOENT') })]) {
       const theirs = await judgeAt(['D:\\data'], { 'D:\\data': sams }, leads)
       expect(theirs.out).toEqual([SAM])
       expect(theirs.read.mock.calls[0][1]).toMatchObject({ [OWNER_ONLY_DIRS_ENV]: 'D:\\data' })
       expect((await judgeAt(['D:\\data'], { 'D:\\data': mine }, leads)).out?.map((w) => w.kind)).toEqual(['unknown'])
+    }
+  })
+
+  // Mutation to prove this can fail: take what a link leads to for not known whatever the error is.
+  it('a link of this user to a folder this user may not look at is one not let see; the link\'s owner comes first when it has a name', async () => {
+    const leads = async (p: string) => { if (p === 'D:\\data') throw refusedErr(); return p }
+    expect((await judgeAt(['D:\\data'], { 'D:\\data': mine }, leads)).out).toEqual([{ kind: 'other', name: '', owner: '' }])
+    expect((await judgeAt(['D:\\data'], { 'D:\\data': sams }, leads)).out).toEqual([SAM])
+  })
+
+  // Mutation to prove this can fail: judge a share by the text of the path alone.
+  it('a link on a network drive, or a path there that cannot be followed, is not read and not known', async () => {
+    const drive = (data: () => Promise<string>) => async (p: string) => (p === 'Z:\\' ? '\\\\server\\share\\' : data())
+    for (const data of [async () => '\\\\server\\share\\real', async () => { throw refusedErr() }]) {
+      const got = await judgeAt(['Z:\\data'], { 'Z:\\data': sams }, drive(data))
+      expect(got.out?.map((w) => w.kind)).toEqual(['unknown'])
+      expect(got.read).not.toHaveBeenCalled()
     }
   })
 
@@ -326,6 +355,13 @@ describe('whose a folder is (macOS, Linux)', () => {
     expect((await whosePosixFolder('/srv/d', posix(ME, 1001, true))).kind).toBe('other')
     expect((await whosePosixFolder('/srv/d', posix(ME, 65534, true))).kind).toBe('unknown')
     expect((await whosePosixFolder('/srv/d', posix(ME, ME, true))).kind).toBe('ours')
+  })
+
+  // Mutation to prove this can fail: let a failed look at what the link leads to end the whole look.
+  it('a link to a folder that may not be looked at: the link still counts', async () => {
+    const stat = async () => { throw Object.assign(new Error('no'), { code: 'EACCES' }) }
+    expect(await whosePosixFolder('/srv/d', { ...posix(1001, ME, true), stat })).toEqual({ kind: 'other', name: 'sam', owner: '1001' })
+    expect((await whosePosixFolder('/srv/d', { ...posix(ME, ME, true), stat })).kind).toBe('unknown')
   })
 
   it('a folder that cannot be looked at, or does not answer in time, is not known', async () => {

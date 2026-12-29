@@ -104,20 +104,18 @@ describe.runIf(IS_WIN)('Windows: a real folder\'s owner', () => {
     expect((await whoseWindowsFolders([nobodys], windowsFolderPorts()))?.map((w) => w.kind)).toEqual(['unknown'])
   }, REAL_MS)
 
-  // Every Windows has this folder, and only the system may read its rights. The error's id is what tells that read.
-  it.each(['FullLanguage', 'ConstrainedLanguage'])('a folder this user is not let see the owner of is refused, and not known by any name (%s)', async (mode) => {
-    const kept = path.join(path.parse(SYSTEM32).root, 'System Volume Information')
-    const read = await readFolderOwnersWindows([kept, tempDir()], nativeOwnerOnlyTools, (script, env) =>
-      runWindowsPowerShell(`$ExecutionContext.SessionState.LanguageMode = '${mode}'\n` + script, env))
-    expect(read?.folders[0]).toEqual({ missing: false, error: true, refused: true, owner: '', name: '' })
-    expect(read?.folders[1]).toMatchObject({ error: false, refused: false })
-    expect(await whoseWindowsFolders([kept], windowsFolderPorts())).toEqual([{ kind: 'other', name: '', owner: '' }])
-  }, REAL_MS)
-
-  it('a folder of another account that does not let this user read its rights is one', async (ctx) => {
+  // The error's id is what tells a refused read, in either language mode. An owner may always read the rights, so the
+  // folder is another account's.
+  it('a folder of another account that does not let this user read its rights is refused, and not known by any name', async (ctx) => {
     const theirs = tempDir()
     const me = (await runWindowsPowerShell('[Security.Principal.WindowsIdentity]::GetCurrent().User.Value', {})).trim()
     if (!ran(ICACLS, [theirs, '/deny', `*${me}:(RC)`]) || !giveTo(theirs, await guestSid())) return ctx.skip(NEEDS_ELEVATION)
+    for (const mode of ['FullLanguage', 'ConstrainedLanguage']) {
+      const read = await readFolderOwnersWindows([theirs, tempDir()], nativeOwnerOnlyTools, (script, env) =>
+        runWindowsPowerShell(`$ExecutionContext.SessionState.LanguageMode = '${mode}'\n` + script, env))
+      expect(read?.folders[0], mode).toEqual({ missing: false, error: true, refused: true, owner: '', name: '' })
+      expect(read?.folders[1], mode).toMatchObject({ error: false, refused: false })
+    }
     expect(await whoseWindowsFolders([theirs], windowsFolderPorts())).toEqual([{ kind: 'other', name: '', owner: '' }])
   }, REAL_MS)
 
