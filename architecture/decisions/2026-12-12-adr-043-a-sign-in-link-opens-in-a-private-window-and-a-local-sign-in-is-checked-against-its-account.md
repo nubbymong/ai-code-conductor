@@ -91,6 +91,11 @@ shown.
   longer. A tab closed inside that gap gets one last look: when the
   credentials moved, read as signed in and the identity is not behind them,
   the identity refresh runs and the card is read again.
+- A new sign-in is told by the time it lapses (by the file's stamp where the
+  file gives none), and one whose time has passed is never finished. A
+  sign-in tab on this computer closes once its account is signed in and the
+  identity is not older than the credentials, or two minutes after a sign-in
+  whose identity stays older, which is how a token renewal reads.
 - For a Claude sign-in (Decision 4), nothing signs anyone out, ends a
   session or refuses a launch: an account signed in as another stays usable
   for whatever it is signed in as, and its card says so. A running non-shell

@@ -927,6 +927,11 @@ the account active first: its Sign-in part then has **Make active**. A sign-in
 you start on the Accounts page opens in a session on that account, or in its own
 window. What it opened closes by itself once you are signed in as that account; a
 claude.ai sign-in whose address could not be read closes once you have signed in.
+The **Sign in:** tab that **Sign in again**, or **Switch account**, opens for
+Claude Code closes by itself once you are signed in as that account; when one you
+started on the Accounts or Insights page closes while it is in front, you are back
+on that page. A new account's first tab stays, for Claude Code's own first
+questions.
 An account added with no name takes its assistant's name and the next number,
 and its details ask for a better one.
 

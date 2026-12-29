@@ -4,6 +4,7 @@ import type { RemoteMachineView, RemoteMachinesState } from '../../shared/remote
 import type { ProviderId } from '../../shared/types'
 import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import { useSessionStore } from './sessionStore'
+import { usePaneOcclusionStore } from './paneOcclusionStore'
 import { hostAccountsIn, hostElsewhere, hostLaunchable, machineLabel, type AdoptTab } from '../utils/hostAccounts'
 import { settleHostSignInTab } from '../utils/hostSignIn'
 
@@ -276,16 +277,23 @@ export const useHostAccountsStore = create<HostAccountsStore>((set, get) => ({
 
   dropWaits: (sessionId) => set((s) => (s.waiting.some((w) => w.sessionId === sessionId) ? { waiting: s.waiting.filter((w) => w.sessionId !== sessionId) } : {})),
 
-  signInEnded: (signInTabId, did, profileId, launchable) => set((s) => {
+  signInEnded: (signInTabId, did, profileId, launchable) => {
+    const s = get()
     const mine = (w: HostWaiting) => w.signInTabId === signInTabId && w.did === did && w.profileId === profileId
     const done = s.waiting.filter(mine)
-    if (done.length === 0) return {}
+    if (done.length === 0) return
     const waiting = s.waiting.filter((w) => !mine(w))
-    if (!launchable) return { waiting }
-    // Read now: the sign-in tab closes by itself right after this.
-    const back = !!signInTabId && useSessionStore.getState().activeSessionId === signInTabId
-    return { waiting, runs: [...s.runs, ...done.map((w) => ({ id: ++runSeq, sessionId: w.sessionId, createdAt: w.createdAt, profileId: w.profileId, mode: w.mode, carry: w.carry, ...(w.newConversation === true ? { newConversation: true } : {}), ...(back && w.mode === 'pick' ? { back: true as const } : {}) }))] }
-  }),
+    if (!launchable) { set({ waiting }); return }
+    // Read now: the sign-in tab closes by itself right after this. Only a user
+    // who is looking at that tab is taken on to the session that waits.
+    const tabs = useSessionStore.getState()
+    const back = !!signInTabId && tabs.activeSessionId === signInTabId && usePaneOcclusionStore.getState().activeView === 'sessions'
+    set({ waiting, runs: [...s.runs, ...done.map((w) => ({ id: ++runSeq, sessionId: w.sessionId, createdAt: w.createdAt, profileId: w.profileId, mode: w.mode, carry: w.carry, ...(w.newConversation === true ? { newConversation: true } : {}), ...(back && w.mode === 'pick' ? { back: true as const } : {}) }))] })
+    // With that tab still in front, a session that goes on by a pick comes to
+    // the front before the tab goes, so no tab beside it does in between.
+    const to = back ? done.find((w) => w.mode === 'pick') : undefined
+    if (to && tabs.sessions.some((x) => x.id === to.sessionId && x.createdAt === to.createdAt)) tabs.setActiveSession(to.sessionId)
+  },
 
   takeRun: (id) => set((s) => ({ runs: s.runs.filter((r) => r.id !== id) })),
 

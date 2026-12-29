@@ -88,9 +88,11 @@ function openAccounts(account?: { provider: ProviderId; id: string }) {
 // saved config (a tab's Install: its `config`).
 type Bar = { kind: 'this' } | { kind: 'remote'; did: string } | { kind: 'add'; config?: string }
 
-/** A tab of this app that runs on no machine's helper list. */
+/** A tab of this app that runs on no machine's helper list. Of the tabs that
+ *  are never saved, only the sign-in tab on this computer (signInAgain) is one:
+ *  it is open here until its account is signed in. */
 function liveTab(s: Session): boolean {
-  return !s.ptyExited && !s.transient && !s.remoteAccountSignIn && unavailableAssistantOf(s) === undefined
+  return !s.ptyExited && (!s.transient || s.signInAgain === true) && !s.remoteAccountSignIn && unavailableAssistantOf(s) === undefined
 }
 
 /** A tab whose own close asks End or Leave running there (sshCloseStore

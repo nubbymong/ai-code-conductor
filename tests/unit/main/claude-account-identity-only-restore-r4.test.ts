@@ -132,7 +132,7 @@ async function rotateThenLoginBeforeSettle(sessionId: string): Promise<string> {
 function expectIdentityOnly(id: string): void {
   // 7ef62a2e reinstalled 'synthetic-a-old' here.
   expect(fs.existsSync(credFile(id))).toBe(false)
-  expect(readProfileCredentialStamp(id)).toEqual({ stamp: null, signedIn: false })
+  expect(readProfileCredentialStamp(id)).toEqual({ stamp: null, signedIn: false, expiresAt: null })
   const restored = JSON.parse(fs.readFileSync(identityFile(id), 'utf8')) as Record<string, unknown>
   expect((restored.oauthAccount as { emailAddress: string }).emailAddress).toBe('a@example.test')
   expect((restored.oauthAccount as { accountUuid: string }).accountUuid).toBe('uuid-a@example.test')

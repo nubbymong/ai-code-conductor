@@ -39,6 +39,14 @@ describe('signInBannerText', () => {
     expect(text).toMatch(/if it asks you to sign in, type \/login/i)
   })
 
+  // #928: the tab opened to sign in again closes once it has; a new account's
+  // stays, for Claude Code's own first questions.
+  it('says that the tab closes by itself, on each tab that does and on no other', () => {
+    const [first, ...again] = ALL_BANNERS()
+    for (const said of again) expect(said).toMatch(/ This tab closes by itself once you are signed in\.$/)
+    expect(first).not.toMatch(/closes/)
+  })
+
   it('plain words: no dashes standing in for punctuation', () => {
     for (const t of [signInBannerText(true), signInBannerText(false)]) expect(t).not.toMatch(/[–—]/)
   })

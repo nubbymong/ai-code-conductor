@@ -113,6 +113,7 @@ import { reportCrashRestore, reportUpdateHandover } from './lib/update-handover'
 import { useSessionAutosave, cancelSessionAutosave } from './hooks/useSessionAutosave'
 import { useTellFrontShown, useFrontCovered } from './hooks/useTellFrontShown'
 import { listenGoToSession } from './lib/goToSession'
+import { listenOpenPage } from './lib/openPage'
 import { loggingConsentDue } from './utils/logging-consent'
 
 import type { ViewType } from './types/views'
@@ -252,6 +253,10 @@ export default function App() {
     window.addEventListener('app:openAccounts', onOpenAccounts)
     return () => window.removeEventListener('app:openAccounts', onOpenAccounts)
   }, [])
+
+  // app:openPage (lib/openPage.ts): the app brings a page forward itself, by
+  // the rail's own call (a sign-in tab that closed takes the user back).
+  useEffect(() => listenOpenPage(setView), [setView])
 
   // app:openGuide (2.1.3-beta.34, lane ND; utils/openGuide.ts): opens the
   // Feature Guide's page tab on one of its cards (the Machines page's How it

@@ -4535,22 +4535,27 @@ function readFileMaybe(file: string): string | undefined {
 /**
  * A profile's credential GENERATION, for the re-auth poll (rc.14 review F7):
  * `stamp` changes whenever `.credentials.json` is rewritten (a /login, a
- * rotation), `signedIn` says whether it currently holds an access or refresh
- * token. Deliberately stat + presence only -- no token, expiry or email leaves
- * this function, so it is safe to expose over IPC. Absent file: null stamp,
- * not signed in.
+ * rotation, another entry saved beside the sign-in), `signedIn` says whether
+ * it currently holds an access or refresh token, and `expiresAt` is when that
+ * sign-in lapses (ms; null when the file gives none), which tells a new
+ * sign-in from a rewrite around the one it held. A time is no secret; no
+ * token, email or other value of the file leaves this function, so it is safe
+ * to expose over IPC. Absent file: null stamp, not signed in.
  */
-export function readProfileCredentialStamp(id: string): { stamp: string | null; signedIn: boolean } {
+export function readProfileCredentialStamp(id: string): { stamp: string | null; signedIn: boolean; expiresAt: number | null } {
   const file = path.join(getProfileConfigDir(id), '.claude', '.credentials.json')
   let st: fs.Stats
-  try { st = fs.statSync(file) } catch { return { stamp: null, signedIn: false } }
+  try { st = fs.statSync(file) } catch { return { stamp: null, signedIn: false, expiresAt: null } }
   let signedIn = false
+  let expiresAt: number | null = null
   try {
-    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as { claudeAiOauth?: { accessToken?: unknown; refreshToken?: unknown } }
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as { claudeAiOauth?: { accessToken?: unknown; refreshToken?: unknown; expiresAt?: unknown } }
     const o = raw?.claudeAiOauth
     signedIn = !!(o && ((typeof o.accessToken === 'string' && o.accessToken) || (typeof o.refreshToken === 'string' && o.refreshToken)))
+    // Only a number is answered: whatever else the file holds there stays in it.
+    if (signedIn && typeof o?.expiresAt === 'number' && Number.isFinite(o.expiresAt)) expiresAt = o.expiresAt
   } catch { signedIn = false }
-  return { stamp: `${Math.round(st.mtimeMs)}:${st.size}`, signedIn }
+  return { stamp: `${Math.round(st.mtimeMs)}:${st.size}`, signedIn, expiresAt }
 }
 
 export function syncPrimaryCredentialsWithGlobal(): PrimaryCredentialSyncResult {

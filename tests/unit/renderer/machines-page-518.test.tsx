@@ -395,6 +395,24 @@ describe('a tab of an assistant this version does not have', () => {
   })
 })
 
+// #928: the sign-in tab on this computer is never saved (transient), and is
+// still a tab open here: This computer lists it, unlike an install's tab.
+describe('a sign-in tab on this computer', () => {
+  it('is listed as In a tab; a tab that runs an install is not', async () => {
+    const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
+    const tab = (id: string, more: object) => ({ id, label: id, provider: 'claude', sessionType: 'local', shellOnly: true, transient: true, workingDirectory: '', status: 'idle', createdAt: 1, ...more }) as never
+    useSessionStore.setState({ sessions: [tab('tab-install', {}), tab('tab-sign-in', { signInAgain: true, needsLogin: true, profileId: 'p1' })], activeSessionId: null })
+    install({ status: thisStatus() })
+    try {
+      await mount(page())
+      await openThis()
+      expect($$('machines-bar-running-row').map((r) => r.dataset.key)).toEqual(['tab:tab-sign-in'])
+    } finally {
+      useSessionStore.setState({ sessions: [], activeSessionId: null })
+    }
+  })
+})
+
 // Fix round 3 of lane L10 (the independent recheck): a partner terminal's held row names the tab BESIDE
 // it (its session's tab). The page used to hide every open tab a held row named, partner rows included,
 // so with the partner terminals through the helper on and the sessions preview off, an agent tab whose

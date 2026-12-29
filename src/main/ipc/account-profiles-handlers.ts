@@ -403,8 +403,9 @@ export function registerAccountProfilesHandlers(getWindow: () => BrowserWindow |
   // rc.14 review F7: the re-auth poll needs to know whether the CREDENTIALS
   // changed, not whether an email exists -- an expired account still has its
   // email on disk, so refreshIdentity alone "completed" a login that never
-  // happened. This returns a generation stamp (stat) and a signed-in flag;
-  // token contents never cross the bridge.
+  // happened. This returns a generation stamp (stat), a signed-in flag and when
+  // the sign-in lapses (`expiresAt`, a time in ms or null); token contents
+  // never cross the bridge.
   handle(IPC.ACCOUNT_PROFILES_CREDENTIAL_STAMP, (_e, p: { id: string }) => {
     if (!p || !isValidProfileId(p.id)) return { ok: false, stamp: null, signedIn: false }
     // identityBehind (the sign-in guard): the identity is older than the
