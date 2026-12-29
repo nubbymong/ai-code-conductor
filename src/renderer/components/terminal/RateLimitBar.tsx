@@ -1,7 +1,22 @@
 import React from 'react'
-import { formatResetTime } from '../../utils/terminalFormatting'
+import { formatResetTime, formatResetTimeParts } from '../../utils/terminalFormatting'
 import { shortBucketLabel, windowShown, relAgo, type LimitWindow } from '../../../shared/usage-labels'
-import { RATE_LIMIT_RESET_WRAP_CLASS, RATE_LIMIT_RESET_CLASS } from '../session-strip-layout'
+import {
+  RATE_LIMIT_RESET_WRAP_CLASS,
+  RATE_LIMIT_RESET_CLASS,
+  STRIP_METER_CLASS,
+  STRIP_METER_LABEL_CLASS,
+  STRIP_METER_BAR_WRAP_CLASS,
+  STRIP_METER_BAR_CLASS,
+  STRIP_METER_PCT_CLASS,
+  STRIP_METER_AGE_WRAP_CLASS,
+  STRIP_METER_AGE_CLASS,
+  STRIP_METER_RESET_WRAP_CLASS,
+  STRIP_METER_RESET_CLASS,
+  STRIP_METER_RESET_TIME_CLASS,
+  STRIP_PIECES_CLASS,
+  STRIP_FIGURES_HOLD_CLASS,
+} from '../session-strip-layout'
 import { meterWidth } from '../../lib/meterWidth'
 
 // Slim contiguous bar instead of a row of dots. Easier to scan in
@@ -17,10 +32,12 @@ export { shortBucketLabel }
  * Placeholder meter for a statusline that has not reported yet.
  *
  * Geometry is IDENTICAL to the live bar (same label form, same track width and
- * height, same gaps), so the strip does not reflow when the first payload
- * arrives -- the fill simply appears. That matters more than it sounds: the
- * footer centres its cluster, so a width change on first tick would visibly
- * shove every other account sideways.
+ * height, same gaps), so nothing reflows when the first payload arrives -- the
+ * fill simply appears. That matters more than it sounds: the footer centres its
+ * cluster, so a width change on first tick would visibly shove every other
+ * account sideways. The status strip's form of the live bar is the exception:
+ * it is narrower where the strip is short of room or holds the Copilot meter
+ * (session-strip-layout.ts), and there the bar shortens at the first reading.
  *
  * No colour and no number: the live bar's colour ramp and percentage both carry
  * meaning, and a placeholder that borrowed either would read as a real value.
@@ -148,7 +165,24 @@ function localDay(): number {
   return d.getFullYear() * 10000 + d.getMonth() * 100 + d.getDate()
 }
 
-function RateLimitBar({ label, pct, resets, showReset, compact, age, muted, readMinute }: { label: string; pct: number; resets?: string; showReset?: boolean; compact?: boolean; age?: string; muted?: boolean; readMinute?: number }) {
+/**
+ * The status strip's reset time: "resets <day>" and then the time, each whole or
+ * not at all (session-strip-layout.ts); one for today is a single piece.
+ */
+function StripResetPieces({ resets }: { resets: string }) {
+  const { day, time } = formatResetTimeParts(resets)
+  const muted = { color: 'var(--text-muted)' }
+  return (
+    <span className={STRIP_PIECES_CLASS}>
+      <span className={STRIP_FIGURES_HOLD_CLASS} aria-hidden="true" />
+      <span className={STRIP_METER_RESET_CLASS} style={muted}>resets {day ?? time}</span>
+      {day !== null && <span className={STRIP_METER_RESET_TIME_CLASS} style={muted}>{` ${time}`}</span>}
+    </span>
+  )
+}
+
+/** `strip`: the status strip's form, whose bar gives way to a floor after the reset time, and whose age after that (session-strip-layout.ts). */
+function RateLimitBar({ label, pct, resets, showReset, compact, age, muted, readMinute, strip }: { label: string; pct: number; resets?: string; showReset?: boolean; compact?: boolean; age?: string; muted?: boolean; readMinute?: number; strip?: boolean }) {
   // localDay is also the server snapshot: React's server renderer throws
   // without one.
   React.useSyncExternalStore(subscribeDay, localDay, localDay)
@@ -170,10 +204,9 @@ function RateLimitBar({ label, pct, resets, showReset, compact, age, muted, read
   // be read from anyway once there are four accounts of these on one strip.
   // The bar has always filled with use; its
   // tooltip and its name for a screen reader say "used" in every form. The
-  // visible figure stays a bare "NN%": the strip keeps the label, the bar and
-  // the figure at their width and lets only the reset text give way
-  // (session-strip-layout.ts), and four "used" words there would push the
-  // reset times out at 1280 px.
+  // visible figure stays a bare "NN%": the strip keeps the label and the
+  // figure at their width, and four "used" words there would push the reset
+  // times out sooner (session-strip-layout.ts).
   const pctText = `${Math.round(clamped)}%`
   // PARI42 PR 2: its age is on the strip beside the figure; the hover says
   // when it was read, as a clock time (a hover of "3 min ago" would go stale
@@ -184,40 +217,59 @@ function RateLimitBar({ label, pct, resets, showReset, compact, age, muted, read
     readMinute !== undefined ? `read ${formatResetTime(new Date(readMinute * 60_000).toISOString())}` : '',
     resets ? `resets ${formatResetTime(resets)}` : '',
   ].filter(Boolean).join(' — ')
-  // PR 763 fix round 10: the label, the bar and the percentage keep their
-  // width; the reset text alone gives way, with an ellipsis, its time still
-  // in the title (session-strip-layout.ts says why it sits in a grid).
+  // PR 763 fix round 10: the label and the percentage keep their width; the
+  // reset time gives way, still in the title (session-strip-layout.ts says why
+  // it sits in a grid): with an ellipsis, and in the status strip by whole
+  // pieces. #922: the strip's bar gives way after it, down to its floor, and
+  // then its age.
+  const bar = (
+    <span
+      className={strip ? STRIP_METER_BAR_CLASS : 'inline-block bg-surface1 rounded-sm overflow-hidden shrink-0'}
+      style={strip ? { height: '6px' } : { width: compact ? '46px' : '64px', height: '6px' }}
+      role="progressbar"
+      aria-valuenow={clamped}
+      aria-valuetext={age ? `${pctText} used, ${age}` : `${pctText} used`}
+      aria-valuemin={0}
+      aria-valuemax={100}
+      aria-label={`${label} rate limit used`}
+    >
+      {/* The whole percent the figure shows (meterWidth), so a report that leaves it alone does not restart the transition. */}
+      <span
+        className="block h-full rounded-sm transition-[width] duration-300 ease-out"
+        style={{ width: meterWidth(clamped), backgroundColor: muted ? 'var(--text-muted)' : color }}
+      />
+    </span>
+  )
   return (
     <span
-      className="flex items-center gap-1.5"
+      className={strip ? STRIP_METER_CLASS : 'flex items-center gap-1.5'}
       title={title}
       data-muted={muted ? 'true' : undefined}
       data-testid={`limit-meter-${label.toLowerCase().replace(/[^a-z0-9]+/g, '-')}`}
     >
-      <span className="text-subtext0 shrink-0">{compact ? shortBucketLabel(label) : `${label}:`}</span>
-      <span
-        className="inline-block bg-surface1 rounded-sm overflow-hidden shrink-0"
-        style={{ width: compact ? '46px' : '64px', height: '6px' }}
-        role="progressbar"
-        aria-valuenow={clamped}
-        aria-valuetext={age ? `${pctText} used, ${age}` : `${pctText} used`}
-        aria-valuemin={0}
-        aria-valuemax={100}
-        aria-label={`${label} rate limit used`}
-      >
-        {/* The whole percent the figure shows (meterWidth), so a report that leaves it alone does not restart the transition. */}
-        <span
-          className="block h-full rounded-sm transition-[width] duration-300 ease-out"
-          style={{ width: meterWidth(clamped), backgroundColor: muted ? 'var(--text-muted)' : color }}
-        />
-      </span>
-      {!compact && <span className="text-subtext0 tabular-nums shrink-0" style={muted ? { color: 'var(--text-muted)' } : undefined}>{pctText}</span>}
-      {age && <span className="tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }} data-testid="rate-limit-age">{age}</span>}
-      {showReset && resets && (
+      <span className={strip ? STRIP_METER_LABEL_CLASS : 'text-subtext0 shrink-0'}>{compact ? shortBucketLabel(label) : `${label}:`}</span>
+      {strip ? <span className={STRIP_METER_BAR_WRAP_CLASS}>{bar}</span> : bar}
+      {!compact && <span className={strip ? STRIP_METER_PCT_CLASS : 'text-subtext0 tabular-nums shrink-0'} style={muted ? { color: 'var(--text-muted)' } : undefined}>{pctText}</span>}
+      {age && (strip ? (
+        // The status strip's age gives way too, after the bar, whole; its time is still in the title.
+        <span className={STRIP_METER_AGE_WRAP_CLASS}>
+          <span className={STRIP_PIECES_CLASS}>
+            <span className={STRIP_FIGURES_HOLD_CLASS} aria-hidden="true" />
+            <span className={STRIP_METER_AGE_CLASS} style={{ color: 'var(--text-muted)' }} data-testid="rate-limit-age">{age}</span>
+          </span>
+        </span>
+      ) : (
+        <span className="tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }} data-testid="rate-limit-age">{age}</span>
+      ))}
+      {showReset && resets && (strip ? (
+        <span className={STRIP_METER_RESET_WRAP_CLASS}>
+          <StripResetPieces resets={resets} />
+        </span>
+      ) : (
         <span className={RATE_LIMIT_RESET_WRAP_CLASS}>
           <span className={RATE_LIMIT_RESET_CLASS} style={{ color: 'var(--text-muted)' }}>resets {formatResetTime(resets)}</span>
         </span>
-      )}
+      ))}
     </span>
   )
 }
@@ -241,7 +293,7 @@ export type MeterWindow = LimitWindow
  * not memoized itself: it decides at `now` and hands primitives to the bar,
  * which is, so a bar whose figure and age did not change skips the render.
  */
-export function WindowMeter({ label, bucket, now, showReset, compact }: { label: string; bucket: MeterWindow | null | undefined; now: number; showReset?: boolean; compact?: boolean }) {
+export function WindowMeter({ label, bucket, now, showReset, compact, strip }: { label: string; bucket: MeterWindow | null | undefined; now: number; showReset?: boolean; compact?: boolean; strip?: boolean }) {
   const shown = windowShown(bucket, now)
   if (shown.kind === 'waiting' || !bucket) return <RateLimitBarPending label={label} compact={compact} />
   if (shown.kind === 'not-read') return <RateLimitBarNoReading label={label} resetsAt={shown.resetsAt} readAt={shown.readAt} now={now} compact={compact} />
@@ -253,6 +305,7 @@ export function WindowMeter({ label, bucket, now, showReset, compact }: { label:
       resets={bucket.resetsAt || undefined}
       showReset={showReset}
       compact={compact}
+      strip={strip}
       age={shown.kind === 'aged' ? shown.age : undefined}
       muted={shown.kind === 'time-unknown'}
       readMinute={readAt === undefined ? undefined : Math.floor(Math.min(readAt, now) / 60_000)}

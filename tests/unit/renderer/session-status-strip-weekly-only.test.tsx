@@ -94,7 +94,8 @@ describe('the status strip decides each rate-limit window from its own field', (
     helperTab(WEEKLY_ONLY)
     draw()
     expect(bar('Weekly')?.getAttribute('aria-valuenow')).toBe('68')
-    const weekly = bar('Weekly')!.parentElement!
+    // The meter's root, not the bar's parent: the strip's bar sits in a column that may give way (#922).
+    const weekly = bar('Weekly')!.closest('[data-testid="limit-meter-weekly"]') as HTMLElement
     expect(weekly.textContent).toContain('68%')
     expect(weekly.textContent).toMatch(/resets /)
     expect(weekly.getAttribute('title')).toMatch(/^Weekly window .*resets /)

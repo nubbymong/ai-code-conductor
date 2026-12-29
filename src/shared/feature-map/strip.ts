@@ -113,10 +113,19 @@ export const STRIP_FEATURES = [
     guide: ['status-line', 'first-config'],
     elements: [
       {
-        id: 'status-strip.context.meter', name: 'Context', anchor: { testid: 'strip-context' }, kinds: [],
+        id: 'status-strip.context.meter', name: 'Context', anchor: { testid: 'strip-context' }, kinds: ['hover'],
+        hover: 'The tokens in use and the session figures, also where the strip has no room to draw them',
         items: [
           { id: 'status-strip.context.meter.figure', name: '[data]', anchor: { testid: 'strip-context-figure' }, kinds: ['hover'], hover: '[data]' },
         ],
+      },
+      {
+        id: 'status-strip.context.figure-room', name: 'Context', anchor: { testid: 'strip-context-figure-give' }, kinds: ['hover'],
+        hover: 'The tokens in use and the session figures, where the token count is drawn or was',
+      },
+      {
+        id: 'status-strip.context.row', name: 'Session figures', anchor: { testid: 'strip-row' }, kinds: ['hover'],
+        hover: 'The tokens in use and the session figures, where the context meter is turned off',
       },
     ],
   },

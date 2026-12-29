@@ -72,6 +72,25 @@ describe('D41: the count of Codex reviews on the strip of a tab on a machine', (
     expect(container.textContent).toContain('review 3')
   })
 
+  // #922: the strip's layout check draws this from the layout file's classes, so
+  // this holds the component to them: the readings and the count are one item of
+  // the telemetry, the count in its own box, with its words on one line.
+  it('draws the count beside the readings, in one item of the telemetry', async () => {
+    const L = await import('../../../src/renderer/components/session-strip-layout')
+    sessionState.sessions = [tab()]
+    render()
+    const host = container.querySelector('[data-strip-tele]')!.firstElementChild as HTMLElement
+    expect(host.className).toBe(L.STRIP_REVIEW_HOST_CLASS)
+    const [readings, box] = [...host.children] as HTMLElement[]
+    expect(readings.className).toBe(L.STRIP_READINGS_CLASS)
+    expect(box.className).toBe(L.STRIP_REVIEW_GIVE_CLASS)
+    const [hold, count] = [...box.children] as HTMLElement[]
+    expect(hold.className).toBe(L.STRIP_FIGURES_HOLD_CLASS)
+    expect(count.className).toBe(L.STRIP_REVIEW_CLASS)
+    expect(count.textContent).toBe('review 3')
+    expect(L.STRIP_REVIEW_CLASS.split(' ')).toContain('whitespace-nowrap')
+  })
+
   it('a Terminal only tab, on a machine or here, never asks; nor does a tab of the second assistant', () => {
     for (const over of [{ shellOnly: true, sessionType: 'ssh' }, { shellOnly: true }, { provider: 'codex', sessionType: 'ssh' }, { provider: 'codex' }]) {
       asked.ids = []

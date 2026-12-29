@@ -323,8 +323,9 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     // the title bar statuses shots (2.1.3-beta.40, STAT40 PR 2: a start hook of 150 s, eight tests and a close hook, the
     // last ten at the describe's bound of 90 s; PR 3 adds two tests, a second start of the app as an upgrader with 240 s and
     // the Settings row with 120 s, so ten tests, three bounds of its own and nine slots at the describe's), the Agent tools page shots (a start hook of 180 s, a close hook of
-    // 120 s, five tests of 120 s) and the strip layout check at 1280 (two hooks and nine tests, seven of them
-    // with a bound of their own: six of 60 s and one of 120 s; the other four slots take the config's).
+    // 120 s, five tests of 120 s) and the strip layout check at 1280 (two hooks and ten tests, eight of them
+    // with a bound of their own: seven of 60 s and one of 120 s; the other four slots take the config's).
+    // #922 (2.2.0-rc.1): the strip's fourth case is two, each with its 60 s, so each takes about half the time.
     const statuses = slots('tests/e2e/title-bar-statuses.spec.ts')
     expect({ hooks: statuses.hooks, tests: statuses.tests, own: statuses.own, described: statuses.described }, 'the title bar statuses spec: its start hook with a bound of its own, ten tests (two of them with a bound of their own) and its close hook at the describe\'s bound').toEqual({ hooks: 2, tests: 10, own: [150_000, 240_000, 120_000], described: 90_000 })
     expect(statuses.ms / MIN).toBe(22)
@@ -332,8 +333,8 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
     expect({ hooks: agentTools.hooks, tests: agentTools.tests, own: agentTools.own }, 'the Agent tools spec: both hooks and its five tests, each with a bound of its own').toEqual({ hooks: 2, tests: 5, own: [180_000, 120_000, 120_000, 120_000, 120_000, 120_000, 120_000] })
     expect(agentTools.ms / MIN).toBe(15)
     const strip = slots('tests/e2e/session-strip-1280.spec.ts')
-    expect({ hooks: strip.hooks, tests: strip.tests, own: strip.own }, 'the strip layout spec: both hooks and nine tests, seven slots with a bound of their own').toEqual({ hooks: 2, tests: 9, own: [60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 120_000] })
-    expect(strip.ms / MIN).toBe(10)
+    expect({ hooks: strip.hooks, tests: strip.tests, own: strip.own }, 'the strip layout spec: both hooks and ten tests, eight slots with a bound of their own').toEqual({ hooks: 2, tests: 10, own: [60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 60_000, 120_000] })
+    expect(strip.ms / MIN).toBe(11)
     // 2.1.3-beta.42, WAIT42 PR 6 (the splash): the forced splash check, one test with a bound of its own (90 s: the app's start, the splash's 5.2 s to 15 s, the
     // readings after it) and no hooks (the test starts and closes its own app).
     const splash = slots('tests/e2e/splash-forced.spec.ts')
@@ -407,11 +408,11 @@ describe('ci.yml: the Snap e2e job only reads, runs Playwright once per test, an
 
     const checks = windowHears.ms + accounts.ms + motion.ms + toast.ms + sidebar.ms + services.ms + sentinel.ms + logs.ms + commandButtons.ms + cloudAgents.ms + groupDrag.ms + hangRecord.ms + crashKeepers.ms + configEditor.ms + statuses.ms + agentTools.ms + strip.ms + splash.ms + sessionRestore.ms + rightPress.ms + startMeasure.ms + accessibility.ms + askInPlace.ms
     // 2.1.3-beta.45: the three specs of the old update pages went with the pages (16.5 minutes); the after-update spec runs in the Test and Windows build jobs.
-    expect(checks / MIN).toBe(224)
+    expect(checks / MIN).toBe(225)
     expect(minutes('')).toBe(Math.ceil((build + checks) / MIN))
     expect(minutes('probe')).toBe(Math.ceil((build + pw2 + 2 * pw1 + checks) / MIN))
     expect(minutes('gate')).toBe(Math.ceil((build + gate + checks) / MIN))
-    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([269, 302, 316])
+    expect([minutes(''), minutes('probe'), minutes('gate')]).toEqual([270, 303, 317])
     for (const s of job.steps) expect((s as { 'timeout-minutes'?: unknown })['timeout-minutes'], String(s.name)).toBeUndefined()
   })
 })

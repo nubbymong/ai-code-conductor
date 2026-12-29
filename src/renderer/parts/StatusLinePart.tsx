@@ -3,7 +3,7 @@
 import React from 'react'
 import {
   STRIP_CLASS, STRIP_CONTEXT_PCT_CLASS, STRIP_CONTEXT_TRACK_CLASS, STRIP_CONTROLS_CLASS, STRIP_CONTROL_PILL_CLASS,
-  STRIP_METERS_CLASS, STRIP_MIDDLE_ROW_CLASS, STRIP_TELEMETRY_CLASS,
+  STRIP_METERS_CLASS, STRIP_MIDDLE_ROW_CLASS, STRIP_READINGS_CLASS, STRIP_TELEMETRY_CLASS,
 } from '../components/session-strip-layout'
 import { RateLimitBar } from '../components/terminal/RateLimitBar'
 import { meterWidth } from '../lib/meterWidth'
@@ -34,16 +34,18 @@ export default function StatusLinePart({ label, account, figure, contextPercent,
           <span className="truncate max-w-[14rem]">{account.name}</span>
         </span>
         <div className={STRIP_TELEMETRY_CLASS}>
-          <div className={STRIP_MIDDLE_ROW_CLASS}>
-            {figure && <span className="tabular-nums shrink-0">{figure}</span>}
-            <span className={STRIP_CONTEXT_TRACK_CLASS} style={{ background: 'var(--surface-sunken)' }}>
-              <span className="block h-full rounded-full" style={{ width: meterWidth(contextPercent), background: 'var(--text-muted)' }} />
+          <div className={STRIP_READINGS_CLASS}>
+            <div className={STRIP_MIDDLE_ROW_CLASS}>
+              {figure && <span className="tabular-nums shrink-0">{figure}</span>}
+              <span className={STRIP_CONTEXT_TRACK_CLASS} style={{ background: 'var(--surface-sunken)' }}>
+                <span className="block h-full rounded-full" style={{ width: meterWidth(contextPercent), background: 'var(--text-muted)' }} />
+              </span>
+              <span className={STRIP_CONTEXT_PCT_CLASS}>{Math.round(contextPercent)}%</span>
+            </div>
+            <span className={STRIP_METERS_CLASS}>
+              {meters.map((m) => <RateLimitBar key={m.label} label={m.label} pct={m.percent} />)}
             </span>
-            <span className={STRIP_CONTEXT_PCT_CLASS}>{Math.round(contextPercent)}%</span>
           </div>
-          <span className={STRIP_METERS_CLASS}>
-            {meters.map((m) => <RateLimitBar key={m.label} label={m.label} pct={m.percent} />)}
-          </span>
         </div>
         <div className={STRIP_CONTROLS_CLASS}>
           {controls.map((word) => (

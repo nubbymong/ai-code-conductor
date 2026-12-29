@@ -126,6 +126,8 @@ describe('selectAiChip (whole-month report, no cycle)', () => {
     const chip = selectAiChip(r, null)
     expect(chip.tone).toBe('normal')
     expect(chip.label).toBe(`GitHub Copilot 22k credits ${DOT} +$11.69`)
+    // The figure alone, which the status strip keeps when the name gives way (#922).
+    expect(chip.figure).toBe(`22k credits ${DOT} +$11.69`)
   })
 
   it('zero billed is NOT a warning even with usage present', () => {

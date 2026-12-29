@@ -361,29 +361,66 @@ describe('the session record, the strip and the card', () => {
     expect(figure.textContent).toBe('258k / 400k')
     expect(figure.getAttribute('title')).toBe('258k / 400k (1.0m)')
     expect(figure.classList.contains('shrink-0')).toBe(true)
-    const give = container.querySelector('[data-testid="strip-context"] > [data-testid="strip-context-give"]') as HTMLElement
+    const wrap = container.querySelector('[data-testid="strip-context"] > [data-testid="strip-context-give-wrap"]') as HTMLElement
+    const give = wrap.querySelector(':scope > [data-testid="strip-context-give"]') as HTMLElement
     expect(give).not.toBeNull()
-    // The figure is the item right before the meter, so the window, drawn
-    // where the give box starts, follows it.
-    expect(figure.nextElementSibling?.getAttribute('data-testid')).toBe('strip-context')
+    // Renewed for #922: the figure can give way too, so it sits in a give box
+    // of its own, one line high behind an empty first item, inside a wrap that
+    // counts nothing in the row's least width. That wrap is the item right
+    // before the meter, so the window, drawn where the meter's give box starts,
+    // still follows the figure.
+    const figureGive = figure.parentElement as HTMLElement
+    const figureWrap = figureGive.parentElement as HTMLElement
+    expect(figureGive.getAttribute('data-testid')).toBe('strip-context-figure-give')
+    expect(figureGive.children).toHaveLength(2)
+    expect(figureGive.firstElementChild?.getAttribute('aria-hidden')).toBe('true')
+    for (const c of ['flex', 'flex-wrap', 'content-start', 'h-4', 'overflow-y-clip', 'min-w-0']) expect(figureGive.classList.contains(c), `figure's give box: ${c}`).toBe(true)
+    for (const c of ['grid', 'grid-cols-[minmax(0,max-content)]', '-mr-2', 'min-w-0']) expect(figureWrap.classList.contains(c), `figure's wrap: ${c}`).toBe(true)
+    expect(figure.classList.contains('mr-2'), 'the figure carries the row gap after it').toBe(true)
+    expect(figureWrap.nextElementSibling?.getAttribute('data-testid')).toBe('strip-context')
     const [win, track] = [...give.children] as HTMLElement[]
     expect(give.children).toHaveLength(2)
     expect(win.getAttribute('data-testid')).toBe('strip-context-window')
     expect(win.textContent).toBe(' (1.0m)')
     expect(track.getAttribute('data-testid')).toBe('strip-context-track')
-    for (const c of ['flex', 'flex-row-reverse', 'flex-wrap', 'justify-end', 'content-start', 'h-4', 'overflow-y-clip', '-ml-2', 'min-w-8']) expect(give.classList.contains(c), `give box: ${c}`).toBe(true)
-    // In the row the box counts its 32 px floor and grows with
-    // the room left, up to its whole content, so it gives way before the
-    // row's last figures do.
-    for (const c of ['basis-8', 'grow', 'max-w-max']) expect(give.classList.contains(c), `give box: ${c}`).toBe(true)
-    expect(give.classList.contains('shrink-0'), 'the give box is not held at its width').toBe(false)
+    for (const c of ['flex', 'flex-row-reverse', 'flex-wrap', 'justify-end', 'content-start', 'h-4', 'overflow-y-clip', 'min-w-0']) expect(give.classList.contains(c), `give box: ${c}`).toBe(true)
+    // In the row the box's wrap counts its 32 px floor and grows with the
+    // room left, up to its whole content, so it gives way before the row's
+    // last figures do (#922: the wrap, so the box's widest item is not the
+    // least width of what holds the row).
+    for (const c of ['grid', '-ml-2', 'min-w-8', 'basis-8', 'grow', 'max-w-max']) expect(wrap.classList.contains(c), `give box's wrap: ${c}`).toBe(true)
+    expect(wrap.classList.contains('shrink-0'), 'the give box is not held at its width').toBe(false)
     for (const c of ['whitespace-pre', 'shrink-0']) expect(win.classList.contains(c), `window: ${c}`).toBe(true)
     // The track first in the box's order, its line holding the 24 px floor.
     for (const c of ['order-first', 'basis-6', 'grow', 'w-16', 'max-w-16', 'min-w-6', 'ml-2', 'my-1.25']) expect(track.classList.contains(c), `track: ${c}`).toBe(true)
     expect(track.classList.contains('min-w-12'), 'the 48 px floor is gone').toBe(false)
   })
 
-  it('with no level nothing can drop: "150k / 1.0m" whole, no title, the give box holds the track alone', () => {
+  // #922: a figure that has given way is still a hover away, on the context
+  // meter; with no meter, on the row. Its text stays in the page.
+  it('the figure is in the title of the context meter, and of the row where there is no meter', () => {
+    mountHook()
+    tick(fableTick)
+    shown()
+    const title = (sel: string) => container.querySelector(sel)!.getAttribute('title')
+    const row = () => container.querySelector('[data-testid="strip-context-figure"]')!.parentElement!.parentElement!.parentElement as HTMLElement
+    // Renewed for #922: the figure's box has the same title, so the blank a
+    // figure that has given way leaves can be hovered too.
+    expect(title('[data-testid="strip-context-figure-give"]')).toBe('258k / 400k (1.0m)')
+    expect(title('[data-testid="strip-context"]')).toBe('258k / 400k (1.0m)')
+    expect(row().hasAttribute('title')).toBe(false)
+    const statusLine = settingsState.settings.statusLine
+    settingsState.settings.statusLine = { ...statusLine, showContextBar: false }
+    try {
+      shown()
+      expect(container.querySelector('[data-testid="strip-context"]')).toBeNull()
+      expect(row().getAttribute('title')).toBe('258k / 400k (1.0m)')
+    } finally {
+      settingsState.settings.statusLine = statusLine
+    }
+  })
+
+  it('with no level nothing can drop from the figure: "150k / 1.0m" whole, no title of its own, the give box holds the track alone', () => {
     mountHook()
     tick(claudeTick('Opus 5.5', 'claude-opus-5-5[1m]', 1_000_000, 150_000))
     expect(shown().stripTokens).toBe('150k / 1.0m')

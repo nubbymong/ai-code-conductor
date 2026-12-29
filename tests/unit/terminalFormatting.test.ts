@@ -1,5 +1,5 @@
-import { describe, it, expect } from 'vitest'
-import { stripCursorSequences, formatDuration } from '../../src/renderer/utils/terminalFormatting'
+import { describe, it, expect, afterEach, vi } from 'vitest'
+import { stripCursorSequences, formatDuration, formatResetTime, formatResetTimeParts } from '../../src/renderer/utils/terminalFormatting'
 
 const ESC = '\x1b'
 
@@ -32,6 +32,49 @@ describe('formatDuration', () => {
   })
   it('clamps negative input to 0s', () => {
     expect(formatDuration(-5000)).toBe('0s')
+  })
+})
+
+// #922: the status strip draws a reset time in two pieces, the day and the
+// time; the one formatter gives the parts, and the string is the parts joined.
+describe('formatResetTimeParts', () => {
+  afterEach(() => { vi.restoreAllMocks(); vi.useRealTimers() })
+
+  /** The formatter asks for the runtime's own locale; a case names one. */
+  const inLocale = (locale: string) => {
+    const time = Date.prototype.toLocaleTimeString
+    const date = Date.prototype.toLocaleDateString
+    vi.spyOn(Date.prototype, 'toLocaleTimeString').mockImplementation(function (this: Date, _l?: Intl.LocalesArgument, o?: Intl.DateTimeFormatOptions) { return time.call(this, locale, o) })
+    vi.spyOn(Date.prototype, 'toLocaleDateString').mockImplementation(function (this: Date, _l?: Intl.LocalesArgument, o?: Intl.DateTimeFormatOptions) { return date.call(this, locale, o) })
+  }
+  const today = (h: number) => new Date(2026, 10, 17, h, 5, 0).toISOString()
+  const later = (h: number) => new Date(2026, 10, 19, h, 5, 0).toISOString()
+
+  it.each(['en-US', 'en-GB', 'de-DE', 'ja-JP'])('%s: the parts joined are the string, today and on another day', (locale) => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 10, 17, 12, 0, 0))
+    inLocale(locale)
+    for (const h of [0, 9, 12, 14, 23]) {
+      const now = formatResetTimeParts(today(h))
+      expect(now.day).toBeNull()
+      expect(formatResetTime(today(h))).toBe(now.time)
+      const then = formatResetTimeParts(later(h))
+      expect(then.day).not.toBeNull()
+      expect(formatResetTime(later(h))).toBe(`${then.day} ${then.time}`)
+      expect(then.time).toBe(now.time)
+    }
+  })
+
+  it('reads as before: 12 hour and 24 hour forms, lower case, the day without the year', () => {
+    vi.useFakeTimers({ toFake: ['Date'] })
+    vi.setSystemTime(new Date(2026, 10, 17, 12, 0, 0))
+    inLocale('en-US')
+    expect(formatResetTime(today(14))).toMatch(/^2:05\spm$/)
+    expect(formatResetTime(later(14))).toMatch(/^Nov 19 2:05\spm$/)
+    vi.restoreAllMocks()
+    inLocale('en-GB')
+    expect(formatResetTime(today(14))).toBe('14:05')
+    expect(formatResetTime(later(14))).toBe('19 Nov 14:05')
   })
 })
 

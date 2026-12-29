@@ -40,15 +40,18 @@ export function formatDuration(ms: number): string {
   return `${s}s`
 }
 
-export function formatResetTime(iso: string): string {
+/** A reset time in its two parts, which the status strip draws apart: the day (null for a time today) and the time. */
+export function formatResetTimeParts(iso: string): { day: string | null; time: string } {
   try {
     const d = new Date(iso)
     const now = new Date()
     const isToday = d.toDateString() === now.toDateString()
-    if (isToday) {
-      return d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase()
-    }
-    return d.toLocaleDateString([], { month: 'short', day: 'numeric' }) + ' ' +
-      d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase()
-  } catch { return '' }
+    const day = isToday ? null : d.toLocaleDateString([], { month: 'short', day: 'numeric' })
+    return { day, time: d.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' }).toLowerCase() }
+  } catch { return { day: null, time: '' } }
+}
+
+export function formatResetTime(iso: string): string {
+  const { day, time } = formatResetTimeParts(iso)
+  return day === null ? time : `${day} ${time}`
 }

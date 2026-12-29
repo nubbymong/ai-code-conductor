@@ -216,8 +216,8 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
    * cut where the note began: "5h: not reported  W  Model limits: not
    * available". The row was `flex-1` (a basis of 0: it gets only what the
    * others leave) beside a note that did not shrink. Now the row's basis is
-   * its content (`flex-auto`) and the note may shrink a thousand times as
-   * much, to nothing, with an ellipsis and its reason in its title: when the
+   * its content (`flex-auto`) and the note takes the whole shortfall, down to
+   * three characters, with an ellipsis and its reason in its title: when the
    * strip is too narrow the note gives way first, and the weekly meter keeps
    * its width. jsdom lays nothing out, so this pins the classes that decide it.
    */
@@ -236,7 +236,9 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
     expect(middle.classList.contains('flex-1')).toBe(false)
     // The note shrinks first and furthest, with an ellipsis; its reason stays
     // in its title. Since PR 763 fix round 9 it stops at three characters.
-    for (const c of ['min-w-[3ch]', 'truncate', 'shrink-[1000]']) expect(n.classList.contains(c), c).toBe(true)
+    // Renewed for #922: the note's shrink leaves the telemetry no share of a
+    // shortfall, not even the fraction of a px that leaves a reset time out.
+    for (const c of ['min-w-[3ch]', 'truncate', 'shrink-[100000000]']) expect(n.classList.contains(c), c).toBe(true)
     expect(n.classList.contains('shrink-0')).toBe(false)
     expect(n.getAttribute('title')).toMatch(/^Not available: this machine uses its own sign-in\./)
     // Nothing else beside the row takes the space it needs: every other child of the strip's row is shrink-0,
@@ -281,8 +283,11 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
     expect(n.classList.contains('min-w-0')).toBe(false)
     const telemetry = n.parentElement!.querySelector(':scope > .overflow-x-clip.min-w-0') as HTMLElement
     expect(telemetry).not.toBeNull()
-    expect(telemetry.classList.contains('gap-2')).toBe(true)
-    const middle = telemetry.querySelector(':scope > .overflow-hidden.min-w-0') as HTMLElement
+    expect(telemetry.classList.contains('gap-x-2')).toBe(true)
+    // The text row and the meters are one part of the telemetry (#922).
+    const readings = telemetry.firstElementChild as HTMLElement
+    expect(readings.classList.contains('gap-2')).toBe(true)
+    const middle = readings.querySelector(':scope > .overflow-hidden.min-w-0') as HTMLElement
     expect(middle).not.toBeNull()
     expect(middle.classList.contains('gap-2')).toBe(true)
     expect(middle.classList.contains('gap-3')).toBe(false)
@@ -291,10 +296,11 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
     const ctx = middle.querySelector(':scope > [data-testid="strip-context"]') as HTMLElement
     expect(ctx).not.toBeNull()
     expect(ctx.classList.contains('contents')).toBe(true)
-    const [give, pct] = [...ctx.children] as HTMLElement[]
+    const [wrap, pct] = [...ctx.children] as HTMLElement[]
+    const give = wrap.firstElementChild as HTMLElement
     expect(give.getAttribute('data-testid')).toBe('strip-context-give')
-    expect(give.classList.contains('shrink-0')).toBe(false)
-    expect(give.classList.contains('min-w-8'), 'the box holds the 24 px floor and the track\'s 8 px margin').toBe(true)
+    expect(wrap.classList.contains('shrink-0')).toBe(false)
+    expect(wrap.classList.contains('min-w-8'), 'the box holds the 24 px floor and the track\'s 8 px margin').toBe(true)
     // No auto-compact level here, so the box holds the track alone.
     expect(give.children).toHaveLength(1)
     const track = give.children[0] as HTMLElement
@@ -305,19 +311,24 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
     expect(pct.classList.contains('shrink-0')).toBe(true)
     // In the row the box counts its floor and grows with the
     // room left, up to its whole content, so it gives way before the figures.
-    for (const c of ['basis-8', 'grow', 'max-w-max']) expect(give.classList.contains(c), c).toBe(true)
+    for (const c of ['basis-8', 'grow', 'max-w-max']) expect(wrap.classList.contains(c), c).toBe(true)
     // The cost, the lines changed and the duration: in their own give box,
     // the row's last item, each whole in it.
-    const figures = middle.querySelector(':scope > [data-testid="strip-figures"]') as HTMLElement
+    const figures = middle.querySelector(':scope > div > [data-testid="strip-figures"]') as HTMLElement
     expect(figures).not.toBeNull()
-    expect(middle.lastElementChild).toBe(figures)
+    expect(middle.lastElementChild).toBe(figures.parentElement)
     expect(figures.classList.contains('shrink-0')).toBe(false)
     expect([...figures.children].map((el) => el.textContent)).toEqual(['', 'API eq $0.5159', '+0', '1m 17s'])
     for (const el of [...figures.children]) expect(el.classList.contains('shrink-0'), el.className).toBe(true)
-    // Every other item of the row keeps its width.
-    const items = [...middle.children].filter((el) => el !== ctx && el !== figures) as HTMLElement[]
-    expect(items.length).toBeGreaterThanOrEqual(1)
+    // Renewed for #922: the token figure gives way too, last, whole, from a
+    // wrap of its own that counts nothing in the row's least width. Every other
+    // item of the row keeps its width.
+    const figureWrap = middle.querySelector(':scope > div > div > [data-testid="strip-context-figure"], :scope > span > span > [data-testid="strip-context-figure"]')!.parentElement!.parentElement as HTMLElement
+    for (const c of ['grid', 'grid-cols-[minmax(0,max-content)]', '-mr-2', 'min-w-0']) expect(figureWrap.classList.contains(c), `figure's wrap: ${c}`).toBe(true)
+    const items = [...middle.children].filter((el) => el !== ctx && el !== figures.parentElement && el !== figureWrap) as HTMLElement[]
     for (const el of items) expect(el.classList.contains('shrink-0'), el.className).toBe(true)
+    // In the row the last figures take the free room before the context box does, so the token figure gives way last.
+    for (const c of ['basis-0', 'grow-[1000000]', 'max-w-max']) expect(figures.parentElement!.classList.contains(c), c).toBe(true)
     // The waiting meters follow the row, outside its cut.
     const pending = container.querySelector('[data-testid="statusline-pending"]') as HTMLElement
     expect(pending).not.toBeNull()
@@ -333,13 +344,14 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
    * about 60 px more; the row's cut, at its right end where the meters were,
    * took the Weekly meter again at 1280, on a helper tab and on a local tab
    * alike. Now the meters follow the text row inside the strip's telemetry,
-   * not in it, and give way only down to each meter's label, bar and
+   * not in it, and give way only down to each meter's label, bar floor and
    * percentage: the reset texts go first, in a grid column whose minimum is
-   * nothing, with an ellipsis and the time in the bar's title. jsdom lays
-   * nothing out, so this pins the classes; the e2e case at 1024 px measures
-   * them. Red on 9c11d407: the meters were the row's last item.
+   * nothing, with an ellipsis and the time in the bar's title; then the bars,
+   * in a grid column from 64 px down to 24 (#922). jsdom lays nothing out, so
+   * this pins the classes; the e2e case at 1024 px measures them. Red on
+   * 9c11d407: the meters were the row's last item.
    */
-  it('a helper tab whose meters have readings: the meters follow the text row, and only their reset texts may give way', () => {
+  it('a helper tab whose meters have readings: the meters follow the text row, and only their reset texts, then their bars, may give way', () => {
     helperTab({
       inputTokens: 250_300, contextWindowSize: 1_000_000, contextPercent: 25, costUsd: 12.5159, linesAdded: 152, linesRemoved: 38, totalDurationMs: 8_040_000,
       rateLimitCurrent: 12, rateLimitCurrentResets: '2026-11-26T19:00:00Z', rateLimitWeekly: 34, rateLimitWeeklyResets: '2026-11-30T10:00:00Z',
@@ -352,7 +364,7 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
     const telemetry = n.parentElement!.querySelector(':scope > .overflow-x-clip.min-w-0') as HTMLElement
     expect(telemetry).not.toBeNull()
     for (const c of ['flex-auto', 'min-w-0', 'overflow-x-clip']) expect(telemetry.classList.contains(c), c).toBe(true)
-    const middle = telemetry.querySelector(':scope > .overflow-hidden.min-w-0') as HTMLElement
+    const middle = telemetry.querySelector(':scope > div > .overflow-hidden.min-w-0') as HTMLElement
     expect(middle).not.toBeNull()
     expect(middle.textContent).toContain('API eq $12.5159')
     expect(middle.textContent).toContain('-38')
@@ -366,26 +378,66 @@ describe('the note is never clipped by the strip\'s middle row (text smoke #36)'
     const meters = middle.nextElementSibling as HTMLElement
     expect(meters).not.toBeNull()
     expect(meters.contains(weekly)).toBe(true)
-    expect(meters.parentElement).toBe(telemetry)
+    expect(meters.parentElement).toBe(middle.parentElement)
+    expect(meters.parentElement!.parentElement).toBe(telemetry)
     // They shrink first inside the telemetry, never below their content's minimum, and no text in them wraps.
-    for (const c of ['shrink-[10]', 'whitespace-nowrap']) expect(meters.classList.contains(c), c).toBe(true)
+    // Renewed: the meters' shrink is large enough that the row's share of a shortfall rounds to nothing.
+    for (const c of ['shrink-[100000000]', 'whitespace-nowrap']) expect(meters.classList.contains(c), c).toBe(true)
     for (const c of ['min-w-0', 'overflow-hidden', 'shrink-0']) expect(meters.classList.contains(c), c).toBe(false)
-    // Each meter: its label, bar and percentage keep their width; its reset
-    // text is the one part with a minimum of nothing, its time in the title.
+    // Each meter: its label and percentage keep their width; its reset time has
+    // a minimum of nothing, its time in the title, and gives way first; its
+    // bar then, to a floor of 24 px (#922). Renewed for #922: the order is now
+    // by which takes the meter's room first (the bar before the reset time),
+    // so that a reading's age can give after the bar; and the reset time gives
+    // way by whole pieces, never with an ellipsis.
     const meterEls = [...meters.children] as HTMLElement[]
     expect(meterEls.length).toBe(2)
     for (const m of meterEls) {
-      const [label, bar, pctEl, reset] = [...m.children] as HTMLElement[]
-      for (const el of [label, bar, pctEl]) expect(el.classList.contains('shrink-0'), el.className).toBe(true)
+      // Renewed for #922: a meter draws no box, so the parts of all the meters
+      // are items of one line and share its room alike.
+      expect(m.className).toBe('contents')
+      const [label, barWrap, pctEl, reset] = [...m.children] as HTMLElement[]
+      for (const el of [label, pctEl]) expect(el.classList.contains('shrink-0'), el.className).toBe(true)
+      for (const c of ['grid', 'grid-cols-[minmax(24px,var(--strip-limit-bar,64px))]', 'pr-1.5', 'min-w-min', 'basis-[min-content]', 'grow-[1000000]', 'max-w-max']) expect(barWrap.classList.contains(c), c).toBe(true)
+      const bar = barWrap.firstElementChild as HTMLElement
       expect(bar.getAttribute('role')).toBe('progressbar')
+      expect(bar.style.width).toBe('')
       expect(pctEl.textContent).toMatch(/^\d+%$/)
-      for (const c of ['grid', 'grid-cols-[minmax(0,max-content)]', 'min-w-0']) expect(reset.classList.contains(c), c).toBe(true)
-      const text = reset.firstElementChild as HTMLElement
-      for (const c of ['min-w-0', 'truncate']) expect(text.classList.contains(c), c).toBe(true)
-      expect(text.textContent).toMatch(/^resets /)
-      expect(m.getAttribute('title')).toContain(text.textContent!)
+      for (const c of ['grid', 'grid-cols-[minmax(0,max-content)]', 'min-w-0', 'basis-0', 'grow', 'max-w-max']) expect(reset.classList.contains(c), c).toBe(true)
+      const box = reset.firstElementChild as HTMLElement
+      for (const c of ['flex-wrap', 'h-4', 'overflow-y-clip', 'min-w-0']) expect(box.classList.contains(c), c).toBe(true)
+      const [hold, ...pieces] = [...box.children] as HTMLElement[]
+      expect(hold.textContent).toBe('')
+      for (const piece of pieces) {
+        expect(piece.classList.contains('shrink-0'), piece.className).toBe(true)
+        expect(piece.classList.contains('truncate'), piece.className).toBe(false)
+      }
+      expect(box.textContent).toMatch(/^resets /)
+      expect(m.getAttribute('title')).toContain(box.textContent!)
     }
     expect(meterEls.map((m) => m.children[2].textContent)).toEqual(['12%', '34%'])
+  })
+
+  // #922: an account whose report names its limits (5h, Weekly and one model's)
+  // draws them from that list, and each takes the strip's form too.
+  it('three limits from the account\'s report: each meter and each bar\'s column carry the strip\'s classes', async () => {
+    const { STRIP_METER_CLASS, STRIP_METER_BAR_WRAP_CLASS, STRIP_METER_BAR_CLASS } = await import('../../../src/renderer/components/session-strip-layout')
+    helperTab({
+      contextPercent: 25,
+      usageBuckets: [
+        { key: '5h', label: '5h', percent: 12, resetsAt: '2026-11-26T19:00:00Z', readingAt: Date.now() },
+        { key: 'weekly', label: 'Weekly', percent: 34, resetsAt: '2026-11-30T10:00:00Z', readingAt: Date.now() },
+        { key: 'model', label: 'Fable', percent: 56, resetsAt: '2026-11-30T10:00:00Z', readingAt: Date.now() },
+      ],
+    })
+    draw()
+    const bars = [...container.querySelectorAll('[role="progressbar"]')].filter((b) => /rate limit used$/.test(b.getAttribute('aria-label') ?? '')) as HTMLElement[]
+    expect(bars).toHaveLength(3)
+    for (const bar of bars) {
+      expect(bar.className).toBe(STRIP_METER_BAR_CLASS)
+      expect(bar.parentElement!.className).toBe(STRIP_METER_BAR_WRAP_CLASS)
+      expect(bar.parentElement!.parentElement!.className).toBe(STRIP_METER_CLASS)
+    }
   })
 })
 
@@ -420,13 +472,17 @@ describe('the duration, then the lines changed, then the cost give way, each who
     working()
     const box = figures()!
     expect(box).not.toBeNull()
-    const row = box.parentElement as HTMLElement
-    for (const c of ['flex-initial', 'overflow-hidden', 'min-w-0']) expect(row.classList.contains(c), `the text row: ${c}`).toBe(true)
-    expect(row.lastElementChild).toBe(box)
+    // The box sits in a grid column whose minimum is nothing, so it counts
+    // nothing in the least width of what holds the row (#922).
+    const wrap = box.parentElement as HTMLElement
+    for (const c of ['grid', 'grid-cols-[minmax(0,max-content)]', '-ml-2', 'min-w-0']) expect(wrap.classList.contains(c), `give box's wrap: ${c}`).toBe(true)
+    const row = wrap.parentElement as HTMLElement
+    for (const c of ['flex-initial', 'overflow-hidden', 'min-w-0', 'whitespace-nowrap']) expect(row.classList.contains(c), `the text row: ${c}`).toBe(true)
+    expect(row.lastElementChild).toBe(wrap)
     // In the strip's order, one 16 px line high, its lines from the top,
     // clipping up and down with no scroll container, the row's gap before it
-    // taken back and its own 8 px between its items.
-    for (const c of ['flex', 'flex-wrap', 'content-start', 'items-center', 'gap-x-2', 'h-4', 'overflow-y-clip', '-ml-2', 'min-w-0']) expect(box.classList.contains(c), `give box: ${c}`).toBe(true)
+    // taken back (by its wrap) and its own 8 px between its items.
+    for (const c of ['flex', 'flex-wrap', 'content-start', 'items-center', 'gap-x-2', 'h-4', 'overflow-y-clip', 'min-w-0']) expect(box.classList.contains(c), `give box: ${c}`).toBe(true)
     for (const c of ['flex-row-reverse', 'flex-wrap-reverse', 'shrink-0', 'overflow-hidden', 'overflow-clip', 'truncate']) expect(box.classList.contains(c), `give box: no ${c}`).toBe(false)
     // A div, so the first span whose text starts "API eq" is the cost.
     expect(box.tagName).toBe('DIV')
@@ -434,7 +490,7 @@ describe('the duration, then the lines changed, then the cost give way, each who
     expect(costSpan?.getAttribute('data-testid')).toBe('strip-cost')
     // The context meter's give box comes before it, counts its floor and
     // grows with the room left: it gives way first.
-    const give = container.querySelector('[data-testid="strip-context-give"]') as HTMLElement
+    const give = container.querySelector('[data-testid="strip-context-give-wrap"]') as HTMLElement
     for (const c of ['basis-8', 'grow', 'max-w-max', 'min-w-8']) expect(give.classList.contains(c), `context give box: ${c}`).toBe(true)
     expect(give.compareDocumentPosition(box) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
@@ -497,6 +553,26 @@ describe('the duration, then the lines changed, then the cost give way, each who
     expect(row.lastElementChild?.getAttribute('data-testid')).toBe('strip-context')
   })
 
+  // #922: the token figure gives way last, and by then the cost, the lines
+  // changed and the duration are not drawn either: the context meter's title
+  // names them all, and so does the blank the token figure leaves; with no
+  // meter, the row's.
+  it('the context meter\'s title names the token figure and the last figures, one to a line; with no meter, the row\'s', () => {
+    const ALL = '250k / 1.0m\nAPI eq $12.5159\nLines changed +152 -38\nDuration 2h 14m'
+    const title = (id: string) => container.querySelector(`[data-testid="${id}"]`)!.getAttribute('title')
+    const blank = () => container.querySelector('[data-testid="strip-context-figure-give"]')!.closest('[title]')?.getAttribute('title')
+    working()
+    expect(title('strip-context')).toBe(ALL)
+    expect(blank()).toBe(ALL)
+    expect(container.querySelector('[data-testid="strip-row"]')!.hasAttribute('title')).toBe(false)
+    working({}, { showContextBar: false })
+    expect(title('strip-row')).toBe(ALL)
+    expect(blank()).toBe(ALL)
+    // A figure turned off is in no title.
+    working({}, { showDuration: false, showCost: false })
+    expect(title('strip-context')).toBe('250k / 1.0m\nLines changed +152 -38')
+  })
+
   it('the cost, the figure that stays on screen longest, keeps its own title as the first line and names the figures beside it, so hovering it shows what dropped', () => {
     const OWN = 'API equivalent cost (not billed on Max plan)'
     const costTitle = () => (container.querySelector('[data-testid="strip-cost"]') as HTMLElement).getAttribute('title')
@@ -522,25 +598,18 @@ describe('the duration, then the lines changed, then the cost give way, each who
 })
 
 /**
- * PR 763 fix round 11 (the recheck of fix rounds 9 and 10): fix round 10 left
- * the review count and the Copilot meter as shrink-0 items of the telemetry,
- * after the meters, so the whole text row gave way before either lost a
- * pixel (a headless probe of the 1280 px e2e spec's markup with the app's
- * CSS and font: at a 1024 px strip with the release smoke's controls, a
- * local tab with readings and the Copilot meter kept 164.5 px of its
- * 416.6 px row, the 153.3 px chip whole). Before fix round 10 they were the
- * row's last items and were cut first. Now they sit in one tail after the
- * meters that gives way first inside the telemetry. jsdom lays nothing out,
- * so this pins the classes; the fourth case of
- * tests/e2e/session-strip-1280.spec.ts measures them. Red on 4798802: the
- * chip's telemetry item was its own shrink-0 root. Fix round 12: the tail
- * has no clip of its own, so where it does not shrink the chip's 2 px focus
- * ring is drawn whole; where it does, the telemetry's clip cuts it, and that
- * clip is `overflow-x-clip`, no scroll container, so keyboard focus on a
- * hidden chip cannot scroll the row out of view (it scrolled 166 px with
- * `overflow-hidden` in the e2e spec's frame). Red on 58e27cba.
+ * PR 763 fix round 11 put the review count and the Copilot meter after the
+ * meters; #922 renews what they do in a tight strip. The meter and its
+ * separator are one unit after the text row and the meters, which take the
+ * room first: the unit's name is the last to get any, so it gives way first,
+ * and where even the floors do not fit beside each other the unit wraps to a
+ * line that is clipped away, whole. That clip is no scroll container, so
+ * keyboard focus cannot scroll the row out of view, and while the meter's
+ * button has the focus the clip is off and it is drawn above the strip.
+ * jsdom lays nothing out, so this pins the classes; the fourth case of
+ * tests/e2e/session-strip-1280.spec.ts measures them.
  */
-describe('the Copilot meter gives way first inside the telemetry (PR 763 fix round 11)', () => {
+describe('the Copilot meter in the strip\'s telemetry (#922)', () => {
   /** A local tab (no note) with readings, and the Copilot meter on. */
   const localTabWithCopilot = (showCopilot: boolean) => {
     sessionState.sessions = [{
@@ -552,7 +621,7 @@ describe('the Copilot meter gives way first inside the telemetry (PR 763 fix rou
     settingsState.settings.statusLine = { font: 'sans', fontSize: 11, showRateLimits: true, showResetTime: true, showTokens: true, showContextBar: true, showCost: true, showLinesChanged: true, showDuration: true, showCopilot }
   }
 
-  it('a local tab with readings: the chip and its separator are in a tail after the meters that shrinks first, to nothing, with no clip of its own', () => {
+  it('a local tab with readings: the meter and its separator are one unit after the text row and the meters, which take the room first', async () => {
     localTabWithCopilot(true)
     draw()
     expect(note()).toBeNull()
@@ -560,35 +629,50 @@ describe('the Copilot meter gives way first inside the telemetry (PR 763 fix rou
     expect(chip).not.toBeNull()
     const telemetry = chip.closest('.flex-auto.min-w-0') as HTMLElement
     expect(telemetry).not.toBeNull()
-    // The telemetry clips across, as no scroll container: focus cannot scroll it.
-    expect(telemetry.classList.contains('overflow-x-clip')).toBe(true)
+    // One line high, a second line wraps above it and is clipped, with no scroll container.
+    for (const c of ['flex-wrap-reverse', 'overflow-x-clip', 'overflow-y-clip', 'has-[[data-ai-usage-chip]:focus-visible]:overflow-y-visible']) expect(telemetry.classList.contains(c), c).toBe(true)
     expect(telemetry.classList.contains('overflow-hidden')).toBe(false)
-    const tail = [...telemetry.children].find((el) => el.contains(chip)) as HTMLElement
-    for (const c of ['shrink-[1000]', 'min-w-0']) expect(tail.classList.contains(c), c).toBe(true)
-    expect(tail.classList.contains('shrink-0')).toBe(false)
-    // No clip of its own: it would cut the chip's focus ring when there is room.
-    expect(tail.classList.contains('overflow-hidden')).toBe(false)
-    expect(tail.contains(container.querySelector('[data-copilot-separator]'))).toBe(true)
-    // After the meters, and the telemetry's last item.
+    // The Copilot meter is an item of the telemetry itself, after the readings,
+    // with no wrapper of its own around it and the review count (#922).
+    const unit = telemetry.lastElementChild as HTMLElement
+    expect(telemetry.children).toHaveLength(2)
+    for (const c of ['basis-[min-content]', 'grow', 'max-w-max']) expect(unit.classList.contains(c), c).toBe(true)
+    expect(unit.contains(chip)).toBe(true)
+    expect(unit.contains(container.querySelector('[data-copilot-separator]'))).toBe(true)
+    // The line's space is a column of the unit, which may go to nothing and
+    // hides its line where the meter draws one with its name.
+    const { STRIP_COPILOT_SEPARATOR_WRAP_CLASS } = await import('../../../src/renderer/components/session-strip-layout')
+    expect(container.querySelector('[data-copilot-separator]')!.parentElement!.parentElement!.className).toBe(STRIP_COPILOT_SEPARATOR_WRAP_CLASS)
+    expect(unit.firstElementChild!.className).toBe(STRIP_COPILOT_SEPARATOR_WRAP_CLASS)
+    // The text row and the meters come first and take the room first.
     const weekly = container.querySelector('[aria-label="Weekly rate limit used"]') as HTMLElement
-    const meters = [...telemetry.children].find((el) => el.contains(weekly)) as HTMLElement
-    expect(meters).toBeDefined()
-    expect(meters).not.toBe(tail)
-    expect(meters.compareDocumentPosition(tail) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
-    expect(telemetry.lastElementChild).toBe(tail)
+    const readings = telemetry.firstElementChild as HTMLElement
+    expect(readings.contains(weekly)).toBe(true)
+    expect(readings.contains(chip)).toBe(false)
+    for (const c of ['basis-[min-content]', 'grow-[1000000]', 'max-w-max', 'min-w-0']) expect(readings.classList.contains(c), c).toBe(true)
   })
 
-  it('with neither the review count nor the Copilot meter shown, the tail is empty and draws nothing', () => {
+  // #922: beside the Copilot meter the limits' bars are at most 40 px, the length of the meter's own bar. The telemetry
+  // sets the one value every limit's bar column reads, and only where it holds the meter, so nothing is told to the bar.
+  it("sets the limits' bars' longest once, on the telemetry, where it holds the Copilot meter", async () => {
+    const { STRIP_CHIP_BAR_WRAP_CLASS } = await import('../../../src/renderer/components/session-strip-layout')
+    localTabWithCopilot(true)
+    draw()
+    const telemetry = container.querySelector('[data-strip-tele]') as HTMLElement
+    expect(telemetry.querySelector('[data-ai-usage-chip]')).not.toBeNull()
+    expect(telemetry.classList.contains('has-[[data-ai-usage-chip]]:[--strip-limit-bar:40px]')).toBe(true)
+    expect(STRIP_CHIP_BAR_WRAP_CLASS.split(' ')).toContain('grid-cols-[minmax(24px,40px)]')
+  })
+
+  it('with neither the review count nor the Copilot meter shown, the telemetry holds the readings alone', () => {
     localTabWithCopilot(false)
     draw()
     expect(container.querySelector('[data-ai-usage-chip]')).toBeNull()
     const weekly = container.querySelector('[aria-label="Weekly rate limit used"]') as HTMLElement
     const telemetry = weekly.closest('.flex-auto.min-w-0.overflow-x-clip') as HTMLElement
     expect(telemetry).not.toBeNull()
-    const tail = telemetry.lastElementChild as HTMLElement
-    expect(tail.contains(weekly)).toBe(false)
-    expect(tail.childNodes.length).toBe(0)
-    expect(tail.classList.contains('empty:hidden')).toBe(true)
+    expect(telemetry.childNodes.length).toBe(1)
+    expect(telemetry.firstElementChild!.contains(weekly)).toBe(true)
   })
 })
 

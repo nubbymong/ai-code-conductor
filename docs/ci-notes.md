@@ -352,6 +352,9 @@ min) makes the checks 241, so 286, 319 and 333 (45 + 241 = 286; 45 + 3.5 + 29 + 
 332.8, rounded up).
 The stamped-ahead notes spec has three tests since 2.2.0-beta.1 (the page on the old rename is gone, and its test with
 it): 4 min, so the checks make 240.5 and the probe 318 (45 + 3.5 + 29 + 240.5 = 318); 286 and 333 stand.
+The three specs of the old update pages went with the pages in 2.1.3-beta.45 (16.5 min: 224), and the strip layout
+check's fourth case is two since 2.2.0-rc.1 (#922), each bound 60 s (1 min more), so the checks make 225, and 270, 303
+and 317 (45 + 225 = 270; 45 + 3.5 + 29 + 225 = 302.5, rounded up; 45 + 46.8 + 225 = 316.8, rounded up).
 tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
 specs.
 

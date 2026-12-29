@@ -1,209 +1,254 @@
-// The status strip's layout classes (SessionStatusStrip.tsx), on their own so
-// the 1280x768 layout check (tests/e2e/session-strip-1280.spec.ts) builds its
-// probe from the very classes the strip draws with, without loading the
-// component and its stores. jsdom lays nothing out, so that check, in the real
-// app with the real stylesheet, is the one that measures them.
+// The status strip's layout classes (SessionStatusStrip.tsx, and the meters and
+// the Copilot chip it draws), on their own so the 1280 px layout check
+// (tests/e2e/session-strip-1280.spec.ts) builds its probe from the very classes
+// the strip draws with, without loading the component and its stores. jsdom
+// lays nothing out, so that check is the one that measures them.
+//
+// As the strip tightens, this is what gives way, in order:
+//   1. the helper tab's note (REMOTE_USAGE_NOTE_CLASS) and a pill's note;
+//   2. in the Copilot meter, the word "Copilot" and then the word "GitHub",
+//      the line before the meter going with "GitHub", and its own bar, from
+//      40 px to 24 px; its number, bar, warning mark and "Fix auth" stay;
+//   3. the limits' reset times, a time of day before its day;
+//   4. the limits' bars, from 64 px (40 beside the Copilot meter) to 24 px each;
+//   5. the ages of old readings ("3h old");
+//   6. the text row: the context track (64 px to 24 px), the window in
+//      brackets, then, each whole, the duration, the lines changed, the cost
+//      and the token figure;
+//   7. the Copilot meter, whole; then the review count, whole.
+// The context percentage and the limits' percentages are cut only after all of
+// that. The extra usage and credits figures and a waiting or not-read meter
+// keep their width. The parts of the limits' meters share one line, so the bars
+// of a strip are of one length whichever readings are old.
+//
+// With room to spare, at every text size (Settings' Status bars size and the
+// app's Size), every part is where it was before #922, to half a pixel, but for
+// one thing: beside the Copilot meter the limits' bars are 40 px of the strip's
+// own, as that meter's bar is.
+// No word of a reset time, an age or the meter's name is cut: each is drawn in
+// pieces (STRIP_PIECES_CLASS), and the room a piece leaves stays as space. The
+// limits share the room for their reset times alike.
 
 /** The strip itself: the account, the telemetry, a helper tab's note and
  *  the controls, side by side. */
 export const STRIP_CLASS = 'min-h-7 shrink-0 flex items-center gap-3 px-3 text-xs border-t border-b'
 
 /**
- * The strip's telemetry and the helper tab's note beside it (2.1.3-beta.19
- * release smoke: at 1280x768 the note kept its whole width and the row, cut
- * where the note began, showed the weekly meter as a lone "W"). In a flex
- * row, a `flex-1` item's basis is 0, so it only ever gets what the others
- * leave, and a note that does not shrink leaves it short. The telemetry's
- * basis is its content (`flex-auto`), so when the strip is too narrow the
- * space comes off the items by how much each may shrink: the note may shrink
- * a thousand times as much, with an ellipsis (`truncate`) and its reason
- * still in its title. So the note gives way first, and stops at three
- * characters (`min-w-[3ch]`, PR 763 fix round 9: an ellipsis and its title to
- * hover).
+ * The strip's telemetry: the readings (STRIP_READINGS_CLASS: the text row and
+ * the meters), then the review count and the Copilot meter.
  *
- * PR 763 fix round 10: the meters are no longer the end of the row that is
- * cut. Fix round 9 sized the row to a fresh tab's waiting meters; once they
- * have readings, each adds its reset time ("resets Nov 30 10:00 am", on by
- * default), and the cut, at the row's right end, took the Weekly meter again.
- * The telemetry is now the text row (STRIP_MIDDLE_ROW_CLASS), then the meters
- * (STRIP_METERS_CLASS), then the review count and the Copilot meter where a
- * tab has them, in that order as before, in a tail of their own
- * (STRIP_TAIL_CLASS, PR 763 fix round 11). Inside it that tail gives way
- * first, down to nothing. The meters shrink ten times as much as
- * the row but only down to their labels, bars and percentages: their reset
- * texts give way (RATE_LIMIT_RESET_WRAP_CLASS). Then the row gives way, its
- * context track first, then the window in brackets after an auto-compact
- * level (STRIP_CONTEXT_GIVE_CLASS), then, each whole, the
- * duration, the lines changed and the cost
- * (STRIP_FIGURES_GIVE_CLASS), and only then its text, cut at its right end.
- * Only once the
- * row is at nothing does the telemetry's own clip reach the meters, at its
- * right end: without it, a strip too narrow for the account, the meters, the
- * note and the controls (the sidebar at its widest, or an account with
- * per-model bars) would push the controls out of the window.
+ * Its basis is its content (`flex-auto`), so where the strip is too narrow the
+ * space comes off the items by how much each may shrink: the helper tab's note
+ * beside it first (`shrink-[100000000]`, to three characters, `min-w-[3ch]`),
+ * with no share of that left to the telemetry: a fraction of a px is enough to
+ * leave a reset time out.
  *
- * PR 763 fix round 12: that clip is `overflow-x-clip`, not `overflow-hidden`.
- * The tail has no clip of its own now, so its hidden content reaches the
- * telemetry; `overflow-hidden` made the telemetry a scroll container, and
- * keyboard focus on a hidden Copilot chip scrolled it 166 px (a headless
- * probe of the 1280 px e2e spec's frame at a 1024 px strip), out of view of
- * the row's first figures, and it stayed so after the focus left. A clip is
- * no scroll container, so focus cannot scroll it; and it cuts nothing above
- * or below, so the chip's focus ring is whole when there is room.
+ * It is one line high and wraps upwards (`flex-wrap-reverse`): what does not
+ * fit beside the readings goes to a second line above, which is clipped away.
+ * That is how the Copilot meter is left out whole, with no gap. The clip is
+ * `overflow-*-clip`, not `hidden`: a clip is no scroll container, so keyboard
+ * focus on a meter that is left out cannot scroll the row away. While that
+ * button has the keyboard's focus the clip up and down is off, and the meter
+ * is drawn above the strip. The padding, taken back by the margins, is room
+ * for the focus rings.
+ *
+ * Where it holds the Copilot meter it sets the longest a limit's bar may be
+ * (`--strip-limit-bar`, which the bar's column reads, 64 px where not set) to
+ * 40 px, the length of that meter's own bar: the bars of one strip are of one
+ * length, and the reset times have more room.
  */
-export const STRIP_TELEMETRY_CLASS = 'flex items-center gap-2 flex-auto min-w-0 overflow-x-clip'
-export const REMOTE_USAGE_NOTE_CLASS = 'min-w-[3ch] truncate shrink-[1000]'
+export const STRIP_TELEMETRY_CLASS = 'flex flex-wrap-reverse content-start items-center gap-x-2 gap-y-1 flex-auto min-w-0 h-[calc(1.5rem+2px)] -my-0.5 py-0.5 -mx-0.5 px-0.5 overflow-x-clip overflow-y-clip has-[[data-ai-usage-chip]:focus-visible]:overflow-y-visible has-[[data-ai-usage-chip]]:[--strip-limit-bar:40px]'
+export const REMOTE_USAGE_NOTE_CLASS = 'min-w-[3ch] truncate shrink-[100000000]'
 
 /**
- * The text row at the start of the telemetry: the model (where the strip
- * shows it), the tokens, the context meter, the cost, the lines and the duration, 8 px apart
- * (`gap-2`, PR 763 fix round 9, was 12). Its basis is its content and it
- * does not grow (`flex-initial`), so the meters follow its last item; it may
- * shrink to nothing and is cut at its right end, once its two give boxes
- * (STRIP_CONTEXT_GIVE_CLASS, STRIP_FIGURES_GIVE_CLASS) have given all they
- * can. With every item turned off it draws nothing (`empty:hidden`), so no
- * gap is left before the meters.
+ * The text row: the model (where the strip shows it), the tokens, the context
+ * meter, the cost, the lines and the duration, 8 px apart. It does not grow
+ * (`flex-initial`), so the meters follow its last item. No text in it wraps
+ * (`whitespace-nowrap`): a text that may wrap counts only its longest word in
+ * the row's least width, and the row would be cut before the Copilot meter is
+ * left out. With every item turned off it draws nothing (`empty:hidden`).
  */
-export const STRIP_MIDDLE_ROW_CLASS = 'flex items-center gap-2 flex-initial min-w-0 overflow-hidden empty:hidden'
+export const STRIP_MIDDLE_ROW_CLASS = 'flex items-center gap-2 flex-initial min-w-0 overflow-hidden whitespace-nowrap empty:hidden'
 
 /**
- * The context meter in the text row (PR 763 fix round 9): its wrapper draws
- * no box of its own (`contents`), so its give box (STRIP_CONTEXT_GIVE_CLASS)
- * and its percentage are items of the row. The give box holds the track and
- * is the first item there to give way; the percentage beside it, and the
- * figure before it, keep their width.
+ * A box of pieces of text, each drawn whole or not at all, never with an
+ * ellipsis: a wrapping box one line high whose first item is empty
+ * (STRIP_FIGURES_HOLD_CLASS). A piece that does not fit moves to a second line,
+ * which is clipped, and the room it leaves stays as space. The token figure, a
+ * limit's reset time and age, and the Copilot meter's name are drawn this way.
+ */
+export const STRIP_PIECES_CLASS = 'flex flex-wrap content-start items-center h-4 overflow-y-clip min-w-0'
+
+/**
+ * The token figure, the row's first reading of the context and the last thing in
+ * the row to give way, in a box of pieces. Its wrap counts nothing in the row's
+ * least width, and the figure carries the row's gap after it (`mr-2`, taken
+ * back by the wrap's `-mr-2`), so a box with no room leaves no gap. Once the
+ * figure has given way the box may still take some of the room: a blank at the
+ * row's start, before the context meter, which carries the box's title.
+ */
+export const STRIP_TOKEN_WRAP_CLASS = 'grid grid-cols-[minmax(0,max-content)] -mr-2 min-w-0'
+export const STRIP_TOKEN_GIVE_CLASS = STRIP_PIECES_CLASS
+export const STRIP_TOKEN_CLASS = 'tabular-nums shrink-0 mr-2'
+
+/**
+ * The context meter in the row. Its wrapper draws no box (`contents`), so the
+ * track's box and the percentage are the row's own items; the percentage and
+ * the figure before the meter keep their width.
  *
- * Where a session has an auto-compact level, the figure before
- * the meter reads "258k / 400k" and the window in brackets, " (1.0m)", is the
- * give box's other item (STRIP_CONTEXT_WINDOW_CLASS), drawn where the figure
- * ends, so the two read "258k / 400k (1.0m)". As the strip tightens, the
- * track gives way first, from 64 px down to its 24 px floor; only then does
- * the window drop, whole, and the strip reads "258k / 400k" (the figure's
- * title keeps "258k / 400k (1.0m)"); only past that is the row cut. With no
- * level the box holds the track alone, which gives way from 64 px to 24 px
- * as before.
+ * The box is a wrapping row, reversed, with the track first in its order: where
+ * the session has an auto-compact level, the window in brackets (" (1.0m)") is
+ * its other item, drawn where the figure ends. The track gives way first, to
+ * its 24 px floor (`basis-6`, `min-w-6`); then the window moves to the box's
+ * second line, which is clipped (`h-4`, `overflow-y-clip`). The figure's title
+ * keeps the whole of it.
  *
- * How: the box is a wrapping flex row, reversed (`flex-row-reverse
- * flex-wrap`), with the track first in its order (`order-first`). A flex line
- * takes its items in that order, so the track always has the first line, and
- * the window, the last item, is the one that moves to a second line once the
- * two no longer fit. The box is one line high (`h-4`, its lines from the top:
- * `content-start`) and clips up and down (`overflow-y-clip`, no scroll
- * container), so a second line is never drawn. On its line the track counts
- * as its 24 px floor (`basis-6`, held by `min-w-6`) and grows to 64 px with
- * the room left (`grow max-w-16`): the window stays while the track at its
- * floor fits beside it, and once it leaves, the room it held goes back to
- * the track. Reversed, the line ends at the box's left (`justify-end`), so
- * the window starts where the figure ends: the box's margin takes back the
- * row's 8 px gap there (`-ml-2`) and the track's (`ml-2`) puts it before the
- * track. In the row's own width the track counts 64 px (`w-16`), and the box
- * never goes below the floor and that margin (`min-w-8`, 32 px). The track's
- * margins (`my-1.25`) centre it on the 16 px line, with or without the window.
- *
- * In the row, the box counts as that floor (`basis-8`) and
- * grows with the room the row has left, up to its whole content
- * (`grow max-w-max`), rather than shrinking from its content. So while the
- * row has room past every item at its basis, the box alone takes the
- * difference, and the figures' give box (STRIP_FIGURES_GIVE_CLASS) keeps its
- * whole width; only once this box is at its floor does the row's shortfall
- * fall on the figures. With room the box grows to its whole content, so the
- * row is drawn as before.
+ * The box sits in STRIP_CONTEXT_GIVE_WRAP_CLASS: a wrapping row's least width
+ * is its widest item, a grid column's is the 32 px given here. In the row the
+ * wrap counts that floor (`basis-8`) and grows to the box's content, so it
+ * gives way before the last figures do.
  */
 export const STRIP_CONTEXT_CLASS = 'contents'
-export const STRIP_CONTEXT_GIVE_CLASS = 'flex flex-row-reverse flex-wrap justify-end content-start items-center h-4 overflow-y-clip -ml-2 min-w-8 basis-8 grow max-w-max'
+export const STRIP_CONTEXT_GIVE_WRAP_CLASS = 'grid grid-cols-[minmax(2rem,max-content)] -ml-2 min-w-8 basis-8 grow max-w-max'
+export const STRIP_CONTEXT_GIVE_CLASS = 'flex flex-row-reverse flex-wrap justify-end content-start items-center h-4 overflow-y-clip min-w-0'
 export const STRIP_CONTEXT_WINDOW_CLASS = 'tabular-nums whitespace-pre shrink-0'
 export const STRIP_CONTEXT_TRACK_CLASS = 'order-first w-16 basis-6 grow max-w-16 min-w-6 ml-2 my-1.25 h-1.5 rounded-full overflow-hidden'
 export const STRIP_CONTEXT_PCT_CLASS = 'tabular-nums shrink-0'
 
 /**
- * The row's last figures, in their own give box: the
- * API-equivalent cost, the lines changed (+ and - as one item,
- * STRIP_LINES_CLASS) and the session's duration. At 1280x768 on a helper tab
- * a working session's row was cut at its right end, the duration gone and
- * the lines removed part cut (73 px short in the 1280 px e2e spec's frame,
- * on released 2.1.3-beta.28 as on the integration branch). Now, once the
- * context meter's give box is at its floor (STRIP_CONTEXT_GIVE_CLASS), the
- * duration drops, whole, then the lines changed, both together, then the
- * cost; only past that is the row cut. With room the box draws them as
- * before, 8 px apart, each in its own colour and with its own title, and the
- * box's own title names all three, so a figure that dropped is one hover
- * away.
- *
- * How: the box is a wrapping flex row, in the strip's order (`flex-wrap`).
- * A flex line takes its items in that order, so the last that still fit stay
- * on the first line and the rest move to the next. The box is one line high
- * (`h-4`, its lines from the top: `content-start`) and clips up and down
- * (`overflow-y-clip`, no scroll container), so only the first line is drawn
- * and an item either has its whole width there or is not drawn. A line
- * always takes its first item, fit or not, so the first item is an empty one
- * (STRIP_FIGURES_HOLD_CLASS, no width, the line's 16 px height) and the cost
- * is the second: it, too, drops whole. The items are 8 px apart
- * (`gap-x-2`), and the box's margin takes back the row's gap before it
- * (`-ml-2`), so the cost starts 8 px after the percentage, as before. In the
- * row its basis is its whole content, and it may shrink to nothing
- * (`min-w-0`): as the context box counts only its floor, the row's shortfall
- * comes off this box once there is one.
+ * The row's last figures: the cost, the lines changed (+ and - as one item)
+ * and the duration, in a wrapping row one line high. The last that still fit
+ * stay; the rest move to a second line, which is clipped, so each is drawn
+ * whole or not at all, and the box's title names all three. A line always
+ * takes its first item, so the first is an empty one
+ * (STRIP_FIGURES_HOLD_CLASS) and the cost can go too. The wrap around the box
+ * counts nothing in the row's least width, and takes the row's free room before
+ * the context box does (`basis-0`), so the token figure gives way only after it.
  */
-export const STRIP_FIGURES_GIVE_CLASS = 'flex flex-wrap content-start items-center gap-x-2 h-4 overflow-y-clip -ml-2 min-w-0'
+export const STRIP_FIGURES_WRAP_CLASS = 'grid grid-cols-[minmax(0,max-content)] -ml-2 min-w-0 basis-0 grow-[1000000] max-w-max'
+export const STRIP_FIGURES_GIVE_CLASS = 'flex flex-wrap content-start items-center gap-x-2 h-4 overflow-y-clip min-w-0'
 export const STRIP_FIGURES_HOLD_CLASS = 'w-0 h-4 shrink-0'
 export const STRIP_FIGURE_CLASS = 'tabular-nums shrink-0'
 export const STRIP_LINES_CLASS = 'flex items-center gap-2 shrink-0'
 
 /**
- * The rate-limit meters, after the text row (PR 763 fix round 10). They
- * shrink ten times as much as the row (`shrink-[10]`), but with no `min-w-0`
- * and no clip of their own a flex item never goes below its content's
- * minimum, which is each meter's label, bar and percentage: the reset texts
- * are the only part with a minimum of nothing. No text in them wraps
- * (`whitespace-nowrap`): a label, "not reported" or the extra usage would
- * otherwise break onto a second line once the meters shrink.
+ * The text row and the meters. Its basis is its least width and it takes the
+ * free room of the telemetry first (its grow is far the larger), so the Copilot
+ * meter's name has room only once the readings are whole. With neither a row
+ * nor meters it is not drawn.
  */
-export const STRIP_METERS_CLASS = 'flex items-center gap-3 shrink-[10] whitespace-nowrap'
+export const STRIP_READINGS_CLASS = 'flex items-center gap-2 h-[calc(1.25rem+2px)] min-w-0 basis-[min-content] grow-[1000000] max-w-max [&:not(:has(>:not(:empty)))]:hidden'
 
 /**
- * The telemetry's tail (PR 763 fix round 11): the review count and the
- * Copilot meter, after the meters. Before fix round 10 they were the text
- * row's last items, so the row's cut took them first; fix round 10 moved
- * them out of the row, and as shrink-0 items of the telemetry the whole text
- * row then gave way before either lost a pixel (in the 1280 px e2e spec's
- * frame, a 1024 px strip with the release smoke's controls, a local tab with
- * readings and the Copilot meter kept 164.5 px of its 416.6 px row, the
- * 153.3 px chip whole). In this tail they give way first inside the
- * telemetry again: it may shrink a thousand times as much as the row
- * (`shrink-[1000]`), to nothing (`min-w-0`), its content cut by the
- * telemetry's own clip, which a shrunk tail always ends at (no clip of its
- * own, so the chip's focus ring is not cut when there is room), before the
- * meters' reset texts and the text row. With neither shown it draws nothing
- * (`empty:hidden`), so no gap is left after the meters.
+ * The rate-limit meters. They give way before the text row
+ * (`shrink-[100000000]`: the row's share of a shortfall rounds to nothing),
+ * never below the least width of what they hold. No text in them wraps.
+ *
+ * A limit's meter draws no box of its own (STRIP_METER_CLASS), so this one line
+ * holds the parts of all of them. The line has no gap: the 12 px before each
+ * item after the first is a margin, on a meter's first part for a meter, so the
+ * room inside a meter is its parts' own.
  */
-export const STRIP_TAIL_CLASS = 'flex items-center gap-2 min-w-0 shrink-[1000] empty:hidden'
+export const STRIP_METERS_CLASS = 'flex items-center shrink-[100000000] whitespace-nowrap [&>*+*]:ml-3 [&>*+.contents>:first-child]:ml-3'
 
 /**
- * A meter's reset text (RateLimitBar, PR 763 fix round 10), the one part of
- * a meter that gives way, with an ellipsis; the reset time stays in the
- * bar's title. `min-w-0` on a flex item lets it shrink, but its parent's
- * minimum still counts its whole text, so the meters could never have let it
- * go. In a one-column grid whose column is `minmax(0, max-content)`, the
- * column is the text's width when there is room and nothing at the grid's
- * own minimum, so the text adds nothing to the meters' minimum.
+ * A reset time that may give way to nothing, with an ellipsis, its time in the
+ * meter's title. A flex item's least width counts its whole text whatever its
+ * `min-w-0` says to its parent, so it sits in a grid column of
+ * `minmax(0, max-content)`: the text's width with room, nothing without.
  */
 export const RATE_LIMIT_RESET_WRAP_CLASS = 'grid grid-cols-[minmax(0,max-content)] min-w-0'
 export const RATE_LIMIT_RESET_CLASS = 'min-w-0 truncate tabular-nums'
 
 /**
- * 2.1.3-beta.31: the controls at the strip's
- * right end, and the notes of the Permissions and Model pills, which moved
- * here from the command row. Each such note sits after its pill, in a wrap
- * whose one column is `minmax(0, max-content)` (as a meter's reset text,
- * above), so the controls' minimum is their pills and buttons alone. The
- * controls may shrink a thousand times as much as the telemetry
- * (`shrink-[1000]`, as the helper tab's note may): as the strip tightens, a
- * pill's note gives way first, cut to an ellipsis, its words kept in its own
- * title and in its pill's; only then does the telemetry. With no such note
- * the controls' minimum is their whole width, so they never shrink.
+ * A limit's meter as the strip draws it (RateLimitBar `strip`; the footer and
+ * every other place keep a fixed bar). It draws no box (`contents`): its parts
+ * are items of the meters' line (STRIP_METERS_CLASS), and each carries the
+ * meter's title from it. That line's room goes first to the readings' ages,
+ * then to the bars, alike (from 24 px up to 64, or 40 beside the Copilot meter:
+ * STRIP_TELEMETRY_CLASS), and last to the reset times, alike (`basis-0`), so
+ * as the strip tightens the reset times give way, then the bars, then the ages
+ * ("3h old"). An age and a reset time are each a box of pieces
+ * (STRIP_PIECES_CLASS): a reset time on another day is "resets <day>" and then
+ * its time, one for today a single piece, and the meter's title keeps the
+ * whole.
+ *
+ * The 6 px between two parts (at the normal text size) is a part's own, so the
+ * hover has no hole: the label's and the bar column's padding (`pr-1.5`), and
+ * the first piece's margin in an age and a reset time, which goes with the
+ * piece. The bar's column is as high as the line (`self-stretch`) and takes its
+ * least, its basis and its longest from what it holds (the bar's column and that
+ * padding), so no text size makes a length counted in px disagree with one
+ * counted in rem.
  */
-export const STRIP_CONTROLS_CLASS = 'flex items-center gap-1 shrink-[1000]'
-/** A control's pill (Mode, Model, Compact, Restart; UAT R2 Task 4). */
+export const STRIP_METER_CLASS = 'contents'
+export const STRIP_METER_LABEL_CLASS = 'text-subtext0 shrink-0 pr-1.5'
+export const STRIP_METER_BAR_WRAP_CLASS = 'grid grid-cols-[minmax(24px,var(--strip-limit-bar,64px))] items-center self-stretch pr-1.5 min-w-min basis-[min-content] grow-[1000000] max-w-max'
+export const STRIP_METER_BAR_CLASS = 'inline-block bg-surface1 rounded-sm overflow-hidden'
+export const STRIP_METER_PCT_CLASS = 'text-subtext0 tabular-nums shrink-0'
+export const STRIP_METER_AGE_WRAP_CLASS = 'grid grid-cols-[minmax(0,max-content)] min-w-0'
+export const STRIP_METER_AGE_CLASS = 'shrink-0 tabular-nums ml-1.5'
+export const STRIP_METER_RESET_WRAP_CLASS = 'grid grid-cols-[minmax(0,max-content)] min-w-0 basis-0 grow max-w-max'
+export const STRIP_METER_RESET_CLASS = 'shrink-0 tabular-nums ml-1.5'
+export const STRIP_METER_RESET_TIME_CLASS = 'shrink-0 tabular-nums whitespace-pre'
+
+/**
+ * With a review count, the readings and the count are one item of the telemetry,
+ * as high as the readings, so the count is never on the second line, where the
+ * Copilot meter's focus would show it. The count is whole or not at all, in a
+ * wrapping box one line high as the token figure's, and gives only once the
+ * readings are at their least width (`shrink-[100000000]`); the box takes back
+ * the gap and the count brings it.
+ */
+export const STRIP_REVIEW_HOST_CLASS = 'flex items-center gap-x-2 h-[calc(1.25rem+2px)] min-w-0 basis-[min-content] grow-[1000000] max-w-max'
+export const STRIP_REVIEW_GIVE_CLASS = `${STRIP_PIECES_CLASS} -ml-2 shrink-[100000000]`
+export const STRIP_REVIEW_CLASS = 'tabular-nums shrink-0 whitespace-nowrap ml-2'
+
+/**
+ * The Copilot meter with the line before it, one item of the telemetry: it
+ * starts at its least width and takes what the readings leave, up to its whole.
+ * The name is a box of pieces, a word each, and the line is drawn with the
+ * first (STRIP_CHIP_LINE_CLASS), so with neither word the line goes too. The
+ * line's space is a grid column that goes after the name's; it draws the line
+ * itself only where the meter draws no name in pieces (it is loading, or its
+ * read failed). While its button has the keyboard's focus the unit has its own
+ * background, for where it is drawn above the strip.
+ */
+export const STRIP_COPILOT_CLASS = 'relative z-20 flex items-center basis-[min-content] grow max-w-max rounded has-[:focus-visible]:bg-[var(--surface-raised)]'
+export const STRIP_COPILOT_SEPARATOR_WRAP_CLASS = 'grid grid-cols-[minmax(0,max-content)] min-w-0 self-stretch overflow-x-clip [&:has(+*_[data-chip-name])]:invisible'
+export const STRIP_COPILOT_SEPARATOR_PAD_CLASS = 'flex pr-2'
+export const STRIP_COPILOT_SEPARATOR_CLASS = 'w-px self-stretch my-1.5 mx-0.5 shrink-0'
+/** AiUsageChip: the name (in a column that may go to nothing), the figure and the bar. */
+export const STRIP_CHIP_CLASS = 'relative flex items-center shrink-[10000]'
+export const STRIP_CHIP_BUTTON_CLASS = 'flex items-center gap-1 whitespace-nowrap rounded px-1.5 py-0.5 tabular-nums transition-colors duration-150 focus-ring'
+export const STRIP_CHIP_LABEL_CLASS = 'flex items-center shrink-[10000]'
+export const STRIP_CHIP_NAME_WRAP_CLASS = RATE_LIMIT_RESET_WRAP_CLASS
+export const STRIP_CHIP_NAME_CLASS = 'relative shrink-0 whitespace-pre'
+/**
+ * The line before the meter, drawn left of the name's first word, where the
+ * column's line would be: its place and height are those of that line at every
+ * text size (rem as the gaps and padding beside it, px as their 1 px borders).
+ */
+export const STRIP_CHIP_LINE_CLASS = 'absolute right-[calc(100%+1rem+1px)] top-[calc(0.25rem-1px)] h-[calc(0.5rem+2px)] w-px pointer-events-none'
+export const STRIP_CHIP_FIGURE_CLASS = 'shrink-0'
+export const STRIP_CHIP_BAR_WRAP_CLASS = 'grid grid-cols-[minmax(24px,40px)] min-w-[24px]'
+export const STRIP_CHIP_BAR_CLASS = 'inline-block rounded-sm overflow-hidden'
+
+/** The account pill's content, at the strip's left. */
+export const STRIP_ACCOUNT_LABEL_CLASS = 'flex items-center gap-1.5'
+export const STRIP_ACCOUNT_NAME_CLASS = 'truncate max-w-[16rem]'
+
+/**
+ * The controls at the strip's right end, and the notes of the Permissions and
+ * Model pills. Each note sits after its pill in a column that may go to
+ * nothing, so the controls' least width is their pills and buttons alone. They
+ * shrink as the helper tab's note does (`shrink-[100000000]`), so the
+ * telemetry has no share of their shortfall: a pill's note goes, cut to an
+ * ellipsis and kept in the titles, before any reading does. With no note they
+ * never shrink.
+ */
+export const STRIP_CONTROLS_CLASS = 'flex items-center gap-1 shrink-[100000000]'
+/** A control's pill (Mode, Model, Compact, Restart). */
 export const STRIP_CONTROL_PILL_CLASS = 'px-2 py-0.5 rounded-md text-xs transition-colors duration-150 focus-ring whitespace-nowrap'
 export const STRIP_PILL_NOTE_WRAP_CLASS = 'grid grid-cols-[minmax(0,max-content)] min-w-0'
 export const STRIP_PILL_NOTE_CLASS = 'min-w-0 truncate text-[10px]'
