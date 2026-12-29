@@ -275,6 +275,17 @@ describe('Windows: the folders are asked about beside the start', () => {
     expect(t.asked).toEqual([folderOfAnotherQuestion('data', DATA, 'sam')])
   })
 
+  it('a question that is pending is asked even when the look cannot tell whose the folder is', async () => {
+    const pc = computer()
+    pc.owner.set(DATA, SAM)
+    await run(pc)
+    pc.owner.set(DATA, UNKNOWN)
+    const t = await run(pc)
+    expect(t.asked).toEqual([folderOfAnotherQuestion('data', DATA, 'sam')])
+    // The answer is kept: the next start does not ask.
+    expect((await run(pc)).asked).toEqual([])
+  })
+
   it('a change of the owner of a folder chosen to be used asks again', async () => {
     const pc = computer()
     pc.owner.set(DATA, SAM)

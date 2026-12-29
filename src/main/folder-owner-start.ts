@@ -234,13 +234,13 @@ async function foldersNow(ports: FolderOwnerPorts): Promise<Folder[]> {
 }
 
 /** What a look's answer changes in what is kept. A choice to use a folder stays while it is the same folder of the
- *  same owner, and is not lost to a look that cannot tell. */
+ *  same owner. A look that cannot tell takes away neither a choice nor a question still to be asked. */
 function note(kept: KeptFolders, f: Folder, whose: Whose, version: string): void {
   const rec = kept[f.key]
-  const chosen = rec?.kind === 'other' && rec.accepted && sameIdentity(rec.id, f.id) ? rec : null
+  const known = rec?.kind === 'other' && sameIdentity(rec.id, f.id) ? rec : null
   if (whose.kind === 'ours') kept[f.key] = { kind: 'ours', id: f.id }
-  else if (whose.kind === 'other') kept[f.key] = { kind: 'other', id: f.id, owner: whose.owner, name: whose.name, accepted: chosen?.owner === whose.owner }
-  else if (!chosen) kept[f.key] = { kind: 'unknown', version }
+  else if (whose.kind === 'other') kept[f.key] = { kind: 'other', id: f.id, owner: whose.owner, name: whose.name, accepted: known?.accepted === true && known.owner === whose.owner }
+  else if (!known) kept[f.key] = { kind: 'unknown', version }
 }
 
 /** Asks about each in turn. A folder inside one just chosen, of the same account, is chosen with it. At Quit the app
