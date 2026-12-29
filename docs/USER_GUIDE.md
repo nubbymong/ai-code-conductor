@@ -2001,14 +2001,16 @@ first-run setup:
 | What | macOS | Linux |
 |---|---|---|
 | Data folder (the resources folder is inside it by default) | `~/Library/Application Support/AI Code Conductor` | `~/.ai-code-conductor/data` |
-| The settings file that names the data folder (`platform-config.json`) | `~/.ai-code-conductor` | `~/.ai-code-conductor` |
+| The settings file that names the data folder (`platform-config.json`), readable by you alone | `~/.ai-code-conductor` | `~/.ai-code-conductor` |
 | The app's own folder of browser sign-ins and caches | `~/Library/Application Support/claude-conductor` | `~/.config/claude-conductor` |
 
-A data or resources folder you chose at setup is wherever you put it. An
-install from before the app was called AI Code Conductor
-can use `Claude Conductor` (macOS) or `~/.claude-conductor` instead. The in-app
-browser's temporary profile (`chrome-debug-9222` or `edge-debug-9222`) stays in
-the system temp folder until the system clears it.
+A data or resources folder you chose at setup is wherever you put it. If the
+folder, on any system, belongs to another account of the computer, the app asks
+once before it uses it: **Use this folder**, or **Quit**. An install from
+before the app was called AI Code Conductor can use `Claude Conductor` (macOS)
+or `~/.claude-conductor` instead. The in-app browser's temporary profile
+(`chrome-debug-9222` or `edge-debug-9222`) stays in the system temp folder until
+the system clears it.
 
 ## Troubleshooting
 
