@@ -1153,12 +1153,13 @@ describe('with no known install holding Chrome or Edge', () => {
   })
 })
 
-describe('Linux: the profile folder in the system temp folder', () => {
+// Mutation to prove this can fail: look at the folder on Linux only.
+describe.each(['linux', 'darwin'] as const)('%s: the profile folder in the system temp folder', (platform) => {
   const inTemp = () => path.join(tmp(), 'chrome-debug-9222')
   const usedBy = () => sys.spawns[0].args.find((a) => a.startsWith('--user-data-dir='))?.slice('--user-data-dir='.length)
   beforeEach(() => {
-    setPlatform('linux')
-    sys.present = new Set([POSIX_CHROME.linux])
+    setPlatform(platform)
+    sys.present = new Set([POSIX_CHROME[platform]])
     realFs.rmSync(inTemp(), { recursive: true, force: true })
   })
   afterEach(() => { realFs.rmSync(inTemp(), { recursive: true, force: true }) })

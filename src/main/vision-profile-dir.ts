@@ -1,4 +1,4 @@
-// Linux: the system temp folder is shared by every account, so the browser's
+// macOS and Linux: the system temp folder can be shared by every account, so the browser's
 // profile folder there is this account's alone. Where the name is taken by
 // something else, the browser gets a folder of the same name in the app's data
 // folder.

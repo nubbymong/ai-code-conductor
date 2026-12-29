@@ -7,7 +7,7 @@
 - `vision_status` answers whether the browser is connected and which one. An address of the browser's own port is not a page to open or read.
 - A browser is the app's by its profile folder. Before a start the app ends its own left-over browsers and waits for that folder to be free.
 - Chrome or Edge is started by a full path only.
-- On Linux the profile folder is this account's own, in the temp folder or else in the app's data folder.
+- On macOS and Linux the profile folder is this account's own, in the temp folder or else in the app's data folder.
 - A browser spec in the built app (`tests/e2e/vision-own-pages.spec.ts`) runs in the Test job and in the Windows build job.
 
 Lines for the 2.2.0-rc.1 entry:

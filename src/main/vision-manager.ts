@@ -1164,17 +1164,17 @@ async function freeProfileFolder(debugPort: number, tmpDir: string, profileDir: 
 
 /** The profile folders the app's vision browser on `debugPort` may use: the
  *  launch's own, and the other browser's, since the executable may fall back
- *  to the other browser; on Linux also those of the same names in the app's
+ *  to the other browser; off Windows also those of the same names in the app's
  *  data folder. */
 function visionProfileDirs(debugPort: number, tmpDir: string): string[] {
-  const roots = ownerPorts().platform === 'linux' ? [tmpDir, getDataDirectory()] : [tmpDir]
+  const roots = ownerPorts().platform === 'win32' ? [tmpDir] : [tmpDir, getDataDirectory()]
   return roots.flatMap((root) => (['chrome', 'edge'] as const).map((b) => path.join(root, `${b}-debug-${debugPort}`)))
 }
 
-/** The folder the start uses: `inTemp`, except on Linux where that one is not
+/** The folder the start uses: `inTemp`, except on macOS and Linux where that one is not
  *  this account's alone (vision-profile-dir.ts). */
 async function usableProfileDir(inTemp: string): Promise<string> {
-  if (ownerPorts().platform !== 'linux') return inTemp
+  if (ownerPorts().platform === 'win32') return inTemp
   const elsewhere = path.join(getDataDirectory(), path.basename(inTemp))
   const dir = await ownProfileDir(inTemp, elsewhere)
   if (dir !== inTemp) logInfo(`[vision] ${inTemp} is not a folder of this account; the browser's profile folder is ${dir}`)
