@@ -69,10 +69,14 @@ const READ_ID = 2
 const METHOD_NOT_FOUND = -32601
 const INVALID_REQUEST = -32600
 const INVALID_PARAMS = -32602
+/** The read's error answer where the service answered Codex with HTTP 429, in
+ *  Codex's own words ("failed to fetch codex rate limits: GET <address>
+ *  failed: 429 Too Many Requests; ...": the same in 0.153.4 and 0.180.0). */
+const READ_RATE_LIMITED_RE = /^failed to fetch codex rate limits: [A-Z]+ \S+ failed: 429\b/
 
 export type AppServerFailure =
   | 'version' | 'method-not-found' | 'invalid-request' | 'schema' | 'malformed' | 'oversized' | 'codex-home'
-  | 'version-mismatch' | 'server-request' | 'error-response' | 'no-reading' | 'timeout' | 'exit' | 'spawn' | 'cancelled'
+  | 'version-mismatch' | 'server-request' | 'error-response' | 'rate-limited' | 'no-reading' | 'timeout' | 'exit' | 'spawn' | 'cancelled'
 
 /** The only sticky verdicts: answers about the CLI's version or protocol
  *  (usage track MP7 round 1, D-1). */
@@ -220,7 +224,11 @@ export function createAppServerUsageClient(deps: AppServerClientDeps): AppServer
       // limits", so after a successful initialize only method-not-found says
       // anything about the CLI; every other error answer to the read is about
       // this realm (a sign-in, the backend) and transient.
-      if (state === 'reading') { fail(code === METHOD_NOT_FOUND ? 'method-not-found' : 'error-response'); return }
+      if (state === 'reading') {
+        const message = isPlain(error) ? own(error, 'message') : undefined
+        fail(code === METHOD_NOT_FOUND ? 'method-not-found' : isStr(message) && READ_RATE_LIMITED_RE.test(message) ? 'rate-limited' : 'error-response')
+        return
+      }
       fail(code === METHOD_NOT_FOUND ? 'method-not-found' : code === INVALID_REQUEST || code === INVALID_PARAMS ? 'invalid-request' : 'error-response')
       return
     }

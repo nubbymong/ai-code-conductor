@@ -86,8 +86,8 @@ export const PROVIDER_ACCOUNTS_SCHEMAS = {
   // by a Refresh (ACCOUNTS_USAGE_REFRESH, ipc/accounts-handlers.ts), the one
   // renderer ask that reads, outside the check's spacing, on which main
   // decides alone: one account whose reading is more than 6 hours old or says
-  // No reading since reset, at most once a minute, never during its host's
-  // pause (account-usage.ts readUsageOnAsk).
+  // No reading since reset, at most once a minute, never while a rate limit
+  // pauses its host (account-usage.ts readUsageOnAsk).
   usageStream: z.object({ providerId, channel: z.string().max(64).regex(PROVIDER_USAGE_RESULT_RE) }).strict(),
   usageOne: z.object({ accountId }).strict(),
 } as const

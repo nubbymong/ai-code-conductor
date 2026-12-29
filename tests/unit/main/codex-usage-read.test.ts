@@ -192,6 +192,11 @@ describe('the usage port\'s fresh read (MP8)', () => {
     expect(t.calls).toHaveLength(2)
   })
 
+  it('a rate limit is a transient failure that says so', async () => {
+    const t = port({ answers: [{ ok: false, kind: 'transient', reason: 'rate-limited' }] })
+    expect((await t.ops.read!(REALM)).outcome).toEqual({ ok: false, failure: 'transient', rateLimited: true })
+  })
+
   it('a refusal says refused; a read that throws is refused, never a rejection', async () => {
     expect((await port({ answers: [{ ok: false, kind: 'refused', reason: 'busy' }] }).ops.read!(REALM)).outcome).toEqual({ ok: false, failure: 'refused' })
     await expect(port({ throws: true }).ops.read!(REALM)).resolves.toMatchObject({ outcome: { ok: false, failure: 'refused' } })
@@ -1331,6 +1336,19 @@ describe('#509: the background check reads idle Codex accounts; the page does no
     const r = await t.h.service.backgroundUsageRead(a, 0)
     expect(['transient', 'failed']).toContain(r)
     expect(await t.h.service.readAccountUsage({ accountId: a })).toMatchObject({ ok: true, usage: { source: 'last-seen' } })
+  })
+
+  // #929: the check pauses for it as for a rate limit, which holds a Refresh too.
+  it('a read the service answers with HTTP 429 comes to a rate limit; any other error answer does not', async () => {
+    const t = await setup()
+    const a = await addCodexAccount(t.h, 'A')
+    const answered = async (status: string) => {
+      t.use(appServer({ error: { code: -32603, message: `failed to fetch codex rate limits: GET https://chatgpt.com/backend-api/wham/usage failed: ${status}; content-type=application/json; body={}` } }))
+      return t.h.service.backgroundUsageRead(a, 0)
+    }
+    expect(await answered('429 Too Many Requests')).toBe('rate-limited')
+    await until(() => t.h.leases.count(a) === 0, 'the read lease to go')
+    expect(await answered('502 Bad Gateway')).toBe('transient')
   })
 })
 

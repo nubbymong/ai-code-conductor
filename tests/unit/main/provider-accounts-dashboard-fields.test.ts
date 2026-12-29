@@ -36,6 +36,7 @@ import { logError, logWarn } from '../../../src/main/debug-logger'
 import { AccountsService } from '../../../src/main/providers/core'
 import type { AccountsServiceDeps } from '../../../src/main/providers/core'
 import { UsageHistoryStore, _setUsageHistoryForTest } from '../../../src/main/usage/usage-history'
+import { setRunEndedListener, type RunAccount } from '../../../src/main/usage/run-ended'
 import { PROVIDER_IDS, type AccountsSnapshot } from '../../../src/shared/providers'
 import type { UsageBucket } from '../../../src/shared/usage-types'
 import { localDay } from '../../../src/shared/account-types'
@@ -433,6 +434,49 @@ describe('an inactive registry account that comes back (#910)', () => {
     expect(await signIn()).toEqual({ ok: true, state: 'signed-in' })
     expect(asked).toEqual(['active'])
     expect(fields.get(A1)).toBeUndefined()
+  })
+})
+
+// #929: its usage is due for a read once its sign-in went through.
+describe('a sign-in that went through is said to the background check (#929)', () => {
+  let heard: RunAccount[] = []
+  beforeEach(() => { heard = []; setRunEndedListener((a) => { heard.push(a) }) })
+  afterEach(() => { setRunEndedListener(null) })
+
+  it('signed in again as the account it is, once it is active; no other answer', async () => {
+    let refuse = false
+    vi.spyOn(AccountsService.prototype, 'snapshot').mockImplementation(() => {
+      const s = snapshotOf()
+      return { ...s, accounts: s.accounts.map((a) => (a.id === A1 ? { ...a, lifecycle: refuse ? 'inactive' : 'active' } : a)) } as AccountsSnapshot
+    })
+    vi.spyOn(AccountsService.prototype, 'setLifecycle').mockResolvedValue({ ok: false, code: 'in-use', message: 'In use.' } as never)
+    const again = vi.spyOn(AccountsService.prototype, 'signInAgain')
+    const svc = service()
+    _setAccountsServiceForTest(svc)
+    const signIn = () => svc.signInAgain({ accountId: A1, method: 'browser', sameAccount: true } as never)
+    for (const r of [{ ok: false, code: 'cancelled', message: '' }, { ok: true, state: 'signed-out' }, { ok: true, state: 'signed-in', separateAccountId: A2 }]) {
+      again.mockResolvedValueOnce(r as never)
+      await signIn()
+      expect(heard, JSON.stringify(r)).toEqual([])
+    }
+    again.mockResolvedValue({ ok: true, state: 'signed-in' } as never)
+    refuse = true
+    expect(await signIn()).toMatchObject({ ok: false, code: 'in-use' })
+    expect(heard).toEqual([])
+    refuse = false
+    await signIn()
+    expect(heard).toEqual([{ accountId: A1, signedIn: true }])
+  })
+
+  it('an account added, once its setup is done; a setup that is refused, not', async () => {
+    const complete = vi.spyOn(AccountsService.prototype, 'completeSetup').mockResolvedValueOnce({ ok: false, code: 'not-signed-in', message: '' } as never)
+    const svc = service()
+    const finish = () => svc.completeSetup({ accountId: A2, identity: { mode: 'link', identityId: IDN1 } })
+    await finish()
+    expect(heard).toEqual([])
+    complete.mockResolvedValue({ ok: true, accountId: A2 })
+    await finish()
+    expect(heard).toEqual([{ accountId: A2, signedIn: true }])
   })
 })
 

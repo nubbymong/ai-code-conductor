@@ -238,7 +238,7 @@ describe('L6.2: a launch the holder cannot start on the bundled ConPTY starts on
   it('a refusal over the folder, from an older holder by its number alone and from a newer one by its words', async () => {
     const old = await start('win-folder-old', [{ code: 'io', text: `${HOLDER_LAUNCH_FAILED}: CreateProcessW: Le nom de r\u00e9pertoire n'est pas valide. (os error 267)` }], true, '~\\work')
     await until('the end', () => old.exit() !== null)
-    expect(old.out()).toContain(`[The folder C:\\Users\\ops\\work on ${WINDOWS.label} is not there or cannot be opened, so Claude Code was not started. Make the folder there, then press Restart. Or close this tab, choose another folder under Folder in the config, and start it again.]`)
+    expect(old.out()).toContain(`[The folder C:\\Users\\ops\\work on ${WINDOWS.label} is not there or cannot be opened, so Claude Code was not started. If it is missing, make it there, then press Restart. Or close this tab, choose another folder under Folder in the config, and start it again.]`)
     const program = await start('win-folder-program', [{ code: 'io', text: `${HOLDER_LAUNCH_FAILED}: CreateProcessW: Le fichier sp\u00e9cifi\u00e9 est introuvable. (os error 2)` }], true, '~\\work')
     await until('the end', () => program.exit() !== null)
     expect(program.out()).toContain('could not start through the session helper')

@@ -198,4 +198,132 @@ describe('HostPauses', () => {
     expect(p.pausedUntil('h')).toBe(NOW + 2 * HOUR)
     expect(warn).toHaveBeenCalledTimes(1)
   })
+
+  // #929: a sign-in, or a read the user asked for, shows that the host can be read again.
+  it('lift ends a pause that began for a failed read, with one line, and starts the back-off again', () => {
+    const { p, info, advance, at } = pauses()
+    p.failed('h', 'x')
+    advance(15 * MIN)
+    p.failed('h', 'x')
+    const changes: Array<[string, number | null]> = []
+    p.onChange((host, until) => { changes.push([host, until]) })
+    info.mockClear()
+    p.lift('h', 'an account was signed in')
+    expect(p.pausedUntil('h')).toBeNull()
+    expect(changes).toEqual([['h', null]])
+    expect(info.mock.calls.map((c) => c[0])).toEqual(['[account-usage] failure pause on h ended early (an account was signed in); background checks go on'])
+    expect(p.failed('h', 'x') - at()).toBe(15 * MIN)
+  })
+
+  it('lift leaves a rate limit as it is, also one that came during a failure\'s pause; the other way round too', () => {
+    for (const order of [['limit'], ['failure', 'limit'], ['limit', 'failure']]) {
+      const { p, info } = pauses()
+      for (const one of order) one === 'limit' ? p.rateLimited('h', HOUR, 'x') : p.failed('h', 'x')
+      expect(p.rateLimitedUntil('h'), order.join()).toBe(NOW + HOUR)
+      p.lift('h', 'y')
+      expect(p.pausedUntil('h'), order.join()).toBe(NOW + HOUR)
+      expect(info, order.join()).not.toHaveBeenCalled()
+    }
+  })
+
+  it('a rate limit inside a failure\'s longer pause holds to its own end: lift cuts the pause back to it', () => {
+    for (const how of ['limited', 'carried over']) {
+      const { p, info, advance } = pauses()
+      p.failed('h', 'x')
+      if (how === 'limited') p.rateLimited('h', MIN, 'y')
+      else p.adopt('h', NOW + MIN, 'y')
+      expect(p.pausedUntil('h'), how).toBe(NOW + 15 * MIN)
+      expect(p.rateLimitedUntil('h'), how).toBe(NOW + MIN)
+      const changes: Array<number | null> = []
+      p.onChange((_host, until) => { changes.push(until) })
+      p.lift('h', 'z')
+      p.lift('h', 'z')
+      expect(p.pausedUntil('h'), how).toBe(NOW + MIN)
+      expect(changes, how).toEqual([NOW + MIN])
+      advance(MIN)
+      expect(p.pausedUntil('h'), how).toBeNull()
+      expect(info.mock.calls.map((c) => String(c[0])), how).toEqual([expect.stringContaining('rate limit pause on h ended at')])
+    }
+    // The limit over, the rest of the pause is a failure's again, and lift ends it.
+    const { p, advance } = pauses()
+    p.failed('h', 'x')
+    p.rateLimited('h', MIN, 'y')
+    advance(MIN)
+    expect(p.rateLimitedUntil('h')).toBeNull()
+    expect(p.pausedUntil('h')).toBe(NOW + 15 * MIN)
+    p.lift('h', 'z')
+    expect(p.pausedUntil('h')).toBeNull()
+    // A pause that begins later for a failure holds none of the earlier limit.
+    p.failed('h', 'x')
+    expect(p.rateLimitedUntil('h')).toBeNull()
+  })
+
+  it('a failure\'s pause is no rate limit; with no pause, lift says nothing and still starts the back-off again', () => {
+    const { p, info, advance, at } = pauses()
+    expect(p.rateLimitedUntil('h')).toBeNull()
+    p.lift('h', 'y')
+    p.failed('h', 'x')
+    expect(p.rateLimitedUntil('h')).toBeNull()
+    advance(15 * MIN)
+    p.lift('h', 'y')
+    // Its end alone, at its own time.
+    expect(info.mock.calls.map((c) => String(c[0]))).toEqual([expect.stringContaining('ended at')])
+    expect(p.failed('h', 'x') - at()).toBe(15 * MIN)
+  })
+})
+
+describe('rate limits and failed reads climb their own steps', () => {
+  const at = (n: number) => { let now = n; return { now: () => now, go: (ms: number) => { now += ms } } }
+  const MIN = 60_000
+
+  it('the first rate limit after failed reads waits the first step, and says so', () => {
+    const c = at(1_000_000); const warned: string[] = []; const told: string[] = []
+    const p = new HostPauses({ now: c.now, random: () => 0.5, warn: (l) => warned.push(l), info: (l) => told.push(l) })
+    for (let i = 0; i < 4; i++) { p.failed('h', 'offline'); c.go((p.pausedUntil('h') as number) - c.now()); expect(p.pausedUntil('h')).toBeNull() }
+    p.failed('h', 'offline')
+    const end = p.pausedUntil('h') as number
+    warned.length = 0
+    p.rateLimited('h', null, 'a 429')
+    expect((p.rateLimitedUntil('h') as number) - c.now()).toBe(15 * MIN)
+    expect(p.pausedUntil('h')).toBe(end)
+    expect(warned).toHaveLength(1)
+    expect(warned[0]).toContain('rate limited by h (a 429)')
+    expect(warned[0]).toContain('(900 s, the back-off)')
+    p.rateLimited('h', null, 'a 429')
+    expect(warned).toHaveLength(1)
+  })
+
+  it('rate limits in a row still climb, also with failed reads between, and a success sets both back', () => {
+    const c = at(0)
+    const p = new HostPauses({ now: c.now, random: () => 0.5, warn: () => {}, info: () => {} })
+    const limit = () => { p.rateLimited('h', null, 'x'); const w = (p.rateLimitedUntil('h') as number) - c.now(); c.go(w); return w / MIN }
+    const fail = () => { const w = p.failed('h', 'x') - c.now(); c.go(w); return w / MIN }
+    expect([limit(), fail(), limit(), fail()]).toEqual([15, 15, 30, 30])
+    p.succeeded('h')
+    expect([limit(), fail()]).toEqual([15, 15])
+  })
+
+  it('lift sets back the failed reads\' steps alone, also while a rate limit holds', () => {
+    const c = at(0)
+    const p = new HostPauses({ now: c.now, random: () => 0.5, warn: () => {}, info: () => {} })
+    const wait = (until: number | null) => { const w = (until as number) - c.now(); c.go(w); p.pausedUntil('h'); return w / MIN }
+    expect([wait(p.failed('h', 'x')), wait(p.failed('h', 'x'))]).toEqual([15, 30])
+    p.rateLimited('h', null, 'y')
+    p.lift('h', 'an account was signed in')
+    expect(wait(p.rateLimitedUntil('h'))).toBe(15)
+    expect(wait(p.failed('h', 'x'))).toBe(15)
+    p.lift('h', 'an account was signed in')
+    p.rateLimited('h', null, 'y')
+    expect(wait(p.rateLimitedUntil('h'))).toBe(30)
+  })
+
+  it('a rate limit that outlasts the failed read\'s pause is what the pause\'s end names', () => {
+    const c = at(0); const told: string[] = []
+    const p = new HostPauses({ now: c.now, random: () => 0.5, warn: () => {}, info: (l) => told.push(l) })
+    p.failed('h', 'offline')
+    p.rateLimited('h', 60 * MIN, 'a 429')
+    c.go(60 * MIN)
+    expect(p.pausedUntil('h')).toBeNull()
+    expect(told).toEqual([expect.stringMatching(/rate limit pause on h ended .*it began for a 429/)])
+  })
 })

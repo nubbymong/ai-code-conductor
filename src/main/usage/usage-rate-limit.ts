@@ -70,13 +70,16 @@ function clockOf(ms: number): string {
 interface HostState {
   /** Epoch ms the pause ends; null when not paused. */
   until: number | null
-  /** Rate limits in a row with no success between (the back-off step). */
-  level: number
+  /** Rate limits in a row, and failed reads in a row, with no success
+   *  between: each kind's own back-off step. */
+  level: Record<PauseKind, number>
   /** Why the pause under way began, for its end's log line. */
   why: string
-  /** What paused it: a rate limit (a 429), or a failed read (another
-   *  provider's read, which names no rate limit). */
+  /** What the pause under way began for: a rate limit (a 429), or a failed
+   *  read (another provider's read, which names no rate limit). */
   kind: PauseKind
+  /** Epoch ms the latest rate limit in it ends; null when none is in it. */
+  limitUntil: number | null
 }
 
 /** What a pause is for, in its log lines. */
@@ -91,7 +94,8 @@ export interface HostPausesDeps {
 
 /**
  * Each host's pause. Every caller asks `pausedUntil(host)` before a call and
- * sends nothing while it is set; a 429 is `rateLimited(host, retryAfter)`, a
+ * sends nothing while it is set (a Refresh of another provider's account asks
+ * `rateLimitedUntil(host)`: only a rate limit holds it); a 429 is `rateLimited(host, retryAfter)`, a
  * success `succeeded(host)`, and a pause carried over an app restart
  * `adopt(host, until, why)`.
  */
@@ -113,7 +117,7 @@ export class HostPauses {
   private now(): number { return this.deps.now ? this.deps.now() : Date.now() }
   private stateOf(host: string): HostState {
     let s = this.hosts.get(host)
-    if (!s) { s = { until: null, level: 0, why: '', kind: 'rate limit' }; this.hosts.set(host, s) }
+    if (!s) { s = { until: null, level: { 'rate limit': 0, failure: 0 }, why: '', kind: 'rate limit', limitUntil: null }; this.hosts.set(host, s) }
     return s
   }
 
@@ -125,6 +129,7 @@ export class HostPauses {
     if (this.now() >= s.until) {
       const ended = s.until
       s.until = null
+      s.limitUntil = null
       ;(this.deps.info ?? logInfo)(`[account-usage] ${s.kind} pause on ${host} ended at ${clockOf(ended)} (it began for ${s.why || s.kind}); background checks go on`)
       this.changed(host, null)
       return null
@@ -145,28 +150,38 @@ export class HostPauses {
   /**
    * A 429 from `host`: pause it until its Retry-After (a wait in ms, already
    * read with parseRetryAfter; no cap) or, with none, the next back-off step. One log
-   * line per pause; a 429 that lands while the host is already paused (a call
-   * sent before the pause began) moves the end later, if it does, silently.
-   * Returns the pause's end.
+   * line per pause; a 429 that lands while a rate limit already holds the
+   * host (a call sent before it began) moves the end later, if it does,
+   * silently, and the first one inside a failed read's pause has its own
+   * line. Returns the pause's end.
    */
   rateLimited(host: string, retryAfterMs: number | null, why: string, kind: PauseKind = 'rate limit'): number {
     const s = this.stateOf(host)
     const now = this.now()
     const fromHeader = retryAfterMs !== null && Number.isFinite(retryAfterMs) && retryAfterMs > 0
-    const wait = fromHeader ? (retryAfterMs as number) : backoffDelay(s.level, this.deps.random)
+    const wait = fromHeader ? (retryAfterMs as number) : backoffDelay(s.level[kind], this.deps.random)
     const until = now + wait
     const already = s.until !== null && s.until > now
-    s.level = Math.min(s.level + 1, 16)
+    s.level[kind] = Math.min(s.level[kind] + 1, 16)
+    const source = fromHeader ? 'its Retry-After' : 'the back-off'
+    const what = kind === 'failure' ? `a background read from ${host} failed` : `rate limited by ${host}`
+    const say = (): void => (this.deps.warn ?? logWarn)(`[account-usage] ${what} (${why}); background checks to it pause until ${clockOf(until)} (${Math.round(wait / 1000)} s, ${source})`)
+    const inFailure = already && kind === 'rate limit' && !(s.limitUntil !== null && s.limitUntil > now)
+    if (kind === 'rate limit') s.limitUntil = Math.max(already ? s.limitUntil ?? until : until, until)
+    else if (!already) s.limitUntil = null
     if (already) {
-      if (until > (s.until as number)) { s.until = until; this.changed(host, until) }
+      if (inFailure) say()
+      if (until > (s.until as number)) {
+        s.until = until
+        if (inFailure) { s.kind = kind; s.why = why }
+        this.changed(host, until)
+      }
       return s.until as number
     }
     s.until = until
     s.why = why
     s.kind = kind
-    const source = fromHeader ? 'its Retry-After' : 'the back-off'
-    const what = kind === 'failure' ? `a background read from ${host} failed` : `rate limited by ${host}`
-    ;(this.deps.warn ?? logWarn)(`[account-usage] ${what} (${why}); background checks to it pause until ${clockOf(until)} (${Math.round(wait / 1000)} s, ${source})`)
+    say()
     this.changed(host, until)
     return until
   }
@@ -187,10 +202,12 @@ export class HostPauses {
     if (!Number.isFinite(until) || until <= now) return this.pausedUntil(host)
     const s = this.stateOf(host)
     if (s.until !== null && s.until > now) {
+      s.limitUntil = Math.max(s.limitUntil ?? until, until)
       if (until > s.until) { s.until = until; this.changed(host, until) }
       return s.until
     }
     s.until = until
+    s.limitUntil = until
     s.why = why
     s.kind = 'rate limit'
     ;(this.deps.warn ?? logWarn)(`[account-usage] a rate limit on ${host} carried over a restart (${why}); background checks to it pause until ${clockOf(until)} (${Math.round((until - now) / 1000)} s left)`)
@@ -208,7 +225,35 @@ export class HostPauses {
   /** A success from `host`: its back-off starts again from the first step. */
   succeeded(host: string): void {
     const s = this.hosts.get(host)
-    if (s) s.level = 0
+    if (s) s.level = { 'rate limit': 0, failure: 0 }
+  }
+
+  /** When the rate limit on the host ends, or null when none holds it (a
+   *  pause for failed reads is none, and may go on after it). */
+  rateLimitedUntil(host: string): number | null {
+    if (this.pausedUntil(host) === null) return null
+    const limit = this.hosts.get(host)?.limitUntil ?? null
+    return limit !== null && limit > this.now() ? limit : null
+  }
+
+  /** `host` can be read again (`why`: a sign-in to it went through, a read
+   *  the user asked for came back): a pause that began for a failed read ends
+   *  now, and the failed reads' back-off starts again from the first step.
+   *  A rate limit
+   *  holds to its own end: the time the service named or, where it names none,
+   *  the back-off's. */
+  lift(host: string, why: string): void {
+    const limit = this.rateLimitedUntil(host)
+    const s = this.hosts.get(host)
+    if (s) s.level.failure = 0
+    if (limit !== null && s) {
+      if (s.until !== null && s.until > limit) { s.until = limit; s.kind = 'rate limit'; this.changed(host, limit) }
+      return
+    }
+    if (!s || s.until === null) return
+    s.until = null
+    ;(this.deps.info ?? logInfo)(`[account-usage] ${s.kind} pause on ${host} ended early (${why}); background checks go on`)
+    this.changed(host, null)
   }
 
   /** Test seam: forget every pause and back-off. */

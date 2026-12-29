@@ -23,7 +23,7 @@
 //    in again (nothing sent) waits for that or the interval;
 //  - while a rate limit pauses the host a candidate reads from
 //    (usage-rate-limit.ts), nothing is sent to it; the next turn comes when
-//    the pause ends;
+//    the pause ends, and after ten minutes at most;
 //  - the candidates are the caller's: only idle accounts it may read (for
 //    Claude Code, those whose stored sign-in is still valid); an account a
 //    session uses is never among them, and the renderer has no way to start
@@ -41,7 +41,10 @@
 //    read that gave no reading allows, and by every rule above. Many runs in
 //    a row give one read after the spacing. A check for it that reads nothing
 //    is tried again at the spacing while the newest reading is older than the
-//    run, and no longer goes ahead. It uses the checker's one timer.
+//    run, and no longer goes ahead. It uses the checker's one timer;
+//  - an account the user signed in again is due as after such a run, also
+//    where its last read failed: that read was the earlier sign-in's
+//    (markSignedIn, #929).
 //
 // Pure but for its dependencies, all injected, so the tests run it on fake
 // timers.
@@ -123,6 +126,8 @@ export class UsageChecker {
   /** A run of the app's own on an account with no reading newer than it:
    *  when it ended, and when a check for it last read nothing. */
   private readonly ran = new Map<string, { at: number; skippedAt: number | null }>()
+  /** When the user last signed the account in again (markSignedIn). */
+  private readonly signedInAt = new Map<string, number>()
   private timer: unknown = null
   /** When the timer fires (epoch ms), or null with none. */
   private timerAt: number | null = null
@@ -173,6 +178,21 @@ export class UsageChecker {
     const spaced = this.lastStartAt === null ? -Infinity : this.lastStartAt + CHECK_SPACING_MS
     const when = Math.max(this.dueAt(id), this.now(), this.startedAt + FIRST_CHECK_DELAY_MS, spaced)
     if (Number.isFinite(when) && (this.timerAt === null || when < this.timerAt)) this.schedule(when - this.now())
+  }
+
+  /** The user signed the account in again (at `at`): what a read begun before
+   *  came to says nothing of this sign-in, so the account is due as after a
+   *  run (markRan), with no wait left from that read. */
+  markSignedIn(id: string, at: number = this.now()): void {
+    this.attempts.delete(id)
+    this.signedInAt.set(id, at)
+    this.markRan(id, at)
+  }
+
+  /** Whether the account was signed in again since `at` (a read's start): such
+   *  a read used the sign-in it had before. */
+  signedInSince(id: string, at: number): boolean {
+    return at <= (this.signedInAt.get(id) ?? -Infinity)
   }
 
   /** Whether a due account goes ahead of those that are only old: not once
@@ -230,7 +250,8 @@ export class UsageChecker {
    * last start has passed, the longest overdue candidate whose host is not
    * paused is checked, and the next turn comes CHECK_SPACING_MS after it
    * finishes. With every due candidate held by a pause, the next turn comes
-   * when the first such pause ends.
+   * when the first such pause ends, and never later than one spacing: a pause
+   * can end early, and an account on another host can fall due meanwhile.
    */
   async turn(): Promise<void> {
     if (!this.started || this.running) return
@@ -252,7 +273,7 @@ export class UsageChecker {
       pauseEnds = Math.min(pauseEnds, p)
     }
     if (id === undefined) {
-      this.schedule(Number.isFinite(pauseEnds) ? pauseEnds - now + 1_000 : CHECK_SPACING_MS)
+      this.schedule(Math.min(pauseEnds - now + 1_000, CHECK_SPACING_MS))
       return
     }
     this.running = true
@@ -276,6 +297,8 @@ export class UsageChecker {
     }
     // Nothing went out: the account was not checked.
     if (outcome === 'paused' || outcome === 'skipped') return
+    // Begun with the sign-in the account had before (markSignedIn).
+    if (this.signedInSince(id, at)) return
     // Refused for its sign-in: the same sign-in would be refused again, so
     // nothing more is sent until it is written.
     // That request went out, so the account is still not read again inside
@@ -323,6 +346,7 @@ export class UsageChecker {
   _reset(): void {
     this.attempts.clear()
     this.ran.clear()
+    this.signedInAt.clear()
     this.lastStartAt = null
     this.running = false
   }

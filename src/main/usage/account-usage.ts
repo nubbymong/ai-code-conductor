@@ -1428,7 +1428,8 @@ function toReadAgain(buckets: readonly UsageBucket[], readAt: number | undefined
  * second ask gets the first's answer); only an active account, not in use,
  * whose held reading is in one of its states (toReadAgain); at most one
  * read per account per ASKED_READ_FLOOR_MS; nothing while a rate limit pauses
- * its host; never a sign-in renewal, and never a sign-in the service refused
+ * its host (a pause of the background checks that began for a failed read
+ * holds no Refresh); never a sign-in renewal, and never a sign-in the service refused
  * sent again before it is written again (either is said as a lapsed sign-in,
  * and the page offers Sign in). A reading is stored whole and counted into the history
  * where any check's is, and the checker is told, so it does not read the
@@ -1499,25 +1500,31 @@ async function askedRegistryRead(accountId: string, key: string, now: number, to
   if (!held) return { ok: false, code: 'not-found', error: ASKED_NOT_FOUND }
   if (held.status !== 'ok' || held.source === 'live' || held.readable === false || !toReadAgain(held.buckets, held.readingAt, now)) return { ok: true, outcome: 'not-in-state', view: held }
   if (tooSoon()) return { ok: true, outcome: 'too-soon', view: held }
-  if (usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST) !== null) return { ok: true, outcome: 'paused', view: held }
+  if (usageHostPauses.rateLimitedUntil(PROVIDER_USAGE_HOST) !== null) return { ok: true, outcome: 'paused', view: held }
   // The background check's own read of the account (checkProviderOne), with
   // no wait for a younger reading: the state says its newest is from before
   // its reset, or old. Its answer says whether anything went out.
-  let r: 'ok' | 'skipped' | 'transient' | 'failed'
+  let r: ProviderReadOutcome
   try { r = await src.read(accountId, 0) } catch { r = 'failed' }
-  const view = (await src.view(accountId)) ?? held
+  const id = PROVIDER_ID_PREFIX + accountId
+  // What it says of the host is kept before anything else is waited for. A
+  // read that failed: its host's back-off, as a check's; a pause under way by
+  // now stays as it is, however often the user asks.
+  if (r === 'ok') {
+    usageHostPauses.succeeded(PROVIDER_USAGE_HOST)
+    usageHostPauses.lift(PROVIDER_USAGE_HOST, 'a Refresh was answered')
+  } else if (r !== 'skipped') providerReadFailed(id, r, now, usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST) !== null)
+  const seen = await src.view(accountId).catch(() => null)
+  const view = seen ?? held
   // Nothing went out (it stopped being one to read): no check is counted,
   // and the minute's floor does not start.
   if (r === 'skipped') return { ok: true, outcome: view.status === 'not-signed-in' ? 'sign-in-lapsed' : 'not-in-state', view }
   askedReadAt.set(key, now)
-  const id = PROVIDER_ID_PREFIX + accountId
   if (r === 'ok') {
-    usageHostPauses.succeeded(PROVIDER_USAGE_HOST)
     checkerOf().noteCheck(id, 'ok', now)
-    return { ok: true, outcome: 'read', view }
+    // With no view after it, the one from before is not said as fresh figures.
+    return { ok: true, outcome: seen ? 'read' : 'unavailable', view }
   }
-  // A read that went out and failed: its host's back-off, as a check's.
-  providerReadFailed(r)
   const lapsed = view.status === 'not-signed-in'
   checkerOf().noteCheck(id, lapsed ? 'needs-login' : 'failed', now)
   return { ok: true, outcome: lapsed ? 'sign-in-lapsed' : 'unavailable', view }
@@ -1525,6 +1532,10 @@ async function askedRegistryRead(accountId: string, key: string, now: number, to
 
 /** Test seam: forget every Refresh (its flights, its floor, its lapsed marks). */
 export function _resetAskedReadsForTest(): void { askedReads.clear(); askedReadAt.clear(); lapsedOnAsk.clear() }
+
+/** What one read of another provider's account came to. `rate-limited`: the
+ *  service answered that it is asked too often. */
+export type ProviderReadOutcome = 'ok' | 'skipped' | 'transient' | 'rate-limited' | 'failed'
 
 /** Where the idle accounts of another provider (Codex today) come from for
  *  the background check: the accounts service, wired by main
@@ -1537,7 +1548,7 @@ export interface ProviderUsageSource {
   /** When the newest reading it holds of the account is from, or null. */
   lastReadingAt(accountId: string): number | null
   /** One read; `skipped` when nothing was read. Never rejects. */
-  read(accountId: string, freshMs: number): Promise<'ok' | 'skipped' | 'transient' | 'failed'>
+  read(accountId: string, freshMs: number): Promise<ProviderReadOutcome>
   /** The account's usage as the page shows it, with nothing read; null for
    *  an account it does not have. What a Refresh judges the state by and
    *  answers (readUsageOnAsk); its read is `read`, the check's own. */
@@ -1576,17 +1587,23 @@ async function checkProviderOne(accountId: string, ranAt?: number): Promise<Chec
   const src = providerUsageSource
   if (!src) return 'skipped'
   if (usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST) !== null) return 'paused'
-  let r: 'ok' | 'skipped' | 'transient' | 'failed'
+  const began = Date.now()
+  let r: ProviderReadOutcome
   try { r = await src.read(accountId, ranAt === undefined ? IDLE_CHECK_INTERVAL_MS : Math.max(0, Date.now() - ranAt)) } catch { r = 'failed' }
   if (r === 'ok') { usageHostPauses.succeeded(PROVIDER_USAGE_HOST); return 'ok' }
   if (r === 'skipped') return 'skipped'
-  providerReadFailed(r)
-  return 'failed'
+  providerReadFailed(PROVIDER_ID_PREFIX + accountId, r, began)
+  return r === 'rate-limited' ? r : 'failed'
 }
 
-/** A read of another provider's account that went out and failed (a
- *  check's or a Refresh's): its host's back-off ladder. */
-function providerReadFailed(r: 'transient' | 'failed'): void {
+/** A read of another provider's account that went out (at `began`) and
+ *  failed, a check's or a Refresh's: its host's back-off ladder, as a rate
+ *  limit where the service said so. A failure leaves a pause the caller
+ *  found (`pausedNow`) as it is, and pauses nothing where the account was
+ *  signed in again since: it was the earlier sign-in's. */
+function providerReadFailed(id: string, r: 'transient' | 'rate-limited' | 'failed', began: number, pausedNow = false): void {
+  if (r === 'rate-limited') { usageHostPauses.rateLimited(PROVIDER_USAGE_HOST, null, 'a Codex usage read, HTTP 429'); return }
+  if (pausedNow || checkerOf().signedInSince(id, began)) return
   usageHostPauses.failed(PROVIDER_USAGE_HOST, r === 'transient' ? 'a Codex usage read could not complete' : 'a Codex usage read failed')
 }
 
@@ -1622,8 +1639,18 @@ function checkerOf(): UsageChecker {
  *  run-ended.ts): it is due for the background read, by the checker's rules.
  *  An account the program's own list mirrors is read by that list's id. */
 export function markRunUsed(account: RunAccount): void {
-  if (account.profileId) checkerOf().markRan(account.profileId)
+  if (account.signedIn) markSignedIn(account.accountId)
+  else if (account.profileId) checkerOf().markRan(account.profileId)
   else if (account.accountId) checkerOf().markRan(PROVIDER_ID_PREFIX + account.accountId)
+}
+
+/** The user signed an account in again, or added it (#929): where the check
+ *  may read it, a pause left by failed reads ends and the account is due for a
+ *  read. (A Claude Code account's own rule is signInChangedSince.) */
+function markSignedIn(accountId: string | undefined): void {
+  if (!accountId || !providerCandidates().includes(PROVIDER_ID_PREFIX + accountId)) return
+  usageHostPauses.lift(PROVIDER_USAGE_HOST, 'an account was signed in')
+  checkerOf().markSignedIn(PROVIDER_ID_PREFIX + accountId)
 }
 
 /** Start the background checker (main, once the status line sink is wired),

@@ -1788,7 +1788,9 @@ weekly allowance and its plan:
   one request at a time, at least 10 minutes apart, and runs it for each
   account at most once every 3 hours, or, after a run the app itself made
   on that account, once 10 minutes have passed since its last reading; and
-  when you press Refresh.
+  when you press Refresh. A Codex account you add or sign in to again is
+  usually read within about ten minutes (several, one after another, about
+  ten minutes apart).
   Opening the page asks for nothing. It never runs for an API-key account,
   for *This computer's Codex*, or for an account a session or review is
   using;

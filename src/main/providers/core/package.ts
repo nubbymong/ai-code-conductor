@@ -678,11 +678,12 @@ export type UsageLookup = { ok: true; reading: UsageReading | null } | { ok: fal
 /** A fresh read's answer (usage track MP8; ADR-022). `unsupported`: the
  *  provider's tool cannot answer it (kept until that tool changes);
  *  `transient`: it could not answer now (offline, a sign-in or backend
- *  error, a timeout, a cancel); `refused`: nothing was started (a rule
+ *  error, a timeout, a cancel; `rateLimited` where the service said it is
+ *  asked too often); `refused`: nothing was started (a rule
  *  said no). Every failure means: show the last-seen reading. */
 export type UsageReadOutcome =
   | { ok: true; reading: UsageReading | null }
-  | { ok: false; failure: 'unsupported' | 'transient' | 'refused' }
+  | { ok: false; failure: 'unsupported' | 'transient' | 'refused'; rateLimited?: true }
 
 /** A fresh read and the end of what it started: `ended` settles once every
  *  process the read started has ended and its hold on the realm is let go

@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "4f21e479ac3bbb652a9c5cb23885bf087d9f1283709d3c272dd7745c7b5b2b95",
-  "manifestHead": "3cfd6739f4f48043e6f9af9b5569dc55b21cfc2e",
+  "manifestPathDigest": "4dc69a97431663e4e64976e00c692a21c2392300b87437cd13831f8c01402385",
+  "manifestHead": "db3ecce1de5adc6fe0f97407c975debdb488231c",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -10372,6 +10372,17 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "WP2 reconfirm (owner decision 2026-09-26): until the user answers, the accounts service refuses Codex as not set up (the launch rule, prepareLaunch, the review offer, even an explicit adoption of this computer's sign-in, with no CLI run), and all of it works after a yes; the answer key is package data validated at registration (WP1.60 enable/disable, WP1.43); tests/unit/main/codex-unanswered-service.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/main/codex-usage-after-sign-in.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "WP1.41: new test of the background usage check after a Codex account's sign-in (#929): the real accounts service joined to the real check; tests/unit/main/codex-usage-after-sign-in.test.ts",
       "note": ""
     },
     {

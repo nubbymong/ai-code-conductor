@@ -10,6 +10,8 @@
 export interface RunAccount {
   accountId?: string
   profileId?: string | null
+  /** No run: the user signed the account in, or added it (#929). */
+  signedIn?: true
 }
 
 let heard: ((account: RunAccount) => void) | null = null
@@ -23,4 +25,10 @@ export function setRunEndedListener(listener: ((account: RunAccount) => void) | 
 export function noteRunEnded(account: RunAccount): void {
   if (!account.accountId && !account.profileId) return
   try { heard?.(account) } catch { /* a listener never breaks a run's end */ }
+}
+
+/** The user signed a registry account in again, or added it (#929): the same
+ *  listener, since it makes the account due for a read as a run does. */
+export function noteSignedIn(accountId: string): void {
+  noteRunEnded({ accountId, signedIn: true })
 }

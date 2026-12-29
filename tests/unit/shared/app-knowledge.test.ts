@@ -2646,6 +2646,15 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
       expect(text).not.toMatch(/[Oo]nly in the app's slow background check|which runs only in the app/)
     }
     expect(privacy).toContain('The Codex usage check runs as part of the app\'s background check of idle accounts, whether or not the Accounts page is open, and when you press Refresh;')
+    // #929: a new sign-in to a Codex account is read soon, wherever its pace is told.
+    const SOON = `${PACE}. A Codex account you add or sign in to again is usually checked within about ten minutes.`
+    for (const [name, text] of [['README', readme], ['PRIVACY.md', privacy], ['the network tip', net], ['the Accounts section', body('accounts')], ['the known issues', body('known-issues')]] as const) {
+      expect(text.replace(/About a second each\. /g, '').includes(SOON), name).toBe(true)
+    }
+    expect(guide).toContain('A Codex account you add or sign in to again is usually read within about ten minutes')
+    expect(body('accounts')).toContain("(after a run of the app's own or a sign-in, only one newer than that)")
+    expect(body('privacy')).toContain(`${PACE}. Also after a sign-in.`)
+    expect(body('accounts')).toContain('a sign-in to a Codex account, or a Refresh of one that is answered, ends that wait, but not one for a rate limit')
     expect(readme).toContain('**Refresh** on it reads that one account now, at most once a minute, as it does on a reading more than 6 hours old')
   })
 

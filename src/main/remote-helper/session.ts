@@ -2347,7 +2347,8 @@ function folderNote(o: { kind: FolderRefusal; folder: string; place: string; con
   const first = `${folderClause(o.kind, o.folder, o.place)}, so ${o.cli} was not started.`
   const config = o.container ? 'in the config' : 'under Folder in the config'
   if (o.kind === 'file') return `${first} Close this tab, choose a folder ${config}, and start it again.`
-  const mend = o.kind === 'closed' ? `Give ${o.container ? "the container's user" : o.user} access to it there` : 'Make the folder there'
+  // `unopened` is also what a path too long for a start gives on Windows, where the folder is there.
+  const mend = o.kind === 'closed' ? `Give ${o.container ? "the container's user" : o.user} access to it there` : o.kind === 'unopened' ? 'If it is missing, make it there' : 'Make the folder there'
   return `${first} ${mend}, then press ${o.press}. Or close this tab, choose another folder ${config}, and start it again.`
 }
 

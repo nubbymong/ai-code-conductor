@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-29T04:28:18.752Z",
-  "head": "3cfd6739f4f48043e6f9af9b5569dc55b21cfc2e",
-  "tree": "850fb383c31da166464e9639546678e64e340916",
+  "generatedAt": "2026-12-29T10:41:50.289Z",
+  "head": "db3ecce1de5adc6fe0f97407c975debdb488231c",
+  "tree": "e5d81b88abd21bd7551d566e60fe5c69f5a7e6ce",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6898,
-  "excludedFileCount": 1236,
-  "scannedFileCount": 5662,
+  "trackedFileCount": 6907,
+  "excludedFileCount": 1241,
+  "scannedFileCount": 5666,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1486,
-  "pathDigest": "4f21e479ac3bbb652a9c5cb23885bf087d9f1283709d3c272dd7745c7b5b2b95",
+  "matchedPathCount": 1487,
+  "pathDigest": "4dc69a97431663e4e64976e00c692a21c2392300b87437cd13831f8c01402385",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 256
+      "lineCount": 257
     },
     {
       "path": "docs/ci-notes.md",
@@ -2285,7 +2285,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 16
+      "lineCount": 19
     },
     {
       "path": "src/main/providers/codex/auth-operations.ts",
@@ -3049,7 +3049,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 4
+      "lineCount": 5
     },
     {
       "path": "src/main/watchdog/codex-patterns.ts",
@@ -3249,7 +3249,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 47
+      "lineCount": 46
     },
     {
       "path": "src/renderer/components/SettingsPage.tsx",
@@ -4021,7 +4021,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 215
+      "lineCount": 217
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -5661,7 +5661,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 16
+      "lineCount": 19
     },
     {
       "path": "tests/unit/account-web-codex-session.test.ts",
@@ -6708,13 +6708,21 @@
       "lineCount": 134
     },
     {
+      "path": "tests/unit/main/codex-usage-after-sign-in.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 5
+    },
+    {
       "path": "tests/unit/main/codex-usage-read.test.ts",
       "predicates": [
         "P01",
         "P04",
         "P13"
       ],
-      "lineCount": 183
+      "lineCount": 185
     },
     {
       "path": "tests/unit/main/codex-user-keys.test.ts",
@@ -7934,7 +7942,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 3
+      "lineCount": 5
     },
     {
       "path": "tests/unit/main/usage-rate-limit.test.ts",
@@ -8285,7 +8293,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 27
+      "lineCount": 30
     },
     {
       "path": "tests/unit/providers/codex/app-server-read.test.ts",
@@ -9167,7 +9175,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 124
+      "lineCount": 128
     },
     {
       "path": "tests/unit/remote-helper/pty-manager-route.test.ts",
@@ -11480,7 +11488,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 541,
+      "lineCount": 545,
       "truncated": true
     },
     {

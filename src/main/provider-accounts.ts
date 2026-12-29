@@ -17,7 +17,7 @@ import { ACCOUNT_DASHBOARD_FILE } from './config-dir-files'
 import { atomicWriteFileSync } from './atomic-write'
 import { bringSettingsAtStart } from './account-settings'
 import { noteRegistryReading } from './usage/usage-history'
-import { noteRunEnded } from './usage/run-ended'
+import { noteRunEnded, noteSignedIn } from './usage/run-ended'
 import type { ThrowawayMark } from './account-profiles'
 import {
   accountRegistryLoadSettled, getAccountRegistry, getAccountRegistryResourcesDir, getConsumerLeases, initAccountRegistry, reconcileLegacyAccountStore,
@@ -546,11 +546,34 @@ export class DashboardAccountsService extends AccountsService {
 
   /** Signing in to an inactive account makes it active (#910): only when the
    *  sign-in stayed this account's own, never when it set up another. When the
-   *  check refuses that, the answer is the refusal. */
+   *  check refuses that, the answer is the refusal. Its usage is then due for
+   *  a read (#929). */
   override async signInAgain(...args: Parameters<AccountsService['signInAgain']>): ReturnType<AccountsService['signInAgain']> {
     const r = await super.signInAgain(...args)
     if (!r.ok || r.state !== 'signed-in' || r.separateAccountId) return r
-    return (await activateRegistryAccount(args[0].accountId)).refusal ?? r
+    const { refusal } = await activateRegistryAccount(args[0].accountId)
+    if (refusal) return refusal
+    noteSignedIn(args[0].accountId)
+    return r
+  }
+
+  /** A check that finds a good sign-in where the record held none (signed
+   *  out, blocked, its last sign-in not recorded) is a sign-in too, as for
+   *  signInAgain; one that confirms a good sign-in is not, whatever used the
+   *  account beside it (#929). */
+  private async noteReadableAgain<T extends object>(accountId: string, check: () => Promise<AccountsResult<T>>): Promise<AccountsResult<T>> {
+    const before = this.signInReadable(accountId)
+    const r = await check()
+    if (r.ok && !before && this.signInReadable(accountId)) noteSignedIn(accountId)
+    return r
+  }
+
+  override refreshStatus(input: Parameters<AccountsService['refreshStatus']>[0]): ReturnType<AccountsService['refreshStatus']> {
+    return this.noteReadableAgain(input?.accountId, () => super.refreshStatus(input))
+  }
+
+  override reconcileSignIn(input: Parameters<AccountsService['reconcileSignIn']>[0]): ReturnType<AccountsService['reconcileSignIn']> {
+    return this.noteReadableAgain(input?.accountId, () => super.reconcileSignIn(input))
   }
 
   /** The default name for the account a setup finishes, or null when the
@@ -581,6 +604,8 @@ export class DashboardAccountsService extends AccountsService {
       const done = registryDashboardFields().update(r.accountId, (prev) => ({ ...prev, nameIsDefault: true }))
       if (done) this.dashboardChanged()
     }
+    // A new account: due for a usage read as one signed in again (#929).
+    if (r.ok) noteSignedIn(r.accountId)
     return r
   }
 
@@ -614,7 +639,7 @@ export class DashboardAccountsService extends AccountsService {
     }, opts)
   }
 
-  override async backgroundUsageRead(accountId: string, freshMs: number): Promise<'ok' | 'skipped' | 'transient' | 'failed'> {
+  override async backgroundUsageRead(...[accountId, freshMs]: Parameters<AccountsService['backgroundUsageRead']>): ReturnType<AccountsService['backgroundUsageRead']> {
     const outcome = await super.backgroundUsageRead(accountId, freshMs)
     if (outcome === 'ok' || outcome === 'skipped') {
       // What the read kept, as the page would be shown it: no read of its own

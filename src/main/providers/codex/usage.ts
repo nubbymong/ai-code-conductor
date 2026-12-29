@@ -1149,7 +1149,8 @@ export function createCodexUsageOperations(deps: CodexUsageDeps): ProviderUsageO
           return answer({ ok: false, failure: 'unsupported' })
         }
         if (v && v.ok === false && v.kind === 'refused' && v.reason === 'version') sayRefusedForVersion()
-        return answer({ ok: false, failure: kind === 'transient' ? 'transient' : 'refused' })
+        if (kind !== 'transient') return answer({ ok: false, failure: 'refused' })
+        return answer({ ok: false, failure: 'transient', ...(v && v.ok === false && v.reason === 'rate-limited' ? { rateLimited: true as const } : {}) })
       } catch {
         return answer({ ok: false, failure: 'refused' })
       }

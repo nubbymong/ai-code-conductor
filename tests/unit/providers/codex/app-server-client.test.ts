@@ -244,6 +244,29 @@ describe('the answer (ADR-022 bounds 3, 5, 8)', () => {
     expect(c.verdict).toEqual({ ok: false, kind: 'transient', reason: 'error-response' })
   })
 
+  // Codex's own words for a refused read, codex-rs/backend-client/src/client.rs
+  // (exec_request) under app-server's account processor, 0.153.4 and 0.180.0.
+  it('an answer to the read that names HTTP 429 is a rate limit; no other status, and no 429 further on in it', () => {
+    const say = (rest: string) => `failed to fetch codex rate limits: ${rest}`
+    const tail = '; content-type=application/json; body={"detail":"x"}'
+    const cases: Array<[string, string]> = [
+      [say(`GET https://chatgpt.com/backend-api/wham/usage failed: 429 Too Many Requests${tail}`), 'rate-limited'],
+      [say('GET https://chatgpt.com/api/codex/usage failed: 429'), 'rate-limited'],
+      [say(`GET https://chatgpt.com/backend-api/wham/usage failed: 503 Service Unavailable; content-type=text/plain; body=GET x failed: 429`), 'error-response'],
+      [say('GET https://chatgpt.com/backend-api/wham/usage failed: 4290'), 'error-response'],
+      [say('no snapshots returned'), 'error-response'],
+      ['GET https://chatgpt.com/backend-api/wham/usage failed: 429 Too Many Requests', 'error-response'],
+    ]
+    for (const [message, reason] of cases) {
+      const { c } = client()
+      c.begin(); c.receive(initAnswer()); c.receive(line({ id: 2, error: { code: -32603, message } }))
+      expect(c.verdict, message).toEqual({ ok: false, kind: 'transient', reason })
+    }
+    const early = client()
+    early.c.begin(); early.c.receive(line({ id: 1, error: { code: -32603, message: cases[0][0] } }))
+    expect(early.c.verdict).toEqual({ ok: false, kind: 'transient', reason: 'error-response' })
+  })
+
   it('error answers to initialize: method not found and invalid requests are unsupported; any other is transient', () => {
     const cases: Array<[number, string, string]> = [[-32601, 'unsupported', 'method-not-found'], [-32600, 'unsupported', 'invalid-request'], [-32602, 'unsupported', 'invalid-request'], [-32000, 'transient', 'error-response']]
     for (const [code, kind, reason] of cases) {

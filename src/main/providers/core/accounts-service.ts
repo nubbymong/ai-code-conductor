@@ -3368,8 +3368,8 @@ export class AccountsService {
   // usage-checker.ts) reads idle accounts; the page starts one only through
   // Refresh (account-usage.ts readUsageOnAsk), the same read of one account
   // whose reading is more than 6 hours old or says No reading since reset,
-  // outside the check's spacing, at most once a minute, never during its
-  // host's pause.
+  // outside the check's spacing, at most once a minute, never while a rate
+  // limit pauses its host.
   // Its read is the MP8 read above, unchanged: a usage read only, one at a
   // time app-wide, under the account's own lease and its realm, the helper's
   // end waited for, every rule asked again right before the process starts.
@@ -3438,11 +3438,11 @@ export class AccountsService {
    * read (it is no longer one to read, or its latest session's reading is
    * younger than `freshMs`); `ok`: a reading, kept and shown by the page
    * from then on until a newer one; `transient`: a read that failed in a
-   * way that may pass (offline, a refusal of the moment); `failed`: any
-   * other failure. A failure shows the last-seen reading with its time, as
+   * way that may pass (offline, a refusal of the moment); `rate-limited`:
+   * the service said it is asked too often; `failed`: any other failure. A failure shows the last-seen reading with its time, as
    * before. Never rejects.
    */
-  async backgroundUsageRead(accountId: string, freshMs: number): Promise<'ok' | 'skipped' | 'transient' | 'failed'> {
+  async backgroundUsageRead(accountId: string, freshMs: number): Promise<'ok' | 'skipped' | 'transient' | 'rate-limited' | 'failed'> {
     try {
       if (!this.backgroundUsageCandidates().includes(accountId)) return 'skipped'
       const ready = this.ready()
@@ -3471,7 +3471,7 @@ export class AccountsService {
         await this.keepPlan(a, outcome.reading)
         return 'ok'
       }
-      if (outcome.failure === 'transient') return 'transient'
+      if (outcome.failure === 'transient') return outcome.rateLimited ? 'rate-limited' : 'transient'
       // Refused because it stopped being one to read meanwhile (a session
       // opened on it, a settle stopped the read): nothing was read.
       if (outcome.failure === 'refused' && !this.backgroundUsageCandidates().includes(a.id)) return 'skipped'
@@ -3528,6 +3528,16 @@ export class AccountsService {
     a: ProviderRegistryDoc['accounts'][number],
     realm: ProviderRegistryDoc['realms'][number],
   ): boolean {
+    return this.usageSignInGood(p, a, realm) && !this.usageBarred.has(a.id)
+  }
+
+  /** The part of that rule the record alone answers, whatever uses the
+   *  account now. */
+  private usageSignInGood(
+    p: ProviderPackage & { usage: NonNullable<ProviderPackage['usage']> },
+    a: ProviderRegistryDoc['accounts'][number],
+    realm: ProviderRegistryDoc['realms'][number],
+  ): boolean {
     return typeof p.usage.read === 'function'
       && a.lifecycle === 'active'
       && realm.lifecycle === 'active'
@@ -3536,7 +3546,17 @@ export class AccountsService {
       && a.lastKnownAuthState === 'signed-in'
       && realm.ownership === 'conductor-managed'
       && !this.unrecordedSignIns.has(a.id)
-      && !this.usageBarred.has(a.id)
+  }
+
+  /** Does the record hold a sign-in the background check could read, once
+   *  nothing uses the account? */
+  protected signInReadable(accountId: string): boolean {
+    const ready = this.ready()
+    if ('ok' in ready) return false
+    const a = ready.doc.accounts.find((x) => x.id === accountId)
+    const p = a ? this.usagePackage(a.providerId) : null
+    const realm = a ? findRealm(ready.doc, a.authRealmId) : undefined
+    return !!a && !!p && !!realm && this.usageSignInGood(p, a, realm)
   }
 
   /** A fresh reading of a closed account, or null (show the last-seen one).
@@ -3655,7 +3675,7 @@ export class AccountsService {
         // it never counts toward a stream's cutoff (Q1). A reading that
         // arrived before the stop is still a reading.
         if (!o || (stop.signal.aborted && o.ok !== true)) return refused
-        return o.ok === true ? { ok: true, reading: o.reading ?? null } : { ok: false, failure: o.failure }
+        return o.ok === true ? { ok: true, reading: o.reading ?? null } : { ok: false, failure: o.failure, ...(o.rateLimited ? { rateLimited: true as const } : {}) }
       } catch {
         return refused
       } finally {
