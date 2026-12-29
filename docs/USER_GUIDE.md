@@ -1992,6 +1992,11 @@ the system temp folder until the system clears it.
   [Installing or updating Codex](#installing-or-updating-codex).
 - **A tab reads "Not started" and names a provider:** that provider is off. Turn
   it on in Settings → Accounts, then Restart the tab.
+- **A session on another machine says its folder is not there:** the app does not
+  make the folder a config names. Make it on that machine, then press the button
+  the tab names (**Restart** or **Reconnect**). Or close the tab, choose another
+  folder under **Folder** in the config, and start it again: an open tab keeps
+  the folder it started with.
 - **No terminal cursor:** the caret is a thin bar; it shows a hollow outline when
   the terminal isn't focused. (A Claude Code or Codex tab draws no terminal
   cursor, on purpose.)
