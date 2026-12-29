@@ -377,6 +377,28 @@ describe('an inactive registry account that comes back (#910)', () => {
     expect(account().lifecycle).toBe('active')
   })
 
+  // Mutation to prove this can fail: keep the day of a linked account too.
+  it('a sign-in to a linked account, whose day the app keeps elsewhere, writes no day here', async () => {
+    const PASSED = { throwaway: true, throwawayUntil: '2020-01-01' }
+    fields.update(LINKED, () => PASSED)
+    vi.mocked(AccountsService.prototype.snapshot).mockImplementation(() => {
+      const s = snapshotOf()
+      return { ...s, accounts: s.accounts.map((x) => ({ ...x, lifecycle: 'active' as const })) }
+    })
+    expect(await makeRegistryAccountActive(LINKED)).toBe(false)
+    expect(fields.get(LINKED)).toEqual(PASSED)
+    expect(asked).toEqual([])
+  })
+
+  // Mutation to prove this can fail: read the accounts outside the try.
+  it('a sign-in whose accounts cannot be read changes nothing and never rejects', async () => {
+    vi.mocked(logError).mockClear()
+    vi.mocked(AccountsService.prototype.snapshot).mockImplementationOnce(() => { throw Object.assign(new Error('me@example.com'), { code: 'EBUSY' }) })
+    expect(await makeRegistryAccountActive(A1)).toBe(false)
+    expect(asked).toEqual([])
+    expect(vi.mocked(logError).mock.calls.map((c) => c.join(' '))).toEqual([`[accounts] ${A1}: what a sign-in to it changes was not done: EBUSY`])
+  })
+
   it('a change the service throws on is logged by its code or name, never its message', async () => {
     await expire()
     vi.mocked(logError).mockClear()

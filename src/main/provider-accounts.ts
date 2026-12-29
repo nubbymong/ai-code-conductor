@@ -428,14 +428,21 @@ export async function makeRegistryAccountActive(accountId: string): Promise<bool
  *  account that is active and whose throwaway day has passed keeps that day as
  *  applied, so the next pass leaves it active. */
 async function signedInTo(accountId: string): Promise<{ made: boolean; refusal?: AccountsFailure }> {
-  const a = service?.snapshot().accounts.find((x) => x.id === accountId)
-  if (!a || a.legacyLinked || a.lifecycle !== 'active') return activateRegistryAccount(accountId)
-  const today = localDay(Date.now())
-  if (throwawayExpiryDue(registryDashboardFields().get(accountId) ?? {}, today) && !markRegistryThrowawayExpired(accountId, today)) {
-    logWarn(`[accounts] ${accountId}: that it stays active after its throwaway day could not be written`)
+  try {
+    const a = service?.snapshot().accounts.find((x) => x.id === accountId)
+    if (!a || a.legacyLinked || a.lifecycle !== 'active') return await activateRegistryAccount(accountId)
+    const today = localDay(Date.now())
+    if (throwawayExpiryDue(registryDashboardFields().get(accountId) ?? {}, today) && !markRegistryThrowawayExpired(accountId, today)) {
+      logWarn(`[accounts] ${accountId}: that it stays active after its throwaway day could not be written`)
+    }
+  } catch (err) {
+    logError(`[accounts] ${accountId}: what a sign-in to it changes was not done: ${failedWith(err)}`)
   }
   return { made: false }
 }
+
+/** A failure by its code or name, never its message. */
+const failedWith = (err: unknown): string => (err as NodeJS.ErrnoException)?.code ?? (err instanceof Error ? err.name : 'error')
 
 /** Make an inactive registry account active: its throwaway day no longer
  *  stands (#910), or a sign-in to it. */
@@ -449,8 +456,7 @@ async function activateRegistryAccount(accountId: string): Promise<{ made: boole
     logInfo(`[accounts] ${accountId} was not made active: ${r.code}`)
     return { made: false, refusal: r }
   } catch (err) {
-    // The failure by its code or name, never its message.
-    logError(`[accounts] ${accountId} was not made active: ${(err as NodeJS.ErrnoException)?.code ?? (err instanceof Error ? err.name : 'error')}`)
+    logError(`[accounts] ${accountId} was not made active: ${failedWith(err)}`)
     return { made: false }
   }
 }
