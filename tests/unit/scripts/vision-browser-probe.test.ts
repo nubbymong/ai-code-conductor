@@ -106,7 +106,8 @@ describe('ci.yml: the Vision browser probe starts only on a dispatch that names 
 
 describe('the probe script starts the browser the way the app does', () => {
   it('its launch arguments are the app\'s own, headless', () => {
-    expect(probe.launchArgs(9355, '/tmp/vp/profile')).toEqual(buildBrowserLaunchArgs(9355, '/tmp/vp/profile', true))
+    expect(probe.launchArgs('/tmp/vp/profile')).toEqual(buildBrowserLaunchArgs('/tmp/vp/profile', true))
+    expect(probe.launchArgs('/tmp/vp/profile')).toContain('--remote-debugging-port=0')
   })
 
   it('names no host, address or account but the runner\'s own loopback', () => {
@@ -147,11 +148,11 @@ describe('the probe script reads what it reads, from recorded output', () => {
     expect(rows.filter((r: { command: string }) => probe.isMainBrowser(r.command)).map((r: { pid: number }) => r.pid)).toEqual([412, 500])
   })
 
-  it('isOurs tells the app\'s browser from the user\'s by the debug port it names', () => {
+  it('isOurs tells the app\'s browser from the user\'s by the profile folder it names', () => {
     const rows = probe.parsePs(PS)
-    expect(probe.isOurs(rows[0].command, 9355)).toBe(true)
-    expect(probe.isOurs(rows[0].command, 9356)).toBe(false)
-    expect(probe.isOurs(rows[4].command, 9355)).toBe(false)
+    expect(probe.isOurs(rows[0].command, '/var/folders/x/vprobe-1/vision-profile')).toBe(true)
+    expect(probe.isOurs(rows[0].command, '/var/folders/x/vprobe-2/vision-profile')).toBe(false)
+    expect(probe.isOurs(rows[4].command, '/var/folders/x/vprobe-1/vision-profile')).toBe(false)
   })
 
   it('parseLsappinfo reads the name, pid and type of each app (Foreground is what the Dock shows)', () => {

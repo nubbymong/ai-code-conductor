@@ -36,7 +36,7 @@ vi.mock('../../../src/main/config-manager', () => ({
 }))
 
 // P7.7: mock isPackagedApp to return false (dev mode) so we can assert
-// startVisionBrowser uses the dev CDP port (9322).
+// startVisionBrowser uses the dev lane's number (9322).
 vi.mock('../../../src/main/update-watcher', () => ({
   isPackagedApp: () => false,
   getProjectRootPath: vi.fn(() => ''),
@@ -88,7 +88,7 @@ describe('conductor-mcp-server browser start, given the Vision switch wants it (
   // the CDP heartbeat; Chrome was never spawned, so the UI sat at
   // "Browser launching..." indefinitely. These tests pin that
   // launchBrowser is invoked (a) at all, (b) headless, (c) with the
-  // resolved CDP port, and (d) BEFORE startGlobalVision so the
+  // build's lane number, and (d) BEFORE startGlobalVision so the
   // heartbeat has a real debug server to attach to.
   it('spawns the browser at boot (P7.7.1)', async () => {
     readConfigMock.mockReturnValue(undefined)

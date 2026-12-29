@@ -22,7 +22,7 @@ export interface GlobalVisionConfig {
    *  with existing user configs; remove in v1.6. */
   enabled?: boolean
   browser: 'chrome' | 'edge'
-  debugPort: number     // CDP port, default 9222
+  debugPort: number     // the browser's lane number (cdp-ports.ts), default 9222; it names the profile folder
   /** @deprecated P7.2: port is now resolved from build mode via
    *  resolveConductorMcpPort(isPackagedApp()). Field is ignored on load
    *  and not written on save. Retained on the type for back-compat with

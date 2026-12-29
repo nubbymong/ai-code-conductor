@@ -220,7 +220,7 @@ describe('the vision browser the app started in a session of its own (Linux and 
   // browser is started `detached: true` (vision-manager.ts launchBrowser), which there is a session and a
   // group of its own, so the group kill misses it; once the app is gone it is handed to init, so it must be
   // found by its parent chain BEFORE the kill. It is the app's main browser process, named by its own flags
-  // (buildBrowserLaunchArgs): a debug port and a profile folder `<chrome|edge>-debug-<port>`.
+  // (buildBrowserLaunchArgs): a debug port and a profile folder `<chrome|edge>-debug-<lane>`.
   const MAIN = '/opt/google/chrome/chrome --remote-debugging-port=9322 --remote-debugging-address=127.0.0.1 --user-data-dir=/tmp/chrome-debug-9322 --no-first-run --no-default-browser-check --headless=new --disable-gpu --window-position=-32000,-32000'
   const RENDERER = '/opt/google/chrome/chrome --type=renderer --user-data-dir=/tmp/chrome-debug-9322 --headless --lang=en-US'
   const of = { appPid: APP, since: T0, self: SELF, orphans: 1 }

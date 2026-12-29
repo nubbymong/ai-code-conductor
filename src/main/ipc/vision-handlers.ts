@@ -104,11 +104,10 @@ export function registerVisionHandlers(getWindow: () => BrowserWindow | null): v
     if (refused) return refused
     try {
       // P7.7.12: ignore the renderer-provided debugPort and resolve it main-
-      // side. A stale saved config (e.g. debugPort=9222 from before the P7.7
-      // CDP split) would otherwise defeat the dev/prod separation -- dev mode
-      // would launch Chrome on 9222 and either collide with a running prod
-      // CCC or attach back to its browser. The resolver is the single source
-      // of truth for the CDP port; the renderer's value is now advisory only.
+      // side. It is the lane number, which names the profile folder: a stale
+      // saved config (e.g. debugPort=9222) would otherwise have a dev build
+      // use the installed app's folder and browser. The resolver is the single
+      // source of truth for it; the renderer's value is advisory only.
       const debugPort = resolveCdpPort(isPackagedApp())
       // Manual Start re-arms auto-relaunch (clears any tripped circuit breaker).
       resetVisionRelaunchBreaker()

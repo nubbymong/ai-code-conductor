@@ -13,10 +13,12 @@
  * beside their registrations (the review tools' module, REVIEW_REMOTE_TOOLS),
  * and the server joins them to these (REMOTE_TOOL_LIST there).
  *
- * What this list is NOT yet: section 3.5's default deny. Its argument rules
- * are words, not checks enforced per tool; the browser's filtering proxy and
- * the canvas's egress policy are not built. Those are owed to the one
- * security round before stable, and this list claims none of them.
+ * The browser tools open http and https pages, and the empty page
+ * (vision-address.ts), on pages of the bound session's own, which alone it
+ * lists and switches between (vision-session-pages.ts); for a session on
+ * another machine an address of this computer's own is not opened
+ * (conductor-mcp-server.ts). The argument rules
+ * below say in words what each tool takes; the handlers hold them.
  */
 
 /** Section 3.5's classes of tool. */
@@ -41,15 +43,15 @@ export interface RemoteToolRow {
   args: string
 }
 
-/** The browser tools' common rule: every call runs in the bound session's
- *  own pinned browser target (the connection's session, never one named). */
-const OWN_PAGE = 'on the bound session\'s own pinned browser target'
+/** The browser tools' common rule: every call runs on a page of the bound
+ *  session's own (the connection's session, never one named). */
+const OWN_PAGE = 'on a page of the bound session\'s own'
 
 /** Every row but the two review tools' (beside their registrations). */
 export const REMOTE_TOOLS: readonly RemoteToolRow[] = Object.freeze([
   { name: 'vision_status', class: 'browser', servedToRemote: true, args: 'none' },
   { name: 'vision_screenshot', class: 'browser', servedToRemote: true, args: `saveTo, optional: a new .jpg or .png file in the session's own project folder, its worktree or the temp folder, refused for a session on another machine (picture-save.ts); ${OWN_PAGE}` },
-  { name: 'vision_navigate', class: 'browser', servedToRemote: true, args: `url: a string, the page to open (an address of this computer's own, localhost and the like, is refused: the browser is this computer's); ${OWN_PAGE}` },
+  { name: 'vision_navigate', class: 'browser', servedToRemote: true, args: `url: a string, an http or https page or about:blank (an address of this computer's own, localhost and the like, is refused: the browser is this computer's); ${OWN_PAGE}` },
   { name: 'vision_click', class: 'browser', servedToRemote: true, args: `target: a CSS selector, or x,y; ${OWN_PAGE}` },
   { name: 'vision_type', class: 'browser', servedToRemote: true, args: `selector and text; ${OWN_PAGE}` },
   { name: 'vision_eval', class: 'local', servedToRemote: true, args: `expression: script evaluated in the page; ${OWN_PAGE}` },
@@ -58,8 +60,8 @@ export const REMOTE_TOOLS: readonly RemoteToolRow[] = Object.freeze([
   { name: 'vision_text', class: 'browser', servedToRemote: true, args: `selector, optional; ${OWN_PAGE}` },
   { name: 'vision_title', class: 'browser', servedToRemote: true, args: `none; ${OWN_PAGE}` },
   { name: 'vision_url', class: 'browser', servedToRemote: true, args: `none; ${OWN_PAGE}` },
-  { name: 'vision_tabs', class: 'browser', servedToRemote: true, args: `none; ${OWN_PAGE}` },
-  { name: 'vision_tab', class: 'browser', servedToRemote: true, args: `index: a tab's index from 0; ${OWN_PAGE}` },
+  { name: 'vision_tabs', class: 'browser', servedToRemote: true, args: 'none; the bound session\'s own pages' },
+  { name: 'vision_tab', class: 'browser', servedToRemote: true, args: 'index: a number vision_tabs gave; the bound session\'s own pages' },
   { name: 'vision_back', class: 'browser', servedToRemote: true, args: `none; ${OWN_PAGE}` },
   { name: 'vision_forward', class: 'browser', servedToRemote: true, args: `none; ${OWN_PAGE}` },
   { name: 'vision_reload', class: 'browser', servedToRemote: true, args: `none; ${OWN_PAGE}` },

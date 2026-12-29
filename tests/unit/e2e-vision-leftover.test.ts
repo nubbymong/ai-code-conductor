@@ -49,6 +49,16 @@ describe('the starts read from an app\'s own output', () => {
       .toEqual([{ pid: 920, port: 9322, profileDir: PROFILE }])
   })
 
+  it('a start on a port the system gives (0) is found by its profile folder, and a command line that names no port is not', () => {
+    const launch = LAUNCH.replace('--remote-debugging-port=9322', '--remote-debugging-port=0')
+    const starts = visionStarts([launch, STARTED(920)])
+    expect(starts).toEqual([{ pid: 920, port: 0, profileDir: PROFILE }])
+    expect(leftoverBrowsers(starts, [main(8044, 920, 0)]).map((p) => p.pid)).toEqual([8044])
+    expect(leftoverBrowsers(starts, [main(8044, 920, 0, `${TMP}\\account-web`)])).toEqual([])
+    expect(leftoverBrowsers(starts, [{ pid: 923, ppid: 920, commandLine: `${CHROME} --user-data-dir=${PROFILE}` }])).toEqual([])
+    expect(visionStarts([launch.replace(' --remote-debugging-port=0', ''), STARTED(920)])).toEqual([])
+  })
+
   it('reads the session helper\'s start as well, and a relaunch as a second start', () => {
     expect(visionStarts([LAUNCH, '[vision] The session helper started the vision browser (pid 7000)', LAUNCH.replace(/9322/g, '9323'), STARTED(7100)]))
       .toEqual([{ pid: 7000, port: 9322, profileDir: PROFILE }, { pid: 7100, port: 9323, profileDir: `${TMP}\\chrome-debug-9323` }])

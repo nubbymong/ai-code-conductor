@@ -293,7 +293,7 @@ export function survivors(rows: readonly Running[], of: { appPid: number; ended:
 
 /**
  * The app's vision browser, by its main process: the app starts it (vision-manager.ts buildBrowserLaunchArgs) with a debug port and a profile
- * folder of its own, `<chrome|edge>-debug-<port>`, and its other processes carry no debug port. The user's own browser names neither.
+ * folder of its own, `<chrome|edge>-debug-<lane>`, and its other processes carry no debug port. The user's own browser names neither.
  */
 export function isVisionBrowserMain(r: Running): boolean {
   return /--remote-debugging-port=\d+/.test(r.args) && /--user-data-dir=.*?(chrome|edge)-debug-\d+/.test(r.args)

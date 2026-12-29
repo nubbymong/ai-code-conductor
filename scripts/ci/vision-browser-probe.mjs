@@ -47,9 +47,9 @@ import { fileURLToPath } from 'node:url'
 // ── Pure parts ─────────────────────────────────────────────────────────────
 
 /** The arguments the app starts its browser with (buildBrowserLaunchArgs, headless, no url). */
-export function launchArgs(port, profileDir) {
+export function launchArgs(profileDir) {
   return [
-    `--remote-debugging-port=${port}`,
+    '--remote-debugging-port=0',
     '--remote-debugging-address=127.0.0.1',
     `--user-data-dir=${profileDir}`,
     '--no-first-run',
@@ -138,9 +138,17 @@ export function parseLsappinfo(text) {
   return apps
 }
 
-/** How a Chrome main process was started, from its command: ours (it names our debug port) or someone else's. */
-export function isOurs(command, port) {
-  return command.includes(`--remote-debugging-port=${port}`)
+/** How a Chrome main process was started, from its command: ours (it names our profile folder) or someone else's. */
+export function isOurs(command, profileDir) {
+  return command.includes(`--user-data-dir=${profileDir}`)
+}
+
+/** The port the system gave a browser started with port 0: line 1 of DevToolsActivePort in its profile folder, or null. */
+function portIn(profileDir) {
+  try {
+    const port = Number(fs.readFileSync(path.join(profileDir, 'DevToolsActivePort'), 'utf8').split('\n')[0].trim())
+    return Number.isInteger(port) && port > 0 ? port : null
+  } catch { return null }
 }
 
 // ── The runner ─────────────────────────────────────────────────────────────
@@ -160,10 +168,14 @@ function getJson(url, timeoutMs = 2000) {
   })
 }
 
-async function waitCdp(port, ms) {
+async function waitCdp(profileDir, ms) {
   const end = Date.now() + ms
   while (Date.now() < end) {
-    try { return await getJson(`http://127.0.0.1:${port}/json/version`) } catch { await sleep(250) }
+    const port = portIn(profileDir)
+    if (port !== null) {
+      try { return { port, version: await getJson(`http://127.0.0.1:${port}/json/version`) } } catch { /* not answering yet */ }
+    }
+    await sleep(250)
   }
   return null
 }
@@ -228,8 +240,8 @@ function lsapps() {
 
 const typeOfPid = (apps, pid) => (Array.isArray(apps) ? (apps.find((a) => a.pid === pid)?.type ?? 'not listed') : `unread: ${apps.error}`)
 
-async function startBrowser(variant, port, profile) {
-  const args = launchArgs(port, profile)
+async function startBrowser(variant, profile) {
+  const args = launchArgs(profile)
   if (variant.via === 'open') {
     spawnSync('open', ['-n', '-g', '-j', '-a', variant.app, '--args', ...args], { stdio: 'ignore', timeout: 30000 })
   } else {
@@ -237,11 +249,11 @@ async function startBrowser(variant, port, profile) {
     child.on('error', () => { /* seen as no answer below */ })
     child.unref()
   }
-  const version = await waitCdp(port, 40000)
-  if (!version) return { version: null, pid: null }
+  const up = await waitCdp(profile, 40000)
+  if (!up) return { version: null, pid: null, port: null }
   await sleep(1500)
-  const main = psRows().find((r) => isOurs(r.command, port) && !/--type=/.test(r.command))
-  return { version, pid: main ? main.pid : null }
+  const main = psRows().find((r) => isOurs(r.command, profile) && !/--type=/.test(r.command))
+  return { version: up.version, port: up.port, pid: main ? main.pid : null }
 }
 
 /** What the processes hold of their own, in MB, where the system can say; null where it cannot. */
@@ -275,7 +287,7 @@ function privateMb(rows) {
 }
 
 /** The cost of the browser started from `profile`, bare and with one session's page. */
-async function measure(port, profile, version, pid) {
+async function measure(profile, version, pid) {
   await sleep(3000)
   const bareRows = treeOf(psRows(), pid, profile)
   const bare = { ...costOf(bareRows), privateMb: privateMb(bareRows) }
@@ -291,15 +303,15 @@ async function probeVariant(variant, out) {
   const base = fs.mkdtempSync(path.join(os.tmpdir(), 'vprobe-'))
   const profile = path.join(base, 'vision-profile')
   const userProfile = path.join(base, 'user-profile')
-  const port = 9300 + Math.floor(Math.random() * 90)
   const row = { id: variant.id, label: variant.label, ok: false }
   try {
     if (!fs.existsSync(variant.exe)) { row.note = 'not installed on the runner'; return row }
-    const started = await startBrowser(variant, port, profile)
+    const started = await startBrowser(variant, profile)
     if (!started.version || !started.pid) { row.note = 'the browser did not answer on its debug port within 40 s'; return row }
+    const port = started.port
     row.ok = true
     row.version = String(started.version.Browser || '')
-    Object.assign(row, await measure(port, profile, started.version, started.pid))
+    Object.assign(row, await measure(profile, started.version, started.pid))
     if (process.platform === 'darwin') {
       // (a) listed as an app?
       const apps = lsapps()
@@ -309,7 +321,7 @@ async function probeVariant(variant, out) {
       spawnSync('open', ['-a', 'Google Chrome'], { stdio: 'ignore', timeout: 30000 })
       await sleep(7000)
       const afterRows = psRows().filter((r) => isMainBrowser(r.command))
-      const own = afterRows.filter((r) => /Google Chrome/.test(r.command) && !isOurs(r.command, port) && !before.includes(r.pid))
+      const own = afterRows.filter((r) => /Google Chrome/.test(r.command) && !isOurs(r.command, profile) && !before.includes(r.pid))
       row.openA = own.length > 0 ? 'started a Google Chrome of its own' : 'started nothing new (it woke ours, or did nothing)'
       row.stillAnswersAfterOpen = await answers(port)
       row.listedAfterOpen = typeOfPid(lsapps(), started.pid)

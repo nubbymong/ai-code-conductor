@@ -4,10 +4,9 @@
  * heartbeat, and browser launching. The MCP SSE server (conductor-mcp-server.ts)
  * wraps this to expose tools to Claude Code sessions.
  *
- * PER-SESSION ROUTER (Bug 4): the browser is shared (one Chrome on one debug
- * port), but each CCC session gets its OWN pinned CDP target inside its OWN
- * BrowserContext (incognito-like: isolated cookies/storage). A tool call carries
- * the calling session id, so a second session activating a tab can NEVER repoint
+ * PER-SESSION ROUTER (Bug 4): there is one shared browser, but each CCC session
+ * gets its OWN pinned CDP target inside its OWN BrowserContext (incognito-like:
+ * isolated cookies/storage). A tool call carries the calling session id, so a second session activating a tab can NEVER repoint
  * another session's calls -- the prior "shared single client" model leaked across
  * sessions. The per-session target is allocated lazily on a session's first vision
  * call and torn down when the session ends. BrowserContext creation degrades
@@ -16,7 +15,6 @@
  */
 
 import * as http from 'http'
-import * as net from 'net'
 import * as fs from 'fs'
 import * as path from 'path'
 import * as os from 'os'
@@ -36,6 +34,12 @@ import {
 import type { GlobalVisionConfig } from '../shared/types'
 import { visionPageGoneWords } from '../shared/agent-tools'
 import { cleanLogHead } from './log-clean'
+import { browsersOwnPortPatterns, isAgentBrowserAddress, isBrowsersOwnPort, webOnlyWords } from './vision-address'
+import { sessionPages, type BrowserTarget } from './vision-session-pages'
+import { readDevtoolsEndpoint, removeDevtoolsPortFile, type DevtoolsEndpoint } from './devtools-port-file'
+import { findOnPosixPathAsync, keptLoginShellPath } from './login-shell'
+import { ownProfileDir } from './vision-profile-dir'
+import { getDataDirectory } from './data-paths'
 
 export { VisionPortHeldError, VisionStartCancelledError }
 
@@ -52,6 +56,28 @@ function getCDP(): any {
 /** Test seam: inject a fake chrome-remote-interface. Pass null to restore. */
 export function _setCdpForTest(fake: any): void { cdpOverride = fake }
 
+/** The profile folder of the last start of each lane, where its browser writes its port. */
+const startedProfileDirs = new Map<number, string>()
+/** The temp folder the browser's profile folder lies in. */
+function visionTmpDir(): string {
+  const tmpDir = process.env.TEMP || process.env.TMP || os.tmpdir()
+  return tmpDir
+}
+/** Where the browser of `lane` writes its port: the last start's folder, else the one a start would use. */
+function laneProfileDir(lane: number, browser: string): string {
+  return startedProfileDirs.get(lane) ?? path.join(visionTmpDir(), `${browser === 'edge' ? 'edge' : 'chrome'}-debug-${lane}`)
+}
+
+let endpointOverride: ((profileDir: string) => Promise<DevtoolsEndpoint | null>) | null = null
+/** Test seam: where the browser says it is. Pass null to read the profile folder again. */
+export function _setDevtoolsEndpointForTest(read: typeof endpointOverride): void { endpointOverride = read }
+const readEndpoint = (profileDir: string): Promise<DevtoolsEndpoint | null> => (endpointOverride ?? readDevtoolsEndpoint)(profileDir)
+
+/** The browser's own path in a /json/version answer; null for anything else. */
+function browserPathOf(body: string): string | null {
+  try { return new URL(String(JSON.parse(body).webSocketDebuggerUrl)).pathname } catch { return null }
+}
+
 export interface VisionCommand {
   command: string
   args: string[]
@@ -59,6 +85,8 @@ export interface VisionCommand {
    *  target/context. Undefined falls back to a single shared "__global__" lane
    *  (legacy / external connections that don't bind a CCC session). */
   sessionId?: string
+  /** The caller is a session on another machine: it picks the words of a refusal. */
+  fromAnotherMachine?: boolean
 }
 
 export interface VisionResult {
@@ -78,15 +106,51 @@ let globalConfig: GlobalVisionConfig | null = null
 const GLOBAL_LANE = '__global__'
 
 interface SessionBrowser {
+  /** The client of the current page; null when it has to be made again. */
   client: any
-  /** browserContextId when an isolated context was created; undefined when we
-   *  fell back to the default context. */
+  /** The session's own browser context; none when the browser gave none, and
+   *  its pages then share sign-ins with the others. */
   contextId: string | undefined
-  targetId: string
-  /** true when WE created this target (so teardown may close it). false when the
-   *  session pinned a PRE-EXISTING page (via fallback or vision_tab) -- closing
-   *  that on teardown could kill another session's / the user's own tab. */
-  owned: boolean
+  /** The current page; null when it was closed. */
+  targetId: string | null
+  /** Without a context: the pages made for the session, and those seen as
+   *  opened from them. */
+  pageIds: Set<string>
+  /** The pages of the last vision_tabs, in its order: the numbers vision_tab takes. */
+  listed: string[] | null
+  /** The session has been told that its pages share sign-ins. */
+  toldShared: boolean
+}
+
+const NO_BROWSER_WORDS = 'Chrome or Edge was not found on this computer. Install one of them, then press Start browser on the MCP server row in Services.'
+/** The commands that give back what is on the page. */
+const READS_THE_PAGE = new Set(['text', 'html', 'screenshot', 'eval', 'url', 'title'])
+const NO_PAGE_WORDS = 'A page for this session could not be opened in the browser. Press Start browser on the MCP server row in Services, then try again.'
+const SHARED_SIGN_INS = 'Sessions share sign-ins in this browser.'
+
+/** What vision_text runs in the page: the text that shows in the element, empty
+ *  when nothing of it is drawn, undefined when there is no such element. The
+ *  browser's innerText of an element that is not drawn is all of its source
+ *  text, so what is drawn is asked first; an element with no box of its own
+ *  (display: contents, a part of a drawing) is read through its parts. */
+function shownTextExpression(selector: string): string {
+  return `(() => {
+    const el = document.querySelector(${JSON.stringify(selector)});
+    if (!el) return undefined;
+    const drawn = (n) => (n.checkVisibility ? n.checkVisibility() : n.getClientRects().length > 0);
+    const shown = (n) => {
+      if (n.nodeType === 3) return n.textContent;
+      if (n.nodeType !== 1) return '';
+      if (getComputedStyle(n).display !== 'contents') {
+        if (!drawn(n)) return '';
+        if (typeof n.innerText === 'string') return n.innerText;
+      }
+      return Array.from(n.childNodes, shown).join('');
+    };
+    let box = el;
+    while (box && getComputedStyle(box).display === 'contents') box = box.parentElement;
+    return box && !drawn(box) ? '' : shown(el);
+  })()`
 }
 
 export class VisionManager {
@@ -96,6 +160,8 @@ export class VisionManager {
   private sessions = new Map<string, SessionBrowser>() // cccSessionId -> pinned target/context
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
   private connected: boolean = false
+  /** Where the browser was at the last connect, as its profile folder said. */
+  private endpoint: DevtoolsEndpoint | null = null
   /** Set when this manager is stopped: a call that was waiting for the browser
    *  stops waiting, and nothing connects to it again. */
   private stopped = false
@@ -115,7 +181,7 @@ export class VisionManager {
     try {
       await this.connectRoot()
     } catch {
-      logInfo(`[vision] Browser not reachable yet on port ${this.debugPort} — heartbeat will reconnect when it launches`)
+      logInfo(`[vision] Browser of lane ${this.debugPort} not reachable yet — heartbeat will reconnect when it launches`)
     }
     this.startHeartbeat()
   }
@@ -126,7 +192,7 @@ export class VisionManager {
     await this.teardownAll()
     await this.disconnectRoot()
     this.connected = false
-    logInfo(`[vision] Stopped VisionManager for port ${this.debugPort}`)
+    logInfo(`[vision] Stopped VisionManager for lane ${this.debugPort}`)
   }
 
   isConnected(): boolean { return this.connected }
@@ -141,26 +207,52 @@ export class VisionManager {
     return this.connected && !this.stopped
   }
   /** The sessions that hold a page in this browser now. */
-  sessionIds(): string[] { return [...this.sessions.keys()] }
+  sessionIds(): string[] { return [...this.sessions].filter(([, sb]) => sb.targetId !== null).map(([id]) => id) }
   getBrowser(): string { return this.browser }
+  /** The lane number: it names the profile folder, not the browser's port. */
   getDebugPort(): number { return this.debugPort }
+  /** The port the browser listens on now; null before the first connect. */
+  getBrowserPort(): number | null { return this.endpoint?.port ?? null }
 
   private async connectRoot(): Promise<void> {
+    const endpoint = await readEndpoint(laneProfileDir(this.debugPort, this.browser))
     try {
+      if (!endpoint?.path) throw new Error('no port written yet')
       const cdp = getCDP()
-      this.rootClient = await cdp({ port: this.debugPort })
+      // The browser's own connection, by the path it wrote: closing a page does not end it.
+      const root = await cdp({ host: '127.0.0.1', port: endpoint.port, target: endpoint.path })
+      this.rootClient = root
+      root.on?.('disconnect', () => this.rootLost(root))
+      this.endpoint = endpoint
       this.connected = true
-      logInfo(`[vision] CDP root connected to ${this.browser} on port ${this.debugPort}`)
+      logInfo(`[vision] CDP root connected to ${this.browser}`)
     } catch {
       this.connected = false
-      throw new Error(`Cannot connect to browser on port ${this.debugPort}`)
+      throw new Error(`Cannot connect to the browser of lane ${this.debugPort}`)
     }
   }
 
+  /** The browser's connection ended by itself: connect again. */
+  private rootLost(root: unknown): void {
+    if (this.rootClient !== root || this.stopped) return
+    this.rootClient = null
+    this.connected = false
+    this.dropSessions()
+    this.notifyStatusChange()
+    void this.reconnectRoot()
+  }
+
+  /** The browser's own port, for a page client or the list of pages. */
+  private browserPort(): number {
+    if (!this.endpoint) throw new Error('not connected to the browser')
+    return this.endpoint.port
+  }
+
   private async disconnectRoot(): Promise<void> {
-    if (this.rootClient) {
-      try { await this.rootClient.close() } catch { /* ignore */ }
-      this.rootClient = null
+    const root = this.rootClient
+    this.rootClient = null
+    if (root) {
+      try { await root.close() } catch { /* ignore */ }
     }
   }
 
@@ -173,7 +265,7 @@ export class VisionManager {
    *  re-allocate lazily against the fresh browser; avoids leaking sockets on a
    *  transient reconnect to a still-live browser. */
   private dropSessions(): void {
-    for (const sb of this.sessions.values()) { try { sb.client.close() } catch { /* ignore */ } }
+    for (const sb of this.sessions.values()) { try { sb.client?.close() } catch { /* ignore */ } }
     this.sessions.clear()
   }
 
@@ -206,51 +298,58 @@ export class VisionManager {
     })
   }
 
+  /** After Start browser: up to five looks, 1.5 s apart, until the browser is
+   *  connected. A connection already made, by a waiting call or the
+   *  heartbeat, is left as it is, with its pages. */
   async tryReconnectNow(): Promise<void> {
     for (let attempt = 0; attempt < 5; attempt++) {
       await new Promise(r => setTimeout(r, 1500))
-      try {
-        await this.connectRoot()
-        this.notifyStatusChange()
-        return
-      } catch { /* keep trying */ }
+      if (this.stopped) return
+      if (await this.connectNow()) return
     }
   }
 
   private startHeartbeat(): void {
-    this.heartbeatTimer = setInterval(() => {
-      const req = http.request({ hostname: '127.0.0.1', port: this.debugPort, path: '/json/version', method: 'GET', timeout: 5000 }, (res) => {
-        let body = ''
-        res.on('data', (c) => { body += c })
-        res.on('end', () => {
-          if (!this.connected) {
-            logInfo(`[vision] Browser heartbeat restored on port ${this.debugPort}, reconnecting...`)
-            // Connection is back — re-arm auto-relaunch for any FUTURE crash.
-            resetVisionRelaunchBreaker()
-            this.reconnectRoot()
-          }
-        })
-      })
-      req.on('error', () => {
-        if (this.connected) {
-          logInfo(`[vision] Browser heartbeat lost on port ${this.debugPort}`)
-          this.connected = false
-          this.dropSessions()
-          this.notifyStatusChange()
+    this.heartbeatTimer = setInterval(() => { void this.heartbeat() }, 30000)
+  }
+
+  /** One look at the browser, where its profile folder says it is now; while
+   *  connected and with no port file to read, at the address in use. */
+  private async heartbeat(): Promise<void> {
+    const written = await readEndpoint(laneProfileDir(this.debugPort, this.browser))
+    if (this.stopped) return
+    const endpoint = written?.path ? written : (this.connected ? this.endpoint : null)
+    if (!endpoint?.path) { this.unreachable(); return }
+    const req = http.request({ hostname: '127.0.0.1', port: endpoint.port, path: '/json/version', method: 'GET', timeout: 5000 }, (res) => {
+      let body = ''
+      res.on('data', (c) => { body += c })
+      res.on('end', () => {
+        // Another program that answers on the same port is not our browser.
+        if (browserPathOf(body) !== endpoint.path) { this.unreachable(); return }
+        // A browser at another port or with another path is another browser: connect to it.
+        if (!this.connected || this.endpoint?.port !== endpoint.port || this.endpoint?.path !== endpoint.path) {
+          logInfo(`[vision] Browser heartbeat restored for lane ${this.debugPort}, reconnecting...`)
+          // Connection is back — re-arm auto-relaunch for any FUTURE crash.
+          resetVisionRelaunchBreaker()
+          this.reconnectRoot()
         }
-        // Whether or not we were ever connected: the endpoint is dead, so
-        // relaunch OUR browser (cooldown-limited). Pre-fix this branch did
-        // nothing when the browser died before the FIRST connect, so the
-        // Vision panel sat on "Browser launching…" forever.
-        maybeAutoRelaunchBrowser(this.debugPort)
       })
-      req.on('timeout', () => {
-        req.destroy()
-        if (this.connected) { this.connected = false; this.dropSessions(); this.notifyStatusChange() }
-        maybeAutoRelaunchBrowser(this.debugPort)
-      })
-      req.end()
-    }, 30000)
+    })
+    req.on('error', () => this.unreachable())
+    req.on('timeout', () => { req.destroy(); this.unreachable() })
+    req.end()
+  }
+
+  /** The browser does not answer. Whether or not it was ever connected, OUR
+   *  browser is started again (cooldown-limited). */
+  private unreachable(): void {
+    if (this.connected) {
+      logInfo(`[vision] Browser heartbeat lost for lane ${this.debugPort}`)
+      this.connected = false
+      this.dropSessions()
+      this.notifyStatusChange()
+    }
+    maybeAutoRelaunchBrowser(this.debugPort)
   }
 
   private stopHeartbeat(): void {
@@ -260,67 +359,146 @@ export class VisionManager {
   /** List every page target across the whole browser (all contexts). */
   private async listPages(): Promise<any[]> {
     const cdp = getCDP()
-    const targets = await cdp.List({ port: this.debugPort })
+    const targets = await cdp.List({ host: '127.0.0.1', port: this.browserPort() })
     return targets.filter((t: any) => t.type === 'page')
   }
 
-  /** Allocate (or return) a session's pinned target inside its own isolated
-   *  BrowserContext. Falls back to the default context, then to the first
-   *  existing page, so a Target.* rejection never disables vision. */
-  private async ensureSessionBrowser(sessionId: string): Promise<SessionBrowser> {
-    const existing = this.sessions.get(sessionId)
-    if (existing) return existing
+  private async openClient(targetId: string): Promise<any> {
     const cdp = getCDP()
-    const root = await this.ensureRoot()
-
-    // Preferred: isolated BrowserContext + a fresh target inside it.
-    try {
-      const { browserContextId } = await root.Target.createBrowserContext({ disposeOnDetach: false })
-      const { targetId } = await root.Target.createTarget({ url: 'about:blank', browserContextId })
-      const client = await cdp({ port: this.debugPort, target: targetId })
-      await client.Page.enable(); await client.Runtime.enable()
-      const sb: SessionBrowser = { client, contextId: browserContextId, targetId, owned: true }
-      this.sessions.set(sessionId, sb)
-      logInfo(`[vision] session ${sessionId}: isolated context ${browserContextId} target ${targetId}`)
-      return sb
-    } catch (e: any) {
-      logInfo(`[vision] session ${sessionId}: BrowserContext unavailable (${e?.message ?? e}); falling back to a pinned default-context target`)
-    }
-
-    // Fallback A: a fresh target in the default context (still pinned + owned).
-    try {
-      const { targetId } = await root.Target.createTarget({ url: 'about:blank' })
-      const client = await cdp({ port: this.debugPort, target: targetId })
-      await client.Page.enable(); await client.Runtime.enable()
-      const sb: SessionBrowser = { client, contextId: undefined, targetId, owned: true }
-      this.sessions.set(sessionId, sb)
-      return sb
-    } catch (e: any) {
-      logInfo(`[vision] session ${sessionId}: createTarget failed (${e?.message ?? e}); pinning the first existing page`)
-    }
-
-    // Fallback B: pin the first existing page target (NOT owned -- never close it).
-    const pages = await this.listPages()
-    if (!pages.length) throw new Error('no browser page targets available')
-    const target = pages[0]
-    const client = await cdp({ port: this.debugPort, target })
+    const client = await cdp({ host: '127.0.0.1', port: this.browserPort(), target: targetId })
     await client.Page.enable(); await client.Runtime.enable()
-    const sb: SessionBrowser = { client, contextId: undefined, targetId: target.id, owned: false }
-    this.sessions.set(sessionId, sb)
-    return sb
+    // A page does not reach the browser's own port by itself (a link, a redirect, a frame, a script).
+    await client.Network.enable({ maxTotalBufferSize: 1_000_000, maxResourceBufferSize: 100_000 })
+    await client.Network.setBlockedURLs({ urls: browsersOwnPortPatterns(this.browserPort()) })
+    return client
   }
 
-  /** Tear down one session's target/context + client. Best-effort. */
+  /** Whether the page, or a frame in it, is at the browser's own port: what the block above did not stop is not read. */
+  private async showsBrowsersOwnPort(sb: SessionBrowser): Promise<boolean> {
+    const urls: string[] = []
+    const add = (node: any): void => { urls.push(node.frame.url); node.childFrames?.forEach(add) }
+    add((await sb.client.Page.getFrameTree()).frameTree)
+    // A frame of another site runs as a target of its own.
+    const root = await this.ensureRoot()
+    const { targetInfos } = await root.Target.getTargets()
+    for (const t of targetInfos) {
+      if (t.type === 'iframe' && (sb.contextId === undefined || t.browserContextId === sb.contextId)) urls.push(t.url)
+    }
+    return urls.some((url) => isBrowsersOwnPort(url, this.getBrowserPort()))
+  }
+
+  /** A page's title and address as a session is told them. */
+  private told(page: { title: string; url: string }): { title: string; url: string } {
+    return isBrowsersOwnPort(page.url, this.getBrowserPort()) ? { title: '', url: '' } : { title: page.title, url: page.url }
+  }
+
+  /** A new page of the session's own, current from now: in its context, or,
+   *  without one, in the default context. */
+  private async openPage(sb: SessionBrowser): Promise<void> {
+    const root = await this.ensureRoot()
+    const { targetId } = await root.Target.createTarget({ url: 'about:blank', ...(sb.contextId ? { browserContextId: sb.contextId } : {}) })
+    try {
+      sb.client = await this.openClient(targetId)
+    } catch (e) {
+      try { await root.Target.closeTarget({ targetId }) } catch { /* may already be gone */ }
+      throw e
+    }
+    sb.targetId = targetId
+    sb.pageIds.add(targetId)
+  }
+
+  /** Allocate (or return) a session's page in a BrowserContext of its own.
+   *  Where the browser gives none (private windows switched off), the page is
+   *  made in the default context. A session is only ever given a page made for
+   *  it. */
+  private async ensureSessionBrowser(sessionId: string): Promise<SessionBrowser> {
+    const existing = this.sessions.get(sessionId)
+    if (existing) {
+      if (existing.client) return existing
+      try {
+        if (existing.targetId && await this.targetAlive(existing.targetId)) existing.client = await this.openClient(existing.targetId)
+        else await this.openPage(existing)
+        return existing
+      } catch (e: any) {
+        logInfo(`[vision] session ${sessionId}: its page could not be opened again (${e?.message ?? e}); starting anew`)
+        await this.teardownSession(sessionId)
+      }
+    }
+    const root = await this.ensureRoot()
+    const sb: SessionBrowser = { client: null, contextId: undefined, targetId: null, pageIds: new Set(), listed: null, toldShared: false }
+
+    // Preferred: a BrowserContext of its own, which ends with this connection, and a page in it.
+    try {
+      const { browserContextId } = await root.Target.createBrowserContext({ disposeOnDetach: true })
+      sb.contextId = browserContextId
+      await this.openPage(sb)
+      this.sessions.set(sessionId, sb)
+      logInfo(`[vision] session ${sessionId}: isolated context ${browserContextId} target ${sb.targetId}`)
+      return sb
+    } catch (e: any) {
+      logInfo(`[vision] session ${sessionId}: BrowserContext unavailable (${e?.message ?? e}); a page in the default context`)
+      if (sb.contextId) { try { await root.Target.disposeBrowserContext({ browserContextId: sb.contextId }) } catch { /* ignore */ } }
+      sb.contextId = undefined
+    }
+
+    try {
+      await this.openPage(sb)
+      this.sessions.set(sessionId, sb)
+      return sb
+    } catch (e: any) {
+      logInfo(`[vision] session ${sessionId}: no page could be made (${e?.message ?? e})`)
+      throw new Error(NO_PAGE_WORDS)
+    }
+  }
+
+  /** The session's own pages, from the browser's list of targets. */
+  private async ownPages(sb: SessionBrowser): Promise<BrowserTarget[]> {
+    const root = await this.ensureRoot()
+    const { targetInfos } = await root.Target.getTargets()
+    const pages = sessionPages(targetInfos as BrowserTarget[], { contextId: sb.contextId, pageIds: sb.pageIds })
+    // Without a context, a page seen stays the session's after the page that opened it has gone.
+    if (!sb.contextId) for (const page of pages) sb.pageIds.add(page.targetId)
+    return pages
+  }
+
+  private async listTabs(sessionId: string): Promise<VisionResult> {
+    const sb = this.sessions.get(sessionId)
+    if (!sb) return { ok: true, data: [] }
+    const pages = await this.ownPages(sb)
+    sb.listed = pages.map((t) => t.targetId)
+    return { ok: true, data: pages.map((t, i) => ({ index: i, ...this.told(t), current: t.targetId === sb.targetId })) }
+  }
+
+  /** Make another of the session's own pages current. The context and the other pages stay. */
+  private async switchTab(sessionId: string, arg: string | undefined): Promise<VisionResult> {
+    const idx = parseInt(arg ?? '', 10)
+    if (isNaN(idx)) return { ok: false, error: 'tab requires a numeric index' }
+    const sb = this.sessions.get(sessionId)
+    if (!sb) return { ok: false, error: 'This session has no page yet. Open one with vision_navigate.' }
+    const pages = await this.ownPages(sb)
+    // The numbers are those vision_tabs gave; without a list yet, those it would give now.
+    const ids = sb.listed ?? pages.map((t) => t.targetId)
+    if (idx < 0 || idx >= ids.length) return { ok: false, error: `Tab index ${idx} out of range (0-${ids.length - 1})` }
+    const page = pages.find((t) => t.targetId === ids[idx])
+    if (!page) return { ok: false, error: 'That tab was closed. Run vision_tabs again for the tabs there are now.' }
+    const client = await this.openClient(page.targetId)
+    try { await sb.client?.close() } catch { /* ignore */ }
+    sb.client = client
+    sb.targetId = page.targetId
+    return { ok: true, data: { index: idx, ...this.told(page) } }
+  }
+
+  /** Tear down one session's pages, context and client. Best-effort. */
   async teardownSession(sessionId: string): Promise<void> {
     const sb = this.sessions.get(sessionId)
     if (!sb) return
     this.sessions.delete(sessionId)
-    try { await sb.client.close() } catch { /* ignore */ }
+    try { await sb.client?.close() } catch { /* ignore */ }
     try {
       const root = await this.ensureRoot()
-      // Only close a target WE created -- never a pre-existing page the session
-      // merely pinned/tabbed to (that could belong to another session or the user).
-      if (sb.owned) { try { await root.Target.closeTarget({ targetId: sb.targetId }) } catch { /* may already be gone */ } }
+      const pages = await this.ownPages(sb).catch(() => [])
+      for (const page of pages) { try { await root.Target.closeTarget({ targetId: page.targetId }) } catch { /* may already be gone */ } }
+      // The context goes as a whole, with every page in it.
       if (sb.contextId) { try { await root.Target.disposeBrowserContext({ browserContextId: sb.contextId }) } catch { /* ignore */ } }
     } catch { /* root unavailable */ }
   }
@@ -341,21 +519,28 @@ export class VisionManager {
   /** Execute a vision command for a specific session against its pinned target. */
   async executeCommand(cmd: VisionCommand): Promise<VisionResult> {
     if (!this.connected) {
-      return { ok: false, error: 'Not connected to browser. Launch it from the Vision page or check that it is running with --remote-debugging-port.' }
+      return { ok: false, error: 'The browser is not running. Press Start browser on the MCP server row in Services.' }
     }
     const sid = cmd.sessionId || GLOBAL_LANE
 
+    // An address is looked at before a page is made for it.
+    if (cmd.command === 'navigate') {
+      const url = cmd.args[0]
+      if (!url) return { ok: false, error: 'navigate requires a URL' }
+      if (!isAgentBrowserAddress(url) || isBrowsersOwnPort(url, this.getBrowserPort())) {
+        return { ok: false, error: webOnlyWords(cmd.fromAnotherMachine === true) }
+      }
+    }
+
     // Browser-wide commands need no pinned target.
     if (cmd.command === 'status') {
-      return { ok: true, data: { connected: true, browser: this.browser, debugPort: this.debugPort, sessions: this.sessions.size } }
+      return { ok: true, data: { connected: true, browser: this.browser } }
     }
-    if (cmd.command === 'tabs') {
+    // A session's own pages: nothing is made for either.
+    if (cmd.command === 'tabs' || cmd.command === 'tab') {
       try {
-        const pages = await this.listPages()
-        const mine = this.sessions.get(sid)?.targetId
-        const tabs = pages.map((t: any, i: number) => ({ index: i, title: t.title, url: t.url, current: t.id === mine }))
-        return { ok: true, data: tabs }
-      } catch (err: any) { return { ok: false, error: err?.message || 'tabs failed' } }
+        return cmd.command === 'tabs' ? await this.listTabs(sid) : await this.switchTab(sid, cmd.args[0])
+      } catch (err: any) { return { ok: false, error: err?.message || `${cmd.command} failed` } }
     }
 
     let sb: SessionBrowser
@@ -365,41 +550,21 @@ export class VisionManager {
       return { ok: false, error: err?.message || 'could not allocate a browser target for this session' }
     }
 
-    // Guard: never operate on a target that has been closed/navigated away from
-    // under this session. Drop it so the NEXT call re-allocates a fresh one.
-    if (!(await this.targetAlive(sb.targetId))) {
-      this.sessions.delete(sid)
+    // Guard: never operate on a page that has been closed under this session.
+    // Its other pages stay; the next call makes a page in its context.
+    if (!sb.targetId || !(await this.targetAlive(sb.targetId))) {
       try { await sb.client.close() } catch { /* ignore */ }
+      sb.client = null
+      sb.targetId = null
       return { ok: false, error: `This session's browser tab was closed; run vision_navigate to start a fresh one.` }
     }
 
     const client = sb.client
     try {
+      if (READS_THE_PAGE.has(cmd.command) && await this.showsBrowsersOwnPort(sb)) {
+        return { ok: false, error: webOnlyWords(cmd.fromAnotherMachine === true) }
+      }
       switch (cmd.command) {
-        case 'tab': {
-          const idx = parseInt(cmd.args[0], 10)
-          if (isNaN(idx)) return { ok: false, error: 'tab requires a numeric index' }
-          const pages = await this.listPages()
-          if (idx < 0 || idx >= pages.length) return { ok: false, error: `Tab index ${idx} out of range (0-${pages.length - 1})` }
-          const cdp = getCDP()
-          try { await client.close() } catch { /* ignore */ }
-          // Release the target/context WE created for this session before pinning a
-          // pre-existing page, so they aren't orphaned -- and so teardown later
-          // never closes the tabbed-to page (it belongs to someone else).
-          if (pages[idx].id !== sb.targetId) {
-            try {
-              const root = await this.ensureRoot()
-              if (sb.owned) { try { await root.Target.closeTarget({ targetId: sb.targetId }) } catch { /* gone */ } }
-              if (sb.contextId) { try { await root.Target.disposeBrowserContext({ browserContextId: sb.contextId }) } catch { /* ignore */ } }
-            } catch { /* root unavailable */ }
-          }
-          const newClient = await cdp({ port: this.debugPort, target: pages[idx] })
-          await newClient.Page.enable(); await newClient.Runtime.enable()
-          // Re-pin to the chosen pre-existing page -- NOT owned (don't close it on teardown).
-          this.sessions.set(sid, { client: newClient, contextId: undefined, targetId: pages[idx].id, owned: false })
-          return { ok: true, data: { index: idx, title: pages[idx].title, url: pages[idx].url } }
-        }
-
         case 'setViewport': {
           const width = parseInt(cmd.args[0], 10)
           const height = parseInt(cmd.args[1], 10)
@@ -446,10 +611,11 @@ export class VisionManager {
 
         case 'navigate': {
           const url = cmd.args[0]
-          if (!url) return { ok: false, error: 'navigate requires a URL' }
           await client.Page.navigate({ url })
           await client.Page.loadEventFired()
-          return { ok: true, data: { url } }
+          if (sb.contextId || sb.toldShared) return { ok: true, data: { url } }
+          sb.toldShared = true
+          return { ok: true, data: { url, note: SHARED_SIGN_INS } }
         }
 
         case 'click': {
@@ -520,7 +686,7 @@ export class VisionManager {
 
         case 'text': {
           const selector = cmd.args[0] || 'body'
-          const { result } = await client.Runtime.evaluate({ expression: `document.querySelector(${JSON.stringify(selector)})?.textContent`, returnByValue: true })
+          const { result } = await client.Runtime.evaluate({ expression: shownTextExpression(selector), returnByValue: true })
           if (result.value === undefined) return { ok: false, error: `Element not found: ${selector}` }
           return { ok: true, data: result.value }
         }
@@ -569,8 +735,9 @@ export class VisionManager {
     } catch (err: any) {
       logError(`[vision] Command '${cmd.command}' failed:`, err?.message || err)
       if (err?.message?.includes('not attached') || err?.message?.includes('ECONNREFUSED') || err?.message?.includes('WebSocket')) {
-        // This session's client is dead -- drop it so the next call re-allocates.
-        this.sessions.delete(sid)
+        // This page's client is dead: the next call makes it again.
+        try { await sb.client?.close() } catch { /* ignore */ }
+        sb.client = null
       }
       return { ok: false, error: err?.message || 'Command failed' }
     }
@@ -620,7 +787,7 @@ export async function startGlobalVision(
   }
   globalManager = manager
   cleanupLegacyVisionMarkers()
-  logInfo(`[vision] Global vision started: CDP port ${config.debugPort}, MCP port ${getConductorMcpPort()}`)
+  logInfo(`[vision] Global vision started: lane ${config.debugPort}, MCP port ${getConductorMcpPort()}`)
 }
 
 export async function stopGlobalVision(): Promise<void> {
@@ -749,10 +916,10 @@ export { getBrowserPaths }
 //   until then (recordStartedBrowser), so a browser this run could not end
 //   is ended at the next start (endRecordedVisionBrowser). When the program
 //   the helper started exits at once, having handed off to another browser
-//   process on the same port and profile, that one is found by profile and
+//   process on the same profile, that one is found by profile and
 //   tracked the same way in its place (trackBrowserInItsPlace).
 // Browsers left by an earlier run are otherwise found by profile and ended
-// only once identified (freeDebugPort).
+// only once identified (freeProfileFolder).
 interface ChildBrowser {
   kind: 'child'
   child: OwnChild
@@ -823,7 +990,7 @@ let placeCheck: { from: StartedBrowser; answer: Promise<StartedBrowser | null> }
 
 /** The look START_CHECK_MS after a start through the helper, while its timer
  *  has not fired (lookAtStartedBrowserSoon): the browser it is for, its timer,
- *  and the debug port and profile folders its check scans. A Stop that comes
+ *  and the lane and profile folders its check scans. A Stop that comes
  *  before the timer, once that browser has already exited, runs the look at
  *  once (endSpawnedBrowserAtStop). */
 interface PendingLook {
@@ -840,11 +1007,11 @@ const ownerPorts = (): OwnerPorts => ownerPortsOverride ?? defaultOwnerPorts()
 /** Test seam: inject a fake OS for the owner checks. Pass null to restore. */
 export function _setVisionOwnerPortsForTest(ports: OwnerPorts | null): void { ownerPortsOverride = ports }
 
-/** How long the launch waits for the debug port and the profile to come free,
+/** How long the launch waits for the profile folder to come free,
  *  how often it looks, and at most how many times. */
-const PORT_FREE_WAIT_MS = 5000
-const PORT_FREE_POLL_MS = 150
-const PORT_FREE_MAX_POLLS = 40
+const PROFILE_FREE_WAIT_MS = 5000
+const PROFILE_FREE_POLL_MS = 150
+const PROFILE_FREE_MAX_POLLS = 40
 
 // ── Heartbeat auto-relaunch (backoff + circuit breaker) ───────────────────
 let lastAutoRelaunchAt = 0
@@ -887,10 +1054,10 @@ export function maybeAutoRelaunchBrowser(debugPort: number): boolean {
   relaunchAttempts += 1
   if (relaunchAttempts > MAX_RELAUNCH_ATTEMPTS) {
     relaunchDisabled = true
-    logInfo(`[vision] Browser on port ${debugPort} keeps dying after ${MAX_RELAUNCH_ATTEMPTS} attempts — auto-relaunch disabled. Use Start browser in the MCP server row's menu in Services to retry.`)
+    logInfo(`[vision] Browser of lane ${debugPort} keeps dying after ${MAX_RELAUNCH_ATTEMPTS} attempts — auto-relaunch disabled. Use Start browser in the MCP server row's menu in Services to retry.`)
     return false
   }
-  logInfo(`[vision] Browser gone on port ${debugPort} — auto-relaunching (attempt ${relaunchAttempts}/${MAX_RELAUNCH_ATTEMPTS})`)
+  logInfo(`[vision] Browser of lane ${debugPort} gone — auto-relaunching (attempt ${relaunchAttempts}/${MAX_RELAUNCH_ATTEMPTS})`)
   // launchBrowser is async (it awaits the previous-browser kill); fire-and-forget
   // from the heartbeat — a launch error just means the next tick retries. A
   // relaunch a Stop or a quit overtakes (VisionStartCancelledError) started
@@ -917,93 +1084,93 @@ export function _resetAutoRelaunchForTest(): void { resetVisionRelaunchBreaker()
  *  can drive consecutive attempts and exercise the circuit breaker. */
 export function _clearRelaunchCooldownForTest(): void { lastAutoRelaunchAt = 0 }
 
-/** Cheap TCP probe: is anything LISTENING on 127.0.0.1:port? Sub-millisecond
- *  when the port is free (connection refused). Lets us skip the kill entirely on
- *  the common boot case — no process spawn at all. */
-function isPortListening(port: number, timeoutMs = 300): Promise<boolean> {
-  return new Promise((resolve) => {
-    const socket = new net.Socket()
-    let done = false
-    const finish = (v: boolean) => { if (done) return; done = true; try { socket.destroy() } catch { /* ignore */ } resolve(v) }
-    socket.setTimeout(timeoutMs)
-    socket.once('connect', () => finish(true))
-    socket.once('timeout', () => finish(false))
-    socket.once('error', () => finish(false)) // ECONNREFUSED => nothing there
-    socket.connect(port, '127.0.0.1')
-  })
-}
-
 /** Before a launch, end the app's vision browsers left from an earlier run and
- *  wait for the debug PORT and the PROFILE to be free, so the new browser
- *  neither races one of them for the port nor hands off to one holding the
- *  profile (after a crash the leftover can hold the profile without listening,
- *  and the new browser then exits at once).
+ *  wait for the PROFILE folder to be free, so the new browser does not hand off
+ *  to one that holds it (after a crash the leftover can hold the profile, and
+ *  the new browser then exits at once). The port is the system's to give, so
+ *  whatever holds another port does not matter.
  *
  *  The leftovers are found by profile, whether or not they listen: main
- *  browser processes whose command line names THIS port and this port's
- *  profile folder (`chrome-debug-<port>` or `edge-debug-<port>`: the
- *  executable may fall back to the other browser), one filtered OS query.
+ *  browser processes whose command line names this lane's profile folder
+ *  (`chrome-debug-<lane>` or `edge-debug-<lane>`: the executable may fall back
+ *  to the other browser) and a debug port of 0 or of the lane's number, one
+ *  filtered OS query.
  *  Each is ended only once identified, through the verified path (the kill
  *  re-reads its creation time).
  *
- *  Fast path (P3.16a round 2, Q5): nothing listening and neither profile
- *  folder locked (a browser holds its profile's lock for as long as it runs)
- *  means no leftover can be there: no process query, no further work.
- *  Otherwise the query runs, and the port and the ended leftovers get
- *  PORT_FREE_WAIT_MS. A port still in use after that stops the launch with
- *  VisionPortHeldError. A leftover that has not ended stops the
- *  launch too. Round 2 (Q4): a query that fails or times out identifies
- *  nothing, so nothing is ended; then, as while ended leftovers wind down, a
- *  profile folder still locked (with no answer, or a lock that cannot be read)
- *  stops the launch, since a new browser on a locked profile would hand off to
- *  whatever holds it.
+ *  Fast path (P3.16a round 2, Q5): neither profile folder locked (a browser
+ *  holds its profile's lock for as long as it runs) means no leftover can be
+ *  there: no process query, no further work. Otherwise the query runs, and the
+ *  ended leftovers and the folder get PROFILE_FREE_WAIT_MS; a folder still in use
+ *  after that stops the launch with VisionPortHeldError. Round 2 (Q4): a query
+ *  that fails or times out identifies nothing, so nothing is ended.
+ *
+ *  A folder that reads held:
+ *  - on Windows stops the launch whatever the query answered: the lock is the
+ *    browser's open file, so something runs in that folder, and a new browser
+ *    would hand off to it;
+ *  - on macOS and Linux stops it only while ended leftovers wind down or when
+ *    the query gave no answer: the lock there names a pid, which after a crash
+ *    can be any program's, and must not stop a start for good.
+ *  A lock that cannot be read stops the launch only when the query gave no
+ *  answer.
  *
  *  First of all, a browser the session helper started that the record names
  *  is ended by its recorded pid and creation time, through the helper's end
  *  mode alone (endRecordedVisionBrowser); the scan by profile is the second
  *  step, for what was not recorded. */
-async function freeDebugPort(debugPort: number, tmpDir: string, stillWanted: () => boolean = () => true): Promise<void> {
+async function freeProfileFolder(debugPort: number, tmpDir: string, profileDir: string, stillWanted: () => boolean = () => true): Promise<void> {
   await endRecordedVisionBrowser()
   const ports = ownerPorts()
   const profileDirs = visionProfileDirs(debugPort, tmpDir)
   const locks = (): ProfileLockState[] => profileDirs.map((d) => profileLockState(d, ports))
-  const listening = await isPortListening(debugPort)
-  if (!listening && locks().every((s) => s === 'free')) return
+  if (locks().every((s) => s === 'free')) return
   const found = await scanAppVisionBrowsers(debugPort, profileDirs, ports)
   const answered = found !== null
-  if (!answered) logInfo(`[vision] The check of the browsers on port ${debugPort} did not answer; nothing is ended`)
+  if (!answered) logInfo(`[vision] The check of the browsers of lane ${debugPort} did not answer; nothing is ended`)
   const leftovers = found ?? []
   for (const facts of leftovers) {
-    logInfo(`[vision] Ending the app's vision browser left from an earlier run (pid ${facts.pid}) on port ${debugPort}`)
+    logInfo(`[vision] Ending the app's vision browser left from an earlier run (pid ${facts.pid}) of lane ${debugPort}`)
     await endVerified(facts, ports)
   }
-  const deadline = Date.now() + PORT_FREE_WAIT_MS
+  const deadline = Date.now() + PROFILE_FREE_WAIT_MS
   let leftoversRunning = leftovers.length > 0
   for (let polls = 0; ; polls++) {
     // A start overtaken while it waits ends here, with the cancel, not after the
-    // wait with a port held by the browser of the start that overtook it.
-    if (!stillWanted()) throw startOvertaken('while the debug port was freed')
-    const portHeld = await isPortListening(debugPort)
+    // wait with a folder held by the browser of the start that overtook it.
+    if (!stillWanted()) throw startOvertaken('while the profile folder was freed')
     if (leftoversRunning) leftoversRunning = await anyStillRunning(leftovers, ports)
-    const lockHeld = (leftovers.length > 0 || !answered) && locks().some((s) => s === 'held' || (!answered && s === 'unknown'))
+    const states = locks()
+    const heldCounts = ports.platform === 'win32' || leftovers.length > 0 || !answered
+    const lockHeld = heldCounts && states.some((s) => s === 'held' || (!answered && s === 'unknown'))
     const profileHeld = leftoversRunning || lockHeld
-    if (!portHeld && !profileHeld) return
-    if (polls >= PORT_FREE_MAX_POLLS || Date.now() >= deadline) {
-      const err = portHeld
-        ? new VisionPortHeldError(debugPort)
-        : new Error("the vision browser's profile folder is still in use; vision was not started")
+    if (!profileHeld) return
+    if (polls >= PROFILE_FREE_MAX_POLLS || Date.now() >= deadline) {
+      const err = new VisionPortHeldError(profileDirs.find((_, i) => states[i] !== 'free') ?? profileDir)
       logInfo(`[vision] Not launching: ${err.message}`)
       throw err
     }
-    await ports.sleep(PORT_FREE_POLL_MS)
+    await ports.sleep(PROFILE_FREE_POLL_MS)
   }
 }
 
 /** The profile folders the app's vision browser on `debugPort` may use: the
  *  launch's own, and the other browser's, since the executable may fall back
- *  to the other browser. */
+ *  to the other browser; on Linux also those of the same names in the app's
+ *  data folder. */
 function visionProfileDirs(debugPort: number, tmpDir: string): string[] {
-  return (['chrome', 'edge'] as const).map((b) => path.join(tmpDir, `${b}-debug-${debugPort}`))
+  const roots = ownerPorts().platform === 'linux' ? [tmpDir, getDataDirectory()] : [tmpDir]
+  return roots.flatMap((root) => (['chrome', 'edge'] as const).map((b) => path.join(root, `${b}-debug-${debugPort}`)))
+}
+
+/** The folder the start uses: `inTemp`, except on Linux where that one is not
+ *  this account's alone (vision-profile-dir.ts). */
+async function usableProfileDir(inTemp: string): Promise<string> {
+  if (ownerPorts().platform !== 'linux') return inTemp
+  const elsewhere = path.join(getDataDirectory(), path.basename(inTemp))
+  const dir = await ownProfileDir(inTemp, elsewhere)
+  if (dir !== inTemp) logInfo(`[vision] ${inTemp} is not a folder of this account; the browser's profile folder is ${dir}`)
+  return dir
 }
 
 /** P3.16a round 2 (Q4, Q5): a profile folder's lock as the OS reads it; any
@@ -1022,7 +1189,7 @@ async function anyStillRunning(ended: ProcessFacts[], ports: OwnerPorts): Promis
 }
 
 /** Awaited counterpart to killSpawnedBrowser, used on the launch/relaunch path
- *  so the previous browser is gone (port and profile free) before the next
+ *  so the previous browser is gone (its profile folder free) before the next
  *  start. Two kinds (TrackedBrowser):
  *  - the app's own child: while its exit has not been observed it is ended
  *    (on Windows through its own kill, its process handle, P3.16a round 2,
@@ -1032,10 +1199,10 @@ async function anyStillRunning(ended: ProcessFacts[], ports: OwnerPorts): Promis
  *    (trackBrowserInItsPlace): ended through the awaited end that checks its
  *    pid and creation time (endTrackedStartedBrowser), with no wait for an
  *    exit. A relaunch does not wait for a check for one in its place that is
- *    still running: the scan by profile just before the start (freeDebugPort)
+ *    still running: the scan by profile just before the start (freeProfileFolder)
  *    ends one that runs. When that end cannot tell, the start that follows
  *    replaces it as the tracked browser, and the steps just before that start
- *    (freeDebugPort: its record, then the scan by profile) end it if it still
+ *    (freeProfileFolder: its record, then the scan by profile) end it if it still
  *    runs. */
 async function killSpawnedBrowserForRelaunch(): Promise<void> {
   const t = spawnedBrowser
@@ -1215,12 +1382,12 @@ function startedBrowserGone(t: StartedBrowser): boolean {
 /**
  * The browser the helper started has exited within START_CHECK_MS. On
  * Windows the program started can hand off to another browser process on
- * the same debug port and profile and exit, and that process is the app's
+ * the same lane and profile and exit, and that process is the app's
  * vision browser from then on: on the 2.1.3-beta.21 smoke Edge pid 9228
  * exited within 2 s and pid 8740 ran on in its place, past the quit.
  * It is found the way a launch finds one an earlier run
  * left (scanAppVisionBrowsers): a main browser process whose command line
- * names this debug port and one of this port's profile folders. The user's
+ * names a debug-port argument of 0 or of the lane's number and one of this lane's profile folders. The user's
  * own browser never names those, so it is never found here. Exactly one
  * found is tracked in its place, by the pid and creation time the check
  * read, and ended as the one the helper started would have been: only while
@@ -1240,7 +1407,7 @@ function startedBrowserGone(t: StartedBrowser): boolean {
  *   at once and then does the same;
  * - a relaunch that comes meanwhile ends the first browser (it is gone, so
  *   nothing is run), and its own scan by profile ends the one in its place
- *   (freeDebugPort); the answer then changes nothing, so it never replaces a
+ *   (freeProfileFolder); the answer then changes nothing, so it never replaces a
  *   newer browser's tracking;
  * - a quit before the check has answered (from the start on, including the
  *   first START_CHECK_MS: the window-close quit, the update install, a
@@ -1258,15 +1425,15 @@ async function trackBrowserInItsPlace(t: StartedBrowser, debugPort: number, prof
     const next: StartedBrowser = { kind: 'started', pid: found[0].pid, created: found[0].created, start: t.start }
     spawnedBrowser = next
     recordStartedBrowser(next)
-    logInfo(`[vision] The vision browser that took its place (pid ${next.pid}) on port ${debugPort} is tracked instead, so a stop or a quit ends it`)
+    logInfo(`[vision] The vision browser that took its place (pid ${next.pid}) of lane ${debugPort} is tracked instead, so a stop or a quit ends it`)
     return next
   }
   spawnedBrowser = null
   forgetStartedBrowser(t)
   if (found === null) {
-    logInfo(`[vision] The check for a vision browser in its place on port ${debugPort} did not answer; none is tracked, and the next launch ends any that runs`)
+    logInfo(`[vision] The check for a vision browser in its place of lane ${debugPort} did not answer; none is tracked, and the next launch ends any that runs`)
   } else if (found.length > 1) {
-    logInfo(`[vision] ${found.length} vision browsers run on port ${debugPort} in its place; none is tracked, and the next launch ends them`)
+    logInfo(`[vision] ${found.length} vision browsers of lane ${debugPort} run in its place; none is tracked, and the next launch ends them`)
   }
   return null
 }
@@ -1390,7 +1557,7 @@ let recordedEnd: Promise<void> | null = null
 
 /**
  * End the vision browser the record names (Windows): at start-up (index.ts)
- * and before each launch's scan by profile (freeDebugPort). Only while its
+ * and before each launch's scan by profile (freeProfileFolder). Only while its
  * pid still has the recorded creation time, through the helper's end mode
  * alone (endThroughHelper, with the helper endHelperPath picks): never by its
  * pid alone, and with no PowerShell. A definite answer removes the record;
@@ -1446,7 +1613,7 @@ async function endRecordedBrowser(): Promise<void> {
  * read) is not followed by a second one: a second browser on the same profile
  * would hand off to the first and exit, and the first would run untracked.
  * That rejects, after one log line; the next launch's scan by profile
- * (freeDebugPort) ends the browser if it runs. Elsewhere than Windows: null,
+ * (freeProfileFolder) ends the browser if it runs. Elsewhere than Windows: null,
  * with nothing logged.
  */
 async function startThroughHelper(executable: string, args: string[], headless: boolean): Promise<{ pid: number; created: string } | null> {
@@ -1481,9 +1648,11 @@ async function startThroughHelper(executable: string, args: string[], headless: 
         if (err) {
           const status = (err as { code?: unknown }).code
           if (helperStartedNothing(err) && typeof status === 'number' && HELPER_NOT_LOADED.has(status)) return notLoaded(status)
+          // Node's message for a program that failed holds its whole command line, the start address with it: the status stands for it.
+          const said = err instanceof Error ? err.message : String(err)
           const why = String(stderr ?? '').trim()
             || ((err as { killed?: unknown }).killed === true ? `no answer within ${HELPER_START_TIMEOUT_MS / 1000} s` : '')
-            || (err instanceof Error ? err.message : String(err))
+            || (said.startsWith('Command failed') ? `Command failed, exit status ${String(status)}` : said)
           return helperStartedNothing(err) ? startedNothing(why) : noAnswer(why)
         }
         const started = parseHelperStart(String(stdout ?? ''))
@@ -1533,13 +1702,13 @@ function helperStartedNothing(err: unknown): boolean {
  * defense-in-depth rather than relying on Chrome's default-localhost behaviour.
  */
 export function buildBrowserLaunchArgs(
-  debugPort: number,
   profileDir: string,
   headless: boolean,
   url?: string,
 ): string[] {
   const args = [
-    `--remote-debugging-port=${debugPort}`,
+    // The system picks the port; the browser writes it in the profile folder.
+    '--remote-debugging-port=0',
     '--remote-debugging-address=127.0.0.1',
     `--user-data-dir=${profileDir}`,
     // Automation hygiene: skip Chrome's first-run flow (it creates/repairs the
@@ -1554,7 +1723,8 @@ export function buildBrowserLaunchArgs(
   // be windowless, but on Windows it can still flash/leak a blank window. Parking
   // it at -32000,-32000 means the user never sees it even if that happens.
   if (headless) args.push('--headless=new', '--disable-gpu', '--window-position=-32000,-32000')
-  if (url) args.push(url)
+  // A start address that is no web page is left out.
+  if (url && isAgentBrowserAddress(url)) args.push(url)
   return args
 }
 
@@ -1618,44 +1788,57 @@ export async function launchBrowser(browser: 'chrome' | 'edge', debugPort: numbe
 
 async function runStart(mine: number, browser: 'chrome' | 'edge', debugPort: number, url: string | undefined, headless: boolean): Promise<{ pid: number; command: string }> {
   launchProblem = null
-  const tmpDir = process.env.TEMP || process.env.TMP || os.tmpdir()
+  const tmpDir = visionTmpDir()
   const profileDir = path.join(tmpDir, `${browser}-debug-${debugPort}`)
   // Relaunch path: end the previous app-started browser first (the app's own
   // child while its exit is not observed, or one the session helper started
   // while its pid has its creation time), so browsers never stack up (the
   // --user-data-dir singleton means a stale one would also take over the new
   // launch). Then end the app's vision browsers left by an earlier run (found
-  // by profile, identified) and wait for the port and the profile, or stop
-  // with VisionPortHeldError when the port stays in use. Both are awaited, so
-  // the port and profile lock are free before the spawn.
+  // by profile, identified) and wait for the profile folder, or stop with
+  // VisionPortHeldError when it stays in use. Both are awaited before the
+  // spawn.
   //
   // A stop, a quit or a newer start can land at each of these awaits, before
   // there is a browser of this start to end (startGeneration): each is
   // checked after, and an overtaken start starts nothing.
   await killSpawnedBrowserForRelaunch()
   if (startGeneration !== mine) throw startOvertaken('while the previous browser was ended')
-  await freeDebugPort(debugPort, tmpDir, () => startGeneration === mine)
-  if (startGeneration !== mine) throw startOvertaken('while the debug port was freed')
+  await freeProfileFolder(debugPort, tmpDir, profileDir, () => startGeneration === mine)
+  if (startGeneration !== mine) throw startOvertaken('while the profile folder was freed')
+  const userDataDir = await usableProfileDir(profileDir)
+  if (startGeneration !== mine) throw startOvertaken('while the profile folder was made ready')
+  // The port file of a browser before this one goes before the new one starts.
+  try {
+    await removeDevtoolsPortFile(userDataDir)
+  } catch {
+    throw new Error("the vision browser's old port file could not be removed; vision was not started")
+  }
+  if (startGeneration !== mine) throw startOvertaken('while the old port file was removed')
+  startedProfileDirs.set(debugPort, userDataDir)
 
   const other: 'chrome' | 'edge' = browser === 'edge' ? 'chrome' : 'edge'
-  // Bare-name PATH fallback when no candidate path exists. On Linux the
-  // conventional binary name is `chromium`/`microsoft-edge` — `chrome` exists
-  // on no mainstream distro, which used to guarantee a spawn ENOENT here.
+  // With no known place holding one: off Windows the browser by its name, in the folders the
+  // login shell's PATH and PATH name in full, started by that full path. On Linux the
+  // conventional name is `chromium`/`microsoft-edge` (`chrome` exists on no mainstream distro).
+  // Nothing is ever started by a bare name.
   const fallback = process.platform === 'darwin'
     ? (browser === 'edge' ? 'Microsoft Edge' : 'Google Chrome')
-    : process.platform === 'linux'
-      ? (browser === 'edge' ? 'microsoft-edge' : 'chromium')
-      : (browser === 'edge' ? 'msedge' : 'chrome')
+    : (browser === 'edge' ? 'microsoft-edge' : 'chromium')
   const executable =
     getBrowserPaths(browser).find(p => fs.existsSync(p)) ||
     getBrowserPaths(other).find(p => fs.existsSync(p)) ||
-    fallback
+    (process.platform === 'win32'
+      ? null
+      : await findOnPosixPathAsync(fallback, [keptLoginShellPath(), process.env.PATH].filter(Boolean).join(':')))
+  if (startGeneration !== mine) throw startOvertaken('while the browser was looked for')
+  if (!executable) throw new Error(NO_BROWSER_WORDS)
 
-  const args = buildBrowserLaunchArgs(debugPort, profileDir, headless, url)
+  const args = buildBrowserLaunchArgs(userDataDir, headless, url)
 
   const command = `"${executable}" ${args.join(' ')}`
   // The program, its port and its own profile folder, never the address it opens.
-  logInfo(`[vision] Launching browser: "${executable}" --remote-debugging-port=${debugPort} --user-data-dir=${profileDir}`)
+  logInfo(`[vision] Launching browser: "${executable}" --remote-debugging-port=0 --user-data-dir=${userDataDir}`)
   // Windows: through the session helper when it can, so the browser keeps
   // none of the app's handles; it is then tracked by pid and creation time.
   const started = await startThroughHelper(executable, args, headless)

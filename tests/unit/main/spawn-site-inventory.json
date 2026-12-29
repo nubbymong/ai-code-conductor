@@ -382,12 +382,8 @@
   },
   "src/main/vision-manager.ts :: spawn(executable": {
    "count": 1,
-   "how": "by-name",
-   "programs": [
-    "chrome",
-    "msedge"
-   ],
-   "reason": "The vision browser at a known install path that exists; with none there, the browser by its name (chrome or msedge on Windows), as the system finds it. Not one of the programs the Windows lookup promise names (the Feature Guide's, which the inventory test reads)."
+   "how": "full-path",
+   "reason": "The vision browser at a known install path that exists; with none there, on Linux and macOS the browser found by its name in the folders the login shell PATH and PATH name in full, started by that full path; on Windows nothing is started."
   },
   "src/main/windows-programs.ts :: execFile(taskkill": {
    "count": 1,

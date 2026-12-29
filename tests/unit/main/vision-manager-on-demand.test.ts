@@ -81,7 +81,8 @@ const fakePorts = {
 function makeCdp() {
   const state = { listening: true, calls: 0, gate: null as null | Promise<void>, nextTarget: 1, targets: [] as Array<{ id: string; type: string; url: string }> }
   const client = (targetId?: string) => ({
-    Page: { enable: async () => {}, navigate: async ({ url }: { url: string }) => { const t = state.targets.find((x) => x.id === targetId); if (t) t.url = url }, loadEventFired: async () => {}, captureScreenshot: async () => ({ data: '' }), reload: async () => {} },
+    Network: { enable: async () => {}, setBlockedURLs: async () => {} },
+    Page: { getFrameTree: async () => ({ frameTree: { frame: { url: 'about:blank' } } }), enable: async () => {}, navigate: async ({ url }: { url: string }) => { const t = state.targets.find((x) => x.id === targetId); if (t) t.url = url }, loadEventFired: async () => {}, captureScreenshot: async () => ({ data: '' }), reload: async () => {} },
     Runtime: { enable: async () => {}, evaluate: async () => ({ result: { value: 'x' } }) },
     Emulation: { setDeviceMetricsOverride: async () => {} },
     Input: { dispatchMouseEvent: async () => {}, dispatchKeyEvent: async () => {} },
@@ -97,7 +98,7 @@ function makeCdp() {
     state.calls++
     if (state.gate) await state.gate
     if (!state.listening) throw new Error('connect ECONNREFUSED')
-    return client(o?.target ? (typeof o.target === 'string' ? o.target : o.target.id) : undefined)
+    return client(o?.target && !String(o.target).startsWith('/') ? (typeof o.target === 'string' ? o.target : o.target.id) : undefined)
   }
   cdp.List = async () => state.targets.map((t) => ({ ...t }))
   return { cdp, state }
@@ -112,11 +113,14 @@ beforeEach(() => {
   sys.present = new Set(['/usr/bin/google-chrome'])
   mgr._setVisionOwnerPortsForTest(fakePorts)
   mgr._resetAutoRelaunchForTest()
+  // Where the browser says it is (its profile folder's port file).
+  mgr._setDevtoolsEndpointForTest(async () => ({ port: 9322, path: '/devtools/browser/test' }))
 })
 
 afterEach(async () => {
   await mgr.stopGlobalVision()
   mgr._setCdpForTest(null)
+  mgr._setDevtoolsEndpointForTest(null)
   mgr._setVisionOwnerPortsForTest(null)
   Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true })
 })
@@ -281,7 +285,8 @@ describe('the idle end is not a crash', () => {
 describe('a program that could not be run', () => {
   const run = async (spawned: number) => {
     void mgr.launchBrowser('chrome', 9322, undefined, true).catch(() => {})
-    for (let i = 0; i < 400 && sys.children.length < spawned; i++) await new Promise((r) => setImmediate(r))
+    const deadline = Date.now() + 3000
+    while (Date.now() < deadline && sys.children.length < spawned) await new Promise((r) => setImmediate(r))
   }
 
   it('is kept as the reason, and the next start begins without it', async () => {
