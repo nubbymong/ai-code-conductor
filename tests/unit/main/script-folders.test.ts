@@ -31,7 +31,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
 
 import {
   secureScriptFolders, scriptFoldersDeployed, scriptFoldersPending, awaitScriptFolders, scriptFolderRefusal,
-  checkDeployedScript, __resetScriptFoldersForTests, SCRIPT_FOLDERS_LAUNCH_WAIT_MS,
+  checkDeployedScript, scriptFolderPassed, __resetScriptFoldersForTests, SCRIPT_FOLDERS_LAUNCH_WAIT_MS,
 } from '../../../src/main/script-folders'
 import type { SecureScriptFolders } from '../../../src/main/script-folders'
 import { deployScriptFile } from '../../../src/main/script-deploy'
@@ -433,6 +433,40 @@ describe('a launch: only from a folder passed in this run that is still that sam
     plain(source, '// the app\'s\n')
     expect(deployScriptFile(source, picker)).toBe('written')
     expect(checkDeployedScript(picker)).toEqual({ ok: true })
+  })
+})
+
+// What the deploys ask before they write (statusline, resume lists, hook scripts).
+// Mutation to prove this can fail: answer true in every phase, or without the identity.
+describe('a deploy: only into a folder passed in this run that is still that same folder', () => {
+  it('nothing before the check has answered: not started, or still running', async () => {
+    nodeFs.mkdirSync(scripts, { mode: 0o700 })
+    expect(scriptFolderPassed(scripts)).toBe(false)
+    let answer: (v: Array<{ dir: string; ok: boolean }>) => void = () => {}
+    const running = secureScriptFolders(res, (dirs) => new Promise((resolve) => { for (const d of dirs) { if (d !== scripts) nodeFs.mkdirSync(d, { mode: 0o700 }) } answer = resolve }))
+    expect(scriptFolderPassed(scripts)).toBe(false)
+    answer([{ dir: scripts, ok: true }, { dir: lib, ok: true }])
+    await running
+    expect(scriptFolderPassed(scripts)).toBe(true)
+    expect(scriptFolderPassed(lib)).toBe(true)
+  })
+
+  it('the deploys may write while they run and after, each folder on its own', async () => {
+    await secureScriptFolders(res, rule((dir) => dir === scripts))
+    expect(scriptFolderPassed(scripts)).toBe(true)
+    expect(scriptFolderPassed(lib)).toBe(false)
+    scriptFoldersDeployed()
+    expect(scriptFolderPassed(scripts)).toBe(true)
+  })
+
+  it('another folder put at the path since the check, or one read as a link: not passed', async () => {
+    await start(passAll())
+    readsAsLink.add(scripts)
+    expect(scriptFolderPassed(scripts)).toBe(false)
+    readsAsLink.clear()
+    nodeFs.renameSync(scripts, join(res, 'scripts-checked'))
+    nodeFs.mkdirSync(scripts, { mode: 0o700 })
+    expect(scriptFolderPassed(scripts)).toBe(false)
   })
 })
 

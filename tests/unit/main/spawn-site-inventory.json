@@ -150,6 +150,11 @@
    "how": "full-path",
    "reason": "ADR-025's first-start warm-up, in a worker thread: the canonical (real) path of a Claude Code or Codex .exe that a main-process caller's own discovery or resolution found, a drive or share path checked by first-start-warmup.ts before the request is built, with the fixed --version, no shell, its own folder as the working folder and only the variables its --version run is built with."
   },
+  "src/main/folder-owner.ts :: execFile(ID_PROGRAM": {
+   "count": 1,
+   "how": "not-windows",
+   "reason": "id by its full path, /usr/bin/id, with -un and the account's number as its arguments, for at most 2 seconds; macOS and Linux only, and only for an owner that is neither this user nor root."
+  },
   "src/main/github/auth/gh-cli-delegate.ts :: spawn(start.file": {
    "count": 1,
    "how": "full-path",

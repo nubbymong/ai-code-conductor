@@ -96,7 +96,8 @@ async function loadApp() {
   const { currentRun } = await import('../../src/main/sessions/session-directory')
   const { startClaudeProfileRead, awaitProfileRead } = await import('../../src/main/login-env')
   const { deployClaudeStatuslineScript } = await import('../../src/main/providers/claude/statusline')
-  return { pm, composeProviders, SessionHelperManager, setSessionHelper, HelperPty, bundledConptySource, shutdownSessionHelper, holdQuitForSessionHelper, QUIT_WAIT_MS, endSessionsForClose, SESSION_CAP_MS, currentRun, startClaudeProfileRead, awaitProfileRead, deployClaudeStatuslineScript }
+  const { __markScriptFoldersCheckedForTests } = await import('../../src/main/script-folders')
+  return { __markScriptFoldersCheckedForTests, pm, composeProviders, SessionHelperManager, setSessionHelper, HelperPty, bundledConptySource, shutdownSessionHelper, holdQuitForSessionHelper, QUIT_WAIT_MS, endSessionsForClose, SESSION_CAP_MS, currentRun, startClaudeProfileRead, awaitProfileRead, deployClaudeStatuslineScript }
 }
 type App = Awaited<ReturnType<typeof loadApp>>
 
@@ -311,6 +312,9 @@ describe.skipIf(!LIVE)('the app\'s quit with background work in tabs the session
     }, null, 2))
     // The person's own settings: the background command runs with no question.
     fs.writeFileSync(path.join(env.CLAUDE_CONFIG_DIR, 'settings.json'), JSON.stringify({ permissions: { allow: ['Bash'] } }))
+    // As the app's start does before its deploys: the scripts folder there, and passed by the check.
+    fs.mkdirSync(path.join(h.resources, 'scripts'), { recursive: true })
+    app.__markScriptFoldersCheckedForTests(h.resources)
     await app.deployClaudeStatuslineScript(h.resources)
     // As the app at its start: the PowerShell profile is read, so a native claude.exe starts directly.
     app.startClaudeProfileRead(() => path.join(base, 'documents'), () => true)

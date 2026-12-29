@@ -8,7 +8,7 @@
 // and may call the usage API, which a unit test must not. The approach is
 // that of the October session-name pill branch (PR 656).
 import { describe, it, expect, beforeAll, afterAll, vi } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync, realpathSync } from 'fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, realpathSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, basename, dirname } from 'path'
 
@@ -17,6 +17,7 @@ vi.mock('os', async (importOriginal) => ({ ...(await importOriginal<typeof impor
 vi.mock('../../../../src/main/debug-logger', () => ({ logInfo: () => {}, logError: () => {}, logWarn: () => {} }))
 
 const { deployClaudeStatuslineScript } = await import('../../../../src/main/providers/claude/statusline')
+const { __markScriptFoldersCheckedForTests } = await import('../../../../src/main/script-folders')
 
 let root = ''
 let sessionNameOf: (data: unknown) => unknown
@@ -24,6 +25,9 @@ let sessionNameOf: (data: unknown) => unknown
 beforeAll(async () => {
   root = realpathSync.native(mkdtempSync(join(tmpdir(), 'ccc-sl-name-')))
   h.home = join(root, 'home')
+  // As the start does before the deploys: the scripts folder there, and passed by the check.
+  mkdirSync(join(root, 'res', 'scripts'), { recursive: true, mode: 0o700 })
+  __markScriptFoldersCheckedForTests(join(root, 'res'))
   await deployClaudeStatuslineScript(join(root, 'res'))
   const script = readFileSync(join(root, 'res', 'scripts', 'claude-multi-statusline.js'), 'utf8')
   const m = script.match(/sessionName: (typeof data\.session_name === 'string'[\s\S]*?: undefined),\s*timestamp:/)
