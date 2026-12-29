@@ -265,7 +265,7 @@ function addProc(pid: number, opts: { name?: string; profile?: string; port?: nu
   })
 }
 
-describe.each(['win32', 'linux'] as const)('vision browser teardown and launch (%s)', (platform) => {
+describe.each(['win32', 'linux', 'darwin'] as const)('vision browser teardown and launch (%s)', (platform) => {
   beforeEach(() => {
     sys.platform = platform
     _setVisionOwnerPortsForTest(fakePorts)
@@ -450,7 +450,7 @@ describe.each(['win32', 'linux'] as const)('vision browser teardown and launch (
     else expect(sys.signals).toEqual([[-500, 'SIGTERM']])
   })
 
-  if (platform === 'linux') {
+  if (platform !== 'win32') {
     it('a leftover on the profile folder in the app\'s data folder is ended before the launch too', async () => {
       addProc(500, { port: null, portArg: 0, profile: path.join(tmp(), 'aicc-data', 'chrome-debug-9222') })
       await launchBrowser('chrome', 9222, undefined, true)
