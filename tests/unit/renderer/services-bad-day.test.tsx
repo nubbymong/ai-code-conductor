@@ -107,8 +107,8 @@ const { default: ConductorServicesPanel } = await import('../../../src/renderer/
 let root: Root | null = null
 let container: HTMLElement | null = null
 async function settle(): Promise<void> {
-  // Without the timers: a test with fake ones moves them itself.
   await act(async () => { await remoteIdsKnown() })
+  // Without the timers: a test with fake ones moves them itself.
   for (let i = 0; i < 12; i++) await act(async () => { await Promise.resolve() })
 }
 type View = 'simple' | 'advanced'
