@@ -29,6 +29,11 @@
       "tag": "v2.1.3-beta.44",
       "file": "AI-Code-Conductor-2.1.3-beta.44.exe",
       "sha256": "e04ad01d47777974e45ea13c601cc7be68b3251303e4a269498a171ca16654c3"
+    },
+    "2.2.0-beta.1": {
+      "tag": "v2.2.0-beta.1",
+      "file": "AI-Code-Conductor-2.2.0-beta.1.exe",
+      "sha256": "8705f2cfdeccd82205a31d3ed346acdfcd6c5547a05653c0770cb95d27e9dd12"
     }
   }
 }
