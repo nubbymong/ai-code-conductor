@@ -149,10 +149,10 @@ export const windowsFolderPorts = (): WindowsFolderPorts => ({
 })
 
 /** Whose each of these folders is (Windows), in their order, by one read. Where a path leads elsewhere (a junction or
- *  a link in it), both are read and both count (ofBoth). A network share is not read and not known, also by a drive's
- *  letter or through a link: of a link on this computer that leads to one, the link is. A path that cannot be followed is read as named,
- *  and what it leads to is not known, or not let see where a link leads to a folder this user may not look at. Null when
- *  the read gave no answer. */
+ *  a link in it), both are read and both count (ofBoth). A network share is not read and not known, also by a
+ *  drive's letter or through a link: of a link on this computer that leads to one, the link is. A path that cannot
+ *  be followed is read as named, and what it leads to is not known, or not let see where a link leads to a folder
+ *  this user may not look at. Null when the read gave no answer. */
 export async function whoseWindowsFolders(dirs: readonly string[], ports: WindowsFolderPorts = windowsFolderPorts()): Promise<Whose[] | null> {
   // The long form of a path on this computer (\\?\...) is no share.
   const onShare = (p: string): boolean => p.startsWith('\\\\') && !p.startsWith('\\\\?\\')

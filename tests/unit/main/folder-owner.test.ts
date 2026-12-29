@@ -301,6 +301,7 @@ describe('Windows: a folder whose path leads elsewhere', () => {
   // Mutation to prove this can fail: judge a share by the text of the path alone.
   it.each([
     ['on a network drive', { 'Z:\\': '\\\\server\\share\\' }],
+    ['on a network drive, in a folder this user may not look at', { 'Z:\\': '\\\\server\\share\\', 'Z:\\work': async () => { throw refusedErr() } }],
     ['in a folder that leads to a share', { 'Z:\\work': '\\\\server\\share\\w' }],
     ['on a drive that does not say where it leads', { 'Z:\\': async () => { throw refusedErr() }, 'Z:\\work': async () => { throw refusedErr() } }],
   ])('a link, or a path that cannot be followed, %s is not read and not known', async (_where, at) => {
