@@ -19,7 +19,8 @@
 // by the lockfile). It refuses while any app instance runs. The window is
 // sized from the main process over the Node inspector (session 0 clamps a
 // renderer resize to its small desktop). `stop` ends only the process tree it
-// started (pid, path and start time checked).
+// started (the app says itself that it is the one, or its pid, path and start
+// time are checked).
 'use strict'
 
 const fs = require('fs')
@@ -118,7 +119,7 @@ async function start(argv) {
   const startedAt = new Date(Date.now() - 1000).toISOString()
   const child = spawn(plan.exe, plan.args, { env: plan.env, cwd: plan.cwd, detached: true, stdio: 'ignore', windowsHide: false })
   child.unref()
-  const rec = { pid: child.pid, port: plan.port, exe: plan.exe, dataDir: plan.stage.DATA, startedAt }
+  const rec = { pid: child.pid, port: plan.port, exe: plan.exe, dataDir: plan.stage.DATA, startedAt, inspectPort: plan.inspectPort }
   fs.writeFileSync(S.launchRecordPath(plan.stage), JSON.stringify(rec, null, 2))
   let up = false
   for (let i = 0; i < 60 && !up; i++) { await sleep(1000); try { await getJson(`http://127.0.0.1:${plan.port}/json/version`); up = true } catch { /* not yet */ } }
@@ -147,18 +148,44 @@ function recordedNow(rec) {
   throw new Error(`it could not be told whether pid ${rec.pid} is the app launch.js started: the look for it failed three times`)
 }
 
-function stop() {
+/** Who the app is, by its own word over the inspector `start` opened. */
+const askMain = (port) => withMain((cdp) => mainEval(cdp, 'return { pid: process.pid, exe: process.execPath }'), port)
+
+/** The app on the recorded inspector port says it is the recorded process. Asked
+ *  first, since no program is started for it; without its word (no answer,
+ *  another process) stop looks at the recorded pid (recordedNow). The limit is
+ *  round the whole question, the connection too: one cut in the middle of an
+ *  answer never settles. */
+async function saysItIsOurs(rec, ask = askMain) {
+  if (!rec.inspectPort) return false
+  let timer
+  const late = new Promise((resolve) => { timer = setTimeout(resolve, 5000) })
+  try {
+    const me = await Promise.race([ask(rec.inspectPort), late])
+    return !!me && me.pid === rec.pid && S.same(String(me.exe), rec.exe)
+  } catch { return false } finally { clearTimeout(timer) }
+}
+
+const endApp = (rec) => {
+  if (process.platform === 'win32') endTreeWin(rec)
+  else process.kill(-rec.pid, 'SIGTERM') // its own process group (started detached)
+}
+
+async function stop(ask, end = endApp) {
   const stage = S.resolveStage(process.env)
   S.ensureMarker(stage.ROOT, { create: false })
   const rec = S.readLaunchRecord(stage)
-  // The pid must still be the app this launcher started (its executable, or
-  // its command on macOS and Linux, started no earlier than the record), on
-  // every platform: PIDs are reused.
-  const ident = recordedNow(rec)
-  if (!S.isRecordedProcess(rec, ident)) { console.log(notOursLine(rec, ident)); return }
-  if (process.platform === 'win32') endTreeWin(rec)
-  else process.kill(-rec.pid, 'SIGTERM') // its own process group (started detached)
-  console.log(`ended the app's tree (pid ${rec.pid})`)
+  // PIDs are reused, so the app itself says that it is the recorded one (its
+  // pid and program). Without its word, what has the pid now must be the
+  // recorded program (its command on macOS and Linux), started no earlier than
+  // the record.
+  const itsWord = await saysItIsOurs(rec, ask)
+  if (!itsWord) {
+    const ident = recordedNow(rec)
+    if (!S.isRecordedProcess(rec, ident)) { console.log(notOursLine(rec, ident)); return }
+  }
+  end(rec)
+  console.log(`ended the app's tree (pid ${rec.pid}; known by ${itsWord ? 'its own word' : 'a look at the process'})`)
 }
 
 /**
@@ -188,12 +215,13 @@ function endTreeWin(rec, deps = {}) {
   }
 }
 
-module.exports = { planLaunch, installedExe, DEAD_PROXY, endTreeWin, appRunning, notOursLine, stop }
+module.exports = { planLaunch, installedExe, DEAD_PROXY, endTreeWin, appRunning, notOursLine, saysItIsOurs, stop }
 
 if (require.main === module) {
   const [cmd, ...rest] = process.argv.slice(2)
+  // stop ends this script itself: a question nobody answered would keep it open.
   Promise.resolve()
-    .then(() => (cmd === 'start' ? start(rest) : cmd === 'stop' ? stop() : (console.error('usage: node launch.js start|stop'), process.exit(64))))
+    .then(() => (cmd === 'start' ? start(rest) : cmd === 'stop' ? stop().then(() => process.exit(0)) : (console.error('usage: node launch.js start|stop'), process.exit(64))))
     .catch((e) => {
       if (e instanceof S.StageRefusal) { console.error('refusing: ' + e.message); process.exit(2) }
       console.error(e && e.stack ? e.stack : e)

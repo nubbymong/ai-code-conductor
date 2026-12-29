@@ -298,6 +298,9 @@ function readLaunchRecord(stage) {
 const psLocale = (env) => ({ LC_ALL: '', LC_CTYPE: env.LC_ALL || env.LC_CTYPE || env.LANG || '', LC_TIME: 'C' })
 const runCmd = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 20000, env: { ...process.env, ...psLocale(process.env) } })
 
+/** Nothing has `pid`: told without starting a program for it. */
+const nothingHas = (pid) => { try { process.kill(pid, 0); return false } catch (e) { return e.code === 'ESRCH' } }
+
 /** What process `pid` is now: its executable (Windows) or command line
  *  (ps on macOS and Linux) and its start time; null when it is gone;
  *  undefined when it could not be told (the look failed or timed out, its
@@ -305,10 +308,14 @@ const runCmd = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio:
  *  caller that ends the app must never take as gone. On Windows the process
  *  itself is asked, not the management service, which can take longer than the
  *  look may on a busy computer; only "no such process" (ObjectNotFound) prints
- *  nothing and exits 0. It answers in UTF-8, so a path keeps its letters. */
+ *  nothing and exits 0. It answers in UTF-8, so a path keeps its letters. A
+ *  look starts a program, which can take long on a busy computer: a process
+ *  that is gone is told first, without one (not where a caller gives its own
+ *  runner: its pids are made up). */
 function processIdentity(pid, platform = process.platform, exec = runCmd) {
   const n = Number(pid)
   if (!Number.isInteger(n) || n <= 0) return null
+  if (exec === runCmd && nothingHas(n)) return null
   try {
     if (isWin(platform)) {
       const row = String(exec('powershell.exe', ['-NoProfile', '-Command', `[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; try { $p = Get-Process -Id ${n} -ErrorAction Stop; if ($p.Path) { $p.Path + '|' + $p.StartTime.ToUniversalTime().ToString('o') } else { exit 1 } } catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { exit 1 } }; exit 0`])).trim()
@@ -375,7 +382,7 @@ function checkLaunchedApp(rec, deps = {}) {
 }
 
 module.exports = {
-  psLocale,
+  psLocale, nothingHas,
   canonicalPath, processIdentity, isRecordedProcess, portOwnerPid, checkLaunchedApp,
   MARKER, MARKER_TEXT, DEV_MARKER, DEV_TOPS, REAL_DEV, StageRefusal,
   inside, same, sameOrInside, isLink, noLinkBelow, protectedFolders, registryFolders,

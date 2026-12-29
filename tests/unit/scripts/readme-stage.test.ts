@@ -387,7 +387,7 @@ describe('a tool attaches only to the app launch.js recorded (V NITs)', () => {
   })
   it('[host] launch.js ends only the process it recorded', () => {
     const launch = readFileSync(join(STAGE_DIR, 'launch.js'), 'utf8')
-    expect(launch).toMatch(/const ident = recordedNow\(rec\)\r?\n  if \(!S\.isRecordedProcess\(rec, ident\)\) \{/)
+    expect(launch).toMatch(/const itsWord = await saysItIsOurs\(rec, ask\)\r?\n  if \(!itsWord\) \{\r?\n    const ident = recordedNow\(rec\)\r?\n    if \(!S\.isRecordedProcess\(rec, ident\)\) \{/)
     expect(launch).not.toMatch(/process\.kill\(-rec\.pid, 'SIGTERM'\) \} catch/)
   })
 })

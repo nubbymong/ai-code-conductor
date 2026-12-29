@@ -153,7 +153,8 @@ async function ended(env) {
   const stage = STAGE_ROOTS.resolveStage(env)
   const record = STAGE_ROOTS.readLaunchRecord(stage)
   const t0 = Date.now()
-  while (STAGE_ROOTS.isRecordedProcess(record, STAGE_ROOTS.processIdentity(record.pid)) || LAUNCH.appRunning()) {
+  // The list of apps first: the look at the one process is needed only for an app of another name.
+  while (LAUNCH.appRunning() || STAGE_ROOTS.isRecordedProcess(record, STAGE_ROOTS.processIdentity(record.pid))) {
     if (Date.now() - t0 > END_MS) throw new Error(`the app did not end ${END_MS / 1000} s after it was closed`)
     await sleep(500)
   }

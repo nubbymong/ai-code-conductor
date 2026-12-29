@@ -11,17 +11,19 @@ import { join } from 'node:path'
 
 const STAGE = join(__dirname, '../../../scripts/readme-shots/stage')
 const req = createRequire(join(STAGE, 'launch.js'))
-const { notOursLine, stop, endTreeWin } = req('./launch.js') as {
+const { notOursLine, saysItIsOurs, stop, endTreeWin } = req('./launch.js') as {
   notOursLine: (rec: { pid: number; exe: string; startedAt: string }, ident: { command: string; startedAt: number } | null) => string
-  stop: () => void
+  saysItIsOurs: (rec: object, ask: (port: number) => Promise<unknown>) => Promise<boolean>
+  stop: (ask?: (port: number) => Promise<unknown>, end?: (rec: object) => void) => Promise<void>
   endTreeWin: (rec: object, deps: { exec: () => void; wait: () => void; log: (line: string) => void }) => number
 }
 type Ident = { command: string; startedAt: number } | null | undefined
 const { processIdentity, checkLaunchedApp, psLocale } = req('./stage-root.js') as {
   psLocale: (env: Record<string, string>) => Record<string, string>
-  processIdentity: (pid: number, platform: string, exec: (cmd: string, args: string[]) => string) => Ident
+  processIdentity: (pid: number, platform: string, exec?: (cmd: string, args: string[]) => string) => Ident
   checkLaunchedApp: (rec: object, deps: { platform: string; exec: () => string }) => void
 }
+const { nothingHas } = req('./stage-root.js') as { nothingHas: (pid: number) => boolean }
 const stageRoot = req('./stage-root.js') as Record<'resolveStage' | 'ensureMarker' | 'readLaunchRecord' | 'processIdentity', (...given: unknown[]) => unknown>
 const rec = { pid: 10072, exe: 'C:\\Programs\\app\\app.exe', startedAt: '2026-12-25T07:00:00.000Z' }
 
@@ -36,7 +38,7 @@ describe('the launcher’s line about a process that is not its app', () => {
   })
 
   // The staging folders, the record and the look for the process are fakes.
-  it('is what stop prints of such a pid', () => {
+  it('is what stop prints of such a pid', async () => {
     const said: unknown[] = []
     const fakes = [
       vi.spyOn(stageRoot, 'resolveStage').mockReturnValue({ ROOT: 'a-root' }),
@@ -46,7 +48,7 @@ describe('the launcher’s line about a process that is not its app', () => {
       vi.spyOn(console, 'log').mockImplementation((line: unknown) => { said.push(line) }),
     ]
     try {
-      stop()
+      await stop()
     } finally {
       for (const fake of fakes) fake.mockRestore()
     }
@@ -98,7 +100,7 @@ describe('a look for the process that failed', () => {
   })
 
   /** What stop does when the looks answer `idents` in turn. */
-  const stopped = (idents: Ident[]): { said: unknown[]; looks: number; error: string } => {
+  const stopped = async (idents: Ident[]): Promise<{ said: unknown[]; looks: number; error: string }> => {
     const said: unknown[] = []
     let looks = 0
     let error = ''
@@ -109,16 +111,16 @@ describe('a look for the process that failed', () => {
       vi.spyOn(stageRoot, 'processIdentity').mockImplementation(() => idents[looks++]),
       vi.spyOn(console, 'log').mockImplementation((line: unknown) => { said.push(line) }),
     ]
-    try { stop() } catch (e) { error = (e as Error).message } finally { for (const fake of fakes) fake.mockRestore() }
+    try { await stop() } catch (e) { error = (e as Error).message } finally { for (const fake of fakes) fake.mockRestore() }
     return { said, looks, error }
   }
 
-  it('is made again by stop, which then goes by the answer', () => {
-    expect(stopped([undefined, null])).toEqual({ said: [notOursLine(rec, null)], looks: 2, error: '' })
+  it('is made again by stop, which then goes by the answer', async () => {
+    expect(await stopped([undefined, null])).toEqual({ said: [notOursLine(rec, null)], looks: 2, error: '' })
   })
 
-  it('fails stop after the third, so no app is left open in silence', () => {
-    expect(stopped([undefined, undefined, undefined])).toEqual({ said: [], looks: 3, error: expect.stringContaining('could not be told whether pid 10072') })
+  it('fails stop after the third, so no app is left open in silence', async () => {
+    expect(await stopped([undefined, undefined, undefined])).toEqual({ said: [], looks: 3, error: expect.stringContaining('could not be told whether pid 10072') })
   })
 
   it('counts as still running after taskkill failed', () => {
@@ -128,5 +130,87 @@ describe('a look for the process that failed', () => {
       fake.mockReturnValue(null)
       expect(endTreeWin(rec, { exec: failed({ status: 128 }), wait: () => {}, log: () => {} })).toBe(128)
     } finally { fake.mockRestore() }
+  })
+})
+
+// A look starts a program for each answer; the app itself, and the system's own
+// answer that nothing has a pid, need none.
+describe('what stop needs no look for', () => {
+  const RECORDED = { ...rec, inspectPort: 9229 }
+  const says = (me: unknown) => async () => me
+
+  it('the app says that it is the recorded one', async () => {
+    const asked: number[] = []
+    expect(await saysItIsOurs(RECORDED, async (port) => { asked.push(port); return { pid: rec.pid, exe: rec.exe } })).toBe(true)
+    expect(asked).toEqual([9229])
+  })
+
+  it('another process on that port, no answer, or a record with no port is not its word', async () => {
+    expect(await saysItIsOurs(RECORDED, says({ pid: 4, exe: rec.exe }))).toBe(false)
+    expect(await saysItIsOurs(RECORDED, says({ pid: rec.pid, exe: 'C:\\Windows\\other.exe' }))).toBe(false)
+    expect(await saysItIsOurs(RECORDED, says(undefined))).toBe(false)
+    expect(await saysItIsOurs(RECORDED, async () => { throw new Error('refused') })).toBe(false)
+    expect(await saysItIsOurs(rec, says({ pid: rec.pid, exe: rec.exe }))).toBe(false)
+  })
+
+  it('nor is an answer that never comes', async () => {
+    vi.useFakeTimers()
+    try {
+      const word = saysItIsOurs(RECORDED, () => new Promise(() => {}))
+      await vi.advanceTimersByTimeAsync(5000)
+      expect(await word).toBe(false)
+    } finally { vi.useRealTimers() }
+  })
+
+  it('stop leaves nothing that keeps the script open: the wait for an answer goes with the answer, and the script ends itself', async () => {
+    vi.useFakeTimers()
+    try {
+      expect(await saysItIsOurs(RECORDED, says({ pid: rec.pid, exe: rec.exe }))).toBe(true)
+      expect(vi.getTimerCount()).toBe(0)
+    } finally { vi.useRealTimers() }
+    expect(readFileSync(join(STAGE, 'launch.js'), 'utf8')).toContain('stop().then(() => process.exit(0))')
+  })
+
+  it('start records the port the app is asked on', () => {
+    expect(readFileSync(join(STAGE, 'launch.js'), 'utf8')).toMatch(/const rec = \{ pid: child\.pid,.*, inspectPort: plan\.inspectPort \}/)
+  })
+
+  it('the recorder goes by the task list while an app is in it, and looks at the single process only then', () => {
+    expect(readFileSync(join(STAGE, '../../guide-walks/record.cjs'), 'utf8')).toContain('while (LAUNCH.appRunning() ||')
+  })
+
+  it('with its word stop ends it and makes no look; without it, it looks', async () => {
+    const run = async (me: unknown, found: Ident = null) => {
+      let looks = 0
+      const ended: unknown[] = []
+      const said: unknown[] = []
+      const fakes = [
+        vi.spyOn(stageRoot, 'resolveStage').mockReturnValue({ ROOT: 'a-root' }),
+        vi.spyOn(stageRoot, 'ensureMarker').mockReturnValue(undefined),
+        vi.spyOn(stageRoot, 'readLaunchRecord').mockReturnValue(RECORDED),
+        vi.spyOn(stageRoot, 'processIdentity').mockImplementation(() => { looks++; return found }),
+        vi.spyOn(console, 'log').mockImplementation((line: unknown) => { said.push(line) }),
+      ]
+      try { await stop(says(me), (r) => { ended.push(r) }) } finally { for (const fake of fakes) fake.mockRestore() }
+      return { looks, ended, said }
+    }
+    expect(await run({ pid: rec.pid, exe: rec.exe })).toEqual({ looks: 0, ended: [RECORDED], said: ["ended the app's tree (pid 10072; known by its own word)"] })
+    expect(await run({ pid: 4, exe: rec.exe })).toEqual({ looks: 1, ended: [], said: [notOursLine(RECORDED, null)] })
+    if (process.platform !== 'win32') return // a Windows path is the recorded program on Windows only
+    expect(await run(undefined, { command: rec.exe, startedAt: Date.parse(rec.startedAt) })).toEqual({ looks: 1, ended: [RECORDED], said: ["ended the app's tree (pid 10072; known by a look at the process)"] })
+  })
+
+  it('only the answer that there is no such process says that nothing has a pid', () => {
+    const kill = vi.spyOn(process, 'kill')
+    const answers = (code?: string) => { kill.mockImplementation(() => { if (code) throw Object.assign(new Error(code), { code }); return true }); return nothingHas(4242) }
+    try { expect([answers('ESRCH'), answers('EPERM'), answers()]).toEqual([true, false, false]) } finally { kill.mockRestore() }
+  })
+
+  it('a pid that nothing has is told without a program', () => {
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => { throw Object.assign(new Error('none'), { code: 'ESRCH' }) })
+    try {
+      expect(processIdentity(4242, process.platform)).toBeNull()
+      expect(kill.mock.calls).toEqual([[4242, 0]])
+    } finally { kill.mockRestore() }
   })
 })
