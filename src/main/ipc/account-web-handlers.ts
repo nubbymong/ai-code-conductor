@@ -41,6 +41,7 @@ import type { ClaudeCliAuthStatus } from '../account-web/claude-cli-auth'
 import { providerProbeRefusal } from '../provider-launch-gate'
 import { closeArtifacts, openArtifacts } from '../account-web/artifacts'
 import { openSignInLink } from '../account-web/sign-in-link'
+import { setWindowsOver } from '../account-web/window-place'
 import { noteWebSignedIn } from '../account-web/signed-in'
 import { keyStoreThenAccount } from '../account-web/key-store-wait'
 import { listProfiles } from '../account-profiles'
@@ -92,6 +93,8 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
   // (trusted-sender.ts), checked first; a refusal is answered, logged once
   // without the request, and does nothing else.
   const trusted = appWindowSender(getWindow)
+  // The windows these handlers open stand over the app's own.
+  setWindowsOver(getWindow)
   const refused = (scope: string): Err => {
     logWarn(`[account-web] ${scope} refused: not the app window`)
     return NOT_APP_WINDOW

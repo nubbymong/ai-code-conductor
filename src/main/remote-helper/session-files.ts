@@ -203,4 +203,4 @@ export function keepFields(payload: Readonly<Record<string, unknown>>, keep: rea
 }
 
 /** The most items of a kept list. */
-export const KEEP_LIST_MAX = 16
+export const KEEP_LIST_MAX = 128

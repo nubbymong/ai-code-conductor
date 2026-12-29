@@ -60,6 +60,7 @@ export const WAIT_EXCEPTIONS: readonly WaitException[] = [
   { file: C + 'config-editor/MachineField.tsx', text: 'Checking', count: 1, kind: 'HOVER', why: 'the state mark of one row of the machine choice while the machines are read; the choice itself is drawn' },
 
   // ── Words that are no wait ─────────────────────────────────────────────────
+  { file: C + 'switch-account/switchWait.tsx', text: 'Waiting: ${…}', count: 1, kind: 'NOWAIT', why: 'a switch of account held for the tab\'s own work, said with what it waits for, beside the button that ends the wait: nothing of the app is loading' },
   { file: C + 'ExcalidrawPane.tsx', text: 'Saving…', count: 1, kind: 'NOWAIT', why: 'the autosave\'s status word beside the drawing\'s name: the drawing stays drawn and in use while it saves' },
   { file: C + 'CanvasQueuePopover.tsx', text: 'Waiting on you', count: 1, kind: 'NOWAIT', why: 'a group of reviews that wait on the user' },
   { file: C + 'sidebar/Badges.tsx', text: 'Waiting for input', count: 1, kind: 'NOWAIT', why: 'a session waiting on the user' },

@@ -47,12 +47,15 @@ class FakeWindow {
   close() { this.destroyed = true; this.closedCb?.() }
   destroy() { this.destroyed = true; this.closedCb?.() }
   on(ev: string, fn: () => void) { if (ev === 'closed') this.closedCb = fn }
-  async loadURL(u: string) { this.loaded.push(u) }
+  /** Whether the size was already held when it first loaded. */
+  heldAtLoad?: boolean
+  async loadURL(u: string) { this.heldAtLoad ??= !!this.webContents.handlers['content-bounds-updated']; this.loaded.push(u) }
 }
 
 vi.mock('electron', () => ({
   BrowserWindow: FakeWindow,
   shell: { openExternal: async (u: string) => { openedExternal.push(u) } },
+  screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }), getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }) },
   session: { fromPartition: vi.fn(() => ({ cookies: { set: vi.fn() }, clearStorageData: vi.fn() })) },
 }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
@@ -75,6 +78,16 @@ const { denyPartitionPermissions, _resetPartitionPermissionsForTest } = await im
 const { webPartitionForProfile } = await import('../../src/shared/account-web-session')
 const { onRemoteSignInDone, notifyRemoteSignInDone, _resetRemoteSignInDoneForTest } = await import('../../src/main/account-web/remote-sign-in-done')
 const { logInfo, logError } = await import('../../src/main/debug-logger')
+const { setWindowsOver } = await import('../../src/main/account-web/window-place')
+
+/** The app's window, as the place helper reads it. */
+const APP_AT = () => ({ isDestroyed: () => false, isMinimized: () => false, getBounds: () => ({ x: 100, y: 100, width: 1200, height: 800 }) }) as never
+/** The engine's content-bounds-updated: whether the change would go ahead. */
+const movesFromInside = (handlers: Record<string, Function>): boolean => {
+  const e = { preventDefault: vi.fn() }
+  handlers['content-bounds-updated']?.(e, { x: 0, y: 0, width: 3000, height: 2000 })
+  return e.preventDefault.mock.calls.length === 0
+}
 
 /** The CLI's sign-in address as fact F11 recorded it (its id masked). */
 const SIGN_IN = 'https://claude.ai/oauth/authorize?code=true&client_id=MASKED-CLIENT&redirect_uri=https%3A%2F%2Fplatform.claude.com%2Foauth%2Fcode%2Fcallback&state=MASKED-STATE'
@@ -86,6 +99,7 @@ beforeEach(() => {
   privateWin.open.mockImplementation(async () => ({ ok: false, reason: NOT_KNOWN }))
   _resetSignInLinkWindowsForTest()
   _resetPartitionPermissionsForTest()
+  setWindowsOver(() => null)
   vi.mocked(logInfo).mockClear()
   vi.mocked(logError).mockClear()
 })
@@ -256,6 +270,15 @@ describe('the sign-in address opens in its account\'s own window', () => {
 
   // The fixer round's MAJOR 2: the window is the app window's child (as the
   // artifacts window is), so it never keeps the app running after its window.
+  it('opens over the app, never larger than it opens, and keeps its size', () => {
+    setWindowsOver(APP_AT)
+    openSignInLink('profile-la20', SIGN_IN, { known: true })
+    const { opts, win } = created[0]
+    expect(opts).toMatchObject({ x: 200, y: 90, width: 1000, height: 820, maxWidth: 1000, maxHeight: 820, maximizable: false, fullscreenable: false })
+    expect(movesFromInside(win.webContents.handlers)).toBe(false)
+    expect(win.heldAtLoad).toBe(true)
+  })
+
   it('is the app window\'s child; a parent already gone is not used', () => {
     const app = { isDestroyed: () => false }
     openSignInLink('profile-la10', SIGN_IN, { known: true, parent: app as never })

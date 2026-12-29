@@ -51,6 +51,32 @@ describe('the entry built where an event is taken in', () => {
   })
 })
 
+describe('a turn the account\'s limit ends', () => {
+  const signal = (p: Record<string, unknown>) => hookEventSignal(feedEntryOf('tab', String(p.hook_event_name), p))
+  const ended = (extra: Record<string, unknown>) => signal({ hook_event_name: 'StopFailure', ...extra })
+
+  it.each([
+    { error: 'rate_limit' }, { error: 'billing_error' }, { error: 'billing' }, { error: 'RATE_LIMIT_ERROR' },
+    { reason: 'rate_limit' }, { error_type: 'rate_limit' }, { errorType: 'billing_error' },
+  ])('the window is told of it by one flag, whichever field says it: %o', (extra) => {
+    const out = ended({ ...extra, error_details: 'resets later', last_assistant_message: 'out of quota' })
+    expect(out).toEqual({ sessionId: 'tab', event: 'StopFailure', ts: out.ts, limit: true })
+  })
+
+  it.each([
+    { error: 'server_error' }, { error: 'unknown' }, { error: 'authentication_failed' }, { error: 'overloaded_error' },
+    { error: 'max_output_tokens' }, { error: 'rate_limit_of_a_tool' }, { error: 'x rate_limit' }, { error: 42 }, {},
+  ])('no flag for %o', (extra) => {
+    expect(ended(extra)).not.toHaveProperty('limit')
+  })
+
+  it('no flag for an agent\'s own end, and none for any other event that carries the word', () => {
+    expect(ended({ agent_id: 'a1', agent_type: 'general-purpose', error: 'rate_limit' })).not.toHaveProperty('limit')
+    expect(signal({ hook_event_name: 'Stop', error: 'rate_limit' })).not.toHaveProperty('limit')
+    expect(signal({ hook_event_name: 'PostToolUseFailure', error: 'rate_limit' })).not.toHaveProperty('limit')
+  })
+})
+
 describe('whose an agent\'s event is', () => {
   const signal = (p: Record<string, unknown>) => hookEventSignal(feedEntryOf('tab', String(p.hook_event_name), p))
 

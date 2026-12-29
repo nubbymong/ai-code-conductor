@@ -333,6 +333,8 @@ function pointerDim(row: ScreenRow): boolean {
   return at < 0 || (row.typed ?? '').charAt(at).trim() === ''
 }
 
+/** A question's row of keys is one of this many last rows: it may wrap. Higher up it is what an ended program left. */
+const QUESTION_KEYS_ROWS = 2
 const hasBlockingWords = (rows: readonly ScreenRow[]): boolean => rows.some((l) => BLOCKING_WORDS_RE.some((re) => re.test(l.text)))
 
 /**
@@ -549,6 +551,8 @@ const SHELL_COUNT_RE = /\b(\d{1,3}) (?:background )?(?:shells?|bash(?:es)?)\b/i
 const OTHER_COUNT_RE = /\b\d{1,3} (?:(?:background|local|dynamic) )?(?:tasks?|agents?|workflows?|teams?|cloud sessions?|MCP tasks?)\b/i
 /** A count of agents by name. */
 const AGENT_COUNT_RE = /\b(\d{1,3}) (?:(?:background|local) )?agents?\b/i
+/** The counts of agents and of workflows by name. */
+const AGENTS_COUNT_RE = /\b\d{1,3} (?:(?:background|local|dynamic) )?(?:agents?|workflows?)\b/gi
 /** Every count the footer's count rows hold, of any kind: its total is their sum. */
 const ANY_COUNT_RE = /\b(\d{1,3}) (?:(?:background|local|dynamic) )?(?:tasks?|agents?|workflows?|teams?|cloud sessions?|MCP tasks?|shells?|bash(?:es)?|monitors?)\b/gi
 /** The footer's hint that there is something to manage (a down arrow and these words). */
@@ -568,8 +572,9 @@ const countCut = (row: string): boolean => row.split(/ {2,}/).some((part, i) => 
  *
  * By kind: the shells and monitors its footer counts, and agents where it
  * counts them by that name. A kind the footer does not name is none only where
- * the row that carries the count is drawn whole and counts no other kind, else
- * null (a menu, the help or a file list in its place, a cut row, "background
+ * the row that carries the count is drawn whole and counts no other kind (or
+ * agents and workflows alone, by name: no shell and no monitor then), else null
+ * (a menu, the help or a file list in its place, a cut row, "background
  * tasks").
  *
  * `whole`: `total` is Claude Code's own count of everything that runs, a
@@ -580,13 +585,18 @@ const countCut = (row: string): boolean => row.split(/ {2,}/).some((part, i) => 
  * without counting them speaks only of its shells and monitors.
  *
  * All 0 after its own words as it exits to a shell. null where no prompt box is
- * drawn (a question, a picker, another view).
+ * drawn (another view, a shell's prompt); undefined where a question or a picker stands in its place, as it says nothing
+ * of what runs, and the program is there.
  */
-export function claudeRunningOnScreen(lines: readonly ScreenRow[] | null | undefined): ScreenRunning | null {
+export function claudeRunningOnScreen(lines: readonly ScreenRow[] | null | undefined): ScreenRunning | null | undefined {
   if (!lines || lines.length === 0) return null
   const box = promptBox(lines)
   if (lines.slice(box ? box.bottom + 1 : 0).some((l) => EXITED_RE.test(l.text))) return { agents: 0, shells: 0, watchers: 0, total: 0, whole: true }
-  if (!box) return null
+  if (!box) {
+    const last = lines.filter(nonBlank).slice(-QUESTION_KEYS_ROWS)
+    // A shell's prompt under it says the program is gone.
+    return hasBlockingWords(last) && !WAITING_ROW_RE.test(last[last.length - 1].text) ? undefined : null
+  }
   const rows = lines.slice(box.bottom + 1, box.bottom + 1 + MAX_FOOTER_ROWS).filter((l) => FOOTER_ROW_RE.test(l.text)).map((l) => l.text.trim())
   const under = rows.filter((text) => !TASK_ROW_RE.test(text))
   const footer = under.join(' ').replace(/\s+/g, ' ')
@@ -595,9 +605,11 @@ export function claudeRunningOnScreen(lines: readonly ScreenRow[] | null | undef
   const at = under.findIndex((row) => COUNT_ROW_RE.test(row))
   // The rows from that one on: a count the pane wrapped onto the next row may be the cut one.
   const counts = at >= 0 && !under.slice(at).some(countCut) ? under.slice(at).join(' ').replace(/\s+/g, ' ') : null
-  const unnamed = counts !== null && !OTHER_COUNT_RE.test(footer) ? 0 : null
   const agents = counts === null ? undefined : AGENT_COUNT_RE.exec(counts)?.[1]
   const own = counts === null ? 0 : Array.from(counts.matchAll(ANY_COUNT_RE), (m) => Number(m[1])).reduce((sum, n) => sum + n, 0)
+  // Where all it counts are agents and workflows by name, none of it is a shell or a monitor either.
+  const agentsAlone = counts !== null && own > 0 && counts.replace(AGENTS_COUNT_RE, '').search(ANY_COUNT_RE) < 0
+  const unnamed = counts !== null && (agentsAlone || !OTHER_COUNT_RE.test(footer)) ? 0 : null
   const near = lines.slice(Math.max(0, box.top - BUSY_ROWS_ABOVE), box.top).map((l) => l.text.trim()).join(' ').replace(/\s+/g, ' ')
   const waited = Number((BACKGROUND_WAIT_RE.exec(near) ?? BACKGROUND_WAIT_RE.exec(footer))?.[1] ?? 0)
   const listedBelow = rows.length > under.length || (own === 0 && (MANAGE_RE.test(footer) || WORKFLOW_WAIT_RE.test(near)))
@@ -611,15 +623,21 @@ export function claudeRunningOnScreen(lines: readonly ScreenRow[] | null | undef
   }
 }
 
+/** A row that says a wait for agents and gives no other sign of a turn. */
+const waitAlone = (text: string): boolean => BUSY_NEAR_RE[1].test(text) && !BUSY_NEAR_RE[0].test(text) && !BUSY_RE.test(text)
+
 /**
  * QWARN40: whether Claude Code's screen shows a turn running (the busy reading
  * of readClaudeScreen: its busy row, or the dim pointer). The close dialog and
  * the Restart warning say "working" by it (renderer/lib/sessionSign.ts, through
  * the descriptor's turnOnScreen). False for a ready prompt, a question or a
- * picker, and where no prompt box is drawn.
+ * picker, and where no prompt box is drawn. `silentAtLimit`: the account ran
+ * out and the tab has printed nothing since, so a row that only says it waits
+ * for agents was left there.
  */
-export function claudeTurnOnScreen(lines: readonly ScreenRow[] | null | undefined): boolean {
-  return readClaudeScreen(lines).screen === 'busy'
+export function claudeTurnOnScreen(lines: readonly ScreenRow[] | null | undefined, silentAtLimit = false): boolean {
+  const read = silentAtLimit ? lines?.map((l) => (waitAlone(l.text) ? { ...l, text: '', typed: '' } : l)) : lines
+  return readClaudeScreen(read).screen === 'busy'
 }
 
 /** How many of Claude Code's image placeholders ("[Image #N]") a prompt's

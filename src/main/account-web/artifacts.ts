@@ -22,6 +22,7 @@ import { blockPartitionDownloads, diagHost } from './in-app-sign-in'
 import { allowPartitionPermissions, claudeAiPageMayUse, denyPartitionPermissions } from './partition-permissions'
 import { isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } from './sign-in'
 import { keptPartition, keyDoorOpen } from '../browser-store/door'
+import { keepInPlace, keepPopupsInPlace, overTheApp } from './window-place'
 import { refreshClaudeWebExpiry } from './web-session-expiry'
 import { KEY_STORE_CLOSED } from '../../shared/browser-store'
 
@@ -94,9 +95,9 @@ export function openArtifacts(profileId: string, parent?: BrowserWindow): { ok: 
     return { ok: true }
   }
 
+  const at = overTheApp(1200, 860)
   const win = new BrowserWindow({
-    width: 1200,
-    height: 860,
+    ...at,
     parent,
     title: 'Artifacts — claude.ai',
     autoHideMenuBar: true,
@@ -125,8 +126,11 @@ export function openArtifacts(profileId: string, parent?: BrowserWindow): { ok: 
   // will-redirect too: a 302 off claude.ai would otherwise carry the
   // session-bearing window off the allowlist without a will-navigate event.
   win.webContents.on('will-redirect', leaveForBrowser)
+  keepInPlace(win, at)
+  keepPopupsInPlace(win, at)
   win.webContents.setWindowOpenHandler(({ url }) => {
-    if (isAllowed(url)) return { action: 'allow' }
+    // Where this window opened, whatever size the page's own features name.
+    if (isAllowed(url)) return { action: 'allow', overrideBrowserWindowOptions: at }
     openExternalSafely(url)
     return { action: 'deny' }
   })

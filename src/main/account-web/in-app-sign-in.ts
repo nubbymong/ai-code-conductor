@@ -96,6 +96,7 @@ import {
 import { webSessionFromElectronCookies, type ElectronReadCookie } from './cookie-harvest'
 import { denyPartitionPermissions } from './partition-permissions'
 import { keptPartition, keptSession } from '../browser-store/door'
+import { keepInPlace, signInOverTheApp } from './window-place'
 import { readAccountEmail, readServiceAccountEmail, readServiceIdentityShape, type IdentityAnswerShape, type IdentityShapeRead } from './account-email-read'
 
 /** Upper bound on any single Electron call here, mirroring sign-in.ts. */
@@ -379,9 +380,9 @@ async function driveSignInWindow(policy: WindowPolicy, a: DriveArgs): Promise<Dr
     ses = s
     try { s.setUserAgent(toChromeUserAgent(s.getUserAgent())) } catch { /* non-fatal */ }
 
+    const at = signInOverTheApp(1200, 860)
     const win = new BrowserWindow({
-      width: 1200,
-      height: 860,
+      ...at,
       title: policy.title,
       autoHideMenuBar: true,
       webPreferences: {
@@ -395,6 +396,7 @@ async function driveSignInWindow(policy: WindowPolicy, a: DriveArgs): Promise<Dr
     runWindow = win
     handle.window = win
 
+    keepInPlace(win, at)
     policy.guard(win)
     // A page's beforeunload never keeps this window up: a close, a quit or a
     // held close's end is not left waiting on the page (as the account view

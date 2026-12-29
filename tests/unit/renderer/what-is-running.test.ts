@@ -19,7 +19,7 @@ import * as S from '../shared/claude-screens'
 import { ownerFooterScreen } from '../shared/claude-screens'
 import { screenAtMark } from '../../integration/b32-capture-border'
 import type { Recording } from '../../integration/b32-capture-lib'
-import { hookEventSignal, runningReadingOf, type HookEventSignal } from '../../../src/shared/hook-types'
+import { hookEventSignal, runningReadingOf, TASKS_MAY_BE_CUT, type HookEventSignal } from '../../../src/shared/hook-types'
 import { claudeRunningOnScreen, readClaudeScreenWhy } from '../../../src/shared/claude-screen'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -39,7 +39,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
 const { keepFields } = await import('../../../src/main/remote-helper/session-files')
 const { CLAUDE_HOOK_KEEP } = await import('../../../src/main/providers/claude/remote-launch')
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
-const { useActiveStore, setupActiveListeners, teardownActiveListeners, readShownTab, CHECK_EVERY_MS, HIDDEN_READ_MS, IDLE_AFTER_MS, AGENT_LOST_MS, AGENT_END_HOLD_MS } =
+const { useActiveStore, setupActiveListeners, teardownActiveListeners, readShownTab, CHECK_EVERY_MS, HIDDEN_READ_MS, IDLE_AFTER_MS, AGENT_LOST_MS, AGENT_END_HOLD_MS, runningTotal } =
   await import('../../../src/renderer/stores/activeStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkStore')
@@ -151,7 +151,7 @@ describe('a turn that ends with something running', () => {
     const told: HookEventSignal[] = []
     hookCallbacks.add((e) => told.push(e))
     hook('cl', 'Stop', { tasks: [task('shell', 's1'), task('monitor', 'm1'), task('workflow', 'w1'), task('cloud session', 'c1'), task('MCP task', 't1')] })
-    expect(told[0]).toEqual({ sessionId: 'cl', event: 'Stop', ts: START, running: of(3, 1, 1) })
+    expect(told[0]).toEqual({ sessionId: 'cl', event: 'Stop', ts: START, running: { ...of(3, 1, 1), workflows: 1 } })
     expect(JSON.stringify(told[0])).not.toContain('sleep 999')
   })
 
@@ -674,7 +674,7 @@ describe.each([['on this computer', 'cl'], ['on another machine', 'far']])('a wo
     // Its own end, and a list as long as a cut one, say nothing of the workflow.
     agents(1, 'SubagentStop', [task('shell', 's1')])
     expect(counts(id)).toEqual(of(1, 1, 0))
-    hook(id, 'SubagentStop', { agentId: 'a3', agentType: 'general-purpose', tasks: Array.from({ length: 16 }, (_, i) => task('shell', `s${i}`)) })
+    hook(id, 'SubagentStop', { agentId: 'a3', agentType: 'general-purpose', tasks: Array.from({ length: TASKS_MAY_BE_CUT }, (_, i) => task('shell', `s${i}`)) })
     expect(counts(id)?.agents).toBe(1)
     hook(id, 'SubagentStop', { agentId: 'a2', agentType: 'general-purpose', tasks: [task('subagent', 'a2'), task('shell', 's1')] })
     expect(counts(id)).toEqual(of(0, 1, 0))
@@ -879,20 +879,22 @@ describe('the number is the one Claude Code itself shows, while a turn is on too
     expect(reads - after).toBeLessThanOrEqual((IDLE_AFTER_MS * 5) / HIDDEN_READ_MS)
   })
 
-  it('the sixteen a list from another machine is cut at is lifted where the screen says more, and a later cut list does not lower it', () => {
-    const cut = Array.from({ length: 16 }, (_, i) => task('shell', `s${i}`))
+  it('the bound a list from another machine is cut at is lifted where the screen says more, and a later cut list does not lower it', () => {
+    const cut = Array.from({ length: TASKS_MAY_BE_CUT }, (_, i) => task('shell', `s${i}`))
+    const more = TASKS_MAY_BE_CUT + 7
+    const held = () => runningTotal(heldWhole('far'))
     turn('far')
     hook('far', 'Stop', { tasks: cut })
-    expect(cardRunOf(heldWhole('far'))!.n).toBe(16)
-    prints('far', counting('23 shells'))
-    expect(cardRunOf(heldWhole('far'))).toEqual({ n: 23, words: '23 shells running' })
+    expect(held()).toBe(TASKS_MAY_BE_CUT)
+    prints('far', counting(`${more} shells`))
+    expect(held()).toBe(more)
     turn('far')
     hook('far', 'Stop', { tasks: cut })
-    expect(cardRunOf(heldWhole('far'))!.n).toBe(23)
+    expect(held()).toBe(more)
     // A list that was not cut is the truth.
     turn('far')
     hook('far', 'Stop', { tasks: [task('shell')] })
-    expect(cardRunOf(heldWhole('far'))!.n).toBe(1)
+    expect(held()).toBe(1)
   })
 
   it('a turn\'s end is its own list, whatever the screen said before it', () => {
@@ -953,6 +955,12 @@ describe('when the footer\'s count is all that runs', () => {
     ['shells', '2 shells', 2],
   ])('%s: its number is the total', (_what, count, n) => {
     expect(whole(counting(count))).toEqual([true, n])
+  })
+
+  it('a question in the prompt\'s place says nothing of what runs; with a shell\'s prompt under it, the program is gone', () => {
+    const question = ['What do you want to do?', '  1. Upgrade your plan', '  2. Stop and wait for limit to reset', '', `Enter to confirm ${DOT} Esc to cancel`, ''].map(S.plain)
+    expect(claudeRunningOnScreen(question)).toBeUndefined()
+    expect(claudeRunningOnScreen([...question, S.plain('Killed'), S.plain('dev@box:~$ ')])).toBeNull()
   })
 
   it('a count of tasks or agents is all of them, with agents listed under it too', () => {

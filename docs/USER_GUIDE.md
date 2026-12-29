@@ -1276,7 +1276,9 @@ confirm it (see *Sign-in recovery* below).
   the tab's toast says **Conversation not carried**; point at it for why.
   While a session works, keeps background work running, or has its
   assistant's question open, a switch asks first (Claude Code and Codex
-  alike): **Wait for it**, **Switch now** or **Cancel**.
+  alike): **Wait for it**, **Switch now** or **Cancel**. A switch that waits
+  says what it waits for in the session's right-click menu, where
+  **Switch now** ends the wait.
 - **Status line.** A Codex session's status line shows its account, model and
   effort, tokens, lines changed (counted from Codex's edits), duration (the
   conversation's running time, carried on across restarts) and its 5-hour and

@@ -34,7 +34,7 @@ export const STRIP_FEATURES = [
     // signed in (which opens the list by itself).
     id: 'status-strip.account',
     name: 'Switch account',
-    files: [R + 'components/SessionStatusStrip.tsx', R + 'components/switch-account/SwitchMenu.tsx', R + 'components/SessionHeader.tsx', R + 'components/sidebar/SessionContextMenu.tsx', R + 'components/LaunchAckConfirm.tsx'],
+    files: [R + 'components/SessionStatusStrip.tsx', R + 'components/switch-account/SwitchMenu.tsx', R + 'components/SessionHeader.tsx', R + 'components/sidebar/SessionContextMenu.tsx', R + 'components/LaunchAckConfirm.tsx', R + 'components/switch-account/switchWait.tsx'],
     knowledge: [{ section: 'accounts', starts: 'Claude Code and Codex each have accounts of their own', covers: 'Switch account is one list, opened at what you pressed' }, { section: 'statusline', starts: 'Each Claude session can show a live status line', covers: 'From the left: the account' }],
     guide: ['switch-account', 'status-line'],
     elements: [
@@ -52,7 +52,7 @@ export const STRIP_FEATURES = [
           { id: 'status-strip.account.launch-menu.open-accounts', name: 'Open Accounts', anchor: { menu: 39, item: 'open-accounts' }, kinds: ['action'], does: 'Declines the launch and opens the Accounts page' },
         ],
       },
-      { id: 'status-strip.account.waiting', name: '[data]', anchor: { testid: 'strip-switch-waiting' }, kinds: ['status', 'hover'], states: ['switch-waiting'], hover: 'Switch waiting' },
+      { id: 'status-strip.account.waiting', name: '[data]', anchor: { testid: 'strip-switch-waiting' }, kinds: ['status', 'hover'], states: ['switch-waiting'], hover: '[data]' },
       { id: 'status-strip.account.signing-in', name: 'Signing in', anchor: { testid: 'strip-signing-in' }, kinds: ['status'], states: ['signing-in'] },
       { id: 'status-strip.account.list', name: 'Switch account', anchor: { testid: 'switch-list' }, kinds: ['context', 'notice'] },
       { id: 'status-strip.account.machine', name: '[data]', anchor: { testid: 'switch-list-machine' }, kinds: ['hover'], hover: '[data]' },
@@ -61,6 +61,9 @@ export const STRIP_FEATURES = [
         does: 'Switches to the account, signs it in, or takes back a waiting switch', hover: '[data]',
       },
       { id: 'status-strip.account.problem', name: '[data]', anchor: { testid: 'switch-list-problem' }, kinds: ['hover'], hover: '[data]' },
+      { id: 'status-strip.account.wait-why', name: '[data]', anchor: { testid: 'switch-wait-why' }, kinds: ['status'], states: ['switch-waiting'] },
+      { id: 'status-strip.account.wait-now', name: 'Switch now', anchor: { testid: 'switch-wait-now' }, kinds: ['action'], does: 'Runs the waiting switch at once' },
+      { id: 'status-strip.account.menu-to', name: '[data]', anchor: { testid: 'session-ctx-switch-to' }, kinds: ['hover'], hover: '[data]' },
       { id: 'status-strip.account.question', name: 'Switch to', anchor: { testid: 'switch-ask' }, kinds: ['notice'] },
       { id: 'status-strip.account.question-account', name: '[data]', anchor: { testid: 'switch-to-*' }, kinds: ['hover'], hover: '[data]' },
       {

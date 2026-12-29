@@ -28,7 +28,7 @@ import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 import { tryGetRendererProvider } from '../providers/core'
 import { readSessionScreen, readSessionTitle, type ScreenLine } from '../components/terminal/screenRegistry'
 import { quietScreenRead } from '../components/terminal/hiddenOutputQueue'
-import { runningTotal, useActiveStore } from '../stores/activeStore'
+import { runningTotal, silentAtLimit, stoppedAtLimit, useActiveStore } from '../stores/activeStore'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { backgroundTasksOnScreen } from './remoteProgramRestart'
 
@@ -52,6 +52,10 @@ export interface SignReads {
   moving: boolean
   /** How many things the activity store holds it to be running; 0 or absent: none is known there. */
   running?: number
+  /** How many of what its screen may still list have stopped (stores/activeStore.ts stoppedAtLimit). */
+  stopped?: number
+  /** Its account ran out and the tab has been silent since (stores/activeStore.ts silentAtLimit). */
+  silentAtLimit?: boolean
 }
 
 export type SessionSign =
@@ -89,8 +93,8 @@ export function signOf(tab: SignTab, reads: SignReads): SessionSign {
   const lines = reads.lines && reads.lines.length > 0 ? reads.lines : null
   const turn = tryGetRendererProvider(provider)?.turnOnScreen
   const held = reads.running ?? 0
-  const background = held > 0 ? held : lines ? backgroundTasksOnScreen(provider, lines as readonly ScreenLine[]) : 0
-  const working = lines && turn ? turn(lines, reads.title) === true : reads.moving
+  const background = held > 0 ? held : lines ? backgroundTasksOnScreen(provider, lines as readonly ScreenLine[], reads.stopped) : 0
+  const working = lines && turn ? turn(lines, reads.title, reads.silentAtLimit) === true : reads.moving
   return { kind: 'live', working, background, screen: lines !== null }
 }
 
@@ -122,6 +126,6 @@ export function readSign(tab: SignTab & { id: string }, opts: SignReadOptions = 
   return quietScreenRead(() => {
     const lines = opts.lines !== undefined ? opts.lines : readSessionScreen(tab.id)
     if ((!lines || lines.length === 0) && prev?.kind === 'live' && prev.screen) return running > 0 && running !== prev.background ? { ...prev, background: running } : prev
-    return signOf(tab, { lines, title: readSessionTitle(tab.id), moving, running })
+    return signOf(tab, { lines, title: readSessionTitle(tab.id), moving, running, stopped: stoppedAtLimit(tab.id), silentAtLimit: silentAtLimit(tab.id) })
   })
 }

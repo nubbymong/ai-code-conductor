@@ -28,11 +28,13 @@ import {
   claudeAccountName,
   endSwitchWork,
   endTabSwitch,
+  goWaitingSwitch,
   switchHelperTabAfterWork,
   useSwitchAccount,
   useSwitchChoiceStore,
   watchSwitchWork,
 } from '../../hooks/useSwitchAccount'
+import { SwitchWaitsHead } from './switchWait'
 import { openHostSignInTab } from '../../utils/hostSignIn'
 import { sessionHostAccountId } from '../../utils/hostProviderAccounts'
 import { useMenuOccludesNativePanes, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
@@ -134,7 +136,7 @@ function anchorOf(opening: SwitchOpening): HTMLElement | null {
 /** Where the frame stands, and how high its list may be (the drawing's rules):
  *  above the status line's account, under the header's, beside a card. */
 function place(frame: HTMLElement, opening: SwitchOpening): void {
-  const head = frame.querySelector('.sw-top') ? 37 : 0
+  const head = (frame.querySelector('.sw-top') ? 37 : 0) + (frame.querySelector('.sw-wait') ? 40 : 0)
   const cap = (room: number) => frame.style.setProperty('--cap', `${Math.max(140, room - head - 2)}px`)
   const fit = (x: number) => `${Math.max(8, Math.min(x, window.innerWidth - frame.offsetWidth - 8))}px`
   frame.style.left = frame.style.top = frame.style.bottom = ''
@@ -167,6 +169,8 @@ function place(frame: HTMLElement, opening: SwitchOpening): void {
 /** Focus a row, clear of the chevrons over the list's edges. */
 function focusRow(box: HTMLElement, row: HTMLElement): void {
   row.focus({ preventScroll: true })
+  // The head's button stands outside what scrolls.
+  if (!box.contains(row)) return
   const rows = box.querySelectorAll('.sw-row')
   if (row === rows[0]) box.scrollTop = 0
   else if (row === rows[rows.length - 1]) box.scrollTop = box.scrollHeight
@@ -206,7 +210,9 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
   const box = useRef<HTMLDivElement>(null)
   // The account a press here chose.
   const [picked, setPicked] = useState<string | null>(null)
-  const [when, setWhen] = useState<'wait' | 'now'>('wait')
+  const [chosen, setChosen] = useState<'wait' | 'now' | null>(null)
+  // Until one is pressed: after the account ran out, at once.
+  const when = chosen ?? (work?.ranOut ? 'now' : 'wait')
   const [problem, setProblem] = useState<{ text: string; title: string } | null>(null)
   const [tip, setTip] = useState<{ text: string; top: number; left: number } | null>(null)
 
@@ -235,7 +241,7 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
   // Two accounts of one name are told apart by their address (the sign-in tab's name too).
   const addressOf = (r: SwitchRow): string => (rows.filter((x) => x.name === r.name).length > 1 ? r.address : '')
   const shape = asking
-    ? `ask|${work ? work.toId : request!.toId}|${busy}|${talk}|${work?.questionOnly === true}|${(work?.background ?? 0) > 0}`
+    ? `ask|${work ? work.toId : request!.toId}|${busy}|${talk}|${work?.questionOnly === true}|${(work?.background ?? 0) > 0}|${work?.ranOut === true}`
     : `list|${problem?.text ?? ''}|${groups.map((g) => `${g.id}=${g.rows.map((r) => `${r.id}:${stateOf(r)}`)}`)}`
   useLayoutEffect(() => { quiet.current = Date.now() + HUSH_MS }, [shape])
   const hushed = () => Date.now() < quiet.current
@@ -292,20 +298,24 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
       endSwitchWork(sessionId)
       if (!questionFor(sessionId)) close(true)
       // Come back: what was chosen for the work before is not chosen for this.
-    }, () => setWhen('wait'))
+    }, () => setChosen(null))
   }, [watched, sessionId, close])
 
   // ---- focus ----
   const took = useRef(false)
   const backTo = useRef<string | null>(null)
+  // The choice the question's keys were put on.
+  const offered = useRef(when)
   useEffect(() => {
     const el = frame.current
     if (!el) return
     if (asking) {
       const at = document.activeElement
-      if (!(at instanceof HTMLButtonElement && el.querySelector('.sw-ask')?.contains(at))) {
-        el.querySelector<HTMLElement>(talk ? '[data-answer="carry"]' : '[data-answer="wait"]')?.focus({ preventScroll: true })
-      }
+      const inPanel = at instanceof HTMLButtonElement && !!el.querySelector('.sw-ask')?.contains(at)
+      // Asking about the work alone, its keys go with its choice where that changed under them (what ran is shells alone now).
+      const moved = inPanel && !talk && offered.current !== when && at === el.querySelector(`[data-answer="${offered.current}"]`)
+      if (!inPanel || moved) el.querySelector<HTMLElement>(talk ? '[data-answer="carry"]' : `[data-answer="${when}"]`)?.focus({ preventScroll: true })
+      offered.current = when
       return
     }
     const scroll = box.current
@@ -411,7 +421,7 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
     if (state === 'sign-in') { endTabSwitch(sessionId); signIn(row); return }
     // The tips know the user has switched from here.
     trackUsage('accounts.switch-session-account')
-    setWhen('wait')
+    setChosen(null)
     setPicked(row.id)
     if (notice) {
       // The notice's other account: its question was answered already. What
@@ -464,11 +474,15 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
     if (e.key === 'Escape' || e.key === 'Tab') { take(); dismiss(true); return }
     const scroll = box.current
     if (!scroll) return
-    const all = Array.from(scroll.querySelectorAll<HTMLElement>('.sw-row'))
+    // The head's Switch now, while a switch waits, stands above the accounts: Up
+    // from the first of them reaches it, and Home. Down from the list itself
+    // goes to the first account, as with no wait.
+    const all = Array.from(el.querySelectorAll<HTMLElement>('.sw-wait-go, .sw-row'))
     if (!all.length) return
     const i = all.indexOf(document.activeElement as HTMLElement)
+    const firstRow = all[0].classList.contains('sw-wait-go') ? 1 : 0
     let to: number | null = null
-    if (e.key === 'ArrowDown') to = (i + 1) % all.length
+    if (e.key === 'ArrowDown') to = i < 0 ? firstRow : (i + 1) % all.length
     else if (e.key === 'ArrowUp') to = i <= 0 ? all.length - 1 : i - 1
     else if (e.key === 'Home') to = 0
     else if (e.key === 'End') to = all.length - 1
@@ -547,19 +561,22 @@ function SwitchMenu({ opening, notice, onSignInAgain }: {
             busy={busy}
             talk={talk}
             questionOnly={work?.questionOnly === true}
+            ranOut={work?.ranOut === true}
             background={work?.background ?? 0}
             when={when}
-            onWhen={setWhen}
+            onWhen={setChosen}
             onAnswer={answer}
           />
-        ) : (
+        ) : (<>
+          {/* The list stays until what the switch asks is up, and then shows it; else it goes. */}
+          {waits && <SwitchWaitsHead sessionId={sessionId} onGo={() => void goWaitingSwitch(sessionId).then(() => { if (!questionFor(sessionId) && useSwitchMenuStore.getState().open?.seq === opening.seq) close(true) })} />}
           <div className="sw-body ledges">
             <div ref={box} className="sw-scroll" role="group" aria-label={SWITCH_ACCOUNT} data-testid="switch-list-rows" onScroll={tipOfFocus}>
               <Rows groups={groups} next={next} stateOf={stateOf} addressOf={addressOf} colourOf={colourOf} onPick={pick} onTip={showTip} />
             </div>
             <ListEdges listRef={box} card=".sw-row" names={{ above: SHOW_ACCOUNTS_ABOVE, below: SHOW_ACCOUNTS_BELOW }} />
           </div>
-        )}
+        </>)}
         {problem && <div className="sw-problem" role="alert" title={problem.title} data-testid="switch-list-problem">{problem.text}</div>}
       </div>
       {tip && !asking && <div className="sw-tip" role="tooltip" style={{ top: tip.top, left: tip.left }} data-testid="switch-row-reason">{tip.text}</div>}
@@ -651,10 +668,13 @@ function Row({ row, state, next, address, colour, onPick, onTip }: {
   )
 }
 
+/** What the question says of the work after the account ran out. */
+const LIMIT_REACHED = 'Limit reached'
+
 /** The one question, in the list's own frame: which account, what is still
  *  running, when, and the conversation. Only the parts with something to ask
  *  are drawn. */
-function AskPanel({ list, rows, toId, addressOf, colourOf, busy, talk, questionOnly, background, when, onWhen, onAnswer }: {
+function AskPanel({ list, rows, toId, addressOf, colourOf, busy, talk, questionOnly, ranOut, background, when, onWhen, onAnswer }: {
   list: SwitchList
   rows: SwitchRow[]
   addressOf: (row: SwitchRow) => string
@@ -663,6 +683,7 @@ function AskPanel({ list, rows, toId, addressOf, colourOf, busy, talk, questionO
   busy: boolean
   talk: boolean
   questionOnly: boolean
+  ranOut: boolean
   background: number
   when: 'wait' | 'now'
   onWhen: (when: 'wait' | 'now') => void
@@ -678,7 +699,7 @@ function AskPanel({ list, rows, toId, addressOf, colourOf, busy, talk, questionO
   )
   const segment = (value: 'wait' | 'now', word: string) => (
     <button type="button" className="sw-seg" role="radio" aria-checked={when === value} data-when={value} data-testid={`switch-when-${value}`} onClick={() => onWhen(value)}>
-      <RowTick on={when === value} colour="var(--text-primary)" />
+      <RowTick on={when === value} colour="currentColor" />
       <span>{word}</span>
     </button>
   )
@@ -693,7 +714,7 @@ function AskPanel({ list, rows, toId, addressOf, colourOf, busy, talk, questionO
       </h2>
       {busy && (
         <div className="sw-ask-work" data-testid="switch-ask-work">
-          <span className="sw-ask-why" id={whyId} data-testid="switch-ask-work-line">{questionOnly ? QUESTION_OPEN : WORK_RUNNING}</span>
+          <span className="sw-ask-why" id={whyId} data-testid="switch-ask-work-line">{questionOnly ? QUESTION_OPEN : ranOut ? LIMIT_REACHED : WORK_RUNNING}</span>
           {background > 0 && <span className="sw-chip" data-testid="switch-ask-work-tasks">{backgroundTasksChip(background)}</span>}
           {talk && (
             <span className="sw-when" role="radiogroup" aria-labelledby={whyId} data-testid="switch-when">

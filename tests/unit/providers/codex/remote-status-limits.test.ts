@@ -8,7 +8,7 @@ import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import { CODEX_REMOTE_STATUS_KEEP, codexRemoteStatusLine } from '../../../../src/main/providers/codex/remote-status'
 import { codexRemoteLaunch } from '../../../../src/main/providers/codex/remote-launch'
-import { keepFields } from '../../../../src/main/remote-helper/session-files'
+import { keepFields, KEEP_LIST_MAX } from '../../../../src/main/remote-helper/session-files'
 import type { RemoteLaunchMachine } from '../../../../src/main/providers/types'
 
 const NOW = Date.parse('2026-12-22T01:00:00.000Z')
@@ -38,13 +38,13 @@ const line = (over: Record<string, unknown> = {}) => codexRemoteStatusLine(keepF
 const keys = (l: Record<string, any>) => (l.machineLimits ?? []).map((b: any) => `${b.key}=${b.percent}`)
 
 describe('the keep list cuts a list by its items\' own fields', () => {
-  it('each report keeps the named fields only, and no more than sixteen are kept', () => {
+  it('each report keeps the named fields only, and a list is kept to its bound', () => {
     const cut = keepFields(status(), CODEX_REMOTE_STATUS_KEEP) as any
     expect(cut.reports).toHaveLength(2)
     expect(cut.reports[0]).toEqual({ id: 'codex_other', name: 'A model', at: iso(HOST), primary: { used: 90, minutes: 300, resets: RESET } })
     expect(cut.lines).toEqual({ added: 4, removed: 2 })
-    const many = keepFields({ reports: Array.from({ length: 40 }, (_v, i) => ({ id: `m${i}` })) }, CODEX_REMOTE_STATUS_KEEP) as any
-    expect(many.reports).toHaveLength(16)
+    const many = keepFields({ reports: Array.from({ length: KEEP_LIST_MAX + 24 }, (_v, i) => ({ id: `m${i}` })) }, CODEX_REMOTE_STATUS_KEEP) as any
+    expect(many.reports).toHaveLength(KEEP_LIST_MAX)
   })
 
   it('a list where a path names no items, and items that are no objects, give nothing', () => {

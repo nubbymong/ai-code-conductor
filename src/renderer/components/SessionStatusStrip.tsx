@@ -18,6 +18,7 @@ import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
 import { openSwitchMenu } from './switch-account/switchMenuStore'
 import { useSwitchNext } from './switch-account/useSwitchNext'
+import { useSwitchWaitsFor, waitingLine } from './switch-account/switchWait'
 import { machineOwnAccountName, nameByEmail, sessionProviderAccount, switchHover } from '../utils/accountChip'
 import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems, useSessionAccountAddress } from '../hooks/useAccountChip'
 import { resolveIdentityColor } from '../../shared/identity-colors'
@@ -29,7 +30,7 @@ import AiUsageChip from './github/AiUsageChip'
 import { allowanceCreditsOf, codexCreditsText, creditsCount } from './accounts/usage-parts'
 import { RestartControl } from './RestartControl'
 import { RowDot, RowTick } from './switch-account/SwitchRows'
-import { SIGNING_IN, SWITCH_WAITING } from './accounts/words'
+import { SIGNING_IN } from './accounts/words'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { sendCodexCommand, codexCommandNoteTitle } from '../lib/codexComposer'
 import { readShownTab, readTabScreen, screenRules } from '../stores/activeStore'
@@ -254,6 +255,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const canSwitchAccount = canSwitchAccountForSession({ provider: session?.provider, isSsh: !!session?.sshConfig, viaHelper: helperTab.viaHelper, shellOnly: !!session?.shellOnly, profileCount: profiles.length, providerAccountCount: switchItems.length })
   // 2.1.3-beta.44: what the account of this line says of a switch.
   const next = useSwitchNext(session, switchItems)
+  const waitsFor = useSwitchWaitsFor(sessionId)
   // What the account hovers with: the address the app knows for it.
   const address = useSessionAccountAddress(session, profiles)
   useShownTabReading(session, !!session && !!screenRules(session) && !session.ptyExited && !session.neverStarted)
@@ -564,7 +566,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
               />
               <span className={STRIP_ACCOUNT_NAME_CLASS}>{accountName ?? 'Account'}</span>
               {next.to && (
-                <span className="sl-to" title={SWITCH_WAITING} data-testid="strip-switch-waiting">
+                <span className="sl-to" title={waitingLine(waitsFor)} data-testid="strip-switch-waiting">
                   <RowTick on={false} to colour="var(--text-secondary)" />
                   <RowDot colour={next.to.colour} />
                   <span>{next.to.name}</span>
