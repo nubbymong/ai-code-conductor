@@ -464,6 +464,20 @@ describe('an agent\'s start heard after its own end, through the helper', () => 
     stop()
   })
 
+  // Mutation to prove this can fail: take SubagentStop alone for an agent's end.
+  it.each(['StopFailure', 'Stop', 'Interrupt'])('%s that names the agent is its end too: its late start reaches nothing', (end) => {
+    send(SID, end, 'a')
+    expect(startHeard(SID, 'a')).toBe(false)
+    expect(startHeard(SID, 'a')).toBe(true)
+    // One heard at work goes on as it was: a start after its end is the agent taken up again.
+    startHeard(SID, 'b')
+    send(SID, end, 'b')
+    expect(startHeard(SID, 'b')).toBe(true)
+    // One that names no agent is the main turn's.
+    send(SID, end)
+    expect(startHeard(SID, 'c')).toBe(true)
+  })
+
   it('a clock set back holds no start for long', () => {
     send(SID, 'SubagentStop', 'x1')
     now -= 3_600_000

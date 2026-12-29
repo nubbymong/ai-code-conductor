@@ -140,6 +140,10 @@ export const LATE_AGENT_START_MS = 5_000
  *  latest are kept. */
 export const AGENTS_KEPT = 64
 
+/** What tells an agent's end in place of SubagentStop, when it names the agent
+ *  (an agent that failed ends with StopFailure). */
+const OTHER_AGENT_ENDS: ReadonlySet<string> = new Set(['Stop', 'StopFailure', 'Interrupt'])
+
 /** Tells an agent's start heard after that agent's own end from a real one.
  *  Claude Code runs the helper's hook of an agent's start in the background
  *  (helper-hook-commands.ts helperHooksBlockFor), so the start can arrive last;
@@ -156,8 +160,10 @@ class AgentStarts {
   isLate(e: HookEvent): boolean {
     const id = e.agentId
     if (!id) return false
-    if (e.event === 'SubagentStop') {
-      if (!this.atWork.delete(id)) {
+    const stopped = e.event === 'SubagentStop'
+    if (stopped || OTHER_AGENT_ENDS.has(e.event)) {
+      // One heard at work is let go by its SubagentStop only.
+      if (!(stopped ? this.atWork.delete(id) : this.atWork.has(id))) {
         this.endedUnheard.delete(id)
         this.endedUnheard.set(id, e.ts)
         if (this.endedUnheard.size > AGENTS_KEPT) this.endedUnheard.delete(this.endedUnheard.keys().next().value as string)
