@@ -688,8 +688,8 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe', () => {
       shortenInstdir: true,
     })
 
-    // Only meaningful where the volume actually generates 8.3 names.
-    if (log.instdir.toLowerCase() !== target.toLowerCase()) {
+    // Only meaningful where the volume actually generates 8.3 names, as CI's does.
+    if (log.instdir.toLowerCase() !== target.toLowerCase() || process.env.GITHUB_ACTIONS === 'true') {
       expect(log.instdir).toMatch(/~1/)
     }
     expect(existsSync(join(target, 'app.asar'))).toBe(true)

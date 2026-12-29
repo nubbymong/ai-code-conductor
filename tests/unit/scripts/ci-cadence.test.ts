@@ -531,7 +531,27 @@ describe('ci.yml: a docs-only change skips the suite on Windows and macOS, and t
     }
     expect(test.steps.find((s) => s.name === 'Unit tests')!.run).toBe('npx vitest run')
     expect(test.steps.find((s) => s.name === 'Unit tests')!.env).toBeUndefined()
-    expect(part.steps.find((s) => s.name === 'Unit tests')!.env).toBeUndefined()
+    // On Windows the unit tests are given a temp folder and nothing else. It is on the runner's other disk, as the
+    // system disk, where TEMP is, can stand almost still for minutes (#839, #924); windows-11-arm's parts keep the
+    // runner's TEMP, so the suite also runs with one in the user's own profile.
+    const TEMP = '${{ steps.temp.outputs.dir }}'
+    const tempFor = (job: Job, name: string, os: string) => {
+      const at = job.steps.findIndex((s) => s.name === name)
+      expect(job.steps[at].env, name).toEqual({ TEMP, TMP: TEMP })
+      const before = job.steps.findIndex((s) => s.id === 'temp')
+      expect(before, `${name}: its folder is made before it`).toBeLessThan(at)
+      expect(job.steps[before].if).toBe(job.steps[at].if)
+      // A failed one ends the job: without it TEMP would be empty.
+      expect(job.steps[before]['continue-on-error']).toBeUndefined()
+      return String(evalValue(job.steps[before].run!, { matrix: { os }, runner: { temp: 'D:\\a\\_temp' } } as unknown as GhaContext)).trim()
+    }
+    const NATIVE = 'Unit tests (native / SQLite under Electron-as-Node)'
+    const made = 'node scripts/ci/test-temp-folder.mjs'
+    expect(tempFor(part, 'Unit tests', 'windows-2025')).toBe(`${made} D:\\a\\_temp`)
+    expect(tempFor(part, 'Unit tests', 'windows-11-arm')).toBe(made)
+    for (const os of ['windows-2025', 'windows-11-arm']) expect(tempFor(build, NATIVE, os)).toBe(`${made} D:\\a\\_temp`)
+    // The folder that is timed is the one the tests get.
+    expect(build.steps.find((s) => s.run?.includes('flush-write-timing.mjs'))!.run).toBe(`node scripts/ci/flush-write-timing.mjs "$env:TEMP" "${TEMP}"`)
   })
 
   it('the Test jobs end by naming the tree they tested, after the suite and the build, and only when the suite ran', () => {
@@ -787,8 +807,17 @@ describe('release.yml: a beta release reuses green CI for the same tree; a stabl
       for (const out of ['false', '', undefined, 'True ', '1', 'yes']) expect(evalIf(cond, relCtx('beta', out)), `${id} beta, reuse=${out}`).toBe(true)
       // Stable and dev run the suite whatever the lookup printed.
       for (const channel of ['stable', 'dev', '']) for (const out of ['true', 'false', undefined]) expect(evalIf(cond, relCtx(channel, out)), `${id} ${channel}, reuse=${out}`).toBe(true)
-      // The stable candidate phase is declared on the step as before.
-      expect(steps[0].env).toEqual({ WP1_PHASE: "${{ inputs.channel == 'stable' && !inputs.dry_run && 'candidate' || '' }}" })
+      // The stable candidate phase is declared on the step as before; on Windows with the temp folder of ci.yml's
+      // Windows parts (#924), made before the suite under the same condition.
+      const WP1_PHASE = "${{ inputs.channel == 'stable' && !inputs.dry_run && 'candidate' || '' }}"
+      const all = release.jobs[id].steps
+      const made = all.findIndex((s) => s.id === 'temp')
+      const TEMP = '${{ steps.temp.outputs.dir }}'
+      expect(steps[0].env).toEqual(id === 'build-windows' ? { TEMP, TMP: TEMP, WP1_PHASE } : { WP1_PHASE })
+      expect(made, id).toBe(id === 'build-windows' ? all.indexOf(steps[0]) - 1 : -1)
+      if (made >= 0) {
+        expect(all[made]).toEqual({ name: 'The temp folder of the tests', id: 'temp', if: cond, run: 'node scripts/ci/test-temp-folder.mjs ${{ runner.temp }}' })
+      }
       expect(steps[0].run).toBe('npx vitest run')
     }
   })
@@ -799,7 +828,7 @@ describe('release.yml: a beta release reuses green CI for the same tree; a stabl
       if (/ci-reuse/.test(String(job.if ?? ''))) mentions.push(`${id} (job)`)
       for (const s of job.steps) if (/ci-reuse/.test(JSON.stringify({ if: s.if, env: s.env, with: s.with, run: s.run }))) mentions.push(`${id}: ${s.name}`)
     }
-    expect(mentions).toEqual(['build-windows: Run tests', 'build-linux: Run tests'])
+    expect(mentions).toEqual(['build-windows: The temp folder of the tests', 'build-windows: Run tests', 'build-linux: Run tests'])
     // The jobs that run no suite do not wait for the lookup (build-macos waits for the helper jobs and build-windows
     // from 2.1.3-beta.30, as build-linux does).
     expect(release.jobs['build-macos'].needs).toEqual(['gate', 'helper-linux', 'helper-linux-arm64', 'helper-darwin', 'helper-windows-arm64', 'build-windows'])

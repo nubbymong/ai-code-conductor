@@ -572,10 +572,21 @@ jobs:
         if: steps.scope.outputs.suite != 'false'
         run: node scripts/ci/fetch-makensis.mjs
 
+      # #924: on windows-2025 a folder of its own on the runner's other disk,
+      # made as a person's TEMP is (scripts/ci/test-temp-folder.mjs says why).
+      # windows-11-arm keeps the runner's TEMP, in the user's own profile.
+      - name: The temp folder of the unit tests
+        id: temp
+        if: steps.scope.outputs.suite != 'false'
+        run: node scripts/ci/test-temp-folder.mjs ${{ matrix.os == 'windows-2025' && runner.temp || '' }}
+
       # The reporters are vitest's two defaults on GitHub Actions (naming them
       # replaces the defaults) and its own JSON report, for the next step.
       - name: Unit tests
         if: steps.scope.outputs.suite != 'false'
+        env:
+          TEMP: ${{ steps.temp.outputs.dir }}
+          TMP: ${{ steps.temp.outputs.dir }}
         run: npx vitest run --shard=${{ matrix.part }}/${{ matrix.of }} --reporter=default --reporter=github-actions --reporter=json --outputFile.json=${{ runner.temp }}/vitest-part.json
 
       - name: Slowest test files in this part
@@ -631,19 +642,24 @@ jobs:
         run: npm run typecheck
 
       # #839: the native tests write their databases to TEMP, on the runner's
-      # system disk unless told otherwise. They get the runner's own temp
-      # folder (the next step's env, that step only). Printed first: how long 50
+      # system disk unless told otherwise. They get a folder of their own in the
+      # runner's temp folder (that step's env only). Printed first: how long 50
       # small flushed writes take in the old folder and in the new one, so a red
       # test can be read beside what the disks did just before.
+      - name: The temp folder of the native tests
+        id: temp
+        if: steps.scope.outputs.suite != 'false'
+        run: node scripts/ci/test-temp-folder.mjs ${{ runner.temp }}
+
       - name: Time flushed writes in the old and the new temp folder
         if: steps.scope.outputs.suite != 'false'
-        run: node scripts/ci/flush-write-timing.mjs "$env:TEMP" "${{ runner.temp }}"
+        run: node scripts/ci/flush-write-timing.mjs "$env:TEMP" "${{ steps.temp.outputs.dir }}"
 
       - name: Unit tests (native / SQLite under Electron-as-Node)
         if: steps.scope.outputs.suite != 'false'
         env:
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
+          TEMP: ${{ steps.temp.outputs.dir }}
+          TMP: ${{ steps.temp.outputs.dir }}
         run: npm run test:unit:native
 
       - name: Build

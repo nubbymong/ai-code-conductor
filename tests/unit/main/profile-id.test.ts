@@ -133,8 +133,8 @@ describe('profileIdFromHome compares the parent segment the way the filesystem d
         { encoding: 'utf8', windowsHide: true },
       ).trim()
       // 8.3 name generation can be disabled for a volume; then the "short" path IS
-      // the long one and there is nothing to exercise here.
-      if (path.basename(short).toLowerCase() === PROFILES_ROOT_DIRNAME) return
+      // the long one and there is nothing to exercise here. CI's volume makes them.
+      if (path.basename(short).toLowerCase() === PROFILES_ROOT_DIRNAME && process.env.GITHUB_ACTIONS !== 'true') return
       expect(path.basename(short)).toContain('~')
       expect(profileIdFromHome(path.join(short, 'profile-a1b2-ff'))).toBe('profile-a1b2-ff')
     } finally {
