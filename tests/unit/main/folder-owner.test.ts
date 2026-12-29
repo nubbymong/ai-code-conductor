@@ -112,6 +112,8 @@ const answering = (folders: unknown[]) => vi.fn(async (_script: string, _env: Re
 const refusedErr = (): Error => Object.assign(new Error('EPERM'), { code: 'EPERM' })
 /** A drive of this computer: its root leads nowhere else, and each path on it leads where `leads` says. */
 const onDisk = (leads: () => Promise<string>) => async (p: string): Promise<string> => (path.win32.parse(p).root === p ? p : leads())
+/** Paths that lead where they are named in `at`; a function there fails or answers itself, and any other leads nowhere else. */
+const leading = (at: Record<string, string | (() => Promise<string>)>) => async (p: string): Promise<string> => { const to = at[p] ?? p; return typeof to === 'string' ? to : to() }
 /** Whose each of these folders is, with the read's answer recorded and a folder's real path as named. */
 async function judge(dirs: string[], folders: unknown[], realpath: (p: string) => Promise<string> = async (p) => p, isLink = false) {
   const read = answering(folders)
@@ -283,19 +285,39 @@ describe('Windows: a folder whose path leads elsewhere', () => {
 
   // Mutation to prove this can fail: take what a link leads to for not known whatever the error is.
   it('a link of this user to a folder this user may not look at is one not let see; the link\'s owner comes first when it has a name', async () => {
-    const leads = async (p: string) => { if (p === 'D:\\data') throw refusedErr(); return p }
-    expect((await judgeAt(['D:\\data'], { 'D:\\data': mine }, leads)).out).toEqual([{ kind: 'other', name: '', owner: '' }])
-    expect((await judgeAt(['D:\\data'], { 'D:\\data': sams }, leads)).out).toEqual([SAM])
+    for (const code of ['EPERM', 'EACCES']) {
+      const leads = leading({ 'D:\\data': async () => { throw Object.assign(new Error(code), { code }) } })
+      expect((await judgeAt(['D:\\data'], { 'D:\\data': mine }, leads)).out, code).toEqual([{ kind: 'other', name: '', owner: '' }])
+      expect((await judgeAt(['D:\\data'], { 'D:\\data': sams }, leads)).out, code).toEqual([SAM])
+    }
+  })
+
+  // Mutation to prove this can fail: ask about every path that is refused, a link or not.
+  it('a folder of this user whose path is refused and that is no link is not known, not another account\'s', async () => {
+    const leads = leading({ 'D:\\data': async () => { throw refusedErr() } })
+    expect((await judge(['D:\\data'], [mine], leads, false)).out?.map((w) => w.kind)).toEqual(['unknown'])
   })
 
   // Mutation to prove this can fail: judge a share by the text of the path alone.
-  it('a link on a network drive, or a path there that cannot be followed, is not read and not known', async () => {
-    const drive = (data: () => Promise<string>) => async (p: string) => (p === 'Z:\\' ? '\\\\server\\share\\' : data())
-    for (const data of [async () => '\\\\server\\share\\real', async () => { throw refusedErr() }]) {
-      const got = await judgeAt(['Z:\\data'], { 'Z:\\data': sams }, drive(data))
+  it.each([
+    ['on a network drive', { 'Z:\\': '\\\\server\\share\\' }],
+    ['in a folder that leads to a share', { 'Z:\\work': '\\\\server\\share\\w' }],
+    ['on a drive that does not say where it leads', { 'Z:\\': async () => { throw refusedErr() }, 'Z:\\work': async () => { throw refusedErr() } }],
+  ])('a link, or a path that cannot be followed, %s is not read and not known', async (_where, at) => {
+    const all: Record<string, string | (() => Promise<string>)> = at
+    const dir = 'Z:\\work\\data'
+    const parent = all['Z:\\work'] ?? '\\\\server\\share\\work'
+    for (const data of ['\\\\server\\share\\real', async () => { throw refusedErr() }]) {
+      const got = await judgeAt([dir], { [dir]: sams }, leading({ ...all, 'Z:\\work': parent, [dir]: data }))
       expect(got.out?.map((w) => w.kind)).toEqual(['unknown'])
       expect(got.read).not.toHaveBeenCalled()
     }
+  })
+
+  it('a refused path in a folder that is refused too is read as named where its drive is of this computer', async () => {
+    const no = async () => { throw refusedErr() }
+    const got = await judgeAt(['D:\\work\\data'], { 'D:\\work\\data': sams }, leading({ 'D:\\work': no, 'D:\\work\\data': no }))
+    expect(got.out).toEqual([SAM])
   })
 
   it('of two accounts, the one with a name is given', async () => {

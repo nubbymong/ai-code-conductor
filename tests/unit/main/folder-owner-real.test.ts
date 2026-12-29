@@ -104,19 +104,34 @@ describe.runIf(IS_WIN)('Windows: a real folder\'s owner', () => {
     expect((await whoseWindowsFolders([nobodys], windowsFolderPorts()))?.map((w) => w.kind)).toEqual(['unknown'])
   }, REAL_MS)
 
-  // The error's id is what tells a refused read, in either language mode. An owner may always read the rights, so the
-  // folder is another account's.
-  it('a folder of another account that does not let this user read its rights is refused, and not known by any name', async (ctx) => {
+  it('a junction at the path itself is told from a folder and from nothing there', async () => {
+    const data = tempDir()
+    const link = path.join(tempDir(), 'link')
+    fs.symlinkSync(data, link, 'junction')
+    try {
+      const { isLink } = windowsFolderPorts()
+      expect([await isLink(link), await isLink(data), await isLink(link + 'x')]).toEqual([true, false, false])
+    } finally {
+      // The link only, never what it leads to.
+      fs.rmdirSync(link)
+    }
+  })
+
+  // An administrator's elevated process holds the right to back up files, which reads any folder: it is given the owner.
+  // An ordinary one is refused, which the error's id tells. Both are another account's, in either language mode.
+  it('a folder of another account that does not let this user read its rights is another account\'s', async (ctx) => {
     const theirs = tempDir()
     const me = (await runWindowsPowerShell('[Security.Principal.WindowsIdentity]::GetCurrent().User.Value', {})).trim()
     if (!ran(ICACLS, [theirs, '/deny', `*${me}:(RC)`]) || !giveTo(theirs, await guestSid())) return ctx.skip(NEEDS_ELEVATION)
     for (const mode of ['FullLanguage', 'ConstrainedLanguage']) {
       const read = await readFolderOwnersWindows([theirs, tempDir()], nativeOwnerOnlyTools, (script, env) =>
         runWindowsPowerShell(`$ExecutionContext.SessionState.LanguageMode = '${mode}'\n` + script, env))
-      expect(read?.folders[0], mode).toEqual({ missing: false, error: true, refused: true, owner: '', name: '' })
+      const theirRead = read?.folders[0]
+      if (theirRead?.error) expect(theirRead, mode).toEqual({ missing: false, error: true, refused: true, owner: '', name: '' })
+      else expect(theirRead?.name, mode).toMatch(/\\Guest$/i)
       expect(read?.folders[1], mode).toMatchObject({ error: false, refused: false })
     }
-    expect(await whoseWindowsFolders([theirs], windowsFolderPorts())).toEqual([{ kind: 'other', name: '', owner: '' }])
+    expect((await whoseWindowsFolders([theirs], windowsFolderPorts()))?.map((w) => w.kind)).toEqual(['other'])
   }, REAL_MS)
 
   it('the names come back under Constrained Language Mode as well', async () => {

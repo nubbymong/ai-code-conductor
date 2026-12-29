@@ -548,6 +548,17 @@ describe('the step stays out of the way', () => {
     expect(hold).not.toHaveBeenCalled()
   })
 
+  // Mutation to prove this can fail: keep the record of the folder that was there before.
+  it('Windows: another folder in the place of this user\'s, whose owner cannot be told, is kept as not known and not looked at again', async () => {
+    const pc = computer()
+    await run(pc)
+    pc.ids.set(DATA, id('9'))
+    pc.owner.set(DATA, UNKNOWN)
+    expect((await run(pc)).asked).toEqual([])
+    expect(Object.values(pc.kept()).filter((r) => r.kind === 'unknown')).toEqual([{ kind: 'unknown', version: '2.2.0' }])
+    expect((await run(pc)).windows).not.toHaveBeenCalled()
+  })
+
   // Mutation to prove this can fail: keep a folder as this user's by the identity of one that may not be looked at.
   it('Windows: a folder of this user whose identity cannot be read this once is not kept by it', async () => {
     const pc = computer()

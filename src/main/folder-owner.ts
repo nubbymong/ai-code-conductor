@@ -150,15 +150,17 @@ export const windowsFolderPorts = (): WindowsFolderPorts => ({
 
 /** Whose each of these folders is (Windows), in their order, by one read. Where a path leads elsewhere (a junction or
  *  a link in it), both are read and both count (ofBoth). A network share is not read and not known, also by a drive's
- *  letter: of a link on this computer that leads to one, the link is. A path that cannot be followed is read as named,
+ *  letter or through a link: of a link on this computer that leads to one, the link is. A path that cannot be followed is read as named,
  *  and what it leads to is not known, or not let see where a link leads to a folder this user may not look at. Null when
  *  the read gave no answer. */
 export async function whoseWindowsFolders(dirs: readonly string[], ports: WindowsFolderPorts = windowsFolderPorts()): Promise<Whose[] | null> {
   // The long form of a path on this computer (\\?\...) is no share.
   const onShare = (p: string): boolean => p.startsWith('\\\\') && !p.startsWith('\\\\?\\')
   const notKnown: Whose = { kind: 'unknown', why: 'it is on a network share, or its path cannot be followed' }
-  // A drive that does not say where it leads counts as one that leads to a share.
-  const driveOnShare = async (d: string): Promise<boolean> => onShare(d) || ports.realpath(path.win32.parse(d).root).then(onShare, () => true)
+  // Whether a path is on a share: by the folder it is in or, where that cannot be followed, by its drive. A drive that
+  // does not say where it leads counts as one that leads to a share.
+  const insideShare = async (d: string): Promise<boolean> => onShare(d) || ports.realpath(path.win32.dirname(d)).then(onShare,
+    () => ports.realpath(path.win32.parse(d).root).then(onShare, () => true))
   /** What is read for each folder: the path as named, and where it leads when that is elsewhere; `rest`: what is so of
    *  the part of it that is not read. */
   const asked = await Promise.all(dirs.map(async (d): Promise<{ paths: string[]; rest?: Whose }> => {
@@ -166,11 +168,11 @@ export async function whoseWindowsFolders(dirs: readonly string[], ports: Window
     try {
       p = await ports.realpath(d)
     } catch (err) {
-      if (await driveOnShare(d)) return { paths: [], rest: notKnown }
+      if (await insideShare(d)) return { paths: [], rest: notKnown }
       const code = (err as NodeJS.ErrnoException)?.code
       return { paths: [d], rest: (code === 'EPERM' || code === 'EACCES') && await ports.isLink(d) ? NOT_LET_SEE : notKnown }
     }
-    if (onShare(p)) return { paths: await ports.isLink(d) && !(await driveOnShare(d)) ? [d] : [], rest: notKnown }
+    if (onShare(p)) return { paths: await ports.isLink(d) && !(await insideShare(d)) ? [d] : [], rest: notKnown }
     // The read does not take the long form: read as named.
     return { paths: p.startsWith('\\\\') || sameFolder(d, p, 'win32') ? [d] : [d, p] }
   }))
