@@ -14,9 +14,12 @@
   link is followed, no owner is asked, up to 2 MiB, and they feed no hook. A tab
   that attaches to a running session is never refused. A tab on the machine's own
   sign-in whose session folder is the home folder reads none of them.
-- The review of this change was done by others than its author and passed.
 
 ### Lines for the 2.2.0-rc.1 entry
 
-On another machine too, a session on one of your accounts says which project
-setting to remove when the project sets its own address or key.
+On another machine too, a Claude Code session on one of your accounts does not
+start when the project sets its own address or key. The tab names the setting to
+remove.
+
+In the GitHub panel, Local Git says when it has not looked inside a project's
+submodules, and when it cannot list the changed files.

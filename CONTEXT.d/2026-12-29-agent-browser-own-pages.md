@@ -10,9 +10,7 @@
 - On Linux the profile folder is this account's own, in the temp folder or else in the app's data folder.
 - A browser spec in the built app (`tests/e2e/vision-own-pages.spec.ts`) runs in the Test job and in the Windows build job.
 
-The review of this change was done by others than its author and passed.
-
 Lines for the 2.2.0-rc.1 entry:
 
-- What is new (change): The agent's browser opens web pages, and each session sees its own. A site you built opens on the canvas or through a local server.
-- app-knowledge and README are changed here. `docs/USER_GUIDE.md`: none. Tips: none.
+- What is new (change): Vision, the browser your sessions use, opens web pages only (http and https), and each session has its own pages. A site you built opens on the Agent Canvas or through a local server.
+- app-knowledge, README and `docs/USER_GUIDE.md` are changed here. Tips: none.

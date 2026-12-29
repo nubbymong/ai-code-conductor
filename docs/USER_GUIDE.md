@@ -2017,7 +2017,8 @@ once before it uses it: **Use this folder**, or **Quit**. An install from
 before the app was called AI Code Conductor can use `Claude Conductor` (macOS)
 or `~/.claude-conductor` instead. The in-app browser's temporary profile
 (`chrome-debug-9222` or `edge-debug-9222`) stays in the system temp folder until
-the system clears it.
+the system clears it. On Linux it is in the data folder instead when that name is
+taken in the temp folder.
 
 ## Troubleshooting
 
@@ -2034,6 +2035,9 @@ the system clears it.
   the tab names (**Restart** or **Reconnect**). Or close the tab, choose another
   folder under **Folder** in the config, and start it again: an open tab keeps
   the folder it started with.
+- **"The file that says where your data is belongs to the account …" (macOS and
+  Linux):** the app does not start, and changes nothing. Make the file it names
+  your own, then start the app again.
 - **No terminal cursor:** the caret is a thin bar; it shows a hollow outline when
   the terminal isn't focused. (A Claude Code or Codex tab draws no terminal
   cursor, on purpose.)
