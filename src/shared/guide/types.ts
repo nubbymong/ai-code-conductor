@@ -94,7 +94,7 @@ export interface PartRef {
   nth?: number
   /** The nearest element with a title, where the part has none of its own. */
   titled?: boolean
-  /** Its words show whole: one the width cuts short (an ellipsis) fails the walk. */
+  /** Its words show whole: one the width cuts short or leaves out fails the walk. */
   uncut?: boolean
 }
 

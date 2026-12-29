@@ -136,6 +136,17 @@ function notOursLine(rec, ident) {
   return `pid ${rec.pid} is not the app launch.js started (ended, or another process now): not touched; recorded ${JSON.stringify({ exe: rec.exe, startedAt: rec.startedAt })}, found ${JSON.stringify(ident)}`
 }
 
+/** What has the recorded pid now (S.processIdentity). A look that failed is
+ *  made again, and after the third the stop fails: an app left open would be
+ *  in the way of the next start. */
+function recordedNow(rec) {
+  for (let i = 0; i < 3; i++) {
+    const ident = S.processIdentity(rec.pid)
+    if (ident !== undefined) return ident
+  }
+  throw new Error(`it could not be told whether pid ${rec.pid} is the app launch.js started: the look for it failed three times`)
+}
+
 function stop() {
   const stage = S.resolveStage(process.env)
   S.ensureMarker(stage.ROOT, { create: false })
@@ -143,7 +154,7 @@ function stop() {
   // The pid must still be the app this launcher started (its executable, or
   // its command on macOS and Linux, started no earlier than the record), on
   // every platform: PIDs are reused.
-  const ident = S.processIdentity(rec.pid)
+  const ident = recordedNow(rec)
   if (!S.isRecordedProcess(rec, ident)) { console.log(notOursLine(rec, ident)); return }
   if (process.platform === 'win32') endTreeWin(rec)
   else process.kill(-rec.pid, 'SIGTERM') // its own process group (started detached)
@@ -155,14 +166,15 @@ function stop() {
  * exits non-zero when a process of the tree is gone by the time it reaches it
  * (a terminal's console host ending with its shell, say: most stops on the
  * test VM hit this), so a non-zero exit is a failure only when the app itself
- * is still running afterwards (checked for up to 5 s). A process that is no
+ * is still running afterwards (ten looks, half a second apart; one that could
+ * not be told counts as running, and takes up to 20 s). A process that is no
  * longer in the app's tree when taskkill walks it is not touched here.
  * deps (for the unit suite): exec, stillRunning(), wait(ms), log(line).
  * Returns taskkill's exit code.
  */
 function endTreeWin(rec, deps = {}) {
   const exec = deps.exec || execFileSync
-  const stillRunning = deps.stillRunning || (() => S.isRecordedProcess(rec, S.processIdentity(rec.pid)))
+  const stillRunning = deps.stillRunning || (() => { const ident = S.processIdentity(rec.pid); return ident === undefined || S.isRecordedProcess(rec, ident) })
   const wait = deps.wait || ((ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms))
   const log = deps.log || ((line) => console.log(line))
   try {

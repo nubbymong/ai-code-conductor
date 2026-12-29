@@ -123,7 +123,7 @@ describe('only the app launch.js started, holding both ports', () => {
     const script = args.join(' ')
     const port = /-LocalPort (\d+)/.exec(script)
     if (port) { const o = owners[Number(port[1])]; if (o instanceof Error) throw o; return o ?? '' }
-    if (/Win32_Process/.test(script)) return row
+    if (/Get-Process -Id 4242 /.test(script)) return row
     throw new Error('unexpected ' + script)
   }
   it('passes when the recorded app holds the debug port and the inspector port', () => {

@@ -36,6 +36,7 @@ const again = require('./lib/again.cjs')
 const privateText = require('./lib/private-text.cjs')
 const { walkSha256 } = require('./lib/walk-hash.cjs')
 const boxes = require('./lib/boxes.cjs')
+const { shownOf, saidOf } = require('./lib/shown.cjs')
 const clock = require('./lib/clock.cjs')
 const button = require('./lib/button.cjs')
 const readme = require('./lib/readme.cjs')
@@ -271,15 +272,9 @@ function wordsOfRow(el) {
 }
 
 /** Where an element is. One laid out as its children alone has no box of its
- *  own: theirs, taken together. */
+ *  own: what shows of theirs, taken together. */
 async function boxOf(one) {
-  return (await one.evaluate(wordsOfRow)) || (await one.boundingBox()) || (await one.evaluate((el) => {
-    const all = [...el.querySelectorAll('*')].map((c) => c.getBoundingClientRect()).filter((r) => r.width && r.height)
-    if (!all.length) return null
-    const x = Math.min(...all.map((r) => r.left))
-    const y = Math.min(...all.map((r) => r.top))
-    return { x, y, width: Math.max(...all.map((r) => r.right)) - x, height: Math.max(...all.map((r) => r.bottom)) - y }
-  }))
+  return (await one.evaluate(wordsOfRow)) || (await one.boundingBox()) || (await one.evaluate(shownOf)).box
 }
 const rounded = (box) => (box ? [box.x, box.y, box.width, box.height].map((v) => Math.round(v * 10) / 10) : null)
 
@@ -302,13 +297,10 @@ const boxOfPart = async (page, t, one) => (t.through ? boxOfBlock(page, t, one) 
 async function describe(page, t) {
   const one = await present(page, t, { timeout: 2000 })
   const box = await boxOfPart(page, t, one)
-  if (t.uncut && await one.evaluate((el) => [el, ...el.querySelectorAll('*')].some((n) => getComputedStyle(n).textOverflow === 'ellipsis' && n.scrollWidth > n.clientWidth + 1))) {
+  if (t.uncut && (await one.evaluate(shownOf)).cut) {
     throw new Error(`${nameOfRef(t)} is cut short: its words do not all show`)
   }
-  const said = await one.evaluate((el) => ({
-    name: (el.getAttribute('aria-label') || el.innerText || el.value || el.getAttribute('placeholder') || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 160),
-    title: (el.getAttribute('title') || (el.closest('[title]') ? el.closest('[title]').getAttribute('title') : '') || '').slice(0, 200),
-  }))
+  const said = await one.evaluate(saidOf)
   const id = t.map || mapIdOf(MAP, t)
   const element = id ? MAP.get(id) : null
   const own = Object.entries(t).filter(([k]) => [...KEYS, 'terminal', 'within'].includes(k))

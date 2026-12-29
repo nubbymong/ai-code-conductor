@@ -292,29 +292,40 @@ function readLaunchRecord(stage) {
   return rec
 }
 
-const runCmd = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 20000 })
+/** ps writes the start time in one form, whatever region the computer is set to
+ *  (LC_TIME), and a path in its own letters: the character set stays the
+ *  computer's (LC_CTYPE). LC_ALL would go before both, so it is emptied. */
+const psLocale = (env) => ({ LC_ALL: '', LC_CTYPE: env.LC_ALL || env.LC_CTYPE || env.LANG || '', LC_TIME: 'C' })
+const runCmd = (cmd, args) => execFileSync(cmd, args, { encoding: 'utf8', stdio: ['ignore', 'pipe', 'ignore'], windowsHide: true, timeout: 20000, env: { ...process.env, ...psLocale(process.env) } })
 
 /** What process `pid` is now: its executable (Windows) or command line
- *  (ps on macOS and Linux) and its start time; null when it is gone. */
+ *  (ps on macOS and Linux) and its start time; null when it is gone;
+ *  undefined when it could not be told (the look failed or timed out, its
+ *  answer could not be read, or the process does not say its program), which a
+ *  caller that ends the app must never take as gone. On Windows the process
+ *  itself is asked, not the management service, which can take longer than the
+ *  look may on a busy computer; only "no such process" (ObjectNotFound) prints
+ *  nothing and exits 0. It answers in UTF-8, so a path keeps its letters. */
 function processIdentity(pid, platform = process.platform, exec = runCmd) {
   const n = Number(pid)
   if (!Number.isInteger(n) || n <= 0) return null
   try {
     if (isWin(platform)) {
-      const row = String(exec('powershell.exe', ['-NoProfile', '-Command', `$p = Get-CimInstance Win32_Process -Filter "ProcessId=${n}"; if ($p) { $p.ExecutablePath + '|' + $p.CreationDate.ToUniversalTime().ToString('o') }`])).trim()
+      const row = String(exec('powershell.exe', ['-NoProfile', '-Command', `[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; try { $p = Get-Process -Id ${n} -ErrorAction Stop; if ($p.Path) { $p.Path + '|' + $p.StartTime.ToUniversalTime().ToString('o') } else { exit 1 } } catch { if ($_.CategoryInfo.Category -ne 'ObjectNotFound') { exit 1 } }; exit 0`])).trim()
+      if (!row) return null
       const i = row.lastIndexOf('|')
-      if (i <= 0) return null
       const startedAt = Date.parse(row.slice(i + 1))
-      return Number.isFinite(startedAt) ? { command: row.slice(0, i), startedAt } : null
+      return i > 0 && Number.isFinite(startedAt) ? { command: row.slice(0, i), startedAt } : undefined
     }
     // ps -o lstart: "Sat Oct  3 11:00:03 2026" (local time, whole seconds), then the command line.
     const row = String(exec('ps', ['-p', String(n), '-o', 'lstart=', '-o', 'command='])).trim()
+    if (!row) return null
     const m = row.match(/^(\w{3}\s+\w{3}\s+\d{1,2}\s+\d{2}:\d{2}:\d{2}\s+\d{4})\s+(.+)$/)
-    if (!m) return null
-    const startedAt = Date.parse(m[1].replace(/\s+/g, ' '))
-    return Number.isFinite(startedAt) ? { command: m[2], startedAt } : null
-  } catch {
-    return null
+    const startedAt = m ? Date.parse(m[1].replace(/\s+/g, ' ')) : NaN
+    return Number.isFinite(startedAt) ? { command: m[2], startedAt } : undefined
+  } catch (e) {
+    // ps ends with 1 and says nothing where there is no such process.
+    return !isWin(platform) && e && e.status === 1 ? null : undefined
   }
 }
 
@@ -356,12 +367,15 @@ function portOwnerPid(port, platform = process.platform, exec = runCmd) {
 function checkLaunchedApp(rec, deps = {}) {
   const platform = deps.platform || process.platform
   const exec = deps.exec || runCmd
-  if (!isRecordedProcess(rec, processIdentity(rec.pid, platform, exec), platform)) refuse(`the recorded app (pid ${rec.pid}) is not running any more: start it with launch.js`)
+  const ident = processIdentity(rec.pid, platform, exec)
+  if (ident === undefined) refuse(`it could not be told whether the recorded app (pid ${rec.pid}) is running: the look for it failed`)
+  if (!isRecordedProcess(rec, ident, platform)) refuse(`the recorded app (pid ${rec.pid}) is not running any more: start it with launch.js`)
   const owner = portOwnerPid(rec.port, platform, exec)
   if (owner !== rec.pid) refuse(`port ${rec.port} is not held by the recorded app (pid ${rec.pid}; held by ${owner === null ? 'nothing' : owner === undefined ? 'an unknown process: the port check failed' : 'pid ' + owner})`)
 }
 
 module.exports = {
+  psLocale,
   canonicalPath, processIdentity, isRecordedProcess, portOwnerPid, checkLaunchedApp,
   MARKER, MARKER_TEXT, DEV_MARKER, DEV_TOPS, REAL_DEV, StageRefusal,
   inside, same, sameOrInside, isLink, noLinkBelow, protectedFolders, registryFolders,

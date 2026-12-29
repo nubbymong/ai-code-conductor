@@ -36,8 +36,8 @@ const S = req('./stage-root.js') as {
   ensureMarker: (root: string, o: { create: boolean }) => string
   validDevEntry: (e: unknown, dev: string) => boolean
   readLaunchRecord: (stage: Record<string, string>) => unknown
-  processIdentity: (pid: number, platform: string, exec: FakeExec) => { command: string; startedAt: number } | null
-  isRecordedProcess: (rec: Record<string, unknown>, ident: { command: string; startedAt: number } | null, platform: string) => boolean
+  processIdentity: (pid: number, platform: string, exec: FakeExec) => { command: string; startedAt: number } | null | undefined
+  isRecordedProcess: (rec: Record<string, unknown>, ident: { command: string; startedAt: number } | null | undefined, platform: string) => boolean
   checkLaunchedApp: (rec: Record<string, unknown>, deps: { platform: string; exec: FakeExec }) => void
   checkDevTargets: (dev: string, deps?: Record<string, unknown>) => void
   noLinkBelow: (root: string, p: string, platform: string, deps: Record<string, unknown>) => boolean
@@ -350,7 +350,7 @@ describe('a tool attaches only to the app launch.js recorded (V NITs)', () => {
   const winExec = (row: string, owner: string): FakeExec => (cmd, args) => {
     const script = args.join(' ')
     if (/Get-NetTCPConnection/.test(script)) return owner
-    if (/Win32_Process/.test(script)) return row
+    if (/Get-Process -Id 4242 /.test(script)) return row
     throw new Error('unexpected ' + cmd)
   }
   it('[host] the recorded process on Windows: same exe, started at or after the record', () => {
@@ -387,7 +387,7 @@ describe('a tool attaches only to the app launch.js recorded (V NITs)', () => {
   })
   it('[host] launch.js ends only the process it recorded', () => {
     const launch = readFileSync(join(STAGE_DIR, 'launch.js'), 'utf8')
-    expect(launch).toMatch(/S\.isRecordedProcess\(rec, S\.processIdentity\(rec\.pid\)\)/)
+    expect(launch).toMatch(/const ident = recordedNow\(rec\)\r?\n  if \(!S\.isRecordedProcess\(rec, ident\)\) \{/)
     expect(launch).not.toMatch(/process\.kill\(-rec\.pid, 'SIGTERM'\) \} catch/)
   })
 })
