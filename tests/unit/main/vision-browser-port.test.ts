@@ -73,6 +73,7 @@ const writePortFile = (lane: number, port: number) => {
 /** Waits, with real time, for `what` to hold. */
 const until = async (what: () => boolean) => {
   for (let i = 0; i < 300 && !what(); i++) await new Promise((r) => setTimeout(r, 10))
+  expect(what(), 'what was waited for').toBe(true)
 }
 
 describe('the port the browser writes in its profile folder', () => {
@@ -166,6 +167,7 @@ describe('the port the browser writes in its profile folder', () => {
     vi.advanceTimersByTime(30_000)
     await until(() => asked === 1 || !vm.isConnected())
     await new Promise((r) => setTimeout(r, 30))
+    expect(asked).toBe(1)
     expect(vm.isConnected()).toBe(true)
     expect(vm.sessionIds()).toEqual(['s'])
     expect(fake.roots).toEqual([BROWSER_PATH])
@@ -188,9 +190,44 @@ describe('the port the browser writes in its profile folder', () => {
     fs.rmSync(path.join(profileOf(lane), 'DevToolsActivePort'))
     fake.drop()
     await until(() => !vm.isConnected())
+    // The look has read the folder, found no file, and had the time to ask.
+    const looked = vi.spyOn(vm as unknown as { unreachable: () => void }, 'unreachable')
     vi.advanceTimersByTime(30_000)
-    await until(() => asked > 0 || fake.roots.length > 1)
+    await until(() => looked.mock.calls.length === 1)
+    await new Promise((r) => setTimeout(r, 30))
     expect({ connected: vm.isConnected(), asked, roots: fake.roots }).toEqual({ connected: false, asked: 0, roots: [BROWSER_PATH] })
+  })
+
+  it('an answer that comes once another browser is connected leaves that one and its pages', async () => {
+    const waiting: http.ServerResponse[] = []
+    const slow = http.createServer((_req, res) => { waiting.push(res) })
+    servers.push(slow)
+    await new Promise<void>((r) => slow.listen(0, '127.0.0.1', r))
+    writePortFile(lane, (slow.address() as AddressInfo).port)
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    await vm.start(() => null)
+    vi.advanceTimersByTime(30_000)
+    await until(() => waiting.length === 1)
+    writePortFile(lane, await answering())
+    fake.drop()
+    await until(() => vm.isConnected() && fake.roots.length === 2)
+    expect((await vm.executeCommand({ command: 'navigate', args: ['http://a'], sessionId: 's' })).ok).toBe(true)
+    slow.closeAllConnections()
+    await new Promise((r) => setTimeout(r, 100))
+    expect({ connected: vm.isConnected(), pages: vm.sessionIds(), roots: fake.roots.length }).toEqual({ connected: true, pages: ['s'], roots: 2 })
+  })
+
+  it('a connection that is made after the stop is closed and not kept', async () => {
+    let give: (v: unknown) => void = () => {}
+    let asks = 0
+    let closed = 0
+    _setCdpForTest(Object.assign(async () => { asks++; return new Promise((r) => { give = r }) }, { List: async () => [] }) as never)
+    writePortFile(lane, 51000)
+    const connecting = vm.connectNow()
+    await until(() => asks === 1)
+    await vm.stop()
+    give({ on: () => {}, close: async () => { closed++ } })
+    expect({ answer: await connecting, connected: vm.isConnected(), closed }).toEqual({ answer: false, connected: false, closed: 1 })
   })
 
   it('takes a program that answers on the port with another path for not connected', async () => {

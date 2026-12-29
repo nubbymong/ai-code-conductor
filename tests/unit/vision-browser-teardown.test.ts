@@ -556,6 +556,22 @@ describe.each(['win32', 'linux'] as const)('vision browser teardown and launch (
     })
   }
 
+  it('a start that is overtaken while the processes are read ends no browser of the newer start', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    let reads = 0
+    // The first list of processes is read a while after it was asked for, as PowerShell or ps take their time.
+    _setVisionOwnerPortsForTest({ ...fakePorts, get platform() { return sys.platform }, run: async (file: string, args: string[], ms: number) => { if (reads++ === 0) await gate; return fakePorts.run(file, args, ms) } } as never)
+    addProc(500, { port: null })
+    const first = launchBrowser('chrome', 9222, undefined, true).then(() => 'started', (e: Error) => e.name)
+    await vi.waitFor(() => expect(reads).toBe(1))
+    sys.procs.delete(500)
+    const second = await launchBrowser('chrome', 9222, undefined, true)
+    release()
+    expect(await first).toBe('VisionStartCancelledError')
+    expect(sys.procs.has(second.pid)).toBe(true)
+  })
+
   it('an ended leftover whose pid at once names another process does not hold the launch', async () => {
     addProc(500, { port: null })
     sys.onEnd = (pid) => { if (pid === 500) { sys.onEnd = null; addProc(500, { port: null, profile: path.join(tmp(), 'MyOwnProfile') }) } }

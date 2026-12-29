@@ -241,7 +241,12 @@ test('the browser\'s own port shows nothing', async () => {
   /** What the reading tools give of the page as it stands. */
   const read = async (): Promise<string> => {
     const out: string[] = []
-    for (const name of ['vision_text', 'vision_html', 'vision_url', 'vision_title']) out.push((await call(a, name)).text)
+    for (const name of ['vision_text', 'vision_html', 'vision_url', 'vision_title']) {
+      const answer = await call(a, name)
+      // A tool that gives nothing says why: the page is not one to read.
+      if (answer.isError) expect(answer.text, name).toContain(WEB_ONLY)
+      out.push(answer.text)
+    }
     return out.join('\n')
   }
 

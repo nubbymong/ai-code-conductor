@@ -789,3 +789,36 @@ describe.each([['linux', LINUX_CHROME], ['darwin', '/Applications/Google Chrome.
     expect(outcome).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
   })
 })
+
+describe('a look at the browser that is still waiting at the Stop', () => {
+  it('starts no browser when it ends after the Stop', async () => {
+    const http = await import('node:http')
+    let looks = 0
+    const frozen = http.createServer(() => { looks++ }) // takes the request and never answers
+    await new Promise<void>((r) => frozen.listen(0, '127.0.0.1', r))
+    const port = (frozen.address() as { port: number }).port
+    let letClose: () => void = () => {}
+    const closing = new Promise<void>((r) => { letClose = r })
+    _setCdpForTest(async () => ({ on: () => {}, close: () => closing }))
+    _setDevtoolsEndpointForTest(async () => ({ port, path: '/devtools/browser/test' }))
+    expect((await begin()).ok).toBe(true)
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await startGlobalVision({ browser: 'chrome', debugPort: 9222, headless: true } as never, () => null)
+      vi.advanceTimersByTime(30_000)
+      for (let i = 0; i < 300 && looks === 0; i++) await new Promise((r) => setTimeout(r, 10))
+      expect(looks).toBe(1)
+      const before = sys.execFiles.length
+      const stopping = stopGlobalVision()
+      frozen.closeAllConnections() // the look ends here, while the Stop waits for the browser's own connection
+      await new Promise((r) => setTimeout(r, 200))
+      const startedAfterStop = sys.execFiles.length - before
+      letClose()
+      await stopping
+      await new Promise((r) => setTimeout(r, 50))
+      expect({ startedAfterStop, running: browsersRunning().length, vision: isGlobalVisionRunning() }).toEqual({ startedAfterStop: 0, running: 0, vision: false })
+    } finally {
+      vi.useRealTimers(); letClose(); frozen.closeAllConnections(); frozen.close(); killSpawnedBrowser()
+    }
+  })
+})

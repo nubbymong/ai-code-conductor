@@ -221,6 +221,8 @@ export class VisionManager {
       const cdp = getCDP()
       // The browser's own connection, by the path it wrote: closing a page does not end it.
       const root = await cdp({ host: '127.0.0.1', port: endpoint.port, target: endpoint.path })
+      // Stopped while it was made: it is not kept.
+      if (this.stopped) { void Promise.resolve(root.close()).catch(() => {}); throw new Error('stopped') }
       this.rootClient = root
       root.on?.('disconnect', () => this.rootLost(root))
       this.endpoint = endpoint
@@ -320,10 +322,14 @@ export class VisionManager {
     if (this.stopped) return
     const endpoint = written?.path ? written : (this.connected ? this.endpoint : null)
     if (!endpoint?.path) { this.unreachable(); return }
+    // An answer that comes after a stop, or once another browser is connected, says nothing of the browser in use.
+    const inUse = this.endpoint
+    const late = (): boolean => this.stopped || this.endpoint !== inUse
     const req = http.request({ hostname: '127.0.0.1', port: endpoint.port, path: '/json/version', method: 'GET', timeout: 5000 }, (res) => {
       let body = ''
       res.on('data', (c) => { body += c })
       res.on('end', () => {
+        if (late()) return
         // Another program that answers on the same port is not our browser.
         if (browserPathOf(body) !== endpoint.path) { this.unreachable(); return }
         // A browser at another port or with another path is another browser: connect to it.
@@ -335,8 +341,8 @@ export class VisionManager {
         }
       })
     })
-    req.on('error', () => this.unreachable())
-    req.on('timeout', () => { req.destroy(); this.unreachable() })
+    req.on('error', () => { if (!late()) this.unreachable() })
+    req.on('timeout', () => { req.destroy(); if (!late()) this.unreachable() })
     req.end()
   }
 
@@ -1130,6 +1136,8 @@ async function freeProfileFolder(debugPort: number, tmpDir: string, profileDir: 
   if (!answered) logInfo(`[vision] The check of the browsers of lane ${debugPort} did not answer; nothing is ended`)
   const leftovers = found ?? []
   for (const facts of leftovers) {
+    // One found before a newer start began can be that start's own browser by now.
+    if (!stillWanted()) throw startOvertaken('while the profile folder was freed')
     logInfo(`[vision] Ending the app's vision browser left from an earlier run (pid ${facts.pid}) of lane ${debugPort}`)
     await endVerified(facts, ports)
   }
