@@ -978,8 +978,8 @@ function stepsFile({ feature, source, theme, build, views, steps, toMap }) {
 }
 
 /** What one walk's recording holds: its page and camera once attached, its
- *  screen's reader, and the walk's own hooks, for the app up and for the app
- *  closed. */
+ *  screen's reader, and the walk's own hooks, for the app up, for the app closed
+ *  and for the app stopped at the end. */
 function contextOf({ id, walk, theme, terms, aside }) {
   // One zone for the walk, where it asks: a start in between keeps the same hours.
   const ctx = { env: null, browser: null, page: null, cam: null, terms, aside, zone: clock.zoneOf(walk, new Date().getUTCHours()) }
@@ -1002,7 +1002,9 @@ function contextOf({ id, walk, theme, terms, aside }) {
     ctx.cam = await camera(got.page, ctx.zone, { ownScale: !!(walk.sample || {}).ownScale })
   }
   ctx.running = () => hooks.run('running', id, { id, theme, env: ctx.env, main: inMain })
-  ctx.closed = () => hooks.run('closed', id, { id, theme, env: ctx.env, stage: STAGE_ROOTS.resolveStage(ctx.env), exe: EXE })
+  const appDown = () => ({ id, theme, env: ctx.env, stage: STAGE_ROOTS.resolveStage(ctx.env), exe: EXE })
+  ctx.closed = () => hooks.run('closed', id, appDown())
+  ctx.after = () => hooks.run('after', id, appDown())
   return ctx
 }
 
@@ -1069,6 +1071,11 @@ async function main() {
           script(ctx.env, 'launch.js', ['stop'])
           // What outlives the app (its session helper) is ended with the walk.
           console.log(`  ended ${again.endOwn(STAGE_ROOTS.resolveStage(ctx.env).ROOT, since)} process(es) the walk left running`)
+          await ctx.after().catch((e) => {
+            const said = `WALK FAILED ${walk.name}: put away: ${privateText.redact(e.message, privateText.findPrivate(e.message, terms))}`
+            console.error(said)
+            failures.push(said)
+          })
         }
       }
     }

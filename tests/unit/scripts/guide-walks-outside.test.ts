@@ -8,7 +8,7 @@
  * system's choosing, and is closed by the test. Nothing sets a screen: the
  * command is a stand-in that only keeps what it was asked.
  */
-import { readFileSync, mkdtempSync, rmSync, copyFileSync, mkdirSync, writeFileSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { get } from 'node:http'
 import type { AddressInfo, Server } from 'node:net'
 import { tmpdir } from 'node:os'
@@ -155,5 +155,61 @@ describe('the figures a walk leaves off the status line', () => {
       statusLine: { showModel: true, showResetTime: reset, showCost: false, showTokens: false, showLinesChanged: false, showDuration: false },
     })
     expect(readFileSync(join(WALKS, `states/${walk}.cjs`), 'utf8')).toContain("require('../lib/strip-settings.cjs')")
+  })
+})
+
+// One recorder takes several walks, each in the dark theme and then each in the
+// light one, and every walk shows the storefront session. Its folder is a
+// repository for the GitHub walk only.
+describe('the sample repository of the GitHub walk', () => {
+  type Given = { stage: { DEV: string }; refusal?: string | null; wait?: () => Promise<void> }
+  const states = require(join(WALKS, 'states/github.cjs')) as (given: Given) => void
+  const hooks = require(join(WALKS, 'lib/hooks.cjs')) as { run: (kind: string, id: string, given: Given) => Promise<void> }
+  /** As the recorder asks for it: by the kind of hook and the walk's name. */
+  const after = (given: Given): Promise<void> => hooks.run('after', 'github', given)
+  /** The storefront folder with a repository in it, as the walk's first theme leaves it. */
+  const made = (): { stage: { DEV: string }; repo: string } => {
+    const DEV = mkdtempSync(join(tmpdir(), 'github-walk-'))
+    folders.push(DEV)
+    const repo = join(DEV, 'web', 'storefront')
+    mkdirSync(join(repo, '.git'), { recursive: true })
+    writeFileSync(join(repo, '.git', 'config'), 'the sample repository')
+    return { stage: { DEV }, repo }
+  }
+
+  it('is no repository for the walks taken after it, and the same one again for its other theme', async () => {
+    const { stage, repo } = made()
+    await after({ stage })
+    expect(existsSync(join(repo, '.git'))).toBe(false)
+    states({ stage, refusal: null })
+    expect(readFileSync(join(repo, '.git', 'config'), 'utf8')).toBe('the sample repository')
+    await after({ stage })
+    expect(existsSync(join(repo, '.git'))).toBe(false)
+  })
+
+  it('leaves a folder with no repository as it is', async () => {
+    const { stage, repo } = made()
+    rmSync(join(repo, '.git'), { recursive: true })
+    await after({ stage })
+    expect(readdirSync(repo)).toEqual([])
+  })
+
+  it('waits for a process that still holds it, and says so when that does not end', async () => {
+    const { stage, repo } = made()
+    // What stands in the way here is a folder that is not empty: moving onto it is refused, as a held file is.
+    mkdirSync(join(repo, '.git-kept'))
+    writeFileSync(join(repo, '.git-kept', 'held'), '')
+    let waited = 0
+    await after({ stage, wait: async () => { if (++waited === 2) rmSync(join(repo, '.git-kept'), { recursive: true }) } })
+    expect(waited).toBe(2)
+    expect(existsSync(join(repo, '.git'))).toBe(false)
+
+    mkdirSync(join(repo, '.git'))
+    await expect(after({ stage, wait: async () => { waited++ } })).rejects.toThrow()
+    expect(waited).toBe(22)
+  })
+
+  it('is made on the recorder only', () => {
+    expect(() => states({ stage: made().stage, refusal: 'this is not a runner' })).toThrow('refusing: this is not a runner')
   })
 })

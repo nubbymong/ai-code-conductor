@@ -25,8 +25,9 @@ to start anywhere else. The sample data is that of `scripts/readme-shots/stage`.
   step. A walk that needs more has `states/<name>.cjs` (its own sample data),
   `before/<name>.cjs` / `.ps1` (the runner, before the app starts),
   `running/<name>.cjs` (what is given to the app once it is up, for the recorder
-  alone) or `closed/<name>.cjs` (the sample data, between the close and the new
-  start of a restart).
+  alone), `closed/<name>.cjs` (the sample data, between the close and the new
+  start of a restart) or `after/<name>.cjs` (what is put away once its app has
+  stopped, so the next walks do not meet it).
 - A walk of Snap asks for the screen's own scale (`sample.ownScale`): Snap
   matches the screen to the app only there. Its pointer and keys go to Snap's
   page where an act says `"on": "snap"`, and no picture is taken while Snap

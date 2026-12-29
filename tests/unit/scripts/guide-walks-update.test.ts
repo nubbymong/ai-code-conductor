@@ -104,9 +104,9 @@ describe('what a walk’s hooks are given', () => {
   const rec = createRequire(join(REPO, 'scripts', 'guide-walks', 'record.cjs'))
   const stageRoot = rec('../readme-shots/stage/stage-root.js') as { resolveStage: (env: unknown) => unknown }
 
-  it('is wired to the walk’s own hooks, for the app up and for the app closed', async () => {
+  it('is wired to the walk’s own hooks: for the app up, for the app closed and for the app stopped at the end', async () => {
     const { contextOf } = rec('./record.cjs') as {
-      contextOf: (given: { id: string; walk: unknown; theme: string; terms: string[]; aside: string }) => { env: unknown; running: () => Promise<void>; closed: () => Promise<void> }
+      contextOf: (given: { id: string; walk: unknown; theme: string; terms: string[]; aside: string }) => { env: unknown; running: () => Promise<void>; closed: () => Promise<void>; after: () => Promise<void> }
     }
     const ran = vi.spyOn(hooks, 'run').mockResolvedValue(undefined)
     const stage = vi.spyOn(stageRoot, 'resolveStage').mockReturnValue({ RES: 'a folder' })
@@ -115,9 +115,10 @@ describe('what a walk’s hooks are given', () => {
       ctx.env = { CCC_STAGE_ROOT: 'a root' }
       await ctx.running()
       await ctx.closed()
-      expect(ran.mock.calls.map(([kind, id]) => [kind, id])).toEqual([['running', 'coming-back'], ['closed', 'coming-back']])
+      await ctx.after()
+      expect(ran.mock.calls.map(([kind, id]) => [kind, id])).toEqual([['running', 'coming-back'], ['closed', 'coming-back'], ['after', 'coming-back']])
       expect(ran.mock.calls[0][2]).toMatchObject({ id: 'coming-back', theme: 'light', env: ctx.env, main: expect.any(Function) })
-      expect(ran.mock.calls[1][2]).toMatchObject({ id: 'coming-back', theme: 'light', env: ctx.env, stage: { RES: 'a folder' } })
+      for (const n of [1, 2]) expect(ran.mock.calls[n][2]).toMatchObject({ id: 'coming-back', theme: 'light', env: ctx.env, stage: { RES: 'a folder' } })
     } finally {
       ran.mockRestore()
       stage.mockRestore()
