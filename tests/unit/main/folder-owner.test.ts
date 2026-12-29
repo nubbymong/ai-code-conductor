@@ -34,12 +34,19 @@ describe('whose a file is, by the id that owns it (macOS, Linux)', () => {
   it.each([
     ['linux', 65534, 'nobody'],
     ['linux', 33, 'a service account'],
-    ['linux', 70000, 'an id above the range'],
+    ['linux', 70000, 'an id with no account'],
     ['darwin', 99, 'the unknown user'],
     ['darwin', 4294967294, 'nobody'],
     ['darwin', 33, 'a service account'],
   ] as const)('%s: %i (%s) is not known', async (platform, uid) => {
     expect((await whoseUid(uid, ports(platform))).kind).toBe('unknown')
+  })
+
+  // Mutation to prove this can fail: end a person's range at the computer's own accounts.
+  it('linux: an account of a directory, far above the computer\'s own ids, is another account\'s, by name', async () => {
+    const p = { platform: 'linux' as const, me: ME, nameOf: async () => 'CORP\\sam' }
+    for (const uid of [70001, 1234601103, 1896200011]) expect(await whoseUid(uid, p)).toEqual({ kind: 'other', name: 'CORP\\sam', owner: String(uid) })
+    for (const uid of [65534, 65535, 4294967294, 4294967295]) expect((await whoseUid(uid, p)).kind).toBe('unknown')
   })
 
   // Mutation to prove this can fail: read the ids outside a person's range as persons' and go by the name alone.
@@ -102,9 +109,9 @@ const USERS_MAY_WRITE = 'D:AI(A;ID;FA;;;BA)(A;OICIIOID;GA;;;BA)(A;ID;FA;;;SY)(A;
 const whoami = { run: vi.fn(async () => ({ code: 0, stdout: `"PC\\me","${USER}"\r\n` })) }
 const answering = (folders: unknown[]) => vi.fn(async (_script: string, _env: Record<string, string>) => JSON.stringify(folders))
 /** Whose each of these folders is, with the read's answer recorded and a folder's real path as named. */
-async function judge(dirs: string[], folders: unknown[], realpath: (p: string) => Promise<string> = async (p) => p) {
+async function judge(dirs: string[], folders: unknown[], realpath: (p: string) => Promise<string> = async (p) => p, isLink = false) {
   const read = answering(folders)
-  const out = await whoseWindowsFolders(dirs, { realpath, read: (d) => readFolderOwnersWindows(d, whoami, read) })
+  const out = await whoseWindowsFolders(dirs, { realpath, isLink: async () => isLink, read: (d) => readFolderOwnersWindows(d, whoami, read) })
   return { out, read }
 }
 
@@ -115,8 +122,8 @@ describe('Windows: who owns a folder, read in one call', () => {
     expect(got).toEqual({
       user: USER,
       folders: [
-        { missing: false, error: false, owner: USER, name: 'PC\\me' },
-        { missing: false, error: false, owner: OTHER, name: 'PC\\sam' },
+        { missing: false, error: false, refused: false, owner: USER, name: 'PC\\me' },
+        { missing: false, error: false, refused: false, owner: OTHER, name: 'PC\\sam' },
       ],
     })
     expect(read).toHaveBeenCalledTimes(1)
@@ -143,7 +150,7 @@ describe('Windows: who owns a folder, read in one call', () => {
     ['SYSTEM', 'S-1-5-18'],
     ['the Administrators group', 'S-1-5-32-544'],
   ])('%s: ours', (_who, owner) => {
-    expect(whoseSid({ missing: false, error: false, owner, name: 'x' }, USER)).toEqual({ kind: 'ours' })
+    expect(whoseSid({ missing: false, error: false, refused: false, owner, name: 'x' }, USER)).toEqual({ kind: 'ours' })
   })
 
   it.each([
@@ -152,7 +159,7 @@ describe('Windows: who owns a folder, read in one call', () => {
     ['the built-in Guest', 'LG', 'PC\\Guest'],
     ['the built-in Administrator, when the user is another', 'LA', 'PC\\Administrator'],
   ])('%s: another account, by name', (_who, owner, name) => {
-    expect(whoseSid({ missing: false, error: false, owner, name }, USER)).toEqual({ kind: 'other', name, owner })
+    expect(whoseSid({ missing: false, error: false, refused: false, owner, name }, USER)).toEqual({ kind: 'other', name, owner })
   })
 
   // Mutation to prove this can fail: read a service account's id as a person's.
@@ -165,12 +172,22 @@ describe('Windows: who owns a folder, read in one call', () => {
     ['an owner with no name', ELSEWHERE, ''],
     ['no owner', '', ''],
   ])('%s: not known', (_who, owner, name) => {
-    expect(whoseSid({ missing: false, error: false, owner, name }, USER).kind).toBe('unknown')
+    expect(whoseSid({ missing: false, error: false, refused: false, owner, name }, USER).kind).toBe('unknown')
   })
 
   it('a folder that could not be read, or is not there, is not known', () => {
-    expect(whoseSid({ missing: false, error: true, owner: '', name: '' }, USER).kind).toBe('unknown')
-    expect(whoseSid({ missing: true, error: false, owner: '', name: '' }, USER).kind).toBe('unknown')
+    expect(whoseSid({ missing: false, error: true, refused: false, owner: '', name: '' }, USER).kind).toBe('unknown')
+    expect(whoseSid({ missing: true, error: false, refused: false, owner: '', name: '' }, USER).kind).toBe('unknown')
+  })
+
+  // Mutation to prove this can fail: read a refused look as one that failed.
+  it('a folder this user is not let see the owner of is another account\'s, with no name, also where its path cannot be followed', async () => {
+    const refused = { missing: false, attributes: 22, sddl: null, error: true, refused: true }
+    const NOT_LET_SEE = { kind: 'other', name: '', owner: '' }
+    expect((await judge(['D:\\data'], [refused])).out).toEqual([NOT_LET_SEE])
+    expect((await judge(['D:\\data'], [refused], async () => { throw new Error('EPERM') })).out).toEqual([NOT_LET_SEE])
+    // An answer that says it was refused and holds no error is no refusal.
+    expect((await judge(['D:\\data'], [folder(`O:${USER}G:DUD:AI`, 'PC\\me', { refused: true })])).out).toEqual([{ kind: 'ours' }])
   })
 })
 
@@ -212,9 +229,12 @@ describe('the folders of an ordinary install are never another account\'s', () =
     expect((await whosePosixFolder('/home/me/data', posix)).kind).toBe('unknown')
   })
 
-  it('a path that leads nowhere is not known, and one that names a volume is read', async () => {
-    const gone = await judge(['D:\\gone'], [], async () => { throw new Error('ENOENT') })
+  it('a path that cannot be followed is not known when it is this user\'s as named, and one that names a volume is read', async () => {
+    const gone = await judge(['D:\\gone'], [folder(`O:${USER}G:DUD:AI`, 'PC\\me')], async () => { throw new Error('ENOENT') })
     expect(gone.out?.map((w) => w.kind)).toEqual(['unknown'])
+    const share = await judge(['\\\\server\\share\\data'], [], async () => { throw new Error('ENOENT') })
+    expect(share.out?.map((w) => w.kind)).toEqual(['unknown'])
+    expect(share.read).not.toHaveBeenCalled()
     const volume = await judge(['D:\\data'], [folder(`O:${USER}G:DUD:AI`, 'PC\\me')], async () => '\\\\?\\Volume{1a2b}\\data')
     expect(volume.out).toEqual([{ kind: 'ours' }])
   })
@@ -235,9 +255,25 @@ describe('Windows: a folder whose path leads elsewhere', () => {
   /** As `judge`, with the read answering each path it is asked by what is recorded at that path. */
   async function judgeAt(dirs: string[], at: Record<string, unknown>, realpath: (p: string) => Promise<string> = to) {
     const read = vi.fn(async (_script: string, env: Record<string, string>) => JSON.stringify(env[OWNER_ONLY_DIRS_ENV].split('\n').map((d) => at[d])))
-    const out = await whoseWindowsFolders(dirs, { realpath, read: (d) => readFolderOwnersWindows(d, whoami, read) })
+    const out = await whoseWindowsFolders(dirs, { realpath, isLink: async () => true, read: (d) => readFolderOwnersWindows(d, whoami, read) })
     return { out, read }
   }
+
+  // Mutation to prove this can fail: leave a link unread where it leads to a share.
+  it('a link of another account that leads to a share, or that cannot be followed, is that account\'s; one of this user is not known', async () => {
+    for (const leads of [async () => '\\\\server\\share\\data', async () => { throw new Error('EPERM') }]) {
+      const theirs = await judgeAt(['D:\\data'], { 'D:\\data': sams }, leads)
+      expect(theirs.out).toEqual([SAM])
+      expect(theirs.read.mock.calls[0][1]).toMatchObject({ [OWNER_ONLY_DIRS_ENV]: 'D:\\data' })
+      expect((await judgeAt(['D:\\data'], { 'D:\\data': mine }, leads)).out?.map((w) => w.kind)).toEqual(['unknown'])
+    }
+  })
+
+  it('of two accounts, the one with a name is given', async () => {
+    const refused = { missing: false, attributes: 16, sddl: null, error: true, refused: true }
+    expect((await judgeAt(['D:\\data'], { 'D:\\data': refused, 'E:\\theirs\\data': sams })).out).toEqual([SAM])
+    expect((await judgeAt(['D:\\data'], { 'D:\\data': mine, 'E:\\theirs\\data': refused })).out).toEqual([{ kind: 'other', name: '', owner: '' }])
+  })
 
   // Mutation to prove this can fail: read only the path as named.
   it('a junction of this user to a folder of another account is that account\'s, by one read of both', async () => {

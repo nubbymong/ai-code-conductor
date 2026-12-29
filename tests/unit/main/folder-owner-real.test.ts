@@ -104,6 +104,23 @@ describe.runIf(IS_WIN)('Windows: a real folder\'s owner', () => {
     expect((await whoseWindowsFolders([nobodys], windowsFolderPorts()))?.map((w) => w.kind)).toEqual(['unknown'])
   }, REAL_MS)
 
+  // Every Windows has this folder, and only the system may read its rights. The error's id is what tells that read.
+  it.each(['FullLanguage', 'ConstrainedLanguage'])('a folder this user is not let see the owner of is refused, and not known by any name (%s)', async (mode) => {
+    const kept = path.join(path.parse(SYSTEM32).root, 'System Volume Information')
+    const read = await readFolderOwnersWindows([kept, tempDir()], nativeOwnerOnlyTools, (script, env) =>
+      runWindowsPowerShell(`$ExecutionContext.SessionState.LanguageMode = '${mode}'\n` + script, env))
+    expect(read?.folders[0]).toEqual({ missing: false, error: true, refused: true, owner: '', name: '' })
+    expect(read?.folders[1]).toMatchObject({ error: false, refused: false })
+    expect(await whoseWindowsFolders([kept], windowsFolderPorts())).toEqual([{ kind: 'other', name: '', owner: '' }])
+  }, REAL_MS)
+
+  it('a folder of another account that does not let this user read its rights is one', async (ctx) => {
+    const theirs = tempDir()
+    const me = (await runWindowsPowerShell('[Security.Principal.WindowsIdentity]::GetCurrent().User.Value', {})).trim()
+    if (!ran(ICACLS, [theirs, '/deny', `*${me}:(RC)`]) || !giveTo(theirs, await guestSid())) return ctx.skip(NEEDS_ELEVATION)
+    expect(await whoseWindowsFolders([theirs], windowsFolderPorts())).toEqual([{ kind: 'other', name: '', owner: '' }])
+  }, REAL_MS)
+
   it('the names come back under Constrained Language Mode as well', async () => {
     const read = await readFolderOwnersWindows([tempDir()], nativeOwnerOnlyTools, (script, env) =>
       runWindowsPowerShell("$ExecutionContext.SessionState.LanguageMode = 'ConstrainedLanguage'\n" + script, env))

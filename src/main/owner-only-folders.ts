@@ -751,7 +751,9 @@ export const OWNER_ONLY_NAMES_ENV = 'CCC_OWNER_ONLY_NAMES'
  *  SDDL string, a number or a flag), so no console encoding can change it.
  *  The folders come through the environment, one a line, never the text.
  *  Asked for by name (OWNER_ONLY_NAMES_ENV), each owner's name comes back too,
- *  as its characters' codes, so a name in any language comes back as ASCII.
+ *  as its characters' codes, so a name in any language comes back as ASCII. A
+ *  read that failed says whether Windows refused it (the error's id, which is
+ *  the same in every language).
  *  The cmdlets' modules are loaded first, outside every folder's own try: a
  *  module that cannot be loaded stops the whole read, which is then no read
  *  at all (its folders unread), never a read of each folder that failed (its
@@ -770,7 +772,7 @@ export const OWNER_ONLY_READ_SCRIPT = [
   '      $r.sddl = [string](Get-Acl -LiteralPath $d).Sddl',
   "      if ($env:" + OWNER_ONLY_NAMES_ENV + ") { $r.name = [int[]][char[]][string](Get-Acl -LiteralPath $d).Owner }",
   '    }',
-  '  } catch { $r.error = $true }',
+  '  } catch { $r.error = $true; $r.refused = [string]$_.FullyQualifiedErrorId -like "*Unauthorized*" }',
   '  $out += $r',
   '}',
   'ConvertTo-Json -Compress -Depth 3 -InputObject @($out)',
@@ -834,7 +836,7 @@ export const OWNER_ONLY_INSIDE_SCRIPT = [
 const FILE_ATTRIBUTE_DIRECTORY = 0x10
 const FILE_ATTRIBUTE_REPARSE_POINT = 0x400
 
-interface NativeRead { missing: boolean; attributes: number | null; sddl: string | null; error: boolean; name?: string }
+interface NativeRead { missing: boolean; attributes: number | null; sddl: string | null; error: boolean; refused: boolean; name?: string }
 
 /** A name handed back as its characters' codes; '' when it is not that. */
 function nameFromCodes(x: unknown): string {
@@ -858,6 +860,7 @@ async function readNative(dirs: readonly string[], read: PowerShellRunner, names
       sddl: typeof r.sddl === 'string' ? r.sddl : null,
       // Anything but a plain "no error" counts as one.
       error: r.error !== false,
+      refused: r.refused === true,
       ...(names ? { name: nameFromCodes(r.name) } : {}),
     }
   })
@@ -1340,8 +1343,9 @@ export function secureScriptFoldersRule(dirs: readonly string[], run: PowerShell
 }
 
 /** Who owns one folder, as one read gives it: the owner as the verdict names accounts ('' when the SDDL names
- *  none) and the name Windows gives it ('' when none came back). */
-export interface FolderOwnerRead { missing: boolean; error: boolean; owner: string; name: string }
+ *  none) and the name Windows gives it ('' when none came back). `refused`: an error, and the one Windows gives where
+ *  this user may not read it. */
+export interface FolderOwnerRead { missing: boolean; error: boolean; refused: boolean; owner: string; name: string }
 
 /**
  * Who owns each of these folders, read only: whoami.exe for the user's SID, then ONE read of every folder's owner
@@ -1353,7 +1357,7 @@ export async function readFolderOwnersWindows(
   tools: Pick<NativeOwnerOnlyTools, 'run'> = nativeOwnerOnlyTools,
   read: PowerShellRunner = runWindowsPowerShell,
 ): Promise<{ user: string; folders: FolderOwnerRead[] } | null> {
-  const unread: FolderOwnerRead = { missing: false, error: true, owner: '', name: '' }
+  const unread: FolderOwnerRead = { missing: false, error: true, refused: false, owner: '', name: '' }
   const sent = dirs.filter((d) => unnameable(d) === null)
   try {
     const who = await tools.run('whoami', ['/user', '/fo', 'csv', '/nh'])
@@ -1367,7 +1371,7 @@ export async function readFolderOwnersWindows(
       folders: dirs.map((dir) => {
         if (unnameable(dir) !== null) return unread
         const r = reads[at++]
-        return { missing: r.missing, error: r.error, owner: r.sddl === null ? '' : ownerFromSddl(r.sddl, user), name: r.name ?? '' }
+        return { missing: r.missing, error: r.error, refused: r.error && r.refused, owner: r.sddl === null ? '' : ownerFromSddl(r.sddl, user), name: r.name ?? '' }
       }),
     }
   } catch {

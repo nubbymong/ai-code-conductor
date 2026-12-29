@@ -3,7 +3,8 @@
 //
 //   ours     this user's, or root's (on Windows SYSTEM's or the
 //            Administrators group's)
-//   other    the account of a person of this computer that is none of those
+//   other    the account of a person of this computer that is none of those;
+//            with no name where Windows does not let this user see whose it is
 //   unknown  everything else: a network share or a volume that keeps no
 //            owner, a system or service account, no such account here, or no
 //            answer
@@ -16,6 +17,7 @@ import { readFolderOwnersWindows, type FolderOwnerRead } from './owner-only-fold
 
 export type Whose =
   | { kind: 'ours' }
+  /** Both empty: Windows does not let this user see whose it is. */
   | { kind: 'other'; name: string; owner: string }
   | { kind: 'unknown'; why: string }
 
@@ -39,9 +41,13 @@ export function accountName(uid: number): Promise<string | null> {
   })
 }
 
-/** Whether this id is in the range a person's account gets. */
+/** The ids that stand for nobody, or for none set. */
+const NO_ONE: readonly number[] = [65534, 65535, 4294967294, 4294967295]
+
+/** Whether this id is in the range a person's account gets. On Linux an account of a directory has one far above those
+ *  of the computer's own. */
 function personUid(uid: number, platform: NodeJS.Platform): boolean {
-  if (platform === 'linux') return uid >= 1000 && uid <= 65533
+  if (platform === 'linux') return uid >= 1000 && !NO_ONE.includes(uid)
   // Above the signed range are the ids macOS writes for nobody and no one.
   if (platform === 'darwin') return uid >= 501 && uid <= 0x7fffffff
   return false
@@ -67,13 +73,11 @@ export interface PosixFolderPorts extends UidPorts {
   stat(p: string): Promise<{ uid: number }>
 }
 
-/** A link or a junction and the folder it leads to both count: another person's wins, then not known. */
+/** A link or a junction and the folder it leads to both count: another person's wins, one with a name first, then not
+ *  known. */
 function ofBoth(named: Whose, leadsTo: Whose): Whose {
-  for (const kind of ['other', 'unknown'] as const) {
-    const found = [named, leadsTo].find((w) => w.kind === kind)
-    if (found) return found
-  }
-  return named
+  const place = (w: Whose): number => (w.kind === 'other' ? (w.owner ? 0 : 1) : w.kind === 'unknown' ? 2 : 3)
+  return place(leadsTo) < place(named) ? leadsTo : named
 }
 
 /** Whose the folder at `dir` is (macOS, Linux). For a link, both the link and what it leads to (ofBoth). Answers
@@ -114,6 +118,7 @@ const NAMED_BY_ID = /^(?:O:|S-1-)/
 
 /** Whose a folder with this owner is (Windows). `user` is the SID of the user the app runs as. */
 export function whoseSid(read: FolderOwnerRead, user: string): Whose {
+  if (read.refused) return { kind: 'other', name: '', owner: '' }
   if (read.missing || read.error) return { kind: 'unknown', why: 'it could not be read' }
   const { owner, name } = read
   if (!owner) return { kind: 'unknown', why: 'it names no owner' }
@@ -125,35 +130,40 @@ export function whoseSid(read: FolderOwnerRead, user: string): Whose {
 
 export interface WindowsFolderPorts {
   realpath(p: string): Promise<string>
+  /** Whether a link or a junction stands at the path itself. */
+  isLink(p: string): Promise<boolean>
   read(dirs: readonly string[]): ReturnType<typeof readFolderOwnersWindows>
 }
 
 export const windowsFolderPorts = (): WindowsFolderPorts => ({
   realpath: (p) => fsp.realpath(p),
+  isLink: (p) => fsp.lstat(p).then((st) => st.isSymbolicLink(), () => false),
   read: (dirs) => readFolderOwnersWindows(dirs),
 })
 
-/** Whose each of these folders is (Windows), in their order. A folder that leads to a network share, or whose path
- *  cannot be followed, is not known and is not asked about; the rest are read in one call. Where a path leads
- *  elsewhere (a junction or a link in it), both are read and both count (ofBoth). Null when that call gave no
- *  answer. */
+/** Whose each of these folders is (Windows), in their order, by one read. Where a path leads elsewhere (a junction or
+ *  a link in it), both are read and both count (ofBoth). A network share is not read and not known: of a link that leads
+ *  to one, the link is. A path that cannot be followed is read as named, and what it leads to is not known. Null when the
+ *  read gave no answer. */
 export async function whoseWindowsFolders(dirs: readonly string[], ports: WindowsFolderPorts = windowsFolderPorts()): Promise<Whose[] | null> {
-  /** What is read for each folder: the path as named, and where it leads when that is elsewhere. */
-  const asked = await Promise.all(dirs.map((d) => ports.realpath(d).then(
-    (p) => {
-      // The long form of a path on this computer (\\?\...) is not one the read takes: read as named.
-      if (p.startsWith('\\\\?\\')) return [d]
-      // A share (\\server\...).
-      if (p.startsWith('\\\\')) return null
-      return sameFolder(d, p, 'win32') ? [d] : [d, p]
-    },
-    () => null,
-  )))
-  const local = asked.flatMap((paths) => paths ?? [])
+  // The long form of a path on this computer (\\?\...) is no share.
+  const onShare = (p: string): boolean => p.startsWith('\\\\') && !p.startsWith('\\\\?\\')
+  /** What is read for each folder: the path as named, and where it leads when that is elsewhere; `all`: nothing else of
+   *  it is left unread. */
+  const asked = await Promise.all(dirs.map(async (d): Promise<{ paths: string[]; all: boolean }> => {
+    const p = await ports.realpath(d).catch(() => null)
+    if (p === null) return { paths: onShare(d) ? [] : [d], all: false }
+    if (onShare(p)) return { paths: !onShare(d) && await ports.isLink(d) ? [d] : [], all: false }
+    // The read does not take the long form: read as named.
+    return { paths: p.startsWith('\\\\') || sameFolder(d, p, 'win32') ? [d] : [d, p], all: true }
+  }))
+  const local = asked.flatMap((a) => a.paths)
   const got = local.length > 0 ? await ports.read(local) : null
   if (local.length > 0 && !got) return null
   let at = 0
-  return asked.map((paths): Whose => (paths === null
-    ? { kind: 'unknown', why: 'it is on a network share, or its path cannot be followed' }
-    : paths.map(() => whoseSid(got!.folders[at++], got!.user)).reduce(ofBoth)))
+  return asked.map(({ paths, all }): Whose => {
+    const read = paths.map(() => whoseSid(got!.folders[at++], got!.user))
+    if (!all) read.push({ kind: 'unknown', why: 'it is on a network share, or its path cannot be followed' })
+    return read.reduce(ofBoth)
+  })
 }

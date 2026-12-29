@@ -8,9 +8,10 @@ vi.mock('child_process', () => ({ execFile: vi.fn(), execFileSync: vi.fn() }))
 
 import { APP_NAME } from '../../../src/shared/app-name'
 import {
-  askUseFolder, fileOwner, folderIdentity, folderOfAnotherQuestion, folderOwnerStep, readKeptFolders, settingsFileStop, writeKeptFolders,
+  askUseFolder, fileOwner, folderIdentity, folderNotAskedLine, folderOfAnotherQuestion, folderOwnerStep, readKeptFolders, settingsFileStop, writeKeptFolders,
   type FolderIdentity, type FolderOwnerPorts, type KeptFolders, type SettingsFilePorts,
 } from '../../../src/main/folder-owner-start'
+import { dataFoldersUnreadable } from '../../../src/main/data-paths'
 import type { Whose } from '../../../src/main/folder-owner'
 
 const ME = 1000
@@ -120,6 +121,8 @@ const OURS: Whose = { kind: 'ours' }
 const SAM: Whose = { kind: 'other', name: 'sam', owner: 'S-1-5-21-1-2-3-1002' }
 const ALEX: Whose = { kind: 'other', name: 'alex', owner: 'S-1-5-21-1-2-3-1003' }
 const UNKNOWN: Whose = { kind: 'unknown', why: 'it is on a network share' }
+/** A folder Windows does not let this user see the owner of. */
+const NOT_LET_SEE: Whose = { kind: 'other', name: '', owner: '' }
 
 /** One computer's folders over several starts: what each folder is, who owns it, and what the app kept. */
 function computer(platform: NodeJS.Platform = 'win32') {
@@ -141,6 +144,8 @@ function computer(platform: NodeJS.Platform = 'win32') {
       const asked: string[] = []
       const order: string[] = []
       const notTold: string[] = []
+      /** What happens to the log file, among what could write to it. */
+      const log: string[] = []
       const windows = vi.fn(async (dirs: readonly string[]) => {
         if (world.held) await new Promise<void>((r) => world.held!.push(r))
         order.push('answer')
@@ -155,7 +160,9 @@ function computer(platform: NodeJS.Platform = 'win32') {
         version: world.version,
         isDevRun: () => false,
         ready: async () => {},
-        unreadable: () => null,
+        holdLog: async () => { log.push('held') },
+        releaseLog: () => { log.push('released') },
+        unreadable: () => { log.push('folders asked for'); return null },
         folders: () => ({ data: DATA, resources: world.resources }),
         identity: async (dir) => ids.get(dir.replace(/\\/g, '/')) ?? null,
         posix,
@@ -169,7 +176,7 @@ function computer(platform: NodeJS.Platform = 'win32') {
       }
       let done = false
       const step = folderOwnerStep(null, hold, ports).then((stop) => { done = true; order.push('goes on'); return stop })
-      return { step, asked, order, notTold, windows, posix, quit, hold, ports, done: () => done, writes: () => writes }
+      return { step, asked, order, log, notTold, windows, posix, quit, hold, ports, done: () => done, writes: () => writes }
     },
   }
   return world
@@ -254,6 +261,61 @@ describe('Windows: the folders are asked about beside the start', () => {
     expect(third.asked).toEqual([])
     pc.held.shift()!()
     await settle()
+  })
+
+  // Mutation to prove this can fail: wait only for a folder kept as this user's.
+  it('a question not yet answered is asked at the next start, also where another folder stands there by then', async () => {
+    const pc = computer()
+    pc.owner.set(DATA, SAM)
+    await run(pc)
+    pc.ids.set(DATA, id('99', 't2'))
+    const second = await run(pc)
+    expect(second.asked).toEqual([folderOfAnotherQuestion('data', DATA, 'sam')])
+    expect(second.order).toEqual(['answer', 'ask', 'goes on'])
+  })
+
+  it('a folder put in the place of one chosen to be used: the start waits, and asks about it', async () => {
+    const pc = computer()
+    pc.owner.set(DATA, SAM)
+    await run(pc)
+    await run(pc)
+    pc.ids.set(DATA, id('99', 't2'))
+    pc.owner.set(DATA, ALEX)
+    const t = await run(pc)
+    expect(t.asked).toEqual([folderOfAnotherQuestion('data', DATA, 'alex')])
+    expect((await run(pc)).asked).toEqual([])
+  })
+
+  // Mutation to prove this can fail: read a refused look as one that cannot tell.
+  it('a folder this user is not let see the owner of is asked about, once, in its own words', async () => {
+    const pc = computer()
+    pc.owner.set(DATA, NOT_LET_SEE)
+    expect((await run(pc)).asked).toEqual([])
+    const second = await run(pc)
+    expect(second.asked).toEqual([`Windows does not let your account see whose your data folder ${DATA} is. Another account may be able to change what is in it. Do you want to use it?`])
+    expect(second.notTold).toEqual([])
+    expect((await run(pc)).asked).toEqual([])
+    pc.version = '2.3.0'
+    expect((await run(pc)).asked).toEqual([])
+  })
+
+  it('one put in the place of a folder kept as ours is asked about at that start', async () => {
+    const pc = computer()
+    await run(pc)
+    pc.ids.set(DATA, id('99', 't2'))
+    pc.owner.set(DATA, NOT_LET_SEE)
+    expect((await run(pc)).order).toEqual(['answer', 'ask', 'goes on'])
+  })
+
+  it('a folder chosen to be used whose owner is not shown any more stays chosen; one still to be asked about keeps its name', async () => {
+    const pc = computer()
+    pc.owner.set(DATA, SAM)
+    await run(pc)
+    pc.owner.set(DATA, NOT_LET_SEE)
+    expect((await run(pc)).asked).toEqual([folderOfAnotherQuestion('data', DATA, 'sam')])
+    await run(pc)
+    expect((await run(pc)).asked).toEqual([])
+    expect(Object.values(pc.kept())[0]).toMatchObject({ kind: 'other', name: 'sam', accepted: true })
   })
 
   it('a folder that became this user\'s since is not asked about', async () => {
@@ -379,6 +441,13 @@ describe('what tells one folder from another at the same path', () => {
     expect(await folderIdentity('/d', platform, stat(() => 66306n))).toEqual(await folderIdentity('/d', platform, stat(() => 66305n)))
   })
 
+  // Mutation to prove this can fail: read any failure as no folder.
+  it('a folder this user may not look at is there, and is no folder looked at before; a path that leads nowhere holds none', async () => {
+    const fails = (code: string) => ({ stat: async () => { throw Object.assign(new Error(code), { code }) } }) as never
+    for (const code of ['EPERM', 'EACCES']) expect(await folderIdentity('D:\\d', 'win32', fails(code))).toEqual({ dev: '', ino: '', born: '' })
+    for (const code of ['ENOENT', 'ENOTDIR']) expect(await folderIdentity('D:\\d', 'win32', fails(code))).toBeNull()
+  })
+
   it('Windows: another volume is another folder', async () => {
     expect(await folderIdentity('D:\\d', 'win32', stat(() => 8n))).not.toEqual(await folderIdentity('D:\\d', 'win32', stat(() => 7n)))
   })
@@ -486,6 +555,41 @@ describe('the step stays out of the way', () => {
     const t = pc.start({ ready: async () => { order.push('ready') } }, () => { order.push('hold') })
     await t.step
     expect(order).toEqual(['hold', 'ready'])
+  })
+
+  // Mutation to prove this can fail: ask where the folders are with the log file open.
+  it('nothing goes to the log file from before the folders are asked for until the step is done', async () => {
+    const pc = computer('linux')
+    pc.owner.set(DATA, SAM)
+    const t = pc.start()
+    await t.step
+    expect(t.log).toEqual(['held', 'folders asked for', 'released'])
+    for (const over of [{ unreadable: () => 'cannot read' }, { identity: async () => { throw new Error('gone') } }]) {
+      expect((await run(pc, over)).log.at(-1)).toBe('released')
+    }
+  })
+
+  it('at Quit the log file stays closed', async () => {
+    const pc = computer('linux')
+    pc.owner.set(DATA, SAM)
+    pc.answers.push(false)
+    const t = pc.start()
+    await settle()
+    expect(t.log).toEqual(['held', 'folders asked for'])
+  })
+
+  // Mutation to prove this can fail: let the start go on when the question fails.
+  it.each(['linux', 'win32'] as const)('%s: a question that cannot be shown stops the start, with the log file still closed', async (platform) => {
+    const pc = computer(platform)
+    pc.owner.set(DATA, SAM)
+    if (platform === 'win32') await run(pc)
+    const before = structuredClone(pc.kept())
+    const t = await run(pc, { ask: async () => { throw new Error('no display') } })
+    expect(await t.step).toBe(folderNotAskedLine('data', DATA))
+    expect(folderNotAskedLine('data', DATA)).toBe(`The app could not ask you whether to use your data folder ${DATA}, which may belong to another account. Nothing was changed. Start the app again.`)
+    expect(t.log).not.toContain('released')
+    expect(pc.kept()).toEqual(before)
+    expect(dataFoldersUnreadable()).toBe(folderNotAskedLine('data', DATA))
   })
 
   it('a look that fails lets the start go on', async () => {

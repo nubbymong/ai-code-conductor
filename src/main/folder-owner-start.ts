@@ -9,15 +9,16 @@
 // Windows the look takes a few seconds, so it runs beside the start and its
 // answer is kept in a file of the app's own (Electron's userData, never in a
 // folder judged here): another account's folder is asked about at the next
-// start. A start waits only for a folder kept as this user's that is now
-// another folder, and for a question not yet answered.
+// start. A start waits only for a folder whose owner was known and that is now
+// another folder, and for a question not yet answered. No line goes to the log
+// file, which is in the data folder, until this step is done.
 import { app, dialog } from 'electron'
 import { promises as fsp } from 'fs'
 import * as path from 'path'
 import { APP_NAME } from '../shared/app-name'
 import { atomicWriteFileDurable } from './atomic-write'
 import { dataFoldersUnreadable, getDataDirectory, getResourcesDirectory, isDevOrE2eRun, stopStartWith } from './data-paths'
-import { holdLogFile, logInfo, logWarn } from './debug-logger'
+import { holdLogFile, logInfo, logWarn, releaseLogFile } from './debug-logger'
 import { failureKind } from './failure-kind'
 import { rulesOf } from './first-setup-folder'
 import { accountName, posixFolderPorts, whosePosixFolder, whoseUid, whoseWindowsFolders, type Whose } from './folder-owner'
@@ -101,7 +102,8 @@ export type FolderRole = 'data' | 'resources' | 'config'
 export interface FolderIdentity { dev: string; ino: string; born: string }
 
 /** What is kept of a folder, by its path. `other`: another account's, asked about or not yet (`accepted`: the user
- *  chose to use it). `unknown`: asked again with a new version. */
+ *  chose to use it); with no owner and no name where Windows does not let this user see whose it is. `unknown`: asked
+ *  again with a new version. */
 export type KeptFolder =
   | { kind: 'ours'; id: FolderIdentity }
   | { kind: 'other'; id: FolderIdentity; owner: string; name: string; accepted: boolean }
@@ -111,10 +113,20 @@ export type KeptFolders = Record<string, KeptFolder>
 export const USE_THIS_FOLDER = 'Use this folder'
 export const QUIT = 'Quit'
 
-/** The question about a folder of another account. The CONFIG folder is inside the resources folder and is called by
- *  that name. */
-export const folderOfAnotherQuestion = (role: FolderRole, dir: string, name: string): string =>
-  `Your ${role === 'data' ? 'data' : 'resources'} folder ${dir} belongs to the account ${name} of this computer, and that account can change what is in it. Do you want to use it?`
+/** The CONFIG folder is inside the resources folder and is called by that name. */
+const called = (role: FolderRole): string => (role === 'data' ? 'data' : 'resources')
+
+/** The question about a folder of another account, or (no name) of one Windows does not let this user see. */
+export const folderOfAnotherQuestion = (role: FolderRole, dir: string, name: string): string => (name
+  ? `Your ${called(role)} folder ${dir} belongs to the account ${name} of this computer, and that account can change what is in it. Do you want to use it?`
+  : `Windows does not let your account see whose your ${called(role)} folder ${dir} is. Another account may be able to change what is in it. Do you want to use it?`)
+
+/** The line a start stops with where that question could not be shown. */
+export const folderNotAskedLine = (role: FolderRole, dir: string): string =>
+  `The app could not ask you whether to use your ${called(role)} folder ${dir}, which may belong to another account. Nothing was changed. Start the app again.`
+
+/** The identity of a folder this user may not look at: one like no other's. */
+const NOT_LOOKED_AT: FolderIdentity = { dev: '', ino: '', born: '' }
 
 /** The identity of the folder at `dir`, a link followed, or null when no folder is there. macOS and Linux number a
  *  volume when it is mounted, so no volume number is kept there; Linux gives no dependable time of making, so none
@@ -124,8 +136,9 @@ export async function folderIdentity(dir: string, platform: NodeJS.Platform, io:
     const st = await io.stat(dir, { bigint: true })
     if (!st.isDirectory()) return null
     return { dev: platform === 'win32' ? String(st.dev) : '', ino: String(st.ino), born: platform === 'linux' ? '' : String(st.birthtimeNs) }
-  } catch {
-    return null
+  } catch (err) {
+    const code = (err as NodeJS.ErrnoException)?.code
+    return code === 'EPERM' || code === 'EACCES' ? NOT_LOOKED_AT : null
   }
 }
 
@@ -175,6 +188,8 @@ export interface FolderOwnerPorts {
   version: string
   isDevRun(): boolean
   ready(): Promise<unknown>
+  holdLog(): Promise<void>
+  releaseLog(): void
   /** The line a start stops with when it cannot read its folders, or null. */
   unreadable(): string | null
   folders(): { data: string; resources: string }
@@ -198,6 +213,8 @@ const folderPorts = (): FolderOwnerPorts => ({
   get version() { return app.getVersion() },
   isDevRun: isDevOrE2eRun,
   ready: () => app.whenReady(),
+  holdLog: () => holdLogFile(),
+  releaseLog: () => releaseLogFile(),
   unreadable: dataFoldersUnreadable,
   folders: () => ({ data: getDataDirectory(), resources: getResourcesDirectory() }),
   identity: (dir) => folderIdentity(dir, process.platform),
@@ -234,14 +251,19 @@ async function foldersNow(ports: FolderOwnerPorts): Promise<Folder[]> {
 }
 
 /** What a look's answer changes in what is kept. A choice to use a folder stays while it is the same folder of the
- *  same owner. A look that cannot tell takes away neither a choice nor a question still to be asked. */
+ *  same owner. A look that cannot tell, or is not let see, takes away neither a choice nor a question still to be
+ *  asked. */
 function note(kept: KeptFolders, f: Folder, whose: Whose, version: string): void {
   const rec = kept[f.key]
   const known = rec?.kind === 'other' && sameIdentity(rec.id, f.id) ? rec : null
   if (whose.kind === 'ours') kept[f.key] = { kind: 'ours', id: f.id }
+  else if (known && (whose.kind === 'unknown' || !whose.owner)) return
   else if (whose.kind === 'other') kept[f.key] = { kind: 'other', id: f.id, owner: whose.owner, name: whose.name, accepted: known?.accepted === true && known.owner === whose.owner }
-  else if (!known) kept[f.key] = { kind: 'unknown', version }
+  else kept[f.key] = { kind: 'unknown', version }
 }
+
+/** The question could not be shown; the message is the line the start stops with. */
+class NotAskedError extends Error {}
 
 /** Asks about each in turn. A folder inside one just chosen, of the same account, is chosen with it. At Quit the app
  *  ends and this never returns, so nothing after it runs and nothing is kept. */
@@ -249,7 +271,8 @@ async function askAbout(found: readonly Found[], kept: KeptFolders, ports: Folde
   const chosen: Found[] = []
   for (const f of found) {
     if (!chosen.some((c) => c.owner === f.owner && pathInside(c.key, f.key, ports.platform) !== null)) {
-      if (!(await ports.ask(folderOfAnotherQuestion(f.role, f.dir, f.name)))) {
+      const use = await ports.ask(folderOfAnotherQuestion(f.role, f.dir, f.name)).catch(() => { throw new NotAskedError(folderNotAskedLine(f.role, f.dir)) })
+      if (!use) {
         ports.quit()
         await new Promise<never>(() => {})
       }
@@ -297,7 +320,7 @@ async function lookBeside(folders: readonly Folder[], ports: FolderOwnerPorts): 
   }
 }
 
-/** Windows: what this start waits for (a folder put in the place of one kept as this user's, and a question not yet
+/** Windows: what this start waits for (a folder put in the place of one whose owner was known, and a question not yet
  *  answered), and what is only looked at beside it. */
 async function lookByWhatIsKept(folders: readonly Folder[], kept: KeptFolders, ports: FolderOwnerPorts): Promise<void> {
   const replaced: Folder[] = []
@@ -307,9 +330,8 @@ async function lookByWhatIsKept(folders: readonly Folder[], kept: KeptFolders, p
     const rec = kept[f.key]
     if (!rec) beside.push(f)
     else if (rec.kind === 'unknown') { if (rec.version !== ports.version) beside.push(f) }
-    else if (rec.kind === 'ours') { if (!sameIdentity(rec.id, f.id)) replaced.push(f) }
-    else if (!rec.accepted && sameIdentity(rec.id, f.id)) pending.push(f)
-    else beside.push(f)
+    else if (!sameIdentity(rec.id, f.id)) replaced.push(f)
+    else if (rec.kind === 'other') (rec.accepted ? beside : pending).push(f)
   }
   if (replaced.length === 0 && pending.length === 0) {
     if (beside.length > 0) void lookBeside(beside, ports)
@@ -338,22 +360,31 @@ async function lookByWhatIsKept(folders: readonly Folder[], kept: KeptFolders, p
 
 /** The start's step for its folders, after the settings file and a waiting move. It waits for the app to be ready
  *  (the question needs that) and answers `stop` as it was handed it; a start that cannot read its folders is left to
- *  say so. A look that fails lets the start go on. */
+ *  say so. A look that fails lets the start go on; a question that cannot be shown stops it. */
 export async function folderOwnerStep(stop: string | null, hold: () => void, given?: FolderOwnerPorts): Promise<string | null> {
   if (stop !== null) return stop
+  const ports = given ?? folderPorts()
+  if (ports.isDevRun()) return null
+  // No window is made while this stands.
+  hold()
   try {
-    const ports = given ?? folderPorts()
-    if (ports.isDevRun()) return null
-    // No window is made while this stands.
-    hold()
+    // Asking where the folders are writes a line, and the log file is in one of them.
+    await ports.holdLog()
     await ports.ready()
-    if (ports.unreadable()) return null
-    const folders = await foldersNow(ports)
-    const kept = await ports.readKept()
-    if (ports.platform === 'win32') await lookByWhatIsKept(folders, kept, ports)
-    else await lookAndAsk(folders, kept, ports)
+    if (!ports.unreadable()) {
+      const folders = await foldersNow(ports)
+      const kept = await ports.readKept()
+      if (ports.platform === 'win32') await lookByWhatIsKept(folders, kept, ports)
+      else await lookAndAsk(folders, kept, ports)
+    }
   } catch (err) {
+    if (err instanceof NotAskedError) {
+      // The log stays held: nothing is written into the folder.
+      stopStartWith(err.message)
+      return err.message
+    }
     logWarn(`[setup] whose the folders are could not be told (${failureKind(err)}); the start goes on`)
   }
+  ports.releaseLog()
   return null
 }
