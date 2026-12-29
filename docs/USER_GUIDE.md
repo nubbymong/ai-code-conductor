@@ -923,10 +923,14 @@ day**, and after midnight it says **Free plan** and becomes inactive.
 Signing in to claude.ai, Codex or chatgpt.com on an inactive account, as that
 account, makes it active again. So does taking off **Throwaway**, or giving it a
 day still to come, when its day made it inactive. Claude Code's own sign-in needs
-the account active first: its Sign-in part then has **Make active**. A sign-in
-you start on the Accounts page opens in a session on that account, or in its own
-window. What it opened closes by itself once you are signed in as that account; a
-claude.ai sign-in whose address could not be read closes once you have signed in.
+the account active first: its Sign-in part then has **Make active**. A claude.ai
+or chatgpt.com sign-in you start on the Accounts page opens in its own window.
+With **In-app browser pane** chosen for the claude.ai sign-in in Settings →
+Accounts, it opens in a session on that account, where one is open. What it
+opened closes by itself once you are signed in as that account; a claude.ai
+sign-in whose address could not be read closes once you have signed in. A Codex
+sign-in runs in the page's right-hand panel (see
+[Codex accounts](#codex-accounts)).
 The **Sign in:** tab that **Sign in again**, or **Switch account**, opens for
 Claude Code closes by itself once you are signed in as that account; when one you
 started on the Accounts or Insights page closes while it is in front, you are back
@@ -1541,8 +1545,9 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   started after that are offered Codex review.
 - **An `OPENAI_API_KEY` in your environment is not used by Codex sessions.**
   API keys in the app's environment are left out of every Codex session, so a
-  session signs in only as the account you picked. Add a Codex account with
-  **Use an API key** instead; the key goes to Codex, and the app never stores it.
+  session signs in only as the account you picked. Press **Add account** on the
+  Accounts page instead and choose **API key** under **Sign in with**; the key
+  goes to Codex, and the app never stores it.
 - **Codex on another machine is a preview.** In the app on Windows, macOS
   and Linux alike, a Codex config can run on a Linux machine, a Mac or a
   Windows machine you added on the Machines page, through the session helper
