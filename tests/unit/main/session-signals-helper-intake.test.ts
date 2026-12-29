@@ -478,6 +478,17 @@ describe('an agent\'s start heard after its own end, through the helper', () => 
     expect(startHeard(SID, 'c')).toBe(true)
   })
 
+  // Mutations to prove this can fail: let an agent at work go at any end; answer an end as one that is late.
+  it.each(['StopFailure', 'Stop', 'Interrupt'])('%s that names an agent at work reaches the consumers and the window, and lets the agent go only at its SubagentStop', (end) => {
+    startHeard(SID, 'a')
+    const consumed = seen.length
+    const shown = feedEvents().length
+    send(SID, end, 'a')
+    expect([seen.length - consumed, feedEvents().length - shown]).toEqual([1, 1])
+    send(SID, 'SubagentStop', 'a')
+    expect(startHeard(SID, 'a')).toBe(true)
+  })
+
   it('a clock set back holds no start for long', () => {
     send(SID, 'SubagentStop', 'x1')
     now -= 3_600_000
