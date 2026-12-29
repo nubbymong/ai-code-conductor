@@ -724,6 +724,25 @@ describe('a Codex SSH tab through the session helper', () => {
     killPty(id)
     forgetRemoteHelperTab(id)
   })
+
+  // #925: the folder's note names the assistant the tab runs.
+  it('the note says the folder is missing, that Codex was not started, and what helps', async () => {
+    store = mkdtempSync(join(tmpdir(), 'rh-codex-folder-'))
+    const id = 'cx-folder'
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    holder.launchRefusals.push({ code: 'io', text: 'could not start the program: the folder is not there: No such file or directory (os error 2)' })
+    forgetRemoteHelperTab(id)
+    plugIn(true)
+    hostFor(holder, false)
+    const sent: string[] = []
+    const win = { webContents: { send: (ch: string, d: unknown) => { if (ch === `pty:data:${id}`) sent.push(String(d)) } }, isDestroyed: () => false } as never
+    captured = null
+    spawnPty(win, id, { ssh: { ...SSH_TAB, remotePath: '/srv/gone' }, cols: 100, rows: 30, ...CODEX })
+    await until(() => sent.join('').includes('was not started'))
+    expect(sent.join('')).toContain(`[The folder /srv/gone is not on ${MACHINE.label}, so Codex was not started. Make the folder there, then press Restart. Or close this tab, choose another folder under Folder in the config, and start it again.]`)
+    killPty(id)
+    forgetRemoteHelperTab(id)
+  })
 })
 
 // beta.33 lane S1: a Codex tab through the session helper is one of the tab

@@ -1003,6 +1003,57 @@ describe('2.1.3-beta.26: a plain terminal through the session helper', () => {
     await until(() => holder.ended)
   })
 
+  // #925: a holder that looked at the folder says what it found, and so does the line; an older one's words stand (above).
+  it.each([
+    ['a partner', 'route-plain-found-s1-partner', 'the folder is not there: No such file or directory (os error 2)', 'The folder /srv/gone is not on Rocky'],
+    ['a Terminal only tab', 'route-plain-found-file', 'the folder is a file: Not a directory (os error 20)', '/srv/gone on Rocky is a file, not a folder'],
+    ['a Terminal only tab', 'route-plain-found-closed', 'the folder cannot be opened: Permission denied (os error 13)', 'The folder /srv/gone on Rocky cannot be opened (no permission)'],
+  ])('%s whose folder cannot be used, %s: the home folder, and one line in plain words', async (_tab, id, words, clause) => {
+    const why = `could not start the program: ${words}`
+    const { holder, sent, launch } = await startPlain(id, { ...SSH_TAB, remotePath: '/srv/gone' }, { prep: (h) => { h.launchRefusals.push({ code: 'io', text: why }) } })
+    expect(launch.cwd).toBe('/home/ops')
+    await until(() => shownTo(sent, id).includes('home folder'))
+    expect(shownTo(sent, id)).toContain(`[${clause}, so this terminal opened in your home folder there.]`)
+    expect(shownTo(sent, id)).not.toContain('os error')
+    expect(logs.join('\n')).not.toContain('/srv/gone')
+    killPty(id)
+    await until(() => holder.ended)
+  })
+
+  // #925: the helper's words for a missing program only say that the folder is fine, so a terminal's lines are the
+  // ones it had: the one of a launch made again at home, and the note of a tab whose shell starts in neither folder.
+  const NO_PROGRAM = 'could not start the program: the program is not there: No such file or directory (os error 2)'
+  const AS_IT_WAS = 'could not start the program: No such file or directory (os error 2)'
+
+  it('a partner told that its program is not there, then started at home: the line it had', async () => {
+    const id = 'route-plain-noprog-s1-partner'
+    const { holder, sent } = await startPlain(id, { ...SSH_TAB, remotePath: '/srv/gone' }, { prep: (h) => { h.launchRefusals.push({ code: 'io', text: NO_PROGRAM }) } })
+    await until(() => shownTo(sent, id).includes('home folder'))
+    expect(shownTo(sent, id)).toContain(`[/srv/gone could not be opened on ${MACHINE.host} (${AS_IT_WAS}), so this terminal opened in your home folder there.]`)
+    killPty(id)
+    await until(() => holder.ended)
+  })
+
+  it('a Terminal only tab whose login shell is not there in either folder: the note it had', async () => {
+    const id = 'route-plain-noprog-shell'
+    store = mkdtempSync(join(tmpdir(), 'rh-plain-'))
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    holder.launchRefusals.push({ code: 'io', text: NO_PROGRAM }, { code: 'io', text: NO_PROGRAM })
+    plugIn(true, MACHINE)
+    ssh.host = {
+      answer: (c) => (c.script === 'hold' ? { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify({ ...holder.record(), endpoint: `/tmp/aicc-1000/${holder.sid}-0123456789abcdef.sock` })}\n` } : { code: 1 }),
+      bridge: () => holder.connect(),
+    }
+    let shown = ''
+    const tabWin = { webContents: { send: (ch: string, d: unknown) => { if (ch === `pty:data:${id}`) shown += String(d) } }, isDestroyed: () => false } as never
+    spawnPty(tabWin, id, { ssh: { ...SSH_TAB, remotePath: '/srv/app' }, cols: 100, rows: 30, shellOnly: true })
+    await until(() => shown.includes('could not be started'))
+    expect(shown).toContain(`its login shell could not be started in /home/ops on ${MACHINE.host}: ${AS_IT_WAS}.`)
+    expect(shown).not.toContain('the program is not there')
+    expect(holder.requests.filter((r) => r.t === 'term.launch').map((r) => r.cwd)).toEqual(['/srv/app', '/home/ops'])
+    await until(() => holder.ended)
+  })
+
   // Only the holder's own answer that it could not
   // start the program sends a partner's launch to the home folder. A link
   // that closes under the launch fails it at once, with an `io` of this
@@ -1147,9 +1198,10 @@ describe('2.1.3-beta.39: a tab in a container, through the session helper placed
   interface Box { state: string; placed: boolean; sessions: number; need: 'plain' | 'n' | 'stdin'; removed: boolean; noCli?: boolean }
 
   /** One tab against a machine that holds a container, and a container that holds the helper's holder. */
-  async function startInBox(id: string, tab: SSHOptions, o: { box?: Partial<Box>; shellOnly?: boolean; model?: string; entries?: unknown; step?: true } = {}) {
+  async function startInBox(id: string, tab: SSHOptions, o: { box?: Partial<Box>; shellOnly?: boolean; model?: string; entries?: unknown; step?: true; refuse?: string } = {}) {
     store = mkdtempSync(join(tmpdir(), 'rh-box-'))
     const holder = new FakeHolder(remoteSessionId(id), id, store)
+    if (o.refuse) holder.launchRefusals.push({ code: 'io', text: `could not start the program: ${o.refuse}` })
     // 2.1.3-beta.39 (lane CPC39): the machine's own holder for the config's command, a step session of its own (`<tab id>:step`).
     const step = o.step ? new FakeHolder(remoteSessionId(stepPtyId(id)), stepPtyId(id), store) : undefined
     const box: Box = { state: 'running', placed: false, sessions: 0, need: 'plain', removed: false, ...o.box }
@@ -1219,6 +1271,19 @@ describe('2.1.3-beta.39: a tab in a container, through the session helper placed
     expect(isRemoteHelperTab(id)).toBe(true)
     killPty(id)
     await until(() => holder.ended)
+  })
+
+  // #925: the folder is the container's, and the note says so; the config's field for it is not always Folder.
+  it.each([
+    ['missing', 'the folder is not there: No such file or directory (os error 2)', 'The folder /work is not in the container on Rocky, so Claude was not started. Make the folder there, then press Restart. Or close this tab, choose another folder in the config, and start it again.'],
+    ['closed', 'the folder cannot be opened: Permission denied (os error 13)', 'The folder /work in the container on Rocky cannot be opened (no permission), so Claude was not started. Give the container\'s user access to it there, then press Restart. Or close this tab, choose another folder in the config, and start it again.'],
+  ])('a Claude Code tab whose folder in the container is %s: the note names the container and no user of the machine', async (name, words, note) => {
+    const id = `route-box-folder-${name}`
+    const { holder, sent } = await startInBox(id, { ...SSH_TAB, runtime: { type: 'container', engine: 'podman', container: `folder-box-${name}`, containerDir: '/work' } }, { refuse: words })
+    await until(() => shown(sent, id).includes('was not started'))
+    expect(shown(sent, id)).toContain(`[${note}]`)
+    await until(() => holder.ended)
+    killPty(id)
   })
 
   it('the tab\'s end removes the helper\'s folder from the container: `list` says none is left, then the folder goes', async () => {

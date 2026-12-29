@@ -205,6 +205,33 @@ describe('the press on a tab of another machine', () => {
     forgetRemoteHelperTab(id)
   })
 
+  // #925: what the folder's note names on a kept tab is a press that starts anew once the folder is there.
+  it('a start refused over its folder: the note names Reconnect, the press answers restart, and the start after it launches', async () => {
+    const id = 'door-folder'
+    forgetRemoteHelperTab(id)
+    const refusing = holderFor(id)
+    refusing.launchRefusals.push({ code: 'io', text: 'could not start the program: the folder is not there: No such file or directory (os error 2)' })
+    host([refusing])
+    const first = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    let text = ''
+    first.onData((d) => { text += d })
+    await until('the note', () => text.includes('was not started'))
+    expect(text).toContain('[The folder /home/dev/work is not on Pi, so The default provider was not started. Make the folder there, then press Reconnect. Or close this tab, choose another folder under Folder in the config, and start it again.]')
+    await until('the holder ended', () => refusing.ended)
+    await until('it is over', () => pressRemoteTab(id) !== 'gone')
+    expect(pressRemoteTab(id)).toBe('restart')
+    // The window's Restart, which `restart` runs: the folder is there now.
+    first.kill()
+    forgetRemoteHelperTab(id, true)
+    const holder = holderFor(id)
+    host([holder])
+    const second = remoteHelperPty(win, id, { ssh: KEPT }, 100, 30)!
+    await until('attached', () => holder.attached !== null)
+    expect(launches(holder)).toBe(1)
+    second.kill()
+    forgetRemoteHelperTab(id)
+  })
+
   it('a new tab on a silent machine that comes back with no session of it: Launch not made, never Ended; the press answers restart', async () => {
     const id = 'door-notmade'
     forgetRemoteHelperTab(id)

@@ -174,6 +174,7 @@ describe.skipIf(!POSIX)('the post-connect wrappers on real shells (2.1.3-beta.26
       it.skipIf(isZsh(sh))('CLI: a session\'s folder not there starts no CLI and says so', () => {
         const r = cli(sh, 'true', { folder: path.join(home, 'no-such-folder'), input: 'exit 0\n' })
         expect(r.out, r.err).toContain('[The session\'s folder could not be opened, so Claude Code was not started.')
+        expect(r.out, r.err).toContain(' If the folder is missing, make it here first.]')
         expect(r.out).not.toContain('CLI:')
       })
 

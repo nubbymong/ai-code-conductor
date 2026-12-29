@@ -654,7 +654,8 @@ impl Pty {
                 &startup.StartupInfo,
                 &mut info,
             );
-            let created = if ok == 0 { Some(os_error("CreateProcessW")) } else { None };
+            // A failed start says what can be told of its folder.
+            let created = if ok == 0 { Some(super::start_failure(opts.cwd, os_error("CreateProcessW"))) } else { None };
             drop(attrs);
             if let Some(e) = created {
                 undo(console, hpc, in_write as usize, out_read as usize, job);

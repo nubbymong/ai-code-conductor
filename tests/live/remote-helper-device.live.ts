@@ -1196,7 +1196,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     try {
       await until('the note', () => out.includes('so this terminal opened in your home folder there.]') || exited !== undefined)
       expect(exited, out).toBeUndefined()
-      expect(out).toContain(`[${gone} could not be opened on ${machine.host} (`)
+      expect(out).toContain(`[The folder ${gone} is not on ${machine.label || machine.host}, so this terminal opened in your home folder there.]`)
       pty.write(`echo "P5:$(pwd):${LOGIN()}"\r`)
       await until('the home folder', () => out.includes(`P5:${machine.home}:L`))
     } finally {

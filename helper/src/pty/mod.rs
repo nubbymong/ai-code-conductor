@@ -214,6 +214,57 @@ pub(crate) fn check_cwd(cwd: &str) -> io::Result<()> {
     Ok(())
 }
 
+/// The fixed words put in front of the system's own where a start failed and
+/// the reason can be told (`start_failure`). The app reads them
+/// (src/main/remote-helper/session.ts), so a change here is a change there.
+const FOLDER_MISSING: &str = "the folder is not there";
+const FOLDER_IS_FILE: &str = "the folder is a file";
+const FOLDER_CLOSED: &str = "the folder cannot be opened";
+const PROGRAM_MISSING: &str = "the program is not there";
+
+/// `e`, the system's error of a start that failed, with what the folder says
+/// in front of it. The folder is entered as part of the start, so the system
+/// gives the same words for a missing folder and a missing program: the folder
+/// is looked at after the failure. `e` itself where nothing can be told: no
+/// folder was given, the folder is fine and the error names no missing file,
+/// or the folder could not be read for another reason. The words never hold
+/// the folder's path (the app logs them), and `e`'s kind is kept.
+pub(crate) fn start_failure(cwd: Option<&str>, e: io::Error) -> io::Error {
+    let Some(cwd) = cwd else { return e };
+    let words = match std::fs::metadata(cwd) {
+        Err(m) if says_not_there(&m) => FOLDER_MISSING,
+        // Windows lets a program start in a folder its user may not read, so
+        // there only the system's own word for the folder says it is closed.
+        Err(m) if m.kind() == io::ErrorKind::PermissionDenied && (cfg!(unix) || e.kind() == io::ErrorKind::NotADirectory) => FOLDER_CLOSED,
+        Err(_) => return e,
+        Ok(m) if !m.is_dir() => FOLDER_IS_FILE,
+        Ok(_) if refuses_entry(cwd) => FOLDER_CLOSED,
+        Ok(_) if e.kind() == io::ErrorKind::NotFound => PROGRAM_MISSING,
+        Ok(_) => return e,
+    };
+    io::Error::new(e.kind(), format!("{words}: {e}"))
+}
+
+/// Whether the failed look at a folder says it is not there. Windows also calls
+/// a server or a share that cannot be reached "not found" (errors 53 and 67),
+/// so there only errors 2 (no such file) and 3 (no such path) say it.
+fn says_not_there(m: &io::Error) -> bool {
+    if cfg!(windows) {
+        matches!(m.raw_os_error(), Some(2 | 3))
+    } else {
+        matches!(m.kind(), io::ErrorKind::NotFound | io::ErrorKind::NotADirectory)
+    }
+}
+
+/// Whether the folder, which is there, cannot be entered. On macOS and Linux
+/// `<folder>/.` asks for the right to search it, as the start's change into it
+/// does. Never said on Windows: a folder its user may not read takes a start
+/// all the same, and error 267 of a folder that is there is also what a path too
+/// long for a start gives, so no cause can be told.
+fn refuses_entry(cwd: &str) -> bool {
+    cfg!(unix) && matches!(std::fs::metadata(format!("{cwd}/.")), Err(m) if m.kind() == io::ErrorKind::PermissionDenied)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -227,6 +278,85 @@ mod tests {
         }
         assert!(check_argv(&["/bin/sh".to_string(), "a\0b".to_string()]).is_err());
         assert!(check_cwd("").is_err() && check_cwd("/a\0").is_err() && check_cwd("/tmp").is_ok());
+    }
+
+    /// A folder of a test's own, empty, under the temp folder.
+    fn scratch(name: &str) -> std::path::PathBuf {
+        let dir = std::env::temp_dir().join(format!("aicc-start-failure-{name}-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        std::fs::create_dir_all(&dir).expect("a folder");
+        dir
+    }
+
+    /// What `start_failure` says of a start in `cwd` that failed with `kind`.
+    fn said(cwd: Option<&std::path::Path>, kind: io::ErrorKind) -> String {
+        let cwd = cwd.map(|p| p.to_str().expect("a Unicode path"));
+        let e = start_failure(cwd, io::Error::new(kind, "the system's words"));
+        assert_eq!(e.kind(), kind, "the kind is kept");
+        e.to_string()
+    }
+
+    #[test]
+    fn a_failed_start_says_what_can_be_told_of_its_folder() {
+        use std::io::ErrorKind::{InvalidInput, NotADirectory, NotFound, PermissionDenied};
+        let dir = scratch("folder");
+        let file = dir.join("a-file");
+        std::fs::write(&file, b"x").expect("a file");
+        let missing = "the folder is not there: the system's words";
+        assert_eq!(said(Some(&dir.join("gone")), NotFound), missing);
+        assert_eq!(said(Some(&file.join("below")), NotADirectory), missing, "a path below a file");
+        assert_eq!(said(Some(&file), NotADirectory), "the folder is a file: the system's words");
+        assert_eq!(said(Some(&dir), NotFound), "the program is not there: the system's words");
+        // A good folder and another error, and no folder at all: the system's words
+        // alone. On Windows a folder that is there with error 267 (NotADirectory)
+        // is one of them: a path too long for a start gives that too, so no cause
+        // can be told.
+        for kind in [InvalidInput, PermissionDenied, NotADirectory] {
+            assert_eq!(said(Some(&dir), kind), "the system's words", "{kind:?}");
+        }
+        assert_eq!(said(None, NotFound), "the system's words");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    /// A server or a share that cannot be reached is "not found" to Windows too
+    /// (errors 53 and 67): nothing says the folder is missing.
+    #[cfg(windows)]
+    #[test]
+    fn a_share_that_cannot_be_reached_is_not_said_to_be_missing() {
+        let share = std::path::Path::new(r"\\localhost\aicc-no-such-share\work");
+        assert_eq!(std::fs::metadata(share).expect_err("no share").kind(), io::ErrorKind::NotFound);
+        assert_eq!(said(Some(share), io::ErrorKind::NotFound), "the system's words");
+    }
+
+    /// What `start_failure` reads on Windows where the look at the folder is
+    /// denied: the standard library's kind for error 267, which is all `os_error` keeps of it.
+    #[cfg(windows)]
+    #[test]
+    fn error_267_is_read_as_not_a_folder() {
+        assert_eq!(io::Error::from_raw_os_error(267).kind(), io::ErrorKind::NotADirectory);
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_may_not_be_entered_is_said_to_be_closed() {
+        use std::os::unix::fs::PermissionsExt;
+        let set = |p: &std::path::Path, mode: u32| std::fs::set_permissions(p, std::fs::Permissions::from_mode(mode)).expect("the folder's mode");
+        let dir = scratch("closed");
+        let closed = dir.join("closed");
+        std::fs::create_dir_all(closed.join("inside")).expect("folders");
+        set(&closed, 0);
+        // Root enters any folder: nothing to see then.
+        if std::fs::read_dir(&closed).is_err() {
+            let want = "the folder cannot be opened: the system's words";
+            let itself = said(Some(&closed), io::ErrorKind::PermissionDenied);
+            let below = said(Some(&closed.join("inside")), io::ErrorKind::PermissionDenied);
+            set(&closed, 0o700);
+            assert_eq!(itself, want, "the folder itself");
+            assert_eq!(below, want, "a folder below a closed one");
+        } else {
+            set(&closed, 0o700);
+        }
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
