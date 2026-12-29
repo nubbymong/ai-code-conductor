@@ -12,7 +12,8 @@
   there before it starts: the two files of the session folder, and on macOS and
   Linux the repository root's local file. These reads are their own kinds: a
   link is followed, no owner is asked, up to 2 MiB, and they feed no hook. A tab
-  that attaches to a running session is never refused. A tab on the machine's own
+  that attaches to a running session is never refused. On Windows a session
+  folder on a network share is not read, which is one line of the app log. A tab on the machine's own
   sign-in whose session folder is the home folder reads none of them.
 
 ### Lines for the 2.2.0-rc.1 entry
@@ -21,5 +22,6 @@ On another machine too, a Claude Code session on one of your accounts does not
 start when the project sets its own address or key. The tab names the setting to
 remove.
 
-In the GitHub panel, Local Git says when it has not looked inside a project's
-submodules, and when it cannot list the changed files.
+In the GitHub panel, Local Git reads "clean, submodules not read" for a project
+with submodules and no change of its own. It also says when it cannot list the
+changed files.

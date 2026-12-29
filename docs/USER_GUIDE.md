@@ -976,8 +976,10 @@ account:
   account: the session folder's two files, and on macOS and Linux the
   `settings.local.json` at the root of the git checkout. The machine's own
   sign-in is checked too, except where the session folder is the home folder. A
-  tab that attaches to a running session is never refused. The line the
-  Accounts page shows of a refusal (below) is for sessions on this computer.
+  tab that attaches to a running session is never refused. On a Windows machine a
+  session folder on a network share is not checked, and the app log says so. The
+  line the Accounts page shows of a refusal (below) is for sessions on this
+  computer.
 
 **What it does not cover**, so you are not relying on something it never
 promised: settings edited after a session has started; settings your
@@ -2013,12 +2015,13 @@ first-run setup:
 
 A data or resources folder you chose at setup is wherever you put it. If the
 folder, on any system, belongs to another account of the computer, the app asks
-once before it uses it: **Use this folder**, or **Quit**. An install from
+once whether to use it: **Use this folder**, or **Quit**. It asks the same where
+Windows does not let your account see whose the folder is. An install from
 before the app was called AI Code Conductor can use `Claude Conductor` (macOS)
 or `~/.claude-conductor` instead. The in-app browser's temporary profile
 (`chrome-debug-9222` or `edge-debug-9222`) stays in the system temp folder until
-the system clears it. On Linux it is in the data folder instead when that name is
-taken in the temp folder.
+the system clears it. On macOS and Linux it is in the data folder instead when
+that name is taken in the temp folder.
 
 ## Troubleshooting
 
