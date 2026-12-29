@@ -2000,6 +2000,11 @@ button.grp-tw:hover { color: var(--text-primary); }
 /* In a column or a page: the line across its top, the word under it, the number or the action at the far end. */
 .wt--col .wt-text { padding: 0 10px; }
 .wt--col .wt-n[data-wait-number], .wt--col .wt-act { margin-left: auto; }
+/* The same in the middle of a form's step (a sign-in): the cover's line, the word centred under it. */
+.wt--mid { justify-items: center; text-align: center; }
+.wt--mid .wt-line { width: 230px; }
+.wt--mid .wt-text { justify-content: center; min-height: 20px; margin-top: 12px; padding: 0; font-size: 13px; line-height: 20px; }
+.wt--mid .wt-w { font-weight: 500; }
 .wt-act { flex: none; height: 24px; padding: 0 9px; border-radius: 7px; border: 1px solid var(--card-line); font-size: 12px; line-height: 16px; font-weight: 500; color: var(--text-secondary); transition: color 220ms, background-color 220ms; }
 .wt-act:hover { color: var(--text-primary); background: color-mix(in srgb, var(--text-primary) 9%, transparent); }
 .wt-act:focus-visible { outline: 1px dashed color-mix(in srgb, var(--accent) 55%, transparent); outline-offset: 2px; }

@@ -40,8 +40,7 @@ import { machineReasonText } from '../../../shared/machine-reason-words'
 import { PagePortal } from '../ui/PagePortal'
 import { takePressOutside } from '../ui/ItemMenu'
 import { ListEdges } from '../sidebar/ListEdges'
-import { AccountsDialogs } from '../accounts/AccountsRoute'
-import type { AccountsDialog } from '../accounts/useAccountsPageActions'
+import { AccountsDialogs, type AccountsDialog } from '../accounts/AccountsRoute'
 import {
   backgroundTasksChip, CANCEL, CARRY_CONVERSATION, COL_RESETS_IN, COL_USED_WEEK, NEW_CONVERSATION, noSshConfigFor, NOT_READ,
   QUESTION_OPEN, resetsInSpoken, SHOW_ACCOUNTS_ABOVE, SHOW_ACCOUNTS_BELOW, SIGN_IN, SIGNING_IN, SWITCH_ACCOUNT, SWITCH_NOW,
@@ -109,12 +108,11 @@ export function SwitchMenuHost({ notice, behind }: { notice: HostNotice | null; 
       {again ? (
         <AccountsDialogs
           dialog={again}
+          onOtherAccount={(which) => ended(which, false)}
           closeDialog={(which, signedIn) => {
             ended(which, signedIn === true)
             setAgain((cur) => (which === undefined || cur === which ? null : cur))
           }}
-          // Handed over to Add account: the sign-in it was opened for is given up.
-          openDialog={(next) => { ended(again, false); setAgain(next) }}
         />
       ) : behind}
     </>

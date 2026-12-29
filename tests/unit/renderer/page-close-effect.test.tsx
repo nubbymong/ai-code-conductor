@@ -6,7 +6,7 @@
 // something the user started, and a plain cleanup would end it a tick after the
 // user switched to a session tab:
 //   - the GitHub device sign-in's cancel (OAuthDeviceFlow), and
-//   - the account sign-in's undo (useSignInRun, in AddProviderAccountDialog).
+//   - the account sign-in's undo (the sign-in window, accounts/sign-in/SignInWindow).
 // And two refs a cleanup cleared, and nothing set again, would drop every
 // answer a page read after a hide and a show:
 //   - useAccountSessions' alive, and
@@ -76,7 +76,8 @@ const bridge = () => ({
 const { PageHost } = await import('../../../src/renderer/components/PageHost')
 const { usePageCloseEffect } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { default: OAuthDeviceFlow } = await import('../../../src/renderer/components/github/config/OAuthDeviceFlow')
-const { AccountsDialogs } = await import('../../../src/renderer/components/accounts/AccountsRoute')
+const { SignInWindow } = await import('../../../src/renderer/components/accounts/sign-in/SignInWindow')
+const { _resetSignInRunStoreForTest } = await import('../../../src/renderer/stores/signInRunStore')
 const { useAccountSessions } = await import('../../../src/renderer/components/accounts/useAccountSessions')
 const { AddMachinePanel } = await import('../../../src/renderer/components/machines/AddMachinePanel')
 const { PROVIDER_IDS, DEFAULT_PROVIDER_ID } = await import('../../../src/shared/providers')
@@ -118,6 +119,7 @@ afterEach(() => {
   document.body.innerHTML = ''
   vi.useRealTimers()
   vi.restoreAllMocks()
+  _resetSignInRunStoreForTest()
 })
 
 const settle = async (ms = 0) => {
@@ -184,7 +186,7 @@ describe('the GitHub device sign-in (OAuthDeviceFlow) in a page', () => {
 })
 
 // ------------------------------------------------ the account sign-in (Add account)
-describe('the account sign-in (useSignInRun, Add account) in a page', () => {
+describe('the account sign-in (the sign-in window, Add account) in a page', () => {
   const cap = { enabled: true, labelExperimental: false }
   // The provider whose add-account dialog has a device sign-in: the second one PROVIDER_IDS lists (this file names no provider by its word: the WP1 gate, P13).
   const providerId = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
@@ -196,7 +198,7 @@ describe('the account sign-in (useSignInRun, Add account) in a page', () => {
     revision: 1, registry: { mode: 'ready' }, providers: [provider], identities: [], groups: [], accounts: [], pendingSetups: [], externalDefaults: [], conflicts: [], reviewerNotices: [],
   }
   const dialog = (
-    <AccountsDialogs dialog={{ kind: 'add', providerId }} closeDialog={() => {}} openDialog={() => {}} />
+    <SignInWindow providerId={providerId} open={{ kind: 'add' }} onClose={() => {}} />
   )
   const startDeviceSignIn = async () => {
     useProviderAccountsStore.setState({ snapshot, loaded: true })
@@ -205,7 +207,8 @@ describe('the account sign-in (useSignInRun, Add account) in a page', () => {
     pa.signIn.mockImplementation(() => new Promise((r) => { finishSignIn = r }))
     await show(dialog, true)
     await settle()
-    await act(async () => { q('add-account-method-device')!.click() })
+    await act(async () => { q('sign-in-way-device')!.click() })
+    await act(async () => { q('sign-in-continue')!.click() })
     await settle()
     expect(pa.signIn).toHaveBeenCalledWith({ accountId: 'acc-new', method: 'device' })
   }
@@ -252,7 +255,7 @@ describe('the account sign-in (useSignInRun, Add account) in a page', () => {
     await settle()
     await show(dialog, true)
     await settle()
-    expect(q('add-account-name'), 'the naming step').toBeTruthy()
+    expect(q('sign-in-name'), 'the naming step').toBeTruthy()
   })
 })
 
@@ -579,7 +582,7 @@ describe('an account sign-in goes on while its page is hidden: what it prints is
   const snapshot: AccountsSnapshot = {
     revision: 1, registry: { mode: 'ready' }, providers: [provider], identities: [], groups: [], accounts: [], pendingSetups: [], externalDefaults: [], conflicts: [], reviewerNotices: [],
   }
-  const dialog = <AccountsDialogs dialog={{ kind: 'add', providerId }} closeDialog={() => {}} openDialog={() => {}} />
+  const dialog = <SignInWindow providerId={providerId} open={{ kind: 'add' }} onClose={() => {}} />
 
   it('an address and a code printed while the page is hidden are drawn when it is shown', async () => {
     useProviderAccountsStore.setState({ snapshot, loaded: true })
@@ -588,7 +591,8 @@ describe('an account sign-in goes on while its page is hidden: what it prints is
     pa.signIn.mockImplementation(() => new Promise((r) => { finishSignIn = r }))
     await show(dialog, true)
     await settle()
-    await act(async () => { q('add-account-method-device')!.click() })
+    await act(async () => { q('sign-in-way-device')!.click() })
+    await act(async () => { q('sign-in-continue')!.click() })
     await settle()
     expect(outputHandlers.size, 'the sign-in listens').toBe(1)
 
@@ -598,21 +602,28 @@ describe('an account sign-in goes on while its page is hidden: what it prints is
     await settle()
     await show(dialog, true)
     await settle()
-    expect(document.body.textContent).toContain('https://example.invalid/device')
+    expect(q('sign-in-address')?.textContent).toBe('example.invalid/device')
     expect(document.body.textContent).toContain('ABCD-1234')
   })
 
-  it('the listener is let go when the dialog really closes', async () => {
+  // The store listens, not the window: once for the app's life, however many windows open and close.
+  it('the output is listened for once, however many sign-ins open and close', async () => {
     useProviderAccountsStore.setState({ snapshot, loaded: true })
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, updateSettings: vi.fn(() => Promise.resolve()) } as never)
-    await show(dialog, true)
-    await settle()
+    pa.beginSetup.mockResolvedValue({ ok: true, accountId: 'acc-new' })
+    pa.signIn.mockImplementation(() => new Promise((r) => { finishSignIn = r }))
+    pa.cancelSignIn.mockImplementation(async () => { finishSignIn({ ok: false, code: 'cancelled', message: 'Cancelled.' }); return { ok: true } })
+    for (const round of [1, 2]) {
+      await show(dialog, true)
+      await settle()
+      await act(async () => { q('sign-in-way-device')!.click() })
+      await act(async () => { q('sign-in-continue')!.click() })
+      await settle()
+      expect(outputHandlers.size, `round ${round}`).toBe(1)
+      await show(null, false)
+      await settle(10)
+    }
     expect(outputHandlers.size).toBe(1)
-    await show(dialog, false)
-    await settle()
-    await show(null, false)
-    await settle(10)
-    expect(outputHandlers.size, 'nothing left listening').toBe(0)
   })
 })
 

@@ -11,6 +11,7 @@
 // takes the machine's own name (utils/hostAccounts.ts machineLabel), never
 // a session's or a saved config's.
 import { ACCOUNT_ACTION_WORDS, ACCOUNT_STATE_WORDS } from '../../../shared/account-state-words'
+import type { AccountView, ProviderId, SignInMethod } from '../../../shared/providers'
 
 /** A card's reset label, over its one big number of hours ("Resets 100 h"). */
 export const CARD_RESETS = 'Resets'
@@ -393,3 +394,120 @@ export const noLongerSignsIn = (machines: readonly string[]): string =>
   machines.length === 0 ? 'No machine uses it.'
     : machines.length <= 2 ? `It no longer signs in ${machines.join(' and ')}.`
       : `It no longer signs in the ${machines.length} ticked machines.`
+
+// ---------------------------------------------------------------------------
+// Signing in an account of a provider with its own sign-in (Codex): the words
+// of the right panel and of the window (the approved "Codex sign-in" drawing).
+// The page's rule holds here too: a line says a state and one to four words of
+// action, no sentence. Allowed beside it: the one question, the failure
+// sentences the app's own answers carry, the two no-method sentences and the
+// late word of a wait.
+// ---------------------------------------------------------------------------
+
+/** What a browser sign-in is signed in with, where it has a name of its own. */
+const BROWSER_ACCOUNT_NAMES: Partial<Record<ProviderId, string>> = { codex: 'ChatGPT' }
+
+export interface SignInWayWords { title: string; sub: string }
+
+/** A way as the list names it. */
+export function signInWayWords(providerId: ProviderId, method: SignInMethod): SignInWayWords {
+  switch (method) {
+    case 'browser': return { title: BROWSER_ACCOUNT_NAMES[providerId] ?? 'Your browser', sub: 'Opens your browser' }
+    case 'device': return { title: 'Device code', sub: 'For another device' }
+    case 'apiKey': return { title: 'API key', sub: 'Never stored here' }
+  }
+}
+
+/** A way as a button that does it names it (setup's rows). */
+export function signInWayTitle(providerId: ProviderId, method: SignInMethod): string {
+  switch (method) {
+    case 'browser': return `Sign in with ${BROWSER_ACCOUNT_NAMES[providerId] ?? 'your browser'}`
+    case 'device': return 'Use a device code'
+    case 'apiKey': return 'Use an API key'
+  }
+}
+
+export const SIGN_IN_ADD_TITLE = 'Add account'
+export const SIGN_IN_AGAIN_TITLE = 'Sign in again'
+export const SIGN_IN_WITH = 'Sign in with'
+export const EXPERIMENTAL_WAY = 'Experimental'
+export const USED_BEFORE = 'Used before'
+export const noWayHere = (provider: string): string => `No sign-in method is available for ${provider} here.`
+export const NO_WAY_FOR_ACCOUNT = 'No sign-in method for this account is available here.'
+export const CONTINUE_WORD = 'Continue'
+export const CHOOSE_ACCOUNT_FIRST = 'Choose an account first'
+export const SHOW_WORD = 'Show'
+export const isSigningIn = (name: string): string => `${name} is signing in`
+export const isStopping = (name: string): string => `${name} is stopping`
+export const isWaitingForKey = (name: string): string => `${name} is waiting for key`
+
+export const API_KEY_LABEL = 'API key'
+export const KEY_PLACEHOLDER = 'Paste the key'
+export const keyGoesOnlyTo = (provider: string): string => `Goes to ${provider} only`
+export const ENTER_KEY_AGAIN = 'Enter the key again.'
+/** A refusal of the key, then the one thing to do, not said twice. */
+export function keyRefused(sentence: string, keyGone: boolean): string {
+  return keyGone && !sentence.endsWith(ENTER_KEY_AGAIN) && !sentence.endsWith('enter it again.') ? `${sentence} ${ENTER_KEY_AGAIN}` : sentence
+}
+
+export const startingProvider = (provider: string): string => `Starting ${provider}`
+export const FINISH_IN_BROWSER = 'Finish in your browser'
+export const ENTER_IT_AT = 'Enter it at'
+export const GETTING_CODE = 'Getting a code'
+export const COPY_WORD = 'Copy'
+export const CODE_LASTS = 'Lasts 15 minutes'
+export const OPEN_PAGE_AGAIN = 'Open the page again'
+export const OPEN_PAGE_HERE = 'Open the page here'
+export const opensPrivately = (host: string): string => (host ? `Opens ${host} in a private window` : 'Opens in a private window')
+/** Once the browser took it to a normal window: only where it goes. */
+export const opensAt = (host: string): string => `Opens ${host}`
+export const OPENED_NORMAL = 'Opened a normal window'
+export const DETAILS_WORD = 'Details'
+export const COPY_ADDRESS = 'Copy address'
+export const CHECKING_KEY = 'Checking the key'
+export const ADDING_ACCOUNT = 'Adding the account'
+export const STILL_WAITING = 'Still waiting for you'
+export const STOPPING_WORD = 'Stopping'
+export const SIGNED_IN_WORD = 'Signed in'
+export const MOVING_CONVERSATIONS = 'Bringing your conversations over'
+export const filesLeftBehind = (n: number): string => `${n} ${n === 1 ? 'file' : 'files'} left behind`
+export const CLOSE_WORD = 'Close'
+export const TRY_AGAIN = 'Try again'
+export const SIGN_IN_ANOTHER_WAY = 'Sign in another way'
+export const SIGN_IN_DID_NOT_FINISH = 'Sign-in did not finish'
+export const STILL_NOT_SIGNED_IN = 'Still not signed in'
+
+export const WHICH_ACCOUNT = 'Which account are you signing in to?'
+export const THE_SAME_ACCOUNT = 'The same account'
+export const THE_SAME_ACCOUNT_SUB = 'Keeps name and conversations'
+export const A_DIFFERENT_ACCOUNT = 'A different account'
+export const A_DIFFERENT_ACCOUNT_SUB = 'Adds a new account'
+export const staysAsItIs = (name: string): string => `${name} stays as it is.`
+/** The hover of The same account, by what main can tell of who signs in. */
+export function sameAccountHint(account: Pick<AccountView, 'authMethod' | 'lastKnownAuthState' | 'personOnRecord'>): string {
+  if (account.authMethod === 'apiKey') return 'Another key is taken as this account.'
+  const signedIn = account.lastKnownAuthState === 'signed-in'
+  if (!account.personOnRecord) {
+    return signedIn
+      ? 'The app first reads who it is signed in as. If it can, another account is added as a new one; if not, whoever signs in is taken as this account. One already listed here is refused.'
+      : 'Nobody is on record for it yet: whoever signs in is taken as this account, unless already listed here.'
+  }
+  return signedIn
+    ? 'If you sign in to another account, it is added as a new one. One already listed here is refused.'
+    : 'If you sign in to another account, this one is held until you confirm it. One already listed here cannot be confirmed.'
+}
+export const ANOTHER_ACCOUNT = 'This is another account'
+export const ADD_ACCOUNT_GO = 'Add account'
+export const DISCARD_WORD = 'Discard'
+export const NAME_LABEL = 'Name'
+export const COLOUR_LABEL = 'Colour'
+
+// The card of an account being added (2.2.0): its state at the end of the
+// second row; "Finish" and "sign in" are its button.
+export const CARD_SIGNING_IN = 'Signing in'
+export const CARD_WAITING_KEY = 'Waiting for key'
+export const CARD_FINISH = 'Finish'
+/** A pending card's name to a reader. */
+export const pendingCardLabel = (name: string, harness: string, state: string): string => `${harness}, ${name}: ${state}`
+/** The page's line when a new account was added without its throwaway mark. */
+export const THROWAWAY_NOT_MARKED = 'Throwaway mark not saved'

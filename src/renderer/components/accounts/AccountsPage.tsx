@@ -15,9 +15,12 @@
 //    group the order is the weekly order (cards.ts weeklyOrder, #564).
 //    Cards take their places once the readings have settled (arrangeCards),
 //    so nothing moves under the pointer while they arrive.
-//  - The right bar (components/RightBar.tsx), in its three modes: an
+//  - An account being added (pending.ts) has a card of its own, first in
+//    Available (PendingAccountCard.tsx); the header and that heading count it.
+//  - The right bar (components/RightBar.tsx), in its modes: an
 //    account's details (bar/AccountDetails.tsx), add account
-//    (bar/AddAccount.tsx, the page's one add path), and a saved view's
+//    (bar/AddAccount.tsx, the page's one add path), a sign-in under way or
+//    waiting to be finished (bar/SignInPanel.tsx), and a saved view's
 //    editor (bar/ViewEditor.tsx). The page draws the one bar and its head
 //    (the title, the colour, the details' "..." from onMenuItems); each
 //    mode is its body, so the bar stays mounted across the modes and its
@@ -46,9 +49,11 @@ import {
 } from '../../../shared/account-views'
 import type { ProviderId } from '../../../shared/providers'
 import { PROVIDER_IDS, unavailableAssistantMessage } from '../../../shared/providers/ids'
-import { arrangeCards, type UsageBand, type UsageGridEntry } from '../../utils/accountUsageGrid'
-import { managedListProviders } from '../../stores/providerAccountsStore'
-import { useOnChange, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
+import { arrangeCards, bandNote, BAND_TITLE, type UsageBand, type UsageGridEntry } from '../../utils/accountUsageGrid'
+import { accountDisplayName, managedListProviders, notCarriedOverText } from '../../stores/providerAccountsStore'
+import { useAccountsPanelStore } from '../../stores/accountsPanelStore'
+import { useSignInRunStore, type SignInRun } from '../../stores/signInRunStore'
+import { useOnChange, useOnChangeLayout, useSurfaceOnScreen } from '../../stores/paneOcclusionStore'
 import {
   CLAUDE_OFF_USAGE_LINE, COUNTDOWN_TICK_MS, MUTED, RateLimitedLine,
 } from './usage-parts'
@@ -66,9 +71,14 @@ import { contextShows, newViewId } from './dashboard'
 import { DotsButton, ItemMenu, isMenuItem, type MenuEntry, type MenuItem } from '../ui/ItemMenu'
 import { MENU_WORDS, asks } from '../ui/menuWords'
 import { AccountDetails, accountAbilities, type AccountDetailsSlots, type LineEdit } from './bar/AccountDetails'
-import { AddAccount } from './bar/AddAccount'
+import { AddAccount, type AddDraft } from './bar/AddAccount'
+import { mayMoveFocus } from './bar/focus'
+import { SignInAgainPanel, SignInPanel } from './bar/SignInPanel'
+import type { AgainDraft } from './sign-in/SignInAgainStep'
 import { ViewEditor } from './bar/ViewEditor'
-import { CLAUDE_CODE_OFF, DID_NOT_WORK, NOT_LOADED, NO_ACCOUNTS, RATE_LIMITED_PAGE_LEAD, RATE_LIMITED_PAGE_TITLE } from './words'
+import { PendingAccountCard } from './PendingAccountCard'
+import { pendingAccounts } from './pending'
+import { CLAUDE_CODE_OFF, DID_NOT_WORK, NOT_LOADED, NO_ACCOUNTS, RATE_LIMITED_PAGE_LEAD, RATE_LIMITED_PAGE_TITLE, SIGN_IN_ADD_TITLE, SIGN_IN_AGAIN_TITLE, THROWAWAY_NOT_MARKED, filesLeftBehind } from './words'
 
 /** How often ages tick while the page is on screen. */
 const AGE_TICK_MS = 30_000
@@ -81,12 +91,14 @@ export const peopleIcon = (
 )
 
 /** What the page keeps while it is closed and opened again in one run: the
- *  settled order (so lines do not jump on the way back). */
-const memory: { basis: UsageGridEntry[] | null } = { basis: null }
+ *  settled order (so lines do not jump on the way back), and the sign-ins its
+ *  bar has shown, with what the form held when it started them. */
+const memory: { basis: UsageGridEntry[] | null; panelRuns: Map<string, FormBar | undefined> } = { basis: null, panelRuns: new Map() }
 
 /** Forget the page's kept state (tests; a new window). */
 export function resetAccountsPageMemory(): void {
   memory.basis = null
+  memory.panelRuns.clear()
 }
 
 /** A card's place before the first reading: one shimmer card, the shape
@@ -103,8 +115,14 @@ function PendingCard() {
 /** The bar: which mode, and on what. */
 type Bar =
   | { mode: 'details'; key: string; focusName?: number }
-  | { mode: 'add' }
+  /** `comeback`: the bar came back to the form by itself. */
+  | { mode: 'add'; providerId?: ProviderId; draft?: AddDraft; comeback?: boolean }
+  | { mode: 'sign-in'; runId: string }
+  | { mode: 'again'; accountId: string; draft?: AgainDraft; comeback?: boolean }
   | { mode: 'view'; view: SavedView; saved: boolean }
+
+/** The bar on a form a sign-in can be started from, and stopped back to. */
+type FormBar = Extract<Bar, { mode: 'add' } | { mode: 'again' }>
 
 /** An item with the bar's change applied, so the line shows it at once. */
 function withEdit(item: LedgerItem, edit: LineEdit | undefined): LedgerItem {
@@ -180,6 +198,9 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   const nameOf = (profileId: string) => nameOfProfile(items, profileId)
   const snapshot = data.accounts
   const list = data.profiles.list
+  // The sign-ins, and the accounts they are adding (each with a card of its own).
+  const runs = useSignInRunStore((s) => s.runs)
+  const pending = data.registry.on ? pendingAccounts(snapshot, runs, items) : []
 
   // The context, saved as it changes; shown at once.
   const views = data.views ?? []
@@ -252,6 +273,117 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
     closeBar()
     requestAnimationFrame(() => lineEl(key)?.focus())
   }
+
+  // The bar on a sign-in: which run, and the card it belongs to.
+  const shownRunId = bar?.mode === 'sign-in' ? bar.runId : null
+  const shownRun = shownRunId ? runs.find((r) => r.id === shownRunId) : undefined
+  // "Sign in again" before anything runs: the account asked about, and the
+  // colour of the new one once "A different account" is chosen.
+  const againAccount = bar?.mode === 'again' ? snapshot?.accounts.find((a) => a.id === bar.accountId) : undefined
+  const [againNaming, setAgainNaming] = useState<IdentityColorKey | null>(null)
+  const againKey = againAccount && !againNaming ? `${againAccount.providerId}:${againAccount.id}` : null
+  const litKey = shownRun?.accountId ? `${shownRun.providerId}:${shownRun.accountId}` : againKey
+  const cardEl = (key: string) => listRef.current?.querySelector<HTMLElement>(`[data-account-key="${key}"][data-testid^="accounts-"]`) ?? null
+  // `pressed`: the user asked for the move. Without it, the focus moves only
+  // from the bar or from nothing.
+  const focusAfter = (key: string | null, pressed = false) => {
+    requestAnimationFrame(() => {
+      if (!pressed && !mayMoveFocus()) return
+      const card = key ? cardEl(key) : null
+      ;(card ?? document.querySelector<HTMLElement>('[data-testid="accounts-add"]'))?.focus()
+    })
+  }
+  const showRun = (runId: string) => {
+    if (!memory.panelRuns.has(runId)) memory.panelRuns.set(runId, undefined)
+    setDraft(null)
+    setBar({ mode: 'sign-in', runId })
+  }
+  const openPending = (accountId: string) => {
+    const id = useSignInRunStore.getState().open(accountId)
+    if (id) showRun(id)
+  }
+  const sayUnmarked = (run: SignInRun) => {
+    if (run.markFailed) setNotice(run.markFailed.why ? `${THROWAWAY_NOT_MARKED}: ${run.markFailed.why}` : THROWAWAY_NOT_MARKED)
+  }
+  /** The bar shut on a sign-in: a finished one is let go, any other goes on. */
+  const closeSignIn = () => {
+    const key = litKey
+    if (shownRun && (shownRun.state === 'done' || shownRun.state === 'left' || shownRun.removeRefused)) {
+      memory.panelRuns.delete(shownRun.id)
+      sayUnmarked(shownRun)
+      useSignInRunStore.getState().dismiss(shownRun.id)
+    }
+    closeBar()
+    focusAfter(key, true)
+  }
+  // Cancel and "Sign in another way" go back to the form the sign-in came from,
+  // with what was chosen there; Discard shuts the bar. The run says Stopping
+  // until main is done. One whose setup main would not remove is let go: the
+  // setup stays listed.
+  const leaving = useRef<{ runId: string; back?: FormBar } | null>(null)
+  const stopRun = (run: SignInRun) => {
+    const form: FormBar = run.kind === 'again' && run.accountId ? { mode: 'again', accountId: run.accountId } : { mode: 'add', providerId: run.providerId }
+    leaving.current = { runId: run.id, back: memory.panelRuns.get(run.id) ?? form }
+    if (run.removeRefused) useSignInRunStore.getState().dismiss(run.id)
+    else void useSignInRunStore.getState().cancel(run.id)
+  }
+  const discardRun = (run: SignInRun) => {
+    leaving.current = { runId: run.id }
+    void useSignInRunStore.getState().discard(run.id)
+  }
+  // "Signed in" has been shown: the account's own details take the bar.
+  const finishShown = (run: SignInRun) => {
+    memory.panelRuns.delete(run.id)
+    sayUnmarked(run)
+    useSignInRunStore.getState().dismiss(run.id)
+    if (!run.accountId) { closeBar(); return }
+    const key = `${run.providerId}:${run.accountId}`
+    openDetails(key)
+    focusAfter(key)
+  }
+  // The run the bar was on is gone. One that had signed in was let go by the
+  // window that showed it too: for the bar it ended as any other.
+  const lastShown = useRef<SignInRun | undefined>(undefined)
+  if (shownRun) lastShown.current = shownRun
+  useOnChangeLayout(() => {
+    if (!shownRunId || shownRun) return
+    const last = lastShown.current
+    if (last?.id === shownRunId && last.state === 'done') { finishShown(last); return }
+    const left = leaving.current
+    leaving.current = null
+    memory.panelRuns.delete(shownRunId)
+    if (left?.runId === shownRunId && left.back) { setBar({ ...left.back, comeback: true }); return }
+    closeBar()
+    focusAfter(null)
+  }, [shownRunId, !!shownRun])
+  // One that finished while the bar was elsewhere: let go, whoever started it,
+  // after whoever else shows it has had its turn. Files left behind of one the
+  // bar showed are said in the notice line.
+  useOnChange(() => {
+    for (const run of runs) {
+      if (run.id === shownRunId || !(run.state === 'done' || (run.state === 'left' && memory.panelRuns.has(run.id)))) continue
+      memory.panelRuns.delete(run.id)
+      sayUnmarked(run)
+      if (run.state === 'left') {
+        const whose = snapshot?.accounts.find((a) => a.id === run.accountId)
+        const text = filesLeftBehind(run.notCarriedOver)
+        setNotice({ text: whose ? `${accountDisplayName(snapshot, whose)}: ${text}` : text, title: notCarriedOverText(run.notCarriedOver) })
+      }
+      setTimeout(() => useSignInRunStore.getState().dismiss(run.id), 0)
+    }
+  }, [runs, shownRunId])
+  // Asked for from elsewhere: read once.
+  const request = useAccountsPanelStore((s) => s.request)
+  useOnChange(() => {
+    const asked = request ? useAccountsPanelStore.getState().take() : null
+    if (!asked) return
+    if (asked.kind === 'add') { setDraft(null); setBar({ mode: 'add', providerId: asked.providerId }); return }
+    // A sign-in already there for it is shown, and a setup or a sign-in main
+    // lists is taken up.
+    const runId = useSignInRunStore.getState().open(asked.accountId)
+    if (runId) { showRun(runId); return }
+    if (asked.kind === 'again') { setDraft(null); setBar({ mode: 'again', accountId: asked.accountId }) }
+  }, [request])
   const editing = bar?.mode === 'view' && draft ? { rules: [...draft] } : null
 
   // What the context shows.
@@ -307,7 +439,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
 
   // The right-click menu, and what it says when a change is refused.
   const [menu, setMenu] = useState<{ key: string; at: { x: number; y: number; from: Element } } | null>(null)
-  const [notice, setNotice] = useState<string | null>(null)
+  const [notice, setNotice] = useState<string | { text: string; title: string } | null>(null)
   const closeMenu = useCallback(() => setMenu(null), [])
   const menuItem = menu ? byKey.get(menu.key) : undefined
   // The bar's own rules (accountAbilities): nothing the bar would refuse.
@@ -356,8 +488,23 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   const harnesses = providersOn.filter((p) => holding.has(p) || p === context.providerId)
   const providerScoped = context.providerId ? items.filter((i) => i.providerId === context.providerId) : items
   // The bar: its head, then its body, for the mode it is in.
+  const runColour = shownRun
+    ? ((shownRun.accountId ? pending.find((p) => p.accountId === shownRun.accountId)?.colourKey ?? byKey.get(litKey!)?.colourKey : undefined) ?? shownRun.choice?.colourKey) as IdentityColorKey | undefined
+    : undefined
   const barHead: { title: string; accent?: string; actions?: React.ReactNode; onClose: () => void } | null = bar === null ? null
-    : bar.mode === 'details'
+    : bar.mode === 'sign-in'
+      ? (shownRun
+        ? { title: shownRun.kind === 'again' ? SIGN_IN_AGAIN_TITLE : SIGN_IN_ADD_TITLE, ...(runColour ? { accent: resolveIdentityColor(runColour, theme) } : {}), onClose: closeSignIn }
+        : null)
+      : bar.mode === 'again'
+      ? (againAccount
+        ? {
+          title: againNaming ? SIGN_IN_ADD_TITLE : SIGN_IN_AGAIN_TITLE,
+          accent: resolveIdentityColor((againNaming ?? byKey.get(`${againAccount.providerId}:${againAccount.id}`)?.colourKey) as IdentityColorKey, theme),
+          onClose: () => { closeBar(); focusAfter(againKey, true) },
+        }
+        : null)
+      : bar.mode === 'details'
       ? (shownItem
         ? {
           title: shownItem.name,
@@ -413,23 +560,56 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
   const barNode = bar === null || barHead === null ? null
     : bar.mode === 'details'
       ? (shownItem ? <AccountDetails key="details" item={shownItem} data={data} now={now} theme={theme} actions={actions} nameOf={nameOf} onMenuItems={onMenuItems} onEdited={onEdited} focusName={bar.focusName} slots={slots} /> : null)
+      : bar.mode === 'again'
+        ? (againAccount ? <SignInAgainPanel key={againAccount.id} account={againAccount} accounts={items} draft={bar.draft} comeback={bar.comeback} onShow={showRun} onNaming={setAgainNaming} onStart={(input, chosen) => {
+          const started = useSignInRunStore.getState().start(input)
+          if (!started.ok) return
+          memory.panelRuns.set(started.runId, { mode: 'again', accountId: againAccount.id, draft: chosen })
+          showRun(started.runId)
+        }} /> : null)
+      : bar.mode === 'sign-in'
+        ? (shownRun ? <SignInPanel key={shownRun.id} run={shownRun} accounts={items} onCancel={() => stopRun(shownRun)} onOtherWay={() => stopRun(shownRun)} onClose={closeSignIn} onDiscard={() => discardRun(shownRun)} onShow={showRun} onDone={finishShown} /> : null)
       : bar.mode === 'add'
-        ? <AddAccount providers={canAdd} initialProvider={context.providerId} items={items} now={now} theme={theme} onAdd={async (p, choice) => {
-          // The new card must be on the list: a chip for another assistant is let go where the
-          // account is there (addWith's third argument: a Claude Code profile as it is made, a
-          // provider's own sign-in when its account is found), so a refused add and a sign-in
-          // left without an account keep the chip.
+        ? <AddAccount providers={canAdd} initialProvider={bar.providerId ?? context.providerId} items={items} now={now} theme={theme} snapshot={snapshot ?? null} taken={pending} draft={bar.draft} comeback={bar.comeback} onShow={showRun} onAdd={async (p, choice) => {
+          // The new card must be on the list: a chip for another assistant is let go where
+          // there is a card for the account (addWith's third argument: a Claude Code profile
+          // as it is made, a provider's own sign-in as it starts), so a refused add keeps it.
+          let started: string | null = null
           const why = await actions.addWith(p, choice, () => {
             const now = contextNow.current
             if (now.providerId && now.providerId !== p) setContext({ ...now, providerId: undefined })
-          })
-          if (!why) closeBar()
-          return why
+          }, (runId) => { started = runId })
+          if (why) return why
+          if (!started) { closeBar(); return null }
+          const { name, nameIsDefault, colourKey, throwaway, until, method } = choice
+          memory.panelRuns.set(started, { mode: 'add', draft: { providerId: p, ...(nameIsDefault ? {} : { name }), colourKey, throwaway, ...(until ? { until } : {}), ...(method ? { method } : {}) } })
+          showRun(started)
+          return null
         }} onAccent={setAddAccent} />
         : <ViewEditor view={bar.view} saved={bar.saved} providers={providersOn} count={(rules) => countMatching(providerScoped.map((i) => i.subject), { rules: [...rules] }, today)} onDraft={onDraft} onName={setViewName} onSave={saveView} onDelete={deleteView} onClose={closeBar} />
 
   // An account of an assistant this version does not have is one too: the page never says there are none beside it.
-  const empty = settled && items.length === 0 && !data.profiles.loadError && !snapshot?.unavailable?.length
+  const empty = settled && items.length === 0 && pending.length === 0 && !data.profiles.loadError && !snapshot?.unavailable?.length
+  // The cards of accounts being added: with the assistant's chip, first in
+  // Available (the group drawn for them when it has nothing else), or, before
+  // the cards have places, first of all.
+  const pendingShown = pending.filter((p) => !context.providerId || p.providerId === context.providerId)
+  const pendingFirst = pendingShown.length > 0 && bands.length === 0 && arrangement.unplaced.length > 0
+  const shownBands: UsageBand[] = [...bands]
+  if (pendingShown.length > 0 && !pendingFirst && !shownBands.some((b) => b.id === 'free')) {
+    const at = shownBands.findIndex((b) => b.id === 'not')
+    shownBands.splice(at < 0 ? shownBands.length : at, 0, { id: 'free', title: BAND_TITLE.free, note: bandNote('free'), entries: [] })
+  }
+  const pendingCards = pendingShown.map((card) => (
+    <PendingAccountCard
+      key={`pending:${card.accountId}`}
+      card={card}
+      theme={theme}
+      selected={shownRun?.accountId === card.accountId}
+      stepBack={(bar?.mode === 'details') || (!!litKey && shownRun?.accountId !== card.accountId)}
+      onOpen={openPending}
+    />
+  ))
   const pendingRows = data.profiles.on && list === null && !data.profiles.loadError ? 2 : 0
   const leftovers = data.registry.on ? leftoversLine(snapshot) : null
   const conflicts = snapshot?.registry.mode === 'ready' ? snapshot.conflicts : []
@@ -461,8 +641,8 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
         today={today}
         theme={theme}
         reading={!!data.reading}
-        selected={bar?.mode === 'details' && bar.key === item.key}
-        stepBack={bar?.mode === 'details' && bar.key !== item.key}
+        selected={(bar?.mode === 'details' && bar.key === item.key) || litKey === item.key}
+        stepBack={(bar?.mode === 'details' && bar.key !== item.key) || (!!litKey && litKey !== item.key)}
         nameOf={nameOf}
         onOpen={openDetails}
         onMenu={(key, at) => { const from = lineEl(key); if (from) setMenu({ key, at: { ...at, from } }) }}
@@ -472,7 +652,8 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
       />
     )
   }
-  const pageContext = items.length > 0 ? `${items.length} account${items.length === 1 ? '' : 's'}` : undefined
+  const count = items.length + pending.length
+  const pageContext = count > 0 ? `${count} account${count === 1 ? '' : 's'}` : undefined
 
   return (
     <PageFrame title="Accounts" context={pageContext} icon={peopleIcon} iconAccent="mauve" onClose={onClose} actions={headerActions} scrollable={false}>
@@ -504,7 +685,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
                 {addButton && <div className="pt-2">{addButton}</div>}
               </div>
             )}
-            {(items.length > 0 || pendingRows > 0) && (
+            {(items.length > 0 || pendingRows > 0 || pending.length > 0) && (
               <>
                 <Contexts
                   context={context}
@@ -514,27 +695,30 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
                   onChange={(c) => {
                     // The bar goes with its subject: the view editor, and the details of
                     // an account the other assistant's chip leaves off the list.
-                    if (bar?.mode === 'view' || (bar?.mode === 'details' && c.providerId && shownItem && shownItem.providerId !== c.providerId)) closeBar()
+                    if (bar?.mode === 'view' || (bar?.mode === 'details' && c.providerId && shownItem && shownItem.providerId !== c.providerId)
+                      || (againAccount && c.providerId && againAccount.providerId !== c.providerId)) closeBar()
                     setContext(c)
                   }}
                   onNewView={() => setBar({ mode: 'view', view: { id: newViewId(), name: '', rules: [] }, saved: false })}
                   onEditView={(id) => { const v = views.find((x) => x.id === id); if (v) setBar({ mode: 'view', view: v, saved: true }) }}
                 />
                 {notice && (
-                  <p className="text-[12px] leading-5" style={{ color: 'var(--status-danger)' }} role="alert" data-testid="accounts-notice">{notice}</p>
+                  <p className="text-[12px] leading-5" style={{ color: 'var(--status-danger)' }} role="alert" title={typeof notice === 'string' ? undefined : notice.title} data-testid="accounts-notice">{typeof notice === 'string' ? notice : notice.text}</p>
                 )}
                 {pausedUntil !== null && <div title={RATE_LIMITED_PAGE_TITLE}><RateLimitedLine lead={RATE_LIMITED_PAGE_LEAD} until={pausedUntil} now={now} testId="accounts-rate-limited-page" /></div>}
                 <div className="min-w-0" data-testid="accounts-list">
-                  {bands.map((band) => (
+                  {shownBands.map((band) => (
                     <section key={band.id} aria-label={band.title} data-testid={`accounts-band-${band.id}`}>
-                      <ListHeading gutter={GROUP_HEADING_GUTTER} title={band.title} count={band.entries.length} testId={`accounts-band-heading-${band.id}`} titleTestId="accounts-band-title" countTestId="accounts-band-count" />
+                      <ListHeading gutter={GROUP_HEADING_GUTTER} title={band.title} count={band.entries.length + (band.id === 'free' ? pendingShown.length : 0)} testId={`accounts-band-heading-${band.id}`} titleTestId="accounts-band-title" countTestId="accounts-band-count" />
                       <div className={CARD_GRID} data-testid="accounts-band-rows">
+                        {band.id === 'free' && pendingCards}
                         {band.entries.map((e) => cardOf(e))}
                       </div>
                     </section>
                   ))}
                   {(arrangement.unplaced.length > 0 || pendingRows > 0) && (
                     <div className={`${CARD_GRID} mt-2`} data-testid="accounts-unplaced">
+                      {pendingFirst && pendingCards}
                       {arrangement.unplaced.map((e) => cardOf(e))}
                       {Array.from({ length: pendingRows }, (_, i) => <PendingCard key={`p-${i}`} />)}
                     </div>
@@ -553,7 +737,7 @@ export function AccountsPage({ data: input, actions, onClose, theme = 'dark', in
             data-testid="accounts-bar-host"
             data-mode={bar.mode}
           >
-            <RightBar mode={bar.mode} title={barHead.title} accent={barHead.accent} actions={barHead.actions} onClose={barHead.onClose} testId="accounts-bar">
+            <RightBar mode={bar.mode === 'sign-in' || bar.mode === 'again' ? 'add' : bar.mode} label={bar.mode === 'sign-in' || bar.mode === 'again' ? barHead.title : undefined} title={barHead.title} accent={barHead.accent} actions={barHead.actions} onClose={barHead.onClose} testId="accounts-bar">
               {barNode}
             </RightBar>
           </div>

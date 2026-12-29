@@ -246,6 +246,17 @@ export function usePageCloseEffect(fn: () => void): void {
 }
 
 /**
+ * Runs `fn` when this part itself is taken away, on a hidden page too, and never at a hide: an insertion effect's
+ * cleanup, which React runs for a part it deletes (see usePageKeep). For what must not outlive the part on the
+ * screen, such as a secret in its field; `fn` touches the part's own nodes only, and sets no state.
+ */
+export function usePartGoneEffect(fn: () => void): void {
+  const latest = useRef(fn)
+  latest.current = fn
+  useInsertionEffect(() => () => latest.current(), [])
+}
+
+/**
  * This part holds UNFINISHED WORK while `holds` is true: a part-filled form, a
  * sign-in that is running. Opening another page does not close a page that
  * holds work (that would lose the form and cancel the sign-in, which several

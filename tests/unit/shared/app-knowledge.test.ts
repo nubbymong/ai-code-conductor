@@ -2080,10 +2080,10 @@ describe('the 2.1.3-beta.11 sweep', () => {
 
   it('the Codex section and the tip say Sign in again asks which account, with nothing chosen, in the dialog\'s own words', () => {
     const c = body('codex')
-    expect(c).toContain("Sign in again, in the Sign-in part of a Codex account's details, first asks which account you are signing in to: The same account as before, or A different account (add it as a new account). Neither is chosen for you, and no sign-in starts until you pick one. A different account is added as a new account, and this one stays as it is.")
+    expect(c).toContain("Sign in again, in the Sign-in part of a Codex account's details, first asks which account you are signing in to: The same account (keeps name and conversations), or A different account (adds a new account). Neither is chosen for you, and no sign-in starts until you pick one. A different account is added as a new account, and this one stays as it is.")
     expect(c).not.toContain('after you confirm it is the same account as before')
-    const dialog = src('renderer', 'components', 'settings', 'accounts', 'AddProviderAccountDialog.tsx')
-    for (const words of ['Which account are you signing in to?', "'The same account as before'", "'A different account (add it as a new account)'"]) expect(dialog, words).toContain(words)
+    const source = src('renderer', 'components', 'accounts', 'words.ts')
+    for (const words of ['Which account are you signing in to?', "'The same account'", "'Keeps name and conversations'", "'A different account'", "'Adds a new account'"]) expect(source, words).toContain(words)
   })
 
   it('the Codex section names the model a new config starts on, with and without the installed list, as the code picks it', () => {

@@ -71,6 +71,13 @@ export interface WaitProps {
   className?: string
 }
 
+export interface WaitColumnProps extends WaitProps {
+  /** A step of a form with everything in its middle: the cover's 230 px line and the word centred under it, at the size of the form's text. */
+  centred?: boolean
+  /** Who is told the late word. `reader`: the word on screen is the first half of what the form says under it, so it stays as it is. */
+  lateOn?: 'word' | 'reader'
+}
+
 export interface WaitEdgeProps extends WaitProps {
   /** The row has its own word on screen: keep this one for a reader only. */
   showWord?: boolean
@@ -327,16 +334,18 @@ const rootProps = (s: Shown, p: WaitProps, own: string): RootProps => ({
 })
 
 /** A list or a page: the line across the top of the area, the word under it, the number or the action at the far end. */
-export function WaitColumn(props: WaitProps): ReactNode {
-  const s = useWait('column', props)
+export function WaitColumn(props: WaitColumnProps): ReactNode {
+  const steady = props.lateOn === 'reader'
+  const s = useWait('column', { ...props, lateOn: 'word' })
   return (
-    <div {...rootProps(s, props, 'col')}>
+    <div {...rootProps(s, props, props.centred === true ? 'col wt--mid' : 'col')}>
       {s.shown && (
         <>
           <Line f={s.f} />
           <span className="wt-text">
-            <output className="wt-w">{s.read}</output>
-            {s.secondsOn && <Seconds key={s.clock.epoch} since={s.clock.since} over={s.clock.over} />}
+            {steady && <span className="wt-w" aria-hidden="true">{props.word}</span>}
+            <output className={steady ? 'sr-only' : 'wt-w'}>{s.read}</output>
+            {s.secondsOn && !steady && <Seconds key={s.clock.epoch} since={s.clock.since} over={s.clock.over} />}
             {s.number !== null && <span className="wt-n" data-wait-number="">{s.number}</span>}
             {props.action && <Action action={props.action} />}
           </span>

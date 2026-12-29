@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-29T10:41:50.289Z",
-  "head": "db3ecce1de5adc6fe0f97407c975debdb488231c",
-  "tree": "e5d81b88abd21bd7551d566e60fe5c69f5a7e6ce",
+  "generatedAt": "2026-12-29T21:11:46.949Z",
+  "head": "f8316ca6366c8c7866fb912d54c773a0be22db0b",
+  "tree": "d261b342d622b174146565535191fa23a072529d",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6907,
-  "excludedFileCount": 1241,
-  "scannedFileCount": 5666,
+  "trackedFileCount": 6945,
+  "excludedFileCount": 1244,
+  "scannedFileCount": 5701,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1487,
-  "pathDigest": "4dc69a97431663e4e64976e00c692a21c2392300b87437cd13831f8c01402385",
+  "matchedPathCount": 1499,
+  "pathDigest": "a0461b1341ff8ddf0cb096539298501440233cc7b77163ee4fba3e7b271706ff",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -149,7 +149,7 @@
         "P04",
         "P14"
       ],
-      "lineCount": 278
+      "lineCount": 285
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -206,14 +206,14 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 257
+      "lineCount": 259
     },
     {
       "path": "docs/ci-notes.md",
       "predicates": [
         "P12"
       ],
-      "lineCount": 22
+      "lineCount": 25
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -3293,6 +3293,13 @@
       "lineCount": 51
     },
     {
+      "path": "src/renderer/components/accounts/PendingAccountCard.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "src/renderer/components/accounts/SignInLayers.tsx",
       "predicates": [
         "P11"
@@ -3321,6 +3328,13 @@
       "lineCount": 4
     },
     {
+      "path": "src/renderer/components/accounts/sign-in/SignInRunView.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "src/renderer/components/accounts/usage-parts.tsx",
       "predicates": [
         "P11"
@@ -3340,6 +3354,13 @@
         "P11"
       ],
       "lineCount": 55
+    },
+    {
+      "path": "src/renderer/components/accounts/words.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 3
     },
     {
       "path": "src/renderer/components/agent-hub/AgentHubOnboarding.tsx",
@@ -3450,14 +3471,6 @@
         "P11"
       ],
       "lineCount": 53
-    },
-    {
-      "path": "src/renderer/components/settings/accounts/AddProviderAccountDialog.tsx",
-      "predicates": [
-        "P05",
-        "P11"
-      ],
-      "lineCount": 3
     },
     {
       "path": "src/renderer/components/settings/accounts/ProvidersCard.tsx",
@@ -4398,6 +4411,15 @@
       "lineCount": 23
     },
     {
+      "path": "tests/e2e/codex-sign-in-panel.spec.ts",
+      "predicates": [
+        "P01",
+        "P05",
+        "P13"
+      ],
+      "lineCount": 17
+    },
+    {
       "path": "tests/e2e/config-editor.spec.ts",
       "predicates": [
         "P05",
@@ -4468,7 +4490,7 @@
         "P09",
         "P13"
       ],
-      "lineCount": 55
+      "lineCount": 58
     },
     {
       "path": "tests/e2e/helpers/first-start.ts",
@@ -6123,7 +6145,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 17
+      "lineCount": 22
     },
     {
       "path": "tests/unit/main/app-session-durability.test.ts",
@@ -8041,9 +8063,10 @@
     {
       "path": "tests/unit/meta/host-quarantine-allowlist.json",
       "predicates": [
+        "P04",
         "P13"
       ],
-      "lineCount": 3
+      "lineCount": 6
     },
     {
       "path": "tests/unit/meta/mcp-test-ports.test.ts",
@@ -9405,13 +9428,20 @@
       "lineCount": 13
     },
     {
+      "path": "tests/unit/renderer/accounts-cards-page.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
       "path": "tests/unit/renderer/accounts-dialogs.test.tsx",
       "predicates": [
         "P04",
         "P05",
         "P13"
       ],
-      "lineCount": 37
+      "lineCount": 28
     },
     {
       "path": "tests/unit/renderer/accounts-identity-lifecycle.test.tsx",
@@ -9460,11 +9490,18 @@
       "lineCount": 39
     },
     {
-      "path": "tests/unit/renderer/accounts-row-actions.test.tsx",
+      "path": "tests/unit/renderer/accounts-pending-cards.test.tsx",
       "predicates": [
         "P13"
       ],
       "lineCount": 18
+    },
+    {
+      "path": "tests/unit/renderer/accounts-row-actions.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 15
     },
     {
       "path": "tests/unit/renderer/accounts-snapshot-harness.ts",
@@ -9481,7 +9518,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 105
+      "lineCount": 96
     },
     {
       "path": "tests/unit/renderer/accounts-usage-cell.test.tsx",
@@ -10778,6 +10815,42 @@
       "lineCount": 2
     },
     {
+      "path": "tests/unit/renderer/sign-in-look.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 13
+    },
+    {
+      "path": "tests/unit/renderer/sign-in-page-harness.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
+    },
+    {
+      "path": "tests/unit/renderer/sign-in-panel.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 31
+    },
+    {
+      "path": "tests/unit/renderer/sign-in-parts.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 18
+    },
+    {
+      "path": "tests/unit/renderer/sign-in-window.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 9
+    },
+    {
       "path": "tests/unit/renderer/sleep-indicator.test.tsx",
       "predicates": [
         "P13"
@@ -11243,6 +11316,16 @@
       "lineCount": 41
     },
     {
+      "path": "tests/unit/scripts/fake-codex-sign-in.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P09",
+        "P13"
+      ],
+      "lineCount": 11
+    },
+    {
       "path": "tests/unit/scripts/fake-guide-codex.test.ts",
       "predicates": [
         "P01",
@@ -11349,7 +11432,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 23
+      "lineCount": 34
     },
     {
       "path": "tests/unit/scripts/update-keeps-sessions-job.test.ts",
@@ -11703,6 +11786,13 @@
         "P13"
       ],
       "lineCount": 2
+    },
+    {
+      "path": "tests/unit/stores/signInRunStore.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 8
     },
     {
       "path": "tests/unit/test-isolation/home-guard.test.ts",

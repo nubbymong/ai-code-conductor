@@ -56,7 +56,11 @@ const { PageHost } = await import('../../../src/renderer/components/PageHost')
 const { usePageTabs } = await import('../../../src/renderer/hooks/usePageTabs')
 const { usePageKeep } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { default: OAuthDeviceFlow } = await import('../../../src/renderer/components/github/config/OAuthDeviceFlow')
-const { AccountsDialogs } = await import('../../../src/renderer/components/accounts/AccountsRoute')
+const { SignInWindow } = await import('../../../src/renderer/components/accounts/sign-in/SignInWindow')
+const { _resetSignInRunStoreForTest, useSignInRunStore } = await import('../../../src/renderer/stores/signInRunStore')
+const { SignInAgainStep } = await import('../../../src/renderer/components/accounts/sign-in/SignInAgainStep')
+const { SignInRunBody } = await import('../../../src/renderer/components/accounts/sign-in/SignInRunBody')
+const { KeyStep } = await import('../../../src/renderer/components/accounts/sign-in/KeyStep')
 const { AddMachinePanel } = await import('../../../src/renderer/components/machines/AddMachinePanel')
 const { ViewEditor } = await import('../../../src/renderer/components/accounts/bar/ViewEditor')
 const { AddAccount } = await import('../../../src/renderer/components/accounts/bar/AddAccount')
@@ -98,6 +102,7 @@ afterEach(() => {
   container.remove()
   document.body.innerHTML = ''
   vi.restoreAllMocks()
+  _resetSignInRunStoreForTest()
 })
 
 const settle = async () => { for (let i = 0; i < 8; i++) await act(async () => { await Promise.resolve() }) }
@@ -440,7 +445,7 @@ describe('the GitHub device sign-in (OAuthDeviceFlow) holds work for as long as 
   })
 })
 
-describe('the account sign-in (useSignInRun, Add account) holds work while its dialog is there', () => {
+describe('the account sign-in (the sign-in window, Add account) holds work while it is there', () => {
   const cap = { enabled: true, labelExperimental: false }
   const providerId = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
   const provider: ProviderInstallationView = {
@@ -450,9 +455,9 @@ describe('the account sign-in (useSignInRun, Add account) holds work while its d
   const snapshot: AccountsSnapshot = {
     revision: 1, registry: { mode: 'ready' }, providers: [provider], identities: [], groups: [], accounts: [], pendingSetups: [], externalDefaults: [], conflicts: [], reviewerNotices: [],
   }
-  const dialog = <AccountsDialogs dialog={{ kind: 'add', providerId }} closeDialog={() => {}} openDialog={() => {}} />
+  const dialog = <SignInWindow providerId={providerId} open={{ kind: 'add' }} onClose={() => {}} />
 
-  it('the dialog open, hidden, shown: held; closed with the page: not', async () => {
+  it('the window open, hidden, shown: held; closed with the page: not', async () => {
     useProviderAccountsStore.setState({ snapshot, loaded: true })
     useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, updateSettings: vi.fn(() => Promise.resolve()) } as never)
     pa.beginSetup.mockResolvedValue({ ok: true, accountId: 'acc-new' })
@@ -460,6 +465,10 @@ describe('the account sign-in (useSignInRun, Add account) holds work while its d
     await show(dialog, true)
     await settle()
     expect(holds()).toBe(true)
+    await act(async () => { document.querySelector<HTMLElement>('[data-testid="sign-in-way-browser"]')!.click() })
+    await act(async () => { document.querySelector<HTMLElement>('[data-testid="sign-in-continue"]')!.click() })
+    await settle()
+    expect(pa.signIn).toHaveBeenCalled()
     await show(dialog, false)
     await settle()
     await show(dialog, true)
@@ -604,7 +613,7 @@ describe('the real parts in the real page tabs: what a finished or a begun flow 
       expect(ctl.pages).toEqual({ page: 'logs', pinned: [] })
     })
 
-    it('Accounts, an account being signed in (the add dialog of the second provider): the sign-in finishes and the dialog goes, Logs opens', async () => {
+    it('Accounts, an account being signed in (the sign-in window of the second provider): the sign-in finishes and the window goes, Logs opens', async () => {
       const cap = { enabled: true, labelExperimental: false }
       const providerId = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
       const provider: ProviderInstallationView = {
@@ -615,7 +624,7 @@ describe('the real parts in the real page tabs: what a finished or a begun flow 
       useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, updateSettings: vi.fn(() => Promise.resolve()) } as never)
       pa.beginSetup.mockResolvedValue({ ok: true, accountId: 'acc-new' })
       pa.signIn.mockImplementation(() => new Promise(() => {}))
-      await mountTabs({ accounts: <AccountsDialogs dialog={{ kind: 'add', providerId }} closeDialog={() => {}} openDialog={() => {}} />, logs })
+      await mountTabs({ accounts: <SignInWindow providerId={providerId} open={{ kind: 'add' }} onClose={() => {}} />, logs })
       await go('accounts')
       expect(readers.accounts!(), 'the dialog holds its page while it is open').toBe(true)
       await go('sessions')
@@ -627,7 +636,7 @@ describe('the real parts in the real page tabs: what a finished or a begun flow 
 
     it('Accounts, Add account: a name typed, a session shows before the add answers, the bar closes, Logs opens', async () => {
       const providers = [PROVIDER_IDS[0]]
-      const bar = <AddAccount providers={providers} items={[]} now={Date.now()} theme="dark" onAdd={async () => null} onAccent={() => {}} />
+      const bar = <AddAccount providers={providers} items={[]} now={Date.now()} theme="dark" onAdd={async () => null} onAccent={() => {}} snapshot={null} onShow={() => {}} />
       await mountTabs({ accounts: bar, logs })
       await go('accounts')
       await type('accounts-add-name', 'Spare box')
@@ -719,7 +728,9 @@ describe('every part that holds work of its own says so, and the list is closed'
   const SITES: Array<[file: string, pin: RegExp, what: string]> = [
     ['components/machines/AddMachinePanel.tsx', /usePageKeep\(host !== '' \|\| user !== '' \|\| keyFile !== '' \|\| password !== '' \|\| name !== '' \|\| port !== '22'\)/, 'a field filled (a step past the form needs host and user, so it is always filled)'],
     ['components/github/config/OAuthDeviceFlow.tsx', /usePageKeep\(true\)/, 'the card exists only while a sign-in runs'],
-    ['components/settings/accounts/AddProviderAccountDialog.tsx', /usePageKeep\(true\)/, 'the dialog exists only while an account is being signed in (both dialogs use useSignInRun)'],
+    ['components/accounts/sign-in/SignInWindow.tsx', /usePageKeep\(true\)/, 'the window exists only while an account is being signed in or set up'],
+    ['components/accounts/sign-in/KeyStep.tsx', /usePageKeep\(has\)/, 'a key typed and not handed over'],
+    ['components/accounts/sign-in/HoldsPage.tsx', /usePageKeep\(true\)/, 'a name typed over the one offered, drawn only while there is one'],
     ['components/github/config/AddProfileModal.tsx', /usePageKeep\(patToken !== '' \|\| patLabel !== '' \|\| patRepos !== '' \|\| patSaving \|\| starting\)/, 'a token, a label or repos typed, a save under way, or a sign-in being asked for'],
     ['components/github/config/HooksGatewaySection.tsx', /usePageKeep\(value !== String\(initial\)\)/, 'a port typed and not saved'],
     ['components/settings/CustomCommandsTab.tsx', /usePageKeep\(editing !== null\)/, 'the button dialog is open'],
@@ -750,3 +761,73 @@ function walk(dir: string): string[] {
     return e.isDirectory() ? walk(p) : /\.(ts|tsx)$/.test(e.name) ? [p] : []
   })
 }
+
+describe('a key typed and not handed over holds work', () => {
+  it('held while the field has something in it, let go when it is emptied', async () => {
+    const none = () => {}
+    await show(<KeyStep providerName="Second provider" sentence={null} keyGone={false} onKey={none} onField={none} onCancel={none} />, true)
+    await settle()
+    expect(holds()).toBe(false)
+    await typeInto(q('sign-in-key') as HTMLInputElement, 'typed-only-for-this-test-07')
+    await settle()
+    expect(holds()).toBe(true)
+    await typeInto(q('sign-in-key') as HTMLInputElement, '')
+    await settle()
+    expect(holds()).toBe(false)
+  })
+})
+
+describe('a name half typed in a naming step holds work', () => {
+  const cap = { enabled: true, labelExperimental: false }
+  const providerId = PROVIDER_IDS.find((p) => p !== DEFAULT_PROVIDER_ID)!
+  const provider: ProviderInstallationView = {
+    providerId, displayName: 'Second provider', enabled: true, preference: 'on', discoveryState: 'found', version: '0.155.1', compatibility: 'supported', managedAccounts: true,
+    signInMethods: { browser: cap, device: cap, apiKey: cap }, status: cap, logout: cap, inUse: 0,
+  }
+  const account = {
+    id: 'acc-old', providerId, identityId: 'id-old', lifecycle: 'active', isProviderDefault: true, isReviewerDefault: false, authMethod: 'browser',
+    lastKnownAuthState: 'signed-out', operationalState: 'ready', identityAssurance: 'user-asserted', realmLifecycle: 'active',
+    external: false, unverified: false, legacyLinked: false, runningSessions: 0, runningReviews: 0, consumers: 0,
+  } as never
+  const snapshot: AccountsSnapshot = {
+    revision: 1, registry: { mode: 'ready' }, providers: [provider], identities: [{ id: 'id-old', friendlyName: 'Old', colourKey: 'indigo' }], groups: [],
+    accounts: [account], pendingSetups: [{ accountId: 'acc-new', providerId, method: 'browser', state: 'credentials-written', external: false, createdAt: 1, signingIn: false }],
+    externalDefaults: [], conflicts: [], reviewerNotices: [],
+  }
+  const nameField = () => q('sign-in-name') as HTMLInputElement
+
+  it('"A different account" in sign in again: held while the name typed differs from the one offered', async () => {
+    useProviderAccountsStore.setState({ snapshot, loaded: true })
+    await show(<SignInAgainStep account={account} onStart={() => {}} onShow={() => {}} />, true)
+    await press('sign-in-who-different')
+    expect(holds()).toBe(false)
+    const offered = nameField().value
+    await typeInto(nameField(), 'Half typed')
+    await settle()
+    expect(holds()).toBe(true)
+    await typeInto(nameField(), offered)
+    await settle()
+    expect(holds()).toBe(false)
+  })
+
+  it('the step after a sign-in: held while the name typed differs from the one offered', async () => {
+    useProviderAccountsStore.setState({ snapshot, loaded: true })
+    const runId = useSignInRunStore.getState().open('acc-new')!
+    const none = () => {}
+    // The run as the store has it, as the panel and the window give it.
+    const Shell = () => {
+      const run = useSignInRunStore((s) => s.runs.find((r) => r.id === runId))!
+      return <SignInRunBody run={run} onCancel={none} onOtherWay={none} onClose={none} onDiscard={none} onShow={none} />
+    }
+    await show(<Shell />, true)
+    await settle()
+    expect(holds()).toBe(false)
+    const offered = nameField().value
+    await typeInto(nameField(), 'Half typed')
+    await settle()
+    expect(holds()).toBe(true)
+    await typeInto(nameField(), offered)
+    await settle()
+    expect(holds()).toBe(false)
+  })
+})

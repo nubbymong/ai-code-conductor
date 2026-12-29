@@ -79,10 +79,10 @@ instance of it. You can run many sessions from the same config.
   (Tokenomics, Transcripts, Memory, Settings and the others) opens in the page tab, at
   the right end of the tab strip after your sessions, and the next page you open
   takes its place and closes the page it replaces (switching to a session tab
-  keeps the page as it was). A page with a form half filled or a sign-in running
-  is not closed: it is kept as a pinned tab of its own, with no question asked,
-  and you close it when you are done. Nothing closes a page by itself. The page
-  tab's name is in italics. Right-click a page tab for its menu: **Pin tab**
+  keeps the page as it was). A page with a form half filled, or a claude.ai or
+  GitHub sign-in under way, is not closed: it is kept as a pinned tab of its own,
+  with no question asked, and you close it when you are done. Nothing closes a
+  page by itself. The page tab's name is in italics. Right-click a page tab for its menu: **Pin tab**
   keeps that page as a tab of its own (its name is upright, and the page tab is
   then empty until you open another page); **Close**, the tab's ✕, the ✕ in the
   page's own header, or `Ctrl+W`, closes the tab and goes back to your sessions.
@@ -1096,10 +1096,11 @@ Claude and Codex.
 - An **account** is one sign-in with one provider: one of your Claude
   accounts, or one Codex account.
 - An **identity** is who that account belongs to, as the app shows it: a name and a
-  colour. When you add a Codex account you either give it **A new name** and a
-  colour, or choose **The same person as an existing account**, so that, for
-  example, your Work Claude account and your Work Codex account share one name
-  and colour.
+  colour. When you add a Codex account you give it a name and a colour. For two
+  accounts to share one name and colour (your Work Claude account and your Work
+  Codex account, say), add the Codex account, then open the account whose name
+  should stay, choose **Group and links** in its details, and use **Link another
+  account** on the new one.
 - An account 2.1.1-beta.2 registered for the Codex sign-in already on this
   computer always keeps an identity of its own, because the app cannot tell
   whose it is.
@@ -1132,8 +1133,24 @@ Claude and Codex.
   who its ID token names (the ChatGPT user, the ChatGPT account and the email
   address), keeps those to tell whether a later sign-in is the same account,
   and logs nothing from it.
-- Sign in with ChatGPT (opens your browser) or with an API key. The key goes
-  to Codex, and the app never stores it. Then name the account.
+- **Add account** asks for the name and colour first, then the sign-in:
+  **ChatGPT** (opens your browser) or **API key** (goes to Codex, and the app
+  never stores it). A third way, **Device code** (for another device), is
+  experimental and is not offered by default.
+- A sign-in started on the **Accounts** page runs in its right-hand panel, and
+  an account being added has a card there: closing the panel, or leaving the
+  page, keeps it going, and **Cancel** (or quitting the app) ends it. One Codex
+  sign-in runs at a time.
+- Setup and **Switch account** have no panel. In setup, **Sign in** for a first
+  Codex account runs on its row, and the app names the account. Setup's other
+  sign-ins run in a window that asks for the name once signed in, and **Sign in
+  again** from Switch account runs in a window too. Closing a window ends its
+  sign-in.
+- On Windows and macOS the ChatGPT way opens your normal browser. For a private
+  window, press **Open the page again** (setup's row shows the address, to copy
+  into one). **Device code**, where it is offered, is another way: its page
+  opens in a private window. With Safari, or a browser the app does not know, a
+  normal window opens, and the panel says so.
 - Each account has a line on the **Accounts** page; click it for its details.
   The details' menu (the three dots) has **Make default** (new Codex sessions use it unless a config picks
   another account), **Make reviewer** (code reviews use it; with none set,
@@ -1147,8 +1164,9 @@ Claude and Codex.
   Inactive and archived accounts are not offered at launch. Archived accounts
   are listed in Settings → Accounts under **Archived**, each with **Restore**,
   except *This computer's Codex* (see below).
-- A setup you started and did not finish is listed in Settings → Accounts
-  under *Unfinished setups*, with **Resume** and **Discard**.
+- A setup you started and did not finish has a card on the Accounts page, and
+  is listed in Settings → Accounts under *Unfinished setups*, with **Resume**
+  (which opens it on the Accounts page) and **Discard**.
 
 **This computer's own sign-in** is the one the Codex CLI uses outside the app:
 `~/.codex`, or the folder `CODEX_HOME` pointed at when the app started.
@@ -1321,7 +1339,8 @@ sign-in is copied.
   shows the answer in the account's details (for example *Checked just now:
   signed in.*).
 - **Sign in again** first asks which account you are signing in to: *The same
-  account as before*, or *A different account (add it as a new account)*.
+  account* (keeps name and conversations), or *A different account* (adds a new
+  account).
   Nothing is chosen for you, and no sign-in starts until you pick one. The same
   account signs in again with the same kind of sign-in it had before: ChatGPT
   again, or an API key again. Close the account's sessions first: an account
@@ -1329,7 +1348,7 @@ sign-in is copied.
   - A signed-out or expired account signs in again inside its own folder.
   - An account that is still signed in signs in again inside a new folder, and
     moves there, with its earlier conversations, only once the new sign-in is
-    verified (*Carrying your earlier conversations over...*; with a long history
+    verified (*Bringing your conversations over*; with a long history
     this can take a few minutes). A sign-in that fails or
     is cancelled leaves the account with the sign-in it had; so does one that
     turns out to be another ChatGPT account, which is added as a new account
@@ -1342,7 +1361,7 @@ sign-in is copied.
     the old one stays until the app can remove it without signing out the new one;
     archiving the account removes it.
   - Earlier conversation files that are also linked from somewhere else on
-    this computer are not carried over; the dialog says how many, and they
+    this computer are not carried over; the sign-in says how many, and they
     stay in the account's old folder. An account with more earlier conversation
     files than the app carries over is refused with nothing changed: to keep them,
     sign out first, then sign in again, which signs in within the account's own

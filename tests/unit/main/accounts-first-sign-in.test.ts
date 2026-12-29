@@ -8,7 +8,7 @@
  * The package with a way of its own is a stand-in: a real package's declarations, its way replaced by the test's.
  */
 import { describe, it, expect, vi } from 'vitest'
-import { harness, nextHex, type Harness } from '../../wp1/accounts-harness'
+import { MemoryPort, addCodexAccount, harness, nextHex, type CliRun, type Harness } from '../../wp1/accounts-harness'
 import { AccountsService } from '../../../src/main/providers/core'
 import type { AccountsServiceDeps, FirstSignInCommand, FirstSignInResult, FirstSignInRun, ProviderPackage } from '../../../src/main/providers/core'
 import { IDENTITY_COLOR_KEYS } from '../../../src/shared/identity-colors'
@@ -145,7 +145,7 @@ describe('a package with a way of its own', () => {
     s.service.releaseRenderer(4)
     expect(w.signals[0].aborted).toBe(false)
 
-    s.service.stopFirstSignIns()
+    s.service.stopSignIns()
 
     expect(await running).toEqual({ ok: true, signIn: { outcome: 'given-up' } })
   })
@@ -226,7 +226,7 @@ describe('a package with no way of its own', () => {
     const running = h.service.firstSignIn({ providerId: 'codex' }, 1)
     await vi.waitFor(() => expect(program).toBeDefined())
 
-    h.service.stopFirstSignIns()
+    h.service.stopSignIns()
 
     // At once, not when the sign-in's own wait ends: a hard end does not wait.
     expect(program!.aborted).toBe(true)
@@ -258,5 +258,37 @@ describe('a package with no way of its own', () => {
 
     expect(await h.service.firstSignIn({ providerId: 'codex' }, 1)).toMatchObject({ ok: false, code: 'capability-disabled' })
     expect(h.args()).toEqual([])
+  })
+})
+
+describe('the call a quit and an update install make', () => {
+  it('ends a new account\'s sign-in and a sign in again at their programs, at once, and leaves what each had begun', async () => {
+    const programs: AbortSignal[] = []
+    const waits = (r: CliRun) => new Promise<{ spawnError: 'cancelled' }>((resolve) => {
+      programs.push(r.opts.signal!)
+      r.opts.signal?.addEventListener('abort', () => resolve({ spawnError: 'cancelled' }))
+    })
+    // Device sign-in, which runs beside another one, is experimental: enabled here.
+    const h = await harness({ script: { 'login --device-auth': waits }, experimental: ['codex:auth.device'] })
+    const existing = await addCodexAccount(h)
+    const again = h.service.signInAgain({ accountId: existing, method: 'device', sameAccount: true }, 1)
+    const begun = await h.service.beginSetup({ providerId: 'codex', method: 'device' })
+    if (!begun.ok) throw new Error(begun.code)
+    const added = h.service.signIn({ accountId: begun.accountId, method: 'device' }, 1)
+    await vi.waitFor(() => expect(programs).toHaveLength(2))
+
+    h.service.stopSignIns()
+    // The process ends here: what the next start reads is what is written now.
+    const atExit = h.port.file
+
+    expect(programs.map((p) => p.aborted)).toEqual([true, true])
+    await Promise.all([added, again])
+
+    const port = new MemoryPort()
+    port.file = atExit
+    const next = await harness({ port, folders: h.folders, experimental: ['codex:auth.device'] })
+    const setups = next.service.snapshot().pendingSetups
+    expect(setups.find((s) => s.accountId === begun.accountId)).toMatchObject({ state: 'pending', signingIn: false })
+    expect(setups.filter((s) => s.replacesAccountId === existing)).toHaveLength(1)
   })
 })

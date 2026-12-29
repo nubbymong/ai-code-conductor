@@ -74,6 +74,20 @@ describe('the three forms', () => {
     expect(q('.wt-light')).not.toBeNull()
   })
 
+  it('a column in the middle of a form\'s step: the cover\'s line and the word centred under it, still a column', () => {
+    show(<WaitColumn word="Loading" appearAfterMs={0} centred testId="mid" />)
+    const part = q('[data-testid="mid"]')!
+    expect([...part.classList]).toEqual(['wt', 'wt--col', 'wt--mid'])
+    expect(part.getAttribute('data-wait-form')).toBe('column')
+    const rule = (selector: string) => STYLES.split(`\n${selector} {`)[1]?.split('}')[0] ?? ''
+    expect(rule('.wt--mid .wt-line')).toContain('width: 230px')
+    expect(rule('.wt--mid')).toContain('justify-items: center')
+    for (const part of ['justify-content: center', 'margin-top: 12px', 'padding: 0;', 'font-size: 13px']) expect(rule('.wt--mid .wt-text')).toContain(part)
+    expect(rule('.wt--mid .wt-w')).toContain('font-weight: 500')
+    show(<WaitColumn word="Loading" appearAfterMs={0} testId="mid" />)
+    expect(q('[data-testid="mid"]')!.classList.contains('wt--mid')).toBe(false)
+  })
+
   it('an edge: the line alone on the lower edge, with the word the row has', () => {
     show(<WaitEdge word="Loading" testId="x-edge" appearAfterMs={0} />)
     const el = q('[data-testid="x-edge"]')!

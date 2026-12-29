@@ -111,6 +111,9 @@ export interface AccountView {
    *  unverified, never linked, and every launch needs an acknowledgement.
    *  Derived from the registry, never from the identity's name or colour. */
   unverified: boolean
+  /** The provider's own id of who signs in is on record, so another person's sign-in can be told apart; the id itself
+   *  is never sent. Absent: nobody is on record. */
+  personOnRecord?: true
   /** Mirrored from the provider's own account list (Claude's profiles). */
   legacyLinked: boolean
   /** The provider's own id for this account when it is mirrored (Claude:

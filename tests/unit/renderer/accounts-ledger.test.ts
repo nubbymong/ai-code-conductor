@@ -182,7 +182,10 @@ describe('the Web session cell: never coloured (it never stops a session startin
 
 describe('the foot', () => {
   it('the archived accounts and unfinished setups Settings still manages', () => {
-    expect(leftoversLine(ownerSeed().accounts)).toBe('2 archived, 1 unfinished setup.')
+    expect(leftoversLine(ownerSeed().accounts)).toBe('2 archived.')
+    // The one unfinished setup has a card of its own; one being discarded has none and is counted.
+    const s = ownerSeed().accounts!
+    expect(leftoversLine({ ...s, pendingSetups: s.pendingSetups.map((x) => ({ ...x, state: 'discarding' as const })) })).toBe('2 archived, 1 unfinished setup.')
     expect(leftoversLine(firstSeed().accounts)).toBeNull()
     expect(leftoversLine(null)).toBeNull()
   })

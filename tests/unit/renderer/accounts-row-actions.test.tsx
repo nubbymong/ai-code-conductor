@@ -58,6 +58,10 @@ const api = {
     reconcileSignIn: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true, state: 'signed-in' })),
     resolveConflict: vi.fn(async (_r: unknown): Promise<unknown> => ({ ok: true })),
     updateIdentity: vi.fn(async (_r: unknown): Promise<unknown> => ({ ok: true })),
+    // A sign-in run (stores/signInRunStore.ts): the setup is made and the sign-in waits.
+    onSignInOutput: vi.fn(() => () => {}),
+    beginSetup: vi.fn(async (_r: unknown): Promise<unknown> => ({ ok: true, accountId: 'acct-n3w' })),
+    signIn: vi.fn((_r: unknown): Promise<unknown> => new Promise(() => {})),
   },
   codexWeb: {
     signIn: vi.fn(async (_id: string): Promise<unknown> => ({ ok: true, state: { phase: 'done' } })),
@@ -77,6 +81,8 @@ Object.defineProperty(window, 'electronAPI', { writable: true, configurable: tru
 
 const { useAccountsPageActions } = await import('../../../src/renderer/components/accounts/useAccountsPageActions')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
+const { useSignInRunStore, _resetSignInRunStoreForTest } = await import('../../../src/renderer/stores/signInRunStore')
+const { useAccountsPanelStore } = await import('../../../src/renderer/stores/accountsPanelStore')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
@@ -89,12 +95,12 @@ const registry = (n: number): AccountKey => ({ providerId: REGISTRY, id: rid(n),
 
 let container: HTMLDivElement
 let root: Root
-let got: { actions: AccountsPageActions; dialog: unknown; closeDialog: (which?: never) => void; openDialog: (d: never) => void } | null = null
+let got: { actions: AccountsPageActions } | null = null
 const source: AccountsPageSource = { data, refreshProfile: vi.fn(async () => {}), refreshUsage: vi.fn(async () => null), refreshWeb: vi.fn(async () => {}), reload: vi.fn(), trackWebSignIn: vi.fn(), clearWebSignIn: vi.fn() }
 const nav = { toSessions: vi.fn(), toTokenomics: vi.fn() }
 function Probe() {
   const r = useAccountsPageActions(source, nav)
-  got = { actions: r.actions, dialog: r.dialog, closeDialog: r.closeDialog as never, openDialog: r.openDialog as never }
+  got = { actions: r.actions }
   return null
 }
 
@@ -330,11 +336,11 @@ describe('a registry account\'s actions', () => {
     expect(await A().webSignOut(registry(1))).toEqual({ ok: false, message: 'chatgpt.com: Busy.' })
   })
 
-  it('Add account and Sign in again open the registry\'s own dialogs', async () => {
+  it('Add account and Sign in again ask the right bar: its form with the provider chosen, the question for the account', async () => {
     await act(async () => { A().addAccount(REGISTRY) })
-    expect(got!.dialog).toEqual({ kind: 'add', providerId: REGISTRY })
+    expect(useAccountsPanelStore.getState().take()).toEqual({ kind: 'add', providerId: REGISTRY })
     await act(async () => { A().signInAgain(registry(1)) })
-    expect(got!.dialog).toEqual({ kind: 'sign-in-again', accountId: rid(1) })
+    expect(useAccountsPanelStore.getState().take()).toEqual({ kind: 'again', accountId: rid(1) })
     expect(reauth).not.toHaveBeenCalled()
   })
 })
@@ -450,20 +456,6 @@ describe('lane 1.2: what the Settings rows did, bound for the line', () => {
     const c = { identityId: 'ident-1', field: 'friendlyName' as const, providerId: PROFILES, legacyId: pid('w0rk'), registryValue: 'Work', legacyValue: 'Day job', detectedAt: 1 }
     expect(await A().resolveConflict(c, 'legacy')).toEqual({ ok: true })
     expect(api.providerAccounts.resolveConflict).toHaveBeenCalledWith({ identityId: 'ident-1', field: 'friendlyName', providerId: PROFILES, legacyId: pid('w0rk'), keep: 'legacy' })
-  })
-
-  it('Sign in again handing over to Add account: its own close never closes Add account (P3.3, as Settings kept them apart)', async () => {
-    await act(async () => { A().signInAgain(registry(1)) })
-    const again = got!.dialog
-    const add = { kind: 'add', providerId: REGISTRY, resume: { accountId: 'acct-sep' } }
-    await act(async () => { got!.openDialog(add as never) })
-    await act(async () => { got!.closeDialog(again as never) })
-    expect(got!.dialog).toEqual(add)
-    await act(async () => { got!.closeDialog(add as never) })
-    expect(got!.dialog).toBeNull()
-    await act(async () => { A().addAccount(REGISTRY) })
-    await act(async () => { got!.closeDialog() })
-    expect(got!.dialog).toBeNull()
   })
 
   it(`"and N more" is main's unnamed count: a session and its own review add nothing; sign-ins add theirs (moved from Settings)`, async () => {
@@ -600,80 +592,67 @@ describe("the page's actions", () => {
 })
 
 // The right bar's add mode (#534 point 7) for a provider whose own sign-in
-// adds the account (AddProviderAccountDialog, which asks for a name and a
-// colour again, or links the account into an identity that is there). The
-// bar's choices fill only what the dialog left at its defaults, and never
-// touch an identity the account was linked into (review BLOCKER, L2 fix
-// round).
+// adds the account: the bar's name, colour, throwaway mark and day go with the
+// sign-in and are sent once, when it ends (stores/signInRunStore.ts, held by
+// signInRunStore.test.ts). Nothing is patched onto the account afterwards.
 describe("the bar's add for a provider whose own sign-in adds the account", () => {
   const snap = (): AccountsSnapshot => seed.accounts!
-  /** The snapshot once the dialog has added account 7 on `identity`
-   *  (`fresh`: an identity the dialog made for it). */
-  const landed = (identity: IdentityView, fresh: boolean): AccountsSnapshot => {
+  /** The snapshot once the sign-in has added account 7. */
+  const landed = (): AccountsSnapshot => {
     const build = snap().accounts.find((a) => a.id === rid(1))!
-    return {
-      ...snap(),
-      identities: fresh ? [...snap().identities, identity] : snap().identities,
-      accounts: [...snap().accounts, { ...build, id: rid(7), identityId: identity.id, isProviderDefault: false }],
-    }
+    return { ...snap(), accounts: [...snap().accounts, { ...build, id: rid(7), isProviderDefault: false }] }
   }
-  // The seed's identities use all ten colours, so the dialog picks the first
-  // ('slate-blue'); its provider's other accounts are Build and two archived
-  // ones with no name, so main's default name is "Codex 4".
-  const DIALOG_COLOUR = 'slate-blue'
-  const DEFAULT_NAME = 'Codex 4'
-  const fresh = (over: Partial<IdentityView> = {}): IdentityView => ({ id: 'ident-c0de0007', friendlyName: DEFAULT_NAME, colourKey: DIALOG_COLOUR, ...over })
-  const hydrate = useProviderAccountsStore.getState().hydrate
-  beforeEach(() => { useProviderAccountsStore.setState({ hydrate: vi.fn(async () => {}) } as never) })
-  afterEach(() => { useProviderAccountsStore.setState({ hydrate } as never) })
-  async function addThenLand(choice: Parameters<AccountsPageActions['addWith']>[1], next: AccountsSnapshot) {
+
+  it('starts the sign-in with the way, name, colour, throwaway mark and day chosen in the bar', async () => {
+    _resetSignInRunStoreForTest()
     let why: string | null = 'not called'
-    await act(async () => { why = await A().addWith(REGISTRY, choice) })
+    const started = vi.fn()
+    await act(async () => { why = await A().addWith(REGISTRY, { name: 'Spare', nameIsDefault: true, colourKey: 'pink', throwaway: true, until: '2026-12-20', method: 'browser' }, undefined, started) })
     expect(why).toBeNull()
-    expect(got!.dialog).toEqual({ kind: 'add', providerId: REGISTRY })
-    await act(async () => { useProviderAccountsStore.setState({ snapshot: next }) })
+    const runs = useSignInRunStore.getState().runs
+    expect(runs).toHaveLength(1)
+    expect(runs[0]).toMatchObject({ kind: 'add', providerId: REGISTRY, method: 'browser', choice: { name: 'Spare', colourKey: 'pink', throwaway: true, until: '2026-12-20' } })
+    expect(started.mock.calls).toEqual([[runs[0].id]])
+    _resetSignInRunStoreForTest()
+  })
+
+  it('with no way chosen nothing is started, and a second add while one signs in is refused', async () => {
+    _resetSignInRunStoreForTest()
+    let why: string | null = null
+    await act(async () => { why = await A().addWith(REGISTRY, { name: 'Spare', colourKey: 'pink', throwaway: false }) })
+    expect(why).toBe('Not added')
+    expect(useSignInRunStore.getState().runs).toHaveLength(0)
+    const added = vi.fn()
+    await act(async () => { await A().addWith(REGISTRY, { name: 'Spare', colourKey: 'pink', throwaway: false, method: 'browser' }) })
+    await act(async () => { why = await A().addWith(REGISTRY, { name: 'Other', colourKey: 'rose', throwaway: false, method: 'device' }, added) })
+    expect(why).toBe('Not added')
+    expect(added).not.toHaveBeenCalled()
+    expect(useSignInRunStore.getState().runs).toHaveLength(1)
+    _resetSignInRunStoreForTest()
+  })
+
+  it('writes nothing onto an account that lands: no rename, no recolour, no mark', async () => {
+    _resetSignInRunStoreForTest()
+    await act(async () => { await A().addWith(REGISTRY, { name: 'Spare', colourKey: 'pink', throwaway: true, method: 'browser' }) })
+    await act(async () => { useProviderAccountsStore.setState({ snapshot: landed() }) })
     await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
-  }
-
-  it('an account linked into an identity that was there leaves that identity as it was; its throwaway mark is still written', async () => {
-    const build = snap().identities.find((i) => i.friendlyName === 'Build')!
-    await addThenLand({ name: 'Spare', colourKey: 'pink', throwaway: true, until: '2026-12-20' }, landed(build, false))
     expect(api.providerAccounts.updateIdentity).not.toHaveBeenCalled()
-    expect(api.accounts.setThrowaway).toHaveBeenCalledWith({ source: 'registry', id: rid(7), throwaway: true, throwawayUntil: '2026-12-20' })
-  })
-
-  it("a new identity left at the dialog's defaults takes the bar's name and colour", async () => {
-    await addThenLand({ name: 'Spare', colourKey: 'pink', throwaway: false }, landed(fresh(), true))
-    expect(api.providerAccounts.updateIdentity).toHaveBeenCalledTimes(1)
-    expect(api.providerAccounts.updateIdentity).toHaveBeenCalledWith({ identityId: 'ident-c0de0007', friendlyName: 'Spare', colourKey: 'pink' })
     expect(api.accounts.setThrowaway).not.toHaveBeenCalled()
-  })
-
-  it('a name and a colour typed in the dialog are kept', async () => {
-    await addThenLand({ name: 'Spare', colourKey: 'pink', throwaway: false }, landed(fresh({ friendlyName: 'Mine', colourKey: 'rose' }), true))
-    expect(api.providerAccounts.updateIdentity).not.toHaveBeenCalled()
-  })
-
-  it("the bar's own default name is never written as a rename, so the account keeps its default-name mark", async () => {
-    await addThenLand({ name: DEFAULT_NAME, nameIsDefault: true, colourKey: 'pink', throwaway: false }, landed(fresh(), true))
-    expect(api.providerAccounts.updateIdentity).toHaveBeenCalledTimes(1)
-    expect(api.providerAccounts.updateIdentity.mock.calls[0][0]).toEqual({ identityId: 'ident-c0de0007', colourKey: 'pink' })
   })
 })
 
 // 2.1.3-beta.40 (the Accounts harness chips): with one assistant's chip
 // pressed, an add for the other lets the chip go, so the new card is not
-// filtered out. For a provider whose own sign-in adds the account, that is
-// where the account is found (pendingAdd), not where the sign-in opens: a
-// sign-in left without an account keeps the chip. Through the page's real
-// onAdd and the real actions (the page's own fakes answer addWith at once).
-describe("the bar's add with an assistant's chip pressed: the chip is let go where the account is added", () => {
+// filtered out. For a provider that signs in here the card is on the list as
+// the sign-in starts, so the chip goes then. Through the page's real onAdd and
+// the real actions (the page's own fakes answer addWith at once).
+describe("the bar's add with an assistant's chip pressed: the chip is let go where there is a card for the account", () => {
   const hydrate = useProviderAccountsStore.getState().hydrate
   const CLAUDE_CHIP = 'accounts-harness-filter-claude'
   let update: ReturnType<typeof vi.spyOn>
   function Host() {
     const r = useAccountsPageActions(source, nav)
-    got = { actions: r.actions, dialog: r.dialog, closeDialog: r.closeDialog as never, openDialog: r.openDialog as never }
+    got = { actions: r.actions }
     return <AccountsPage data={data} actions={r.actions} />
   }
   const q = (testId: string) => document.body.querySelector<HTMLElement>(`[data-testid="${testId}"]`)
@@ -684,21 +663,12 @@ describe("the bar's add with an assistant's chip pressed: the chip is let go whe
   const pressed = (testId: string) => q(testId)?.getAttribute('aria-pressed')
   /** The context the page last saved (setContext writes accountContext). */
   const saved = () => update.mock.calls.map((c) => c[0] as { accountContext?: unknown }).filter((c) => 'accountContext' in c).at(-1)?.accountContext
-  /** The registry's snapshot once the sign-in has added an account to Build's identity. */
-  const landed = (): AccountsSnapshot => {
-    const s = seed.accounts!
-    const build = s.accounts.find((a) => a.id === rid(1))!
-    return { ...s, accounts: [...s.accounts, { ...build, id: rid(7), isProviderDefault: false }] }
-  }
-  const land = async () => {
-    await act(async () => { useProviderAccountsStore.setState({ snapshot: landed() }) })
-    await act(async () => { await Promise.resolve(); await Promise.resolve(); await Promise.resolve() })
-  }
-  const CHOICE = { name: 'Spare', colourKey: 'pink' as const, throwaway: false }
+  const CHOICE = { name: 'Spare', colourKey: 'pink' as const, throwaway: false, method: 'browser' as const }
   beforeEach(async () => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(NOW)
     resetAccountsPageMemory()
+    _resetSignInRunStoreForTest()
     useProviderAccountsStore.setState({ hydrate: vi.fn(async () => {}) } as never)
     update = vi.spyOn(useSettingsStore.getState(), 'updateSettings').mockResolvedValue(undefined as never)
     await act(async () => { root.render(<Host />) })
@@ -706,62 +676,30 @@ describe("the bar's add with an assistant's chip pressed: the chip is let go whe
   })
   afterEach(() => {
     update.mockRestore()
+    _resetSignInRunStoreForTest()
     useProviderAccountsStore.setState({ hydrate } as never)
     vi.useRealTimers()
   })
 
-  it("a registry provider's sign-in opens: the chip stays pressed and nothing is saved; the account lands: the chip is let go and the saved filter cleared", async () => {
+  it("a registry provider's sign-in starts: the chip is let go and the saved filter cleared, and the bar shows the sign-in", async () => {
     await press(CLAUDE_CHIP)
     expect(pressed(CLAUDE_CHIP)).toBe('true')
     expect(saved()).toEqual({ kind: 'availability', providerId: 'claude' })
     await press('accounts-add')
     await press('accounts-add-provider-codex')
     await press('accounts-add-sign-in')
-    expect(got!.dialog).toEqual({ kind: 'add', providerId: REGISTRY })
-    expect(q('accounts-bar-host')).toBeNull()
-    // The sign-in is open and has added nothing: the filter is as it was.
-    expect(pressed(CLAUDE_CHIP)).toBe('true')
-    expect(saved()).toEqual({ kind: 'availability', providerId: 'claude' })
-    await land()
+    expect(useSignInRunStore.getState().runs).toHaveLength(1)
+    expect(q('accounts-bar-host')?.dataset.mode).toBe('sign-in')
     expect(pressed(CLAUDE_CHIP)).toBe('false')
     expect(saved()).toEqual({ kind: 'availability' })
   })
 
-  it('a sign-in left without an account keeps the chip pressed and the saved filter', async () => {
-    await press(CLAUDE_CHIP)
-    await press('accounts-add')
-    await press('accounts-add-provider-codex')
-    await press('accounts-add-sign-in')
-    expect(got!.dialog).toEqual({ kind: 'add', providerId: REGISTRY })
-    await act(async () => { got!.closeDialog() })
-    expect(got!.dialog).toBeNull()
-    expect(pressed(CLAUDE_CHIP)).toBe('true')
-    expect(saved()).toEqual({ kind: 'availability', providerId: 'claude' })
-  })
-
-  it('the third argument of addWith: not called when the sign-in opens, once when its account lands, never for a sign-in left past its grace', async () => {
+  it('the third argument of addWith: called once, as the sign-in starts', async () => {
     const added = vi.fn()
     let why: string | null = 'not called'
     await act(async () => { why = await A().addWith(REGISTRY, CHOICE, added) })
     expect(why).toBeNull()
-    expect(added).not.toHaveBeenCalled()
-    await land()
     expect(added).toHaveBeenCalledTimes(1)
-    // The same add's later arrivals do not call it again.
-    await act(async () => { useProviderAccountsStore.setState({ snapshot: { ...landed(), accounts: [...landed().accounts, { ...landed().accounts[0], id: rid(8) }] } }) })
-    await act(async () => { await Promise.resolve(); await Promise.resolve() })
-    expect(added).toHaveBeenCalledTimes(1)
-  })
-
-  it('an add whose sign-in was left: once its grace has passed, an account that lands is not that add', async () => {
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
-    vi.setSystemTime(NOW)
-    const added = vi.fn()
-    await act(async () => { await A().addWith(REGISTRY, CHOICE, added) })
-    await act(async () => { got!.closeDialog() })
-    await act(async () => { await vi.advanceTimersByTimeAsync(10_001) })
-    await land()
-    expect(added).not.toHaveBeenCalled()
   })
 
   it('a Claude Code profile: the chip for the other assistant is let go as the profile is made, before the answer; a failed add leaves it', async () => {

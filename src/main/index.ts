@@ -726,12 +726,12 @@ if (!gotTheLock) {
     // hard-exit teardown (hard-exit.ts) runs before the exit, as on an update.
     // The normal quit ends the file threads and writes the usage saves that wait for one (quitTeardown);
     // an update install and SIGTERM skip it, so they run the same two steps last (FRZ40 review round).
-    // An installer or a first sign-in the setup left running ends here too: the terminals first, then a sign-in run
-    // inside the app, then at once the kills that are still choosing what to end.
+    // An installer the setup left running and any sign-in still under way end here too: the terminals first, then the
+    // sign-ins run inside the app, then at once the kills that are still choosing what to end.
     onHardExit(() => {
       try { stopAssistantRun(true) } catch { /* none running */ }
       try { stopSignInTerminals(true) } catch { /* none running */ }
-      try { getAccountsService()?.stopFirstSignIns() } catch { /* no accounts service */ }
+      try { getAccountsService()?.stopSignIns() } catch { /* no accounts service */ }
       try { flushPendingProviderCliKills() } catch { /* nothing pending */ }
     })
     onHardExit(() => {
@@ -2001,11 +2001,11 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     // Kill any GUI-subsystem tool still being captured (#379). Its stdio is
     // piped to us, so leaving it running orphans a process nobody can see.
     try { stopAllCapturedRuns() } catch { /* never started */ }
-    // An installer or a first sign-in the setup left running is ended at once,
+    // An installer the setup left running, and any sign-in still under way, is ended at once,
     // its whole tree with it. The terminals first, so the force is not late.
     try { stopAssistantRun(true) } catch { /* none running */ }
     try { stopSignInTerminals(true) } catch { /* none running */ }
-    try { getAccountsService()?.stopFirstSignIns() } catch { /* no accounts service */ }
+    try { getAccountsService()?.stopSignIns() } catch { /* no accounts service */ }
     // Usage track MP8: a fresh usage read under way is stopped first, so the
     // flush below kills its helper too, and none starts again.
     try { getAccountsService()?.stopUsageReads() } catch { /* no accounts service */ }

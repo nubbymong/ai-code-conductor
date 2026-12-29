@@ -233,7 +233,7 @@ The Tokenomics cost index is separate and is not affected by that switch.
   the plan and the expiry from the ID token of a Codex sign-in there, for a
   Check, never a token.
 - **An API key you enter goes to Codex, and the app does not store it.** It
-  travels once from the sign-in dialog to the app's main process over a
+  travels once from the sign-in's key field to the app's main process over a
   one-way channel, and from there to Codex on its standard input. The app never
   writes it to disk or to a log, and drops it as soon as Codex has it, or after
   two minutes if the sign-in never starts.

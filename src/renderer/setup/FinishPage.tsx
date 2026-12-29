@@ -3,7 +3,7 @@
 // session back: the button on opens them whatever is left. The page's look is look/FinishLook.tsx; this place says
 // what stands on it and which one button is blue.
 import React, { useCallback, useEffect, useState } from 'react'
-import { AddProviderAccountDialog } from '../components/settings/accounts/AddProviderAccountDialog'
+import { SignInWindow } from '../components/accounts/sign-in/SignInWindow'
 import { WindowControls } from '../components/WindowControls'
 import { providerView, selectProviderAccounts, useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { useSettingsStore } from '../stores/settingsStore'
@@ -172,7 +172,7 @@ export function FinishPage(p: FinishPageProps) {
         }}
       />
       {assistants.dialog && (
-        <AddProviderAccountDialog provider={assistants.dialog.provider} initialMethod={assistants.dialog.method} overlayZ="z-[110]" onClose={assistants.closeDialog} />
+        <SignInWindow providerId={assistants.dialog.provider.providerId} open={{ kind: 'add', method: assistants.dialog.method }} overlayZ="z-[110]" onClose={assistants.closeDialog} />
       )}
     </>
   )

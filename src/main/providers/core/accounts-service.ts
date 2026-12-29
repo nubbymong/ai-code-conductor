@@ -731,6 +731,7 @@ export class AccountsService {
         runningReviews: this.deps.leases.countKind(a.id, 'review'),
         consumers: this.deps.leases.count(a.id),
       }
+      if (a.providerSubject !== undefined && a.providerAuthorityId !== undefined) view.personOnRecord = true
       if (a.providerLabel !== undefined) view.providerLabel = a.providerLabel
       if (a.planLabel !== undefined) view.planLabel = a.planLabel
       if (a.lastAuthenticatedAt !== undefined) view.lastAuthenticatedAt = a.lastAuthenticatedAt
@@ -1735,11 +1736,20 @@ export class AccountsService {
         await drop()
         return failure('subject-conflict', 'That sign-in is already another account here. Nothing was changed.')
       }
+      // Cancelled: nothing moves (final review round, F1). Asked again after
+      // the copy and inside the switch's lock.
+      const cancelled = (): AccountsFailure | null => (run.controller.signal.aborted ? failure('cancelled', REAUTH_CANCELLED) : null)
       if (decided.decision === 'separate') {
+        const stop = cancelled()
+        if (stop) { await drop(); return stop }
         // Someone else: never this account. The sign-in stays as a new
         // account's, for the user to name; this account keeps its own.
-        const released = await store.mutate((d, t) => releaseReauthAsSetup(d, stagedId, t))
-        const bad = this.fromStore(released)
+        let late: AccountsFailure | null = null
+        const released = await store.mutate((d, t) => {
+          late = cancelled()
+          return late ? { ok: false, code: 'lifecycle', message: late.message } : releaseReauthAsSetup(d, stagedId, t)
+        })
+        const bad = late ?? this.fromStore(released)
         if (bad) { await drop(); return bad }
         keep = true
         this.signedInWith.set(stagedId, method)
@@ -1754,9 +1764,6 @@ export class AccountsService {
       // left behind (logged), never carried over.
       const account = store.current() ? findAccount(store.current()!, accountId) : undefined
       if (!account) { await drop(); return failure('not-found') }
-      // Cancelled: nothing moves (final review round, F1). Asked again after
-      // the copy and inside the switch's lock.
-      const cancelled = (): AccountsFailure | null => (run.controller.signal.aborted ? failure('cancelled', REAUTH_CANCELLED) : null)
       let notCarriedOver = 0
       if (p.realmFolders.copyHistory) {
         // The dialog says what the run is doing now: a long history takes a while.
@@ -2093,9 +2100,11 @@ export class AccountsService {
     return { ok: true }
   }
 
-  /** Every first sign-in under way is given up: the app is quitting. */
-  stopFirstSignIns(): void {
+  /** Every sign-in under way is given up (a first one, a new account's, a sign
+   *  in again): the app is quitting or an update is being installed. */
+  stopSignIns(): void {
     for (const run of this.firstSignIns.values()) this.giveUp(run)
+    for (const run of this.signIns.values()) run.controller.abort()
   }
 
   private giveUp(run: FirstSignInRunning): void {
