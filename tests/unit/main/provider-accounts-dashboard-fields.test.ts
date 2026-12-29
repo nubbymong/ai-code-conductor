@@ -359,6 +359,24 @@ describe('an inactive registry account that comes back (#910)', () => {
     expect(fields.get(A1)).toEqual({ throwaway: true, throwawayUntil: '2099-01-01' })
   })
 
+  // Mutation to prove this can fail: leave an active account as it is.
+  it('a sign-in after its day, before the pass has made it inactive, keeps today as applied', async () => {
+    const PASSED = { throwaway: true, throwawayUntil: '2020-01-01' }
+    fields.update(A1, () => PASSED)
+    expect(account().lifecycle).toBe('active')
+    expect(await makeRegistryAccountActive(A1)).toBe(false)
+    expect(fields.get(A1)).toEqual({ ...PASSED, throwawayExpiredOn: localDay(Date.now()) })
+    fields.update(A1, () => PASSED)
+    vi.spyOn(AccountsService.prototype, 'signInAgain').mockResolvedValue({ ok: true, state: 'signed-in' } as never)
+    await svc.signInAgain({ accountId: A1, method: 'browser', sameAccount: true } as never)
+    expect(fields.get(A1)).toEqual({ ...PASSED, throwawayExpiredOn: localDay(Date.now()) })
+    // A day still to come is left to apply.
+    fields.update(A1, () => ({ throwaway: true, throwawayUntil: '2099-01-01' }))
+    expect(await makeRegistryAccountActive(A1)).toBe(false)
+    expect(fields.get(A1)).toEqual({ throwaway: true, throwawayUntil: '2099-01-01' })
+    expect(account().lifecycle).toBe('active')
+  })
+
   it('a change the service throws on is logged by its code or name, never its message', async () => {
     await expire()
     vi.mocked(logError).mockClear()

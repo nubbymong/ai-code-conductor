@@ -43,7 +43,7 @@ export function webSignInFinished(owner: SignedInOwner, email: string | null): S
   const account = getAccountsService()?.snapshot().accounts.find((a) => a.id === owner.accountId)
   // A registry account's label is the email its provider's own sign-in gave.
   const match = signInMatch(account?.providerLabel, email)
-  if (match === 'own' && account?.lifecycle === 'inactive') {
+  if (match === 'own' && account && account.lifecycle !== 'archived') {
     void makeRegistryAccountActive(owner.accountId).then((ok) => {
       if (ok) logInfo(`[accounts] ${owner.accountId}: active again, its owner signed in`)
     })

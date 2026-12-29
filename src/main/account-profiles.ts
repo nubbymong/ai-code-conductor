@@ -3250,16 +3250,19 @@ export function setProfileThrowaway(id: string, mark: ThrowawayMark, today: stri
 }
 
 /** Make one of the app's own accounts active where its record stands (#910, a
- *  sign-in to it). True when it was inactive and is active now; false when
- *  there was nothing to change. ProfilesUnreadableError when the list cannot
- *  be read. */
+ *  sign-in to it). True when it was inactive and is active now. One that is
+ *  active and whose throwaway day has passed keeps that day as applied, so the
+ *  next pass leaves it active; the answer is false, as when there was nothing
+ *  to change. ProfilesUnreadableError when the list cannot be read. */
 export function makeProfileActive(id: string, today: string = localDay(Date.now())): boolean {
   if (!isValidProfileId(id)) return false
   const top = assertProfilesReadable()
   const prof = top.profiles.find((x): x is AccountProfile => isProfileRecord(x) && x.id === id)
-  if (!prof || isAccountActive(prof)) return false
-  rewriteProfiles(withProfile(withPassedDayApplied(withActive(prof, true), today)), top)
-  return true
+  if (!prof) return false
+  const made = !isAccountActive(prof)
+  const next = withPassedDayApplied(made ? withActive(prof, true) : prof, today)
+  if (next !== prof) rewriteProfiles(withProfile(next), top)
+  return made
 }
 
 /** The account's record after a rename (#534): the new name, and no longer

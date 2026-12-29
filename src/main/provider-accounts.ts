@@ -11,7 +11,7 @@ import { AccountsService, SecretHandleStore, listProviderPackages } from './prov
 import type { AccountsServiceDeps, ProviderEnablementSpec } from './providers/core'
 import { isCapabilityKey, isOpaqueId, isProviderId } from '../shared/providers'
 import type { AccountsFailure, AccountsResult, AccountsSnapshot, AccountView, ProviderId, ProviderPreference, ScopedCapabilityKey, CapabilityPlatform } from '../shared/providers'
-import { defaultAccountName, isCalendarDay, localDay, throwawayDayLifted, withPassedDayApplied, type AccountDashboardFields } from '../shared/account-types'
+import { defaultAccountName, isCalendarDay, localDay, throwawayDayLifted, throwawayExpiryDue, withPassedDayApplied, type AccountDashboardFields } from '../shared/account-types'
 import { getConfigDir } from './config-manager'
 import { ACCOUNT_DASHBOARD_FILE } from './config-dir-files'
 import { atomicWriteFileSync } from './atomic-write'
@@ -417,15 +417,28 @@ export async function setRegistryThrowaway(accountId: string, mark: ThrowawayMar
   return { ok: true }
 }
 
-/** Make an inactive registry account active (#910: its throwaway day no
- *  longer stands, or a sign-in to it). True when it is active now and was
- *  not. The service checks its sign-in first; a refusal is logged by its
- *  code and the account stays as it is. Never rejects. */
+/** A sign-in to a registry account makes it active (#910). True when it is
+ *  active now and was not. The service checks its sign-in first; a refusal is
+ *  logged by its code and the account stays as it is. Never rejects. */
 export async function makeRegistryAccountActive(accountId: string): Promise<boolean> {
-  return (await activateRegistryAccount(accountId)).made
+  return (await signedInTo(accountId)).made
 }
 
-/** makeRegistryAccountActive, with the service's refusal when it gave one. */
+/** makeRegistryAccountActive, with the service's refusal when it gave one. An
+ *  account that is active and whose throwaway day has passed keeps that day as
+ *  applied, so the next pass leaves it active. */
+async function signedInTo(accountId: string): Promise<{ made: boolean; refusal?: AccountsFailure }> {
+  const a = service?.snapshot().accounts.find((x) => x.id === accountId)
+  if (!a || a.legacyLinked || a.lifecycle !== 'active') return activateRegistryAccount(accountId)
+  const today = localDay(Date.now())
+  if (throwawayExpiryDue(registryDashboardFields().get(accountId) ?? {}, today) && !markRegistryThrowawayExpired(accountId, today)) {
+    logWarn(`[accounts] ${accountId}: that it stays active after its throwaway day could not be written`)
+  }
+  return { made: false }
+}
+
+/** Make an inactive registry account active: its throwaway day no longer
+ *  stands (#910), or a sign-in to it. */
 async function activateRegistryAccount(accountId: string): Promise<{ made: boolean; refusal?: AccountsFailure }> {
   const svc = service
   try {
@@ -551,7 +564,7 @@ export class DashboardAccountsService extends AccountsService {
   override async signInAgain(...args: Parameters<AccountsService['signInAgain']>): ReturnType<AccountsService['signInAgain']> {
     const r = await super.signInAgain(...args)
     if (!r.ok || r.state !== 'signed-in' || r.separateAccountId) return r
-    const { refusal } = await activateRegistryAccount(args[0].accountId)
+    const { refusal } = await signedInTo(args[0].accountId)
     if (refusal) return refusal
     noteSignedIn(args[0].accountId)
     return r

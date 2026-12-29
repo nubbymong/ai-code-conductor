@@ -190,6 +190,20 @@ describe('the throwaway write for an app account (accounts:set-throwaway)', () =
     expect(listProfiles()[1]).not.toHaveProperty('throwawayExpiredOn')
   })
 
+  // Mutation to prove this can fail: leave an active account as it is.
+  it('a sign-in after its day, before the pass has made it inactive, leaves it active for good', () => {
+    seed([A, { ...B, throwaway: true, throwawayUntil: '2026-12-28' }])
+    expect(makeProfileActive(B.id, '2026-12-29')).toBe(false)
+    expect(expireProfiles(listProfiles(), '2026-12-29')).toEqual([])
+    expect(listProfiles()[1]).toEqual({ ...B, throwaway: true, throwawayUntil: '2026-12-28', throwawayExpiredOn: '2026-12-29' })
+    // On its day nothing has passed: nothing is written, and the pass takes it the day after.
+    seed([A, { ...B, throwaway: true, throwawayUntil: '2026-12-29' }])
+    const before = fs.readFileSync(file, 'utf8')
+    expect(makeProfileActive(B.id, '2026-12-29')).toBe(false)
+    expect(fs.readFileSync(file, 'utf8')).toBe(before)
+    expect(expireProfiles(listProfiles(), '2026-12-30')).toEqual([B.id])
+  })
+
   it('made active on a list that cannot be read: said so, and nothing is written (#910)', () => {
     const before = seedProfiles(file, JSON.stringify({ profiles: [A, { ...B, active: false }] }, null, 2))
     failProfileReads(file, 'EBUSY')

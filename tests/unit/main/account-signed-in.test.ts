@@ -71,12 +71,13 @@ describe('a web sign-in that finished', () => {
     expect(stores.registry).not.toHaveBeenCalled()
   })
 
-  it('an active or archived registry account is left as it is', () => {
-    for (const lifecycle of ['active', 'archived']) {
-      stores.accounts[0].lifecycle = lifecycle
-      expect(webSignInFinished(R, 'me@example.com')).toBe('own')
-    }
+  it('an active registry account is told of it too, for a throwaway day that has passed; an archived one is left as it is', () => {
+    stores.accounts[0].lifecycle = 'archived'
+    expect(webSignInFinished(R, 'me@example.com')).toBe('own')
     expect(stores.registry).not.toHaveBeenCalled()
+    stores.accounts[0].lifecycle = 'active'
+    expect(webSignInFinished(R, 'me@example.com')).toBe('own')
+    expect(stores.registry.mock.calls).toEqual([[R.accountId]])
   })
 
   it('a list that cannot be written never fails the sign-in', () => {
