@@ -116,6 +116,7 @@ import { HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper
 import { ACCOUNT_IDS_RE, ACCOUNT_PROFILE_RE, ACCOUNT_SOURCE_RE, ACCOUNT_SETTINGS_HELD_RE, ACCOUNT_FIRST_RUN_RE, ACCOUNT_SETTINGS_RE, ANCHOR_HELD, CLI_WORD_RE, CLI_WORDS_RE, CARRY_SERVERS_MAX_BYTES, CONFIG_VAR_RE, CONTAINER_ENGINE_RE, CONTAINER_ID_RE, CONTAINER_OPERATION_RE, CONTAINER_SCRIPT_NAME_RE, DID_RE, FIELD_FILE_RE, FIELD_KEY_RE, FIELD_KEYS_RE, FILES_LAYOUT_RE, HOLDER_KIND_RE, PLUGIN_NAMES_RE, CLI_HOME_RE, SKILL_FILES_RE, HOST_READ_MAX, INSTALL_ID_RE, LABEL_RE, PLAIN_NAME_RE, PLAIN_NAMES_RE, REMOTE_AWAY_SECS, REVIEW_READ_MAX, RUN_TIMEOUT_RE, SCRIPT_NAMES, SWEEP_SESSIONS_MAX, type ScriptName } from './scripts'
 import type { WindowsOuterShell } from './host-flavour'
 import { PLUGIN_SKILLS, PLUGIN_TREE, STAGED_SKILL_MARK } from '../canvas/canvas-plugin-text'
+import { MAX_PROJECT_SETTINGS_BYTES } from '../settings-text'
 import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
 
 /** The command's fixed start (C1): the base64 of the script follows it. */
@@ -683,22 +684,23 @@ export const WINDOWS_WRITE_RIGHTS = 0x500d0156
 const W_OWN = `function AiccOw($p,$f){$e=1;try{if($f){$s=[IO.File]::GetAccessControl($p,6)}else{$s=[IO.Directory]::GetAccessControl($p,6)};$g=$s.GetOwner([Security.Principal.SecurityIdentifier]).Value;if($g -eq $u.Value -or $g -eq 'S-1-5-32-544'){$e=0;foreach($r in $s.GetAccessRules(1,1,[Security.Principal.SecurityIdentifier])){if($r.AccessControlType -eq 0 -and !($r.PropagationFlags -band 2) -and ($r.IdentityReference.Value -notin ($u.Value,'S-1-5-18','S-1-5-32-544','S-1-3-4')) -and ([long]$r.FileSystemRights -band ${WINDOWS_WRITE_RIGHTS})){$e=2}}}}catch{$e=1};$e}`
 
 /**
- * `AiccOne <i> <base> <path> <home>`, the host reads' `one` on Windows: the
+ * `AiccOne <i> <base> <path> <home> <most>`, the host reads' `one` on Windows: the
  * read `i`, `path` (names joined by `/`) under `base`. Prints `f<i> ok
  * <hex>` (its bytes as lower case hex), or `f<i> skip <why>` for one that
  * is there and is not taken; nothing for one that is not there. A home read
  * (`$hm`) is read as Claude Code reads the account's own file, links
- * followed; a project read is taken only when every folder on the way and
+ * followed, and a followed read the same way; a project read is taken only when every folder on the way and
  * the file are no link (`link`), each a folder but the last (`type`), and
  * each passes AiccOw (`owner`, `mode`). Either way the file must be a file
- * (`type`) of at most HOST_READ_MAX bytes, as its open stream reads it
+ * (`type`) of at most `$mx` bytes (HOST_READ_MAX, or MAX_PROJECT_SETTINGS_BYTES
+ * for a followed read), as its open stream reads it
  * (`size`; a link's own size is not its file's). A file that does not open or
  * read is `mode`, as in the sh table. The sh table also compares the length
  * it read with the size; here OpenRead lets no other process write the file
- * while it is open, and one read of a local file of at most HOST_READ_MAX
+ * while it is open, and one read of a local file of at most that many
  * bytes returns them all.
  */
-const W_ONE = String.raw`function AiccOne($ix,$bs,$pt,$hm){$x=$bs;$y='';$k=1;if($hm){$x+='\'+$pt.Replace('/','\');if([IO.Directory]::Exists($x)){$y='type'}elseif(![IO.File]::Exists($x)){$k=0}}else{$e=$pt.Split('/');$c=0;foreach($p in $e){if($k -and !$y){$c++;$x+='\'+$p;$a=[int]([IO.FileInfo]$x).Attributes;if($a -eq -1){$k=0}elseif($a -band 1024){$y='link'}elseif(($c -lt $e.Length) -ne [bool]($a -band 16)){$y='type'}else{$z=AiccOw $x ($c -eq $e.Length);if($z -eq 1){$y='owner'}elseif($z){$y='mode'}}}}};$v='';if($k -and !$y){try{$s=[IO.File]::OpenRead($x);try{if($s.Length -gt ` + `${HOST_READ_MAX}){$y='size'}else{$b=[byte[]]::new($s.Length);$z=$s.Read($b,0,$b.Length);$v=[BitConverter]::ToString($b,0,$z).Replace('-','').ToLower()}}finally{$s.Dispose()}}catch{$y='mode'}};if($k){if($y){AiccOut ('f'+$ix) ('skip '+$y)}else{AiccOut ('f'+$ix) ('ok '+$v)}}}`
+const W_ONE = String.raw`function AiccOne($ix,$bs,$pt,$hm,$mx){$x=$bs;$y='';$k=1;if($hm){$x+='\'+$pt.Replace('/','\');if([IO.Directory]::Exists($x)){$y='type'}elseif(![IO.File]::Exists($x)){$k=0}}else{$e=$pt.Split('/');$c=0;foreach($p in $e){if($k -and !$y){$c++;$x+='\'+$p;$a=[int]([IO.FileInfo]$x).Attributes;if($a -eq -1){$k=0}elseif($a -band 1024){$y='link'}elseif(($c -lt $e.Length) -ne [bool]($a -band 16)){$y='type'}else{$z=AiccOw $x ($c -eq $e.Length);if($z -eq 1){$y='owner'}elseif($z){$y='mode'}}}}};$v='';if($k -and !$y){try{$s=[IO.File]::OpenRead($x);try{if($s.Length -gt $mx){$y='size'}else{$b=[byte[]]::new($s.Length);$z=$s.Read($b,0,$b.Length);if($z -ne $b.Length){$y='mode'}else{$v=[BitConverter]::ToString($b).Replace('-','').ToLower()}}}finally{$s.Dispose()}}catch{$y='mode'}};if($k){if($y){AiccOut ('f'+$ix) ('skip '+$y)}else{AiccOut ('f'+$ix) ('ok '+$v)}}}`
 
 /**
  * The checkout root (`$ck`) on Windows, the sh table's `cr` (scripts.ts
@@ -1412,8 +1414,11 @@ const WINDOWS_SPECS = {
    * counts only when it is a drive path to a folder that no link or junction
    * leads to (AiccLk) and is not the profile folder or a folder above it,
    * and the checkout root only then (W_CHECKOUT_ROOT). Each read is
-   * AiccOne's: a `home` one as Claude Code reads the account's own file, the
-   * others as project files.
+   * AiccOne's: a `home` one as Claude Code reads the account's own file,
+   * `cwd` and `checkout` as project files. `cwd-followed` reads the folder's
+   * files as Claude Code reads them there: through a link or junction, no
+   * owner asked, up to MAX_PROJECT_SETTINGS_BYTES, the folder also when it is
+   * the profile folder.
    */
   reads: {
     loaded: true,
@@ -1429,9 +1434,9 @@ const WINDOWS_SPECS = {
       W_PROCESS,
       W_OWN,
       W_ONE,
-      String.raw`$w='';$c=$l[0];if($c -like '?:\*'){try{$c=[IO.Path]::GetFullPath($c).TrimEnd('\');if([IO.Directory]::Exists($c) -and !(AiccLk $c)){$w=$c}}catch{}};if($w -and (AiccAb $w $h)){$w=''}`,
+      String.raw`$w='';$c=$l[0];$fw='';if($c -like '?:\*'){try{$c=[IO.Path]::GetFullPath($c).TrimEnd('\');if([IO.Directory]::Exists($c)){$fw=$c;if(!(AiccLk $c)){$w=$c}}}catch{}};if($w -and (AiccAb $w $h)){$w=''}`,
       ...W_CHECKOUT_ROOT,
-      "$ix=0;foreach($e in $l){if($ix -ge 1 -and $ix -lt $l.Length-1){$k,$p=$e.Split(' ',2);$bs='';$hm=0;if($k -ceq 'home'){$bs=$h;$hm=1}elseif($k -ceq 'cwd'){$bs=$w}elseif($k -ceq 'checkout'){$bs=$ck};if($bs -and $p){AiccOne ($ix-1) $bs $p $hm}};$ix++}",
+      `$ix=0;foreach($e in $l){if($ix -ge 1 -and $ix -lt $l.Length-1){$k,$p=$e.Split(' ',2);$bs='';$hm=0;$mx=${HOST_READ_MAX};if($k -ceq 'home'){$bs=$h;$hm=1}elseif($k -ceq 'cwd'){$bs=$w}elseif($k -ceq 'checkout'){$bs=$ck}elseif($k -ceq 'cwd-followed'){$bs=$fw;$hm=1;$mx=${MAX_PROJECT_SETTINGS_BYTES}};if($bs -and $p){AiccOne ($ix-1) $bs $p $hm $mx}};$ix++}`,
       'AiccOut end ok',
     ],
   },

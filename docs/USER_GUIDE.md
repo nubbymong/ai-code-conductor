@@ -972,6 +972,13 @@ account:
   Remove the key or move it to your personal settings file, then start the
   session again; a session on no added account is not checked.
 
+  On a machine you added the same check is made for a tab that names an
+  account: the session folder's two files, and on macOS and Linux the
+  `settings.local.json` at the root of the git checkout. The machine's own
+  sign-in is checked too, except where the session folder is the home folder. A
+  tab that attaches to a running session is never refused. The line the
+  Accounts page shows of a refusal (below) is for sessions on this computer.
+
 **What it does not cover**, so you are not relying on something it never
 promised: settings edited after a session has started; settings your
 organisation manages, which Claude Code fetches for a signed-in account; and a

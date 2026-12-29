@@ -17,6 +17,8 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 vi.mock('../../src/main/claude-cli-probe', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/main/claude-cli-probe')>()),
   recentClaudeOnWindows: () => 'C:\\Tools\\claude.cmd',
+  // Off Windows the Claude Code the app starts is a stand-in full path here (claude-full-path-runs.test.ts holds the lookup).
+  claudeProgramOffWindows: async () => '/opt/test/bin/claude',
 }))
 // On Windows, programs are found in PATH's folders (windows-programs.ts); stubbed here,
 // so no real PATH is read: the first name asked for, in one fully qualified folder
@@ -289,6 +291,9 @@ describe('readClaudeCliAuth — CLI probe preferred, and registered as a consume
 
     const p1 = readClaudeCliAuth(ID)
     const p2 = readClaudeCliAuth(ID)
+    // On Windows the start is made in the call itself, off Windows after the lookup of Claude Code.
+    await vi.waitFor(() => expect(calls).toBeGreaterThan(0))
+    await new Promise((r) => setTimeout(r, 10))
     expect(calls).toBe(1)                       // one subprocess covers both callers
     expect(hasTransientProfileConsumer(ID)).toBe(true) // and exactly one consumer ref
 
@@ -300,7 +305,7 @@ describe('readClaudeCliAuth — CLI probe preferred, and registered as a consume
 
     // The in-flight entry clears on settle, so a later probe is not blocked.
     const p3 = readClaudeCliAuth(ID)
-    expect(calls).toBe(2)
+    await vi.waitFor(() => expect(calls).toBe(2))
     pending!(null, { stdout: JSON.stringify({ loggedIn: true }), stderr: '' })
     await p3
   })

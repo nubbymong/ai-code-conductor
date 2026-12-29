@@ -253,6 +253,11 @@ export interface RemoteLaunchOptions {
    *  `method` as this computer records it (the provider package checks it
    *  against the CLI's choices). */
   readonly signIn?: { readonly email?: string; readonly method?: string }
+  /** The tab names one of this computer's accounts: the launch holds the project's own settings on the machine to what
+   *  a start here holds them to. Absent: no account is chosen and nothing is asked. */
+  readonly accountChosen?: boolean
+  /** The machine as the app names it, for a sentence the launch says. Set with `accountChosen`. */
+  readonly machineName?: string
   /** 2.1.3-beta.34 (lane NS): the tab's name, for a provider whose CLI takes
    *  one at its start (Claude Code's `--name`), as main's
    *  session-name-launch.ts launchSessionName gives it. Absent: none (an Ask
@@ -303,9 +308,13 @@ export type RemoteHelperCommands = Readonly<HeldToolRelay> & { readonly folder: 
 /** A file on the host a remote launch needs read before it starts: `path`
  *  under the host user's home folder, the folder the session starts in, or
  *  the root of the git checkout that folder is in; plain names joined by `/`,
- *  none of them `.` or `..`. */
+ *  none of them `.` or `..`. `cwd-followed` and `checkout-followed` are the
+ *  session folder and that root again, the file read as a CLI reads it (a link
+ *  followed, no owner asked, up to MAX_PROJECT_SETTINGS_BYTES; the session
+ *  folder also when it is the home folder): for a check of the project's own
+ *  settings. */
 export interface RemoteHostRead {
-  readonly from: 'home' | 'cwd' | 'checkout'
+  readonly from: 'home' | 'cwd' | 'checkout' | 'cwd-followed' | 'checkout-followed'
   readonly path: string
 }
 

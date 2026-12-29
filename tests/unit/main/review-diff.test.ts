@@ -102,10 +102,10 @@ describe('the review diff, mode working: through a private git dir the repositor
   })
 
   it('filter drivers the user\'s own configuration names are emptied too, read in the private git dir', async () => {
-    const t = deps(script({ config: ok('filter.lfs.clean git-lfs clean -- %f\nfilter.lfs.smudge git-lfs smudge -- %f\nfilter.Two.process x\n') }))
+    const t = deps(script({ config: ok('filter.lfs.clean\nfilter.lfs.smudge\nfilter.Two.process\n') }))
     await produceReviewDiff({ cwd: CWD, mode: 'working' }, t.d)
     const cfg = t.calls.find((c) => c.args.some((a) => a.startsWith('--git-dir=')) && c.args.includes('config'))!
-    expect(cfg.args).toEqual([...GIT_HARDENING, `--git-dir=${'T\\git'}`, 'config', '--get-regexp', '^filter\\.'])
+    expect(cfg.args).toEqual([...GIT_HARDENING, `--git-dir=${'T\\git'}`, 'config', '--name-only', '--get-regexp', '^filter\\.'])
     expect(cfg.opts.cwd).toBe('T')
     const args = diffCall(t.calls).args
     for (const n of ['lfs', 'Two']) {
@@ -113,7 +113,7 @@ describe('the review diff, mode working: through a private git dir the repositor
       expect(args).toContain(`filter.${n}.required=false`)
     }
     expect(args.indexOf('filter.Two.process=')).toBeLessThan(args.indexOf('diff'))
-    const bad = deps(script({ config: ok('filter.a;b.clean x\n') }))
+    const bad = deps(script({ config: ok('filter.a;b.clean\n') }))
     expect(await produceReviewDiff({ cwd: CWD, mode: 'working' }, bad.d)).toMatchObject({ ok: false })
     expect(bad.calls.some((c) => c.args.includes('diff'))).toBe(false)
     expect(bad.m.removed).toEqual(['T'])
@@ -220,10 +220,17 @@ describe('every git run', () => {
   })
 
   it('filter driver names it cannot name safely are refused', () => {
-    expect(filterOverrides('filter.a b.clean x\n')).toBeNull()
-    expect(filterOverrides('filter..clean x\n')).toBeNull()
-    expect(filterOverrides('filter.x=y.clean z\n')).toBeNull()
+    expect(filterOverrides('filter.a b.clean\n')).toBeNull()
+    expect(filterOverrides('filter..clean\n')).toBeNull()
+    expect(filterOverrides('filter.x=y.clean\n')).toBeNull()
     expect(filterOverrides('')).toEqual([])
+  })
+
+  it('the whole name git answers is read: one with a blank after a dot is refused, never read as the part before it', () => {
+    for (const blank of ['\u00a0', '\u3000', '\ufeff', '\f', '\v', ' ']) {
+      expect(filterOverrides('filter.x.y' + blank + 'z.clean\n'), JSON.stringify(blank)).toBeNull()
+    }
+    expect(filterOverrides('filter.x.y.clean\r\nfilter.x.y.required\r\n')).toEqual(['-c', 'filter.x.y.clean=', '-c', 'filter.x.y.smudge=', '-c', 'filter.x.y.process=', '-c', 'filter.x.y.required=false'])
   })
 
   it('finds git by absolute PATH entries only, never a relative or unexpanded one', () => {

@@ -5,7 +5,7 @@
 // start of git.exe held the whole window 14.1 s and, five minutes later, 22.5 s (and 37.3 s on 13 Dec), on a PC
 // 80 to 97 % busy while the app's own processor time in them was 141 and 31 ms: it was waiting for Windows, not
 // working. What asks for git is a change of tab (the project's GitHub address), the Local Git section (every
-// 15 s while it is open, five runs each), the branch of a session when its HEAD file cannot say, and the resume
+// 15 s while it is open, six runs each), the branch of a session when its HEAD file cannot say, and the resume
 // picker's list of worktrees before a session starts. ADR-058 says a timer never waits for a drive on the main
 // thread; a press and a change of tab do the same harm.
 //
@@ -30,9 +30,9 @@
 //
 // A question asked again while the first is out JOINS the first: the same working folder, program, arguments,
 // environment and limits start no second git. This is the join of ONE run, released at the answer, whatever it
-// is, with a copy of it for each caller. The Local Git section's look of five runs every 15 s is joined WHOLE, one
+// is, with a copy of it for each caller. The Local Git section's look of six runs every 15 s is joined WHOLE, one
 // look per working folder, in github/session/local-git-look.ts: the join of single runs alone holds only while a
-// look is in its first run, and the slow one is normally its third.
+// look is in its first run, and the slow one is normally its fourth.
 import { isAbsolute, win32 } from 'node:path'
 import { defaultFileThreads, type FileAnswer, type FileThreads } from './file-thread'
 

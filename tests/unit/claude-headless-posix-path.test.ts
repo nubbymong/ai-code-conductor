@@ -1,12 +1,12 @@
 // A headless Claude Code run when macOS opens the app from the Dock or Finder:
 // the app's PATH is launchd's (/usr/bin:/bin:/usr/sbin:/sbin), and Claude Code
 // is in a folder only the login shell names (Homebrew, ~/.local/bin). The CLI
-// probe finds it (`<login shell> -l -c` with `command -v claude`), but the run started
-// `sh -c claude` with the app's own PATH and exited 127. The run must start the
-// Claude Code the probe found, with its folder first on PATH, and an npm claude
-// (a `#!/usr/bin/env node` script) must find the node beside it.
+// probe finds it (`<login shell> -l -c` with `command -v claude`). The run
+// starts that Claude Code by its full path with no shell, with its folder first
+// on PATH, and an npm claude (a `#!/usr/bin/env node` script) finds the node
+// beside it.
 //
-// The runs are REAL: `sh -c claude` into a FAKE claude in a temp folder off
+// The runs are REAL: the full path of a FAKE claude in a temp folder off
 // PATH. Their environment is built from nothing (env -i style): withProfileHome
 // is replaced by one that returns only a bare PATH and a fake HOME, so a run
 // never sees this process's HOME, PATH or credentials. The probe's processes
@@ -36,6 +36,7 @@ import path from 'node:path'
 import { getEventListeners } from 'node:events'
 
 const BARE = '/usr/bin:/bin:/usr/sbin:/sbin'
+const NONE = 'Claude Code was not found in the folders your login shell names. Install it, or add its folder to PATH, then try again.'
 
 const h = vi.hoisted(() => ({
   env: {} as Record<string, string>,
@@ -57,6 +58,8 @@ const h = vi.hoisted(() => ({
   osPlatform: null as NodeJS.Platform | null,
   /** While set, a run's start is recorded and ends at once: nothing starts. */
   noSpawn: false,
+  /** A Claude Code a case that starts nothing says is there, as no file on disk. */
+  standIn: null as string | null,
   winBin: 'C:\\Users\\A\\.local\\bin\\claude.exe',
   winRefused: 'test: the Windows start is recorded here, never run',
   /** What each Windows start command was handed. */
@@ -94,11 +97,16 @@ vi.mock('../../src/main/managed-launch-diagnostics', () => ({ gateManagedLaunch:
 vi.mock('../../src/main/profile-consumers', () => ({ acquireProfileConsumer: () => null, pendingProfileRefresh: () => null }))
 vi.mock('../../src/main/profile-id', () => ({ profileIdFromHome: () => null }))
 // The probe asks a sh-family login shell, zsh as on macOS (named, never started).
-vi.mock('../../src/main/login-shell', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../src/main/login-shell')>()),
-  loginShellWithOwnPath: () => null,
-  shFamilyLoginShell: () => '/bin/zsh',
-}))
+vi.mock('../../src/main/login-shell', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/login-shell')>()
+  return {
+    ...real,
+    loginShellWithOwnPath: () => null,
+    shFamilyLoginShell: () => '/bin/zsh',
+    // The real file question, but for a case's stand-in.
+    findOnPosixPathAsync: (name: string, pathValue: string) => real.findOnPosixPathAsync(name, pathValue, h.standIn ? async (p: string) => p === h.standIn : undefined),
+  }
+})
 // execFile is only the probe's (claude-cli-probe.ts runProbe): it answers
 // `command -v claude` with h.answer and `which claude` with h.whichAnswer
 // (none: a plain miss, a non-zero exit as execFile reports one), after
@@ -192,6 +200,7 @@ beforeEach(() => {
   _resetClaudeCliProbeForTest()
   _resetKeptLoginShellPathForTest()
   h.noSpawn = false
+  h.standIn = null
   _setProbeWaitForTest(null)
   _setProbeStepTimeoutForTest(null)
   h.env = { PATH: BARE, HOME: home }
@@ -253,14 +262,14 @@ describe.skipIf(IS_WIN)('a headless run under the bare PATH launchd gives starts
     expect(read(path.join(nativeBin, 'path.txt'))).toBe(`${BARE}:${nativeBin}`)
   }, 60_000)
 
-  it('nothing found and no probe running: the run starts as before (claude by name in the bare PATH)', async (ctx) => {
+  it('nothing found: the run asks once more, starts nothing and says why', async (ctx) => {
     // Never start a real Claude Code: only when the bare PATH has none.
-    if (BARE.split(':').some((d) => fs.existsSync(path.join(d, 'claude')))) ctx.skip()
+    if (bareHasClaude()) ctx.skip()
     await probeClaudeCli()
     const res = await spawnClaudeHeadless(['--version'], 30_000)
-    expect(res.code).toBe(127)
-    expect(fs.existsSync(path.join(nativeBin, 'path.txt'))).toBe(false)
-    expect(h.asked).toEqual(['/bin/zsh -lc command -v claude', 'which claude'])
+    expect(res).toEqual({ code: 1, stdout: '', stderr: NONE })
+    expect(h.spawned).toEqual([])
+    expect(h.asked).toEqual(['/bin/zsh -lc command -v claude', 'which claude', '/bin/zsh -lc command -v claude', 'which claude'])
   }, 60_000)
 })
 
@@ -281,7 +290,7 @@ describe.skipIf(IS_WIN)('Claude Code in one folder and its node in another (POSI
 })
 
 describe.skipIf(IS_WIN)('the wait for a running probe has a bound and ends on an abort (POSIX only)', () => {
-  it('a probe that never answers: once the bound passes the run starts without its answer, as before the fix', async (ctx) => {
+  it('a probe that never answers: once the bound passes, nothing starts', async (ctx) => {
     if (bareHasClaude()) ctx.skip()
     h.noAnswer = 'hang'
     _setProbeWaitForTest(300)
@@ -291,8 +300,8 @@ describe.skipIf(IS_WIN)('the wait for a running probe has a bound and ends on an
     const t0 = Date.now()
     const res = await spawnClaudeHeadless(['--version'], 30_000)
     expect(Date.now() - t0).toBeGreaterThanOrEqual(250)
-    expect(res.code).toBe(127)
-    expect(h.spawned).toEqual([{ file: 'claude', PATH: BARE }])
+    expect(res).toEqual({ code: 1, stdout: '', stderr: NONE })
+    expect(h.spawned).toEqual([])
     // The probe goes on; only the run stopped waiting for it.
     expect(claudeProbeInFlight()).toBe(probe)
     await probe
@@ -360,8 +369,9 @@ describe.skipIf(IS_WIN)('the wait for a running probe has a bound and ends on an
     _setProbeStepTimeoutForTest(100)
     const bounded = new AbortController()
     const second = probeClaudeCli()
-    expect((await spawnClaudeHeadless(['--version'], 30_000, undefined, null, bounded.signal)).code).toBe(127)
-    expect(getEventListeners(bounded.signal, 'abort')).toHaveLength(baseline)
+    expect((await spawnClaudeHeadless(['--version'], 30_000, undefined, null, bounded.signal)).code).toBe(1)
+    // Nothing started, so no run of its own listens either.
+    expect(getEventListeners(bounded.signal, 'abort')).toHaveLength(0)
     expect(answered.signal.aborted || bounded.signal.aborted).toBe(false)
     await second
   }, 30_000)
@@ -453,9 +463,8 @@ describe.skipIf(IS_WIN)('only a path a run may put on PATH is kept for a run (PO
     h.answer = path.join(shared, 'some-other-program')
     expect((await probeClaudeCli()).path).toBe(h.answer)
     const res = await spawnClaudeHeadless(['--version'], 30_000)
-    expect(res.code).toBe(127)
-    expect(res.stdout).not.toContain('planted')
-    expect(h.spawned).toEqual([{ file: 'claude', PATH: BARE }])
+    expect(res).toEqual({ code: 1, stdout: '', stderr: NONE })
+    expect(h.spawned).toEqual([])
   }, 60_000)
 })
 
@@ -472,9 +481,8 @@ describe.skipIf(IS_WIN)('an answer of which never feeds the PATH (POSIX only)', 
     const res = await spawnClaudeHeadless(['--version'], 30_000)
     expect((await probe).path).toBe(h.whichAnswer)
     expect(claudeFoundByLastProbe()).toBeNull()
-    expect(res.code).toBe(127)
-    expect(res.stdout).not.toContain('other-project')
-    expect(h.spawned).toEqual([{ file: 'claude', PATH: BARE }])
+    expect(res).toEqual({ code: 1, stdout: '', stderr: NONE })
+    expect(h.spawned).toEqual([])
   }, 60_000)
 
   it('after a login shell with no answer, a which answer leaves the good kept path as it is', async () => {
@@ -590,15 +598,17 @@ describe('the PATH a POSIX run is started with (every OS; nothing starts)', () =
 
   it('Claude Code\'s own folder first, then what the run had, then what the login shell gave that it lacks', async () => {
     h.answer = '/opt/claude/bin/claude'
+    h.standIn = h.answer
     await probeClaudeCli()
     keepLoginShellPath('/opt/claude/bin:/usr/bin:/opt/node/bin')
     expect((await spawnClaudeHeadless(['--version'], 30_000)).code).toBe(0)
-    expect(h.spawned).toEqual([{ file: 'claude', PATH: `/opt/claude/bin:${BARE}:/opt/node/bin` }])
+    expect(h.spawned).toEqual([{ file: '/opt/claude/bin/claude', PATH: `/opt/claude/bin:${BARE}:/opt/node/bin` }])
   })
 
-  it('with no Claude Code known, the folders the login shell gave still go behind the run\'s own', async () => {
+  it('with no Claude Code known anywhere, nothing starts and the run says so', async (ctx) => {
+    if (bareHasClaude()) ctx.skip()
     keepLoginShellPath('/opt/node/bin')
-    expect((await spawnClaudeHeadless(['--version'], 30_000)).code).toBe(0)
-    expect(h.spawned).toEqual([{ file: 'claude', PATH: `${BARE}:/opt/node/bin` }])
+    expect(await spawnClaudeHeadless(['--version'], 30_000)).toEqual({ code: 1, stdout: '', stderr: NONE })
+    expect(h.spawned).toEqual([])
   })
 })

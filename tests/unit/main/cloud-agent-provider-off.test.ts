@@ -75,6 +75,11 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   setupProfileLinks: vi.fn(),
   listProfiles: () => [{ id: 'prof-a', accountEmail: 'a@example.com' }],
 }))
+// Off Windows the Claude Code the app starts is a stand-in full path here (claude-full-path-runs.test.ts holds the lookup).
+vi.mock('../../../src/main/claude-cli-probe', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/claude-cli-probe')>()),
+  claudeProgramOffWindows: async () => '/opt/test/bin/claude',
+}))
 vi.mock('../../../src/main/pty-manager', () => ({ withProfileHome: (env: Record<string, string>) => env }))
 const waitForProfileRefresh = vi.fn(async () => { if (h.refresh) await h.refresh })
 vi.mock('../../../src/main/profile-consumers', () => ({

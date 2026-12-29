@@ -65,6 +65,7 @@ import { effortWord } from '../../../shared/effort-word'
 import { isOpaqueId } from '../../../shared/providers/ids'
 import { CLAUDE_MIN_MANAGED_CLI_VERSION, CLAUDE_SETTINGS } from './managed-launch'
 import { claudeImagePasteKey } from './clipboard-paste'
+import { claudeProjectCheckReads, claudeProjectRefusal } from './remote-project-settings'
 import { remoteCliNotFoundWhere } from '../types'
 import { remoteSessionNameArgs } from '../../session-name-launch'
 import { remoteConfigDir } from '../remote-config-dir'
@@ -641,7 +642,8 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
     if (o.signIn) return []
     // 2.1.3-beta.21: then the keybindings file of the folder the CLI uses, for its paste key.
     const keys = claudeKeybindingsRead(o, m)
-    return keys ? [...CLAUDE_HOST_READS, keys] : CLAUDE_HOST_READS
+    // Then, for a tab on a chosen account, the project's settings files as Claude Code reads them there.
+    return [...CLAUDE_HOST_READS, ...(keys ? [keys] : []), ...claudeProjectCheckReads(o, m)]
   },
   // Its hook events name its conversation,
   // which a reconnect resumes by id, in the folder it ran in.
@@ -684,24 +686,29 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   reviewsOnMachine: true,
   // 2.1.3-beta.42 (PARI42 PR 6, D47): Claude Code reads the app's tools again when told they may have changed (probe P20).
   listsToolsAgain: true,
-  launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine & { readonly claudeVersion?: string; readonly container?: unknown }, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch => (o.signIn ? claudeSignInLaunch(o, m) : {
-    program: claudeRemoteProgram(m),
-    args: [...sessionFileArgs(helper, o.tools), ...claudeRemoteArgs(o, m.flavour === 'windows', claudeRemoteProgram(m))],
-    // 2.1.3-beta.42 (PARI42 PR 6, D46): the session's id, as a local launch sets it: the helper's own for the tab, which its
-    // hook, status and tool commands name it by.
-    env: { ...claudeRemoteEnv(o, m.flavour === 'windows'), [CLAUDE_SESSION_ID_VAR]: helper.sid },
-    files: [
-      { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir, claudeRemoteHostVersion(m), claudeRemoteSettingsApp(o)), null, 2)}\n` },
-      ...(o.tools ? [{ name: REMOTE_MCP_FILE, content: `${JSON.stringify(claudeRemoteMcp(helper), null, 2)}\n` }, ...pluginFlatFiles('text', o.skillsOff)] : []),
-    ],
-    ...(o.tools ? { pluginFiles: true } : {}),
-    statusKeep: CLAUDE_STATUS_KEEP,
-    hookKeep: CLAUDE_HOOK_KEEP,
-    // The session's transcripts, and the files beside them, by the events that name them.
-    conversationFiles: { named: ['transcript_path', 'agent_transcript_path'], beside: true, format: 'claude-jsonl' },
-    // Lane MACP41: how it reads a picture, for a holder that offers `picture` (every system's).
-    pictures: 'programs',
-    imagePasteKey: claudeRemotePasteKey(o, m, reads),
-  }),
+  launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine & { readonly claudeVersion?: string; readonly container?: unknown }, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch => {
+    // A start whose project settings would send the account's requests elsewhere starts nothing, as on this computer.
+    const refusal = claudeProjectRefusal(o, m, reads)
+    if (refusal !== null) throw new Error(refusal)
+    return o.signIn ? claudeSignInLaunch(o, m) : {
+      program: claudeRemoteProgram(m),
+      args: [...sessionFileArgs(helper, o.tools), ...claudeRemoteArgs(o, m.flavour === 'windows', claudeRemoteProgram(m))],
+      // 2.1.3-beta.42 (PARI42 PR 6, D46): the session's id, as a local launch sets it: the helper's own for the tab, which its
+      // hook, status and tool commands name it by.
+      env: { ...claudeRemoteEnv(o, m.flavour === 'windows'), [CLAUDE_SESSION_ID_VAR]: helper.sid },
+      files: [
+        { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir, claudeRemoteHostVersion(m), claudeRemoteSettingsApp(o)), null, 2)}\n` },
+        ...(o.tools ? [{ name: REMOTE_MCP_FILE, content: `${JSON.stringify(claudeRemoteMcp(helper), null, 2)}\n` }, ...pluginFlatFiles('text', o.skillsOff)] : []),
+      ],
+      ...(o.tools ? { pluginFiles: true } : {}),
+      statusKeep: CLAUDE_STATUS_KEEP,
+      hookKeep: CLAUDE_HOOK_KEEP,
+      // The session's transcripts, and the files beside them, by the events that name them.
+      conversationFiles: { named: ['transcript_path', 'agent_transcript_path'], beside: true, format: 'claude-jsonl' },
+      // Lane MACP41: how it reads a picture, for a holder that offers `picture` (every system's).
+      pictures: 'programs',
+      imagePasteKey: claudeRemotePasteKey(o, m, reads),
+    }
+  },
   statusLine: claudeRemoteStatusLine,
 }

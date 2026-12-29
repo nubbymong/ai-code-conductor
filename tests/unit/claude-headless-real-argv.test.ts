@@ -1,6 +1,6 @@
 // P3.9 round 2: Sentinel's Claude Code analysis argv through the REAL
-// headless spawner (on Windows Claude Code by the full path found in PATH's
-// folders, an npm-style .cmd shim through the system cmd.exe; sh elsewhere)
+// headless spawner (Claude Code by its full path: on Windows the one found in
+// PATH's folders, an npm-style .cmd shim through the system cmd.exe)
 // into a FAKE `claude` on PATH (an npm-style .cmd shim on Windows). The empty tool list
 // and the empty settings-source list are written `--tools=` and
 // `--setting-sources=`: each must arrive as ONE argument, and the run must

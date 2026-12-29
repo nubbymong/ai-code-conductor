@@ -194,8 +194,8 @@ const STAND_IN_SLEEP = 'sleep 3600'
 const STAND_IN_AUTH_STATUS = '{"loggedIn":false}'
 /**
  * macOS and Linux: a stand-in for Claude Code that answers its version and its sign-in check, and otherwise waits. The app runs the sign-in check
- * at its start through `sh -c claude auth status`, and the stand-in used to wait there for good: the test ends the app with SIGKILL, so nobody ended
- * that `sh` or the `sleep` under it, and both held the app's output (Playwright's pipes 3 and 4), which the worker teardown waits for past its 30 s
+ * at its start (`claude auth status`), and a stand-in that waited there would wait for good: the test ends the app with SIGKILL, so nobody would
+ * end it or the `sleep` under it, and both would hold the app's output (Playwright's pipes 3 and 4), which the worker teardown waits for past its 30 s
  * (CI runs 50511914191 and 50515915012). The real CLI answers and exits; so does this.
  */
 function standInBin(dataDir: string): string {

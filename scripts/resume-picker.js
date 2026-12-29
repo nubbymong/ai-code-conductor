@@ -171,13 +171,12 @@ function parseWorktrees(porcelainText) {
 }
 
 // ── Programs from PATH's folders ────────────────────────────────────
-// The picker starts git -- and, on Windows, Claude Code -- only by a full
-// path found in a folder PATH names: never by a bare name (which Windows, or
-// a shell, also looks up in the current folder -- the project). It finds
-// them in-process, never through the where command or a shell; git starts
-// without a shell, and a claude.cmd or claude.bat launcher only through the
-// system cmd.exe, by its full path (buildSpawnTarget). Elsewhere Claude Code
-// is started by its name, as before. The folder rule is the app's own
+// The picker starts git and Claude Code only by a full path found in a
+// folder PATH names (or, for Claude Code, the one the app's launch line
+// named): never by a bare name. It finds them in-process, never through the
+// where command or a shell; git starts without a shell, and a claude.cmd or
+// claude.bat launcher only through the system cmd.exe, by its full path
+// (buildSpawnTarget). The folder rule is the app's own
 // (src/main/windows-programs.ts and src/main/providers/windows-path-names.ts,
 // which this script cannot import; a parity test holds the copy to the same
 // answer): on Windows only a fully qualified folder -- a drive, or a share --
@@ -990,8 +989,11 @@ function buildSpawnTarget(cmd, args, platform = os.platform(), env = process.env
 /** What the launch says when it starts nothing: `cmd` null (Claude Code not
  *  found), or why buildSpawnTarget refused, checked in its order (`cwd`: the
  *  folder it would start in). A name shown in it is plain text. */
-function notStartedMessage(cmd, args, env = process.env, cwd) {
-  if (!cmd) return `Not starting Claude Code: it was not found in a folder PATH names (${CLAUDE_WINDOWS_NAMES.join(', ')}). Install it, or add its folder to PATH, then start the session again.`
+function notStartedMessage(cmd, args, env = process.env, cwd, platform = os.platform()) {
+  if (!cmd) {
+    const names = platform === 'win32' ? ` (${CLAUDE_WINDOWS_NAMES.join(', ')})` : ''
+    return `Not starting Claude Code: it was not found in a folder PATH names${names}. Install it, or add its folder to PATH, then start the session again.`
+  }
   if (isShim(cmd) && inNetworkFolder(cwd)) return NETWORK_FOLDER_REFUSAL
   if (SHIM_PATH_UNSAFE_RE.test(cmd)) return `Not starting Claude Code from ${displayPath(cmd)}: cmd.exe would re-read a character in that path. Install it in a folder without " % & or ^.`
   const refused = shimArgRefused(args)
@@ -1105,12 +1107,13 @@ function forwardedClaudeNotice(env, platform, cmd) {
 // never through the where command or a shell, never in the project folder,
 // never the bare name; null when none is there, and the launch says so. A
 // claude.cmd and a claude.bat both start through the system cmd.exe on the
-// same line (buildSpawnTarget). Elsewhere the bare name, as before.
+// same line (buildSpawnTarget). Elsewhere: claude in the first of PATH's
+// absolute folders that holds it as a file the user may run; null when none
+// does, and the launch says so.
 function resolveClaudeCmd(platform = os.platform(), env = process.env, isFile = platform === 'win32' ? isFileOnDisk : isRunnableOnDisk) {
   const named = forwardedClaudeCmd(env, platform, isFile)
   if (named) return named
-  if (platform !== 'win32') return 'claude'
-  return findOnPath(CLAUDE_WINDOWS_NAMES, env, platform, isFile)
+  return findOnPath(platform === 'win32' ? CLAUDE_WINDOWS_NAMES : POSIX_CLAUDE_NAMES, env, platform, isFile)
 }
 
 /** What one launch starts -- the program, its arguments and its spawn options
@@ -1121,7 +1124,7 @@ function resolveClaudeCmd(platform = os.platform(), env = process.env, isFile = 
 function launchSpec(cmd, args, base, platform = os.platform(), env = process.env, inherited) {
   const folder = base && typeof base.cwd === 'string' && base.cwd !== '' ? base.cwd : inherited
   const target = cmd ? buildSpawnTarget(cmd, args, platform, env, folder) : null
-  if (!target) return { message: notStartedMessage(cmd, args, env, folder) }
+  if (!target) return { message: notStartedMessage(cmd, args, env, folder, platform) }
   const opts = { ...base, windowsVerbatimArguments: target.verbatim }
   if (target.env) opts.env = target.env
   return { file: target.file, argv: target.argv, opts }

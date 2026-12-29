@@ -1421,7 +1421,7 @@
    "in": "managedLaunchGateDirs",
    "asks": "options?.ssh",
    "entry": "K14",
-   "why": "The folders a managed launch gate checks are this computer’s; a remote start has no folder of this computer to gate."
+   "why": "The folders a managed launch gate checks are this computer’s; a remote start’s project is asked on its machine, by the package’s own remote launch."
   },
   {
    "file": "src/main/pty-manager.ts",

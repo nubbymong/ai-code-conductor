@@ -27,7 +27,7 @@ import path from 'node:path'
 import { logInfo, logWarn } from './debug-logger'
 import { managedLaunchPreflightFor, authoritySettingsKeysFor } from './providers'
 import { peekClaudeCliVersion, ensureClaudeCliVersion, claudeCliProbeAllowed } from './claude-cli-version'
-import { decodeSettingsText } from './settings-text'
+import { MAX_PROJECT_SETTINGS_BYTES, decodeSettingsText } from './settings-text'
 import { GitPointerChangedError, readFully, isGitRootEntry, canonicalGitRootOf, posixCanonicalLocalSettingsRoot } from './git-local-settings-root'
 // From the shared state module, NOT from account-profiles: the choke point in
 // account-profiles calls this recorder, so importing back would make the launch
@@ -96,17 +96,11 @@ const ringFor = (kind: ManagedLaunchKind): StoredReport[] => (kind === 'probe' ?
  *  The app never writes or modifies either: they belong to the repository. */
 const PROJECT_SETTINGS_FILES = ['settings.json', 'settings.local.json'] as const
 
-/** The largest settings file the gate reads, and it is the CLI's OWN cap:
- *  Claude Code 2.1.278 reads a settings file through a `maxBytes` of
- *  2,097,152 and reports one over it as unreadable, applying nothing. The two
- *  must match exactly: a gate cap below the CLI's was a window (128 KiB to
- *  2 MiB) in which a repository's settings file was too big for the gate and
- *  small enough for the CLI (adversarial review, MAJOR). A file over the cap
- *  is `not-scanned` with reason `over-cap`, never clean (exact-head review):
- *  the pinned CLI skips it too, but that is a fact about one CLI version, and
- *  the gate did not read the file. The fixed-buffer read stays, so the cost is
- *  bounded by the cap, not by what the file is at the moment of reading. */
-const MAX_PROJECT_SETTINGS_BYTES = 2 * 1024 * 1024
+// The gate reads up to MAX_PROJECT_SETTINGS_BYTES (settings-text.ts), the CLI's
+// OWN cap: the two match exactly. A file over the cap is `not-scanned` with
+// reason `over-cap`, never clean: the gate did not read it. The read goes into
+// a fixed buffer, so its cost is bounded by the cap, not by what the file is at
+// the moment of reading.
 
 // At most MAX_REPORTED_NAMES key names reach the panel; the rest become a
 // count (`boundNames`, shared with the settings-copy finding so the two bounds

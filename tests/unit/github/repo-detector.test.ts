@@ -14,6 +14,12 @@ vi.mock('node:child_process', async (importOriginal) => {
 import { detectRepoFromCwd, defaultGitRun, GIT_RUN_PREFIX } from '../../../src/main/github/session/repo-detector'
 import { isGitNotAnswered } from '../../../src/main/github/session/git-not-answered'
 import { GIT_OUTPUT_MAX_BYTES, GIT_RUN_LIMIT_MS } from '../../../src/main/git-on-file-thread'
+import { GIT_HARDENING } from '../../../src/main/review-diff'
+
+/** What every run's environment carries beyond the caller's own. */
+const RUN_ENV = { GIT_OPTIONAL_LOCKS: '0', GIT_TERMINAL_PROMPT: '0', GIT_NO_LAZY_FETCH: '1', GIT_ALLOW_PROTOCOL: 'none' }
+/** The switches of a run before its command: the review reader's, no signature display and no hooks. */
+const switches = (noHooks: string) => [...GIT_HARDENING, '-c', 'log.showSignature=false', '-c', `core.hooksPath=${noHooks}`]
 
 beforeEach(() => { h.started.length = 0 })
 
@@ -51,7 +57,7 @@ describe('git is run by its absolute path from PATH\'s folders, on the file thre
     expect(t.jobs).toHaveLength(1)
     const job = t.jobs[0]
     expect(job.program).toBe('C:\\Git\\cmd\\git.exe')
-    expect(job.args).toEqual(['--no-pager', '-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false', 'remote', 'get-url', 'origin'])
+    expect(job.args).toEqual([...switches('\\\\.\\nul'), 'remote', 'get-url', 'origin'])
     expect(job.file).toBe('C:\\repo')
     expect(job.env.NoDefaultCurrentDirectoryInExePath).toBe('1')
     expect(h.started).toEqual([])
@@ -62,7 +68,7 @@ describe('git is run by its absolute path from PATH\'s folders, on the file thre
     const env = { Path: 'C:\\Git\\cmd', NODEFAULTCURRENTDIRECTORYINEXEPATH: '' }
     const run = defaultGitRun({ platform: 'win32', env, isFile: files('C:\\Git\\cmd\\git.exe'), threads: () => t })
     await run('C:\\repo', ['status', '--porcelain'])
-    expect(t.jobs[0].env).toEqual({ Path: 'C:\\Git\\cmd', NoDefaultCurrentDirectoryInExePath: '1' })
+    expect(t.jobs[0].env).toEqual({ Path: 'C:\\Git\\cmd', NoDefaultCurrentDirectoryInExePath: '1', ...RUN_ENV })
     expect(env).toEqual({ Path: 'C:\\Git\\cmd', NODEFAULTCURRENTDIRECTORYINEXEPATH: '' })
   })
 
@@ -71,7 +77,8 @@ describe('git is run by its absolute path from PATH\'s folders, on the file thre
     const run = defaultGitRun({ platform: 'linux', env: { PATH: '.:rel:/usr/local/bin:/usr/bin' }, isFile: files('/usr/bin/git'), threads: () => t })
     await run('/repo', ['status', '--porcelain'])
     expect(t.jobs[0].program).toBe('/usr/bin/git')
-    expect(t.jobs[0].args).toEqual([...GIT_RUN_PREFIX, 'status', '--porcelain'])
+    expect(t.jobs[0].args).toEqual([...switches('/dev/null'), 'status', '--porcelain'])
+    expect(t.jobs[0].args.slice(0, GIT_RUN_PREFIX.length)).toEqual([...GIT_RUN_PREFIX])
     expect(t.jobs[0].file).toBe('/repo')
     expect(t.jobs[0].env.NoDefaultCurrentDirectoryInExePath).toBeUndefined()
   })
@@ -80,7 +87,7 @@ describe('git is run by its absolute path from PATH\'s folders, on the file thre
     const t = remote()
     const run = defaultGitRun({ platform: 'linux', env: { PATH: '/usr/bin', EMPTY: '', GONE: undefined }, isFile: files('/usr/bin/git'), threads: () => t })
     await run('/repo', ['status'])
-    expect(t.jobs[0].env).toEqual({ PATH: '/usr/bin', EMPTY: '' })
+    expect(t.jobs[0].env).toEqual({ PATH: '/usr/bin', EMPTY: '', ...RUN_ENV })
   })
 
   it('the run has a time limit of 30 s from its start (it had none), and a bound on what git may write', async () => {
@@ -117,13 +124,27 @@ describe('git is run by its absolute path from PATH\'s folders, on the file thre
     const args = [...t.jobs[0].args]
     const log = args.indexOf('log')
     expect(args.slice(0, log)).toEqual(expect.arrayContaining(['-c', 'log.showSignature=false']))
-    expect(args.indexOf('log.showSignature=false')).toBe(args.indexOf('-c', args.indexOf('core.fsmonitor=false')) + 1)
+  })
+
+  it('every run carries the review reader\'s switches and environment, whatever the app was started with, and no hooks', async () => {
+    const env = { PATH: '/usr/bin', GIT_DIR: '/elsewhere', GIT_CONFIG_PARAMETERS: "'core.pager=x'", GIT_EXEC_PATH: '/x', HOME: '/h' }
+    for (const args of [['remote', 'get-url', 'origin'], ['rev-parse', '--abbrev-ref', 'HEAD']]) {
+      const t = remote()
+      await defaultGitRun({ platform: 'linux', env, isFile: files('/usr/bin/git'), threads: () => t })('/repo', args)
+      expect(t.jobs[0].args).toEqual([...switches('/dev/null'), ...args])
+      expect(t.jobs[0].env).toEqual({ PATH: '/usr/bin', HOME: '/h', ...RUN_ENV })
+    }
+    const w = remote()
+    await defaultGitRun({ platform: 'win32', env: { Path: 'C:\\Git\\cmd', Git_Dir: 'C:\\other' }, isFile: files('C:\\Git\\cmd\\git.exe'), threads: () => w })('C:\\repo', ['status'])
+    expect(w.jobs[0].env).toEqual({ Path: 'C:\\Git\\cmd', NoDefaultCurrentDirectoryInExePath: '1', ...RUN_ENV })
   })
 
   it('a non-zero exit still rejects with git\'s own message, or with its exit code when it said none', async () => {
     const run = (answer: ReturnType<typeof gitExit>) => defaultGitRun({ platform: 'linux', env: { PATH: '/usr/bin' }, isFile: files('/usr/bin/git'), threads: () => gitThreads(() => answer) })
     await expect(run(gitExit(128))('/repo', ['rev-parse', 'HEAD'])).rejects.toThrow(/git exited 128/)
     await expect(run(gitExit(128, '', 'fatal: not a git repository'))('/repo', ['rev-parse', 'HEAD'])).rejects.toThrow('fatal: not a git repository')
+    // A caller tells "nothing matched" (git config's exit 1) from a fault by the exit code.
+    await expect(run(gitExit(1))('/repo', ['config', '--get-regexp', 'x'])).rejects.toMatchObject({ exitCode: 1 })
   })
 
   it('the output is decoded once, whole: a character outside ASCII is the character', async () => {

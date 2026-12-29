@@ -26,13 +26,13 @@
  *
  * This file imports nothing of Electron.
  */
-import type { RemoteHostField, RemoteHostFile } from '../providers/types'
+import type { RemoteHostField, RemoteHostFile, RemoteHostRead } from '../providers/types'
 import type { RemoteAccountNotShown } from '../../shared/types'
 import { HELPER_LIMITS_FIELD_KEY, HELPER_LIMITS_VERSION, HELPER_SIGN_IN_ACCOUNT, HELPER_SIGN_IN_API_KEY, readLimitsObject, type HelperLimitsReport } from '../../shared/helper-limits'
 import { compareVersions } from '../../shared/version-order'
-import { FIELD_FILE_RE, FIELD_KEY_RE, FIELD_VALUE_MAX, HOST_READ_MAX } from './scripts'
+import { FIELD_FILE_RE, FIELD_KEY_RE, FIELD_VALUE_MAX } from './scripts'
 import { EXEC_STDOUT_MAX, afterHashLine, exitText, newNonce, notStartedLogLine, readScriptResult, reachOf, runScript, sshFailure, type SshRunner, type SshTarget } from './ssh-exec'
-import { hostReadsInput, hostReadsOf } from './session-files'
+import { hostReadBound, hostReadsInput, hostReadsOf, isFollowedRead, isShareFolder } from './session-files'
 import { hostFlavour } from './host-flavour'
 import { windowsLoadedExec } from './scripts-windows'
 import { launchFailure, launchHash, refusalText, type RemoteMachineRecord } from './machines'
@@ -72,7 +72,7 @@ export interface HostReadsContext {
 
 /** The most standard output a host read's exec keeps: every file at its
  *  bound as hex, and room for its lines. */
-const hostReadsStdoutMax = (reads: number): number => Math.max(EXEC_STDOUT_MAX, reads * HOST_READ_MAX * 2 + 64 * 1024)
+const hostReadsStdoutMax = (reads: readonly RemoteHostRead[]): number => Math.max(EXEC_STDOUT_MAX, reads.reduce((most, r) => most + hostReadBound(r) * 2, 64 * 1024))
 
 /** A control character anywhere, a line end included. */
 const CONTROL_RE = /[\u0000-\u001f\u007f]/
@@ -104,20 +104,20 @@ async function readHostFiles(ctx: HostReadsContext, target: SshTarget, plan: Rem
   const nonce = newNonce()
   const head = [nonce, ctx.machine.did, ctx.installId] as const
   let sent: { values: string[]; stdin: Buffer }
+  const windows = hostFlavour(ctx.machine) === 'windows'
   try {
     // 2.1.3-beta.30 (lane L8 part 1's fix round, review MAJOR 1): on a
     // Windows machine the Windows table's `reads`, a loaded script (C3)
     // whose one value is this same input (scripts-windows.ts
     // windowsLoadedExec), so a Claude Code tab there reads its settings
     // files as on a POSIX one.
-    const windows = hostFlavour(ctx.machine) === 'windows'
     const input = hostReadsInput(plan.options.cwd, plan.reads, windows ? 'windows' : 'posix')
     sent = windows ? windowsLoadedExec('reads', head, input) : { values: [...head], stdin: input }
   } catch (err) {
     throw new Error(`the session's settings files on ${host} cannot be read: ${(err as Error).message}`)
   }
   // 2.1.3-beta.30 (L5's hand-off 1): the machine's own table (scriptHostOf).
-  const r = await runScript(ctx.runner, target, 'reads', sent.values, { stdin: sent.stdin, stdoutMax: hostReadsStdoutMax(plan.reads.length), host: scriptHostOf(ctx.machine) })
+  const r = await runScript(ctx.runner, target, 'reads', sent.values, { stdin: sent.stdin, stdoutMax: hostReadsStdoutMax(plan.reads), host: scriptHostOf(ctx.machine) })
   if (r.notStarted) ctx.log(notStartedLogLine(host, r.stderr))
   const failed = sshFailure(r)
   // How far ssh got rides with the error (2.1.3-beta.42): a start that did not reach the machine waits for it and attaches (session.ts).
@@ -127,6 +127,8 @@ async function readHostFiles(ctx: HostReadsContext, target: SshTarget, plan: Rem
   // The machine's own script refused: it ANSWERED, so a tab started again over a lost link is not still lost (session.ts launchWithReads reads `answered`).
   if (!result.ok) throw Object.assign(new Error(`the session's settings files on ${host} were not read: ${refusalText(result.refused)}; press Check on the Machines page`), { answered: true as const })
   const answer = hostReadsOf(result, plan.reads)
+  // A Windows share: the script reads no file of the session folder there, so each followed read is said as not read.
+  if (windows && isShareFolder(plan.options.cwd)) for (const read of plan.reads.filter(isFollowedRead)) answer.skipped.push({ read, why: 'share' })
   for (const s of answer.skipped) ctx.log(`[remote-helper] ${sid}: ${s.read.from} ${s.read.path} on ${host} was not read (${s.why})`)
   return answer.files
 }

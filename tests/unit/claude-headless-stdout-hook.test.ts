@@ -13,6 +13,11 @@ vi.mock('../../src/main/windows-programs', async (importOriginal) => ({
   findOnWindowsPathAsync: async (names: readonly string[]) => `C:\\Tools\\${names[0]}`,
 }))
 
+// Off Windows the Claude Code the app starts is a stand-in full path here (claude-full-path-runs.test.ts holds the lookup).
+vi.mock('../../src/main/claude-cli-probe', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/main/claude-cli-probe')>()),
+  claudeProgramOffWindows: async () => '/opt/test/bin/claude',
+}))
 type Handler = (data: unknown) => void
 const child = vi.hoisted(() => ({ stdout: [] as Handler[], close: null as null | ((code: number) => void), chunks: [] as Array<string | Buffer> }))
 

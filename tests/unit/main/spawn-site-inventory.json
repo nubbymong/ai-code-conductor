@@ -13,7 +13,7 @@
   "scripts/resume-picker.js :: spawn(first.file": {
    "count": 1,
    "how": "full-path",
-   "reason": "Claude Code: the one the app's launch line names for the picker (CCC_CLAUDE_BIN, resolveClaudeCmd via forwardedClaudeCmd) when it is an absolute path (on Windows drive-absolute, never a share or a device path) to a file named as Claude Code goes by (claude.exe, claude.cmd or claude.bat on Windows; claude, runnable, elsewhere), started by the same route and checks; otherwise on Windows by the full path found in PATH's fully qualified folders (resolveClaudeCmd: claude.exe, then claude.cmd, then claude.bat, the app's order), a claude.cmd or claude.bat launcher through the system cmd.exe (buildSpawnTarget) whose environment keeps PATH to its fully qualified folders with NoDefaultCurrentDirectoryInExePath (withFullyQualifiedProgramLookup, the app's rule); elsewhere claude by name in the session's own login-shell PATH."
+   "reason": "Claude Code: the one the app's launch line names for the picker (CCC_CLAUDE_BIN, resolveClaudeCmd via forwardedClaudeCmd) when it is an absolute path (on Windows drive-absolute, never a share or a device path) to a file named as Claude Code goes by (claude.exe, claude.cmd or claude.bat on Windows; claude, runnable, elsewhere), started by the same route and checks; otherwise on Windows by the full path found in PATH's fully qualified folders (resolveClaudeCmd: claude.exe, then claude.cmd, then claude.bat, the app's order), a claude.cmd or claude.bat launcher through the system cmd.exe (buildSpawnTarget) whose environment keeps PATH to its fully qualified folders with NoDefaultCurrentDirectoryInExePath (withFullyQualifiedProgramLookup, the app's rule); elsewhere the full path findOnPath finds in the absolute folders of the session's PATH; none found, nothing starts."
   },
   "scripts/resume-picker.js :: spawn(fresh.file": {
    "count": 1,
@@ -53,12 +53,12 @@
   "src/main/account-web/claude-cli-auth.ts :: execFileAsync(run.file": {
    "count": 1,
    "how": "full-path",
-   "reason": "claude auth status: on Windows Claude Code by the full path found in PATH's fully qualified folders (claudeAuthStatusCommand, authStatusStart; a .cmd through the system cmd.exe); elsewhere the full path in the publisher's installer folder, with no shell, where Claude Code is only there, else claude by name through the user's shell."
+   "reason": "claude auth status: on Windows Claude Code by the full path found in PATH's fully qualified folders (claudeAuthStatusCommand, authStatusStart; a .cmd through the system cmd.exe); elsewhere the full path claudeProgramOffWindows names (the login shell, the last CLI check, the installer's folder, PATH), with no shell; none found, nothing starts."
   },
   "src/main/account-web/claude-cli-auth.ts :: execFileAsync(own.file": {
    "count": 1,
    "how": "full-path",
-   "reason": "claude auth status on this computer's own sign-in (readComputerClaudeAuth, computerClaude): on Windows Claude Code by the full path found in PATH's fully qualified folders, a .cmd through the system cmd.exe; elsewhere the path the login shell or the installer's folder named, else the name on the login shell's PATH; no shell."
+   "reason": "claude auth status on this computer's own sign-in (readComputerClaudeAuth, computerClaude): on Windows Claude Code by the full path found in PATH's fully qualified folders, a .cmd through the system cmd.exe; elsewhere the full path claudeProgramOffWindows names, with no shell; none found, nothing starts."
   },
   "src/main/account-web/private-window.ts :: start(cmd.program": {
    "count": 1,
@@ -103,7 +103,7 @@
   "src/main/claude-headless.ts :: spawn(start.file": {
    "count": 1,
    "how": "full-path",
-   "reason": "A headless Claude Code run: on Windows the full path found in PATH's fully qualified folders, a .cmd through the system cmd.exe (windowsStartCommand), no shell; elsewhere the login shell's answer."
+   "reason": "A headless Claude Code run: on Windows the full path found in PATH's fully qualified folders, a .cmd through the system cmd.exe (windowsStartCommand), no shell; elsewhere the full path claudeProgramOffWindows names, with no shell; none found, nothing starts."
   },
   "src/main/claude-headless.ts :: spawnSync(taskkill": {
    "count": 1,
@@ -113,7 +113,7 @@
   "src/main/cloud-agent-manager.ts :: spawn(start.file": {
    "count": 1,
    "how": "full-path",
-   "reason": "A cloud agent's Claude Code by its full path with no shell and the prompt on stdin; a .cmd through the system cmd.exe (windowsStartCommand); off Windows an argv, never sh -c."
+   "reason": "A cloud agent's Claude Code by its full path with no shell and the prompt on stdin; a .cmd through the system cmd.exe (windowsStartCommand); off Windows the full path claudeProgramOffWindows names, an argument list, never sh -c."
   },
   "src/main/cloud-agent-manager.ts :: spawnSync(taskkill": {
    "count": 1,

@@ -98,6 +98,7 @@
  */
 import { APP_PTY_ID_RE, HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
 import { REVIEW_DIFF_MAX_BYTES } from '../review-diff'
+import { MAX_PROJECT_SETTINGS_BYTES } from '../settings-text'
 import { CONTAINER_NAME_RE } from '../../shared/container-command'
 import { PLUGIN_SKILLS, PLUGIN_TREE, STAGED_SKILL_MARK } from '../canvas/canvas-plugin-text'
 import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
@@ -416,7 +417,7 @@ const OWN = [
  * common folder's `worktrees` and its `gitdir` file points back at the
  * worktree's `.git`. No root when it is the session folder, the home folder
  * or a folder above it, or when it, its `.git` or its `.claude` is another
- * user's.
+ * user's (`J` is then set, for a read that says so).
  */
 const CHECKOUT_ROOT = [
   'gw() { (cd "$w" && git rev-parse "$1" </dev/null 2>/dev/null); }',
@@ -437,9 +438,9 @@ const CHECKOUT_ROOT = [
   'if [ $z = 1 ]; then case "$gc" in */.git) R=$(dirname "$gc");; *) [ -e "$gc/.git" ] || [ -L "$gc/.git" ] || return 0;; esac; fi',
   '[ "$R" != "$w" ] || return 0',
   'ab "$R" "$h" && return 0',
-  'set -- $(ls -ldn "$R" 2>/dev/null); [ "$3" = "$u" ] || return 0',
-  'set -- $(ls -ldn "$R/.git" 2>/dev/null); [ "$3" = "$u" ] || return 0',
-  'if [ -e "$R/.claude" ] || [ -L "$R/.claude" ]; then set -- $(ls -ldn "$R/.claude" 2>/dev/null); [ "$3" = "$u" ] || return 0; fi',
+  'set -- $(ls -ldn "$R" 2>/dev/null); [ "$3" = "$u" ] || { J=1; return 0; }',
+  'set -- $(ls -ldn "$R/.git" 2>/dev/null); [ "$3" = "$u" ] || { J=1; return 0; }',
+  'if [ -e "$R/.claude" ] || [ -L "$R/.claude" ]; then set -- $(ls -ldn "$R/.claude" 2>/dev/null); [ "$3" = "$u" ] || { J=1; return 0; }; fi',
   'K=$R; }',
 ]
 
@@ -447,14 +448,15 @@ const CHECKOUT_ROOT = [
  * `one <i> <base> <path>`: the host read `i`, `path` under `base`. Prints
  * `f<i> ok <hex>` (its bytes as lower-case hex), or `f<i> skip <why>` for one
  * that is there and is not taken; nothing for one that is not there. Either
- * way the file must be a regular one of at most HOST_READ_MAX bytes (`type`,
- * `size`).
+ * way the file must be a regular one of at most `mx` bytes (`type`, `size`):
+ * HOST_READ_MAX, or MAX_PROJECT_SETTINGS_BYTES for a followed read.
  *
  * The user's own file (`hm` = 1, a `home` read) is read as Claude Code reads
  * it, and as hooks/session-hooks-writer.ts resolveInheritedHooks reads it
  * (the usual SSH setup, deleted in 2.1.3-beta.40, did too): links followed, so
  * a settings file or a `~/.claude` that is a dotfiles link (stow, chezmoi,
- * Home Manager) keeps its hooks in the session's settings. A project file
+ * Home Manager) keeps its hooks in the session's settings. A followed read
+ * (`cwd-followed`, `checkout-followed`) is read the same way. A project file
  * (`cwd`, `checkout`: a repository controls it) is taken only when every
  * folder on the way and the file are no link (`link`) and pass `ow` (`owner`,
  * `mode`).
@@ -465,9 +467,9 @@ const ONE_READ = [
   'while [ $# -gt 0 ]; do x=$x/$1; shift; if [ -L "$x" ]; then sk $j link; return 0; fi; [ -e "$x" ] || return 0; if [ $# -gt 0 ]; then [ -d "$x" ] || { sk $j type; return 0; }; else [ -f "$x" ] || { sk $j type; return 0; }; fi; ow "$x"; e=$?; if [ $e = 1 ]; then sk $j owner; return 0; fi; if [ $e != 0 ]; then sk $j mode; return 0; fi; done; fi',
   // A file there that cannot be read is said to be there, never read as an empty one: nor is one whose size cannot be
   // told (a wc that fails told none: GNU wc prints 0 for a read that failed), or one whose read gave other than that
-  // many bytes (two hex digits each).
-  `[ -r "$x" ] || { sk $j mode; return 0; }; n=$(wc -c < "$x") || n=; [ -n "$n" ] || { sk $j mode; return 0; }; n=$((n+0)); [ "$n" -le ${HOST_READ_MAX} ] || { sk $j size; return 0; }`,
-  'set -- "$(od -A n -v -t x1 "$x" | tr -d "[:space:]")"; [ ${#1} -eq $((n*2)) ] || { sk $j mode; return 0; }; r "f$j" ok "$1"; }',
+  // many bytes (two hex digits each; at most one byte past that size is read).
+  `[ -r "$x" ] || { sk $j mode; return 0; }; n=$(wc -c < "$x") || n=; [ -n "$n" ] || { sk $j mode; return 0; }; n=$((n+0)); [ "$n" -le "$mx" ] || { sk $j size; return 0; }`,
+  'set -- "$(od -A n -v -N $((n+1)) -t x1 "$x" | tr -d "[:space:]")"; [ ${#1} -eq $((n*2)) ] || { sk $j mode; return 0; }; r "f$j" ok "$1"; }',
 ]
 
 /** 2.1.3-beta.19 section 3: a field read's file, a path
@@ -1172,7 +1174,11 @@ const SPECS = {
    *  joined by `/`). The session folder counts only when it is not the home
    *  folder or a folder above it (that is the user's own source), and the
    *  checkout root only then. Each read is ONE_READ's: a `home` one as Claude
-   *  Code reads the user's own file, the others as project files. */
+   *  Code reads the user's own file, `cwd` and `checkout` as project files.
+   *  `cwd-followed` and `checkout-followed` read the same files as Claude
+   *  Code reads them there: a link followed, no owner asked, up to
+   *  MAX_PROJECT_SETTINGS_BYTES, the session folder also when it is the home
+   *  folder; and a repository root of another user is said (`owner`). */
   reads: {
     values: [],
     text: join([
@@ -1182,12 +1188,14 @@ const SPECS = {
       ...OWN,
       ...CHECKOUT_ROOT,
       ...ONE_READ,
-      'o=$IFS; K=; kd=0; w=; hm=0',
+      'o=$IFS; K=; kd=0; w=; hm=0; J=',
+      'cro() { [ $kd = 0 ] || return 0; kd=1; [ -n "$w" ] && cr; }',
       'IFS= read -r c || c=',
       'case "$c" in /*) w=$(cd "$c" 2>/dev/null && pwd -P) || w=;; esac',
+      'fw=$w',
       '[ -n "$w" ] && ab "$w" "$h" && w=',
       'i=0',
-      'while read -r k p; do b=; hm=0; case "$k" in home) b=$h; hm=1;; cwd) b=$w;; checkout) if [ $kd = 0 ]; then kd=1; [ -n "$w" ] && cr; fi; b=$K;; esac; [ -n "$b" ] && [ -n "$p" ] && one $i "$b" "$p"; i=$((i+1)); done',
+      `while read -r k p; do b=; hm=0; mx=${HOST_READ_MAX}; case "$k" in home) b=$h; hm=1;; cwd) b=$w;; checkout) cro; b=$K;; cwd-followed) b=$fw; hm=1; mx=${MAX_PROJECT_SETTINGS_BYTES};; checkout-followed) cro; b=$K; hm=1; mx=${MAX_PROJECT_SETTINGS_BYTES}; [ -n "$J" ] && sk $i owner;; esac; [ -n "$b" ] && [ -n "$p" ] && one $i "$b" "$p"; i=$((i+1)); done`,
       'r end ok',
     ]),
   },

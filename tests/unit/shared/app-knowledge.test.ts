@@ -1409,7 +1409,7 @@ describe('surfaces for the last 2.1.1-beta.3 fixes', () => {
 
   it('what a remote session changes on its machine: its own settings file in the helper folder, and neither of your files', () => {
     const r = body('remote-sessions')
-    expect(r).toContain("What a remote session changes on its machine. It reads your Claude Code settings there (~/.claude/settings.json) to build the session's own settings file, which goes into the session helper's folder there (~/.aicc, or aicc in your local application data on a Windows machine) and is removed once the session ends. Your settings.json and .claude.json there are not changed. Claude Code asks once whether you trust a folder it has not run in: answer it in the tab.")
+    expect(r).toContain("What a remote session changes on its machine. It reads your Claude Code settings there (~/.claude/settings.json) to build the session's own settings file, which goes into the session helper's folder there (~/.aicc, or aicc in your local application data on a Windows machine) and is removed once the session ends. Your settings.json and .claude.json there are not changed. For a tab on an account it also reads the project's settings files there before it starts. Claude Code asks once whether you trust a folder it has not run in: answer it in the tab.")
     expect(r).not.toContain('marks the session\'s folder as trusted')
   })
 

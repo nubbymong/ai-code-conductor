@@ -28,6 +28,11 @@ vi.mock('../../src/main/windows-programs', async (importOriginal) => ({
   findOnWindowsPath: () => 'C:\\Tools\\claude.exe',
   findOnWindowsPathAsync: async () => 'C:\\Tools\\claude.exe',
 }))
+// Off Windows the Claude Code the app starts is a stand-in full path here (claude-full-path-runs.test.ts holds the lookup).
+vi.mock('../../src/main/claude-cli-probe', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/main/claude-cli-probe')>()),
+  claudeProgramOffWindows: async () => '/opt/test/bin/claude',
+}))
 // withProfileHome pulls in the heavy pty-manager graph (reaches electron); stub it.
 vi.mock('../../src/main/pty-manager', () => ({ withProfileHome: (env: any) => env }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
