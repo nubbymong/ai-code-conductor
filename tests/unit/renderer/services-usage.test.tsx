@@ -31,6 +31,7 @@ import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { remoteHeldId } from '../../../src/renderer/components/services/useUsageRead'
 import { addUsage, appUsageGroups, machineUsageGroups, terminalName, uniqueSlugs, usageCells, usageTimeText } from '../../../src/renderer/components/services/servicesModel'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
+import { remoteIdsKnown } from '../../helpers/remote-ids-known'
 import { clearSpawned, markSpawned } from '../../../src/renderer/ptyTracker'
 import { useLatestHelperCards } from '../../../src/renderer/components/services/latestHelperCards'
 import { sentencesIn } from './no-sentence-harness'
@@ -135,6 +136,7 @@ let root: Root | null = null
 let container: HTMLElement | null = null
 
 async function settle(): Promise<void> {
+  await act(async () => { await remoteIdsKnown() })
   for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve() })
 }
 async function render(): Promise<HTMLElement> {
