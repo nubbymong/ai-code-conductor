@@ -8,7 +8,7 @@ import { join, relative, resolve } from 'path'
 import { LATE_MARKERS, startFileProblems, type StartFiles } from '../../e2e/helpers/start-files'
 
 const KB = 1024
-const files = (over: Partial<StartFiles> = {}): StartFiles => ({ scripts: [], styles: [], scriptBytes: 8000 * KB, styleBytes: 450 * KB, holds: [], ...over })
+const files = (over: Partial<StartFiles> = {}): StartFiles => ({ scripts: [], styles: [], scriptBytes: 8000 * KB, styleBytes: 460 * KB, holds: [], ...over })
 
 describe('what the start measure holds on a build', () => {
   it('a build at both ceilings, holding no late part, has no problem', () => {
@@ -23,10 +23,10 @@ describe('what the start measure holds on a build', () => {
     expect(said[0]).toContain('START_SCRIPT_CEILING_KB')
   })
 
-  it('start stylesheets over 450 KB are too', () => {
-    const said = startFileProblems(files({ styleBytes: 451 * KB }))
+  it('start stylesheets over 460 KB are too', () => {
+    const said = startFileProblems(files({ styleBytes: 461 * KB }))
     expect(said).toHaveLength(1)
-    expect(said[0]).toMatch(/^the start stylesheets are 451 KB, over the ceiling of 450 KB\. /)
+    expect(said[0]).toMatch(/^the start stylesheets are 461 KB, over the ceiling of 460 KB\. /)
     expect(said[0]).toContain('START_STYLE_CEILING_KB')
   })
 

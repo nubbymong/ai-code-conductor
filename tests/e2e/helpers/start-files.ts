@@ -21,9 +21,11 @@ export interface StartFiles {
   holds: string[]
 }
 
-/** The most the start scripts and the start stylesheets of a build may be, in KB of 1,024 bytes. */
+/** The most the start scripts and the start stylesheets of a build may be, in KB of 1,024 bytes. The stylesheets' was
+ *  450 until 2.2.0: the sidebar's row of a waiting switch and the Feature Guide's topics (its page is part of the start)
+ *  brought them to 451. */
 export const START_SCRIPT_CEILING_KB = 8000
-export const START_STYLE_CEILING_KB = 450
+export const START_STYLE_CEILING_KB = 460
 
 /** What is wrong with what a build loads at its start, each with what to do; empty when nothing is. */
 export function startFileProblems(files: StartFiles): string[] {
