@@ -2,7 +2,7 @@
 // the words the Feature Guide's field and Ask Conductor's guide text compare,
 // and the step a typed question opens. The questions are the approved page's.
 import { describe, it, expect } from 'vitest'
-import { guideFind, askTokens, holds, holdsAny, wordsOf, formsOf } from '../../../src/shared/guide/search'
+import { guideFind, guideListed, askTokens, holds, holdsAny, wordsOf, formsOf } from '../../../src/shared/guide/search'
 import { GUIDE_NAMES, GUIDE_WALKS } from '../../../src/shared/guide'
 import type { GuideName } from '../../../src/shared/guide/types'
 
@@ -205,5 +205,54 @@ describe('words', () => {
   it('takes a word every object carries as a word like any other', () => {
     expect(formsOf('constructor')).toEqual(['constructor'])
     expect(() => guideFind('constructor of a session')).not.toThrow()
+  })
+})
+
+// The list at the left has a second way in: while no word typed has four letters a name still being written is found
+// by its start, and with a longer word the list keeps to the rows that show a word typed.
+describe('the list while the field is typed in', () => {
+  /** The guides listed, in the order the list shows them, or null where the topics stay. */
+  const listed = (query: string): GuideName[] | null => {
+    const names = guideListed(query)
+    return names && GUIDE_NAMES.filter((n) => names.has(n))
+  }
+  /** The guides of guideFind, which Enter goes by, best first; equal scores stand in the topics' order. Ask Conductor does
+   *  not call it (it shares only the word rules), so nothing here holds its material. */
+  const found = (query: string): string => [...new Set((guideFind(query) ?? []).map((h) => h.name))].join(' ')
+
+  it.each<[string, GuideName[] | null, string]>([
+    ['a', ['ask', 'canvas', 'accounts', 'switch-account', 'credits', 'coming-back', 'agent-tools'], ''],
+    ['acc', ['accounts', 'switch-account'], ''],
+    ['mac', ['remote-sessions'], 'switch-account excalidraw accounts'],
+    ['ssh', ['machines'], 'machines'],
+    ['ss', null, ''],
+    ['how do i', null, ''],
+    ['account', ['status-line', 'accounts', 'switch-account', 'tokenomics'], 'accounts switch-account assistants insights status-line tokenomics code-review machines first-config credits saved-configs memory settings orchestration ask restart transcripts'],
+    ['kubernetes', [], ''],
+    // A longer word that starts with what is typed shows it: the list does not jump while "account" is being typed.
+    ['acco', ['status-line', 'accounts', 'switch-account', 'tokenomics'], 'accounts switch-account assistants insights status-line tokenomics code-review machines first-config credits saved-configs memory settings orchestration ask restart transcripts'],
+    // A word the app takes for the typed one ("machine" for "computer") shows it too.
+    ['computer', ['machines', 'remote-sessions', 'orchestration', 'services', 'kept-and-sent'], 'machines remote-sessions orchestration services transcripts coming-back first-config memory web-page kept-and-sent'],
+    // Where no row's name or line shows a typed word, the list is guideFind's own.
+    ['effort', ['first-config', 'status-line', 'assistants'], 'status-line first-config assistants'],
+  ])('%s', (query, names, asFound) => {
+    expect(listed(query)).toEqual(names)
+    expect(found(query)).toBe(asFound)
+  })
+
+  it('leaves the topics where nothing is typed, and where only signs are', () => {
+    for (const query of ['', '   ', '?!']) expect(guideListed(query), JSON.stringify(query)).toBeNull()
+  })
+
+  it('takes a small word in a name only where the name starts with it', () => {
+    // "and" and "another" stand inside names; "What is kept and sent" starts with "what".
+    expect(listed('an')).toBeNull()
+    expect(listed('wha')).toEqual(['kept-and-sent'])
+    expect(listed('what is')).toEqual(['kept-and-sent'])
+    expect(listed('ses ma')).toEqual(['session-marks', 'remote-sessions'])
+  })
+
+  it('holds the answer Enter opens, for every question people ask', () => {
+    expect(ASKED.filter(([question]) => !guideListed(question)?.has(guideFind(question)![0].name)).map(([question]) => question)).toEqual([])
   })
 })

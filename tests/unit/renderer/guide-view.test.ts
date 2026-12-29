@@ -114,7 +114,7 @@ describe('the view a step is looked at through', () => {
 })
 
 /** The stage at the smallest window the app takes, 1280 by 720, as the built page measures it. */
-const MIN = { w: 756, h: 420 }
+const MIN = { w: 738, h: 420 }
 const HELD: Record<string, PackView> = {
   pane: { b: [200, 200, 1000, 600], pad: 10 },
   side: { b: [0, 40, 256, 800] },
@@ -149,7 +149,7 @@ describe('what a step points at is always in the picture', () => {
 
   it('never goes under half the real size: there the upper left of what it points at is shown', () => {
     const v = held(shows([0, 0, 1500, 940])).view
-    expect(v).toEqual({ s: 0.5, tx: 3, ty: 0, name: 'pane' })
+    expect(v).toEqual({ s: 0.5, tx: 0, ty: 0, name: 'pane' })
   })
 
   it('leaves a view that is smaller than half already at its size', () => {

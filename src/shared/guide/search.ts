@@ -10,7 +10,7 @@
 //
 // Only the walks and these word rules, so it compiles for the main process and
 // the renderer alike.
-import { GUIDE_NAMES, GUIDE_WALKS } from '.'
+import { GUIDE_NAMES, GUIDE_WALKS, guideRowName } from '.'
 import type { GuideName } from './types'
 
 /** The most distinct words of a question that are looked for. */
@@ -50,16 +50,19 @@ export function stem(word: string): string {
   return word.length > 3 && word.endsWith('s') && !word.endsWith('ss') ? word.slice(0, -1) : word
 }
 
+/** The words of a piece of text as they stand, without its signs. */
+const split = (text: string): string[] => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter(Boolean)
+
 /** All the words of a piece of text, as they are compared. */
 export function wordsOf(text: string): string[] {
-  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ').filter(Boolean).map(stem)
+  return split(text).map(stem)
 }
 
 /** The words of a question that say something, each once, in order. */
 export function askTokens(question: string): string[] {
   const out: string[] = []
-  for (const raw of question.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, ' ').split(' ')) {
-    if (!raw || SMALL.has(raw)) continue
+  for (const raw of split(question)) {
+    if (SMALL.has(raw)) continue
     const word = stem(raw)
     if (!SMALL.has(word) && !out.includes(word)) out.push(word)
   }
@@ -162,4 +165,46 @@ export function guideFind(query: string): GuideHit[] | null {
   // Of two that score the same, the one that says it in more places, then the earlier step.
   out.sort((a, b) => b.score - a.score || b.places - a.places || (a.step ?? 0) - (b.step ?? 0))
   return out.map(({ name, step, score }) => ({ name, step, score }))
+}
+
+// The list at the left while the field holds words. guideFind above is what Enter
+// goes by (Ask Conductor shares only its word rules), and it takes a short word
+// only whole and weighs every word a guide says. A row shows only its name, and a
+// name may be half written.
+
+/** The guides whose row name starts with all that is typed, or holds a word starting with each typed word. A word that
+ *  says nothing by itself counts in a name only where the name starts with it. */
+function byName(typed: readonly string[]): GuideName[] {
+  if (!typed.length) return []
+  return GUIDE_NAMES.filter((name) => {
+    const row = split(guideRowName(name))
+    return row.join(' ').startsWith(typed.join(' ')) || typed.every((t) => row.some((w, i) => (!i || !SMALL.has(w)) && w.startsWith(t)))
+  })
+}
+
+/** Whether a row's own name or line shows the word: itself, or a longer one that starts with it. */
+function shows(words: ReadonlySet<string>, word: string): boolean {
+  if (words.has(word)) return true
+  return word.length > 3 && [...words].some((other) => other.startsWith(word))
+}
+
+/** The guides the list shows for what is typed; null where the list stays as it was, with its topics. While no word typed
+ *  has four letters they are found by their row names, then by guideFind. With a longer word guideFind's guides are
+ *  listed, less those whose name and line show no word typed, where some do; its best answer, which Enter opens, stays. */
+export function guideListed(query: string): ReadonlySet<GuideName> | null {
+  const hits = guideFind(query)
+  if (!hits) return null
+  const tokens = askTokens(query)
+  if (!tokens.some((t) => t.length > 3)) {
+    const named = byName(split(query))
+    if (named.length) return new Set(named)
+    if (!hits.length) return null
+  }
+  const best = [...new Set(hits.map((h) => h.name))]
+  const typed = tokens.flatMap(formsOf)
+  const shown = best.filter((name) => {
+    const words = set(GUIDE_WALKS[name].name, GUIDE_WALKS[name].line)
+    return typed.some((word) => shows(words, word))
+  })
+  return new Set(shown.length ? best.filter((name, i) => i === 0 || shown.includes(name)) : best)
 }

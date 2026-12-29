@@ -7,7 +7,7 @@
 
 const fs = require('fs')
 const path = require('path')
-const { REPO, guideNames } = require('./recorded.cjs')
+const { REPO, guideNames, topicOf } = require('./recorded.cjs')
 
 const WAIT_MS = 15000
 /** How long the help button is given before what lies over it is pressed away. */
@@ -152,12 +152,21 @@ async function openGuide(page, timeout) {
   }
 }
 
+/** The guide's list unfolds one topic at a time: where the feature's row is not in the page, its topic is pressed open
+ *  first. A row that is there is left, as a press on its open topic would fold it. */
+async function unfold(page, name, pressTopic) {
+  if (await page.locator(`[data-testid="guide-name-${name}"]`).count()) return
+  const topic = topicOf(name)
+  if (topic) await pressTopic(page.locator(`[data-testid="guide-topic-${topic}"]`))
+}
+
 /** Null, or the one line that says what is wrong with the entry's button. */
 async function buttonFault(page, { entry, walk }, how = {}) {
   const timeout = how.timeout ?? WAIT_MS
   try {
     await closeOpen(page)
     await openGuide(page, timeout)
+    await unfold(page, entry, (topic) => press(topic, 'the topic of the entry in the list', timeout))
     await press(page.locator(`[data-testid="guide-name-${entry}"]`), 'the entry in the list', timeout)
     await press(page.locator('[data-testid="guide-open-real"]'), 'the button under the entry', timeout)
     await shows(page, walk.button.opens, how)
@@ -167,4 +176,4 @@ async function buttonFault(page, { entry, walk }, how = {}) {
   }
 }
 
-module.exports = { entryOf, settingsLabels, selectorOf, ringAt, headSays, shows, closeOpen, buttonFault }
+module.exports = { entryOf, settingsLabels, selectorOf, ringAt, headSays, shows, closeOpen, unfold, buttonFault }

@@ -106,6 +106,15 @@ describe('the guide checked in a built app', () => {
     expect(app.done.at(-1)).toContain('page-tab-close')
   })
 
+  it('presses open the topic of a feature whose row is folded away, before the feature', async () => {
+    const app = fakeApp()
+    const guide = { names: ['accounts'], themes: ['dark'] }
+    await itself.check(app.page, 'dark', new Map([['accounts-dark', new Set<string>()]]), { guide, ms: 1 }).catch(() => {})
+    const at = app.done.findIndex((d) => d.includes('guide-topic-accounts-and-usage'))
+    expect(at, 'the topic was not pressed').toBeGreaterThanOrEqual(0)
+    expect(app.done[at + 1]).toContain('guide-name-accounts')
+  })
+
   it.each<[string, Faults, RegExp]>([
     ['a feature draws no picture', { drawsNone: true }, /one \(dark\): no picture drew/],
     ['a picture of another feature stays', { showsAnother: true }, /two \(dark\): 1 picture\(s\) of another/],

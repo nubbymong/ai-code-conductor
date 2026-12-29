@@ -5,7 +5,9 @@
  * tests/unit/architecture/guide-walks.test.ts's.
  */
 import { describe, it, expect } from 'vitest'
-import { GUIDE_NAMES, GUIDE_WALKS, type GuideName, type GuideOpens, type Walk } from '../../../src/shared/guide'
+import { readdirSync } from 'node:fs'
+import { join } from 'node:path'
+import { GUIDE_NAMES, GUIDE_TOPICS, GUIDE_WALKS, guideRowName, type GuideName, type GuideOpens, type Walk } from '../../../src/shared/guide'
 import { CONTENT, MAP, drawn, faults, mapIdOf, opensFaults, parts } from '../../helpers/guide-walk-rules'
 
 describe('where a walk goes and what it names', () => {
@@ -180,5 +182,52 @@ describe('the words of the walks', () => {
   // configs are kept.
   it('promise under What is kept, what is sent only what its steps show', () => {
     expect(GUIDE_WALKS['kept-and-sent'].line).toBe('What the app keeps on this computer, and which updates it looks for.')
+  })
+})
+
+// The list at the left goes by eight topics. The topics and the short names of the rows stand in types.ts, not in the
+// walk files: a recorded pack holds its walk file's hash, so a change there would refuse every pack.
+describe('the topics of the list', () => {
+  const listed = GUIDE_TOPICS.flatMap((t) => [...t.guides]) as GuideName[]
+
+  it('are eight, in the order shown, each with its guides in order', () => {
+    expect(GUIDE_TOPICS.map((t) => `${t.id} | ${t.name} | ${t.guides.join(' ')}`)).toEqual([
+      'first-steps | First steps | first-config saved-configs session-marks ask tips',
+      'in-a-session | In a session | status-line command-buttons restart snap web-page excalidraw',
+      'reviewing-work | Reviewing work | canvas code-review github',
+      'accounts-and-usage | Accounts and usage | accounts switch-account assistants credits tokenomics',
+      'other-machines | Other machines | machines remote-sessions',
+      'looking-back | Looking back | transcripts memory insights coming-back',
+      'agents-and-automation | Agents and automation | dynamic-workflows orchestration agent-tools sentinel',
+      'the-app-itself | The app itself | settings services kept-and-sent',
+    ])
+  })
+
+  it('hold every guide the app has a walk for exactly once, and GUIDE_NAMES goes in their order', () => {
+    const walks = readdirSync(join(__dirname, '..', '..', '..', 'src', 'shared', 'guide', 'walks')).map((f) => f.replace(/\.json$/, ''))
+    expect(listed.filter((n, i) => listed.indexOf(n) !== i), 'a guide in two topics').toEqual([])
+    expect([...listed].sort(), 'a guide in no topic, or a topic naming one that is not there').toEqual([...walks].sort())
+    expect([...GUIDE_NAMES]).toEqual(listed)
+    expect(Object.keys(GUIDE_WALKS).sort()).toEqual([...walks].sort())
+  })
+
+  it('give ten rows a name shorter than the walk file\'s', () => {
+    expect(listed.map((n) => [n, guideRowName(n)] as const).filter(([n, row]) => row !== GUIDE_WALKS[n].name)
+      .map(([n, row]) => `${n}: ${row.replace(/\u00a0/g, ' ')}`)).toEqual([
+      'saved-configs: Saved configs',
+      'status-line: Status line',
+      'restart: Restart and resume',
+      'web-page: Web page',
+      'switch-account: Switch account',
+      'credits: AI credits',
+      'kept-and-sent: What is kept and sent',
+      'coming-back: Sessions after an update',
+      'orchestration: Orchestration',
+      'agent-tools: Agent tools',
+    ].sort((a, b) => listed.indexOf(a.split(':')[0] as GuideName) - listed.indexOf(b.split(':')[0] as GuideName)))
+  })
+
+  it('keep a two-word name whose words could part on one line', () => {
+    for (const name of ['web-page', 'credits', 'agent-tools'] as const) expect(guideRowName(name), name).toContain('\u00a0')
   })
 })

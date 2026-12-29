@@ -34,6 +34,12 @@ function guideNames() {
 
 const hasKeys = (value, keys) => !!value && typeof value === 'object' && !Array.isArray(value) && Object.keys(value).sort().join() === [...keys].sort().join()
 
+/** The topic of the guide's list that holds a feature, or null where none does. */
+function topicOf(name) {
+  const types = require(path.join(REPO, 'src', 'shared', 'guide', 'types.ts'))
+  return types.GUIDE_TOPICS.find((t) => t.guides.includes(name))?.id ?? null
+}
+
 /** The list read from its text, or an Error that says what is wrong with it. */
 function parseRecorded(text) {
   const no = (why) => { throw new Error(`recorded.json ${why}`) }
@@ -150,4 +156,4 @@ function gitOf(repo = REPO) {
   }
 }
 
-module.exports = { REPO, RECORDED_FILE, FOLDERS, LIMITS, THEMES, PACK_NAME, guideNames, parseRecorded, formatRecorded, requiredPacks, missingPacks, sha256, checkPack, gitOf }
+module.exports = { REPO, RECORDED_FILE, FOLDERS, LIMITS, THEMES, PACK_NAME, guideNames, topicOf, parseRecorded, formatRecorded, requiredPacks, missingPacks, sha256, checkPack, gitOf }

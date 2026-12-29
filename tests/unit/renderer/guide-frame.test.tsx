@@ -15,7 +15,7 @@ import { useAskAnswerStore } from '../../../src/renderer/stores/askAnswerStore'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 import { ASK_NOT_FOUND } from '../../../src/shared/ask-answer'
 import { guideFind } from '../../../src/shared/guide/search'
-import { GUIDE_WALKS } from '../../../src/shared/guide'
+import { GUIDE_TOPICS, GUIDE_WALKS, guideRowName } from '../../../src/shared/guide'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -38,6 +38,9 @@ const byId = <T extends Element = HTMLElement>(id: string) => q<T>(`[data-testid
 const field = () => byId<HTMLInputElement>('ask-input')
 const heading = () => q('h2')!.textContent
 const names = () => [...container.querySelectorAll('.fg-nm')].map((e) => e.textContent)
+const topics = () => container.querySelectorAll('.fg-th').length
+/** The rows of the topic the page opens on. */
+const FIRST_ROWS = GUIDE_TOPICS[0].guides.map(guideRowName)
 const answerShown = () => byId('guide-ask').getAttribute('data-answer')
 
 const draw = async (node: React.ReactNode) => { await act(async () => { root.render(node) }) }
@@ -85,7 +88,8 @@ describe('the field in the page head', () => {
     expect(names()).toContain(GUIDE_WALKS.transcripts.name)
     expect(names()).not.toContain(GUIDE_WALKS.memory.name)
     await type('')
-    expect(names()).toHaveLength(32)
+    expect(topics()).toBe(8)
+    expect(names()).toEqual(FIRST_ROWS)
   })
 
   it('Enter opens the step that answers, keeps the question and asks it', async () => {
@@ -119,7 +123,8 @@ describe('the field in the page head', () => {
     await key('Escape')
     expect(field().value).toBe('')
     expect(answerShown()).toBe('0')
-    expect(names()).toHaveLength(32)
+    expect(topics()).toBe(8)
+    expect(names()).toEqual(FIRST_ROWS)
   })
 
   it('where nothing fits, the box own sentence, and no run', async () => {
@@ -135,6 +140,13 @@ describe('the field in the page head', () => {
     await page()
     await key('ArrowDown')
     expect(document.activeElement?.getAttribute('data-testid')).toMatch(/^guide-name-/)
+  })
+
+  it('Down goes to the open guide\'s topic where it is folded and there is no row', async () => {
+    await page()
+    await act(async () => { byId<HTMLButtonElement>('guide-topic-first-steps').click() })
+    await key('ArrowDown')
+    expect(document.activeElement?.getAttribute('data-testid')).toBe('guide-topic-first-steps')
   })
 
   it('Open as a session starts the Ask tab with the question asked here, and shows the sessions', async () => {
@@ -321,7 +333,7 @@ describe('a feature asked for from elsewhere', () => {
     const first = heading()
     await page({ openCard: { id: 'machines' }, onCardShown })
     expect(heading()).toBe(GUIDE_WALKS.machines.name)
-    await act(async () => { byId<HTMLButtonElement>(`guide-name-session-marks`).click() })
+    await act(async () => { byId<HTMLButtonElement>('guide-topic-first-steps').click() })
     expect(heading()).toBe(first)
     await page({ openCard: { id: 'machines' }, onCardShown })
     expect(heading()).toBe(GUIDE_WALKS.machines.name)
@@ -332,9 +344,9 @@ describe('a feature asked for from elsewhere', () => {
     const onCardShown = vi.fn()
     await page({ onCardShown })
     // Another feature than the first, so that going back to the first would show.
-    await act(async () => { byId<HTMLButtonElement>('guide-name-first-config').click() })
+    await act(async () => { byId<HTMLButtonElement>('guide-name-saved-configs').click() })
     await page({ openCard: { id: 'no-such-thing' }, onCardShown })
-    expect(heading()).toBe(GUIDE_WALKS['first-config'].name)
+    expect(heading()).toBe(GUIDE_WALKS['saved-configs'].name)
     expect(onCardShown).toHaveBeenCalledTimes(1)
   })
 })
@@ -343,7 +355,7 @@ describe('the button to the thing itself', () => {
   it('goes where the walk says, with the guide own field for a question', async () => {
     await page()
     await act(async () => { byId<HTMLButtonElement>('guide-open-real').click() })
-    expect(openReal).toHaveBeenCalledExactlyOnceWith(GUIDE_WALKS['session-marks'].button.opens, expect.any(Function))
+    expect(openReal).toHaveBeenCalledExactlyOnceWith(GUIDE_WALKS['first-config'].button.opens, expect.any(Function))
     await act(async () => { vi.mocked(openReal).mock.calls[0][1]() })
     expect(document.activeElement).toBe(field())
   })

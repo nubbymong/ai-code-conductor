@@ -12,23 +12,44 @@
 // are held to the app's own by src/renderer/guide/names-held.ts (a name gone
 // from the app does not compile) and by tests/unit/scripts/walk-files.test.ts.
 
-/** The four groups of the list of features, in the order shown. */
-export const GUIDE_GROUPS = [
-  { id: 'start', name: 'Start' },
-  { id: 'work', name: 'Work' },
-  { id: 'look-back', name: 'Look back' },
-  { id: 'set-up', name: 'Set up' },
-] as const
-export type GuideGroup = (typeof GUIDE_GROUPS)[number]['id']
+/** What a walk file says it belongs to. The list of features goes by
+ *  GUIDE_TOPICS and reads this nowhere; it stays in the walk files, whose hash
+ *  each recorded pack holds. */
+export type GuideGroup = 'start' | 'work' | 'look-back' | 'set-up'
 
-/** The 32 features, in the order the list shows them. The file of each is walks/<name>.json. */
-export const GUIDE_NAMES = [
-  'session-marks', 'saved-configs', 'first-config', 'ask', 'assistants', 'kept-and-sent', 'tips',
-  'canvas', 'restart', 'command-buttons', 'code-review', 'status-line', 'web-page', 'snap', 'excalidraw', 'dynamic-workflows', 'github', 'switch-account', 'coming-back',
-  'transcripts', 'tokenomics', 'credits', 'insights', 'memory', 'sentinel',
-  'machines', 'remote-sessions', 'accounts', 'services', 'agent-tools', 'settings', 'orchestration',
+/** The eight topics of the list of features, in the order shown, each with its
+ *  guides in order. They stand here and not in the walk files: a recorded pack
+ *  holds its walk file's hash, so a change to a walk refuses its packs. */
+export const GUIDE_TOPICS = [
+  { id: 'first-steps', name: 'First steps', guides: ['first-config', 'saved-configs', 'session-marks', 'ask', 'tips'] },
+  { id: 'in-a-session', name: 'In a session', guides: ['status-line', 'command-buttons', 'restart', 'snap', 'web-page', 'excalidraw'] },
+  { id: 'reviewing-work', name: 'Reviewing work', guides: ['canvas', 'code-review', 'github'] },
+  { id: 'accounts-and-usage', name: 'Accounts and usage', guides: ['accounts', 'switch-account', 'assistants', 'credits', 'tokenomics'] },
+  { id: 'other-machines', name: 'Other machines', guides: ['machines', 'remote-sessions'] },
+  { id: 'looking-back', name: 'Looking back', guides: ['transcripts', 'memory', 'insights', 'coming-back'] },
+  { id: 'agents-and-automation', name: 'Agents and automation', guides: ['dynamic-workflows', 'orchestration', 'agent-tools', 'sentinel'] },
+  { id: 'the-app-itself', name: 'The app itself', guides: ['settings', 'services', 'kept-and-sent'] },
 ] as const
-export type GuideName = (typeof GUIDE_NAMES)[number]
+export type GuideTopicId = (typeof GUIDE_TOPICS)[number]['id']
+export type GuideName = (typeof GUIDE_TOPICS)[number]['guides'][number]
+
+/** The 32 features, in the order the list shows them: topic by topic. The file of each is walks/<name>.json. */
+export const GUIDE_NAMES: readonly GuideName[] = GUIDE_TOPICS.flatMap((t): readonly GuideName[] => t.guides)
+
+/** The rows of the list that have a shorter name than their walk's (the guide at
+ *  the right keeps the walk's own). A space a row must not break at is U+00A0. */
+export const GUIDE_SHORT_NAMES: Readonly<Partial<Record<GuideName, string>>> = {
+  'saved-configs': 'Saved configs',
+  'status-line': 'Status line',
+  restart: 'Restart and resume',
+  'web-page': 'Web\u00a0page',
+  'switch-account': 'Switch account',
+  credits: 'AI\u00a0credits',
+  'coming-back': 'Sessions after an update',
+  orchestration: 'Orchestration',
+  'kept-and-sent': 'What is kept and sent',
+  'agent-tools': 'Agent\u00a0tools',
+}
 
 /** The rules of a step (held by walk-files.test.ts). */
 export const STEP_RULES = { fewest: 4, most: 12, sentence: 150, wordsNotToUse: ['tmux', 'pty', 'mcp', 'hook', 'hooks'] } as const

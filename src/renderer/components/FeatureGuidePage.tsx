@@ -68,7 +68,8 @@ export default function FeatureGuidePage({ onNavigateToSessions, onClose, openCa
             }}
             onOpenSession={askOff ? undefined : (question) => { void launchAskConductor(question).then((id) => { if (id) onNavigateToSessions() }) }}
             off={askOff ? ASK_CLAUDE_OFF : undefined}
-            onDown={() => page.current?.querySelector<HTMLElement>('[data-testid^="guide-name-"]')?.focus()}
+            // With the open guide's topic folded there is no row: its heading is where the list is.
+            onDown={() => (page.current?.querySelector<HTMLElement>('[data-testid^="guide-name-"]') ?? page.current?.querySelector<HTMLElement>('.fg-th[data-here="1"]'))?.focus()}
           />
         }
       >

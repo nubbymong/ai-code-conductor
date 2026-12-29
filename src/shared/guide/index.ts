@@ -1,39 +1,39 @@
 // The Feature Guide's 32 walks (types.ts says what one holds), each from its own
-// file in walks/, listed here once and for good: a later change to a feature
-// touches its file alone.
-import type { GuideName, Walk } from './types'
-import sessionMarks from './walks/session-marks.json'
-import savedConfigs from './walks/saved-configs.json'
+// file in walks/, listed here once, in the order of GUIDE_NAMES: a later change
+// to a feature touches its file alone.
+import { GUIDE_SHORT_NAMES, GUIDE_TOPICS, type GuideName, type GuideTopicId, type Walk } from './types'
 import firstConfig from './walks/first-config.json'
+import savedConfigs from './walks/saved-configs.json'
+import sessionMarks from './walks/session-marks.json'
 import ask from './walks/ask.json'
-import assistants from './walks/assistants.json'
-import keptAndSent from './walks/kept-and-sent.json'
 import tips from './walks/tips.json'
-import canvas from './walks/canvas.json'
-import restart from './walks/restart.json'
-import commandButtons from './walks/command-buttons.json'
-import codeReview from './walks/code-review.json'
 import statusLine from './walks/status-line.json'
-import webPage from './walks/web-page.json'
+import commandButtons from './walks/command-buttons.json'
+import restart from './walks/restart.json'
 import snap from './walks/snap.json'
+import webPage from './walks/web-page.json'
 import excalidraw from './walks/excalidraw.json'
-import dynamicWorkflows from './walks/dynamic-workflows.json'
+import canvas from './walks/canvas.json'
+import codeReview from './walks/code-review.json'
 import github from './walks/github.json'
+import accounts from './walks/accounts.json'
 import switchAccount from './walks/switch-account.json'
-import comingBack from './walks/coming-back.json'
-import transcripts from './walks/transcripts.json'
-import tokenomics from './walks/tokenomics.json'
+import assistants from './walks/assistants.json'
 import credits from './walks/credits.json'
-import insights from './walks/insights.json'
-import memory from './walks/memory.json'
-import sentinel from './walks/sentinel.json'
+import tokenomics from './walks/tokenomics.json'
 import machines from './walks/machines.json'
 import remoteSessions from './walks/remote-sessions.json'
-import accounts from './walks/accounts.json'
-import services from './walks/services.json'
-import agentTools from './walks/agent-tools.json'
-import settings from './walks/settings.json'
+import transcripts from './walks/transcripts.json'
+import memory from './walks/memory.json'
+import insights from './walks/insights.json'
+import comingBack from './walks/coming-back.json'
+import dynamicWorkflows from './walks/dynamic-workflows.json'
 import orchestration from './walks/orchestration.json'
+import agentTools from './walks/agent-tools.json'
+import sentinel from './walks/sentinel.json'
+import settings from './walks/settings.json'
+import services from './walks/services.json'
+import keptAndSent from './walks/kept-and-sent.json'
 
 export * from './types'
 
@@ -42,36 +42,42 @@ export * from './types'
 const walk = (w: unknown): Walk => w as Walk
 
 export const GUIDE_WALKS: Readonly<Record<GuideName, Walk>> = {
-  'session-marks': walk(sessionMarks),
-  'saved-configs': walk(savedConfigs),
   'first-config': walk(firstConfig),
+  'saved-configs': walk(savedConfigs),
+  'session-marks': walk(sessionMarks),
   ask: walk(ask),
-  assistants: walk(assistants),
-  'kept-and-sent': walk(keptAndSent),
   tips: walk(tips),
-  canvas: walk(canvas),
-  restart: walk(restart),
-  'command-buttons': walk(commandButtons),
-  'code-review': walk(codeReview),
   'status-line': walk(statusLine),
-  'web-page': walk(webPage),
+  'command-buttons': walk(commandButtons),
+  restart: walk(restart),
   snap: walk(snap),
+  'web-page': walk(webPage),
   excalidraw: walk(excalidraw),
-  'dynamic-workflows': walk(dynamicWorkflows),
+  canvas: walk(canvas),
+  'code-review': walk(codeReview),
   github: walk(github),
+  accounts: walk(accounts),
   'switch-account': walk(switchAccount),
-  'coming-back': walk(comingBack),
-  transcripts: walk(transcripts),
-  tokenomics: walk(tokenomics),
+  assistants: walk(assistants),
   credits: walk(credits),
-  insights: walk(insights),
-  memory: walk(memory),
-  sentinel: walk(sentinel),
+  tokenomics: walk(tokenomics),
   machines: walk(machines),
   'remote-sessions': walk(remoteSessions),
-  accounts: walk(accounts),
-  services: walk(services),
-  'agent-tools': walk(agentTools),
-  settings: walk(settings),
+  transcripts: walk(transcripts),
+  memory: walk(memory),
+  insights: walk(insights),
+  'coming-back': walk(comingBack),
+  'dynamic-workflows': walk(dynamicWorkflows),
   orchestration: walk(orchestration),
+  'agent-tools': walk(agentTools),
+  sentinel: walk(sentinel),
+  settings: walk(settings),
+  services: walk(services),
+  'kept-and-sent': walk(keptAndSent),
 }
+
+/** The topic of the list that holds a feature. */
+export const guideTopicOf = (name: GuideName): GuideTopicId => GUIDE_TOPICS.find((t) => (t.guides as readonly GuideName[]).includes(name))!.id
+
+/** The name a row of the list shows. */
+export const guideRowName = (name: GuideName): string => GUIDE_SHORT_NAMES[name] ?? GUIDE_WALKS[name].name
