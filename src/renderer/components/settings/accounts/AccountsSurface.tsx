@@ -91,7 +91,7 @@ function ClaudeWebPlacesSection() {
         </div>
       </div>
       <p className="text-[11px] mt-2 leading-relaxed" style={{ color: 'var(--text-muted)' }}>
-        For every account. The browser pane signs in, or opens the artifacts, in the browser of a session on that account; with none open, a window is used.
+        For every account. The browser pane is used for a sign-in you start on the Accounts page, in a session on that account, and for artifacts you open from a session. Anything else opens a window.
       </p>
     </Section>
   )

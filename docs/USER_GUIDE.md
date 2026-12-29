@@ -926,8 +926,8 @@ day still to come, when its day made it inactive. Claude Code's own sign-in need
 the account active first: its Sign-in part then has **Make active**. A claude.ai
 or chatgpt.com sign-in you start on the Accounts page opens in its own window.
 With **In-app browser pane** chosen for the claude.ai sign-in in Settings →
-Accounts, it opens in a session on that account, where one is open. What it
-opened closes by itself once you are signed in as that account; a claude.ai
+Accounts, a claude.ai one opens in a session on that account, where one is open.
+What it opened closes by itself once you are signed in as that account; a claude.ai
 sign-in whose address could not be read closes once you have signed in. A Codex
 sign-in runs in the page's right-hand panel (see
 [Codex accounts](#codex-accounts)).
