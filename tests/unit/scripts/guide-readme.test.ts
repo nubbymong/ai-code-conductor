@@ -164,22 +164,11 @@ describe('each page’s image lines', () => {
 })
 
 describe('the pictures in docs/screenshots', () => {
-  // Pictures the list has that no take has cut yet: a take that names one of them must name them all.
-  const TO_COME = ['guide-window.png', 'guide-accounts.png', 'guide-tokenomics.png', 'guide-kept-running.png', 'guide-session-cards-all.png', 'guide-canvas-pane.png']
-
-  it('are those recorded.json names, as it names them: none before a take, and after one all but those a take has still to cut', () => {
+  it('are those recorded.json names, as it names them: none before a take, and all after one', () => {
     const list = readme().readList()
-    const files = list.map((e) => e.file)
-    const taken = recorded().packs.length > 0
     const named = recorded().readme ?? []
-    if (!taken) expect(named).toEqual([])
-    else {
-      expect(named.filter((p) => !files.includes(p.name)), 'names a picture the list has not').toEqual([])
-      const due = named.some((p) => TO_COME.includes(p.name)) ? [] : TO_COME
-      expect(files.filter((f) => !due.includes(f) && !named.some((p) => p.name === f)), 'leaves out a picture it should have cut').toEqual([])
-      // A take cuts them in the list's order.
-      if (named.length === files.length) expect(named.map((p) => p.name)).toEqual(files)
-    }
+    // A take cuts them in the list's order.
+    expect(named.map((p) => p.name)).toEqual(recorded().packs.length > 0 ? list.map((e) => e.file) : [])
     for (const e of list) {
       const file = join(ROOT, readme().PICTURES, e.file)
       const want = named.find((p) => p.name === e.file)
