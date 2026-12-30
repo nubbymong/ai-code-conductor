@@ -93,8 +93,8 @@ leaving its release notes untouched — a *rolling re-release*.
 `scripts/release-gate.mjs` runs before any release is made — as the first step
 of `scripts/release.js` (before `package.json` is touched) and as the first job
 of `release.yml` on every dispatch (`gate`; every build job `needs` it). It has
-no bypass. Four checks, all must pass (a fifth applies to a stable cut and to a
-carry-forward, below):
+no bypass. Four checks, all must pass (a carry-forward adds a fifth, and every
+stable cut is also held to the paths changed since `boundHead`, both below):
 
 1. **Milestone (#375).** A GitHub milestone titled exactly the version being cut
    (e.g. `2.1.0-beta.17`) must exist and have **no open issue** without the
