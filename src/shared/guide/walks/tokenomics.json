@@ -46,6 +46,27 @@
     ]
   },
   "views": {
+    "figures": {
+      "parts": [
+        {
+          "file": "src/renderer/components/tokenomics/KpiRow.tsx",
+          "testid": "tk-kpi-life"
+        },
+        {
+          "file": "src/renderer/components/tokenomics/ModelCacheDonut.tsx",
+          "testid": "tk-model-cache"
+        },
+        {
+          "file": "src/renderer/components/tokenomics/CostByConfig.tsx",
+          "testid": "tk-config-row",
+          "nth": 2
+        },
+        {
+          "file": "src/renderer/components/tokenomics/CostOverTimeChart.tsx",
+          "testid": "tk-chart-title"
+        }
+      ]
+    },
     "nav": {
       "parts": [
         {

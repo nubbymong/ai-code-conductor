@@ -1,10 +1,11 @@
 /**
- * [host] The README's pictures of the app's own screens (scope: six, cut out of
- * the recordings): the list in scripts/guide-walks/readme.json against the walk
- * files, README's image lines against the list, and the pictures in
- * docs/screenshots against recorded.json. Green before the take, when the list
- * names pictures that are not in the tree yet, and after it, when each is there
- * with the size and SHA-256 the accepting run wrote.
+ * [host] The pictures of the app's own screens on README.md and on
+ * docs/features.md, cut out of the recordings: the list in
+ * scripts/guide-walks/readme.json against the walk files, each page's image
+ * lines against the list, and the pictures in docs/screenshots against
+ * recorded.json. Green before the take, when the list names pictures that are
+ * not in the tree yet, and after it, when each is there with the size and
+ * SHA-256 the accepting run wrote.
  *
  * Reads the checkout's own files; starts nothing.
  */
@@ -13,12 +14,12 @@ import { createHash } from 'crypto'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { createRequire } from 'module'
 import { tmpdir } from 'os'
-import { dirname, join, resolve } from 'path'
+import { dirname, join, posix, resolve } from 'path'
 import { GUIDE_NAMES, GUIDE_WALKS, type GuideName, type PartRef, type WalkAct } from '../../../src/shared/guide'
 
 const ROOT = resolve(__dirname, '..', '..', '..')
 const req = createRequire(join(ROOT, 'scripts', 'guide-walks', 'accept.cjs'))
-type Entry = { name: string; walk: GuideName; step: number; theme: 'dark' | 'light'; view: string; pad: number | number[]; file: string; width?: number; alt: string }
+type Entry = { name: string; page: 'README.md' | 'docs/features.md'; walk: GuideName; step: number; theme: 'dark' | 'light'; view: string; pad: number | number[]; file: string; width?: number; round?: number; alt: string }
 type Recorded = { packs: unknown[]; readme?: { name: string; size: number; sha256: string }[] }
 const readme = () => req('./lib/readme.cjs') as {
   PICTURES: string
@@ -26,6 +27,7 @@ const readme = () => req('./lib/readme.cjs') as {
   imageLine: (entry: Entry) => string
   boxOf: (entry: Partial<Entry>, header: unknown) => number[]
   picturesOf: (walk: string) => Entry[]
+  cutPictures: (of: object) => unknown
 }
 const recordedLib = () => req('./lib/recorded.cjs') as { RECORDED_FILE: string; parseRecorded: (text: string) => Recorded }
 
@@ -33,9 +35,11 @@ const text = (file: string) => readFileSync(join(ROOT, file), 'utf8')
 const recorded = () => recordedLib().parseRecorded(text(recordedLib().RECORDED_FILE))
 const key = (part: PartRef | string) => (typeof part === 'string' ? part : JSON.stringify([part.map, part.file, part.testid, part.session]))
 
-describe('the list of the README’s pictures', () => {
-  it('names the six: session cards, the status line, the command button window, the canvas, transcripts and machines', () => {
-    expect(readme().readList().map((e) => e.name)).toEqual(['session-cards', 'status-line', 'command-button', 'canvas', 'transcripts', 'machines'])
+describe('the list of the pages’ pictures', () => {
+  it('names what each page shows, in the order it shows it', () => {
+    const of = (page: Entry['page']) => readme().readList().filter((e) => e.page === page).map((e) => e.name)
+    expect(of('README.md')).toEqual(['window', 'session-cards', 'accounts', 'tokenomics', 'canvas', 'kept-running'])
+    expect(of('docs/features.md')).toEqual(['every-session-card', 'status-line', 'command-button', 'machines', 'canvas-pane', 'transcripts'])
   })
 
   it.each(readme().readList())('$name: its walk has the step and the view, and the step shows that part', (e) => {
@@ -72,12 +76,28 @@ describe('the list of the README’s pictures', () => {
     for (const e of readme().readList()) expect(readme().picturesOf(e.walk), e.name).toContainEqual(e)
     expect(readme().picturesOf('ask')).toEqual([])
   })
+
+  // The Close the app dialog is a part with round corners: its picture is see-through outside them.
+  it('hands the cutter the radius of a part with round corners, with its box', () => {
+    const into = mkdtempSync(join(tmpdir(), 'guide-round-'))
+    try {
+      const e = readme().readList().find((x) => x.name === 'kept-running')!
+      expect(e.round).toBeGreaterThan(0)
+      const header = { views: { [e.view]: { b: [10, 20, 30, 40] } }, steps: [{ n: e.step }] }
+      const name = `${e.walk}-${e.theme}.pack`
+      const jobs: object[] = []
+      readme().cutPictures({ list: [e], packs: new Map([[name, Buffer.from('a pack')]]), headers: new Map([[name, header]]), into, sha256: () => 'h', cut: (job: { out: string }[]) => { jobs.push(...job); writeFileSync(job[0].out, 'a picture') } })
+      expect(jobs).toMatchObject([{ step: e.step, box: [10, 20, 30, 40], round: e.round }])
+    } finally {
+      rmSync(into, { recursive: true, force: true })
+    }
+  })
 })
 
-// accept.cjs writes files by the names the list gives and README shows them by its words: a list that is not in its form
-// is refused before anything is made of it.
+// accept.cjs writes files by the names the list gives and the pages show them by its words: a list that is not in its
+// form is refused before anything is made of it.
 describe('a list that is not in its form', () => {
-  const GOOD: Entry = { name: 'first', walk: 'canvas', step: 1, theme: 'dark', view: 'seen', pad: 4, file: 'guide-first.png', alt: 'The first' }
+  const GOOD: Entry = { name: 'first', page: 'README.md', walk: 'canvas', step: 1, theme: 'dark', view: 'seen', pad: 4, file: 'guide-first.png', alt: 'The first' }
   const OTHER: Entry = { ...GOOD, name: 'second', file: 'guide-second.png' }
 
   /** readList of a checkout of this test's own whose list is `content` (a text as it is). */
@@ -94,16 +114,20 @@ describe('a list that is not in its form', () => {
   }
 
   it('takes one that is', () => {
-    expect(read([GOOD, { ...OTHER, width: 300, pad: [1, 2, 3, 4] }])).toHaveLength(2)
+    expect(read([GOOD, { ...OTHER, page: 'docs/features.md', width: 300, pad: [1, 2, 3, 4], round: 8 }])).toHaveLength(2)
   })
 
   const without = ({ alt: _alt, ...rest }: Entry) => rest
+  const pageless = ({ page: _page, ...rest }: Entry) => rest
 
   it.each<[string, unknown, RegExp]>([
     ['is not JSON', '{', /cannot be read/],
     ['lists nothing', [], /lists no picture/],
     ['is no list', { one: GOOD }, /lists no picture/],
     ['has an entry without its words', [without(GOOD)], /without its/],
+    ['has an entry without its page', [pageless(GOOD)], /without its/],
+    ['gives a page that shows no pictures', [{ ...GOOD, page: 'docs/other.md' }], /no page/],
+    ['gives a round that is none', [{ ...GOOD, round: 0 }], /no round/],
     ['has an entry with a key of its own', [{ ...GOOD, note: 'x' }], /without its/],
     ['names a file in another folder', [{ ...GOOD, file: '../guide-first.png' }], /names a file that is none/],
     ['names a file under a folder', [{ ...GOOD, file: 'guide-a/first.png' }], /names a file that is none/],
@@ -125,26 +149,42 @@ describe('a list that is not in its form', () => {
   })
 })
 
-describe('README’s image lines', () => {
-  it('show the list’s pictures and no other of docs/screenshots, each once and as the list says', () => {
-    const lines = [...text('README.md').matchAll(/<img src="docs\/screenshots\/[^>]*>/g)].map((m) => m[0])
-    expect(lines.sort()).toEqual(readme().readList().map((e) => readme().imageLine(e)).sort())
-    expect(text('README.md')).not.toMatch(/!\[[^\]]*\]\(docs\/screenshots\//)
+describe('each page’s image lines', () => {
+  // The front page's mark at its head is no picture of a walk.
+  const MARK = 'docs/screenshots/brand-icon.png'
+  it.each(['README.md', 'docs/features.md'])('%s shows the list’s pictures for it and no other of docs/screenshots, each once and as the list says', (page) => {
+    const to = (tag: string) => posix.join(posix.dirname(page), /\ssrc="([^"]+)"/.exec(tag)?.[1] ?? '')
+    const lines = [...text(page).matchAll(/<img\b[^>]*>/g)].map((m) => m[0])
+      .filter((tag) => to(tag).startsWith(`${readme().PICTURES}/`) && to(tag) !== MARK)
+      // Where on the page a picture stands is the page's own.
+      .map((tag) => tag.replace(/ align="(left|right)"/, ''))
+    expect(lines.sort()).toEqual(readme().readList().filter((e) => e.page === page).map((e) => readme().imageLine(e)).sort())
+    expect(text(page)).not.toMatch(/!\[[^\]]*\]\((docs\/)?screenshots\//)
   })
 })
 
 describe('the pictures in docs/screenshots', () => {
-  it('are those recorded.json names, as it names them: none before the take, all six after it', () => {
+  // Pictures the list has that no take has cut yet: each is in the tree once a take names it, and not before.
+  const TO_COME = ['guide-window.png', 'guide-accounts.png', 'guide-tokenomics.png', 'guide-kept-running.png', 'guide-session-cards-all.png', 'guide-canvas-pane.png']
+
+  it('are those recorded.json names, as it names them: none before a take, and after one all but those a take has still to cut', () => {
     const list = readme().readList()
+    const files = list.map((e) => e.file)
     const taken = recorded().packs.length > 0
     const named = recorded().readme ?? []
-    expect(named.map((p) => p.name)).toEqual(taken ? list.map((e) => e.file) : [])
+    if (!taken) expect(named).toEqual([])
+    else {
+      expect(named.filter((p) => !files.includes(p.name)), 'names a picture the list has not').toEqual([])
+      expect(files.filter((f) => !TO_COME.includes(f) && !named.some((p) => p.name === f)), 'leaves out a picture it should have cut').toEqual([])
+      // A take cuts them in the list's order.
+      if (named.length === files.length) expect(named.map((p) => p.name)).toEqual(files)
+    }
     for (const e of list) {
       const file = join(ROOT, readme().PICTURES, e.file)
-      expect(existsSync(file), e.file).toBe(taken)
-      if (!taken) continue
+      const want = named.find((p) => p.name === e.file)
+      expect(existsSync(file), e.file).toBe(Boolean(want))
+      if (!want) continue
       const data = readFileSync(file)
-      const want = named.find((p) => p.name === e.file)!
       expect([data.length, createHash('sha256').update(data).digest('hex')], e.file).toEqual([want.size, want.sha256])
       // A PNG of its pixels alone: no text, no profile, no date.
       expect(data.subarray(1, 4).toString('latin1')).toBe('PNG')

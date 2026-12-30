@@ -224,7 +224,7 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
   const title = mode === 'update' ? KEEP_RUNNING_WORDS.update : KEEP_RUNNING_WORDS.close
   return (
     <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} testId="close-dialog">
-      <DialogPanel width="w-[540px]" labelledBy="keep-running-title" panelRef={panelRef}>
+      <DialogPanel width="w-[540px]" labelledBy="keep-running-title" panelRef={panelRef} testId="close-dialog-panel">
         <DialogHeader
           titleId="keep-running-title"
           title={title}

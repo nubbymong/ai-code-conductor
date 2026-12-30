@@ -1,17 +1,88 @@
 [
   {
+    "name": "window",
+    "page": "README.md",
+    "walk": "session-marks",
+    "step": 6,
+    "theme": "dark",
+    "view": "window",
+    "pad": 0,
+    "file": "guide-window.png",
+    "alt": "The app with five sessions: one is working; the open one has asked a question and waits, its card and tab marked amber, its status line and the usage of your accounts along the bottom"
+  },
+  {
     "name": "session-cards",
+    "page": "README.md",
+    "walk": "session-marks",
+    "step": 1,
+    "theme": "dark",
+    "view": "three",
+    "pad": 4,
+    "file": "guide-session-cards.png",
+    "width": 300,
+    "alt": "Three session cards in the sidebar: one with an amber bell, one idle, one working, each with where it runs, and the context bar, account and model where it has them"
+  },
+  {
+    "name": "accounts",
+    "page": "README.md",
+    "walk": "accounts",
+    "step": 3,
+    "theme": "dark",
+    "view": "list",
+    "pad": [35, 22, 10, 22],
+    "file": "guide-accounts.png",
+    "alt": "Account cards on the Accounts page: for each Claude Code and Codex account, the share of the week it has used, the hours to its reset and the sessions on it"
+  },
+  {
+    "name": "tokenomics",
+    "page": "README.md",
+    "walk": "tokenomics",
+    "step": 3,
+    "theme": "dark",
+    "view": "figures",
+    "pad": [12, 20, 7, 18],
+    "file": "guide-tokenomics.png",
+    "alt": "The Tokenomics page: cost to date, the last seven days and cache efficiency, a chart of cost over time, a breakdown by model and the cost of each config"
+  },
+  {
+    "name": "canvas",
+    "page": "README.md",
+    "walk": "canvas",
+    "step": 4,
+    "theme": "dark",
+    "view": "review",
+    "pad": [10, 12, 12, 10],
+    "file": "guide-canvas.png",
+    "alt": "The Agent Canvas: a page Claude made with one part picked and a note being written for it, the earlier review beside it, and Approve or Reject below"
+  },
+  {
+    "name": "kept-running",
+    "page": "README.md",
+    "walk": "remote-sessions",
+    "step": 5,
+    "theme": "dark",
+    "view": "close",
+    "pad": 0,
+    "file": "guide-kept-running.png",
+    "width": 540,
+    "round": 14,
+    "alt": "The Close the app dialog: six running sessions, five on this computer and one on the machine studio, ticked as kept"
+  },
+  {
+    "name": "every-session-card",
+    "page": "docs/features.md",
     "walk": "session-marks",
     "step": 1,
     "theme": "dark",
     "view": "cards",
     "pad": 4,
-    "file": "guide-session-cards.png",
+    "file": "guide-session-cards-all.png",
     "width": 300,
     "alt": "Session cards in the sidebar: each session's name and where it runs, with its context bar, account and model where it has them, and a mark for needs you, working or idle"
   },
   {
     "name": "status-line",
+    "page": "docs/features.md",
     "walk": "status-line",
     "step": 1,
     "theme": "dark",
@@ -23,6 +94,7 @@
   },
   {
     "name": "command-button",
+    "page": "docs/features.md",
     "walk": "command-buttons",
     "step": 3,
     "theme": "dark",
@@ -33,27 +105,8 @@
     "alt": "The New button window: Prompt, Command or Page, the button's label and the words it sends, with the button drawn at the top as you fill it in"
   },
   {
-    "name": "canvas",
-    "walk": "canvas",
-    "step": 4,
-    "theme": "dark",
-    "view": "pane",
-    "pad": [10, 0, 12, 0],
-    "file": "guide-canvas.png",
-    "alt": "The Agent Canvas: a page Claude made with one part picked and a note being written for it, the earlier review beside it, and Approve or Reject below"
-  },
-  {
-    "name": "transcripts",
-    "walk": "transcripts",
-    "step": 2,
-    "theme": "dark",
-    "view": "whole",
-    "pad": [4, 4, 0, 4],
-    "file": "guide-transcripts.png",
-    "alt": "The Transcripts page: conversations in groups, newest first, on the left, and the open conversation with its messages on the right"
-  },
-  {
     "name": "machines",
+    "page": "docs/features.md",
     "walk": "machines",
     "step": 5,
     "theme": "dark",
@@ -61,5 +114,27 @@
     "pad": [8, 8, 8, 16],
     "file": "guide-machines.png",
     "alt": "The Machines page: this computer, a machine added to it, and that machine's bar with its address, its accounts and its software"
+  },
+  {
+    "name": "canvas-pane",
+    "page": "docs/features.md",
+    "walk": "canvas",
+    "step": 4,
+    "theme": "dark",
+    "view": "pane",
+    "pad": [10, 0, 12, 0],
+    "file": "guide-canvas-pane.png",
+    "alt": "The Agent Canvas: a page Claude made with one part picked and a note being written for it, the earlier review beside it, and Approve or Reject below"
+  },
+  {
+    "name": "transcripts",
+    "page": "docs/features.md",
+    "walk": "transcripts",
+    "step": 2,
+    "theme": "dark",
+    "view": "whole",
+    "pad": [4, 4, 0, 4],
+    "file": "guide-transcripts.png",
+    "alt": "The Transcripts page: conversations in groups, newest first, on the left, and the open conversation with its messages on the right"
   }
 ]

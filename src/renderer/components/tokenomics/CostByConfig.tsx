@@ -57,6 +57,7 @@ export function CostByConfig({ data }: Props) {
             <div
               key={entry.configId ?? '__null__'}
               className="cursor-pointer group"
+              data-testid="tk-config-row"
               onClick={() =>
                 // Clicking again when already active = clear the filter
                 isActive

@@ -141,7 +141,7 @@ describe('the view a README picture is cut by', () => {
     const { contextOf } = req('./record.cjs') as { contextOf: (of: object) => { pictures: { name: string; step: number; view: string }[] } }
     const of = (id: string) => contextOf({ id, walk: JSON.parse(readFileSync(resolve(WALKS, '..', '..', 'src', 'shared', 'guide', 'walks', `${id}.json`), 'utf8')), theme: 'dark', terms: [], aside: 'unused' })
     expect(of('status-line').pictures.map((p) => [p.name, p.step, p.view])).toEqual([['status-line', 1, 'line']])
-    expect(of('canvas').pictures.map((p) => [p.name, p.step, p.view])).toEqual([['canvas', 4, 'pane']])
+    expect(of('canvas').pictures.map((p) => [p.name, p.step, p.view])).toEqual([['canvas', 4, 'review'], ['canvas-pane', 4, 'pane']])
     expect(of('tips').pictures).toEqual([])
   })
 })

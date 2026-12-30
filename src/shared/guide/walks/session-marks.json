@@ -130,6 +130,35 @@
     ]
   },
   "views": {
+    "window": {
+      "parts": [
+        "window",
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "api-gateway"
+        },
+        {
+          "terminal": "Do you want to proceed?",
+          "through": "3. No"
+        }
+      ]
+    },
+    "three": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "api-gateway"
+        },
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "infra"
+        },
+        {
+          "file": "src/renderer/components/sidebar/SessionRow.tsx",
+          "session": "storefront"
+        }
+      ]
+    },
     "cards": {
       "parts": [
         {

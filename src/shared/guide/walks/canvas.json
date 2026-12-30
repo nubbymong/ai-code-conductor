@@ -102,6 +102,26 @@
     ]
   },
   "views": {
+    "review": {
+      "parts": [
+        {
+          "file": "src/renderer/components/AgentCanvasPane.tsx",
+          "testid": "canvas-content-frame"
+        },
+        {
+          "file": "src/renderer/components/CanvasNotesPanel.tsx",
+          "testid": "canvas-panel-hide"
+        },
+        {
+          "file": "src/renderer/components/CanvasNotesPanel.tsx",
+          "testid": "canvas-submit-blocked"
+        },
+        {
+          "file": "src/renderer/components/CanvasNotesPanel.tsx",
+          "testid": "composer-textarea"
+        }
+      ]
+    },
     "pane": {
       "parts": [
         {

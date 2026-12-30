@@ -648,8 +648,8 @@ async function framesHash(page, varies) {
   return masked.length ? (data) => actions.maskedHash(page, data, masked, WINDOW.scale) : hashOf
 }
 
-async function recordAct(ctx, act, step, dir, stem, picture, write) {
-  if (act.do === 'restart') return recordRestart(ctx, act, stem, picture)
+async function recordAct(ctx, act, step, dir, stem, picture, write, asked) {
+  if (act.do === 'restart') return recordRestart(ctx, act, stem, picture, asked)
   const { page, cam } = ctx
   const hand = await handOf(page, act)
   const { one, move, go } = await prepare(page, act, hand)
@@ -714,8 +714,9 @@ async function overPart(ctx, act, one, move, record, stem, picture, hashFrame) {
 
 /** The close and the new start: the picture before, the pointer on the answer
  *  of the app's question, and the app as it stands when it is back. No frames:
- *  no window is there to take them while the app is gone. */
-async function recordRestart(ctx, act, stem, picture) {
+ *  no window is there to take them while the app is gone. What a picture of
+ *  the question is cut by (`asked`, lookAt) is measured while it is open. */
+async function recordRestart(ctx, act, stem, picture, asked = async () => {}) {
   const record = { do: act.do, ...(act.aim ? { aim: act.aim } : {}), target: null, frames: [] }
   const t0 = Date.now()
   let taken = false
@@ -726,6 +727,7 @@ async function recordRestart(ctx, act, stem, picture) {
     await ctx.read()
     record.before = await picture(`${stem}-before.webp`, await ctx.cam.still())
     await overPart(ctx, act, one, move, record, stem, picture, hashOf)
+    await asked()
     taken = true
     await go().catch((e) => { if (!/closed/i.test(String(e.message))) throw e })
   }
@@ -862,7 +864,7 @@ async function recordWalk(ctx, walk, dir) {
       if (!scrolls) await lookAt(ctx.page, walk, step, views, asked, seen)
       const record = { n, title: step.title, says: step.says, view: step.view, ...(step.cut ? { cut: true } : {}), ...(step.rest ? { rest: step.rest } : {}), ...(step.words ? { words: step.words } : {}), acts: [] }
       for (const [j, act] of step.acts.entries()) {
-        record.acts.push(await recordAct(ctx, act, step, dir, `${pad(n)}-${j + 1}`, picture, write))
+        record.acts.push(await recordAct(ctx, act, step, dir, `${pad(n)}-${j + 1}`, picture, write, () => lookAt(ctx.page, walk, { view: [] }, views, asked, seen)))
         if (!scrolls) await lookAt(ctx.page, walk, step, views, asked, seen)
       }
       if (scrolls) await lookAt(ctx.page, walk, step, views, asked, seen)

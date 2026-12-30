@@ -1,4 +1,4 @@
-// From a run of the recorder to src/shared/guide/recorded.json and the README's
+// From a run of the recorder to src/shared/guide/recorded.json and the pages'
 // pictures, given the run's number and the folder its artifacts were laid in:
 //
 //   gh run download <run> -D <folder>
@@ -11,7 +11,7 @@
 // version of that commit, with every step of its walk, by number and title, each
 // with its picture and its text. The run's text and the
 // words each pack holds are read against the private list, a file outside the
-// checkout; without it nothing is accepted. The README's pictures (readme.json)
+// checkout; without it nothing is accepted. The pictures of the pages (readme.json)
 // are then cut out of those packs with Python (readme-cut.py) into
 // docs/screenshots, and recorded.json names each by its size and SHA-256. With
 // --out both go beside that file and the checkout is left as it is. Nothing is

@@ -557,7 +557,7 @@ function seedCanvas() {
   const root = `${RES}/canvas`
   rmrf(root)
   const cv = C.CANVAS
-  const s = C.SESSIONS[0]
+  const s = C.SESSIONS.find((x) => x.id === cv.sessionKey)
   const c = cfg(s.configKey)
   const a = acct(s.accountKey)
   const dir = `${root}/${cv.canvasId}`
