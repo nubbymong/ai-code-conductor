@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-30T06:35:49.165Z",
-  "head": "a6a51734a0f49ae76131a442298a208489b5f0ba",
-  "tree": "54741a4f37d52b55cbd2cb5a0db03df987ed9af7",
+  "generatedAt": "2026-12-30T07:57:31.015Z",
+  "head": "963bdedc6091b48b3d1bb9ff3e054b608b621aa7",
+  "tree": "7e17c33d70ea39d21b17e9756522142ef27d2d03",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6982,
-  "excludedFileCount": 1251,
-  "scannedFileCount": 5731,
+  "trackedFileCount": 6989,
+  "excludedFileCount": 1255,
+  "scannedFileCount": 5734,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1500,
-  "pathDigest": "c9c706074d805c124c5e1d132687210660ffb0820d32725e3154e1e569a852b0",
+  "matchedPathCount": 1502,
+  "pathDigest": "82f5478af51e4e11640cf7887336f133ec3b60c7508d5af161062121a9aadc7d",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -177,14 +177,14 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 92
+      "lineCount": 98
     },
     {
       "path": "README.md",
       "predicates": [
         "P12"
       ],
-      "lineCount": 30
+      "lineCount": 9
     },
     {
       "path": "SECURITY.md",
@@ -221,6 +221,13 @@
         "P12"
       ],
       "lineCount": 2
+    },
+    {
+      "path": "docs/features.md",
+      "predicates": [
+        "P12"
+      ],
+      "lineCount": 30
     },
     {
       "path": "docs/remote/helper-protocol.md",
@@ -1435,6 +1442,13 @@
         "P14"
       ],
       "lineCount": 3
+    },
+    {
+      "path": "scripts/guide-walks/readme.json",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
     },
     {
       "path": "scripts/guide-walks/stand-in/review-turn.cjs",
@@ -4041,7 +4055,7 @@
         "P12",
         "P14"
       ],
-      "lineCount": 217
+      "lineCount": 219
     },
     {
       "path": "src/shared/ask-conductor-provider.ts",
@@ -7084,7 +7098,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 52
+      "lineCount": 56
     },
     {
       "path": "tests/unit/main/installer-nsis-behaviour.test.ts",
