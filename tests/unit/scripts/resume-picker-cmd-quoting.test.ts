@@ -17,7 +17,7 @@ type Target = { file: string; argv: string[]; verbatim: boolean; env?: Record<st
 // eslint-disable-next-line @typescript-eslint/no-require-imports
 const picker = require('../../../scripts/resume-picker.js') as {
   buildSpawnTarget: (cmd: string, args: string[], platform?: string, env?: Record<string, string | undefined>) => Target | null
-  notStartedMessage: (cmd: string | null, args: string[], env?: Record<string, string | undefined>) => string
+  notStartedMessage: (cmd: string | null, args: string[], env?: Record<string, string | undefined>, cwd?: string, platform?: string) => string
 }
 
 const SHIM = 'C:\\Users\\Jo Smith\\AppData\\Roaming\\npm\\claude.cmd'
@@ -258,9 +258,14 @@ describe('a claude.bat launcher starts exactly as a claude.cmd does', () => {
 })
 
 describe('when no Claude Code is found, the launch says which names it looked for', () => {
-  it('names claude.exe, claude.cmd and claude.bat, the app\'s own list', () => {
-    expect(picker.notStartedMessage(null, [], ENV)).toBe(
+  it('names claude.exe, claude.cmd and claude.bat on Windows, the app\'s own list, and no names elsewhere', () => {
+    expect(picker.notStartedMessage(null, [], ENV, undefined, 'win32')).toBe(
       'Not starting Claude Code: it was not found in a folder PATH names (claude.exe, claude.cmd, claude.bat). Install it, or add its folder to PATH, then start the session again.',
     )
+    for (const platform of ['darwin', 'linux']) {
+      expect(picker.notStartedMessage(null, [], ENV, undefined, platform), platform).toBe(
+        'Not starting Claude Code: it was not found in a folder PATH names. Install it, or add its folder to PATH, then start the session again.',
+      )
+    }
   })
 })
