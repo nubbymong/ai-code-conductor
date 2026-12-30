@@ -85,7 +85,7 @@
           },
           "expect": {
             "file": "src/renderer/components/memory/MemoryTree.tsx",
-            "testid": "memory-project-here-C--dev-web-storefront-row"
+            "testid": "memory-project-here-C--dev-platform-api-gateway-row"
           },
           "leave": true
         }
@@ -102,7 +102,7 @@
       "shows": [
         {
           "file": "src/renderer/components/memory/MemoryTree.tsx",
-          "testid": "memory-project-here-C--dev-web-storefront-row"
+          "testid": "memory-project-here-C--dev-platform-api-gateway-row"
         }
       ],
       "acts": [
@@ -121,7 +121,7 @@
       "shows": [
         {
           "file": "src/renderer/components/memory/MemoryTree.tsx",
-          "testid": "memory-project-here-C--dev-web-storefront-meter"
+          "testid": "memory-project-here-C--dev-platform-api-gateway-meter"
         }
       ],
       "acts": [
@@ -141,7 +141,7 @@
       "shows": [
         {
           "file": "src/renderer/components/memory/MemoryTree.tsx",
-          "testid": "memory-project-here-C--dev-web-storefront-note-0-actions"
+          "testid": "memory-project-here-C--dev-platform-api-gateway-note-0-actions"
         }
       ],
       "acts": [
@@ -149,11 +149,11 @@
           "do": "press",
           "target": {
             "file": "src/renderer/components/memory/MemoryTree.tsx",
-            "testid": "memory-project-here-C--dev-web-storefront-note-0"
+            "testid": "memory-project-here-C--dev-platform-api-gateway-note-0"
           },
           "expect": {
             "file": "src/renderer/components/memory/MemoryTree.tsx",
-            "testid": "memory-project-here-C--dev-web-storefront-note-0-open"
+            "testid": "memory-project-here-C--dev-platform-api-gateway-note-0-open"
           }
         }
       ]
