@@ -86,6 +86,24 @@ describe('the launcher lookup checks: four files, parts 1 to 4 of 4, every route
   })
 })
 
+describe('the statements a profile may run before the line, in the checks in real shells', () => {
+  /** Each cmdlet name in a file's PROFILES, with the module written before it ('' when bare); a function the profile makes itself is left out.
+   *  Names are read in any case; a short alias such as ri is not read. */
+  const cmdletsOf = (text: string): string[] => {
+    const block = /\nconst PROFILES\b[\s\S]*?\n\]\n/.exec(text)?.[0] ?? ''
+    return [...block.matchAll(/(?<![\w.\\$-])((?:[A-Za-z][\w.]*\\\\)?)([A-Za-z]+-[A-Za-z]+)\b/g)].filter((m) => m[2] !== 'Write-CccOther').map((m) => `${m[1].replace('\\\\', '\\')}${m[2]}`)
+  }
+  const pickerText = () => readFileSync(join(DIR, 'spawn-claude-picker-node-powershell.test.ts'), 'utf-8').replace(/\r\n/g, '\n')
+
+  it('name each cmdlet with its module, so Windows PowerShell 5.1 does not look through every module folder of the machine at each start', () => {
+    const management = 'Microsoft.PowerShell.Management\\'
+    expect(cmdletsOf(harnessText())).toEqual([`${management}Remove-Item`, `${management}Remove-Item`])
+    // The reader sees a bare name in any spelling.
+    expect(cmdletsOf("\nconst PROFILES = [\n  ['x', 'remove-item Env:X; ConvertFrom-Json 1; 1 | ForEach-Object { 1 }'],\n]\n")).toEqual(['remove-item', 'ConvertFrom-Json', 'ForEach-Object'])
+    expect(cmdletsOf(pickerText())).toEqual([`${management}Set-Content`, `${management}Set-Content`, 'Microsoft.PowerShell.Utility\\Set-Alias'])
+  })
+})
+
 describe('itemsOfPart: every item in exactly one part', () => {
   it('splits by index, round again from part 1, for any number of items and parts', () => {
     expect(itemsOfPart(['a', 'b', 'c', 'd', 'e'], 1, 4)).toEqual(['a', 'e'])

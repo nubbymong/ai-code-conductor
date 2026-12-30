@@ -113,6 +113,7 @@ describe('Codex attention (row 47)', () => {
     const wired = runCut<{ assistantOf: (id: string) => AttentionFacts | undefined }>(block(MAIN_INDEX, at + 'startAttentionSource('.length), {
       providerOfSession: (id: string) => ({ live: 'codex', k: 'claude' } as Record<string, string>)[id] ?? null,
       gatewayTokenProvider: (id: string) => (id === 'unseen' ? 'codex' : null),
+      keptProviderOf: () => null,
       tryGetProvider: (id: string) => ({ codex: CODEX, claude: CLAUDE } as Record<string, unknown>)[id] ?? null,
     })
     expect(['live', 'unseen', 'k', 'shell'].map((id) => wired.assistantOf(id))).toEqual([CODEX, CODEX, CLAUDE, undefined])
@@ -123,6 +124,30 @@ describe('Codex attention (row 47)', () => {
     // The turn ending answers the main agent's question; the wait then marks it.
     expect(h.pushed).toEqual([['unseen', true], ['unseen', false]])
     expect(h.timers.map((t) => t.ms)).toEqual([CODEX_IDLE_ATTENTION_MS])
+  })
+
+  // One whose hook events go through its holder has no gateway token written
+  // for it, and no PTY here until its take-over: the session helper says whose
+  // it is (kept-launches.ts keptProviderOf).
+  it('a session the helper keeps for its tab, with neither a PTY here nor a gateway token, is its assistant\'s: a turn that ended before its take-over is marked after that assistant\'s wait', () => {
+    const at = MAIN_INDEX.indexOf('startAttentionSource(')
+    const runs: Record<string, string> = {}
+    const kept: Record<string, string> = { held: 'codex', heldClaude: 'claude' }
+    const wired = runCut<{ assistantOf: (id: string) => AttentionFacts | undefined }>(block(MAIN_INDEX, at + 'startAttentionSource('.length), {
+      providerOfSession: (id: string) => runs[id] ?? null,
+      gatewayTokenProvider: () => null,
+      keptProviderOf: (id: string) => kept[id] ?? null,
+      tryGetProvider: (id: string) => ({ codex: CODEX, claude: CLAUDE } as Record<string, unknown>)[id] ?? null,
+    })
+    expect(['held', 'heldClaude', 'shell'].map((id) => wired.assistantOf(id))).toEqual([CODEX, CLAUDE, undefined])
+    const h = harness(new Set())
+    routeAttentionEvent(ev('held', 'Stop'), { ...h.opts, assistantOf: wired.assistantOf })
+    expect(h.timers.map((t) => t.ms)).toEqual([CODEX_IDLE_ATTENTION_MS])
+    // Its tab has taken it over by the time the wait is over: the run is the PTY manager's now.
+    delete kept.held
+    runs.held = 'codex'
+    h.fire()
+    expect(h.pushed).toEqual([['held', true]])
   })
 })
 

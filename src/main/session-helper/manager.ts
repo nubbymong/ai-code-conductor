@@ -273,6 +273,10 @@ export interface SessionHelperDeps {
    *  off the main thread (atomic-write.ts atomicWriteFileDurable; tests count
    *  the writes). Resolves false when `stillWanted` said no before the rename. */
   writeRecord?: (file: string, text: string, opts: { mode: number; stillWanted: () => boolean }) => Promise<boolean>
+  /** A session kept for this tab is over, not taken over, and no start of the
+   *  tab ended it (one that does has let go already: letGoAtNewRun). What the
+   *  session asked goes with it (app-wiring.ts). */
+  keptOver?: (appPtyId: string) => void
   /** How long a kept session waits for its tab to take it over (tests shorten it). */
   keptTakeOverWaitMs?: number
   /** How long after Resume a session kept for a restored tab not shown yet is
@@ -1783,7 +1787,7 @@ export class SessionHelperManager implements MachinesSource {
     }
     // Its tab starts a new CLI while this start keeps the last run's for it to
     // take over (S16 step 5): that one is ended first, the same way.
-    if (this.keptForTabs.has(sid)) this.endKeptForTab(sid, 'its tab started a new CLI instead of taking it over')
+    if (this.keptForTabs.has(sid)) this.endKeptForTab(sid, 'its tab started a new CLI instead of taking it over', true)
     const spec = this.agentSpec(file, args, opts)
     const usual = this.usualStart(file, args, opts, ctx.sessionId)
     // Set when the earlier holder could not be ended: then the usual way
@@ -2865,8 +2869,11 @@ export class SessionHelperManager implements MachinesSource {
       this.adoptable.delete(record.session)
       this.reclaimed.delete(record.session)
       // One kept for its tab to take over (S16 step 5; ended from the
-      // Machines page, say): no longer kept, and its record and files go.
+      // Machines page, say): no longer kept, and its record and files go,
+      // with what it asked.
+      const forTab = this.keptForTabs.get(record.session)
       this.forgetKeptForTab(record.session)
+      if (forTab) this.keptIsOver(forTab.kept)
     }
   }
 
@@ -3736,20 +3743,34 @@ export class SessionHelperManager implements MachinesSource {
   /** B1e: whether a session is kept for this tab now, not
    *  yet taken over (kept-launches.ts keptForItsTab). */
   waitsForTakeOver(appPtyId: string): boolean {
-    for (const e of this.keptForTabs.values()) if (e.kept.label === appPtyId) return true
-    return false
+    return this.keptProviderOf(appPtyId) !== null
+  }
+
+  /** Whose session is kept for this tab now, not yet taken over; null: none
+   *  (kept-launches.ts keptProviderOf). */
+  keptProviderOf(appPtyId: string): ProviderId | null {
+    for (const e of this.keptForTabs.values()) if (e.kept.label === appPtyId) return e.kept.provider
+    return null
+  }
+
+  /** A session kept for a tab is over, not taken over: what it asked goes with
+   *  it (SessionHelperDeps.keptOver), unless a start of its tab ends it. */
+  private keptIsOver(kept: KeptForTab['kept'], byStart = false): void {
+    // 2.1.3-beta.34 (lane UH): no longer kept; its tab resumes the conversation.
+    if (this.handover.get(kept.label) === 'kept') this.handover.delete(kept.label)
+    if (!byStart) { try { this.deps.keptOver?.(kept.label) } catch { /* its end goes on */ } }
   }
 
   /** An agent session kept for its tab that the tab will not take over: it is
    *  ended (clearAgent, which its tab's next start waits for), with its
-   *  record and what it left on disk, and one log line says why. */
-  private endKeptForTab(sid: string, why: string): void {
+   *  record and what it left on disk, and one log line says why. What it
+   *  asked goes too, unless a start of its tab (`byStart`) ends it. */
+  private endKeptForTab(sid: string, why: string, byStart = false): void {
     const entry = this.keptForTabs.get(sid)
     if (!entry) return
     this.forgetKeptForTab(sid)
-    // 2.1.3-beta.34 (lane UH): no longer kept; its tab resumes the conversation.
-    if (this.handover.get(entry.kept.label) === 'kept') this.handover.delete(entry.kept.label)
     this.deps.log(`[session-helper] ${sid}: the session kept for tab ${entry.kept.label} to take over is ended, because ${why}`)
+    this.keptIsOver(entry.kept, byStart)
     void this.clearAgent(sid, entry.record)
   }
 
@@ -4250,6 +4271,8 @@ setKeptTabSignals({
   closed: (appPtyId) => current?.tabClosed(appPtyId),
   // B1e: and whether one waits for its tab's take-over (no transcript is bound from it until then).
   waits: (appPtyId) => current?.waitsForTakeOver(appPtyId) === true,
+  // and whose it is, for what reads its events until then.
+  provider: (appPtyId) => current?.keptProviderOf(appPtyId) ?? null,
   // #877: and whether a held plain terminal does.
   holdsTerminal: (appPtyId) => current?.holdsFor(appPtyId) === true,
 })

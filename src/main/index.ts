@@ -16,6 +16,7 @@ import { warnAboutOrphanedSharedPartitions } from './account-web/orphan-partitio
 import { killAllPty, gracefulExitAllPty, isSessionWritable, routeHookTranscriptPath, noteCodexHookEvent, isCodexPtySession, codexRolloutForSessionContext, applyLoggingSwitches, resizePty, savedConfigLoggingOff } from './pty-manager'
 import { appMachineConversations, createMachineConversations, setAppMachineConversations } from './logging/machine-conversations'
 import { gatewayTokenProvider } from './sessions/launch-bindings'
+import { keptProviderOf } from './sessions/kept-launches'
 import { carryTranscriptReported } from './sessions/carry-doors'
 import { submitRetry, submitMarker, providerOfSession, heldScreenFor } from './session-input'
 import { isRemoteHelperTab, remoteTabConversationFiles, resumeMachineReach, sendRemoteFlowState, suspendMachineReach } from './remote-helper'
@@ -1594,9 +1595,10 @@ if (!gotTheLock) {
     // P3.10 (row 47), #861: every assistant's hook events drive Needs you by one
     // rule; what one of them needs besides, its package declares. B1d: a session
     // holding a gateway token with no PTY here yet (one kept for a restored tab
-    // not shown) is its assistant's too.
+    // not shown) is its assistant's too, and so is one the session helper keeps
+    // for its tab whose hook events come through its holder, with no token.
     startAttentionSource({
-      assistantOf: (id) => { const p = providerOfSession(id) ?? gatewayTokenProvider(id); return p ? tryGetProvider(p) ?? undefined : undefined },
+      assistantOf: (id) => { const p = providerOfSession(id) ?? gatewayTokenProvider(id) ?? keptProviderOf(id); return p ? tryGetProvider(p) ?? undefined : undefined },
       // #861: what a running session's screen says of a question (a permission given sends no event), by its CLI's own reading.
       readScreen: async (id) => { const p = providerOfSession(id); return (p ? await tryGetProvider(p)?.runScreen?.readQuestion?.(id, heldScreenFor(id)) : null) ?? null },
       // and the runs of a CLI that can ask before it has a hook to tell of it.

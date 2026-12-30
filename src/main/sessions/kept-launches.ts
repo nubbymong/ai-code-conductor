@@ -223,6 +223,8 @@ export interface KeptTabSignals {
   closed(sessionId: string): void
   /** B1e: whether a session is kept for this tab now, not yet taken over. */
   waits?(sessionId: string): boolean
+  /** Whose session is kept for this tab now, not yet taken over; null: none. */
+  provider?(sessionId: string): ProviderId | null
   /** Whether a plain terminal the helper holds waits for this tab now (2.1.3-beta.43, #877). */
   holdsTerminal?(sessionId: string): boolean
 }
@@ -255,6 +257,14 @@ export function keptTabClosed(sessionId: string): void {
  *  False when asking fails. */
 export function keptForItsTab(sessionId: string): boolean {
   try { return tabSignals?.waits?.(sessionId) === true } catch { return false }
+}
+
+/** The provider of the session the helper keeps for this tab, while
+ *  keptForItsTab says yes; else null. Until its take-over it has no PTY here,
+ *  and no gateway token where its hook events go through its holder, so what
+ *  reads its events asks this whose they are. Null when asking fails. */
+export function keptProviderOf(sessionId: string): ProviderId | null {
+  try { return tabSignals?.provider?.(sessionId) ?? null } catch { return null }
 }
 
 /** 2.1.3-beta.43 (#877): true while the helper holds a plain terminal for this

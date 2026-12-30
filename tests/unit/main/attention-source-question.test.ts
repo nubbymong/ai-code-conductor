@@ -163,7 +163,7 @@ describe.each(ROUTES)('an assistant that names no question tool is mapped as bef
 })
 
 describe('the wiring in src/main/index.ts hands the attention source the session\'s assistant\'s tools', () => {
-  it('a run\'s assistant, else the one holding its gateway token (a kept tab not shown yet); none for a plain shell', () => {
+  it('a run\'s assistant, else the one holding its gateway token or kept for its tab by the session helper (a kept tab not shown yet); none for a plain shell', () => {
     const at = MAIN_INDEX.indexOf('startAttentionSource(')
     expect(at).toBeGreaterThanOrEqual(0)
     const codex = new CodexProvider()
@@ -171,10 +171,12 @@ describe('the wiring in src/main/index.ts hands the attention source the session
     const wired = runCut<{ assistantOf: (id: string) => { questionTools?: readonly string[] } | undefined }>(block(MAIN_INDEX, at + 'startAttentionSource('.length), {
       providerOfSession: (id: string) => ({ live: 'codex', other: 'claude' } as Record<string, string>)[id] ?? null,
       gatewayTokenProvider: (id: string) => (id === 'unseen' ? 'codex' : null),
+      keptProviderOf: (id: string) => (id === 'kept' ? 'codex' : null),
       tryGetProvider: (id: string) => ({ codex, claude } as Record<string, unknown>)[id] ?? null,
     })
     expect(wired.assistantOf('live')?.questionTools).toEqual([ASK])
     expect(wired.assistantOf('unseen')?.questionTools).toEqual([ASK])
+    expect(wired.assistantOf('kept')?.questionTools).toEqual([ASK])
     expect(wired.assistantOf('other')).toBe(claude)
     expect(wired.assistantOf('shell')).toBeUndefined()
   })
