@@ -3891,7 +3891,7 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       'first-setup-folder.ts dir': ["'resources'"], // the resources folder inside a chosen data folder
       'first-setup-folder.ts from': ['FIRST_RUN_MOVE_PENDING'],
       'github-update.ts base': ['name', 'INSTALLER_DIR_PREFIX'], // privateSubdir's names, below; and a folder inside updates
-      'hooks/boot-cleanup.ts dir': ['name'], // what it finds in the folder: it makes nothing
+      'hooks/boot-cleanup.ts dir': ['name'], // another dir, the user's own .claude folder: nothing is joined to the one set from the resources folder
       'index.ts rd': [],
       'model-registry-service.ts overlayDir': ["'sentinel'"],
       'provider-account-registry.ts storeResourcesDir': [],
@@ -3899,7 +3899,7 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     // bin holds the Linux AppImage: never made on Windows.
     expect([...new Set([...main('github-update.ts').matchAll(/privateSubdir\('([^']+)'\)/g)].map((m) => m[1]))].filter((n) => n !== 'bin' && !data[n])).toEqual([])
     // The first setup's notes, written into a folder it is handed as from or to.
-    for (const n of ['FIRST_RUN_MOVE_MARK', 'FIRST_RUN_MOVE_PENDING']) expect(valueOf(n, main('first-run-folder.ts')), n).toMatch(/^\.first-run-move/)
+    for (const n of ['FIRST_RUN_MOVE_MARK', 'FIRST_RUN_MOVE_PENDING']) expect(prefixes.some(([, p]) => valueOf(n, main('first-run-folder.ts')).startsWith(p!)), n).toBe(true)
     expect([...joined.data].filter((n) => !data[n])).toEqual([])
     expect([...joined.res].filter((n) => !res[n])).toEqual([])
   })
