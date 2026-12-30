@@ -3636,7 +3636,8 @@
 ;      transcripts.db and logs.db with their SQLite journals (index.ts; logs.db
 ;      is the old store logging/logs-wipe.ts removes).
 ;   2: account-web (src/main/account-web/sign-in.ts), codex-hooks
-;      (providers/codex/hooks.ts CODEX_HOOK_ROOT_NAME), tokenomics.db and its
+;      (providers/codex/hooks.ts CODEX_HOOK_ROOT_NAME), machine-conversations
+;      (logging/machine-copies.ts COPIES_DIR), tokenomics.db and its
 ;      journals (tokenomics-service.ts), logging-gaps.json (index.ts) and
 ;      codex-user-skills.json (canvas/codex-user-skills.ts), with the staged
 ;      writes (<name>.<id>.tmp, atomic-write.ts) and the copies kept aside
@@ -3659,6 +3660,7 @@
     StrCpy ${OUT} 1
   ${ElseIf} "${NAME}" CccNameIs "account-web"
   ${OrIf} "${NAME}" CccNameIs "codex-hooks"
+  ${OrIf} "${NAME}" CccNameIs "machine-conversations"
   ${OrIf} "${NAME}" CccNameIs "tokenomics.db"
   ${OrIf} "${NAME}" CccNameIs "logging-gaps.json"
   ${OrIf} "${NAME}" CccNameIs "codex-user-skills.json"
@@ -3700,7 +3702,8 @@
 ;      conductor-channels (channel-storage.ts), claude-config-backups
 ;      (claude-backup.ts), claude-versions (legacy-version-manager.ts),
 ;      canvas-plugin (canvas/canvas-plugin.ts), glyph-diagnostics
-;      (ipc/diagnostics-handlers.ts), secret_notes (ipc/notes-handlers.ts).
+;      (ipc/diagnostics-handlers.ts), secret_notes (ipc/notes-handlers.ts),
+;      ask-mod (ask-conductor/ask-mod.ts askModDir).
 !macro CccResourcesName NAME OUT
   StrCpy ${OUT} 0
   ${If} "${NAME}" CccNameIs "CONFIG"
@@ -3724,6 +3727,7 @@
   ${OrIf} "${NAME}" CccNameIs "canvas-plugin"
   ${OrIf} "${NAME}" CccNameIs "glyph-diagnostics"
   ${OrIf} "${NAME}" CccNameIs "secret_notes"
+  ${OrIf} "${NAME}" CccNameIs "ask-mod"
     StrCpy ${OUT} 2
   ${EndIf}
 !macroend

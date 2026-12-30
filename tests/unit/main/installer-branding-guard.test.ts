@@ -3792,13 +3792,13 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       sessions: 1, logs: 1, debug: 1, config: 1, updates: 1,
       'transcripts.db': 1, 'transcripts.db-wal': 1, 'transcripts.db-shm': 1, 'transcripts.db-journal': 1,
       'logs.db': 1, 'logs.db-wal': 1, 'logs.db-shm': 1, 'logs.db-journal': 1,
-      'account-web': 2, 'codex-hooks': 2, 'tokenomics.db': 2, 'logging-gaps.json': 2, 'codex-user-skills.json': 2,
+      'account-web': 2, 'codex-hooks': 2, 'machine-conversations': 2, 'tokenomics.db': 2, 'logging-gaps.json': 2, 'codex-user-skills.json': 2,
       helper: 3, resources: 3,
     })
     expect(res).toEqual({
       CONFIG: 1, insights: 1, screenshots: 1, skills: 1, scripts: 1, status: 1, providers: 1, canvas: 1, tokenomics: 1, sentinel: 1, help: 1,
       'account-profiles': 2, 'account-homes': 2, 'codex-realms': 2, 'conductor-channels': 2, 'claude-config-backups': 2,
-      'claude-versions': 2, 'canvas-plugin': 2, 'glyph-diagnostics': 2, 'secret_notes': 2,
+      'claude-versions': 2, 'canvas-plugin': 2, 'glyph-diagnostics': 2, 'secret_notes': 2, 'ask-mod': 2,
     })
     // The prefixes of the files the app's own names leave beside them, each
     // compared at its own length.
@@ -3837,13 +3837,26 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       }
     }
     walk(join(ROOT, 'src', 'main'))
-    const joined = { data: new Set<string>(), res: new Set<string>() }
-    for (const f of files) {
-      const text = readFileSync(f, 'utf-8')
-      for (const m of text.matchAll(/join\(getDataDirectory\(\), '([^']+)'/g)) joined.data.add(m[1])
-      for (const m of text.matchAll(/join\(getResourcesDirectory\(\), '([^']+)'/g)) joined.res.add(m[1])
+    const texts = files.map((f) => readFileSync(f, 'utf-8'))
+    // The folder is asked for on the spot or handed in, and the name is written out or a constant of the app's.
+    const DATA_DIR = String.raw`(?:getDataDirectory\(\)|dataDir(?:ectory)?(?:\(\))?)`
+    const RES_DIR = String.raw`(?:\w+\.resolve\()?(?:resourcesDir \?\? )?(?:getResourcesDirectory\(\)|res(?:ources)?Dir(?:ectory)?(?:\(\))?)\)?`
+    const namesIn = (dir: string): Set<string> => {
+      const out = new Set<string>()
+      for (const text of texts) {
+        for (const m of text.matchAll(new RegExp(String.raw`(?:join|resolve)\(\s*${dir},\s*(?:'([^']+)'|([A-Z][A-Z0-9_]+)\b)`, 'g'))) {
+          if (m[1]) { out.add(m[1]); continue }
+          const value = new RegExp(`const ${m[2]}(?:: string)? = '([^']+)'`)
+          const own = value.exec(text)?.[1] ?? texts.map((t) => value.exec(t)?.[1]).find(Boolean)
+          out.add(own ?? `${m[2]}: its value was not found`)
+        }
+      }
+      return out
     }
-    expect(joined.data.size + joined.res.size, 'the scan finds the app\'s joins').toBeGreaterThan(10)
+    const joined = { data: namesIn(DATA_DIR), res: namesIn(RES_DIR) }
+    // One of each way of writing it, so that a scan that no longer sees one says so.
+    for (const n of ['transcripts.db', 'account-web', 'codex-hooks', 'machine-conversations', 'logs.db']) expect([...joined.data], n).toContain(n)
+    for (const n of ['canvas', 'ask-mod', 'account-homes', 'account-profiles', 'codex-realms', 'claude-config-backups', 'providers', 'conductor-channels']) expect([...joined.res], n).toContain(n)
     expect([...joined.data].filter((n) => !data[n])).toEqual([])
     expect([...joined.res].filter((n) => !res[n])).toEqual([])
   })

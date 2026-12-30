@@ -2354,6 +2354,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
       keptAside: join(data, 'codex-user-skills.json.damaged.1'),
       web: join(data, 'account-web', 'Partitions', 'acct', 'Cookies'),
       hooks: join(data, 'codex-hooks', 'h1', 'hook.cmd'),
+      machineCopies: join(data, 'machine-conversations', 'm1', 'c1.jsonl'),
       otherUpdate: join(data, 'updates', 'mine', 'notes.txt'),
     }
     for (const p of Object.values(dataApp)) file(p)
@@ -2365,6 +2366,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
       screenshots: join(res, 'screenshots', 'shot.png'),
       skills: join(res, 'skills', 'mine', 'SKILL.md'),
       backups: join(res, 'claude-config-backups', 'initial', 'settings.json'),
+      askMod: join(res, 'ask-mod', 'mod', 'register.mjs'),
       credentials: join(home, '.credentials.json'),
     }
     for (const p of Object.values(resApp)) file(p)
