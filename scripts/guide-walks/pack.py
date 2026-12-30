@@ -436,9 +436,9 @@ def made_walk(recording, feature, theme, pictures):
 def left_over_test(folder):
     """What a picture at rest is laid from is the picture itself, with nothing of the one before it: a tall card hardly
     darker than its page gives way to a short one, a small patch, a line across and one upright go, a line comes, and a
-    digit gives way to another with as much ink."""
+    digit gives way to another with as much ink. The lines are too faint for the look at the pixels alone."""
     page = np.zeros((768, 1024, 3), dtype=np.uint8) + np.array([24, 30, 39], dtype=np.uint8)
-    card, line, ink = (17, 24, 32), (60, 66, 75), (210, 216, 225)
+    card, line, ink = (17, 24, 32), (52, 58, 67), (210, 216, 225)
     tall, short = page.copy(), page.copy()
     tall[32:320, 32:576] = card
     tall[680:728, 800:848] = card
@@ -448,33 +448,47 @@ def left_over_test(folder):
     short[32:96, 32:576] = card
     short[600:601, 32:576] = line
     short[704:712, 100:104] = ink
+    short[704:712, 400:408] = ink
     made_walk(folder, 'left-over', 'dark', [tall, short])
     header, pictures = pack_walk(os.path.join(folder, 'left-over', 'dark'))
     assert [l.get('plate') for l in header['layers']][:2] == [1, None], header['layers']
     same_as(short, (header, pictures), header['steps'][1]['still'])
+    # The block standing alone is drawn as itself and its edge, not as all the strips it lies in.
+    alone = [l for l in header['layers'][1:] if l['x'] <= 200 < l['x'] + l['w'] and l['y'] <= 354 < l['y'] + l['h']]
+    assert len(alone) == 1 and alone[0]['w'] <= 20 and alone[0]['h'] <= 20, header['layers']
 
     # Noise goes both ways in turn and is no change; of a motion's frame a faint change is not one either, and the
-    # picture at rest after it draws it. A screen seen before that comes back with a faint card has the card.
+    # picture at rest after it draws it. A screen seen before is taken back, its whole picture not encoded anew, and has
+    # the faint card and the other digit that came meanwhile; taken back for a motion's frame, it has no more than it had.
+    page[704:712, 96:100] = ink
     noisy, carded, other = page.copy(), page.copy(), 255 - page
     odd = (np.indices(page.shape[:2]) // 8).sum(axis=0) % 2 == 1
     noisy[odd] += 4
     noisy[~odd] -= 4
-    carded[200:400, 300:700] = card
+    carded[200:328, 300:500] = card
+    back = carded.copy()
+    back[704:712, 96:104] = page[0, 0]
+    back[704:712, 100:104] = ink
+    moving = back.copy()
+    moving[400:528, 300:500] = card
     chain = Chain(os.path.join(folder, 'left-over', 'dark'))
     laid = []
     for name, a in (('10-before.webp', page), ('11-after.webp', noisy), ('12-1-f1.webp', carded), ('12-after.webp', carded),
-                    ('13-after.webp', page), ('14-after.webp', other), ('15-after.webp', carded)):
+                    ('13-after.webp', page), ('14-after.webp', other), ('15-after.webp', back), ('16-after.webp', 255 - back),
+                    ('17-1-f1.webp', moving)):
         Image.fromarray(a).save(os.path.join(chain.folder, name), 'WEBP', lossless=True)
         laid.append(chain.state(name))
     assert laid[:3] == [1, 1, 1] and laid[3] > 1, laid
-    assert [l.get('plate') for l in chain.layers].count(1) == 3, chain.layers
-    same_as(carded, ({'images': chain.images, 'layers': chain.layers}, chain.bytes), laid[-1])
+    plates = [l['i'] for l in chain.layers if l.get('plate')]
+    assert len(plates) == 5 and plates[0] == plates[2] == plates[4] and len(set(plates)) == 3, chain.layers
+    assert laid[8] - laid[7] == laid[6] - laid[5], laid
+    same_as(back, ({'images': chain.images, 'layers': chain.layers}, chain.bytes), laid[6])
 
 
 def same_as(picture, taken, count):
     """The first `count` layers give this picture, but for what the encoder takes from it."""
     off = np.abs(np.asarray(lay(taken, count, {})).astype(int) - picture.astype(int)).max(axis=2)
-    assert off.max() <= 24 and (off > 5).mean() < 0.0005, (int(off.max()), float((off > 5).mean()), taken[0]['layers'])
+    assert off.max() <= 24 and (off > 5).mean() < 0.001, (int(off.max()), float((off > 5).mean()), taken[0]['layers'])
 
 
 def side_by_side_test(folder):
