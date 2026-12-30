@@ -19,6 +19,8 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/account-profiles')>()),
   hardenCredentialDir: () => true,
   hardenCredentialDirOffThread: async () => true,
+  hardenCredentialDirProven: () => true,
+  hardenCredentialDirProvenOffThread: async () => true,
 }))
 
 const { ensureCanvasPlugin, canvasPluginMaterialized, _resetCanvasPluginForTest } = await import('../../../src/main/canvas/canvas-plugin')

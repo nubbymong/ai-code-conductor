@@ -289,7 +289,7 @@ async function makeBlanks(): Promise<boolean> {
   if (want <= 0) return true
   await hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
   const folderId = realFolderId(dir)
-  // Only in a folder the read proved: what a blank inherits there is the pair.
+  // Only in a folder remembered from a read; each blank's own list is read before use.
   if (folderId === null || credentialDirHardeningStartsIcacls(dir)) return freshBlanks(0) > 0
   const batch = randomBytes(8).toString('hex')
   const made: Array<{ file: string; name: string; id: string }> = []

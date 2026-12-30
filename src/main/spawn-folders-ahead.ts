@@ -45,7 +45,8 @@
 // is remembered (the blanks, each for ten minutes; the ten-minute memo of
 // folders proven owner-only; the plugin's own memo), so when the spawn runs,
 // its writers write into proven blanks and its plugin step finds the tree
-// ready. The plugin's folders are not read again: the spawn checks that tree,
+// ready. The plugin's folders are each read again once written (the rebuild
+// asks whether a read showed each one owner-only); the spawn checks that tree,
 // not the memo, and rebuilds none on the main thread once armed
 // (canvas-plugin.ts).
 //

@@ -61,8 +61,9 @@ const h = vi.hoisted(() => {
   const AUTH_USERS = 'S-1-5-11'
   /** The user's SID: what whoami gives, and what a read names the user's entries by. */
   const ME = 'S-1-5-21-1111111111-2222222222-3333333333-1001'
-  /** An account that no longer exists: a read names it by SID, and icacls cannot resolve that back (1332). */
-  const GONE = 'S-1-5-21-9999999999-8888888888-7777777777-1234'
+  /** An account of this computer that is gone: a read names it by SID, and icacls cannot resolve that back (1332). */
+  const GONE = 'S-1-5-21-1111111111-2222222222-3333333333-1234'
+  /** The domain half of the whoami line, and COMPUTERNAME: a local account. */
   const DOMAIN = 'TESTDOM'
   const s = {
     sim: null as null | Sim, user: 'dev', folder: '', SYSTEM, ADMINS, AUTH_USERS, ME, GONE, DOMAIN,
@@ -163,8 +164,6 @@ import { hardenDirAclWindows, _resetAclStateForTest, ACL_FALLBACK_UNPROVEN_LOG, 
 
 /** The account name the process runs as, set for the test (never this machine's). */
 const USER = h.user
-/** The user as the step grants them: by name, with the domain. */
-const ME_NAME = `${DOMAIN}\\${USER}`
 const FOLDER = 'C:\\res\\fixture-folder'
 
 function folder(owner: Sim['owner'], aces: Ace[], at: string = FOLDER): Sim {
@@ -197,8 +196,10 @@ const hasGrantOf = (list: Ace[], who: string) => list.some((a) => a.p === who &&
 const shape = (list: Ace[]) => list.map((a) => `${a.p}|${a.deny ? 'deny' : 'allow'}|${a.inherited ? 'inh' : 'exp'}|${a.scope ?? 'inside'}|${a.rights}`).sort()
 
 const savedDomain = process.env.USERDOMAIN
+const savedComputer = process.env.COMPUTERNAME
 beforeEach(() => {
   process.env.USERDOMAIN = DOMAIN
+  process.env.COMPUTERNAME = DOMAIN
   vi.spyOn(os, 'userInfo').mockImplementation(() => ({ username: USER, uid: -1, gid: -1, shell: null, homedir: os.tmpdir() }))
   logs.warn.length = 0
   _resetAclStateForTest()
@@ -207,6 +208,8 @@ afterEach(() => {
   vi.restoreAllMocks()
   if (savedDomain === undefined) delete process.env.USERDOMAIN
   else process.env.USERDOMAIN = savedDomain
+  if (savedComputer === undefined) delete process.env.COMPUTERNAME
+  else process.env.COMPUTERNAME = savedComputer
   h.sim = null
 })
 
@@ -248,7 +251,7 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
       // Remove, then grant: the measured order that leaves the two intended entries.
       expect(c.findIndex((x) => x.startsWith('/remove')), c.join(' ')).toBeGreaterThanOrEqual(0)
       expect(c.indexOf('/grant:r'), c.join(' ')).toBeGreaterThan(c.findIndex((x) => x.startsWith('/remove')))
-      expect(c.some((x) => x.toUpperCase() === `${ME_NAME.toUpperCase()}:(OI)(CI)F`), c.join(' ')).toBe(true)
+      expect(c.some((x) => x === `*${ME}:(OI)(CI)F`), c.join(' ')).toBe(true)
       expect(c).toContain('*S-1-5-18:(OI)(CI)F')
     }
     // The broad entry is gone; the one that cannot be said back stays.
@@ -299,7 +302,7 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
   it.each([
     ['no domain to spell the user by', undefined],
     ['a domain spelling that does not resolve', 'OTHERDOM'],
-  ])('with %s, the bare spelling\'s read-back is recognised: a broad entry goes, one that cannot be named back is set aside, and the folder settles', (_label, domain) => {
+  ])('with %s, the read-back is recognised: a broad entry goes, one that cannot be named back is set aside, and the folder settles', (_label, domain) => {
     if (domain === undefined) delete process.env.USERDOMAIN
     else process.env.USERDOMAIN = domain
     // The read gives the SID the bare name resolved to, never the name the
@@ -420,7 +423,7 @@ describe.runIf(process.platform === 'win32')('the folder-rights step keeps the u
       const at = c.findIndex((x, i) => (x === '/remove' || x === '/remove:g') && names(c[i + 1], ME))
       if (at < 0) continue
       expect(c.indexOf('/grant:r'), c.join(' ')).toBeGreaterThan(at)
-      expect(c.some((x) => x.toUpperCase() === `${ME_NAME.toUpperCase()}:(OI)(CI)F`), c.join(' ')).toBe(true)
+      expect(c.some((x) => x === `*${ME}:(OI)(CI)F`), c.join(' ')).toBe(true)
     }
     expect(removesAllowOf({ ...s, calls: s.calls.slice(grantAt + 1) }, ME)).toBe(false)
     expect(oneAtATime(s).length, JSON.stringify(s.calls)).toBeGreaterThan(0)

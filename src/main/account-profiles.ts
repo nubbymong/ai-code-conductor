@@ -246,12 +246,12 @@ export function hardenCredentialFile(file: string): void {
 // icacls on every call, and under scanner load one start can take seconds: on
 // `ensureConfigDir` that froze the window 1-5s at a time. So a folder a read
 // PROVED owner-only is not read again for ten minutes (see
-// `provenOwnerOnlyDirs`). A plain path-keyed memo would be wrong:
+// `rememberedDirs`). A plain path-keyed memo would be wrong:
 // `ensureCanvasPlugin` deletes and recreates its tree, so a recreated
 // directory is back on its parent's ACL while the memo still calls it done.
 // This one is tied to the folder's file identity, so a recreated directory is
-// another folder, reads as unhardened and is repaired; only a read that
-// showed the owner-only list enters it, never a write or a failure; it
+// another folder, reads as unhardened and is repaired; only a read enters it
+// (the owner-only list, or the pair with an entry that stays), never a write; it
 // expires, so a list changed from outside is found again within those
 // minutes; and a failed write into the folder drops it at once.
 //   * Children need no pass of their own. Windows resolves inheritance live, so
@@ -335,14 +335,13 @@ function currentUserName(): string {
 }
 
 /**
- * How to spell the current user for icacls, best spelling first: `DOMAIN\user`
- * (unambiguous on a domain-joined machine), then the bare account name for when
- * the domain half will not resolve (offline domain member, renamed machine).
+ * The current user's account name as icacls would be given it: `DOMAIN\user`,
+ * then the bare name. EMPTY when the name cannot be established or will not
+ * survive icacls' own parsing (a parenthesis in it, for one).
  *
- * EMPTY when the identity cannot be established or will not survive icacls'
- * own parsing -- and empty means NOTHING is applied, deliberately: an
- * `/inheritance:r` whose companion grant we cannot name would lock the app out
- * of its own data.
+ * No write is made by these: the grants name the user by SID
+ * (readThenHardenDirAcl). An empty answer says that the account name is one
+ * icacls cannot take, which proveFolderOffThread treats on its own.
  *
  * `user`/`domain` are parameters rather than reads baked into the body so this
  * guard is exercised on every leg of the CI matrix instead of only the Windows
@@ -716,10 +715,9 @@ function icaclsStatus(args: string[]): number | null {
  *  icacls run whose exit code is the answer, or whoami.exe for the user's
  *  SID (userSidStep). */
 type AclStep = { read: string } | { run: string[] } | { who: true }
-/** What a step is answered with: a read's entries (windowsAclEntries: null when
- *  the read failed, [] when it ran and gave no usable list), a run's exit
- *  code (icaclsStatus: null when it never exited on its own), or the user's
- *  SID (whoamiUserSid: '' when whoami gave none). */
+/** The answer to a step: the entries of a read (null where it failed, [] where
+ *  it gave no usable list), the exit code of a run (null where the run was
+ *  ended), or the line of whoami.exe ('' for none). */
 type AclAnswer = string[] | number | string | null
 type AclSteps<T> = Generator<AclStep, T, AclAnswer>
 
@@ -727,15 +725,38 @@ type AclSteps<T> = Generator<AclStep, T, AclAnswer>
  *  process: it is the process's own account, which cannot change. */
 let currentUserSid: string | null = null
 
-/** The current user's SID, as the sequence asks for it: whoami.exe's answer
- *  the first time one comes, then the remembered one. Null when whoami gave
- *  none; the next call asks again. Every read names principals by SID, so
- *  this is what tells the user's own entries from anyone else's. */
+/** What localAccountDomainFromWhoami read when currentUserSid was set: the
+ *  account domain of this computer's own accounts, or null. Kept for the
+ *  process. */
+let localAccountDomain: string | null = null
+
+/** The user's SID, which tells the user's entries in a read from any other:
+ *  asked of whoami.exe until one answer holds it, then kept, with
+ *  localAccountDomain from that same line. Null while there is none. */
 function* userSidStep(): AclSteps<string | null> {
   if (currentUserSid !== null) return currentUserSid
   const answer = yield { who: true }
-  if (currentUserSid === null && typeof answer === 'string' && answer !== '') currentUserSid = answer
+  const line = typeof answer === 'string' ? answer : ''
+  const sid = sidFromWhoami(line)
+  if (currentUserSid === null && sid !== '') {
+    currentUserSid = sid
+    localAccountDomain = localAccountDomainFromWhoami(line, process.env.COMPUTERNAME)
+  }
   return currentUserSid
+}
+
+/** The names compared below: printable ASCII with no space. */
+const PLAIN_ASCII_NAME_RE = /^[!-~]+$/
+
+/** The account domain, `S-1-5-21-<a>-<b>-<c>`, of the SID in whoami.exe's user
+ *  line `"<domain>\<name>","<SID>"` when <domain> is `computerName`, in any
+ *  letter case, and both are plain ASCII; null otherwise. */
+export function localAccountDomainFromWhoami(stdout: string, computerName: string | undefined): string | null {
+  const lines = String(stdout).split(/\r?\n/).map((l) => l.trim()).filter(Boolean)
+  if (lines.length !== 1 || typeof computerName !== 'string') return null
+  const m = /^"([^"\\]+)\\[^"]*","(S-1-5-21-\d+-\d+-\d+)-\d+"$/.exec(lines[0])
+  if (!m || !PLAIN_ASCII_NAME_RE.test(m[1]) || !PLAIN_ASCII_NAME_RE.test(computerName)) return null
+  return lowerAsciiLetters(m[1]) === lowerAsciiLetters(computerName) ? m[2] : null
 }
 
 /** Every principal a read may name the user's own entries by: the user's
@@ -767,36 +788,37 @@ function logNoUserSid(): void {
 }
 
 /** What makes whoami.exe print the user's name and SID as one quoted CSV
- *  line (sidFromWhoami). The name is in the OEM code page and is not used;
- *  the SID is plain ASCII. */
+ *  line. The SID is plain ASCII (sidFromWhoami); the name is in the OEM code
+ *  page, and only its domain half is read, where it is plain ASCII
+ *  (localAccountDomainFromWhoami). */
 const WHOAMI_ARGS = ['/user', '/fo', 'csv', '/nh']
 
-/** The current user's SID from whoami.exe, run on this thread; '' when it
- *  gave none. Never throws. */
-function whoamiUserSid(): string {
+/** The line whoami.exe prints for the user, by a run that holds this thread;
+ *  '' where it failed. For userSidStep; never throws. */
+function whoamiUserLine(): string {
   try {
-    return sidFromWhoami(execFileSync(WHOAMI, WHOAMI_ARGS, {
+    return String(execFileSync(WHOAMI, WHOAMI_ARGS, {
       encoding: 'latin1', windowsHide: true, timeout: ICACLS_TIMEOUT_MS, stdio: ['ignore', 'pipe', 'ignore'],
     }))
   } catch { return '' }
 }
 
-/** whoamiUserSid with whoami.exe started on the file thread (2.1.3-beta.40:
+/** whoamiUserLine with whoami.exe started on the file thread (2.1.3-beta.40:
  *  the start is not made on the main thread) and awaited: the same program,
  *  arguments, time limit and answer. When the thread cannot take the run it is
  *  started by execFile on this one, as it always was. Never rejects. */
-async function whoamiUserSidOffThread(): Promise<string> {
+async function whoamiUserLineOffThread(): Promise<string> {
   const taken = startProgramOnFileThread({ program: WHOAMI, args: WHOAMI_ARGS, at: WHOAMI, timeoutMs: ICACLS_TIMEOUT_MS, capture: 'latin1' })
   const ran = taken ? await taken : null
-  if (ran) return ran.code === 0 ? sidFromWhoami(ran.stdout) : ''
-  return whoamiUserSidByExecFile()
+  if (ran) return ran.code === 0 ? String(ran.stdout) : ''
+  return whoamiUserLineByExecFile()
 }
 
-function whoamiUserSidByExecFile(): Promise<string> {
+function whoamiUserLineByExecFile(): Promise<string> {
   return new Promise((resolve) => {
     try {
       execFile(WHOAMI, WHOAMI_ARGS, { encoding: 'latin1', windowsHide: true, timeout: ICACLS_TIMEOUT_MS }, (err, stdout) => {
-        resolve(err ? '' : sidFromWhoami(String(stdout)))
+        resolve(err ? '' : String(stdout))
       })
     } catch { resolve('') }
   })
@@ -825,7 +847,7 @@ function runAclStepsHere<T>(steps: AclSteps<T>): T {
   let r = steps.next()
   while (!r.done) {
     const step = r.value
-    r = steps.next('read' in step ? windowsAclEntries(step.read) : 'run' in step ? icaclsStatus(step.run) : whoamiUserSid())
+    r = steps.next('read' in step ? windowsAclEntries(step.read) : 'run' in step ? icaclsStatus(step.run) : whoamiUserLine())
   }
   return r.value
 }
@@ -839,7 +861,7 @@ async function runAclStepsOffThread<T>(steps: AclSteps<T>): Promise<T> {
   let r = steps.next()
   while (!r.done) {
     const step = r.value
-    r = steps.next('read' in step ? await windowsAclEntriesOffThread(step.read) : 'run' in step ? await icaclsStatusOffThread(step.run) : await whoamiUserSidOffThread())
+    r = steps.next('read' in step ? await windowsAclEntriesOffThread(step.read) : 'run' in step ? await icaclsStatusOffThread(step.run) : await whoamiUserLineOffThread())
   }
   return r.value
 }
@@ -910,12 +932,10 @@ async function icaclsStatusOffThread(args: string[]): Promise<number | null> {
 const ERROR_NONE_MAPPED = 1332
 
 /**
- * Principals this machine's DACLs NAME but icacls cannot resolve back, learned
- * by trying. Per-process and never invalidated, which is safe because it is a
- * property of the machine and the logon session rather than of any directory:
- * a name that will not resolve now will not resolve later in the same session,
- * and a wrong entry here can only cost one un-removed principal that a removal
- * had already failed on.
+ * The accounts a removal of one alone showed icacls cannot name, kept for the
+ * life of the process: their entries are left in place and count for nothing in
+ * the owner-only check. Only one that can stand for no account that signs in
+ * enters (aclRemovalProvesUnnameable).
  *
  * Only a SINGLE-principal removal failure adds to it. A failed BATCH proves
  * nothing about which of its principals was at fault, and memoising on that
@@ -940,11 +960,13 @@ const UNREMOVABLE_MEMO_MAX = 64
  *
  * A principal is only reliably identified by SID: the display names are
  * localized (`Everyone` is `Jeder`, `Todos`, ...). A read names every
- * principal by SID (aclEntriesFromSddl), or by SDDL's abbreviation for a
- * group of this machine's domain (`DU` for Domain Users, ...), so each is
- * checked here as it is remembered. The reachable case is a DOMAIN group on a
- * machine that has lost contact with its DC: `S-1-5-21-<domain>-513`
- * (Domain Users) and friends fail to resolve back.
+ * principal by SID (aclEntriesFromSddl), or by SDDL's abbreviation for an
+ * account relative to this computer or its domain (`DU` for Domain Users,
+ * ...), which never enters the memo (mayStandForAnotherAccount). The reachable
+ * case of a SID is a DOMAIN group on a machine that has lost contact with its
+ * DC: `S-1-5-21-<domain>-513` (Domain Users) and friends fail to resolve back.
+ * mayStandForAnotherAccount refuses every SID of another domain; these RIDs
+ * are refused in this computer's own as well.
  *
  * Local well-known SIDs (`S-1-1-0`, `S-1-5-11`, `S-1-5-32-545`) resolve in both
  * directions without a DC -- measured, `/remove *S-1-5-11` exits 0 even on a
@@ -970,36 +992,69 @@ const BROAD_WELL_KNOWN_SIDS = new Set([
  *  domain: Domain Admins/Users/Guests/Computers/Controllers, Schema Admins,
  *  Enterprise Admins, Group Policy Creator Owners. */
 const BROAD_DOMAIN_RID_RE = /^S-1-5-21-[\d-]+-(512|513|514|515|516|518|519|520)$/
-/** The same groups as SDDL abbreviates them for this machine's own domain,
- *  which a read keeps as written (aclEntriesFromSddl). */
+
+/**
+ * Whether `named`, as a read names it, may be an account that signs in, so
+ * that it is never set aside: yes for an account or group of a domain other
+ * than this computer's own (`localDomain`, null where whoami.exe shows none),
+ * of Entra ID (`S-1-12-`), for a Microsoft account (`S-1-11-`) and for one a
+ * read gives by its SDDL abbreviation. No for any other.
+ */
+function mayStandForAnotherAccount(named: string, localDomain: string | null): boolean {
+  if (/^[A-Z]{2}$/.test(named) || named.startsWith('S-1-11-') || named.startsWith('S-1-12-')) return true
+  if (!named.startsWith('S-1-5-21-')) return false
+  if (localDomain === null || !named.startsWith(`${localDomain}-`)) return true
+  return !/^\d+$/.test(named.slice(localDomain.length + 1))
+}
+
+/** The abbreviations SDDL writes for the broad groups of a domain (BROAD_DOMAIN_RID_RE). */
 const BROAD_DOMAIN_ABBREVIATIONS = new Set(['DA', 'DU', 'DG', 'DC', 'DD', 'SA', 'EA', 'PA'])
+
+/** Whether `named`, as a read names it, is a group of many: a broad well-known
+ *  SID, or a broad group of a domain. */
+function isBroadPrincipal(named: string): boolean {
+  return BROAD_WELL_KNOWN_SIDS.has(named) || BROAD_DOMAIN_RID_RE.test(named) || BROAD_DOMAIN_ABBREVIATIONS.has(named)
+}
+
+/**
+ * Whether the entry of `named` stays: a single `/remove` of it answered 1332,
+ * it is no group of many, and it may stand for an account that signs in, so it
+ * is not set aside either (mayStandForAnotherAccount).
+ */
+function aclEntryStays(named: string, status: number | null, localDomain: string | null): boolean {
+  return status === ERROR_NONE_MAPPED && !isBroadPrincipal(named) && mayStandForAnotherAccount(named, localDomain)
+}
 
 /**
  * Whether a single `/remove` of `named` that exited `status` PROVES the
- * principal cannot be named back -- the only thing that may enter the memo.
+ * principal cannot be named back, and `named` can stand for no account that
+ * signs in (mayStandForAnotherAccount, with `localDomain` this computer's own
+ * account domain, or null) -- the only thing that may enter the memo.
  *
  * Exported (with the parsing above) so it runs on every leg of the CI matrix
  * rather than only the Windows one; nothing else calls it.
  */
-export function aclRemovalProvesUnnameable(named: string, status: number | null): boolean {
+export function aclRemovalProvesUnnameable(named: string, status: number | null, localDomain: string | null): boolean {
   // Anything else is a failure of the CALL, not a fact about the principal: a
   // timeout (status null, the process was killed), a directory that went away
   // (2), access denied. Those used to memoise, which turned one blip into a
   // principal never removed again and discounted by the skip check for the life
   // of the process.
   if (status !== ERROR_NONE_MAPPED) return false
-  return !(BROAD_WELL_KNOWN_SIDS.has(named) || BROAD_DOMAIN_RID_RE.test(named) || BROAD_DOMAIN_ABBREVIATIONS.has(named))
+  if (isBroadPrincipal(named)) return false
+  return !mayStandForAnotherAccount(named, localDomain)
 }
 
 /**
  * Record that a single `/remove` of `named` failed with `status`. Returns
  * whether the principal is now memoised as un-removable -- which is also the
  * answer to "will the skip check discount it", and so to "could a read-back of
- * this directory recognise anything".
+ * this directory recognise anything". It is judged with
+ * localAccountDomain, which userSidStep has set by the first removal.
  */
 function noteUnremovableAclPrincipal(named: string, status: number | null): boolean {
   if (unremovableAclPrincipals.has(named)) return true
-  if (!aclRemovalProvesUnnameable(named, status)) return false
+  if (!aclRemovalProvesUnnameable(named, status, localAccountDomain)) return false
   if (unremovableAclPrincipals.size >= UNREMOVABLE_MEMO_MAX) return false
   unremovableAclPrincipals.add(named)
   return true
@@ -1013,10 +1068,8 @@ function noteUnremovableAclPrincipal(named: string, status: number | null): bool
  * any one directory.
  *
  * It is LEARNED, read back rather than taken from the grant arguments: the
- * user is granted `DOMAIN\user` or a bare account name, and the read gives the
- * SID that name RESOLVED to, or LA for the computer's built-in Administrator
- * (aclEntriesFromSddl). When the reads named principals
- * by their printed names, SYSTEM's came back localized too. Until a write
+ * user is granted by SID, and a read gives that SID, or LA for the computer's
+ * built-in Administrator (aclEntriesFromSddl). Until a write
  * has been read back, nothing is recognised and every call writes -- the
  * same cost the single strip-and-grant always paid, so the unlearned state
  * is never worse than what shipped.
@@ -1030,17 +1083,7 @@ function noteUnremovableAclPrincipal(named: string, status: number | null): bool
  */
 let hardenedPrincipals: ReadonlySet<string> | null = null
 
-/**
- * How many read-backs may be spent trying to learn the pair before the module
- * stops asking.
- *
- * The callers below decline the read-back whenever they can already see it
- * cannot match, which covers the case that actually turned up. This bounds
- * what is left -- an unreadable DACL, a directory something else keeps
- * re-granting -- so no configuration can make the module pay a THIRD icacls
- * call on every config write for the life of the process. Giving up costs the
- * skip, i.e. exactly the cost that shipped before the skip existed.
- */
+/** The most read-backs one process spends on learning the pair. */
 const LEARN_ATTEMPT_MAX = 4
 let learnAttemptsLeft = LEARN_ATTEMPT_MAX
 
@@ -1060,7 +1103,9 @@ let learnAttemptsLeft = LEARN_ATTEMPT_MAX
  * Only ever called after a write of OURS returned success, which is what makes
  * observing safe: an unhardened DACL is never a template, so the shape-matching
  * this replaced -- which read `[Everyone:(OI)(CI)(F), <user>:(OI)(CI)(F)]` as
- * hardened -- cannot come back through here.
+ * hardened -- cannot come back through here. A write made with no list to name
+ * removals from (finishFromReadBack) teaches nothing: that folder is judged by
+ * what is read after it.
  *
  * A step of the hardening sequence (runAclStepsHere / runAclStepsOffThread).
  * Run off the thread, another sequence can learn the pair while this read
@@ -1078,24 +1123,27 @@ function* learnHardenedPrincipals(dir: string): AclSteps<void> {
   if (principals.size === entries.length) hardenedPrincipals = principals
 }
 
-/** Test seam: the learned pair, the un-removable memo, the learn budget and the
- *  user's SID are per-PROCESS machine state, so a test that wants to watch
- *  LEARNING happen has to be able to put the module back to its unlearned
- *  state. The folders proven owner-only this run, and the log lines already
- *  written, are forgotten with them. */
+/** Test seam: clears what the module keeps for a process: the learned pair,
+ *  the accounts set aside, the read-backs left for learning, the user's SID and
+ *  this computer's account domain, the folders remembered and the log lines
+ *  already written. */
 export function _resetAclStateForTest(): void {
   hardenedPrincipals = null
   currentUserSid = null
+  localAccountDomain = null
   noUserSidLogged = false
   unremovableAclPrincipals.clear()
   learnAttemptsLeft = LEARN_ATTEMPT_MAX
   fallbackUnprovenLogged.clear()
-  provenOwnerOnlyDirs.clear()
+  readBackUnprovenLogged.clear()
+  entryStaysLogged.clear()
+  notShownForSuchName.clear()
+  rememberedDirs.clear()
   hardeningOffThread.clear()
   reproofFailedLogged = false
 }
 
-/** How long a folder stays remembered as owner-only (`provenOwnerOnlyDirs`). */
+/** How long a folder stays remembered (`rememberedDirs`). */
 const HARDENED_DIR_TTL_MS = 10 * 60 * 1000
 /** From this age a folder proven in this run is proved again, off the main
  *  thread, by the next write that asks (hardenCredentialDirForWrite): 8 of the
@@ -1109,9 +1157,13 @@ const REPROOF_TRIES = 3
  *  hardens a few folders per session, and none of them needs to stay. */
 const HARDENED_DIR_MEMO_MAX = 512
 /**
- * Folders this run has PROVEN owner-only, so the next call for one of them
- * starts no icacls at all: a folder's key (`folderKey`) -> its file identity
- * when it was proven, and when that was.
+ * The folders this run remembers, so the next call for one of them starts no
+ * icacls at all: a folder's key (`folderKey`) -> its file identity when it was
+ * read, when that was, and `staying`. `staying` is null for a folder a read
+ * showed owner-only, and otherwise the accounts whose entries are written
+ * beside the pair and stay (aclEntryStays). Such a folder is not owner-only:
+ * the step answers for it that the grants were applied, and the proven answer
+ * is no.
  *
  * `hardenCredentialDir` runs on every config write (`ensureConfigDir`), at
  * every session start and for each session's settings, MCP config and hooks,
@@ -1120,11 +1172,12 @@ const HARDENED_DIR_MEMO_MAX = 512
  * busy, which froze the window for 1-5s at a time.
  *
  * What may enter, and how it leaves:
- *   * One way in: an icacls read of the folder that showed the owner-only
- *     list. A write is never remembered, read back or not, nor a `false` or
- *     any fallback outcome: the next call reads, and that read decides. So a
- *     folder that needed hardening costs a read and a write, then one read,
- *     then nothing. A read started off the main thread
+ *   * One way in: an icacls read of the folder, that showed the owner-only list,
+ *     or, after a removal alone answered 1332, the pair with nothing beside it
+ *     but entries that stay. A write is never remembered, nor a `false` or any
+ *     fallback outcome: the next call reads, and that read decides. So a folder
+ *     that needed hardening costs a read and a write, then one read, then
+ *     nothing. A read started off the main thread
  *     (hardenCredentialDirOffThread) is the same read and counts the same,
  *     except that one during which any folder was forgotten
  *     (`forgetHardenedDir`) is not remembered: the main thread runs on while
@@ -1149,8 +1202,9 @@ const HARDENED_DIR_MEMO_MAX = 512
  *     for the lapse: from the 8th minute it proves the folder again off the
  *     main thread, and past the ten, for the SAME folder (its file identity
  *     unchanged) it lets the write go on and proves it beside the write. That
- *     is the only way an entry is read after its ten minutes; every other
- *     call treats a lapsed entry as none.
+ *     is the only way an entry answers after its ten minutes; every other
+ *     call reads again. A folder whose entry stays keeps what stays past them,
+ *     so that read knows the list and no write is made (rememberedStaying).
  *   * A proof made again that gets NO list back (the read did not end: the
  *     drive did not answer, or the time limit came) says nothing about the
  *     folder's rights. The entry stays, with its `failed` count up by one, so
@@ -1164,43 +1218,82 @@ const HARDENED_DIR_MEMO_MAX = 512
  *     it for a write that failed, as do the two config writers that do not go
  *     through it (the session state and the saved price lists).
  */
-const provenOwnerOnlyDirs = new Map<string, { id: string; at: number; failed: number }>()
+const rememberedDirs = new Map<string, { id: string; at: number; failed: number; staying: ReadonlySet<string> | null }>()
 
 /** How many times forgetHardenedDir has run: a read that began before the
  *  last one is not remembered (readAndProve). */
 let forgetsSoFar = 0
 
-/** Whether `dir` was proven owner-only within the last ten minutes and is
- *  still the same folder. Anything else forgets it. Never throws. */
-function isProvenOwnerOnly(dir: string): boolean {
+/** What is remembered for `dir`, the same folder still and read within the last
+ *  ten minutes: 'owner-only', or 'entry-stays' for one written where an entry
+ *  stays; null for neither. Never throws. */
+function rememberedAs(dir: string): 'owner-only' | 'entry-stays' | null {
   let key: string
-  try { key = folderKey(dir) } catch { return false }
-  const known = provenOwnerOnlyDirs.get(key)
-  if (!known) return false
+  try { key = folderKey(dir) } catch { return null }
+  const known = rememberedDirs.get(key)
+  if (!known) return null
   const age = performance.now() - known.at
-  if (age >= 0 && age < HARDENED_DIR_TTL_MS && realFolderId(dir) === known.id) return true
-  provenOwnerOnlyDirs.delete(key)
-  return false
+  const same = realFolderId(dir) === known.id
+  if (same && age >= 0 && age < HARDENED_DIR_TTL_MS) return known.staying === null ? 'owner-only' : 'entry-stays'
+  if (!same || known.staying === null) rememberedDirs.delete(key)
+  return null
 }
 
-/** Remember `dir` as proven owner-only now. Called only where an icacls read
- *  of it has just shown the owner-only list; `idBefore` is its identity as
- *  taken before that read, and nothing is remembered unless the folder has
+/** Whether a read showed `dir` owner-only within the last ten minutes. */
+function isProvenOwnerOnly(dir: string): boolean {
+  return rememberedAs(dir) === 'owner-only'
+}
+
+/** The accounts remembered as staying on `dir`, the folder of identity `id`,
+ *  however long ago; null for none. Never throws. */
+function rememberedStaying(dir: string, id: string | null): ReadonlySet<string> | null {
+  try {
+    const known = rememberedDirs.get(folderKey(dir))
+    return known && known.id === id ? known.staying : null
+  } catch { return null }
+}
+
+/** Remember what a read of `dir` has just shown: owner-only (`staying` null),
+ *  or the pair and the entries of `staying`. `idBefore` is the folder's
+ *  identity as taken before that read, and nothing is remembered unless it has
  *  one and still has the same one. Never throws. */
-function noteProvenOwnerOnly(dir: string, idBefore: string | null): void {
+function remember(dir: string, idBefore: string | null, staying: ReadonlySet<string> | null): void {
   let key: string
   try { key = folderKey(dir) } catch { return }
-  provenOwnerOnlyDirs.delete(key)
+  rememberedDirs.delete(key)
   if (idBefore === null || realFolderId(dir) !== idBefore) return
-  if (provenOwnerOnlyDirs.size >= HARDENED_DIR_MEMO_MAX) {
-    const oldest = provenOwnerOnlyDirs.keys().next()
-    if (!oldest.done) provenOwnerOnlyDirs.delete(oldest.value)
+  notShownForSuchName.delete(key)
+  if (rememberedDirs.size >= HARDENED_DIR_MEMO_MAX) {
+    const oldest = rememberedDirs.keys().next()
+    if (!oldest.done) rememberedDirs.delete(oldest.value)
   }
-  provenOwnerOnlyDirs.set(key, { id: idBefore, at: performance.now(), failed: 0 })
+  rememberedDirs.set(key, { id: idBefore, at: performance.now(), failed: 0, staying })
+}
+
+/** Whether `entries` holds the user's and SYSTEM's explicit full control, and
+ *  beside them at least one entry of an account of `staying` and no other
+ *  entry but those set aside. */
+function showsPairAndStaying(entries: readonly string[], staying: ReadonlySet<string>): boolean {
+  if (currentUserSid === null) return false
+  const mine = new Set(userAclPrincipals(currentUserSid).map(aclPrincipalKey))
+  const system = aclPrincipalKey(SYSTEM_SID_READ)
+  let holdsUser = false
+  let holdsSystem = false
+  let holdsStaying = false
+  for (const e of entries) {
+    const p = aclEntryPrincipal(e)
+    if (unremovableAclPrincipals.has(p)) continue
+    if (staying.has(p)) { holdsStaying = true; continue }
+    const key = aclPrincipalKey(p)
+    if (!isExplicitFullControl(e) || (!mine.has(key) && key !== system)) return false
+    if (mine.has(key)) holdsUser = true
+    if (key === system) holdsSystem = true
+  }
+  return holdsUser && holdsSystem && holdsStaying
 }
 
 /**
- * Forget that `dir` was proven owner-only this run, so the next
+ * Forget what is remembered of `dir` this run, so the next
  * `hardenCredentialDir` / `hardenDirAclWindows` call for it reads its access
  * list again. For a write INTO a hardened folder that just failed: whatever
  * was proven about the folder, it is not serving the app now. The path is
@@ -1210,7 +1303,10 @@ function noteProvenOwnerOnly(dir: string, idBefore: string | null): void {
 export function forgetHardenedDir(dir: string): void {
   forgetsSoFar++
   posixHardenedDirs.delete(dir)
-  try { provenOwnerOnlyDirs.delete(folderKey(dir)) } catch { /* not a path: nothing was remembered for it */ }
+  try {
+    rememberedDirs.delete(folderKey(dir))
+    notShownForSuchName.delete(folderKey(dir))
+  } catch { /* not a path: nothing was remembered for it */ }
 }
 
 /** A read of `dir` whose run did not end with success, counted against the proof still remembered
@@ -1218,25 +1314,35 @@ export function forgetHardenedDir(dir: string): void {
  *  beside the write after REPROOF_TRIES of them). Never throws. */
 function noteProofReadFailed(dir: string): void {
   try {
-    const known = provenOwnerOnlyDirs.get(folderKey(dir))
+    const known = rememberedDirs.get(folderKey(dir))
     if (known) known.failed++
   } catch { /* not a path: nothing was remembered for it */ }
 }
 
 /**
- * The read that begins every hardening of `dir`: its entries, and whether
- * they are the owner-only list. When they are, the folder is remembered
- * (`provenOwnerOnlyDirs`) if it is still the folder the read began on and no
- * folder was forgotten while the read ran (the second can only happen to a
- * read started off the main thread).
+ * The read of `dir` that begins a hardening, and the one that shows what a
+ * write left: its entries, null when it gave none to name (it did not end with
+ * success, or its list holds no entry this module can read), whether they are
+ * the owner-only list, and whether they are the pair with only entries that
+ * stay: those of `found`, where the removals before this read answered so, or
+ * those remembered for the folder. Either way the folder is remembered
+ * (`rememberedDirs`) if it is still the folder the read began on and no folder
+ * was forgotten while the read ran (the second can only happen to a read
+ * started off the main thread).
  */
-function* readAndProve(dir: string): AclSteps<{ entries: string[]; ownerOnly: boolean }> {
+function* readAndProve(dir: string, found: ReadonlySet<string> | null = null): AclSteps<{ entries: string[] | null; ownerOnly: boolean; entryStays: boolean }> {
   // Before the read, so what is remembered is the folder the read saw.
   const idBefore = realFolderId(dir)
   const forgetsBefore = forgetsSoFar
   const read = yield* readAclStepOrNull(dir)
-  const entries = read ?? []
-  if (!windowsAclIsOwnerOnly(entries, hardenedPrincipals, unremovableAclPrincipals)) {
+  const entries = read !== null && read.length > 0 ? read : null
+  if (entries === null || !windowsAclIsOwnerOnly(entries, hardenedPrincipals, unremovableAclPrincipals)) {
+    const staying = found ?? rememberedStaying(dir, idBefore)
+    if (entries !== null && staying !== null && showsPairAndStaying(entries, staying)) {
+      if (firstForFolder(entryStaysLogged, dir)) logWarn(ACL_ENTRY_STAYS_LOG)
+      if (forgetsSoFar === forgetsBefore) remember(dir, idBefore, staying)
+      return { entries, ownerOnly: false, entryStays: true }
+    }
     if (read === null) {
       // The run did not end on its own with success (the drive did not answer,
       // the time limit): no list came back at all. That is not a list that
@@ -1253,12 +1359,12 @@ function* readAndProve(dir: string): AclSteps<{ entries: string[]; ownerOnly: bo
       // folder (a proof made again before its ten minutes, hardenCredentialDirForWrite,
       // reads one that is): it holds again only after the read that shows the
       // owner-only list, as a folder that needed writing always did.
-      try { provenOwnerOnlyDirs.delete(folderKey(dir)) } catch { /* not a path: nothing was remembered for it */ }
+      try { rememberedDirs.delete(folderKey(dir)) } catch { /* not a path: nothing was remembered for it */ }
     }
-    return { entries, ownerOnly: false }
+    return { entries, ownerOnly: false, entryStays: false }
   }
-  if (forgetsSoFar === forgetsBefore) noteProvenOwnerOnly(dir, idBefore)
-  return { entries, ownerOnly: true }
+  if (forgetsSoFar === forgetsBefore) remember(dir, idBefore, null)
+  return { entries, ownerOnly: true, entryStays: false }
 }
 
 /**
@@ -1270,19 +1376,51 @@ function* readAndProve(dir: string): AclSteps<{ entries: string[]; ownerOnly: bo
 export const ACL_FALLBACK_UNPROVEN_LOG =
   "[acl] a folder was not narrowed to you alone: after granting you full control the app could not read that grant back as yours, so it removed no other entry and left the folder usable"
 
+/**
+ * What `hardenDirAclWindows` logs when it wrote a folder with no list to name
+ * removals from and no read after that write showed it owner-only
+ * (finishFromReadBack): fixed words, never a path. Once per folder per process
+ * (logReadBackUnproven).
+ */
+export const ACL_READ_BACK_UNPROVEN_LOG =
+  "[acl] a folder was not narrowed to you alone: the app granted you full control of it, and the app could not confirm from a read that it is yours alone, so it stays usable and is read again at its next write"
+
+/**
+ * What is logged when a folder was written and an entry stays on it
+ * (aclEntryStays): fixed words, never a path or an account. Once per folder per
+ * process.
+ */
+export const ACL_ENTRY_STAYS_LOG =
+  '[acl] a folder is not shown as yours alone: the app granted you full control of it, and an entry Windows could not name for removal stays on it'
+
 /** The folders ACL_FALLBACK_UNPROVEN_LOG was written for in this process, by
  *  their resolved path in lower case (only ever compared, never logged). */
 const fallbackUnprovenLogged = new Set<string>()
+/** The same for ACL_READ_BACK_UNPROVEN_LOG. */
+const readBackUnprovenLogged = new Set<string>()
+/** The same for ACL_ENTRY_STAYS_LOG. */
+const entryStaysLogged = new Set<string>()
 const FALLBACK_LOG_MEMO_MAX = 64
 
-/** ACL_FALLBACK_UNPROVEN_LOG, at most once per folder per process, and for at
- *  most FALLBACK_LOG_MEMO_MAX folders: past that the log already says it. */
-function logFallbackUnproven(dir: string): void {
+/** Whether a line is still to be written for `dir`: true once per folder per
+ *  process (`logged` holds the folders it was written for), and for at most
+ *  FALLBACK_LOG_MEMO_MAX folders: past that the log already says it. */
+function firstForFolder(logged: Set<string>, dir: string): boolean {
   let key: string
   try { key = path.resolve(dir).toLowerCase() } catch { key = dir.toLowerCase() }
-  if (fallbackUnprovenLogged.has(key) || fallbackUnprovenLogged.size >= FALLBACK_LOG_MEMO_MAX) return
-  fallbackUnprovenLogged.add(key)
-  logWarn(ACL_FALLBACK_UNPROVEN_LOG)
+  if (logged.has(key) || logged.size >= FALLBACK_LOG_MEMO_MAX) return false
+  logged.add(key)
+  return true
+}
+
+/** ACL_FALLBACK_UNPROVEN_LOG, once per folder. */
+function logFallbackUnproven(dir: string): void {
+  if (firstForFolder(fallbackUnprovenLogged, dir)) logWarn(ACL_FALLBACK_UNPROVEN_LOG)
+}
+
+/** ACL_READ_BACK_UNPROVEN_LOG, once per folder. */
+function logReadBackUnproven(dir: string): void {
+  if (firstForFolder(readBackUnprovenLogged, dir)) logWarn(ACL_READ_BACK_UNPROVEN_LOG)
 }
 
 /**
@@ -1303,25 +1441,21 @@ export function grantedUserEntryPrincipal(now: readonly string[], userSid: strin
 }
 
 /**
- * What the strip-and-grant that grants `spelling` writes ahead of its grants,
- * read from the first read (`entries`): `/remove:g` of each granted principal
- * that may hold an allow entry the grants leave in place (entryGrantLeaves),
- * so that write leaves each of them with the grant's entry alone.
+ * What the strip-and-grant writes ahead of its grants, read from the first
+ * read (`entries`): `/remove:g` of each granted principal that may hold an
+ * allow entry the grants leave in place (entryGrantLeaves), so that write
+ * leaves each of them with the grant's entry alone.
  *
- * Each is named as the grants name it -- the user by `spelling`, SYSTEM by
- * its SID -- so each resolves exactly when its grant does, and none adds a
- * way for that write to fail. Which entries are whose is read by SID: the
- * user's by `userSid` (userSidStep) and whatever else a read may name the
- * user by (userAclPrincipals), SYSTEM's by its own.
- * The user's may be written where it takes nothing (the spelling resolving
- * to another account than the process's), which costs nothing: it takes only
- * the named principal's entries, in the write that grants it again.
+ * Each is named as the grants name it, by SID, so none adds a way for that
+ * write to fail. Which entries are whose is read by SID too: the user's by
+ * `userSid` (userSidStep) and whatever else a read may name the user by
+ * (userAclPrincipals), SYSTEM's by its own.
  */
-function stripAndGrantRemovals(entries: readonly string[], spelling: string, userSid: string): string[] {
+function stripAndGrantRemovals(entries: readonly string[], userSid: string): string[] {
   const left = new Set(entries.filter(entryGrantLeaves).map((e) => aclPrincipalKey(aclEntryPrincipal(e))))
   const mine = userAclPrincipals(userSid).map(aclPrincipalKey)
   const out: string[] = []
-  if (mine.some((p) => left.has(p))) out.push('/remove:g', spelling)
+  if (mine.some((p) => left.has(p))) out.push('/remove:g', `*${userSid}`)
   if (left.has(aclPrincipalKey(SYSTEM_SID_READ)) && !mine.includes(aclPrincipalKey(SYSTEM_SID_READ))) out.push('/remove:g', SYSTEM_SID)
   return out
 }
@@ -1362,6 +1496,11 @@ function strandedPrincipals(entries: string[], removals: string[], granted: Read
  * inherited ACE, remove every explicit one, grant those two. Returns whether it
  * was applied.
  *
+ * The grants name both by SID (the user's from whoami.exe, SYSTEM's fixed), as
+ * nativeRightsArgs does (owner-only-folders.ts): no account name takes part in
+ * a write, so a name icacls cannot take, or one two accounts share, makes no
+ * difference to who is granted.
+ *
  * Never an empty DACL, and never one without the user's own full control
  * (2.1.1-beta.3). Every removal is written in the same
  * invocation as the grants (remove, then grant). A principal the call grants
@@ -1382,35 +1521,100 @@ function strandedPrincipals(entries: string[], removals: string[], granted: Read
  * ACL_FALLBACK_UNPROVEN_LOG (once per folder) and answers false; the folder
  * keeps the grants just written, and stays usable.
  *
- * A folder this run has already proven owner-only, the same folder still and
- * within the last ten minutes, is answered true with no icacls started at all
- * (`provenOwnerOnlyDirs` says what counts as proof). The first call for a
+ * Removals are named from the first read. When it gave no list (readAndProve),
+ * the strip-and-grant is followed by a read, the rest is named from that one in
+ * the same call, and the answer is true only when a read after the last write
+ * shows the owner-only list, or the pair with only entries that stay
+ * (finishFromReadBack).
+ *
+ * A folder this run remembers (`rememberedDirs`), the same folder still and
+ * within the last ten minutes, is answered true with no icacls started at all. The first call for a
  * folder, and every call that is not such a hit, runs exactly the sequence
  * above, noted as one main-thread operation for the jank detector
  * (`execFileSync` holds the thread for every run of it).
  * hardenCredentialDirOffThread runs the same sequence without holding it.
+ *
+ * The answer is true when the grants were applied: a write that was made from a
+ * list the first read gave is not read again here. hardenCredentialDirProven
+ * asks the other question, whether a read showed the folder owner-only.
  *
  * Never throws. Every caller sits on a session-spawn or config-write path where
  * a permissions failure must not be fatal -- including the case where a mocked
  * or absent `child_process` makes `execFileSync` unusable.
  */
 export function hardenDirAclWindows(dir: string): boolean {
+  return hardenDirAclHere(dir, false)
+}
+
+/** Whether the account name is one icacls cannot take (windowsAclPrincipals). */
+function nameIcaclsCannotTake(): boolean {
+  return windowsAclPrincipals().length === 0
+}
+
+/**
+ * For an account name icacls cannot take: the folders, by key (`folderKey`),
+ * that a hardening off the main thread did not leave remembered, and when that
+ * last was. For these the form on the main thread starts nothing and answers
+ * false, and credentialDirHardeningStartsIcacls says so, so a writer that asks
+ * first goes on to its own check of the folder. A later write asks the
+ * off-thread hardening again beside itself (askAgainForSuchName), and
+ * remembering the folder (remember) ends the note. Empty for every other name.
+ */
+const notShownForSuchName = new Map<string, number>()
+
+/** Notes a folder, by key, that was not left remembered, where the account name
+ *  is one icacls cannot take. */
+function noteNotShownForSuchName(key: string): void {
+  if (nameIcaclsCannotTake()) notShownForSuchName.set(key, performance.now())
+}
+
+/** Whether `dir` is noted in notShownForSuchName. Never throws. */
+function isNotShownForSuchName(dir: string): boolean {
+  try { return notShownForSuchName.size > 0 && notShownForSuchName.has(folderKey(dir)) } catch { return false }
+}
+
+/** For a noted folder, at a write: the off-thread hardening started beside it,
+ *  no sooner than 8 minutes after the last one. Never throws. */
+function askAgainForSuchName(dir: string): void {
+  let key: string
+  try { key = folderKey(dir) } catch { return }
+  const last = notShownForSuchName.get(key)
+  if (last === undefined || performance.now() - last < HARDENED_DIR_REPROVE_MS) return
+  notShownForSuchName.set(key, performance.now())
+  void hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
+}
+
+/** hardenDirAclWindows, and with `proven` the answer is proveAfterHardening's. */
+function hardenDirAclHere(dir: string, proven: boolean): boolean {
   if (!IS_WINDOWS) return false
-  const spellings = windowsAclPrincipals()
-  if (spellings.length === 0) return false
-  if (isProvenOwnerOnly(dir)) return true
+  const known = rememberedAs(dir)
+  if (known !== null) return known === 'owner-only' || !proven
+  if (isNotShownForSuchName(dir)) return false
   const end = noteMainThreadOp(ICACLS_OP_LABEL)
-  try { return runAclStepsHere(readThenHardenDirAcl(dir, spellings)) } finally { end() }
+  try {
+    const steps = readThenHardenDirAcl(dir)
+    return runAclStepsHere(proven ? proveAfterHardening(dir, steps) : steps)
+  } finally { end() }
+}
+
+/** The hardening `steps` of `dir`, answered by what a read showed: true only
+ *  when the folder is remembered as owner-only at the end. A folder the steps
+ *  wrote and did not read again is read once more for it. */
+function* proveAfterHardening(dir: string, steps: AclSteps<boolean>): AclSteps<boolean> {
+  if (!(yield* steps)) return false
+  if (rememberedAs(dir) === null) yield* readAndProve(dir)
+  return isProvenOwnerOnly(dir)
 }
 
 /** `hardenDirAclWindows` past its remembered-folder answer: the read, and the
  *  writes when the read does not show the owner-only list. The steps of one
  *  sequence, run here or off the thread (runAclStepsHere,
  *  runAclStepsOffThread). */
-function* readThenHardenDirAcl(dir: string, spellings: string[]): AclSteps<boolean> {
+function* readThenHardenDirAcl(dir: string): AclSteps<boolean> {
   const first = yield* readAndProve(dir)
-  if (first.ownerOnly) return true
-  const entries = first.entries
+  if (first.ownerOnly || first.entryStays) return true
+  const listed = first.entries !== null
+  const entries = first.entries ?? []
   // Which entries are the user's: a read names them by SID, so the user's own
   // is needed before anything is written. Without it nothing is: a removal
   // could then name the user's own entry. Said once per process, in fixed
@@ -1421,94 +1625,142 @@ function* readThenHardenDirAcl(dir: string, spellings: string[]): AclSteps<boole
     return false
   }
 
-  for (const principal of spellings) {
-    const grants = ['/inheritance:r', '/grant:r', `${principal}:(OI)(CI)F`, `${SYSTEM_SID}:(OI)(CI)F`]
-    // The principals this call grants, as a read names them: the user (by
-    // SID, and by LA for the built-in Administrator; userAclPrincipals),
-    // SYSTEM by SID, and the pair a write already read back.
-    const granted = new Set<string>([...userAclPrincipals(userSid), SYSTEM_SID_READ, ...(hardenedPrincipals ?? [])].map(aclPrincipalKey))
-    const removals = windowsAclRemovalArgs(entries, unremovableAclPrincipals, granted, true)
-    const strandedAtStart = strandedPrincipals(entries, removals, granted)
+  const grants = ['/inheritance:r', '/grant:r', `*${userSid}:(OI)(CI)F`, `${SYSTEM_SID}:(OI)(CI)F`]
+  // The principals this call grants, as a read names them: the user (by
+  // SID, and by LA for the built-in Administrator; userAclPrincipals),
+  // SYSTEM by SID, and the pair a write already read back.
+  const granted = new Set<string>([...userAclPrincipals(userSid), SYSTEM_SID_READ, ...(hardenedPrincipals ?? [])].map(aclPrincipalKey))
+  const removals = windowsAclRemovalArgs(entries, unremovableAclPrincipals, granted, true)
+  const strandedAtStart = strandedPrincipals(entries, removals, granted)
 
-    // The replace, in one invocation: nothing is stripped unless every name in
-    // it resolved, so there is no window in which the app has no access. A
-    // granted principal's allow entry that `/grant:r` leaves in place is taken
-    // here too (`/remove:g`), ahead of the grant that writes its entry again.
-    if (removals.length > 0 && (yield* runAclStep([dir, ...removals, ...grants])) === 0) {
-      if (strandedAtStart === 0) yield* learnHardenedPrincipals(dir)
-      return true
-    }
-
-    // It did not. Either this spelling of the user does not resolve -- the next
-    // one is tried below -- or one of the removals does not, and the exit code
-    // does not say which. Establish the app's own access FIRST, with the
-    // strip-and-grant that shipped: if this fails it is the spelling, nothing
-    // has been removed, and the next spelling gets its turn. An allow entry of
-    // the user's or SYSTEM's that `/grant:r` leaves in place goes in this same
-    // write (`/remove:g`, then the grants; stripAndGrantRemovals), so the
-    // fallback below never has to name either. Those removals name the two as
-    // the grants do, so they add no way for this write to fail.
-    if ((yield* runAclStep([dir, ...stripAndGrantRemovals(entries, principal, userSid), ...grants])) !== 0) continue
-    if (removals.length === 0) {
-      if (strandedAtStart === 0) yield* learnHardenedPrincipals(dir)
-      return true
-    }
-
-    // Before anything is removed one at a time: the user's
-    // own explicit full-control entry, read back, by the principals a read
-    // names the user by (already in `granted`). None of the calls below
-    // removes it, so through it the process keeps the right to write this
-    // DACL (WRITE_DAC) for every one of them, whoever owns the folder. Without
-    // that read-back nothing more is removed. SYSTEM's SID is fixed, so its
-    // entries are known without one (when reads gave printed names, its
-    // localized name had to be guessed from what this write made).
-    const now = yield* readAclStep(dir)
-    if (grantedUserEntryPrincipal(now, userSid) === null) {
-      logFallbackUnproven(dir)
-      return false
-    }
-
-    // Remove the rest one at a time -- each is independent, and a failure
-    // names the principal that caused it. Doing this rather than giving up on
-    // the removals is the difference between an explicit `Authenticated
-    // Users` being removed on such a machine and surviving. Each removal
-    // carries the grants in the same invocation (remove, then grant), so no
-    // write leaves the folder without them. A granted principal's allow
-    // entries are never named here, only a deny entry of its; one that
-    // `/grant:r` leaves in place and that turned up
-    // after the strip-and-grant stays, counted as stranded, for the next
-    // call's single replace. The list is the read-back's, so what is removed
-    // and what counts as left is what the folder holds now (the inherited
-    // entries are already gone, and an entry that turned up since the first
-    // read is not passed over).
-    const oneByOne = windowsAclRemovalArgs(now, unremovableAclPrincipals, granted)
-    let stranded = strandedPrincipals(now, oneByOne, granted)
-    for (let i = 1; i < oneByOne.length; i += 2) {
-      const option = oneByOne[i - 1]
-      const target = oneByOne[i]
-      const status = yield* runAclStep([dir, option, target, ...grants])
-      if (status === 0) continue
-      // Memoised as a read names it, which is what both the removal
-      // builder and the skip check compare against -- a bare SID is handed to
-      // `/remove` with a `*` prefix, and remembering that starred form instead
-      // matched neither, so the memo silently did nothing and the directory
-      // could never settle. `noteUnremovableAclPrincipal` refuses everything
-      // that is not a proven name-resolution failure, and everything too broad
-      // to give up on whatever the exit code says. A granted principal's deny
-      // entry that stays is never memoised: it is no name the app cannot say.
-      const named = target.startsWith('*') ? target.slice(1) : target
-      if (option !== '/remove' || !noteUnremovableAclPrincipal(named, status)) stranded++
-    }
-    // The grants once more. Every call above carried them, so this repairs
-    // nothing it did; its result is the answer -- reporting success after a
-    // grant that did not land would report a folder the app cannot use as
-    // hardened.
-    const regranted = (yield* runAclStep([dir, ...grants])) === 0
-    // A principal still on the DACL that the memo does not discount makes the
-    // read-back unable to match, so it is not paid for.
-    if (regranted && stranded === 0) yield* learnHardenedPrincipals(dir)
-    return regranted
+  // The replace, in one invocation: nothing is stripped unless every name in
+  // it resolved, so there is no window in which the app has no access. A
+  // granted principal's allow entry that `/grant:r` leaves in place is taken
+  // here too (`/remove:g`), ahead of the grant that writes its entry again.
+  if (removals.length > 0 && (yield* runAclStep([dir, ...removals, ...grants])) === 0) {
+    if (strandedAtStart === 0) yield* learnHardenedPrincipals(dir)
+    return true
   }
+
+  // It did not: one of the removals does not resolve, or the run itself did
+  // not end with success, and the exit code does not say which. Establish
+  // the app's own access FIRST, with the strip-and-grant: if this fails too,
+  // nothing has been removed. An allow entry of the user's
+  // or SYSTEM's that `/grant:r` leaves in place goes in this same write
+  // (`/remove:g`, then the grants; stripAndGrantRemovals), so the fallback
+  // below never has to name either. Those removals name the two as the
+  // grants do, so they add no way for this write to fail.
+  if ((yield* runAclStep([dir, ...stripAndGrantRemovals(entries, userSid), ...grants])) !== 0) return false
+  // With no first list nothing was named for removal: the folder is read
+  // again, and both the rest and the answer come from what that read shows.
+  if (!listed) return yield* finishFromReadBack(dir, userSid, granted, grants)
+  if (removals.length === 0) {
+    if (strandedAtStart === 0) yield* learnHardenedPrincipals(dir)
+    return true
+  }
+
+  // Before anything is removed one at a time: the user's
+  // own explicit full-control entry, read back, by the principals a read
+  // names the user by (already in `granted`). None of the calls below
+  // removes it, so through it the process keeps the right to write this
+  // DACL (WRITE_DAC) for every one of them, whoever owns the folder. Without
+  // that read-back nothing more is removed. SYSTEM's SID is fixed, so its
+  // entries are known without one (when reads gave printed names, its
+  // localized name had to be guessed from what this write made).
+  const now = yield* readAclStep(dir)
+  if (grantedUserEntryPrincipal(now, userSid) === null) {
+    logFallbackUnproven(dir)
+    return false
+  }
+
+  const { regranted, stranded, staying } = yield* removeEachAlone(dir, now, granted, grants)
+  // A principal still on the DACL that the memo does not discount makes the
+  // read-back unable to match, so it is not paid for.
+  if (regranted && stranded === 0) yield* learnHardenedPrincipals(dir)
+  // Where all that is left answered 1332 and is not set aside, the folder is
+  // read once more, and remembered as written with an entry that stays.
+  else if (regranted && staying !== null) yield* readAndProve(dir, staying)
+  return regranted
+}
+
+/**
+ * Removes from `dir`, one run each, what the read back `now` holds beside the
+ * pair (with the user's own full control in it, grantedUserEntryPrincipal),
+ * every run carrying `grants`, then writes the grants once more. Answers
+ * whether those took (`regranted`), how many accounts that count remain
+ * (`stranded`), and their names where each of them is an entry that stays
+ * (`staying`, else null: aclEntryStays). A granted account is named only to
+ * take off a deny entry of its.
+ */
+function* removeEachAlone(dir: string, now: string[], granted: ReadonlySet<string>, grants: string[]): AclSteps<{ regranted: boolean; stranded: number; staying: ReadonlySet<string> | null }> {
+  // Remove the rest one at a time -- each is independent, and a failure
+  // names the principal that caused it. Doing this rather than giving up on
+  // the removals is the difference between an explicit `Authenticated
+  // Users` being removed on such a machine and surviving. Each removal
+  // carries the grants in the same invocation (remove, then grant), so no
+  // write leaves the folder without them. A granted principal's allow
+  // entries are never named here, only a deny entry of its; one that
+  // `/grant:r` leaves in place and that turned up
+  // after the strip-and-grant stays, counted as stranded, for the next
+  // call's single replace. The list is the read-back's, so what is removed
+  // and what counts as left is what the folder holds now (the inherited
+  // entries are already gone, and an entry that turned up since the first
+  // read is not passed over).
+  const oneByOne = windowsAclRemovalArgs(now, unremovableAclPrincipals, granted)
+  let stranded = strandedPrincipals(now, oneByOne, granted)
+  const staying = new Set<string>()
+  for (let i = 1; i < oneByOne.length; i += 2) {
+    const option = oneByOne[i - 1]
+    const target = oneByOne[i]
+    const status = yield* runAclStep([dir, option, target, ...grants])
+    if (status === 0) continue
+    // Memoised as a read names it, which is what both the removal
+    // builder and the skip check compare against -- a bare SID is handed to
+    // `/remove` with a `*` prefix, and remembering that starred form instead
+    // matched neither, so the memo silently did nothing and the directory
+    // could never settle. `noteUnremovableAclPrincipal` refuses everything
+    // that is not a proven name-resolution failure, and everything too broad
+    // to give up on whatever the exit code says. A granted principal's deny
+    // entry that stays is never memoised: it is no name the app cannot say.
+    const named = target.startsWith('*') ? target.slice(1) : target
+    if (option !== '/remove' || !noteUnremovableAclPrincipal(named, status)) {
+      stranded++
+      if (option === '/remove' && aclEntryStays(named, status, localAccountDomain)) staying.add(named)
+    }
+  }
+  // The grants once more. Every call above carried them, so this repairs
+  // nothing it did; its result is the answer -- reporting success after a
+  // grant that did not land would report a folder the app cannot use as
+  // hardened.
+  const regranted = (yield* runAclStep([dir, ...grants])) === 0
+  return { regranted, stranded, staying: staying.size > 0 && staying.size === stranded ? staying : null }
+}
+
+/**
+ * Finishes a hardening of `dir` whose first read gave no list, after the grants
+ * took: the folder is read, what that read names is removed where it holds the
+ * user's own full control (all at once, else one at a time), and read again.
+ * True when a read shows the owner-only list, or the pair with only entries that
+ * stay; else false, with ACL_READ_BACK_UNPROVEN_LOG once per folder, and the
+ * grants stay on the folder. Nothing is learned here.
+ */
+function* finishFromReadBack(dir: string, userSid: string, granted: ReadonlySet<string>, grants: string[]): AclSteps<boolean> {
+  const back = yield* readAndProve(dir)
+  if (back.ownerOnly || back.entryStays) return true
+  const now = back.entries
+  if (now !== null && grantedUserEntryPrincipal(now, userSid) !== null) {
+    const removals = windowsAclRemovalArgs(now, unremovableAclPrincipals, granted, true)
+    if (removals.length > 0) {
+      let written: { regranted: boolean; stranded: number; staying: ReadonlySet<string> | null }
+      if ((yield* runAclStep([dir, ...removals, ...grants])) === 0) written = { regranted: true, stranded: strandedPrincipals(now, removals, granted), staying: null }
+      else written = yield* removeEachAlone(dir, now, granted, grants)
+      if (written.regranted && (written.stranded === 0 || written.staying !== null)) {
+        const last = yield* readAndProve(dir, written.staying)
+        if (last.ownerOnly || last.entryStays) return true
+      }
+    }
+  }
+  logReadBackUnproven(dir)
   return false
 }
 
@@ -1529,6 +1781,24 @@ export function hardenCredentialDir(dir: string): boolean {
   }
   posixHardenedDirs.add(dir)
   return true
+}
+
+/**
+ * hardenCredentialDir for a caller that goes on by what the folder's list
+ * shows, not by what was written: true on Windows only when a read showed the
+ * owner-only list, in this call or remembered from one (proveAfterHardening),
+ * so false where an entry stays; on POSIX the chmod having taken.
+ */
+export function hardenCredentialDirProven(dir: string): boolean {
+  return IS_POSIX ? hardenCredentialDir(dir) : hardenDirAclHere(dir, true)
+}
+
+/** hardenCredentialDirProven without waiting on the main thread
+ *  (hardenCredentialDirOffThread, with the read that proves a folder it
+ *  wrote). Never rejects. */
+export async function hardenCredentialDirProvenOffThread(dir: string): Promise<boolean> {
+  const hardened = await hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
+  return hardened && (IS_POSIX || isProvenOwnerOnly(dir))
 }
 
 /** The folders this run has made owner-only by chmod (POSIX), by path: what a save on the file
@@ -1573,15 +1843,10 @@ const hardeningOffThread = new Map<string, { run: Promise<boolean>; readBack: bo
  * hardenProfileFolder). ~/.claude itself is not made owner-only by anyone.
  * Nothing here writes into the folder.
  *
- * A folder that needed writing is not remembered by the write (see
- * `provenOwnerOnlyDirs`); the next call's read is what proves it. With
- * `readBackAfterWrite`, that read is made here too, off the thread, once the
- * sequence has answered true, so the step that asks the memo next finds it
- * proven. It is the caller's choice because it is only worth its cost for a
- * folder some step will ask the memo about: the token files' own folder, yes;
- * the canvas plugin's folders, no (the spawn checks that tree itself and
- * hardens nothing in a tree it finds ready, and a rebuild makes new folders).
- * Without it, this asks icacls exactly what hardenDirAclWindows asks.
+ * A write is not remembered (see `rememberedDirs`). With `readBackAfterWrite`,
+ * which every caller in the app passes, a read follows here once the sequence
+ * answered true and left the folder unremembered; without it, this asks icacls
+ * exactly what hardenDirAclWindows asks.
  *
  * A call that joins one without the read, and wants it, waits for that run
  * and then makes the read itself; a later call joins the read too.
@@ -1599,10 +1864,8 @@ const hardeningOffThread = new Map<string, { run: Promise<boolean>; readBack: bo
  */
 export function hardenCredentialDirOffThread(dir: string, opts: { readBackAfterWrite: boolean; again?: boolean }): Promise<boolean> {
   if (IS_POSIX) return Promise.resolve(hardenCredentialDir(dir))
-  const spellings = windowsAclPrincipals()
-  if (spellings.length === 0) return Promise.resolve(false)
   const again = opts.again === true
-  if (!again && isProvenOwnerOnly(dir)) return Promise.resolve(true)
+  if (!again && rememberedAs(dir) !== null) return Promise.resolve(true)
   let key: string
   try { key = folderKey(dir) } catch { return Promise.resolve(false) }
   const readBack = opts.readBackAfterWrite === true
@@ -1610,11 +1873,13 @@ export function hardenCredentialDirOffThread(dir: string, opts: { readBackAfterW
   if (running && (running.readBack || !readBack)) return running.run
   const run = (async (): Promise<boolean> => {
     try {
-      const hardened = running ? await running.run : await runAclStepsOffThread(readThenHardenDirAcl(dir, spellings))
-      if (readBack && hardened && !isProvenOwnerOnly(dir)) await runAclStepsOffThread(readAndProve(dir))
-      // Said when the proof did not end proven: the sequence answered false, or
-      // it wrote and the read after the write could not show the owner-only list.
-      if (again && !(hardened && isProvenOwnerOnly(dir))) noteReproofFailed()
+      const hardened = running ? await running.run : await runAclStepsOffThread(readThenHardenDirAcl(dir))
+      if (readBack && hardened && rememberedAs(dir) === null) await runAclStepsOffThread(readAndProve(dir))
+      const remembered = hardened && rememberedAs(dir) !== null
+      if (readBack && !remembered) noteNotShownForSuchName(key)
+      // Said when the proof did not end remembered: the sequence answered false,
+      // or it wrote and the read after the write showed neither list.
+      if (again && !remembered) noteReproofFailed()
       return hardened
     } catch {
       if (again) noteReproofFailed()
@@ -1649,8 +1914,8 @@ function noteReproofFailed(): void {
 
 /**
  * hardenCredentialDir for a writer that goes on while the proof is made
- * (ensureConfigDir, before every config write). On Windows, with a user to
- * name, by what the memo holds for the folder:
+ * (ensureConfigDir, before every config write). On Windows, by what the memo
+ * holds for the folder:
  *   - proven in this run, still the same folder (one lstat, never a program
  *     start) and proved less than 8 minutes ago: nothing is started;
  *   - proven in this run, still the same folder, and 8 minutes or more ago
@@ -1662,16 +1927,19 @@ function noteReproofFailed(): void {
  *     not before it;
  *   - never proven in this run, or another folder at the path now (removed
  *     and made again, a link): hardenCredentialDir, exactly as before, on
- *     this thread, before the write.
+ *     this thread, before the write;
+ *   - noted for an account name icacls cannot take (notShownForSuchName):
+ *     false, nothing on this thread, and the off-thread hardening asked again
+ *     beside the write.
  * A proof that does not end proven is said once (noteReproofFailed). If a read
  * ended with a list that is not owner-only (another list, or none at all) the
- * memo has dropped the folder, so the next write falls into the last case. If
- * the run did not end on its own with success (the drive did not answer) the
- * folder stays, counted, and the next write is in the second case again:
- * it asks again beside itself, REPROOF_TRIES times in all, and only then
- * falls into the last case, so a stall does not turn each write into a wait
- * on this thread while it lasts. Elsewhere (POSIX), hardenCredentialDir: a
- * chmod starts nothing. Never throws.
+ * memo has dropped the folder, so at the next write it is hardened before the
+ * write. If the run did not end on its own with success (the drive did not
+ * answer) the folder stays, counted, and the next write is in the second case
+ * again: it asks again beside itself, REPROOF_TRIES times in all, and only
+ * after that is the folder hardened before the write, so a stall does not turn
+ * each write into a wait on this thread while it lasts. Elsewhere (POSIX),
+ * hardenCredentialDir: a chmod starts nothing. Never throws.
  *
  * The folder's proof is not limited in age by this: a write after a long quiet
  * goes on and proves beside itself, and a list loosened from outside in that
@@ -1686,20 +1954,23 @@ export function hardenCredentialDirForWrite(dir: string): boolean {
     void hardenCredentialDirOffThread(dir, { readBackAfterWrite: true, again: true })
     return true
   }
+  if (!IS_POSIX && isNotShownForSuchName(dir)) {
+    askAgainForSuchName(dir)
+    return false
+  }
   return hardenCredentialDir(dir)
 }
 
 /** What the memo holds for `dir`, as a write that goes on beside the proof
- *  needs it (hardenCredentialDirForWrite): 'fresh', proven in this run and
- *  less than 8 minutes ago; 'again', proven in this run, the same folder
+ *  needs it (hardenCredentialDirForWrite): 'fresh', remembered in this run and
+ *  less than 8 minutes ago; 'again', remembered in this run, the same folder
  *  still, 8 minutes ago or more, inside the ten or past them, and fewer than
  *  REPROOF_TRIES proofs made again got no list back; else 'none'. A folder is
  *  the same one by its file identity (one lstat). Starts nothing. */
 function proofOfFolderForWrite(dir: string): 'fresh' | 'again' | 'none' {
-  if (windowsAclPrincipals().length === 0) return 'none'
   let key: string
   try { key = folderKey(dir) } catch { return 'none' }
-  const known = provenOwnerOnlyDirs.get(key)
+  const known = rememberedDirs.get(key)
   if (!known || realFolderId(dir) !== known.id) return 'none'
   const age = performance.now() - known.at
   if (age >= 0 && age < HARDENED_DIR_REPROVE_MS) return 'fresh'
@@ -1709,8 +1980,8 @@ function proofOfFolderForWrite(dir: string): 'fresh' | 'again' | 'none' {
 /**
  * What a save made on the file thread (offthread-save.ts) needs to know of `dir`, taken from this
  * run's memory ALONE: no file call and no program start on the calling thread (2.1.3-beta.40, FRZ40
- * pull request 2). On Windows: the file identity recorded when the folder was proven owner-only
- * (a folder never proven in this run, or one whose proofs made again got no list back
+ * pull request 2). On Windows: the file identity recorded when a read last remembered the folder
+ * (one never remembered in this run, or one whose proofs made again got no list back
  * REPROOF_TRIES times, has none: null, so the save takes today's path, which proves it). The thread
  * checks that identity against the folder at the path at the moment it writes, so another folder
  * there refuses the save. From the 8th minute the folder is proved again off the thread beside the
@@ -1723,8 +1994,7 @@ function proofOfFolderForWrite(dir: string): 'fresh' | 'again' | 'none' {
 export function provenFolderForOffThreadSave(dir: string): { identity: string | null; ownerOnly: boolean } | null {
   try {
     if (IS_POSIX) return posixHardenedDirs.has(dir) ? { identity: null, ownerOnly: true } : null
-    if (windowsAclPrincipals().length === 0) return null
-    const known = provenOwnerOnlyDirs.get(folderKey(dir))
+    const known = rememberedDirs.get(folderKey(dir))
     if (!known || known.failed >= REPROOF_TRIES) return null
     const age = performance.now() - known.at
     if (!(age >= 0 && age < HARDENED_DIR_REPROVE_MS)) void hardenCredentialDirOffThread(dir, { readBackAfterWrite: true, again: true })
@@ -1740,19 +2010,18 @@ export function provenFolderForOffThreadSave(dir: string): { identity: string | 
  * writeCanonicalIdentity then finds the folder proven and starts no icacls
  * (claude-account-identity's rotation follower, a timer's work). True when
  * the folder is owner-only now: on Windows the same read-back that proves it
- * (hardenCredentialDirOffThread), elsewhere the chmod having taken. Nothing is
+ * (hardenCredentialDirOffThread), elsewhere the chmod having taken. True on
+ * Windows too for a folder written where an entry stays (rememberedAs). Nothing is
  * written INTO the folder here, and a folder that cannot be made (a link
  * where it should be) is not proven. Never rejects.
  *
- * The one other true: on Windows, for an account name icacls cannot take
+ * Also true: on Windows, for an account name icacls cannot take
  * (windowsAclPrincipals is empty: a parenthesis in the name, for one), the
- * folder's rights are never set or read by this app, and hardenCredentialDir
- * answers false for it with no program started. The backup that follows
- * writes only if the separate owner-only check every write into a sign-in
- * folder passes (guardCredentialFolder) allows it, exactly as it did before
- * the proof was asked ahead; the answer here says "go on to that check", not
- * "proven". Holding the backup back for such a name would have stopped it
- * for good.
+ * folder is hardened by SID like any other, and the answer is true whether or
+ * not a read could then show it owner-only. The backup that follows writes
+ * only if the separate owner-only check every write into a sign-in folder
+ * passes (guardCredentialFolder) allows it; a false here would stop the kept
+ * copy of the sign-in state for such a name.
  */
 export async function proveAccountIdentityFolder(id: string): Promise<boolean> {
   try {
@@ -1768,9 +2037,8 @@ export async function proveAccountIdentityFolder(id: string): Promise<boolean> {
 export async function proveFolderOffThread(dir: string): Promise<boolean> {
   try {
     mkdirSecure(dir)
-    if (!IS_POSIX && windowsAclPrincipals().length === 0) return true
-    const hardened = await hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
-    return hardened && (IS_POSIX || isProvenOwnerOnly(dir))
+    const proven = await hardenCredentialDirProvenOffThread(dir)
+    return proven || (!IS_POSIX && (rememberedAs(dir) === 'entry-stays' || nameIcaclsCannotTake()))
   } catch {
     return false
   }
@@ -1809,11 +2077,12 @@ export async function hardenDirsAheadOfExit(
 }
 
 /** Whether hardenCredentialDir(dir) would start icacls on the main thread
- *  if it ran now: on Windows, with a user to name, for a folder not proven
- *  owner-only within the last ten minutes. Starts nothing. */
+ *  if it ran now: on Windows, for a folder not remembered within the last ten
+ *  minutes (rememberedAs), and not one isNotShownForSuchName answers for.
+ *  Starts nothing. */
 export function credentialDirHardeningStartsIcacls(dir: string): boolean {
   if (IS_POSIX) return false
-  return windowsAclPrincipals().length > 0 && !isProvenOwnerOnly(dir)
+  return rememberedAs(dir) === null && !isNotShownForSuchName(dir)
 }
 
 // ── Files with an access list of their own (2.1.3-beta.35) ──

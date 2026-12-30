@@ -9,9 +9,10 @@
 // started by execFile and awaited (spawn-folders-ahead.ts,
 // hardenCredentialDirOffThread, ensureCanvasPluginOffThread), and the
 // spawn's writers find their folders done. What these cases hold it to:
-//   - measured: the start runs the fifteen icacls runs the spawn made (none
-//     dropped, none added), none of them on the main thread, and the event
-//     loop turns while each one runs; the spawn's own writers then start none;
+//   - measured: the start runs every icacls run the spawn's writers would
+//     need (none dropped, none added), none of them on the main thread, and
+//     the event loop turns while each one runs; the spawn's own writers then
+//     start none;
 //   - the order: nothing is made inside a folder before that folder's
 //     hardening has answered, and nothing is written ahead into ~/.claude
 //     (nor into the staging folder);
@@ -19,8 +20,8 @@
 //     asks, in the same order, for every folder shape the main-thread cases
 //     cover, and answers the same. The one read it can add (to prove a folder
 //     it wrote) is the caller's choice, and is the read the next main-thread
-//     call would have made; the plugin's rebuild does not ask for it, so it
-//     asks exactly what the synchronous rebuild asks;
+//     call would have made; the plugin's two drivers both make that read, so
+//     the runs of one match the runs of the other;
 //   - what it could not prove (a folder, or the plugin's tree) is left to the
 //     spawn's own step on the main thread, as before, and the start does not
 //     wait for it again for ten minutes, nor try it again meanwhile when a
@@ -164,6 +165,9 @@ const AUTH_MODIFY = '(A;OICI;0x1301bf;;;AU)'
 const AUTH_DENY_WRITE = '(D;OICI;0x116;;;AU)'
 /** The list the step writes: the user and SYSTEM, full control, passed down. */
 const ownerOnly = (): string[] => [`(A;OICI;FA;;;${ME})`, '(A;OICI;FA;;;SY)']
+/** What a rebuild of the plugin costs in icacls, with the pair known: three
+ *  runs for each of its six folders. */
+const PLUGIN_REBUILD_RUNS = 6 * 3
 
 vi.mock('node:child_process', async (importOriginal) => {
   const real = await importOriginal<typeof import('node:child_process')>()
@@ -507,16 +511,15 @@ afterAll(() => {
 
 describe.runIf(process.platform === 'win32')('a local Claude Code start makes its folders owner-only off the main thread', () => {
   // The fake checked against the shape measured on CI, unarmed (before main
-  // has started): the plugin's rebuild, its six folders read and written, on
-  // the main thread as it always was there. Until beta.34 the token writers
-  // made ~/.claude owner-only first, three runs more: the fifteen measured.
+  // has started): the plugin's rebuild, its six folders each read, written and
+  // read again, on the main thread; the token writers add no run.
   // Mutation to prove this can fail: a writer making its folder owner-only
   // again (hardenCredentialDir(dirname(file)) in writeSessionTokenFile).
-  it('before (the fake checked): unarmed, the plugin\'s rebuild alone holds the main thread, for its twelve icacls runs; the token writers start none, and no run names ~/.claude', () => {
+  it('before (the fake checked): unarmed, the plugin\'s rebuild alone holds the main thread, for its eighteen icacls runs; the token writers start none, and no run names ~/.claude', () => {
     expect(USER, 'this test needs the account name').not.toBe('')
     learnPairAtStart()
     const seen = h.calls.length
-    expect(mainThreadRuns(() => spawnWriters('s1'))).toBe(12)
+    expect(mainThreadRuns(() => spawnWriters('s1'))).toBe(PLUGIN_REBUILD_RUNS)
     expect(h.calls.slice(seen).filter((c) => !underPlugin(c.argv[0])), 'every one of them the plugin\'s').toEqual([])
     for (const f of tokenFiles('s1')) expect(fs.existsSync(path.join(claudeDir(), f)), f).toBe(true)
   })
@@ -541,12 +544,12 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     // it read, written and read again (the read that proves
     // it), then the batch of blanks given their own lists and read back (one
     // run each, for all of them), then each of the plugin's six folders read
-    // and written: seventeen.
-    expect(calls.length, 'seventeen runs').toBe(17)
+    // written and read again: twenty-three.
+    expect(calls.length, 'twenty-three runs').toBe(5 + PLUGIN_REBUILD_RUNS)
     const reads = calls.filter((c) => c.argv.length === 1).length
     const writes = calls.length - reads
     expect(writes, 'every folder written owner-only, and the blanks given their own lists').toBe(8)
-    expect(reads, 'each folder read, the staging folder read again once written, and the blanks read back').toBe(9)
+    expect(reads, 'each folder read and read again once written, and the blanks read back').toBe(15)
     expect(kinds(calls.filter((c) => samePath(c.argv[0], stagingDir())))).toEqual(['read', 'write', 'read'])
     const batch = calls.filter((c) => c.argv[0].includes('*'))
     expect(batch.map((c) => kinds([c])[0]), 'the blanks: given their own lists, then read').toEqual(['write', 'read'])
@@ -713,7 +716,7 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     for (const f of tokenFiles('s1')) expect(fs.existsSync(path.join(claudeDir(), f)), f).toBe(true)
   })
 
-  it('two starts at once (tabs restored together) share the work: the fifteen runs of one start, and the plugin\'s tree is not wiped under the first one\'s rebuild', async () => {
+  it('two starts at the same moment, as restored tabs make, take the runs of one, and neither empties the plugin\'s tree under the other', async () => {
     learnPairAtStart()
     armSpawnFoldersAhead()
     let firstTree: bigint | null = null
@@ -722,7 +725,7 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     }
     const seen = h.calls.length
     await drive(Promise.all([hardenSpawnFoldersAhead(), hardenSpawnFoldersAhead()]))
-    expect(h.calls.length - seen, 'the runs of one start').toBe(17)
+    expect(h.calls.length - seen, 'the runs of one start').toBe(5 + PLUGIN_REBUILD_RUNS)
     expect(blankNames().length, 'one batch').toBe(16)
     expect(firstTree).not.toBeNull()
     expect(fs.lstatSync(pluginDir(), { bigint: true }).ino, 'the tree the first rebuild made').toBe(firstTree)
@@ -754,7 +757,7 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     await drive(ensureCanvasPluginOffThread())
     const calls = h.calls.slice(seen)
     expect(calls.filter((c) => c.how === 'main thread')).toEqual([])
-    expect(calls.length, 'one rebuild\'s runs: the spawns\' and this call joined it').toBe(12)
+    expect(calls.length, 'one rebuild\'s runs: the spawns\' and this call joined it').toBe(PLUGIN_REBUILD_RUNS)
     expect(canvasPluginMaterialized()).toBe(true)
     expect(mainThreadRuns(() => expect(ensureCanvasPlugin()).toBe(pluginDir())), 'the next spawn has it, and starts none').toBe(0)
   })
@@ -782,7 +785,7 @@ describe.runIf(process.platform === 'win32')('a local Claude Code start makes it
     await drive(hardenSpawnFoldersAhead())
     const calls = h.calls.slice(seen)
     expect(calls.filter((c) => c.how === 'main thread'), 'no icacls run on the main thread').toEqual([])
-    expect(calls.filter((c) => underPlugin(c.argv[0])).length, 'a rebuild\'s runs, not the first try\'s answer handed back').toBe(12)
+    expect(calls.filter((c) => underPlugin(c.argv[0])).length, 'a rebuild\'s runs, not the first try\'s answer handed back').toBe(PLUGIN_REBUILD_RUNS)
     expect(calls.filter((c) => !underPlugin(c.argv[0])).map((c) => c.argv[0].includes('*')), 'and a new batch of blanks, the old ones past their ten minutes').toEqual([true, true])
     expect(canvasPluginMaterialized()).toBe(true)
     expect(mainThreadRuns(() => expect(ensureCanvasPlugin()).toBe(pluginDir())), 'the spawn\'s own step starts none').toBe(0)
@@ -959,7 +962,7 @@ describe.runIf(process.platform === 'win32')('the off-thread hardening runs the 
     const b = ensureCanvasPluginOffThread()
     expect(b).toBe(a)
     expect((await drive(Promise.all([a, b]))).value).toEqual([pluginDir(), pluginDir()])
-    expect(h.calls.length - seen).toBe(12)
+    expect(h.calls.length - seen).toBe(PLUGIN_REBUILD_RUNS)
     expect(fs.lstatSync(pluginDir(), { bigint: true }).ino).toBe(firstTree)
   })
 
@@ -978,7 +981,7 @@ describe.runIf(process.platform === 'win32')('the off-thread hardening runs the 
     const there = h.calls.slice(seen)
     expect(there.every((c) => c.how === 'off thread')).toBe(true)
     expect(there.map((c) => named(c.argv))).toEqual(here.map((c) => named(c.argv)))
-    expect(kinds(there), 'each of the six folders read and written').toEqual(Array.from({ length: 6 }, () => ['read', 'write']).flat())
+    expect(kinds(there), 'each of the six folders read, written and read again').toEqual(Array.from({ length: 6 }, () => ['read', 'write', 'read']).flat())
   })
 
   it('a pair learned on the main thread while an off-thread learning read runs stays the pair: that read, whatever it answers, learns nothing', async () => {
@@ -1321,7 +1324,7 @@ describe.runIf(process.platform === 'win32')('the plugin\'s rebuild hands out on
           expect(canvasPluginMaterialized(), 'nothing handed out').toBe(false)
           expect(fs.existsSync(P), 'the root is not made again from below').toBe(false)
           // The spawn's own step then makes it on the main thread, as it always did.
-          expect(mainThreadRuns(() => expect(ensureCanvasPlugin()).toBe(P))).toBe(12)
+          expect(mainThreadRuns(() => expect(ensureCanvasPlugin()).toBe(P))).toBe(PLUGIN_REBUILD_RUNS)
         } else {
           expect(canvasPluginMaterialized(), 'the synchronous rebuild\'s tree').toBe(true)
         }
@@ -1465,7 +1468,9 @@ describe.runIf(process.platform === 'win32')('the plugin\'s rebuild hands out on
     const { value } = await drive(ensureCanvasPluginOffThread())
     h.onStart = null
     expect(remade).toBe(true)
-    expect(kinds(h.calls.filter((c) => samePath(c.argv[0], P))), 'answered by one read, owner-only').toEqual(['read'])
+    // The read during which the root was made again is not remembered, so the
+    // root is read once more for the answer the rebuild asks. Never written.
+    expect(kinds(h.calls.filter((c) => samePath(c.argv[0], P))), 'answered by reads, owner-only').toEqual(['read', 'read'])
     expect(value).toBeNull()
     expect(canvasPluginMaterialized()).toBe(false)
     expect(fs.readdirSync(P), 'nothing made inside it').toEqual([])
