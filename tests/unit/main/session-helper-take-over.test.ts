@@ -39,6 +39,9 @@ import type { IPty } from 'node-pty'
 // through the helper.
 const ptySpawn = vi.hoisted(() => vi.fn())
 vi.mock('node-pty', () => ({ spawn: ptySpawn }))
+// What the window is told of each card: Needs you, or no longer.
+const told = vi.hoisted(() => [] as Array<[tab: string, needsYou: boolean]>)
+vi.mock('../../../src/main/ipc/channel-handlers', () => ({ pushAttention: (tab: string, needsYou: boolean) => { told.push([tab, needsYou]) } }))
 
 import { HELPER_SENTENCES, SessionHelperManager, keptSessionIdsIn, setSessionHelper, spawnAgentPty, type HelperHookDeps, type HelperToolDeps, type HelperToolLink } from '../../../src/main/session-helper/manager'
 import { setKeptLaunchBindings, takeKeptSession, type KeptLaunch, type KeptLaunchBindings, type KeptLaunchFacts, type KeptUnseen } from '../../../src/main/sessions/kept-launches'
@@ -58,7 +61,7 @@ import { feedEntryOf } from '../../../src/main/hooks/hooks-gateway'
 import { hookEvent, _resetHookSignalsForTest } from '../../../src/main/session-signals/hooks'
 import { startAttentionSource, _resetAttentionSourceForTest } from '../../../src/main/attention-source'
 import { idleMarks, pendingQuestions } from '../../../src/main/attention-state'
-import { heldRows } from '../../../src/main/sessions/release-table'
+import { heldRows, letGoAtKeptEnd, letGoAtNewRun } from '../../../src/main/sessions/release-table'
 import type { InboxHolderPort } from '../../../src/main/canvas/decision-inbox'
 
 const SHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
@@ -1660,7 +1663,6 @@ describe('a Codex session kept for its tab: its turn\'s end and its question, be
   const WAIT_MS = new CodexProvider().attentionHooks!.waitingMarkAfterTurnMs!
   let runs: Record<string, string>
   let heard: Array<[string, string]>
-  let pushed: Array<[string, boolean]>
   let timers: Array<{ cb: () => void; ms: number; cleared: boolean }>
   const waitIsOver = (): void => { for (const t of timers.splice(0)) if (!t.cleared) t.cb() }
   const codexHooks: HelperHookDeps = {
@@ -1676,7 +1678,7 @@ describe('a Codex session kept for its tab: its turn\'s end and its question, be
     otherHooks = codexHooks
     runs = {}
     heard = []
-    pushed = []
+    told.length = 0
     timers = []
     setKeptLaunchBindings({ describe: (id) => facts[id] ?? { conversation: null, account: null, hookFolder: null }, remove: (k) => { removed.push(k) }, hold: () => {}, serve: () => true, unserve: () => {} } as KeptLaunchBindings)
     const { assistantOf } = runCut<{ assistantOf: (id: string) => never }>(block(INDEX, INDEX.indexOf(SOURCE) + SOURCE.length), {
@@ -1687,7 +1689,6 @@ describe('a Codex session kept for its tab: its turn\'s end and its question, be
     })
     startAttentionSource({
       assistantOf,
-      push: (sid, v) => { pushed.push([sid, v]) },
       setTimer: (cb, ms) => { const t = { cb, ms, cleared: false }; timers.push(t); return t as never },
       clearTimer: (h) => { (h as never as { cleared: boolean }).cleared = true },
     })
@@ -1700,7 +1701,6 @@ describe('a Codex session kept for its tab: its turn\'s end and its question, be
     heard = []
     const at = WIRING.indexOf('new SessionHelperManager(')
     expect(at).toBeGreaterThan(0)
-    const { letGoAtKeptEnd } = await import('../../../src/main/sessions/release-table')
     const { keptOver } = runCut<{ keptOver: (id: string) => void }>(block(WIRING, at + 'new SessionHelperManager('.length), { ...names, letGoAtKeptEnd, process: { pid: 1, execPath: '' } })
     const m2 = await startedWith(makeManager({ takeOver: 'both', serveMs: 30, keptOver }))
     await until(() => !!ho.attached, 'the keeper')
@@ -1728,46 +1728,64 @@ describe('a Codex session kept for its tab: its turn\'s end and its question, be
     await tick(40)
     expect(heard).toEqual([[OTHER_TAB, 'Stop']])
     waitIsOver()
-    expect(pushed).toEqual([[OTHER_TAB, true]])
+    expect(told).toEqual([[OTHER_TAB, true]])
     expect(timers).toEqual([])
   })
 
   it('the wait is over while the tab is still not shown: one mark', async () => {
     await kept()
     waitIsOver()
-    expect(pushed).toEqual([[OTHER_TAB, true]])
+    expect(told).toEqual([[OTHER_TAB, true]])
   })
 
   it('its tab closed within the wait: nothing is kept of it and no mark comes', async () => {
     const { m2 } = await kept()
+    expect(idleMarks.has(OTHER_TAB)).toBe(true)
     m2.tabClosed?.(OTHER_TAB)
     expect(idleMarks.has(OTHER_TAB)).toBe(false)
     waitIsOver()
-    expect(pushed).toEqual([])
+    expect(told).toEqual([])
   })
 
   it('its CLI ended within the wait: the same', async () => {
     const { ho } = await kept()
+    expect(idleMarks.has(OTHER_TAB)).toBe(true)
     await cliEnds(ho)
     expect(idleMarks.has(OTHER_TAB)).toBe(false)
     waitIsOver()
-    expect(pushed).toEqual([])
+    expect(told).toEqual([])
   })
 
   it('it asks, and its CLI ends before its tab takes it over: the question goes with it', async () => {
     const { ho } = await kept('PermissionRequest', asks)
-    expect(pushed).toEqual([[OTHER_TAB, true]])
+    expect(told).toEqual([[OTHER_TAB, true]])
     expect(pendingQuestions.has(OTHER_TAB)).toBe(true)
     await cliEnds(ho)
     expect(pendingQuestions.has(OTHER_TAB)).toBe(false)
     expect(heldRows(OTHER_TAB)).toEqual([])
+    expect(told).toEqual([[OTHER_TAB, true], [OTHER_TAB, false]])
   })
 
-  it('its tab runs an assistant by the time it ends: what is asked there stays', async () => {
-    const { ho } = await kept('PermissionRequest', asks)
-    runs[OTHER_TAB] = 'claude'
-    await cliEnds(ho)
+  it('it asks, and is ended on the Machines page: the question goes with it', async () => {
+    const { m2, ho } = await kept('PermissionRequest', asks)
     expect(pendingQuestions.has(OTHER_TAB)).toBe(true)
+    expect(await m2.endSession(otherSid)).toMatchObject({ ok: true })
+    expect(ho.ended).toBe(true)
+    expect(keptSeam.keptProviderOf(OTHER_TAB)).toBeNull()
+    expect(pendingQuestions.has(OTHER_TAB)).toBe(false)
+    expect(told).toEqual([[OTHER_TAB, true], [OTHER_TAB, false]])
+  })
+
+  it('its tab runs another assistant by the time it ends: its own question went at that start, and the one asked there since stays', async () => {
+    const { ho } = await kept('PermissionRequest', asks)
+    // What the tab's start does before it starts anything (pty-manager.ts; launch-bindings-take-over.test.ts runs it).
+    letGoAtNewRun(OTHER_TAB, false, undefined)
+    expect(told).toEqual([[OTHER_TAB, true], [OTHER_TAB, false]])
+    runs[OTHER_TAB] = 'claude'
+    hookEvent(feedEntryOf(OTHER_TAB, 'PermissionRequest', { hook_event_name: 'PermissionRequest', session_id: CONV, tool_name: 'Write', tool_input: { file_path: 'y' } }), 'gateway')
+    await cliEnds(ho)
+    expect(pendingQuestions.get(OTHER_TAB)?.map((q) => q.tool)).toEqual(['Write'])
+    expect(told).toEqual([[OTHER_TAB, true], [OTHER_TAB, false], [OTHER_TAB, true]])
   })
 
   it('a start of its tab ends it: that start has let go already, so nothing is let go of a second time', async () => {

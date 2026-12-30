@@ -2869,8 +2869,11 @@ export class SessionHelperManager implements MachinesSource {
       this.adoptable.delete(record.session)
       this.reclaimed.delete(record.session)
       // One kept for its tab to take over (S16 step 5; ended from the
-      // Machines page, say): no longer kept, and its record and files go.
+      // Machines page, say): no longer kept, and its record and files go,
+      // with what it asked.
+      const forTab = this.keptForTabs.get(record.session)
       this.forgetKeptForTab(record.session)
+      if (forTab) this.tellKeptOver(forTab.kept)
     }
   }
 
@@ -3750,6 +3753,11 @@ export class SessionHelperManager implements MachinesSource {
     return null
   }
 
+  /** What a session kept for a tab asked goes with it (SessionHelperDeps.keptOver). */
+  private tellKeptOver(kept: KeptForTab['kept']): void {
+    try { this.deps.keptOver?.(kept.label) } catch { /* its end goes on */ }
+  }
+
   /** An agent session kept for its tab that the tab will not take over: it is
    *  ended (clearAgent, which its tab's next start waits for), with its
    *  record and what it left on disk, and one log line says why. What it
@@ -3761,7 +3769,7 @@ export class SessionHelperManager implements MachinesSource {
     // 2.1.3-beta.34 (lane UH): no longer kept; its tab resumes the conversation.
     if (this.handover.get(entry.kept.label) === 'kept') this.handover.delete(entry.kept.label)
     this.deps.log(`[session-helper] ${sid}: the session kept for tab ${entry.kept.label} to take over is ended, because ${why}`)
-    if (!byStart) { try { this.deps.keptOver?.(entry.kept.label) } catch { /* its end goes on */ } }
+    if (!byStart) this.tellKeptOver(entry.kept)
     void this.clearAgent(sid, entry.record)
   }
 

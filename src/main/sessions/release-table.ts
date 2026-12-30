@@ -387,9 +387,10 @@ export function letGoAtNewRun(tabId: string, tookOver: boolean, start: Parameter
   if (!goesOn(tookOver, start)) walkRow('idleMarks', () => letGo('idleMarks', tabId))
 }
 
-/** A session kept for this tab is over and the tab has not taken it over (its program ended, its holder is gone, or its
- *  time is up): no run of the tab ends then, so what that session asked (idleMarks) is let go of here. Not for a tab that
- *  runs something by now: what it waits on is that run's (session-helper/app-wiring.ts keptOver asks). */
+/** A session kept for this tab is over and the tab has not taken it over (its program ended, its holder is gone, its
+ *  time is up, or it was ended on the Machines page): no run of the tab ends then, so what that session asked (idleMarks)
+ *  is let go of here. Not for a tab that runs something by now: what it waits on is that run's
+ *  (session-helper/app-wiring.ts keptOver asks). */
 export function letGoAtKeptEnd(tabId: string): void {
   walkRow('idleMarks', () => letGo('idleMarks', tabId))
 }
