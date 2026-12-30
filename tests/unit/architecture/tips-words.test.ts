@@ -152,20 +152,14 @@ const TABLE_ROWS: ReadonlyArray<[why: string, lines: string[]]> = [
   ["the app's own list of models", ['Model list']],
   ['Sentinel (off by default)', ['Sentinel']],
   ["Ask Conductor's answer in place", ['Ask Conductor']],
+  ['An Insights report', ['Insights report']],
   ["Codex's own usage check", ['Codex usage check']],
   ["Codex's own model list", ['Codex usage check']],
   ['claude.ai sign-in', ['claude.ai']],
   ['Checks the machine', ['Your machines']],
   ['chatgpt.com sign-in', ['chatgpt.com sign-in']],
+  ['The browser pane, and the Conductor browser', ['Web pages']],
 ]
-
-/** A host the table names that the tip says in words instead: the words, and why. */
-const HOSTS_SAID_OTHERWISE: Record<string, { words: string; reason: string }> = {
-  'sdmntprsouthcentralus.oaiusercontent.com': {
-    words: "OpenAI's content storage",
-    reason: 'one long storage address that only some Codex versions reach; PRIVACY.md names it',
-  },
-}
 
 /** A line of the tip with no row, and why it has none. */
 const LINES_WITHOUT_A_ROW: Record<string, string> = {
@@ -210,8 +204,7 @@ describe('the network tip says every row of the table in PRIVACY.md', () => {
       }
       const text = said.join('\n')
       for (const [, host] of to.matchAll(/`([a-z0-9-]+(?:\.[a-z0-9-]+)+)`/g)) {
-        const otherwise = HOSTS_SAID_OTHERWISE[host]
-        if (!names(text, host) && !(otherwise && text.includes(otherwise.words))) bad.push(`${host}: not in ${found[0][1].join(' or ')}`)
+        if (!names(text, host)) bad.push(`${host}: not in ${found[0][1].join(' or ')}`)
       }
     }
     expect(bad).toEqual([])
@@ -241,12 +234,15 @@ describe('PRIVACY.md names a question answered in place wherever it says what ru
   })
 
   // Below the release the app can leave it out from (cli-runner.ts), the list of skills goes along: both runs' rows say so.
-  it('in its row, and in Sentinel\'s, the list of skills a Codex before that release also sends', () => {
-    const rows = readFileSync(join(__dirname, '../../../PRIVACY.md'), 'utf8').split('\n').filter((l) => l.startsWith('|'))
-    const sentence = `Before Codex ${CODEX_ANALYSIS_QUIET_FROM} the request also carries the list of the account folder's skills with where they are kept.`
+  it('in the paragraph both its row and Sentinel\'s send to, the list of skills a Codex before that release also sends', () => {
+    const page = readFileSync(join(__dirname, '../../../PRIVACY.md'), 'utf8')
+    const rows = page.split('\n').filter((l) => l.startsWith('|'))
     for (const words of ["Ask Conductor's answer in place", 'Sentinel (off by default)']) {
-      expect(rows.filter((r) => r.includes(words) && r.includes(sentence)), words).toHaveLength(1)
+      expect(rows.filter((r) => r.includes(words) && r.includes('"The app\'s own runs" below')), words).toHaveLength(1)
     }
+    const runs = page.split("**The app's own runs.**")[1].split(/\r?\n\r?\n/)[0].replace(/\s+/g, ' ')
+    expect(runs).toContain("Sentinel's analysis and Ask Conductor's answer in place are each a run of Claude Code or Codex")
+    expect(runs).toContain(`Before Codex ${CODEX_ANALYSIS_QUIET_FROM} the request also carries the list of the account folder's skills with where they are kept.`)
   })
 
   it('in the closing paragraph on what the list carries', () => {

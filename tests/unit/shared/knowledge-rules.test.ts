@@ -235,7 +235,7 @@ const FACTS: ReadonlyArray<readonly [string, string, RegExp]> = [
   // PRIVACY.md's outbound table: what the app reads by itself, beside what a connected service is sent.
   ['privacy names the price table', 'privacy', /a public price table, at most once a day/],
   ['privacy names the newest Codex version read', 'privacy', /the newest Codex version on GitHub while Codex is on/],
-  ['privacy names what Sentinel reads', 'privacy', /while Sentinel is on, the public release notes of both assistants/],
+  ['privacy names what Sentinel reads', 'privacy', /while Sentinel is on, the public release notes of the assistants you use/],
 ]
 
 describe('a fact that left the known issues stands in its topic', () => {

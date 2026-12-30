@@ -219,8 +219,9 @@ describe('app knowledge after P3.12', () => {
   it('says, beside what removing a machine does, that adding it again reads its conversations from the start', () => {
     const said = 'Remove a machine and add it again, and it counts as a new machine: its conversations are read from the start.'
     expect(body('machines')).toContain(said)
-    for (const file of [['docs', 'USER_GUIDE.md'], ['PRIVACY.md']]) {
-      expect(fs.readFileSync(path.resolve(__dirname, '..', '..', '..', ...file), 'utf8').replace(/\s+/g, ' '), file.join('/')).toContain(said)
+    // The privacy page says the same in its own words.
+    for (const [words, ...file] of [[said, 'docs', 'USER_GUIDE.md'], ['A machine you remove and add again counts as a new one: its conversations are read from the start', 'PRIVACY.md']]) {
+      expect(fs.readFileSync(path.resolve(__dirname, '..', '..', '..', ...file), 'utf8').replace(/\s+/g, ' '), file.join('/')).toContain(words)
     }
   })
   // 2.1.3-beta.40 (issue 806, the release sweep) listed a gap that shipped with a live workaround: Restart to Update on a far
@@ -672,9 +673,8 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(said).toMatch(/never a note's name or a file's text/)
     expect(said).toMatch(/the time the Memory page last read each machine/)
     expect(said).not.toMatch(/Memory page's recent sessions|The Memory page and Debug Logging|memory files Codex keeps/)
-    // 2.1.3-beta.37: cloud agents is retired (replaced in a later version), so none runs.
-    expect(said).toMatch(/Cloud agents is being replaced in a later version with new features, and no cloud agent runs in this version\./)
-    expect(said).not.toMatch(/A cloud agent works the same way|`codex exec` run/)
+    // 2.1.3-beta.37: cloud agents is retired (replaced in a later version), so none runs, and the policy names none.
+    expect(said).not.toMatch(/[Cc]loud agent|`codex exec` run/)
   })
 })
 
@@ -745,7 +745,7 @@ describe('the P4.11 review: images, privacy and the first-launch session', () =>
 
   it('privacy: when the staged skills are written and removed, in a managed account\'s folder and in your own (question 5, answered C)', () => {
     const p = read('PRIVACY.md').replace(/\s+/g, ' ')
-    expect(p).toMatch(/Last updated: 26 December 2026/)
+    expect(p).toMatch(/Last updated: 30 December 2026/)
     // LEFT44 (c): each skill follows its own switch, so the browser one is said to need Vision too.
     expect(p).toMatch(/while the built-in tools are on, the Conductor browser one only while Vision is on too, and removes each at that account's next launch with its switch off/)
     expect(p).not.toMatch(/whichever of them are on|while the matching built-in tool is on/)
@@ -1477,7 +1477,7 @@ describe('surfaces for the Codex review fix and the last 2.1.1-beta.3 text', () 
 
   it('the Feature Guide says your own Codex instructions go before every run on an added account (#866)', () => {
     const codex = body('codex')
-    expect(codex).toContain("Before every Codex run on such an account (a session, a code review, Sentinel's analysis or an Insights report), the app copies your AGENTS.md")
+    expect(codex).toContain("Before every Codex run on such an account (a session, a code review, Sentinel's analysis, a question Ask Conductor answers in place or an Insights report), the app copies your AGENTS.md")
     // Cloud agents is retired: no Codex agent starts, so no surface says one does.
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/Codex agents|a session, an agent|session or agent/)
     expect(codex).toContain("So each of these runs follows your instructions, as it does on your own sign-in. It follows your file at the account's next run and goes when you remove yours.")
