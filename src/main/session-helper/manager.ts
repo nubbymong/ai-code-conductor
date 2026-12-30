@@ -3736,8 +3736,14 @@ export class SessionHelperManager implements MachinesSource {
   /** B1e: whether a session is kept for this tab now, not
    *  yet taken over (kept-launches.ts keptForItsTab). */
   waitsForTakeOver(appPtyId: string): boolean {
-    for (const e of this.keptForTabs.values()) if (e.kept.label === appPtyId) return true
-    return false
+    return this.keptProviderOf(appPtyId) !== null
+  }
+
+  /** Whose session is kept for this tab now, not yet taken over; null: none
+   *  (kept-launches.ts keptProviderOf). */
+  keptProviderOf(appPtyId: string): ProviderId | null {
+    for (const e of this.keptForTabs.values()) if (e.kept.label === appPtyId) return e.kept.provider
+    return null
   }
 
   /** An agent session kept for its tab that the tab will not take over: it is
@@ -4250,6 +4256,8 @@ setKeptTabSignals({
   closed: (appPtyId) => current?.tabClosed(appPtyId),
   // B1e: and whether one waits for its tab's take-over (no transcript is bound from it until then).
   waits: (appPtyId) => current?.waitsForTakeOver(appPtyId) === true,
+  // and whose it is, for what reads its events until then.
+  provider: (appPtyId) => current?.keptProviderOf(appPtyId) ?? null,
   // #877: and whether a held plain terminal does.
   holdsTerminal: (appPtyId) => current?.holdsFor(appPtyId) === true,
 })

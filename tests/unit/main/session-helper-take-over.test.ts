@@ -1468,6 +1468,7 @@ describe('B1e: a session kept for a restored tab not shown has its hook events t
   }
   /** The seam's answer, read off the module so a case still loads on the code before it. */
   const waitsForTakeOver = (id: string): unknown => (keptSeam as Partial<Record<string, unknown>> as { keptForItsTab?: (id: string) => boolean }).keptForItsTab?.(id)
+  const providerKept = (id: string): unknown => (keptSeam as Partial<Record<string, unknown>> as { keptProviderOf?: (id: string) => string | null }).keptProviderOf?.(id)
   const permissionPrompt = { hook_event_name: 'Notification', notification_type: 'permission_prompt', message: 'Claude needs your permission to use Bash' }
 
   it('gap 1: not shown past the wait, the event its holder queued and each new one (Claude Code asking for approval) reach the app under the tab\'s id before any take-over; shown, the take-over takes only what came after, never one again, and the tab\'s hook record is not ended', async () => {
@@ -1475,6 +1476,8 @@ describe('B1e: a session kept for a restored tab not shown has its hook events t
     expect(waitsForTakeOver(CLAUDE_TAB)).toBe(true)
     // Per tab: the other tab's Codex session is ended at this start, so nothing waits for it.
     expect(waitsForTakeOver(OTHER_TAB)).toBe(false)
+    // Whose it is, for what reads its events before its take-over.
+    expect([CLAUDE_TAB, OTHER_TAB].map(providerKept)).toEqual(['claude', null])
     m2.restoredTabs?.([{ id: CLAUDE_TAB, cwd: CWD }])
     // The turn's end its holder queued in the gap (seq 1).
     await until(() => events.length === 1, 'the queued hook event while the tab is not shown')
@@ -1493,6 +1496,7 @@ describe('B1e: a session kept for a restored tab not shown has its hook events t
     m2.tabShown?.(CLAUDE_TAB)
     expect(takeKeptSession(CLAUDE_TAB, 'claude', SIZE)).not.toBeNull()
     expect(waitsForTakeOver(CLAUDE_TAB)).toBe(false)
+    expect(providerKept(CLAUDE_TAB)).toBeNull()
     await until(() => !!hc.attached && hc.attached !== keeper && hc.attached.ackedCaps.includes('hooks') && hc.attached.ackedCaps.includes('mcp'), 'the take-over to attach')
     // One the keeper took, sent again (section 15: the app drops a seq it has seen), then the next.
     hc.sendEvent({ t: 'event', seq: 2, kind: 'Notification', payload: permissionPrompt })
