@@ -21,6 +21,9 @@ const MODELS = [
   { alias: 'haiku', label: 'Haiku 5.5', id: 'claude-haiku-5-5' },
 ]
 
+/** A tool's first three lines, and how many more it had, as Claude Code shows them. */
+const firstLines = (lines) => (lines.length <= 3 ? lines : [...lines.slice(0, 3), `… +${lines.length - 3} line${lines.length === 4 ? '' : 's'} (ctrl+o to expand)`])
+
 function modelOf(text) {
   const want = String(text || '').replace(/\[1m\]$/i, '')
   return MODELS.find((m) => m.alias === want || m.id === want) || null
@@ -381,7 +384,7 @@ exports.run = function run({ argv, STAGE }) {
       if (t.text) items.push({ type: 'text', text: t.text })
       if (t.tool) {
         const i = t.input || {}
-        items.push({ type: 'tool', label: `${t.tool}(${i.command || i.file_path || i.pattern || ''})`, result: (t.result || []).slice(0, 3) })
+        items.push({ type: 'tool', label: `${t.tool}(${i.command || i.file_path || i.pattern || ''})`, result: firstLines(t.result || []) })
       }
       if (t.done) items.push({ type: 'done', dur: t.done })
     }
