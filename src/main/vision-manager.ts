@@ -417,8 +417,8 @@ export class VisionManager {
 
   /** No new page came in time: the browser stops asking for it, so that a late
    *  one does not take the open page's place under the session's next call.
-   *  Unless another call has asked for a page since (`last` false): the stop
-   *  would end that one too. */
+   *  Unless a call that can open a page has come since (`last` false): the stop
+   *  would end its page too. A late page can then still come. */
   private gaveUp(client: any, last: boolean): VisionResult {
     if (last) client.Page.stopLoading().catch(() => { /* the connection has ended */ })
     return { ok: false, error: NO_NEW_PAGE }
