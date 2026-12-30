@@ -53,10 +53,14 @@ const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-picker-node-'))
 afterAll(() => { fs.rmSync(ROOT, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 }) })
 
 /** What a profile may run before the line, each in a session of its own.
- *  `early` is a folder outside the session folder holding node.exe.cmd. */
+ *  `early` is a folder outside the session folder holding node.exe.cmd.
+ *  Each cmdlet is named with its module: a bare name whose module is not
+ *  loaded yet (Set-Alias here) makes Windows PowerShell 5.1 look through every
+ *  module folder of the machine, 25 to 39 seconds a case on the Windows
+ *  runners. spawn-claude-launcher-lookup-parts.test.ts checks it. */
 const PROFILES: Array<[string, (early: string) => string]> = [
-  ['a function named node.exe', () => 'function node.exe { Set-Content -LiteralPath $env:CCC_TEST_MARK -Value OTHER }'],
-  ['an alias named node.exe', () => 'function Write-CccOther { Set-Content -LiteralPath $env:CCC_TEST_MARK -Value OTHER }; Set-Alias -Name node.exe -Value Write-CccOther'],
+  ['a function named node.exe', () => 'function node.exe { Microsoft.PowerShell.Management\\Set-Content -LiteralPath $env:CCC_TEST_MARK -Value OTHER }'],
+  ['an alias named node.exe', () => 'function Write-CccOther { Microsoft.PowerShell.Management\\Set-Content -LiteralPath $env:CCC_TEST_MARK -Value OTHER }; Microsoft.PowerShell.Utility\\Set-Alias -Name node.exe -Value Write-CccOther'],
   ['a node.exe.cmd in a folder put first on PATH', (early) => `$env:PATH = ${quoteArgForShell(early, true)} + ';' + $env:PATH`],
   ['`.` put first on PATH', () => "$env:PATH = '.;' + $env:PATH"],
   ['`node_modules\\.bin` put first on PATH', () => "$env:PATH = 'node_modules\\.bin;' + $env:PATH"],

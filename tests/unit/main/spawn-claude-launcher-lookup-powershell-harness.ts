@@ -22,7 +22,7 @@
 // spawn-claude-launcher-lookup.test.ts and spawn-claude-literal-paths.test.ts.
 //
 // One file took 12 to 17 minutes on the Windows runner (each Windows
-// PowerShell 5.1 case is 18 to 30 seconds there), longer than the whole
+// PowerShell 5.1 case was 18 to 30 seconds there), longer than the whole
 // Windows CI budget of 15 minutes, and vitest splits a run into parts by file
 // only. So the routes are spread over four files, and the CI parts can run
 // them side by side: the first route goes to part 1, the second to part 2,
@@ -95,13 +95,19 @@ async function runLine(shell: string, cwd: string, env: Record<string, string>, 
 
 /** What a profile may run before the line, and whether its control (the
  *  line without the statements) tells the two apart: the quoted folder
- *  padded with spaces only shows the statements keep a working PATH. */
+ *  padded with spaces only shows the statements keep a working PATH.
+ *  A cmdlet here is named with its module, as the line names its own: a bare
+ *  name makes Windows PowerShell 5.1 look through every module folder of the
+ *  machine, 15 to 38 seconds a case on the Windows runners, and on a runner
+ *  five to six times slower that went over the time a start may take in
+ *  runLine (run 52674069594). spawn-claude-launcher-lookup-parts.test.ts
+ *  checks it. */
 const PROFILES: Array<[string, string, boolean]> = [
   ['`node_modules\\.bin` put first on PATH', "$env:Path = 'node_modules\\.bin;' + $env:Path; ", true],
   ['`.` put first on PATH', "$env:Path = '.;' + $env:Path; ", true],
   ['a quoted, padded relative folder put first on PATH', "$env:Path = ' \".\\node_modules\\.bin\" ;' + $env:Path; ", false],
-  ['the lookup setting removed', 'Remove-Item Env:NoDefaultCurrentDirectoryInExePath; ', true],
-  ['the lookup setting removed and `.` put first on PATH', "Remove-Item Env:NoDefaultCurrentDirectoryInExePath; $env:Path = '.;' + $env:Path; ", true],
+  ['the lookup setting removed', 'Microsoft.PowerShell.Management\\Remove-Item Env:NoDefaultCurrentDirectoryInExePath; ', true],
+  ['the lookup setting removed and `.` put first on PATH', "Microsoft.PowerShell.Management\\Remove-Item Env:NoDefaultCurrentDirectoryInExePath; $env:Path = '.;' + $env:Path; ", true],
 ]
 /** Every route on which the line starts Claude Code itself. */
 const ROUTES: Array<[string, Partial<Parameters<typeof buildClaudeLaunchCommand>[0]>]> = [
