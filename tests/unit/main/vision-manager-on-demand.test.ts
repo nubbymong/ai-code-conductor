@@ -81,8 +81,9 @@ const fakePorts = {
 function makeCdp() {
   const state = { listening: true, calls: 0, gate: null as null | Promise<void>, nextTarget: 1, targets: [] as Array<{ id: string; type: string; url: string }> }
   const client = (targetId?: string) => ({
+    on: () => {}, removeListener: () => {},
     Network: { enable: async () => {}, setBlockedURLs: async () => {} },
-    Page: { getFrameTree: async () => ({ frameTree: { frame: { url: 'about:blank' } } }), enable: async () => {}, navigate: async ({ url }: { url: string }) => { const t = state.targets.find((x) => x.id === targetId); if (t) t.url = url }, loadEventFired: async () => {}, captureScreenshot: async () => ({ data: '' }), reload: async () => {} },
+    Page: { getFrameTree: async () => ({ frameTree: { frame: { url: 'about:blank' } } }), enable: async () => {}, navigate: async ({ url }: { url: string }) => { const t = state.targets.find((x) => x.id === targetId); if (t) t.url = url }, frameNavigated: () => () => {}, loadEventFired: () => () => {}, javascriptDialogOpening: () => () => {}, captureScreenshot: async () => ({ data: '' }), reload: async () => {} },
     Runtime: { enable: async () => {}, evaluate: async () => ({ result: { value: 'x' } }) },
     Emulation: { setDeviceMetricsOverride: async () => {} },
     Input: { dispatchMouseEvent: async () => {}, dispatchKeyEvent: async () => {} },

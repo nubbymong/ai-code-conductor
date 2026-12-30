@@ -7,7 +7,7 @@
 // WP1.62 (the injected-port half): version proof, a stdin value written once to
 // a pipe, exit codes, errors, deadlines and an unanchored executable path, with no
 // real CLI and no credential.
-import { describe, it, expect, vi } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll } from 'vitest'
 import {
   parseCodexVersion, classifyCodexVersion,
   CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION, CODEX_MAX_TESTED_VERSION, createCodexPackage,
@@ -25,6 +25,12 @@ import type { CodexDiscoveryDeps, CodexRunResult, CodexRunDeps, CodexProcessEntr
 import { createCodexReviewOperations, createCodexExecEventReader, parseCodexExecEvents, REVIEW_MAX_TEXT } from '../../src/main/providers/codex'
 import { codexReviewArgs, CODEX_REVIEW_EFFORTS, CODEX_REVIEW_DEFAULT_EFFORT } from '../../src/main/providers/codex'
 import { EXE, EXT_HOME, harness, addCodexAccount } from './accounts-harness'
+
+// The process tables below hold made-up numbers, and the runner leaves its own process's row out of a table. This
+// test's process gets a number no table here has, so none of them can be its own by chance.
+const ownPid = Object.getOwnPropertyDescriptor(process, 'pid')!
+beforeAll(() => { Object.defineProperty(process, 'pid', { ...ownPid, value: 4_000_000_001 }) })
+afterAll(() => { Object.defineProperty(process, 'pid', ownPid) })
 
 describe('codex --version', () => {
   it('reads the semver from the CLI banner, and nothing else', () => {
