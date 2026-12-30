@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-30T03:48:00.190Z",
-  "head": "662aa9bfc5e0bef1adbab795aaab6025c32a64d3",
-  "tree": "9b031f8f52d3d723ef30e273492c32e575ed8d25",
+  "generatedAt": "2026-12-30T06:35:49.165Z",
+  "head": "a6a51734a0f49ae76131a442298a208489b5f0ba",
+  "tree": "54741a4f37d52b55cbd2cb5a0db03df987ed9af7",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6980,
-  "excludedFileCount": 1249,
+  "trackedFileCount": 6982,
+  "excludedFileCount": 1251,
   "scannedFileCount": 5731,
   "unscopedFileCount": 16,
   "unscoped": [
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1499,
-  "pathDigest": "719f899c49e3ae5593571c7f5c52032a63cacda82108b6170d4d23b0549dd29b",
+  "matchedPathCount": 1500,
+  "pathDigest": "c9c706074d805c124c5e1d132687210660ffb0820d32725e3154e1e569a852b0",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -170,7 +170,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 1
+      "lineCount": 2
     },
     {
       "path": "PRIVACY.md",
@@ -206,7 +206,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 260
+      "lineCount": 266
     },
     {
       "path": "docs/ci-notes.md",
@@ -235,6 +235,13 @@
         "P12"
       ],
       "lineCount": 14
+    },
+    {
+      "path": "docs/versioning.md",
+      "predicates": [
+        "P12"
+      ],
+      "lineCount": 2
     },
     {
       "path": "docs/wp2/completion-plan.md",
@@ -291,7 +298,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 2
+      "lineCount": 3
     },
     {
       "path": "helper/fixtures/screens/codex-linux-first-screen.json",
@@ -11572,7 +11579,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 545,
+      "lineCount": 552,
       "truncated": true
     },
     {

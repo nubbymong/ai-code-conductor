@@ -1,21 +1,20 @@
 # helper/ - the session helper
 
 The Rust program that holds a terminal session on every machine (ADR-029,
-ADR-030). Since 2.1.3-beta.6 the installer ships one file of it: the release
-build (`target/release/aicc-helper`, `.exe` on Windows), which the release
-workflow builds before packaging and electron-builder copies to
-`resources/helper/`. On This computer the app runs it for every terminal
-(from 2.1.3-beta.44): plain and partner terminals, and local Claude Code
-sessions and the other agent sessions (each assistant's CLI in its tab). The
-app side is `src/main/session-helper/`. From 2.1.3-beta.17 the Windows
-installer also carries the static Linux build (`resources/helper/linux-x64/aicc-helper`),
-from 2.1.3-beta.19 the arm64 one too (`resources/helper/linux-arm64/aicc-helper`),
-from 2.1.3-beta.29 the two macOS builds (`resources/helper/darwin-arm64/aicc-helper`
-for Apple silicon and `resources/helper/darwin-x64/aicc-helper` for Intel),
-and a manifest of their versions and SHA-256s (`resources/helper/manifest.json`),
-for the app to upload to a Linux machine or a Mac (remote step 1). Nothing
-else here ships. It is a top-level folder on purpose, not under `src/` or
-`resources/`, so no packaging glob picks it up (`tests/unit/scripts/helper-packaging.test.ts`
+ADR-030). The release workflow builds it before packaging, and electron-builder
+copies it to `resources/helper/`. On This computer the app runs it for every
+terminal: plain and partner terminals, and local Claude Code sessions and the
+other agent sessions (each assistant's CLI in its tab). The app side is
+`src/main/session-helper/`. Each installer (Windows, macOS, Linux) carries the
+app's own helper (`resources/helper/aicc-helper`, `.exe` on Windows), one
+helper for each kind of machine the app can add, each in its own folder
+(`resources/helper/linux-x64` and `linux-arm64` for Linux,
+`resources/helper/darwin-arm64/aicc-helper` for Apple silicon and
+`resources/helper/darwin-x64/aicc-helper` for Intel, and `windows-x64` and
+`windows-arm64` with their two console files), and a manifest of their versions
+and SHA-256s (`resources/helper/manifest.json`). Nothing else here ships. It
+is a top-level folder on purpose, not under `src/` or `resources/`,
+so no packaging glob picks it up (`tests/unit/scripts/helper-packaging.test.ts`
 fails if anything but those files would, and
 `scripts/verify-bundled-helper.mjs` checks the packaged copies).
 
@@ -33,27 +32,28 @@ build are in `docs/remote/helper-threat-model.md` 3.10.
 | Terminal | `src/pty/` | openpty on Unix, ConPTY on Windows (Windows' own, or the bundled one from a `conpty` folder beside the helper when a launch asks); the program's folder and whole environment, and on Windows an exact command line when a launch gives one; on Windows (from 2.1.3-beta.30) a launch may instead ask for the holder's own environment with its variables over it and its folders in front of Path (`envBase`, `pathFirst`, `merge_env`), since a Windows host has no login shell to build one; a job object on Windows; on Unix an end reaches every process in the child's session |
 | Holder | `src/holder.rs` | Holds one terminal and child; attach, detach, re-attach with replay; the newest attach replaces the older; ends the whole process tree |
 | Screen | `src/screen.rs` | The session's screen (from 2.1.3-beta.12): every byte of output after the ring, at the session's size with 200 lines of scrollback, through the `vt100` crate with a CSI parameter cut to 9999 first; read as the app's readers read xterm.js. `screen.read` and `screen.tail` answer from it, read-only, to a connection that acked `screen` (from 2.1.3-beta.13 a plain terminal's take-over asks `screen.read` once, for the holder's size; from 2.1.3-beta.14 a held Codex session's composer rule reads `screen.read`; nothing else in the app asks yet). It keeps the window title the output last set (OSC 0 or 2; from 2.1.3-beta.15 the first C1 control in the string ends it at U+009C and drops it at any other, as xterm.js does; the other control characters dropped; bounded), which `screen.read` answers only to a connection that acked `title` too (from 2.1.3-beta.14; a held Codex session's connections ask for it) |
-| Local transport | `src/transport/` | One endpoint per holder that only this user can reach: a named pipe on Windows, a Unix socket in a private folder elsewhere |
+| Local transport | `src/transport/` | One endpoint per holder that only this user can reach: a named pipe on Windows, a Unix socket in a private folder elsewhere. For a Claude Code session on This computer the holder also takes its two tool events over HTTP on 127.0.0.1, on a port the system picks, each with the session's token (`src/hook_http.rs`, `--hook-port`). A holder on another machine opens no port |
 | Holder process | `src/serve.rs`, `src/request.rs`, `src/detach.rs` | `hold`: the hello, the `term.*` messages, the away clock, or none with `--until-ended` (from 2.1.3-beta.19); started detached so it outlives the app; on macOS and Linux it marks its socket and folder as used every hour and binds its socket again if a cleaner of /tmp takes it |
 | Records and list | `src/store.rs`, `src/client.rs`, `src/pids.rs` | Each holder's record in the store folder, in one of two shapes (a clock holder's, or an until-ended holder's); `list` finds every session and removes stale records |
-| Field mode | `src/field.rs` | macOS and Linux (from 2.1.3-beta.19), Windows (from 2.1.3-beta.30, the profile folder as the home folder). `field`: one string from a JSON file in the user's home folder (`--key`), or from 2.1.3-beta.20 one JSON object of several of its keys (`--keys`, strings and integers), the file and the keys given by the app's provider package, or nothing; exit 0 either way. Only the keys on its list (`ALLOWED_KEYS`: a sign-in's account, plan, tier and expiry) are read; a key naming `accessToken` or `refreshToken` is refused by name, exit 2 |
+| Field mode | `src/field.rs` | macOS and Linux (from 2.1.3-beta.19), Windows (from 2.1.3-beta.30, the profile folder as the home folder). `field`: one string from a JSON file in the user's home folder (`--key`), or from 2.1.3-beta.20 one JSON object of several of its keys (`--keys`, strings and integers), the file and the keys given by the app's provider package, or nothing; exit 0 either way. It reads only a sign-in's account, plan, tier and expiry, how Codex is signed in, and Claude Code's saved usage limits (`src/field.rs`, `src/claims.rs`, `src/limits.rs`); a key naming `accessToken` or `refreshToken` is refused by name, exit 2 |
 | Start and end mode | `src/start.rs`, `src/winproc.rs` | Windows only. `start`: one program, by a drive-absolute path (never searched for, never a batch file), with no inherited handles, created suspended until its creation time is read; prints its pid and creation time and exits. `end`: ends that program and the processes under it, only while its pid still has that creation time, holding it open from the check to the end; prints `ended` or `left`. The app starts and ends the vision browser this way |
 | Console hosts | `src/consoles.rs` | Windows only. `console-hosts`: at the app's start, ends the console hosts the run before left when it was ended from outside (only that run's, by parent, creation time, user and program file), and names the process that started it for the app to record. `end-console-host` (from 2.1.3-beta.14): while the app runs, ends each console host of its terminals on Windows' own ConPTY that was made in the time it is given, is 6 s old or more, and is the console host of no running process made no earlier than it (a process made before the host never keeps it). Each holds a host open from its check to its end |
 | Capture mode | `src/capture.rs` | Windows only (from 2.1.3-beta.14; macOS and Linux exit 4, not supported). `capture --out <folder>`: one 32-bit BMP of each whole display in physical pixels, each file made new, and one JSON line of each display's bounds and scale; exit 3 when it cannot see the screen (an SSH session, a locked screen). For Snap (ADR-030 D3, D4): from 2.1.3-beta.16 the app runs it for the new Snap on Windows, the default (`src/main/snap/`), with a 2 s bound; probe P21 measured it first |
 | Host clipboard | `src/hostclip.rs`, `src/paste.rs` | Windows hosts (from 2.1.3-beta.30, plan step L4.6; ADR-032 R1, probe PR4; protocol section 15). A picture `file.put` stored whose first bytes begin as its type does is put on the clipboard of the holder's window station, where its CLI reads it: the holder starts its own program as the hidden mode `__clipboard <name>` in `paste/`, with no handles and no console, for at most 8 s; the mode decodes the file with Windows' own GDI+ (at most 2^25 pixels) and, from a message-only window, writes CF_DIB and, for a PNG, the `PNG` format. A failure is `io` naming the clipboard; the picture stays stored. The holder offers `clipboard` in its hello there, and the app takes a tab's image paste only from one that does |
-| Tool relay | `src/relay.rs` | `mcp`: a session's tool server as its CLI starts one. It carries one JSON-RPC message a line between its standard input and output and the session's holder, which passes them to the attached connection that acked `mcp` (from 2.1.3-beta.10; from 2.1.3-beta.11 a held session's CLI starts it, behind the agent sessions' switch). With a holder that offers `away` (from 2.1.3-beta.12) its stream is kept while the app is away: a call made meanwhile waits up to 30 s, then gets the fixed "updating" answer, and a call the app had when it went is answered at once and never sent again |
+| Tool relay | `src/relay.rs` | `mcp`: a session's tool server as its CLI starts one. It carries one JSON-RPC message a line between its standard input and output and the session's holder, which passes them to the attached connection that acked `mcp` (from 2.1.3-beta.10; from 2.1.3-beta.11 a held session's CLI starts it). With a holder that offers `away` (from 2.1.3-beta.12) its stream is kept while the app is away: a call made meanwhile waits up to 30 s, then gets the fixed "updating" answer, and a call the app had when it went is answered at once and never sent again |
 | Bridge | `src/bridge.rs` | macOS and Linux from 2.1.3-beta.17 (remote step 1), Windows from 2.1.3-beta.30. `bridge`: one connection to a session's holder carried over its standard input and output, byte for byte, as the app reaches a holder on another machine through one `ssh -T` exec; what the holder sends is queued for standard output (64 MiB at most) so a slow link never makes the holder wait |
 | Run mode | `src/run.rs` | macOS and Linux from 2.1.3-beta.21, Windows from 2.1.3-beta.30 (protocol section 4). `run --nonce <n> --timeout <30..900>`: one program from the request line on standard input (`argv`, `cwd`, `env`, by `term.launch`'s rules; argv[0] by its absolute path, no shell; on Windows drive-absolute paths, never a batch file, and `env` laid over the run mode's own), the rest of standard input its input (2 MiB at most, refused not cut), in a session of its own (on Windows a job of its own); its output copied (4 MiB at most, then cut), its errors (64 KiB at most, the rest dropped); its session (on Windows its job) ended as a holder ends a tree when it exits, at the timeout, at the cut and when the exec closes; the `AICC-RESULT <nonce> {code, signal, timeout, cut}` line last. A review on a remote session's machine runs Codex through it |
 | Self-test | `src/selftest.rs` | Codec, hello, ring, a terminal round trip and a round trip over the local transport, one `AICC-RESULT` line; it closes its terminal before it moves on, and on Windows it runs in a job object when one can be made, so nothing it starts (its terminal's `conhost.exe` included) outlives it. On Windows (from 2.1.3-beta.30) the result also carries the job reading, `"job"`: `inside` or `outside`, for where a holder started as `hold --detach` starts one would run, read before its own job is made |
 | Fake CLI | `src/bin/aicc-fake-cli.rs` | A stand-in provider CLI for tests and probes |
 | Fixtures | `fixtures/*.json` | Frame, hello, limit and local transport vectors read by the Rust tests and by `tests/unit/scripts/helper-fixtures.test.ts` |
 
+The other files of `src/` each say at their top what they do.
+
 The local transport is protocol section 15. The release build ships in the
-installers (`resources/helper/`), signed with the app on Windows and macOS; the
-Windows installer also carries the static Linux build and its hash manifest
-(from 2.1.3-beta.17). Not in it yet: seccomp, the event spool and `since_seq`,
-`emit` and the remote `mcp` (the local `mcp` relay is in). Those are later
-slices. A holder on another machine is reached through `bridge` (below). The
+installers (`resources/helper/`), signed with the app on Windows and macOS. Not
+in it yet: seccomp, the event spool and `since_seq`, and `emit`; those are
+later slices. The `mcp` relay serves sessions on This computer and on other
+machines. A holder on another machine is reached through `bridge` (below). The
 app side for This computer is in `src/main/session-helper/`.
 
 ## Commands
@@ -62,7 +62,7 @@ app side for This computer is in `src/main/session-helper/`.
 aicc-helper version
 aicc-helper hello --nonce <32 hex> --session <sid> [--state new] [--sha256 <64 hex>]
 aicc-helper selftest [--nonce <32 hex>]
-aicc-helper hold --store <folder> --session <sid> [--label <text>] [--away <seconds> | --until-ended] [--ring-bytes <n>] [--detach] [--hook-port]
+aicc-helper hold --store <folder> --session <sid> [--label <text>] [--away <seconds> | --until-ended] [--ring-bytes <n>] [--detach] [--hook-port] [--announce]
 aicc-helper list --store <folder>
 aicc-helper field --file <path under home> --key <dotted key>      (every system; Windows from 2.1.3-beta.30)
 aicc-helper field --file <path under home> --keys <key>[,<key>...]  (from 2.1.3-beta.20; Windows from 2.1.3-beta.30)
@@ -77,7 +77,15 @@ aicc-helper console-hosts [--pid <n> --created <t>]                (Windows only
 aicc-helper end-console-host --made-from <t> --made-to <t>         (Windows only)
 aicc-helper capture --out <folder>                                 (Windows only)
 aicc-helper wait                                                   (from 2.1.3-beta.30)
+aicc-helper clip --store <folder> --session <sid> --as xclip|wl-paste [--real <path>] -- [args...]   (macOS and Linux)
+aicc-helper tools
+aicc-helper memory
+aicc-helper tray --store <folder> (--app-pid <n> [--open <app .exe>] [--agents] | --end)   (Windows only)
 ```
+
+`clip` stands in for `xclip` and `wl-paste` in a remote session. `tools` and
+`memory` each print one line of JSON: the machine's VM and container tools, and
+the size of Claude Code's memory there. `tray` starts or ends the tray icon.
 
 `hold --detach` prints the holder's record as one JSON line once the holder
 listens; the app then connects to the record's endpoint, launches the program
@@ -103,19 +111,21 @@ character. With `--keys` (from 2.1.3-beta.20; 1 to 8 keys, each once) it
 prints one JSON object of the keys it found, in the order given, each a
 string as above or an integer of 0 to 2^53 - 1 (`{}` when it found none),
 and one line end; nothing when the file is not read. Every key must be on its
-list (`ALLOWED_KEYS`), and a key with a part named `accessToken` or
-`refreshToken` never is. It exits 0 either way, 2 on a command line it does
-not take (a key off its list included: nothing is read). On Windows (from
+lists (`ALLOWED_KEYS`, `CLAIM_KEYS`, `signIn.method`, and `usageLimits` with
+`--key`), and a key with a part named `accessToken` or `refreshToken` never
+is. It exits 0 either way, 2 on a command line it does
+not take (a key off its lists included: nothing is read). On Windows (from
 2.1.3-beta.30) the home folder is the profile folder (`USERPROFILE`), every
 part of the path a plain Windows name, and the file's owner is not read
 (`src/field.rs`). `hook` is a CLI's command
-hook: it passes the event on its standard input to the session's holder,
-always exits 0 and prints nothing (from 2.1.3-beta.8 a held Claude Code session
-runs it, behind the agent sessions' switch with the HTTP Hooks Gateway on). Its
+hook: it passes the event on its standard input to the session's holder and
+always exits 0. It prints one thing only: at a Stop or a prompt, the session's
+waiting canvas decisions, for the agent (a held Claude Code session
+runs it, with the HTTP Hooks Gateway on). Its
 own check of the event's kind is the kind's shape (one plain word of at most 64
 ASCII letters or digits); which kinds a session takes is its holder's, from the
-`hookKinds` its launch declared, or the nine the app injects into a Claude Code
-session when it declared none (from 2.1.3-beta.18). `status` is a CLI's status
+`hookKinds` its launch declared, or the fifteen of `HOOK_KINDS` when it
+declared none. `status` is a CLI's status
 line command, the same way (from 2.1.3-beta.18): it passes the status on its
 standard input, one JSON object of at most 65,280 bytes as compact JSON, to
 the session's holder as `status.set`, always exits 0 within 2 s and prints nothing; the
@@ -125,7 +135,7 @@ beside `local` (the app's), at most 10 a second. `hook` and `status` take the st
 is a tool server a CLI starts: standard output carries only the messages its
 stream brings and the answers it gives in the app's place while the app is away,
 and it exits 0 only when its standard input ends (from 2.1.3-beta.11 a held
-session's CLI starts it, behind the agent sessions' switch). In the debug build
+session's CLI starts it). In the debug build
 `cargo test` runs, a held call waits 4 s instead of 30 s, and a holder marks
 its socket and folder as used every 2 s instead of every hour, so the tests
 can wait one out. `bridge` (macOS and Linux from 2.1.3-beta.17, Windows from
@@ -161,7 +171,8 @@ anchor (protocol section 4).
 ## Building and testing
 
 The pinned toolchain is in `rust-toolchain.toml`. CI is the `Helper (os)` job in
-`.github/workflows/ci.yml` (Windows, macOS, Linux). Locally, with that toolchain:
+`.github/workflows/ci.yml` (Windows on x64 and on Arm, macOS, Linux). Locally,
+with that toolchain:
 
 ```text
 cargo build --locked
@@ -239,28 +250,34 @@ under Rosetta), tests the crate on x86-64 macOS under Rosetta, and uploads
 them as the `helper-darwin-arm64` and `helper-darwin-x64` artifacts.
 `release.yml`'s `helper-darwin` job does the same, all but the test run, and
 `build-windows` puts them at `target/helper-darwin-arm64/aicc-helper` and
-`target/helper-darwin-x64/aicc-helper` beside the Linux files. Only Windows
-programs are signed in packaging, so the macOS files keep the ad hoc
-signature their job gave them, and their hash in the manifest still holds.
+`target/helper-darwin-x64/aicc-helper` beside the Linux files. The Windows and
+Linux packages carry the macOS files with the ad hoc signature their job gave
+them. `build-macos` signs its two with the Developer ID before it writes its
+own manifest, so the hash holds in every package.
 
-The manifest lists the host files only, in the host table's order (Linux
-x86-64, Linux arm64, Mac Apple silicon, Mac Intel), as
-`{"v":1,"files":[{"path":"linux-x64/aicc-helper","version":"<this crate's>","sha256":"<64 hex>"},{"path":"linux-arm64/aicc-helper",...},{"path":"darwin-arm64/aicc-helper",...},{"path":"darwin-x64/aicc-helper",...}]}`
-with each path relative to `resources/helper/`: electron-builder signs
-`aicc-helper.exe` in the package, which changes its bytes after any hash
-written before. A Windows package made on a VM or a dev PC takes the files
-from the head's `helper-linux-musl`, `helper-linux-musl-arm64`,
-`helper-darwin-arm64` and `helper-darwin-x64` artifacts the same way; without
-any of them, the manifest step and `npm run verify:helper` fail. A dev run of
+The manifest lists the ten host files in the host table's order (Linux x86-64
+and arm64, Mac Apple silicon and Intel, Windows x64 and arm64, each Windows
+helper with `conpty/conpty.dll` and `conpty/OpenConsole.exe`), as
+`{"v":1,"package":"win","files":[{"path":"linux-x64/aicc-helper","version":"<this crate's>","sha256":"<64 hex>"},...]}`
+with each path relative to `resources/helper/`. The app's own helper is not
+listed: electron-builder signs `aicc-helper.exe` in the package, which changes
+its bytes after any hash written before. A Windows package made on a VM or a
+dev PC takes the files from the head's `helper-linux-musl`,
+`helper-linux-musl-arm64`, `helper-darwin-arm64` and `helper-darwin-x64`
+artifacts the same way, and the two Windows rows as `release.yml`'s
+`build-windows` lays them out; without any of them, the manifest step and
+`npm run verify:helper` fail. A dev run of
 the app that has only some of them writes its manifest with
 `node scripts/write-helper-manifest.mjs --only-present`, and can then add only
 those kinds of machine. The app picks the file by the machine's `uname -s` and
 `uname -m`, each compared by equality, through a fixed table (`Linux` with
-`x86_64` or `aarch64`, `Darwin` with `arm64` or `x86_64`); any other pair is
-refused, and the host's answer never forms a path. Before it hands a file out
+`x86_64` or `aarch64`, `Darwin` with `arm64` or `x86_64`); for Windows it takes
+the Windows probe's answers (`Windows` with `AMD64` or `ARM64`). Any other pair
+is refused, and the host's answer never forms a path. Before it hands a file out
 it checks the file against the manifest's hash and reads its header: a 64-bit
-ELF program for the row's machine, or a thin 64-bit Mach-O executable for the
-row's CPU that carries a code signature (a universal file is refused).
+ELF program for the row's machine, a thin 64-bit Mach-O executable for the
+row's CPU that carries a code signature (a universal file is refused), or a
+64-bit Windows program for the row's machine.
 
 ## Dependencies
 

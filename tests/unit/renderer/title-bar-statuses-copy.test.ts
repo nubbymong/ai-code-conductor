@@ -115,7 +115,7 @@ describe('the user guide', () => {
   it('has a Statuses button section that says the choice and where it is changed', () => {
     const guide = read('docs/USER_GUIDE.md')
     expect(guide).toContain('### The Statuses button')
-    expect(guide).toContain('The starting point is in **Settings**, **General**, **Defaults**, under **Theme**: **Hidden** (every group folded) or **Always shown** (every group on the bar)')
+    expect(guide).toContain('The starting point is **Title bar statuses** in **Settings**, **General**, **Defaults**, under **Theme**: **Hidden** (every group folded) or **Always shown** (every group on the bar)')
     // The choice reads the groups in the list, so every pin pressed one way reads as that choice whatever it was before.
     expect(guide).toContain('The row reads the groups in the list: pin every one and it reads Always shown, un-pin every one and it reads Hidden')
     expect(guide).not.toContain('**Title bar statuses** page')

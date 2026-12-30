@@ -90,7 +90,7 @@ describe('the Feature Guide, the known issue, the tip and the user guide (the su
     expect(guide).toContain('A container on a Windows machine goes through the helper too, as Docker Desktop\'s Linux containers do, and has no sudo: a saved sudo password is never used or sent for it.')
     expect(guide).toContain('A Terminal only tab is the container\'s login shell, and it ends when that shell ends.')
     expect(guide).not.toContain('a line says you are back on the machine')
-    expect(guide).toContain('called as `/usr/bin/sudo`) goes through the helper all the same (it took the usual SSH path before 2.1.3-beta.38), and that sudo asks in the terminal: the tab says *Sudo asks in terminal*.')
+    expect(guide).toContain('called as `/usr/bin/sudo`) goes through the helper all the same, and that sudo asks in the terminal: the tab says *Sudo asks in terminal*.')
     expect(guide).toContain('asks in the terminal, where you type the password; it is not shown.')
     expect(guide).not.toContain("A wrong saved password makes the command's sudo fail")
   })

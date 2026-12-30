@@ -219,8 +219,9 @@ describe('app knowledge after P3.12', () => {
   it('says, beside what removing a machine does, that adding it again reads its conversations from the start', () => {
     const said = 'Remove a machine and add it again, and it counts as a new machine: its conversations are read from the start.'
     expect(body('machines')).toContain(said)
-    for (const file of [['docs', 'USER_GUIDE.md'], ['PRIVACY.md']]) {
-      expect(fs.readFileSync(path.resolve(__dirname, '..', '..', '..', ...file), 'utf8').replace(/\s+/g, ' '), file.join('/')).toContain(said)
+    // The privacy page says the same in its own words.
+    for (const [words, ...file] of [[said, 'docs', 'USER_GUIDE.md'], ['A machine you remove and add again counts as a new one: its conversations are read from the start', 'PRIVACY.md']]) {
+      expect(fs.readFileSync(path.resolve(__dirname, '..', '..', '..', ...file), 'utf8').replace(/\s+/g, ' '), file.join('/')).toContain(words)
     }
   })
   // 2.1.3-beta.40 (issue 806, the release sweep) listed a gap that shipped with a live workaround: Restart to Update on a far
@@ -672,9 +673,8 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(said).toMatch(/never a note's name or a file's text/)
     expect(said).toMatch(/the time the Memory page last read each machine/)
     expect(said).not.toMatch(/Memory page's recent sessions|The Memory page and Debug Logging|memory files Codex keeps/)
-    // 2.1.3-beta.37: cloud agents is retired (replaced in a later version), so none runs.
-    expect(said).toMatch(/Cloud agents is being replaced in a later version with new features, and no cloud agent runs in this version\./)
-    expect(said).not.toMatch(/A cloud agent works the same way|`codex exec` run/)
+    // 2.1.3-beta.37: cloud agents is retired (replaced in a later version), so none runs, and the policy names none.
+    expect(said).not.toMatch(/[Cc]loud agent|`codex exec` run/)
   })
 })
 
@@ -745,7 +745,7 @@ describe('the P4.11 review: images, privacy and the first-launch session', () =>
 
   it('privacy: when the staged skills are written and removed, in a managed account\'s folder and in your own (question 5, answered C)', () => {
     const p = read('PRIVACY.md').replace(/\s+/g, ' ')
-    expect(p).toMatch(/Last updated: 26 December 2026/)
+    expect(p).toMatch(/Last updated: 30 December 2026/)
     // LEFT44 (c): each skill follows its own switch, so the browser one is said to need Vision too.
     expect(p).toMatch(/while the built-in tools are on, the Conductor browser one only while Vision is on too, and removes each at that account's next launch with its switch off/)
     expect(p).not.toMatch(/whichever of them are on|while the matching built-in tool is on/)
@@ -1477,7 +1477,7 @@ describe('surfaces for the Codex review fix and the last 2.1.1-beta.3 text', () 
 
   it('the Feature Guide says your own Codex instructions go before every run on an added account (#866)', () => {
     const codex = body('codex')
-    expect(codex).toContain("Before every Codex run on such an account (a session, a code review, Sentinel's analysis or an Insights report), the app copies your AGENTS.md")
+    expect(codex).toContain("Before every Codex run on such an account (a session, a code review, Sentinel's analysis, a question Ask Conductor answers in place or an Insights report), the app copies your AGENTS.md")
     // Cloud agents is retired: no Codex agent starts, so no surface says one does.
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/Codex agents|a session, an agent|session or agent/)
     expect(codex).toContain("So each of these runs follows your instructions, as it does on your own sign-in. It follows your file at the account's next run and goes when you remove yours.")
@@ -2477,9 +2477,9 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     // whatever the choice, a downloaded update or browser profile still there
     // (RemoveUserCaches), and after Remove them a folder where something
     // stayed, a generic name kept and a folder that could not be read included.
-    expect(p).toContain('from a folder that is not named after AI Code Conductor, such as one you chose, only what no other program makes is removed, and names another program could also use (sessions, logs, CONFIG, scripts, skills and the like) stay, whatever else is in it.')
+    expect(p).toContain('from a folder that is not named after AI Code Conductor or an earlier name of the app, such as one you chose, only what no other program makes is removed, and names another program could also use (sessions, logs, CONFIG, scripts, skills and the like) stay, whatever else is in it.')
     expect(p).not.toContain('from a folder you chose that also holds things of yours')
-    expect(p).toContain("Before it finishes, the uninstaller names in one message any folder it kept: whichever you chose, one with a downloaded update or the in-app browser's profile it could not remove (a file still in use, say), and after Remove them, any folder where something of the app's stayed, such as a file still in use, a name another program could also use in a folder not named after AI Code Conductor, or a folder it could not read, such as one on a drive that is not connected.")
+    expect(p).toContain("Before it finishes, the uninstaller names in one message any folder it kept: whichever you chose, one with a downloaded update or the in-app browser's profile it could not remove (a file still in use, say), and after Remove them, any folder where something of the app's stayed, such as a file still in use, a name another program could also use in a folder not named after AI Code Conductor or an earlier name of the app, or a folder it could not read, such as one on a drive that is not connected.")
     expect(p).toContain('When it left a whole data or resources folder as it is, its settings in the registry stay too, so a reinstall finds that folder again. A silent uninstall shows no message.')
     expect(p).not.toContain("If you chose Remove them and something of the app's could not be removed safely")
     const nshText = read('build', 'installer.nsh')
@@ -2555,12 +2555,12 @@ describe('the Feature Guide says what an uninstall removes and what stays on eac
     expect(flat).toContain('If an install just for you exists too and you start the uninstaller from its own folder, Windows asks later, after **Your data**. If it then runs as a different Windows user from the one who chose **Remove them**, it removes none of the data and tells you so before it finishes.')
     expect(flat).not.toContain('its details list says so')
     // The same folder rule, message, registry rule and flag as the Feature Guide.
-    expect(flat).toContain('From a folder that is not named after AI Code Conductor, such as one you chose, only what no other program makes is removed: names another program could also use (`sessions`, `logs`, `CONFIG`, `scripts`, `skills` and the like) stay there, and so does the folder, whatever else is in it.')
-    expect(flat).toContain("Before it finishes, the uninstaller names in one message any folder it kept. Whichever you chose, that covers a downloaded update or the in-app browser's profile it could not remove (a file still in use, say). If you chose **Remove them**, it also covers any folder where something of the app's stayed: a file still in use, a name another program could also use in a folder not named after AI Code Conductor, or a folder it could not read, such as one on a drive that is not connected. When it left a whole data or resources folder as it is, the registry key stays too, so a reinstall finds that folder again. A silent uninstall shows no message.")
+    expect(flat).toContain('From a folder that is not named after AI Code Conductor or an earlier name of the app, such as one you chose, only what no other program makes is removed: names another program could also use (`sessions`, `logs`, `CONFIG`, `scripts`, `skills` and the like) stay there, and so does the folder, whatever else is in it.')
+    expect(flat).toContain("Before it finishes, the uninstaller names in one message any folder it kept. Whichever you chose, that covers a downloaded update or the in-app browser's profile it could not remove (a file still in use, say). If you chose **Remove them**, it also covers any folder where something of the app's stayed: a file still in use, a name another program could also use in a folder with none of those names, or a folder it could not read, such as one on a drive that is not connected. When it left a whole data or resources folder as it is, the registry key stays too, so a reinstall finds that folder again. A silent uninstall shows no message.")
     expect(flat).not.toContain("The uninstaller's details list names anything else it could not remove.")
     // Which rename is meant, here and under Where's my data.
     expect(flat).toContain('An install from before the app was called AI Code Conductor can use `Claude Conductor` (macOS) or `~/.claude-conductor` instead.')
-    expect(guide.replace(/\s+/g, ' ')).toContain('an **upgraded** install keeps the folder it already had, which may be `%LOCALAPPDATA%\\AI Code Conductor` or, from an older release, `%LOCALAPPDATA%\\Claude Command Center`')
+    expect(guide.replace(/\s+/g, ' ')).toContain('an **upgraded** one keeps the folder it had, which may be `%LOCALAPPDATA%\\Claude Command Center`')
     expect(flat).toContain('A silent uninstall (`/S`) keeps your data unless you add `--delete-app-data`, which then removes what **Remove them** removes and nothing more.')
   })
 

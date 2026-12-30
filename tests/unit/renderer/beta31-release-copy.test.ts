@@ -370,7 +370,7 @@ describe('the tips, the user guide and README', () => {
     // 2.1.3-beta.37 lane DR37: the same fixed keys move a group whose header
     // has the focus (GroupHead.tsx), so the row names it too.
     expect(g.indexOf('| Move the focused session card or saved config, or the group whose header has the focus, up or down its list | `Alt+Up` / `Alt+Down` (`Option+Up` / `Option+Down` on a Mac) |')).toBeGreaterThan(fixedAt)
-    expect(g.indexOf('| Jump to session 1')).toBeGreaterThan(fixedAt)
+    expect(g.indexOf('| Jump to tab 1')).toBeGreaterThan(fixedAt)
     expect(g).toContain('| Repaint terminal | `Ctrl+Alt+R` |')
     expect(g).not.toContain('## Keyboard shortcuts (defaults, rebindable in Settings)')
     expect(g).not.toMatch(/open line|Not in use and Not usable now|Resets soonest/)

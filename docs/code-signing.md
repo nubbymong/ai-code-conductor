@@ -7,17 +7,19 @@ How installers are signed for release, and how to sign local builds.
 **A signing certificate's private key is a top-tier secret.** Never commit it
 (the repo gitignores `*.pfx`/`*.p12`/`*.key`/… as a backstop), never paste it
 into chat/issues/PRs, never bake it into a script that gets committed. If a key
-is ever exposed, it must be revoked. Keys live in exactly two places: **on your
-own machine** (for local builds) or **GitHub Actions encrypted secrets** (for
-CI). Nowhere else.
+is ever exposed, it must be revoked. The Windows release key stays in SSL.com's
+cloud HSM and is never a file. A key that is a file lives in one of two places:
+**on your own machine** (for local builds) or in **GitHub Actions encrypted
+secrets** (for CI). Nowhere else.
 
 ## What's signed today
 
 | Platform | Status | Mechanism |
 |---|---|---|
-| macOS (.dmg/app) | **Signed + notarized** in CI | `release.yml` imports `APPLE_CERTIFICATE` (base64 `.p12`) into a temp keychain, then `electron-builder --mac` signs with `hardenedRuntime` + `notarize: true` (package.json). |
+| macOS (the app in the .dmg) | **Signed + notarized** in CI; the .dmg file itself is not signed | `release.yml` imports `APPLE_CERTIFICATE` (base64 `.p12`) into a temp keychain, then `electron-builder --mac` signs with `hardenedRuntime` + `notarize: true` (package.json). |
 | Windows (.exe/NSIS) | **Signed** in CI | SSL.com eSigner CKA (cloud HSM) inside electron-builder — see "CI: Windows" below. |
 | Linux (AppImage) | Intentionally unsigned | No signing convention; verified via `CHECKSUMS.txt`. |
+| Microsoft Store (.appx) | Not signed by us | Built beside the installer and kept as an artifact of the run, never on the release page; Microsoft signs it when it is submitted. |
 
 ## Local builds
 
@@ -29,10 +31,13 @@ change needed**. Point the env at a cert file that lives **outside the repo**.
 The release certificate is cloud-held (see "CI: Windows" below) — there is no
 `.pfx` to point at. Local Windows builds are normally left **unsigned** (fine
 for dev). To produce a locally signed build, install eSigner CKA on your own
-machine, load the certificate into your user store, then:
+machine, load the certificate into your user store, put the helper files in
+place (CONTRIBUTING.md, "Native modules and local packaging"), then:
 
 ```powershell
-npx electron-builder --win "-c.win.signtoolOptions.certificateSha1=<thumbprint>"
+npm run build
+node scripts/write-helper-manifest.mjs --package win
+node scripts/with-7z-filter.mjs electron-builder --win --config.npmRebuild=false "-c.win.signtoolOptions.certificateSha1=<thumbprint>"
 ```
 
 (For a hypothetical file-based cert, electron-builder's standard
@@ -54,8 +59,9 @@ Get-AuthenticodeSignature "dist\AI-Code-Conductor-<version>.exe" | Format-List S
 
 Same idea with `CSC_LINK`/`CSC_KEY_PASSWORD` pointing at your Developer ID `.p12`
 + `APPLE_ID`/`APPLE_APP_SPECIFIC_PASSWORD`/`APPLE_TEAM_ID` for notarization, then
-`npm run package:mac`. (CI already does this — local signing is only for testing
-the signed artifact.)
+`npm run package:mac`. It needs every host helper file in place first, and names
+each one that is missing. (CI already does this — local signing is only for
+testing the signed artifact.)
 
 ## CI: Windows (implemented — SSL.com eSigner CKA)
 
@@ -121,6 +127,10 @@ The pieces:
 if the account ever holds more than one. To rotate the TOTP secret,
 use "reset eSigner PIN or get new QR Code" in the SSL.com portal — the old
 secret dies instantly everywhere it was copied.
+
+**Secrets (Actions), macOS:** `APPLE_CERTIFICATE`,
+`APPLE_CERTIFICATE_PASSWORD`, `APPLE_ID`, `APPLE_TEAM_ID`, and `ELECTRON`,
+which holds the app-specific password used for notarization.
 
 **eSigner account requirement:** the eSigner **Malware Blocker** must be
 *disabled* (eSigner portal → Settings). When it is on, the cloud refuses any
