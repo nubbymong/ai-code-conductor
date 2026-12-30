@@ -35,11 +35,12 @@ describe.skipIf(!onWindows)('the profile capture on real Windows PowerShell 5.1'
     // The value is built from character codes in the script, so no quoting in it is under test here but the capture's.
     // Bypass for this stand-in only (a runner may keep scripts off); the app's own run passes no policy, as a user's PowerShell.
     const codes = [...MULTI].map((c) => c.codePointAt(0)).join(',')
+    // Each cmdlet is named with its module: a bare name sends Windows PowerShell 5.1 through every module of the runner first.
     fs.writeFileSync(script, [
-      "Write-Host 'Loading personal profile...'",
+      `Microsoft.PowerShell.Utility${BS}Write-Host 'Loading personal profile...'`,
       `$env:CCC_T_MULTI = -join ([int[]](${codes}) | ForEach-Object { [char]$_ })`,
       `$env:Path = '${PREFIX};' + $env:Path`,
-      'Remove-Item Env:CCC_T_GONE',
+      `Microsoft.PowerShell.Management${BS}Remove-Item Env:CCC_T_GONE`,
       "[Console]::Out.Write('noise before the block')",
     ].join('\r\n'), 'utf8')
     const env = { ...isolatedProbeEnv(path.join(ROOT, 'home')), CCC_T_GONE: 'x' }
