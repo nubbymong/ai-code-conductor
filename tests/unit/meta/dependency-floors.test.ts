@@ -46,6 +46,11 @@
 // runtime module that package.json pins exactly. The fourth, node-pty, is held by
 // the version tests/unit/scripts/node-pty-close-on-exec.test.ts knows.
 //
+// 2.2.0 (issue #954) raises both copies of ws for four published advisories:
+// 8.23.4 at the top, and 7.5.16 under chrome-remote-interface, held by the
+// override written under that package. A floor with "under" reads that override
+// and that one nested copy.
+//
 // The checker is a pure function of the two parsed files, and each way it can
 // fail is run below on a copy put back to the old value, so the checks are
 // shown able to go red, not only to pass.
@@ -66,6 +71,8 @@ type Floor = {
   was: string
   sites: Site[]
   allCopies: boolean
+  /** The package whose own copy is meant: its override entry and its nested copy. */
+  under?: string
 }
 type Manifest = Partial<Record<Site, Record<string, unknown>>>
 type Lock = { packages: Record<string, { version: string }> }
@@ -74,7 +81,8 @@ const FLOORS: Floor[] = [
   { name: 'dompurify', floor: '3.5.0', was: '3.4.16', sites: ['dependencies', 'overrides'], allCopies: true },
   { name: 'zustand', floor: '5.1.0', was: '5.0.15', sites: ['dependencies'], allCopies: false }, // beta.43, LIBS43
   { name: 'zod', floor: '4.6.5', was: '4.5.4', sites: ['dependencies'], allCopies: false },
-  { name: 'ws', floor: '8.22.0', was: '8.21.3', sites: ['dependencies'], allCopies: false },
+  { name: 'ws', floor: '8.23.4', was: '8.23.1', sites: ['dependencies'], allCopies: false }, // issue #954
+  { name: 'ws', floor: '7.5.16', was: '7.5.14', sites: ['overrides'], allCopies: false, under: 'chrome-remote-interface' }, // issue #954
   { name: '@types/ws', floor: '8.18.2', was: '8.18.1', sites: ['devDependencies'], allCopies: false },
   { name: 'tar', floor: '8.1.7', was: '7.5.24', sites: ['overrides'], allCopies: true },
   { name: 'minimatch', floor: '11.0.12', was: '10.2.5', sites: ['overrides'], allCopies: true },
@@ -103,12 +111,15 @@ const atLeast = (a: [number, number, number], b: [number, number, number]): bool
   for (let i = 0; i < 3; i++) if (a[i] !== b[i]) return a[i] > b[i]
   return true
 }
+const label = (f: Floor): string => (f.under ? `${f.under}.${f.name}` : f.name)
 const copiesOf = (lock: Lock, f: Floor): Array<[string, { version: string }]> =>
-  Object.entries(lock.packages).filter(([key]) =>
-    f.allCopies
-      ? key === `node_modules/${f.name}` || key.endsWith(`/node_modules/${f.name}`)
-      : key === `node_modules/${f.name}`,
-  )
+  Object.entries(lock.packages).filter(([key]) => {
+    if (f.under) return key === `node_modules/${f.under}/node_modules/${f.name}`
+    return key === `node_modules/${f.name}` || (f.allCopies && key.endsWith(`/node_modules/${f.name}`))
+  })
+/** The record a floor's range is written in: the site's own, or the one under another package. */
+const recordOf = (pkg: Manifest, site: Site, f: Floor): Record<string, unknown> | undefined =>
+  f.under ? (pkg[site]?.[f.under] as Record<string, unknown> | undefined) : pkg[site]
 
 /** Every way package.json or the lockfile sits below a floor, one line each. */
 function belowFloor(pkg: Manifest, lock: Lock): string[] {
@@ -117,13 +128,13 @@ function belowFloor(pkg: Manifest, lock: Lock): string[] {
     const floor = triple(f.floor)!
     for (const site of f.sites) {
       // An override can be an object: its own range then sits under ".".
-      const raw = pkg[site]?.[f.name]
+      const raw = recordOf(pkg, site, f)?.[f.name]
       const range = raw !== null && typeof raw === 'object' ? (raw as Record<string, unknown>)['.'] : raw
       const lo = typeof range === 'string' ? triple(range) : null
-      if (!lo || !atLeast(lo, floor)) out.push(`package.json ${site}.${f.name} is ${JSON.stringify(range)}, floor ${f.floor}`)
+      if (!lo || !atLeast(lo, floor)) out.push(`package.json ${site}.${label(f)} is ${JSON.stringify(range)}, floor ${f.floor}`)
     }
     const copies = copiesOf(lock, f)
-    if (copies.length === 0) out.push(`package-lock.json holds no ${f.name}`)
+    if (copies.length === 0) out.push(`package-lock.json holds no ${label(f)}`)
     for (const [key, entry] of copies) {
       const v = triple(entry.version)
       if (!v || !atLeast(v, floor)) out.push(`package-lock.json ${key} is ${entry.version}, floor ${f.floor}`)
@@ -158,23 +169,23 @@ describe('dependency floors', () => {
   })
 
   it('every floor is a real move up from the version it replaced', () => {
-    for (const f of FLOORS) expect(atLeast(triple(f.floor)!, triple(f.was)!) && f.floor !== f.was, f.name).toBe(true)
+    for (const f of FLOORS) expect(atLeast(triple(f.floor)!, triple(f.was)!) && f.floor !== f.was, label(f)).toBe(true)
   })
 
   it('the lockfile holds the copies the floors speak about', () => {
-    for (const f of FLOORS) expect(copiesOf(lock, f).length, f.name).toBeGreaterThan(0)
+    for (const f of FLOORS) expect(copiesOf(lock, f).length, label(f)).toBeGreaterThan(0)
   })
 
   for (const f of FLOORS) {
     for (const site of f.sites) {
-      it(`goes red when ${site}.${f.name} is put back to ${f.was}`, () => {
+      it(`goes red when ${site}.${label(f)} is put back to ${f.was}`, () => {
         const mutant = clone(pkg)
-        mutant[site]![f.name] = `^${f.was}`
+        recordOf(mutant, site, f)![f.name] = `^${f.was}`
         const found = belowFloor(mutant, lock)
-        expect(found.some((line) => line.startsWith(`package.json ${site}.${f.name} `))).toBe(true)
+        expect(found.some((line) => line.startsWith(`package.json ${site}.${label(f)} `))).toBe(true)
       })
     }
-    it(`goes red when the locked ${f.name} is put back to ${f.was}`, () => {
+    it(`goes red when the locked ${label(f)} is put back to ${f.was}`, () => {
       const mutant = clone(lock)
       for (const [key] of copiesOf(mutant, f)) mutant.packages[key].version = f.was
       const found = belowFloor(pkg, mutant)
@@ -222,6 +233,22 @@ describe('dependency floors', () => {
     const nestedZustand = clone(lock)
     nestedZustand.packages['node_modules/tunnel-rat/node_modules/zustand'] = { version: '4.5.7' }
     expect(belowFloor(pkg, nestedZustand)).toEqual([])
+  })
+
+  it("holds each copy of ws by its own floor, and goes red when chrome-remote-interface's override or copy is gone", () => {
+    const top = clone(lock)
+    top.packages['node_modules/ws'].version = '8.23.1'
+    expect(belowFloor(pkg, top)).toEqual(['package-lock.json node_modules/ws is 8.23.1, floor 8.23.4'])
+    const nested = clone(lock)
+    nested.packages['node_modules/chrome-remote-interface/node_modules/ws'].version = '7.5.14'
+    expect(belowFloor(pkg, nested)).toEqual(['package-lock.json node_modules/chrome-remote-interface/node_modules/ws is 7.5.14, floor 7.5.16'])
+
+    const noOverride = clone(pkg)
+    delete noOverride.overrides!['chrome-remote-interface']
+    expect(belowFloor(noOverride, lock)).toEqual(['package.json overrides.chrome-remote-interface.ws is undefined, floor 7.5.16'])
+    const noCopy = clone(lock)
+    delete noCopy.packages['node_modules/chrome-remote-interface/node_modules/ws']
+    expect(belowFloor(pkg, noCopy)).toEqual(['package-lock.json holds no chrome-remote-interface.ws'])
   })
 
   it('reads an object override by its own range, and goes red when only that range is put back', () => {
