@@ -7,22 +7,42 @@
 // account joins the top of Available. 2.1.3-beta.32 (the approved "Accounts
 // page" mockup v1): no sentence; the tick is "Throwaway
 // account" and its day a "Drops to free" row, with no warning under it.
+// 2.2.0: a provider with accounts of its own (the app signs them in) says
+// "Sign in with" here, under the name and colour; the press starts its
+// sign-in, and the panel shows it.
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import { useOnChange, useOnChangeLayout, usePageKeep } from '../../../stores/paneOcclusionStore'
-import { defaultAccountName } from '../../../../shared/account-types'
-import { IDENTITY_COLOR_KEYS, resolveIdentityColor, type IdentityColorKey } from '../../../../shared/identity-colors'
-import { swatchWords } from '../../../../shared/identity-hue-names'
-import type { ProviderId } from '../../../../shared/providers'
+import { type IdentityColorKey } from '../../../../shared/identity-colors'
+import { SIGN_IN_METHODS, type AccountsSnapshot, type ProviderId, type SignInMethod } from '../../../../shared/providers'
 import { PROVIDER_NAMES } from '../../../provider-names'
+import { providerView } from '../../../stores/providerAccountsStore'
+import { useSignInRunStore } from '../../../stores/signInRunStore'
 import { DateField } from '../../DateField'
 import { RightBarSection } from '../../RightBar'
 import { AccountsHarnessMark } from '../AccountCard'
-import { firstUnusedColour } from '../dashboard'
 import { FORM_LABEL_TRACK } from '../layout'
 import type { LedgerItem } from '../ledger'
 import type { AddChoice } from '../model'
+import { mayMoveFocus } from './focus'
+import { busyLineOf, runOfBusy } from '../sign-in/busy'
+import { NameColourFields } from '../sign-in/NameColourFields'
+import { suggestNaming } from '../sign-in/naming'
+import { SignInGo } from '../sign-in/SignInGo'
+import { SignInWays } from '../sign-in/SignInWays'
 import { FormRow, MUTED } from '../usage-parts'
-import { DROPS_TO_FREE, DROPS_TO_FREE_LABEL, NAME_PLACEHOLDER, NOT_ADDED, THROWAWAY_ACCOUNT } from '../words'
+import { CONTINUE_WORD, DROPS_TO_FREE, DROPS_TO_FREE_LABEL, NOT_ADDED, SIGN_IN, THROWAWAY_ACCOUNT, noWayHere } from '../words'
+
+/** What the form held when a sign-in was started from it, to put back when the
+ *  user comes back to it. */
+export interface AddDraft {
+  providerId: ProviderId
+  /** The typed name; absent: the suggested one stood. */
+  name?: string
+  colourKey?: IdentityColorKey
+  throwaway?: boolean
+  until?: string
+  method?: SignInMethod
+}
 
 export interface AddAccountProps {
   /** The providers an account can be added for, in the overview's order. */
@@ -36,24 +56,47 @@ export interface AddAccountProps {
   onAdd: (providerId: ProviderId, choice: AddChoice) => Promise<string | null>
   /** The colour picked, for the bar's head (its chip and its rail). */
   onAccent: (colourKey: IdentityColorKey) => void
+  /** The accounts list: says which providers sign in here, and how. */
+  snapshot: AccountsSnapshot | null
+  /** Names and colours of the accounts being added, stepped past as accounts are. */
+  taken?: readonly { providerId: ProviderId; name: string; colourKey: string }[]
+  /** What the form held when the sign-in being left was started. */
+  draft?: AddDraft
+  /** The bar came back to the form by itself (a sign-in stopped): it takes
+   *  the focus only from the bar or from nothing. */
+  comeback?: boolean
+  /** Show: the sign-in that stands in the way of a new one. */
+  onShow: (runId: string) => void
 }
 
-export function AddAccount({ providers, initialProvider, items, now, theme, onAdd, onAccent }: AddAccountProps) {
-  const [providerId, setProviderId] = useState<ProviderId | undefined>(initialProvider && providers.includes(initialProvider) ? initialProvider : providers[0])
+export function AddAccount({ providers, initialProvider, items, now, theme, onAdd, onAccent, snapshot, taken = [], draft, comeback, onShow }: AddAccountProps) {
+  const first = draft?.providerId ?? initialProvider
+  const [providerId, setProviderId] = useState<ProviderId | undefined>(first && providers.includes(first) ? first : providers[0])
   const providerName = providerId ? (PROVIDER_NAMES[providerId] ?? providerId) : ''
-  const suggested = providerId ? defaultAccountName(providerName, items.filter((i) => i.providerId === providerId).map((i) => i.name)) : ''
-  const usedBy = new Map<string, string[]>()
-  for (const i of items) usedBy.set(i.colourKey, [...(usedBy.get(i.colourKey) ?? []), i.name])
-  const [name, setName] = useState(suggested)
-  const [colourKey, setColourKey] = useState<IdentityColorKey>(() => firstUnusedColour(new Set(usedBy.keys())))
-  const [throwaway, setThrowaway] = useState(false)
-  const [until, setUntil] = useState<string | undefined>(undefined)
+  const offered = suggestNaming(providerId, providerName, [...items, ...taken])
+  const suggested = providerId ? offered.name : ''
+  const usedBy = offered.usedBy
+  const [name, setName] = useState(() => draft?.name ?? suggested)
+  const [colourKey, setColourKey] = useState<IdentityColorKey>(() => draft?.colourKey ?? offered.colourKey)
+  const [throwaway, setThrowaway] = useState(draft?.throwaway === true)
+  const [until, setUntil] = useState<string | undefined>(draft?.until)
+  const [picked, setPicked] = useState<SignInMethod | null>(draft?.method ?? null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   // A name typed over the suggestion, a throwaway chosen, or an add under way:
   // its page is pinned, not closed, when another page opens.
   usePageKeep((name.trim() !== '' && name !== suggested) || throwaway || busy)
   const nameRef = useRef<HTMLInputElement>(null)
+  const goRef = useRef<HTMLDivElement>(null)
+
+  // A provider whose accounts the app signs in itself: its ways, and who stands
+  // in the way of a new sign-in of it.
+  const provider = providerId ? providerView(snapshot, providerId) : undefined
+  const signsIn = !!provider?.managedAccounts
+  const runs = useSignInRunStore((s) => s.runs)
+  const stands = signsIn && providerId ? busyLineOf(runs, snapshot, providerId, providerName) : null
+  const methods = signsIn && provider ? SIGN_IN_METHODS.filter((m) => provider.signInMethods[m]?.enabled) : []
+  const method = picked && methods.includes(picked) ? picked : methods[0] ?? null
 
   // Another provider (or another account named meanwhile): its own default,
   // selected so typing replaces it, but only while the field still holds the
@@ -65,19 +108,39 @@ export function AddAccount({ providers, initialProvider, items, now, theme, onAd
     setName((cur) => (cur.trim() === '' || cur === was ? suggested : cur))
   }, [suggested])
   // Not at a show of a hidden page: a name half typed is not selected for the next key to replace.
-  useOnChangeLayout(() => { nameRef.current?.focus(); nameRef.current?.select() }, [providerId])
+  // Back from a sign-in that was stopped, the focus is on the button that starts it.
+  const returned = useRef(!!draft)
+  const unasked = useRef(!!comeback)
+  useOnChangeLayout(() => {
+    const may = !unasked.current || mayMoveFocus()
+    unasked.current = false
+    const back = returned.current
+    returned.current = false
+    if (!may) return
+    if (back) { goRef.current?.querySelector<HTMLElement>('[data-testid="accounts-add-sign-in"]')?.focus(); return }
+    nameRef.current?.focus()
+    nameRef.current?.select()
+  }, [providerId])
   // The head shows the colour picked, before the bar is painted.
   useLayoutEffect(() => { onAccent(colourKey) }, [colourKey, onAccent])
 
   const signIn = () => {
-    if (!providerId || busy) return
+    if (!providerId || busy || (signsIn && (stands || !method))) return
     setBusy(true)
     setError(null)
     const typed = name.trim()
-    const choice: AddChoice = { name: typed || suggested, ...(!typed || typed === suggested ? { nameIsDefault: true } : {}), colourKey, throwaway, ...(throwaway && until ? { until } : {}) }
+    const choice: AddChoice = {
+      name: typed || suggested, ...(!typed || typed === suggested ? { nameIsDefault: true } : {}), colourKey, throwaway,
+      ...(throwaway && until ? { until } : {}), ...(signsIn && method ? { method } : {}),
+    }
     void onAdd(providerId, choice)
       .then((why) => { if (why) setError(why) }, () => setError(NOT_ADDED))
       .finally(() => setBusy(false))
+  }
+
+  const show = () => {
+    const id = stands ? runOfBusy(stands) : null
+    if (id) onShow(id)
   }
 
   return (
@@ -116,45 +179,7 @@ export function AddAccount({ providers, initialProvider, items, now, theme, onAd
             </div>
           </div>
         )}
-        <label className={`grid ${FORM_LABEL_TRACK} gap-x-3 items-center`}>
-          <span className="text-[11px]" style={{ color: MUTED }}>Name</span>
-          <input
-            ref={nameRef}
-            value={name}
-            onChange={(e) => setName(e.target.value)}
-            onKeyDown={(e) => { if (e.key === 'Enter') { e.preventDefault(); signIn() } }}
-            maxLength={120}
-            placeholder={NAME_PLACEHOLDER}
-            className="w-full h-7 px-2 rounded-[6px] border text-[12.5px] focus-ring-strong"
-            style={{ background: 'var(--surface-stage)', borderColor: 'var(--border-strong)', color: 'var(--text-primary)' }}
-            data-testid="accounts-add-name"
-          />
-        </label>
-        <div className={`grid ${FORM_LABEL_TRACK} gap-x-3 items-center`}>
-          <span className="text-[11px]" style={{ color: MUTED }}>Colour</span>
-          <div className="flex flex-wrap gap-2.5 py-1" role="group" aria-label="Colour">
-            {IDENTITY_COLOR_KEYS.map((k) => {
-              const hex = resolveIdentityColor(k, theme)
-              const current = k === colourKey
-              const users = usedBy.get(k) ?? []
-              const words = swatchWords(k, { current, usedBy: users })
-              return (
-                <button
-                  key={k}
-                  type="button"
-                  aria-pressed={current}
-                  aria-label={words.label}
-                  title={words.title}
-                  onClick={() => setColourKey(k)}
-                  className="w-4 h-4 rounded-full focus-ring-strong-outset"
-                  style={{ backgroundColor: hex, opacity: users.length && !current ? 0.4 : 1, boxShadow: current ? `0 0 0 2px var(--surface-panel), 0 0 0 4px ${hex}` : undefined }}
-                  data-testid={`accounts-add-colour-${k}`}
-                  data-used={users.length ? 'true' : 'false'}
-                />
-              )
-            })}
-          </div>
-        </div>
+        <NameColourFields name={name} onName={setName} colourKey={colourKey} onColour={setColourKey} usedBy={usedBy} theme={theme} where="add" inputRef={nameRef} onEnter={signIn} />
         <label className="flex items-center gap-2 text-[12px] leading-5" style={{ color: 'var(--text-secondary)' }}>
           <input type="checkbox" checked={throwaway} onChange={(e) => setThrowaway(e.target.checked)} data-testid="accounts-add-throwaway" />
           {THROWAWAY_ACCOUNT}
@@ -172,18 +197,26 @@ export function AddAccount({ providers, initialProvider, items, now, theme, onAd
             {error !== NOT_ADDED && <span className="truncate min-w-0" title={error} data-reason="" data-testid="accounts-add-error-reason">{error}</span>}
           </div>
         )}
-        <div className="flex justify-end gap-2 pt-1">
-          <button
-            type="button"
-            onClick={signIn}
-            disabled={!providerId || busy}
-            className="h-8 px-3 rounded-[7px] text-[12.5px] font-medium focus-ring disabled:opacity-40"
-            style={{ background: 'var(--brand)', color: 'var(--surface-stage)' }}
-            data-testid="accounts-add-sign-in"
-          >
-            {busy ? 'Adding...' : 'Sign in'}
-          </button>
-        </div>
+        {signsIn && (
+          <div className="flex flex-col gap-2.5 pt-1" ref={goRef} data-testid="accounts-add-ways">
+            <SignInWays providerId={providerId!} methods={methods} chosen={method} onChoose={setPicked} experimental={(m) => provider!.signInMethods[m]?.labelExperimental === true} none={noWayHere(providerName)} />
+            <SignInGo label={method === 'apiKey' ? CONTINUE_WORD : SIGN_IN} why={stands?.line ?? null} onShow={show} off={method === null || busy} onGo={signIn} testId="accounts-add-sign-in" />
+          </div>
+        )}
+        {!signsIn && (
+          <div className="flex justify-end gap-2 pt-1">
+            <button
+              type="button"
+              onClick={signIn}
+              disabled={!providerId || busy}
+              className="h-8 px-3 rounded-[7px] text-[12.5px] font-medium focus-ring disabled:opacity-40"
+              style={{ background: 'var(--brand)', color: 'var(--surface-stage)' }}
+              data-testid="accounts-add-sign-in"
+            >
+              {busy ? 'Adding...' : 'Sign in'}
+            </button>
+          </div>
+        )}
       </div>
     </RightBarSection>
   )

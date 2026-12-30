@@ -16,7 +16,8 @@ import {
 import { ProviderMark } from '../../sidebar/Badges'
 import { Section } from '../../SettingsPage'
 import { MutedLine, ErrorLine, RowButton, noBreakHyphens } from './accounts-ui'
-import { AddProviderAccountDialog } from './AddProviderAccountDialog'
+import { openPage } from '../../../lib/openPage'
+import { useAccountsPanelStore } from '../../../stores/accountsPanelStore'
 import { WaitEdge, WAIT_LATE_USER_MS } from '../../ui/Waiting'
 
 const MONTHS = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec']
@@ -115,17 +116,19 @@ function PendingSetupRow({ setup, manageable, onResume, replacesName }: { setup:
 
 export function ManagedAccountsSection({ providerId }: { providerId: ProviderId }) {
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
-  // The setup being resumed in the Add account dialog.
-  const [resuming, setResuming] = useState<PendingSetupView | null>(null)
   const provider = providerView(snapshot, providerId)
   if (!snapshot || !provider || !provider.managedAccounts) return null
 
   const archived = selectArchivedAccounts(snapshot, providerId)
-  // A sign in again being run by its own dialog is that dialog's to show.
-  // So is a setup its Add account dialog is resuming now.
-  const pending = snapshot.pendingSetups.filter((p) => p.providerId === providerId && !(p.replacesAccountId !== undefined && p.signingIn) && p.accountId !== resuming?.accountId)
+  // A sign in again being run is shown where it runs.
+  const pending = snapshot.pendingSetups.filter((p) => p.providerId === providerId && !(p.replacesAccountId !== undefined && p.signingIn))
   const manageable = provider.enabled
-  if (archived.length === 0 && pending.length === 0 && !resuming) return null
+  if (archived.length === 0 && pending.length === 0) return null
+  // Resume goes to the Accounts page, with that setup open in its right bar.
+  const resume = (accountId: string) => {
+    useAccountsPanelStore.getState().ask({ kind: 'open', accountId })
+    openPage('accounts')
+  }
 
   return (
     <Section title={provider.displayName} mark={<ProviderMark providerId={providerId} size={16} />} testId={`provider-accounts-${providerId}`}>
@@ -143,11 +146,10 @@ export function ManagedAccountsSection({ providerId }: { providerId: ProviderId 
           <div className="text-[12px] font-semibold mb-1" style={{ color: 'var(--text-secondary)' }}>Unfinished setups</div>
           {pending.map((p) => {
             const replaces = p.replacesAccountId !== undefined ? snapshot.accounts.find((a) => a.id === p.replacesAccountId) : undefined
-            return <PendingSetupRow key={p.accountId} setup={p} manageable={manageable} onResume={() => setResuming(p)} {...(replaces ? { replacesName: accountDisplayName(snapshot, replaces) } : {})} />
+            return <PendingSetupRow key={p.accountId} setup={p} manageable={manageable} onResume={() => resume(p.accountId)} {...(replaces ? { replacesName: accountDisplayName(snapshot, replaces) } : {})} />
           })}
         </div>
       )}
-      {resuming && <AddProviderAccountDialog provider={provider} resume={resuming} onClose={() => setResuming(null)} />}
     </Section>
   )
 }

@@ -63,6 +63,18 @@ async function connected(caps: string[], machine?: string) {
   return { conn, sent }
 }
 
+describe('the connection keeps the processors its holder\'s hello names', () => {
+  it('named: kept; not named (an earlier helper): null', async () => {
+    const [app, holder] = duplexPair()
+    const hello = { proto: [1], helper: { version: '0.7.1' }, os: 'linux', arch: 'x86_64', cpus: 16, caps: OFFERS, session: { sid: SID, state: 'live' } }
+    holder.write(`AICC-HELLO ${NONCE} ${JSON.stringify(hello)}\n`)
+    const conn = await HolderConnection.open({ record: RECORD, os: 'unix', checkEndpointFolder: () => null, openStream: async () => app, pingEveryMs: 600_000 })
+    open.push(conn)
+    expect(conn.cpus).toBe(16)
+    expect((await connected(OFFERS)).conn.cpus).toBeNull()
+  })
+})
+
 describe('the connection acks health whenever the holder offers it', () => {
   it('offered: acked last, after the caps it acked before, with nothing asked for it', async () => {
     const c = await connected(OFFERS)

@@ -1580,6 +1580,68 @@ describe('a provider that reports a subject (WP1.52, WP1.53)', () => {
     expect(findAccount(h.doc(), a)).toMatchObject({ providerSubject: 'user-1', authRealmId: oldRealm })
   })
 
+  it('someone else who signed in as Cancel was pressed: nothing is kept, and it answers cancelled', async () => {
+    const sp = subjectProvider()
+    let cancel: () => void = () => {}
+    const h: Awaited<ReturnType<typeof harness>> = await harness({ authWrap: sp.wrap, script: { login: (r) => {
+      h.signedIn.set(r.home.toLowerCase(), 'chatgpt')
+      cancel()
+      return { exitCode: 0, stdout: 'Successfully logged in' + NL }
+    } } })
+    const a = await addCodexAccount(h, 'A')
+    const oldRealm = realmIdOf(h, a)
+    const before = JSON.stringify(findAccount(h.doc(), a))
+    sp.next.subject = 'user-2'
+    cancel = () => { expect(h.service.cancelSignIn({ accountId: a }, 1)).toEqual({ ok: true }) }
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)).toMatchObject({ ok: false, code: 'cancelled' })
+    expect(JSON.stringify(findAccount(h.doc(), a))).toBe(before)
+    expect(h.doc().journals).toEqual([])
+    expect(h.service.snapshot().pendingSetups).toEqual([])
+    expect([...h.signedIn.keys()]).toEqual([homeOf(oldRealm)])
+  })
+
+  it('the same while the list of accounts is being written: Cancel is asked again before anything is kept', async () => {
+    const sp = subjectProvider()
+    const h = await harness({ authWrap: sp.wrap })
+    const a = await addCodexAccount(h, 'A')
+    const before = JSON.stringify(findAccount(h.doc(), a))
+    sp.next.subject = 'user-2'
+    const mutate = h.store.mutate.bind(h.store)
+    let pressed = false
+    h.store.mutate = ((run: Parameters<typeof mutate>[0]) => mutate((d, t) => {
+      // Pressed once the credentials are marked as written, as the next write begins.
+      const marked = d.journals.some((j) => j.replacesAccountId === a && j.state === 'credentials-written')
+      if (marked && !pressed) { pressed = true; expect(h.service.cancelSignIn({ accountId: a }, 1)).toEqual({ ok: true }) }
+      return run(d, t)
+    })) as typeof h.store.mutate
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)).toMatchObject({ ok: false, code: 'cancelled' })
+    expect(pressed).toBe(true)
+    expect(JSON.stringify(findAccount(h.doc(), a))).toBe(before)
+    expect(h.doc().journals).toEqual([])
+  })
+
+  it('another person\'s sign-in whose setup cannot be written answers so, and nothing is kept', async () => {
+    const sp = subjectProvider()
+    const h = await harness({ authWrap: sp.wrap })
+    const a = await addCodexAccount(h, 'A')
+    const before = JSON.stringify(findAccount(h.doc(), a))
+    sp.next.subject = 'user-2'
+    const mutate = h.store.mutate.bind(h.store)
+    let refused = false
+    h.store.mutate = ((run: Parameters<typeof mutate>[0]) => {
+      // The first write after the credentials are marked as written.
+      if (!refused && h.doc().journals.some((j) => j.replacesAccountId === a && j.state === 'credentials-written')) {
+        refused = true
+        return Promise.resolve({ ok: false as const, code: 'persist-failed' as const, message: 'no' })
+      }
+      return mutate(run)
+    }) as typeof h.store.mutate
+    expect(await h.service.signInAgain({ sameAccount: true, accountId: a, method: 'browser' }, 1)).toMatchObject({ ok: false, code: 'persist-failed' })
+    expect(refused).toBe(true)
+    expect(JSON.stringify(findAccount(h.doc(), a))).toBe(before)
+    expect(h.doc().journals).toEqual([])
+  })
+
   it('a sign-in that another account here already is: refused, removed, nothing changed', async () => {
     const sp = subjectProvider()
     const h = await harness({ authWrap: sp.wrap })
@@ -1661,6 +1723,20 @@ describe('a Codex sign-in names its account (CODEXID)', () => {
     const a = await addCodexAccount(h, 'A')
     expect(findAccount(h.doc(), a)).toMatchObject({ ...recorded(P1), operationalState: 'ready' })
     expect(checkRegistryInvariants(h.doc())).toEqual([])
+  })
+
+  it('the snapshot says whether somebody is on record, and never who', async () => {
+    const { f, h } = await withFiles()
+    const a = await addCodexAccount(h, 'A')
+    f.next.readable = false
+    const b = await addCodexAccount(h, 'B')
+    const shown = (id: string) => h.service.snapshot().accounts.find((x) => x.id === id)!
+    expect(shown(a).personOnRecord).toBe(true)
+    expect(shown(b)).not.toHaveProperty('personOnRecord')
+    expect(JSON.stringify(h.service.snapshot())).not.toContain(P1.user)
+    // Signed out, the account is still the person's on record.
+    expect(await h.service.logout({ accountId: a })).toEqual({ ok: true, state: 'signed-out' })
+    expect(shown(a)).toMatchObject({ lastKnownAuthState: 'signed-out', personOnRecord: true })
   })
 
   it('Sign in again as the same ChatGPT account keeps the account on its new sign-in', async () => {

@@ -6,7 +6,7 @@
 // unification: per-account usage cache keying, the shared gather wiring, and
 // the POST-first/file-fallback delivery order.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, readFileSync, rmSync } from 'fs'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync } from 'fs'
 import { join } from 'path'
 import { tmpdir } from 'os'
 
@@ -17,6 +17,7 @@ vi.mock('../../src/main/ipc/setup-handlers', () => ({
 let _mockResources = ''
 
 import { deployClaudeStatuslineScript } from '../../src/main/providers/claude/statusline'
+import { __markScriptFoldersCheckedForTests } from '../../src/main/script-folders'
 import { SHIM_GATHER_JS } from '../../src/main/providers/claude/statusline-gather'
 
 describe('local statusline bridge: shared gather + POST-first delivery', () => {
@@ -37,6 +38,9 @@ describe('local statusline bridge: shared gather + POST-first delivery', () => {
     if (process.platform === 'win32') process.env.USERPROFILE = sandboxHome
     else process.env.HOME = sandboxHome
 
+    // As the start does before the deploys: the scripts folder there, and passed by the check.
+    mkdirSync(join(resDir, 'scripts'), { recursive: true, mode: 0o700 })
+    __markScriptFoldersCheckedForTests(resDir)
     await deployClaudeStatuslineScript(resDir)
 
     // Read the resources-dir copy (avoids relying on os.homedir() resolution in tests)

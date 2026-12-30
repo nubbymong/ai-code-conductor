@@ -51,6 +51,7 @@ import {
   webPartitionForProfile,
   webPartitionForCodexAccount,
   CLAUDE_SESSION_COOKIE,
+  CLAUDE_COOKIE_HOSTS,
   CODEX_WEB_SERVICE,
   isWebServiceSignInHop,
   isWebServiceUrl,
@@ -69,6 +70,7 @@ import { claudeWebStoreIsNewer, getWebSession, NEWER_WEB_STORE_REASON, saveWebSe
 import { clearWebSession, isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } from './sign-in'
 import { refreshClaudeWebExpiry } from './web-session-expiry'
 import { getCodexWebSession, saveCodexWebSession, removeCodexWebSession, readCodexWebRecordsForSweep } from './codex-web-store'
+import { noteWebSignedIn, type SignedInOwner } from './signed-in'
 import { attachPaneView, detachPaneView } from '../pane-slot'
 import { flushPartitionCookies } from './flush-cookies'
 import { keptPartition, keptSession } from '../browser-store/door'
@@ -175,6 +177,9 @@ interface PaneService {
   isServiceUrl: (url: string) => boolean
   navDecision: (url: string, authed: boolean | null) => AccountPaneNavDecision
   isSessionCookieName: (name: string) => boolean
+  /** The domain of the service's own session cookie: its host, with or without
+   *  a leading dot. */
+  isSessionCookieDomain: (domain: string) => boolean
   readAuth: (ses: ReturnType<typeof electronSession.fromPartition>) => Promise<{ hasSessionCookie: boolean; expiresAt: number | null }>
   recheck: (ses: ReturnType<typeof electronSession.fromPartition>) => Promise<boolean>
   readEmail: (view: WebContentsView) => Promise<string | null>
@@ -194,6 +199,11 @@ interface PaneService {
    *  the partition is touched. */
   refuseOpen?: (ownerId: string) => string | null
   stateOf: (sessionId: string, ownerId: string, authed: boolean | null, email: string | null) => AccountPaneState
+  /** The account, as a finished sign-in is told (signed-in.ts). */
+  owner: (ownerId: string) => SignedInOwner
+  /** The service's own sign-in page: a session cookie written after the view
+   *  showed it is a sign-in made here, also over an older session's cookie. */
+  isSignInPage?: (url: string) => boolean
   /** What the view's own webContents is granted through its partition's one
    *  permission handler (partition-permissions.ts), for as long as the view
    *  lives; absent: nothing. */
@@ -211,6 +221,7 @@ const CLAUDE_PANE: PaneService = {
   isServiceUrl: isClaudePaneUrl,
   navDecision: accountPaneNavDecision,
   isSessionCookieName: (name) => name === CLAUDE_SESSION_COOKIE,
+  isSessionCookieDomain: (domain) => (CLAUDE_COOKIE_HOSTS as readonly string[]).includes(domain),
   readAuth: async (ses) => webSessionFromElectronCookies(await ses.cookies.get({ url: 'https://claude.ai' })),
   recheck: async (ses) => webSessionFromElectronCookies(await ses.cookies.get({ url: 'https://claude.ai', name: CLAUDE_SESSION_COOKIE })).hasSessionCookie,
   readEmail: (view) => readAccountEmail(view.webContents as never),
@@ -241,6 +252,8 @@ const CLAUDE_PANE: PaneService = {
   // where a sign-in seen here could never be recorded.
   refuseOpen: (id) => (isClaudeWebClearing(id) ? WEB_SESSION_CLEARING_REASON : claudeWebStoreIsNewer() ? NEWER_WEB_STORE_REASON : null),
   stateOf: (sessionId, id, authed, email) => ({ sessionId, profileId: id, authed, email }),
+  owner: (id) => ({ profileId: id }),
+  isSignInPage: (url) => isClaudePaneUrl(url) && /^\/login(?:\/|$)/.test(new URL(url).pathname),
   // claude.ai's own Copy buttons: a clipboard WRITE asked by a frame on
   // exactly https://claude.ai, never a read, never anything else.
   pagePermissions: claudeAiPageMayUse,
@@ -257,6 +270,7 @@ const CODEX_PANE: PaneService = {
   isServiceUrl: (url) => isWebServiceUrl(CODEX_WEB_SERVICE, url),
   navDecision: codexPaneNavDecision,
   isSessionCookieName: (name) => CODEX_WEB_SERVICE.sessionCookieNames.includes(name),
+  isSessionCookieDomain: (domain) => CODEX_WEB_SERVICE.hosts.some((h) => domain === h || domain === `.${h}`),
   readAuth: async (ses) => webServiceSessionFromCookies(CODEX_WEB_SERVICE, await ses.cookies.get({ url: CODEX_WEB_SERVICE.origin })),
   recheck: async (ses) => webServiceSessionFromCookies(CODEX_WEB_SERVICE, await ses.cookies.get({ url: CODEX_WEB_SERVICE.origin })).hasSessionCookie,
   readEmail: (view) => readServiceAccountEmail(view.webContents as never, CODEX_WEB_SERVICE),
@@ -277,6 +291,7 @@ const CODEX_PANE: PaneService = {
     })
   },
   stateOf: (sessionId, id, authed, email) => ({ sessionId, service: 'codex', accountId: id, authed, email }),
+  owner: (id) => ({ accountId: id }),
 }
 
 interface PaneEntry {
@@ -287,6 +302,8 @@ interface PaneEntry {
   attachedTo: BrowserWindow
   /** Latest known cookie state; null until the first read lands. */
   authed: boolean | null
+  /** When the session last read ends; null where it does not say. */
+  expiresAt: number | null
   /** Stop the partition cookie listener. */
   unsubscribeCookies: () => void
   /** End the view's own permission grant (svc.pagePermissions); a no-op
@@ -300,9 +317,26 @@ interface PaneEntry {
   /** The null-email backfill has run once for this pane — don't re-poll
    *  the identity read on every navigation for an account that never yields one. */
   backfilled: boolean
-  /** Where the email is required (Codex): recording attempts that found the
-   *  session but no email yet. Later refreshes retry, up to a bound. */
+  /** Where the email is required (Codex), or the view was opened for a
+   *  sign-in: recording attempts that found the session but no email yet.
+   *  Later refreshes retry, up to a bound. */
   emailRetries: number
+  /** Runs in a row that said nothing of a sign-in because another recording
+   *  was asked for while they read (recordSession's signedIn); bounded. */
+  staleReads: number
+  /** What says that a sign-in is made in this view (#910): it was read signed
+   *  out or with no record of its session, or it showed the sign-in page and
+   *  the session cookie was written after that. 'asked': the view was opened
+   *  for a sign-in, or asked for one while open, and a session it is then read
+   *  with counts as one only when its email is the account's own; an email not
+   *  read yet keeps the ask for a later read, up to the same bound. Back to
+   *  'none' once the sign-in it led to is recorded. */
+  signIn: 'none' | 'asked' | 'on-page' | 'under-way'
+  /** When the view moved from the sign-in page to another page of the service,
+   *  on the steady clock; null while it has not. */
+  leftSignInPageAt: number | null
+  /** A sign-in made here is recorded, and is not known to be somebody else's. */
+  signInDone: boolean
   /** Monotonic token for the async cookie read: a slower earlier read that
    *  resolves after a newer one must not overwrite the newer result (A8). */
   authSeq: number
@@ -526,7 +560,7 @@ function sendState(entry: PaneEntry, sessionId: string): void {
     // "signed in" state behind the PANE_CLOSED the renderer already got.
     if (entry.closed || entry.attachedTo.isDestroyed()) return
     const state = entry.svc.stateOf(sessionId, entry.ownerId, entry.authed, entry.svc.stored(entry.ownerId)?.accountEmail ?? null)
-    entry.attachedTo.webContents.send(IPC.ACCOUNT_WEB_PANE_STATE, state)
+    entry.attachedTo.webContents.send(IPC.ACCOUNT_WEB_PANE_STATE, entry.signInDone ? { ...state, signInDone: true } : state)
   } catch { /* window gone */ }
 }
 
@@ -598,6 +632,58 @@ function viewIsOnService(entry: PaneEntry): boolean {
   }
 }
 
+/** The view committed a page. On the service's sign-in page, a session cookie
+ *  written from here on is a sign-in made in it (#910), until the view moves on
+ *  to another page of the service (and a little after: noteCookieAfterSignInPage). */
+function noteSignInPage(entry: PaneEntry): void {
+  try {
+    const url = entry.view.webContents.getURL()
+    if (entry.svc.isSignInPage?.(url)) {
+      if (entry.signIn === 'none' || entry.signIn === 'asked') entry.signIn = 'on-page'
+      entry.leftSignInPageAt = null
+    } else if (entry.signIn === 'on-page' && entry.leftSignInPageAt === null && entry.svc.isServiceUrl(url)) {
+      entry.leftSignInPageAt = inputClock()
+    }
+  } catch { /* the view is gone */ }
+}
+
+/** How long after the view left the sign-in page a session cookie written
+ *  still counts as that page's: the write and the move come together. */
+const SIGN_IN_PAGE_GRACE_MS = 5_000
+
+/** Electron's two causes for a cookie written again as it was. */
+const UNCHANGED_COOKIE_CAUSES: ReadonlySet<string> = new Set(['inserted-no-change-overwrite', 'inserted-no-value-change-overwrite'])
+
+/** A cookie of the session's name changed while the view was on the sign-in
+ *  page, or had just left it: the service's own cookie, written with a new
+ *  value, is the sign-in. */
+function noteCookieAfterSignInPage(entry: PaneEntry, domain: string | undefined, cause: unknown, removed: boolean): void {
+  if (entry.signIn !== 'on-page') return
+  if (entry.leftSignInPageAt !== null && inputClock() - entry.leftSignInPageAt > SIGN_IN_PAGE_GRACE_MS) {
+    entry.signIn = 'none'
+    entry.leftSignInPageAt = null
+    return
+  }
+  if (isNewSessionCookie(entry.svc, domain, cause, removed)) entry.signIn = 'under-way'
+}
+
+/** A change of a cookie of the session's name that is the service's own cookie,
+ *  written with a new value. */
+function isNewSessionCookie(svc: PaneService, domain: string | undefined, cause: unknown, removed: boolean): boolean {
+  if (removed || typeof domain !== 'string' || !svc.isSessionCookieDomain(domain.toLowerCase())) return false
+  return !(typeof cause === 'string' && UNCHANGED_COOKIE_CAUSES.has(cause))
+}
+
+/** A sign-in asked of a view that is open (#910): from here it is read as a view
+ *  opened for one, at once. One under way, or the sign-in page on show, ends
+ *  there as ever. */
+function askSignIn(entry: PaneEntry, sessionId: string): void {
+  if (entry.signIn === 'under-way' || (entry.signIn === 'on-page' && entry.leftSignInPageAt === null)) return
+  entry.signIn = 'asked'
+  entry.emailRetries = 0
+  void refreshAuthed(sessionId)
+}
+
 /** The view has committed no page yet: its address is empty. */
 function viewHasNoPage(entry: PaneEntry): boolean {
   try {
@@ -612,8 +698,9 @@ function viewHasNoPage(entry: PaneEntry): boolean {
  *  the origin-gated read answers null until it is. */
 const EMAIL_GRACE_MS = 4_000
 const EMAIL_POLL_MS = 800
-/** Where the email is required: recording attempts per pane before it stops
- *  trying (each attempt reads within one email grace). */
+/** Where the email is required, or a view was opened for a sign-in: recording
+ *  attempts per pane with no email before it stops trying (each attempt reads
+ *  within one email grace). */
 const MAX_EMAIL_RETRIES = 5
 
 /**
@@ -628,7 +715,30 @@ const MAX_EMAIL_RETRIES = 5
  * sign-out landing during the read must not save a record over a partition that
  * was just emptied (every request under it would 401).
  */
-async function recordSession(entry: PaneEntry, expiresAt: number | null): Promise<void> {
+async function recordSession(entry: PaneEntry, sessionId: string): Promise<void> {
+  /** A sign-in made in this view ends here, once it is recorded. */
+  const signedIn = (email: string | null): void => {
+    // Another recording was asked for while the email was read (a new session cookie, say): the answer may be the
+    // session before's, so the ask or the sign-in stands and the queued run decides. Bounded, for a page that
+    // writes its cookie at every read.
+    if (entry.recordDirty && entry.staleReads < MAX_EMAIL_RETRIES) { entry.staleReads++; return }
+    entry.staleReads = 0
+    if (entry.signIn === 'asked') {
+      // Asked for a sign-in, and a session was there: it is one only as the
+      // account's own. Anything else leaves the view open for the sign-in.
+      if (email === null) {
+        // Not read yet: the ask stays for the next refresh or committed page.
+        if (++entry.emailRetries >= MAX_EMAIL_RETRIES) entry.signIn = 'none'
+        return
+      }
+      entry.signIn = 'none'
+      entry.signInDone = noteWebSignedIn(entry.svc.owner(entry.ownerId), email) === 'own'
+      return
+    }
+    if (entry.signIn !== 'under-way') return
+    entry.signIn = 'none'
+    entry.signInDone = noteWebSignedIn(entry.svc.owner(entry.ownerId), email) !== 'other'
+  }
   if (entry.recording) { entry.recordDirty = true; return }
   entry.recording = true
   try {
@@ -665,8 +775,10 @@ async function recordSession(entry: PaneEntry, expiresAt: number | null): Promis
     if (email === null && entry.svc.emailRequired) {
       // No email yet where one is required: nothing is recorded, and a later
       // refresh of this pane tries again (bounded per pane), since the email
-      // can arrive after this attempt's grace.
-      entry.emailRetries++
+      // can arrive after this attempt's grace. Where this was the read to decide
+      // on a sign-in, after one that was overtaken, the next goes at once, but
+      // the last two tries are left to the pages and cookies still to come.
+      if (++entry.emailRetries < MAX_EMAIL_RETRIES - 2 && entry.staleReads > 0) entry.recordDirty = true
       return
     }
     if (email === null && prior && prior.accountEmail) {
@@ -674,9 +786,10 @@ async function recordSession(entry: PaneEntry, expiresAt: number | null): Promis
       // partition's memory like any other: write them now too (#816).
       flushPartitionCookies(entry.svc.partition(entry.ownerId), entry.ownerId)
       entry.backfilled = true
+      signedIn(null)
       return
     }
-    if (entry.svc.save(entry.ownerId, email, expiresAt, prior) === false) {
+    if (entry.svc.save(entry.ownerId, email, entry.expiresAt, prior) === false) {
       logError(`[account-pane] the ${entry.svc.label} record for ${entry.ownerId} could not be written`)
       try { entry.svc.recordFailed?.(entry.ownerId) } catch { /* the clear reports its own failure */ }
       return
@@ -688,6 +801,7 @@ async function recordSession(entry: PaneEntry, expiresAt: number | null): Promis
     // arriving later still updates via the ordinary false->true path on the
     // next open.
     entry.backfilled = true
+    signedIn(email)
     logInfo(`[account-pane] recorded ${entry.svc.label} session for ${entry.ownerId} (signed in via the pane)`)
   } catch (err) {
     logError(`[account-pane] could not record session: ${(err as Error)?.message ?? err}`)
@@ -695,7 +809,7 @@ async function recordSession(entry: PaneEntry, expiresAt: number | null): Promis
     entry.recording = false
     if (entry.recordDirty && !entry.closed) {
       entry.recordDirty = false
-      void recordSession(entry, expiresAt)
+      void recordSession(entry, sessionId).then(() => sendState(entry, sessionId))
     }
   }
 }
@@ -740,9 +854,11 @@ async function refreshAuthed(sessionId: string): Promise<void> {
   }
   // A newer read superseded this one (or the pane closed) while awaiting.
   if (entry.authSeq !== seq || entry.closed) return
-  const { hasSessionCookie, expiresAt } = auth
+  const { hasSessionCookie } = auth
   const before = entry.authed
   entry.authed = hasSessionCookie
+  entry.expiresAt = auth.expiresAt
+  if (!hasSessionCookie) { entry.signIn = 'under-way'; entry.signInDone = false; entry.staleReads = 0; entry.emailRetries = 0 }
   // A1: a signed-in view must never sit OFF its service (an IdP hop / open-redirect
   // / link the pre-auth rule allowed), under chrome that says "signed in". Recall
   // it to the account start page whenever the partition is live and the view is
@@ -759,9 +875,16 @@ async function refreshAuthed(sessionId: string): Promise<void> {
     loadQuietly(entry.view.webContents, entry.svc.startUrl, 'the return to the start page')
   }
   const stored = entry.svc.stored(entry.ownerId)
+  // Found signed in with no record of it: a sign-in made here (a view closed
+  // before its email was read leaves no record), unless this view was opened
+  // for a sign-in, where the account's own email decides. Only a record list
+  // that reads through can say there is none (webSignInOnRecord).
+  if (hasSessionCookie && before === null && !stored && entry.signIn === 'none' && !webSignInOnRecord(entry.svc.owner(entry.ownerId))) entry.signIn = 'under-way'
   if (
     hasSessionCookie &&
     (before === false ||
+      entry.signIn === 'asked' ||
+      (entry.signIn === 'under-way' && !entry.svc.emailRequired) ||
       (before === null && !stored) ||
       // Email backfill: an earlier pane recording that beat the redirect can
       // hold a null email; a later navigation (now on the service) is the
@@ -773,9 +896,9 @@ async function refreshAuthed(sessionId: string): Promise<void> {
       // Where the email is required (Codex) and an earlier attempt found the
       // session but no email yet: retry on a later refresh, a bounded number
       // of times per pane, so an email that arrives late is still recorded.
-      (entry.svc.emailRequired && !stored && entry.emailRetries > 0 && entry.emailRetries < MAX_EMAIL_RETRIES))
+      (entry.svc.emailRequired && (!stored || entry.signIn === 'under-way') && entry.emailRetries > 0 && entry.emailRetries < MAX_EMAIL_RETRIES))
   ) {
-    void recordSession(entry, expiresAt).then(() => sendState(entry, sessionId))
+    void recordSession(entry, sessionId).then(() => sendState(entry, sessionId))
   }
   // A confirmed sign-out observed in the pane (true -> false) forgets the
   // record: an in-page logout clears the cookie, and leaving a stored
@@ -797,8 +920,10 @@ export function openAccountPane(
   sessionId: string,
   profileId: string,
   bounds: AccountPaneBounds,
+  /** A sign-in started elsewhere is asked of the view, new or open (#910). */
+  forSignIn = false,
 ): { ok: boolean; error?: string } {
-  return openPane(parent, sessionId, CLAUDE_PANE, profileId, bounds)
+  return openPane(parent, sessionId, CLAUDE_PANE, profileId, bounds, forSignIn)
 }
 
 /**
@@ -823,6 +948,7 @@ function openPane(
   svc: PaneService,
   ownerId: string,
   bounds: AccountPaneBounds,
+  forSignIn = false,
 ): { ok: boolean; error?: string } {
   if (!SESSION_ID_RE.test(sessionId)) return { ok: false, error: 'session id is not path-safe' }
   let partition: string
@@ -854,6 +980,7 @@ function openPane(
       !existing.view.webContents.isDestroyed()
     if (reusable) {
       try { existing.view.setBounds(bounds) } catch { /* view gone */ }
+      if (forSignIn) askSignIn(existing, sessionId)
       return { ok: true }
     }
     closeAccountPane(sessionId)
@@ -920,12 +1047,17 @@ function openPane(
       ownerId,
       attachedTo: parent,
       authed: null,
+      expiresAt: null,
       unsubscribeCookies: () => { /* replaced below */ },
       forgetGrant: forgetGrant ?? (() => { /* granted nothing */ }),
       recording: false,
       recordDirty: false,
       backfilled: false,
       emailRetries: 0,
+      staleReads: 0,
+      signIn: forSignIn ? 'asked' : 'none',
+      leftSignInPageAt: null,
+      signInDone: false,
       authSeq: 0,
       refreshTimer: null,
       closed: false,
@@ -1059,13 +1191,13 @@ function openPane(
     const wc = view.webContents
     wc.on('did-start-loading', () => emitNav(entry, sessionId, true))
     wc.on('did-stop-loading', () => emitNav(entry, sessionId, false))
-    wc.on('did-navigate', () => { emitNav(entry, sessionId, false); scheduleRefreshAuthed(sessionId) })
+    wc.on('did-navigate', () => { noteSignInPage(entry); emitNav(entry, sessionId, false); scheduleRefreshAuthed(sessionId) })
     // In-page nav too (both services are SPAs): a client-side route change is
     // where a sign-in / sign-out becomes visible without a full navigation, so
     // the authed state must be re-read here as well or it can stick stale.
     // Debounced so a page firing rapid in-page navs cannot spin the cookie +
     // file reads.
-    wc.on('did-navigate-in-page', () => { emitNav(entry, sessionId, false); scheduleRefreshAuthed(sessionId) })
+    wc.on('did-navigate-in-page', () => { noteSignInPage(entry); emitNav(entry, sessionId, false); scheduleRefreshAuthed(sessionId) })
     wc.on('page-title-updated', () => emitNav(entry, sessionId, false))
     // The view's own process died (crash/OOM): evict the entry so a reopen
     // rebuilds rather than returning ok over a dead view, and tell the renderer
@@ -1079,11 +1211,16 @@ function openPane(
     // both the sign-in detector and the strip's live authed dot. The listener
     // sits on the LONG-LIVED account session — the catch below unhooks it if
     // any later step (setBounds, addChildView) throws.
-    const onCookieChanged = (_e: unknown, cookie: { name: string; domain?: string }): void => {
+    const onCookieChanged = (_e: unknown, cookie: { name: string; domain?: string }, cause?: unknown, removed?: boolean): void => {
       // Immediate, not debounced: a real cookie write (sign-in/out) is the
       // signal that matters, and it is not page-spammable at high rate — the
       // A6 debounce is for page-driven did-navigate-in-page bursts only.
       if (!svc.isSessionCookieName(cookie.name)) return
+      noteCookieAfterSignInPage(entry, cookie.domain, cause, removed === true)
+      // chatgpt.com: a session put straight in another's place while its email is read asks for no recording by
+      // itself. One more is queued here, once, and within the bound on reads with no email: the identity read may
+      // write the cookie itself.
+      if (svc.emailRequired && entry.recording && entry.staleReads === 0 && entry.emailRetries < MAX_EMAIL_RETRIES && isNewSessionCookie(svc, cookie.domain, cause, removed === true)) entry.recordDirty = true
       void refreshAuthed(sessionId)
     }
     ses.cookies.on('changed', onCookieChanged)
@@ -1235,8 +1372,9 @@ export function closeCodexAccountPanesWhere(shouldClose: (sessionId: string, acc
 }
 
 /** Whether a web sign-in is on record for the account whose page this is. A
- *  record that cannot be read through counts as one: nothing is offered to be
- *  emptied on a reading that cannot tell. */
+ *  record list that cannot be read through, or with a copy set aside, counts
+ *  as one: nothing is offered to be emptied, and a session found in a view is
+ *  not read as a sign-in made there, on a reading that cannot tell. */
 export function webSignInOnRecord(page: { profileId: string } | { accountId: string }): boolean {
   if ('profileId' in page) {
     const read = readClaudeWebRecordsForSweep()

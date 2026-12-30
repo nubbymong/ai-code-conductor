@@ -360,6 +360,35 @@ describe('a machine is its holders added up', () => {
   })
 })
 
+describe('the processors a machine\'s CPU figures are shares of (helper 0.7.1)', () => {
+  it('this computer: main\'s own count; another machine: the most its holders\' hellos name; none named: no count', async () => {
+    const links = [
+      link(null, 's1', 100, { cpus: 4 }),
+      link('dev-a', 'r1', 200, { cpus: 2 }),
+      link('dev-a', 'r2', 300, { cpus: 8 }),
+      link('dev-a', 'r3', 400, { cpus: null }),
+      link('dev-b', 'r4', 500),
+    ]
+    const c = new HelperHealthCollector({ links: () => links, processors: () => 16, now: () => now })
+    const s = await c.read(true)
+    expect(s.machines.map((m) => [m.id, m.cpus])).toEqual([[HELPER_HEALTH_THIS_COMPUTER, 16], ['dev-a', 8], ['dev-b', undefined]])
+    expect(Object.keys(machine(s, 'dev-b'))).not.toContain('cpus')
+  })
+
+  it('another machine\'s count stays when the last session that named it ends and an earlier helper\'s goes on', async () => {
+    const newer = link('dev-a', 'r1', 200, { cpus: 8 })
+    const older = link('dev-a', 'r2', 300)
+    const links = [newer, older]
+    const c = collector(links)
+    expect(machine(await c.read(true), 'dev-a').cpus).toBe(8)
+    newer.closed = true
+    expect(machine(c.snapshot(), 'dev-a')).toMatchObject({ holders: 1, cpus: 8 })
+    // A holder that names its count is believed over what was kept.
+    links.push(link('dev-a', 'r3', 400, { cpus: 4 }))
+    expect(machine(c.snapshot(), 'dev-a').cpus).toBe(4)
+  })
+})
+
 describe('the window gets typed figures only', () => {
   it('no string in the snapshot but the machine ids: no version text, no name', async () => {
     const links = [

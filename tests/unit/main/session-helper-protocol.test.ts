@@ -1123,3 +1123,23 @@ describe('session helper protocol: the tool events port (capability hook-http, h
     for (const [name, m] of bad) expect(readHookListening(m), name).toBeNull()
   })
 })
+
+describe('session helper protocol: the processors a hello names (helper 0.7.1)', () => {
+  const line = (cpus: string): string =>
+    `AICC-HELLO ${hello.expected_nonce} {"proto":[1],"helper":{"version":"0.7.1"},"os":"linux","arch":"x86_64"${cpus},"caps":["core"],"session":{"sid":"${hello.expected_sid}","state":"new"}}`
+  const read = (cpus: string) => parseHelloLine(line(cpus), hello.expected_nonce, hello.expected_sid)
+
+  it('is read where it is said, and absent where an earlier helper says nothing', () => {
+    expect(read(',"cpus":16').cpus).toBe(16)
+    expect(read(',"cpus":1').cpus).toBe(1)
+    expect(read(',"cpus":4096').cpus).toBe(4096)
+    expect(read('').cpus).toBeUndefined()
+  })
+
+  it('anything but a whole count in range is none, and the hello is read all the same', () => {
+    for (const bad of ['0', '-1', '1.5', '4097', '"8"', 'null', '[8]']) {
+      const h = read(`,"cpus":${bad}`)
+      expect([h.cpus, h.helperVersion, h.state], bad).toEqual([undefined, '0.7.1', 'new'])
+    }
+  })
+})

@@ -161,10 +161,11 @@ describe('ci.yml: the Terminal memory job only reads, runs Playwright once per t
       return found
     }
     const sum = (n: number[]) => n.reduce((a, b) => a + b, 0)
-    // The graphics spec sets one limit for its close and one for the test it makes for each count of tabs.
-    const [close, each] = limits(GRAPHICS)
+    // The graphics spec sets one limit for its close, one for the test it makes for each count of tabs, and one for
+    // the picture of the letter under the cursor.
+    const [close, each, letter] = limits(GRAPHICS)
     const tabCounts = read(GRAPHICS).match(/const TAB_COUNTS = \[([^\]]+)\]/)![1].split(',').length
-    const specs = sum(limits(SPEC)) + close + each * tabCounts
+    const specs = sum(limits(SPEC)) + close + each * tabCounts + letter
     expect(job['timeout-minutes']).toBeGreaterThanOrEqual(10 + specs)
   })
 

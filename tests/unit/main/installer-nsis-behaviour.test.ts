@@ -688,8 +688,8 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe', () => {
       shortenInstdir: true,
     })
 
-    // Only meaningful where the volume actually generates 8.3 names.
-    if (log.instdir.toLowerCase() !== target.toLowerCase()) {
+    // Only meaningful where the volume actually generates 8.3 names, as CI's does.
+    if (log.instdir.toLowerCase() !== target.toLowerCase() || process.env.GITHUB_ACTIONS === 'true') {
       expect(log.instdir).toMatch(/~1/)
     }
     expect(existsSync(join(target, 'app.asar'))).toBe(true)
@@ -3991,10 +3991,13 @@ SectionEnd
 
 /**
  * The stand-in for a running copy: one small NSIS program, copied under each
- * name a case needs. "<exe>-ready" says its window is up.
+ * name a case needs. "<exe>-ready" says its window is up: its page is made, it
+ * is shown, and it has taken a message, so nothing is left to do before it can
+ * take a WM_CLOSE.
  * - /window: a wizard page that waits; a WM_CLOSE cancels it the way the
  *   window's close button does, which runs .onUserAbort, so "<exe>-closed"
  *   says it closed itself and was not ended.
+ * - /window-once: the same page, which closes itself as soon as it is up.
  * - /window-stay: the same page, but a WM_CLOSE leaves it open, as the app's
  *   window stays open while it asks whether to save its sessions;
  *   "<exe>-asked" says one arrived.
@@ -4022,12 +4025,13 @@ InstallDir "$TEMP\\ccc-probe-stand-in-unused"
 !define PRODUCT_NAME "${PRODUCT_NAME}"
 !include "FileFunc.nsh"
 
-Page directory
+Page directory "" pageMade windowUp
 Page instfiles
 
 Function .onInit
   \${GetParameters} $0
   \${If} $0 != "/window"
+  \${AndIf} $0 != "/window-once"
   \${AndIf} $0 != "/window-stay"
   \${AndIf} $0 != "/window-respawn"
     SetSilent silent
@@ -4040,9 +4044,22 @@ Function .onInit
   \${EndIf}
 FunctionEnd
 
-Function .onGUIInit
+; The page is made; its window is not shown and takes no message yet. This one,
+; the Next button's own (WM_NOTIFY_OUTER_NEXT), it takes as soon as it can.
+Function pageMade
+  System::Call 'user32::PostMessageW(p $HWNDPARENT, i 0x408, p 1, p 0)'
+FunctionEnd
+
+; Next, so it took that message: show the window, say so, stay on the page.
+Function windowUp
+  ShowWindow $HWNDPARENT 5
   FileOpen $0 "$EXEPATH-ready" w
   FileClose $0
+  \${GetParameters} $0
+  \${If} $0 == "/window-once"
+    SendMessage $HWNDPARENT 0x10 0 0 ; WM_CLOSE
+  \${EndIf}
+  Abort
 FunctionEnd
 
 Function .onUserAbort
@@ -4227,6 +4244,20 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: the app check close
     compileTo('probe-apps-un', appCheckUnProbeScript(unProbe(), acfg(), alog()), true)
     compileTo('probe-windows', windowListProbeScript(listProbe(false), lcfg(), llog(), false), true)
     compileTo('probe-windows-walk', windowListProbeScript(listProbe(true), lcfg(), llog(), true), true)
+    // The first such window on a machine has Windows read its text input and
+    // folder box code from disk, over 200 reads. On a busy disk those take many
+    // seconds, in which a copy neither shows its window nor closes, which is
+    // most likely why the first case's copy was ended (#923). This copy has them
+    // read here, before a case times one.
+    const began = Date.now()
+    const run = spawnSync(standIn(), ['/window-once'], {
+      stdio: 'ignore',
+      windowsHide: true,
+      timeout: 90_000,
+      env: { SystemRoot: process.env.SystemRoot ?? 'C:\\Windows', TEMP: awork, TMP: awork },
+    })
+    const how = `error ${run.error?.message ?? 'none'}, exit ${run.status}, after ${Date.now() - began} ms`
+    expect(existsSync(`${standIn()}-closed`), `the stand-in opened its window and closed it (${how})`).toBe(true)
   }, 120_000)
 
   afterAll(async () => {

@@ -70,11 +70,11 @@ export function throwawayRequestOf(raw: unknown): { source: 'profile' | 'registr
 }
 
 /** Write one account's mark, by its store. */
-export function setThrowaway(raw: unknown): SetThrowawayResult {
+export async function setThrowaway(raw: unknown): Promise<SetThrowawayResult> {
   const req = throwawayRequestOf(raw)
   if (!req) return { ok: false, error: THROWAWAY_INVALID }
   try {
-    if (req.source === 'registry') return setRegistryThrowaway(req.id, req.mark)
+    if (req.source === 'registry') return await setRegistryThrowaway(req.id, req.mark)
     return setProfileThrowaway(req.id, req.mark) ? { ok: true } : { ok: false, error: NOT_FOUND }
   } catch (err) {
     if (err instanceof ProfilesUnreadableError) {
@@ -136,7 +136,7 @@ export function registerAccountsHandlers(getWindow: () => BrowserWindow | null):
 
   handle(IPC.ACCOUNTS_USAGE_HISTORY, (): AccountUsageHistory[] => usageHistory().answer())
 
-  handle(IPC.ACCOUNTS_SET_THROWAWAY, (_e, req): SetThrowawayResult => setThrowaway(req))
+  handle(IPC.ACCOUNTS_SET_THROWAWAY, (_e, req): Promise<SetThrowawayResult> => setThrowaway(req))
 
   handle(IPC.ACCOUNTS_SESSIONS, (_e, quiet): SessionAccountEntry[] => {
     const entries = sessionAccountEntries()

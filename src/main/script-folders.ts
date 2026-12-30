@@ -253,6 +253,15 @@ export function awaitScriptFolders(waitMs: number = SCRIPT_FOLDERS_LAUNCH_WAIT_M
   })
 }
 
+/** Whether this run's deploys may write into `dir`: it passed the rule in this
+ *  run, and is still that same folder and a real one. A deploy asks this
+ *  while the deploys run; a launch asks scriptFolderRefusal. */
+export function scriptFolderPassed(dir: string): boolean {
+  if (phase !== 'deploying' && phase !== 'ready') return false
+  const id = passed.get(dir)
+  return id !== undefined && identity(dir) === id && isRealScriptFolder(dir)
+}
+
 /** Why a launch may not take a script from `dir`, in words for the log
  *  (never a path), or null when it may: `dir` passed the rule in this run,
  *  this run's deploys ran, and it is still that same folder and a real one. */

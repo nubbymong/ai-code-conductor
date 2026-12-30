@@ -822,6 +822,39 @@ fn the_holder_refuses_what_the_protocol_refuses() {
     let _ = fs::remove_dir_all(&store_dir);
 }
 
+/// #925: a launch that fails says, in fixed words the app reads, whether the
+/// folder or the program is not there, never with a path; the launch can be
+/// sent again.
+#[test]
+fn a_launch_says_whether_its_folder_or_its_program_is_not_there() {
+    let _serial = one_at_a_time();
+    let store = Store::new("store-folder");
+    let work = Store::new("work-folder");
+    let sid = "probe-folder";
+    let held = Held(hold(&store.0, sid, 60));
+    let mut app = App::connect(&held.0, true);
+    let file = work.0.join("a-file");
+    fs::write(&file, b"x").expect("a file");
+    let gone = work.0.join("aicc-gone");
+    let no_program = work.0.join(if cfg!(windows) { "no-program.exe" } else { "no-program" });
+    let cases = [
+        (FAKE.to_string(), gone.clone(), "the folder is not there"),
+        (FAKE.to_string(), file.clone(), "the folder is a file"),
+        (no_program.to_string_lossy().into_owned(), work.0.clone(), "the program is not there"),
+    ];
+    for (program, cwd, words) in cases {
+        let id = app.id();
+        let answer = app.call(launch_msg(id, &program, &cwd));
+        expect_error(&answer, "io");
+        let text = field(&answer, "text").as_str().expect("the error's words");
+        assert!(text.starts_with(&format!("could not start the program: {words}: ")), "{cwd:?}: {text}");
+        assert!(!text.contains("aicc-gone") && !text.contains("a-file") && !text.contains("work-folder"), "the words hold the folder: {text}");
+        assert_eq!(read_record(&store.0, sid).child, "waiting", "{words}: a launch that failed changed the record");
+    }
+    let id = app.id();
+    expect_t(&app.call(launch_msg(id, FAKE, &work.0)), "term.launched");
+}
+
 /// Lines the fake CLI floods the terminal with: more than the connection
 /// itself buffers on each OS (a Linux socket takes about 200 KB, a macOS one
 /// about 16 KB, the pipe 64 KiB), so with the app not reading for a moment

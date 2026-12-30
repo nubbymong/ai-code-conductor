@@ -240,9 +240,9 @@ describe('the picker route on Windows starts the node its session\'s PATH names'
 describe('the picker route on macOS and Linux starts a node the launch can run', () => {
   // The login shell is never really asked here: its answer is "no node"
   // (execSync throws), so resolveNodeExe gives the bare name.
-  it('the bare node is in the launch environment\'s PATH: the picker starts on it, as before', async () => {
+  it('starts the resume list with the full path of node from the launch environment\'s PATH', async () => {
     const launch = await codexLaunch('darwin', POSIX_REALM, '/ccc-test-only/bin/node')
-    expect(launch.cmd).toBe('node')
+    expect(launch.cmd).toBe('/ccc-test-only/bin/node')
     expect(launch.script).toBe(launch.deployedScript)
     expect(vi.mocked(logInfo).mock.calls.filter((c) => String(c[0]).includes('resume list'))).toEqual([])
   })
@@ -257,11 +257,15 @@ describe('the picker route on macOS and Linux starts a node the launch can run',
     expect(vi.mocked(logInfo).mock.calls.filter((c) => String(c[0]).includes('resume list'))).toEqual([[`[codex-spawn] sid: ${SKIPPED}`]])
   })
 
-  it('pickerNodeFor: the login shell\'s node as found; the bare name only when the PATH holds it; Windows as resolveNodeExe', () => {
+  it('pickerNodeFor: a full path or none, never a name; Windows as resolveNodeExe', () => {
     const pickerNodeFor = (codexSpawn as any).pickerNodeFor as (env: Record<string, string | undefined>, platform: NodeJS.Platform) => string | null
     ;(globalThis as any).__nodeLookupFile = '/ccc-test-only/bin/node'
-    expect(pickerNodeFor({ PATH: '/ccc-test-only/bin' }, 'linux')).toBe('node')
+    expect(pickerNodeFor({ PATH: '/ccc-test-only/bin' }, 'linux')).toBe('/ccc-test-only/bin/node')
+    expect(pickerNodeFor({ PATH: ':.:relative/bin:/ccc-test-only/bin' }, 'darwin')).toBe('/ccc-test-only/bin/node')
     expect(pickerNodeFor({ PATH: 'relative/bin:/elsewhere' }, 'linux')).toBeNull()
+    // A node only in the working folder is never the one: an empty or relative entry is not looked in.
+    ;(globalThis as any).__nodeLookupFile = 'node'
+    expect(pickerNodeFor({ PATH: ':.' }, 'linux')).toBeNull()
     expect(pickerNodeFor({}, 'darwin')).toBeNull()
     ;(globalThis as any).__nodeLookupFile = 'C:\\ccc-test-only\\nodejs\\node.exe'
     expect(pickerNodeFor({ Path: 'C:\\ccc-test-only\\nodejs' }, 'win32')).toBe('C:\\ccc-test-only\\nodejs\\node.exe')

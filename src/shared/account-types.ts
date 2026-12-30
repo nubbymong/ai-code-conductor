@@ -32,6 +32,11 @@ export interface AccountProfile {
    *  so that sticks; a later day re-arms the rule. Missing => no expiry has
    *  applied, as for a day not later than throwawayUntil. */
   throwawayExpiredOn?: string
+  /** #910: the user made the account inactive themselves (Make inactive), so
+   *  only their own Make active, or a sign-in to it, changes that. Written
+   *  with the inactive state and gone with it. The expiry writes it only on an
+   *  account that was inactive before its day. */
+  inactiveByHand?: boolean
   /** 2.1.3-beta.31 (#534): `name` is the default the app gave the account when
    *  it was added (the provider's name and the next number), not one the user
    *  chose, so the details bar can ask for a better one. A rename clears it.
@@ -56,6 +61,15 @@ export function isAccountActive(p: Pick<AccountProfile, 'active' | 'isPrimary'>)
   return p.active !== false
 }
 
+/** The account's record made active, or inactive by the user's own hand
+ *  (#910), so `inactiveByHand` goes with the state it says. The user's own
+ *  switches and every return to active are written through this; the throwaway
+ *  expiry writes its inactive state itself (throwaway-expiry.ts). */
+export function withActive(p: AccountProfile, active: boolean): AccountProfile {
+  const { inactiveByHand: _h, ...rest } = p
+  return active ? { ...rest, active: true } : { ...rest, active: false, inactiveByHand: true }
+}
+
 // -- 2.1.3-beta.31, the Accounts dashboard (#534; plan section 3.1) -----------
 // The shapes of the accounts channels (shared/ipc-channels.ts ACCOUNTS_*).
 // Types only: lane L1 writes and answers them, lane L2 reads them.
@@ -63,7 +77,7 @@ export function isAccountActive(p: Pick<AccountProfile, 'active' | 'isPrimary'>)
 /** The three fields #534 adds to an account, in both stores: the app's own
  *  profiles (AccountProfile) and the accounts the provider registry manages,
  *  which take the same three. */
-export type AccountDashboardFields = Pick<AccountProfile, 'throwaway' | 'throwawayUntil' | 'nameIsDefault' | 'throwawayExpiredOn'>
+export type AccountDashboardFields = Pick<AccountProfile, 'throwaway' | 'throwawayUntil' | 'nameIsDefault' | 'throwawayExpiredOn' | 'inactiveByHand'>
 
 /** `throwawayUntil` as it is stored and sent: a calendar day, `YYYY-MM-DD`.
  *  The shape only: a day no calendar has (31 Feb) is the writer's to refuse.
@@ -116,6 +130,31 @@ export function throwawayExpiryDue(a: Pick<AccountProfile, 'throwaway' | 'throwa
   if (a.throwaway !== true) return false
   const left = throwawayDaysLeft(a.throwawayUntil, today)
   return left !== null && left < 0 && (a.throwawayExpiredOn ?? '') <= (a.throwawayUntil as string)
+}
+
+/** An account the user has just made active (Make active, or a sign-in; #910):
+ *  one whose throwaway day has passed and was not applied yet takes `today` as
+ *  the day applied, so the next pass does not undo it. Any other comes back as
+ *  it was given. */
+export function withPassedDayApplied<T extends Pick<AccountProfile, 'throwaway' | 'throwawayUntil' | 'throwawayExpiredOn'>>(a: T, today: string): T {
+  return throwawayExpiryDue(a, today) ? { ...a, throwawayExpiredOn: today } : a
+}
+
+/** Whether changing the throwaway mark to `mark` lifts the day applied to an
+ *  account with these fields (#910): its day was applied (`throwawayExpiredOn`,
+ *  and not the user's own Make inactive), and that day no longer stands, the
+ *  mark cleared or its day moved to one that has not passed. The applied day is
+ *  then dropped, and an account that is inactive is made active again. A mark
+ *  left with no day lifts nothing. */
+export function throwawayDayLifted(
+  was: Pick<AccountProfile, 'throwawayExpiredOn' | 'inactiveByHand'>,
+  mark: { throwaway: boolean; throwawayUntil?: string },
+  today: string,
+): boolean {
+  if (!was.throwawayExpiredOn || was.inactiveByHand === true) return false
+  if (!mark.throwaway) return true
+  const left = throwawayDaysLeft(mark.throwawayUntil, today)
+  return left !== null && left >= 0
 }
 
 /** The longest name an account may have (account-profiles' rename bound). */

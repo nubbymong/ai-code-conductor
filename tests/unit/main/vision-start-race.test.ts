@@ -1,6 +1,6 @@
 /**
  * A browser start that is overtaken (vision-manager launchBrowser). A start
- * awaits the end of the previous browser, the freeing of the debug port and,
+ * awaits the end of the previous browser, the removal of the old port file and,
  * on Windows, the session helper's answer, before it records its browser. A
  * quit, a Stop or the Vision setting switched off that lands during those
  * awaits finds nothing tracked to end, and the start then goes on and leaves a
@@ -13,7 +13,7 @@
  * not read yet (that browser must be ended at once, by its own pid and
  * creation time, and no record may say it runs). A control lands nothing.
  *
- * child_process, fs, net and Electron are replaced and the OS is a fake process
+ * child_process, fs and Electron are replaced and the OS is a fake process
  * table behind the injected OwnerPorts: nothing here starts a program.
  */
 import { describe, it, expect, beforeAll, afterAll, beforeEach, afterEach, vi } from 'vitest'
@@ -39,9 +39,9 @@ const sys = vi.hoisted(() => {
     nextCreated: 134078000000000000,
     /** The user data folder: a real temp folder of this test, where the record goes. */
     userData: '',
-    /** Holds every probe of the debug port until released: the start waits before the helper. */
-    portGate: null as null | { promise: Promise<void>; release: () => void },
-    /** How many probes of the debug port are held. */
+    /** Holds every removal of the old port file until released: the start waits before the helper. */
+    portFileGate: null as null | { promise: Promise<void>; release: () => void },
+    /** How many of those removals are held. */
     parked: 0,
     /** Holds the helper's answer once it has started the browser. */
     helperGate: null as null | { promise: Promise<void>; release: () => void },
@@ -51,9 +51,9 @@ const sys = vi.hoisted(() => {
     runCount: 0,
     /** Every run of the helper's end mode fails, so an end cannot tell. */
     failRun: false,
-    /** Something listens on the debug port (the probe connects), and the scan by profile finds no browser of ours. */
-    listening: false,
-    /** Holds each wait between two looks at a held port until released. */
+    /** A browser holds the profile folder, and the scan by profile gets no answer. */
+    folderHeld: false,
+    /** Holds each wait between two looks at a held folder until released. */
     sleepGate: null as null | { promise: Promise<void>; release: () => void },
     /** How many of those waits began while held. */
     sleeping: 0,
@@ -96,20 +96,15 @@ vi.mock('fs', async (importOriginal) => {
   const existsSync = (p: string) => sys.present.has(p)
   return { ...actual, existsSync, default: { ...actual, existsSync } }
 })
-// Nothing listens; the probe answers at once, or when a test lets it.
-vi.mock('net', () => ({
-  Socket: class {
-    private handlers: Record<string, (arg?: unknown) => void> = {}
-    setTimeout() { /* noop */ }
-    once(ev: string, cb: (arg?: unknown) => void) { this.handlers[ev] = cb; return this }
-    connect() {
-      const refused = () => this.handlers['error']?.(new Error('ECONNREFUSED'))
-      if (sys.listening) { queueMicrotask(() => this.handlers['connect']?.()); return }
-      if (sys.portGate) { sys.parked++; void sys.portGate.promise.then(refused) } else queueMicrotask(refused)
-    }
-    destroy() { /* noop */ }
-  },
-}))
+// The removal of the old port file, the last step before a start, waits when a test holds it.
+vi.mock('node:fs/promises', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('node:fs/promises')>()
+  const rm: typeof actual.rm = async (file, options) => {
+    if (sys.portFileGate && String(file).endsWith('DevToolsActivePort')) { sys.parked++; await sys.portFileGate.promise }
+    return actual.rm(file, options)
+  }
+  return { ...actual, rm, default: { ...actual, rm } }
+})
 vi.mock('electron', () => ({
   app: {
     isPackaged: true,
@@ -134,7 +129,7 @@ vi.mock('../../../src/main/debug-logger', () => ({ logInfo: log.info, logError: 
 const {
   launchBrowser, killSpawnedBrowser, stopGlobalVision, startGlobalVision, maybeAutoRelaunchBrowser, VisionManager,
   refuseVisionStartsAtQuit, _resetVisionQuitForTest, getGlobalManager, isGlobalVisionRunning,
-  _setVisionOwnerPortsForTest, _setCdpForTest, _resetAutoRelaunchForTest, resetVisionRelaunchBreaker,
+  _setVisionOwnerPortsForTest, _setCdpForTest, _setDevtoolsEndpointForTest, _resetAutoRelaunchForTest, resetVisionRelaunchBreaker,
 } = await import('../../../src/main/vision-manager')
 const { startVisionAtBoot, applyVisionSwitch, _resetVisionSwitchForTest } = await import('../../../src/main/vision-switch')
 const { _forgetCheckedHelperCopyForTest } = await import('../../../src/main/session-helper/install')
@@ -165,7 +160,7 @@ const fakePorts: OwnerPorts = {
     const n = ++sys.runCount
     if (sys.runGate && n === sys.runGateAt) await sys.runGate.promise
     if (sys.failRun) throw new Error('test: the end could not run')
-    if (sys.listening && file !== HELPER) return '' // the scan by profile: no browser of the app's is found
+    if (sys.folderHeld && file !== HELPER) throw new Error('test: the browsers could not be listed')
     await new Promise((res) => setTimeout(res, 1))
     return answer(file, args)
   },
@@ -178,7 +173,7 @@ const fakePorts: OwnerPorts = {
     await new Promise((r) => setTimeout(r, 0))
   },
   sleepSync: () => {},
-  profileLock: () => 'free',
+  profileLock: () => (sys.folderHeld ? 'held' : 'free'),
   pidGone: (pid) => !sys.procs.has(pid),
 }
 
@@ -211,12 +206,12 @@ beforeEach(async () => {
   sys.present = new Set([HELPER, CHROME, LINUX_CHROME])
   sys.procs.clear()
   sys.procs.set(BYSTANDER, BYSTANDER_CREATED)
-  sys.portGate = null
+  sys.portFileGate = null
   sys.helperGate = null
   sys.runGate = null
   sys.runCount = 0
   sys.failRun = false
-  sys.listening = false
+  sys.folderHeld = false
   sys.sleepGate = null
   sys.sleeping = 0
   sys.parked = 0
@@ -231,11 +226,12 @@ beforeEach(async () => {
 })
 
 afterEach(() => {
+  _setDevtoolsEndpointForTest(null)
   sys.sleepGate?.release()
-  sys.portGate?.release()
+  sys.portFileGate?.release()
   sys.helperGate?.release()
   sys.runGate?.release()
-  sys.portGate = null
+  sys.portFileGate = null
   sys.helperGate = null
   Object.defineProperty(process, 'platform', { value: realPlatform, configurable: true })
   _setVisionOwnerPortsForTest(null)
@@ -259,12 +255,14 @@ function begin(): Promise<Outcome> {
     (e: unknown): Outcome => ({ ok: false, name: String((e as Error)?.name), message: String((e as Error)?.message) }),
   )
 }
+// Bounded by time, not by a number of turns: a start reads and writes real folders on the way.
 async function until(cond: () => boolean): Promise<void> {
-  for (let i = 0; i < 400 && !cond(); i++) await new Promise((r) => setImmediate(r))
+  const deadline = Date.now() + 3000
+  while (!cond() && Date.now() < deadline) await new Promise((r) => setImmediate(r))
   expect(cond(), 'the awaited state came').toBe(true)
 }
-/** Park a start before the helper: its probe of the debug port is held. */
-function holdPort(): Gate { const g = sys.makeGate(); sys.portGate = g; sys.parked = 0; return g }
+/** Park a start before the helper: the removal of the old port file is held. */
+function holdPortFile(): Gate { const g = sys.makeGate(); sys.portFileGate = g; sys.parked = 0; return g }
 /** Park a start at the helper: the browser is started, the answer is not read. */
 function holdHelper(): Gate { const g = sys.makeGate(); sys.helperGate = g; return g }
 
@@ -293,7 +291,7 @@ describe('Windows: a start through the session helper that nothing overtakes (co
 
 describe.each(OVERTAKES)('Windows: %s lands during the awaits of a start', (_name, land) => {
   it('before the helper is asked: nothing is started, no record is made, and the start says it was cancelled', async () => {
-    const gate = holdPort()
+    const gate = holdPortFile()
     const start = begin()
     await until(() => sys.parked > 0)
     await land()
@@ -332,7 +330,7 @@ describe.each(OVERTAKES)('Windows: %s lands during the awaits of a start', (_nam
 
 describe('Windows: a newer start overtakes an older one', () => {
   it('before the helper: only the newer one starts a browser, and the record names it', async () => {
-    const gate = holdPort()
+    const gate = holdPortFile()
     const first = begin()
     await until(() => sys.parked === 1)
     const second = begin()
@@ -370,7 +368,7 @@ describe('Windows: a newer start overtakes an older one', () => {
 describe('Windows: a start that waits for the previous browser to end', () => {
   // The older start's end of the previous browser is slow (a held answer); a
   // newer start runs through and starts its browser, which the record names.
-  // The older one must not then go on to free the port: its end of the
+  // The older one must not then go on to free the profile folder: its end of the
   // recorded browser would end the newer start's browser.
   it('is overtaken by a newer start: it does not end the browser the newer start made', async () => {
     const before = await begin()
@@ -540,17 +538,17 @@ describe.each([['win32', CHROME], ['linux', LINUX_CHROME]] as const)('%s: a star
     expect(browsersRunning()).toEqual([])
   })
 
-  it('is refused at once, before it takes a number or reads the port', async () => {
+  it('is refused at once, before it takes a number or touches the port file', async () => {
     refuseVisionStartsAtQuit()
-    const gate = holdPort()
+    const gate = holdPortFile()
     const outcome = await begin()
     expect(outcome).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
-    expect(sys.parked, 'the debug port was not probed').toBe(0)
+    expect(sys.parked, 'the old port file was not removed').toBe(0)
     gate.release()
   })
 
   it('a start that began before the quit is overtaken as before', async () => {
-    const gate = holdPort()
+    const gate = holdPortFile()
     const start = begin()
     await until(() => sys.parked > 0)
     refuseVisionStartsAtQuit()
@@ -572,6 +570,7 @@ describe.each([
     const gate = sys.makeGate()
     let asked = 0
     _setCdpForTest(() => { asked++; return gate.promise.then(() => Promise.reject(new Error('no browser'))) })
+    _setDevtoolsEndpointForTest(async () => ({ port: 9222, path: '/devtools/browser/test' }))
     const stopped = vi.spyOn(VisionManager.prototype, 'stop')
     try {
       const starting = startGlobalVision({ browser: 'chrome', debugPort: 9222, headless: true } as never, () => null)
@@ -601,14 +600,14 @@ describe.each([
   })
 })
 
-describe.each([['win32', CHROME], ['linux', LINUX_CHROME]] as const)('%s: a start that waits for a debug port that is held', (platform, chrome) => {
-  // freeDebugPort looks again every 150 ms for up to 5 s. A start overtaken meanwhile must end
-  // with the cancel at the next look, not go on polling and then say the port is held (which
-  // startVisionBrowser logs as a failure of a vision that does start).
+describe('a start that waits for a profile folder that is held', () => {
+  // The launch looks again every 150 ms for up to 5 s. A start overtaken meanwhile must end
+  // with the cancel at the next look, not go on polling and then say the folder is in use
+  // (which startVisionBrowser logs as a failure of a vision that does start).
   beforeEach(() => {
-    setPlatform(platform)
-    sys.present = new Set([HELPER, chrome])
-    sys.listening = true
+    setPlatform('win32')
+    sys.present = new Set([HELPER, CHROME])
+    sys.folderHeld = true
     sys.sleepGate = sys.makeGate()
   })
 
@@ -624,7 +623,7 @@ describe.each([['win32', CHROME], ['linux', LINUX_CHROME]] as const)('%s: a star
     expect(sys.spawns).toEqual([])
   })
 
-  it('still says the port is held when nothing overtakes it (control)', async () => {
+  it('still says the folder is in use when nothing overtakes it (control)', async () => {
     const start = begin()
     await until(() => sys.sleeping === 1)
     sys.sleepGate!.release()
@@ -636,7 +635,7 @@ describe('the heartbeat relaunch that a Stop overtakes', () => {
   it('a relaunch started by the heartbeat is cancelled by a Stop before it starts the browser', async () => {
     _setCdpForTest(() => Promise.reject(new Error('no browser')))
     await startGlobalVision({ browser: 'chrome', debugPort: 9222, headless: true } as never, () => null)
-    const gate = holdPort()
+    const gate = holdPortFile()
     expect(maybeAutoRelaunchBrowser(9222)).toBe(true)
     await until(() => sys.parked > 0)
     await stopGlobalVision()
@@ -663,7 +662,7 @@ describe('the heartbeat relaunch that lands during a start the user made', () =>
   it('does not begin while the start is still running: the start succeeds and one browser runs', async () => {
     await startManager()
     resetVisionRelaunchBreaker()
-    const gate = holdPort()
+    const gate = holdPortFile()
     const start = begin()
     await until(() => sys.parked > 0)
     expect(maybeAutoRelaunchBrowser(9222), 'the heartbeat tick that lands during the start').toBe(false)
@@ -680,7 +679,7 @@ describe('the heartbeat relaunch that lands during a start the user made', () =>
   it('begins again once the start has ended, whether it ended well or was cancelled', async () => {
     await startManager()
     resetVisionRelaunchBreaker()
-    const gate = holdPort()
+    const gate = holdPortFile()
     const cancelled = begin()
     await until(() => sys.parked > 0)
     killSpawnedBrowser()
@@ -779,7 +778,7 @@ describe.each([['linux', LINUX_CHROME], ['darwin', '/Applications/Google Chrome.
   })
 
   it.each(OVERTAKES)('%s lands during its awaits: nothing is spawned', async (_name, land) => {
-    const gate = holdPort()
+    const gate = holdPortFile()
     const start = begin()
     await until(() => sys.parked > 0)
     await land()
@@ -788,5 +787,38 @@ describe.each([['linux', LINUX_CHROME], ['darwin', '/Applications/Google Chrome.
     expect(sys.spawns).toEqual([])
     expect(browsersRunning()).toEqual([])
     expect(outcome).toMatchObject({ ok: false, name: 'VisionStartCancelledError' })
+  })
+})
+
+describe('a look at the browser that is still waiting at the Stop', () => {
+  it('starts no browser when it ends after the Stop', async () => {
+    const http = await import('node:http')
+    let looks = 0
+    const frozen = http.createServer(() => { looks++ }) // takes the request and never answers
+    await new Promise<void>((r) => frozen.listen(0, '127.0.0.1', r))
+    const port = (frozen.address() as { port: number }).port
+    let letClose: () => void = () => {}
+    const closing = new Promise<void>((r) => { letClose = r })
+    _setCdpForTest(async () => ({ on: () => {}, close: () => closing }))
+    _setDevtoolsEndpointForTest(async () => ({ port, path: '/devtools/browser/test' }))
+    expect((await begin()).ok).toBe(true)
+    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] })
+    try {
+      await startGlobalVision({ browser: 'chrome', debugPort: 9222, headless: true } as never, () => null)
+      vi.advanceTimersByTime(30_000)
+      for (let i = 0; i < 300 && looks === 0; i++) await new Promise((r) => setTimeout(r, 10))
+      expect(looks).toBe(1)
+      const before = sys.execFiles.length
+      const stopping = stopGlobalVision()
+      frozen.closeAllConnections() // the look ends here, while the Stop waits for the browser's own connection
+      await new Promise((r) => setTimeout(r, 200))
+      const startedAfterStop = sys.execFiles.length - before
+      letClose()
+      await stopping
+      await new Promise((r) => setTimeout(r, 50))
+      expect({ startedAfterStop, running: browsersRunning().length, vision: isGlobalVisionRunning() }).toEqual({ startedAfterStop: 0, running: 0, vision: false })
+    } finally {
+      vi.useRealTimers(); letClose(); frozen.closeAllConnections(); frozen.close(); killSpawnedBrowser()
+    }
   })
 })

@@ -37,8 +37,7 @@ import { acquireProfileConsumer, holdProfileForRun, pendingProfileRefresh } from
 import { isProfileInUseByLiveSession, sessionsOnProfile } from '../claude-account-identity'
 import { DEFAULT_CLI_AUTH_METHOD, PROFILE_ID_RE, isCliAuthMethod, type CliAuthMethod } from '../../shared/account-web-session'
 import { windowsStartCommand } from '../windows-programs'
-import { CLAUDE_NOT_ON_PATH, findClaudeOnWindowsAsync, recentClaudeInLoginShellPath, recentClaudeOnWindows } from '../claude-cli-probe'
-import { installedPathOf, programToRun } from '../assistant-install-folder'
+import { CLAUDE_NOT_IN_LOGIN_FOLDERS, CLAUDE_NOT_ON_PATH, claudeProgramOffWindows, claudeRunEnvOffWindows, findClaudeOnWindowsAsync, recentClaudeOnWindows } from '../claude-cli-probe'
 import { withLoginShellFolders } from '../login-shell'
 import { warmFirstStart, FIRST_START_CALLER_BOUND_MS } from '../first-start-warmup'
 import { quitHold } from '../quit-hold'
@@ -61,25 +60,27 @@ type AuthStatusStart = { file: string; args: string[]; options: ExecFileOptions 
  *  claude.cmd through the system cmd.exe -- and the child looks for programs
  *  it starts by name only in PATH's folders; it REJECTS when Claude Code is in
  *  none of them or cannot be started that way, which the caller reads as "CLI
- *  absent" (it then reads the credential file). Elsewhere `claude` through
- *  `sh`, as before. Exported for the test. */
+ *  absent" (it then reads the credential file). Elsewhere by its full path
+ *  too (claudeProgramOffWindows), with no shell; it REJECTS when there is
+ *  none. Exported for the test. */
 export async function claudeAuthStatusCommand(
   env: Record<string, string>,
   platform: NodeJS.Platform = process.platform,
 ): Promise<AuthStatusStart> {
-  return authStatusStart(env, platform, platform === 'win32' ? recentClaudeOnWindows(env) ?? await findClaudeOnWindowsAsync(env) : null)
+  const bin = platform === 'win32'
+    ? recentClaudeOnWindows(env) ?? await findClaudeOnWindowsAsync(env)
+    : await claudeProgramOffWindows(env, platform)
+  return authStatusStart(env, platform, bin)
 }
 
-/** claudeAuthStatusCommand's start once Claude Code is known (`bin`, Windows
- *  only), synchronously: the probe below takes this path while the PATH
- *  walk's answer is recent, so the lookup adds no wait of its own. */
+/** claudeAuthStatusCommand's start once Claude Code is known (`bin`),
+ *  synchronously: the probe below takes this path while the answer is already
+ *  known, so the lookup adds no wait of its own. */
 function authStatusStart(env: Record<string, string>, platform: NodeJS.Platform, bin: string | null): AuthStatusStart {
   const base = { encoding: 'utf-8' as const, timeout: STATUS_TIMEOUT_MS, windowsHide: true }
   if (platform !== 'win32') {
-    // Found only in its installer's folder: that full path is the program, started with no shell (it may hold a space).
-    const installed = installedPathOf('claude')
-    if (installed) return { file: installed, args: ['auth', 'status'], options: { ...base, env } }
-    return { file: 'claude', args: ['auth', 'status'], options: { ...base, shell: true, env } }
+    if (!bin) throw new Error(CLAUDE_NOT_IN_LOGIN_FOLDERS)
+    return { file: bin, args: ['auth', 'status'], options: { ...base, env: claudeRunEnvOffWindows(env, bin, platform) } }
   }
   if (!bin) throw new Error(CLAUDE_NOT_ON_PATH)
   const how = windowsStartCommand(bin, ['auth', 'status'], env)
@@ -281,9 +282,10 @@ async function readClaudeCliAuthUncached(profileId: string, runner?: ClaudeCliAu
   //    Awaited ONLY when a rotation is actually in flight, when the project
   //    gate has no recent verdict for this process's directory (the first
   //    probe, and once per reuse window after), or when the account's
-  //    sign-in folders have no verdict yet this run (Windows), and behind the
+  //    sign-in folders have no verdict yet this run (Windows), behind the
   //    first-start warm-up of a claude.exe started directly (Windows,
-  //    ADR-025); otherwise the path stays synchronous up to the spawn.
+  //    ADR-025), and for the lookup of Claude Code (off Windows, at most
+  //    25 s); otherwise the path stays synchronous up to the spawn.
   //    Overlapping probes for one profile share a single subprocess either
   //    way (authProbesInFlight).
   //
@@ -340,10 +342,15 @@ async function readClaudeCliAuthUncached(profileId: string, runner?: ClaudeCliAu
         const parsed = r.refused !== undefined || r.spawnError !== undefined || r.timedOut ? null : parseAuthStatus(r.stdout)
         if (parsed) return parsed
       } else {
-        // A recent answer of Windows' PATH walk is used at once (see above);
-        // without one the walk runs off the event loop.
+        // A Claude Code already known (Windows: a recent answer of the PATH
+        // walk) starts at once, see above; without one the lookup runs off the
+        // event loop.
+        // Off Windows the lookup below can start a login shell: once the app is
+        // quitting it is not made either (quit-hold.ts).
+        const quitting = process.platform === 'win32' ? null : quitHold<ClaudeCliAuthStatus>('claude auth status')
+        if (quitting) return quitting
         const recent = process.platform === 'win32' ? recentClaudeOnWindows(env) : null
-        const run = process.platform === 'win32' && !recent ? await claudeAuthStatusCommand(env) : authStatusStart(env, process.platform, recent)
+        const run = recent ? authStatusStart(env, process.platform, recent) : await claudeAuthStatusCommand(env)
         // ADR-025: a claude.exe started directly (not an npm claude.cmd, which
         // cmd.exe starts) may be a new file this run has not started yet, whose
         // first start holds the start call while the OS checks it. That first
@@ -611,8 +618,12 @@ export function claudeAuthCommand(method: CliAuthMethod = DEFAULT_CLI_AUTH_METHO
  *  none that can be started. */
 async function computerClaude(args: readonly string[], env: Record<string, string>, platform: NodeJS.Platform): Promise<{ file: string; args: string[]; env: Record<string, string>; verbatim: boolean } | null> {
   if (platform !== 'win32') {
-    const file = recentClaudeInLoginShellPath(env, platform)?.claude ?? programToRun('claude')
-    return { file, args: [...args], env: withLoginShellFolders(env, platform), verbatim: false }
+    const file = await claudeProgramOffWindows(env, platform)
+    if (!file) {
+      logWarn(`[account-web] ${CLAUDE_NOT_IN_LOGIN_FOLDERS}`)
+      return null
+    }
+    return { file, args: [...args], env: claudeRunEnvOffWindows(env, file, platform), verbatim: false }
   }
   const bin = recentClaudeOnWindows(env) ?? await findClaudeOnWindowsAsync(env)
   if (!bin) return null
@@ -636,7 +647,10 @@ export async function readComputerClaudeAuth(env: Record<string, string>, platfo
   const unknown: ClaudeCliAuthStatus = { authenticated: false, error: 'could not determine CLI auth state' }
   try {
     const own = await computerClaude(['auth', 'status'], env, platform)
-    if (!own) return unknown
+    if (!own) return platform === 'win32' ? unknown : { ...unknown, error: CLAUDE_NOT_IN_LOGIN_FOLDERS }
+    // The app may have begun to quit while Claude Code was looked for.
+    const quitting = quitHold<ClaudeCliAuthStatus>('claude auth status')
+    if (quitting) return quitting
     const { stdout } = await execFileAsync(own.file, own.args, {
       encoding: 'utf-8', timeout: STATUS_TIMEOUT_MS, windowsHide: true, env: own.env,
       ...(own.verbatim ? { windowsVerbatimArguments: true } : {}),
@@ -653,6 +667,9 @@ export async function readComputerClaudeAuth(env: Record<string, string>, platfo
  *  cmd.exe is to read verbatim is one string. */
 export async function computerClaudeLoginCommand(env: Record<string, string>, platform: NodeJS.Platform = process.platform): Promise<{ file: string; args: string[] | string; env: Record<string, string> } | null> {
   if (providerProbeRefusal('claude')) return null
+  // Off Windows the lookup can start a login shell: none once the app is quitting (quit-hold.ts).
+  const held = platform === 'win32' ? null : quitHold<null>('claude auth login')
+  if (held) return held
   const run = await computerClaude(['auth', 'login', `--${DEFAULT_CLI_AUTH_METHOD}`], env, platform)
   return run && { file: run.file, args: run.verbatim ? run.args.join(' ') : run.args, env: run.env }
 }

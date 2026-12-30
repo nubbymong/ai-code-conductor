@@ -212,6 +212,30 @@ describe('D49, through the store\'s notice handler', () => {
     expect(useHostAccountsStore.getState().runs).toEqual([])
   })
 
+  it('the waiting session comes to the front as the sign-in tab goes, and the tab beside it never does', () => {
+    useSessionStore.setState({ sessions: [tab({}), tab({ id: 'tab-next', needsAttention: true }), signInTab()], activeSessionId: 'signin-1' })
+    useHostAccountsStore.getState().waitForSignIn({ sessionId: 'tab-1', createdAt: tab({}).createdAt, signInTabId: 'signin-1', did: DID, profileId: 'p2', mode: 'pick', carry: false })
+    const front: Array<string | null> = []
+    const off = useSessionStore.subscribe((s) => { if (front.at(-1) !== s.activeSessionId) front.push(s.activeSessionId) })
+    handleHostAccountNotice(ended('signin-1', 'signed-in-here', 0))
+    off()
+    expect(has('signin-1')).toBe(false)
+    expect(front).toEqual(['tab-1'])
+  })
+
+  it.each([
+    ['the sign-in tab is not in front', 'tab-next', {}],
+    ['the wait is for another run of that tab', 'signin-1', { createdAt: 2 }],
+    ['the wait is not for a pick', 'signin-1', { mode: 'restart' as const }],
+  ])('the waiting session is not brought to the front where %s', (_why, front, wait) => {
+    useSessionStore.setState({ sessions: [tab({}), tab({ id: 'tab-next' }), signInTab()], activeSessionId: front })
+    useHostAccountsStore.getState().waitForSignIn({ sessionId: 'tab-1', createdAt: tab({}).createdAt, signInTabId: 'signin-1', did: DID, profileId: 'p2', mode: 'pick', carry: false, ...wait })
+    useHostAccountsStore.getState().signInEnded('signin-1', DID, 'p2', true)
+    expect(useSessionStore.getState().activeSessionId).toBe(front)
+    // The wait was taken: its run is queued.
+    expect(useHostAccountsStore.getState().runs).toHaveLength(1)
+  })
+
   it('the order: signInEnded queues the run before the tab goes', () => {
     useSessionStore.setState({ sessions: [tab({}), signInTab()] })
     const order: string[] = []

@@ -18,9 +18,12 @@
 //    are kept, not dropped for a file that may read again in a moment.
 //  - A write stages a copy beside the file and renames it over it
 //    (atomic-write.ts), so a write that fails part way leaves the old file
-//    whole. It used to write over the file in place. The staged copy is
-//    created with the permission mode the file has, so a file its user made
-//    readable by its owner alone stays so.
+//    whole. It used to write over the file in place.
+//  - The file and its folder are for this user alone: the folder is made 0700
+//    and every write 0600, the first one as well. A file of this user that
+//    others may read or write (some systems make files 0664 by themselves) is
+//    used, then made 0600, its folder 0700, at that look; for a link the file
+//    it leads to counts. A mode that cannot be set is one log line.
 //
 // THE FILE'S SHAPE IS FIXED: one JSON object whose values are all text, and
 // nothing else, for good. It has no version field, so this is the whole
@@ -38,7 +41,7 @@
 // Never used on Windows.
 import { homedir } from 'os'
 import { join } from 'path'
-import { lstatSync, mkdirSync, readFileSync, statSync } from 'fs'
+import { chmodSync, lstatSync, mkdirSync, readFileSync, statSync } from 'fs'
 import { atomicWriteFileSync } from './atomic-write'
 import { logWarn } from './debug-logger'
 import { failureKind } from './failure-kind'
@@ -50,6 +53,12 @@ const FILENAME = 'platform-config.json'
 // (moving it would strand the pointer to the user's data directory).
 const BRAND_DIR = join(homedir(), '.ai-code-conductor')
 const LEGACY_DIRS = [join(homedir(), '.claude-conductor')]
+
+/** The folder and the file are for this user alone. */
+const DIR_MODE = 0o700
+const FILE_MODE = 0o600
+/** The mode bits of anyone but the owner. */
+const OTHERS = 0o077
 
 /** A text with nothing in it: no characters, or only a byte-order mark, white
  *  space and NUL characters (`\s` covers the byte-order mark). */
@@ -74,6 +83,11 @@ type Loaded =
 let lastGood: Values | null = null
 /** The kinds of failure logged since the file last read (warnOnce). */
 const warned = new Set<string>()
+/** Whether a mode that could not be set was said in this run. */
+let modeFailureSaid = false
+/** The file that was there and did not read at the last look, when nothing
+ *  was read from it or written to it earlier in this run; else null. */
+let unread: string | null = null
 
 // What the log says about a read or a write that failed is the kind of
 // failure (failure-kind.ts), never the error's own text: a JSON error quotes
@@ -93,11 +107,13 @@ function warnOnce(kind: string): void {
  *  kind is logged again. */
 function didRead<T extends Loaded>(answer: T): T {
   warned.clear()
+  unread = null
   lastGood = answer.state === 'read' ? answer.values : null
   return answer
 }
 
-function didNotRead(kind: string): Loaded {
+function didNotRead(file: string, kind: string): Loaded {
+  unread = lastGood === null ? file : null
   warnOnce(kind)
   return { state: 'unreadable' }
 }
@@ -131,6 +147,30 @@ function reallyEmpty(file: string, first: string): boolean {
   } catch {
     return false
   }
+}
+
+/** A file of this user that others may read or write is made 0600, and the
+ *  folder it is in 0700 (a link: the file it leads to). What belongs to
+ *  someone else is left as it is. Never refuses the file: a mode that cannot
+ *  be set is one log line. */
+function keepToThisUser(file: string, dir: string): void {
+  const me = process.getuid?.()
+  for (const [target, mode] of [[file, FILE_MODE], [dir, DIR_MODE]] as const) {
+    try {
+      const st = statSync(target)
+      if ((me !== undefined && st.uid !== me) || (st.mode & OTHERS) === 0) continue
+      chmodSync(target, mode)
+    } catch (err) {
+      if (saysNotThere(err) || modeFailureSaid) continue
+      modeFailureSaid = true
+      logWarn(`[platform-config] ${FILENAME} or its folder could not be made readable by this user alone (${failureKind(err)})`)
+    }
+  }
+}
+
+/** Every place the file is looked for, in order: the first one there is the file in use. */
+export function platformConfigLocations(): string[] {
+  return [BRAND_DIR, ...LEGACY_DIRS].map((dir) => join(dir, FILENAME))
 }
 
 /** The values a file's text holds, or the kind of fault that makes it a
@@ -168,16 +208,18 @@ function load(): Loaded {
     try {
       raw = readFileSync(file, 'utf-8')
     } catch (err) {
-      if (!saysNotThere(err)) return didNotRead(failureKind(err))
+      if (!saysNotThere(err)) return didNotRead(file, failureKind(err))
       if (reallyMissing(file)) continue
-      return didNotRead('the file was reported missing, and a second look did not confirm it')
+      return didNotRead(file, 'the file was reported missing, and a second look did not confirm it')
     }
     if (NOTHING_IN_IT.test(raw)) {
-      if (reallyEmpty(file, raw)) return didRead({ state: 'none', dir, file })
-      return didNotRead('the file read as empty, and a second look did not confirm it')
+      if (!reallyEmpty(file, raw)) return didNotRead(file, 'the file read as empty, and a second look did not confirm it')
+      keepToThisUser(file, dir)
+      return didRead({ state: 'none', dir, file })
     }
     const parsed = parseValues(raw)
-    if ('fault' in parsed) return didNotRead(parsed.fault)
+    if ('fault' in parsed) return didNotRead(file, parsed.fault)
+    keepToThisUser(file, dir)
     return didRead({ state: 'read', dir, file, values: parsed.values })
   }
   return didRead({ state: 'none', dir: BRAND_DIR, file: join(BRAND_DIR, FILENAME) })
@@ -193,14 +235,11 @@ export function readPlatformConfigValue(name: string): string | null {
   return typeof value === 'string' ? value : null
 }
 
-/** The permission mode of the file as it is now (the file a link at its
- *  path leads to), or undefined when there is no file to ask. */
-function modeOf(file: string): number | undefined {
-  try {
-    return statSync(file).mode & 0o777
-  } catch {
-    return undefined
-  }
+/** The file that was there and did not read at the last look, when nothing
+ *  was read from it or written to it earlier in this run; else null. A reader
+ *  that was answered null asks this to tell "not set" from "not read". */
+export function platformConfigUnread(): string | null {
+  return unread
 }
 
 /** Save one setting beside the ones the file already holds. True only once
@@ -208,10 +247,8 @@ function modeOf(file: string): number | undefined {
  *  is there but did not read, when its folder could not be made, or when
  *  the write failed (a read-only or full home folder).
  *
- *  The staged copy is created with the mode the file has, so the file that
- *  replaces it is no more widely readable than it was (a mode is honoured
- *  when a file is created, and the process's own mask still applies, as for
- *  any new file). The first write of a new file names no mode. */
+ *  The folder is made 0700 and the staged copy 0600 (a mode is honoured when
+ *  a file is created, and the process's own mask still applies). */
 export function writePlatformConfigValue(name: string, value: string): boolean {
   if (typeof name !== 'string' || typeof value !== 'string') return false
   const got = load()
@@ -219,14 +256,15 @@ export function writePlatformConfigValue(name: string, value: string): boolean {
   const next: Values = Object.assign(Object.create(null), got.state === 'read' ? got.values : null)
   next[name] = value
   try {
-    mkdirSync(got.dir, { recursive: true })
-    const mode = modeOf(got.file)
-    atomicWriteFileSync(got.file, JSON.stringify(next, null, 2), mode === undefined ? undefined : { mode })
+    mkdirSync(got.dir, { recursive: true, mode: DIR_MODE })
+    atomicWriteFileSync(got.file, JSON.stringify(next, null, 2), { mode: FILE_MODE })
   } catch (err) {
     // By the kind of failure: the error's own text carries the full path.
     logWarn(`[platform-config] ${FILENAME} could not be saved (${failureKind(err)})`)
     return false
   }
+  // A folder that was there before this first write is held to the same.
+  keepToThisUser(got.file, got.dir)
   lastGood = next
   return true
 }

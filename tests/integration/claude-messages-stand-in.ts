@@ -1,10 +1,10 @@
 // A stand-in model on a loopback port for the real-Claude-Code checks: the
 // Messages API. A turn whose user text names a run ("qa <kind> <tag>") gets that
 // run's scripted step (a command Claude Code asks permission for, background
-// agents, or a line of its own); every other request gets "qa ok" or "ok". No
-// sign-in, no key, no request off the runner. Shared by
-// claude-question-attention.test.ts (#861) and the update-keeps-sessions
-// end-to-end check (#871).
+// agents, a shell started in the background, or a line of its own); every other
+// request gets "qa ok" or "ok". No sign-in, no key, no request off the runner.
+// Shared by claude-question-attention.test.ts (#861), the update-keeps-sessions
+// end-to-end check (#871) and claude-quit-held.test.ts.
 import http from 'node:http'
 
 type Block = Record<string, unknown>
@@ -49,7 +49,8 @@ export interface MessagesStandIn {
 }
 
 /** A command Claude Code asks permission for writes a file qa-<tag>.txt in the
- *  folder it runs in; a "slow" tag writes it only after `slowMs`. */
+ *  folder it runs in; a "slow" tag writes it only after `slowMs`. A "bg" run's
+ *  tag ends in the seconds its background shell sleeps. */
 export function createMessagesStandIn(o: { slowMs: number; plain?: string; onRequest?: (route: string, body: Block) => void }): MessagesStandIn {
   /** Each scripted call is made once: a later request that quotes a prompt gets text. */
   const called = new Set<string>()
@@ -79,12 +80,17 @@ export function createMessagesStandIn(o: { slowMs: number; plain?: string; onReq
         if (denied) { refused.add(denied[1]); return }
         return say('qa done')
       }
-      const m = /\bqa (main|deny|subask|sub|two|say) ([a-z0-9-]+)/.exec(last.map((b) => (typeof b?.text === 'string' ? b.text : '')).join('\n'))
+      const m = /\bqa (main|deny|subask|sub|two|say|bg) ([a-z0-9-]+)/.exec(last.map((b) => (typeof b?.text === 'string' ? b.text : '')).join('\n'))
       if (!m || called.has(`${m[1]} ${m[2]}`)) return say('qa ok')
       called.add(`${m[1]} ${m[2]}`)
       seen.push({ run: m[2], kind: m[1] })
       // A run that only says something of its own, so that an answer can be told from another.
       if (m[1] === 'say') return say(`qa said ${m[2]}`)
+      if (m[1] === 'bg') {
+        const seconds = /\d+$/.exec(m[2])?.[0]
+        if (!seconds || !tools.includes('Bash')) return say('qa no background shell')
+        return answer({ type: 'tool_use', name: 'Bash', input: { command: `sleep ${seconds}`, description: 'qa background shell', run_in_background: true } }, 'tool_use')
+      }
       if (m[1] === 'sub' || m[1] === 'two') {
         const name = ['Agent', 'Task'].find((t) => tools.includes(t))
         if (!name) return say('qa no agent tool')

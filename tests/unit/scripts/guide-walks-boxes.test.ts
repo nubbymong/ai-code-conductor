@@ -46,12 +46,12 @@ const press = (box: Box, extra: Record<string, unknown> = {}) => ({ do: 'press',
 const step = (extra: Record<string, unknown> = {}) => ({ n: 1, title: 'Launch it', view: ['dialog'], acts: [press([400, 300, 100, 30])], after: 'a.webp', ...extra })
 
 describe('the stage’s view, as the approved page takes it', () => {
-  it('is 948 by 618 in a 1500 by 940 window', () => {
-    expect(B.STAGE).toEqual({ w: 948, h: 618 })
+  it('is 930 by 618 in a 1500 by 940 window', () => {
+    expect(B.STAGE).toEqual({ w: 930, h: 618 })
   })
 
-  it('is 756 by 420 at the smallest window the app takes, 1280 by 720', () => {
-    expect(B.STAGE_SMALL).toEqual({ w: 756, h: 420 })
+  it('is 738 by 420 at the smallest window the app takes, 1280 by 720', () => {
+    expect(B.STAGE_SMALL).toEqual({ w: 738, h: 420 })
   })
 
   it('takes the first view that fits at a readable size, never larger than its own limit or 1.25', () => {
@@ -109,7 +109,7 @@ describe('the rules on a step’s boxes', () => {
   })
 
   it('the size is between 0.6 and 1.25 of real', () => {
-    expect(B.faultsOf(step({ view: ['whole'], acts: [], shows: [] }), { whole: { b: [0, 0, 1900, 940], min: 0, max: 1 } }).join()).toMatch(/size 0\.49/)
+    expect(B.faultsOf(step({ view: ['whole'], acts: [], shows: [] }), { whole: { b: [0, 0, 1900, 940], min: 0, max: 1 } }).join()).toMatch(/size 0\.48/)
   })
 
   it('a view no part of which was on the screen is a fault', () => {

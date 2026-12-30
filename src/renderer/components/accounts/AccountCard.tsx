@@ -35,12 +35,14 @@ import { CARD_HOVER_CLASS, machineCardStyle, stepBackClass } from '../MachineRow
 import { ColourChip, titleWhenCut } from '../rows/RowParts'
 import { PROVIDER_NAMES } from '../../provider-names'
 import type { ProviderId } from '../../../shared/providers'
+import { useSignInRunStore } from '../../stores/signInRunStore'
 import { usageSignInProblem, type UsageSignInProblem } from '../../../shared/usage-types'
 import { canRefresh, cardRole, cardUsage, needsSignIn, type CardReset, type CardWeek } from './cards'
 import { throwawayMark } from './dashboard'
 import { CARD_PAD, CARD_ROWS, CARD_TRACKS } from './layout'
 import { signInCellOf, type CellText, type LedgerItem } from './ledger'
 import type { AccountKey } from './model'
+import { CardSigning, cardSigningState } from './sign-in/CardSigning'
 import type { LineFigure } from './UsageCell'
 import { MUTED } from './usage-parts'
 import { PendingPie, UsagePie } from './UsagePie'
@@ -222,7 +224,7 @@ export interface AccountCardProps {
  *  `urgent`: the amber fill) or "Refresh" (cards.ts canRefresh, `quiet`:
  *  an outline, as a line action is drawn, since nothing is wrong with the
  *  account), one shape and width, the press kept off the card. */
-function CardPill({ children, onPress, testId, tone }: { children: React.ReactNode; onPress: () => void; testId: string; tone: 'urgent' | 'quiet' }) {
+export function CardPill({ children, onPress, testId, tone }: { children: React.ReactNode; onPress: () => void; testId: string; tone: 'urgent' | 'quiet' }) {
   return (
     <button
       type="button"
@@ -252,7 +254,11 @@ export function AccountCard({ item, now, today, theme, reading, selected, stepBa
   const colour = resolveIdentityColor(item.colourKey as IdentityColorKey, theme)
   const signIn = signInCellOf(item, now, nameOf)
   const role = cardRole(item)
-  const signInNow = needsSignIn(item, now)
+  // A sign-in under way is said in place of the sign-in cell, so the card and
+  // the bar never say two things.
+  const run = useSignInRunStore((s) => s.runs.find((r) => r.providerId === item.providerId && r.accountId === item.account.id))
+  const signing = item.source === 'registry' ? cardSigningState(run, item.registry?.signingIn === true) : null
+  const signInNow = !signing && needsSignIn(item, now)
   const step = stepBackClass(stepBack && !signInNow)
   return (
     <div
@@ -323,8 +329,10 @@ export function AccountCard({ item, now, today, theme, reading, selected, stepBa
       <span className={`grid ${CARD_TRACKS} items-center min-w-0`} data-testid="accounts-card-figures">
         <span className="flex min-w-0"><CardFigure figure={figure} week={week} fiveOut={fiveOut} step={step} /></span>
         <CardResetCell reset={reset} step={step} />
-        <span className={`inline-flex items-center gap-1.5 justify-self-end ${signInNow ? '' : step}`} style={{ transition: STEP_MOTION }} title={`${CARD_SIGN_IN}: ${signIn.title ?? signIn.text}`} data-testid="accounts-card-sign-in" data-need={signInNow ? 'true' : 'false'}>
-          {signInNow
+        <span className={`inline-flex items-center gap-1.5 justify-self-end ${signInNow ? '' : step}`} style={{ transition: STEP_MOTION }} title={signing ? undefined : `${CARD_SIGN_IN}: ${signIn.title ?? signIn.text}`} data-testid="accounts-card-sign-in" data-need={signInNow ? 'true' : 'false'}>
+          {signing
+            ? <CardSigning state={signing} />
+            : signInNow
             ? <CardPill onPress={() => onSignIn(item.account, usageSignInProblem(item.row?.signInProblem))} testId="accounts-card-sign-in-now" tone="urgent">{CARD_SIGN_IN_NOW}</CardPill>
             : refreshNow
               ? (

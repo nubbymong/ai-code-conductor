@@ -268,7 +268,7 @@ export function DateField({ value, onChange, label, disabled, now = () => new Da
 
   return (
     <span className="inline-flex flex-col gap-1 min-w-0" data-testid={testId}>
-      <span className="relative inline-flex shrink-0 w-[136px]">
+      <span className="relative inline-flex shrink-0 w-[148px]">
         <input
           ref={inputRef}
           type="text"

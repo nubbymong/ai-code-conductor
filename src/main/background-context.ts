@@ -50,10 +50,10 @@
 //      below is not (see #2). It is the primary signal for a Claude Code that
 //      sends no `agent_id`.
 //   2. Subagent depth — CC also brackets subagent execution with SubagentStart /
-//      SubagentStop hook events. Kept as a backstop, but these are fire-and-
-//      forget POSTs that can land AFTER the (blocking) first subagent tool event
-//      they are meant to precede, so on their own they let the agent's first
-//      effort tick leak. The spawn-tool bracket closes that window.
+//      SubagentStop hook events. Kept as a backstop, but a start can land AFTER
+//      the (blocking) first subagent tool event it is meant to precede (the
+//      helper's hook of it runs in the background), so on their own they let the
+//      agent's first effort tick leak. The spawn-tool bracket closes that window.
 //   3. Transcript mismatch — CC gives the main conversation a stable
 //      transcript_path (captured from the SessionStart hook); a subagent or a
 //      workflow agent runs against its own sidechain transcript. A statusline
@@ -72,7 +72,8 @@
 import type { HookEvent } from '../shared/hook-types'
 import { hold } from './sessions/release-table'
 
-const depthBySession = new Map<string, number>()
+// The sub-agents started and not ended, by id; '' for one whose start named none.
+const depthBySession = new Map<string, string[]>()
 // Open spawn-tool brackets (Task/Agent/Workflow PreToolUse without its
 // PostToolUse yet). A COUNT, not a flag, so nested/parallel spawns balance.
 const toolDepthBySession = new Map<string, number>()
@@ -138,20 +139,27 @@ export function noteSessionStart(sessionId: string, transcriptPath?: string): vo
   }
 }
 
-/** A subagent / workflow agent started (SubagentStart). Takes the session
- *  alone: a SubagentStart that names its agent does not set the session's mark
- *  (see the header). */
-export function noteSubagentStart(sessionId: string): void {
+/** A subagent / workflow agent started (SubagentStart). Its id is only for its
+ *  end to find it: a SubagentStart that names its agent does not set the
+ *  session's mark (see the header). */
+export function noteSubagentStart(sessionId: string, agentId?: string): void {
   if (!sessionId) return
-  depthBySession.set(sessionId, (depthBySession.get(sessionId) ?? 0) + 1)
+  const started = depthBySession.get(sessionId) ?? []
+  if (!agentId || !started.includes(agentId)) started.push(agentId ?? '')
+  depthBySession.set(sessionId, started)
   hold(sessionId, 'backgroundContext', forgetSession)
 }
 
-export function noteSubagentStop(sessionId: string): void {
-  if (!sessionId) return
-  const next = (depthBySession.get(sessionId) ?? 0) - 1
-  if (next > 0) depthBySession.set(sessionId, next)
-  else depthBySession.delete(sessionId)
+/** Its end (SubagentStop). An agent whose start was never counted takes no
+ *  other named agent away. */
+export function noteSubagentStop(sessionId: string, agentId?: string): void {
+  const started = depthBySession.get(sessionId)
+  if (!started) return
+  let i = agentId ? started.indexOf(agentId) : started.length - 1
+  if (i < 0) i = started.indexOf('')
+  if (i < 0) return
+  started.splice(i, 1)
+  if (started.length === 0) depthBySession.delete(sessionId)
 }
 
 /** A background-spawning tool call opened (Task/Agent/Workflow PreToolUse). The
@@ -276,7 +284,7 @@ export function isBackgroundContext(sessionId: string, transcriptPath?: string, 
   if (readOrigin(sessionId, origin)) return true
   if ((toolDepthBySession.get(sessionId) ?? 0) > 0) return true
   const eventsNameTheirAgent = !!origin && namesAgentsBySession.has(sessionId)
-  if (!eventsNameTheirAgent && (depthBySession.get(sessionId) ?? 0) > 0) return true
+  if (!eventsNameTheirAgent && depthBySession.has(sessionId)) return true
   const main = mainTranscriptBySession.get(sessionId)
   if (transcriptPath && main && transcriptPath !== main) return true
   return false

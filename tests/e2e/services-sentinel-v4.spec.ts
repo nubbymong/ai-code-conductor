@@ -1039,7 +1039,7 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
     record('lost-session-folded-bar', { sizes: [1600, 1280], themes: ['dark', 'light'] })
 
     // The spec's end, a minute or so after the launch (2.1.3-beta.40, lane SNAPEND40): the app starts its vision browser at launch and, while it does not
-    // answer on its debug port, ends it and starts another every 30 s ("Browser gone on port 9322 - auto-relaunching"). Chrome answers only from a home that
+    // answer on its debug port, ends it and starts another every 30 s ("Browser of lane 9322 gone - auto-relaunching"). Chrome answers only from a home that
     // holds AppData\Local and AppData\Roaming, which the isolated home does (HOME_FOLDERS, helpers/isolated-env.ts); a later Chrome that needs another
     // folder is red here on the first run, not as a worker teardown timeout in about one run in eight. In this test, not a test of its own: the Snap job's
     // minutes count the spec's tests (snap-e2e-job.test.ts).

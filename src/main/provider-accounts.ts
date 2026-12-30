@@ -10,14 +10,14 @@ import * as path from 'node:path'
 import { AccountsService, SecretHandleStore, listProviderPackages } from './providers/core'
 import type { AccountsServiceDeps, ProviderEnablementSpec } from './providers/core'
 import { isCapabilityKey, isOpaqueId, isProviderId } from '../shared/providers'
-import type { AccountsResult, AccountsSnapshot, AccountView, ProviderId, ProviderPreference, ScopedCapabilityKey, CapabilityPlatform } from '../shared/providers'
-import { defaultAccountName, isCalendarDay, type AccountDashboardFields } from '../shared/account-types'
+import type { AccountsFailure, AccountsResult, AccountsSnapshot, AccountView, ProviderId, ProviderPreference, ScopedCapabilityKey, CapabilityPlatform } from '../shared/providers'
+import { defaultAccountName, isCalendarDay, localDay, throwawayDayLifted, throwawayExpiryDue, withPassedDayApplied, type AccountDashboardFields } from '../shared/account-types'
 import { getConfigDir } from './config-manager'
 import { ACCOUNT_DASHBOARD_FILE } from './config-dir-files'
 import { atomicWriteFileSync } from './atomic-write'
 import { bringSettingsAtStart } from './account-settings'
 import { noteRegistryReading } from './usage/usage-history'
-import { noteRunEnded } from './usage/run-ended'
+import { noteRunEnded, noteSignedIn } from './usage/run-ended'
 import type { ThrowawayMark } from './account-profiles'
 import {
   accountRegistryLoadSettled, getAccountRegistry, getAccountRegistryResourcesDir, getConsumerLeases, initAccountRegistry, reconcileLegacyAccountStore,
@@ -25,7 +25,7 @@ import {
 } from './provider-account-registry'
 import { readConfigChecked } from './config-manager'
 import { firstSetupAsks } from '../shared/first-setup'
-import { logInfo, logError } from './debug-logger'
+import { logInfo, logWarn, logError } from './debug-logger'
 import { nodeToolsFound } from './node-tools-probe'
 import { refreshWindowsPath } from './windows-path-refresh'
 import { pathHintFor, addToolFolderToPath } from './install-folder-path'
@@ -269,7 +269,9 @@ export function dashboardFieldsOf(raw: unknown): AccountDashboardFields | null {
   // Owner, 12 Dec 2026: the day an expiry applied for (throwaway-expiry.ts);
   // one that is not a calendar day is dropped, the rest kept.
   if (isCalendarDay(o.throwawayExpiredOn)) out.throwawayExpiredOn = o.throwawayExpiredOn
-  return out.throwaway || out.nameIsDefault || out.throwawayExpiredOn ? out : null
+  // #910: the user's own Make inactive.
+  if (o.inactiveByHand === true) out.inactiveByHand = true
+  return out.throwaway || out.nameIsDefault || out.throwawayExpiredOn || out.inactiveByHand ? out : null
 }
 
 /** account-dashboard.json: the three fields of each registry account that has
@@ -370,30 +372,117 @@ function registryAccountIds(snapshot: AccountsSnapshot): Set<string> | null {
  * Mark a registry account a throwaway, with its day, or clear the mark
  * (ACCOUNTS_SET_THROWAWAY), beside its rename and colour writes. Only an
  * account the registry lists, and never one that mirrors an app profile (its
- * fields are in profiles.json). The snapshot is published again with it.
+ * fields are in profiles.json). The snapshot is published again with it. An
+ * account its day made inactive is made active again once that day no longer
+ * stands (#910, throwawayDayLifted), through the service, which checks its
+ * sign-in first: one it refuses stays inactive, the mark is written all the
+ * same, and the answer carries the refusal's sentence. The applied day of an
+ * inactive account is dropped only once that check has made it active, so a
+ * stop or a refusal before then leaves it for a later change to lift; of any
+ * other account, with the mark's write. A mark set during the check that no
+ * longer lifts the day puts the account back to inactive; where that is
+ * refused, the day is left for the expiry pass to apply.
  */
-export function setRegistryThrowaway(accountId: string, mark: ThrowawayMark): { ok: true } | { ok: false; error: string } {
+export async function setRegistryThrowaway(accountId: string, mark: ThrowawayMark, today: string = localDay(Date.now())): Promise<{ ok: true } | { ok: false; error: string }> {
   const svc = service
   if (!svc) return { ok: false, error: 'The accounts are not ready yet. Try again in a moment.' }
   if (mark.throwaway && mark.throwawayUntil !== undefined && !isCalendarDay(mark.throwawayUntil)) return { ok: false, error: 'That is not a day on the calendar.' }
   const snap = svc.snapshot()
   const a = snap.accounts.find((x) => x.id === accountId)
   if (!a || a.legacyLinked) return { ok: false, error: 'That account is not on this computer.' }
+  const was = registryDashboardFields().get(accountId) ?? {}
+  const lifted = throwawayDayLifted(was, mark, today)
+  const changed = () => { if (svc instanceof DashboardAccountsService) svc.dashboardChanged() }
   const ok = registryDashboardFields().update(accountId, (prev) => {
     const { throwaway: _t, throwawayUntil: _u, ...rest } = prev
+    if (lifted && a.lifecycle !== 'inactive') delete rest.throwawayExpiredOn
     return mark.throwaway ? { ...rest, throwaway: true, ...(mark.throwawayUntil !== undefined ? { throwawayUntil: mark.throwawayUntil } : {}) } : rest
   }, registryAccountIds(snap) ?? undefined)
   if (!ok) return { ok: false, error: 'The change could not be saved. Try again.' }
-  if (svc instanceof DashboardAccountsService) svc.dashboardChanged()
+  changed()
+  if (!lifted || a.lifecycle !== 'inactive') return { ok: true }
+  const r = await activateRegistryAccount(accountId)
+  if (!r.made) return r.refusal ? { ok: false, error: r.refusal.message } : { ok: true }
+  // Asked of the record as it is now: the mark may have changed during the check. An applied day it no longer
+  // lifts (a passed day set meanwhile) makes the account inactive again, the way its day does, and stays.
+  const now = registryDashboardFields().get(accountId) ?? {}
+  const stands = !!now.throwawayExpiredOn && !throwawayDayLifted(now, { throwaway: now.throwaway === true, throwawayUntil: now.throwawayUntil }, today)
+  if (stands && await makeRegistryInactiveForItsDay(accountId).catch(() => false)) return { ok: true }
+  const gone = registryDashboardFields().update(accountId, (prev) => {
+    const { throwawayExpiredOn: _e, ...rest } = prev
+    return rest
+  })
+  if (gone) changed()
+  else logWarn(`[accounts] ${accountId}: the throwaway day it was made inactive for could not be taken off`)
   return { ok: true }
+}
+
+/** A sign-in to a registry account makes it active (#910). True when it is
+ *  active now and was not. The service checks its sign-in first; a refusal is
+ *  logged by its code and the account stays as it is. Never rejects. */
+export async function makeRegistryAccountActive(accountId: string): Promise<boolean> {
+  return (await signedInTo(accountId)).made
+}
+
+/** makeRegistryAccountActive, with the service's refusal when it gave one. An
+ *  account that is active and whose throwaway day has passed keeps that day as
+ *  applied, so the next pass leaves it active. */
+async function signedInTo(accountId: string): Promise<{ made: boolean; refusal?: AccountsFailure }> {
+  try {
+    const a = service?.snapshot().accounts.find((x) => x.id === accountId)
+    if (!a || a.legacyLinked || a.lifecycle !== 'active') return await activateRegistryAccount(accountId)
+    const today = localDay(Date.now())
+    if (throwawayExpiryDue(registryDashboardFields().get(accountId) ?? {}, today) && !markRegistryThrowawayExpired(accountId, today)) {
+      logWarn(`[accounts] ${accountId}: that it stays active after its throwaway day could not be written`)
+    }
+  } catch (err) {
+    logError(`[accounts] ${accountId}: what a sign-in to it changes was not done: ${failedWith(err)}`)
+  }
+  return { made: false }
+}
+
+/** A failure by its code or name, never its message. */
+const failedWith = (err: unknown): string => (err as NodeJS.ErrnoException)?.code ?? (err instanceof Error ? err.name : 'error')
+
+/** Make an inactive registry account active: its throwaway day no longer
+ *  stands (#910), or a sign-in to it. */
+async function activateRegistryAccount(accountId: string): Promise<{ made: boolean; refusal?: AccountsFailure }> {
+  const svc = service
+  try {
+    const a = svc?.snapshot().accounts.find((x) => x.id === accountId)
+    if (!svc || !a || a.legacyLinked || a.lifecycle !== 'inactive') return { made: false }
+    const r = await svc.setLifecycle({ accountId, lifecycle: 'active' })
+    if (r.ok) return { made: true }
+    logInfo(`[accounts] ${accountId} was not made active: ${r.code}`)
+    return { made: false, refusal: r }
+  } catch (err) {
+    logError(`[accounts] ${accountId} was not made active: ${failedWith(err)}`)
+    return { made: false }
+  }
+}
+
+/** The expiry's own way to make a registry account inactive (throwaway-expiry.ts):
+ *  not the user's Make inactive, so nothing says it was. False when the
+ *  service refused. */
+export async function makeRegistryInactiveForItsDay(accountId: string): Promise<boolean> {
+  const svc = service
+  if (!svc) return false
+  const input = { accountId, lifecycle: 'inactive' as const }
+  const r = svc instanceof DashboardAccountsService ? await svc.setLifecycleForItsDay(input) : await svc.setLifecycle(input)
+  return r.ok
 }
 
 /** A registry account's throwaway expiry was applied on `day` (owner, 12 Dec
  *  2026; throwaway-expiry.ts): the day kept beside its other fields, so the
- *  user's Make active sticks. False when it could not be written. */
-export function markRegistryThrowawayExpired(accountId: string, day: string): boolean {
+ *  user's Make active sticks. `byHand` (#910): true, the user had made it
+ *  inactive before its day; false, the expiry took it, so no such mark stays;
+ *  absent, the mark is as it was. False when it could not be written. */
+export function markRegistryThrowawayExpired(accountId: string, day: string, byHand?: boolean): boolean {
   if (!isOpaqueId(accountId, 'account') || !isCalendarDay(day)) return false
-  const ok = registryDashboardFields().update(accountId, (prev) => ({ ...prev, throwawayExpiredOn: day }))
+  const ok = registryDashboardFields().update(accountId, (prev) => {
+    const { inactiveByHand, ...rest } = prev
+    return { ...rest, throwawayExpiredOn: day, ...(byHand ?? inactiveByHand === true ? { inactiveByHand: true } : {}) }
+  })
   if (ok && service instanceof DashboardAccountsService) service.dashboardChanged()
   return ok
 }
@@ -438,6 +527,74 @@ export class DashboardAccountsService extends AccountsService {
     return { ...snap, accounts }
   }
 
+  /** The user's own change (#910): that they put an active account away
+   *  (Make inactive, or Archive) is kept beside its other fields, and is gone
+   *  once it is active. A move between inactive and archived leaves it. An
+   *  account made active takes a day that has passed as applied. */
+  override async setLifecycle(input: Parameters<AccountsService['setLifecycle']>[0]): Promise<AccountsResult> {
+    const before = super.snapshot().accounts.find((a) => a.id === input.accountId)?.lifecycle
+    const r = await super.setLifecycle(input)
+    if (!r.ok) return r
+    if (input.lifecycle === 'active') this.noteSwitch(input.accountId, true, before !== 'active')
+    else if (before === 'active') this.noteSwitch(input.accountId, false, false)
+    return r
+  }
+
+  /** The expiry's change: the same, with no mark of the user's. */
+  setLifecycleForItsDay(input: { accountId: string; lifecycle: 'inactive' }): Promise<AccountsResult> {
+    return super.setLifecycle(input)
+  }
+
+  /** Keep a switch of the user's beside the account's other fields, in one
+   *  write: the mark, and for one that `cameBack` a day that has passed. */
+  private noteSwitch(accountId: string, active: boolean, cameBack: boolean): void {
+    const fields = registryDashboardFields()
+    const today = localDay(Date.now())
+    const was = fields.get(accountId) ?? {}
+    const marked = (was.inactiveByHand === true) === !active
+    if (marked && !(cameBack && withPassedDayApplied(was, today) !== was)) return
+    if (super.snapshot().accounts.find((a) => a.id === accountId)?.legacyLinked !== false) return
+    const done = fields.update(accountId, (prev) => {
+      const { inactiveByHand: _h, ...rest } = prev
+      if (!active) return { ...rest, inactiveByHand: true }
+      return cameBack ? withPassedDayApplied(rest, today) : rest
+    })
+    if (done) this.dashboardChanged()
+    else logWarn(`[accounts] ${accountId}: whether the user made it inactive could not be written`)
+  }
+
+  /** Signing in to an inactive account makes it active (#910): only when the
+   *  sign-in stayed this account's own, never when it set up another. When the
+   *  check refuses that, the answer is the refusal. Its usage is then due for
+   *  a read (#929). */
+  override async signInAgain(...args: Parameters<AccountsService['signInAgain']>): ReturnType<AccountsService['signInAgain']> {
+    const r = await super.signInAgain(...args)
+    if (!r.ok || r.state !== 'signed-in' || r.separateAccountId) return r
+    const { refusal } = await signedInTo(args[0].accountId)
+    if (refusal) return refusal
+    noteSignedIn(args[0].accountId)
+    return r
+  }
+
+  /** A check that finds a good sign-in where the record held none (signed
+   *  out, blocked, its last sign-in not recorded) is a sign-in too, as for
+   *  signInAgain; one that confirms a good sign-in is not, whatever used the
+   *  account beside it (#929). */
+  private async noteReadableAgain<T extends object>(accountId: string, check: () => Promise<AccountsResult<T>>): Promise<AccountsResult<T>> {
+    const before = this.signInReadable(accountId)
+    const r = await check()
+    if (r.ok && !before && this.signInReadable(accountId)) noteSignedIn(accountId)
+    return r
+  }
+
+  override refreshStatus(input: Parameters<AccountsService['refreshStatus']>[0]): ReturnType<AccountsService['refreshStatus']> {
+    return this.noteReadableAgain(input?.accountId, () => super.refreshStatus(input))
+  }
+
+  override reconcileSignIn(input: Parameters<AccountsService['reconcileSignIn']>[0]): ReturnType<AccountsService['reconcileSignIn']> {
+    return this.noteReadableAgain(input?.accountId, () => super.reconcileSignIn(input))
+  }
+
   /** The default name for the account a setup finishes, or null when the
    *  snapshot does not name its provider. */
   private defaultNameFor(snap: AccountsSnapshot, accountId: string): string | null {
@@ -466,6 +623,8 @@ export class DashboardAccountsService extends AccountsService {
       const done = registryDashboardFields().update(r.accountId, (prev) => ({ ...prev, nameIsDefault: true }))
       if (done) this.dashboardChanged()
     }
+    // A new account: due for a usage read as one signed in again (#929).
+    if (r.ok) noteSignedIn(r.accountId)
     return r
   }
 
@@ -499,7 +658,7 @@ export class DashboardAccountsService extends AccountsService {
     }, opts)
   }
 
-  override async backgroundUsageRead(accountId: string, freshMs: number): Promise<'ok' | 'skipped' | 'transient' | 'failed'> {
+  override async backgroundUsageRead(...[accountId, freshMs]: Parameters<AccountsService['backgroundUsageRead']>): ReturnType<AccountsService['backgroundUsageRead']> {
     const outcome = await super.backgroundUsageRead(accountId, freshMs)
     if (outcome === 'ok' || outcome === 'skipped') {
       // What the read kept, as the page would be shown it: no read of its own

@@ -23,7 +23,7 @@ const picker = require('../../../scripts/resume-picker.js') as {
   resolveClaudeCmd: (platform?: string, env?: Record<string, string | undefined>, isFile?: (p: string) => boolean) => string | null
   buildSpawnTarget: (cmd: string, args: string[], platform?: string, env?: Record<string, string | undefined>) =>
     { file: string; argv: string[]; verbatim: boolean; env?: Record<string, string | undefined> } | null
-  notStartedMessage: (cmd: string | null, args: string[], env?: Record<string, string | undefined>) => string
+  notStartedMessage: (cmd: string | null, args: string[], env?: Record<string, string | undefined>, cwd?: string, platform?: string) => string
   launchSpec: (cmd: string | null, args: string[], base: Record<string, unknown>, platform?: string, env?: Record<string, string | undefined>) =>
     { file: string; argv: string[]; opts: Record<string, unknown>; message?: undefined } | { message: string }
   launchClaude: (resumeId: string | undefined, sourceCwd: string | undefined, deps: {
@@ -678,8 +678,9 @@ describe('git and Claude Code are run only from the folders PATH names', () => {
     // None there: no bare name to fall back on; the launch refuses, visibly.
     expect(picker.resolveClaudeCmd('win32', { Path: '.;relative;%X%' }, isFile)).toBeNull()
     expect(picker.resolveClaudeCmd('win32', {}, () => true)).toBeNull()
-    // Elsewhere the name, as before.
-    expect(picker.resolveClaudeCmd('darwin', { PATH: '/usr/bin' }, () => false)).toBe('claude')
+    // Elsewhere the full path in one of PATH's absolute folders, or none.
+    expect(picker.resolveClaudeCmd('darwin', { PATH: '/usr/bin' }, (p) => p === '/usr/bin/claude')).toBe('/usr/bin/claude')
+    expect(picker.resolveClaudeCmd('darwin', { PATH: '/usr/bin' }, () => false)).toBeNull()
   })
 
   it('finds Claude Code without starting anything', () => {
@@ -742,7 +743,7 @@ describe('git and Claude Code are run only from the folders PATH names', () => {
     expect(base).toEqual({ ...BASE, cwd: 'C:\\proj-wt\\feature' })
     expect(picker.launchSpec('C:\\native\\claude.exe', ['--model', 'opus'], base, 'win32', NPM_ENV))
       .toEqual({ file: 'C:\\native\\claude.exe', argv: ['--model', 'opus'], opts: { ...base, windowsVerbatimArguments: false } })
-    expect(picker.launchSpec(null, ['--model', 'opus'], base, 'win32', NPM_ENV)).toEqual({ message: picker.notStartedMessage(null, ['--model', 'opus'], NPM_ENV) })
+    expect(picker.launchSpec(null, ['--model', 'opus'], base, 'win32', NPM_ENV)).toEqual({ message: picker.notStartedMessage(null, ['--model', 'opus'], NPM_ENV, undefined, 'win32') })
     expect((picker.launchSpec('C:\\npm\\claude.cmd', ['--model', '1%'], base, 'win32', NPM_ENV) as { message: string }).message).toContain('the value of --model holds')
   })
 

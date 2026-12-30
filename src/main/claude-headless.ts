@@ -3,13 +3,12 @@
 import { spawn, spawnSync, type SpawnOptions } from 'child_process'
 import * as path from 'path'
 import { systemTool, windowsStartCommand } from './windows-programs'
-import { CLAUDE_NOT_ON_PATH, claudeFolderForPath, claudeFoundByLastProbe, claudeProbeInFlight, findClaudeOnWindowsAsync, recentClaudeOnWindows, type ClaudeCliProbe } from './claude-cli-probe'
+import { CLAUDE_NOT_IN_LOGIN_FOLDERS, CLAUDE_NOT_ON_PATH, claudeProgramOffWindows, claudeRunEnvOffWindows, findClaudeOnWindowsAsync, recentClaudeOnWindows, withClaudeFolderOnPath } from './claude-cli-probe'
 import { StringDecoder } from 'string_decoder'
 import { logInfo, logError } from './debug-logger'
 import { optionNames } from './log-clean'
 import { withProfileHome } from './pty-manager'
 import { launchRefusalText } from './launch-refusal'
-import { withLoginShellFolders, withPathFolders } from './login-shell'
 import { gateManagedLaunch, peekGateVerdict } from './managed-launch-diagnostics'
 import type { ProjectGateResult } from '../shared/providers'
 import { acquireProfileConsumer, pendingProfileRefresh } from './profile-consumers'
@@ -48,48 +47,26 @@ function killHeadlessTree(proc: ReturnType<typeof spawn>): void {
   }
 }
 
-// SECURITY CONTROL. `shell: true` means the argv below is CONCATENATED INTO A
-// SHELL COMMAND LINE without quoting (this is Node's DEP0190 warning). Verified
-// empirically on both platforms with an echo shim:
-//
-//   ['-p','--settings','x&echo PWNED']  -> cmd.exe runs `echo PWNED` as a second
-//                                          command; `sh -c` does the same with `;`
-//   ['-p','--tools','']                -> the empty arg VANISHES and `--tools`
-//                                          swallows the next flag
-//   ['-p','--settings','%VAR%']        -> cmd.exe splices the env value into the
-//                                          command line, then re-parses ITS metachars
-//
-// Every current call site passes a literal array and is safe, and the callers'
-// comments say so — but a comment 500 lines from the sink is not a control, and
-// those same comments name the next two arguments someone will want to add
-// (`--tools ""`, `--settings '{...}'`), one of which silently breaks the argv.
-// So the invariant is enforced HERE, where the shell actually is.
-//
-// The character class is the UNION of both platforms' metacharacters on purpose:
-// `$`/backtick/glob are inert on Windows and live on POSIX, `%` is the reverse, so
-// a set tested on one platform would pass CI and be a no-op on the other.
-// `#` is in the class because it starts a COMMENT under `sh -c`, which silently
-// swallows every argument after it — the same drop-and-shift failure as the empty
-// string, just via a different mechanism. Verified: `sh -c 'echo a #b; echo X'`
-// prints only `a`.
-// `[` and `]` are in the class for the #144 reason: they open a POSIX glob
-// CHARACTER CLASS, so a model id like `opus[1m]` or `claude-opus-4-6[1m]` is
-// glob-expanded by the shell and, under zsh, aborts the whole command with
-// "no matches found". Every other path that puts a model on a command line
-// quotes it (modelFlag/quoteArgForShell); this one cannot quote, because the
-// argv goes through `shell: true` unquoted — so it fails loudly instead (#385).
+// The arguments a headless run takes are plain words, checked here, where the
+// run is started, on every system. An npm claude.cmd on Windows runs through
+// cmd.exe, which reads an unquoted space or metacharacter as its own syntax, and
+// a command line drops an empty argument, so the next flag would take its place.
+// The set below is both systems' shell metacharacters (`#` starts a comment in
+// sh, `[` and `]` open a glob, `%` is read by cmd.exe), so a list passes on
+// every system or on none. An argument outside it is a programming error: pass
+// the value on stdin instead (#385).
 const UNSAFE_ARGV = /[\s&|^<>%$`;()*?~'"\\#[\]]/
 
 /** Throws on an argv element the shell would re-parse or silently drop. */
 export function assertSafeArgv(args: string[]): void {
   for (const arg of args) {
     if (arg.length === 0) {
-      throw new Error('[claude-headless] empty argv element: shell:true would drop it and shift every later flag')
+      throw new Error('[claude-headless] empty argv element: a command line would drop it and shift every later flag')
     }
     if (UNSAFE_ARGV.test(arg)) {
       throw new Error(
-        `[claude-headless] unsafe argv element ${JSON.stringify(arg)}: shell:true would let the shell re-parse it. ` +
-        'Pass the value on stdin, or drop shell:true and resolve the claude path explicitly.'
+        `[claude-headless] unsafe argv element ${JSON.stringify(arg)}: a shell would read it as its own syntax. ` +
+        'Pass the value on stdin.'
       )
     }
   }
@@ -140,31 +117,14 @@ export function assertHeadlessOptions(opts: HeadlessSpawnOptions): void {
   }
 }
 
-/** Off Windows: `env` with the folder of the Claude Code the CLI probe found
- *  (`claudePath`) first on PATH, when PATH does not already name it. A macOS
- *  app opened from the Dock or Finder gets launchd's PATH, which has neither
- *  Homebrew nor ~/.local/bin, so `sh -c claude` found nothing there (exit
- *  127). It goes first, so the run starts the Claude Code the login shell
- *  names, as an interactive session does; the programs the run starts by name
- *  are then looked for in that folder first too, which widens nothing for a
- *  folder only this user can write to (it does for a claude kept directly in a
- *  folder others may add files to). The folder is the one the probe named, not
- *  the link's target. `env` itself comes back for a path a run may not put on
- *  PATH (claude-cli-probe.ts claudeFolderForPath) and for no PATH or an empty
- *  one. Exported for the test. */
-export function withClaudeFolderOnPath(env: Record<string, string>, claudePath: string | null): Record<string, string> {
-  const folder = claudeFolderForPath(claudePath)
-  return folder ? withPathFolders(env, [folder]) : env
-}
+export { withClaudeFolderOnPath, _setProbeWaitForTest } from './claude-cli-probe'
 
 /**
- * Spawn `claude` as a headless child process: on Windows by the full path found
- * in PATH's folders, with no shell (an npm claude.cmd through the system
- * cmd.exe); elsewhere through `sh` (shell:true), as before, with the folder
- * of the Claude Code the CLI probe found first on PATH
- * (withClaudeFolderOnPath) and the other folders of the login shell's PATH
- * after its own (login-shell.ts withLoginShellFolders), so an npm claude
- * finds its node. Returns stdout/stderr and the exit code.
+ * Spawn Claude Code as a headless child process, by its full path, with no
+ * shell: on Windows the one found in PATH's folders (an npm claude.cmd through
+ * the system cmd.exe); elsewhere the one claudeProgramOffWindows names, with
+ * the run's environment from claudeRunEnvOffWindows. Returns stdout/stderr and
+ * the exit code.
  *
  * Throws synchronously on an unsafe argv (see assertSafeArgv) — that is a
  * programming error, not a runtime condition, so it fails loudly in dev and in
@@ -201,18 +161,17 @@ export function spawnClaudeHeadless(
   // what the timeout tests drive); it defers only behind a real in-flight
   // refresh for this profile, and on Windows behind a PATH walk with no
   // recent answer, and behind the first-start warm-up of a claude.exe started
-  // directly (spawnNow; ADR-025), and off Windows behind a CLI probe still
-  // running while no Claude Code is known: before any probe has found one, or
-  // after a plain "not found", while a later probe runs (spawnNow).
+  // directly (spawnNow; ADR-025), and off Windows behind the lookup of Claude
+  // Code (spawnNow).
   //
   // The hold is taken BEFORE the wait (adversarial pass on #598): it is what
   // stops a new rotation from starting, and acquiring only after the in-flight
   // one settled left a microtask in which a fresh refresh could begin and
   // rotate the token this run is about to read. The wait itself is bounded by
-  // the refresh's own socket timeout, well inside the ref's grace. The wait
-  // for a CLI probe off Windows has a bound of its own (PROBE_WAIT_MS, which
-  // says why it keeps the whole start inside the ref's grace too), and an
-  // abort ends it at once.
+  // the refresh's own socket timeout, well inside the ref's grace. The lookup
+  // of Claude Code off Windows has a bound of its own (claude-cli-probe.ts
+  // PROBE_WAIT_MS, which says why it keeps the whole start inside the ref's
+  // grace too), and an abort ends it at once.
   //
   // The project gate rides the same rule. The run inherits this process's
   // working directory, whose own settings files are gated like any other; a
@@ -315,100 +274,31 @@ function spawnNow(
       return startWith(bin)
     })
   }
-  // POSIX: `claude` by name through sh, as before, with the folder of the
-  // Claude Code the CLI probe found (claude-cli-probe.ts probeClaudeCli: the
-  // login shell's `command -v claude`) put first on PATH when PATH lacks it
-  // (withClaudeFolderOnPath). The path kept from the probes is read at once,
-  // even while a later probe runs. With none known (no probe has found one
-  // yet, or the last answer was a plain "not found"), the run waits for a
-  // probe still running and uses the path that probe keeps (only a login
-  // shell's answer, never `which`'s), until that probe settles,
-  // PROBE_WAIT_MS passes (the run then starts without its answer), or the run
-  // is aborted (it then starts nothing), whichever comes first. With none
-  // known and none running it starts as before. A run with no profile home
-  // starts no login shell of its own. One under a profile home can: composing
-  // its environment (withProfileHome) records the managed launch's preflight,
-  // which starts the version probe, and with it a CLI probe, while Claude
-  // Code's version is unknown (not again within a minute of one that failed),
-  // and the run then waits for that probe like any other.
-  const startPosix = (claudePath: string | null): Promise<HeadlessResult> => {
-    const withClaude = withClaudeFolderOnPath(env, claudePath)
-    if (withClaude !== env) logInfo(`[claude-headless] Claude Code's folder put first on PATH: ${path.posix.dirname(claudePath as string)}`)
-    const runEnv = withLoginShellFolders(withClaude)
-    return runHeadless({ file: 'claude', args, opts: { shell: true, windowsHide: true, env: runEnv, cwd } }, args, timeoutMs, stdinData, home, signal, onStdout)
+  // POSIX: Claude Code by its full path, with no shell. The run waits for the
+  // lookup (claudeProgramOffWindows: one already known and still there, else
+  // the folders of PATH, then the CLI probe; the whole of it bounded and ended
+  // at once by an abort). With none, nothing is started, and the result says
+  // why.
+  const startPosix = (claude: string): Promise<HeadlessResult> => {
+    if (withClaudeFolderOnPath(env, claude) !== env) logInfo(`[claude-headless] Claude Code's folder put first on PATH: ${path.posix.dirname(claude)}`)
+    const runEnv = claudeRunEnvOffWindows(env, claude)
+    return runHeadless({ file: claude, args, opts: { windowsHide: true, env: runEnv, cwd } }, args, timeoutMs, stdinData, home, signal, onStdout)
   }
-  const found = claudeFoundByLastProbe()
-  const probing = found ? null : claudeProbeInFlight()
-  if (!probing) return startPosix(found)
-  return waitForClaudeProbe(probing, signal).then((w) => {
-    if (w.aborted || signal?.aborted) {
+  // Once the app is quitting, no lookup starts a process for this run either.
+  const held = quitHold<HeadlessResult>('a headless Claude Code run')
+  if (held) return signal ? Promise.race([held, answerOnAbort(signal)]) : held
+  return claudeProgramOffWindows(env, process.platform, signal).then((claude) => {
+    if (signal?.aborted) {
       logInfo('[claude-headless] Aborted before it started')
       return { code: 1, stdout: '', stderr: '\nAborted' }
     }
-    return startPosix(w.claudePath)
+    if (claude) return startPosix(claude)
+    logError(`[claude-headless] Not spawning: ${CLAUDE_NOT_IN_LOGIN_FOLDERS}`)
+    return { code: 1, stdout: '', stderr: CLAUDE_NOT_IN_LOGIN_FOLDERS }
   })
 }
 
 type HeadlessResult = { code: number; stdout: string; stderr: string }
-
-/** How long a run off Windows with no Claude Code known waits for a CLI
- *  probe already running (spawnNow) before it starts without its answer.
- *  25 s, for two reasons. A probe whose processes end on their timeouts
- *  answers within it, each step at most 8 s: a login shell is killed at its
- *  limit (login-shell.ts, SIGKILL) and `which` is sent SIGTERM at its own
- *  (claude-cli-probe.ts probeOnce), about 16 s for a sh-family login shell and
- *  then `which`, about 24 s when a fish or PowerShell login shell is asked for
- *  its PATH first, counted from the probe's start, which came before the run
- *  joined it. A step whose process still has not ended settles 1 s later, so
- *  such a probe can run a little longer, and a stat in a PATH folder can hang
- *  with no timer at all: the bound keeps the run from waiting on either. And
- *  it keeps the whole start inside the consumer
- *  ref's grace (HEADLESS_CONSUMER_GRACE_MS, 60 s; the ref is taken before
- *  every wait and lives for timeoutMs plus that grace): the refresh wait (its
- *  request's 10 s socket timeout), then the project gate (3 s), then this
- *  25 s comes to 38 s. */
-const PROBE_WAIT_MS = 25_000
-let probeWaitMs = PROBE_WAIT_MS
-
-/** Test seam: the probe wait's bound (null puts PROBE_WAIT_MS back). */
-export function _setProbeWaitForTest(ms: number | null): void {
-  probeWaitMs = ms ?? PROBE_WAIT_MS
-}
-
-type ProbeWait = { aborted: true } | { aborted: false; claudePath: string | null }
-
-/** For a run off Windows with no Claude Code known (spawnNow), whichever
- *  comes first: the running CLI probe settles, probeWaitMs passes, or the
- *  run's signal aborts (`aborted`, at once when it has). Unless aborted, the
- *  answer is the path kept from the probes (claudeFoundByLastProbe), never
- *  the probe's own answer: by the time the probe settles it has updated
- *  that path (claude-cli-probe.ts keepFoundPath), which only ever holds a
- *  Claude Code its login shell named and a run may put on PATH, never a
- *  `which` answer. With none, the run starts as it did before it read the
- *  probe. When the bound passes first the probe has not settled, so that read
- *  finds what was kept when the wait began. The timer and the abort listener
- *  are removed when it settles; the probe itself goes on. Never rejects. */
-function waitForClaudeProbe(probing: Promise<ClaudeCliProbe>, signal: AbortSignal | undefined): Promise<ProbeWait> {
-  if (signal?.aborted) return Promise.resolve({ aborted: true })
-  return new Promise((resolve) => {
-    let settled = false
-    const settle = (w: ProbeWait): void => {
-      if (settled) return
-      settled = true
-      clearTimeout(timer)
-      signal?.removeEventListener('abort', onAbort)
-      resolve(w)
-    }
-    const onAbort = (): void => settle({ aborted: true })
-    const timer = setTimeout(() => {
-      logInfo(`[claude-headless] The CLI probe gave no answer within ${probeWaitMs / 1000}s; starting without it`)
-      settle({ aborted: false, claudePath: claudeFoundByLastProbe() })
-    }, probeWaitMs)
-    signal?.addEventListener('abort', onAbort, { once: true })
-    const kept = (): void => settle({ aborted: false, claudePath: claudeFoundByLastProbe() })
-    probing.then(kept, kept)
-  })
-}
 
 /** The first-start warm-up of `bin` (ADR-025), or the run's abort, whichever
  *  comes first: an abort during the warm-up answers at once, as it does once

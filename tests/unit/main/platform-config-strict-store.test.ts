@@ -38,11 +38,22 @@ const h = vi.hoisted(() => ({
   writeFails: null as string | null,
   /** An error code the rename over the file throws, or null. */
   renameFails: null as string | null,
-  /** The permission mode of a file, by path (a file not listed: 0o644). */
+  /** The permission mode of a file or a folder, by path (a file not listed: 0o600, a folder: 0o700). */
   modes: new Map<string, number>(),
+  /** Who owns a file or a folder, by path (one not listed: this user). */
+  owners: new Map<string, number>(),
   /** The mode each staged copy was created with (undefined: none given). */
   stagedModes: [] as (number | undefined)[],
+  /** Every folder made, with the mode it was asked with. */
+  made: [] as [string, number | undefined][],
+  /** Every mode set, by path. */
+  chmods: [] as [string, number][],
+  /** An error code setting a mode throws, or null. */
+  chmodFails: null as string | null,
 }))
+
+/** This user's id, as the store asks for it. */
+const ME = 1000
 
 vi.mock('fs', async (importOriginal) => {
   const real = await importOriginal<typeof import('fs')>()
@@ -66,9 +77,21 @@ vi.mock('fs', async (importOriginal) => {
     }),
     statSync: vi.fn((p: import('fs').PathLike) => {
       const file = String(p)
-      if (!h.files.has(file)) throw fail('ENOENT', file)
-      // A regular file's type bits, then its permission bits.
-      return { isFile: () => true, mode: 0o100000 | (h.modes.get(file) ?? 0o644) }
+      // A regular file's or a folder's type bits, then its permission bits, and who owns it.
+      const isFolder = h.dirs.has(file)
+      if (!h.files.has(file) && !isFolder) throw fail('ENOENT', file)
+      return {
+        isFile: () => !isFolder,
+        isDirectory: () => isFolder,
+        mode: isFolder ? 0o040000 | (h.modes.get(file) ?? 0o700) : 0o100000 | (h.modes.get(file) ?? 0o600),
+        uid: h.owners.get(file) ?? 1000,
+      }
+    }),
+    chmodSync: vi.fn((p: import('fs').PathLike, mode: number) => {
+      const file = String(p)
+      if (h.chmodFails) throw fail(h.chmodFails, file)
+      h.chmods.push([file, mode])
+      h.modes.set(file, mode)
     }),
     readdirSync: vi.fn((p: import('fs').PathLike) => {
       const dir = String(p)
@@ -95,7 +118,8 @@ vi.mock('fs', async (importOriginal) => {
       h.removed.push(String(p))
       h.files.delete(String(p))
     }),
-    mkdirSync: vi.fn((p: import('fs').PathLike) => {
+    mkdirSync: vi.fn((p: import('fs').PathLike, opts?: { mode?: number }) => {
+      h.made.push([String(p), opts?.mode])
       h.dirs.add(String(p))
       return undefined
     }),
@@ -106,7 +130,10 @@ vi.mock('child_process', () => ({ execFileSync: () => { throw new Error('reg.exe
 vi.mock('../../../src/main/windows-programs', () => ({ systemTool: (rel: string) => `C:\\Windows\\System32\\${rel}` }))
 vi.unmock('../../../src/main/data-paths')
 
+import { APP_META_FILE_NAME } from '../../../src/main/config-manager'
+
 const hostPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
+const hostGetuid = Object.getOwnPropertyDescriptor(process, 'getuid')
 
 // Where the store looks, in its order: the current name, then the older one.
 const BRAND = path.join(os.homedir(), '.ai-code-conductor', 'platform-config.json')
@@ -117,6 +144,13 @@ const stagedFor = (file: string): RegExp =>
 
 const SAVED = { DataDirectory: '/ccc-test/data', ResourcesDirectory: '/ccc-test/res', GitHubRepo: 'someone/somewhere' }
 const SAVED_TEXT = JSON.stringify(SAVED, null, 2)
+
+/** The default data folder of a fresh Linux install. */
+const DEFAULT_DATA = path.join(os.homedir(), '.ai-code-conductor', 'data')
+/** What a finished setup leaves in the default folder. */
+const finishedSetup = (): void => { h.files.set(path.join(DEFAULT_DATA, 'resources', 'CONFIG', APP_META_FILE_NAME), '{}') }
+/** The line a start stops with where the settings file does not read. */
+const notRead = (file: string): string => `The app cannot read the file that says where your data is: ${file}. Nothing was changed. Make it readable for your account, or move it away to set up the app again, then start the app.`
 
 async function load() {
   vi.resetModules()
@@ -148,9 +182,14 @@ beforeEach(() => {
   h.writeFails = null
   h.renameFails = null
   h.modes.clear()
+  h.owners.clear()
   h.stagedModes.length = 0
+  h.made.length = 0
+  h.chmods.length = 0
+  h.chmodFails = null
+  Object.defineProperty(process, 'getuid', { value: () => ME, configurable: true })
   // Every file call must be the in-memory stand-in.
-  for (const fn of [fs.readFileSync, fs.writeFileSync, fs.renameSync, fs.lstatSync, fs.statSync, fs.mkdirSync, fs.unlinkSync, fs.readdirSync]) {
+  for (const fn of [fs.readFileSync, fs.writeFileSync, fs.renameSync, fs.lstatSync, fs.statSync, fs.chmodSync, fs.mkdirSync, fs.unlinkSync, fs.readdirSync]) {
     expect(vi.isMockFunction(fn)).toBe(true)
   }
   expect(process.env.CCC_E2E_DATA_DIR).toBeTruthy()
@@ -158,6 +197,8 @@ beforeEach(() => {
 })
 afterEach(() => {
   Object.defineProperty(process, 'platform', hostPlatform)
+  if (hostGetuid) Object.defineProperty(process, 'getuid', hostGetuid)
+  else delete (process as { getuid?: unknown }).getuid
   vi.resetModules()
 })
 
@@ -231,6 +272,7 @@ describe('macOS/Linux: a platform-config.json that is there but did not read is 
   // Mutation to prove this can fail: ignore writeRegistry's answer in data-paths.
   it('setDataDirectory and setResourcesDirectory answer false and set nothing', async () => {
     h.files.set(BRAND, '{ not json')
+    finishedSetup()
     const before = new Map(h.files)
     const { paths } = await load()
     const heard: string[] = []
@@ -333,29 +375,170 @@ describe('macOS/Linux: a write keeps what the file holds and replaces the file w
     expect(warned()[0]).not.toContain('.tmp')
   })
 
-  // Mutation to prove this can fail: create the staged copy with no mode.
+})
+
+describe('macOS/Linux: a settings file that does not read, and nothing read from it in this run', () => {
+  // An installed app's folders: no dev or end-to-end root over them (every file call here is the in-memory one).
+  beforeEach(() => { vi.stubEnv('CCC_E2E_DATA_DIR', ''); vi.stubEnv('CCC_DEV_DATA_DIR', '') })
+  afterEach(() => { vi.unstubAllEnvs() })
+
+  // Mutation to prove this can fail: answer "not set" for it, as for no file.
   it.each([
-    ['a file the user made readable by its owner alone', 0o600],
-    ['a file the user made readable by its group too', 0o640],
-    ['a file with the usual mode', 0o644],
-  ])('the staged copy is created with the mode the file has (%s)', async (_what, mode) => {
-    h.files.set(BRAND, SAVED_TEXT)
-    h.modes.set(BRAND, mode)
-    const { registry } = await load()
-    expect(registry.writeRegistry('SourcePath', '/ccc-test/src')).toBe(true)
-    expect(h.stagedModes).toEqual([mode])
+    ['under the current name', BRAND],
+    ['in the older location', LEGACY],
+  ])('%s, and no finished setup in the default folder: the start stops with its path', async (_what, file) => {
+    h.files.set(file, '{ damaged')
+    const { paths, registry, warned } = await load()
+    expect(paths.dataFoldersUnreadable()).toBe(notRead(file))
+    // No folder is taken for it, at the first ask or a later one.
+    expect(() => paths.getDataDirectory()).toThrow()
+    expect(() => paths.getResourcesDirectory()).toThrow()
+    expect(paths.isDataDirFromRegistry()).toBe(false)
+    expect(registry.writeRegistry('DataDirectory', '/ccc-test/data')).toBe(false)
+    expect(warned()).toHaveLength(1)
   })
 
-  it('a file with nothing in it keeps its mode too, and the first write of a new file names none', async () => {
-    h.files.set(BRAND, '')
-    h.modes.set(BRAND, 0o600)
+  it('a file that cannot be opened stops the start the same way', async () => {
+    h.files.set(BRAND, SAVED_TEXT)
+    h.readFails.set(BRAND, 'EACCES')
+    const { paths } = await load()
+    expect(paths.dataFoldersUnreadable()).toBe(notRead(BRAND))
+  })
+
+  // The settings file's own step and the start's check, put together as index.ts puts them.
+  // Mutation to prove this can fail: let the start's check read the file again after the step's line.
+  it('a file of another account that does not read either: the start says whose it is', async () => {
+    h.files.set(BRAND, SAVED_TEXT)
+    h.readFails.set(BRAND, 'EACCES')
+    const { paths } = await load()
+    const start = await import('../../../src/main/folder-owner-start')
+    const stop = await start.settingsFileStop(() => {}, {
+      platform: 'linux', isDevRun: () => false, me: ME, locations: () => [BRAND],
+      ownerOf: async () => 1001, nameOf: async () => 'sam', holdLog: async () => {}, notTold: () => {},
+    })
+    expect(paths.dataFoldersUnreadable() ?? stop).toBe(start.settingsFileOfAnotherLine('sam', BRAND))
+  })
+
+  // Mutation to prove this can fail: throw without the look for a finished setup.
+  it('with a finished setup in the default folder the start goes on there, with the log line', async () => {
+    h.files.set(BRAND, '{ damaged')
+    finishedSetup()
+    const { paths, warned } = await load()
+    expect(paths.dataFoldersUnreadable()).toBeNull()
+    expect(paths.getDataDirectory()).toBe(DEFAULT_DATA)
+    expect(paths.getResourcesDirectory()).toBe(path.join(DEFAULT_DATA, 'resources'))
+    expect(warned()).toHaveLength(1)
+    expect(warned()[0]).toContain('[platform-config]')
+  })
+
+  // Mutation to prove this can fail: throw in registry.ts instead.
+  it('a file that does not read: the other settings answer with no value or the fallback', async () => {
+    h.files.set(BRAND, '{ damaged')
     const { registry } = await load()
+    expect(registry.readRegistry('GitHubRepo')).toBeNull()
+    expect(registry.readRegistry('GitHubRepo', 'absent')).toBeNull()
+  })
+
+  it('a setting the file does not have is no reason to stop', async () => {
+    h.files.set(BRAND, '{}')
+    const { paths } = await load()
+    expect(paths.dataFoldersUnreadable()).toBeNull()
+  })
+
+  it('a value read earlier in this run is used while the file does not read', async () => {
+    h.files.set(BRAND, SAVED_TEXT)
+    const { paths, registry } = await load()
+    expect(registry.readRegistry('GitHubRepo')).toBe('someone/somewhere')
+    h.files.set(BRAND, '{ damaged')
+    expect(paths.dataFoldersUnreadable()).toBeNull()
+    expect(paths.getDataDirectory()).toBe('/ccc-test/data')
+  })
+})
+
+describe('macOS/Linux: the settings file and its folder are for this user alone', () => {
+  const DIR = path.dirname(BRAND)
+
+  // Mutation to prove this can fail: create the staged copy, or the folder, with no mode.
+  it('writes the settings file for this user alone, the first write as well', async () => {
+    const { registry } = await load()
+    expect(registry.writeRegistry('DataDirectory', '/ccc-test/data')).toBe(true)
+    expect(h.stagedModes).toEqual([0o600])
+    expect(h.made).toContainEqual([DIR, 0o700])
+    h.stagedModes.length = 0
+    h.modes.set(BRAND, 0o664)
     expect(registry.writeRegistry('SourcePath', '/ccc-test/src')).toBe(true)
     expect(h.stagedModes).toEqual([0o600])
-    h.files.clear()
-    h.stagedModes.length = 0
+  })
+
+  it.each([
+    ['readable and writable by its group, in a folder they may write in', 0o664, 0o775],
+    ['readable by all, in a folder they may enter', 0o644, 0o755],
+    ['writable by all', 0o666, 0o777],
+  ])('a file of this user %s is used, and made 0600 in a 0700 folder', async (_what, fileMode, dirMode) => {
+    h.files.set(BRAND, SAVED_TEXT)
+    h.dirs.add(DIR)
+    h.modes.set(BRAND, fileMode)
+    h.modes.set(DIR, dirMode)
+    const { registry, warned } = await load()
+    expect(registry.readRegistry('DataDirectory')).toBe('/ccc-test/data')
+    expect(h.chmods).toEqual([[BRAND, 0o600], [DIR, 0o700]])
+    expect(warned()).toEqual([])
+    // Set once: the next look finds them as they are to be.
+    expect(registry.readRegistry('GitHubRepo')).toBe('someone/somewhere')
+    expect(h.chmods).toHaveLength(2)
+  })
+
+  it('a file that is this user\'s alone, in a folder that is, is left as it is', async () => {
+    h.files.set(BRAND, SAVED_TEXT)
+    h.dirs.add(DIR)
+    const { registry } = await load()
+    expect(registry.readRegistry('DataDirectory')).toBe('/ccc-test/data')
+    expect(h.chmods).toEqual([])
+  })
+
+  it('a folder that holds a file of this user alone is made 0700 where others may write in it', async () => {
+    h.files.set(BRAND, SAVED_TEXT)
+    h.dirs.add(DIR)
+    h.modes.set(DIR, 0o775)
+    const { registry } = await load()
+    expect(registry.readRegistry('DataDirectory')).toBe('/ccc-test/data')
+    expect(h.chmods).toEqual([[DIR, 0o700]])
+  })
+
+  it('a file and a folder of another user are left as they are', async () => {
+    h.files.set(BRAND, SAVED_TEXT)
+    h.dirs.add(DIR)
+    h.modes.set(BRAND, 0o664)
+    h.modes.set(DIR, 0o775)
+    h.owners.set(BRAND, 0)
+    h.owners.set(DIR, 0)
+    const { registry, warned } = await load()
+    expect(registry.readRegistry('DataDirectory')).toBe('/ccc-test/data')
+    expect(h.chmods).toEqual([])
+    expect(warned()).toEqual([])
+  })
+
+  it('the older location\'s file and folder are held to the same', async () => {
+    h.files.set(LEGACY, SAVED_TEXT)
+    h.dirs.add(path.dirname(LEGACY))
+    h.modes.set(LEGACY, 0o664)
+    h.modes.set(path.dirname(LEGACY), 0o775)
+    const { registry } = await load()
+    expect(registry.readRegistry('DataDirectory')).toBe('/ccc-test/data')
+    expect(h.chmods).toEqual([[LEGACY, 0o600], [path.dirname(LEGACY), 0o700]])
+  })
+
+  it('a mode that cannot be set is one log line, by the kind of failure, and nothing else', async () => {
+    h.files.set(BRAND, SAVED_TEXT)
+    h.dirs.add(DIR)
+    h.modes.set(BRAND, 0o664)
+    h.modes.set(DIR, 0o775)
+    h.chmodFails = 'EPERM'
+    const { registry, warned } = await load()
+    for (let i = 0; i < 3; i++) expect(registry.readRegistry('DataDirectory')).toBe('/ccc-test/data')
     expect(registry.writeRegistry('SourcePath', '/ccc-test/src')).toBe(true)
-    expect(h.stagedModes).toEqual([undefined])
+    expect(warned()).toEqual(['[platform-config] platform-config.json or its folder could not be made readable by this user alone (Error EPERM)'])
+    expect(warned()[0]).not.toContain(os.homedir())
   })
 })
 

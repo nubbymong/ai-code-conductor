@@ -41,6 +41,7 @@ import {
 import { codexWebStoreIsNewer, codexWebViewFor, NEWER_STORE_REASON, saveCodexWebSession } from '../account-web/codex-web-store'
 import { flushPartitionCookies } from '../account-web/flush-cookies'
 import { keyStoreThenAccount } from '../account-web/key-store-wait'
+import { noteWebSignedIn } from '../account-web/signed-in'
 import { openCodexAccountPane } from '../account-web/account-pane'
 import { closeWebview } from '../webview-manager'
 
@@ -151,6 +152,7 @@ export function registerCodexWebHandlers(getWindow: () => BrowserWindow | null, 
           return { ok: true, state: { phase: 'failed', accountId: el.id, error } }
         }
         flushPartitionCookies(webPartitionForCodexAccount(el.id), el.id)
+        noteWebSignedIn({ accountId: el.id }, state.session.accountEmail)
       }
       return { ok: true, state }
     } catch (err) {

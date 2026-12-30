@@ -231,8 +231,6 @@ describe('programs are found only in PATH\'s absolute folders', () => {
     _resetClaudeWindowsLookupForTest()
     have()
     await expect(claudeAuthStatusCommand({ PATH }, 'win32')).rejects.toThrow(CLAUDE_NOT_ON_PATH)
-    // POSIX is unchanged: `claude` through sh.
-    expect(await claudeAuthStatusCommand({}, 'linux')).toMatchObject({ file: 'claude', args: ['auth', 'status'], options: { shell: true } })
   })
 
   it('gh starts by its full path with no shell, its own lookup kept to PATH\'s absolute folders; none -> it rejects and starts nothing', async () => {

@@ -3,7 +3,7 @@
 import React, { type CSSProperties } from 'react'
 import type { ProviderInstallationView, SignInMethod } from '../../shared/providers'
 import { HarnessGlyph } from '../components/sidebar/Badges'
-import { methodCopy } from '../components/settings/accounts/AddProviderAccountDialog'
+import { signInWayTitle } from '../components/accounts/words'
 import type { AssistantRowModel } from './useAssistants'
 
 export interface AssistantRowProps {
@@ -71,7 +71,7 @@ export function AssistantRow({ row, provider, onPress, onSignIn, onStop, onWay }
           {view.otherWays.length > 0 && provider && (
             <div className="setup-run-bar">
               {view.otherWays.map((m) => (
-                <button key={m} type="button" className="setup-stopb" data-testid={`assistant-way-${m}-${id}`} onClick={() => onWay(m)}>{methodCopy(provider, m).title}</button>
+                <button key={m} type="button" className="setup-stopb" data-testid={`assistant-way-${m}-${id}`} onClick={() => onWay(m)}>{signInWayTitle(provider.providerId, m)}</button>
               ))}
             </div>
           )}

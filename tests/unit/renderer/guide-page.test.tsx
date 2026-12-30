@@ -13,7 +13,7 @@ import { loadPack, pictureUrl } from '../../../src/renderer/guide/pictures'
 import type { GuidePack } from '../../../src/renderer/guide/player'
 import { NOTHING_FITS } from '../../../src/renderer/guide/Names'
 import { TabOnScreen, usePaneOcclusionStore } from '../../../src/renderer/stores/paneOcclusionStore'
-import { GUIDE_GROUPS, GUIDE_NAMES, GUIDE_WALKS, type GuideName } from '../../../src/shared/guide'
+import { GUIDE_NAMES, GUIDE_TOPICS, GUIDE_WALKS, guideRowName, guideTopicOf, type GuideName } from '../../../src/shared/guide'
 import { CSP_POLICY } from '../../../src/shared/csp-policy'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
@@ -80,6 +80,11 @@ const caption = () => byId('guide-caption').querySelector('.fg-capn')!.textConte
 const current = () => byId('guide-names').querySelector('[aria-current="true"]')!.textContent
 const key = (k: string, target: Element | Window = window) => act(async () => { target.dispatchEvent(new KeyboardEvent('keydown', { key: k, bubbles: true, cancelable: true })) })
 const press = (testid: string) => act(async () => { (byId(testid) as HTMLButtonElement).click() })
+/** Opens a feature from the list: its topic is pressed open first where it is folded. */
+async function choose(name: GuideName): Promise<void> {
+  if (!q(`[data-testid="guide-name-${name}"]`)) await press(`guide-topic-${guideTopicOf(name)}`)
+  await press(`guide-name-${name}`)
+}
 
 beforeEach(() => {
   container = document.body.appendChild(document.createElement('div'))
@@ -98,18 +103,24 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
-const first = GUIDE_WALKS['session-marks']
+const first = GUIDE_WALKS['first-config']
 
 describe('the list and the open feature', () => {
-  it('names all 32 features in their four groups, with the steps under the open one', async () => {
+  it('names all 32 features under their eight topics, with the steps under the open one', async () => {
     await open()
     const names = byId('guide-names')
-    for (const n of GUIDE_NAMES) expect(names.querySelector(`[data-testid="guide-name-${n}"]`)!.textContent).toBe(GUIDE_WALKS[n].name)
-    expect([...names.querySelectorAll('.fg-grp')].map((e) => e.textContent)).toEqual(GUIDE_GROUPS.map((g) => g.name))
     expect(names.querySelectorAll('.fg-st')).toHaveLength(first.steps.length)
     expect(current()).toBe(first.name)
     expect(heading()).toBe(first.name)
     expect(byId('guide-open-real').textContent).toBe(first.button.label)
+    expect([...names.querySelectorAll('.fg-th')].map((e) => e.textContent)).toEqual(GUIDE_TOPICS.map((t) => t.name))
+    const seen: string[] = []
+    for (const t of GUIDE_TOPICS) {
+      if (t.id !== 'first-steps') await press(`guide-topic-${t.id}`)
+      for (const n of t.guides) expect(byId(`guide-name-${n}`).textContent, n).toBe(guideRowName(n))
+      seen.push(...t.guides)
+    }
+    expect(seen).toEqual([...GUIDE_NAMES])
   })
 
   it('leaves the features that fit what is typed, and says so where none does', async () => {
@@ -146,13 +157,13 @@ describe('the playing', () => {
     expect(button('Pause')).not.toBeNull()
     await run(12_000)
     expect(Number(caption()!.split(' ')[1])).toBeGreaterThan(1)
-    await press('guide-step-session-marks-2')
+    await press('guide-step-first-config-2')
     await run(30_000)
     expect(caption()).toBe(`Step 2 of ${first.steps.length}`)
     expect(button('Play')).not.toBeNull()
     // Back to a feature already seen: it does not play on.
+    await press('guide-name-saved-configs')
     await press('guide-name-first-config')
-    await press('guide-name-session-marks')
     await act(async () => {})
     await run(30_000)
     expect(caption()).toBe(`Step 1 of ${first.steps.length}`)
@@ -210,7 +221,7 @@ describe('the playing', () => {
     })
     await open()
     await resize(576, 400)
-    await press('guide-step-session-marks-2')
+    await press('guide-step-first-config-2')
     await run(30_000)
     expect(button('Play')).not.toBeNull()
     const before = byId('guide-screen').style.transform
@@ -241,7 +252,7 @@ describe('the keys', () => {
     await key('ArrowLeft')
     expect(caption()).toBe(`Step 1 of ${first.steps.length}`)
     await key('ArrowDown')
-    expect(current()).toBe(GUIDE_WALKS['saved-configs'].name)
+    expect(current()).toBe(guideRowName('saved-configs'))
     expect(document.activeElement).toBe(byId('guide-name-saved-configs'))
     await key('ArrowUp')
     await act(async () => {})
@@ -266,7 +277,7 @@ describe('the keys', () => {
     }
     expect(caption()).toBe(`Step 1 of ${first.steps.length}`)
     // Playing: Space on a button is that button's own, and does not pause.
-    await key(' ', byId('guide-step-session-marks-1'))
+    await key(' ', byId('guide-step-first-config-1'))
     expect(button('Pause')).not.toBeNull()
     await key(' ')
     expect(button('Play')).not.toBeNull()
@@ -317,10 +328,10 @@ describe('what a reader hears', () => {
 
   it('focus stays on the name pressed when its feature opens', async () => {
     await open()
-    const name = byId('guide-name-first-config')
+    const name = byId('guide-name-saved-configs')
     name.focus()
     await act(async () => { name.click() })
-    expect(document.activeElement).toBe(byId('guide-name-first-config'))
+    expect(document.activeElement).toBe(byId('guide-name-saved-configs'))
   })
 })
 
@@ -329,7 +340,7 @@ describe('the pictures held', () => {
     await open()
     expect(pictures().map((p) => p.src)).toEqual([pictureUrl(`${hex(1)}.avif`)])
     await press('guide-play')
-    await press('guide-step-session-marks-1')
+    await press('guide-step-first-config-1')
     await run(2000)
     expect(pictures().map((p) => p.src)).toEqual([pictureUrl(`${hex(1)}.avif`), pictureUrl(`${hex(2)}.avif`)])
     expect(pictures().filter((p) => p.style.display !== 'none')).toHaveLength(1)
@@ -337,7 +348,7 @@ describe('the pictures held', () => {
 
   it('go when another feature opens, and all of them when the page is hidden', async () => {
     await open()
-    await press('guide-name-first-config')
+    await press('guide-name-saved-configs')
     await act(async () => {})
     expect(pictures()).toHaveLength(1)
     await hidden()
@@ -397,7 +408,7 @@ describe('a build without pictures, and a feature without steps', () => {
     expect(q('[role="img"]')).toBeNull()
     expect(pictures()).toHaveLength(0)
     expect(q('[data-testid="guide-play"]')).toBeNull()
-    await press('guide-step-session-marks-3')
+    await press('guide-step-first-config-3')
     expect(caption()).toBe(`Step 3 of ${first.steps.length}`)
     expect(container.textContent).toContain(first.steps[2].says)
   })
@@ -405,7 +416,7 @@ describe('a build without pictures, and a feature without steps', () => {
   it('every feature of the 32 opens with its name, its line, its button and never an empty stage', async () => {
     await open()
     for (const n of GUIDE_NAMES) {
-      await press(`guide-name-${n}`)
+      await choose(n)
       await act(async () => {})
       const walk = GUIDE_WALKS[n]
       expect(heading()).toBe(walk.name)
@@ -421,7 +432,7 @@ describe('a build without pictures, and a feature without steps', () => {
 describe('the list goes by the wheel', () => {
   it('has no bar of its own and a chevron where there is more', async () => {
     await open()
-    const list = byId('guide-names')
+    const list = byId('guide-list')
     expect(list.className).toContain('slist')
     Object.defineProperties(list, { scrollHeight: { value: 2000, configurable: true }, clientHeight: { value: 500, configurable: true } })
     await act(async () => { list.dispatchEvent(new Event('scroll')) })
@@ -465,10 +476,12 @@ describe('the shadows', () => {
 })
 
 describe('the list of features', () => {
-  it('lets a name that takes two lines make its row taller', () => {
+  // The row names are short enough for one line (guide-page.spec.ts measures that none is cut).
+  it('keeps a name on one line and never fixes its row\'s height', () => {
     const css = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/guide/guide.css'), 'utf8')
     const rows = [...css.matchAll(/\.fg-nm \{([^}]*)\}/g)].map((m) => m[1])
     expect(rows.length).toBeGreaterThan(0)
+    expect(rows[0]).toMatch(/white-space: nowrap/)
     for (const row of rows) {
       expect(row, 'a fixed height lays a wrapped name over the rows beside it').not.toMatch(/(?<![-\w])height:/)
       expect(row).toMatch(/min-height:/)

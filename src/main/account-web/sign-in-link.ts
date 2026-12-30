@@ -62,6 +62,7 @@ import { allowPartitionPermissions, denyPartitionPermissions } from './partition
 import { isClaudeWebClearing, WEB_SESSION_CLEARING_REASON } from './sign-in'
 import { openPrivateWindow, PRIVATE_WINDOW_REASONS } from './private-window'
 import { keptPartition, keyDoorOpen, openKeyStore } from '../browser-store/door'
+import { keepInPlace, signInOverTheApp } from './window-place'
 
 /** The hosts the CLI's sign-in address is on (fact F11: `claude.ai`). */
 const SIGN_IN_HOSTS = new Set(['claude.ai', 'www.claude.ai'])
@@ -157,10 +158,10 @@ export function openSignInLinkWindow(profileId: string, href: string, parent?: B
   }
 
   let win: BrowserWindow
+  const at = signInOverTheApp(1000, 820)
   try {
     win = new BrowserWindow({
-      width: 1000,
-      height: 820,
+      ...at,
       title: 'Sign in',
       autoHideMenuBar: true,
       ...(parent && !parent.isDestroyed() ? { parent } : {}),
@@ -187,6 +188,7 @@ export function openSignInLinkWindow(profileId: string, href: string, parent?: B
     if (windows.get(profileId) === win) windows.delete(profileId)
   })
   try {
+    keepInPlace(win, at)
     const ses = win.webContents.session
     // claude.ai flags Electron's own user agent; the in-app sign-in window
     // shows it a plain Chrome one, and so does this one.

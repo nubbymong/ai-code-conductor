@@ -264,15 +264,45 @@ describe("1 a session row's menu: each press runs its one handler", () => {
     onlyOne(k, 'onOpenSwitch', [true])
   })
 
-  it('a switch that waits: Switch waiting stands in its place, a press cancels it', async () => {
+  it('a switch that waits: a line saying what for, over Switch now and Cancel switch, in its place', async () => {
     const s = sessionSpies()
+    const now = vi.fn()
     const cancel = vi.fn()
-    await mount(sessionMenu(view(s, { switchWaiting: { cancel } })))
-    const waiting = byId('session-ctx-switch')
-    expect(waiting.textContent).toBe('Switch waitingCancel')
-    await act(async () => { waiting.click() })
+    const waits = view(s, { switchWaiting: { why: '5 background tasks', now, cancel } })
+    await mount(sessionMenu(waits))
+    const words = [...document.querySelectorAll<HTMLElement>('button')].map((b) => b.textContent)
+    const at = words.indexOf('Switch now')
+    expect(at, words.join('|')).toBeGreaterThan(-1)
+    expect(words[at + 1]).toBe('Cancel switch')
+    expect(words.some((w) => w?.startsWith('Switch account'))).toBe(false)
+    expect(byId('session-ctx-switch-why').textContent).toBe('Waiting: 5 background tasks')
+    expect(byId('session-ctx-switch-why').nextElementSibling).toBe(byId('session-ctx-switch-now'))
+    await mount(sessionMenu(view(s, { switchWaiting: { why: null, to: 'Lab', now, cancel } })))
+    expect(byId('session-ctx-switch-now').textContent).toBe('Switch nowto Lab')
+    await mount(sessionMenu(waits))
+    await act(async () => { byId('session-ctx-switch-now').click() })
+    expect(now).toHaveBeenCalledTimes(1)
+    expect(cancel).not.toHaveBeenCalled()
+    await mount(sessionMenu(waits))
+    await press('Cancel switch')
     expect(cancel).toHaveBeenCalledTimes(1)
+    expect(now).toHaveBeenCalledTimes(1)
     expect(s.onOpenSwitch).not.toHaveBeenCalled()
+  })
+
+  it('a switch that waits for nothing said: the line says Switch waiting', async () => {
+    const s = sessionSpies()
+    await mount(sessionMenu(view(s, { switchWaiting: { why: null, now: vi.fn(), cancel: vi.fn() } })))
+    expect(byId('session-ctx-switch-now').textContent).toBe('Switch now')
+    expect(byId('session-ctx-switch-why').textContent).toBe('Switch waiting')
+  })
+
+  it('a long account name at the end of Switch now is cut, the label never', () => {
+    const css = readFileSync(resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8')
+    const rule = /\.svc-menu \.svc-to\s*\{[^}]*\}/.exec(css)?.[0] ?? ''
+    for (const has of ['display: block', 'max-width:', 'overflow: hidden', 'text-overflow: ellipsis']) expect(rule, `.svc-menu .svc-to has ${has}`).toContain(has)
+    // The end of an item never gives way, so its own text does.
+    expect(css).toMatch(/\.svc-menu \.svc-mi-end \{ flex: none;/)
   })
 })
 

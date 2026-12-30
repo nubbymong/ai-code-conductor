@@ -139,11 +139,12 @@ export function gitEnv(source: Readonly<Record<string, string | undefined>>, pla
 
 /** `-c filter.<name>.<key>=` for every configured filter driver, so no clean
  *  or smudge command runs; null when a driver's name is not one it can be
- *  safely named by (the diff is then refused). */
-export function filterOverrides(configLines: string): string[] | null {
+ *  safely named by (the diff is then refused). `configNames` is git's answer
+ *  to `config --name-only --get-regexp`: one key a line, and the whole line is
+ *  the key, whatever blanks or dots the driver's name holds. */
+export function filterOverrides(configNames: string): string[] | null {
   const names = new Set<string>()
-  for (const line of configLines.split(/\r?\n/)) {
-    const key = line.split(/\s/, 1)[0] ?? ''
+  for (const key of configNames.split(/\r?\n/)) {
     if (!/^filter\./i.test(key)) continue
     const dot = key.lastIndexOf('.')
     const name = key.slice('filter.'.length, dot)
@@ -274,7 +275,7 @@ export async function produceReviewDiff(
     const gitDirArg = `--git-dir=${own}`
     // The user's own configuration may still name filter drivers (git-lfs):
     // those are emptied too, so no filter runs at all.
-    const cfg = await deps.run(git, [...GIT_HARDENING, gitDirArg, 'config', '--get-regexp', '^filter\\.'], opts(SMALL, { cwd: temp, env: ownEnv }))
+    const cfg = await deps.run(git, [...GIT_HARDENING, gitDirArg, 'config', '--name-only', '--get-regexp', '^filter\\.'], opts(SMALL, { cwd: temp, env: ownEnv }))
     if (cfg.cancelled || cfg.timedOut || cfg.error || (cfg.code !== 0 && cfg.code !== 1)) return { ok: false, message: gitFailure(cfg) }
     const filters = filterOverrides(cfg.code === 0 ? cfg.stdout.toString('utf8') : '')
     if (!filters) return { ok: false, message: 'your git configuration names a filter driver this app does not pass to git' }

@@ -18,6 +18,7 @@ import {
 import type { MachineStatus } from '../../../src/shared/machines'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
+import { remoteIdsKnown } from '../../helpers/remote-ids-known'
 import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
@@ -124,6 +125,7 @@ let root: Root | null = null
 let container: HTMLElement | null = null
 
 async function settle(): Promise<void> {
+  await act(async () => { await remoteIdsKnown() })
   for (let i = 0; i < 10; i++) await act(async () => { await Promise.resolve(); await new Promise((r) => setTimeout(r, 0)) })
 }
 async function render(view: 'simple' | 'advanced'): Promise<HTMLElement> {

@@ -24,6 +24,7 @@ import {
 } from '../../stores/providerAccountsStore'
 import { PROVIDER_NAMES } from '../../provider-names'
 import type { AccountKey, AccountsPageData } from './model'
+import { hasPendingCard } from './pending'
 import { CANNOT_CHECK_HERE, NEEDS_ATTENTION } from './words'
 
 /** The provider whose accounts are the app's own profiles (profiles.json):
@@ -423,12 +424,13 @@ export function codexWebState(view: CodexWebSessionView | undefined): WebState {
 }
 
 /** The page foot's line ("2 archived, 1 unfinished setup."): the archived
- *  registry accounts (Codex's) and unfinished setups, which Settings,
- *  Accounts still manages. Null when there are none. */
+ *  registry accounts (Codex's) and the unfinished setups that have no card
+ *  of their own (pending.ts), which Settings, Accounts manages. Null when
+ *  there are none. */
 export function leftoversLine(snapshot: AccountsSnapshot | null): string | null {
   const managed = (id: ProviderId) => !!providerView(snapshot, id)?.managedAccounts
   const archived = (snapshot?.accounts ?? []).filter((a) => managed(a.providerId) && a.lifecycle === 'archived').length
-  const setups = (snapshot?.pendingSetups ?? []).filter((s) => managed(s.providerId) && !s.replacesAccountId).length
+  const setups = (snapshot?.pendingSetups ?? []).filter((s) => managed(s.providerId) && !s.replacesAccountId && !hasPendingCard(s, snapshot)).length
   const parts: string[] = []
   if (archived) parts.push(`${archived} archived`)
   if (setups) parts.push(`${setups} unfinished setup${setups === 1 ? '' : 's'}`)

@@ -89,6 +89,7 @@ const { AssistantsPage, needLine, joined } = await import('../../../src/renderer
 const { useAssistants } = await import('../../../src/renderer/setup/useAssistants')
 const { useProviderAccountsStore } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+const { _resetSignInRunStoreForTest } = await import('../../../src/renderer/stores/signInRunStore')
 
 const onNext = vi.fn()
 const onSkip = vi.fn()
@@ -134,6 +135,7 @@ beforeEach(() => {
   root = createRoot(container)
 })
 afterEach(() => {
+  _resetSignInRunStoreForTest()
   act(() => root.unmount())
   container.remove()
   document.body.innerHTML = ''
@@ -387,14 +389,14 @@ describe.each<Id>(['claude', 'codex'])('the row of %s', (id) => {
     expect(state(id)).toBe('ready')
   })
 
-  it('the other way to sign in gives the browser one up and opens the add-account dialog for that way', async () => {
+  it('the other way to sign in gives the browser one up and opens the sign-in window for that way', async () => {
     if (id === 'claude') return
     nowIs(id, found(id))
     await open()
     await press(`assistant-action-${id}`)
     await press(`assistant-way-device-${id}`)
     expect(firstSetup.cancelSignIn).toHaveBeenCalledWith(id)
-    expect(document.querySelector('[data-testid="add-account-dialog"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="sign-in-window"]')).not.toBeNull()
     expect(providerAccounts.beginSetup).toHaveBeenCalledWith({ providerId: id, method: 'device' })
   })
 
@@ -403,7 +405,7 @@ describe.each<Id>(['claude', 'codex'])('the row of %s', (id) => {
     firstSetup.signIn.mockImplementation(async () => ({ ok: false, code: 'already-signed-in', message: 'x' }))
     await open()
     await press(`assistant-action-${id}`)
-    expect(document.querySelector('[data-testid="add-account-dialog"]')).not.toBeNull()
+    expect(document.querySelector('[data-testid="sign-in-window"]')).not.toBeNull()
   })
 })
 
@@ -529,7 +531,7 @@ describe('an assistant that was switched off', () => {
       await flush()
       expect(firstSetup.signIn).toHaveBeenCalledWith(id)
       if (id === 'codex') {
-        expect(document.querySelector('[data-testid="add-account-dialog"]')).not.toBeNull()
+        expect(document.querySelector('[data-testid="sign-in-window"]')).not.toBeNull()
         nowSignedIn()
         await flush()
       }

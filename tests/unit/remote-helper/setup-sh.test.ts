@@ -50,9 +50,9 @@ const PMSET_NEVER = desktop('0')
 /**
  * The script's reads, without the home checks every script makes first (scripts.ts CHECKS): those refuse a home under /tmp, which
  * any folder this file could make is, and run for real in the live job (F25). The text is the script's own from the `hx` function
- * on, after the first definitions CHECKS makes (the three values, `set -f`, the user's id and `r`), which the text must start with.
+ * on, after the first definitions CHECKS makes (the three values, `set -f`, `nt`, the user's id and `r`), which the text must start with.
  */
-const CHECKS_HEAD = 'N=$1; D=$2; I=$3; set -f; u=$(id -u); r() { echo "AICC-RESULT $N $*"; }; '
+const CHECKS_HEAD = 'N=$1; D=$2; I=$3; set -f; nt="! "; nt="${nt% }"; u=$(id -u); r() { echo "AICC-RESULT $N $*"; }; '
 function readsText(): string {
   const text = scriptText('setup')
   const at = text.indexOf('hx() {')

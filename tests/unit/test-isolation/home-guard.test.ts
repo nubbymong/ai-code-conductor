@@ -501,8 +501,11 @@ describe('every import form sees the guard', () => {
 })
 
 describe('path spellings that reach a real home are refused', () => {
+  // '..' leads to a real home only from its own drive: from the allowed folder where that is on it, else from Windows' own.
+  const onHomesDrive = path.parse(SCRATCH).root.toUpperCase() === path.parse(REAL).root.toUpperCase()
+  const from = onHomesDrive ? SCRATCH : process.env.SystemRoot!
   const variants: [string, boolean, () => unknown][] = [
-    ['.. from an allowed folder', true, () => SCRATCH + path.sep + path.relative(SCRATCH, inMissing())],
+    [`.. from ${onHomesDrive ? 'an allowed folder' : "another folder on the home's drive"}`, true, () => from + path.sep + path.relative(from, inMissing())],
     ['forward slashes', true, () => inMissing().split(path.sep).join('/')],
     ['mixed separators', WIN, () => inMissing().split('\\').map((c, i) => (i ? (i % 2 ? '/' : '\\') + c : c)).join('')],
     ['a Buffer', true, () => Buffer.from(inMissing())],

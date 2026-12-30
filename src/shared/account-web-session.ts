@@ -479,13 +479,21 @@ export interface CodexWebSignInState {
  * What main pushes for the browser pane's account strip (account-pane.ts): a
  * Claude profile's claude.ai surface, or a Codex account's chatgpt.com one.
  * `authed` is null while the first cookie read is in flight; `email` is the
- * recorded account email, when one is known.
+ * recorded account email, when one is known. `signInDone` is there once a
+ * sign-in was made in this view and its record is written (#910), and never for
+ * a sign-in as somebody else. A sign-in made in the view is one that follows a
+ * signed-out reading or the service's sign-in page; a view found signed in with
+ * no record of the session counts too. A claude.ai view opened for a sign-in
+ * counts a session it already holds when its email is the account's own; a view
+ * the user opened does not. A chatgpt.com view has no sign-in page of its own to
+ * read, so it knows no sign-in over an older session.
  */
-export type AccountPaneStateView =
+export type AccountPaneStateView = { signInDone?: true } & (
   | { sessionId: string; service?: undefined; profileId: string; accountId?: undefined; authed: boolean | null; email: string | null }
   // `profileId` is declared absent, so a Claude consumer comparing it to a
   // profile id reads a Codex push as "not this profile".
   | { sessionId: string; service: 'codex'; accountId: string; profileId?: undefined; authed: boolean | null; email: string | null }
+)
 
 /** Hosts whose cookies are harvested. Nothing else is ever copied out of the browser. */
 export const CLAUDE_COOKIE_HOSTS = ['claude.ai', '.claude.ai'] as const

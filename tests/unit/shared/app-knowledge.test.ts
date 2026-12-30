@@ -1409,7 +1409,7 @@ describe('surfaces for the last 2.1.1-beta.3 fixes', () => {
 
   it('what a remote session changes on its machine: its own settings file in the helper folder, and neither of your files', () => {
     const r = body('remote-sessions')
-    expect(r).toContain("What a remote session changes on its machine. It reads your Claude Code settings there (~/.claude/settings.json) to build the session's own settings file, which goes into the session helper's folder there (~/.aicc, or aicc in your local application data on a Windows machine) and is removed once the session ends. Your settings.json and .claude.json there are not changed. Claude Code asks once whether you trust a folder it has not run in: answer it in the tab.")
+    expect(r).toContain("What a remote session changes on its machine. It reads your Claude Code settings there (~/.claude/settings.json) to build the session's own settings file, which goes into the session helper's folder there (~/.aicc, or aicc in your local application data on a Windows machine) and is removed once the session ends. Your settings.json and .claude.json there are not changed. For a tab on an account it also reads the project's settings files there before it starts. When they set another address or key, nothing starts and the tab names the setting to remove. On a Windows machine a session folder on a network share is not checked, and the app log says so. Claude Code asks once whether you trust a folder it has not run in: answer it in the tab.")
     expect(r).not.toContain('marks the session\'s folder as trusted')
   })
 
@@ -2080,10 +2080,10 @@ describe('the 2.1.3-beta.11 sweep', () => {
 
   it('the Codex section and the tip say Sign in again asks which account, with nothing chosen, in the dialog\'s own words', () => {
     const c = body('codex')
-    expect(c).toContain("Sign in again, in the Sign-in part of a Codex account's details, first asks which account you are signing in to: The same account as before, or A different account (add it as a new account). Neither is chosen for you, and no sign-in starts until you pick one. A different account is added as a new account, and this one stays as it is.")
+    expect(c).toContain("Sign in again, in the Sign-in part of a Codex account's details, first asks which account you are signing in to: The same account (keeps name and conversations), or A different account (adds a new account). Neither is chosen for you, and no sign-in starts until you pick one. A different account is added as a new account, and this one stays as it is.")
     expect(c).not.toContain('after you confirm it is the same account as before')
-    const dialog = src('renderer', 'components', 'settings', 'accounts', 'AddProviderAccountDialog.tsx')
-    for (const words of ['Which account are you signing in to?', "'The same account as before'", "'A different account (add it as a new account)'"]) expect(dialog, words).toContain(words)
+    const source = src('renderer', 'components', 'accounts', 'words.ts')
+    for (const words of ['Which account are you signing in to?', "'The same account'", "'Keeps name and conversations'", "'A different account'", "'Adds a new account'"]) expect(source, words).toContain(words)
   })
 
   it('the Codex section names the model a new config starts on, with and without the installed list, as the code picks it', () => {
@@ -2646,6 +2646,15 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
       expect(text).not.toMatch(/[Oo]nly in the app's slow background check|which runs only in the app/)
     }
     expect(privacy).toContain('The Codex usage check runs as part of the app\'s background check of idle accounts, whether or not the Accounts page is open, and when you press Refresh;')
+    // #929: a new sign-in to a Codex account is read soon, wherever its pace is told.
+    const SOON = `${PACE}. A Codex account you add or sign in to again is usually checked within about ten minutes.`
+    for (const [name, text] of [['README', readme], ['PRIVACY.md', privacy], ['the network tip', net], ['the Accounts section', body('accounts')], ['the known issues', body('known-issues')]] as const) {
+      expect(text.replace(/About a second each\. /g, '').includes(SOON), name).toBe(true)
+    }
+    expect(guide).toContain('A Codex account you add or sign in to again is usually read within about ten minutes')
+    expect(body('accounts')).toContain("(after a run of the app's own or a sign-in, only one newer than that)")
+    expect(body('privacy')).toContain(`${PACE}. Also after a sign-in.`)
+    expect(body('accounts')).toContain('a sign-in to a Codex account, or a Refresh of one that is answered, ends that wait, but not one for a rate limit')
     expect(readme).toContain('**Refresh** on it reads that one account now, at most once a minute, as it does on a reading more than 6 hours old')
   })
 
@@ -3865,6 +3874,15 @@ describe('the first start is told once, as the one short setup does it', () => {
     expect(body('providers')).toContain("The app data folder holds the app's settings, configs and transcript index.")
     expect(body('known-issues')).toContain('The setup page What the app keeps can say a folder could not be saved')
     expect(all).toContain("as do, beside the app's name in their top bar, the setup's pages and the pages after an update, which cover the title bar too.")
+  })
+})
+
+describe('what the user guide says of a sign-in started on the Accounts page', () => {
+  const guide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
+
+  it('closes once you have signed in where a claude.ai address could not be read; becoming active stays with that account', () => {
+    expect(guide).toContain('closes by itself once you are signed in as that account; a claude.ai sign-in whose address could not be read closes once you have signed in.')
+    expect(guide).toContain('on an inactive account, as that account, makes it active again.')
   })
 })
 

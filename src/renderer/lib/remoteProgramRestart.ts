@@ -52,11 +52,13 @@ export function updateInstalledOnScreen(provider: ProviderId | undefined, lines:
 
 /** 2.1.3-beta.34 (Restart session v2, D3): how many background tasks the
  *  tab's screen says its CLI runs, by its harness's descriptor's rule; 0 for
- *  a harness with none. */
-export function backgroundTasksOnScreen(provider: ProviderId | undefined, lines: readonly ScreenLine[] | null): number {
+ *  a harness with none. `stopped`: how many of them stopped when its account
+ *  ran out, which the screen may still list; never a shell or a monitor. */
+export function backgroundTasksOnScreen(provider: ProviderId | undefined, lines: readonly ScreenLine[] | null, stopped = 0): number {
   const rule = tryGetRendererProvider(provider ?? DEFAULT_PROVIDER_ID)?.backgroundTasksOnScreen
   if (!rule) return 0
-  const n = rule(lines)?.total ?? 0
+  const said = rule(lines)
+  const n = said ? Math.max(said.total - stopped, (said.shells ?? 0) + (said.watchers ?? 0)) : 0
   return Number.isFinite(n) && n > 0 ? Math.floor(n) : 0
 }
 

@@ -42,11 +42,17 @@ export function formatBilledUsd(n: number): string {
 // (never a \u{...} escape) so it survives esbuild when the label reaches JSX.
 const MIDDLE_DOT = String.fromCodePoint(0xb7)
 
+/** The meter's name, before its figure, in the words the status strip draws it in: it leaves them out first, where it is short of room, each whole. */
+export const AI_USAGE_NAME_WORDS = ['GitHub', 'Copilot'] as const
+export const AI_USAGE_NAME = AI_USAGE_NAME_WORDS.join(' ')
+
 export type AiChipTone = 'normal' | 'warning'
 
 export interface AiChipModel {
   /** Short label, e.g. "GitHub Copilot 8.1k/20k" or "GitHub Copilot 8.1k credits". */
   label: string
+  /** The label after the name, e.g. "8.1k/20k". */
+  figure: string
   /** Full a11y/title-less aria label, same text expanded for screen readers. */
   ariaLabel: string
   /** 'warning' once GitHub is billing past the included allowance. */
@@ -97,7 +103,8 @@ export function selectAiChip(
     const capLabel = formatCredits(cap)
     const over = creditsUsed > cap
     return {
-      label: `GitHub Copilot ${used}/${capLabel}`,
+      label: `${AI_USAGE_NAME} ${used}/${capLabel}`,
+      figure: `${used}/${capLabel}`,
       ariaLabel: over
         ? `GitHub Copilot credits used: ${used} of ${capLabel} (over your included allowance)`
         : `GitHub Copilot credits used: ${used} of ${capLabel}`,
@@ -110,7 +117,8 @@ export function selectAiChip(
   if (billedAmount > 0) {
     const usd = formatBilledUsd(billedAmount)
     return {
-      label: `GitHub Copilot ${used} credits ${MIDDLE_DOT} ${usd}`,
+      label: `${AI_USAGE_NAME} ${used} credits ${MIDDLE_DOT} ${usd}`,
+      figure: `${used} credits ${MIDDLE_DOT} ${usd}`,
       ariaLabel: `GitHub Copilot credits used: ${used}, billed ${usd}`,
       tone: 'normal',
       creditsUsed,
@@ -119,7 +127,8 @@ export function selectAiChip(
   }
 
   return {
-    label: `GitHub Copilot ${used} credits`,
+    label: `${AI_USAGE_NAME} ${used} credits`,
+    figure: `${used} credits`,
     ariaLabel: `GitHub Copilot credits used: ${used}`,
     tone: 'normal',
     creditsUsed,

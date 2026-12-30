@@ -3,6 +3,8 @@
  * opens from the sidebar, typing in its field finds a feature, a step goes by
  * the keys, one feature's button opens a page and another's rings a part of a
  * session, and the pictures of a page that was left are gone from the document.
+ * The list at the left is measured at each pane size: eight topics, the open
+ * one's guides and steps whole.
  *
  * The build must hold recorded pictures (scripts/guide-walks/unpack.cjs lays
  * them out before `npm run build`; the guide-page job of ci.yml takes them from
@@ -21,7 +23,7 @@ import { createRequire } from 'module'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { installFakeCodex, fakeCodexEnv, FAKE_CODEX_VERSION } from './helpers/fake-codex'
 import { seedCodexAccount, fakeDirOf } from './helpers/codex-mode'
-import { GUIDE_NAMES, type GuideName } from '../../src/shared/guide/types'
+import { GUIDE_NAMES, GUIDE_TOPICS, type GuideName } from '../../src/shared/guide/types'
 
 const ROOT = path.resolve(__dirname, '../..')
 const TEXTS = path.join(ROOT, 'src', 'renderer', 'guide', 'pictures')
@@ -30,6 +32,8 @@ const SIZES = [{ width: 1100, height: 700 }, { width: 1500, height: 940 }] as co
 const THEMES = ['dark', 'light'] as const
 /** The smallest window the app takes (src/main/splash-plan.ts), and the stage the recorder checks in it (boxes.cjs). */
 const SMALLEST = { width: 1280, height: 720 }
+/** The panes the list is measured at: the column's and the pane's compact and roomy sizes, each at its edge. */
+const PANES = [[1280, 800], [1301, 781], [1310, 800], [1536, 826], [1600, 860], [1301, 901], [1500, 940]] as const
 const { STAGE_SMALL } = createRequire(__filename)('../../scripts/guide-walks/lib/boxes.cjs') as { STAGE_SMALL: { w: number; h: number } }
 /** The steps whose picture moves furthest to hold what they point at in that window, to be looked at: one with no
  *  pictures in this build is passed over. */
@@ -93,6 +97,15 @@ test.afterAll(async () => {
 
 const id = (testid: string) => page.locator(`[data-testid="${testid}"]`)
 const names = () => page.locator('[data-testid^="guide-name-"]')
+const topics = () => page.locator('[data-testid^="guide-topic-"]')
+type Topic = (typeof GUIDE_TOPICS)[number]
+const topicOf = (name: GuideName): Topic => GUIDE_TOPICS.find((t) => (t.guides as readonly GuideName[]).includes(name))!
+/** Unfolds a topic. A press on the open one would fold it. */
+async function unfold(topic: Topic): Promise<void> {
+  const head = id(`guide-topic-${topic.id}`)
+  if (await head.getAttribute('aria-expanded') !== 'true') await head.click()
+  await expect(head).toHaveAttribute('aria-expanded', 'true')
+}
 const field = () => id('ask-input')
 /** Every recorded picture in the document. */
 const drawn = () => page.evaluate(() => [...document.querySelectorAll('img')].filter((i) => i.src.includes('guide-pictures/')).map((i) => ({ src: i.src, wide: i.naturalWidth })))
@@ -109,31 +122,56 @@ async function openGuide(): Promise<void> {
   await expect(id('guide-view')).toBeVisible()
 }
 
-/** Opens a feature from the list and waits for its pictures to draw. */
+/** Opens a feature from the list, unfolding its topic where its row is not there, and waits for its pictures to draw. */
 async function openFeature(name: GuideName): Promise<void> {
+  if (!await id(`guide-name-${name}`).count()) await unfold(topicOf(name))
   await id(`guide-name-${name}`).click()
   await expect(id(`guide-name-${name}`)).toHaveAttribute('aria-current', 'true')
   if (!pictured.has(name)) return
   await expect.poll(async () => (await drawn()).filter((i) => i.wide > 0).length, { timeout: 30_000, message: `no picture of ${name} drew` }).toBeGreaterThan(0)
 }
 
-test('the guide opens with all the features listed and the first one drawn in its own pictures', async () => {
+test('the guide opens with the eight topics, the first unfolded, and draws a feature in its own pictures', async () => {
   test.setTimeout(90_000)
   expect(pictured.size, 'the build holds no recorded pictures').toBeGreaterThan(0)
   await openGuide()
-  await expect(names()).toHaveCount(GUIDE_NAMES.length)
+  await expect(topics()).toHaveCount(GUIDE_TOPICS.length)
+  await expect(names()).toHaveCount(GUIDE_TOPICS[0].guides.length)
+  await expect(id('guide-name-first-config')).toHaveAttribute('aria-current', 'true')
   // The page's tab takes the room its name needs.
   const tabName = page.locator('[data-testid="page-tab"][data-page="help"] .tab-nm')
   expect(await tabName.evaluate((el) => el.scrollWidth <= el.clientWidth), 'the tab cuts its name').toBe(true)
+  // A press on the last guide folds the twelve steps above it away. What then stands under the resting pointer is not
+  // lit, and the second press of a double press is not taken.
+  const last = GUIDE_TOPICS[0].guides.at(-1)!
+  const row = (await id(`guide-name-${last}`).boundingBox())!
+  const at = { x: Math.round(row.x + 40), y: Math.round(row.y + row.height / 2) }
+  const under = () => page.evaluate(({ x, y }) => {
+    const there = document.elementFromPoint(x, y)?.closest<HTMLElement>('button')
+    return there ? { id: there.dataset.testid, hover: there.matches(':hover'), ground: getComputedStyle(there).backgroundColor } : null
+  }, at)
+  await page.mouse.click(at.x, at.y)
+  await expect(id(`guide-name-${last}`)).toHaveAttribute('aria-current', 'true')
+  await expect.poll(async () => (await under())?.hover, { message: 'no row came to stand under the pointer' }).toBe(true)
+  const lit = (await under())!
+  expect(lit.id, 'the row pressed did not move').not.toBe(`guide-name-${last}`)
+  await expect(id('guide-names'), `${lit.id} stands under a pointer that has not moved`).toHaveAttribute('data-still', '1')
+  await expect.poll(async () => (await under())?.ground, { message: `${lit.id} is lit` }).toBe('rgba(0, 0, 0, 0)')
+  await page.mouse.down({ clickCount: 2 })
+  await page.mouse.up({ clickCount: 2 })
+  await expect(id(`guide-name-${last}`), 'the second press opened another guide').toHaveAttribute('aria-current', 'true')
   const [name] = pick(NEEDS.opens)
   await openFeature(name)
   const box = await id('guide-stage').boundingBox()
   expect(box && box.width > 300 && box.height > 200, `the stage is ${JSON.stringify(box)}`).toBeTruthy()
-  // A name that takes two lines makes its row taller: no row's words run into the rows beside it.
+  // A row's name stands on one line: none is wider or taller than its row.
   for (const size of SIZES) {
     await sizePage(size)
-    const spilt = await page.locator('[data-testid^="guide-name-"]').evaluateAll((rows) => rows.filter((r) => r.scrollHeight > r.clientHeight).map((r) => r.textContent))
-    expect(spilt, `names that spill out of their rows at ${size.width}`).toEqual([])
+    for (const topic of GUIDE_TOPICS) {
+      await unfold(topic)
+      const spilt = await names().evaluateAll((rows) => rows.filter((r) => r.scrollHeight > r.clientHeight || r.scrollWidth > r.clientWidth).map((r) => r.textContent))
+      expect(spilt, `names that spill out of their rows at ${size.width}`).toEqual([])
+    }
   }
 })
 
@@ -141,9 +179,10 @@ test('typing finds a feature, and a step goes by the keys', async () => {
   test.setTimeout(90_000)
   await field().fill('canvas')
   await expect(id('guide-name-canvas')).toBeVisible()
-  expect(await names().count(), 'the list holds only what fits').toBeLessThan(GUIDE_NAMES.length)
+  await expect(topics(), 'what is found stands in the topics\' place').toHaveCount(0)
+  await expect(id('guide-name-first-config'), 'the list holds only what fits').toHaveCount(0)
   await field().press('Escape')
-  await expect(names()).toHaveCount(GUIDE_NAMES.length)
+  await expect(topics()).toHaveCount(GUIDE_TOPICS.length)
   const [name] = pick(NEEDS.keys)
   await openFeature(name)
   await id(`guide-name-${name}`).focus()
@@ -188,6 +227,50 @@ test('the stage in the smallest window the app takes is no smaller than the reco
   }
   expect(stage.w, `the stage is ${stage.w} wide, the recorder checks ${STAGE_SMALL.w}`).toBeGreaterThanOrEqual(STAGE_SMALL.w)
   expect(stage.h, `the stage is ${stage.h} high, the recorder checks ${STAGE_SMALL.h}`).toBeGreaterThanOrEqual(STAGE_SMALL.h)
+  await sizePage(SIZES[1])
+})
+
+// One case, so that the spec's bounds still leave the job's setting up its time (snap-e2e-job.test.ts).
+test('the column holds every topic and the whole of the open one at each pane size, and a long caption is whole', async () => {
+  test.setTimeout(90_000)
+  await openGuide()
+  for (const [width, height] of PANES) {
+    await sizePage({ width, height })
+    for (const topic of GUIDE_TOPICS) {
+      await unfold(topic)
+      // The guide of the topic with the most steps: the tallest its list can be.
+      const tallest = [...topic.guides].sort((a, b) => walkOf(b).steps.length - walkOf(a).steps.length)[0]
+      await id(`guide-name-${tallest}`).click()
+      await expect(page.locator('[data-testid^="guide-step-"]')).toHaveCount(walkOf(tallest).steps.length)
+      const found = await id('guide-names').evaluate((column) => {
+        const box = column.getBoundingClientRect()
+        const list = column.querySelector<HTMLElement>('[data-testid="guide-list"]')!
+        const heads = [...column.querySelectorAll('[data-testid^="guide-topic-"]')]
+        return {
+          heads: heads.length,
+          outOfView: heads.filter((h) => { const r = h.getBoundingClientRect(); return r.top < box.top - 0.5 || r.bottom > box.bottom + 0.5 }).map((h) => h.textContent),
+          hidden: list.scrollHeight - list.clientHeight,
+          cut: [...list.querySelectorAll<HTMLElement>('[data-testid^="guide-name-"], [data-testid^="guide-step-"] span')].filter((e) => e.scrollWidth > e.clientWidth).map((e) => e.textContent),
+        }
+      })
+      const where = `${width}x${height}, ${topic.id} with ${tallest}`
+      expect({ heads: found.heads, outOfView: found.outOfView, cut: found.cut }, where).toEqual({ heads: GUIDE_TOPICS.length, outOfView: [], cut: [] })
+      expect(found.hidden, `${where}: pixels of the open topic's list out of view`).toBeLessThanOrEqual(1)
+    }
+  }
+  // A narrow pane, where these two captions run to three lines: the words are whole.
+  await sizePage(SIZES[0])
+  for (const [name, step] of [['switch-account', 1], ['accounts', 6]] as const) {
+    await openFeature(name)
+    await id(`guide-step-${name}-${step}`).click()
+    await expect(id('guide-words')).toContainText(`Step ${step} of`)
+    const over = await id('guide-caption').evaluate((caption) => {
+      const box = caption.getBoundingClientRect()
+      return { words: caption.querySelector('[data-testid="guide-words"]')!.getBoundingClientRect().bottom - box.bottom, pane: box.bottom - caption.parentElement!.getBoundingClientRect().bottom }
+    })
+    expect(over.words, `${name} step ${step}: pixels of the words under their box`).toBeLessThanOrEqual(0.5)
+    expect(over.pane, `${name} step ${step}: pixels of the box under the pane`).toBeLessThanOrEqual(0.5)
+  }
   await sizePage(SIZES[1])
 })
 
@@ -261,7 +344,7 @@ test('the steps whose picture moves most, at rest in the smallest window in both
   await openGuide()
   // The case before leaves its question in the field, which narrows the list to what fits it.
   await field().press('Escape')
-  await expect(names()).toHaveCount(GUIDE_NAMES.length)
+  await expect(topics()).toHaveCount(GUIDE_TOPICS.length)
   for (const [name, step] of MOVED) {
     if (!pictured.has(name) || walkOf(name).steps.length < step) continue
     await openFeature(name)

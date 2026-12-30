@@ -1,7 +1,8 @@
 /**
- * How a session's terminal looks and how its links open, for the terminal of a tab and for the second one that shows
- * its earlier lines (terminalReader.ts, #848): one function each, so the two cannot differ. Nothing else of the tab's
- * terminal is here: not the program's clipboard write, the gestures, the title or the tmux wheel.
+ * How a session's terminal looks, whether it draws a cursor and how its links open, for the terminal of a tab and for
+ * the second one that shows its earlier lines (terminalReader.ts, #848): one function each, so the two cannot differ.
+ * Nothing else of the tab's terminal is here: not the program's clipboard write, the gestures, the title or the tmux
+ * wheel.
  */
 import type { ILinkProvider, ITerminalOptions, Terminal } from '@xterm/xterm'
 import { WebLinksAddon } from '@xterm/addon-web-links'
@@ -12,25 +13,15 @@ import { createMarkedLinkHandler, decorateTerminalLinks, markedLinkShownText, ty
 
 export interface TerminalLooks {
   ts: TerminalSettings
-  /** A plain terminal: it keeps its caret; an agent session draws its own. */
-  shellOnly: boolean
   scrollback: number
 }
 
-export function terminalLooks({ ts, shellOnly, scrollback }: TerminalLooks): ITerminalOptions {
+export function terminalLooks({ ts, scrollback }: TerminalLooks): ITerminalOptions {
   // The same options the font wait loaded its faces from (terminalFont.ts), and the ones a committed change sets on
   // the live terminal (lane TFONT, terminal/liveTerminalFont.ts).
   const font = terminalLiveFontOptions(ts)
-  // Claude's TUI draws its own input cursor as a coloured cell at the prompt position, and leaves xterm's real cursor
-  // wherever its last write landed -- usually somewhere off-screen for the user. So in agent sessions xterm's cursor is
-  // hidden (painted in the background colour, plus a CSS class hides any focused-row cursor span). Shell sessions keep
-  // the normal visible cursor.
-  const liveTheme = getTerminalTheme(ts.background)
-  const theme = shellOnly
-    ? liveTheme
-    : { ...liveTheme, cursor: liveTheme.background, cursorAccent: liveTheme.background }
   return {
-    theme,
+    theme: getTerminalTheme(ts.background),
     fontFamily: font.fontFamily,
     fontSize: font.fontSize,
     // Default 450, a variable-font instance (see TERMINAL_FONT_WEIGHT_DEFAULT).
@@ -41,9 +32,9 @@ export function terminalLooks({ ts, shellOnly, scrollback }: TerminalLooks): ITe
     cursorStyle: ts.cursorStyle || 'bar',
     // 1px is a HiDPI hairline that reads as "no caret"; 2px is a visible bar.
     cursorWidth: 2,
-    // Shell terminals show a hollow caret when unfocused so the input point stays visible after focus shifts to the
-    // sidebar/config/input bar. Claude/TUI sessions keep the caret fully hidden (they draw their own).
-    cursorInactiveStyle: shellOnly ? 'outline' : 'none',
+    // A hollow caret when unfocused, so the input point stays visible after focus shifts to the sidebar/config/input
+    // bar. An agent session's terminal draws none of these (keepAgentCursorHidden).
+    cursorInactiveStyle: 'outline',
     scrollback,
     allowTransparency: true,
     // Light mode only: enforce a minimum contrast ratio so Claude's dim, dark-theme-tuned greys (e.g. "Shell cwd was
@@ -55,6 +46,25 @@ export function terminalLooks({ ts, shellOnly, scrollback }: TerminalLooks): ITe
     // names the key).
     macOptionClickForcesSelection: true,
   }
+}
+
+/**
+ * An agent session's terminal draws no cursor of its own. While an assistant repaints its screen the terminal's cursor
+ * stands wherever the last write ended, so xterm's showed as a stray square that jumped about. The terminal's own
+ * cursor-hidden state is held on there: neither renderer then draws or paints anything at the cursor, so the letter
+ * under it is drawn as the program wrote it, whatever Cursor Style, blink or shape is asked for. Only the look goes:
+ * the cursor's place stays the program's, for the screen's readers and for the box an input method types into. A plain
+ * terminal keeps its cursor and is not touched.
+ *
+ * The state itself is held, because a program shows the cursor in several ways (ESC [ ? 25 h alone or in a list with
+ * other modes, a soft reset) and a hide written after each could land inside a sequence cut between two writes. xterm
+ * has no public option for it. The WebGL addon reads the same field the same way. A new xterm version that moves the
+ * field is seen by terminal-agent-cursor.test.ts, a new addon that reads another by the picture in terminal-graphics.spec.ts.
+ */
+export function keepAgentCursorHidden(term: Terminal, shellOnly: boolean): void {
+  if (shellOnly) return
+  const state = (term as unknown as { _core?: { coreService?: object } })._core?.coreService
+  if (state) Object.defineProperty(state, 'isCursorHidden', { configurable: true, enumerable: true, get: () => true, set: () => {} })
 }
 
 export interface LinkDoor {

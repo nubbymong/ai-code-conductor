@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "9cc795dd075c74d16a379beae5bb757cb2370ee66bb16391a1a0b183e6d9e19d",
-  "manifestHead": "6c94967886b0140ed353266405ea5cf237449bbb",
+  "manifestPathDigest": "a0461b1341ff8ddf0cb096539298501440233cc7b77163ee4fba3e7b271706ff",
+  "manifestHead": "63ba59c40ffc551ef6bfdebc6b030720abb5fb82",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -626,6 +626,11 @@
       "path": "tests/unit/renderer/whats-new-range.test.tsx",
       "disposition": "delete",
       "evidence": "WP1.33 mapping, not a WP1 change: 2.1.3-beta.45 replaced the old update pages, gates and modal with the two after-update pages; the range of entries a person sees is the one rule of the new page, covered by tests/unit/renderer/update-whats-new.test.tsx"
+    },
+    {
+      "path": "tests/unit/renderer/terminal-links.test.ts",
+      "disposition": "replace",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.2.0-rc.1 renamed one case: the app's stylesheet hides no element by a cursor class any more, and the case holds that the hand cursor's class is the app's own; the other cases are kept; tests/unit/renderer/terminal-links.test.ts"
     }
   ],
   "entries": [
@@ -2631,6 +2636,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.4 (row 55): an account's own memories folder walked (never .git, never through a link, plain .md files with one name, bounded) and the read and delete behind the existing memory channels through validateAccountMemoryPath (WP1.68); tests/unit/memory-scanner.test.ts, tests/unit/main/account-memory-guard.test.ts, tests/unit/main/memory-account-ipc.test.ts; WP2 PR 4 fix pass 13 (a588c142): a file whose path is longer than the memory channels take (MEMORY_PATH_MAX) is not listed and the folder reads as listed in part (WP1.68); tests/unit/main/memory-account-ipc.test.ts; WP2 PR 4 fix pass 13c (859bb49c): the listing applies memoryPathWithinBound (WP1.68); tests/unit/main/memory-account-ipc.test.ts",
       "note": ""
+    },
+    {
+      "path": "src/main/account-signed-in.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "new in 2.2.0-rc.1 (#910): a finished claude.ai or chatgpt.com sign-in makes an inactive account active: a Claude account by its profile, a registry account (Codex) by its id, only when the email that signed in is the account's own (WP1.68); tests/unit/main/account-signed-in.test.ts",
+      "note": "newly names Codex in 2.2.0-rc.1"
     },
     {
       "path": "src/main/account-web/account-email-read.ts",
@@ -5294,6 +5309,16 @@
       "note": ""
     },
     {
+      "path": "src/renderer/components/accounts/PendingAccountCard.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "2.2.0-rc.1: the card of an account being added, drawn from main's pending setups and never offered to anything that picks an account (WP1.39, WP1.25); tests/unit/renderer/accounts-pending-cards.test.tsx",
+      "note": "the P11 hit is a comment naming the drawing"
+    },
+    {
       "path": "src/renderer/components/accounts/SignInLayers.tsx",
       "predicates": [
         "P11"
@@ -5334,6 +5359,16 @@
       "note": "types and comments only"
     },
     {
+      "path": "src/renderer/components/accounts/sign-in/SignInRunView.tsx",
+      "predicates": [
+        "P11"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "2.2.0-rc.1: the states of a managed account's sign-in, drawn from the run the store holds, in place of the add-account and sign-in-again dialogs (WP1.39, WP1.25: an expired sign-in is actionable); tests/unit/renderer/sign-in-parts.test.tsx; tests/unit/renderer/accounts-dialogs.test.tsx",
+      "note": "the P11 hit is a comment naming the drawing; the key field goes only to the one-way secret channel and nothing keeps it"
+    },
+    {
       "path": "src/renderer/components/accounts/usage-parts.tsx",
       "predicates": [
         "P11"
@@ -5362,6 +5397,16 @@
       "disposition": "added",
       "evidence": "new in 2.1.3-beta.27: the Account usage page's loading half, moved with its behaviour: main's held figures only, the quiet re-read while on screen, Codex's accounts from the registry and their usage from the provider-neutral stream, stopped when the page closes, the focus reload of Codex alone, and nothing of Codex asked for until it is answered on, nor of Claude Code while it is off (WP1.39, WP1.60 enable/disable); tests/unit/renderer/accounts-page-data.test.tsx",
       "note": ""
+    },
+    {
+      "path": "src/renderer/components/accounts/words.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "2.2.0-rc.1: the words of the Accounts page and of the sign-in, with a table by provider id for the one browser sign-in that has its own account name (WP1.39, WP1.6: no provider-name comparison); tests/unit/renderer/sign-in-parts.test.tsx; tests/unit/renderer/accounts-dialogs.test.tsx",
+      "note": "copy only"
     },
     {
       "path": "src/renderer/components/agent-hub/AgentHubOnboarding.tsx",
@@ -5596,17 +5641,6 @@
       "disposition": "added",
       "evidence": "WP2 commit 6d code review switches, one per direction, with the reviewer account and readiness (WP1.68); tests/unit/renderer/code-review-tools.test.tsx; WP2 final fixes: the Claude Code off message names the way back, built by the shared providerOffMessage (WP1.6); tests/unit/renderer/code-review-tools.test.tsx; WP2 PR 3 P3.4 (parity row 14): Codex review keeps its switch with the note \"Only Claude sessions use it; Claude Code is off.\" while Claude Code is off, the mirror of Claude review while Codex is off (WP1.2); tests/unit/renderer/code-review-tools.test.tsx",
       "note": "Settings, Built-in Tools: Codex review and Claude review rows; ~/.codex appears only in copy"
-    },
-    {
-      "path": "src/renderer/components/settings/accounts/AddProviderAccountDialog.tsx",
-      "predicates": [
-        "P05",
-        "P11"
-      ],
-      "category": "ACCOUNT",
-      "disposition": "added",
-      "evidence": "WP2 commit 6b add-account and sign-in-again dialogs for managed accounts (WP1.39, WP1.25: an expired sign-in is actionable); tests/unit/renderer/accounts-surface.test.tsx; WP2 commit 6e: opened from onboarding's Codex setup page at the chosen method, above the page (WP1.2); tests/unit/renderer/setup-assistants.test.tsx; WP2 reconfirm (owner decision 2026-09-26): adding an account of a provider the user has not answered for records the yes first (on, answered), and never adopts this computer's sign-in (WP1.39, WP1.43); tests/unit/renderer/accounts-surface.test.tsx; WP2 PR 3 fixer 9 (gate 3, S1 F1, row 11): the Sign in again account card heads with the name as its row shows it (this computer's own sign-in capitalised), and only the dialog's title uses the in-sentence name (WP1.39); tests/unit/renderer/accounts-surface.test.tsx",
-      "note": "the API key goes only through the one-way secret channel; nothing keeps it"
     },
     {
       "path": "src/renderer/components/settings/accounts/ProvidersCard.tsx",
@@ -7130,6 +7164,18 @@
       "note": ""
     },
     {
+      "path": "tests/e2e/codex-sign-in-panel.spec.ts",
+      "predicates": [
+        "P01",
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0-rc.1 (#930): a sign-in in the Accounts page panel, in the built app with a stand-in for Codex, and the pictures of its states; Codex is the program it drives, with no legacy Codex code path (WP1.68); tests/e2e/codex-sign-in-panel.spec.ts",
+      "note": ""
+    },
+    {
       "path": "tests/e2e/config-editor.spec.ts",
       "predicates": [
         "P05",
@@ -7324,6 +7370,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.18 section 7.5: part two presses Snap, Rectangle and Whole screen, into a real Codex 0.157.1 tab while Codex shows its warning count, on the GitHub Windows runner in the snap-e2e job only; one managed Codex account, the loopback model stand-in, the 9.2 rules (WP1.60, WP1.2); tests/unit/scripts/snap-e2e-job.test.ts; 2.1.3-beta.22 (ADR-032): GATE C2's path-route group and the launch's test switch deleted with the path route; the clipboard route's C2 and C4 groups unchanged (WP1.2); tests/unit/scripts/snap-e2e-job.test.ts",
       "note": "P04: CODEX_HOME is the spec's own empty folder in its data dir for the app, and the account folder for the CLI's made-up-key sign-in (isolation, not a resolver)"
+    },
+    {
+      "path": "tests/e2e/terminal-graphics.spec.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new match of 2.2.0-rc.1 (the letter under the cursor): the built-app graphics spec takes one picture of a Codex tab on the e2e stand-in, the cell under the cursor against the same letter two rows lower; no legacy Codex code path (WP1.68); tests/e2e/terminal-graphics.spec.ts",
+      "note": "matched for the picture case of the letter under the cursor"
     },
     {
       "path": "tests/e2e/update-flow.spec.ts",
@@ -9515,6 +9571,16 @@
       "note": "created by WP2 usage track MP13 round 1"
     },
     {
+      "path": "tests/unit/main/account-signed-in.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new in 2.2.0-rc.1 (#910): test, whose web sign-in it was (the account's own email, another's, none read) and what it makes active, for a Claude and a registry account (WP1.68); tests/unit/main/account-signed-in.test.ts",
+      "note": "newly names chatgpt.com in 2.2.0-rc.1"
+    },
+    {
       "path": "tests/unit/main/accounts-failed-sign-in.test.ts",
       "predicates": [
         "P13"
@@ -10337,6 +10403,17 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "WP2 reconfirm (owner decision 2026-09-26): until the user answers, the accounts service refuses Codex as not set up (the launch rule, prepareLaunch, the review offer, even an explicit adoption of this computer's sign-in, with no CLI run), and all of it works after a yes; the answer key is package data validated at registration (WP1.60 enable/disable, WP1.43); tests/unit/main/codex-unanswered-service.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/main/codex-usage-after-sign-in.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "WP1.41: new test of the background usage check after a Codex account's sign-in (#929): the real accounts service joined to the real check; tests/unit/main/codex-usage-after-sign-in.test.ts",
       "note": ""
     },
     {
@@ -12206,11 +12283,12 @@
     {
       "path": "tests/unit/meta/host-quarantine-allowlist.json",
       "predicates": [
+        "P04",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.1.3-beta.43: the list of files that must keep the HOST QUARANTINE header now names the Codex fast-failure reading; a list of paths, no code (WP1.67); tests/unit/meta/host-quarantine-headers.test.ts",
+      "evidence": "2.1.3-beta.43: the list of files that must keep the HOST QUARANTINE header now names the Codex fast-failure reading; a list of paths, no code; since 2.2.0-rc.1 (#930) one reason names the CODEX_HOME a test sets for the Codex stand-in (WP1.67); tests/unit/meta/host-quarantine-headers.test.ts",
       "note": ""
     },
     {
@@ -14065,6 +14143,16 @@
       "note": ""
     },
     {
+      "path": "tests/unit/renderer/account-address-hover.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.0 test (tests/unit/renderer/account-address-hover.test.ts): the hover of a session's account says the address the app knows for it, a Codex account among them; no legacy Codex code path (WP1.68)",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/account-log-folders-panel.test.tsx",
       "predicates": [
         "P05",
@@ -14095,6 +14183,16 @@
       "disposition": "added",
       "evidence": "new in 2.1.3-beta.27: test, renamed from accounts-steady-order-filter.test.tsx: the account selectors keep the order accounts were added, a Codex registry account's among them, and managedListProviders lists only providers that are on; the All / Active / Inactive filter it also tested became the Accounts page's groups (WP1.39, WP1.60 enable/disable); tests/unit/renderer/accounts-added-order.test.ts, tests/unit/renderer/accounts-page.test.tsx",
       "note": "test fixtures name the codex provider; no Codex code path"
+    },
+    {
+      "path": "tests/unit/renderer/accounts-cards-page.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "2.2.0-rc.1: the page's word rule is held over the Codex add form too, and a new account's setup has a card (WP1.39); tests/unit/renderer/accounts-cards-page.test.tsx",
+      "note": ""
     },
     {
       "path": "tests/unit/renderer/accounts-dialogs.test.tsx",
@@ -14170,6 +14268,16 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new in 2.1.3-beta.27: test: the page drawn from seeds, a registry account's (Codex's) menu and Add account among them (WP1.39); tests/unit/renderer/accounts-page.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/accounts-pending-cards.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "2.2.0-rc.1: which setups have a card, and that nothing an account has is offered on it (WP1.39, WP1.25); tests/unit/renderer/accounts-pending-cards.test.tsx",
       "note": ""
     },
     {
@@ -15024,6 +15132,17 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.45 file (tests/unit/renderer/guide-frame.test.tsx): the Feature Guide page as the app places it: its field, a feature asked for and the button; its Codex mention is a settings fixture; no provider name compared by the app (WP1.68); tests/unit/renderer/guide-frame.test.tsx",
       "note": "created by GUIDE45 PR 7"
+    },
+    {
+      "path": "tests/unit/renderer/guide-topics.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.0 test (tests/unit/renderer/guide-topics.test.tsx): the Feature Guide's list of topics; it names Codex only to switch both assistants off, for the line that asking is off; no legacy Codex code path (WP1.68)",
+      "note": ""
     },
     {
       "path": "tests/unit/renderer/header-cli-sign-in.test.tsx",
@@ -16211,6 +16330,57 @@
       "note": "the P13 hits are the Codex tab signInTabStartsClaude refuses and the Codex descriptor, which declares no sign-in tab; pure, nothing started"
     },
     {
+      "path": "tests/unit/renderer/sign-in-look.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "2.2.0-rc.1: the sizes, places and colours of the sign-in in the Accounts page's panel (WP1.39); tests/unit/renderer/sign-in-look.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/sign-in-page-harness.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "2.2.0-rc.1: a stand-in for main under the Accounts page's sign-in tests (WP1.39); tests/unit/renderer/sign-in-panel.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/sign-in-panel.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "ACCOUNT",
+      "disposition": "added",
+      "evidence": "2.2.0-rc.1: signing an account in from the Accounts page: only Cancel stops it, the key field never keeps a key (WP1.39, WP1.25); tests/unit/renderer/sign-in-panel.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/sign-in-parts.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0-rc.1: the dumb parts of a sign-in, drawn with Codex's name and provider id (WP1.39); tests/unit/renderer/accounts-dialogs.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/sign-in-window.test.tsx",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0-rc.1: the window a sign-in runs in, with a Codex account (WP1.39, WP1.25); tests/unit/renderer/accounts-dialogs.test.tsx",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/sleep-indicator.test.tsx",
       "predicates": [
         "P13"
@@ -16324,6 +16494,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.44 UNI44 PR 3 (3.5): one reader reads every open tab's footer and background terminals, a hidden one too, only after its output came to rest and at most once in ten seconds for a tab (WP1.68); tests/unit/renderer/tab-screen-reader.test.ts",
       "note": "the rules come from each package's descriptor (footerShown, runningFromScreenOnly), never a provider name"
+    },
+    {
+      "path": "tests/unit/renderer/terminal-agent-cursor.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.0-rc.1 (the letter under the cursor): the real xterm with the app's looks: an agent tab draws every letter and no cursor of the terminal's own; no legacy Codex code path (WP1.68); tests/unit/renderer/terminal-agent-cursor.test.ts",
+      "note": "matched for the hint row its cases write"
     },
     {
       "path": "tests/unit/renderer/terminal-input.test.ts",
@@ -16857,6 +17037,19 @@
       "disposition": "replace",
       "evidence": "WP2 commit 4: existing cases retained (buildResumeArgs now given a UUID), launchTarget and isResumeId cases added; tests/unit/scripts/codex-resume-picker.test.ts (WP1.68)",
       "note": "re-dispositioned in WP2 commit 4 (was retain)"
+    },
+    {
+      "path": "tests/unit/scripts/fake-codex-sign-in.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P09",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0-rc.1 (#930): the held sign-in of the end to end specs' Codex stand-in, run by node with a CODEX_HOME of the test's own; Codex is only what it imitates, with no legacy Codex code path (WP1.68); tests/unit/scripts/fake-codex-sign-in.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/scripts/fake-guide-codex.test.ts",
@@ -17533,6 +17726,16 @@
       "disposition": "replace",
       "evidence": "existing test retained unchanged; WP2 PR 4 P4.4 (row 55): account memories kept apart from Claude's store, found by id for the drawer, never given a frontmatter write (WP1.33); tests/unit/stores/memoryStore.test.ts",
       "note": "baseline file"
+    },
+    {
+      "path": "tests/unit/stores/signInRunStore.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.0-rc.1 lane CSGN22 (#930, the sign-in run gets a store of its own): the run's steps, the cancel rules, one busy run per provider and the API key kept out of every store, with a fake preload; no legacy Codex code path (WP1.68); tests/unit/stores/signInRunStore.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/test-isolation/home-guard.test.ts",

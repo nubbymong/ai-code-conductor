@@ -1,6 +1,6 @@
 // One assistant's row as its card on page 2 takes it (2.1.3-beta.45): the same row the first install shows (assistant-row.ts), said in the card's
 // places. Nothing is decided here that the row does not say: what a press will run, what it printed and what else can be tried all stay on the card.
-import { methodCopy } from '../components/settings/accounts/AddProviderAccountDialog'
+import { signInWayTitle } from '../components/accounts/words'
 import { tryGetRendererProvider } from '../providers/core'
 import type { TerminalConfig } from '../stores/configStore'
 import type { ProviderInstallationView } from '../../shared/providers'
@@ -43,6 +43,6 @@ export function assistantLook(row: AssistantRowModel, f: AssistantFacts): Assist
     notes: [beforePress ? view.note : undefined, view.extra].filter((n): n is string => !!n),
     command: prints ? view.command : undefined,
     lines: prints && view.lines.length > 0 ? view.lines : undefined,
-    ways: provider ? view.otherWays.map((m) => ({ id: m, title: methodCopy(provider, m).title })) : undefined,
+    ways: provider ? view.otherWays.map((m) => ({ id: m, title: signInWayTitle(provider.providerId, m) })) : undefined,
   }
 }

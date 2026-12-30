@@ -245,6 +245,33 @@ describe('rate limits: the whole host waits', () => {
   })
 })
 
+// #929: a pause can end before its time (a sign-in, a Refresh that is answered).
+describe('a pause that holds every due account', () => {
+  it('ended early: they are read one spacing on, not at its old end', async () => {
+    const r = rig(['a', 'b'])
+    r.pausedUntil.value = T0 + 4 * HOUR
+    r.checker.start()
+    await vi.advanceTimersByTimeAsync(65 * MIN)
+    expect(r.starts).toEqual([])
+    r.pausedUntil.value = null
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS)
+    expect(r.starts.map((s) => s.id)).toEqual(['a'])
+    expect(r.starts[0].at - (T0 + 65 * MIN)).toBeLessThanOrEqual(CHECK_SPACING_MS)
+    r.checker.stop()
+  })
+
+  it('an account on another host that falls due meanwhile is read then', async () => {
+    const r = rig(['codex', 'claude'])
+    r.pausedUntil.byId.set('codex', T0 + 4 * HOUR)
+    r.readings.set('claude', T0 - 3 * HOUR + 15 * MIN)
+    r.checker.start()
+    await vi.advanceTimersByTimeAsync(3 * HOUR)
+    expect(r.starts.map((s) => s.id)).toEqual(['claude'])
+    expect(r.starts[0].at - (T0 + 15 * MIN)).toBeLessThanOrEqual(CHECK_SPACING_MS)
+    r.checker.stop()
+  })
+})
+
 describe('a read refused for its sign-in', () => {
   it('is not tried again, however long, until the sign-in is written', async () => {
     const r = rig(['a'])
@@ -523,6 +550,47 @@ describe('a run of the app\'s own ended', () => {
     expect(r.starts).toHaveLength(1)
     await vi.advanceTimersByTimeAsync(2 * MIN)
     expect(r.starts).toHaveLength(2)
+    r.checker.stop()
+  })
+
+  // #929: what a read came to with the earlier sign-in holds nothing back.
+  it.each([['failed'], ['refused'], ['needs-login']] as const)('signed in again after a read that came to %s: read at once, once, also when a run follows', async (was) => {
+    const r = await idleWith(HOUR)
+    r.checker.noteCheck('a', was, Date.now())
+    r.checker.markRan('a')
+    await vi.advanceTimersByTimeAsync(MIN)
+    expect(r.starts).toHaveLength(0)
+    const signedIn = Date.now()
+    r.checker.markSignedIn('a')
+    r.checker.markRan('a')
+    await vi.advanceTimersByTimeAsync(1_000)
+    expect(r.starts).toEqual([{ id: 'a', at: signedIn + 1_000 }])
+    await vi.advanceTimersByTimeAsync(2 * HOUR)
+    expect(r.starts).toHaveLength(1)
+    r.checker.stop()
+  })
+
+  it('signed in again while a read of it runs: that read\'s failure is the earlier sign-in\'s; a later one counts', async () => {
+    const r = rig(['a'], { checkMs: 30_000 })
+    r.outcome.value = () => 'failed'
+    r.checker.start()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS + 5_000)
+    expect(r.checker.isRunning).toBe(true)
+    r.checker.markSignedIn('a')
+    await vi.advanceTimersByTimeAsync(30_000 + CHECK_SPACING_MS)
+    expect(r.starts).toHaveLength(2)
+    await vi.advanceTimersByTimeAsync(IDLE_CHECK_INTERVAL_MS - MIN)
+    expect(r.starts).toHaveLength(2)
+    r.checker.stop()
+  })
+
+  it('signed in again with a reading 5 minutes old: not within the spacing of it', async () => {
+    const r = await idleWith(5 * MIN)
+    r.checker.markSignedIn('a')
+    await vi.advanceTimersByTimeAsync(5 * MIN - 1)
+    expect(r.starts).toHaveLength(0)
+    await vi.advanceTimersByTimeAsync(1)
+    expect(r.starts).toHaveLength(1)
     r.checker.stop()
   })
 

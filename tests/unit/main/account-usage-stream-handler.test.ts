@@ -20,7 +20,7 @@ const h = vi.hoisted(() => ({
   safeTeardownProfile: vi.fn(),
   clearWebSession: vi.fn(async (_id: string) => {}),
   removeWebSession: vi.fn(),
-  readProfileCredentialStamp: vi.fn((_id: string) => ({ stamp: '1:2', signedIn: true })),
+  readProfileCredentialStamp: vi.fn((_id: string) => ({ stamp: '1:2', signedIn: true, expiresAt: 9 })),
   claudeOn: vi.fn<() => boolean>(() => true),
   readAllProfileAuthInfo: vi.fn((_opts?: { quiet?: boolean }) => [{ profileId: 'p1', credentialsMissing: false }] as unknown[]),
   /** Awaited by the scripted source before each account, per call (index). */
@@ -339,8 +339,8 @@ describe('accountProfiles:credentialStamp handler', () => {
   // The sign-in guard (owner, 12 Dec 2026) adds identityBehind: one more
   // stat-only flag (the identity file older than the credentials), never a
   // token. Here no home exists, so it reads false.
-  it('a valid id reads the stamp and returns exactly { ok, stamp, signedIn, identityBehind }', () => {
-    expect(stamp({ id: 'profile-a1b2' })).toEqual({ ok: true, stamp: '1:2', signedIn: true, identityBehind: false })
+  it('a valid id reads the stamp and returns exactly { ok, stamp, signedIn, expiresAt, identityBehind }', () => {
+    expect(stamp({ id: 'profile-a1b2' })).toEqual({ ok: true, stamp: '1:2', signedIn: true, expiresAt: 9, identityBehind: false })
     expect(h.readProfileCredentialStamp).toHaveBeenCalledWith('profile-a1b2')
   })
 })

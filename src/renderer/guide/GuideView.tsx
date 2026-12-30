@@ -1,8 +1,9 @@
 // The Feature Guide under its field (2.1.3-beta.45, GUIDE45): the list of
-// features and the open one. What is typed leaves the features that fit, and a
-// request (the field's Enter, a link from elsewhere) opens a feature at a step.
-// The first time a feature is opened it plays through by itself; after that a
-// step chosen plays once and rests.
+// features by topic and the open one. What is typed leaves the features that
+// fit, and a request (the field's Enter, a link from elsewhere) opens a feature
+// at a step. A guide chosen unfolds its topic. The first time a feature is
+// opened it plays through by itself; after that a step chosen plays once and
+// rests.
 import React, { useMemo, useRef, useState } from 'react'
 import './guide.css'
 import { Feature } from './Feature'
@@ -10,9 +11,9 @@ import { Names } from './Names'
 import { useGuideKeys } from './keys'
 import { useGuide, type Open } from './usePlayer'
 import type { GuideTheme } from './pictures'
-import { guideFind } from '../../shared/guide/search'
-import { GUIDE_GROUPS, GUIDE_NAMES, type GuideName, type GuideOpens } from '../../shared/guide/types'
-import { GUIDE_WALKS } from '../../shared/guide'
+import { guideListed } from '../../shared/guide/search'
+import { GUIDE_NAMES, GUIDE_TOPICS, type GuideName, type GuideOpens, type GuideTopicId } from '../../shared/guide/types'
+import { guideTopicOf } from '../../shared/guide'
 import { useOnChangeLayout, useSurfaceOnScreen } from '../stores/paneOcclusionStore'
 
 /** A feature to open, at a step; `n` counts the asks. With `through`, a first
@@ -28,47 +29,66 @@ export interface GuideViewProps {
   onFocusField: () => void
 }
 
-/** The features in the order the list shows them: by group, then as listed. */
-const LISTED: readonly GuideName[] = GUIDE_GROUPS.flatMap((g) => GUIDE_NAMES.filter((n) => GUIDE_WALKS[n].group === g.id))
-
 export function GuideView({ theme, query, ask, onShow, onFocusField }: GuideViewProps) {
   const active = useSurfaceOnScreen()
   const seen = useRef<Set<GuideName>>(new Set())
   const [open, setOpen] = useState<Open>(() => {
-    const name = ask?.name ?? LISTED[0]
+    const name = ask?.name ?? GUIDE_NAMES[0]
     return { name, step: ask?.step ?? 0, through: ask ? !!ask.through : true, n: 0 }
   })
+  const [unfolded, setUnfolded] = useState<GuideTopicId | null>(() => guideTopicOf(open.name))
   const [asked, setAsked] = useState(ask?.n ?? 0)
-  if (ask && ask.n !== asked) {
-    setAsked(ask.n)
-    setOpen({ name: ask.name, step: ask.step, through: !!ask.through && !seen.current.has(ask.name), n: open.n + 1 })
+  const newAsk = ask && ask.n !== asked ? ask : null
+  if (newAsk) {
+    setAsked(newAsk.n)
+    setOpen({ name: newAsk.name, step: newAsk.step, through: !!newAsk.through && !seen.current.has(newAsk.name), n: open.n + 1 })
+    setUnfolded(guideTopicOf(newAsk.name))
   }
   const guide = useGuide(open, theme, active)
 
-  const fits = useMemo(() => {
-    const hits = guideFind(query)
-    return hits && new Set(hits.map((h) => h.name))
-  }, [query])
+  const fits = useMemo(() => guideListed(query), [query])
+
+  // The topics coming back after a search hold the open guide unfolded.
+  const searching = fits !== null
+  const [wasSearching, setWasSearching] = useState(searching)
+  if (searching !== wasSearching) {
+    setWasSearching(searching)
+    if (!searching) setUnfolded(guideTopicOf(newAsk?.name ?? open.name))
+  }
 
   const root = useRef<HTMLDivElement>(null)
   const focusName = useRef(false)
+  /** Counts the asks to focus the open guide's row where it stays the open one. */
+  const [refocus, setRefocus] = useState(0)
+  useOnChangeLayout(() => { seen.current.add(open.name) }, [open.n])
   useOnChangeLayout(() => {
-    seen.current.add(open.name)
     if (focusName.current) root.current?.querySelector<HTMLElement>(`[data-testid="guide-name-${open.name}"]`)?.focus()
     focusName.current = false
-  }, [open.n])
+  }, [open.n, refocus])
 
-  const choose = (name: GuideName) => setOpen((was) => ({ name, step: 0, through: !seen.current.has(name), n: was.n + 1 }))
+  const choose = (name: GuideName) => {
+    setOpen((was) => ({ name, step: 0, through: !seen.current.has(name), n: was.n + 1 }))
+    setUnfolded(guideTopicOf(name))
+  }
+  // The open topic folds; a folded one unfolds, with its first guide where the open guide is not already its own.
+  const pressTopic = (id: GuideTopicId) => {
+    if (unfolded === id) setUnfolded(null)
+    else if (guideTopicOf(open.name) === id) setUnfolded(id)
+    else choose(GUIDE_TOPICS.find((t) => t.id === id)!.guides[0])
+  }
   useGuideKeys({
     step: (by) => guide.press(guide.step + by),
     feature: (by) => {
-      const names = LISTED.filter((n) => !fits || fits.has(n))
+      const names = GUIDE_NAMES.filter((n) => !fits || fits.has(n))
       const at = names.indexOf(open.name)
       const next = names[Math.min(names.length - 1, Math.max(0, at < 0 ? 0 : at + by))]
       if (!next) return
       focusName.current = true
       if (next !== open.name) choose(next)
-      else root.current?.querySelector<HTMLElement>(`[data-testid="guide-name-${next}"]`)?.focus()
+      else {
+        setUnfolded(guideTopicOf(next))
+        setRefocus((n) => n + 1)
+      }
     },
     toggle: guide.toggle,
     field: onFocusField,
@@ -76,7 +96,7 @@ export function GuideView({ theme, query, ask, onShow, onFocusField }: GuideView
 
   return (
     <div ref={root} className="fg-body" data-testid="guide-view">
-      <Names fits={fits} open={open.name} step={guide.step} onFeature={choose} onStep={guide.press} />
+      <Names fits={fits} open={open.name} step={guide.step} unfolded={unfolded} onTopic={pressTopic} onFeature={choose} onStep={guide.press} />
       <Feature guide={guide} active={active} onShow={() => onShow(guide.walk.button.opens)} />
     </div>
   )

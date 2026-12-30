@@ -260,14 +260,14 @@ describe('the provider context (#534 point 1; its tiles went in 2.1.3-beta.32, i
     // Add account for the pressed assistant: the filter stays.
     await click(one('accounts-add'))
     await click(one('accounts-add-sign-in'))
-    expect(actions.addWith).toHaveBeenLastCalledWith('claude', expect.anything(), expect.any(Function))
+    expect(actions.addWith).toHaveBeenLastCalledWith('claude', expect.anything(), expect.any(Function), expect.any(Function))
     expect((actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls)
     expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('true')
     // For the other assistant: the chip is let go before the bar closes, so the new card is not hidden by it.
     await click(one('accounts-add'))
     await click(one('accounts-add-provider-codex'))
     await click(one('accounts-add-sign-in'))
-    expect(actions.addWith).toHaveBeenLastCalledWith('codex', expect.anything(), expect.any(Function))
+    expect(actions.addWith).toHaveBeenLastCalledWith('codex', expect.anything(), expect.any(Function), expect.any(Function))
     expect(actions.setContext).toHaveBeenLastCalledWith({ kind: 'availability' })
     expect(one('accounts-bar-host')).toBeNull()
     expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('false')
@@ -282,7 +282,7 @@ describe('the provider context (#534 point 1; its tiles went in 2.1.3-beta.32, i
     await click(one('accounts-add'))
     await click(one('accounts-add-provider-codex'))
     await click(one('accounts-add-sign-in'))
-    expect(actions.addWith).toHaveBeenCalledWith('codex', expect.anything(), expect.any(Function))
+    expect(actions.addWith).toHaveBeenCalledWith('codex', expect.anything(), expect.any(Function), expect.any(Function))
     expect((actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls)
     expect(one('accounts-bar-host')).not.toBeNull()
     expect(one('accounts-harness-filter-claude')?.getAttribute('aria-pressed')).toBe('true')
@@ -296,7 +296,7 @@ describe('the provider context (#534 point 1; its tiles went in 2.1.3-beta.32, i
     await click(one('accounts-add'))
     await click(one('accounts-add-provider-codex'))
     await click(one('accounts-add-sign-in'))
-    expect(actions.addWith).toHaveBeenCalledWith('codex', expect.anything(), expect.any(Function))
+    expect(actions.addWith).toHaveBeenCalledWith('codex', expect.anything(), expect.any(Function), expect.any(Function))
     // The bar is closed (the add answered null) and nothing was added yet: the chip is as it was.
     expect(one('accounts-bar-host')).toBeNull()
     expect((actions.setContext as ReturnType<typeof vi.fn>).mock.calls.length).toBe(calls)
@@ -396,8 +396,9 @@ describe('an account whose only session has no tab here (plan 3.1, sessions per 
 
 describe('the right bar: three modes in one bar', () => {
   it('a line opens its details; Add account opens the add mode; New view the editor', async () => {
-    // Three profiles and the registry's account: slate-blue, violet, rose
-    // and periwinkle are taken, so pink is the first colour no one uses.
+    // Three profiles and the registry's account hold slate-blue, violet, rose
+    // and periwinkle, and the account being added holds the next one, pink: so
+    // indigo is the first colour no one uses.
     const s = seed()
     await draw({ ...s, profiles: { ...s.profiles, list: s.profiles.list!.slice(0, 3) } })
     await click(line(RESEARCH))
@@ -421,8 +422,9 @@ describe('the right bar: three modes in one bar', () => {
     expect((one('accounts-add-name') as HTMLInputElement).value).toMatch(/^Claude Code \d+$/)
     // A colour no account uses is picked first.
     const pressed = Array.from(document.querySelectorAll('[data-testid^="accounts-add-colour-"][aria-pressed="true"]')) as HTMLElement[]
-    expect(pressed.map((b) => b.dataset.testid)).toEqual(['accounts-add-colour-pink'])
+    expect(pressed.map((b) => b.dataset.testid)).toEqual(['accounts-add-colour-indigo'])
     expect(pressed[0].dataset.used).toBe('false')
+    expect(one('accounts-add-colour-pink')?.dataset.used).toBe('true')
     expect(one('accounts-add-colour-rose')?.dataset.used).toBe('true')
     // The chip follows the colour picked.
     const chip = () => one('accounts-bar-chip')?.style.background
@@ -449,7 +451,7 @@ describe('the right bar: three modes in one bar', () => {
     await click(one('accounts-add-throwaway'))
     expect(one('accounts-add-throwaway-date')).not.toBeNull()
     await click(one('accounts-add-sign-in'))
-    expect(actions.addWith).toHaveBeenCalledWith('claude', expect.objectContaining({ name: 'Spare', throwaway: true }), expect.any(Function))
+    expect(actions.addWith).toHaveBeenCalledWith('claude', expect.objectContaining({ name: 'Spare', throwaway: true }), expect.any(Function), expect.any(Function))
     expect((actions.addWith as ReturnType<typeof vi.fn>).mock.calls[0][1].nameIsDefault).toBeUndefined()
     expect(one('accounts-bar-host')).toBeNull()
   })
@@ -460,7 +462,7 @@ describe('the right bar: three modes in one bar', () => {
     await click(one('accounts-add'))
     const suggested = (one('accounts-add-name') as HTMLInputElement).value
     await click(one('accounts-add-sign-in'))
-    expect(actions.addWith).toHaveBeenCalledWith('claude', expect.objectContaining({ name: suggested, nameIsDefault: true }), expect.any(Function))
+    expect(actions.addWith).toHaveBeenCalledWith('claude', expect.objectContaining({ name: suggested, nameIsDefault: true }), expect.any(Function), expect.any(Function))
   })
 
   it('another provider re-suggests the name only while the field still holds the last suggestion; a typed name stays', async () => {
@@ -864,7 +866,7 @@ describe('what the page kept from the ledger', () => {
     expect([...strip.querySelectorAll('button')].map((b) => b.dataset.testid)).toEqual(['accounts-leftovers', 'accounts-tokenomics', 'accounts-add'])
     expect(one('accounts-tokenomics')!.textContent).toBe('Tokenomics')
     expect(one('accounts-tokenomics')!.title).toBe('Token use and estimated cost')
-    expect(one('accounts-leftovers')!.textContent).toBe('2 archived, 1 unfinished setup in Settings')
+    expect(one('accounts-leftovers')!.textContent).toBe('2 archived in Settings')
     expect(one('accounts-leftovers')!.title).toBe('Manage in Settings, Accounts')
     await click(one('accounts-tokenomics'))
     expect(actions.openTokenomics).toHaveBeenCalledTimes(1)

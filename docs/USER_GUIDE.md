@@ -79,10 +79,10 @@ instance of it. You can run many sessions from the same config.
   (Tokenomics, Transcripts, Memory, Settings and the others) opens in the page tab, at
   the right end of the tab strip after your sessions, and the next page you open
   takes its place and closes the page it replaces (switching to a session tab
-  keeps the page as it was). A page with a form half filled or a sign-in running
-  is not closed: it is kept as a pinned tab of its own, with no question asked,
-  and you close it when you are done. Nothing closes a page by itself. The page
-  tab's name is in italics. Right-click a page tab for its menu: **Pin tab**
+  keeps the page as it was). A page with a form half filled, or a claude.ai or
+  GitHub sign-in under way, is not closed: it is kept as a pinned tab of its own,
+  with no question asked, and you close it when you are done. Nothing closes a
+  page by itself. The page tab's name is in italics. Right-click a page tab for its menu: **Pin tab**
   keeps that page as a tab of its own (its name is upright, and the page tab is
   then empty until you open another page); **Close**, the tab's ✕, the ✕ in the
   page's own header, or `Ctrl+W`, closes the tab and goes back to your sessions.
@@ -561,9 +561,13 @@ on This computer, **App** (its total, then main, window and GPU), its
 machine, its **Helper** and its **Sessions**. The figures are read once, as the
 page opens (a machine whose link comes back while it is open is read then, and
 **Check now** reads a card again), never in the background; the app's own
-figures are also noted once a minute, in the `[minute]` line. CPU is a share of
-one core, over up to the last minute for the app and 0.4 s for a machine; a
-dash is a figure that could not be read
+figures are also noted once a minute, in the `[minute]` line. CPU on the cards
+is a share of the whole computer, as Task Manager says it (hover it for how many
+processors that is), over up to the last minute for the app and 0.4 s for a
+machine; the `[minute]` line's figures are still of one processor. A machine
+whose session helper is older than 0.7.1 does not say how many processors it
+has, so its figures are of one processor until its sessions start again, and
+their hover says so. A dash is a figure that could not be read
 (a session on a helper older than 0.4.0 shows a line of dashes until its tab
 restarts, and one with no tab open in this window until you open its tab).
 Sessions stand in the sidebar's order, each with its colour, and a partner
@@ -877,7 +881,8 @@ The app isolates accounts per session so you can run different Claude logins
 side by side. With a second account for its assistant, switch a session's
 account from its sidebar right-click menu → *Switch account* (its accounts
 open beside the menu), or from the account pill at the far left of its status
-line. A Codex session moves between your Codex accounts the same way and keeps
+line. Point at the account there, or in the tab's header, for the address it is
+signed in with. A Codex session moves between your Codex accounts the same way and keeps
 its conversation (see [Codex accounts](#codex-accounts)). A Codex account you add
 also gets your own Codex settings and instructions (see
 [Your own Codex settings and instructions](#your-own-codex-settings-and-instructions)).
@@ -915,6 +920,22 @@ attention**; point at it for the sentence. A **throwaway** account drops to
 the free plan on a day you enter in its details (the app cannot detect it):
 from 7 days out its card counts the days left, on the day itself it says **Last
 day**, and after midnight it says **Free plan** and becomes inactive.
+Signing in to claude.ai, Codex or chatgpt.com on an inactive account, as that
+account, makes it active again. So does taking off **Throwaway**, or giving it a
+day still to come, when its day made it inactive. Claude Code's own sign-in needs
+the account active first: its Sign-in part then has **Make active**. A claude.ai
+or chatgpt.com sign-in you start on the Accounts page opens in its own window.
+With **In-app browser pane** chosen for the claude.ai sign-in in Settings →
+Accounts, a claude.ai one opens in a session on that account, where one is open.
+What it opened closes by itself once you are signed in as that account; a claude.ai
+sign-in whose address could not be read closes once you have signed in. A Codex
+sign-in runs in the page's right-hand panel (see
+[Codex accounts](#codex-accounts)).
+The **Sign in:** tab that **Sign in again**, or **Switch account**, opens for
+Claude Code closes by itself once you are signed in as that account; when one you
+started on the Accounts or Insights page closes while it is in front, you are back
+on that page. A new account's first tab stays, for Claude Code's own first
+questions.
 An account added with no name takes its assistant's name and the next number,
 and its details ask for a better one.
 
@@ -954,6 +975,15 @@ account:
   make a session safe to start under such a file, so it does not start one.
   Remove the key or move it to your personal settings file, then start the
   session again; a session on no added account is not checked.
+
+  On a machine you added the same check is made for a tab that names an
+  account: the session folder's two files, and on macOS and Linux the
+  `settings.local.json` at the root of the git checkout. The machine's own
+  sign-in is checked too, except where the session folder is the home folder. A
+  tab that attaches to a running session is never refused. On a Windows machine a
+  session folder on a network share is not checked, and the app log says so. The
+  line the Accounts page shows of a refusal (below) is for sessions on this
+  computer.
 
 **What it does not cover**, so you are not relying on something it never
 promised: settings edited after a session has started; settings your
@@ -1079,10 +1109,11 @@ Claude and Codex.
 - An **account** is one sign-in with one provider: one of your Claude
   accounts, or one Codex account.
 - An **identity** is who that account belongs to, as the app shows it: a name and a
-  colour. When you add a Codex account you either give it **A new name** and a
-  colour, or choose **The same person as an existing account**, so that, for
-  example, your Work Claude account and your Work Codex account share one name
-  and colour.
+  colour. When you add a Codex account you give it a name and a colour. For two
+  accounts to share one name and colour (your Work Claude account and your Work
+  Codex account, say), add the Codex account, then open the account whose name
+  should stay, choose **Group and links** in its details, and use **Link another
+  account** on the new one.
 - An account 2.1.1-beta.2 registered for the Codex sign-in already on this
   computer always keeps an identity of its own, because the app cannot tell
   whose it is.
@@ -1115,8 +1146,24 @@ Claude and Codex.
   who its ID token names (the ChatGPT user, the ChatGPT account and the email
   address), keeps those to tell whether a later sign-in is the same account,
   and logs nothing from it.
-- Sign in with ChatGPT (opens your browser) or with an API key. The key goes
-  to Codex, and the app never stores it. Then name the account.
+- **Add account** asks for the name and colour first, then the sign-in:
+  **ChatGPT** (opens your browser) or **API key** (goes to Codex, and the app
+  never stores it). A third way, **Device code** (for another device), is
+  experimental and is not offered by default.
+- A sign-in started on the **Accounts** page runs in its right-hand panel, and
+  an account being added has a card there: closing the panel, or leaving the
+  page, keeps it going, and **Cancel** (or quitting the app) ends it. One Codex
+  sign-in runs at a time.
+- Setup and **Switch account** have no panel. In setup, **Sign in** for a first
+  Codex account runs on its row, and the app names the account. Setup's other
+  sign-ins run in a window that asks for the name once signed in, and **Sign in
+  again** from Switch account runs in a window too. Closing a window ends its
+  sign-in.
+- On Windows and macOS the ChatGPT way opens your normal browser. For a private
+  window, press **Open the page again** (setup's row shows the address, to copy
+  into one). **Device code**, where it is offered, is another way: its page
+  opens in a private window. With Safari, or a browser the app does not know, a
+  normal window opens, and the panel says so.
 - Each account has a line on the **Accounts** page; click it for its details.
   The details' menu (the three dots) has **Make default** (new Codex sessions use it unless a config picks
   another account), **Make reviewer** (code reviews use it; with none set,
@@ -1124,12 +1171,15 @@ Claude and Codex.
   inactive, **Archive**. The details also hold **Sign in again** (not on *This
   computer's Codex*, the account kept for a 2.1.1-beta.2 **Use this sign-in**;
   see below), **Check sign-in**, and the **Active** switch, which makes the
-  account inactive or active.
+  account inactive or active. The Sign-in part of an inactive account also has
+  **Make active**, and signing in to Codex or chatgpt.com on it, as that account,
+  makes it active again.
   Inactive and archived accounts are not offered at launch. Archived accounts
   are listed in Settings → Accounts under **Archived**, each with **Restore**,
   except *This computer's Codex* (see below).
-- A setup you started and did not finish is listed in Settings → Accounts
-  under *Unfinished setups*, with **Resume** and **Discard**.
+- A setup you started and did not finish has a card on the Accounts page, and
+  is listed in Settings → Accounts under *Unfinished setups*, with **Resume**
+  (which opens it on the Accounts page) and **Discard**.
 
 **This computer's own sign-in** is the one the Codex CLI uses outside the app:
 `~/.codex`, or the folder `CODEX_HOME` pointed at when the app started.
@@ -1239,7 +1289,9 @@ confirm it (see *Sign-in recovery* below).
   the tab's toast says **Conversation not carried**; point at it for why.
   While a session works, keeps background work running, or has its
   assistant's question open, a switch asks first (Claude Code and Codex
-  alike): **Wait for it**, **Switch now** or **Cancel**.
+  alike): **Wait for it**, **Switch now** or **Cancel**. A switch that waits
+  says what it waits for in the session's right-click menu, where
+  **Switch now** ends the wait.
 - **Status line.** A Codex session's status line shows its account, model and
   effort, tokens, lines changed (counted from Codex's edits), duration (the
   conversation's running time, carried on across restarts) and its 5-hour and
@@ -1302,7 +1354,8 @@ sign-in is copied.
   shows the answer in the account's details (for example *Checked just now:
   signed in.*).
 - **Sign in again** first asks which account you are signing in to: *The same
-  account as before*, or *A different account (add it as a new account)*.
+  account* (keeps name and conversations), or *A different account* (adds a new
+  account).
   Nothing is chosen for you, and no sign-in starts until you pick one. The same
   account signs in again with the same kind of sign-in it had before: ChatGPT
   again, or an API key again. Close the account's sessions first: an account
@@ -1310,7 +1363,7 @@ sign-in is copied.
   - A signed-out or expired account signs in again inside its own folder.
   - An account that is still signed in signs in again inside a new folder, and
     moves there, with its earlier conversations, only once the new sign-in is
-    verified (*Carrying your earlier conversations over...*; with a long history
+    verified (*Bringing your conversations over*; with a long history
     this can take a few minutes). A sign-in that fails or
     is cancelled leaves the account with the sign-in it had; so does one that
     turns out to be another ChatGPT account, which is added as a new account
@@ -1323,7 +1376,7 @@ sign-in is copied.
     the old one stays until the app can remove it without signing out the new one;
     archiving the account removes it.
   - Earlier conversation files that are also linked from somewhere else on
-    this computer are not carried over; the dialog says how many, and they
+    this computer are not carried over; the sign-in says how many, and they
     stay in the account's old folder. An account with more earlier conversation
     files than the app carries over is refused with nothing changed: to keep them,
     sign out first, then sign in again, which signs in within the account's own
@@ -1501,8 +1554,9 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
   started after that are offered Codex review.
 - **An `OPENAI_API_KEY` in your environment is not used by Codex sessions.**
   API keys in the app's environment are left out of every Codex session, so a
-  session signs in only as the account you picked. Add a Codex account with
-  **Use an API key** instead; the key goes to Codex, and the app never stores it.
+  session signs in only as the account you picked. Press **Add account** on the
+  Accounts page instead and choose **API key** under **Sign in with**; the key
+  goes to Codex, and the app never stores it.
 - **Codex on another machine is a preview.** In the app on Windows, macOS
   and Linux alike, a Codex config can run on a Linux machine, a Mac or a
   Windows machine you added on the Machines page, through the session helper
@@ -1774,7 +1828,9 @@ weekly allowance and its plan:
   one request at a time, at least 10 minutes apart, and runs it for each
   account at most once every 3 hours, or, after a run the app itself made
   on that account, once 10 minutes have passed since its last reading; and
-  when you press Refresh.
+  when you press Refresh. A Codex account you add or sign in to again is
+  usually read within about ten minutes (several, one after another, about
+  ten minutes apart).
   Opening the page asks for nothing. It never runs for an API-key account,
   for *This computer's Codex*, or for an account a session or review is
   using;
@@ -1959,14 +2015,18 @@ first-run setup:
 | What | macOS | Linux |
 |---|---|---|
 | Data folder (the resources folder is inside it by default) | `~/Library/Application Support/AI Code Conductor` | `~/.ai-code-conductor/data` |
-| The settings file that names the data folder (`platform-config.json`) | `~/.ai-code-conductor` | `~/.ai-code-conductor` |
+| The settings file that names the data folder (`platform-config.json`), readable by you alone | `~/.ai-code-conductor` | `~/.ai-code-conductor` |
 | The app's own folder of browser sign-ins and caches | `~/Library/Application Support/claude-conductor` | `~/.config/claude-conductor` |
 
-A data or resources folder you chose at setup is wherever you put it. An
-install from before the app was called AI Code Conductor
-can use `Claude Conductor` (macOS) or `~/.claude-conductor` instead. The in-app
-browser's temporary profile (`chrome-debug-9222` or `edge-debug-9222`) stays in
-the system temp folder until the system clears it.
+A data or resources folder you chose at setup is wherever you put it. If the
+folder, on any system, belongs to another account of the computer, the app asks
+once whether to use it: **Use this folder**, or **Quit**. It asks the same where
+Windows does not let your account see whose the folder is. An install from
+before the app was called AI Code Conductor can use `Claude Conductor` (macOS)
+or `~/.claude-conductor` instead. The in-app browser's temporary profile
+(`chrome-debug-9222` or `edge-debug-9222`) stays in the system temp folder until
+the system clears it. On macOS and Linux it is in the data folder instead when
+that name is taken in the temp folder.
 
 ## Troubleshooting
 
@@ -1978,9 +2038,17 @@ the system temp folder until the system clears it.
   [Installing or updating Codex](#installing-or-updating-codex).
 - **A tab reads "Not started" and names a provider:** that provider is off. Turn
   it on in Settings → Accounts, then Restart the tab.
+- **A session on another machine says its folder is not there:** the app does not
+  make the folder a config names. Make it on that machine, then press the button
+  the tab names (**Restart** or **Reconnect**). Or close the tab, choose another
+  folder under **Folder** in the config, and start it again: an open tab keeps
+  the folder it started with.
+- **"The file that says where your data is belongs to the account …" (macOS and
+  Linux):** the app does not start, and changes nothing. Make the file it names
+  your own, then start the app again.
 - **No terminal cursor:** the caret is a thin bar; it shows a hollow outline when
-  the terminal isn't focused. (Claude/TUI sessions deliberately hide it — they
-  draw their own.)
+  the terminal isn't focused. (A Claude Code or Codex tab draws no terminal
+  cursor, on purpose.)
 - **Slow first paint in dev:** use a current build — the boot-time backfill and
   dev source-watcher now run deferred/async.
 - **Where's my data?** Prod uses the data dir chosen at setup. A **new** install

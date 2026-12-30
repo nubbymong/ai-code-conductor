@@ -4,8 +4,8 @@ import type { RunGit } from './repo-detector'
 
 // One look at a working folder's Local Git state at a time (2.1.3-beta.42, lane GITS42, #826).
 //
-// The Local Git section asks every 15 s, and a look is five git runs one after the other on the folder's git
-// lane. The slow run is normally the third (status): by then the first two are answered and released, so a poll
+// The Local Git section asks every 15 s, and a look is six git runs one after the other on the folder's git
+// lane. The slow run is normally the fourth (status): by then the first three are answered and released, so a poll
 // that came while it was out would send its own first run, which queues behind the status, and the two looks
 // would interleave on the lane (measured in virtual time with a 20 s status: 73 gits instead of 60, the lane 94 %
 // busy, a resume picker's list asked meanwhile left without an answer in its 5 s). So the WHOLE look is joined:

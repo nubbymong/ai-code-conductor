@@ -39,7 +39,8 @@ export default function LocalGitSection({ sessionId, cwd, read }: Props) {
   // Suppress summary when there's no branch — "clean" against a missing
   // repo would mislead the user. The empty indicator in the section
   // header already conveys the "no git here" state at a glance.
-  const summary = empty ? undefined : dirtyCount > 0 ? `${dirtyCount} changes` : 'clean'
+  // Files that were not read are never counted: neither 'clean' nor a number.
+  const summary = empty || state.filesNotShown ? undefined : dirtyCount > 0 ? `${dirtyCount} changes` : state.submodulesNotRead ? 'clean, submodules not read' : 'clean'
 
   return (
     <SectionFrame
@@ -66,6 +67,12 @@ export default function LocalGitSection({ sessionId, cwd, read }: Props) {
               </span>
             )}
           </div>
+          {state.filesNotShown && (
+            <div className="text-overlay1" data-testid="local-git-files-not-shown">
+              Changed files are not shown here, because this project sets a git filter this panel does not read. Run git
+              status in the session to see them.
+            </div>
+          )}
           {state.staged.length > 0 && (
             <details>
               <summary className="cursor-pointer text-green">

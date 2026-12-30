@@ -46,12 +46,15 @@ class FakeWindow {
   on(ev: string, fn: () => void) { if (ev === 'closed') this.closedCb = fn }
   // loadURL lives on the WINDOW, not on webContents — matching the real API the
   // code under test calls.
-  async loadURL(_u: string) { if (loadFails) throw loadFails }
+  /** Whether the size was already held when it first loaded. */
+  heldAtLoad?: boolean
+  async loadURL(_u: string) { this.heldAtLoad ??= !!this.webContents.handlers['content-bounds-updated']; if (loadFails) throw loadFails }
 }
 
 vi.mock('electron', () => ({
   BrowserWindow: FakeWindow,
   shell: { openExternal: async (u: string) => { openedExternal.push(u) } },
+  screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }), getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }) },
   session: { fromPartition: vi.fn(() => ({ cookies: { set: vi.fn() }, clearStorageData: vi.fn() })) },
 }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logError: vi.fn() }))
@@ -64,10 +67,21 @@ const { webPartitionForProfile } = await import('../../src/shared/account-web-se
 const { allowPartitionPermissions } = await import('../../src/main/account-web/partition-permissions')
 const { safeExternalHttpsHref } = await import('../../src/shared/safe-url')
 const { logError } = await import('../../src/main/debug-logger')
+const { setWindowsOver } = await import('../../src/main/account-web/window-place')
+
+/** The app's window, as the place helper reads it. */
+const APP_AT = () => ({ isDestroyed: () => false, isMinimized: () => false, getBounds: () => ({ x: 100, y: 100, width: 1200, height: 800 }) }) as never
+/** The engine's content-bounds-updated: whether the change would go ahead. */
+const movesFromInside = (handlers: Record<string, Function>): boolean => {
+  const e = { preventDefault: vi.fn() }
+  handlers['content-bounds-updated']?.(e, { x: 0, y: 0, width: 3000, height: 2000 })
+  return e.preventDefault.mock.calls.length === 0
+}
 
 beforeEach(() => {
   created.length = 0; openedExternal.length = 0; permissionHandlers.length = 0
   loadFails = null
+  setWindowsOver(() => null)
   vi.mocked(logError).mockClear()
 })
 
@@ -107,6 +121,29 @@ describe('the artifacts window', () => {
     expect(followed).toEqual([])
     created[0].win.close()
     expect(followed).toEqual(['profile-ends1'])
+  })
+
+  it('opens over the app, may be enlarged by hand, and keeps the size it opened with', () => {
+    setWindowsOver(APP_AT)
+    openArtifacts('profile-over1')
+    const { opts, win } = created[0]
+    expect(opts).toMatchObject({ x: 100, y: 70, width: 1200, height: 860, fullscreenable: false })
+    expect(opts).not.toHaveProperty('maxWidth')
+    expect(opts).not.toHaveProperty('maxHeight')
+    expect(opts).not.toHaveProperty('maximizable')
+    expect(movesFromInside(win.webContents.handlers)).toBe(false)
+    expect(win.heldAtLoad).toBe(true)
+  })
+
+  it('a window opened from it takes the same place and size, and keeps them', () => {
+    setWindowsOver(APP_AT)
+    openArtifacts('profile-over2')
+    const { win } = created[0]
+    const answer = win.webContents.handlers.__open({ url: ARTIFACTS_URL, features: 'width=3000,height=2000' })
+    expect(answer).toEqual({ action: 'allow', overrideBrowserWindowOptions: { x: 100, y: 70, width: 1200, height: 860, fullscreenable: false } })
+    const childHandlers: Record<string, Function> = {}
+    win.webContents.handlers['did-create-window']({ webContents: { on: (ev: string, fn: Function) => { childHandlers[ev] = fn } } })
+    expect(movesFromInside(childHandlers)).toBe(false)
   })
 
   it('opens on THAT ACCOUNT’S partition — never a shared one', () => {

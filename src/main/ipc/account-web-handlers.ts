@@ -41,6 +41,8 @@ import type { ClaudeCliAuthStatus } from '../account-web/claude-cli-auth'
 import { providerProbeRefusal } from '../provider-launch-gate'
 import { closeArtifacts, openArtifacts } from '../account-web/artifacts'
 import { openSignInLink } from '../account-web/sign-in-link'
+import { setWindowsOver } from '../account-web/window-place'
+import { noteWebSignedIn } from '../account-web/signed-in'
 import { keyStoreThenAccount } from '../account-web/key-store-wait'
 import { listProfiles } from '../account-profiles'
 import {
@@ -91,6 +93,8 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
   // (trusted-sender.ts), checked first; a refusal is answered, logged once
   // without the request, and does nothing else.
   const trusted = appWindowSender(getWindow)
+  // The windows these handlers open stand over the app's own.
+  setWindowsOver(getWindow)
   const refused = (scope: string): Err => {
     logWarn(`[account-web] ${scope} refused: not the app window`)
     return NOT_APP_WINDOW
@@ -194,7 +198,10 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
         try { await clearWebSession(id) } catch (err) { logError(`[account-web] could not clear an unrecorded sign-in for ${id}: ${(err as Error)?.message ?? err}`) }
         return { ok: true, state: { phase: 'failed', profileId: id, error } }
       }
-      if (state.phase === 'done' && state.session) flushPartitionCookies(webPartitionForProfile(id), id)
+      if (state.phase === 'done' && state.session) {
+        flushPartitionCookies(webPartitionForProfile(id), id)
+        noteWebSignedIn({ profileId: id }, state.session.accountEmail)
+      }
       return { ok: true, state }
     } catch (err) {
       return fail('signIn', err)
@@ -374,8 +381,8 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
   ipcMain.handle(IPC.ACCOUNT_WEB_PANE_OPEN, async (e, args: unknown) => {
     if (!trusted(e)) return refused('paneOpen')
     try {
-      const { sessionId, profileId, bounds } = z
-        .object({ sessionId: sessionIdSchema, profileId: profileIdSchema, bounds: boundsSchema })
+      const { sessionId, profileId, bounds, forSignIn } = z
+        .object({ sessionId: sessionIdSchema, profileId: profileIdSchema, bounds: boundsSchema, forSignIn: z.unknown().optional() })
         .parse(args)
       // A real account only: opening the surface for an unknown id would
       // materialise a partition with no owner and no cleanup path (#439).
@@ -387,7 +394,7 @@ export function registerAccountWebHandlers(getWindow: () => BrowserWindow | null
       // rectangle and must never both be attached (#439). The ordinary view is
       // an arbitrary-URL surface; it goes first.
       closeWebview(sessionId)
-      return openAccountPane(win, sessionId, profileId, bounds)
+      return openAccountPane(win, sessionId, profileId, bounds, forSignIn === true)
     } catch (err) {
       return fail('paneOpen', err)
     }

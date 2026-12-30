@@ -68,6 +68,7 @@ const { ItemMenu } = await import('../../../src/renderer/components/ui/ItemMenu'
 const { modelMenu } = await import('../../../src/renderer/components/strip/ModelEffortControls')
 const { TabOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
 const { endHush, useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
+const { useSwitchChoiceStore } = await import('../../../src/renderer/hooks/useSwitchAccount')
 
 let container: HTMLDivElement
 let root: Root
@@ -137,6 +138,24 @@ describe("the strip's account pill opens the Switch account list", () => {
     expect(useSwitchMenuStore.getState().open).toMatchObject({ sessionId: 's1', from: 'strip' })
     expect(pickerOpen()).toBe(false)
     expect(container.querySelector('[role="menu"], [role="listbox"]')).toBeNull()
+  })
+
+  it('the account a switch goes to hovers with what it waits for; Switch waiting where nothing is said', () => {
+    const said = () => container.querySelector('[data-testid="strip-switch-waiting"]')?.getAttribute('title')
+    try {
+      act(() => { useSwitchChoiceStore.setState({ waiting: { s1: 'p-home' }, waitingFor: { s1: 5 } }) })
+      render('sessions', vi.fn())
+      expect(said()).toBe('Waiting: 5 background tasks')
+      for (const [hold, words] of [[1, '1 background task'], ['turn', 'the current reply'], ['question', 'an open question'], ['link', 'no connection'], ['switch', 'another session\'s switch']] as const) {
+        act(() => { useSwitchChoiceStore.setState({ waitingFor: { s1: hold } }) })
+        expect(said()).toBe(`Waiting: ${words}`)
+      }
+      // A sign-in's question, with no wait: its account stands there too.
+      act(() => { useSwitchChoiceStore.setState({ waiting: {}, waitingFor: {}, request: { sessionId: 's1', toId: 'p-home', afterSignIn: true, proceed: () => {} } }) })
+      expect(said()).toBe('Switch waiting')
+    } finally {
+      useSwitchChoiceStore.setState({ waiting: {}, waitingFor: {}, request: null })
+    }
   })
 
   // Lane V1 review (NIT): the pill's wrapper was `relative` to anchor the

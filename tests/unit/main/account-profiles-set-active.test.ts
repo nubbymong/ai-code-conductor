@@ -1,6 +1,6 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { IPC } from '../../../src/shared/ipc-channels'
-import type { AccountProfile } from '../../../src/shared/account-types'
+import { localDay, type AccountProfile } from '../../../src/shared/account-types'
 
 // Capture ipcMain.handle registrations so we can invoke handlers directly.
 const handlers = new Map<string, (...a: any[]) => any>()
@@ -87,6 +87,23 @@ describe('accountProfiles:setActive handler', () => {
     expect(store.find((p) => p.id === 'work')).toMatchObject({ active: true, throwawayExpiredOn: '2026-12-11' })
   })
 
+  it('Make active on an account whose day has passed and was not applied yet keeps today as applied', () => {
+    store = [prof({ id: 'primary', isPrimary: true }), prof({ id: 'work', active: false, throwaway: true, throwawayUntil: '2020-01-01' }), prof({ id: 'later', active: false, throwaway: true, throwawayUntil: '2099-01-01' })]
+    invoke(IPC.ACCOUNT_PROFILES_SET_ACTIVE, { id: 'work', active: true })
+    invoke(IPC.ACCOUNT_PROFILES_SET_ACTIVE, { id: 'later', active: true })
+    expect(store.find((p) => p.id === 'work')).toMatchObject({ active: true, throwawayExpiredOn: localDay(Date.now()) })
+    expect(store.find((p) => p.id === 'later')).not.toHaveProperty('throwawayExpiredOn')
+  })
+
+  // #910: what tells an account the user made inactive from one its day did.
+  it('Make inactive is kept as the user\'s own, and Make active takes it away', () => {
+    store = [prof({ id: 'primary', isPrimary: true }), prof({ id: 'work', throwaway: true, throwawayUntil: '2026-12-10', throwawayExpiredOn: '2026-12-11' })]
+    invoke(IPC.ACCOUNT_PROFILES_SET_ACTIVE, { id: 'work', active: false })
+    expect(store.find((p) => p.id === 'work')).toEqual({ id: 'work', name: '', createdAt: 0, throwaway: true, throwawayUntil: '2026-12-10', throwawayExpiredOn: '2026-12-11', active: false, inactiveByHand: true })
+    invoke(IPC.ACCOUNT_PROFILES_SET_ACTIVE, { id: 'work', active: true })
+    expect(store.find((p) => p.id === 'work')).not.toHaveProperty('inactiveByHand')
+  })
+
   it('refuses to deactivate the primary account', () => {
     store = [prof({ id: 'primary', isPrimary: true }), prof({ id: 'work' })]
     const res = invoke(IPC.ACCOUNT_PROFILES_SET_ACTIVE, { id: 'primary', active: false })
@@ -105,12 +122,12 @@ describe('accountProfiles:setActive handler', () => {
     expect(activeOf('b')).not.toBe(false)
   })
 
-  it('only strict boolean false deactivates (fail-safe to active on junk input)', () => {
-    store = [prof({ id: 'primary', isPrimary: true }), prof({ id: 'work' })]
-    for (const junk of [0, '', 'false', null, undefined, NaN] as any[]) {
-      invoke(IPC.ACCOUNT_PROFILES_SET_ACTIVE, { id: 'work', active: junk })
-      expect(activeOf('work')).toBe(true)
+  it('refuses a request whose active is not a boolean, as any malformed one, and writes nothing', () => {
+    store = [prof({ id: 'primary', isPrimary: true }), prof({ id: 'work' }), prof({ id: 'idle', active: false })]
+    for (const junk of [0, 1, '', 'false', 'true', null, undefined, NaN, {}] as any[]) {
+      for (const id of ['work', 'idle']) expect(invoke(IPC.ACCOUNT_PROFILES_SET_ACTIVE, { id, active: junk }), String(junk)).toEqual({ ok: false })
     }
+    expect(store.map((p) => p.active)).toEqual([undefined, undefined, false])
   })
 
   it('rejects an invalid id or an unknown profile without writing', () => {

@@ -9,6 +9,44 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 > `src/renderer/changelog.ts`. After editing that file, run `npm run changelog`
 > (CI enforces that this file is in sync via `npm run changelog:check`).
 
+## [2.2.0-rc.1] - 2026-12-30
+
+### Warnings
+- In a session that stays running through the update on another machine with Linux or macOS, the rows under Claude Code's prompt can still blink while agents run. Press Restart on it once to end that.
+- On another machine, a Claude Code session on one of your accounts does not start when the project's settings there set their own address or key. The tab names the setting to remove. A session already running there goes on until you restart it, so remove the setting first.
+- Coming from 2.1.2, each computer your remote sessions run on needs to be set up once. The page after the update lists those your open sessions run on, each with a Set up button; any other asks the first time you start a session on it.
+
+> The release candidate for 2.2.0. A Codex account signs in on the Accounts page itself now, in its right-hand panel. The rest mends what was found in the beta: a switch of account that waited for agents already stopped, signing in again on an inactive account, the number on a session card, CPU in Services, rows that blinked while agents run, and a window whose memory kept growing.
+
+### Changed
+- The Feature Guide's list is sorted into eight topics that stay in view, one open at a time, and typing the start of a name finds it (#926).
+- On Windows, the tray icon is a flat tile with a larger mark and one plain dot for the state, easier to read at small sizes (#913).
+- Vision, the browser your sessions use, opens web pages only (http and https), and each session has its own pages. A site you built opens on the Agent Canvas or through a local server.
+- If your data or resources folder belongs to another account of the computer, the app asks once whether to use it.
+- On another machine too, a Claude Code session on one of your accounts does not start when the project sets its own address or key. The tab names the setting to remove.
+- In the GitHub panel, Local Git reads "clean, submodules not read" for a project with submodules and no change of its own. It also says when it cannot list the changed files.
+- A switch of account that waits says what it waits for, and Switch now in the session's right-click menu ends the wait. It no longer waits for agents that stopped because the account ran out (#931).
+- On the Accounts page, signing a Codex account in now happens in the right-hand panel. The sign-in goes on when you close the panel or leave the page, and the new account has a card meanwhile. Sign in again and Resume open there too; setup and Switch account do not use the panel. To give two accounts one name and colour, use Group and links in an account's details (#930).
+
+### Fixed
+- Signing in to claude.ai, Codex or chatgpt.com on an inactive account, as that account, makes it active again. For Claude Code's own sign-in, press Make active first, in the Sign-in part of its details. Taking off Throwaway, or giving it a day still to come, also makes it active when its day made it inactive (#910).
+- A claude.ai or chatgpt.com sign-in you start on the Accounts page opens in its own window. With In-app browser pane chosen in Settings, Accounts, a claude.ai one opens in a session on that account, where one is open. What it opened closes by itself once you are signed in as that account (#910).
+- The tab that signs a Claude Code account in again on this computer closes by itself once the account is signed in, as one for another machine does (#928).
+- After you sign in to a Codex account, its usage is read again soon, also with no session on it. Refresh also works while the app waits after a reading that failed (#929).
+- The app's own sign-in window opens over the app and keeps its size (#932).
+- Claude Code's prompt and the rows under it no longer blink while agents and workflows run, on Linux and on a Mac, here or on another machine (#917).
+- The window's memory no longer keeps growing with long output, with scrolling up while a program prints, or with changing tabs from the keyboard (#918).
+- The number on a session card matches Claude Code's own count of what runs, during a long turn too (#915).
+- Services says CPU as a share of the whole computer, as Task Manager does; hover a figure for how many processors it is worth (#916).
+- Pointing at a session's account shows its address again, on the status line and in the tab's header (#914).
+- In a small window, the status line no longer cuts the context percentage to make room for the GitHub Copilot figure. Words without room are left out whole, and the figure is drawn where it fits (#922).
+- In a Claude Code or Codex tab, the letter under the cursor is always drawn: a hint no longer loses its first letter.
+- When the folder of a Claude Code or Codex session on another machine is not there, its tab now says so, and what to do (#925).
+- A machine whose login shell is tcsh can be set up for remote sessions (#911).
+- A Codex tab that comes back while the app is still checking Codex waits for that check and then starts (#920).
+- The app no longer starts with its window hidden: where the system does not say that the window has drawn, it is shown three seconds after its page has loaded (#921).
+- Security: the dependency updates of this release fix these publicly known vulnerabilities, by package: es-toolkit (CVE-2026-144776); hono (CVE-2026-154431) (#919).
+
 ## [2.2.0-beta.1] - 2026-12-28
 
 ### Warnings
@@ -3343,6 +3381,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tab attention indicators for waiting prompts
 - Context usage tracking via statusline API
 
+[2.2.0-rc.1]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.2.0-rc.1
 [2.2.0-beta.1]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.2.0-beta.1
 [2.1.3-beta.44]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.44
 [2.1.3-beta.43]: https://github.com/nubbymong/ai-code-conductor/releases/tag/v2.1.3-beta.43

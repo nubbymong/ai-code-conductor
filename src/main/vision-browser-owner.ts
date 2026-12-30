@@ -25,10 +25,10 @@
  *   that cannot tell says why (EndResult).
  *
  * - A browser left by an earlier run of the app is found by its profile,
- *   whether or not it listens on the debug port, and ended only once it is
+ *   whether or not it listens on any port, and ended only once it is
  *   identified as the app's vision browser by its NAME (a browser executable
- *   the app launches), its COMMAND LINE (the exact debug-port argument, a
- *   profile argument naming the same folder, and no `--type=`, so a main
+ *   the app launches), its COMMAND LINE (a debug-port argument of 0 or the
+ *   lane number, a profile argument naming the same folder, and no `--type=`, so a main
  *   browser process) and its START (creation) TIME. The kill re-reads the
  *   creation time of that same pid immediately before ending it.
  *
@@ -64,14 +64,14 @@ export interface ProcessFacts {
   created: string
 }
 
-/** The debug port stays in use by a program not identified as the app's
- *  vision browser, so the launch stops. */
+/** The browser's profile folder stays in use and nothing here can end what uses
+ *  it: vision is not started. */
 export class VisionPortHeldError extends Error {
-  readonly port: number
-  constructor(port: number) {
-    super(`the vision browser's debug port ${port} is in use; vision was not started`)
+  readonly folder: string
+  constructor(folder: string) {
+    super(`the vision browser's profile folder ${folder} is still in use; vision was not started. Close the browser that uses it or restart the computer, then press Start browser on the MCP server row in Services.`)
     this.name = 'VisionPortHeldError'
-    this.port = port
+    this.folder = folder
   }
 }
 
@@ -114,6 +114,9 @@ export interface OwnerPorts {
    *  signal 0, which sends nothing, fails with ESRCH). Absent, or any other
    *  answer: it may still run. */
   pidGone?(pid: number): boolean
+  /** Linux and macOS: the number of the account the app runs as, so another
+   *  account's processes are never candidates. Absent or null: not asked. */
+  uid?(): number | null
 }
 
 /** Whether a browser profile folder is locked: by a running browser
@@ -220,6 +223,10 @@ function onlyValue(switches: Switch[], name: string, value: string): boolean {
 
 const escapeRe = (s: string) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 
+/** The port argument of the app's browser: 0 (a port the system gives) or the
+ *  lane number itself, every occurrence alike. */
+const ownPortValues = (lane: number): string[] => ['0', String(lane)]
+
 /** POSIX `ps -o args=` joins the arguments with spaces, so an argument is
  *  found at a whitespace boundary: at least one `name` switch, and each one is
  *  `=value` followed by the end or whitespace. */
@@ -308,12 +315,13 @@ function posixProfileMatches(cmd: string, expected: string, realpath: Realpath):
 }
 
 /**
- * True only for the app's own vision browser on `port` with profile folder
+ * True only for the app's own vision browser of lane `port` with profile folder
  * `profileDir`: a browser executable the app launches, whose command line
- * carries `--remote-debugging-port=<port>` as a whole argument and
+ * carries `--remote-debugging-port=0` or `=<port>` as a whole argument and
  * `--user-data-dir` naming that folder (every occurrence of each, so a
  * second, different value does not pass), and no `--type=` (a main browser
- * process, not a child). `realpath` (optional) gives the long real path of a
+ * process, not a child). The folder is what tells it apart: port 0 is any
+ * program's. `realpath` (optional) gives the long real path of a
  * folder, so another spelling of the same folder (a short 8.3 TEMP, another
  * case on Windows) still matches.
  */
@@ -331,12 +339,12 @@ export function isAppVisionBrowser(
   if (platform === 'win32') {
     const sw = windowsSwitches(cmd)
     const dirs = sw.filter((s) => s.name === 'user-data-dir')
-    return onlyValue(sw, 'remote-debugging-port', String(port))
+    return ownPortValues(port).some((v) => onlyValue(sw, 'remote-debugging-port', v))
       && dirs.length > 0
       && dirs.every((s) => s.value !== null && sameProfile(s.value, profileDir, 'win32', realpath))
       && !sw.some((s) => s.name === 'type')
   }
-  return posixOnlyValue(cmd, 'remote-debugging-port', String(port))
+  return ownPortValues(port).some((v) => posixOnlyValue(cmd, 'remote-debugging-port', v))
     && posixProfileMatches(cmd, profileDir, realpath)
     && !posixHasSwitch(cmd, 'type')
 }
@@ -461,6 +469,15 @@ export function parsePsPidArgs(stdout: string): Array<{ pid: number; args: strin
   return out
 }
 
+/** The `uid pid args` lines of the account `uid`, read as `pid args`. */
+function rowsOfAccount(stdout: string, uid: number): Array<{ pid: number; args: string }> {
+  const own = String(stdout ?? '').split(/\r?\n/).flatMap((line) => {
+    const m = /^\s*(\d{1,10})\s+(.*)$/.exec(line)
+    return m && Number(m[1]) === uid ? [m[2]] : []
+  })
+  return parsePsPidArgs(own.join('\n'))
+}
+
 /** Fixer 3 (F3): whether the OS says no process has `pid` now. Any failure to
  *  tell, or no way to ask, is false: it may still run. */
 function pidGone(pid: number, ports: OwnerPorts): boolean {
@@ -488,10 +505,11 @@ async function posixFactsOfPid(pid: number, ports: OwnerPorts): Promise<ProcessF
 // === The questions ===
 
 /**
- * The app's vision browsers for `port`: every main browser process whose
- * command line names this port and one of `profileDirs`, whether or not it
- * listens on the port. One filtered query (Windows: CIM by browser name;
- * elsewhere: `ps -A`, then the facts of the processes naming this port). Any
+ * The app's vision browsers of lane `port`: every main browser process whose
+ * command line names one of `profileDirs` (and port 0 or the lane number),
+ * whether or not it listens. One filtered query (Windows: CIM by browser
+ * name; elsewhere: `ps -A`, then the facts of this account's processes on
+ * those folders). Any
  * failure, timeout or malformed answer is [] (cannot identify: nothing gets
  * ended).
  */
@@ -507,8 +525,8 @@ export async function findAppVisionBrowsers(
  * P3.16a round 2 (Q4): findAppVisionBrowsers, with "the query could not
  * answer" told from "it found none": null when the query fails, times out or
  * answers with something that is not an answer (Windows: no system folder, an
- * empty or malformed answer; elsewhere: no ps, or a process naming this port
- * whose facts cannot be read and that may still run; fixer 3, F3: one that has
+ * empty or malformed answer; elsewhere: no ps, or a process on the profile
+ * folder whose facts cannot be read and that may still run; fixer 3, F3: one that has
  * exited since the list was read names nothing now and is skipped). [] when it
  * answered and none is the app's.
  */
@@ -531,15 +549,17 @@ export async function scanAppVisionBrowsers(
     }
     const ps = posixTool(ports, POSIX_PS)
     if (!ps) return null
-    const rows = parsePsPidArgs(await ports.run(ps, ['-A', '-ww', '-o', 'pid=', '-o', 'args='], OWNER_QUERY_TIMEOUT_MS))
+    const uid = ports.uid?.() ?? null
+    const listed = await ports.run(ps, ['-A', '-ww', ...(uid === null ? [] : ['-o', 'uid=']), '-o', 'pid=', '-o', 'args='], OWNER_QUERY_TIMEOUT_MS)
+    const rows = uid === null ? parsePsPidArgs(listed) : rowsOfAccount(listed, uid)
     const out: ProcessFacts[] = []
     for (const row of rows) {
-      // Only a process naming this port is read further; the full check is isApp.
-      if (!posixOnlyValue(row.args, 'remote-debugging-port', String(port))) continue
+      // Only a process on one of the profile folders is read further; the full check is isApp.
+      if (!dirs.some((d) => posixProfileMatches(row.args, d, realpath))) continue
       const f = await posixFactsOfPid(row.pid, ports)
       if (!f) {
         // One that has exited since the list was read names nothing now. One
-        // that names this port, may still run and cannot be read cannot be
+        // on the profile folder that may still run and cannot be read cannot be
         // told apart.
         if (pidGone(row.pid, ports)) continue
         return null
@@ -811,7 +831,7 @@ export function endOwnChildSync(child: OwnChild, ports: OwnerPorts = defaultOwne
 
 /**
  * End the app's own browser and wait (bounded) for its exit to be observed
- * (the relaunch path, so the port and the profile are free before the next
+ * (the relaunch path, so the profile is free before the next
  * spawn). Only while its exit has not been observed. Windows (P3.16a round 2,
  * Q5): the child's own kill, through libuv's handle of the process, so it
  * cannot reach another process and blocks nothing (the browser's own child
@@ -999,6 +1019,7 @@ export function defaultOwnerPorts(): OwnerPorts {
     }),
     sleepSync: (ms) => blockFor(ms),
     profileLock: (dir) => profileLockOf(dir, realProfileLockDeps(platform)),
+    uid: () => process.getuid?.() ?? null,
     // Signal 0 sends nothing; it only asks whether the pid exists.
     pidGone: (pid) => {
       try { process.kill(pid, 0); return false } catch (err) { return (err as NodeJS.ErrnoException)?.code === 'ESRCH' }

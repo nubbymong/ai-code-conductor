@@ -84,9 +84,9 @@ describe('the request a throwaway write takes', () => {
     ['a day no calendar has', { source: 'profile', id: PROFILE, throwaway: true, throwawayUntil: '2026-02-30' }],
     ['a day in another shape', { source: 'profile', id: PROFILE, throwaway: true, throwawayUntil: '9 Dec 2026' }],
     ['a key it does not take', { source: 'profile', id: PROFILE, throwaway: true, token: 'x' }],
-  ])('refuses %s, writing nothing', (_what, req) => {
+  ])('refuses %s, writing nothing', async (_what, req) => {
     expect(throwawayRequestOf(req)).toBeNull()
-    expect(setThrowaway(req)).toEqual({ ok: false, error: THROWAWAY_INVALID })
+    expect(await setThrowaway(req)).toEqual({ ok: false, error: THROWAWAY_INVALID })
     expect(stores.profile).not.toHaveBeenCalled()
     expect(stores.registry).not.toHaveBeenCalled()
   })

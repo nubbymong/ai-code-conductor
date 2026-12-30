@@ -18,13 +18,13 @@
  * The real tool server over a real listen on a port of its own range (mcp-test-port.ts, #831), driven by the MCP SDK's own clients, as agent-tools-in-use.test.ts does.
  * Red before the change: the texts were one for both, and neither tool looked at the address.
  */
-import { describe, it, expect, vi, beforeAll, afterAll, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, afterAll, beforeEach, afterEach } from 'vitest'
 import { Client } from '@modelcontextprotocol/sdk/client/index.js'
 import { SSEClientTransport } from '@modelcontextprotocol/sdk/client/sse.js'
 import { StreamableHTTPClientTransport } from '@modelcontextprotocol/sdk/client/streamableHttp.js'
 import { mcpTestPorts, startOnNextPort } from './mcp-test-port'
 
-const h = vi.hoisted(() => ({ settings: { value: {} as Record<string, unknown> }, dir: '' }))
+const h = vi.hoisted(() => ({ settings: { value: {} as Record<string, unknown> }, dir: '', manager: null as null | { executeCommand: (cmd: unknown) => Promise<unknown> } }))
 
 vi.mock('../../../src/main/vision-manager', () => ({
   startGlobalVision: vi.fn(),
@@ -64,7 +64,7 @@ let port = 0
 beforeAll(async () => {
   server.setToolSessionWhere((sid) => (FAR.has(sid) ? 'helper' : 'local'))
   // Its own range, stepped on a restart (tests/unit/main/mcp-test-port.ts, #831).
-  port = await startOnNextPort(nextPort, (p) => server.startMcpServer(p, () => null))
+  port = await startOnNextPort(nextPort, (p) => server.startMcpServer(p, () => h.manager as never))
 })
 afterAll(() => { server.stopMcpServer() })
 beforeEach(() => { h.settings.value = {} })
@@ -211,6 +211,58 @@ describe('D11: a call from a session on another machine', () => {
       await c.close()
       server.setToolSessionWhere((sid) => (FAR.has(sid) ? 'helper' : 'local'))
     }
+  })
+})
+
+describe('what vision_navigate opens', () => {
+  const asked: unknown[] = []
+  const HERE_WORDS = 'The agent browser opens http and https pages only. For a site built in this project, use canvas_render with mode uat, or start a local server and open its http://localhost address.'
+  const FAR_WORDS = 'The agent browser opens http and https pages only. For a page built on this machine, send it with canvas_render as html.'
+  const REFUSED = ['file:///etc/hosts', 'data:text/html,<p>x</p>', 'chrome://version/', 'view-source:http://example.com/', 'javascript:alert(1)', 'example.com']
+
+  beforeEach(() => {
+    asked.length = 0
+    h.manager = { executeCommand: async (cmd) => { asked.push(cmd); return { ok: true, data: {} } } }
+  })
+  afterEach(() => { h.manager = null })
+
+  for (const [where, id, words] of [['this computer', HERE_ID, HERE_WORDS], ['another machine', FAR_ID, FAR_WORDS]] as const) {
+    it(`answers a file address and a data address with the sentence for a session on ${where}, before the browser is asked`, async () => {
+      const c = await connectFirst(id)
+      try {
+        for (const url of REFUSED) {
+          const r = await say(c, 'vision_navigate', { url })
+          expect(r.isError, url).toBe(true)
+          expect(JSON.parse(r.text), url).toEqual({ ok: false, error: words })
+        }
+        expect(asked).toEqual([])
+      } finally { await c.close() }
+    })
+  }
+
+  it('hands a web page and the empty page to the browser', async () => {
+    const c = await connectFirst(HERE_ID)
+    try {
+      for (const url of ['http://example.com/', 'https://user:pass@example.com/', 'about:blank']) expect((await say(c, 'vision_navigate', { url })).isError, url).toBe(false)
+      expect(asked).toHaveLength(3)
+    } finally { await c.close() }
+  })
+
+  it('tells the browser a session is on another machine', async () => {
+    const far = await connectFirst(FAR_ID)
+    const here = await connectFirst(HERE_ID)
+    try {
+      await say(far, 'vision_navigate', { url: 'http://example.com/' })
+      await say(here, 'vision_navigate', { url: 'http://example.com/' })
+      expect(asked.map((c) => (c as { fromAnotherMachine?: boolean }).fromAnotherMachine)).toEqual([true, false])
+    } finally { await far.close(); await here.close() }
+  })
+
+  it('says in the tool\'s own text that it opens web pages only', async () => {
+    const c = await connectFirst(HERE_ID)
+    try {
+      expect((await tools(c)).get('vision_navigate')?.description).toMatch(/http and https pages only/)
+    } finally { await c.close() }
   })
 })
 

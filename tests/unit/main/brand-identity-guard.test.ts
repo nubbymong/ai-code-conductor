@@ -636,11 +636,11 @@ describe('the names the new name leaves as they are', () => {
   it('the app icon and the tray icons, byte for byte', () => {
     const sum = (rel: string): string => createHash('sha256').update(readFileSync(join(__dirname, '../../..', rel))).digest('hex')
     expect(sum('build/icon.png')).toBe('5f67fabec7f78e126d1ab0fa089f24ad6d487d5264c0f8a77529415cb38f55ea')
-    expect(sum('helper/assets/tray/amber.ico')).toBe('d4585d3b22ca02525f43efb3d8605ac87d3fc667392ca7ff984dfa77def90188')
-    expect(sum('helper/assets/tray/green.ico')).toBe('1ca1ee8e593e5b06ac3c8197958b76b5b4f2cdfb79fabb06a32ac7d230de7841')
-    expect(sum('helper/assets/tray/grey.ico')).toBe('0d3ab8ecd1fb6c4ca4a0ad04256dab0df8c3ad6a4c3907c55c8b3805da4c132b')
+    expect(sum('helper/assets/tray/amber.ico')).toBe('fa86c77fced12921915560c39a0b51e8e9744f363f593fea20807de351097cbe')
+    expect(sum('helper/assets/tray/green.ico')).toBe('5478b01b32d2dd360ca342f469d6b954838870de48aa149c4d47c85c6c2716f1')
+    expect(sum('helper/assets/tray/grey.ico')).toBe('8e48cd99fac8e8e5fd5e6177bd79a8892b6dae3bad92eacc3b9925ed89136c75')
     expect(sum('helper/assets/tray/key.ico')).toBe('db4c93f05c6e43f1c4efe1aea03ecc6a35d3c0c4ac2770da8c8d5a6a2b942203')
-    expect(sum('helper/assets/tray/red.ico')).toBe('05c6fbe9ffd517d81eece9a9711ff9361a5c6960c22a5ebba613e962e13a41fa')
+    expect(sum('helper/assets/tray/red.ico')).toBe('0461ffe647ac6ea95044fa6cd7004d1166a04369bfc53e05eda1d3b7d6360b76')
   })
 })
 

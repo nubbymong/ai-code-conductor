@@ -42,6 +42,7 @@ import {
   CODEX_HOOK_PLAIN_BASE,
   CODEX_HOOK_FOLDERS_RETRY_MS,
 } from '../../../../src/main/providers/codex/hooks'
+import { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests } from '../../../../src/main/script-folders'
 
 /** A spy on one fs function that the code under test sees: it imports fs as a
  *  module namespace, whose bindings follow the fs object only once synced. */
@@ -68,6 +69,7 @@ function tmp(): string {
 // link cases are hooks-links.test.ts, quarantined from the host (CI and VM).
 afterEach(() => {
   __resetCodexHookFoldersForTests()
+  __resetScriptFoldersForTests()
   // TEST CLEANUP GUARD: only the folders this test made, by their own prefix, under the temp folder.
   for (const d of made.splice(0)) {
     if (!path.basename(d).startsWith(TEST_PREFIX) || path.dirname(d) !== fs.realpathSync.native(os.tmpdir())) continue
@@ -315,8 +317,28 @@ describe('sweepStaleCodexHookFolders', () => {
 })
 
 describe('deployCodexHookScripts', () => {
-  it('copies the forwarder and its Windows wrapper into <resourcesDir>/scripts', async () => {
+  /** A resources folder as a start leaves it before the deploys: the scripts folder there, and passed by the check. */
+  function passedResources(): string {
     const res = tmp()
+    fs.mkdirSync(path.join(res, 'scripts'), { mode: 0o700 })
+    __markScriptFoldersCheckedForTests(res)
+    return res
+  }
+
+  it('a scripts folder that did not pass the check gets no file, and a missing one is not made', async () => {
+    const res = tmp()
+    const src = tmp()
+    fs.mkdirSync(path.join(src, 'scripts'))
+    for (const name of ['ccc-codex-hook.js', 'ccc-codex-hook.cmd']) fs.writeFileSync(path.join(src, 'scripts', name), name)
+    await deployCodexHookScripts(res, src)
+    expect(fs.existsSync(path.join(res, 'scripts'))).toBe(false)
+    fs.mkdirSync(path.join(res, 'scripts'))
+    await deployCodexHookScripts(res, src)
+    expect(fs.readdirSync(path.join(res, 'scripts'))).toEqual([])
+  })
+
+  it('copies the forwarder and its Windows wrapper into <resourcesDir>/scripts', async () => {
+    const res = passedResources()
     await deployCodexHookScripts(res, path.resolve(__dirname, '../../../..'))
     expect(fs.existsSync(path.join(res, 'scripts', 'ccc-codex-hook.js'))).toBe(true)
     expect(fs.existsSync(path.join(res, 'scripts', 'ccc-codex-hook.cmd'))).toBe(true)
@@ -338,7 +360,7 @@ describe('deployCodexHookScripts', () => {
 
   it('F14: the deployed copies are the shipped bytes exactly (the wrapper keeps its line endings)', async () => {
     const repo = path.resolve(__dirname, '../../../..')
-    const res = tmp()
+    const res = passedResources()
     await deployCodexHookScripts(res, repo)
     for (const name of NAMES) {
       expect(fs.readFileSync(path.join(res, 'scripts', name)).equals(fs.readFileSync(path.join(repo, 'scripts', name))), name).toBe(true)
@@ -347,7 +369,7 @@ describe('deployCodexHookScripts', () => {
 
   it('F14: never calls copyFileSync on the deploy path', async () => {
     const src = hookSource('// forwarder v1', 'rem wrapper v1\r\n')
-    const res = tmp()
+    const res = passedResources()
     const copy = spyOnFs('copyFileSync')
     try {
       await deployCodexHookScripts(res, src)
@@ -360,7 +382,7 @@ describe('deployCodexHookScripts', () => {
 
   it('F14: identical bytes: neither copy is written again (the .cmd wrapper included)', async () => {
     const src = hookSource('// forwarder v1', 'rem wrapper v1\r\n')
-    const res = tmp()
+    const res = passedResources()
     await deployCodexHookScripts(res, src)
     const old = new Date('2001-02-03T04:05:06Z')
     for (const name of NAMES) fs.utimesSync(path.join(res, 'scripts', name), old, old)
@@ -379,7 +401,7 @@ describe('deployCodexHookScripts', () => {
 
   it('F14: changed bytes: only the changed copy is rewritten, with the source bytes', async () => {
     const src = hookSource('// forwarder v1', 'rem wrapper v1\r\n')
-    const res = tmp()
+    const res = passedResources()
     await deployCodexHookScripts(res, src)
     const old = new Date('2001-02-03T04:05:06Z')
     fs.utimesSync(path.join(res, 'scripts', 'ccc-codex-hook.js'), old, old)
@@ -391,7 +413,7 @@ describe('deployCodexHookScripts', () => {
 
   it('F14: the plain-copy byte check still runs after a write: an update makes the staged copy stale until prepared again', async () => {
     const src = hookSource('// forwarder v1', 'rem wrapper v1\r\n')
-    const res = tmp()
+    const res = passedResources()
     const scriptsDir = path.join(res, 'scripts')
     await deployCodexHookScripts(res, src)
     const plain = path.join(tmp(), CODEX_HOOK_PLAIN_BASE, 'codex-hooks-abcdef012345')

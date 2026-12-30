@@ -29,6 +29,10 @@ const HELP = '[data-tour="help-button"]'
 const DIALOG = '[role="dialog"][aria-modal="true"], [role="alertdialog"]'
 const TAB = (p: string) => `.tab[data-page="${p}"][data-open="true"]`
 
+const ROW = '[data-testid="guide-name-canvas"]'
+/** The topic that holds the canvas entry: its row is in the page once that topic is unfolded. */
+const TOPIC = '[data-testid="guide-topic-reviewing-work"]'
+
 /** A page where `visible` holds the selectors on the screen; `says` answers what is asked in the page. */
 function fakePage({ visible = [] as string[], says = (_name: string, _arg: unknown): unknown => false, dialogStaysUntil = '', covered = false, swallows = false } = {}) {
   let under = covered
@@ -48,7 +52,9 @@ function fakePage({ visible = [] as string[], says = (_name: string, _arg: unkno
       if (under) { under = false; done.push(`backdrop at ${css}`); return }
       // A menu whose outside press closes it and reaches nothing under it.
       if (takes) { takes = false; done.push(`taken at ${css}`); return }
+      if (css === ROW && !on.has(ROW)) throw new Error('it is not in the page')
       if (css === HELP) on.add('[data-testid="guide-view"]')
+      if (css === TOPIC) on.add(ROW)
       done.push(css); if (css.includes(dialogStaysUntil || '\0')) on.delete(DIALOG)
     },
     locator: (inner: string) => at(`${css} ${inner}`),
@@ -91,10 +97,16 @@ describe('what every walk’s button names can be looked for', () => {
 })
 
 describe('the press', () => {
-  it('goes through the guide as a person does: its button, the entry, the entry’s own button', async () => {
+  it('goes through the guide as a person does: its button, the entry’s topic, the entry, the entry’s own button', async () => {
     const { page, done } = fakePage({ visible: [TAB('memory')] })
     expect(await fault(page, { page: 'memory' })).toBeNull()
-    expect(done).toEqual(['key Escape', HELP, '[data-testid="guide-name-canvas"]', '[data-testid="guide-open-real"]'])
+    expect(done).toEqual(['key Escape', HELP, TOPIC, ROW, '[data-testid="guide-open-real"]'])
+  })
+
+  it('leaves the topic alone where the entry is already in the list: a press would fold it', async () => {
+    const { page, done } = fakePage({ visible: [TAB('memory'), ROW] })
+    expect(await fault(page, { page: 'memory' })).toBeNull()
+    expect(done).toEqual(['key Escape', HELP, ROW, '[data-testid="guide-open-real"]'])
   })
 
   it.each<[string, GuideOpens, string[], (name: string, arg: unknown) => unknown, RegExp]>([
@@ -126,13 +138,13 @@ describe('the press', () => {
   it('a backdrop the walk left over the app is pressed away, as a person would', async () => {
     const { page, done } = fakePage({ visible: [TAB('memory')], covered: true })
     expect(await fault(page, { page: 'memory' })).toBeNull()
-    expect(done).toEqual(['key Escape', 'key Escape', `backdrop at ${HELP}`, HELP, '[data-testid="guide-name-canvas"]', '[data-testid="guide-open-real"]'])
+    expect(done).toEqual(['key Escape', 'key Escape', `backdrop at ${HELP}`, HELP, TOPIC, ROW, '[data-testid="guide-open-real"]'])
   })
 
   it('presses the help button again where the first press only closed a menu', async () => {
     const { page, done } = fakePage({ visible: [TAB('memory')], swallows: true })
     expect(await fault(page, { page: 'memory' })).toBeNull()
-    expect(done).toEqual(['key Escape', `taken at ${HELP}`, HELP, '[data-testid="guide-name-canvas"]', '[data-testid="guide-open-real"]'])
+    expect(done).toEqual(['key Escape', `taken at ${HELP}`, HELP, TOPIC, ROW, '[data-testid="guide-open-real"]'])
   })
 
   it('says which press could not be made', async () => {

@@ -31,6 +31,7 @@ import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { remoteHeldId } from '../../../src/renderer/components/services/useUsageRead'
 import { addUsage, appUsageGroups, machineUsageGroups, terminalName, uniqueSlugs, usageCells, usageTimeText } from '../../../src/renderer/components/services/servicesModel'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
+import { remoteIdsKnown } from '../../helpers/remote-ids-known'
 import { clearSpawned, markSpawned } from '../../../src/renderer/ptyTracker'
 import { useLatestHelperCards } from '../../../src/renderer/components/services/latestHelperCards'
 import { sentencesIn } from './no-sentence-harness'
@@ -135,6 +136,7 @@ let root: Root | null = null
 let container: HTMLElement | null = null
 
 async function settle(): Promise<void> {
+  await act(async () => { await remoteIdsKnown() })
   for (let i = 0; i < 6; i++) await act(async () => { await Promise.resolve() })
 }
 async function render(): Promise<HTMLElement> {
@@ -477,11 +479,40 @@ describe('a machine whose link comes and goes', () => {
   })
 })
 
+describe('each machine\'s count of processors, through the panel', () => {
+  it('a usage row and its hover, a service\'s row, and a machine with no link are shares of their own machine\'s processors', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: false })
+    let ok = true
+    const counted = (): HelperHealthSnapshot => {
+      const s = helpersSnap(ok)
+      return { ...s, machines: s.machines.map((m) => ({ ...m, cpus: m.id === 'this-computer' ? 16 : 8 })) }
+    }
+    const api = mockApi({ helpers: counted, diag: { ...DIAG, services: [{ ...DIAG.services[0], measured: { cpuPercent: 48, sampledAt: NOW - 1000 } }, DIAG.services[1]] } })
+    const c = await render()
+    await advanced(c)
+    await land(api, 'this-computer', { helper: { cpu: 3_200, mem: 76 * MB } })
+    await land(api, LAB, { helper: { cpu: 400, mem: 13 * MB } })
+    const cpu = (row: string) => {
+      const cell = q(c, row)!.querySelector('[data-cell="cpu"]')!
+      return [text(cell), cell.getAttribute('title')]
+    }
+    expect(cpu('svc-helper-this-computer-usage-app-total')).toEqual(['0.11%', '0.02 of 16 processors'])
+    expect(cpu('svc-helper-this-computer-usage-helper-total')).toEqual(['2.0%', '0.32 of 16 processors'])
+    expect(cpu('svc-helper-lab-box-usage-helper-total')).toEqual(['0.50%', '0.04 of 8 processors'])
+    const measured = c.querySelector('[data-service-id="hooks"] [title^="Measured CPU"]')!
+    expect([text(measured.querySelector('.svc-v')), measured.getAttribute('title')]).toEqual(['3.0%', 'Measured CPU, 0.48 of 16 processors'])
+    ok = false
+    await act(async () => { await vi.advanceTimersByTimeAsync(10_600) })
+    await settle()
+    expect(cpu('svc-helper-lab-box-usage-helper-total'), 'kept from the last read, on the count it was read on').toEqual(['0.50%', '0.04 of 8 processors'])
+  })
+})
+
 describe('the model and the code', () => {
   it('a figure not read is a dash, and nothing before the answer; totals add what was read', () => {
     expect(usageCells(undefined)).toEqual({ cpu: '', mem: '' })
     expect(usageCells({ cpu: null, mem: null })).toEqual({ cpu: '-', mem: '-' })
-    expect(usageCells({ cpu: 30, mem: 76 * MB })).toEqual({ cpu: '0.3%', mem: '76 MB' })
+    expect(usageCells({ cpu: 30, mem: 76 * MB })).toEqual({ cpu: '0.3%', cpuTitle: 'of one processor', mem: '76 MB' })
     expect(addUsage([{ cpu: null, mem: 1 }, { cpu: 5, mem: null }, null])).toEqual({ cpu: 5, mem: 1 })
     expect(addUsage([{ cpu: null, mem: null }])).toEqual({ cpu: null, mem: null })
     expect(appUsageGroups(null)[0].rows.map((r) => [r.name, r.cpu, r.mem])).toEqual([['App', '', ''], ['main', '', ''], ['window', '', ''], ['GPU', '', '']])

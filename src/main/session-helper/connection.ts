@@ -481,6 +481,8 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
    *  read-only request and nothing else (section 15, "The usage read").
    *  Only then may readUsage() ask. */
   readonly usage: boolean
+  /** The processors the holder may run on, from its hello (helper 0.7.1); null from an earlier one. */
+  readonly cpus: number | null
   /** 2.1.3-beta.42 (PARI42 PR 8): true when the holder offered `limits` (helper 0.5.0): it is acked then, on every connection,
    *  since it allows one read-only request and nothing else (section 15, "The limits read"). Only then may readLimits() ask. */
   readonly limits: boolean
@@ -561,6 +563,7 @@ export class HolderConnection extends EventEmitter<HolderConnectionEvents> {
     this.inbox = opts.inbox === true && hello.caps.includes(INBOX_CAP)
     this.health = hello.caps.includes(HELPER_STATUS_CAP)
     this.usage = hello.caps.includes(HELPER_USAGE_CAP)
+    this.cpus = hello.cpus ?? null
     this.limits = hello.caps.includes(HELPER_LIMITS_CAP)
     this.hookHttp = opts.hookHttp === true && hello.caps.includes(HOOK_HTTP_CAP)
     this.reading = hello.caps.includes(READING_CAP)

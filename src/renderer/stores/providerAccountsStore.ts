@@ -60,7 +60,7 @@ export const useProviderAccountsStore = create<ProviderAccountsState>((set, get)
 // process's AccountsResult; an IPC that throws becomes a user-safe failure.
 // ---------------------------------------------------------------------------
 
-const DID_NOT_WORK: AccountsFailure = { ok: false, code: 'internal', message: 'That did not work; try again.' }
+export const DID_NOT_WORK: AccountsFailure = { ok: false, code: 'internal', message: 'That did not work; try again.' }
 
 async function call<T extends object>(run: () => Promise<AccountsResult<T>> | undefined): Promise<AccountsResult<T>> {
   try {

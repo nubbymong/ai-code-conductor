@@ -20,7 +20,6 @@ import { gateManagedLaunch } from './managed-launch-diagnostics'
 import type { ProjectGateResult, ProviderLaunchRefused, ProviderId } from '../shared/providers'
 import { acquireProfileConsumer, waitForProfileRefresh } from './profile-consumers'
 import { providerLaunchRefusal } from './provider-launch-gate'
-import { programToRun } from './assistant-install-folder'
 import { getAccountsService } from './provider-accounts'
 import { tryGetProviderPackage } from './providers/core'
 import type { AccountLease, PreparedLaunchResult } from './providers/core'
@@ -28,7 +27,7 @@ import type { CloudAgentCodexOptions, CloudAgentRequestRejected } from '../share
 import { stripSpoofableText } from '../shared/safe-text'
 import { randomId } from '../shared/id'
 import { systemTool, windowsStartCommand } from './windows-programs'
-import { CLAUDE_NOT_ON_PATH, findClaudeOnWindowsAsync, recentClaudeOnWindows } from './claude-cli-probe'
+import { CLAUDE_NOT_IN_LOGIN_FOLDERS, CLAUDE_NOT_ON_PATH, claudeProgramOffWindows, claudeRunEnvOffWindows, findClaudeOnWindowsAsync, recentClaudeOnWindows } from './claude-cli-probe'
 import { warmFirstStart } from './first-start-warmup'
 import { quitHold } from './quit-hold'
 import { claudeVersionRunEnv, redactFailure, redactHead } from './providers/review-support'
@@ -425,7 +424,8 @@ export async function dispatchAgent(params: DispatchAgentParams): Promise<CloudA
   // system cmd.exe; and the
   // agent looks for the programs it starts by name (the npm shim's `node`)
   // only in PATH's folders. Not found, or not startable that way: the agent
-  // fails before anything starts. macOS/Linux: an argument list, no `sh -c`.
+  // fails before anything starts. macOS/Linux: the full path too
+  // (claudeProgramOffWindows), an argument list, no `sh -c`.
   let start: { file: string; args: string[]; windowsVerbatimArguments: boolean }
   // ADR-025: a claude.exe started directly (not an npm claude.cmd, which
   // cmd.exe starts) may be a new file this run has not started yet, whose
@@ -444,8 +444,15 @@ export async function dispatchAgent(params: DispatchAgentParams): Promise<CloudA
     spawnEnvVars = how.env
     if (how.file === bin) warmProgram = bin
   } else {
-    // The full path its installer's folder gave when no login shell names it, else `claude` on the run's PATH.
-    start = { file: programToRun('claude'), args: claudeArgs, windowsVerbatimArguments: false }
+    // The lookup can start a login shell: once the app is quitting it is not
+    // made, and the dispatch is never answered (quit-hold.ts).
+    const quitting = quitHold<CloudAgentData>('a cloud agent')
+    if (quitting) return quitting
+    const file = await claudeProgramOffWindows(spawnEnvVars)
+    if (abandoned()) return abandon('the program lookup')
+    if (!file) return failBeforeSpawn(CLAUDE_NOT_IN_LOGIN_FOLDERS)
+    start = { file, args: claudeArgs, windowsVerbatimArguments: false }
+    spawnEnvVars = claudeRunEnvOffWindows(spawnEnvVars, file)
   }
 
   let releaseProfile: () => void = () => { /* default home, or not held yet: nothing held */ }

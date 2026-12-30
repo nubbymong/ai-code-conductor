@@ -22,7 +22,7 @@ import { onHookEvent } from '../session-signals/hooks'
 import { readConfig } from '../config-manager'
 import { logInfo, logWarn, logError } from '../debug-logger'
 import { IPC } from '../../shared/ipc-channels'
-import type { HookEvent } from '../../shared/hook-types'
+import { stopErrorOf, type HookEvent } from '../../shared/hook-types'
 import type { SubmitTextResult } from '../../shared/types'
 import { stallsLastMin as readMainLoopStalls } from '../services/loop-stall-monitor'
 import { createInitialHealth, SERVICE_ID, SERVICE_LABEL } from '../../shared/service-health'
@@ -434,8 +434,8 @@ function watchableProvider(info?: WatchdogSessionInfo): 'claude' | 'codex' | nul
 // unrecognised shape safely yields undefined (handleHookEvent then ignores
 // the event, same as any non-retryable error kind).
 function extractStopFailureError(payload: Record<string, unknown>): string | undefined {
-  const raw = payload.error ?? payload.reason ?? payload.error_type ?? payload.errorType
-  if (typeof raw !== 'string' || !raw) return undefined
+  const raw = stopErrorOf(payload)
+  if (raw === undefined) return undefined
   const lower = raw.toLowerCase()
   if (lower.includes('overload')) return 'overloaded'
   if (lower.includes('server_error') || lower.includes('server error') || /\b(500|502|503|529)\b/.test(lower)) {

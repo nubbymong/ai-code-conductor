@@ -2,8 +2,9 @@ import { execFile, type ChildProcess } from 'child_process'
 import * as os from 'os'
 import { posix } from 'path'
 import { logInfo } from './debug-logger'
-import { findInInstallFolder, installFolderOf, keepInstallFolderAnswer } from './assistant-install-folder'
-import { findInLoginShell, findOnPosixPathAsync, loginShellNamesProgram, loginShellPathReadAsync, loginShellWithOwnPath, programAShellNamed, shFamilyLoginShell } from './login-shell'
+import { quitHold } from './quit-hold'
+import { findInInstallFolder, installedPathOf, installFolderOf, keepInstallFolderAnswer } from './assistant-install-folder'
+import { absolutePosixPathEntries, findInLoginShell, findOnPosixPathAsync, keptLoginShellPath, loginShellNamesProgram, loginShellPathReadAsync, loginShellWithOwnPath, programAShellNamed, shFamilyLoginShell, withLoginShellFolders, withPathFolders } from './login-shell'
 import { findOnWindowsPathAsync, findWithPowerShellProfile, folderFileTest, isRegularFileAsync, pathWalkDeadline, windowsEnvValue, windowsPathRefreshCount, withPathWalkDeadline, type PathWalkInFlight, type PowerShellProfileLookup } from './windows-programs'
 
 /**
@@ -654,7 +655,7 @@ async function runProbe(): Promise<ClaudeCliProbe> {
   return withLoginShellAnswer({ installed: false, probe: 'command -v claude' }, loginShell)
 }
 
-/** What the login shell said, for a headless run's PATH (keepFoundPath):
+/** What the login shell said, for the program a run starts (keepFoundPath):
  *  the Claude Code it named (`found`), `miss` for its plain "not found"
  *  (its `command -v` exited non-zero), `none` for no answer to go by (ended
  *  by its timeout or a signal, could not start, printed no answer). Never
@@ -672,8 +673,8 @@ function withLoginShellAnswer(result: ClaudeCliProbe, answer: LoginShellAnswer):
   return result
 }
 
-/** The folder a headless run off Windows may put first on PATH for the
- *  Claude Code at `claudePath` (claude-headless.ts withClaudeFolderOnPath),
+/** The folder a run off Windows may put first on PATH for the
+ *  Claude Code at `claudePath` (withClaudeFolderOnPath),
  *  or null when it may not, which is also the only kind of path kept for a
  *  run (keepFoundPath). Null for no path, a path that is not absolute
  *  (`command -v` names an alias or a function by its name), a last part
@@ -699,17 +700,18 @@ export function claudeFolderForPath(claudePath: string | null): string | null {
  * change between two calls a millisecond apart. Cleared on settle, so the NEXT
  * call after an install genuinely re-probes. This coalesces concurrent work:
  * probeClaudeCli never answers from an earlier probe. The one thing kept
- * between calls is the path a probe found (lastFound below), which only a
- * headless run off Windows reads.
+ * between calls is the path a probe found (lastFound below), which only the
+ * runs off Windows read.
  */
 let inFlight: Promise<ClaudeCliProbe> | null = null
 
-/** The path kept for a headless run (keepFoundPath): set by a probe whose
+/** The path kept for the runs off Windows (keepFoundPath): set by a probe whose
  *  login shell names a Claude Code a run may put on PATH
  *  (claudeFolderForPath), cleared by one whose login shell says plainly "not
  *  found" (or that runs on Windows and finds none), and kept through any
- *  other answer while a file is still there. Null before any probe has set
- *  it. Read by a headless run off Windows (claudeFoundByLastProbe). */
+ *  other answer while a file is still there. A run off Windows that finds its
+ *  file gone forgets it (claudeKeptOffWindows). Null before any probe has set
+ *  it. Read by the runs off Windows (claudeFoundByLastProbe). */
 let lastFound: string | null = null
 
 export function probeClaudeCli(): Promise<ClaudeCliProbe> {
@@ -749,17 +751,14 @@ function keepFoundPath(result: ClaudeCliProbe): void {
   } catch { /* kept */ }
 }
 
-/** For a headless run off Windows (claude-headless.ts), which starts `claude`
- *  by name through sh: the Claude Code a probe found and that is still kept
- *  (lastFound: null when none has found one, or the last answer was a plain
- *  "not found"). A run that finds no path here joins the probe still running
- *  (claudeProbeInFlight): before any probe has found one (Sentinel's check at
- *  start runs while the start-up version probe is still asking), or after a
- *  plain "not found", while a later probe runs. Synchronous; starts nothing. */
+/** For the runs off Windows (claudeKeptOffWindows): the Claude Code a probe
+ *  found and that is still kept (lastFound: null when none has found one, or
+ *  the last answer was a plain "not found"). Synchronous; starts nothing. */
 export function claudeFoundByLastProbe(): string | null {
   return lastFound
 }
 
+/** The probe under way, or null (claudeProgramOffWindows; a test seam too). */
 export function claudeProbeInFlight(): Promise<ClaudeCliProbe> | null {
   return inFlight
 }
@@ -881,4 +880,130 @@ export function claudeInLoginShellPathForLaunch(
 export function _resetClaudeLoginShellLookupForTest(): void {
   lastLoginShellAnswer = null
   loginShellLookInFlight = null
+}
+
+/** What a run off Windows that finds no Claude Code says. */
+export const CLAUDE_NOT_IN_LOGIN_FOLDERS = 'Claude Code was not found in the folders your login shell names. Install it, or add its folder to PATH, then try again.'
+
+/** How long a run off Windows with no Claude Code known waits for the lookup
+ *  of it (claudeProgramOffWindows: the file questions of the folders it looks
+ *  in, and the CLI probe) before it goes on without an answer.
+ *  25 s, for two reasons. A probe whose processes end on their timeouts
+ *  answers within it, each step at most 8 s: a login shell is killed at its
+ *  limit (login-shell.ts, SIGKILL) and `which` is sent SIGTERM at its own
+ *  (probeOnce), about 16 s for a sh-family login shell and then `which`,
+ *  about 24 s when a fish or PowerShell login shell is asked for its PATH
+ *  first, counted from the probe's start, which may have come before the run
+ *  joined it. A step whose process still has not ended settles 1 s later, so
+ *  such a probe can run a little longer, and a file question in a folder that
+ *  does not answer has no timer at all: the bound keeps the run from waiting
+ *  on either. And it keeps a headless run's whole start inside the consumer
+ *  ref's grace
+ *  (claude-headless.ts HEADLESS_CONSUMER_GRACE_MS, 60 s; the ref is taken
+ *  before every wait and lives for timeoutMs plus that grace): the refresh
+ *  wait (its request's 10 s socket timeout), then the project gate (3 s), then
+ *  this 25 s comes to 38 s. */
+const PROBE_WAIT_MS = 25_000
+let probeWaitMs = PROBE_WAIT_MS
+
+/** Test seam: the lookup's bound (null puts PROBE_WAIT_MS back). */
+export function _setProbeWaitForTest(ms: number | null): void {
+  probeWaitMs = ms ?? PROBE_WAIT_MS
+}
+
+/** Off Windows: `env` with the folder of the Claude Code a run starts
+ *  (`claudePath`) first on PATH, when PATH does not already name it. A macOS
+ *  app opened from the Dock or Finder gets launchd's PATH, which has neither
+ *  Homebrew nor ~/.local/bin. It goes first, so the programs the run starts by
+ *  name are looked for in that folder first too. The folder is the one the
+ *  program was named in, not a link's target. `env` itself comes back for a
+ *  path a run may not put on PATH (claudeFolderForPath) and for no PATH or an
+ *  empty one. */
+export function withClaudeFolderOnPath(env: Record<string, string>, claudePath: string | null): Record<string, string> {
+  const folder = claudeFolderForPath(claudePath)
+  return folder ? withPathFolders(env, [folder]) : env
+}
+
+/** `env` for the Claude Code the app starts itself off Windows, by the full
+ *  path `claude`: PATH kept to absolute folders (the system's own when it has
+ *  none), that program's folder first when PATH lacks it
+ *  (withClaudeFolderOnPath), and the other folders of the login shell's PATH
+ *  behind (withLoginShellFolders), so an npm claude finds its node. */
+export function claudeRunEnvOffWindows(env: Record<string, string>, claude: string, platform: NodeJS.Platform = process.platform): Record<string, string> {
+  const absolute = { ...env, PATH: absolutePosixPathEntries(env.PATH ?? '') ?? '/usr/bin:/bin' }
+  return withLoginShellFolders(withClaudeFolderOnPath(absolute, claude), platform)
+}
+
+/** The Claude Code already known off Windows and still there: what the login
+ *  shell last answered (a fish or PowerShell user), what the CLI probes kept,
+ *  or what the last lookup found in its installer's folder. Each is asked for
+ *  before it is named, off the event loop; one whose file is gone is forgotten,
+ *  so that it is looked for again. Starts no process. */
+async function claudeKeptOffWindows(env: NodeJS.ProcessEnv, platform: NodeJS.Platform): Promise<string | null> {
+  for (const known of [recentClaudeInLoginShellPath(env, platform)?.claude, claudeFoundByLastProbe(), installedPathOf('claude')]) {
+    if (!known) continue
+    if (await findOnPosixPathAsync('claude', posix.dirname(known))) return known
+    forgetKeptClaude(known)
+  }
+  return null
+}
+
+function forgetKeptClaude(gone: string): void {
+  if (lastFound === gone) lastFound = null
+  if (lastLoginShellAnswer?.answer?.claude === gone) lastLoginShellAnswer = null
+  if (installedPathOf('claude') === gone) keepInstallFolderAnswer('claude', null)
+}
+
+/** `look`'s answer, or null once probeWaitMs has passed or `signal` aborts
+ *  (at once when it has). The timer and the abort listener are removed then;
+ *  `look` itself goes on, and is told it is over, so that it starts no probe.
+ *  Never rejects. */
+function lookedWithin(look: (over: () => boolean) => Promise<string | null>, signal: AbortSignal | undefined): Promise<string | null> {
+  if (signal?.aborted) return Promise.resolve(null)
+  return new Promise((resolve) => {
+    let over = false
+    const settle = (found: string | null): void => {
+      if (over) return
+      over = true
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', aborted)
+      resolve(found)
+    }
+    const aborted = (): void => settle(null)
+    const timer = setTimeout(() => {
+      logInfo(`[setup] The lookup of Claude Code gave no answer within ${probeWaitMs / 1000}s; going on without it`)
+      settle(null)
+    }, probeWaitMs)
+    signal?.addEventListener('abort', aborted, { once: true })
+    look(() => over).then(settle, () => settle(null))
+  })
+}
+
+/** The full path of Claude Code off Windows, for a run the app starts with no
+ *  shell: the one already known and still there (claudeKeptOffWindows), else
+ *  the one a CLI probe under way names, else the first in an absolute folder
+ *  of the kept login shell's PATH or of `env`'s, else what a new CLI probe
+ *  finds. A probe under way is waited for before PATH is searched, so a run
+ *  that comes early starts the one later runs start. No new probe begins once
+ *  the app is quitting (quit-hold.ts). The whole lookup is waited for at most
+ *  PROBE_WAIT_MS. Never a name, and never an answer of `which`. Null when none
+ *  knows it in that time, and at once when `signal` aborts. */
+export async function claudeProgramOffWindows(env: NodeJS.ProcessEnv, platform: NodeJS.Platform = process.platform, signal?: AbortSignal): Promise<string | null> {
+  const search = async (): Promise<string | null> =>
+    await claudeKeptOffWindows(env, platform) ?? await findOnPosixPathAsync('claude', [keptLoginShellPath(), env.PATH].filter(Boolean).join(':'))
+  return lookedWithin(async (over) => {
+    const kept = await claudeKeptOffWindows(env, platform)
+    if (kept || over()) return kept
+    const underWay = claudeProbeInFlight()
+    if (underWay) {
+      await underWay.then(() => {}, () => {})
+      return over() ? null : search()
+    }
+    const found = await search()
+    if (found || over()) return found
+    const held = quitHold<string | null>('the lookup of Claude Code')
+    if (held) return held
+    await probeClaudeCli().then(() => {}, () => {})
+    return over() ? null : search()
+  }, signal)
 }

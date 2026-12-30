@@ -28,7 +28,7 @@
  */
 
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process'
-import { existsSync, readdirSync, readFileSync, rmSync } from 'node:fs'
+import { existsSync, readdirSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { session as electronSession } from 'electron'
 import { logError, logInfo } from '../debug-logger'
@@ -47,6 +47,7 @@ import {
   type CliAuthMethod,
 } from '../../shared/account-web-session'
 import { DEVTOOLS_PORT_FILE, authProfileDir, buildAuthBrowserArgs, type AuthBrowser } from './browser-launch'
+import { waitForDevtoolsEndpoint } from '../devtools-port-file'
 import { harvestClaudeCookies, type CdpCookie } from './cookie-harvest'
 import { closeInAppSignInWindow, runInAppSignIn } from './in-app-sign-in'
 // A type only: erased at build, so the record store's module graph stays out.
@@ -191,36 +192,6 @@ export function resolveBrowserBinary(preferred: AuthBrowser = DEFAULT_AUTH_BROWS
  */
 export function detectAuthBrowsers(): AuthBrowser[] {
   return (['edge', 'chrome'] as AuthBrowser[]).filter((b) => resolveBrowserBinary(b)?.browser === b)
-}
-
-/**
- * Read the port Chrome actually bound, from the file only the process owning
- * this profile dir can write.
- *
- * This is the verification half of the ephemeral-port decision: it yields the
- * port AND proves the endpoint belongs to the browser CCC launched, rather than
- * to whatever got to a published port first.
- */
-async function waitForDebugPort(
-  profileDir: string,
-  deadline: number,
-  // WATCH FOR A BROWSER THAT DIED ON THE WAY UP. Without this, a browser blocked
-  // from starting (policy, AV, a bad binary) was waited on for the FULL five
-  // minutes, and single-flight refused every other account's sign-in for that
-  // whole time. The poll loop below already respects browserExited; this loop
-  // runs before it and did not.
-  exited: () => boolean = () => false,
-): Promise<number | null> {
-  const file = join(profileDir, DEVTOOLS_PORT_FILE)
-  while (Date.now() < deadline && !cancelled && !exited()) {
-    try {
-      const first = readFileSync(file, 'utf-8').split('\n')[0]?.trim()
-      const port = Number(first)
-      if (Number.isInteger(port) && port > 0) return port
-    } catch { /* not written yet */ }
-    await new Promise((r) => setTimeout(r, 200))
-  }
-  return null
 }
 
 /**
@@ -818,7 +789,8 @@ export async function runSignIn(opts: RunSignInOpts): Promise<SignInState> {
     // process that owns this dir writes that file, so this both discovers the
     // port and establishes the endpoint is OUR browser — a fixed port could be
     // answered by anything local that got there first.
-    const port = await waitForDebugPort(profileDir, deadline, () => browserExited)
+    // A browser that died on the way up is not waited for.
+    const port = (await waitForDevtoolsEndpoint(profileDir, deadline, () => cancelled || browserExited))?.port ?? null
     if (port === null) {
       await cleanup(profileDir)
       current = tag({

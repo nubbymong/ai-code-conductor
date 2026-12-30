@@ -143,7 +143,8 @@ import { recordAccountSettingsFindings } from '../managed-launch-state'
 import { ANCHOR_HELD, holderLabel, type HolderKind, type ScriptName } from './scripts'
 import { listKept, machineHolds, scriptHostOf, untilEnded } from './kept'
 import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, reachOf, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
-import { sessionFilesInput } from './session-files'
+import { isFollowedRead, sessionFilesInput } from './session-files'
+import { MANAGED_LAUNCH_REFUSAL, launchRefusalText } from '../launch-refusal'
 import { PLUGIN_FLAT_NAMES } from '../canvas/canvas-plugin-text'
 import { readHostForStart, readLimitsCopyOnHost } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
@@ -1061,6 +1062,9 @@ const KEEP_CLI_ARGS = `aicc_exec=; for aicc_a in "$@"; do aicc_q=; while :; do c
  *  file's `set -a` would export them to the CLI or the shell after). */
 const WRAPPER_VARIABLES = `aicc_post_connect aicc_status aicc_sh aicc_dir aicc_bin aicc_cli aicc_exec ${SUDO_VARIABLES}`
 
+/** #925: what a wrapper adds where it could not open the session's folder after the post-connect command. */
+const FOLDER_MAKE_HINT = 'If the folder is missing, make it here first.'
+
 /** What a failed post-connect command's
  *  line adds, since Restart runs the same command again (`$aicc_cli` is the
  *  CLI's name). */
@@ -1072,7 +1076,7 @@ const CLI_PLAIN_FUNCTION = `aicc_plain() { printf '\\r\\n[%s, so %s was not star
 /** What a CLI tab's wrapper does once its command has ended with `$aicc_status`: the status's answer, the session's folder, the stand-in on PATH, the CLI's arguments back, its own variables unset, and the CLI in its place. Shared with LOGIN_CLI_TAIL. */
 const CLI_AFTER_COMMAND: readonly string[] = [
   `case $aicc_status in 0) ;; 130) aicc_plain "The post-connect command was stopped" ;; *) aicc_plain "The post-connect command failed (exit status $aicc_status)" " ${HARMLESS_FAILURE_HINT}" ;; esac`,
-  `cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened"`,
+  `cd -- "$aicc_dir" || aicc_plain "The session's folder could not be opened" " ${FOLDER_MAKE_HINT}"`,
   `case $aicc_bin in '') ;; *) if [ -d "$aicc_bin" ] && [ ! -L "$aicc_bin" ]; then PATH="$aicc_bin\${PATH:+:$PATH}"; export PATH; fi ;; esac`,
   'eval "set -- $aicc_exec"',
   `unset ${WRAPPER_VARIABLES}`,
@@ -1581,7 +1585,7 @@ export function windowsCmdCliLine(m: RemoteMachineRecord, folder: string, name: 
   if (/["\x00-\x1f\x7f]/.test(folder) || (step !== undefined && /["\x00-\x1f\x7f]/.test(step.folder))) throw new Error(`the session's folder on ${m.host} holds a character cmd.exe would act on (" or a control character), so it is not started through the session helper`)
   const cmd = windowsCmdExe(m)
   const failed = `echo.& echo ${cmdEchoText(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with ${step?.shell === 'git-bash' ? '; true' : '& (call )'} in the config's After connecting, run, and ${name} starts anyway.]`)}`
-  const noFolder = `echo.& echo ${cmdEchoText(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)}`
+  const noFolder = `echo.& echo ${cmdEchoText(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} ${FOLDER_MAKE_HINT}]`)}`
   const start = `cd /d "%${CMD_FOLDER_ENV}%\\" && ("${program}"${windowsLineArgs(args)} & exit) || (${noFolder})`
   const tail = `if errorlevel 1 (${failed}) else if not errorlevel 0 (${failed}) else if exist "%${CMD_FOLDER_ENV}%\\" (${start}) else (${noFolder})`
   if (step === undefined) return { argv: [cmd], line: `"${cmd}" /v:off /s /k "set "${POST_CONNECT_ENV}=" & set "${CMD_FOLDER_ENV}=" & (call ) & %${POST_CONNECT_ENV}% & ${tail}"`, env: { [CMD_FOLDER_ENV]: folder.replace(/\\+$/, '') } }
@@ -1694,7 +1698,7 @@ export function powershellCliScript(m: RemoteMachineRecord, folder: string, name
     // to read a variable that was never set.
     PS_RUN_COMMAND,
     `if (-not (Test-Path -LiteralPath variable:aicc_failed) -or $aicc_failed) { ${say(`[The post-connect command failed, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} If the command can fail for a harmless reason, end it with ; $null in the config's After connecting, run, and ${name} starts anyway.]`)} }`,
-    `elseif (-not (Test-Path -LiteralPath ${powershellLiteral(folder)} -PathType Container) -or -not $(try { [IO.Directory]::SetCurrentDirectory(${powershellLiteral(folder)}); $true } catch { $false })) { ${say(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL}]`)} }`,
+    `elseif (-not (Test-Path -LiteralPath ${powershellLiteral(folder)} -PathType Container) -or -not $(try { [IO.Directory]::SetCurrentDirectory(${powershellLiteral(folder)}); $true } catch { $false })) { ${say(`[The session's folder could not be opened, so ${name} was not started. ${WINDOWS_PLAIN_SHELL} ${FOLDER_MAKE_HINT}]`)} }`,
     `else { Set-Location -LiteralPath ${powershellLiteral(folder)}; ${mine}; ${start} }`,
     mine,
   ].join('\n')
@@ -1985,6 +1989,12 @@ class StartFailure extends Error {
  *  (direct). */
 function launcherRefusedText(host: string, why: string): string {
   return `${host} did not start the session helper: ${why}`
+}
+
+/** The plan of a start that only attaches: nothing of the project's settings is asked of it, or read for it. */
+function attachingPlan(plan: RemoteLaunchPlan): RemoteLaunchPlan {
+  if (!plan.options.accountChosen) return plan
+  return { ...plan, options: { ...plan.options, accountChosen: false }, reads: plan.reads.filter((r) => !isFollowedRead(r)) }
 }
 
 /** Why a tab's start starts nothing for its account: the machine's read of it
@@ -2293,6 +2303,62 @@ export const SUDO_ANSWER_WINDOW_MS = 120_000
  *  a later launch may try again, protocol section 15). */
 export const HOLDER_LAUNCH_FAILED = 'could not start the program'
 
+/** #925: the fixed words a holder puts in front of the system's own where a launch failed and it could tell why, having
+ *  looked at the folder (helper/src/pty/mod.rs start_failure, from helper 0.7.1). The system's words are the same for a
+ *  missing folder and a missing program, so an older holder's answer says which only where the number can mean one thing. */
+export const FOLDER_MISSING = 'the folder is not there'
+export const FOLDER_IS_FILE = 'the folder is a file'
+export const FOLDER_CLOSED = 'the folder cannot be opened'
+export const PROGRAM_MISSING = 'the program is not there'
+
+/** What a refused launch says of its folder: missing, a file or closed (the holder looked); `either` the folder or the
+ *  program (an older holder on Linux or macOS); `unopened` (error 267 alone, from an older holder on Windows or one there
+ *  that can tell no cause: it is always the folder's). */
+export type FolderRefusal = 'missing' | 'file' | 'closed' | 'either' | 'unopened'
+
+/** #925: what `err` says of the folder of a launch the holder refused (heldLaunchFailed), else null: a missing program,
+ *  and every other refusal, keeps the tab's usual note. */
+export function refusedFolder(err: unknown, conn: Pick<HolderConnection, 'isClosed'>, windows: boolean): FolderRefusal | null {
+  if (!heldLaunchFailed(err, conn)) return null
+  const said = err.message.slice(HOLDER_LAUNCH_FAILED.length)
+  const says = (words: string): boolean => said.startsWith(`: ${words}: `)
+  if (says(FOLDER_MISSING)) return 'missing'
+  if (says(FOLDER_IS_FILE)) return 'file'
+  if (says(FOLDER_CLOSED)) return 'closed'
+  if (says(PROGRAM_MISSING)) return null
+  // The system's words alone (an older holder's, or one that can tell no cause), in the machine's language on Windows,
+  // so the number at their end.
+  if (windows) return said.endsWith('(os error 267)') ? 'unopened' : null
+  return said.endsWith('(os error 2)') || said.endsWith('(os error 20)') ? 'either' : null
+}
+
+/** #925: the holder's answer as a tab shows it. PROGRAM_MISSING is read (refusedFolder) and not shown: it only says that the
+ *  folder is fine, so a missing program's note stays the one it was. The system also gives that error for a program that is
+ *  there while its interpreter or loader is not. */
+function shownRefusal(message: string): string {
+  return message.replace(`${HOLDER_LAUNCH_FAILED}: ${PROGRAM_MISSING}: `, `${HOLDER_LAUNCH_FAILED}: `)
+}
+
+/** The first words of a folder's note; `place`: `on <machine>`, or `in the container on <machine>`. */
+function folderClause(kind: Exclude<FolderRefusal, 'either'>, folder: string, place: string): string {
+  if (kind === 'missing') return `The folder ${folder} is not ${place}`
+  if (kind === 'file') return `${folder} ${place} is a file, not a folder`
+  if (kind === 'closed') return `The folder ${folder} ${place} cannot be opened (no permission)`
+  return `The folder ${folder} ${place} is not there or cannot be opened`
+}
+
+/** #925: a tab's whole note for a launch refused over its folder. `press`: the control it names. A tab keeps the
+ *  connection it started with, so another folder in the config is taken up only by closing the tab and starting again. */
+function folderNote(o: { kind: FolderRefusal; folder: string; place: string; container: boolean; cli: string; user: string; press: NotePress }): string {
+  if (o.kind === 'either') return `${o.cli} was not started ${o.place}: the folder ${o.folder} or the program is not there. If the folder is missing, make it there, then press ${o.press}. If it is there, press Check on the Machines page, then ${o.press}.`
+  const first = `${folderClause(o.kind, o.folder, o.place)}, so ${o.cli} was not started.`
+  const config = o.container ? 'in the config' : 'under Folder in the config'
+  if (o.kind === 'file') return `${first} Close this tab, choose a folder ${config}, and start it again.`
+  // `unopened` is also what a path too long for a start gives on Windows, where the folder is there.
+  const mend = o.kind === 'closed' ? `Give ${o.container ? "the container's user" : o.user} access to it there` : o.kind === 'unopened' ? 'If it is missing, make it there' : 'Make the folder there'
+  return `${first} ${mend}, then press ${o.press}. Or close this tab, choose another folder ${config}, and start it again.`
+}
+
 /**
  * 2.1.3-beta.26: whether a launch failed because
  * the holder answered that it could not start the program, on a connection
@@ -2351,6 +2417,8 @@ export class RemoteDriver implements HelperPtyDriver {
   /** Phase 5 round 4 (R4-2): a `why` that names its own next steps, so its
    *  note adds none (set with it, by failWith). */
   private whySteps: string | undefined
+  /** #925: the last launch was refused over its folder: the note's parts, for as long as `why` is that launch's. */
+  private folderRefused: { why: string; kind: FolderRefusal; folder: string; cli: string } | undefined
   private readonly connected = new Set<string>()
   private readonly target: SshTarget
   private readonly sleep: (ms: number) => Promise<void>
@@ -2418,6 +2486,8 @@ export class RemoteDriver implements HelperPtyDriver {
   private settingsLeftOut: readonly string[] | undefined
   /** The tab started nothing for its account: why, for its note. */
   private accountRefused: AccountRefusal | undefined
+  /** The sentence of a launch its package refused (the project's own settings there): the tab's whole note. */
+  private refusalSentence: string | undefined
   /** Whether this start's read of the machine's accounts was ANSWERED by the machine (HostMachineAccounts.ok). False before
    *  the read, and for an account that is stopped on this computer (the machine is not read at all): a refusal built from a
    *  read that never reached the machine says nothing of the link (refuseForAccount). */
@@ -2790,7 +2860,9 @@ export class RemoteDriver implements HelperPtyDriver {
     }
     if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
     const plan = this.current.plan
-    const read = plan ? await this.launchWithReads(plan, sid) : undefined
+    // A start that will only attach (the machine's list already named its session) asks nothing of the project.
+    const attaching = this.attachOnly || (this.listed?.session === sid && this.o.replaceKept !== true)
+    const read = plan ? await this.launchWithReads(attaching ? attachingPlan(plan) : plan, sid) : undefined
     let launch = read?.launch
     if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
     // Its own folder's links and settings copy, before any holder starts.
@@ -3068,16 +3140,34 @@ export class RemoteDriver implements HelperPtyDriver {
       this.failWith((err as Error).message, false, (err as { answered?: unknown }).answered === true, (err as { reach?: ReachState }).reach, (err as { missed?: SignInMissed }).missed)
     }
     const { files, signInMethod } = reads
-    return { launch: this.launchFromReads(plan, files), files, ...(signInMethod ? { signInMethod } : {}) }
+    let launch: RemoteLaunch
+    try {
+      launch = this.launchFromReads(plan, files)
+    } catch (err) {
+      // A session kept for this tab runs on with what it started with: a launch refused stops only a new one.
+      const kept = this.refusalSentence !== undefined && this.untilEnded && this.o.replaceKept !== true && !this.closed && (await this.keptFor(sid)) !== null
+      if (!kept) throw err
+      this.o.log(`[remote-helper] ${sid}: a session kept for this tab runs on ${this.o.machine.host}; attaching to it, nothing is launched`)
+      this.attachOnly = true
+      launch = this.launchFromReads(attachingPlan(plan), files)
+    }
+    return { launch, files, ...(signInMethod ? { signInMethod } : {}) }
   }
 
   /** The launch `plan` makes with the files a start read on the host, held to the program, arguments and variables its
    *  spec was built from. Throws, saying why. */
   private launchFromReads(plan: RemoteLaunchPlan, files: RemoteHostFile[]): RemoteLaunch {
     let launch: RemoteLaunch
+    this.refusalSentence = undefined
     try {
       launch = plan.via.launch(plan.options, this.o.machine, plan.helper, files)
     } catch (err) {
+      // A launch refused is said as it is, from its first letter, and needs no step of the app's.
+      const message = (err as Error).message
+      if (message.startsWith(`${MANAGED_LAUNCH_REFUSAL}: `)) {
+        this.refusalSentence = launchRefusalText(message)
+        this.failWith(this.refusalSentence, true, true)
+      }
       // The host read answered: what follows is the app's own, with the machine there.
       this.failWith(`its provider's launch could not be made: ${(err as Error).message}`, false, true)
     }
@@ -3702,10 +3792,10 @@ export class RemoteDriver implements HelperPtyDriver {
   /**
    * Two requests on a connection get more than a plain failure.
    *
-   * A launch the holder refuses (the config's remote folder is not there, so
-   * the CLI cannot start in it): the tab's note names the folder and the
-   * holder's words, not "it did not answer" (HelperPty then ends the holder
-   * and shows direct()).
+   * A launch the holder refuses does not read "it did not answer": over the
+   * config's folder (not there, a file, closed) it gets that folder's own note
+   * (folderNote), and any other names the folder and the holder's words.
+   * HelperPty then ends the holder and shows direct().
    *
    * A tab closed just as its link dropped: HelperPty sends the end over the
    * connection it still has, and the link takes it down with it (the
@@ -3744,6 +3834,11 @@ export class RemoteDriver implements HelperPtyDriver {
           }
         }
         if (msg.t === 'term.launch') {
+          const cli = this.current.plan?.name ?? this.o.programName ?? 'Claude Code'
+          const asked = typeof msg.cwd === 'string' ? msg.cwd : this.o.spec.cwd
+          const folder = stripSpoofableText(asked, 300)
+          // #925: what the refusal says of that folder, where it says anything.
+          const kind = refusedFolder(err, conn, hostFlavour(this.o.machine) === 'windows')
           // 2.1.3-beta.26: a launch with a
           // folder to fall back on (a plain terminal's: cwdFallback) is made
           // once more there, as the usual path's failed cd left it at home.
@@ -3753,19 +3848,22 @@ export class RemoteDriver implements HelperPtyDriver {
           // names the session's folder, not the home folder.
           const home = this.o.cwdFallback
           if (home !== undefined && heldLaunchFailed(err, conn) && msg.cwd !== home) {
-            const folder = typeof msg.cwd === 'string' ? msg.cwd : this.o.spec.cwd
-            const why = stripSpoofableText(err.message, 200)
+            const why = stripSpoofableText(shownRefusal(err.message), 200)
             this.o.log(`[remote-helper] ${record.session}: its folder there could not be opened; it is launched again in the home folder`)
             try {
               const launched = await request({ ...msg, cwd: home }, onReply)
-              try { this.onNote?.(`[${stripSpoofableText(folder, 300)} could not be opened on ${this.o.machine.host} (${why}), so this terminal opened in your home folder there.]\r\n`) } catch { /* the app's own */ }
+              // A holder that looked at the folder says what it found; an older one's words stand as they came.
+              const found = kind === 'missing' || kind === 'file' || kind === 'closed' ? folderClause(kind, folder, this.place()) : `${folder} could not be opened on ${this.o.machine.host} (${why})`
+              try { this.onNote?.(`[${found}, so this terminal opened in your home folder there.]\r\n`) } catch { /* the app's own */ }
               return launched
             } catch (again) {
-              this.why = `${this.current.plan?.name ?? this.o.programName ?? 'Claude Code'} could not be started in ${home} on ${this.o.machine.host}: ${stripSpoofableText((again as Error).message, 200)}`
+              this.why = `${cli} could not be started in ${home} on ${this.o.machine.host}: ${stripSpoofableText(shownRefusal((again as Error).message), 200)}`
               throw again
             }
           }
-          this.why = `${this.current.plan?.name ?? this.o.programName ?? 'Claude Code'} could not be started in ${this.o.spec.cwd} on ${this.o.machine.host}: ${stripSpoofableText((err as Error).message, 200)}`
+          this.why = `${cli} could not be started in ${this.o.spec.cwd} on ${this.o.machine.host}: ${stripSpoofableText(shownRefusal((err as Error).message), 200)}`
+          // #925: the folder's own note (direct), except for the home folder and a sign-in tab.
+          if (kind !== null && asked !== this.o.machine.home && !this.o.account?.signIn) this.folderRefused = { why: this.why, kind, folder, cli }
         }
         if (msg.t !== 'term.end' || !this.closed || !(err instanceof HolderError) || err.code !== 'io') throw err
         this.o.log(`[remote-helper] ${record.session}: the link dropped as the tab closed; its end goes once more on a new link`)
@@ -3872,6 +3970,12 @@ export class RemoteDriver implements HelperPtyDriver {
     }
   }
 
+  /** Where the tab's program runs, as a folder's note says it. */
+  private place(): string {
+    const name = stripSpoofableText(this.o.machine.label ?? '', 200).trim() || this.o.machine.host
+    return `${this.o.container ? 'in the container ' : ''}on ${name}`
+  }
+
   /**
    * 2.1.3-beta.40: the control this tab's note names, the one rule for every note that names one. `answered` is whether the
    * machine answered the start that failed: the value its error carries (FinalError, StartFailure) to HelperPty.fallBack,
@@ -3890,6 +3994,13 @@ export class RemoteDriver implements HelperPtyDriver {
     // 2.1.3-beta.20 section 3.1.7: a tab that started nothing for its account says only why, and its steps (the control they
     // name is press's too, from the same `answered` its FinalError carries here: refuseForAccount).
     if (this.accountRefused) return new NoticePty(this.accountRefused.text, this.o.spec.cols, this.o.spec.rows)
+    // A launch refused over the project's own settings says only that.
+    if (this.refusalSentence !== undefined && this.refusalSentence === this.why) return new NoticePty(this.refusalSentence, this.o.spec.cols, this.o.spec.rows)
+    // #925: a launch refused over its folder says that, and what helps.
+    const refused = this.folderRefused
+    if (refused && refused.why === this.why) {
+      return new NoticePty(folderNote({ ...refused, place: this.place(), container: !!this.o.container, user: m.user, press: this.press(answered) }), this.o.spec.cols, this.o.spec.rows)
+    }
     // A tab whose session the helper keeps never took the usual path
     // (2.1.3-beta.19; deleted in 2.1.3-beta.40): its note names only the steps that reach it again.
     // A sign-in tab neither (2.1.3-beta.20 fix round, NIT-11): the usual

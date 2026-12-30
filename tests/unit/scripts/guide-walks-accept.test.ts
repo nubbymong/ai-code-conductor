@@ -304,7 +304,7 @@ describe('a run that is not this repository’s green, whole recording is refuse
 
 describe('the run’s text', () => {
   const at = (rec: string, file: string) => {
-    const shard = readdirSync(rec).find((d) => d.startsWith('guide-rec-') && existsSync(join(rec, d, 'canvas')))!
+    const shard = readdirSync(rec).find((d) => d.startsWith('guide-rec-') && existsSync(join(rec, d, 'canvas', 'dark')))!
     return join(rec, shard, 'canvas', 'dark', file)
   }
 

@@ -22,7 +22,7 @@ import * as os from 'os'
 import { SHIM_GATHER_JS, SHIM_STATUS_URL_JS } from './statusline-gather'
 import { buildStatuslineSetting } from './statusline-command'
 import { deployScriptFile, deployScriptBytes } from '../../script-deploy'
-import { checkDeployedScript } from '../../script-folders'
+import { checkDeployedScript, scriptFolderPassed } from '../../script-folders'
 import { logWarn } from '../../debug-logger'
 import { issueMcpSessionToken } from '../../conductor-mcp-server'
 
@@ -183,13 +183,11 @@ process.stdin.on('end', () => {
   // without following a link first, written only when its bytes changed, a
   // failure logged by the file's name). A launch gives the command only while
   // the copy passes the launch check (launchStatuslineSetting).
+  // Written only into a scripts folder that passed the check in this run
+  // (script-folders.ts, which also makes it where it is missing).
   const resourcesScriptsDir = path.join(resourcesDir, 'scripts')
-  try {
-    if (!fs.existsSync(resourcesScriptsDir)) {
-      fs.mkdirSync(resourcesScriptsDir, { recursive: true, mode: 0o700 })
-    }
-  } catch (err) {
-    logWarn(`[statusline] the scripts folder in the resources folder could not be made (${(err as NodeJS.ErrnoException)?.code ?? 'unknown error'}), so ${STATUSLINE_SCRIPT} is not deployed`)
+  if (!scriptFolderPassed(resourcesScriptsDir)) {
+    logWarn(`[statusline] the scripts folder in the resources folder did not pass the check in this run, so ${STATUSLINE_SCRIPT} is not deployed`)
     return
   }
   try {
@@ -273,8 +271,9 @@ export function healGlobalStatusline(claudeDir: string = path.join(os.homedir(),
  */
 export async function deployClaudeResumePickerScript(resourcesDir: string, sourceRoot?: string): Promise<void> {
   const resourcesScriptsDir = path.join(resourcesDir, 'scripts')
-  if (!fs.existsSync(resourcesScriptsDir)) {
-    fs.mkdirSync(resourcesScriptsDir, { recursive: true, mode: 0o700 })
+  if (!scriptFolderPassed(resourcesScriptsDir)) {
+    logWarn('[statusline] the scripts folder in the resources folder did not pass the check in this run, so resume-picker.js is not deployed')
+    return
   }
   const resumePickerSrc = sourceRoot
     ? path.join(sourceRoot, 'scripts/resume-picker.js')

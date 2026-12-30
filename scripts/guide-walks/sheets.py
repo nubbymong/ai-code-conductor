@@ -19,12 +19,12 @@ from PIL import Image, ImageDraw, ImageFont
 
 WIDTH = 640
 COLUMNS = 3
-STAGE_RATIO = 618 / 948
+STAGE_RATIO = 618 / 930
 GROUND = (70, 0, 70)
-# The page's ring: the stage it is made for is 948 pixels wide; the ring's box stands 3 of the app's pixels round the
+# The page's ring: the stage it is made for is 930 pixels wide; the ring's box stands 3 of the app's pixels round the
 # thing, with a line of 2 stage pixels outside it and a soft edge to 6; the corners are 6 of the app's pixels and 3
 # stage pixels. The line's colour and the soft edge's strength, by theme.
-STAGE_WIDTH, ROUND_BOX, LINE, SOFT = 948, 3, 2, 6
+STAGE_WIDTH, ROUND_BOX, LINE, SOFT = 930, 3, 2, 6
 RINGS = {'dark': ((111, 211, 216), 0.26), 'light': ((11, 127, 134), 0.24)}
 # Drawn this many times larger and brought down, so a thin line is even.
 FINE = 4
@@ -127,10 +127,10 @@ def self_test():
     ground = (40, 40, 40)
     with tempfile.TemporaryDirectory() as folder:
         Image.new('RGB', (3000, 1880), ground).save(os.path.join(folder, 'a.webp'), 'WEBP', lossless=True)
-        step = {'after': 'a.webp', 'atRest': {'picture': 'a.webp', 'box': [0, 0, 948, 618], 'size': 1, 'rings': [[100, 100, 200, 40]]}}
+        step = {'after': 'a.webp', 'atRest': {'picture': 'a.webp', 'box': [0, 0, 930, 618], 'size': 1, 'rings': [[100, 100, 200, 40]]}}
         for theme, colour in (('dark', (111, 211, 216)), ('light', (11, 127, 134))):
             out = tile(folder, step, theme)
-            k = WIDTH / 948.0
+            k = WIDTH / 930.0
             row = round(120 * k)
             # The thing itself and a hair round it: as the picture has them, its corners aside, where the round
             # corner of the page's ring comes in as far.

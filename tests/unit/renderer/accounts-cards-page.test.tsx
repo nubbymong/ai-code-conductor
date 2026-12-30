@@ -108,6 +108,8 @@ const cards = () => all('accounts-row')
 const card = (key: string) => cards().find((l) => l.dataset.accountKey === key) ?? null
 const bandIds = () => Array.from(document.querySelectorAll('section[data-testid^="accounts-band-"]')).map((b) => b.getAttribute('data-testid')!.replace('accounts-band-', ''))
 const bandKeys = (id: string) => all('accounts-row', one(`accounts-band-${id}`) ?? document.createElement('div')).map((l) => l.dataset.accountKey)
+/** The cards of accounts being added, first in their group (the seed's unfinished setup is one). */
+const pendingKeys = (id: string) => all('accounts-pending-card', one(`accounts-band-${id}`) ?? document.createElement('div')).map((l) => l.dataset.accountKey)
 const click = async (el: Element | null) => {
   expect(el).not.toBeNull()
   await act(async () => { (el as HTMLElement).dispatchEvent(new MouseEvent('click', { bubbles: true })) })
@@ -240,7 +242,8 @@ describe('change 2: cards, two to a row; no column header row', () => {
       expect(classes(grid)).toContain('justify-start')
       expect(classes(grid).some((k) => /1fr|grid-cols-2$/.test(k)), id).toBe(false)
       // Every card sits in its group's grid, nothing between.
-      expect(Array.from(grid!.children).every((c) => (c as HTMLElement).dataset.testid === 'accounts-row'), id).toBe(true)
+      expect(Array.from(grid!.children).every((c) => ['accounts-row', 'accounts-pending-card'].includes((c as HTMLElement).dataset.testid!)), id).toBe(true)
+      expect(pendingKeys(id), id).toHaveLength(id === 'free' ? 1 : 0)
     }
   })
 
@@ -271,11 +274,12 @@ describe('change 2: cards, two to a row; no column header row', () => {
         expect(c.tabIndex).toBe(0)
         expect(classes(c).some((k) => /^order-|:order-/.test(k))).toBe(false)
         // The mockup's "sign in" button on a card whose sign-in has ended
-        // (review F2) is the one control a card holds.
+        // (review F2) is the one control a card holds; so is the one on the
+        // card of an account being added.
         const controls = Array.from(c.querySelectorAll<HTMLElement>('[tabindex]:not([tabindex="-1"]), button, a, input'))
-        expect(controls.filter((x) => x.dataset.testid !== 'accounts-card-sign-in-now')).toHaveLength(0)
+        expect(controls.filter((x) => !['accounts-card-sign-in-now', 'accounts-pending-sign-in'].includes(x.dataset.testid!))).toHaveLength(0)
       }
-      expect(inGrid.map((c) => c.dataset.accountKey)).toEqual(bandKeys(id))
+      expect(inGrid.map((c) => c.dataset.accountKey)).toEqual([...pendingKeys(id), ...bandKeys(id)])
     }
   })
 })
@@ -392,9 +396,10 @@ describe('change 5: a group\'s heading is its title and its count', () => {
     await draw(seed())
     for (const [id, title] of [['in-use', 'In use'], ['free', 'Available'], ['not', 'Not usable now']] as const) {
       const heading = one(`accounts-band-heading-${id}`)!
-      expect(heading.textContent).toBe(`${title}${bandKeys(id).length}`)
+      const counted = bandKeys(id).length + pendingKeys(id).length
+      expect(heading.textContent).toBe(`${title}${counted}`)
       expect(one('accounts-band-title', heading)?.textContent).toBe(title)
-      expect(one('accounts-band-count', heading)?.textContent).toBe(String(bandKeys(id).length))
+      expect(one('accounts-band-count', heading)?.textContent).toBe(String(counted))
     }
     expect(one('accounts-band-note')).toBeNull()
   })
@@ -850,6 +855,11 @@ describe('no sentence on the page or in the bar', () => {
     await draw(s)
     await click(one('accounts-add'))
     await click(one('accounts-add-throwaway'))
+    expect(sentencesIn(one('accounts-bar')!, dataOf(s))).toEqual([])
+    // The other assistant's form: its ways and their second lines (the later
+    // states of its sign-in are held by sign-in-parts.test.tsx).
+    await click(one('accounts-add-provider-codex'))
+    expect(one('accounts-add-ways')).not.toBeNull()
     expect(sentencesIn(one('accounts-bar')!, dataOf(s))).toEqual([])
     await click(one('accounts-new-view'))
     expect(sentencesIn(one('accounts-bar')!, dataOf(s))).toEqual([])

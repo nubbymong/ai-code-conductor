@@ -12,6 +12,7 @@ export const GUIDE_FEATURES = [
     knowledge: [],
     guide: [],
     elements: [
+      { id: 'guide.page.topic', name: '[data]', anchor: { testid: 'guide-topic-*' }, kinds: ['action'], does: 'Unfolds the topic and opens its first guide; the open topic folds' },
       { id: 'guide.page.name', name: '[data]', anchor: { testid: 'guide-name-*' }, kinds: ['action'], does: 'Opens the feature, which plays through at its first visit' },
       { id: 'guide.page.step', name: '[data]', anchor: { testid: 'guide-step-*' }, kinds: ['action'], does: 'Plays that step once' },
       { id: 'guide.page.open-real', name: '[data]', anchor: { testid: 'guide-open-real' }, kinds: ['action'], does: 'Goes to the thing itself' },

@@ -27,6 +27,11 @@
  * The counting is installed after the app has started and before any terminal is
  * made (the premise is asserted), so every terminal's context is counted.
  *
+ * And one picture (2.2.0-rc.1): a Codex tab on a stand-in that leaves the cursor
+ * on a letter, with GPU rendering on and off and Cursor Style Block. The cell
+ * under the cursor is compared pixel by pixel with the same letter two rows
+ * lower.
+ *
  * It runs on a dispatch of CI only (ci.yml, input terminal_memory, windows-2025
  * and macos-15, the job of terminal-memory.spec.ts), with retries off. Readings
  * go to graphics-readings.json under MEMORY_E2E_OUT when the job names it (else
@@ -37,6 +42,8 @@ import { test, expect, type CDPSession } from '@playwright/test'
 import fs from 'fs'
 import path from 'path'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
+import { installFakeCodex, fakeCodexEnv, FAKE_CODEX_VERSION } from './helpers/fake-codex'
+import { seedCodexAccount, fakeDirOf, createCodexConfig, openSession } from './helpers/codex-mode'
 import { TERMINAL_SCROLLBACK_LINES } from '../../src/shared/terminal-scrollback'
 
 /** How many tabs each run has: 1 says what one context costs, 6 and 12 how it grows with the tabs. */
@@ -54,6 +61,10 @@ const GRAPHICS_GROWTH_ALLOWED = 1.2
 /** Of the cut's pixels: how many may differ after a tab is shown again, and how many must hold drawn text. */
 const CUT_DIFFER_ALLOWED = 0.005
 const CUT_DRAWN_AT_LEAST = 0.02
+/** Of one cell's pixels: how many must hold the drawn letter, and how many may differ between its two places. */
+const LETTER_DRAWN_AT_LEAST = 0.05
+const LETTER_DIFFER_ALLOWED = 0.02
+const LETTER_SHOTS = 3
 /** For a runner whose page gets no WebGL2 as the app starts: the software renderer is allowed for this check alone. */
 const SOFTWARE_GL = ['--ignore-gpu-blocklist', '--enable-unsafe-swiftshader']
 const COLORS = ['#89b4fa', '#a6e3a1', '#f9e2af']
@@ -375,3 +386,96 @@ for (const tabs of TAB_COUNTS) {
     await run(tabs)
   })
 }
+
+/**
+ * A Codex tab on a stand-in that writes a row, shows the cursor on the row's first letter and writes the row again two
+ * rows lower (helpers/fake-codex.ts, `hint`); Cursor Style Block, the terminal focused. The cell under the cursor is
+ * compared with the same letter's cell two rows lower, so neither a letter lost under the cursor nor a cursor drawn
+ * over it passes.
+ */
+async function letterUnderCursor(gpu: boolean): Promise<void> {
+  const tag = `the letter under the cursor, GPU rendering ${gpu ? 'on' : 'off'}`
+  const seedAgent = (dir: string): void => {
+    seedCodexAccount(dir, { fake: true, domTerminal: !gpu })
+    installFakeCodex(fakeDirOf(dir), FAKE_CODEX_VERSION, { hint: true })
+    const file = path.join(dir, 'resources', 'CONFIG', 'settings.json')
+    const settings = JSON.parse(fs.readFileSync(file, 'utf8')) as { terminal?: Record<string, unknown> }
+    fs.writeFileSync(file, JSON.stringify({ ...settings, terminal: { ...settings.terminal, cursorStyle: 'block' } }, null, 2))
+  }
+  const launch = (electronArgs?: string[]): Promise<IsolatedApp> => launchIsolatedApp({
+    seedExtra: seedAgent, env: (d) => fakeCodexEnv(fakeDirOf(d), path.join(d, 'codex-home')), electronArgs,
+  })
+  await closeIsolatedApp(ctx)
+  cdp = null
+  ctx = await launch()
+  await setWidth(WIDTH)
+  let kind = await graphicsKind()
+  if (gpu && !kind.webgl2) {
+    await closeIsolatedApp(ctx)
+    ctx = await launch(SOFTWARE_GL)
+    await setWidth(WIDTH)
+    kind = { ...await graphicsKind(), switches: SOFTWARE_GL }
+  }
+  record(`${tag}: graphics`, kind)
+  if (gpu) expect.soft(kind.webgl2, 'premise: the page draws with WebGL2').toBe(true)
+
+  const { page, dataDir } = ctx
+  const found = await page.evaluate(() => (window as unknown as { electronAPI: { providerAccounts: { discover: (id: string) => Promise<unknown> } } })
+    .electronAPI.providerAccounts.discover('codex'))
+  expect(found, 'main did not find the stand-in for Codex').toMatchObject({ installation: { discoveryState: 'found' } })
+  const work = path.join(dataDir, 'project')
+  fs.mkdirSync(work, { recursive: true })
+  await createCodexConfig(page, { label: 'Letter', dir: work })
+  await openSession(page, 'Letter')
+  const pane = page.locator('[data-terminal-active]')
+  const input = pane.locator('.xterm-helper-textarea').first()
+  await input.focus()
+  // xterm paints the letter under its cursor in another colour only while the page and the terminal have the focus.
+  await expect.poll(() => pane.locator('.xterm').first().evaluate((el) => document.hasFocus() && el.classList.contains('focus')),
+    { message: 'premise: the terminal has the focus', timeout: 30_000 }).toBe(true)
+
+  // xterm keeps the box an input method types into on the cursor's cell, drawn or not: it says where that cell is.
+  const cursorCell = () => input.evaluate((t) => {
+    const at = (t as HTMLElement).style
+    const screen = t.closest('.xterm-screen')!.getBoundingClientRect()
+    const width = parseFloat(at.width)
+    const left = parseFloat(at.left)
+    return { column: Math.round(left / width), x: screen.x + left, y: screen.y + parseFloat(at.top), width, height: parseFloat(at.height) }
+  })
+  await expect.poll(async () => (await cursorCell()).column, { message: 'the cursor is on the first letter of the row', timeout: 60_000 }).toBe(2)
+  const byWebgl = () => pane.locator('.xterm-screen canvas').evaluateAll((all) => all.some((c) => !!(c as HTMLCanvasElement).getContext('webgl2')))
+  if (gpu && kind.webgl2) await expect.poll(byWebgl, { message: 'the terminal draws with WebGL', timeout: 30_000 }).toBe(true)
+  const webgl = await byWebgl()
+  record(`${tag}: drawn by WebGL`, webgl)
+  if (!gpu) expect.soft(webgl, 'premise: the terminal draws with the DOM renderer').toBe(false)
+
+  /** The cell under the cursor against the same letter two rows lower; `drawn` is read from the lower one. */
+  const cells = async () => {
+    const { x, y, width, height } = await cursorCell()
+    const shot = (rowsDown: number) => page.screenshot({ clip: { x, y: y + rowsDown * height, width, height } })
+    return compareCuts(await shot(0), await shot(2))
+  }
+  await expect.poll(async () => (await cells()).drawn, { message: 'the row is drawn two rows below the cursor', timeout: 30_000 })
+    .toBeGreaterThan(LETTER_DRAWN_AT_LEAST)
+  await frames()
+  const screen = (await pane.locator('.xterm-screen').first().boundingBox())!
+  const { height } = await cursorCell()
+  await page.screenshot({
+    path: path.join(out(), `letter-under-cursor-gpu-${gpu ? 'on' : 'off'}.png`),
+    clip: { x: screen.x, y: screen.y, width: Math.min(300, screen.width), height: Math.min(screen.height, 4 * height) },
+  })
+  // More than once, across the time a cursor takes to blink.
+  for (let i = 1; i <= LETTER_SHOTS; i++) {
+    const seen = await cells()
+    record(`${tag}: shot ${i}`, seen)
+    expect.soft(seen.sameSize, 'premise: the two cells are of one size').toBe(true)
+    expect.soft(seen.differ, `the cell under the cursor shows its letter as the letter is drawn elsewhere (${tag})`).toBeLessThanOrEqual(LETTER_DIFFER_ALLOWED)
+    await page.waitForTimeout(400)
+  }
+}
+
+test('an agent tab draws the letter under its cursor, with GPU rendering on and off', async () => {
+  test.setTimeout(4 * 60_000)
+  await letterUnderCursor(true)
+  await letterUnderCursor(false)
+})

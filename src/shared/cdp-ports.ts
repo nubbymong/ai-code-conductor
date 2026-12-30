@@ -1,18 +1,17 @@
 /**
- * Chrome DevTools Protocol port constants for the Vision sub-tool's headless
- * browser.
+ * The Vision browser's lane numbers: 9222 for an installed app, 9322 for a dev
+ * run (electron-vite, isPackagedApp() === false), so each has its own browser.
  *
- * Mirrors src/shared/mcp-ports.ts: production CCC instances bind 9222 (the
- * canonical Chrome debug port). Dev mode (electron-vite, isPackagedApp() ===
- * false) uses 9322 so dev's Chrome can attach independently of a running
- * production install on the same machine. Without this split, dev's
- * VisionManager waits forever for CDP at 9222 because prod's Chrome owns it.
+ * The number names the browser's profile folder (chrome-debug-<number> or
+ * edge-debug-<number> in the temp folder), which the installer and the dev
+ * launcher's clean-up find it by. It is not the port: the browser listens on a
+ * port the system gives and writes it in that folder.
  */
 
 export const CDP_PORT_PROD = 9222
 export const CDP_PORT_DEV = 9322
 
-/** Resolve the CDP port for the current build mode. */
+/** Resolve the lane for the current build mode. */
 export function resolveCdpPort(isPackaged: boolean): number {
   return isPackaged ? CDP_PORT_PROD : CDP_PORT_DEV
 }

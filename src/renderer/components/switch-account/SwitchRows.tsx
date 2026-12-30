@@ -35,13 +35,13 @@ export function useRowColour(): (row: Pick<SwitchRow, 'colourKey'>) => string {
 export const rowTickColour = (colour: string): string => `color-mix(in srgb, ${colour} 78%, var(--sw-ink, white))`
 
 /** The tick on the account the tab runs on (hidden on every other row, so
- *  the names line up). */
+ *  the names line up). `currentColor`: the colour of the words beside it. */
 export function RowTick({ on, colour, to = false, big = false }: { on: boolean; colour: string; to?: boolean; big?: boolean }) {
   const size = big ? 14 : 12
   return (
     <svg width={size} height={size} viewBox="0 0 12 12" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" aria-hidden
       className="shrink-0 transition-opacity duration-150 motion-reduce:transition-none"
-      style={{ opacity: on || to ? 1 : 0, color: rowTickColour(colour) }} data-tick={on ? 'on' : to ? 'to' : 'off'}>
+      style={{ opacity: on || to ? 1 : 0, ...(colour === 'currentColor' ? {} : { color: rowTickColour(colour) }) }} data-tick={on ? 'on' : to ? 'to' : 'off'}>
       {/* An arrow: the account the tab is going to. */}
       <path d={to ? 'M2 6h8M7 3l3 3-3 3' : 'M2.5 6.2l2.3 2.3 4.7-5'} />
     </svg>

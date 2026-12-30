@@ -124,12 +124,9 @@ describe('createLinkHoverControl (2026-09-02 hover-flicker fix)', () => {
     }
   }
 
-  it('the hover class stays OUT of the claude-session cursor-nuke net (never contains "xterm-cursor")', () => {
-    // terminalTheme.ts hides any element matching [class*="xterm-cursor"]
-    // inside a Claude session (display:none !important) — reusing xterm's own
-    // xterm-cursor-pointer here display:noned the ENTIRE terminal on hover
-    // (review blocker, 2026-09-02), and xterm strobing that class per render
-    // is what made the original flicker so visible. App-owned name only.
+  it('the hand cursor\'s class is the app\'s own, never one of xterm\'s', () => {
+    // xterm adds and removes its own xterm-cursor-pointer at render cadence,
+    // which is what made the original flicker so visible. App-owned name only.
     expect(LINK_HOVER_CLASS).not.toMatch(/xterm-cursor/)
     // ...and the injected stylesheet actually pairs a cursor rule with it.
     const fs = require('fs') as typeof import('fs')

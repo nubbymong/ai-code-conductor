@@ -9,11 +9,12 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
+import { cpus } from 'os'
 import { app, ipcMain } from 'electron'
 import { registerServiceHealthHandlers } from '../../../src/main/ipc/service-health-handlers'
 import { IPC } from '../../../src/shared/ipc-channels'
 import { logWarn } from '../../../src/main/debug-logger'
-import { USAGE_MACHINE_KEY_MAX, type AppUsage, type DiagnosticsSnapshot, type HelperHealthSnapshot, type MachineUsage } from '../../../src/shared/service-health'
+import { HELPER_HEALTH_THIS_COMPUTER, USAGE_MACHINE_KEY_MAX, type AppUsage, type DiagnosticsSnapshot, type HelperHealthSnapshot, type MachineUsage } from '../../../src/shared/service-health'
 
 const handle = ipcMain.handle as unknown as ReturnType<typeof vi.fn>
 
@@ -44,6 +45,12 @@ describe('service-health-handlers', () => {
   it('registers the GET, RESTART, helpers and two usage channels, and nothing else', () => {
     registerServiceHealthHandlers({ snapshot: () => SNAP, restart: () => ({ ok: true }) }, helpersSource().source, usageSource().source)
     expect([...registered().keys()].sort()).toEqual([IPC.SERVICE_HEALTH_GET, IPC.SERVICE_RESTART, IPC.HELPER_HEALTH_GET, IPC.APP_USAGE_GET, IPC.MACHINE_USAGE_GET].sort())
+  })
+
+  it('this computer\'s row carries its logical processors, which main counts', async () => {
+    registerServiceHealthHandlers({ snapshot: () => SNAP, restart: () => ({ ok: true }) }, undefined, usageSource().source)
+    const snap = await registered().get(IPC.HELPER_HEALTH_GET)!({}, false, false) as HelperHealthSnapshot
+    expect(snap.machines[0]).toMatchObject({ id: HELPER_HEALTH_THIS_COMPUTER, cpus: cpus().length })
   })
 
   it('the app usage channel answers its reader, once per call; a read that throws answers every figure null', async () => {

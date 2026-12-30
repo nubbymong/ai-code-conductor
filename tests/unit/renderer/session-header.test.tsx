@@ -1033,7 +1033,8 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     expect(acct.tagName).toBe('BUTTON')
     expect(acct.getAttribute('aria-haspopup')).toBe('dialog')
     expect(acct.getAttribute('data-switch-door')).toBe('head-s1')
-    expect(acct.getAttribute('title')).toBe('Switch account')
+    // It hovers with the account's address, then what a press does.
+    expect(acct.getAttribute('title')).toBe('me@work.co\nSwitch account')
     act(() => { acct.click() })
     expect(useSwitchMenuStore.getState().open).toMatchObject({ sessionId: 's1', from: 'head' })
     expect(part('session-pill-account').getAttribute('aria-expanded')).toBe('true')
@@ -1042,10 +1043,13 @@ describe('the joined groups (lane V3, mockup v8)', () => {
     act(() => { part('session-pill-account').dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true, cancelable: true })) })
     expect(useSwitchMenuStore.getState().open).toMatchObject({ sessionId: 's1', from: 'head', keys: true })
     act(() => { useSwitchMenuStore.getState().close() })
-    // Two accounts of one name: the hover says which by the address.
-    useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'me@work.co' } as any, { id: 'p2', name: 'Work', accountEmail: 'home@work.example' } as any] })
+    // What the session read is what is signed in now: it goes before the profile's own address.
+    render(makeSession({ profileId: 'p1', provider: 'claude', accountEmail: 'moved@work.co' }))
+    expect(part('session-pill-account').getAttribute('title')).toBe('moved@work.co\nSwitch account')
+    // With no address known, the hover says what a press does.
+    useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: '' } as any, { id: 'p2', name: 'Home', accountEmail: 'home@work.example' } as any] })
     render(makeSession({ profileId: 'p1', provider: 'claude' }))
-    expect(part('session-pill-account').getAttribute('title')).toBe('me@work.co')
+    expect(part('session-pill-account').getAttribute('title')).toBe('Switch account')
     // One account: nothing to switch to, so the part takes no press.
     useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: 'me@work.co' } as any] })
     render(makeSession({ profileId: 'p1', provider: 'claude' }))

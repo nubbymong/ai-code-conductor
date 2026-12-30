@@ -117,7 +117,7 @@ describe('the one waiting part: every wait of src/renderer uses it', () => {
     expect(THE_EIGHT_THAT_STAY).toHaveLength(8)
   })
 
-  it('the part is mounted in exactly the places that were converted: 58 mounts in 37 files (one taken out, or one added, is seen)', () => {
+  it('the part is mounted in exactly the places that were converted: 58 mounts in 38 files (one taken out, or one added, is seen)', () => {
     const mounts = new Map<string, number>()
     for (const full of sourceFiles(RENDERER)) {
       if (!full.endsWith('.tsx')) continue
@@ -134,7 +134,8 @@ describe('the one waiting part: every wait of src/renderer uses it', () => {
     // while a press waits for a read.
     // 2.1.3-beta.45: the picture of the Restoring cover on the page after an update is the cover's own part, held at its end (one WaitCover).
     // And the line at the foot of an assistant's card while it signs in there, which has no figure.
-    expect(mounts.size).toBe(37)
+    // 2.2.0: the card of an account being added on the Accounts page has one (one WaitEdge).
+    expect(mounts.size).toBe(38)
     const total = [...mounts.values()].reduce((a, b) => a + b, 0)
     expect(total).toBe(58)
   })

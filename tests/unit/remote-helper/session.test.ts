@@ -18,7 +18,7 @@ import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
 import { FakeHolder } from '../main/session-helper-fake-holder'
-import { RemoteHelperPty, remoteSessionId, remoteLaunchSpec, remotePlainLaunchSpec, remoteCwd, hostLang, hostRunEnv } from '../../../src/main/remote-helper/session'
+import { RemoteHelperPty, remoteSessionId, remoteLaunchSpec, remotePlainLaunchSpec, remoteCwd, hostLang, hostRunEnv, HOLDER_LAUNCH_FAILED, FOLDER_MISSING, FOLDER_IS_FILE, FOLDER_CLOSED, PROGRAM_MISSING } from '../../../src/main/remote-helper/session'
 import { remoteLaunchOf } from '../../../src/main/remote-helper'
 import { claudeRemoteLaunch } from '../../../src/main/providers/claude/remote-launch'
 import type { RemoteSignalDeps } from '../../../src/main/remote-helper/signals'
@@ -59,8 +59,8 @@ function holdAnswer(c: ExecCall, h: FakeHolder): FakeAnswer {
   return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify(linuxRecord(h))}\n` }
 }
 
-function tab(ssh: FakeSsh, appPtyId: string, logs: string[] = [], machine: RemoteMachineRecord = MACHINE) {
-  const spec = remoteLaunchSpec(machine, { program: machine.claudePath!, args: ['--model', 'opus[1m]'], env: { CLAUDE_CODE_DISABLE_MOUSE: '1' } }, {}, '~/work', 100, 30)
+function tab(ssh: FakeSsh, appPtyId: string, logs: string[] = [], machine: RemoteMachineRecord = MACHINE, remotePath = '~/work') {
+  const spec = remoteLaunchSpec(machine, { program: machine.claudePath!, args: ['--model', 'opus[1m]'], env: { CLAUDE_CODE_DISABLE_MOUSE: '1' } }, {}, remotePath, 100, 30)
   const pty = new RemoteHelperPty({ appPtyId, machine, installId: INSTALL, runner: ssh, spec, log: (m) => logs.push(m), reach: testReach({ runner: ssh, machine: machine, installId: INSTALL, quickMs: [10, 10], log: (m) => logs.push(m) }), sleep: (ms) => new Promise((r) => setTimeout(r, ms)) })
   let out = ''
   pty.onData((d) => { out += d })
@@ -691,5 +691,81 @@ describe('remote session: the read of how the CLI is signed in holds no start', 
     expect(t.told).toEqual(['account'])
     t.pty.kill()
     await t.pty.ended
+  })
+})
+
+// #925: a launch refused over its folder says that and what helps, in place of the system's words. A newer holder names the
+// reason in fixed words; an older one gives the system's words alone, and the note claims only what their number can mean.
+describe('remote session: a folder that is not there', () => {
+  const FOLDER = '/home/dev/work'
+  const CONFIG = 'under Folder in the config, and start it again.'
+  const MAKE = `Make the folder there, then press Restart. Or close this tab, choose another folder ${CONFIG}`
+  const either = `Claude Code was not started on Rocky: the folder ${FOLDER} or the program is not there. If the folder is missing, make it there, then press Restart. If it is there, press Check on the Machines page, then Restart.`
+
+  async function refused(id: string, words: string, o: { machine?: RemoteMachineRecord; path?: string } = {}) {
+    const holder = new FakeHolder(remoteSessionId(id), id, store)
+    holder.launchRefusals.push({ code: 'io', text: `${HOLDER_LAUNCH_FAILED}: ${words}` })
+    const ssh = new FakeSsh({ answer: (c) => (c.script === 'hold' ? holdAnswer(c, holder) : { code: 1 }), bridge: () => holder.connect() })
+    const logs: string[] = []
+    const t = tab(ssh, id, logs, o.machine, o.path)
+    await until('the end', () => t.exit() !== null)
+    await until('the holder ended', () => holder.ended)
+    return { t, logs, holder }
+  }
+
+  it.each([
+    ['missing', 'the folder is not there: No such file or directory (os error 2)', `The folder ${FOLDER} is not on Rocky, so Claude Code was not started. ${MAKE}`],
+    ['a file', 'the folder is a file: Not a directory (os error 20)', `${FOLDER} on Rocky is a file, not a folder, so Claude Code was not started. Close this tab, choose a folder ${CONFIG}`],
+    ['closed', 'the folder cannot be opened: Permission denied (os error 13)', `The folder ${FOLDER} on Rocky cannot be opened (no permission), so Claude Code was not started. Give dev access to it there, then press Restart. Or close this tab, choose another folder ${CONFIG}`],
+    ['an older helper, error 2', 'No such file or directory (os error 2)', either],
+    ['an older helper, error 20', 'Not a directory (os error 20)', either],
+  ])('%s: the tab says it in one plain note, and nothing of the system\'s words', async (name, words, note) => {
+    const { t, logs, holder } = await refused(`tab-folder-${name.replace(/[^a-z0-9]+/g, '-')}`, words)
+    expect(t.out()).toContain(`[${note}]`)
+    expect(t.out()).not.toContain('could not start')
+    expect(t.out()).not.toContain('rocky.lan')
+    expect(t.out()).not.toContain('session it keeps')
+    expect(t.out().includes('Machines page')).toBe(name.startsWith('an older helper'))
+    // The folder is the tab's to show, not the log's.
+    expect(logs.join('\n')).not.toContain(FOLDER)
+    expect(holder.requests.filter((r) => r.t === 'term.launch')).toHaveLength(1)
+  })
+
+  // The helper's words for a missing program only say that the folder is fine: they are not shown.
+  it.each([
+    ['the program is not there: No such file or directory (os error 2)', 'No such file or directory (os error 2)'],
+    ['Permission denied (os error 13)', 'Permission denied (os error 13)'],
+    ['Text file busy (os error 26)', 'Text file busy (os error 26)'],
+  ])('%s: the note is as it was', async (words, shown) => {
+    const { t } = await refused(`tab-program-${words.replace(/[^0-9]+/g, '')}-${words.length}`, words)
+    expect(t.out()).toContain(`[This tab could not start through the session helper on rocky.lan: Claude Code could not be started in ${FOLDER} on rocky.lan: ${HOLDER_LAUNCH_FAILED}: ${shown}. Press Check on the Machines page, then Restart.]`)
+  })
+
+  it('a launch in the home folder keeps the note it had: no folder of the config\'s is at fault', async () => {
+    const words = 'No such file or directory (os error 2)'
+    const { t } = await refused('tab-folder-home', words, { path: '~' })
+    expect(t.out()).toContain(`Claude Code could not be started in /home/dev on rocky.lan: ${HOLDER_LAUNCH_FAILED}: ${words}. Press Check`)
+    expect(t.out()).not.toContain('or the program')
+  })
+
+  it('the machine is named as the app names it and the folder shown, both cleaned; by its host where it has no name', async () => {
+    const words = 'the folder is not there: No such file or directory (os error 2)'
+    const named = await refused('tab-folder-label', words, { machine: { ...MACHINE, label: 'Ro\u202Ecky' } })
+    expect(named.t.out()).toContain('is not on Ro cky, so')
+    const bare = await refused('tab-folder-host', words, { machine: { ...MACHINE, label: '' } })
+    expect(bare.t.out()).toContain('is not on rocky.lan, so')
+    // The folder holds the machine's own home path, so it is cleaned too.
+    const home = await refused('tab-folder-odd-home', words, { machine: { ...MACHINE, home: '/home/d\u202Eev' } })
+    expect(home.t.out()).toContain('The folder /home/d ev/work is not on Rocky, so')
+    expect(home.t.out()).not.toContain('\u202E')
+  })
+
+  // The words are the helper's: the two sides hold the same ones (helper/src/pty/mod.rs start_failure).
+  it('the fixed words are the ones the helper writes', () => {
+    const rust = fs.readFileSync(path.resolve(__dirname, '../../../helper/src/pty/mod.rs'), 'utf8')
+    for (const [name, words] of [['FOLDER_MISSING', FOLDER_MISSING], ['FOLDER_IS_FILE', FOLDER_IS_FILE], ['FOLDER_CLOSED', FOLDER_CLOSED], ['PROGRAM_MISSING', PROGRAM_MISSING]]) {
+      expect(rust, name).toContain(`const ${name}: &str = "${words}";`)
+    }
+    expect(rust).toContain('format!("{words}: {e}")')
   })
 })

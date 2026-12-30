@@ -15,9 +15,12 @@
 //  - an app profile: active false and the day in one write of profiles.json,
 //    which is read strictly first (a list that cannot be read changes
 //    nothing);
-//  - a registry account: through the accounts service's setLifecycle, then
-//    the day beside its other fields; a refusal (in use, held) is tried again
-//    at the next turn.
+//  - a registry account: read afresh just before it is acted on; through the
+//    accounts service's setLifecycle, then the day beside its other fields; a
+//    refusal (in use, held) is tried again at the next turn.
+//
+// The user's own Make inactive is marked (`inactiveByHand`, #910). An expiry
+// that takes an active account leaves no mark on it.
 //
 // Runs at start, and at a background checker turn when this computer's day
 // has changed since the last run, or a refusal is waiting. Ids only in the
@@ -30,6 +33,8 @@ export interface ThrowawayRegistryAccount {
   id: string
   providerId: string
   lifecycle: 'active' | 'inactive' | 'archived'
+  /** The user's own Make inactive (#910). */
+  inactiveByHand?: boolean
   /** A registry account that mirrors an app profile: its fields are the
    *  profile's, which the profiles' pass handles. */
   legacyLinked?: boolean
@@ -48,8 +53,10 @@ export interface ThrowawayExpiryDeps {
   registryAccounts?(): readonly ThrowawayRegistryAccount[] | null
   /** Make a registry account inactive; false when the service refused. */
   setRegistryInactive?(accountId: string): Promise<boolean>
-  /** Keep the day a registry account's expiry was applied. */
-  markRegistry?(accountId: string, day: string): boolean
+  /** Keep the day a registry account's expiry was applied. `byHand` (#910):
+   *  true, it was inactive before its day, by the user's own hand; false, the
+   *  expiry took it, so no such mark stays; absent, the mark is as it was. */
+  markRegistry?(accountId: string, day: string, byHand?: boolean): boolean
   log?(m: string): void
 }
 
@@ -65,19 +72,31 @@ export interface ThrowawayExpiryPass {
 
 /** The profiles whose expiry is due `today`, made inactive with their day,
  *  in `profiles` (edited in place). Never the primary, never the last active
- *  one. Answers their ids. */
+ *  one. One that was inactive already, and not from an earlier day, was made
+ *  so by the user: its record says it (#910). Answers their ids. */
 export function expireProfiles(profiles: AccountProfile[], today: string): string[] {
   const out: string[] = []
   for (const p of profiles) {
     if (!throwawayExpiryDue(p, today) || p.isPrimary) continue
     const wasActive = isAccountActive(p)
     if (wasActive && !profiles.some((x) => x !== p && isAccountActive(x))) continue
+    if (wasActive) delete p.inactiveByHand
+    else if (!p.throwawayExpiredOn) p.inactiveByHand = true
     p.active = false
     p.throwawayExpiredOn = today
     out.push(p.id)
   }
   return out
 }
+
+/** Registry accounts a pass made inactive whose day is not written yet: they
+ *  are not taken for the user's own, however long the write takes, unless the
+ *  user has since put one away by hand. An id leaves once its account is seen
+ *  active or no longer due. */
+const takenUnwritten = new Set<string>()
+
+const registryDue = (a: ThrowawayRegistryAccount, today: string): boolean =>
+  !a.legacyLinked && a.lifecycle !== 'archived' && !!a.throwawayUntil && throwawayExpiryDue(a, today)
 
 /** One pass over both stores for `today`. Never rejects. */
 export async function applyThrowawayExpiry(deps: ThrowawayExpiryDeps, today: string = deps.today()): Promise<ThrowawayExpiryPass> {
@@ -95,19 +114,39 @@ export async function applyThrowawayExpiry(deps: ThrowawayExpiryDeps, today: str
     pass.waiting = true
     log(`[throwaway] the profiles were not checked: ${err instanceof Error ? err.message : String(err)}`)
   }
-  let accounts: readonly ThrowawayRegistryAccount[] | null = null
-  try { accounts = deps.registryAccounts?.() ?? null } catch { accounts = null }
-  if (deps.registryAccounts && accounts === null) pass.waiting = true
-  for (const a of accounts ?? []) {
-    if (a.legacyLinked || a.lifecycle === 'archived' || !a.throwawayUntil || !throwawayExpiryDue(a, today)) continue
+  const listed = (): readonly ThrowawayRegistryAccount[] | null => {
     try {
+      const all = deps.registryAccounts?.() ?? null
+      if (all) {
+        for (const id of takenUnwritten) {
+          if (!all.some((a) => a.id === id && a.lifecycle !== 'active' && registryDue(a, today))) takenUnwritten.delete(id)
+        }
+      }
+      return all
+    } catch { return null }
+  }
+  const accounts = listed()
+  if (deps.registryAccounts && accounts === null) pass.waiting = true
+  for (const { id } of (accounts ?? []).filter((x) => registryDue(x, today))) {
+    // Read afresh: the pass waits on the service between accounts, and the user can change one meanwhile.
+    const now = listed()
+    if (!now) { pass.waiting = true; continue }
+    const a = now.find((x) => x.id === id)
+    if (!a || !registryDue(a, today)) continue
+    try {
+      let byHand: boolean | undefined
       if (a.lifecycle === 'active') {
-        const others = (accounts ?? []).some((x) => x.id !== a.id && x.providerId === a.providerId && x.lifecycle === 'active')
+        const others = now.some((x) => x.id !== a.id && x.providerId === a.providerId && x.lifecycle === 'active')
         if (!others) continue
         if (!(await deps.setRegistryInactive?.(a.id))) { pass.refused.push(a.id); continue }
-      }
-      if (deps.markRegistry?.(a.id, today)) pass.expired.push(a.id)
-      else pass.refused.push(a.id)
+        takenUnwritten.add(a.id)
+        byHand = false
+      } else if (takenUnwritten.has(a.id) && !a.inactiveByHand) byHand = false
+      else if (!a.throwawayExpiredOn) byHand = true
+      if (deps.markRegistry?.(a.id, today, byHand)) {
+        takenUnwritten.delete(a.id)
+        pass.expired.push(a.id)
+      } else pass.refused.push(a.id)
     } catch (err) {
       pass.refused.push(a.id)
       log(`[throwaway] ${a.id} was not made inactive: ${err instanceof Error ? err.message : String(err)}`)
@@ -147,4 +186,5 @@ export function _resetThrowawayExpiryForTest(): void {
   lastDay = null
   retry = false
   running = false
+  takenUnwritten.clear()
 }

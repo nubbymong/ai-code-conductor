@@ -546,6 +546,79 @@ describe('the one panel', () => {
     expect(account()).toBe(W)
   })
 
+  /** A wait for a running turn, then the list again. */
+  async function listOfAWait(): Promise<void> {
+    work(true)
+    await open()
+    await press(row('Lab'))
+    later()
+    await press(byTest('switch-ask-wait')!)
+    await act(async () => { openSwitchMenu('sess-1', 'strip', door(), false) })
+    await settle()
+    later()
+  }
+  const saidAtTheHead = () => byTest('switch-wait-why')?.textContent
+
+  it('the head of the list says what the wait is for, as the work changes, and only while a switch waits', async () => {
+    await open()
+    expect(saidAtTheHead()).toBeUndefined()
+    expect(byTest('switch-wait-now')).toBeNull()
+    await act(async () => { useSwitchMenuStore.getState().close() })
+    await listOfAWait()
+    expect(saidAtTheHead()).toBe('Waiting: the current reply')
+    expect(byTest('switch-wait-now')!.textContent).toBe('Switch now')
+    work(false, 5)
+    await flush(4000)
+    expect(saidAtTheHead()).toBe('Waiting: 5 background tasks')
+    await press(row('Lab'))
+    expect(saidAtTheHead()).toBeUndefined()
+    expect(byTest('switch-wait-now')).toBeNull()
+  })
+
+  it('the head\'s Switch now is red where it ends what is waited for, and plain where another tab\'s question holds the switch', async () => {
+    await listOfAWait()
+    const red = () => byTest('switch-wait-now')!.classList.contains('sw-btn--danger')
+    for (const hold of [5, 'turn', 'question', 'link', 'switch'] as const) {
+      await act(async () => { useSwitchChoiceStore.setState({ waitingFor: { 'sess-1': hold } }) })
+      expect(red(), String(hold)).toBe(hold !== 'switch')
+      expect(byTest('switch-wait-now')!.classList.contains('sw-btn')).toBe(true)
+    }
+  })
+
+  it('Switch now at the head of the list switches at once and the list goes', async () => {
+    await listOfAWait()
+    await press(byTest('switch-wait-now')!)
+    expect(account()).toBe(pid('l4b'))
+    expect(list()).toBeNull()
+    expect(document.activeElement).toBe(door())
+    expect(useSwitchChoiceStore.getState().waiting).toEqual({})
+  })
+
+  it('the keys reach Switch now above the accounts, by Up from the first of them and by Home; Down from the list itself goes to the first account, as with no wait', async () => {
+    await listOfAWait()
+    const head = () => byTest('switch-wait-now')
+    // Opened by a press: the list itself has the focus.
+    expect(document.activeElement).toBe(list())
+    await key('ArrowDown')
+    const first = focused()
+    expect(first).toBe(names()[0])
+    await key('ArrowUp')
+    expect(document.activeElement).toBe(head())
+    await key('ArrowDown')
+    expect(focused()).toBe(first)
+    await key('Home')
+    expect(document.activeElement).toBe(head())
+    await key('ArrowDown')
+    expect(focused()).toBe(first)
+    await key('Home')
+    // Enter is the button's own: the list takes nothing of it.
+    const enter = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+    await act(async () => { head()!.dispatchEvent(enter) })
+    expect(enter.defaultPrevented).toBe(false)
+    await press(head()!)
+    expect(account()).toBe(pid('l4b'))
+  })
+
   it('a question the tab raises while no list is up opens the list there, while the tab is shown', async () => {
     onConversation()
     useSessionStore.setState({ sessions: [tab], activeSessionId: 'sess-1' })

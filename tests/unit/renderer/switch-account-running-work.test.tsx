@@ -36,8 +36,10 @@ const { useTabLinkStore } = await import('../../../src/renderer/stores/tabLinkSt
 const { useSwitchAccount, useSwitchChoiceStore, answerSwitchChoice, answerSwitchWork, cancelSwitchWait, switchHelperTabAfterWork, switchClaudeTabBack } = await import('../../../src/renderer/hooks/useSwitchAccount')
 const { SwitchAccountTabHost } = await import('../../../src/renderer/components/SwitchAccountChoice')
 const { SwitchMenuHost } = await import('../../../src/renderer/components/switch-account/SwitchMenu')
-const { useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
-const { sessionMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
+const { openSwitchMenu, useSwitchMenuStore } = await import('../../../src/renderer/components/switch-account/switchMenuStore')
+const { TabOnScreen } = await import('../../../src/renderer/stores/paneOcclusionStore')
+const { default: SessionContextMenu, sessionMenu } = await import('../../../src/renderer/components/sidebar/SessionContextMenu')
+const { switchAccountItems } = await import('../../../src/renderer/utils/switchAccountItems')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
 const claudeScreens = await import('../shared/claude-screens')
 const codexScreens = await import('./codex-composer-screens')
@@ -224,19 +226,109 @@ describe('other ways a switch comes to run', () => {
     })
   }
 
-  it('a wait holds while another tab\'s switch question is up', async () => {
-    await start(KINDS[1])
-    work(true)
-    await press(KINDS[1])
-    await answerWork('wait')
-    work(false)
-    await askOfAnother()
-    await flush(20_000)
-    expect(kill).not.toHaveBeenCalled()
-    await act(async () => { useSwitchChoiceStore.getState().clear() })
-    await flush(3000)
-    expect(accountOf()).toBe('a2')
+  // Only where going on would ask: its question and another's have one place.
+  it('a wait with a conversation still to ask about holds while another tab\'s switch question is up', async () => {
+    ;(window as any).electronAPI.logsdb = { getResumeTarget: async () => null }
+    try {
+      await start(KINDS[0])
+      work(true)
+      await press(KINDS[0])
+      await answerWork('wait')
+      work(false)
+      await askOfAnother()
+      await flush(20_000)
+      expect(kill).not.toHaveBeenCalled()
+      expect(useSwitchChoiceStore.getState().waitingFor.s1).toBe('switch')
+      await act(async () => { useSwitchChoiceStore.getState().clear() })
+      await flush(3000)
+      expect(accountOf()).toBe('p2')
+    } finally {
+      delete (window as any).electronAPI.logsdb
+    }
   })
+
+  for (const quiet of [KINDS[1], KINDS[2]]) {
+    it(`${quiet.name}: a wait that asks nothing more goes while another tab's question is up`, async () => {
+      await start(quiet)
+      work(true)
+      await press(quiet)
+      await answerWork('wait')
+      work(false)
+      await askOfAnother()
+      await flush(20_000)
+      expect(accountOf()).toBe(nextAccount(quiet))
+      expect(useSwitchChoiceStore.getState().request?.sessionId).toBe('another')
+    })
+  }
+
+  // Such a wait was never asked about the conversation: going at once asks,
+  // at the card or in the list it was pressed in.
+  for (const from of ['card', 'list'] as const) {
+    it(`Switch now of a wait that has still to ask, from the ${from}: the question comes up there`, async () => {
+      await start(k)
+      await askOfAnother()
+      work(true)
+      await press(k)
+      expect(useSwitchChoiceStore.getState().waiting.s1).toBe(nextAccount(k))
+      if (from === 'card') {
+        const card = React.createElement(SessionContextMenu, { key: 'card', x: 10, y: 10, session: useSessionStore.getState().getSession('s1')!, hasGroup: false, onDismiss: () => {}, onRename: () => {}, onRemoveFromGroup: () => {}, onClose: () => {} })
+        await act(async () => { root.render(app(React.createElement(Driver, { k }), card)) })
+        await click('session-ctx-switch-now')
+      } else {
+        // The list at the card of a tab that is not shown: no host of its own
+        // would bring a closed list back for the question.
+        await act(async () => { root.render(app()) })
+        await act(async () => { openSwitchMenu('s1', 'card', el, false) })
+        await flush()
+        await click('switch-wait-now')
+      }
+      expect(useSwitchChoiceStore.getState().waiting.s1).toBeUndefined()
+      expect(useSwitchChoiceStore.getState().request?.sessionId).toBe('s1')
+      expect(useSwitchMenuStore.getState().open).toMatchObject({ sessionId: 's1', from: 'card' })
+      expect(byTest('switch-ask')).not.toBeNull()
+      expect(kill).not.toHaveBeenCalled()
+    })
+  }
+
+  /** The tab's host and switch hook, in a tab that is not the one shown. */
+  function Hidden() {
+    switchTo = useSwitchAccount(useSessionStore((s) => s.sessions.find((x) => x.id === 's1')))
+    return React.createElement(SwitchAccountTabHost, { sessionId: 's1', shown: false })
+  }
+
+  // A Claude Code tab here on a conversation asks about it only once main has answered, and a tab that is not
+  // shown brings no list up of its own for the question.
+  for (const from of ['card', 'list'] as const) {
+    it(`Switch now of a hidden tab's wait whose conversation has still to be read, from the ${from}: the question comes up there`, async () => {
+      ;(window as any).electronAPI.logsdb = { getResumeTarget: async () => ({ uuid: 'u1' }) }
+      try {
+        await start(KINDS[0])
+        const hidden = React.createElement(TabOnScreen, { key: 'tab', shown: false, children: React.createElement(Hidden) })
+        await act(async () => { root.render(app(hidden)) })
+        await askOfAnother()
+        work(true)
+        await press(KINDS[0])
+        expect(useSwitchChoiceStore.getState().waiting.s1).toBe('p2')
+        if (from === 'card') {
+          const card = React.createElement(SessionContextMenu, { key: 'card', x: 10, y: 10, session: useSessionStore.getState().getSession('s1')!, hasGroup: false, onDismiss: () => {}, onRename: () => {}, onRemoveFromGroup: () => {}, onClose: () => {} })
+          await act(async () => { root.render(app(hidden, card)) })
+          await click('session-ctx-switch-now')
+        } else {
+          await act(async () => { openSwitchMenu('s1', 'card', el, false) })
+          await flush()
+          await click('switch-wait-now')
+        }
+        await flush()
+        expect(useSwitchChoiceStore.getState().request?.sessionId).toBe('s1')
+        expect(useSwitchMenuStore.getState().open).toMatchObject({ sessionId: 's1', from: 'card' })
+        expect(byTest('switch-ask')).not.toBeNull()
+        expect(accountOf()).toBe('p1')
+        expect(kill).not.toHaveBeenCalled()
+      } finally {
+        delete (window as any).electronAPI.logsdb
+      }
+    })
+  }
 
   it('a switch to the default account that waits counts as waiting, as any other does', async () => {
     await start(KINDS[0])
@@ -729,14 +821,91 @@ describe('a closed tab whose id comes back within a read', () => {
 })
 
 describe('a card whose switch waits', () => {
-  it('says Switch waiting in place of Switch account, with Cancel', () => {
+  /** The card's own menu, as the sidebar mounts it. */
+  const cardProps = () => ({ x: 10, y: 10, session: useSessionStore.getState().getSession('s1')!, hasGroup: false, onDismiss: () => {}, onRename: () => {}, onRemoveFromGroup: () => {}, onClose: () => {} })
+
+  it('says what it waits for on a line of its own, then Switch now and Cancel switch, in place of Switch account', () => {
+    const now = vi.fn()
     const cancel = vi.fn()
-    const items = sessionMenu({ provider: 'claude', onRename: () => {}, onRemoveFromGroup: () => {}, onClose: () => {}, hasGroup: false, switchAccount: { open: () => {} }, switchWaiting: { cancel } } as never)
-    // The rule above it has the same id: the item is the one with words.
-    const item = items.find((e) => (e as { id?: string }).id === 'switch' && 'label' in e) as { label: string; run?: () => void; end?: React.ReactElement<{ children: string }> }
-    expect(item.label).toBe('Switch waiting')
-    expect(item.end!.props.children).toBe('Cancel')
-    item.run!()
+    const items = sessionMenu({ provider: 'claude', onRename: () => {}, onRemoveFromGroup: () => {}, onClose: () => {}, hasGroup: false, switchAccount: { open: () => {} }, switchWaiting: { why: 'the current reply', now, cancel } } as never)
+    // The rule above them has the id of the last: the items are the ones with words.
+    const item = (id: string) => items.find((e) => (e as { id?: string }).id === id && 'label' in e) as { label: string; run?: () => void; end?: React.ReactElement<{ children: string }>; red?: boolean }
+    expect(items.find((e) => (e as { kind?: string }).kind === 'label')).toMatchObject({ label: 'Waiting: the current reply' })
+    expect(item('switch-now')).toMatchObject({ label: 'Switch now', red: true })
+    expect(item('switch-now').end).toBeUndefined()
+    expect(item('switch').label).toBe('Cancel switch')
+    expect(item('switch').end).toBeUndefined()
+    item('switch-now').run!()
+    expect(now).toHaveBeenCalledTimes(1)
+    expect(cancel).not.toHaveBeenCalled()
+    item('switch').run!()
     expect(cancel).toHaveBeenCalledTimes(1)
   })
+
+  /** Each reason a wait is said with, in words. */
+  const HOLDS = [[5, '5 background tasks'], ['turn', 'the current reply'], ['question', 'an open question'], ['link', 'no connection'], ['switch', 'another session\'s switch']] as const
+
+  /** The card's menu over a wait for `hold`, as the sidebar mounts it. */
+  async function menuOfWait(k: Kind, hold: (typeof HOLDS)[number][0]): Promise<void> {
+    await start(k)
+    const switchItems = switchAccountItems(useSessionStore.getState().getSession('s1'), { profiles: useAccountProfilesStore.getState().profiles, aliases: {}, snapshot: useProviderAccountsStore.getState().snapshot })
+    await act(async () => { useSwitchChoiceStore.setState({ waiting: { s1: nextAccount(k) }, waitingFor: { s1: hold } }) })
+    await act(async () => { root.render(app(React.createElement(SessionContextMenu, { key: 'card', ...cardProps(), canSwitchAccount: true, switchItems }))) })
+  }
+
+  it.each(HOLDS)('the line over the two ways on says what the wait is for: %s', async (hold, words) => {
+    await menuOfWait(KINDS[0], hold)
+    const line = byTest('session-ctx-switch-why')!
+    expect(line.className).toBe('svc-ml')
+    expect(line.textContent).toBe(`Waiting: ${words}`)
+    expect(line.nextElementSibling).toBe(byTest('session-ctx-switch-now'))
+    expect(byTest('session-ctx-switch-now')!.querySelector('.svc-mi-l')!.textContent).toBe('Switch now')
+  })
+
+  it.each(KINDS)('$name: Switch now ends with the account the switch goes to', async (k) => {
+    await menuOfWait(k, 'turn')
+    // A registry account with no name of its own is said as the app says it everywhere.
+    const name = k.provider === 'codex' ? 'Unnamed account' : 'Two'
+    expect(byTest('session-ctx-switch-to')!.textContent).toBe(`to ${name}`)
+    expect(byTest('session-ctx-switch-to')!.parentElement!.className).toBe('svc-mi-end')
+    // Cut with an ellipsis where it is long, and the whole name on hover.
+    expect(byTest('session-ctx-switch-to')!.className).toBe('svc-to')
+    expect(byTest('session-ctx-switch-to')!.getAttribute('title')).toBe(name)
+  })
+
+  it.each(HOLDS)('Switch now is red where it ends what is waited for: %s', async (hold) => {
+    await menuOfWait(KINDS[0], hold)
+    // Another tab's question holds this one back: nothing of this tab's work is ended.
+    expect(byTest('session-ctx-switch-now')!.hasAttribute('data-red')).toBe(hold !== 'switch')
+  })
+
+  it('two accounts of one name are told apart by the address, and an account that is not listed ends nothing', async () => {
+    useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'One', isPrimary: true, accountEmail: 'one@example.test' }, { id: 'p2', name: 'One', accountEmail: 'two@example.test' }] } as never)
+    await menuOfWait(KINDS[0], 'turn')
+    expect(byTest('session-ctx-switch-to')!.textContent).toBe('to two@example.test')
+    await act(async () => { useSwitchChoiceStore.setState({ waiting: { s1: 'gone' } }) })
+    expect(byTest('session-ctx-switch-to')).toBeNull()
+    expect(byTest('session-ctx-switch-now')!.textContent).toBe('Switch now')
+  })
+
+  for (const k of KINDS) {
+    it(`${k.name}: Switch now on the card's menu goes to the picked account at once, and nothing is asked again`, async () => {
+      work(true)
+      await start(k)
+      await press(k)
+      await answerWork('wait')
+      await answerCarry()
+      expect(useSwitchChoiceStore.getState().waiting.s1).toBe(nextAccount(k))
+      await act(async () => { root.render(app(React.createElement(Driver, { k }), React.createElement(SessionContextMenu, { key: 'card', ...cardProps() }))) })
+      expect(byTest('session-ctx-switch-why')!.textContent).toBe('Waiting: the current reply')
+      await click('session-ctx-switch-now')
+      expect(accountOf()).toBe(nextAccount(k))
+      expect(useSwitchChoiceStore.getState().waiting).toEqual({})
+      expect(useSwitchChoiceStore.getState().waitingFor).toEqual({})
+      expect(useSwitchChoiceStore.getState().request).toBeNull()
+      expect(useSwitchChoiceStore.getState().work).toBeNull()
+      await flush(20_000)
+      expect(accountOf()).toBe(nextAccount(k))
+    })
+  }
 })

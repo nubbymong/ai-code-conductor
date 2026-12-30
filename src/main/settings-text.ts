@@ -14,6 +14,11 @@
 // the round before; it is verified now, and it is exactly this.
 import { stripLeadingBom } from '../shared/providers'
 
+/** The largest settings file Claude Code reads (measured on 2.1.278: a
+ *  `maxBytes` of 2,097,152), and so the most the app reads of a project's: the
+ *  launch gate here, and the followed reads of a start on another machine. */
+export const MAX_PROJECT_SETTINGS_BYTES = 2 * 1024 * 1024
+
 /** The text of a settings file, decoded the way the CLI decodes it. `length`
  *  bounds the bytes read from `bytes` (the readers hand over a fixed buffer
  *  larger than the file). A leading byte-order mark selects the encoding and

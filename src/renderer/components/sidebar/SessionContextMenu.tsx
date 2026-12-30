@@ -6,8 +6,10 @@ import { nothingRuns, openRestartWarning, useRestartHeld } from '../../hooks/use
 import { RESTART_WORDS } from '../../lib/restartControl'
 import type { SwitchAccountItem } from '../../utils/switchAccountItems'
 import { openSwitchMenu } from '../switch-account/switchMenuStore'
-import { cancelSwitchWait, useSwitchChoiceStore } from '../../hooks/useSwitchAccount'
-import { CANCEL, SWITCH_ACCOUNT, SWITCH_WAITING } from '../accounts/words'
+import { cancelSwitchWait, goWaitingSwitch, useSwitchChoiceStore } from '../../hooks/useSwitchAccount'
+import { CANCEL_SWITCH, goesToWords, useSwitchNowEnds, useSwitchWaitsFor, waitingLine } from '../switch-account/switchWait'
+import { addressWhereNamedAlike } from '../switch-account/useSwitchNext'
+import { SWITCH_ACCOUNT, SWITCH_NOW } from '../accounts/words'
 import { pinMenuLabel, WATCHDOG_CHECK_ITEMS, WATCHDOG_UNAVAILABLE_HINT } from './sessionsPanelState'
 
 export type WatchdogCheckKey = 'rateLimit' | 'overload' | 'safeguard'
@@ -73,8 +75,9 @@ export type SessionMenuView = Omit<SessionContextMenuProps, 'x' | 'y' | 'from' |
   provider: Session['provider']
   /** 2.1.3-beta.44: it opens the one Switch account list beside the card. */
   switchAccount?: { open: (keys: boolean) => void } | null
-  /** 2.1.3-beta.44: a switch of this session waits for its work to end. */
-  switchWaiting?: { cancel: () => void } | null
+  /** 2.1.3-beta.44: a switch of this session waits for its work to end. `why`:
+   *  what it waits for, where that is said. */
+  switchWaiting?: { why: string | null; to?: string | null; ends?: boolean; now: () => void; cancel: () => void } | null
   /** The tab's Restart: its warning at the card, refused with `why`. */
   restart?: { why: string | null; run: () => void }
 }
@@ -83,7 +86,8 @@ export type SessionMenuView = Omit<SessionContextMenuProps, 'x' | 'y' | 'from' |
  * 1 A session row's (2.1.3-beta.38 lane MENU38: the one menu part): Rename…,
  * its config's pin, the live watchdog checks (switches), Remove from group,
  * the account's sign-ins, Switch account (the one list, beside the card:
- * switch-account/SwitchMenu), Restart (its warning at the card,
+ * switch-account/SwitchMenu; while a switch waits, Switch now with what it
+ * waits for and Cancel switch in its place), Restart (its warning at the card,
  * sidebar/RestartFromMenu), Close session.
  */
 export function sessionMenu(v: SessionMenuView): MenuEntry[] {
@@ -153,11 +157,15 @@ export function sessionMenu(v: SessionMenuView): MenuEntry[] {
   }
 
   if (v.switchWaiting) {
-    // 2.1.3-beta.44: in Switch account's place, with its one way out.
-    out.push(menuRule('switch'), {
-      id: 'switch', label: SWITCH_WAITING, run: v.switchWaiting.cancel, testId: 'session-ctx-switch',
-      end: <span data-testid="session-ctx-switch-cancel">{CANCEL}</span>,
-    })
+    // In Switch account's place, what it waits for and its two ways on: now,
+    // red where that ends what it waits for, or not at all.
+    const { why, to, ends = true, now, cancel } = v.switchWaiting
+    out.push(
+      menuRule('switch'),
+      menuLabel('switch-wait', waitingLine(why), undefined, 'session-ctx-switch-why'),
+      { id: 'switch-now', label: SWITCH_NOW, red: ends, run: now, testId: 'session-ctx-switch-now', ...(to ? { end: <span className="svc-to" title={to} data-testid="session-ctx-switch-to">{goesToWords(to)}</span> } : {}) },
+      { id: 'switch', label: CANCEL_SWITCH, run: cancel, testId: 'session-ctx-switch' },
+    )
   } else if (v.switchAccount) {
     const { open } = v.switchAccount
     out.push(menuRule('switch'), { id: 'switch', label: SWITCH_ACCOUNT, runKeyed: open, testId: 'session-ctx-switch' })
@@ -175,7 +183,13 @@ export default function SessionContextMenu({
 }: SessionContextMenuProps) {
   const showSwitch = !!canSwitchAccount && !!switchItems && switchItems.length > 1
   const held = useRestartHeld(session.id)
-  const waits = useSwitchChoiceStore((s) => s.waiting[session.id] !== undefined)
+  const waitingTo = useSwitchChoiceStore((s) => s.waiting[session.id])
+  const waits = waitingTo !== undefined
+  const waitsFor = useSwitchWaitsFor(session.id)
+  const ends = useSwitchNowEnds(session.id)
+  // The account a waiting switch goes to, by name, or by address where two are named alike.
+  const target = switchItems?.find((i) => i.value === waitingTo)
+  const to = switchItems && target ? addressWhereNamedAlike(switchItems, target) || target.label : null
   const restartWhy = held ? MENU_WHY.busy : nothingRuns(session) ? RESTART_WORDS.nothingRunning : null
   return (
     <ItemMenu
@@ -183,7 +197,18 @@ export default function SessionContextMenu({
       items={sessionMenu({
         ...rest,
         provider: session.provider,
-        switchWaiting: waits ? { cancel: () => cancelSwitchWait(session.id) } : null,
+        switchWaiting: waits
+          ? {
+              why: waitsFor,
+              to,
+              ends,
+              // A wait never asked about the conversation asks now, beside the card.
+              now: () => void goWaitingSwitch(session.id).then(() => {
+                if (useSwitchChoiceStore.getState().request?.sessionId === session.id) openSwitchMenu(session.id, 'card', from ?? null, false)
+              }),
+              cancel: () => cancelSwitchWait(session.id),
+            }
+          : null,
         restart: { why: restartWhy, run: () => openRestartWarning(session.id, 'card') },
         // Beside the card the menu opened on, which stays in sight.
         switchAccount: showSwitch ? { open: (keys) => openSwitchMenu(session.id, 'card', from ?? null, keys) } : null,

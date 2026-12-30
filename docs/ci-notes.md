@@ -352,6 +352,14 @@ min) makes the checks 241, so 286, 319 and 333 (45 + 241 = 286; 45 + 3.5 + 29 + 
 332.8, rounded up).
 The stamped-ahead notes spec has three tests since 2.2.0-beta.1 (the page on the old rename is gone, and its test with
 it): 4 min, so the checks make 240.5 and the probe 318 (45 + 3.5 + 29 + 240.5 = 318); 286 and 333 stand.
+The three specs of the old update pages went with the pages in 2.1.3-beta.45 (16.5 min: 224), and the strip layout
+check's fourth case is two since 2.2.0-rc.1 (#922), each bound 60 s (1 min more), so the checks make 225, and 270, 303
+and 317 (45 + 225 = 270; 45 + 3.5 + 29 + 225 = 302.5, rounded up; 45 + 46.8 + 225 = 316.8, rounded up).
+The Codex sign-in panel check (2.2.0-rc.1, #930: a start hook bound 150 s, five tests bound 120, 240, 180, 180 and
+180 s and a close hook: 18 min) makes the checks 243, so 288, 321 and 335 (45 + 243 = 288; 45 + 3.5 + 29 + 243 = 320.5,
+rounded up; 45 + 46.8 + 243 = 334.8, rounded up). It takes a sign-in in the Accounts page's panel through the built app
+with a stand-in for Codex, and writes pictures of each state it reaches, at 1280x800 with a scale of 1.5 and at
+1000x640, into codex-sign-in-pictures in the uploaded folder (artifact snap-e2e-windows-2025).
 tests/unit/scripts/snap-e2e-job.test.ts reads these figures from the
 specs.
 
@@ -834,10 +842,11 @@ scripts/guide-walks/unpack.cjs (which refuses a pack that is not whole, a name
 that leaves its folder, or a pack of another walk), builds the app and runs
 tests/e2e/guide-page.spec.ts: the guide opens, a feature is found by typing, a
 step goes by the keys, one button opens a page, another rings a part of a
-session, and the page is photographed at 1100 by 700 and 1500 by 940, dark and
+session, the list is measured (every topic in view, the open one whole) at
+seven pane sizes, and the page is photographed at 1100 by 700 and 1500 by 940, dark and
 light (the pictures are in the job's artifact). In the smallest window the app
 takes, 1280 by 720, it also holds the stage to be no smaller than the one the
-recorder checks every step on (756 by 420, scripts/guide-walks/lib/boxes.cjs),
+recorder checks every step on (738 by 420, scripts/guide-walks/lib/boxes.cjs),
 and saves the stage of the steps whose picture moves furthest to hold what they
 point at.
 

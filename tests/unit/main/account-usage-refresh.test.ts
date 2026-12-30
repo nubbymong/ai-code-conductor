@@ -89,7 +89,7 @@ const history = await import('../../../src/main/usage/usage-history')
 const { usageHostPauses, USAGE_HOST } = await import('../../../src/main/usage/usage-rate-limit')
 const {
   readUsageOnAsk, usageAskOf, accountUsageNow, setProviderUsageSource, setClaudeAccountDataAllowed, setLiveUsageSessionReports,
-  _resetLiveUsageForTest, _resetSnapshotsForTest, _resetUsageCheckerForTest, _resetAskedReadsForTest, _usageCheckerForTest, ASKED_READ_FLOOR_MS, PROVIDER_USAGE_HOST,
+  _resetLiveUsageForTest, _resetSnapshotsForTest, _resetUsageCheckerForTest, _resetAskedReadsForTest, _usageCheckerForTest, ASKED_READ_FLOOR_MS, PROVIDER_USAGE_HOST, markRunUsed,
 } = usage
 
 const P = 'profile-refresh01-a1b2c3'
@@ -297,7 +297,7 @@ describe('an app profile', () => {
 describe('a registry account: through the background check\'s own read', () => {
   /** The service: `shown` before a read, `after` once one ran; `outcome`
    *  what the read came to. */
-  function source(shown: ProviderAccountUsageView | null, outcome: 'ok' | 'skipped' | 'transient' | 'failed' = 'skipped', after: ProviderAccountUsageView | null = shown) {
+  function source(shown: ProviderAccountUsageView | null, outcome: import('../../../src/main/usage/account-usage').ProviderReadOutcome = 'skipped', after: ProviderAccountUsageView | null = shown) {
     const calls: string[] = []
     let ran = false
     setProviderUsageSource({
@@ -365,7 +365,95 @@ describe('a registry account: through the background check\'s own read', () => {
     expect(await readUsageOnAsk({ source: 'registry', id: ACCT }, t0)).toMatchObject({ ok: true, outcome: 'sign-in-lapsed', view: { status: 'not-signed-in' } })
   })
 
-  it('its own host\'s pause holds it; an account the service does not have is not found', async () => {
+  // #929: such a pause is the background check's own; only a rate limit holds a Refresh.
+  it('a pause that failed reads left does not hold it: one that fails leaves the pause as it is, one that answers ends it', async () => {
+    const t0 = Date.now()
+    const until = usageHostPauses.failed(PROVIDER_USAGE_HOST, 'x')
+    let calls = source(view(96, PAST(), t0 - 86_400_000), 'transient')
+    for (let i = 0; i < 6; i++) expect(await readUsageOnAsk({ source: 'registry', id: ACCT }, t0 + i * ASKED_READ_FLOOR_MS)).toMatchObject({ ok: true, outcome: 'unavailable' })
+    expect(calls.filter((c) => c.startsWith('read'))).toHaveLength(6)
+    expect(usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST)).toBe(until)
+    expect(await readUsageOnAsk({ source: 'registry', id: ACCT }, t0 + 5 * ASKED_READ_FLOOR_MS + 1)).toMatchObject({ outcome: 'too-soon' })
+    calls = source(view(96, PAST(), t0 - 86_400_000), 'ok', view(9, AHEAD(), t0, { source: 'read' }))
+    expect(await readUsageOnAsk({ source: 'registry', id: ACCT }, t0 + 6 * ASKED_READ_FLOOR_MS)).toMatchObject({ ok: true, outcome: 'read' })
+    expect(calls).toEqual(['view', 'read 0', 'view'])
+    expect(usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST)).toBeNull()
+  })
+
+  it('signed in again within the minute after a read that failed: the pause is over, the minute holds', async () => {
+    const t0 = Date.now()
+    source(view(96, PAST(), t0 - 86_400_000), 'failed')
+    expect(await readUsageOnAsk({ source: 'registry', id: ACCT }, t0)).toMatchObject({ outcome: 'unavailable' })
+    setProviderUsageSource({ candidates: () => [ACCT], lastReadingAt: () => null, read: async () => 'ok', view: async () => view(96, PAST(), t0 - 86_400_000) })
+    markRunUsed({ accountId: ACCT, signedIn: true })
+    expect(usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST)).toBeNull()
+    expect(await readUsageOnAsk({ source: 'registry', id: ACCT }, t0 + ASKED_READ_FLOOR_MS - 1)).toMatchObject({ outcome: 'too-soon' })
+    expect(await readUsageOnAsk({ source: 'registry', id: ACCT }, t0 + ASKED_READ_FLOOR_MS)).toMatchObject({ outcome: 'read' })
+  })
+
+  it('what happens while one is out: a sign-in, and its failure pauses nothing; a pause that began meanwhile stays as it is', async () => {
+    const t0 = Date.now()
+    const asked = async (meanwhile: () => void) => {
+      setProviderUsageSource({ candidates: () => [ACCT], lastReadingAt: () => null, read: async () => { meanwhile(); return 'transient' }, view: async () => view(96, PAST(), t0 - 86_400_000) })
+      expect(await readUsageOnAsk({ source: 'registry', id: ACCT }, t0)).toMatchObject({ outcome: 'unavailable' })
+    }
+    await asked(() => { markRunUsed({ accountId: ACCT, signedIn: true }) })
+    expect(usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST)).toBeNull()
+    _resetUsageCheckerForTest()
+    _resetAskedReadsForTest()
+    let until: number | null = null
+    await asked(() => { until = usageHostPauses.failed(PROVIDER_USAGE_HOST, 'x') })
+    expect(until).not.toBeNull()
+    expect(usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST)).toBe(until)
+  })
+
+  it('one the service rate-limits holds the next, also where failed reads had paused the check', async () => {
+    const t0 = Date.now()
+    usageHostPauses.failed(PROVIDER_USAGE_HOST, 'x')
+    const calls = source(view(96, PAST(), t0 - 86_400_000), 'rate-limited')
+    expect(await readUsageOnAsk({ source: 'registry', id: ACCT }, t0)).toMatchObject({ ok: true, outcome: 'unavailable' })
+    expect(usageHostPauses.rateLimitedUntil(PROVIDER_USAGE_HOST)).not.toBeNull()
+    expect(await readUsageOnAsk({ source: 'registry', id: ACCT }, t0 + ASKED_READ_FLOOR_MS)).toMatchObject({ ok: true, outcome: 'paused' })
+    expect(calls.filter((c) => c.startsWith('read'))).toHaveLength(1)
+  })
+
+  it('a rate limit is kept as soon as the read answers, also where the view after it fails', async () => {
+    for (const after of ['waits', 'fails']) {
+      _resetUsageCheckerForTest()
+      _resetAskedReadsForTest()
+      const held = view(96, PAST(), Date.now() - 86_400_000)
+      let looks = 0
+      let atSecondLook: number | null = null
+      setProviderUsageSource({
+        candidates: () => [ACCT], lastReadingAt: () => null, read: async () => 'rate-limited',
+        view: async () => {
+          if (++looks === 1) return held
+          atSecondLook = usageHostPauses.rateLimitedUntil(PROVIDER_USAGE_HOST)
+          if (after === 'fails') throw new Error('no view')
+          return held
+        },
+      })
+      expect(await readUsageOnAsk({ source: 'registry', id: ACCT }), after).toMatchObject({ ok: true, outcome: 'unavailable' })
+      expect(looks, after).toBe(2)
+      expect(atSecondLook, after).not.toBeNull()
+      expect(usageHostPauses.rateLimitedUntil(PROVIDER_USAGE_HOST), after).not.toBeNull()
+    }
+  })
+
+  it('a read that answered, with no view after it, is counted and never said as fresh figures', async () => {
+    let looks = 0
+    const t0 = Date.now()
+    usageHostPauses.failed(PROVIDER_USAGE_HOST, 'x')
+    setProviderUsageSource({
+      candidates: () => [ACCT], lastReadingAt: () => null, read: async () => 'ok',
+      view: async () => { if (++looks % 2 === 0) throw new Error('no view'); return view(96, PAST(), t0 - 86_400_000) },
+    })
+    expect(await readUsageOnAsk({ source: 'registry', id: ACCT }, t0)).toMatchObject({ ok: true, outcome: 'unavailable' })
+    expect(usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST)).toBeNull()
+    expect(await readUsageOnAsk({ source: 'registry', id: ACCT }, t0 + 1_000)).toMatchObject({ ok: true, outcome: 'too-soon' })
+  })
+
+  it('a rate limit on its own host holds it; an account the service does not have is not found', async () => {
     usageHostPauses.rateLimited(PROVIDER_USAGE_HOST, HOUR, 'a test pause')
     const calls = source(view(96, PAST(), Date.now() - 86_400_000), 'ok', null)
     expect(await readUsageOnAsk({ source: 'registry', id: ACCT })).toMatchObject({ ok: true, outcome: 'paused' })

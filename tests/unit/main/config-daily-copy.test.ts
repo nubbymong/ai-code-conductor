@@ -137,8 +137,10 @@ const TAKES_CONFIG: Readonly<Record<string, { uses: number; elsewhere?: readonly
   'src/main/credential-store.ts': { uses: 2 },
   'src/main/github/cache/cache-store.ts': { uses: 0 },
   'src/main/github/github-config-store.ts': { uses: 0 },
-  // Looked for only, to tell an app resources folder; nothing is written from here.
-  'src/main/data-paths.ts': { uses: 1 },
+  // Looked for only, to tell an app resources folder and a finished setup; nothing is written from here.
+  'src/main/data-paths.ts': { uses: 2 },
+  // Read only: whose the CONFIG folder is; nothing is written there.
+  'src/main/folder-owner-start.ts': { uses: 1, elsewhere: ['folder-owners.json'] },
   // Read only: the marks of a setup under way (resources/CONFIG/app-meta.json); nothing is written from here.
   'src/main/first-setup-folder.ts': { uses: 1 },
   'src/main/index.ts': { uses: 7, elsewhere: ['logging-gaps.json', 'decision-inbox.json'] },

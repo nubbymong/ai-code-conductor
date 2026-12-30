@@ -25,6 +25,7 @@ const elsewhere = { id: 'another-window' }
 vi.mock('electron', () => ({
   ipcMain: { handle: (ch: string, fn: (e: unknown, ...args: unknown[]) => unknown) => { handlers.set(ch, fn) } },
   BrowserWindow: { fromWebContents: () => elsewhere },
+  screen: { getPrimaryDisplay: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }), getDisplayMatching: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1040 } }) },
 }))
 
 const logs = vi.hoisted(() => ({ lines: [] as string[] }))
@@ -97,6 +98,7 @@ vi.mock('../../src/main/webview-manager', () => ({ closeWebview: acted.closeWebv
 
 const { registerAccountWebHandlers } = await import('../../src/main/ipc/account-web-handlers')
 const { IPC } = await import('../../src/shared/ipc-channels')
+const { overTheApp } = await import('../../src/main/account-web/window-place')
 
 const PROFILE = 'profile-known1'
 const BOUNDS = { x: 0, y: 0, width: 100, height: 100 }
@@ -208,6 +210,19 @@ describe('the pane and the artifacts window attach to the app window', () => {
     const [parent] = acted.openAccountPane.mock.calls[0] as unknown[]
     expect(parent).toBe(win)
     expect(parent).not.toBe(elsewhere)
+  })
+
+  it('paneOpen says the view is for a sign-in only for a boolean true', async () => {
+    for (const [said, passed] of [[undefined, false], [true, true], ['true', false], [1, false], [false, false]] as const) {
+      acted.openAccountPane.mockClear()
+      await handlers.get(IPC.ACCOUNT_WEB_PANE_OPEN)!(APP, { sessionId: 's1', profileId: PROFILE, bounds: BOUNDS, ...(said === undefined ? {} : { forSignIn: said }) })
+      expect((acted.openAccountPane.mock.calls[0] as unknown[])[4], String(said)).toBe(passed)
+    }
+  })
+
+  it('the windows these handlers open stand over the app window', () => {
+    Object.assign(win, { isMinimized: () => false, getBounds: () => ({ x: 100, y: 100, width: 1200, height: 800 }) })
+    expect(overTheApp(1000, 820)).toMatchObject({ x: 200, y: 90 })
   })
 
   it('openArtifacts parents on the app window', async () => {

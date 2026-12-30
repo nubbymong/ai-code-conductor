@@ -36,7 +36,7 @@ export function appendLedger(input: LedgerInput): string {
 
 // ── The clean-up ────────────────────────────────────────────────────────────
 // It runs when the first line of a new day is written (no timer), and never
-// before the window has drawn. It deletes files of the user's installation, so
+// before the window is shown. It deletes files of the user's installation, so
 // it takes only files the app made: by their exact name form, in the app's own
 // folder, never a link, older than the keeping, never today's.
 
@@ -63,7 +63,7 @@ function cleanUpFor(now: Date): void {
   )
 }
 
-/** The window has drawn: the clean-up may run from here on. */
+/** The window is shown: the clean-up may run from here on. */
 export function startLedgerCleanup(): void {
   drawn = true
   const waiting = beforeDrawn

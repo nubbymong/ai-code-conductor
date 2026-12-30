@@ -24,7 +24,7 @@ import { codexChainPids, parseWindowsProcessTable, parsePosixProcessTable, parse
 import type { CodexDiscoveryDeps, CodexRunResult, CodexRunDeps, CodexProcessEntry } from '../../src/main/providers/codex'
 import { createCodexReviewOperations, createCodexExecEventReader, parseCodexExecEvents, REVIEW_MAX_TEXT } from '../../src/main/providers/codex'
 import { codexReviewArgs, CODEX_REVIEW_EFFORTS, CODEX_REVIEW_DEFAULT_EFFORT } from '../../src/main/providers/codex'
-import { harness, addCodexAccount } from './accounts-harness'
+import { EXE, EXT_HOME, harness, addCodexAccount } from './accounts-harness'
 
 describe('codex --version', () => {
   it('reads the semver from the CLI banner, and nothing else', () => {
@@ -3277,5 +3277,220 @@ describe('a slow version read (a busy computer)', () => {
       await vi.advanceTimersByTimeAsync(60_000)
       expect(said).toBe(1)
     } finally { vi.useRealTimers() }
+  })
+
+  describe('beside the preparation of a launch', () => {
+    type Launch = Parameters<Awaited<ReturnType<typeof harness>>['service']['prepareLaunch']>[0]
+    /** A world with an account, a check that is held until `open()`, and a hook at the next executable lookup. */
+    async function beside(prepare: (h: Awaited<ReturnType<typeof harness>>) => Promise<void> = async () => {}, over: Parameters<typeof harness>[0] = {}) {
+      let open = (): void => {}
+      let hold = false
+      let atLookup: (() => Promise<void> | void) | null = null
+      const closed = () => new Promise<void>((r) => { open = r })
+      let gate = closed()
+      const h = await harness({
+        ...over,
+        beforeDiscovery: async () => { if (hold) await gate },
+        beforeLookup: async () => { const now = atLookup; atLookup = null; await now?.() },
+      })
+      await addCodexAccount(h)
+      await prepare(h)
+      hold = true
+      let said = 0
+      const start = (over: Partial<Launch> = {}) => {
+        const seen = { answered: false, launch: h.service.prepareLaunch({ kind: 'session', providerId: 'codex', ownerId: 'w1', onWaiting: () => { said++ }, ...over } as Launch) }
+        void seen.launch.then(() => { seen.answered = true })
+        return seen
+      }
+      /** Lets the check that runs now end; the next one is held again. */
+      const openThis = () => { const was = open; gate = closed(); was() }
+      return { h, open: () => open(), openThis, start, said: () => said, next: (at: () => Promise<void> | void) => { atLookup = at }, pending: () => atLookup !== null }
+    }
+
+    it('a check that begins holds the launch back, tells it once after three seconds, and does not refuse it', async () => {
+      const w = await beside()
+      vi.useFakeTimers()
+      try {
+        w.next(() => { void w.h.service.discover('codex') })
+        const s = w.start()
+        await vi.advanceTimersByTimeAsync(2_900)
+        expect(w.pending()).toBe(false)
+        expect([s.answered, w.said()]).toEqual([false, 0])
+        await vi.advanceTimersByTimeAsync(200)
+        expect([s.answered, w.said()]).toEqual([false, 1])
+        await vi.advanceTimersByTimeAsync(20_000)
+        expect([s.answered, w.said()]).toEqual([false, 1])
+        w.open()
+        expect(await s.launch).toMatchObject({ ok: true, executable: EXE })
+        expect(vi.getTimerCount(), 'no timer is left behind').toBe(0)
+      } finally { vi.useRealTimers() }
+    })
+
+    it('a file that was replaced during the check is started only as the check proved it; one replaced after it is refused, and nothing is left behind', async () => {
+      const real = { ...(await harness()).state.exeStat! }
+      for (const late of [false, true]) {
+        const w = await beside()
+        vi.useFakeTimers()
+        try {
+          w.next(() => { void w.h.service.discover('codex') })
+          const s = w.start()
+          await vi.advanceTimersByTimeAsync(1_000)
+          const other = { ...real, ino: '9', mtimeMs: real.mtimeMs + 5 }
+          if (late) w.next(() => { w.h.state.exeStat = other })
+          else w.h.state.exeStat = other
+          w.open()
+          const r = await s.launch
+          if (late) expect(r).toMatchObject({ ok: false, code: 'cli-unavailable', message: expect.stringContaining('changed or moved') })
+          else expect(r).toMatchObject({ ok: true, executable: EXE })
+          if (r.ok) r.lease.release()
+          expect([w.h.leases.countForProvider('codex'), vi.getTimerCount()], String(late)).toEqual([0, 0])
+        } finally { vi.useRealTimers() }
+      }
+    })
+
+    it('Codex switched off, or its setting unreadable, by the end of the wait: refused, and the account is let go', async () => {
+      for (const to of ['off', 'unreadable'] as const) {
+        let now: 'on' | 'off' | 'unreadable' = 'on'
+        const w = await beside(undefined, { preference: { codex: () => { if (now === 'unreadable') throw new Error('unreadable'); return now } } })
+        w.next(() => { void w.h.service.discover('codex') })
+        const s = w.start({ kind: 'review' })
+        await vi.waitFor(() => expect(w.h.codex.setup!.checks!().over).not.toBeNull())
+        await new Promise((r) => setTimeout(r, 10))
+        expect([s.answered, w.h.leases.countForProvider('codex')]).toEqual([false, 1])
+        now = to
+        w.open()
+        expect(await s.launch, to).toMatchObject({ ok: false, code: to === 'off' ? 'provider-disabled' : 'provider-state-unknown' })
+        expect(w.h.leases.countForProvider('codex')).toBe(0)
+      }
+    })
+
+    it('so does one that begins late in the preparation, or that the package was asked for directly', async () => {
+      const w = await beside()
+      vi.useFakeTimers()
+      try {
+        w.next(async () => { await new Promise((r) => setTimeout(r, 3_500)); void w.h.codex.setup!.discover() })
+        const s = w.start()
+        await vi.advanceTimersByTimeAsync(5_900)
+        expect([s.answered, w.said()]).toEqual([false, 0])
+        await vi.advanceTimersByTimeAsync(200)
+        expect([s.answered, w.said()]).toEqual([false, 1])
+        w.open()
+        expect(await s.launch).toMatchObject({ ok: true, executable: EXE })
+      } finally { vi.useRealTimers() }
+    })
+
+    it('so does one the package was asked for before the start; a Codex that is gone when it ends is refused as before', async () => {
+      for (const gone of [false, true]) {
+        const w = await beside()
+        void w.h.codex.setup!.discover()
+        const s = w.start()
+        await new Promise((r) => setTimeout(r, 20))
+        expect([s.answered, w.h.codex.setup!.checks!().over === null], String(gone)).toEqual([false, false])
+        if (gone) w.h.state.cli = false
+        w.open()
+        expect(await s.launch).toMatchObject(gone ? { ok: false, code: 'cli-unavailable' } : { ok: true, executable: EXE })
+        expect(w.h.leases.countForProvider('codex')).toBe(gone ? 0 : 1)
+      }
+    })
+
+    it('only a start waits: signing this computer\'s own Codex home out beside a check of the package is answered before it ends', async () => {
+      let accountId = ''
+      const w = await beside(async (h) => {
+        h.signedIn.set(EXT_HOME.toLowerCase(), 'chatgpt')
+        const ext = await h.service.adoptExternalDefault({ providerId: 'codex' })
+        if (!ext.ok) throw new Error(ext.code)
+        accountId = ext.accountId
+      })
+      const check = w.h.codex.setup!.discover()
+      expect(await w.h.service.logout({ accountId, acknowledgeExternal: true })).toMatchObject({ ok: false, code: 'cli-unavailable' })
+      expect(w.h.codex.setup!.checks!().over).not.toBeNull()
+      w.open()
+      await check
+    })
+
+    it('checks one after another, each still running when the start is asked again: it waits for each of them', async () => {
+      const w = await beside()
+      let begun = 0
+      const again = (): void => { begun++; void w.h.codex.setup!.discover(); if (begun < 3) w.next(again) }
+      w.next(again)
+      const s = w.start()
+      for (const n of [1, 2, 3]) {
+        await vi.waitFor(() => expect(begun).toBe(n))
+        await new Promise((r) => setTimeout(r, 10))
+        expect(s.answered, String(n)).toBe(false)
+        w.openThis()
+      }
+      expect(await s.launch).toMatchObject({ ok: true, executable: EXE })
+    })
+
+    it('nothing of the package is held meanwhile, and what else needs the CLI is refused at once as before', async () => {
+      const w = await beside()
+      w.next(() => { void w.h.codex.setup!.discover() })
+      const s = w.start()
+      await vi.waitFor(() => expect(w.h.codex.setup!.checks!().over).not.toBeNull())
+      const realm = { authRealmId: w.h.doc().realms.find((r) => r.ownership === 'conductor-managed')!.id }
+      const runs = w.h.runs.length
+      expect(await w.h.codex.auth!.status(realm)).toMatchObject({ ok: false, code: 'cli-unavailable' })
+      expect(await w.h.codex.auth!.logout(realm)).toMatchObject({ ok: false, code: 'cli-unavailable' })
+      expect([s.answered, w.h.runs.length]).toEqual([false, runs])
+      w.open()
+      expect(await s.launch).toMatchObject({ ok: true })
+    })
+
+    it('a check that was over before the refusal came counts too; a refusal with no check beside it stands; it never asks for ever', async () => {
+      const w = await beside()
+      w.open()
+      const refusal = { ok: false as const, code: 'cli-unavailable' as const }
+      const prepare = vi.spyOn(w.h.codex.launch!, 'prepare')
+      prepare.mockImplementationOnce(async () => { await w.h.codex.setup!.discover(); return refusal })
+      expect(await w.start().launch).toMatchObject({ ok: true })
+      expect(prepare).toHaveBeenCalledTimes(2)
+      prepare.mockClear()
+      prepare.mockImplementationOnce(async () => refusal)
+      expect(await w.start().launch).toMatchObject({ ok: false, code: 'cli-unavailable' })
+      expect(prepare).toHaveBeenCalledTimes(1)
+      prepare.mockClear()
+      prepare.mockImplementation(async () => { await w.h.codex.setup!.discover(); return refusal })
+      expect(await w.start().launch).toMatchObject({ ok: false, code: 'cli-unavailable' })
+      expect(prepare).toHaveBeenCalledTimes(4)
+      prepare.mockRestore()
+    })
+
+    it('another refusal is not asked again, whatever check runs beside it', async () => {
+      const w = await beside()
+      w.open()
+      const prepare = vi.spyOn(w.h.codex.launch!, 'prepare').mockImplementation(async () => { await w.h.codex.setup!.discover(); return { ok: false, code: 'realm-env-file' } })
+      expect(await w.start().launch).toMatchObject({ ok: false, code: 'realm-env-file' })
+      expect(prepare).toHaveBeenCalledTimes(1)
+      prepare.mockRestore()
+    })
+
+    it('the sign-in check before a launch on this computer\'s own Codex home waits too; Codex switched off meanwhile, nothing runs', async () => {
+      for (const off of [false, true]) {
+        let providerAccountId = ''
+        const w = await beside(async (h) => {
+          h.signedIn.set(EXT_HOME.toLowerCase(), 'chatgpt')
+          const ext = await h.service.adoptExternalDefault({ providerId: 'codex' })
+          if (!ext.ok) throw new Error(ext.code)
+          providerAccountId = ext.accountId
+        })
+        w.next(() => { void w.h.codex.setup!.discover() })
+        const runs = w.h.runs.length
+        const s = w.start({ providerAccountId, acknowledgeRealmOnly: true })
+        await vi.waitFor(() => expect(w.h.codex.setup!.checks!().over).not.toBeNull())
+        await new Promise((r) => setTimeout(r, 10))
+        expect([s.answered, w.h.runs.length], String(off)).toEqual([false, runs])
+        if (off) expect((await w.h.service.setProviderEnabled('codex', false)).ok).toBe(true)
+        w.open()
+        const r = await s.launch
+        if (off) {
+          expect(r).toMatchObject({ ok: false })
+          expect(w.h.runs.length).toBe(runs)
+        } else {
+          expect(r).toMatchObject({ ok: true })
+          expect(w.h.args().slice(runs)).toEqual(['login status'])
+        }
+      }
+    })
   })
 })

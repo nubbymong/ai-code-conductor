@@ -646,11 +646,21 @@ jobs:
       # raise it (tests/wp1/phase.ts; pinned by tests/wp1/traceability.test.ts).
       # A dry run, or a beta or dev release, leaves it to the manifest.
       #
+      # TEMP and TMP: a folder on the runner's other disk, as in ci.yml's Windows
+      # parts (#924).
+      #
       # Skipped only on a beta release whose tree ci.yml already passed (the
       # `ci-reuse` job above); every other case runs it, a stable one always.
+      - name: The temp folder of the tests
+        id: temp
+        if: ${{ !(inputs.channel == 'beta' && needs.ci-reuse.outputs.reuse == 'true') }}
+        run: node scripts/ci/test-temp-folder.mjs ${{ runner.temp }}
+
       - name: Run tests
         if: ${{ !(inputs.channel == 'beta' && needs.ci-reuse.outputs.reuse == 'true') }}
         env:
+          TEMP: ${{ steps.temp.outputs.dir }}
+          TMP: ${{ steps.temp.outputs.dir }}
           WP1_PHASE: ${{ inputs.channel == 'stable' && !inputs.dry_run && 'candidate' || '' }}
         run: npx vitest run
 

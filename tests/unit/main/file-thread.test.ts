@@ -542,15 +542,15 @@ describe('the worker\'s git job: which program it starts, and how (GITS42 pull r
   })
 
   it('refuses arguments that are not a short list of short text without a NUL', () => {
-    // The same limits as the run job's (64 arguments of 4096 characters): the longest list git is sent today is nine
-    // short arguments, and a limit is raised when a caller needs more, not before.
-    for (const args of ['status', null, [1], ['a\0b'], Array.from({ length: 65 }, () => 'x'), ['x'.repeat(4097)]]) {
+    // 4096 characters each, as the run job's, and 256 of them: the Local Git status run names every filter of a
+    // project empty, eight arguments a filter. A limit is raised when a caller needs more, not before.
+    for (const args of ['status', null, [1], ['a\0b'], Array.from({ length: 257 }, () => 'x'), ['x'.repeat(4097)]]) {
       const r = ran({ args })
       expect(r.answer, JSON.stringify(args)?.slice(0, 30)).toEqual(einval)
       expect(r.calls).toHaveLength(0)
     }
     expect(ran({ args: [] }).calls).toHaveLength(1)
-    expect(ran({ args: Array.from({ length: 64 }, () => 'x') }).calls).toHaveLength(1)
+    expect(ran({ args: Array.from({ length: 256 }, () => 'x') }).calls).toHaveLength(1)
     expect(ran({ args: ['x'.repeat(4096)] }).calls).toHaveLength(1)
   })
 

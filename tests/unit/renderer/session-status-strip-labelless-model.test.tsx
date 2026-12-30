@@ -46,7 +46,7 @@ const settingsState: any = {
 const registryState: any = { registry: baseline }
 
 vi.mock('../../../src/renderer/stores/sessionStore', () => ({
-  useSessionStore: (sel: any) => sel(sessionState),
+  useSessionStore: Object.assign((sel: any) => sel(sessionState), { getState: () => sessionState }),
 }))
 vi.mock('../../../src/renderer/stores/settingsStore', () => {
   const useSettingsStore: any = (sel: any) => sel(settingsState)

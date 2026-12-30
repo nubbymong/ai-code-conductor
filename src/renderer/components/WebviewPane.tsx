@@ -6,7 +6,7 @@ import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useNativePaneCover } from '../stores/paneOcclusionStore'
 import { tabToastBand, useTabToastUp } from './TabToast'
 import { useProviderAccountsStore, accountDisplayName } from '../stores/providerAccountsStore'
-import { codexWebActionAccountId } from '../lib/claude-web-targets'
+import { claudeWebActionProfileId, codexWebActionAccountId, reportsAnotherAccount } from '../lib/claude-web-targets'
 import { useCodexWebStore } from '../stores/codexWebStore'
 import { useAccountAuthStore } from '../stores/accountAuthStore'
 import { normaliseBrowserInput, shortUrlLabel } from '../../shared/browser-url'
@@ -114,7 +114,12 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   })
   const sessionProfileId = useSessionStore((s) => s.sessions.find((x) => x.id === sessionId)?.profileId)
   const primaryProfileId = useAccountProfilesStore((s) => s.profiles.find((p) => p.isPrimary)?.id)
-  const paneAccountId = paneAccountApplicable ? (sessionProfileId ?? primaryProfileId) : undefined
+  const sessionOwnAccountId = paneAccountApplicable ? (sessionProfileId ?? primaryProfileId) : undefined
+  // None while the session reports another account's email (#910): its surface
+  // would be left over at once.
+  const sessionOwnAccountEmail = useAccountProfilesStore((s) => s.profiles.find((x) => x.id === sessionOwnAccountId)?.accountEmail)
+  const paneAccountOfAnother = useSessionStore((s) => reportsAnotherAccount(s.sessions.find((x) => x.id === sessionId), sessionOwnAccountEmail))
+  const paneAccountId = paneAccountOfAnother ? undefined : sessionOwnAccountId
   const paneAccountLabel = useAccountProfilesStore((s) => {
     const p = paneAccountId ? s.profiles.find((x) => x.id === paneAccountId) : undefined
     return p?.name || p?.accountEmail || null
@@ -142,7 +147,27 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   const openAccountPane = useWebviewStore((s) => s.openAccountPane)
   const openCodexAccountPane = useWebviewStore((s) => s.openCodexAccountPane)
   const closeAccountPaneStore = useWebviewStore((s) => s.closeAccountPane)
+  const endAccountPane = useWebviewStore((s) => s.endAccountPane)
   const setAccountPaneState = useWebviewStore((s) => s.setAccountPaneState)
+  // The account this session's own surface belongs to. A surface of another
+  // account is left from before the session changed account (#910): it is never
+  // drawn, and it ends. So is one whose account's email is not the one the
+  // session reports. Not known yet: it stays.
+  const profiles = useAccountProfilesStore((s) => s.profiles)
+  const claudeSurfaceId = useSessionStore((s) => claudeWebActionProfileId(s.sessions.find((x) => x.id === sessionId), primaryProfileId, profiles))
+  const ownSurfaceId = state?.accountPane?.accountId !== undefined ? codexPaneAccountId : claudeSurfaceId
+  const surfaceId = state?.accountPane?.accountId ?? state?.accountPane?.profileId
+  const surfaceEmail = profiles.find((p) => p.id === state?.accountPane?.profileId)?.accountEmail
+  const surfaceOfAnother = useSessionStore((s) => reportsAnotherAccount(s.sessions.find((x) => x.id === sessionId), surfaceEmail))
+  // Where two of the app's accounts have the email a session on another machine
+  // reports, the one it was started on is its own too.
+  const surfaceStartedOn = useSessionStore((s) => {
+    const sess = s.sessions.find((x) => x.id === sessionId)
+    return !!surfaceEmail && sess?.sessionType === 'ssh' && sess.profileId === surfaceId && !!(sess.accountEmail || sess.sshRemoteAccount)
+  })
+  const surfaceLeftOver = !!surfaceId && (surfaceOfAnother || (!!ownSurfaceId && surfaceId !== ownSurfaceId && !surfaceStartedOn))
+  /** The account surface to draw. */
+  const accountMode = surfaceLeftOver ? null : state?.accountPane ?? null
   const favourites = useBrowserStore((s) => s.favourites)
   const persistedHome = useBrowserStore((s) => s.homeFor(configId))
   const toggleFavourite = useBrowserStore((s) => s.toggleFavourite)
@@ -243,8 +268,9 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   // NOT after an explicit Clear (#481) — the user asked for the start page,
   // and auto-homing would make the Clear button a no-op for anyone with a home.
   useEffect(() => {
-    if (state?.isOpen && !currentUrl && home && !state.atStartPage) navigate(sessionId, home)
-  }, [state?.isOpen, currentUrl, home, sessionId, navigate, state?.atStartPage])
+    // Nor under an account surface: that is not a pane opened blank.
+    if (state?.isOpen && !currentUrl && home && !state.atStartPage && !state.accountPane) navigate(sessionId, home)
+  }, [state?.isOpen, currentUrl, home, sessionId, navigate, state?.atStartPage, state?.accountPane])
 
   // Lane L19, review MAJOR of fix round 1: the native view
   // paints above the tab's toast, so while one is up the view gives back the
@@ -274,7 +300,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
 
   // This computer's key store is asked before the pane shows a page (never for the start page, nor for a
   // session that is not on screen). The view effects below wait for its answer.
-  const asked = state?.accountPane
+  const asked = accountMode
   const keptPage: KeptPage = !asked ? { sessionId } : asked.accountId !== undefined ? { accountId: asked.accountId } : { profileId: asked.profileId }
   const keyStore = useKeyStore(keptPage, !!state?.isOpen && shown && (!!asked || !!currentUrl))
   const storeOpenRef = useRef(keyStore.answer === 'open')
@@ -287,6 +313,14 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     emptyingRef.current = true
     void emptyStore(keptPage).finally(() => { emptyingRef.current = false; keyStore.retry() })
   }
+
+  // Before the view effects: at a mount they already find it gone. The page
+  // the pane showed before it comes back through the same path as elsewhere.
+  useEffect(() => {
+    if (!surfaceLeftOver) return
+    endAccountPane(sessionId)
+    queueMicrotask(() => tryOpenRef.current?.())
+  }, [surfaceLeftOver, sessionId, endAccountPane])
 
   // ── View lifecycle ────────────────────────────────────────────────────
   // ONE WebContentsView per pane mount, created lazily the first time there
@@ -395,10 +429,10 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
   // The surface's account: a Claude profile id, or (P4.6) a Codex account id.
   // `accountModeKey` names both the service and the account, so a switch
   // between the two services re-runs the lifecycle below.
-  const accountMode = state?.accountPane ?? null
   const accountModeCodex = accountMode?.service === 'codex'
   const accountModeId = accountMode ? (accountMode.service === 'codex' ? accountMode.accountId : accountMode.profileId) : null
   const accountModeKey = accountModeId ? `${accountModeCodex ? 'codex' : 'claude'}:${accountModeId}` : null
+  const signInAsked = accountMode?.signInAsked
   const accountReadyRef = useRef(false)
   const accountTryOpenRef = useRef<(() => void) | null>(null)
   useEffect(() => {
@@ -421,7 +455,8 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
       ? (typeof codexApi?.paneOpen === 'function'
           ? (b: Bounds) => codexApi.paneOpen({ sessionId, accountId: accountModeId, bounds: b })
           : null)
-      : (b: Bounds) => paneApi.paneOpen({ sessionId, profileId: accountModeId, bounds: b })
+      // A sign-in asked for is used up here: this one open tells main of it.
+      : (b: Bounds) => paneApi.paneOpen({ sessionId, profileId: accountModeId, bounds: b, ...(useWebviewStore.getState().takeSignInAsk(sessionId) ? { forSignIn: true } : {}) })
     if (typeof paneApi?.paneOpen !== 'function' || !openView) {
       closeAccountPaneStore(sessionId)
       // The ordinary view was just closed above; bring it back once the store
@@ -434,7 +469,9 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     let rafId: number | null = null
     let inFlight = false
     const tryOpenAccount = () => {
-      if (cancelled || accountReadyRef.current || inFlight || !storeOpenRef.current) return
+      // A view that is open is opened again only to tell it of a sign-in asked for since (#910).
+      const asked = !!useWebviewStore.getState().bySessionId[sessionId]?.accountPane?.signInAsked
+      if (cancelled || (accountReadyRef.current && !asked) || inFlight || !storeOpenRef.current) return
       if (!shownRef.current) return // parked; retried when the pane may show
       const b = measure()
       if (!b || b.width < 1 || b.height < 1) {
@@ -458,6 +495,11 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
             void paneApi.paneGetState(sessionId).then((s) => {
               if (!cancelled && s.ok && s.state) setAccountPaneState(s.state)
             }).catch(() => { /* strip stays pending */ })
+            // One asked for while this open was on its way.
+            tryOpenAccount()
+          } else if (accountReadyRef.current) {
+            // One that is open stays, also where main could not take the ask; one asked for meanwhile goes now.
+            tryOpenAccount()
           } else {
             if (accountModeCodex) setCodexOpenError(typeof r.error === 'string' && r.error ? r.error : 'chatgpt.com could not open for this session.')
             closeAccountPaneStore(sessionId)
@@ -466,6 +508,7 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
         .catch(() => {
           inFlight = false
           if (cancelled) return
+          if (accountReadyRef.current) { tryOpenAccount(); return }
           if (accountModeCodex) setCodexOpenError('chatgpt.com could not open for this session.')
           closeAccountPaneStore(sessionId)
         })
@@ -495,15 +538,18 @@ export default function WebviewPane({ sessionId, isActive }: Props) {
     accountTryOpenRef.current?.()
   }, [keyStore.answer])
 
-  // Parked account open retries when the pane may show again.
+  // Parked account open retries when the pane may show again, and an open view is told of a sign-in asked of it.
   useEffect(() => {
     if (shown) accountTryOpenRef.current?.()
-  }, [shown])
+  }, [shown, signInAsked])
 
   // Live auth pushes for the strip (sign-in completing inside the pane).
   useEffect(() => {
     return window.electronAPI.accountWeb?.onPaneState?.((st) => {
-      if (st.sessionId === sessionId) setAccountPaneState(st)
+      if (st.sessionId !== sessionId) return
+      setAccountPaneState(st)
+      // The account may be active again by it (#910).
+      if (st.signInDone && st.profileId) void useAccountProfilesStore.getState().hydrate()
     })
   }, [sessionId, setAccountPaneState])
 

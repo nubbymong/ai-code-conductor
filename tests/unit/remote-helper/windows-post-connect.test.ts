@@ -185,7 +185,7 @@ describe('a CLI tab\'s post-connect command on a Windows machine whose ssh shell
     const folder = "C:\\Users\\ops\\my work O'Brien b\u00e9b\u00e9"
     const plain = 'This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.'
     const failed = `echo.& echo [The post-connect command failed, so Claude Code was not started. ${plain} If the command can fail for a harmless reason, end it with ^& ^(call ^) in the config's After connecting, run, and Claude Code starts anyway.]`
-    const noFolder = `echo.& echo [The session's folder could not be opened, so Claude Code was not started. ${plain}]`
+    const noFolder = `echo.& echo [The session's folder could not be opened, so Claude Code was not started. ${plain} If the folder is missing, make it here first.]`
     expect(spec.argv).toEqual([CMD])
     // Lane L7 part 2f: the folder is in AICC_SESSION_FOLDER (CMD_FOLDER_ENV), never on the line.
     // Its fix round (the independent review): the CLI starts only when `cd /d` went there (`&&`); a
@@ -219,7 +219,7 @@ describe('a CLI tab\'s post-connect command on a Windows machine whose ssh shell
     expect(spec0.line).toContain('/v:off /s /k "set "AICC_POST_CONNECT=" &')
     const plain = 'This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.'
     const failed = `echo.& echo [The post-connect command failed, so Claude Code was not started. ${plain} If the command can fail for a harmless reason, end it with ^& ^(call ^) in the config's After connecting, run, and Claude Code starts anyway.]`
-    const noFolder = `echo.& echo [The session's folder could not be opened, so Claude Code was not started. ${plain}]`
+    const noFolder = `echo.& echo [The session's folder could not be opened, so Claude Code was not started. ${plain} If the folder is missing, make it here first.]`
     const tail = `if errorlevel 1 (${failed}) else if not errorlevel 0 (${failed}) else if exist "%AICC_SESSION_FOLDER%\\" (cd /d "%AICC_SESSION_FOLDER%\\" && ("${EXE}" "--settings" "C:\\Users\\ops\\AppData\\Local\\aicc\\s\\settings.json" & exit) || (${noFolder})) else (${noFolder}))`
     const exact = `"${CMD}" /v:off /s /k "set "AICC_SESSION_FOLDER=" & ${STEP}${tail}"`
     for (const command of [...FILE_STEP, 'rem x', 'if exist venv call venv\\Scripts\\activate.bat', ':label', 'echo "open', 'echo hi >', 'cd x &']) {
@@ -345,7 +345,7 @@ describe('a CLI tab\'s post-connect command on a Windows machine whose ssh shell
       'try { Invoke-Expression ((& { $env:AICC_POST_CONNECT; Remove-Item -LiteralPath Env:AICC_POST_CONNECT }) + [char]10 + \'$global:aicc_failed = -not $?\') } catch { Write-Host $_ }',
       'if (-not (Test-Path -LiteralPath variable:aicc_failed) -or $aicc_failed) { Write-Host \'\'; Write-Host \'[The post-connect command failed, so Claude Code was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again. If the command can fail for a harmless reason, end it with ; $null in the config\'\'s After connecting, run, and Claude Code starts anyway.]\' }',
       // Lane L7 part 2f's fix round: a folder that is there but cannot be entered is refused as one that is not there.
-      'elseif (-not (Test-Path -LiteralPath \'C:\\Users\\ops\\o\'\'k (x86)\' -PathType Container) -or -not $(try { [IO.Directory]::SetCurrentDirectory(\'C:\\Users\\ops\\o\'\'k (x86)\'); $true } catch { $false })) { Write-Host \'\'; Write-Host \'[The session\'\'s folder could not be opened, so Claude Code was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.]\' }',
+      'elseif (-not (Test-Path -LiteralPath \'C:\\Users\\ops\\o\'\'k (x86)\' -PathType Container) -or -not $(try { [IO.Directory]::SetCurrentDirectory(\'C:\\Users\\ops\\o\'\'k (x86)\'); $true } catch { $false })) { Write-Host \'\'; Write-Host \'[The session\'\'s folder could not be opened, so Claude Code was not started. This is a plain shell on the machine: type exit to close the tab, or Restart it to try again. If the folder is missing, make it here first.]\' }',
       `else { Set-Location -LiteralPath 'C:\\Users\\ops\\o''k (x86)'; Remove-Variable -Name aicc_failed -Scope Global -ErrorAction SilentlyContinue; & '${EXE}' 'it''s' 'a\u2019\u2019b' 'a^b' 'c&d' 'e!f' '(g)' '50x'; exit $LASTEXITCODE }`,
       'Remove-Variable -Name aicc_failed -Scope Global -ErrorAction SilentlyContinue',
     ])
@@ -841,7 +841,7 @@ describe('PowerShell 7 and Git Bash as the ssh shell, by the program the record 
     const spec = remoteLaunchSpec(GIT_BASH, CLI, TERMINAL, '~', 100, 30, FOLDER, pre)
     const plain = 'This is a plain shell on the machine: type exit to close the tab, or Restart it to try again.'
     const failed = `echo.& echo [The post-connect command failed, so Claude Code was not started. ${plain} If the command can fail for a harmless reason, end it with ; true in the config's After connecting, run, and Claude Code starts anyway.]`
-    const noFolder = `echo.& echo [The session's folder could not be opened, so Claude Code was not started. ${plain}]`
+    const noFolder = `echo.& echo [The session's folder could not be opened, so Claude Code was not started. ${plain} If the folder is missing, make it here first.]`
     // The line is cmd.exe's (the record's SystemRoot), never Git Bash's: no value of the CLI's goes through bash.
     expect(spec.argv).toEqual([CMD])
     expect(spec.line).toBe(`"${CMD}" /v:off /s /k "set "AICC_SESSION_FOLDER=" & ${GIT_BASH_STEP}if errorlevel 1 (${failed}) else if not errorlevel 0 (${failed}) else if exist "%AICC_SESSION_FOLDER%\\" (cd /d "%AICC_SESSION_FOLDER%\\" && ("${EXE}" "--settings" "C:\\Users\\ops\\AppData\\Local\\aicc\\s\\settings.json" & exit) || (${noFolder})) else (${noFolder}))"`)

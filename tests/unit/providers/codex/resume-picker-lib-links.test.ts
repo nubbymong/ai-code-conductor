@@ -66,6 +66,13 @@ function linkFolderByVolume(target: string, at: string): void {
   })
 }
 
+/** The next start: its check passes the folder the deploy made, and its deploy writes the helper into it. */
+async function nextStart(): Promise<void> {
+  __markScriptFoldersCheckedForTests(resDir)
+  await deployCodexResumePickerScript(resDir, srcRoot)
+  warned.length = 0
+}
+
 const isRealFolder = (p: string): boolean => {
   const st = nodeFs.lstatSync(p)
   return st.isDirectory() && !st.isSymbolicLink()
@@ -124,18 +131,18 @@ describe('a real link at the Codex picker\'s helper lib folder', () => {
     expect(warned[0]).not.toContain(base)
   })
 
-  it('the deploy removes the link as a link, makes a real folder with the shipped lib, and leaves the folder it named as it was', async () => {
+  it('the deploy removes the link as a link and makes a real folder, the next start writes the shipped lib into it, and the folder it named is as it was', async () => {
     linkFolder(elsewhere, libDir())
     await deployCodexResumePickerScript(resDir, srcRoot)
     expect(isRealFolder(libDir())).toBe(true)
+    expect(nodeFs.readdirSync(libDir())).toEqual([])
+    await nextStart()
     expect(nodeFs.readdirSync(libDir())).toEqual([LIB])
     expect(nodeFs.readFileSync(join(libDir(), LIB), 'utf8')).toBe('// shipped lib')
     expect(nodeFs.readFileSync(join(elsewhere, LIB), 'utf8')).toBe('// not the app\'s lib')
     expect(nodeFs.readFileSync(join(elsewhere, 'theirs.txt'), 'utf8')).toBe('kept')
     expect(nodeFs.readdirSync(elsewhere).sort()).toEqual([LIB, 'theirs.txt'].sort())
-    // A launch after the next start's check (the lib folder the deploy made,
-    // made the user's alone) takes the picker again.
-    __markScriptFoldersCheckedForTests(resDir)
+    // A launch after that start's check takes the picker again.
     expect(getCodexResumePickerPath()).toBe(picker())
     expect(warned).toEqual([])
   })
@@ -145,9 +152,9 @@ describe('a real link at the Codex picker\'s helper lib folder', () => {
     if (elsewhere.startsWith(PREFIX)) nodeFs.rmSync(elsewhere, { recursive: true, force: true })
     await deployCodexResumePickerScript(resDir, srcRoot)
     expect(isRealFolder(libDir())).toBe(true)
+    await nextStart()
     expect(nodeFs.readFileSync(join(libDir(), LIB), 'utf8')).toBe('// shipped lib')
     expect(nodeFs.existsSync(elsewhere)).toBe(false)
-    __markScriptFoldersCheckedForTests(resDir)
     expect(getCodexResumePickerPath()).toBe(picker())
   })
 })
@@ -169,16 +176,16 @@ describe.runIf(process.platform === 'win32')('a junction at the helper lib folde
     expect(warned[0]).not.toContain(base)
   })
 
-  it('the deploy removes it without recursion, makes a real folder with the shipped lib, and leaves the folder it named as it was', async () => {
+  it('the deploy removes it without recursion and makes a real folder, the next start writes the shipped lib into it, and the folder it named is as it was', async () => {
     linkFolderByVolume(elsewhere, libDir())
     await deployCodexResumePickerScript(resDir, srcRoot)
     expect(isRealFolder(libDir())).toBe(true)
     expect(resolvesToItself(libDir())).toBe(true)
+    await nextStart()
     expect(nodeFs.readdirSync(libDir())).toEqual([LIB])
     expect(nodeFs.readFileSync(join(libDir(), LIB), 'utf8')).toBe('// shipped lib')
     expect(nodeFs.readFileSync(join(elsewhere, LIB), 'utf8')).toBe('// not the app\'s lib')
     expect(nodeFs.readdirSync(elsewhere).sort()).toEqual([LIB, 'theirs.txt'].sort())
-    __markScriptFoldersCheckedForTests(resDir)
     expect(getCodexResumePickerPath()).toBe(picker())
     expect(warned).toEqual([])
   })

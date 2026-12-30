@@ -27,6 +27,7 @@ import type { AccountProfile } from '../../../src/shared/account-types'
 import { useProviderAccountsStore, canOfferMakeReviewer } from '../../../src/renderer/stores/providerAccountsStore'
 import { useAccountProfilesStore } from '../../../src/renderer/stores/accountProfilesStore'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
+import { _resetSignInRunStoreForTest } from '../../../src/renderer/stores/signInRunStore'
 import { WEB_SIGN_IN_MODE_LABELS } from '../../../src/shared/account-web-session'
 import { registerRendererProvider, _resetRendererProviderRegistryForTest } from '../../../src/renderer/providers/core'
 import { composeRendererProviders } from '../../../src/renderer/providers'
@@ -99,6 +100,8 @@ const pa = {
 }
 
 const { AccountsSurface } = await import('../../../src/renderer/components/settings/accounts/AccountsSurface')
+const { listenOpenPage } = await import('../../../src/renderer/lib/openPage')
+const { useAccountsPanelStore } = await import('../../../src/renderer/stores/accountsPanelStore')
 
 // ---------------------------------------------------------------------------
 // Fixture
@@ -205,12 +208,6 @@ function typeInto(input: HTMLInputElement, value: string) {
     input.dispatchEvent(new Event('input', { bubbles: true }))
   })
 }
-function typeKey(input: HTMLInputElement, key: string) {
-  act(() => {
-    input.value = key
-    input.dispatchEvent(new Event('input', { bubbles: true }))
-  })
-}
 function pressKey(target: EventTarget, key: string) {
   act(() => { target.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true, cancelable: true })) })
 }
@@ -246,7 +243,7 @@ beforeEach(() => {
   useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS }, updateSettings } as never)
 })
 
-afterEach(() => { unmountNow() })
+afterEach(() => { unmountNow(); _resetSignInRunStoreForTest() })
 
 // ---------------------------------------------------------------------------
 // Providers card
@@ -576,19 +573,23 @@ describe('registry, adoption and pending setups', () => {
     expect(pending.className).toBe(archived.className)
   })
 
-  it('lists an unfinished setup with Discard, and Resume continues it at the naming step', async () => {
+  it('lists an unfinished setup with Discard, and Resume leads to it on the Accounts page', async () => {
     const setup = { accountId: 'acc-half', providerId: 'codex' as const, method: 'browser' as const, state: 'credentials-written' as const, external: false, createdAt: 1, signingIn: false }
-    pa.completeSetup.mockResolvedValue({ ok: true, accountId: 'acc-half' })
     render(snapshot({ pendingSetups: [setup] }))
     await click('pending-setup-discard-acc-half')
     expect(pa.abandonSetup).toHaveBeenCalledWith('acc-half')
     pa.abandonSetup.mockClear()
 
+    const shown: string[] = []
+    const off = listenOpenPage((page) => { shown.push(page) })
+    useAccountsPanelStore.setState({ request: null })
     await click('pending-setup-resume-acc-half')
-    expect(q('add-account-step-name')).toBeTruthy()
+    off()
+    expect(shown).toEqual(['accounts'])
+    expect(useAccountsPanelStore.getState().take()).toEqual({ kind: 'open', accountId: 'acc-half' })
+    // The sign-in itself is the Accounts page's: nothing is drawn or run here.
+    expect(q('sign-in-window')).toBeNull()
     expect(pa.signIn).not.toHaveBeenCalled()
-    await click('add-account-finish')
-    expect(pa.completeSetup).toHaveBeenCalledWith(expect.objectContaining({ accountId: 'acc-half' }))
     expect(pa.abandonSetup).not.toHaveBeenCalled()
   })
 
@@ -643,67 +644,6 @@ describe('registry, adoption and pending setups', () => {
     unmountNow()
     render(snapshot({ pendingSetups: [{ ...again, signingIn: true }] }))
     expect(q('pending-setup-acc-stg')).toBeNull()
-  })
-
-  // Main refuses a sign-in of a Codex the user has not answered for (as not
-  // set up): resuming one is adding an account, so the yes goes first. Main's
-  // switch pushes the answered snapshot, as it does in the app.
-  const unansweredWith = (setup: object) => {
-    const s = snapshot({ pendingSetups: [setup as never] })
-    s.providers[1] = { ...s.providers[1], preference: 'undecided' }
-    return s
-  }
-  const answeredOnSwitch = (order: string[], s: AccountsSnapshot) => {
-    pa.setEnabled.mockImplementation(async () => {
-      order.push('yes')
-      useProviderAccountsStore.setState({ snapshot: { ...s, revision: 2, providers: [s.providers[0], { ...s.providers[1], preference: 'on' }] } })
-      return { ok: true }
-    })
-  }
-
-  it('resuming a browser sign-in while Codex is not answered records the yes first, then signs in', async () => {
-    const setup = { accountId: 'acc-half', providerId: 'codex' as const, method: 'browser' as const, state: 'pending' as const, external: false, createdAt: 1, signingIn: false }
-    const s = unansweredWith(setup)
-    const order: string[] = []
-    answeredOnSwitch(order, s)
-    pa.signIn.mockImplementation(async () => { order.push('signIn'); return { ok: true, state: 'signed-in' } })
-    render(s)
-    await click('pending-setup-resume-acc-half')
-    expect(order).toEqual(['yes', 'signIn'])
-    expect(pa.setEnabled).toHaveBeenCalledWith('codex', true)
-    expect(updateSettings).toHaveBeenCalledWith({ codexEnabled: true, codexAnswered: true })
-    expect(pa.signIn).toHaveBeenCalledWith({ accountId: 'acc-half', method: 'browser' })
-    expect(q('add-account-step-name')).toBeTruthy()
-  })
-
-  it('resuming an API-key setup while Codex is not answered records the yes before the key is handed over', async () => {
-    const KEY = 'sk-test-DO-NOT-KEEP-77aa'
-    const setup = { accountId: 'acc-key', providerId: 'codex' as const, method: 'apiKey' as const, state: 'pending' as const, external: false, createdAt: 1, signingIn: false }
-    const s = unansweredWith(setup)
-    const order: string[] = []
-    answeredOnSwitch(order, s)
-    pa.issueSecretHandle.mockImplementation(async () => { order.push('handle'); return { ok: true, handle: 'sec-0123456789abcdef0123456789abcdef' } })
-    pa.signIn.mockImplementation(async () => { order.push('signIn'); return { ok: true, state: 'signed-in' } })
-    render(s)
-    await click('pending-setup-resume-acc-key')
-    typeKey(q('add-account-key') as HTMLInputElement, KEY)
-    await click('add-account-key-continue')
-    expect(order).toEqual(['yes', 'handle', 'signIn'])
-    expect(pa.signIn).toHaveBeenCalledWith({ accountId: 'acc-key', method: 'apiKey', secretHandle: 'sec-0123456789abcdef0123456789abcdef' })
-    expect(q('add-account-step-name')).toBeTruthy()
-  })
-
-  it('a yes that could not be saved stops there: no key is handed over and no sign-in runs', async () => {
-    const setup = { accountId: 'acc-key', providerId: 'codex' as const, method: 'apiKey' as const, state: 'pending' as const, external: false, createdAt: 1, signingIn: false }
-    pa.setEnabled.mockResolvedValue({ ok: false, code: 'persist-failed', message: 'The change could not be saved.' } as never)
-    render(unansweredWith(setup))
-    await click('pending-setup-resume-acc-key')
-    typeKey(q('add-account-key') as HTMLInputElement, 'sk-test-DO-NOT-KEEP-88bb')
-    await click('add-account-key-continue')
-    expect(pa.issueSecretHandle).not.toHaveBeenCalled()
-    expect(pa.sendSecret).not.toHaveBeenCalled()
-    expect(pa.signIn).not.toHaveBeenCalled()
-    expect(q('add-account-dialog')!.textContent).toContain('The change could not be saved.')
   })
 })
 

@@ -37,7 +37,7 @@ import { realmEnvForProvider, ambientAuthVariablesForProvider, settingsPartFor, 
 import { canonicaliseEmail } from '../shared/account-chip-color'
 import { lowerAsciiLetters } from '../shared/profile-id'
 import type { AccountProfile } from '../shared/account-types'
-import { isAccountActive, defaultAccountName, isCalendarDay, ACCOUNT_NAME_MAX } from '../shared/account-types'
+import { isAccountActive, defaultAccountName, isCalendarDay, localDay, throwawayDayLifted, withActive, withPassedDayApplied, ACCOUNT_NAME_MAX } from '../shared/account-types'
 import { MANAGED_LAUNCH_REFUSAL, launchRefusalText, refusalSentenceOrMessage } from './launch-refusal'
 import type { ProjectGateResult } from '../shared/providers'
 import { logNamesChanged } from './log-facts'
@@ -3496,10 +3496,13 @@ export type ThrowawayMark = { throwaway: true; throwawayUntil?: string } | { thr
  * switch: the list read strictly, the account's record replaced where it
  * stands, every other entry and key as it was. A day must be a calendar day
  * (isCalendarDay) and goes only with `throwaway`; clearing the mark clears
- * the day too. False when there is no such account (nothing is written);
- * ProfilesUnreadableError when the list cannot be read.
+ * the day too. Once the day no longer stands (#910, throwawayDayLifted) the
+ * applied day is dropped and an account it made inactive is active again, in
+ * the same write; one the user made inactive stays so. False when there is no
+ * such account (nothing is written); ProfilesUnreadableError when the list
+ * cannot be read.
  */
-export function setProfileThrowaway(id: string, mark: ThrowawayMark): boolean {
+export function setProfileThrowaway(id: string, mark: ThrowawayMark, today: string = localDay(Date.now())): boolean {
   if (!isValidProfileId(id)) return false
   if (mark.throwaway && mark.throwawayUntil !== undefined && !isCalendarDay(mark.throwawayUntil)) return false
   const top = assertProfilesReadable()
@@ -3509,8 +3512,26 @@ export function setProfileThrowaway(id: string, mark: ThrowawayMark): boolean {
   const next: AccountProfile = mark.throwaway
     ? { ...rest, throwaway: true, ...(mark.throwawayUntil !== undefined ? { throwawayUntil: mark.throwawayUntil } : {}) }
     : rest
-  rewriteProfiles(withProfile(next), top)
+  const lifted = throwawayDayLifted(prof, mark, today)
+  if (lifted) delete next.throwawayExpiredOn
+  rewriteProfiles(withProfile(lifted && !isAccountActive(prof) ? withActive(next, true) : next), top)
   return true
+}
+
+/** Make one of the app's own accounts active where its record stands (#910, a
+ *  sign-in to it). True when it was inactive and is active now. One that is
+ *  active and whose throwaway day has passed keeps that day as applied, so the
+ *  next pass leaves it active; the answer is false, as when there was nothing
+ *  to change. ProfilesUnreadableError when the list cannot be read. */
+export function makeProfileActive(id: string, today: string = localDay(Date.now())): boolean {
+  if (!isValidProfileId(id)) return false
+  const top = assertProfilesReadable()
+  const prof = top.profiles.find((x): x is AccountProfile => isProfileRecord(x) && x.id === id)
+  if (!prof) return false
+  const made = !isAccountActive(prof)
+  const next = withPassedDayApplied(made ? withActive(prof, true) : prof, today)
+  if (next !== prof) rewriteProfiles(withProfile(next), top)
+  return made
 }
 
 /** The account's record after a rename (#534): the new name, and no longer
@@ -4786,22 +4807,27 @@ function readFileMaybe(file: string): string | undefined {
 /**
  * A profile's credential GENERATION, for the re-auth poll (rc.14 review F7):
  * `stamp` changes whenever `.credentials.json` is rewritten (a /login, a
- * rotation), `signedIn` says whether it currently holds an access or refresh
- * token. Deliberately stat + presence only -- no token, expiry or email leaves
- * this function, so it is safe to expose over IPC. Absent file: null stamp,
- * not signed in.
+ * rotation, another entry saved beside the sign-in), `signedIn` says whether
+ * it currently holds an access or refresh token, and `expiresAt` is when that
+ * sign-in lapses (ms; null when the file gives none), which tells a new
+ * sign-in from a rewrite around the one it held. A time is no secret; no
+ * token, email or other value of the file leaves this function, so it is safe
+ * to expose over IPC. Absent file: null stamp, not signed in.
  */
-export function readProfileCredentialStamp(id: string): { stamp: string | null; signedIn: boolean } {
+export function readProfileCredentialStamp(id: string): { stamp: string | null; signedIn: boolean; expiresAt: number | null } {
   const file = path.join(getProfileConfigDir(id), '.claude', '.credentials.json')
   let st: fs.Stats
-  try { st = fs.statSync(file) } catch { return { stamp: null, signedIn: false } }
+  try { st = fs.statSync(file) } catch { return { stamp: null, signedIn: false, expiresAt: null } }
   let signedIn = false
+  let expiresAt: number | null = null
   try {
-    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as { claudeAiOauth?: { accessToken?: unknown; refreshToken?: unknown } }
+    const raw = JSON.parse(fs.readFileSync(file, 'utf8')) as { claudeAiOauth?: { accessToken?: unknown; refreshToken?: unknown; expiresAt?: unknown } }
     const o = raw?.claudeAiOauth
     signedIn = !!(o && ((typeof o.accessToken === 'string' && o.accessToken) || (typeof o.refreshToken === 'string' && o.refreshToken)))
+    // Only a number is answered: whatever else the file holds there stays in it.
+    if (signedIn && typeof o?.expiresAt === 'number' && Number.isFinite(o.expiresAt)) expiresAt = o.expiresAt
   } catch { signedIn = false }
-  return { stamp: `${Math.round(st.mtimeMs)}:${st.size}`, signedIn }
+  return { stamp: `${Math.round(st.mtimeMs)}:${st.size}`, signedIn, expiresAt }
 }
 
 export function syncPrimaryCredentialsWithGlobal(): PrimaryCredentialSyncResult {

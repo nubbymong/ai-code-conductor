@@ -429,6 +429,7 @@ mod every_system {
         let line = b.line();
         assert_eq!(String::from_utf8_lossy(&line), direct, "the hello line did not come through as the holder sends it");
         hello::parse_hello_line(&direct, &rec.nonce, &rec.session).expect("the holder's own hello, with its record's nonce and session");
+        assert!(direct.contains("\"cpus\":"), "the holder's hello names no processors: {direct}");
         b.send(hello::ack_message(1, &LOCAL_CAPS));
         let launched = b.call(launch_msg(2, &work.0));
         assert_eq!(t_of(&launched), "term.launched", "{}", launched.to_json());

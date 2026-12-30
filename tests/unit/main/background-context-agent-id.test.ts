@@ -103,7 +103,7 @@ describe('background-context — a session whose Claude Code names its agents', 
   // only. A Claude Code that names its agent on SubagentStart and not on the
   // agent's tool events is not ruled out, so a SubagentStart tells nothing: only
   // an agent-named event of the kind the count would otherwise hold sets the
-  // mark (noteSubagentStart takes the session alone). The same case through the
+  // mark. The same case through the
   // effort tracker, with the SubagentStart as the gateway builds it, is in
   // effort-main-session-only.test.ts.
   it('a SubagentStart alone tells nothing: the count holds an event that names no agent until an agent\'s own event names it', () => {
@@ -122,6 +122,22 @@ describe('background-context — a session whose Claude Code names its agents', 
     expect(isBackgroundContext('s1', MAIN, NONE)).toBe(true)
     noteSubagentStop('s1')
     expect(isBackgroundContext('s1', MAIN, NONE)).toBe(false)
+  })
+
+  it('the end of an agent whose start was never counted leaves the others; one started with no id goes with any end', () => {
+    noteSessionStart('s1', MAIN)
+    noteSubagentStart('s1', 'a1')
+    noteSubagentStart('s1', 'a1')
+    noteSubagentStop('s1', 'b2')
+    expect(isBackgroundContext('s1', MAIN)).toBe(true)
+    noteSubagentStop('s1', 'a1')
+    expect(isBackgroundContext('s1', MAIN)).toBe(false)
+    noteSubagentStart('s1')
+    noteSubagentStop('s1', 'b2')
+    expect(isBackgroundContext('s1', MAIN)).toBe(false)
+    noteSubagentStart('s1', 'a1')
+    noteSubagentStop('s1')
+    expect(isBackgroundContext('s1', MAIN)).toBe(false)
   })
 
   it('a session that never named an agent keeps the started-agent count (an older Claude Code)', () => {

@@ -4,7 +4,7 @@
  * WHAT IT DOES NOW (design "Restoring sessions" v3, approved):
  *  - It is a window of its own, so that it is there before the app's window and keeps moving while the app's thread is busy.
  *  - It opens on the middle of the bounds the app's window will take (the same clampToVisibleDisplay(loadWindowState()) the window uses; the work
- *    area of its screen for a maximised window), held whole on that screen. The app's window shows UNDER it at its own ready-to-show; the splash
+ *    area of its screen for a maximised window), held whole on that screen. The app's window shows UNDER it at its first show (first-show.ts); the splash
  *    then becomes its child, is no longer always on top, and follows its move, resize, maximise and restore.
  *  - It stands 5.2 s from its first frame, or until the app is ready, whichever is later (splash-plan.ts), and the app's own work runs under it.
  *  - The app's window says app:ready (one boolean: a restore is under way) when it is ready and when that changes; the last word before the
@@ -339,7 +339,7 @@ export function closeSplashWindow(): void {
 }
 
 /**
- * The app's window is shown, at its own ready-to-show: maximised first when it was, and under the splash. The splash becomes its child (it
+ * The app's window is shown, at its first show (first-show.ts): maximised first when it was, and under the splash. The splash becomes its child (it
  * stays above it), is no longer always on top, and follows its move, resize, maximise and restore. With no splash up this only shows the window.
  *
  * Under a splash the window is shown WITHOUT being made the active window (showInactive), so the keyboard stays in the splash: a start that

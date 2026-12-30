@@ -24,7 +24,7 @@ import {
   DEFAULT_CLI_AUTH_METHOD, type AuthBrowser, type CliAuthMethod,
 } from '../../../shared/account-web-session'
 import {
-  canOfferCheckSignIn, canOfferSignInAgain, externalSignInHint, externalSignInRetiring, oldSignInText, providerView, signInMethodLabel,
+  canOfferCheckSignIn, canOfferMakeActive, canOfferSignInAgain, externalSignInHint, externalSignInRetiring, oldSignInText, providerView, signInMethodLabel,
 } from '../../stores/providerAccountsStore'
 import { DIALOG_INPUT_STYLE } from '../ui/Dialog'
 import { noBreakHyphens } from '../settings/accounts/accounts-ui'
@@ -213,6 +213,8 @@ function ProfileCliLayer({ item, data, actions, providerName, signIn, blocked, p
           )}
         {/* Not while the picker is open: the picker is the row. */}
         {!parked && !blocked && choice === null && <LineButton onClick={() => onSignInAgain(key)} disabled={busy} testId="accounts-sign-in-again">Sign in again</LineButton>}
+        {/* An inactive account signs in once it is active (#910). */}
+        {parked && choice === null && <LineButton onClick={() => run(() => actions.setActive(key, true))} disabled={busy} testId="accounts-cli-make-active">Make active</LineButton>}
       </FormRow>
       {organisation && (
         <FormRow label="Organisation" testId="accounts-organisation-row">
@@ -249,6 +251,7 @@ function RegistryCliLayer({ item, data, actions, providerName, blocked, busy, on
       <FormRow label={providerName} testId="accounts-layer-cli">
         {method && <span className="whitespace-nowrap">{method}</span>}
         {a.signingIn && <span className="relative whitespace-nowrap" style={{ color: MUTED }} data-testid="accounts-signing-in"><WaitEdge word="Signing in now" appearAfterMs={0} lateAfterMs={WAIT_LATE_USER_MS} testId="accounts-signing-in-wait" /></span>}
+        {canOfferMakeActive(a) && <LineButton onClick={() => run(() => actions.setActive(key, true))} disabled={busy} testId="accounts-cli-make-active">Make active</LineButton>}
         {!blocked && canOfferSignInAgain(a) && <LineButton onClick={() => onSignInAgain(key)} disabled={busy} testId="accounts-sign-in-again">Sign in again</LineButton>}
         {provider && canOfferCheckSignIn(a, provider) && <TextButton onClick={() => run(() => actions.checkSignIn(key))} disabled={busy} testId="accounts-check-sign-in">Check sign-in</TextButton>}
         {held && manageable && <LineButton onClick={() => run(() => actions.reconcileSignIn(key))} disabled={busy} title={KEEP_ACCOUNT_TITLE} testId="accounts-reconcile">{KEEP_ACCOUNT}</LineButton>}
@@ -324,7 +327,7 @@ export function WebLayer({ item, data, actions, busy, run }: SignInLayersProps) 
             {profile && (state === 'none' || state === 'unread') && <span style={{ color: MUTED }}>for artifacts</span>}
             {profile && state === 'active' && <LineButton onClick={() => run(() => actions.openArtifacts(key))} disabled={busy} testId="accounts-open-artifacts">Open my artifacts</LineButton>}
             {(state === 'active' || state === 'expired') && signOut}
-            {state === 'active' && signIn('Sign in again', 'accounts-web-sign-in-again', true)}
+            {state === 'active' && signIn(`Sign in to ${site} again`, 'accounts-web-sign-in-again', true)}
           </>
         )}
     </FormRow>

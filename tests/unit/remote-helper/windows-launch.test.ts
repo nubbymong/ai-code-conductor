@@ -201,12 +201,12 @@ describe('L6.2: a launch the holder cannot start on the bundled ConPTY starts on
     const record: HolderRecord = { ...h.record(), endpoint: `\\\\.\\pipe\\aicc-helper-${h.sid}-${'0123456789abcdef'.repeat(2)}` }
     return { stdout: `AICC-HASH ${c.values[0]} ok ${SHA}\n${JSON.stringify(record)}\n` }
   }
-  async function start(id: string, refusals: Array<{ code: string; text: string }>, bundled = true) {
+  async function start(id: string, refusals: Array<{ code: string; text: string }>, bundled = true, path?: string) {
     const sid = remoteSessionId(id)
     const holder = new FakeHolder(sid, id, store)
     holder.launchRefusals.push(...refusals)
     const ssh = new FakeWindowsSsh({ answer: (c) => (c.script === 'hold' ? holdAnswer(c, holder) : { code: 1 }), bridge: () => holder.connect() })
-    const base = remoteLaunchSpec(WINDOWS, CLI, {}, undefined, 80, 24)
+    const base = remoteLaunchSpec(WINDOWS, CLI, {}, path, 80, 24)
     expect(base.conpty).toBe('bundled')
     const { conpty: _bundled, ...system } = base
     const spec: LaunchSpec = bundled ? base : system
@@ -231,6 +231,21 @@ describe('L6.2: a launch the holder cannot start on the bundled ConPTY starts on
     expect(t.logs.join('\n')).toContain('the bundled ConPTY there cannot be used (conpty.dll is not signed); it is launched again on the system ConPTY')
     t.pty.kill()
     await t.pty.ended
+  })
+
+  // #925: an older holder's words are in the machine's language; only the number at their end is read. 267 is always the
+  // folder's on Windows, 2 is the program's.
+  it('a refusal over the folder, from an older holder by its number alone and from a newer one by its words', async () => {
+    const old = await start('win-folder-old', [{ code: 'io', text: `${HOLDER_LAUNCH_FAILED}: CreateProcessW: Le nom de r\u00e9pertoire n'est pas valide. (os error 267)` }], true, '~\\work')
+    await until('the end', () => old.exit() !== null)
+    expect(old.out()).toContain(`[The folder C:\\Users\\ops\\work on ${WINDOWS.label} is not there or cannot be opened, so Claude Code was not started. If it is missing, make it there, then press Restart. Or close this tab, choose another folder under Folder in the config, and start it again.]`)
+    const program = await start('win-folder-program', [{ code: 'io', text: `${HOLDER_LAUNCH_FAILED}: CreateProcessW: Le fichier sp\u00e9cifi\u00e9 est introuvable. (os error 2)` }], true, '~\\work')
+    await until('the end', () => program.exit() !== null)
+    expect(program.out()).toContain('could not start through the session helper')
+    expect(program.out()).not.toContain('was not started')
+    const newer = await start('win-folder-new', [{ code: 'io', text: `${HOLDER_LAUNCH_FAILED}: the folder cannot be opened: CreateProcessW: The directory name is invalid. (os error 267)` }], true, '~\\work')
+    await until('the end', () => newer.exit() !== null)
+    expect(newer.out()).toContain(`on ${WINDOWS.label} cannot be opened (no permission), so Claude Code was not started. Give ${WINDOWS.user} access to it there`)
   })
 
   it('only once: a second refusal is the start\'s end, with the holder\'s words', async () => {

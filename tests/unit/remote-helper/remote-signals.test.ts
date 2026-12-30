@@ -208,7 +208,8 @@ describe('a helper tab\'s own files on its host', () => {
     const settings = JSON.parse(written.get('settings.json')!)
     expect(settings.statusLine).toEqual({ type: 'command', command: `'${h.helperPath}' status --store '${h.store}' --session ${sid}` })
     expect(Object.keys(settings.hooks).sort()).toEqual([...ASKED].sort())
-    for (const kind of ASKED) expect(settings.hooks[kind]).toEqual([{ matcher: '', hooks: [{ type: 'command', command: `'${h.helperPath}' hook --store '${h.store}' --session ${sid}`, timeout: 10 }] }])
+    // An agent's start alone runs in the background.
+    for (const kind of ASKED) expect(settings.hooks[kind]).toEqual([{ matcher: '', hooks: [{ type: 'command', command: `'${h.helperPath}' hook --store '${h.store}' --session ${sid}`, timeout: 10, ...(kind === 'SubagentStart' ? { async: true } : {}) }] }])
     expect(JSON.parse(written.get('mcp.json')!)).toEqual({ mcpServers: { conductor: { type: 'stdio', command: h.helperPath, args: ['mcp', '--store', h.store, '--session', sid] } } })
     // Nothing of this computer: no address, port, token, secret or local path.
     const all = [...written.values()].join('\n')

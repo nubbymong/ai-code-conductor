@@ -7,9 +7,9 @@
 
 const WINDOW = { width: 1500, height: 940 }
 /** The stage of the guide's page in a window of that size, inside its border. */
-const STAGE = { w: 948, h: 618 }
+const STAGE = { w: 930, h: 618 }
 /** And in the smallest window the app takes, 1280 by 720 (src/main/splash-plan.ts). */
-const STAGE_SMALL = { w: 756, h: 420 }
+const STAGE_SMALL = { w: 738, h: 420 }
 const SCALE = { least: 0.6, most: 1.25 }
 /** The smallest size the page brings a view down to, so that what a step points at is in it (guide/view.ts). */
 const HELD_LEAST = 0.5

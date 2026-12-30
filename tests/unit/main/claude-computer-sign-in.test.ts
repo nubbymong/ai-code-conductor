@@ -1,7 +1,7 @@
 // This computer's own Claude Code sign-in, before the app holds any account of it (account-web/claude-cli-auth.ts
 // readComputerClaudeAuth and computerClaudeLoginCommand), on each system. Nothing is started: the CLI and the lookups
 // are stand-ins.
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 
 const seen = vi.hoisted(() => ({
   windows: null as string | null,
@@ -11,19 +11,18 @@ const seen = vi.hoisted(() => ({
   calls: [] as Array<{ file: string; args: string[] }>,
   answer: null as { stdout?: string; error?: Error & { stdout?: string } } | null,
   warmed: [] as string[],
+  lookups: 0,
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {}, logDebug: () => {} }))
 vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => seen.off }))
+// Off Windows the lookup is a stand-in: the login shell's answer, else the installer's folder
+// (claude-full-path-runs.test.ts holds the lookup itself).
+const posixClaude = (): string | null => seen.loginShell?.claude ?? (seen.folder.startsWith('/') ? seen.folder : null)
 vi.mock('../../../src/main/claude-cli-probe', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/claude-cli-probe')>()),
   recentClaudeOnWindows: () => seen.windows,
   findClaudeOnWindowsAsync: async () => seen.windows,
-  recentClaudeInLoginShellPath: () => seen.loginShell,
-}))
-vi.mock('../../../src/main/assistant-install-folder', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/assistant-install-folder')>()),
-  programToRun: () => seen.folder,
-  installedPathOf: () => (seen.folder.startsWith('/') ? seen.folder : null),
+  claudeProgramOffWindows: async () => { seen.lookups += 1; return posixClaude() },
 }))
 vi.mock('../../../src/main/first-start-warmup', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/first-start-warmup')>()),
@@ -38,11 +37,13 @@ vi.mock('node:child_process', () => ({
 }))
 
 const { claudeAuthStatusCommand, readComputerClaudeAuth, computerClaudeLoginCommand } = await import('../../../src/main/account-web/claude-cli-auth')
+const { beginQuitHold, _resetQuitHoldForTest } = await import('../../../src/main/quit-hold')
 
 const ENV = { SystemRoot: 'C:\\Windows', PATH: 'C:\\Tools', HOME: '/home/u', SHELL: '/bin/bash' }
 const SIGNED_IN = JSON.stringify({ loggedIn: true, email: 'someone@example.test' })
 
-beforeEach(() => { Object.assign(seen, { windows: null, loginShell: null, folder: 'claude', off: null, calls: [], answer: null, warmed: [] }) })
+const NONE = 'Claude Code was not found in the folders your login shell names. Install it, or add its folder to PATH, then try again.'
+beforeEach(() => { Object.assign(seen, { windows: null, loginShell: { claude: '/opt/tools/claude' }, folder: 'claude', off: null, calls: [], answer: null, warmed: [], lookups: 0 }) })
 
 describe('the sign-in command for a terminal', () => {
   const LOGIN = ['auth', 'login', '--claudeai']
@@ -84,6 +85,26 @@ describe('the sign-in command for a terminal', () => {
   })
 })
 
+describe('once the app is quitting', () => {
+  afterEach(() => { _resetQuitHoldForTest() })
+
+  it.each(['darwin', 'linux'] as const)('%s: neither the sign-in command nor the status read looks for Claude Code', async (platform) => {
+    beginQuitHold()
+    const asked = [computerClaudeLoginCommand({ ...ENV }, platform), readComputerClaudeAuth({ ...ENV }, platform)]
+    expect(await Promise.race([...asked, new Promise((r) => setTimeout(() => r('no answer'), 20))])).toBe('no answer')
+    expect([seen.lookups, seen.calls]).toEqual([0, []])
+  })
+
+  it.each(['win32', 'darwin', 'linux'] as const)('%s: a status read whose lookup was under way starts nothing', async (platform) => {
+    seen.windows = 'C:\\Tools\\claude.exe'
+    seen.answer = { stdout: SIGNED_IN }
+    const asked = readComputerClaudeAuth({ ...ENV }, platform)
+    beginQuitHold()
+    expect(await Promise.race([asked, new Promise((r) => setTimeout(() => r('no answer'), 20))])).toBe('no answer')
+    expect(seen.calls).toEqual([])
+  })
+})
+
 describe('whether this computer is signed in', () => {
   it.each(['win32', 'darwin', 'linux'] as const)('%s: the CLI\'s own answer', async (platform) => {
     seen.windows = 'C:\\Tools\\claude.exe'
@@ -113,14 +134,24 @@ describe('whether this computer is signed in', () => {
 
 describe('an account\'s sign-in status, off Windows', () => {
   it.each(['darwin', 'linux'] as const)('%s: found only in its installer\'s folder, the full path is the program, with no shell to split it', async (platform) => {
+    seen.loginShell = null
     seen.folder = '/home/u x/.local/bin/claude'
     const run = await claudeAuthStatusCommand({ ...ENV }, platform)
     expect(run).toMatchObject({ file: '/home/u x/.local/bin/claude', args: ['auth', 'status'] })
     expect(run.options).not.toHaveProperty('shell')
   })
 
-  it.each(['darwin', 'linux'] as const)('%s: named by the login shell or on PATH, it is started by name through the shell, as before', async (platform) => {
+  it.each(['darwin', 'linux'] as const)('%s: named by the login shell, the full path it named is the program, with no shell', async (platform) => {
     const run = await claudeAuthStatusCommand({ ...ENV }, platform)
-    expect(run).toMatchObject({ file: 'claude', args: ['auth', 'status'], options: { shell: true } })
+    expect(run).toMatchObject({ file: '/opt/tools/claude', args: ['auth', 'status'] })
+    expect(run.options).not.toHaveProperty('shell')
+  })
+
+  it.each(['darwin', 'linux'] as const)('%s: with none found, nothing runs, and each answer says so', async (platform) => {
+    seen.loginShell = null
+    await expect(claudeAuthStatusCommand({ ...ENV }, platform)).rejects.toThrow(NONE)
+    expect(await computerClaudeLoginCommand({ ...ENV }, platform)).toBeNull()
+    expect(await readComputerClaudeAuth({ ...ENV }, platform)).toEqual({ authenticated: false, error: NONE })
+    expect(seen.calls).toEqual([])
   })
 })

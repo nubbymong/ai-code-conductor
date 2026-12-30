@@ -1,6 +1,6 @@
 // tests/unit/channel-ledger.test.ts
 //
-// 2.1.3-beta.43: the ledger's clean-up runs when the first line of a new day is written, after the window has drawn. It deletes only files the
+// 2.1.3-beta.43: the ledger's clean-up runs when the first line of a new day is written, once the window is shown. It deletes only files the
 // app made itself, by their exact name form, inside its own folder, not links, older than 30 days: never today's, never another name. These
 // delete files of the user's installation, so each rule has its own case, on a real folder.
 import { describe, it, expect, beforeEach, afterEach, afterAll, vi } from 'vitest'
@@ -85,7 +85,7 @@ describe('the clean-up of the ledger and its attachments', () => {
     expect(existsSync(join(h.root, `${day(-50)}.jsonl`))).toBe(false)
   })
 
-  it('nothing is removed before the window has drawn; a line written before it is cleaned after it', async () => {
+  it('nothing is removed before the window is shown; a line written before it is cleaned after it', async () => {
     put(`${day(-45)}.jsonl`)
     line()
     await ledger.ledgerCleanupDone()
@@ -124,9 +124,9 @@ describe('the clean-up of the ledger and its attachments', () => {
 
 describe('the app lets the clean-up run', () => {
   // index.ts builds the window and cannot be imported here: its text is read, as other start-order tests do.
-  it('at the window\'s first draw, and nowhere earlier', () => {
+  it('when the window is first shown, and nowhere earlier', () => {
     const index = readFileSync(join(__dirname, '../../src/main/index.ts'), 'utf8').replace(/\r\n/g, '\n')
-    const from = index.indexOf("mainWindow.on('ready-to-show'")
+    const from = index.indexOf('showWhenReady(mainWindow')
     expect(from).toBeGreaterThan(0)
     const handler = index.slice(from, index.indexOf('\n  })\n', from))
     expect(handler).toMatch(/^\s*startLedgerCleanup\(\)$/m)

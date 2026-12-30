@@ -67,7 +67,7 @@ on:
         required: false
         default: false
       quit_exit_real_cli:
-        description: 'Run the quit-exit-real-cli job on the Windows runner (QWARN40): the real Claude Code 2.1.351 with a background shell running, quit by the app''s own keys (the real session-input module over the keys the Claude Code package names): the app types three keys, no Enter and no screen read, Claude Code''s own question about background work stays up, and the cap''s kill ends the tab with its transcript whole; an idle one ends by itself; the readings are uploaded'
+        description: 'Run the quit-exit-real-cli job on the Windows runner (QWARN40): the real Claude Code 2.1.351 with a background shell running, quit by the app''s own keys (the real session-input module over the keys the Claude Code package names): the app types three keys, no Enter and no screen read, Claude Code''s own question about background work stays up, and the cap''s kill ends the tab with its transcript whole; an idle one ends by itself; then the app''s whole quit over tabs the session helper holds (idle, and with background shells), with nothing of a tab left running; the readings are uploaded'
         type: boolean
         required: false
         default: false
@@ -82,7 +82,7 @@ on:
         required: false
         default: false
       snap_e2e:
-        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the title bar statuses shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check, the crash keepers check, the helper not-started check, the session restore check, the Codex right press check and the Ask in place check in the same built app, and, in a job of its own (back-after-update), the check that every tab is back after an update, and in another (guide-page) the Feature Guide page check with the recorder''s pictures; the readings are uploaded'
+        description: 'Run the Snap end-to-end check (snap-e2e) on the Windows runner: the built app, its Snap button and the helper''s capture mode on the runner''s own desktop, plus one capture from a basic-user token, then the Account usage page''s layout check, the Codex sign-in panel check, the window''s motion check, the tab toast layout check, the sidebar refresh shots, the Services usage shots, the Sentinel shots, the Logs shots, the title bar statuses shots, the command button shots, the config editor shots, the Cloud Agents page check, the sidebar group drag check, the hang record check, the crash keepers check, the helper not-started check, the session restore check, the Codex right press check and the Ask in place check in the same built app, and, in a job of its own (back-after-update), the check that every tab is back after an update, and in another (guide-page) the Feature Guide page check with the recorder''s pictures; the readings are uploaded'
         type: boolean
         required: false
         default: false
@@ -431,6 +431,17 @@ jobs:
           if-no-files-found: warn
           retention-days: 14
 
+      # The agent's browser in the built app and a real browser.
+      - name: The agent's browser, in the built app
+        if: steps.scope.outputs.suite != 'false'
+        shell: bash
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a --server-args="-screen 0 1920x1080x24" npx playwright test tests/e2e/vision-own-pages.spec.ts --retries=0 --workers=1 --reporter=list
+          else
+            npx playwright test tests/e2e/vision-own-pages.spec.ts --retries=0 --workers=1 --reporter=list
+          fi
+
       # Beta-testing artifact pipeline.
       # When a PR's source branch starts with `release/` we also produce
       # platform installers and upload them as workflow artifacts so the
@@ -572,10 +583,21 @@ jobs:
         if: steps.scope.outputs.suite != 'false'
         run: node scripts/ci/fetch-makensis.mjs
 
+      # #924: on windows-2025 a folder of its own on the runner's other disk,
+      # made as a person's TEMP is (scripts/ci/test-temp-folder.mjs says why).
+      # windows-11-arm keeps the runner's TEMP, in the user's own profile.
+      - name: The temp folder of the unit tests
+        id: temp
+        if: steps.scope.outputs.suite != 'false'
+        run: node scripts/ci/test-temp-folder.mjs ${{ matrix.os == 'windows-2025' && runner.temp || '' }}
+
       # The reporters are vitest's two defaults on GitHub Actions (naming them
       # replaces the defaults) and its own JSON report, for the next step.
       - name: Unit tests
         if: steps.scope.outputs.suite != 'false'
+        env:
+          TEMP: ${{ steps.temp.outputs.dir }}
+          TMP: ${{ steps.temp.outputs.dir }}
         run: npx vitest run --shard=${{ matrix.part }}/${{ matrix.of }} --reporter=default --reporter=github-actions --reporter=json --outputFile.json=${{ runner.temp }}/vitest-part.json
 
       - name: Slowest test files in this part
@@ -631,19 +653,24 @@ jobs:
         run: npm run typecheck
 
       # #839: the native tests write their databases to TEMP, on the runner's
-      # system disk unless told otherwise. They get the runner's own temp
-      # folder (the next step's env, that step only). Printed first: how long 50
+      # system disk unless told otherwise. They get a folder of their own in the
+      # runner's temp folder (that step's env only). Printed first: how long 50
       # small flushed writes take in the old folder and in the new one, so a red
       # test can be read beside what the disks did just before.
+      - name: The temp folder of the native tests
+        id: temp
+        if: steps.scope.outputs.suite != 'false'
+        run: node scripts/ci/test-temp-folder.mjs ${{ runner.temp }}
+
       - name: Time flushed writes in the old and the new temp folder
         if: steps.scope.outputs.suite != 'false'
-        run: node scripts/ci/flush-write-timing.mjs "$env:TEMP" "${{ runner.temp }}"
+        run: node scripts/ci/flush-write-timing.mjs "$env:TEMP" "${{ steps.temp.outputs.dir }}"
 
       - name: Unit tests (native / SQLite under Electron-as-Node)
         if: steps.scope.outputs.suite != 'false'
         env:
-          TEMP: ${{ runner.temp }}
-          TMP: ${{ runner.temp }}
+          TEMP: ${{ steps.temp.outputs.dir }}
+          TMP: ${{ steps.temp.outputs.dir }}
         run: npm run test:unit:native
 
       - name: Build
@@ -686,6 +713,11 @@ jobs:
           path: ${{ runner.temp }}/list-edges
           if-no-files-found: warn
           retention-days: 14
+
+      # The agent's browser in the built app and a real browser, as in the Test job.
+      - name: The agent's browser, in the built app
+        if: steps.scope.outputs.suite != 'false'
+        run: npx playwright test tests/e2e/vision-own-pages.spec.ts --retries=0 --workers=1 --reporter=list
 
       # 2.1.3-beta.44 (SIDE44): Switch account is one list, from three of its places, in the built app.
       - name: Switch account in one list
@@ -2205,7 +2237,7 @@ jobs:
     if: github.event_name == 'workflow_dispatch' && inputs.snap_e2e == true
     name: Snap e2e (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
-    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 316 || inputs.snap_e2e_paste == 'probe' && 302 || 269 }}
+    timeout-minutes: ${{ inputs.snap_e2e_paste == 'gate' && 335 || inputs.snap_e2e_paste == 'probe' && 321 || 288 }}
     permissions:
       contents: read
     strategy:
@@ -2373,6 +2405,23 @@ jobs:
         shell: bash
         env:
           REPORT: ${{ runner.temp }}/snap-e2e/accounts-page-report.json
+        run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
+
+      # 2.2.0-rc.1 (#930): a Codex sign-in in the Accounts page's panel, with a stand-in for Codex, and the pictures of its states.
+      - name: Run the Codex sign-in panel check
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          PLAYWRIGHT_JSON_OUTPUT_NAME: ${{ runner.temp }}/snap-e2e/codex-sign-in-report.json
+          CODEX_SIGN_IN_PICTURES: ${{ runner.temp }}/snap-e2e/codex-sign-in-pictures
+          SIGN_IN_RESULTS: ${{ runner.temp }}/snap-e2e/codex-sign-in-results
+        run: npx playwright test tests/e2e/codex-sign-in-panel.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$SIGN_IN_RESULTS"
+
+      - name: Fail a sign-in panel run Playwright retried or reported flaky
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          REPORT: ${{ runner.temp }}/snap-e2e/codex-sign-in-report.json
         run: node scripts/ci/playwright-no-retry.mjs "$REPORT"
 
       # Plan 2.1.3-beta.32, L1.5 (facts F2 and
@@ -3308,7 +3357,9 @@ jobs:
   # terminals it reads the WebGL contexts made, alive and not lost and the
   # graphics process's memory as the tabs are changed, and fails where more than
   # one context is not lost, the graphics process grows with the rounds, or a
-  # tab shown again does not draw its text.
+  # tab shown again does not draw its text. It also takes one picture, of a Codex
+  # tab on a stand-in: the letter under the cursor is drawn, with GPU rendering
+  # on and off.
   #
   # It runs ONLY on a dispatch that names it (`terminal_memory`), never on a pull
   # request or a push: not one of the checks a PR waits for, not in release.yml
@@ -3317,7 +3368,7 @@ jobs:
   # helper, so nothing is built in Rust. Playwright runs with retries off, and a
   # retried or flaky test fails the job. The readings are uploaded as
   # terminal-memory-<os>. The job timeout: about 10 minutes of install, native
-  # rebuild and build, then the two specs (their own bounds: 41 and 19 minutes at
+  # rebuild and build, then the two specs (their own bounds: 41 and 23 minutes at
   # most).
   # tests/unit/scripts/terminal-memory-job.test.ts reads it.
   terminal-memory:
@@ -4373,12 +4424,33 @@ jobs:
           CCC_QUIT_EXIT_OUT: ${{ runner.temp }}/quit-exit-readings.json
         run: npx vitest run tests/integration/claude-quit-exit-question.test.ts
 
+      # The same quit for tabs the session helper holds, which every local tab of
+      # the app is: the helper is built from this commit.
+      - name: Build the session helper
+        id: helper
+        if: ${{ !cancelled() && steps.bin.outcome == 'success' }}
+        shell: bash
+        working-directory: helper
+        run: |
+          rustup show active-toolchain || rustup toolchain install
+          cargo build --locked --bin aicc-helper
+
+      - name: Quit with background work in tabs the session helper holds
+        if: ${{ !cancelled() && steps.helper.outcome == 'success' }}
+        env:
+          CCC_QUIT_EXIT_CLAUDE_BIN: ${{ steps.bin.outputs.bin }}
+          CCC_QUIT_HELD_HELPER: helper/target/debug/aicc-helper.exe
+          CCC_QUIT_HELD_OUT: ${{ runner.temp }}/quit-held-readings.json
+        run: npx vitest run tests/integration/claude-quit-held.test.ts
+
       - name: Upload the readings
         if: ${{ !cancelled() }}
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
           name: quit-exit-real-cli
-          path: ${{ runner.temp }}/quit-exit-readings.json
+          path: |
+            ${{ runner.temp }}/quit-exit-readings.json
+            ${{ runner.temp }}/quit-held-readings.json
           if-no-files-found: warn
           retention-days: 30
 
@@ -5891,13 +5963,14 @@ jobs:
       # the runner has them, and a stub login shell for any other kind), run by the real shells
       # as the helper's launch starts them (post-connect-login-shells-real.test.ts, a host
       # quarantine file, run here on CI only).
-      # The Linux legs, which install fish, run the picture folder's PATH step on each real login shell too (picture-bin-real-shell.test.ts).
+      # The Linux legs, which install fish, run the picture folder's PATH step on each real login shell too (picture-bin-real-shell.test.ts),
+      # and, as they install both the Berkeley csh and tcsh, hand every fixed script to each (scripts-csh-history.test.ts, #911; a Mac's unit tests do it with its own).
       - name: Run the machine step's real-shell rows on this runner's sh family (lane CPC39)
         if: ${{ !cancelled() }}
         shell: bash
         env:
           REMOTE_HELPER_OUT: ${{ runner.temp }}/remote-helper-e2e
-        run: npx vitest run tests/unit/remote-helper/machine-step-real-shell.test.ts tests/unit/remote-helper/post-connect-login-shells-real.test.ts tests/unit/remote-helper/picture-bin-real-shell.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-machine-step-real-shell.json"
+        run: npx vitest run tests/unit/remote-helper/machine-step-real-shell.test.ts tests/unit/remote-helper/post-connect-login-shells-real.test.ts tests/unit/remote-helper/picture-bin-real-shell.test.ts tests/unit/remote-helper/scripts-csh-history.test.ts --retry=0 --reporter=default --reporter=json --outputFile.json="$REMOTE_HELPER_OUT/vitest-machine-step-real-shell.json"
 
       - name: Fail the machine step real-shell rows when no test ran, or one did not pass
         if: ${{ !cancelled() }}

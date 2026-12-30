@@ -6,8 +6,8 @@ export interface SessionSecretRecord {
 
 export const DEFAULT_HOOKS_PORT = 19334
 /** Dev hooks port — a dev instance runs alongside a live production install, so
- *  it must NOT collide with prod's 19334. Mirrors the MCP (19433/19333) and CDP
- *  (9322/9222) dev/prod splits so one prod + one dev coexist without EADDRINUSE. */
+ *  it must NOT collide with prod's 19334. Mirrors the MCP (19433/19333) dev/prod
+ *  split so one prod + one dev coexist without EADDRINUSE. */
 export const DEV_HOOKS_PORT = 19434
 /** Resolve the default hooks port by build mode. A per-session settings override
  *  (settings.hooksPort) still wins over this. */

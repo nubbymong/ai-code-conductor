@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, readFileSync, statSync, utimesSync, chmodSync } from 'fs'
+import { mkdtempSync, mkdirSync, writeFileSync, existsSync, rmSync, readFileSync, statSync, utimesSync, chmodSync, renameSync, readdirSync } from 'fs'
 import nodeFs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'path'
@@ -19,6 +19,14 @@ vi.mock('../../../../src/main/debug-logger', () => ({
 }))
 
 import { deployClaudeStatuslineScript, deployClaudeResumePickerScript } from '../../../../src/main/providers/claude/statusline'
+import { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests } from '../../../../src/main/script-folders'
+
+/** As the start does before the deploys: the scripts folders there, and passed by the check. */
+function passScriptFolders(resourcesDir: string): void {
+  mkdirSync(join(resourcesDir, 'scripts', 'lib'), { recursive: true, mode: 0o700 })
+  __markScriptFoldersCheckedForTests(resourcesDir)
+}
+afterEach(() => { __resetScriptFoldersForTests() })
 
 /** A spy on one fs function that the code under test sees: it imports fs as a
  *  module namespace, whose bindings follow the fs object only once synced. */
@@ -46,6 +54,7 @@ describe('Claude script deployment', () => {
     sandboxHome = mkdtempSync(join(tmpdir(), 'ccc-home-'))
     if (process.platform === 'win32') process.env.USERPROFILE = sandboxHome
     else process.env.HOME = sandboxHome
+    passScriptFolders(resDir)
   })
 
   afterEach(() => {
@@ -151,16 +160,16 @@ describe('Claude script deployment', () => {
     })
 
     it('a scripts folder that is a file: the start goes on, and one warning', async () => {
+      rmSync(join(resDir, 'scripts'), { recursive: true, force: true })
       writeFileSync(join(resDir, 'scripts'), 'a file')
       await expect(deployClaudeStatuslineScript(resDir)).resolves.toBeUndefined()
       expect(warned).toHaveLength(1)
       expect(warned[0]).toContain('claude-multi-statusline.js')
     })
 
-    it.skipIf(process.platform === 'win32')('POSIX: the copy is this user\'s only (0600), and a scripts folder the deploy makes is 0700', async () => {
+    it.skipIf(process.platform === 'win32')('POSIX: the copy is this user\'s only (0600)', async () => {
       await deployClaudeStatuslineScript(resDir)
       expect(statSync(script()).mode & 0o777).toBe(0o600)
-      expect(statSync(join(resDir, 'scripts')).mode & 0o777).toBe(0o700)
     })
   })
 })
@@ -181,6 +190,7 @@ describe('F14: the resume picker is read and compared, never copied out of the a
     srcRoot = mkdtempSync(join(tmpdir(), 'ccc-claude-f14-src-'))
     mkdirSync(join(srcRoot, 'scripts'), { recursive: true })
     writeFileSync(join(srcRoot, 'scripts', 'resume-picker.js'), '// picker v2\n')
+    passScriptFolders(res)
   })
 
   afterEach(() => {
@@ -197,7 +207,7 @@ describe('F14: the resume picker is read and compared, never copied out of the a
   })
 
   it('identical bytes, this user\'s only: the deployed copy is not written again', async () => {
-    mkdirSync(join(res, 'scripts'))
+    mkdirSync(join(res, 'scripts'), { recursive: true })
     writeFileSync(dest(), '// picker v2\n')
     // A copy a start leaves is this user's only (0600). On macOS and Linux a
     // copy with any group or other bit is replaced even when its bytes match
@@ -216,7 +226,7 @@ describe('F14: the resume picker is read and compared, never copied out of the a
   })
 
   it('changed bytes: the deployed copy is rewritten with the source bytes', async () => {
-    mkdirSync(join(res, 'scripts'))
+    mkdirSync(join(res, 'scripts'), { recursive: true })
     writeFileSync(dest(), '// picker v1, or a changed copy\n')
     await deployClaudeResumePickerScript(res, srcRoot)
     expect(readFileSync(dest(), 'utf8')).toBe('// picker v2\n')
@@ -244,5 +254,59 @@ describe('F14: the resume picker is read and compared, never copied out of the a
     await deployClaudeResumePickerScript(res, srcRoot)
     expect(readFileSync(dest(), 'utf8')).toBe('// picker v2\n')
     expect(statSync(dest()).mode & 0o777).toBe(0o600)
+  })
+})
+
+// The deploys write into a scripts folder that passed the check of this run
+// (script-folders.ts) and into no other. Mutation to prove this can fail:
+// deploy without asking.
+describe('a scripts folder that did not pass the check in this run', () => {
+  let res: string
+  let srcRoot: string
+  let home: string
+  let homeWas: string | undefined
+  const HOME_VAR = process.platform === 'win32' ? 'USERPROFILE' : 'HOME'
+
+  beforeEach(() => {
+    res = mkdtempSync(join(tmpdir(), 'ccc-claude-unpassed-'))
+    srcRoot = mkdtempSync(join(tmpdir(), 'ccc-claude-unpassed-src-'))
+    home = mkdtempSync(join(tmpdir(), 'ccc-claude-unpassed-home-'))
+    homeWas = process.env[HOME_VAR]
+    process.env[HOME_VAR] = home
+    mkdirSync(join(srcRoot, 'scripts'), { recursive: true })
+    writeFileSync(join(srcRoot, 'scripts', 'resume-picker.js'), '// picker\n')
+    warned.length = 0
+  })
+  afterEach(() => {
+    if (homeWas === undefined) delete process.env[HOME_VAR]
+    else process.env[HOME_VAR] = homeWas
+    for (const d of [res, srcRoot, home]) rmSync(d, { recursive: true, force: true })
+  })
+
+  const deploys: Array<[string, () => Promise<void>]> = [
+    ['claude-multi-statusline.js', () => deployClaudeStatuslineScript(res)],
+    ['resume-picker.js', () => deployClaudeResumePickerScript(res, srcRoot)],
+  ]
+
+  it.each(deploys)('%s: a folder that was not passed gets no file, and one line says so', async (name, deploy) => {
+    mkdirSync(join(res, 'scripts'))
+    await deploy()
+    expect(readdirSync(join(res, 'scripts'))).toEqual([])
+    expect(warned).toHaveLength(1)
+    expect(warned[0]).toContain(name)
+    expect(warned[0]).not.toContain(res)
+  })
+
+  it.each(deploys)('%s: a missing folder is not made', async (_name, deploy) => {
+    await deploy()
+    expect(existsSync(join(res, 'scripts'))).toBe(false)
+  })
+
+  it.each(deploys)('%s: a folder put in the place of the one that passed gets no file', async (_name, deploy) => {
+    passScriptFolders(res)
+    renameSync(join(res, 'scripts'), join(res, 'scripts-before'))
+    mkdirSync(join(res, 'scripts'))
+    await deploy()
+    expect(readdirSync(join(res, 'scripts'))).toEqual([])
   })
 })

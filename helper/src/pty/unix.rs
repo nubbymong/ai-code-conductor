@@ -230,10 +230,12 @@ impl Pty {
         // at 0177 (`umask.rs`): every folder it made would be 0600, with no
         // search bit. The holder binds again on its clock's thread while a
         // launch can start the child on a connection's (`serve.rs`).
-        let child = {
+        let spawned = {
             let _steady = crate::umask::steady();
-            cmd.spawn()?
+            cmd.spawn()
         };
+        // A failed start says what can be told of its folder.
+        let child = spawned.map_err(|e| super::start_failure(opts.cwd, e))?;
         // `cmd` still holds the parent's copies of the slave; drop them so the
         // reader sees the end when the child is gone.
         drop(cmd);

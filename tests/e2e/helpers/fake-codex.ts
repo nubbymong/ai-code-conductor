@@ -34,6 +34,13 @@
  * It does not react to a mouse press itself. Typing `plain` and Enter stops
  * the tracking and prints numbered lines into the terminal's own history (#874,
  * the wheel reading).
+ * With `hint` (2.2.0-rc.1) a session writes a row as Codex writes its composer's hint, leaves the cursor shown on
+ * that row's first letter, and writes the same row two rows lower for a picture to compare the two.
+ * With `held` (2.2.0-rc.1) a sign-in (browser, device code or API key) says where to sign in and then waits for the
+ * spec: `ok:<person>` in `signin-answer`, beside the fake, signs the account folder in as that invented person, any
+ * other word fails it; while `signin-hold` is there it has printed nothing yet. It ends by itself after 280 s.
+ * An API key sign-in is taken only when its standard input, read to the end, was HELD_SIGN_IN_KEY.
+ * `codex logout` signs the account folder out.
  * On Windows it sits behind the same npm-style `.cmd` shim (npm's cmd-shim
  * template), with node's absolute path where the template runs a bare `node`,
  * so it needs no node on the PATH it is given. That fake is a constant inside
@@ -50,7 +57,7 @@ const CODEX_NAMES = ['codex', 'codex.exe', 'codex.cmd', 'codex.bat', 'codex.ps1'
 
 export const FAKE_CODEX_VERSION = CODEX_PINNED_CLI_VERSION
 
-function fakeScript(version: string, mouse: boolean, answer: boolean, login: boolean): string {
+function fakeScript(version: string, mouse: boolean, answer: boolean, login: boolean, hint: boolean, held: boolean): string {
   return [
     "const fs = require('fs'), path = require('path')",
     'const NL = String.fromCharCode(10)',
@@ -67,6 +74,8 @@ function fakeScript(version: string, mouse: boolean, answer: boolean, login: boo
     '  const ESC = String.fromCharCode(27)',
     "  const picked = (on) => ESC + '[5;1H' + 'pick ' + (on ? ESC + '[7m' : '') + 'this' + (on ? ESC + '[27m' : '') + ' word' + ESC + '[K' + ESC + '[8;1H'",
     `  if (${mouse}) process.stdout.write(ESC + '[?1000h' + ESC + '[?1006h' + picked(true))`,
+    "  const row = '> Ask Codex to do anything'",
+    `  if (${hint}) process.stdout.write(ESC + '[2J' + ESC + '[H' + row + ESC + '[3;1H' + row + ESC + '[1;3H' + ESC + '[?25h')`,
     "  const quit = () => { process.stdout.write('Fake Codex: bye' + CRLF); process.exit(0) }",
     "  let typed = ''",
     '  if (process.stdin.isTTY && process.stdin.setRawMode) process.stdin.setRawMode(true)',
@@ -96,6 +105,7 @@ function fakeScript(version: string, mouse: boolean, answer: boolean, login: boo
       '  return',
       '}',
     ] : []),
+    ...(held ? HELD_SIGN_IN : []),
     "if (a === 'login status') {",
     "  if (fs.existsSync(auth)) { process.stderr.write(fs.readFileSync(auth, 'utf8')); process.exit(0) }",
     "  process.stderr.write('Not logged in' + NL); process.exit(1)",
@@ -176,10 +186,56 @@ function fakeScript(version: string, mouse: boolean, answer: boolean, login: boo
   ].join('\n')
 }
 
+/** The one API key a `held` sign-in takes: an invented one. */
+export const HELD_SIGN_IN_KEY = 'stand-in-key-000000000000000000'
+
+/** `held` (see the header): the sign-in the spec answers, one at a time, as the app runs them. */
+const HELD_SIGN_IN = [
+  // A discarded setup is signed out before its folder is removed.
+  "if (a === 'logout') {",
+  "  for (const f of [auth, path.join(home, 'auth.json')]) fs.rmSync(f, { force: true })",
+  "  process.stderr.write('Successfully logged out' + NL); process.exit(0)",
+  "}",
+  "if (argv.includes('login') && !argv.includes('status')) {",
+  "  const say = (lines) => process.stdout.write(lines.join(NL) + NL)",
+  "  const key = argv.includes('--with-api-key'), device = argv.includes('--device-auth')",
+  "  const answer = path.join(__dirname, 'signin-answer'), hold = path.join(__dirname, 'signin-hold')",
+  "  let given = '', whole = false",
+  "  if (key) process.stdin.on('data', (d) => { given += d }).on('end', () => { whole = true })",
+  "  let said = false",
+  "  const started = Date.now()",
+  "  setInterval(() => {",
+  "    if (Date.now() - started > 280000) process.exit(1)",
+  "    if (!said && !fs.existsSync(hold)) {",
+  "      said = true",
+  "      if (device) say(['1. Open this link in your browser and sign in to your account', '   https://codex.example.invalid/device', '', '2. Enter this one-time code (expires in 15 minutes)', '   ABCD-EFGHI', '', 'Share this code with nobody.'])",
+  "      else if (!key) say(['Starting local login server on http://localhost:1455.', 'If your browser did not open, navigate to this URL to authenticate:', '', 'https://codex.example.invalid/sign-in?state=stand-in'])",
+  "    }",
+  "    if (key && !whole) return",
+  "    let word, person",
+  // A file caught between its creation and its words reads empty: it is left for the next look.
+  "    try { const text = fs.readFileSync(answer, 'utf8').trim(); if (!text) return; [word, person] = text.split(':'); fs.unlinkSync(answer) } catch { return }",
+  "    if (word !== 'ok') { process.stderr.write('Error logging in: the stand-in refused' + NL); process.exit(1) }",
+  "    if (!key && !person) { process.stderr.write('Error logging in: the stand-in was given no person' + NL); process.exit(1) }",
+  `    if (key && given.trim() !== '${HELD_SIGN_IN_KEY}') { process.stderr.write('Error logging in: the stand-in got another key' + NL); process.exit(1) }`,
+  "    fs.mkdirSync(home, { recursive: true })",
+  "    if (key) fs.writeFileSync(auth, 'Logged in using an API key - sk-***' + NL)",
+  "    else {",
+  "      const part = (o) => Buffer.from(JSON.stringify(o)).toString('base64url')",
+  "      const claims = { 'https://api.openai.com/auth': { chatgpt_user_id: 'user-' + person, chatgpt_account_id: 'workspace-' + person }, email: person + '@example.dev' }",
+  "      fs.writeFileSync(path.join(home, 'auth.json'), JSON.stringify({ tokens: { id_token: part({ alg: 'none' }) + '.' + part(claims) + '.x' } }))",
+  "      fs.writeFileSync(auth, 'Logged in using ChatGPT' + NL)",
+  "    }",
+  "    process.exit(0)",
+  "  }, 200)",
+  "  return",
+  "}",
+]
+
 /** Write the fake into `dir` (created). Returns the folder to put on PATH. */
-export function installFakeCodex(dir: string, version: string = FAKE_CODEX_VERSION, opts: { mouse?: boolean; answer?: boolean; login?: boolean } = {}): string {
+export function installFakeCodex(dir: string, version: string = FAKE_CODEX_VERSION, opts: { mouse?: boolean; answer?: boolean; login?: boolean; hint?: boolean; held?: boolean } = {}): string {
   fs.mkdirSync(dir, { recursive: true })
-  fs.writeFileSync(path.join(dir, 'fake-codex.js'), fakeScript(version, opts.mouse === true, opts.answer === true, opts.login === true))
+  fs.writeFileSync(path.join(dir, 'fake-codex.js'), fakeScript(version, opts.mouse === true, opts.answer === true, opts.login === true, opts.hint === true, opts.held === true))
   if (IS_WIN) {
     // npm's cmd-shim template (as the wp1 fake uses), `_prog` pinned to this
     // node. %~dp0 ends in a backslash already.

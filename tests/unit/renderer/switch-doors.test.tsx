@@ -65,6 +65,17 @@ describe('what the account of the status line says of a switch', () => {
     expect(seen).toEqual({ address: '', to: null, signingIn: false, open: false, changed: false })
   })
 
+  it('a switch that waits: what for is at most four words after "Waiting:", with no full stop', async () => {
+    const { switchHoldWords, waitingWords } = await import('../../../src/renderer/components/switch-account/switchWait')
+    for (const hold of [1, 5, 999, 'turn', 'question', 'link', 'switch'] as const) {
+      const said = waitingWords(switchHoldWords(hold))
+      expect(said.startsWith('Waiting: '), said).toBe(true)
+      expect(said.slice('Waiting: '.length).split(' ').length, said).toBeLessThanOrEqual(3)
+      expect(said.split(' ').length, said).toBeLessThanOrEqual(4)
+      expect(said.endsWith('.'), said).toBe(false)
+    }
+  })
+
   it('a switch that waits: the account it goes to, told by its address where two are named alike', async () => {
     await show(tab())
     await act(async () => { useSwitchChoiceStore.setState({ waiting: { 'sess-1': 'p3' } }) })

@@ -65,6 +65,7 @@ import { effortWord } from '../../../shared/effort-word'
 import { isOpaqueId } from '../../../shared/providers/ids'
 import { CLAUDE_MIN_MANAGED_CLI_VERSION, CLAUDE_SETTINGS } from './managed-launch'
 import { claudeImagePasteKey } from './clipboard-paste'
+import { claudeProjectCheckReads, claudeProjectRefusal } from './remote-project-settings'
 import { remoteCliNotFoundWhere } from '../types'
 import { remoteSessionNameArgs } from '../../session-name-launch'
 import { remoteConfigDir } from '../remote-config-dir'
@@ -187,8 +188,9 @@ export function claudeRemoteArgs(o: RemoteLaunchOptions, windowsHost = false, pr
 }
 
 /** The CLI's own switches the config and the app's settings set, as the usual
- *  SSH launch sets them. */
-export function claudeRemoteEnv(o: RemoteLaunchOptions): Record<string, string> {
+ *  SSH launch sets them; on a host that is not Windows, the whole redraws too
+ *  (CLAUDE_SYNC_OUTPUT_VAR). */
+export function claudeRemoteEnv(o: RemoteLaunchOptions, windowsHost: boolean): Record<string, string> {
   const env: Record<string, string> = {}
   const settings = o.settings
   if (o.disableAutoMemory) env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1'
@@ -198,6 +200,7 @@ export function claudeRemoteEnv(o: RemoteLaunchOptions): Record<string, string> 
   }
   if (settings?.clickableQuestions !== true) env.CLAUDE_CODE_DISABLE_MOUSE_CLICKS = '1'
   if (settings?.disableBackgroundTasks !== false) env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = '1'
+  if (!windowsHost) env[CLAUDE_SYNC_OUTPUT_VAR] = CLAUDE_SYNC_OUTPUT_ON
   // 2.1.3-beta.20 section 3.1.7: the account's own folder on the host, when it is signed in there.
   // #862: under the name core gives it there, when it gives one.
   const configDir = remoteConfigDir(o)
@@ -207,6 +210,13 @@ export function claudeRemoteEnv(o: RemoteLaunchOptions): Record<string, string> 
 
 /** The variable that names Claude Code's config folder. */
 export const CLAUDE_CONFIG_VAR = 'CLAUDE_CONFIG_DIR'
+
+/** Set for every Claude Code the app starts in a tab whose terminal is not a Windows console: Claude Code then puts the
+ *  synchronized-output marks (mode 2026) round each redraw, whether or not it knows the terminal, so the app's terminal draws
+ *  a redraw whole and not piece by piece as it arrives. A Windows console sends the marks on ahead of the text they stand
+ *  around, so there they would protect nothing. */
+export const CLAUDE_SYNC_OUTPUT_VAR = 'CLAUDE_CODE_FORCE_SYNC_OUTPUT'
+export const CLAUDE_SYNC_OUTPUT_ON = '1'
 
 /** The variable that names the session to its hook and status commands, its tool server and the CLI's children (a local launch sets
  *  it to the tab's id, providers/claude/spawn.ts). */
@@ -490,16 +500,19 @@ export const CLAUDE_STATUS_KEEP: readonly string[] = [
  * What of a hook event the app keeps (the same section): the hook's name,
  * the remote CLI session id, the notification's text and kind, the tool's
  * name; the transcript path and agent id as display text, which the canvas
- * marker queue and the background-context rule compare; the effort level the
- * status strip shows; a StopFailure's error words, which the Watchdog reads;
+ * marker queue and the background-context rule compare; the agent's kind, of
+ * which the window is told only whether it is a workflow's (hook-types.ts
+ * hookEventSignal), so a workflow counts as one; the effort level the status
+ * strip shows; a StopFailure's error words, which the Watchdog reads;
  * a SessionStart's source; and for Needs you (#861) a call's id and the kinds
- * of the background work a turn's end lists, never what it does. Prompts, tool
+ * and ids of the background work an end lists (an agent's own end lists that
+ * agent too, which its id tells apart), never what it does. Prompts, tool
  * inputs and results are dropped.
  */
 export const CLAUDE_HOOK_KEEP: readonly string[] = [
   'hook_event_name', 'session_id', 'message', 'notification_type', 'tool_name',
-  'transcript_path', 'agent_id', 'effort.level', 'error', 'reason', 'error_type', 'source',
-  'tool_use_id', 'background_tasks[].type',
+  'transcript_path', 'agent_id', 'agent_type', 'effort.level', 'error', 'reason', 'error_type', 'source',
+  'tool_use_id', 'background_tasks[].type', 'background_tasks[].id',
 ]
 
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined)
@@ -597,7 +610,7 @@ function sessionFileArgs(helper: RemoteHelperCommands, tools: boolean): string[]
  *  for a sign-in with no account folder: it would sign in the host's own. */
 function claudeSignInLaunch(o: RemoteLaunchOptions, m: RemoteLaunchMachine): RemoteLaunch {
   if (!o.configDir) throw new Error('a sign-in on the host needs the account\'s own folder there')
-  return { program: claudeRemoteProgram(m), args: claudeSignInArgs(o.signIn?.email, o.signIn?.method), env: claudeRemoteEnv(o), files: [], statusKeep: [], hookKeep: [] }
+  return { program: claudeRemoteProgram(m), args: claudeSignInArgs(o.signIn?.email, o.signIn?.method), env: claudeRemoteEnv(o, m.flavour === 'windows'), files: [], statusKeep: [], hookKeep: [] }
 }
 
 /**
@@ -629,7 +642,8 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
     if (o.signIn) return []
     // 2.1.3-beta.21: then the keybindings file of the folder the CLI uses, for its paste key.
     const keys = claudeKeybindingsRead(o, m)
-    return keys ? [...CLAUDE_HOST_READS, keys] : CLAUDE_HOST_READS
+    // Then, for a tab on a chosen account, the project's settings files as Claude Code reads them there.
+    return [...CLAUDE_HOST_READS, ...(keys ? [keys] : []), ...claudeProjectCheckReads(o, m)]
   },
   // Its hook events name its conversation,
   // which a reconnect resumes by id, in the folder it ran in.
@@ -654,7 +668,7 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   limitsReading: (o, m, helper) => (o.signIn ? null : {
     program: claudeRemoteProgram(m),
     args: [...CLAUDE_USAGE_RUN_ARGS],
-    env: { ...claudeRemoteEnv(o), [CLAUDE_SESSION_ID_VAR]: helper.sid },
+    env: { ...claudeRemoteEnv(o, m.flavour === 'windows'), [CLAUDE_SESSION_ID_VAR]: helper.sid },
     minimumVersion: CLAUDE_MIN_MANAGED_CLI_VERSION,
     // Its status line says which version runs there, as `version`; from untrusted input, three short numbers or nothing.
     versionOf: (status) => (typeof status.version === 'string' && /^\d{1,6}\.\d{1,6}\.\d{1,6}$/.test(status.version) ? status.version : null),
@@ -672,24 +686,29 @@ export const claudeRemoteLaunch: ProviderRemoteLaunch = {
   reviewsOnMachine: true,
   // 2.1.3-beta.42 (PARI42 PR 6, D47): Claude Code reads the app's tools again when told they may have changed (probe P20).
   listsToolsAgain: true,
-  launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine & { readonly claudeVersion?: string; readonly container?: unknown }, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch => (o.signIn ? claudeSignInLaunch(o, m) : {
-    program: claudeRemoteProgram(m),
-    args: [...sessionFileArgs(helper, o.tools), ...claudeRemoteArgs(o, m.flavour === 'windows', claudeRemoteProgram(m))],
-    // 2.1.3-beta.42 (PARI42 PR 6, D46): the session's id, as a local launch sets it: the helper's own for the tab, which its
-    // hook, status and tool commands name it by.
-    env: { ...claudeRemoteEnv(o), [CLAUDE_SESSION_ID_VAR]: helper.sid },
-    files: [
-      { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir, claudeRemoteHostVersion(m), claudeRemoteSettingsApp(o)), null, 2)}\n` },
-      ...(o.tools ? [{ name: REMOTE_MCP_FILE, content: `${JSON.stringify(claudeRemoteMcp(helper), null, 2)}\n` }, ...pluginFlatFiles('text', o.skillsOff)] : []),
-    ],
-    ...(o.tools ? { pluginFiles: true } : {}),
-    statusKeep: CLAUDE_STATUS_KEEP,
-    hookKeep: CLAUDE_HOOK_KEEP,
-    // The session's transcripts, and the files beside them, by the events that name them.
-    conversationFiles: { named: ['transcript_path', 'agent_transcript_path'], beside: true, format: 'claude-jsonl' },
-    // Lane MACP41: how it reads a picture, for a holder that offers `picture` (every system's).
-    pictures: 'programs',
-    imagePasteKey: claudeRemotePasteKey(o, m, reads),
-  }),
+  launch: (o: RemoteLaunchOptions, m: RemoteLaunchMachine & { readonly claudeVersion?: string; readonly container?: unknown }, helper: RemoteHelperCommands, reads: readonly RemoteHostFile[]): RemoteLaunch => {
+    // A start whose project settings would send the account's requests elsewhere starts nothing, as on this computer.
+    const refusal = claudeProjectRefusal(o, m, reads)
+    if (refusal !== null) throw new Error(refusal)
+    return o.signIn ? claudeSignInLaunch(o, m) : {
+      program: claudeRemoteProgram(m),
+      args: [...sessionFileArgs(helper, o.tools), ...claudeRemoteArgs(o, m.flavour === 'windows', claudeRemoteProgram(m))],
+      // 2.1.3-beta.42 (PARI42 PR 6, D46): the session's id, as a local launch sets it: the helper's own for the tab, which its
+      // hook, status and tool commands name it by.
+      env: { ...claudeRemoteEnv(o, m.flavour === 'windows'), [CLAUDE_SESSION_ID_VAR]: helper.sid },
+      files: [
+        { name: REMOTE_SETTINGS_FILE, content: `${JSON.stringify(claudeRemoteSettings(helper, reads, !!o.configDir, claudeRemoteHostVersion(m), claudeRemoteSettingsApp(o)), null, 2)}\n` },
+        ...(o.tools ? [{ name: REMOTE_MCP_FILE, content: `${JSON.stringify(claudeRemoteMcp(helper), null, 2)}\n` }, ...pluginFlatFiles('text', o.skillsOff)] : []),
+      ],
+      ...(o.tools ? { pluginFiles: true } : {}),
+      statusKeep: CLAUDE_STATUS_KEEP,
+      hookKeep: CLAUDE_HOOK_KEEP,
+      // The session's transcripts, and the files beside them, by the events that name them.
+      conversationFiles: { named: ['transcript_path', 'agent_transcript_path'], beside: true, format: 'claude-jsonl' },
+      // Lane MACP41: how it reads a picture, for a holder that offers `picture` (every system's).
+      pictures: 'programs',
+      imagePasteKey: claudeRemotePasteKey(o, m, reads),
+    }
+  },
   statusLine: claudeRemoteStatusLine,
 }

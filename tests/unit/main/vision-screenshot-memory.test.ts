@@ -45,7 +45,7 @@ vi.mock('../../../src/main/data-paths', async (importOriginal) => ({
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
-const { _setCdpForTest, VisionManager } = await import('../../../src/main/vision-manager')
+const { _setCdpForTest, _setDevtoolsEndpointForTest, VisionManager } = await import('../../../src/main/vision-manager')
 const { visionScreenshotResult } = await import('../../../src/main/conductor-mcp-server')
 const { realSaveToDisk, SAVE_TO_LINES } = await import('../../../src/main/picture-save')
 
@@ -65,7 +65,8 @@ function fakeCdp() {
   const targets: Array<{ id: string; type: string; title: string; url: string }> = []
   let next = 1
   const page = () => ({
-    Page: { enable: async () => {}, navigate: async () => {}, loadEventFired: async () => {}, captureScreenshot: async () => ({ data: Buffer.from('jpeg-bytes').toString('base64') }), reload: async () => {} },
+    Network: { enable: async () => {}, setBlockedURLs: async () => {} },
+    Page: { getFrameTree: async () => ({ frameTree: { frame: { url: 'about:blank' } } }), enable: async () => {}, navigate: async () => {}, loadEventFired: async () => {}, captureScreenshot: async () => ({ data: Buffer.from('jpeg-bytes').toString('base64') }), reload: async () => {} },
     Runtime: { enable: async () => {}, evaluate: async () => ({ result: { value: undefined } }) },
     Emulation: { setDeviceMetricsOverride: async () => {} },
     Input: { dispatchMouseEvent: async () => {}, dispatchKeyEvent: async () => {} },
@@ -77,10 +78,11 @@ function fakeCdp() {
       createTarget: async () => { const id = `tgt-${next++}`; targets.push({ id, type: 'page', title: '', url: 'about:blank' }); return { targetId: id } },
       closeTarget: async () => {},
       disposeBrowserContext: async () => {},
+      getTargets: async () => ({ targetInfos: [] }),
     },
     close: async () => {},
   })
-  const cdp: any = async (o: any) => (o && o.target ? page() : root())
+  const cdp: any = async (o: any) => (o?.target && !String(o.target).startsWith('/') ? page() : root())
   cdp.List = async () => targets.map((t) => ({ ...t }))
   return cdp
 }
@@ -88,12 +90,14 @@ function fakeCdp() {
 const listing = () => (fs.existsSync(FOLDER) ? fs.readdirSync(FOLDER).sort() : [])
 
 beforeEach(() => {
+  _setDevtoolsEndpointForTest(async () => ({ port: 9222, path: '/devtools/browser/test' }))
   h.size = { width: 800, height: 600 }
   h.resized = []
   fs.rmSync(FOLDER, { recursive: true, force: true })
 })
 afterEach(() => {
   vi.useRealTimers()
+  _setDevtoolsEndpointForTest(null)
 })
 
 describe('VisionManager\'s screenshot: the picture from memory, and no file', () => {

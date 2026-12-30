@@ -11,7 +11,7 @@ import { mkdtempSync, readdirSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
 import { join, resolve } from 'path'
 import { createRequire } from 'module'
-import { GUIDE_GROUPS, GUIDE_NAMES, GUIDE_WALKS } from '../../../src/shared/guide'
+import { GUIDE_NAMES, GUIDE_WALKS } from '../../../src/shared/guide'
 import { STEP_RULES } from '../../../src/shared/guide/types'
 
 const REPO = resolve(__dirname, '..', '..', '..')
@@ -31,24 +31,17 @@ describe('the walk files', () => {
     expect(Object.keys(GUIDE_WALKS)).toEqual([...GUIDE_NAMES])
   })
 
-  it('each of the 32 has a name, a group, a line, a button and its steps, 4 to 12 of them', () => {
-    const groups: string[] = GUIDE_GROUPS.map((g) => g.id)
+  // The order of the list is the topics' (walk-files.test.ts holds it); a walk's own group is read by nothing.
+  it('each of the 32 has a name, a line, a button and its steps, 4 to 12 of them', () => {
     for (const key of GUIDE_NAMES) {
       const walk = GUIDE_WALKS[key]
       expect(walk.name, key).toBeTruthy()
-      expect(groups, key).toContain(walk.group)
       expect(walk.line, key).toBeTruthy()
       expect(walk.button.label, key).toBeTruthy()
       expect(Object.keys(walk.button.opens), key).toHaveLength(1)
       expect(walk.steps.length, key).toBeGreaterThanOrEqual(STEP_RULES.fewest)
       expect(walk.steps.length, key).toBeLessThanOrEqual(STEP_RULES.most)
     }
-  })
-
-  it('the list keeps the features of a group together, in the order of the groups', () => {
-    const order: string[] = GUIDE_GROUPS.map((g) => g.id)
-    const groups = GUIDE_NAMES.map((n) => order.indexOf(GUIDE_WALKS[n].group))
-    expect(groups).toEqual([...groups].sort((a, b) => a - b))
   })
 })
 

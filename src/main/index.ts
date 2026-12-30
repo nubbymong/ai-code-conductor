@@ -8,6 +8,7 @@ import { mkdirSync, readFileSync, realpathSync } from 'fs'
 import { registerPtyHandlers } from './ipc/pty-handlers'
 import { createSplashWindow, closeSplashWindow, revealAppWindow, splashWord, appPageQuery, withSplashFlag, noteAppPageLoaded } from './splash-window'
 import { APP_WINDOW_MIN_WIDTH, APP_WINDOW_MIN_HEIGHT } from './splash-plan'
+import { showWhenReady } from './first-show'
 import { registerAccountWebHandlers } from './ipc/account-web-handlers'
 import { sweepAbandonedProfiles } from './account-web/sign-in'
 import { setSignInWindowsQuitting } from './account-web/in-app-sign-in'
@@ -54,7 +55,9 @@ import { sessionLaunchedWithoutAppStatusLine } from './hooks/per-session-setting
 import { getProvider, providerMembers, tryGetProvider } from './providers'
 import { composeProviders, flushPendingProviderCliKills } from './providers/compose'
 import { initAccountRegistry, reconcileLegacyAccountStores, getConsumerLeases } from './provider-account-registry'
-import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId, markRegistryThrowawayExpired } from './provider-accounts'
+import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId, markRegistryThrowawayExpired, makeRegistryInactiveForItsDay } from './provider-accounts'
+import { webSignInFinished } from './account-signed-in'
+import { onWebSignedIn } from './account-web/signed-in'
 import { probeClaudeCliVersion, peekClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
 import { startClaudeAtBoot } from './claude-start-lookup'
 import { startClaudeProfileRead } from './login-env'
@@ -76,6 +79,7 @@ import { registerSetupHandlers, getResourcesDirectory, getDataDirectory } from '
 // before app-ready, so it must not pull the IPC registration side of that module
 // in ahead of time.
 import { devSessionDataDir, onResourcesDirectoryChanged, dataFoldersUnreadable, savedFoldersNotUsed } from './data-paths'
+import { folderOwnerStep, settingsFileStop } from './folder-owner-start'
 import { fullLocalAppData } from './dev-data-root'
 import { ensureHelpWorkspace } from './help-workspace'
 import { registerScreenshotHandlers } from './ipc/screenshot-handlers'
@@ -554,20 +558,25 @@ function createWindow(): void {
     return { action: 'deny' }
   })
 
-  mainWindow.on('ready-to-show', () => {
-    if (process.env.E2E_HEADLESS === '1') {
-      mainWindow!.setPosition(-10000, -10000)
-      mainWindow!.showInactive()
-      closeSplashWindow()
-    } else {
-      // 2.1.3-beta.42 (WAIT42 PR 6, #825): the window is shown now, UNDER the splash, which stays on its own time (5.2 s from its first frame, or
-      // until the window says app:ready) and then hands over. The app's own work runs under it; nothing is held here.
-      revealAppWindow(mainWindow!, { maximize: state.isMaximized })
-    }
-    // The ledger's clean-up deletes files: it waits for the window's first draw.
-    startLedgerCleanup()
-    // What the app left behind: old unfinished writes in account homes and old set-aside copies (leftover-sweep.ts).
-    startLeftoverSweep()
+  // At Electron's ready-to-show, or a set time after the page's load where that word has not come (first-show.ts).
+  showWhenReady(mainWindow, {
+    mayShow: () => !windowHiddenForClose(),
+    log: logInfo,
+    show: () => {
+      if (process.env.E2E_HEADLESS === '1') {
+        mainWindow!.setPosition(-10000, -10000)
+        mainWindow!.showInactive()
+        closeSplashWindow()
+      } else {
+        // 2.1.3-beta.42 (WAIT42 PR 6, #825): the window is shown now, UNDER the splash, which stays on its own time (5.2 s from its first frame, or
+        // until the window says app:ready) and then hands over. The app's own work runs under it; nothing is held here.
+        revealAppWindow(mainWindow!, { maximize: state.isMaximized })
+      }
+      // The ledger's clean-up deletes files: it waits until the window is shown.
+      startLedgerCleanup()
+      // What the app left behind: old unfinished writes in account homes and old set-aside copies (leftover-sweep.ts).
+      startLeftoverSweep()
+    },
   })
 
   // The end of every page load: with no splash up the window is told again that it is gone (a reload keeps its address).
@@ -654,11 +663,15 @@ if (!gotTheLock) {
   // #872: the spelling check fetches no dictionary, in any session (spell-check.ts).
   app.on('session-created', (made) => keepSpellCheckLocal(made))
 
+  // macOS and Linux: a settings file of another account stops the start before anything is read by it.
   // 2.1.3-beta.45: a data folder the setup chose is moved to now, before anything opens a file. With none waiting,
-  // nothing of it runs. A move this start cannot go on from answers the short error it stops with.
+  // it does nothing: Windows does not ask for it then, macOS and Linux do and get no move. A move this start cannot go on from answers the short error it stops with.
   let movingFolder = folderMoveWaiting()
-  const folderMoved = (movingFolder ? finishWaitingFolderMove() : Promise.resolve(null))
+  const folderMoved = settingsFileStop(() => { movingFolder = true })
+    .then((stop) => stop ?? (movingFolder ? finishWaitingFolderMove() : null))
     .catch((err) => { logError('[first-setup] the waiting folder move failed:', err); return null })
+    // A data or resources folder of another account is asked about before anything is read from it.
+    .then((stop) => folderOwnerStep(stop, () => { movingFolder = true }))
     // A start that stops makes no window either.
     .then((stop) => { movingFolder = stop !== null; return stop })
   void folderMoved.then((folderStop) => app.whenReady().then(() => {
@@ -718,12 +731,12 @@ if (!gotTheLock) {
     // hard-exit teardown (hard-exit.ts) runs before the exit, as on an update.
     // The normal quit ends the file threads and writes the usage saves that wait for one (quitTeardown);
     // an update install and SIGTERM skip it, so they run the same two steps last (FRZ40 review round).
-    // An installer or a first sign-in the setup left running ends here too: the terminals first, then a sign-in run
-    // inside the app, then at once the kills that are still choosing what to end.
+    // An installer the setup left running and any sign-in still under way end here too: the terminals first, then the
+    // sign-ins run inside the app, then at once the kills that are still choosing what to end.
     onHardExit(() => {
       try { stopAssistantRun(true) } catch { /* none running */ }
       try { stopSignInTerminals(true) } catch { /* none running */ }
-      try { getAccountsService()?.stopFirstSignIns() } catch { /* no accounts service */ }
+      try { getAccountsService()?.stopSignIns() } catch { /* no accounts service */ }
       try { flushPendingProviderCliKills() } catch { /* nothing pending */ }
     })
     onHardExit(() => {
@@ -1033,12 +1046,13 @@ if (!gotTheLock) {
       closeSplashWindow()
       throw err
     }
-    // A saved folder this start could not use: said once, with the folder used instead.
+    // A saved folder this start could not use: said once, with the folder used instead, when the window is shown.
     const folderLine = startFolderLine(savedFoldersNotUsed())
     if (folderLine) {
-      mainWindow?.once('ready-to-show', () => {
-        if (mainWindow) void dialog.showMessageBox(mainWindow, { type: 'none', title: APP_NAME, message: folderLine }).catch(() => {})
-      })
+      // After the show, not in the middle of it: a window that is maximised first says 'show' there.
+      mainWindow?.once('show', () => setImmediate(() => {
+        if (mainWindow && !mainWindow.isDestroyed()) void dialog.showMessageBox(mainWindow, { type: 'none', title: APP_NAME, message: folderLine }).catch(() => {})
+      }))
     }
 
     const getWindow = () => mainWindow
@@ -1049,6 +1063,8 @@ if (!gotTheLock) {
     // here so it never has to import their heavy graphs. Both run synchronously.
     onPartitionRevoked(removeWebSession)
     onPartitionRevoked(closeAccountPanesForProfile)
+    // #910: a web sign-in to an inactive account makes it active again.
+    onWebSignedIn(webSignInFinished)
     // Before a wipe of an account's claude.ai partition, its views and its
     // artifacts window close; at start, a session that has no record is wiped
     // (account-web/claude-web-wiring.ts).
@@ -1901,11 +1917,8 @@ if (!gotTheLock) {
         const snap = getAccountsService()?.snapshot()
         return snap && snap.registry.mode === 'ready' ? (snap.accounts as readonly ThrowawayRegistryAccount[]) : null
       },
-      setRegistryInactive: async (id) => {
-        const r = await getAccountsService()?.setLifecycle({ accountId: id, lifecycle: 'inactive' })
-        return !!r && r.ok === true
-      },
-      markRegistry: (id, day) => markRegistryThrowawayExpired(id, day),
+      setRegistryInactive: (id) => makeRegistryInactiveForItsDay(id),
+      markRegistry: (id, day, byHand) => markRegistryThrowawayExpired(id, day, byHand),
       log: (m) => logInfo(m),
     }
     setUsageCheckerTurnHook(() => { void throwawayExpiryTurn(throwawayDeps) })
@@ -1993,11 +2006,11 @@ try { getWatchdogManager()?.disposeAll() } catch { /* never init */ }
     // Kill any GUI-subsystem tool still being captured (#379). Its stdio is
     // piped to us, so leaving it running orphans a process nobody can see.
     try { stopAllCapturedRuns() } catch { /* never started */ }
-    // An installer or a first sign-in the setup left running is ended at once,
+    // An installer the setup left running, and any sign-in still under way, is ended at once,
     // its whole tree with it. The terminals first, so the force is not late.
     try { stopAssistantRun(true) } catch { /* none running */ }
     try { stopSignInTerminals(true) } catch { /* none running */ }
-    try { getAccountsService()?.stopFirstSignIns() } catch { /* no accounts service */ }
+    try { getAccountsService()?.stopSignIns() } catch { /* no accounts service */ }
     // Usage track MP8: a fresh usage read under way is stopped first, so the
     // flush below kills its helper too, and none starts again.
     try { getAccountsService()?.stopUsageReads() } catch { /* no accounts service */ }

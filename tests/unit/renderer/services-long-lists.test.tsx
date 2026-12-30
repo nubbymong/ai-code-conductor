@@ -20,6 +20,7 @@ import type { MachineStatus } from '../../../src/shared/machines'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { machineName, SERVICES_MACHINES_EVERY_READS } from '../../../src/renderer/components/services/servicesModel'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
+import { remoteIdsKnown } from '../../helpers/remote-ids-known'
 import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
 import { SERVICES_CSS } from '../../../src/renderer/components/services/servicesCss'
 import { clearSpawned, markSpawned } from '../../../src/renderer/ptyTracker'
@@ -98,6 +99,7 @@ const { default: ConductorServicesPanel } = await import('../../../src/renderer/
 let root: Root | null = null
 let container: HTMLElement | null = null
 async function settle(): Promise<void> {
+  await act(async () => { await remoteIdsKnown() })
   for (let i = 0; i < 20; i++) await act(async () => { await Promise.resolve() })
 }
 async function render(): Promise<HTMLElement> {

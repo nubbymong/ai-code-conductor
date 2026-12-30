@@ -46,6 +46,15 @@
     ]
   },
   "views": {
+    "nav": {
+      "parts": [
+        {
+          "file": "src/renderer/components/sidebar/SidebarNav.tsx",
+          "testid": "nav-machines"
+        }
+      ],
+      "max": 1
+    },
     "page": {
       "parts": [
         {
@@ -88,7 +97,7 @@
       "says": "Machines lists this computer and each machine you have added.",
       "words": "open machines page list",
       "view": [
-        "all"
+        "nav"
       ],
       "shows": [
         {

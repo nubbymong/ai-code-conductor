@@ -776,6 +776,9 @@ export function createCodexPackage(deps: CodexPackageDeps = {}): ProviderPackage
   // nothing ever runs on stale proof; overlapping checks keep the newest.
   let proven: CodexDiscovery | null = null
   let generation = 0
+  // From the start of a check to the end of the newest one, and null from then on.
+  let checksOver: Promise<void> | null = null
+  let endChecks: () => void = () => {}
   // CXSB: the MXC answers' store, where the app's composition gives one.
   if (deps.mxcStore) useCodexSandboxPorts({ fs: realCodexSandboxFs, store: deps.mxcStore, build: readWindowsBuildNow })
   // What `--version` answered before, for a read that runs out of its time.
@@ -783,6 +786,14 @@ export function createCodexPackage(deps: CodexPackageDeps = {}): ProviderPackage
   const discover = async (): Promise<CodexDiscovery> => {
     const mine = ++generation
     proven = null
+    if (!checksOver) checksOver = new Promise<void>((resolve) => { endChecks = resolve })
+    try {
+      return await discoverNow(mine)
+    } finally {
+      if (mine === generation) { checksOver = null; endChecks() }
+    }
+  }
+  const discoverNow = async (mine: number): Promise<CodexDiscovery> => {
     const ports = await (deps.discoveryDeps ?? realDiscoveryDeps)()
     const r = await discoverCodex({ ...ports, versions: ports.versions ?? versions })
     if (mine === generation) {
@@ -840,6 +851,7 @@ export function createCodexPackage(deps: CodexPackageDeps = {}): ProviderPackage
     settings: CODEX_SETTINGS,
     setup: {
       discover,
+      checks: () => ({ begun: generation, over: checksOver }),
       installRecipes: codexInstallRecipes,
       supportedVersions: Object.freeze({ minimum: CODEX_MIN_SUPPORTED_VERSION, maximumTested: CODEX_MAX_TESTED_VERSION }),
       versionCheck: CODEX_VERSION_CHECK,

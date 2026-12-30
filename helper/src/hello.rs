@@ -86,6 +86,14 @@ pub struct Hello<'a> {
 
 /// The hello line, without its line end.
 pub fn hello_line(h: &Hello) -> Result<String, HelloError> {
+    hello_line_counting(h, None)
+}
+
+/// `hello_line` with `cpus`, the processors the helper's process may run on,
+/// as a holder says it (from helper 0.7.1; section 7): the app shows CPU
+/// figures as shares of the whole machine with it. Left out where None. An
+/// app that does not know the field ignores it.
+pub fn hello_line_counting(h: &Hello, cpus: Option<u64>) -> Result<String, HelloError> {
     if !valid_nonce(h.nonce) {
         return no_hello("the nonce is not 32 lower-case hex characters");
     }
@@ -102,15 +110,18 @@ pub fn hello_line(h: &Hello) -> Result<String, HelloError> {
         }
         helper.push(("sha256", Value::str(hash)));
     }
-    let body = Value::obj(vec![
+    let mut body = vec![
         ("proto", Value::Arr(PROTO_VERSIONS.iter().map(|v| Value::uint(*v)).collect())),
         ("helper", Value::obj(helper)),
         ("os", Value::str(h.os)),
         ("arch", Value::str(h.arch)),
-        ("caps", Value::strs(h.caps)),
-        ("session", Value::obj(vec![("sid", Value::str(h.sid)), ("state", Value::str(h.state))])),
-    ]);
-    let line = format!("{HELLO_PREFIX} {} {}", h.nonce, body.to_json());
+    ];
+    if let Some(n) = cpus {
+        body.push(("cpus", Value::uint(n)));
+    }
+    body.push(("caps", Value::strs(h.caps)));
+    body.push(("session", Value::obj(vec![("sid", Value::str(h.sid)), ("state", Value::str(h.state))])));
+    let line = format!("{HELLO_PREFIX} {} {}", h.nonce, Value::obj(body).to_json());
     if line.len() > MAX_HELLO_LINE {
         return no_hello("the hello line is over 4 KiB");
     }
@@ -312,6 +323,14 @@ mod tests {
         assert_eq!(parsed.state, "new");
         assert_eq!(parsed.caps, vec!["core".to_string()]);
         assert_eq!(parsed.sha256, None);
+    }
+
+    #[test]
+    fn a_holder_names_its_processors_where_it_has_a_count() {
+        let line = hello_line_counting(&sample(), Some(16)).unwrap();
+        assert!(line.contains("\"arch\":\"x86_64\",\"cpus\":16,\"caps\":"), "{line}");
+        assert_eq!(parse_hello_line(&line, NONCE, SID).unwrap().state, "new");
+        assert!(!hello_line(&sample()).unwrap().contains("cpus"));
     }
 
     #[test]

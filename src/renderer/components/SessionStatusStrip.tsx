@@ -18,8 +18,9 @@ import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { resolveAccountNameByEmail } from '../../shared/account-chip-color'
 import { openSwitchMenu } from './switch-account/switchMenuStore'
 import { useSwitchNext } from './switch-account/useSwitchNext'
-import { machineOwnAccountName, nameByEmail, sessionProviderAccount } from '../utils/accountChip'
-import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems } from '../hooks/useAccountChip'
+import { useSwitchWaitsFor, waitingLine } from './switch-account/switchWait'
+import { machineOwnAccountName, nameByEmail, sessionProviderAccount, switchHover } from '../utils/accountChip'
+import { useProviderAccountChip, useEmailChipColourKey, useSwitchAccountItems, useSessionAccountAddress } from '../hooks/useAccountChip'
 import { resolveIdentityColor } from '../../shared/identity-colors'
 import { TabToast } from './TabToast'
 import { ModelEffortControls } from './strip/ModelEffortControls'
@@ -29,7 +30,7 @@ import AiUsageChip from './github/AiUsageChip'
 import { allowanceCreditsOf, codexCreditsText, creditsCount } from './accounts/usage-parts'
 import { RestartControl } from './RestartControl'
 import { RowDot, RowTick } from './switch-account/SwitchRows'
-import { SIGNING_IN, SWITCH_WAITING } from './accounts/words'
+import { SIGNING_IN } from './accounts/words'
 import { useTabLinkStore } from '../stores/tabLinkStore'
 import { sendCodexCommand, codexCommandNoteTitle } from '../lib/codexComposer'
 import { readShownTab, readTabScreen, screenRules } from '../stores/activeStore'
@@ -43,6 +44,9 @@ import {
   STRIP_TELEMETRY_CLASS,
   STRIP_MIDDLE_ROW_CLASS,
   REMOTE_USAGE_NOTE_CLASS,
+  STRIP_TOKEN_WRAP_CLASS,
+  STRIP_TOKEN_GIVE_CLASS,
+  STRIP_TOKEN_CLASS,
   STRIP_CONTEXT_CLASS,
   STRIP_CONTEXT_GIVE_CLASS,
   STRIP_CONTEXT_WINDOW_CLASS,
@@ -53,7 +57,18 @@ import {
   STRIP_FIGURE_CLASS,
   STRIP_LINES_CLASS,
   STRIP_METERS_CLASS,
-  STRIP_TAIL_CLASS,
+  STRIP_READINGS_CLASS,
+  STRIP_CONTEXT_GIVE_WRAP_CLASS,
+  STRIP_FIGURES_WRAP_CLASS,
+  STRIP_REVIEW_CLASS,
+  STRIP_REVIEW_GIVE_CLASS,
+  STRIP_REVIEW_HOST_CLASS,
+  STRIP_COPILOT_CLASS,
+  STRIP_COPILOT_SEPARATOR_WRAP_CLASS,
+  STRIP_COPILOT_SEPARATOR_PAD_CLASS,
+  STRIP_COPILOT_SEPARATOR_CLASS,
+  STRIP_ACCOUNT_LABEL_CLASS,
+  STRIP_ACCOUNT_NAME_CLASS,
   STRIP_CONTROLS_CLASS,
   STRIP_CONTROL_PILL_CLASS,
 } from './session-strip-layout' // why each class is what it is: there (the 1280x768 layout check builds from them)
@@ -163,6 +178,23 @@ export default function SessionStatusStrip({ sessionId }: SessionStatusStripProp
   )
 }
 
+/**
+ * The readings alone, or, with a review count, the readings and the count as one
+ * item of the telemetry (session-strip-layout.ts says why).
+ */
+function WithReviewCount({ count, children }: { count: number; children: React.ReactNode }) {
+  if (count <= 0) return <>{children}</>
+  return (
+    <div className={STRIP_REVIEW_HOST_CLASS}>
+      {children}
+      <span className={STRIP_REVIEW_GIVE_CLASS}>
+        <span className={STRIP_FIGURES_HOLD_CLASS} aria-hidden />
+        <span className={STRIP_REVIEW_CLASS} style={{ color: 'var(--text-muted)' }}>review {count}</span>
+      </span>
+    </div>
+  )
+}
+
 function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const session = useSessionStore((s) => s.sessions.find((x) => x.id === sessionId) || null)
   const updateSession = useSessionStore((s) => s.updateSession)
@@ -223,6 +255,9 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const canSwitchAccount = canSwitchAccountForSession({ provider: session?.provider, isSsh: !!session?.sshConfig, viaHelper: helperTab.viaHelper, shellOnly: !!session?.shellOnly, profileCount: profiles.length, providerAccountCount: switchItems.length })
   // 2.1.3-beta.44: what the account of this line says of a switch.
   const next = useSwitchNext(session, switchItems)
+  const waitsFor = useSwitchWaitsFor(sessionId)
+  // What the account hovers with: the address the app knows for it.
+  const address = useSessionAccountAddress(session, profiles)
   useShownTabReading(session, !!session && !!screenRules(session) && !session.ptyExited && !session.neverStarted)
   const isCodexSession = !!session && session.provider === 'codex'
   // Copilot AI-credit meter gate. The chip self-gates on githubAiUsageEnabled
@@ -416,8 +451,10 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // window is its own element in the meter's give box, so it drops, whole,
   // once the track is at its floor and the strip is still too narrow
   // (session-strip-layout.ts, STRIP_CONTEXT_GIVE_CLASS); the figure's title
-  // then still names the window. With no level the figure is "258k / 1.0m"
-  // and nothing drops from it.
+  // then still names the window. With no level the figure is "258k / 1.0m".
+  // On a strip narrower still the figure itself drops, whole, after the row's
+  // last figures (STRIP_TOKEN_GIVE_CLASS): readingsTitle, below, then keeps it
+  // and them a hover away.
   const showTokenFigure = !!(sl.showTokens && session.inputTokens != null && session.contextWindowSize)
   const showContextMeter = sl.showContextBar && session.contextPercent != null
   const tokensOverLevel = showTokenFigure && session.autoCompactLevel != null
@@ -425,6 +462,11 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
     : null
   const windowInBrackets = tokensOverLevel != null ? ` (${formatTokens(session.contextWindowSize!)})` : null
   const windowGivesWay = windowInBrackets != null && showContextMeter
+  const figureText = !showTokenFigure
+    ? undefined
+    : tokensOverLevel == null
+      ? `${formatTokens(session.inputTokens!)} / ${formatTokens(session.contextWindowSize!)}`
+      : `${tokensOverLevel}${windowInBrackets}`
 
   // The row's last figures, in their own give box: on a
   // narrow strip the duration drops first, then the lines changed (+ and -
@@ -443,6 +485,12 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const figuresTitle = [costText, linesLine, durationLine].filter((t): t is string => t != null).join('\n')
   const costOwnTitle = isClaude ? 'API equivalent cost (not billed on Max plan)' : perToken ? 'Estimate at API list prices' : 'API-equivalent estimate'
   const costTitle = [costOwnTitle, linesLine, durationLine].filter((t): t is string => t != null).join('\n')
+  // Every figure of the text row, the token figure first, one to a line: the
+  // title of the context meter and of the box the token figure sits in (so of
+  // the blank it leaves), and of the row where there is no meter. Where the
+  // token figure has given way, the last figures have too, so theirs is named
+  // here as well.
+  const readingsTitle = [figureText, costText, linesLine, durationLine].filter((t): t is string => t != null).join('\n') || undefined
 
   // Account chip (always-on when the session has a resolved account). Name
   // and colour are resolved by live email: a mid-session /login that updates
@@ -508,17 +556,17 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
             }}
             onMouseEnter={(e) => { e.currentTarget.style.background = 'var(--surface-overlay)'; e.currentTarget.style.color = 'var(--text-primary)' }}
             onMouseLeave={(e) => { if (next.open) return; e.currentTarget.style.background = 'var(--surface-raised)'; e.currentTarget.style.color = 'var(--text-secondary)' }}
-            title={next.address || 'Switch account'}
+            title={address ? switchHover(address) : (next.address || switchHover(''))}
           >
-            <span className="flex items-center gap-1.5">
+            <span className={STRIP_ACCOUNT_LABEL_CLASS}>
               <span
                 className="w-1.5 h-1.5 rounded-full shrink-0"
                 style={{ backgroundColor: accountDot }}
                 aria-hidden
               />
-              <span className="truncate max-w-[16rem]">{accountName ?? 'Account'}</span>
+              <span className={STRIP_ACCOUNT_NAME_CLASS}>{accountName ?? 'Account'}</span>
               {next.to && (
-                <span className="sl-to" title={SWITCH_WAITING} data-testid="strip-switch-waiting">
+                <span className="sl-to" title={waitingLine(waitsFor)} data-testid="strip-switch-waiting">
                   <RowTick on={false} to colour="var(--text-secondary)" />
                   <RowDot colour={next.to.colour} />
                   <span>{next.to.name}</span>
@@ -558,189 +606,203 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
           its end where its cut falls (session-strip-layout.ts says what gives
           way, and in what order). */}
       <div className={STRIP_TELEMETRY_CLASS} data-strip-tele="">
-      <div className={STRIP_MIDDLE_ROW_CLASS}>
-        {/* Bug 6: the controls' Model and Effort (a harness with the model
-            control, 2.1.3-beta.38) are the single home for the model and its
-            level, so the read-only telemetry copy would double them; a
-            session of a harness without them keeps this. */}
-        {sl.showModel && session.modelName && !hasModelControl && (
-          <span className="font-medium truncate shrink-0">
-            {session.modelName}
-            {/* v1.5.13: surface effort level next to the model name. Codex
-                uses reasoningEffort (set by its statusline bridge); Claude
-                uses effortLevel (config-time, set when the user pinned
-                --effort in Edit Config). Show whichever is set; Codex
-                wins on the rare case both are populated. */}
-            {/* Effort renders as a suffix of the model name ("Sonnet xhigh"),
-                so it is intentionally also gated by showModel above -- an
-                orphaned effort with no model would look broken. */}
-            {sl.showEffort && (session.reasoningEffort || session.effortLevel) && (
-              <span className="strip-level ml-1 font-normal" data-level={session.reasoningEffort || session.effortLevel} style={{ color: 'var(--text-muted)' }}>
-                {session.reasoningEffort || session.effortLevel}
-              </span>
-            )}
-          </span>
-        )}
-        {/* Account moved to the far-left of the strip (first child, above) — it
-            is no longer part of the telemetry cluster. */}
-        {/* The tokens over what the share is of: "258k / 400k (1.0m)", the
-            auto-compact level with the window in brackets, where the session
-            has a level below its window; else "258k / 1.0m".
-            Beside the meter's track, the window is drawn in the meter's give
-            box (below), and may drop; the title keeps the whole figure. */}
-        {showTokenFigure && (
-          <span
-            className="tabular-nums shrink-0"
-            data-testid="strip-context-figure"
-            title={windowGivesWay ? `${tokensOverLevel}${windowInBrackets}` : undefined}
-          >
-            {tokensOverLevel == null
-              ? `${formatTokens(session.inputTokens!)} / ${formatTokens(session.contextWindowSize!)}`
-              : windowGivesWay ? tokensOverLevel : `${tokensOverLevel}${windowInBrackets}`}
-          </span>
-        )}
-        {showContextMeter && (
-          <span className={STRIP_CONTEXT_CLASS} data-testid="strip-context">
-            <span className={STRIP_CONTEXT_GIVE_CLASS} data-testid="strip-context-give">
-              {windowGivesWay && (
-                <span className={STRIP_CONTEXT_WINDOW_CLASS} data-testid="strip-context-window">{windowInBrackets}</span>
+      <WithReviewCount count={codexReview?.reviewCount ?? 0}>
+      <div className={STRIP_READINGS_CLASS}>
+        <div className={STRIP_MIDDLE_ROW_CLASS} data-testid="strip-row" title={showContextMeter ? undefined : readingsTitle}>
+          {/* Bug 6: the controls' Model and Effort (a harness with the model
+              control, 2.1.3-beta.38) are the single home for the model and its
+              level, so the read-only telemetry copy would double them; a
+              session of a harness without them keeps this. */}
+          {sl.showModel && session.modelName && !hasModelControl && (
+            <span className="font-medium truncate shrink-0">
+              {session.modelName}
+              {/* v1.5.13: surface effort level next to the model name. Codex
+                  uses reasoningEffort (set by its statusline bridge); Claude
+                  uses effortLevel (config-time, set when the user pinned
+                  --effort in Edit Config). Show whichever is set; Codex
+                  wins on the rare case both are populated. */}
+              {/* Effort renders as a suffix of the model name ("Sonnet xhigh"),
+                  so it is intentionally also gated by showModel above -- an
+                  orphaned effort with no model would look broken. */}
+              {sl.showEffort && (session.reasoningEffort || session.effortLevel) && (
+                <span className="strip-level ml-1 font-normal" data-level={session.reasoningEffort || session.effortLevel} style={{ color: 'var(--text-muted)' }}>
+                  {session.reasoningEffort || session.effortLevel}
+                </span>
               )}
-              <span className={STRIP_CONTEXT_TRACK_CLASS} data-testid="strip-context-track" style={{ background: 'var(--surface-sunken)' }}>
-                <span className="block h-full rounded-full" style={{ width: meterWidth(pct), background: ctxColor }} />
+            </span>
+          )}
+          {/* Account moved to the far-left of the strip (first child, above) — it
+              is no longer part of the telemetry cluster. */}
+          {/* The tokens over what the share is of: "258k / 400k (1.0m)", the
+              auto-compact level with the window in brackets, where the session
+              has a level below its window; else "258k / 1.0m".
+              Beside the meter's track, the window is drawn in the meter's give
+              box (below), and may drop; the title keeps the whole figure.
+              The figure sits in its own give box, whose empty first item holds
+              the line, so it drops whole too. */}
+          {showTokenFigure && (
+            <span className={STRIP_TOKEN_WRAP_CLASS}>
+              <span className={STRIP_TOKEN_GIVE_CLASS} data-testid="strip-context-figure-give" title={readingsTitle}>
+                <span className={STRIP_FIGURES_HOLD_CLASS} aria-hidden />
+                <span
+                  className={STRIP_TOKEN_CLASS}
+                  data-testid="strip-context-figure"
+                  title={windowGivesWay ? figureText : undefined}
+                >
+                  {windowGivesWay ? tokensOverLevel : figureText}
+                </span>
               </span>
             </span>
-            <span className={STRIP_CONTEXT_PCT_CLASS} data-testid="strip-context-pct">{shownPct}%</span>
-          </span>
-        )}
-        {/* The cost, the lines changed and the duration, in their give box
-            (each gives way whole): the empty first item holds the box's first line,
-            so the cost can drop too; the box is a div, not a span, so a
-            search for the span whose text starts "API eq" finds the cost. */}
-        {figuresTitle && (
-          <div className={STRIP_FIGURES_GIVE_CLASS} data-testid="strip-figures" title={figuresTitle}>
-            <span className={STRIP_FIGURES_HOLD_CLASS} aria-hidden />
-            {costText != null && (
-              // Q1.5: Claude Code's wording is unchanged; a Codex ChatGPT sign-in's is
-              // an API-equivalent estimate, an API-key account's an estimate at API
-              // list prices.
-              <span className={STRIP_FIGURE_CLASS} data-testid="strip-cost" title={costTitle}>{costText}</span>
-            )}
-            {linesText && (
-              <span className={STRIP_LINES_CLASS} data-testid="strip-lines">
-                {linesAddedText != null && (
-                  <span className="tabular-nums shrink-0" style={{ color: 'color-mix(in srgb, var(--status-success) 70%, var(--text-secondary))' }}>{linesAddedText}</span>
-                )}
-                {linesRemovedText != null && (
-                  <span className="tabular-nums shrink-0" style={{ color: 'color-mix(in srgb, var(--status-danger) 70%, var(--text-secondary))' }}>{linesRemovedText}</span>
-                )}
+          )}
+          {showContextMeter && (
+            <span className={STRIP_CONTEXT_CLASS} data-testid="strip-context" title={readingsTitle}>
+              <span className={STRIP_CONTEXT_GIVE_WRAP_CLASS} data-testid="strip-context-give-wrap">
+                <span className={STRIP_CONTEXT_GIVE_CLASS} data-testid="strip-context-give">
+                  {windowGivesWay && (
+                    <span className={STRIP_CONTEXT_WINDOW_CLASS} data-testid="strip-context-window">{windowInBrackets}</span>
+                  )}
+                  <span className={STRIP_CONTEXT_TRACK_CLASS} data-testid="strip-context-track" style={{ background: 'var(--surface-sunken)' }}>
+                    <span className="block h-full rounded-full" style={{ width: meterWidth(pct), background: ctxColor }} />
+                  </span>
+                </span>
               </span>
-            )}
-            {durationText != null && (
-              <span className={STRIP_FIGURE_CLASS} data-testid="strip-duration" style={{ color: 'var(--text-muted)' }}>{durationText}</span>
-            )}
-          </div>
-        )}
-      </div>
-        {sl.showRateLimits && (() => {
-          // Dynamic buckets (5h, Weekly, Fable, future per-model) discovered
-          // from the API's limits[]; the user's hidden set is filtered out.
-          // Falls back to the legacy 5h/7d fields for older CLIs that don't
-          // return limits[]. Hidden-set keyed by label (see hiddenUsageBuckets).
-          const shown = (session.usageBuckets ?? []).filter((b) => !hiddenBuckets.includes(b.label))
-          if (session.usageBuckets && session.usageBuckets.length > 0) {
-            if (shown.length === 0 && !validExtraUsage(session.rateLimitExtra) && !creditsSpan) return null
+              <span className={STRIP_CONTEXT_PCT_CLASS} data-testid="strip-context-pct">{shownPct}%</span>
+            </span>
+          )}
+          {/* The cost, the lines changed and the duration, in their give box
+              (each gives way whole): the empty first item holds the box's first line,
+              so the cost can drop too; the box is a div, not a span, so a
+              search for the span whose text starts "API eq" finds the cost. */}
+          {figuresTitle && (
+            <div className={STRIP_FIGURES_WRAP_CLASS}>
+              <div className={STRIP_FIGURES_GIVE_CLASS} data-testid="strip-figures" title={figuresTitle}>
+                <span className={STRIP_FIGURES_HOLD_CLASS} aria-hidden />
+                {costText != null && (
+                  // Q1.5: Claude Code's wording is unchanged; a Codex ChatGPT sign-in's is
+                  // an API-equivalent estimate, an API-key account's an estimate at API
+                  // list prices.
+                  <span className={STRIP_FIGURE_CLASS} data-testid="strip-cost" title={costTitle}>{costText}</span>
+                )}
+                {linesText && (
+                  <span className={STRIP_LINES_CLASS} data-testid="strip-lines">
+                    {linesAddedText != null && (
+                      <span className="tabular-nums shrink-0" style={{ color: 'color-mix(in srgb, var(--status-success) 70%, var(--text-secondary))' }}>{linesAddedText}</span>
+                    )}
+                    {linesRemovedText != null && (
+                      <span className="tabular-nums shrink-0" style={{ color: 'color-mix(in srgb, var(--status-danger) 70%, var(--text-secondary))' }}>{linesRemovedText}</span>
+                    )}
+                  </span>
+                )}
+                {durationText != null && (
+                  <span className={STRIP_FIGURE_CLASS} data-testid="strip-duration" style={{ color: 'var(--text-muted)' }}>{durationText}</span>
+                )}
+              </div>
+            </div>
+          )}
+        </div>
+          {sl.showRateLimits && (() => {
+            // Dynamic buckets (5h, Weekly, Fable, future per-model) discovered
+            // from the API's limits[]; the user's hidden set is filtered out.
+            // Falls back to the legacy 5h/7d fields for older CLIs that don't
+            // return limits[]. Hidden-set keyed by label (see hiddenUsageBuckets).
+            const shown = (session.usageBuckets ?? []).filter((b) => !hiddenBuckets.includes(b.label))
+            if (session.usageBuckets && session.usageBuckets.length > 0) {
+              if (shown.length === 0 && !validExtraUsage(session.rateLimitExtra) && !creditsSpan) return null
+              return (
+                <span className={STRIP_METERS_CLASS}>
+                  {shown.map((b) => (
+                    <WindowMeter strip key={b.key} label={b.label} bucket={timedWindow(b, session)} now={drawnAt} showReset={sl.showResetTime} />
+                  ))}
+                  {validExtraUsage(session.rateLimitExtra) && (
+                    <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>extra: <span className={session.rateLimitExtra.utilization > 80 ? 'text-red' : ''}>${session.rateLimitExtra.usedUsd.toFixed(2)}</span>/${session.rateLimitExtra.limitUsd.toFixed(0)}{extraAgeText(session, drawnAt)}</span>
+                  )}
+                  {creditsSpan}
+                </span>
+              )
+            }
+            // Each window from its own field (2.1.3-beta.19 fix round 5): Claude
+            // Code can report the weekly window and no 5-hour one. Only while
+            // neither has arrived do both wait; once one has, the status line
+            // has spoken, and a window it left out is not reported, not coming.
+            if (session.rateLimitCurrent == null && session.rateLimitWeekly == null) {
+              // Nothing has been reported yet. Rendering null here is what made a
+              // cold session look broken: the statusline is written by a detached
+              // child process and can trail the terminal by several seconds, so
+              // the meters were simply absent with no indication they were coming.
+              // Only for a session that should actually produce them -- a dead or
+              // shell-only session never will, and a permanent shimmer there would
+              // be a worse lie than showing nothing.
+              // CXF38 part 2: once the account's report has arrived, neither
+              // window is coming: its credits alone, or not reported once
+              // (never a zero bar, ADR-042).
+              if (accountReported) {
+                if (creditsSpan) return <span className={STRIP_METERS_CLASS}>{creditsSpan}</span>
+                if (!reportsUsage || (hiddenBuckets.includes('5h') && hiddenBuckets.includes('Weekly'))) return null
+                return (
+                  <span className={STRIP_METERS_CLASS}>
+                    <RateLimitNotReported label="Limits" title={`${tryGetRendererProvider(providerId)?.displayName ?? 'The status line'} reported no 5-hour or weekly window for this account`} />
+                  </span>
+                )
+              }
+              if (!awaitingStatusline) return null
+              const pendingLabels = ['5h', 'Weekly'].filter((l) => !hiddenBuckets.includes(l))
+              if (pendingLabels.length === 0) return null
+              return (
+                <span className={STRIP_METERS_CLASS} data-testid="statusline-pending">
+                  {pendingLabels.map((l) => (
+                    <RateLimitBarPending key={l} label={l} />
+                  ))}
+                </span>
+              )
+            }
             return (
               <span className={STRIP_METERS_CLASS}>
-                {shown.map((b) => (
-                  <WindowMeter key={b.key} label={b.label} bucket={timedWindow(b, session)} now={drawnAt} showReset={sl.showResetTime} />
-                ))}
-                {validExtraUsage(session.rateLimitExtra) && (
+                {!hiddenBuckets.includes('5h') && (
+                  session.rateLimitCurrent == null
+                    ? <RateLimitNotReported label="5h" title={`${tryGetRendererProvider(providerId)?.displayName ?? 'The status line'} reported no 5-hour window for this account`} />
+                    : <WindowMeter strip label="5h" bucket={ownWindow(session, 'current')} now={drawnAt} showReset={sl.showResetTime} />
+                )}
+                {session.rateLimitWeekly != null && !hiddenBuckets.includes('Weekly') && (
+                  <WindowMeter strip label="Weekly" bucket={ownWindow(session, 'weekly')} now={drawnAt} showReset={sl.showResetTime} />
+                )}
+                {session.rateLimitExtra?.enabled && (
                   <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>extra: <span className={session.rateLimitExtra.utilization > 80 ? 'text-red' : ''}>${session.rateLimitExtra.usedUsd.toFixed(2)}</span>/${session.rateLimitExtra.limitUsd.toFixed(0)}{extraAgeText(session, drawnAt)}</span>
                 )}
                 {creditsSpan}
               </span>
             )
-          }
-          // Each window from its own field (2.1.3-beta.19 fix round 5): Claude
-          // Code can report the weekly window and no 5-hour one. Only while
-          // neither has arrived do both wait; once one has, the status line
-          // has spoken, and a window it left out is not reported, not coming.
-          if (session.rateLimitCurrent == null && session.rateLimitWeekly == null) {
-            // Nothing has been reported yet. Rendering null here is what made a
-            // cold session look broken: the statusline is written by a detached
-            // child process and can trail the terminal by several seconds, so
-            // the meters were simply absent with no indication they were coming.
-            // Only for a session that should actually produce them -- a dead or
-            // shell-only session never will, and a permanent shimmer there would
-            // be a worse lie than showing nothing.
-            // CXF38 part 2: once the account's report has arrived, neither
-            // window is coming: its credits alone, or not reported once
-            // (never a zero bar, ADR-042).
-            if (accountReported) {
-              if (creditsSpan) return <span className={STRIP_METERS_CLASS}>{creditsSpan}</span>
-              if (!reportsUsage || (hiddenBuckets.includes('5h') && hiddenBuckets.includes('Weekly'))) return null
-              return (
-                <span className={STRIP_METERS_CLASS}>
-                  <RateLimitNotReported label="Limits" title={`${tryGetRendererProvider(providerId)?.displayName ?? 'The status line'} reported no 5-hour or weekly window for this account`} />
-                </span>
-              )
-            }
-            if (!awaitingStatusline) return null
-            const pendingLabels = ['5h', 'Weekly'].filter((l) => !hiddenBuckets.includes(l))
-            if (pendingLabels.length === 0) return null
-            return (
-              <span className={STRIP_METERS_CLASS} data-testid="statusline-pending">
-                {pendingLabels.map((l) => (
-                  <RateLimitBarPending key={l} label={l} />
-                ))}
+          })()}
+      </div>
+      </WithReviewCount>
+        {/* Copilot AI-credit meter -- the per-session home for the meter. Gated
+            on BOTH the statusLine toggle AND the meter-enabled flag so the
+            separator never dangles when the chip itself would render null. The
+            chip clicks through to its popover, which deep-links to Settings per
+            context: auth/scope prompts open the GitHub tab; the cap / plan /
+            cycle config opens the Status Line tab (its new home, default). Lives
+            last in the telemetry zone, as one unit with its separator
+            (STRIP_COPILOT_CLASS): its name gives way first, and where even
+            that is not enough the unit is left out whole, its button drawn
+            again while it has the keyboard's focus. */}
+        {sl.showCopilot && aiMeterEnabled && (
+          <span className={STRIP_COPILOT_CLASS}>
+            <span className={STRIP_COPILOT_SEPARATOR_WRAP_CLASS}>
+              <span className={STRIP_COPILOT_SEPARATOR_PAD_CLASS}>
+                <span
+                  data-copilot-separator
+                  className={STRIP_COPILOT_SEPARATOR_CLASS}
+                  style={{ background: 'var(--border-subtle)' }}
+                  aria-hidden
+                />
               </span>
-            )
-          }
-          return (
-            <span className={STRIP_METERS_CLASS}>
-              {!hiddenBuckets.includes('5h') && (
-                session.rateLimitCurrent == null
-                  ? <RateLimitNotReported label="5h" title={`${tryGetRendererProvider(providerId)?.displayName ?? 'The status line'} reported no 5-hour window for this account`} />
-                  : <WindowMeter label="5h" bucket={ownWindow(session, 'current')} now={drawnAt} showReset={sl.showResetTime} />
-              )}
-              {session.rateLimitWeekly != null && !hiddenBuckets.includes('Weekly') && (
-                <WindowMeter label="Weekly" bucket={ownWindow(session, 'weekly')} now={drawnAt} showReset={sl.showResetTime} />
-              )}
-              {session.rateLimitExtra?.enabled && (
-                <span className="tabular-nums" style={{ color: 'var(--text-muted)' }}>extra: <span className={session.rateLimitExtra.utilization > 80 ? 'text-red' : ''}>${session.rateLimitExtra.usedUsd.toFixed(2)}</span>/${session.rateLimitExtra.limitUsd.toFixed(0)}{extraAgeText(session, drawnAt)}</span>
-              )}
-              {creditsSpan}
             </span>
-          )
-        })()}
-        <span className={STRIP_TAIL_CLASS}>
-          {codexReview && codexReview.reviewCount > 0 && (
-            <span className="tabular-nums shrink-0" style={{ color: 'var(--text-muted)' }}>review {codexReview.reviewCount}</span>
-          )}
-          {/* Copilot AI-credit meter -- the per-session home for the meter. Gated
-              on BOTH the statusLine toggle AND the meter-enabled flag so the
-              separator never dangles when the chip itself would render null. The
-              chip clicks through to its popover, which deep-links to Settings per
-              context: auth/scope prompts open the GitHub tab; the cap / plan /
-              cycle config opens the Status Line tab (its new home, default). Lives
-              last in the telemetry zone, in a tail that gives way first
-              (STRIP_TAIL_CLASS), before the meters' reset texts and the text row. */}
-          {sl.showCopilot && aiMeterEnabled && (
-            <>
-              <span
-                data-copilot-separator
-                className="w-px self-stretch my-1.5 mx-0.5 shrink-0"
-                style={{ background: 'var(--border-subtle)' }}
-                aria-hidden
-              />
-              <AiUsageChip
-                onOpenSettings={(tab = 'statusline') =>
-                  window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab } }))
-                }
-              />
-            </>
-          )}
-        </span>
+            <AiUsageChip
+              onOpenSettings={(tab = 'statusline') =>
+                window.dispatchEvent(new CustomEvent('app:openSettings', { detail: { tab } }))
+              }
+            />
+          </span>
+        )}
       </div>
       {/* 2.1.3-beta.19 text smoke (#36): a helper tab's note in place of the
           per-model weekly bars is a sibling AFTER the clipped row, never in it:

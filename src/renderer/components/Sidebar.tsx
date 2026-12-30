@@ -209,6 +209,8 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowTi
   /** Acquire this account's claude.ai web session, then refresh the menu state. */
   const authenticateWebForSession = React.useCallback(async (profileId: string, sessionId: string) => {
     if (showClosedSignIn(await window.electronAPI.accountWeb.signIn(profileId), sessionId, { profileId })) onViewChange('sessions')
+    // A sign-in makes an inactive account active (#910).
+    void useAccountProfilesStore.getState().hydrate()
     await refreshWebSessions(profileId, true)
   }, [refreshWebSessions, onViewChange])
 

@@ -4,10 +4,11 @@
  *
  * Each one runs as `/bin/sh -c '<script>' aicc <values...>`. ssh joins those
  * words into one string the host's login shell parses, so the script text
- * holds no single quote, backslash or line end (checked when this module
- * loads), and every value is checked against its own alphabet here, before
- * ssh starts. No value a host reported is put on a command line: every path
- * is built from `$HOME` in the script. The one exception is the first contact
+ * holds no single quote, backslash or line end, and no `!` that csh and tcsh
+ * read as history (NEGATE; checked when this module loads), and every value is
+ * checked against its own alphabet here, before ssh starts. No value a host
+ * reported is put on a command line: every path is built from `$HOME` in the
+ * script. The one exception is the first contact
  * (`probe`), which may meet any ssh shell: it runs as `/bin/sh -s <values...>`
  * with the script's text as the first line of the exec's input, so that
  * cmd.exe, which would run the pieces of a `-c` text as commands of its own,
@@ -97,6 +98,7 @@
  */
 import { APP_PTY_ID_RE, HELPER_FOLDER_RE, NONCE_RE, SHA256_RE, SID_RE } from '../session-helper/protocol'
 import { REVIEW_DIFF_MAX_BYTES } from '../review-diff'
+import { MAX_PROJECT_SETTINGS_BYTES } from '../settings-text'
 import { CONTAINER_NAME_RE } from '../../shared/container-command'
 import { PLUGIN_SKILLS, PLUGIN_TREE, STAGED_SKILL_MARK } from '../canvas/canvas-plugin-text'
 import { CARRY_MAX_BYTES, CARRY_MAX_ENTRIES, CONVERSATION_ID_RE, PROJECT_FOLDER_RE } from '../sessions/carried-journals'
@@ -186,8 +188,14 @@ export const ANCHOR_HELD = 'anchored yes'
 const DIGITS = '0123456789'
 const LOWER = 'abcdefghijklmnopqrstuvwxyz'
 const UPPER = 'ABCDEFGHIJKLMNOPQRSTUVWXYZ'
+/** csh and tcsh as the login shell read a `!` as a history word, inside single
+ *  quotes too, unless a blank, a `=` or a `(` follows it, and stop there
+ *  (#911). So a script keeps its `!` in `nt`, set here, once, before its first
+ *  pattern (CHECKS; the container script's own head), and a pattern names `nt`: an unquoted expansion's
+ *  characters are the pattern's own in every sh. */
+const NEGATE = 'nt="! "; nt="${nt% }"'
 /** A pattern's one character that is none of `chars`. */
-const noneOf = (chars: string): string => `[!${chars}]`
+const noneOf = (chars: string): string => `[\${nt}${chars}]`
 /** A digit. */
 const DIGIT = `[${DIGITS}]`
 /** Not a digit; not a lower-case hex digit. */
@@ -230,6 +238,7 @@ const NOT_PLAIN_PATH = noneOf(`${DIGITS}${UPPER}${LOWER}._/-`)
  *  refused. Neither GNU nor BusyBox `ls` prints `@`. */
 const CHECKS = [
   'set -f',
+  NEGATE,
   'u=$(id -u)',
   'r() { echo "AICC-RESULT $N $*"; }',
   'no() { r end refused "$1"; exit 0; }',
@@ -408,7 +417,7 @@ const OWN = [
  * common folder's `worktrees` and its `gitdir` file points back at the
  * worktree's `.git`. No root when it is the session folder, the home folder
  * or a folder above it, or when it, its `.git` or its `.claude` is another
- * user's.
+ * user's (`J` is then set, for a read that says so).
  */
 const CHECKOUT_ROOT = [
   'gw() { (cd "$w" && git rev-parse "$1" </dev/null 2>/dev/null); }',
@@ -429,9 +438,9 @@ const CHECKOUT_ROOT = [
   'if [ $z = 1 ]; then case "$gc" in */.git) R=$(dirname "$gc");; *) [ -e "$gc/.git" ] || [ -L "$gc/.git" ] || return 0;; esac; fi',
   '[ "$R" != "$w" ] || return 0',
   'ab "$R" "$h" && return 0',
-  'set -- $(ls -ldn "$R" 2>/dev/null); [ "$3" = "$u" ] || return 0',
-  'set -- $(ls -ldn "$R/.git" 2>/dev/null); [ "$3" = "$u" ] || return 0',
-  'if [ -e "$R/.claude" ] || [ -L "$R/.claude" ]; then set -- $(ls -ldn "$R/.claude" 2>/dev/null); [ "$3" = "$u" ] || return 0; fi',
+  'set -- $(ls -ldn "$R" 2>/dev/null); [ "$3" = "$u" ] || { J=1; return 0; }',
+  'set -- $(ls -ldn "$R/.git" 2>/dev/null); [ "$3" = "$u" ] || { J=1; return 0; }',
+  'if [ -e "$R/.claude" ] || [ -L "$R/.claude" ]; then set -- $(ls -ldn "$R/.claude" 2>/dev/null); [ "$3" = "$u" ] || { J=1; return 0; }; fi',
   'K=$R; }',
 ]
 
@@ -439,14 +448,15 @@ const CHECKOUT_ROOT = [
  * `one <i> <base> <path>`: the host read `i`, `path` under `base`. Prints
  * `f<i> ok <hex>` (its bytes as lower-case hex), or `f<i> skip <why>` for one
  * that is there and is not taken; nothing for one that is not there. Either
- * way the file must be a regular one of at most HOST_READ_MAX bytes (`type`,
- * `size`).
+ * way the file must be a regular one of at most `mx` bytes (`type`, `size`):
+ * HOST_READ_MAX, or MAX_PROJECT_SETTINGS_BYTES for a followed read.
  *
  * The user's own file (`hm` = 1, a `home` read) is read as Claude Code reads
  * it, and as hooks/session-hooks-writer.ts resolveInheritedHooks reads it
  * (the usual SSH setup, deleted in 2.1.3-beta.40, did too): links followed, so
  * a settings file or a `~/.claude` that is a dotfiles link (stow, chezmoi,
- * Home Manager) keeps its hooks in the session's settings. A project file
+ * Home Manager) keeps its hooks in the session's settings. A followed read
+ * (`cwd-followed`, `checkout-followed`) is read the same way. A project file
  * (`cwd`, `checkout`: a repository controls it) is taken only when every
  * folder on the way and the file are no link (`link`) and pass `ow` (`owner`,
  * `mode`).
@@ -457,9 +467,9 @@ const ONE_READ = [
   'while [ $# -gt 0 ]; do x=$x/$1; shift; if [ -L "$x" ]; then sk $j link; return 0; fi; [ -e "$x" ] || return 0; if [ $# -gt 0 ]; then [ -d "$x" ] || { sk $j type; return 0; }; else [ -f "$x" ] || { sk $j type; return 0; }; fi; ow "$x"; e=$?; if [ $e = 1 ]; then sk $j owner; return 0; fi; if [ $e != 0 ]; then sk $j mode; return 0; fi; done; fi',
   // A file there that cannot be read is said to be there, never read as an empty one: nor is one whose size cannot be
   // told (a wc that fails told none: GNU wc prints 0 for a read that failed), or one whose read gave other than that
-  // many bytes (two hex digits each).
-  `[ -r "$x" ] || { sk $j mode; return 0; }; n=$(wc -c < "$x") || n=; [ -n "$n" ] || { sk $j mode; return 0; }; n=$((n+0)); [ "$n" -le ${HOST_READ_MAX} ] || { sk $j size; return 0; }`,
-  'set -- "$(od -A n -v -t x1 "$x" | tr -d "[:space:]")"; [ ${#1} -eq $((n*2)) ] || { sk $j mode; return 0; }; r "f$j" ok "$1"; }',
+  // many bytes (two hex digits each; at most one byte past that size is read).
+  `[ -r "$x" ] || { sk $j mode; return 0; }; n=$(wc -c < "$x") || n=; [ -n "$n" ] || { sk $j mode; return 0; }; n=$((n+0)); [ "$n" -le "$mx" ] || { sk $j size; return 0; }`,
+  'set -- "$(od -A n -v -N $((n+1)) -t x1 "$x" | tr -d "[:space:]")"; [ ${#1} -eq $((n*2)) ] || { sk $j mode; return 0; }; r "f$j" ok "$1"; }',
 ]
 
 /** 2.1.3-beta.19 section 3: a field read's file, a path
@@ -613,7 +623,7 @@ export const SETUP_READS: readonly string[] = [
   '[ "$os" = Linux ] && { i=$($W loginctl show-session -p IdleAction -p IdleActionUSec 2>/dev/null </dev/null) || i=; r setup-idle "$(printf "%s" "$i" | head -n 2 | head -c 128 | hx)"; }',
   '[ "$os" = Linux ] && { m=$($W systemctl is-enabled sleep.target suspend.target 2>/dev/null </dev/null); e=$?; r setup-masked "$(printf "%s" "$m" | head -n 2 | head -c 64 | hx)"; r setup-maskexit $e; }',
   '[ "$os" = Linux ] && { $W systemd-detect-virt --container --quiet >/dev/null 2>&1 </dev/null; r setup-container $?; }',
-  'gs() { l=$($W loginctl list-sessions --no-legend 2>/dev/null </dev/null) || return 1; ids=$(pt "$l" | head -n 17 | while read -r a b; do case "$a" in ("") ;; (*[!abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]*) printf "! ";; (*) printf "%s " "$a";; esac; done); case "$ids" in (*!*) return 1;; esac; set -- $ids; [ $# -le 16 ] || return 1; if [ $# -gt 0 ]; then t=$($W loginctl show-session $ids -p Type 2>/dev/null </dev/null) || return 1; fi; echo ok; pt "$t" | grep "^Type="; return 0; }',
+  'gs() { l=$($W loginctl list-sessions --no-legend 2>/dev/null </dev/null) || return 1; ids=$(pt "$l" | head -n 17 | while read -r a b; do case "$a" in ("") ;; (*[${nt}abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789]*) printf "! ";; (*) printf "%s " "$a";; esac; done); case "$ids" in (*"$nt"*) return 1;; esac; set -- $ids; [ $# -le 16 ] || return 1; if [ $# -gt 0 ]; then t=$($W loginctl show-session $ids -p Type 2>/dev/null </dev/null) || return 1; fi; echo ok; pt "$t" | grep "^Type="; return 0; }',
   '[ "$os" = Linux ] && r setup-sessions "$(gs | head -n 17 | head -c 300 | hx)"',
 ]
 
@@ -1038,6 +1048,7 @@ const SPECS = {
       'mac=0',
       ENGINE_FOLDERS_STEP,
       'N=$1; O=$4; E=$5; P=$6; C=$7; set -f; pw=; M=plain; A=',
+      NEGATE,
       'r() { echo "AICC-RESULT $N $*"; }',
       'no() { r end refused "$1"; exit 0; }',
       'qn() { sudo -n "$E" "$@"; }',
@@ -1163,7 +1174,11 @@ const SPECS = {
    *  joined by `/`). The session folder counts only when it is not the home
    *  folder or a folder above it (that is the user's own source), and the
    *  checkout root only then. Each read is ONE_READ's: a `home` one as Claude
-   *  Code reads the user's own file, the others as project files. */
+   *  Code reads the user's own file, `cwd` and `checkout` as project files.
+   *  `cwd-followed` and `checkout-followed` read the same files as Claude
+   *  Code reads them there: a link followed, no owner asked, up to
+   *  MAX_PROJECT_SETTINGS_BYTES, the session folder also when it is the home
+   *  folder; and a repository root of another user is said (`owner`). */
   reads: {
     values: [],
     text: join([
@@ -1173,12 +1188,14 @@ const SPECS = {
       ...OWN,
       ...CHECKOUT_ROOT,
       ...ONE_READ,
-      'o=$IFS; K=; kd=0; w=; hm=0',
+      'o=$IFS; K=; kd=0; w=; hm=0; J=',
+      'cro() { [ $kd = 0 ] || return 0; kd=1; [ -n "$w" ] && cr; }',
       'IFS= read -r c || c=',
       'case "$c" in /*) w=$(cd "$c" 2>/dev/null && pwd -P) || w=;; esac',
+      'fw=$w',
       '[ -n "$w" ] && ab "$w" "$h" && w=',
       'i=0',
-      'while read -r k p; do b=; hm=0; case "$k" in home) b=$h; hm=1;; cwd) b=$w;; checkout) if [ $kd = 0 ]; then kd=1; [ -n "$w" ] && cr; fi; b=$K;; esac; [ -n "$b" ] && [ -n "$p" ] && one $i "$b" "$p"; i=$((i+1)); done',
+      `while read -r k p; do b=; hm=0; mx=${HOST_READ_MAX}; case "$k" in home) b=$h; hm=1;; cwd) b=$w;; checkout) cro; b=$K;; cwd-followed) b=$fw; hm=1; mx=${MAX_PROJECT_SETTINGS_BYTES};; checkout-followed) cro; b=$K; hm=1; mx=${MAX_PROJECT_SETTINGS_BYTES}; [ -n "$J" ] && sk $i owner;; esac; [ -n "$b" ] && [ -n "$p" ] && one $i "$b" "$p"; i=$((i+1)); done`,
       'r end ok',
     ]),
   },
@@ -1455,7 +1472,7 @@ const SPECS = {
       HEX,
       'umask 077',
       'case "$Z" in */*|.|..|"") no bad-settings-name;; esac',
-      'vp() { case "$1" in -) return 0;; ""|-*|*[!abcdefghijklmnopqrstuvwxyz0123456789-]*) return 1;; esac; [ ${#1} -le 128 ]; }; vp "$P" && vp "$Q" || no bad-account',
+      'vp() { case "$1" in -) return 0;; ""|-*|*[${nt}abcdefghijklmnopqrstuvwxyz0123456789-]*) return 1;; esac; [ ${#1} -le 128 ]; }; vp "$P" && vp "$Q" || no bad-account',
       'IFS= read -r W || no bad-folder',
       'case "$W" in /*) ;; *) no bad-folder;; esac',
       'fin() { r carried "$1"; [ -z "$2" ] || r why "$2"; r end ok; exit 0; }',
@@ -1729,9 +1746,10 @@ export type ScriptName = keyof typeof SPECS
  *  so a script added there cannot be left out of them). */
 export const SCRIPT_NAMES = Object.keys(SPECS) as ScriptName[]
 
-/** A script's text holds no single quote, backslash or line end (section 4). */
+/** A script's text holds no single quote, backslash or line end, and no `!` that csh and tcsh read as history (section 4, NEGATE). */
 export function scriptTextProblem(text: string): string | null {
   if (/['\\\r\n]/.test(text)) return 'it holds a single quote, a backslash or a line end'
+  if (/!(?![ =(])/.test(text)) return 'it holds a ! that csh and tcsh read as history'
   return null
 }
 

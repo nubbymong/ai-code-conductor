@@ -16,6 +16,7 @@ import type { SpawnOptions } from '../types'
 import { defineSpawnPart } from '../spawn-part'
 import { colorFgBgValue } from '../host-color-scheme'
 import { askModDirFor } from '../../ask-conductor/ask-sessions'
+import { CLAUDE_SYNC_OUTPUT_ON, CLAUDE_SYNC_OUTPUT_VAR } from './remote-launch'
 
 /** Claude Code's own part of a launch (SpawnOptions.harnessPart): the fields
  *  only it reads. The first three come from the window's request (checked
@@ -99,7 +100,8 @@ export function claudePartOf(opts: SpawnOptions): ClaudeSpawnPart {
 /** The protective CLAUDE_CODE_* variables a launch stamps from the three
  *  settings of the part: classic terminal copy and paste (default on), clickable
  *  questions (default off), background tasks (default off). An absent setting
- *  is the default. */
+ *  is the default. Where this computer is not Windows, the whole redraws too
+ *  (CLAUDE_SYNC_OUTPUT_VAR), whatever the settings. */
 export function claudeProtectiveEnv(flags: { readonly [K in 'classicTerminalCopyPaste' | 'clickableQuestions' | 'disableBackgroundTasks']?: unknown }): Record<string, string> {
   const env: Record<string, string> = {}
   // Disable CC's mouse mode + alternate screen when classic copy/paste is
@@ -125,6 +127,7 @@ export function claudeProtectiveEnv(flags: { readonly [K in 'classicTerminalCopy
   // lost sessions twice this way). Default-on protective: absent/true disables
   // the feature so no keystroke can background a session. Set false to restore it.
   if (flags.disableBackgroundTasks !== false) env.CLAUDE_CODE_DISABLE_BACKGROUND_TASKS = '1'
+  if (os.platform() !== 'win32') env[CLAUDE_SYNC_OUTPUT_VAR] = CLAUDE_SYNC_OUTPUT_ON
   return env
 }
 
@@ -266,23 +269,26 @@ export function resolveClaudeBinary(legacyVersion?: LegacyVersion, env: NodeJS.P
 /** The protective CLAUDE_CODE_* variables an elevated shell keeps (the launch
  *  stamps them for every local session kind). sudo resets the environment, so
  *  they would be dropped; they are handed on through `env NAME=value`, which
- *  sudo runs as the command. Only these four, only when set, and only a plain
+ *  sudo runs as the command. Only these five, only when set, and only a plain
  *  value: they are not secrets, and everything else the launch carries
  *  (command and terminal secrets included) stays OFF the command line, where
- *  `ps` shows it to every user. Empty when none is set (the user opted out),
- *  so the shell then starts as `sudo <shell> -l` as before. */
+ *  `ps` shows it to every user. Empty when none is set (the user opted out of
+ *  the three settings that set the other four), so the shell then starts as
+ *  `sudo <shell> -l`; the whole redraws, which no setting turns off, go along
+ *  with one of those four and never alone. */
 const ELEVATED_KEPT_VARIABLES: readonly string[] = [
   'CLAUDE_CODE_DISABLE_MOUSE',
   'CLAUDE_CODE_DISABLE_ALTERNATE_SCREEN',
   'CLAUDE_CODE_DISABLE_MOUSE_CLICKS',
   'CLAUDE_CODE_DISABLE_BACKGROUND_TASKS',
+  CLAUDE_SYNC_OUTPUT_VAR,
 ]
 export function elevatedKeptVariables(env: Readonly<Record<string, string | undefined>>): string[] {
   const pairs = ELEVATED_KEPT_VARIABLES.flatMap((name) => {
     const value = env[name]
     return typeof value === 'string' && /^[A-Za-z0-9_.-]{1,32}$/.test(value) ? [`${name}=${value}`] : []
   })
-  return pairs.length ? ['env', ...pairs] : []
+  return pairs.some((pair) => !pair.startsWith(`${CLAUDE_SYNC_OUTPUT_VAR}=`)) ? ['env', ...pairs] : []
 }
 
 /**

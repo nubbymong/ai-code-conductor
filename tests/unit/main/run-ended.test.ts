@@ -5,7 +5,7 @@
 // account is due for the background read by the checker's own rules.
 import { describe, it, expect, afterEach, vi } from 'vitest'
 import { harness, addCodexAccount, claudeSnapshot } from '../../wp1/accounts-harness'
-import { setRunEndedListener, noteRunEnded, type RunAccount } from '../../../src/main/usage/run-ended'
+import { setRunEndedListener, noteRunEnded, noteSignedIn, type RunAccount } from '../../../src/main/usage/run-ended'
 import { markRunUsed, _usageCheckerForTest } from '../../../src/main/usage/account-usage'
 
 const PROFILE = 'profile-a1b2-ff'
@@ -63,7 +63,8 @@ describe('the account a run used, in the checker', () => {
     setRunEndedListener((a) => { heard.push(a) })
     noteRunEnded({ profileId: PROFILE })
     noteRunEnded({ profileId: null })
-    expect(heard).toEqual([{ profileId: PROFILE }])
+    noteSignedIn('acct-2')
+    expect(heard).toEqual([{ profileId: PROFILE }, { accountId: 'acct-2', signedIn: true }])
     setRunEndedListener(() => { throw new Error('no') })
     expect(() => noteRunEnded({ accountId: 'a' })).not.toThrow()
   })

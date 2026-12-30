@@ -24,6 +24,7 @@ import {
 import type { MachineStatus } from '../../../src/shared/machines'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
+import { remoteIdsKnown } from '../../helpers/remote-ids-known'
 import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
 import { useLatestHelperCards } from '../../../src/renderer/components/services/latestHelperCards'
 import { helperCards, SERVICES_MACHINES_EVERY_READS } from '../../../src/renderer/components/services/servicesModel'
@@ -106,6 +107,7 @@ const { default: ConductorServicesPanel } = await import('../../../src/renderer/
 let root: Root | null = null
 let container: HTMLElement | null = null
 async function settle(): Promise<void> {
+  await act(async () => { await remoteIdsKnown() })
   // Without the timers: a test with fake ones moves them itself.
   for (let i = 0; i < 12; i++) await act(async () => { await Promise.resolve() })
 }

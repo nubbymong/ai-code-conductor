@@ -1031,6 +1031,41 @@ describe('the package keeps its own proof and exposes auth only when wired (T13,
     expect(await auth.status(MANAGED)).toMatchObject({ ok: true })
   })
 
+  it('the package says how many checks have begun and when the newest has ended, also after one that throws', async () => {
+    const gates: Array<() => void> = []
+    const held = () => new Promise<Partial<CodexRunResult>>((res) => { gates.push(() => res({ stdout: 'codex-cli 0.155.1\n' })) })
+    let broken = false
+    const { source, ports } = authPorts()
+    const deps = discoveryDeps([held, held])
+    const pkg = createCodexPackage({ realms: source, realmFs: flatFs(), authPorts: ports, discoveryDeps: async () => { if (broken) throw new Error('no shell'); return deps() } })
+    const checks = pkg.setup!.checks!
+    expect(checks()).toEqual({ begun: 0, over: null })
+    const older = pkg.setup!.discover()
+    const over = checks().over
+    expect(over).toBeInstanceOf(Promise)
+    let ended = false
+    void over!.then(() => { ended = true })
+    const newer = pkg.setup!.discover()
+    expect(checks()).toEqual({ begun: 2, over })
+    await vi.waitFor(() => expect(gates).toHaveLength(2))
+    gates[0]()
+    await older
+    await new Promise((res) => setTimeout(res, 5))
+    expect([ended, checks().over]).toEqual([false, over])
+    gates[1]()
+    await newer
+    await over
+    expect(checks()).toEqual({ begun: 2, over: null })
+    expect(await pkg.launch!.prepare(MANAGED)).toMatchObject({ ok: true })
+    broken = true
+    const failed = pkg.setup!.discover()
+    const last = checks().over
+    expect(last).not.toBeNull()
+    await expect(failed).rejects.toThrow('no shell')
+    await last
+    expect(checks()).toEqual({ begun: 3, over: null })
+  })
+
   it('a check that throws leaves no proof and rejects to its caller', async () => {
     const { source, ports } = authPorts()
     const pkg = createCodexPackage({ realms: source, realmFs: flatFs(), authPorts: ports, discoveryDeps: async () => { throw new Error('no shell') } })

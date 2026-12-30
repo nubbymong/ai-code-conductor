@@ -33,6 +33,7 @@ import type { HostMachineAccounts, HostSignInState } from '../../shared/host-acc
 import type { CapState, CapTone } from '../components/ui/Cap'
 import { hostAccountsIn, machineLabel, sessionMachine, type HostMachineRef } from './hostAccounts'
 import { sessionHostAccountId, signsInByRegistry } from './hostProviderAccounts'
+import { sshMappedProfileId } from './sessionLaunch'
 
 /** What a chip's colour is read from. */
 export interface ChipSources {
@@ -163,6 +164,11 @@ function machineSessionAccount(
   return snapshot.accounts.find((a) => a.id === session.providerAccountId && a.providerId === session.provider && !a.external)
 }
 
+/** Whether a session's account is told by its email (Claude Code), not by a registry account of its own. */
+function namedByEmail(session: { provider?: ProviderId }): boolean {
+  return (session.provider ?? 'claude') === 'claude'
+}
+
 /** The chip of a session that runs under a registry account (Codex): its
  *  account's identity name and colour. Null for a session of the provider
  *  whose chips go by email (Claude Code), a terminal-only tab, or when the
@@ -181,7 +187,7 @@ export function providerAccountChip(
   snapshot: AccountsSnapshot | null,
   displayName: (snapshot: AccountsSnapshot | null, account: AccountView) => string,
 ): ProviderAccountChip | null {
-  if (session.shellOnly || (session.provider ?? 'claude') === 'claude') return null
+  if (session.shellOnly || namedByEmail(session)) return null
   const onMachine = session.sessionType === 'ssh'
   const account = onMachine ? machineSessionAccount(session, snapshot) : sessionProviderAccount(session, snapshot)
   if (!account) return null
@@ -331,6 +337,40 @@ export function cliSignInPart(kind: CliSignInKind): { s: CapState; tone?: CapTon
     case 'other-account': return { s: 'warn', tone: 'warn', word: 'other account' }
     case 'not-read': return { s: 'off', word: 'not read' }
   }
+}
+
+// -- What an account hovers with -----------------------------------------------------------------------------------------------
+
+/** What of a session its account's address is read from. */
+export type AddressedSession = Omit<Parameters<typeof sshMappedProfileId>[0], 'sessionType'> & { sessionType?: 'local' | 'ssh'; providerAccountId?: string }
+
+/**
+ * The e-mail address the app knows for the account a session runs on; '' when it knows none. What the session itself read (its
+ * status line, or its start on a machine) comes first: it is what is signed in there now. Before that, the account it was
+ * started on: a registry account's label where that is an address (a key's name is none), else its profile's address.
+ */
+export function sessionAccountAddress(
+  session: AddressedSession,
+  sources: { profiles: ReadonlyArray<{ id: string; accountEmail?: string; isPrimary?: boolean }>; snapshot: AccountsSnapshot | null },
+): string {
+  const read = session.accountEmail?.trim()
+  if (!namedByEmail(session)) {
+    // The account the session is counted under: on a machine the one its record names, never this computer's default.
+    const label = sessionCountedAccount(session, sources.snapshot)?.providerLabel?.trim()
+    return read || (label?.includes('@') ? label : '')
+  }
+  const reported = read || session.sshRemoteAccount?.trim()
+  if (reported) return reported
+  // On a machine the profile stands in only until the machine is heard from (sshMappedProfileId).
+  const id = session.sessionType === 'ssh'
+    ? sshMappedProfileId(session, sources.profiles)
+    : (session.profileId ?? sources.profiles.find((p) => p.isPrimary)?.id)
+  return sources.profiles.find((p) => p.id === id)?.accountEmail?.trim() ?? ''
+}
+
+/** The hover of an account a press opens the Switch account list at: its address, where one is known, then what the press does. */
+export function switchHover(address: string): string {
+  return address ? `${address}\nSwitch account` : 'Switch account'
 }
 
 // -- The name of an account known only by an email (2.1.3-beta.42, PARI42 PR 5, D38) ---------------------------------------------

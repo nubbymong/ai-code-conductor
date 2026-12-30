@@ -17,7 +17,7 @@
 import type { AccountProfile } from '../../../shared/account-types'
 import type { ProfileAuthInfo } from '../../../shared/account-auth'
 import type { AccountWebSession, AuthBrowser, CliAuthMethod, CodexWebSessionView, WebSignInMode } from '../../../shared/account-web-session'
-import type { AccountsSnapshot, IdentityConflictView, KnownAuthState, ProviderAccountUsageView, ProviderId } from '../../../shared/providers'
+import type { AccountsSnapshot, IdentityConflictView, KnownAuthState, ProviderAccountUsageView, ProviderId, SignInMethod } from '../../../shared/providers'
 import type { AccountUsage, UsageSignInProblem } from '../../../shared/usage-types'
 import type { AccountContext, AccountRunningSession, AccountView as SavedView } from '../../../shared/account-views'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
@@ -175,6 +175,8 @@ export interface AddChoice {
   throwaway: boolean
   /** With `throwaway`: its day, YYYY-MM-DD, when one was entered. */
   until?: string
+  /** For a provider whose accounts the app signs in: the way chosen. */
+  method?: SignInMethod
 }
 
 export interface AccountsPageActions {
@@ -192,17 +194,16 @@ export interface AccountsPageActions {
   /** The bar's add mode: a new account of `providerId` with its name, colour
    *  and throwaway mark, then its sign-in. Null, or why it was not added:
    *  the reason the system gave, which the panel draws as data after its
-   *  own "Not added". `onAdded` runs once, where the account the add made is
-   *  there: for a Claude Code profile as it is made (before this answers);
-   *  for a provider whose own sign-in adds it, when that account is found,
-   *  which is after this answers null, and never for a sign-in left without
-   *  one. */
-  addWith(providerId: ProviderId, choice: AddChoice, onAdded?: () => void): Promise<string | null>
-  /** A profile: a new profile and its sign-in tab (useAddAccount). A registry
-   *  provider: AddProviderAccountDialog. */
+   *  own "Not added". `onAdded` runs once, where there is a card for the new
+   *  account: for a Claude Code profile as it is made; for a provider whose
+   *  accounts the app signs in, as its sign-in starts, and then `onStarted`
+   *  gets that sign-in's run, for the bar to show. */
+  addWith(providerId: ProviderId, choice: AddChoice, onAdded?: () => void, onStarted?: (runId: string) => void): Promise<string | null>
+  /** A profile: a new profile and its sign-in tab (useAddAccount). A provider
+   *  whose accounts the app signs in: the bar's Add account, with it chosen. */
   addAccount(providerId: ProviderId): void
   /** A profile: a sign-in tab for the account (useReauthAccount), naming the
-   *  problem when there is one. A registry account: SignInAgainDialog. */
+   *  problem when there is one. A registry account: the page's right bar. */
   signInAgain(key: AccountKey, problem?: UsageSignInProblem | null): void
   /** Refresh: the account's usage read now, offered where cards.ts canRefresh
    *  says. OK, or why nothing new was read, in a few words. */

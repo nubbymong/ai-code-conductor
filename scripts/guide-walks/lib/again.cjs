@@ -30,9 +30,9 @@ function ownProcesses(rows, root, since) {
   return rows.filter((r) => r && r.path && r.path.toLowerCase().startsWith(inside) && Date.parse(r.started) >= since)
 }
 
-/** Every process of this computer with its program's path and its start. */
+/** Every process of this computer that says its program's path and its start. */
 function processRows() {
-  const ask = "Get-CimInstance Win32_Process | Where-Object { $_.ExecutablePath } | ForEach-Object { [pscustomobject]@{ pid = $_.ProcessId; path = $_.ExecutablePath; started = $_.CreationDate.ToUniversalTime().ToString('o') } } | ConvertTo-Json -Compress"
+  const ask = "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-Process | Where-Object { $_.Path } | ForEach-Object { try { [pscustomobject]@{ pid = $_.Id; path = $_.Path; started = $_.StartTime.ToUniversalTime().ToString('o') } } catch { } } | ConvertTo-Json -Compress"
   const out = execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', ask], { encoding: 'utf8', windowsHide: true, timeout: 60000, maxBuffer: 16 * 1024 * 1024 })
   return [].concat(JSON.parse(out || '[]'))
 }

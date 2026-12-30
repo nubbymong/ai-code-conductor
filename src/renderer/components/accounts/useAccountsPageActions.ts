@@ -3,25 +3,24 @@
 // Account usage page called before, with the same words on a refusal; none is
 // new. A profile's actions (Claude Code's own account profiles) go through
 // accountProfiles and accountWeb; a registry account's (Codex's) through the
-// provider registry's actions and the codexWeb store. The two dialogs a
-// registry account's actions open (Add account, Sign in again) are state
-// here, drawn by AccountsRoute.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+// provider registry's actions and the codexWeb store. A registry account's
+// Add account and Sign in again are asked of the page's right bar
+// (accountsPanelStore).
+import { useEffect, useMemo, useRef } from 'react'
 import { ACCOUNT_VIEWS_MAX, type AccountView as SavedView } from '../../../shared/account-views'
 import { canonicaliseEmail } from '../../../shared/account-chip-color'
 import { isAuthBrowser, type AuthBrowser, type CliAuthMethod } from '../../../shared/account-web-session'
-import { defaultAccountName, type AccountDashboardFields } from '../../../shared/account-types'
-import type { AccountView, AccountsResult, AccountsSnapshot, IdentityView, PendingSetupView, ProviderId, SignInMethod } from '../../../shared/providers'
+import type { AccountView, AccountsResult, ProviderId } from '../../../shared/providers'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
 import type { UsageSignInProblem } from '../../../shared/usage-types'
 import { useAddAccount } from '../../hooks/useAddAccount'
 import { useReauthAccount } from '../../hooks/useReauthAccount'
-import { paneHostSession, resolveSignInOpenTarget } from '../../lib/claude-web-targets'
+import { paneHostForAccount, resolveSignInOpenTarget } from '../../lib/claude-web-targets'
 import { goToSession } from '../../lib/goToSession'
 import { useAccountProfilesStore } from '../../stores/accountProfilesStore'
 import { useCodexWebStore } from '../../stores/codexWebStore'
 import {
-  accountFailureText, accountForLegacyId, blockerSessions, identityOf, managedListProviders, providerAccountActions, selectProviderAccounts,
+  accountFailureText, accountForLegacyId, blockerSessions, identityOf, managedListProviders, providerAccountActions,
   sessionTitle, signInCheckText, unnamedHolders, useProviderAccountsStore,
 } from '../../stores/providerAccountsStore'
 import { useHostAccountsStore } from '../../stores/hostAccountsStore'
@@ -29,9 +28,10 @@ import { useSessionStore } from '../../stores/sessionStore'
 import { machineLabel } from '../../utils/hostAccounts'
 import { openHostSignInTab } from '../../utils/hostSignIn'
 import { useSettingsStore } from '../../stores/settingsStore'
+import { useAccountsPanelStore } from '../../stores/accountsPanelStore'
+import { useSignInRunStore } from '../../stores/signInRunStore'
 import { formatSpawnError } from '../../utils/sessionLaunch'
 import { accountsBridge } from './accountsApi'
-import { firstUnusedColour } from './dashboard'
 import type { AccountsPageSource } from './useAccountsPageData'
 import { PROFILES_PROVIDER } from './ledger'
 import type { AccountKey, AccountsPageActions, ActionResult, AddChoice, HoldingTab } from './model'
@@ -43,12 +43,6 @@ import {
 import type { UsageRefreshResult } from '../../../shared/usage-types'
 import { askKeyStore } from '../../lib/key-store'
 import { closedSentence } from '../../../shared/browser-store'
-
-/** What the route draws over the page: a registry provider's Add account, or
- *  a registry account's Sign in again. */
-export type AccountsDialog =
-  | { kind: 'add'; providerId: ProviderId; resume?: PendingSetupView; initialMethod?: SignInMethod }
-  | { kind: 'sign-in-again'; accountId: string }
 
 export interface AccountsNavigation {
   /** Show the sessions view (a sign-in tab was opened there). */
@@ -114,62 +108,6 @@ function fromRegistry(r: AccountsResult, account?: AccountView, verb?: boolean):
  *  names a colour the account then shows only once it is signed in. */
 const pendingColours = new Map<string, IdentityColorKey>()
 
-/** The bar's choices for an account a provider's own sign-in is adding
- *  (AddProviderAccountDialog, which asks for a name and a colour again, or
- *  links the account into an identity that is there): applied to the
- *  account it adds (the one of that provider not there before), and only
- *  where the dialog left its own defaults. `identities`: the identities there
- *  before, so an account linked into one of them is left as the dialog made
- *  it. `dialogColour`: the colour the dialog picks first (the same rule as
- *  the bar's: the first no identity uses). */
-interface PendingAdd {
-  providerId: ProviderId
-  choice: AddChoice
-  before: ReadonlySet<string>
-  identities: ReadonlySet<string>
-  dialogColour: IdentityColorKey
-  /** The page's own step for an account that is there (AccountsPageActions.addWith). */
-  onAdded?: () => void
-}
-
-/** Whether the dialog left the added account's name at its default: none,
- *  main's default for it (the provider's name and the next number, given
- *  when the name step was left empty), or marked as the default by main. */
-function nameLeftDefault(snap: AccountsSnapshot, added: AccountView, identity: IdentityView): boolean {
-  if ((added as AccountView & AccountDashboardFields).nameIsDefault === true) return true
-  const name = identity.friendlyName?.trim() ?? ''
-  if (!name) return true
-  const provider = snap.providers.find((p) => p.providerId === added.providerId)
-  if (!provider) return false
-  const others = snap.accounts
-    .filter((a) => a.providerId === added.providerId && a.id !== added.id)
-    .map((a) => snap.identities.find((i) => i.id === a.identityId)?.friendlyName ?? '')
-  return name === defaultAccountName(provider.displayName, others)
-}
-
-/** What the bar's choices change on the identity a provider's own sign-in
- *  made for the added account: the name, unless the bar's is its own default
- *  or the dialog was given one; the colour, unless the dialog was given one.
- *  Null when there is nothing to change, or when the account was linked into
- *  an identity that was there before (that identity is never renamed or
- *  recoloured by an add). */
-export function addedIdentityPatch(
-  snap: AccountsSnapshot,
-  added: AccountView,
-  pending: Pick<PendingAdd, 'choice' | 'identities' | 'dialogColour'>,
-): { identityId: string; friendlyName?: string; colourKey?: IdentityColorKey } | null {
-  const identity = identityOf(snap, added)
-  if (!identity || pending.identities.has(identity.id)) return null
-  const patch: { identityId: string; friendlyName?: string; colourKey?: IdentityColorKey } = { identityId: identity.id }
-  const name = pending.choice.name.trim()
-  if (name && !pending.choice.nameIsDefault && name !== identity.friendlyName && nameLeftDefault(snap, added, identity)) patch.friendlyName = name
-  if (identity.colourKey === pending.dialogColour && pending.choice.colourKey !== identity.colourKey) patch.colourKey = pending.choice.colourKey
-  return patch.friendlyName !== undefined || patch.colourKey !== undefined ? patch : null
-}
-
-/** How long the bar's choices wait for the added account once its sign-in closes. */
-const PENDING_ADD_GRACE_MS = 10_000
-
 /** Mirror an identity colour to the email-keyed setting the chips read. */
 async function mirrorColour(email: string | null | undefined, colourKey: IdentityColorKey): Promise<void> {
   if (!email) return
@@ -189,11 +127,9 @@ async function writeThrowaway(key: Pick<AccountKey, 'source' | 'id'>, on: boolea
   return r.ok ? null : r.error
 }
 
-export function useAccountsPageActions(source: AccountsPageSource, nav: AccountsNavigation): { actions: AccountsPageActions; dialog: AccountsDialog | null; closeDialog: (which?: AccountsDialog) => void; openDialog: (d: AccountsDialog) => void } {
+export function useAccountsPageActions(source: AccountsPageSource, nav: AccountsNavigation): { actions: AccountsPageActions } {
   const addProfile = useAddAccount()
   const reauth = useReauthAccount()
-  const [dialog, setDialog] = useState<AccountsDialog | null>(null)
-  const pendingAdd = useRef<PendingAdd | null>(null)
   // The page's data hook hands over a new source (and the route may hand a
   // new navigation) on every render: read through refs, so the actions stay
   // one object for the page's life and a quiet re-read gives no line new
@@ -202,10 +138,6 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
   sourceRef.current = source
   const navRef = useRef(nav)
   navRef.current = nav
-  // Closing a dialog closes only that one: Sign in again that finds a
-  // different account opens Add account to name it, then closes itself,
-  // and that must not close Add account too.
-  const closeDialog = useCallback((which?: AccountsDialog) => setDialog((cur) => (which === undefined || cur === which ? null : cur)), [])
   // Whether the app can show a machine: decides whether the actions carry
   // openMachine at all, so the page never draws an Open that does nothing.
   const canOpenMachine = !!nav.toMachine
@@ -258,22 +190,18 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         } catch { return DID_NOT_WORK }
       },
 
-      addWith: async (providerId, choice, onAdded) => {
+      addWith: async (providerId, choice, onAdded, onStarted) => {
         if (managedListProviders(snapshot()).some((p) => p.providerId === providerId)) {
-          // The provider's own sign-in, with its key-safe path
-          // (AddProviderAccountDialog): the bar's throwaway mark goes to the
-          // account it adds, and its name and colour where the dialog left
-          // its own defaults (addedIdentityPatch).
-          const snap = snapshot()
-          pendingAdd.current = {
-            providerId,
-            choice,
-            before: new Set(selectProviderAccounts(snap, providerId).map((a) => a.id)),
-            identities: new Set((snap?.identities ?? []).map((i) => i.id)),
-            dialogColour: firstUnusedColour(new Set((snap?.identities ?? []).map((i) => i.colourKey))),
-            onAdded,
-          }
-          setDialog({ kind: 'add', providerId })
+          // The provider's own sign-in: the bar's name, colour and throwaway mark
+          // go with its run and are sent once, when it ends.
+          const { name, colourKey, throwaway, until, method } = choice
+          if (!method) return NOT_ADDED
+          const started = useSignInRunStore.getState().start({ kind: 'add', providerId, method, choice: { name, colourKey, throwaway, ...(until ? { until } : {}) } })
+          // Another sign-in of the provider is under way: the button was off for it.
+          if (!started.ok) return NOT_ADDED
+          // The account's card is on the list from here on.
+          onAdded?.()
+          onStarted?.(started.runId)
           return null
         }
         // A Claude Code profile: made with its name, then its sign-in tab.
@@ -297,7 +225,8 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
       },
 
       addAccount: (providerId) => {
-        if (managedListProviders(snapshot()).some((p) => p.providerId === providerId)) { setDialog({ kind: 'add', providerId }); return }
+        // A provider that signs in here: the bar's Add account, with it chosen.
+        if (managedListProviders(snapshot()).some((p) => p.providerId === providerId)) { useAccountsPanelStore.getState().ask({ kind: 'add', providerId }); return }
         // A profile: a new one and its sign-in tab; main's refusal is said
         // as Settings said it, and the page stays where it is.
         void (async () => {
@@ -314,7 +243,8 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
       refreshUsage: (key) => guard(async () => refreshAnswer(await src().refreshUsage(key))),
 
       signInAgain: (key, problem?: UsageSignInProblem | null) => {
-        if (key.source === 'registry') { setDialog({ kind: 'sign-in-again', accountId: key.id }); return }
+        // A provider that signs in here: in the page's right bar.
+        if (key.source === 'registry') { useAccountsPanelStore.getState().ask({ kind: 'again', accountId: key.id }); return }
         const p = profileOf(key.id)
         const name = src().data.profiles.usage[key.id]?.name || p?.name || ''
         // The line's reason travels with the tab, so its banner names the
@@ -460,11 +390,11 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         }
         // #439: an in-app pane, when Settings chose one (or, until it has, the
         // account's own choice from before that was one for every account)
-        // and a session can host it; else the sign-in window.
+        // and a session on this account can host it; else the sign-in window.
         let note: string | undefined
         const legacyPane = src().data.profiles.webSignInMode?.[key.id] === 'internal-pane'
         if (resolveSignInOpenTarget(useSettingsStore.getState().settings, legacyPane) === 'pane') {
-          const host = paneHostSession()
+          const host = paneHostForAccount(key.id)
           if (host) {
             window.dispatchEvent(new CustomEvent('app:openAccountPane', { detail: { sessionId: host, profileId: key.id } }))
             return { ok: true, note: PANE_SIGN_IN_NOTE, title: PANE_OPENED_TITLE }
@@ -480,6 +410,8 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
         await refreshWeb(key)
         if (!r.ok) return failed(r.error)
         if (r.state?.phase === 'failed') return failed(r.state.error ?? SIGN_IN_FAILED)
+        // A sign-in makes an inactive account active (#910).
+        if (profileOf(key.id)?.active === false) await listChanged()
         const notice = typeof r.state?.notice === 'string' && r.state.notice ? r.state.notice : note
         if (!notice) return OK
         return notice === PANE_FALLBACK_NOTE ? { ok: true, note: notice, title: WINDOW_OPENED_TITLE } : { ok: true, note: notice }
@@ -537,29 +469,6 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
     }
   }, [addProfile, reauth, canOpenMachine])
 
-  // The bar's choices reach the account a provider's own sign-in added.
-  const snap = useProviderAccountsStore((s) => s.snapshot)
-  useEffect(() => {
-    const p = pendingAdd.current
-    if (!p || !snap) return
-    const added = selectProviderAccounts(snap, p.providerId).find((a) => !p.before.has(a.id))
-    if (!added) return
-    pendingAdd.current = null
-    p.onAdded?.()
-    void (async () => {
-      const patch = addedIdentityPatch(snap, added, p)
-      if (patch) await providerAccountActions.updateIdentity(patch).catch(() => null)
-      if (p.choice.throwaway) await writeThrowaway({ source: 'registry', id: added.id }, true, p.choice.until).catch(() => null)
-      await useProviderAccountsStore.getState().hydrate().catch(() => {})
-    })()
-  }, [snap])
-  // A sign-in left without adding an account: its choices are forgotten
-  // (after a moment, for the list's answer to the account it did add).
-  useEffect(() => {
-    if (dialog || !pendingAdd.current) return
-    const t = setTimeout(() => { pendingAdd.current = null }, PENDING_ADD_GRACE_MS)
-    return () => clearTimeout(t)
-  }, [dialog])
   // A new Claude Code account's colour, once its sign-in gives it an email.
   const profiles = source.data.profiles.list
   useEffect(() => {
@@ -572,5 +481,5 @@ export function useAccountsPageActions(source: AccountsPageSource, nav: Accounts
     }
   }, [profiles])
 
-  return { actions, dialog, closeDialog, openDialog: setDialog }
+  return { actions }
 }

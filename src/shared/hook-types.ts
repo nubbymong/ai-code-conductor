@@ -33,6 +33,13 @@ export interface RunningCount {
   agents: number
   shells: number
   watchers: number
+  /** How many more an assistant's screen counts, of no kind the app knows. */
+  tasks?: number
+  /** How many of `agents` are workflows; only an event's list says it. */
+  workflows?: number
+  /** The count is the screen's own total: everything that runs, a workflow as one, and not cut at what another machine's
+   *  events list. Never set by an event. */
+  whole?: true
 }
 
 /** What an assistant's screen says runs (2.1.3-beta.44): by kind, null where it says nothing of that kind (never 0
@@ -42,6 +49,9 @@ export interface ScreenRunning {
   shells: number | null
   watchers: number | null
   total: number
+  /** `total` is everything that runs, as the assistant counts it itself (0: nothing runs). Absent: the screen speaks only
+   *  of the kinds it names. */
+  whole?: true
 }
 
 /** The one reading of Claude Code's `background_tasks` (and of a program
@@ -56,7 +66,7 @@ export interface RunningReading extends RunningCount {
 /** A list this long may be a cut one (what is kept of another machine's event,
  *  remote-helper/session-files.ts KEEP_LIST_MAX): it can show an agent at work,
  *  never that there is none. */
-export const TASKS_MAY_BE_CUT = 16
+export const TASKS_MAY_BE_CUT = 128
 
 /** The kinds of background work that ask nobody anything. */
 const ASKS_NOTHING: ReadonlySet<string> = new Set(['shell', 'monitor', 'cloud session', 'MCP task'])
@@ -83,7 +93,10 @@ export function runningReadingOf(event: string, payload: unknown, agentId?: stri
     if (event === 'SubagentStop' && agentId && task?.id === agentId) continue
     if (kind === 'shell') counts.shells++
     else if (kind === 'monitor') counts.watchers++
-    else counts.agents++
+    else {
+      counts.agents++
+      if (kind === 'workflow') counts.workflows = (counts.workflows ?? 0) + 1
+    }
   }
   const asks = mayAsk ? true : tasks.length < TASKS_MAY_BE_CUT ? false : undefined
   return { ...counts, ...(asks === undefined ? {} : { asks }) }
@@ -92,30 +105,51 @@ export function runningReadingOf(event: string, payload: unknown, agentId?: stri
 /**
  * What the window is told of a hook event: the session, the event's name, the
  * agent that fired it (set on a subagent's or a workflow agent's, never on the
- * main agent's), when, and, where the event says what is still running, how
- * many of each kind. Nothing else leaves main for the window: the tool name,
- * the summary and the payload stay with the parts of main that act on an
- * event, which get it whole (HookEvent). The window's readers want these and
- * no more: the canvas page's "any turn event yet" line, the image paste hint
- * that goes when the prompt is sent, and the card's count of what runs.
+ * main agent's) and whether that one is a workflow's, when, where the event
+ * says what is still running, how many of each kind, and whether the main
+ * agent's turn ended at its account's limit. Nothing else leaves
+ * main for the window: the tool name, the summary and the payload stay with the
+ * parts of main that act on an event, which get it whole (HookEvent). The
+ * window's readers want these and no more: the canvas page's "any turn event
+ * yet" line, the image paste hint that goes when the prompt is sent, and the
+ * card's count of what runs.
  */
 export interface HookEventSignal {
   sessionId: string
   event: string
   agentId?: string
+  /** The agent is a workflow's (Claude Code's `agent_type`, of which only this is passed on). */
+  workflowAgent?: true
   running?: RunningCount
+  /** The main agent's turn ended because its account has run out (a StopFailure that says so). */
+  limit?: true
   ts: number
 }
+
+/** The error word of a StopFailure: `error` (Claude Code's), or the names other versions used. */
+export function stopErrorOf(payload: unknown): string | undefined {
+  const p = payload as { error?: unknown; reason?: unknown; error_type?: unknown; errorType?: unknown } | null | undefined
+  const raw = p?.error ?? p?.reason ?? p?.error_type ?? p?.errorType
+  return typeof raw === 'string' && raw !== '' ? raw : undefined
+}
+/** The error words that say the account has run out. A server error or a lost network says nothing of the account. */
+const ACCOUNT_RAN_OUT_RE = /^(?:rate_limit|billing)(?:_error)?$/i
 
 /** The window's view of one hook event (HookEventSignal), about 100 bytes
  *  whatever the size of the event. */
 export function hookEventSignal(e: HookEvent): HookEventSignal {
+  const agentId = typeof e.agentId === 'string' && e.agentId !== '' ? e.agentId : undefined
   return {
     sessionId: e.sessionId,
     event: e.event,
-    ...(typeof e.agentId === 'string' && e.agentId !== '' ? { agentId: e.agentId } : {}),
+    ...(agentId ? { agentId } : {}),
+    // With an agent's id only: the main thread of a session started as a named agent has an agent_type of its own.
+    ...(agentId && e.payload?.agent_type === 'workflow-subagent' ? { workflowAgent: true as const } : {}),
     // The counts alone: whether one may ask is main's question.
-    ...(e.running ? { running: { agents: e.running.agents, shells: e.running.shells, watchers: e.running.watchers } } : {}),
+    ...(e.running ? { running: { agents: e.running.agents, shells: e.running.shells, watchers: e.running.watchers, ...(e.running.workflows ? { workflows: e.running.workflows } : {}) } } : {}),
+    // The flag alone, never the error's text. An agent's own end at a limit says nothing of the main agent's: it can
+    // run on another model.
+    ...(!agentId && e.event === 'StopFailure' && ACCOUNT_RAN_OUT_RE.test(stopErrorOf(e.payload) ?? '') ? { limit: true as const } : {}),
     ts: e.ts,
   }
 }

@@ -22,6 +22,7 @@ const { execFileSync } = require('child_process')
 const { hostedRunnerRefusal } = require('../perf/lib/guard.cjs')
 const { REPO, FOLDERS, THEMES, guideNames } = require('./lib/recorded.cjs')
 const boxes = require('./lib/boxes.cjs')
+const { unfold } = require('./lib/button.cjs')
 
 const id = 'guide-itself'
 const LOOK_MS = 30000
@@ -97,6 +98,7 @@ async function openGuide(page) {
 }
 
 async function choose(page, name, ms) {
+  await unfold(page, name, (topic) => topic.click())
   await page.locator(test(`guide-name-${name}`)).click()
   await until(async () => (await page.locator(`${test(`guide-name-${name}`)}[aria-current="true"]`).count()) > 0 || 'not opened', `${name} in the list`, ms)
 }

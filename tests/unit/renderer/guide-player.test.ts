@@ -127,7 +127,7 @@ describe('a step is a line of times, as the approved page\'s', () => {
   })
 
   it('holds what a step points at in the picture at the smallest window too, and the next step goes on from there', () => {
-    const stage = { w: 756, h: 420 }
+    const stage = { w: 738, h: 420 }
     const views: Record<string, PackView> = { pane: { b: [200, 200, 1000, 600], pad: 10 } }
     const low: Box = [600, 800, 100, 40]
     const open: Box = [600, 780, 150, 60]

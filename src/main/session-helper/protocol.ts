@@ -271,10 +271,15 @@ export interface Hello {
   sha256: string | null
   os: string
   arch: string
+  /** The processors the holder's process may run on (helper 0.7.1); absent from an earlier one. */
+  cpus?: number
   caps: string[]
   sid: string
   state: string
 }
+
+/** The most processors a hello may name (helper/src/health.rs MAX_PROCESSORS). */
+export const HELPER_CPUS_MAX = 4096
 
 /** A hello that cannot be used (`no-hello`), with why. */
 export class HelloError extends Error {
@@ -329,6 +334,8 @@ export function parseHelloLine(line: string, expectedNonce: string, expectedSid:
   if (os === null) fail('os is missing')
   const arch = shortText(value.arch, 32)
   if (arch === null) fail('arch is missing')
+  // For a figure's words only, so a value it cannot use is taken as none and the connection goes on.
+  const cpus = whole(value.cpus, 1, HELPER_CPUS_MAX) ? value.cpus : undefined
   const caps = value.caps
   if (!Array.isArray(caps) || caps.length > 32 || !caps.every((c) => shortText(c, 32) !== null)) fail('caps is missing or not short strings')
   const session = value.session
@@ -342,6 +349,7 @@ export function parseHelloLine(line: string, expectedNonce: string, expectedSid:
     sha256,
     os: os as string,
     arch: arch as string,
+    ...(cpus !== undefined ? { cpus: cpus as number } : {}),
     caps: caps as string[],
     sid: session.sid as string,
     state: session.state as string,

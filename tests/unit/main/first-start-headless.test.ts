@@ -13,6 +13,7 @@ import type { FirstStartEnvSource, FirstStartRun } from '../../../src/main/first
 const h = vi.hoisted(() => ({
   bin: 'C:\\Users\\A\\.local\\bin\\claude.exe' as string | null,
   order: [] as string[],
+  posixLookups: 0,
   warm: [] as Array<{ program: string; env: () => unknown }>,
   gate: null as null | Promise<void>,
   /** A case's own warm-up in place of the fake below. */
@@ -37,6 +38,8 @@ vi.mock('child_process', () => ({
 vi.mock('../../../src/main/claude-cli-probe', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/claude-cli-probe')>()),
   recentClaudeOnWindows: () => h.bin,
+  // Off Windows the Claude Code the app starts is a stand-in full path here (claude-full-path-runs.test.ts holds the lookup).
+  claudeProgramOffWindows: async () => { h.posixLookups += 1; return '/opt/test/bin/claude' },
   findClaudeOnWindowsAsync: async () => h.bin,
 }))
 // withProfileHome pulls in the heavy pty-manager graph (reaches electron); stub it.
@@ -61,6 +64,7 @@ const savedRoot = process.env.SystemRoot
 beforeEach(() => {
   h.bin = 'C:\\Users\\A\\.local\\bin\\claude.exe'
   h.order.length = 0
+  h.posixLookups = 0
   h.warm.length = 0
   h.gate = null
   h.warmImpl = null
@@ -192,6 +196,7 @@ describe('a headless run asked for after the quit teardown', () => {
     const run = spawnClaudeHeadless(['-p'], 10_000, 'prompt')
     expect(await stateOf(run)).toBe('pending') // the candidate: a spawn on macOS, Linux and for claude.cmd
     expect(h.order.filter((o) => o.startsWith('spawn '))).toEqual([])
+    expect(h.posixLookups).toBe(0)
   })
 
   it('a held run still answers an abort at once, and starts nothing', async () => {
@@ -209,6 +214,6 @@ describe('a headless run asked for after the quit teardown', () => {
   it('before the teardown, the same run on Linux starts (the control)', async () => {
     Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
     expect((await spawnClaudeHeadless(['-p'], 10_000, 'prompt')).code).toBe(0)
-    expect(h.order).toEqual(['spawn claude'])
+    expect(h.order).toEqual(['spawn /opt/test/bin/claude'])
   })
 })

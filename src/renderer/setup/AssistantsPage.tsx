@@ -4,7 +4,7 @@ import React, { useEffect, useState } from 'react'
 import { APP_NAME } from '../../shared/app-name'
 import { providerView, useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { saveSwitchedOn } from '../onboarding/save-provider-choice'
-import { AddProviderAccountDialog } from '../components/settings/accounts/AddProviderAccountDialog'
+import { SignInWindow } from '../components/accounts/sign-in/SignInWindow'
 import { SetupPage } from './SetupPage'
 import { AssistantRow } from './AssistantRow'
 import { SKIP_FOR_NOW_OFFERED, SKIP_FOR_NOW_WORD } from './skip-for-now'
@@ -94,7 +94,7 @@ export function AssistantsPage({ assistants, step, steps, onNext, onBack, onSkip
         {problem && <p className="setup-problem" role="alert" data-testid="setup-assistants-problem">{problem}</p>}
       </SetupPage>
       {assistants.dialog && (
-        <AddProviderAccountDialog provider={assistants.dialog.provider} initialMethod={assistants.dialog.method} overlayZ="z-[110]" onClose={assistants.closeDialog} />
+        <SignInWindow providerId={assistants.dialog.provider.providerId} open={{ kind: 'add', method: assistants.dialog.method }} overlayZ="z-[110]" onClose={assistants.closeDialog} />
       )}
     </>
   )

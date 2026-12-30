@@ -140,6 +140,25 @@ describe('signOf: where the screen does not read, and what the store holds as ru
   it('a session with no provider is read as the default one', () => {
     expect(live(signOf({}, { ...NONE, lines: S.BUSY })).working).toBe(true)
   })
+
+  it('what stopped at the account\'s limit is taken off the screen\'s count, never under none, and not off what the store holds', () => {
+    const lines = readyWith('  ? for shortcuts   6 background tasks')
+    const background = (reads: { stopped?: number; running?: number }) => live(signOf(claude, { ...NONE, lines, ...reads })).background
+    expect([{}, { stopped: 0 }, { stopped: 5 }, { stopped: 9 }, { stopped: 5, running: 3 }].map(background)).toEqual([6, 6, 1, 0, 3])
+    // Shells and monitors it names stopped with nobody's account.
+    const shell = { ...NONE, lines: readyWith('  ? for shortcuts   1 shell'), stopped: 5 }
+    expect(live(signOf(claude, shell)).background).toBe(1)
+  })
+
+  it('a wait for agents left over the prompt is no turn on a tab silent since its account ran out', () => {
+    const left = [S.plain(`${POINTER} go on`), S.plain(''), S.plain('Waiting for 2 background agents to finish'), RULE, S.plain(POINTER), RULE, S.plain('  ? for shortcuts'), S.plain('')]
+    expect(live(signOf(claude, { ...NONE, lines: left })).working).toBe(true)
+    expect(live(signOf(claude, { ...NONE, lines: left, silentAtLimit: true })).working).toBe(false)
+    // A status row's hint still says a turn runs, on that row or another.
+    const busy = [...left.slice(0, 2), S.plain('Waiting for 2 background agents to finish (esc to interrupt)'), ...left.slice(3)]
+    expect(live(signOf(claude, { ...NONE, lines: busy, silentAtLimit: true })).working).toBe(true)
+    expect(live(signOf(claude, { ...NONE, lines: S.BUSY, silentAtLimit: true })).working).toBe(true)
+  })
 })
 
 describe('signOf: tabs that are nothing, or ended', () => {

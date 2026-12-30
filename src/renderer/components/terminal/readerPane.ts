@@ -30,8 +30,6 @@ export interface ReaderPaneOptions {
   whole: boolean
   /** The tab's links, as the live terminal opens them. */
   links(reader: Terminal): void
-  /** After the reader is in the pane (the agent session's hidden cursor). */
-  opened(): void
 }
 
 /** The first row of the terminal on `element`, `rows` rows high, in its container's coordinates. */
@@ -39,7 +37,7 @@ export function topRowOf(element: HTMLElement, rows: number): { top: number; lef
   return { top: element.offsetTop, left: element.offsetLeft, width: element.offsetWidth, height: element.offsetHeight / Math.max(1, rows) }
 }
 
-export function openReaderPane({ reader, live, container, whole, links, opened }: ReaderPaneOptions): ReaderPane {
+export function openReaderPane({ reader, live, container, whole, links }: ReaderPaneOptions): ReaderPane {
   const box = document.createElement('div')
   box.setAttribute('data-earlier', whole ? 'all' : 'newest')
   // Laid out and drawn, not seen, until the reader's view is where the live one's is (show).
@@ -66,7 +64,6 @@ export function openReaderPane({ reader, live, container, whole, links, opened }
   keepLineSelection(reader)
   keepLinesAtWidth(reader)
   reader.textarea?.addEventListener('focus', () => live.focus())
-  opened()
 
   const webgl = (on: boolean): void => {
     if (on === (handle !== null) || removed) return

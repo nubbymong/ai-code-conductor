@@ -36,6 +36,7 @@ const again = require('./lib/again.cjs')
 const privateText = require('./lib/private-text.cjs')
 const { walkSha256 } = require('./lib/walk-hash.cjs')
 const boxes = require('./lib/boxes.cjs')
+const { shownOf, saidOf } = require('./lib/shown.cjs')
 const clock = require('./lib/clock.cjs')
 const button = require('./lib/button.cjs')
 const readme = require('./lib/readme.cjs')
@@ -152,7 +153,8 @@ async function ended(env) {
   const stage = STAGE_ROOTS.resolveStage(env)
   const record = STAGE_ROOTS.readLaunchRecord(stage)
   const t0 = Date.now()
-  while (STAGE_ROOTS.isRecordedProcess(record, STAGE_ROOTS.processIdentity(record.pid)) || LAUNCH.appRunning()) {
+  // The list of apps first: the look at the one process is needed only for an app of another name.
+  while (LAUNCH.appRunning() || STAGE_ROOTS.isRecordedProcess(record, STAGE_ROOTS.processIdentity(record.pid))) {
     if (Date.now() - t0 > END_MS) throw new Error(`the app did not end ${END_MS / 1000} s after it was closed`)
     await sleep(500)
   }
@@ -271,15 +273,9 @@ function wordsOfRow(el) {
 }
 
 /** Where an element is. One laid out as its children alone has no box of its
- *  own: theirs, taken together. */
+ *  own: what shows of theirs, taken together. */
 async function boxOf(one) {
-  return (await one.evaluate(wordsOfRow)) || (await one.boundingBox()) || (await one.evaluate((el) => {
-    const all = [...el.querySelectorAll('*')].map((c) => c.getBoundingClientRect()).filter((r) => r.width && r.height)
-    if (!all.length) return null
-    const x = Math.min(...all.map((r) => r.left))
-    const y = Math.min(...all.map((r) => r.top))
-    return { x, y, width: Math.max(...all.map((r) => r.right)) - x, height: Math.max(...all.map((r) => r.bottom)) - y }
-  }))
+  return (await one.evaluate(wordsOfRow)) || (await one.boundingBox()) || (await one.evaluate(shownOf)).box
 }
 const rounded = (box) => (box ? [box.x, box.y, box.width, box.height].map((v) => Math.round(v * 10) / 10) : null)
 
@@ -302,13 +298,10 @@ const boxOfPart = async (page, t, one) => (t.through ? boxOfBlock(page, t, one) 
 async function describe(page, t) {
   const one = await present(page, t, { timeout: 2000 })
   const box = await boxOfPart(page, t, one)
-  if (t.uncut && await one.evaluate((el) => [el, ...el.querySelectorAll('*')].some((n) => getComputedStyle(n).textOverflow === 'ellipsis' && n.scrollWidth > n.clientWidth + 1))) {
+  if (t.uncut && (await one.evaluate(shownOf)).cut) {
     throw new Error(`${nameOfRef(t)} is cut short: its words do not all show`)
   }
-  const said = await one.evaluate((el) => ({
-    name: (el.getAttribute('aria-label') || el.innerText || el.value || el.getAttribute('placeholder') || el.textContent || '').replace(/\s+/g, ' ').trim().slice(0, 160),
-    title: (el.getAttribute('title') || (el.closest('[title]') ? el.closest('[title]').getAttribute('title') : '') || '').slice(0, 200),
-  }))
+  const said = await one.evaluate(saidOf)
   const id = t.map || mapIdOf(MAP, t)
   const element = id ? MAP.get(id) : null
   const own = Object.entries(t).filter(([k]) => [...KEYS, 'terminal', 'within'].includes(k))
@@ -986,8 +979,8 @@ function stepsFile({ feature, source, theme, build, views, steps, toMap }) {
 }
 
 /** What one walk's recording holds: its page and camera once attached, its
- *  screen's reader, and the walk's own hooks, for the app up and for the app
- *  closed. */
+ *  screen's reader, and the walk's own hooks, for the app up, for the app closed
+ *  and for the app stopped at the end. */
 function contextOf({ id, walk, theme, terms, aside }) {
   // One zone for the walk, where it asks: a start in between keeps the same hours.
   const ctx = { env: null, browser: null, page: null, cam: null, terms, aside, zone: clock.zoneOf(walk, new Date().getUTCHours()) }
@@ -1010,7 +1003,9 @@ function contextOf({ id, walk, theme, terms, aside }) {
     ctx.cam = await camera(got.page, ctx.zone, { ownScale: !!(walk.sample || {}).ownScale })
   }
   ctx.running = () => hooks.run('running', id, { id, theme, env: ctx.env, main: inMain })
-  ctx.closed = () => hooks.run('closed', id, { id, theme, env: ctx.env, stage: STAGE_ROOTS.resolveStage(ctx.env), exe: EXE })
+  const appDown = () => ({ id, theme, env: ctx.env, stage: STAGE_ROOTS.resolveStage(ctx.env), exe: EXE })
+  ctx.closed = () => hooks.run('closed', id, appDown())
+  ctx.after = () => hooks.run('after', id, appDown())
   return ctx
 }
 
@@ -1077,6 +1072,11 @@ async function main() {
           script(ctx.env, 'launch.js', ['stop'])
           // What outlives the app (its session helper) is ended with the walk.
           console.log(`  ended ${again.endOwn(STAGE_ROOTS.resolveStage(ctx.env).ROOT, since)} process(es) the walk left running`)
+          await ctx.after().catch((e) => {
+            const said = `WALK FAILED ${walk.name}: put away: ${privateText.redact(e.message, privateText.findPrivate(e.message, terms))}`
+            console.error(said)
+            failures.push(said)
+          })
         }
       }
     }

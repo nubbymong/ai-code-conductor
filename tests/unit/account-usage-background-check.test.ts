@@ -22,6 +22,7 @@ import * as nodeOs from 'node:os'
 import * as path from 'node:path'
 import type { AccountProfile } from '../../src/shared/account-types'
 import { USAGE_DETAIL_NO_READING } from '../../src/shared/usage-types'
+import type { ProviderReadOutcome } from '../../src/main/usage/account-usage'
 
 const h = vi.hoisted(() => ({
   root: '',
@@ -75,7 +76,7 @@ vi.mock('https', () => {
 
 const {
   setClaudeAccountDataAllowed, accountUsageNow, startAccountUsageChecker, stopAccountUsageChecker, setProviderUsageSource, PROVIDER_USAGE_HOST,
-  _usageCheckerForTest, _resetUsageCheckerForTest, _resetSnapshotsForTest, _resetLiveUsageForTest,
+  _usageCheckerForTest, _resetUsageCheckerForTest, _resetSnapshotsForTest, _resetLiveUsageForTest, markRunUsed,
 } = await import('../../src/main/usage/account-usage')
 // The neutral usage module reads Anthropic's usage through the package's own reader (HDEF39 PR 2).
 ;(await import('../../src/main/usage/account-usage')).setClaudeUsageRead((await import('../../src/main/providers/claude/usage-read')).claudeUsageRead)
@@ -545,7 +546,7 @@ describe('a rate limit pause carried over a restart (#509)', () => {
 // one request at a time, ten minutes apart, each account once in three
 // hours; a Codex failure pauses Codex reads alone, on the back-off ladder.
 describe('Codex accounts in the same queue (#509)', () => {
-  type Answer = 'ok' | 'skipped' | 'transient' | 'failed'
+  type Answer = ProviderReadOutcome
   function codex(ids: string[]) {
     const reads: Array<{ id: string; at: number; freshMs: number }> = []
     const last = new Map<string, number>()
@@ -634,6 +635,77 @@ describe('Codex accounts in the same queue (#509)', () => {
     const secondEnd = usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST) as number
     expect(secondEnd - cx.reads[2].at).toBeGreaterThanOrEqual(13.5 * MIN)
     expect(secondEnd - cx.reads[2].at).toBeLessThanOrEqual(16.5 * MIN)
+  })
+
+  // #929: signed in again, an account is read at the next turn, whatever its reads came to before.
+  it('signing in ends the pause its failed reads left, and it is read at the next turn; a run alone does neither', async () => {
+    const cx = codex(['cx-1', 'cx-2'])
+    cx.state.answer = () => 'transient'
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    expect(cx.reads.map((r) => r.id)).toEqual(['cx-1'])
+    const until = usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST) as number
+    await vi.advanceTimersByTimeAsync(MIN)
+    markRunUsed({ accountId: 'cx-1' })
+    expect(usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST)).toBe(until)
+    cx.state.answer = () => 'ok'
+    markRunUsed({ accountId: 'cx-1', signedIn: true })
+    expect(usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST)).toBeNull()
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS)
+    expect(cx.reads.map((r) => r.id)).toEqual(['cx-1', 'cx-1'])
+    expect(cx.reads[1].at - cx.reads[0].at).toBe(CHECK_SPACING_MS)
+    expect(h.lines.join('\n')).not.toMatch(/cx-\d/)
+  })
+
+  it('a read begun before the sign-in that fails after it pauses nothing, also in the same millisecond', async () => {
+    for (const took of [20_000, 0]) {
+      _resetUsageCheckerForTest()
+      let end: (a: Answer) => void = () => {}
+      const held = new Promise<Answer>((r) => { end = r })
+      const reads: number[] = []
+      setProviderUsageSource({ candidates: () => ['cx-1'], lastReadingAt: () => null, read: async () => { reads.push(Date.now()); return reads.length === 1 ? held : 'ok' } })
+      startAccountUsageChecker()
+      await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+      expect(reads, String(took)).toHaveLength(1)
+      await vi.advanceTimersByTimeAsync(took)
+      markRunUsed({ accountId: 'cx-1', signedIn: true })
+      end('transient')
+      await vi.advanceTimersByTimeAsync(0)
+      expect(usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST), String(took)).toBeNull()
+      await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS)
+      expect(reads, String(took)).toHaveLength(2)
+      stopAccountUsageChecker()
+    }
+  })
+
+  it('a read the service rate-limits pauses the host as one: a sign-in, also one since the read began, does not end it', async () => {
+    const cx = codex(['cx-1', 'cx-2'])
+    cx.state.answer = (id) => { if (id === 'cx-1') markRunUsed({ accountId: 'cx-1', signedIn: true }); return 'rate-limited' }
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    const until = usageHostPauses.rateLimitedUntil(PROVIDER_USAGE_HOST)
+    expect(until).not.toBeNull()
+    expect(h.lines.filter((l) => l.includes(PROVIDER_USAGE_HOST))).toEqual([expect.stringContaining('rate limited by')])
+    markRunUsed({ accountId: 'cx-2', signedIn: true })
+    expect(usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST)).toBe(until)
+    await vi.advanceTimersByTimeAsync(CHECK_SPACING_MS)
+    expect(cx.reads).toHaveLength(1)
+  })
+
+  it('a sign-in on an account the check does not read (in use, or another program\'s own) changes nothing', async () => {
+    const cx = codex(['cx-1'])
+    cx.state.answer = () => 'failed'
+    startAccountUsageChecker()
+    await vi.advanceTimersByTimeAsync(FIRST_CHECK_DELAY_MS)
+    const until = usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST)
+    expect(until).not.toBeNull()
+    // In use: no candidate while a session is on it.
+    cx.state.listed = []
+    markRunUsed({ accountId: 'cx-1', signedIn: true })
+    cx.state.listed = ['cx-1']
+    markRunUsed({ accountId: 'other', signedIn: true })
+    markRunUsed({ signedIn: true })
+    expect(usageHostPauses.pausedUntil(PROVIDER_USAGE_HOST)).toBe(until)
   })
 
   // A read the source answers `skipped` sent nothing (a young session reading

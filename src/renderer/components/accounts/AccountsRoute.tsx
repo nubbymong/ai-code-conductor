@@ -1,14 +1,14 @@
-// The Accounts page as the app shows it: its
-// data and actions bound to the app (useAccountsPageData,
-// useAccountsPageActions), and the two dialogs a registry account's actions
-// open, as Settings, Accounts opens them.
+// The Accounts page as the app shows it: its data and actions bound to the app
+// (useAccountsPageData, useAccountsPageActions). Signing in happens in the
+// page's right bar; the window kept here is the one the Switch account list
+// opens over a session.
 import React, { useMemo } from 'react'
 import { useResolvedTheme } from '../../hooks/useThemeController'
-import { accountDisplayName, accountNameInSentence, providerView, useProviderAccountsStore } from '../../stores/providerAccountsStore'
-import { AddProviderAccountDialog, SignInAgainDialog } from '../settings/accounts/AddProviderAccountDialog'
+import { providerView, useProviderAccountsStore } from '../../stores/providerAccountsStore'
+import { SignInWindow } from './sign-in/SignInWindow'
 import { AccountsPage } from './AccountsPage'
 import { useAccountsPageData } from './useAccountsPageData'
-import { useAccountsPageActions, type AccountsDialog, type AccountsNavigation } from './useAccountsPageActions'
+import { useAccountsPageActions, type AccountsNavigation } from './useAccountsPageActions'
 
 export interface AccountsRouteProps {
   /** Close the page (back to the sessions). */
@@ -22,42 +22,30 @@ export interface AccountsRouteProps {
   onOpenMachine?: (did: string | null) => void
 }
 
-/** The two dialogs a registry account's actions open (Add account, Sign
- *  in again), as Settings, Accounts opened them: "A different account" in
- *  Sign in again hands over to Add account. */
-export function AccountsDialogs({ dialog, closeDialog, openDialog }: {
+/** What the window is opened for. */
+export type AccountsDialog = { kind: 'sign-in-again'; accountId: string }
+
+/** The window the Switch account list opens "Sign in again" in (where "A
+ *  different account" adds one in the same window). */
+export function AccountsDialogs({ dialog, closeDialog, onOtherAccount }: {
   dialog: AccountsDialog | null
   /** Closes the dialog named, or any dialog with none named. `signedIn`:
    *  "Sign in again" ended signed in as its account. */
   closeDialog: (which?: AccountsDialog, signedIn?: boolean) => void
-  openDialog: (d: AccountsDialog) => void
+  /** "Sign in again" turned to another account, and stays open for it. */
+  onOtherAccount?: (which: AccountsDialog) => void
 }) {
   const snapshot = useProviderAccountsStore((s) => s.snapshot)
-  if (dialog?.kind === 'add') {
-    const provider = providerView(snapshot, dialog.providerId)
-    if (!provider) return null
-    return (
-      <AddProviderAccountDialog
-        provider={provider}
-        {...(dialog.resume ? { resume: dialog.resume } : {})}
-        {...(dialog.initialMethod ? { initialMethod: dialog.initialMethod } : {})}
-        onClose={() => closeDialog(dialog)}
-      />
-    )
-  }
   if (dialog?.kind === 'sign-in-again') {
     const account = snapshot?.accounts.find((a) => a.id === dialog.accountId)
-    const provider = account ? providerView(snapshot, account.providerId) : undefined
-    if (!account || !provider || !snapshot) return null
+    if (!account || !providerView(snapshot, account.providerId)) return null
     return (
-      <SignInAgainDialog
-        provider={provider}
-        account={account}
-        name={accountDisplayName(snapshot, account)}
-        nameInSentence={accountNameInSentence(snapshot, account)}
+      <SignInWindow
+        key={`again:${account.id}`}
+        providerId={account.providerId}
+        open={{ kind: 'again', accountId: account.id }}
         onClose={(signedIn) => closeDialog(dialog, signedIn)}
-        onNewAccount={(initialMethod) => openDialog({ kind: 'add', providerId: account.providerId, initialMethod })}
-        onSeparate={(resume) => openDialog({ kind: 'add', providerId: account.providerId, resume })}
+        onOtherAccount={() => onOtherAccount?.(dialog)}
       />
     )
   }
@@ -71,11 +59,6 @@ export function AccountsRoute({ onClose, onNavigateToSessions, onOpenTokenomics,
     () => ({ toSessions: onNavigateToSessions, toTokenomics: onOpenTokenomics, ...(onOpenMachine ? { toMachine: onOpenMachine } : {}) }),
     [onNavigateToSessions, onOpenTokenomics, onOpenMachine],
   )
-  const { actions, dialog, closeDialog, openDialog } = useAccountsPageActions(source, nav)
-  return (
-    <>
-      <AccountsPage data={source.data} actions={actions} onClose={onClose} theme={theme} />
-      <AccountsDialogs dialog={dialog} closeDialog={closeDialog} openDialog={openDialog} />
-    </>
-  )
+  const { actions } = useAccountsPageActions(source, nav)
+  return <AccountsPage data={source.data} actions={actions} onClose={onClose} theme={theme} />
 }

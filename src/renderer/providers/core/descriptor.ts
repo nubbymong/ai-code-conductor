@@ -230,10 +230,16 @@ export interface RendererProviderDescriptor {
   readonly updateInstalledOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => boolean
   /** 2.1.3-beta.34 (Restart session v2, D3): what the harness's screen says it
    *  runs, which a restart ends (the warning's chip: `total`). null: its prompt
-   *  is not on this screen, so a count the app holds stands (2.1.3-beta.44: the
-   *  screen may lower the kinds it speaks of, never raise them,
-   *  stores/activeStore.ts). Absent: none is read. */
-  readonly backgroundTasksOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => ScreenRunning | null
+   *  is not on this screen, so a count the app holds stands. undefined: a
+   *  question or a menu stands in the prompt's place, so the program is there
+   *  and the count stands too. Absent: none is read. */
+  readonly backgroundTasksOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined) => ScreenRunning | null | undefined
+  /** The harness's events list what it keeps running only when a turn or an
+   *  agent ends, and its screen counts it at any moment: read for every open
+   *  tab (stores/activeStore.ts readTabScreen), a turn on or not, it raises and
+   *  lowers the count, and where it says its own total (`whole`) that is the
+   *  number. Absent: the events alone say it (or runningFromScreenOnly). */
+  readonly screenCountsRunning?: true
   /** 2.1.3-beta.44: the harness's events list nothing of what it keeps
    *  running, so its screen's count is the count: read for every open tab
    *  (stores/activeStore.ts readTabScreen), it raises and lowers, and the
@@ -253,8 +259,10 @@ export interface RendererProviderDescriptor {
    *  keeps one) shows a turn running. The close dialog and the Restart warning
    *  say "working" by it (renderer/lib/sessionSign.ts), where nothing in the
    *  app sets a session's status to working. Absent: the harness has no such
-   *  rule, and output moving says it. */
-  readonly turnOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined, title: string | null) => boolean
+   *  rule, and output moving says it. `silentAtLimit`: the account ran out and
+   *  the session has been neither heard nor printed for a minute, so a row that
+   *  only says it waits for agents was left there and is no turn. */
+  readonly turnOnScreen?: (lines: readonly ProviderScreenRow[] | null | undefined, title: string | null, silentAtLimit?: boolean) => boolean
   /** #854: what the harness's own plain right press does (ProviderRightPress).
    *  Absent: it does neither, and the app's right click is as before. */
   readonly rightPress?: ProviderRightPress

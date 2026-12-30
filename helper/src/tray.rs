@@ -39,17 +39,18 @@
 //!
 //! What it shows, from facts the helper has and nothing else (`decide`), as
 //! the owner approved it (helper tray v1, from 2.1.3-beta.38 on the keepers'
-//! own clock):
-//! - grey, a key and a dash: it has started and has no first reading yet;
-//! - green, a circle with a tick: the app process runs and answers;
-//! - amber, a triangle: agent sessions are held and the app is not there for
+//! own clock; drawn flat from 2.2.0: the mark on a tile, one plain dot whose
+//! colour is the state, which the tooltip says in words):
+//! - grey: it has started and has no first reading yet;
+//! - green: the app process runs and answers;
+//! - amber: agent sessions are held and the app is not there for
 //!   them (its process runs but has let go of every held session for `SETTLE`,
 //!   which a holder does after `serve::IDLE_TIMEOUT` of silence on a
 //!   connection the app pings every 15 s; or its process is gone, closed,
 //!   crashed or ended in Task Manager, and the first held session ends more
 //!   than `RED_WITHIN` from now), or its window or page does not answer, with
 //!   or without a session held (from RECP3 PR 3, `with_stall`);
-//! - red, a rounded square with a "!": the app process is gone and the first
+//! - red: the app process is gone and the first
 //!   held session ends within `RED_WITHIN` (5 minutes).
 //!
 //! Each held session ends its away time after the app went (a tab's agent

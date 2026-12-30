@@ -54,8 +54,11 @@ export const claudeDescriptor: RendererProviderDescriptor = {
   // kind of tab, and its warning counts the background tasks a restart ends.
   updateInstalledOnScreen: claudeUpdateInstalled,
   backgroundTasksOnScreen: claudeRunningOnScreen,
+  // Its footer counts what it keeps running while a turn is on too, what that turn started with it: read for every open
+  // tab, so the card says its number.
+  screenCountsRunning: true,
   // QWARN40: a turn running on its screen, which the close dialog lists and the Restart warning says.
-  turnOnScreen: (lines) => claudeTurnOnScreen(lines),
+  turnOnScreen: (lines, _title, silentAtLimit) => claudeTurnOnScreen(lines, silentAtLimit),
   // 2.1.3-beta.38 (lane PICKM38): the status strip's Model and Effort: the
   // registry's models and levels, each pick typed as /model or /effort at
   // Claude Code's ready prompt, as the Model pill typed them.

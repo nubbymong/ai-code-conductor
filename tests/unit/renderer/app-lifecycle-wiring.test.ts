@@ -66,6 +66,13 @@ function jsxHandler(src: string, attr: string): string {
 }
 const flush = async () => { await new Promise((r) => setImmediate(r)) }
 
+describe('App.tsx opens the account surface the Accounts page asks for (#910)', () => {
+  it('for a sign-in, so it ends with it', () => {
+    const handler = APP.slice(APP.indexOf('const onOpenAccountPane'), APP.indexOf("window.addEventListener('app:openAccountPane'"))
+    expect(handler).toContain('openAccountPane(detail.sessionId, detail.profileId, { forSignIn: true })')
+  })
+})
+
 describe('App.tsx wires the R6/R7 helpers', () => {
   it('Close sessions (handleCloseWithoutSaving) delegates to discardAndClose with gracefulExit, installAndRestart and allowClose wired to the preload API, and un-closes on failure', async () => {
     const discardAndClose = vi.fn(async () => false)

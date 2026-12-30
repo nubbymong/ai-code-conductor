@@ -8,6 +8,7 @@
  * A stand-in page that writes down what it is told; no browser, no process.
  */
 import { describe, it, expect } from 'vitest'
+import { readFileSync } from 'fs'
 import { join, resolve } from 'path'
 import { createRequire } from 'module'
 import type { WalkAct, PartRef } from '../../../src/shared/guide'
@@ -136,6 +137,10 @@ describe('the processes a walk ends when it is over', () => {
     const ended: number[] = []
     expect(endOwn('C:\\guide\\canvas-dark', since, { rows: () => rows, end: (pid) => ended.push(pid) })).toBe(2)
     expect(ended).toEqual([1, 2])
+  })
+
+  it('are listed with the letters of their paths, whatever the console\'s own character set', () => {
+    expect(readFileSync(join(LIB, 'again.cjs'), 'utf8')).toContain('"[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; Get-Process |')
   })
 
   it('refuses a folder that is a drive or has no name of its own', () => {

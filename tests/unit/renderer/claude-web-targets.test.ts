@@ -6,11 +6,12 @@
  *  - openArtifactsPerSetting routes to the pane only when the setting says so
  *    AND a session can host it, and never dead-ends (window fallback).
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
   resolveArtifactsOpenTarget,
   resolveSignInOpenTarget,
   paneHostSession,
+  paneHostForAccount,
   openArtifactsPerSetting,
   showClosedSignIn,
   claudeWebActionProfileId,
@@ -19,6 +20,7 @@ import {
 import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useWebviewStore } from '../../../src/renderer/stores/webviewStore'
+import { useAccountProfilesStore } from '../../../src/renderer/stores/accountProfilesStore'
 
 describe('resolveArtifactsOpenTarget', () => {
   it('defaults to window — absent, and anything unexpected, is the old behaviour', () => {
@@ -101,17 +103,73 @@ describe('openArtifactsPerSetting', () => {
     expect(openArtifactsIpc).not.toHaveBeenCalled()
   })
 
+  it('pane: a session that reports another email is no host for the account, so the window takes it', () => {
+    useSettingsStore.setState((st) => ({ settings: { ...st.settings, artifactsOpenTarget: 'pane' } }))
+    useAccountProfilesStore.setState({ profiles: [{ id: 'profile-1', isPrimary: true, name: 'One', accountEmail: 'one@example.com' }] as never })
+    useSessionStore.setState({ sessions: [{ id: 's-local', shellOnly: false, sessionType: 'local', accountEmail: 'who@example.com' }], activeSessionId: 's-local' } as never)
+    openArtifactsPerSetting('profile-1', 's-local')
+    expect(openAccountPane).not.toHaveBeenCalled()
+    expect(openArtifactsIpc).toHaveBeenCalledWith('profile-1')
+    useAccountProfilesStore.setState({ profiles: [] })
+  })
+
   it('paneHostSession: an SSH Claude session CAN host (setting respected for remote); shell-only never does', () => {
     expect(paneHostSession('s-local')).toBe('s-local')
-    // SSH is now eligible: a preferred SSH id wins, and requirePreferred returns it.
     expect(paneHostSession('s-ssh')).toBe('s-ssh')
-    expect(paneHostSession('s-ssh', true)).toBe('s-ssh')
-    expect(paneHostSession('s-local', true)).toBe('s-local')
-    expect(paneHostSession()).toBe('s-local') // active preferred over first-eligible
-    // Shell-only is still never a host.
-    expect(paneHostSession('s-shell', true)).toBeNull()
-    useSessionStore.setState({ sessions: [], activeSessionId: null } as never)
-    expect(paneHostSession()).toBeNull()
+    // Shell-only is still never a host, and no other session stands in for the one named.
+    expect(paneHostSession('s-shell')).toBeNull()
+    expect(paneHostSession(undefined)).toBeNull()
+  })
+})
+
+// #910: a sign-in started on the Accounts page has no session of its own.
+describe('paneHostForAccount', () => {
+  const at = (activeSessionId: string, ...sessions: Array<Record<string, unknown>>) => useSessionStore.setState({ sessions, activeSessionId } as never)
+  beforeEach(() => {
+    useAccountProfilesStore.setState({ profiles: [
+      { id: 'profile-main', isPrimary: true, name: 'Main', accountEmail: 'main@example.com' },
+      { id: 'profile-side', name: 'Side', accountEmail: 'side@example.com' },
+    ] as never })
+  })
+  afterEach(() => useAccountProfilesStore.setState({ profiles: [] }))
+
+  it('only a session that runs on the account hosts it, never the one in front on another account', () => {
+    at('s-front', { id: 's-front', sessionType: 'local', profileId: 'profile-main' }, { id: 's-side', sessionType: 'local', profileId: 'profile-side' })
+    expect(paneHostForAccount('profile-side')).toBe('s-side')
+    at('s-front', { id: 's-front', sessionType: 'local', profileId: 'profile-main' })
+    expect(paneHostForAccount('profile-side')).toBeNull()
+  })
+
+  it('of several on the account, the one in front; a session with no account named runs on the primary', () => {
+    at('s-b', { id: 's-a', sessionType: 'local', profileId: 'profile-side' }, { id: 's-b', sessionType: 'local', profileId: 'profile-side' }, { id: 's-c', sessionType: 'local' })
+    expect(paneHostForAccount('profile-side')).toBe('s-b')
+    expect(paneHostForAccount('profile-main')).toBe('s-c')
+  })
+
+  it('a session on another machine, by the account it is signed in as there; a terminal or a Codex session never', () => {
+    at('s-x', { id: 's-x', sessionType: 'local', shellOnly: true, profileId: 'profile-side' }, { id: 's-cdx', sessionType: 'local', provider: 'codex', profileId: 'profile-side' }, { id: 's-ssh', sessionType: 'ssh', accountEmail: 'side@example.com' })
+    expect(paneHostForAccount('profile-side')).toBe('s-ssh')
+    expect(paneHostForAccount('profile-main')).toBeNull()
+  })
+
+  it('a session that reports another email is not on the account, whatever it was started on', () => {
+    at('s-a', { id: 's-a', sessionType: 'local', profileId: 'profile-side', accountEmail: 'who@example.com' })
+    expect(paneHostForAccount('profile-side')).toBeNull()
+    at('s-a', { id: 's-a', sessionType: 'local', profileId: 'profile-side', accountEmail: 'SIDE@example.com' })
+    expect(paneHostForAccount('profile-side')).toBe('s-a')
+  })
+
+  it('where two accounts have the email, a session on another machine hosts only the one it was started on', () => {
+    useAccountProfilesStore.setState({ profiles: [
+      { id: 'profile-main', isPrimary: true, name: 'Main', accountEmail: 'main@example.com' },
+      { id: 'profile-side', name: 'Side', accountEmail: 'side@example.com' },
+      { id: 'profile-two', name: 'Two', accountEmail: 'side@example.com' },
+    ] as never })
+    for (const [started, hosts] of [['profile-side', 'profile-side'], ['profile-two', 'profile-two'], ['profile-main', null], [undefined, null]] as const) {
+      at('s-ssh', { id: 's-ssh', sessionType: 'ssh', accountEmail: 'side@example.com', ...(started ? { profileId: started } : {}) })
+      expect(paneHostForAccount('profile-side'), String(started)).toBe(hosts === 'profile-side' ? 's-ssh' : null)
+      expect(paneHostForAccount('profile-two'), String(started)).toBe(hosts === 'profile-two' ? 's-ssh' : null)
+    }
   })
 })
 

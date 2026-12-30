@@ -5,9 +5,9 @@
 //   so it is ended by that pid with no read-back (taskkill /T on Windows, the
 //   process group on Linux and macOS, SIGKILL after a grace).
 // - A browser left by an earlier run is found by its profile, whether or not it
-//   listens: its name, its command line (the exact debug-port argument, a
-//   profile argument naming the same folder, no --type=) and its creation time,
-//   which the kill re-reads for the same pid.
+//   listens: its name, its command line (a debug-port argument of 0 or the lane
+//   number, a profile argument naming the same folder, no --type=) and its
+//   creation time, which the kill re-reads for the same pid.
 // No test here starts a program: every OS call goes through a fake OwnerPorts,
 // and child_process is replaced so nothing real can run.
 import { describe, it, expect, vi, beforeEach } from 'vitest'
@@ -87,6 +87,7 @@ function fakePorts(
     systemRoot?: string | undefined
     realpath?: (p: string) => string | null
     pidGone?: (pid: number) => boolean
+    uid?: () => number | null
   } = {},
 ) {
   const calls: Call[] = []
@@ -110,6 +111,7 @@ function fakePorts(
     sleep: async (ms) => { sleeps.push(ms); await new Promise((r) => setTimeout(r, 0)) },
     sleepSync: (ms) => { syncSleeps.push(ms) },
     ...(opts.pidGone ? { pidGone: opts.pidGone } : {}),
+    ...(opts.uid ? { uid: opts.uid } : {}),
   }
   return { ports, calls, signals, sleeps, syncSleeps }
 }
@@ -284,6 +286,42 @@ describe('isAppVisionBrowser on Linux and macOS', () => {
   })
 })
 
+describe('the app\'s browser on a port the system gave', () => {
+  const zero = (cmd: string) => cmd.replace('port=9222', 'port=0')
+
+  for (const [platform, ok, dir, name] of [['win32', WIN_OK, WIN_DIR, 'chrome.exe'], ['linux', NIX_OK, NIX_DIR, 'chrome']] as const) {
+    it(`${platform}: the profile folder decides; the port is 0 or the lane number`, () => {
+      const is = (cmd: string, lane = 9222, folder: string = dir) => isAppVisionBrowser(facts(name, cmd), lane, folder, platform)
+      expect(is(zero(ok))).toBe(true)
+      expect(is(ok)).toBe(true)
+      expect(is(ok.replace('port=9222', 'port=9223'))).toBe(false)
+      expect(is(zero(ok), 9222, `${dir}-other`)).toBe(false)
+      expect(is(`${zero(ok)} --remote-debugging-port=9222`)).toBe(false)
+    })
+  }
+
+  it('Linux and macOS: the candidates are this account\'s processes on the profile folder, whatever their port', async () => {
+    const mine = zero(NIX_OK)
+    const rows: Array<[number, number, string]> = [
+      [400, 1000, mine],
+      // Another program on a port the system gave, with another folder: not read.
+      [401, 1000, mine.replace(NIX_DIR, '/home/me/other-profile')],
+      // Another account of the computer, the same folder name: not a candidate.
+      [402, 1001, mine],
+    ]
+    const answer = (_file: string, args: string[]) => {
+      if (args[0] === '-A') return rows.map(([pid, uid, a]) => (args.includes('uid=') ? `${uid} ${pid} ${a}` : `${pid} ${a}`)).join('\n') + '\n'
+      if (args[args.indexOf('-p') + 1] !== '400') return new Error('exited with status 1')
+      const field = args[args.indexOf('-o') + 1]
+      return (field === 'comm=' ? 'chrome' : field === 'args=' ? mine : 'Wed Oct  1 10:00:00 2026') + '\n'
+    }
+    const { ports, calls } = fakePorts('linux', answer, { pidGone: () => false, uid: () => 1000 })
+    expect(await scanAppVisionBrowsers(9222, [NIX_DIR], ports)).toEqual([{ pid: 400, name: 'chrome', commandLine: mine, created: 'Wed Oct  1 10:00:00 2026' }])
+    expect(calls[0].args).toEqual(['-A', '-ww', '-o', 'uid=', '-o', 'pid=', '-o', 'args='])
+    expect([...new Set(calls.slice(1).map((c) => c.args[c.args.indexOf('-p') + 1]))]).toEqual(['400'])
+  })
+})
+
 describe('parsing what the OS reports', () => {
   const one = { pid: 4242, name: 'chrome.exe', commandLine: WIN_OK, created: CREATED }
 
@@ -420,9 +458,9 @@ describe('finding the app vision browsers on Linux and macOS: ps, no lsof', () =
     expect(calls[0].file).toBe('/bin/ps')
     expect(calls[0].args).toEqual(['-A', '-ww', '-o', 'pid=', '-o', 'args='])
     expect(calls.every((c) => c.file === '/bin/ps' && !c.sync)).toBe(true)
-    // Only the rows naming this debug port are read further.
+    // Only the rows on this profile folder are read further.
     const perPid = new Set(calls.slice(1).map((c) => c.args[c.args.indexOf('-p') + 1]))
-    expect([...perPid].sort()).toEqual(['311', '312', '313', '315'])
+    expect([...perPid].sort()).toEqual(['311', '312', '313'])
   })
 
   it('finds nothing on a failure or with no ps', async () => {
@@ -770,7 +808,7 @@ describe('the browser query: none found, or no answer', () => {
     }
   })
 
-  it('Linux and macOS: no process naming the port is none found; no ps, or a failed ps, is no answer', async () => {
+  it('Linux and macOS: no process on the profile folder is none found; no ps, or a failed ps, is no answer', async () => {
     const none = fakePorts('linux', () => '    1 /sbin/init\n')
     expect(await scanAppVisionBrowsers(9222, [NIX_DIR], none.ports)).toEqual([])
     const noPs = fakePorts('linux', () => '', { exists: () => false })
@@ -779,11 +817,11 @@ describe('the browser query: none found, or no answer', () => {
     expect(await scanAppVisionBrowsers(9222, [NIX_DIR], failed.ports)).toBeNull()
   })
 
-  // Fixer 3 (F3, lens B VA2): a process naming the port that exits between
+  // Fixer 3 (F3, lens B VA2): a process on the profile folder that exits between
   // the list and its own read names nothing now: it is skipped, and the
   // browsers identified are kept. One that still runs, or may (no way to
   // tell), and cannot be read cannot be told apart: no answer.
-  it('Linux and macOS: a row naming the port that has exited since the list is skipped; one that still runs and cannot be read is no answer', async () => {
+  it('Linux and macOS: a row on the profile folder that has exited since the list is skipped; one that still runs and cannot be read is no answer', async () => {
     const answer = (file: string, args: string[]) => {
       if (args[0] === '-A') return `   312 ${NIX_OK} --type=renderer\n   311 ${NIX_OK}\n`
       const pid = Number(args[args.indexOf('-p') + 1])
@@ -964,18 +1002,18 @@ describe('the real runner (child_process replaced)', () => {
   })
 })
 
-describe('boot: vision is not started while its debug port stays in use', () => {
-  it('names the port in its message', () => {
-    const e = new VisionPortHeldError(9322)
-    expect(e.message).toBe("the vision browser's debug port 9322 is in use; vision was not started")
-    expect(e.port).toBe(9322)
+describe('boot: vision is not started while the browser\'s profile folder stays in use', () => {
+  it('names the folder and the way on in its message', () => {
+    const e = new VisionPortHeldError('/tmp/chrome-debug-9322')
+    expect(e.message).toBe("the vision browser's profile folder /tmp/chrome-debug-9322 is still in use; vision was not started. Close the browser that uses it or restart the computer, then press Start browser on the MCP server row in Services.")
+    expect(e.folder).toBe('/tmp/chrome-debug-9322')
   })
 
-  it('does not start vision when the launch reports the debug port in use', async () => {
+  it('does not start vision when the launch reports the folder in use', async () => {
     const { startVisionBrowser } = await import('../../../src/main/conductor-mcp-server')
     boot.startGlobalVision.mockClear()
     boot.launchBrowser.mockReset()
-    boot.launchBrowser.mockRejectedValueOnce(new VisionPortHeldError(9322))
+    boot.launchBrowser.mockRejectedValueOnce(new VisionPortHeldError('/tmp/chrome-debug-9322'))
     await startVisionBrowser(() => null)
     expect(boot.launchBrowser).toHaveBeenCalledTimes(1)
     expect(boot.startGlobalVision).not.toHaveBeenCalled()

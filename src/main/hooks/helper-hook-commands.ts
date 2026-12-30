@@ -305,13 +305,20 @@ export function helperToolPostEntry(post: HelperToolPost): Record<string, unknow
  *  buildHelperHooksBlock gives it MVP_EVENTS): each runs the helper's hook mode
  *  (helperHookEntry), except that, where the target carries `post`, the two tool
  *  events are posted to the holder (helperToolPostEntry); null when an entry
- *  cannot be given safely. */
+ *  cannot be given safely.
+ *
+ *  An agent's start runs in the background (`async`, a field of command hooks
+ *  alone): the agent does not wait for it, and Claude Code hardly ever draws a
+ *  row for it. Its event can then be heard after the agent's own end
+ *  (session-signals/hooks.ts AgentStarts). No other kind: a prompt's and a turn's end
+ *  must be heard in order. Claude Code holds a hook in the background to no
+ *  timeout; the hook mode ends itself. */
 export function helperHooksBlockFor(target: HelperHookTarget, kinds: readonly string[], claudeVersion?: string | null): Record<string, unknown[]> | null {
   const hooks: Record<string, unknown[]> = {}
   for (const kind of kinds) {
     const entry = target.post && HOOK_HTTP_KINDS.includes(kind) ? helperToolPostEntry(target.post) : helperHookEntry(target, claudeVersion)
     if (entry === null) return null
-    hooks[kind] = [{ matcher: '', hooks: [entry] }]
+    hooks[kind] = [{ matcher: '', hooks: [kind === 'SubagentStart' && entry.type === 'command' ? { ...entry, async: true } : entry] }]
   }
   return hooks
 }

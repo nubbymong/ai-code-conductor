@@ -197,6 +197,11 @@ export type FirstSignInResult = { outcome: 'signed-in'; account?: string } | { o
 
 export interface ProviderSetupOperations {
   discover(): Promise<DiscoveryResult>
+  /** The checks of the program (`discover`, whoever asked): how many have begun, and, while one runs, what settles
+   *  when the newest has ended. A launch asked for meanwhile finds nothing proven: the accounts service waits for
+   *  this and asks again. Absent: a launch of this package proves the program again itself, so a
+   *  running check never gets it refused. */
+  checks?(): { begun: number; over: Promise<void> | null }
   /** 2.1.3-beta.45: the package's own way of signing in on this computer while the app holds no account of this
    *  assistant. Absent: the app makes an account of its own and signs it in as Settings does. */
   firstSignIn?(run: FirstSignInRun): Promise<FirstSignInResult>
@@ -673,11 +678,12 @@ export type UsageLookup = { ok: true; reading: UsageReading | null } | { ok: fal
 /** A fresh read's answer (usage track MP8; ADR-022). `unsupported`: the
  *  provider's tool cannot answer it (kept until that tool changes);
  *  `transient`: it could not answer now (offline, a sign-in or backend
- *  error, a timeout, a cancel); `refused`: nothing was started (a rule
+ *  error, a timeout, a cancel; `rateLimited` where the service said it is
+ *  asked too often); `refused`: nothing was started (a rule
  *  said no). Every failure means: show the last-seen reading. */
 export type UsageReadOutcome =
   | { ok: true; reading: UsageReading | null }
-  | { ok: false; failure: 'unsupported' | 'transient' | 'refused' }
+  | { ok: false; failure: 'unsupported' | 'transient' | 'refused'; rateLimited?: true }
 
 /** A fresh read and the end of what it started: `ended` settles once every
  *  process the read started has ended and its hold on the realm is let go

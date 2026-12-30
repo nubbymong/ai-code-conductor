@@ -11,6 +11,11 @@ const h = vi.hoisted(() => ({
   stderr: null as null | ((data: Buffer) => void),
 }))
 
+// Off Windows the Claude Code the app starts is a stand-in full path here (claude-full-path-runs.test.ts holds the lookup).
+vi.mock('../../../src/main/claude-cli-probe', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/claude-cli-probe')>()),
+  claudeProgramOffWindows: async () => '/opt/test/bin/claude',
+}))
 vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => null }))
 vi.mock('../../../src/main/managed-launch-diagnostics', () => ({ gateManagedLaunch: async () => ({ status: 'clean' }), peekGateVerdict: () => undefined }))
 vi.mock('../../../src/main/debug-logger', async (importOriginal) => ({

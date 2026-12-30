@@ -69,7 +69,7 @@
    "id": "D11",
    "what": "An address on localhost, opened from a page button, the browser pane or the agent's browser tools",
    "state": "same",
-   "why": "Here: an address that names the computer it is read on (localhost, 127.0.0.1, [::1], 0.0.0.0 and the spellings the URL parser folds to them) opens from a page button, the browser pane and the agent's browser tools for a session on this computer. On a machine, since PARI42 PR 7, the same address opens nothing and says On the other machine (the pane's bar and the tab's toast; src/renderer/components/CommandBar.tsx, src/renderer/components/WebviewPane.tsx, src/renderer/stores/webviewStore.ts), main's pane doors refuse it (src/main/ipc/webview-handlers.ts), and the agent's tools (open_in_app_browser and vision_navigate, src/main/conductor-mcp-server.ts) refuse it and say in one sentence in their own text that localhost is the app's computer. The rule is the one MACU42 PR 1 gave the terminal's links (S13), isThisMachinesOwnAddress in src/shared/terminal-link.ts, so there is no second table of hosts. Tested in tests/unit/main/webview-own-address-door.test.ts, tests/unit/renderer/webview-own-address-tab.test.tsx, tests/unit/renderer/commandbar-own-address.test.tsx and tests/unit/main/conductor-mcp-own-address.test.ts."
+   "why": "Here: an address that names the computer it is read on (localhost, 127.0.0.1, [::1], 0.0.0.0 and the spellings the URL parser folds to them) opens from a page button, the browser pane and the agent's browser tools for a session on this computer. On a machine, since PARI42 PR 7, the same address opens nothing and says On the other machine (the pane's bar and the tab's toast; src/renderer/components/CommandBar.tsx, src/renderer/components/WebviewPane.tsx, src/renderer/stores/webviewStore.ts), main's pane doors refuse it (src/main/ipc/webview-handlers.ts), and the agent's tools (open_in_app_browser and vision_navigate, src/main/conductor-mcp-server.ts) refuse it and say in one sentence in their own text that localhost is the app's computer. The rule is the one MACU42 PR 1 gave the terminal's links (S13), isThisMachinesOwnAddress in src/shared/terminal-link.ts, so there is no second table of hosts. Tested in tests/unit/main/webview-own-address-door.test.ts, tests/unit/renderer/webview-own-address-tab.test.tsx, tests/unit/renderer/commandbar-own-address.test.tsx and tests/unit/main/conductor-mcp-own-address.test.ts. The agent's browser opens http and https pages only, here and on a machine; its answer to any other address names the way that works there (src/main/vision-address.ts): canvas_render with mode uat or a local server here, canvas_render with html on a machine."
   },
   {
    "id": "D12",
@@ -1421,7 +1421,7 @@
    "in": "managedLaunchGateDirs",
    "asks": "options?.ssh",
    "entry": "K14",
-   "why": "The folders a managed launch gate checks are this computer’s; a remote start has no folder of this computer to gate."
+   "why": "The folders a managed launch gate checks are this computer’s; a remote start’s project is asked on its machine, by the package’s own remote launch."
   },
   {
    "file": "src/main/pty-manager.ts",
@@ -2004,6 +2004,13 @@
    "why": "The browser pane’s claude.ai start page is shown for a local Claude session; a remote session’s browser has none (D54)."
   },
   {
+   "file": "src/renderer/components/WebviewPane.tsx",
+   "in": "WebviewPane",
+   "asks": "sess?.sessionType === 'ssh'",
+   "entry": "D54",
+   "why": "Where two accounts have one email, an account surface stays on the machine session it was started on; a local session’s account is its own profile, with no second reading."
+  },
+  {
    "file": "src/renderer/components/config-editor/AccountField.tsx",
    "in": "useAccountView",
    "asks": "initial?.sessionType === 'ssh'",
@@ -2547,17 +2554,24 @@
   },
   {
    "file": "src/renderer/lib/claude-web-targets.ts",
-   "in": "paneHostSession",
+   "in": "hostSessions",
    "asks": "s.sessionType === 'local'",
    "entry": "D54",
    "why": "The browser pane may be hosted by a local or a remote Claude session, so claude.ai links go to whichever is chosen (D54: the start page of a remote pane has none)."
   },
   {
    "file": "src/renderer/lib/claude-web-targets.ts",
-   "in": "paneHostSession",
+   "in": "hostSessions",
    "asks": "s.sessionType === 'ssh'",
    "entry": "D54",
    "why": "The remote half of the same filter: a remote Claude session may host the pane, with its account mapped to a local profile."
+  },
+  {
+   "file": "src/renderer/lib/claude-web-targets.ts",
+   "in": "paneHostForAccount",
+   "asks": "s.sessionType === 'ssh'",
+   "entry": "D54",
+   "why": "Where two accounts have one email, a remote session hosts a sign-in only for the one it was started on; a local session’s account is its own profile."
   },
   {
    "file": "src/renderer/lib/claude-web-targets.ts",
@@ -2874,6 +2888,13 @@
    "asks": "session.sessionType === 'ssh'",
    "entry": "D38",
    "why": "A second-assistant session on a machine whose record names no account of this computer is on the machine’s own sign-in and is named by the email its start read there; one here has its registry account, and the strip and the header take the same rule."
+  },
+  {
+   "file": "src/renderer/utils/accountChip.ts",
+   "in": "sessionAccountAddress",
+   "asks": "session.sessionType === 'ssh'",
+   "entry": "K3",
+   "why": "The address an account hovers with, before the session read one: on a machine the launch profile stands in only until the machine is heard from (sshMappedProfileId), here it is the session's own profile. One hover for both."
   },
   {
    "file": "src/renderer/utils/cliSignIn.ts",

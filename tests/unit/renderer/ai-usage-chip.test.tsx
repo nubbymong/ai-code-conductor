@@ -158,6 +158,69 @@ describe('AI-usage chip content', () => {
     expect(chip!.textContent).toBe('GitHub Copilot 8.1k/20k')
   })
 
+  // #922: in a tight status strip the name gives way first, so it is its own
+  // element before the figure, and the hover still says it whole. Renewed: it
+  // was one truncating text; now it is two words, each whole or not at all.
+  it('keeps the name in its own words that can give way, before the figure, and names itself in the title and the aria-label', async () => {
+    useSettingsStore.setState((s) => ({
+      settings: { ...s.settings, githubAiUsageEnabled: true, copilotIncludedCredits: 20000 },
+    }))
+    useGitHubStore.setState({ aiUsage: makeReport() })
+    await render()
+    const chip = container.querySelector('[data-ai-usage-chip]')!
+    const name = chip.querySelector('[data-chip-name]')!
+    const [hold, ...words] = [...name.children] as HTMLElement[]
+    expect(hold.textContent).toBe('')
+    expect(words.map((w) => w.textContent)).toEqual(['GitHub ', 'Copilot '])
+    for (const w of words) {
+      expect(w.classList.contains('shrink-0'), w.className).toBe(true)
+      expect(w.classList.contains('truncate'), w.className).toBe(false)
+    }
+    // The line before the meter is drawn with the first word, and only there.
+    expect([...chip.querySelectorAll('[data-copilot-line]')].map((l) => l.parentElement)).toEqual([words[0]])
+    const figure = [...chip.querySelectorAll('span')].find((el) => el.textContent === '8.1k/20k')!
+    expect(figure.classList.contains('shrink-0')).toBe(true)
+    expect(name.contains(figure)).toBe(false)
+    expect(chip.getAttribute('title')!.split('\n')[0]).toBe('GitHub Copilot')
+    expect(chip.getAttribute('aria-label')!.startsWith('GitHub Copilot ')).toBe(true)
+  })
+
+  // #922: the status strip's layout check draws this meter from the layout
+  // file's classes, so this holds the component to that nesting and those
+  // classes: root, button, label, name column, figure and bar column.
+  it('is drawn with the layout file\'s classes, nested as the layout check draws it, with a cap and as Fix auth', async () => {
+    const L = await import('../../../src/renderer/components/session-strip-layout')
+    useSettingsStore.setState((s) => ({ settings: { ...s.settings, githubAiUsageEnabled: true, copilotIncludedCredits: 20000 } }))
+    useGitHubStore.setState({ aiUsage: makeReport() })
+    const shape = (el: Element): unknown => ({
+      cls: (el as HTMLElement).className,
+      kids: [...el.children].map(shape),
+    })
+    const leaf = (cls: string) => ({ cls, kids: [] })
+    const name = { cls: L.STRIP_CHIP_NAME_WRAP_CLASS, kids: [{ cls: L.STRIP_PIECES_CLASS, kids: [leaf(L.STRIP_FIGURES_HOLD_CLASS), { cls: L.STRIP_CHIP_NAME_CLASS, kids: [leaf(L.STRIP_CHIP_LINE_CLASS)] }, leaf(L.STRIP_CHIP_NAME_CLASS)] }] }
+    const label = { cls: L.STRIP_CHIP_LABEL_CLASS, kids: [name, { cls: L.STRIP_CHIP_FIGURE_CLASS, kids: [] }] }
+    await render()
+    const button = container.querySelector('[data-ai-usage-chip]') as HTMLElement
+    const root_ = button.parentElement as HTMLElement
+    expect(root_.className).toBe(L.STRIP_CHIP_CLASS)
+    expect(root_.firstElementChild).toBe(button)
+    expect(button.className).toBe(L.STRIP_CHIP_BUTTON_CLASS)
+    const [labelEl, barWrap] = [...button.children] as HTMLElement[]
+    expect(shape(labelEl)).toEqual(label)
+    expect(barWrap.className).toBe(L.STRIP_CHIP_BAR_WRAP_CLASS)
+    expect((barWrap.firstElementChild as HTMLElement).className).toBe(L.STRIP_CHIP_BAR_CLASS)
+    expect((barWrap.firstElementChild as HTMLElement).hasAttribute('data-copilot-bar')).toBe(true)
+
+    useGitHubStore.setState({ aiUsage: null, aiUsageStatus: 'scope-missing' })
+    await render()
+    const auth = container.querySelector('[data-ai-usage-chip]') as HTMLElement
+    expect((auth.parentElement as HTMLElement).className).toBe(L.STRIP_CHIP_CLASS)
+    expect(auth.className).toBe(L.STRIP_CHIP_BUTTON_CLASS)
+    expect(auth.children).toHaveLength(1)
+    expect(shape(auth.children[0])).toEqual(label)
+    expect(auth.children[0].textContent).toContain('Fix auth')
+  })
+
   it('renders an inline progress bar when the cap is set (like the other status-line meters)', async () => {
     useSettingsStore.setState((s) => ({
       settings: { ...s.settings, githubAiUsageEnabled: true, copilotIncludedCredits: 20000 },

@@ -258,6 +258,102 @@ async function untilHost(what: string, command: string, want: string, ms = 10_00
   }
 }
 
+/** A made-up setup token. Its `tail` is what is looked for where the value must not be. */
+const madeUpToken = (): { tail: string; value: string } => {
+  const tail = randomBytes(48).toString('base64url')
+  return { tail, value: `sk-ant-oat01-${tail}` }
+}
+
+/** A token start's program, sh text: what it was given (words and the value's hash, never the value), whether the terminal is
+ *  its own, its holder, then a line at a time until `bye`. */
+const tokenProgram = (mark: string): string => [
+  `: ${mark}`,
+  'trap \'echo caught-int\' INT',
+  'case "${CLAUDE_CODE_OAUTH_TOKEN-}" in sk-ant-oat01-*) echo token-given ;; *) echo token-missing ;; esac',
+  `printf %s "\${CLAUDE_CODE_OAUTH_TOKEN-}" | ${TOOLS.sha256}`,
+  'echo "carrier:${AICC_SETUP_TOKEN-gone} other:${ANTHROPIC_API_KEY-gone}"',
+  'set -- $(ps -o pgid= -o tpgid= -p $$)',
+  'if [ "$2" = "$1" ]; then echo group-terminal; else echo "group-apart $1 $2"; fi',
+  'echo "holder $PPID"',
+  'echo ready-to-read',
+  'while :; do if read -r line; then echo "got:$line"; if [ "$line" = bye ]; then exit 7; fi; else sleep 1; fi; done',
+].join('; ')
+
+/** One token start held by the real helper: what it showed, how it ended, and the command that counts its program there. */
+function tokenTab(appPtyId: string, m: RemoteMachineRecord, spec: ReturnType<typeof tokenStartSpec>, token: { tail: string; value: string }, mark: string) {
+  inUse = 1
+  const pty = new RemoteHelperPty({ appPtyId, machine: m, installId: machines.installId(), runner, spec, log: sessionLog })
+  const run = { pty, ...token, out: '', code: undefined as number | undefined, gone: `pgrep -f -- '${mark.replace('aicc', '[a]icc')}' | wc -l` }
+  pty.onData((data) => { run.out += data })
+  pty.onExit(({ exitCode }) => { run.code = exitCode })
+  return run
+}
+type TokenTab = ReturnType<typeof tokenTab>
+
+/** The tab ends and gives its place back. */
+async function tokenTabOver(run: TokenTab): Promise<void> {
+  run.pty.kill()
+  await run.pty.ended
+  inUse = 0
+}
+
+/** What a token tab showed, with the value taken out: the only form of it a failure text or an assertion gets. */
+const tokenTabShown = (run: TokenTab): string => run.out.split(run.tail).join('(value)')
+
+/** A wait on a token tab that ran out, with what the tab last showed, as words. */
+const tokenTabFailure = (run: TokenTab, err: Error): Error => {
+  const words = stripVTControlCharacters(tokenTabShown(run)).replace(/[^\x20-\x7e\n]+/g, ' ').trim()
+  return new Error(`${err.message}; the tab last showed: ${words.slice(-600)}`)
+}
+const tokenTabShows = (run: TokenTab, what: string, ok: () => boolean): Promise<void> => until(what, ok).catch((err: Error) => { throw tokenTabFailure(run, err) })
+
+/** A start up to where its program waits for a line; where it does not get there, its tab is ended. */
+async function tokenTabReady(run: TokenTab, under: string): Promise<void> {
+  await until(`the program under ${under}`, () => run.out.includes('ready-to-read')).catch(async (err: Error) => {
+    await tokenTabOver(run)
+    throw tokenTabFailure(run, err)
+  })
+}
+
+/** What every token start's program is held to: exactly this value, no carrier, what outranks it gone, the terminal its own;
+ *  Ctrl+C reaches it; it ends with its own status; and the value is never on the screen. */
+async function tokenProgramHolds(run: TokenTab, under: string): Promise<void> {
+  await tokenTabReady(run, under)
+  for (const line of ['token-given', createHash('sha256').update(run.value).digest('hex'), 'carrier:gone other:gone', 'group-terminal']) expect(tokenTabShown(run), under).toContain(line)
+  run.pty.write('\x03')
+  await tokenTabShows(run, `Ctrl+C under ${under}`, () => run.out.includes('caught-int'))
+  run.pty.write('bye\r')
+  await tokenTabShows(run, `the end under ${under}`, () => run.code !== undefined)
+  expect(run.code, under).toBe(7)
+  expect(run.out.includes(run.tail), 'the value on the screen').toBe(false)
+}
+
+/** Sh text for the machine's own sh, whatever login shell the account has (fish and tcsh among them). */
+const viaSh = (script: string): string => {
+  if (/['!\n]/.test(script)) throw new Error('a login shell outside the sh family would read this script otherwise')
+  return `/bin/sh -c '${script}'`
+}
+
+/** Looks on the host for a made-up value while the program that has it runs: the arguments of every process there, then the
+ *  account's own folders and the temporary folder. The value goes to the search on its standard input, so the search carries
+ *  it on no command line; a file of the test's own proves the search reads. Answers how many lines of processes it read. */
+function lookOnHostFor(tail: string): number {
+  const processes = sshRun('ps -A -o args=')
+  expect(processes.code, processes.err).toBe(0)
+  expect(processes.out.includes('aicc-helper'), 'the helper in the list of processes').toBe(true)
+  expect(processes.out.includes(tail), 'the value on a process\'s command line').toBe(false)
+  const control = `aicc-e2e-control-${Date.now().toString(36)}`
+  const search = (pattern: string) => sshRun(viaSh('grep -rlF -D skip -f - "$HOME/.aicc" "$HOME/.claude" "${TMPDIR:-/tmp}" 2>/dev/null; true'), Buffer.from(`${pattern}\n`)).out.trim()
+  try {
+    sshRun(`printf %s ${control} > "$HOME/.aicc/aicc-e2e-control"`)
+    expect(search(control)).toContain('aicc-e2e-control')
+    expect(search(tail)).toBe('')
+  } finally {
+    sshRun('rm -f -- "$HOME/.aicc/aicc-e2e-control"')
+  }
+  return processes.out.split('\n').length
+}
+
 /**
  * Another build of the helper, for the update that changed it (2.1.3-beta.19
  * section 1.2): REMOTE_HELPER_OTHER_BIN and REMOTE_HELPER_OTHER_MANIFEST when
@@ -845,8 +941,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
   // temporary folder, and in the app's lines.
   it('a setup token reaches its program in its environment alone: no argument of a process there, no file and no log line holds it', async () => {
     const m: RemoteMachineRecord = { ...machine, claudePath: '/bin/sh', check: { at: Date.now(), ok: true } }
-    const tail = randomBytes(48).toString('base64url')
-    const value = `sk-ant-oat01-${tail}`
+    const { tail, value } = madeUpToken()
     const plain = remoteLaunchSpec(m, { program: '/bin/sh', args: [], env: { ANTHROPIC_API_KEY: 'set-before' } }, {}, '~', 100, 30)
     const spec = tokenStartSpec(m, plain, { name: 'CLAUDE_CODE_OAUTH_TOKEN', value, clears: ['ANTHROPIC_API_KEY'], email: 'someone@example.com' })
     expect(spec.argv.join(' ')).not.toContain(tail)
@@ -854,24 +949,13 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     const pty = new RemoteHelperPty({ appPtyId: 'e2e-token-1', machine: m, installId: machines.installId(), runner, spec, log: sessionLog })
     let out = ''
     pty.onData((d) => { out += d })
-    const control = `aicc-e2e-control-${Date.now().toString(36)}`
     try {
       await until('the program\'s prompt', () => /[$#] /.test(out))
       // The program has the value (its hash is printed, never the value), the carrier is gone, and what outranks it is cleared.
       pty.write(`printf %s "$CLAUDE_CODE_OAUTH_TOKEN" | ${TOOLS.sha256}; echo "carrier:\${AICC_SETUP_TOKEN:-gone} other:\${ANTHROPIC_API_KEY:-gone}"\r`)
       await until('the program\'s own answer', () => out.includes(createHash('sha256').update(value).digest('hex')) && /carrier:gone other:gone/.test(out))
-      const processes = sshRun('ps -A -o args=')
-      expect(processes.code, processes.err).toBe(0)
-      expect(processes.out).toContain('aicc-helper')
-      expect(processes.out.includes(tail), 'the value on a process\'s command line').toBe(false)
-      // The value goes to the search on its standard input, so the search carries it on no command line. The control proves it reads.
-      sshRun(`printf '%s' ${control} > "$HOME/.aicc/aicc-e2e-control"`)
-      const search = (pattern: string) => sshRun('grep -rlF -D skip -f - "$HOME/.aicc" "$HOME/.claude" "${TMPDIR:-/tmp}" 2>/dev/null; true', Buffer.from(`${pattern}\n`)).out.trim()
-      expect(search(control)).toContain('aicc-e2e-control')
-      expect(search(tail)).toBe('')
-      note('setup-token-look', { processes: processes.out.split('\n').length, filesWithValue: 0 })
+      note('setup-token-look', { processes: lookOnHostFor(tail), filesWithValue: 0 })
     } finally {
-      sshRun('rm -f -- "$HOME/.aicc/aicc-e2e-control"')
       pty.kill()
       await pty.ended
       inUse = 0
@@ -904,90 +988,116 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     expect(made.code, made.err).toBe(0)
     let n = 0
     const tails: string[] = []
-    /** One token start through `shell`, with the home `at`. Its program says what it was given and waits for a line. */
+    /** One token start through `shell`, with the home `at`. */
     const start = (shell: string, at: string) => {
       const m: RemoteMachineRecord = { ...machine, shell, shellIsSh: true, claudePath: '/bin/sh', check: { at: Date.now(), ok: true } }
-      const tail = randomBytes(48).toString('base64url')
-      tails.push(tail)
+      const token = madeUpToken()
+      tails.push(token.tail)
       const mark = `aicc-e2e-handoff-${randomBytes(6).toString('hex')}`
-      const program = [
-        `: ${mark}`,
-        'trap \'echo caught-int\' INT',
-        'case "${CLAUDE_CODE_OAUTH_TOKEN-}" in sk-ant-oat01-*) echo token-given ;; *) echo token-missing ;; esac',
-        'echo "carrier:${AICC_SETUP_TOKEN-gone} other:${ANTHROPIC_API_KEY-gone}"',
-        'set -- $(ps -o pgid= -o tpgid= -p $$)',
-        'if [ "$2" = "$1" ]; then echo group-terminal; else echo "group-apart $1 $2"; fi',
-        'echo "holder $PPID"',
-        'echo ready-to-read',
-        'while :; do if read -r line; then echo "got:$line"; if [ "$line" = bye ]; then exit 7; fi; else sleep 1; fi; done',
-      ].join('; ')
-      const plain = remoteLaunchSpec(m, { program: '/bin/sh', args: ['-c', program], env: { ANTHROPIC_API_KEY: 'set-before' } }, {}, '~', 100, 30)
-      const spec = tokenStartSpec(m, { ...plain, env: { ...plain.env, HOME: at, ZDOTDIR: at } }, { name: 'CLAUDE_CODE_OAUTH_TOKEN', value: `sk-ant-oat01-${tail}`, clears: ['ANTHROPIC_API_KEY'], email: 'someone@example.com' })
-      inUse = 1
-      const pty = new RemoteHelperPty({ appPtyId: `e2e-handoff-${++n}`, machine: m, installId: machines.installId(), runner, spec, log: sessionLog })
-      const run = { pty, tail, out: '', code: undefined as number | undefined, gone: `pgrep -f -- '${mark.replace('aicc', '[a]icc')}' | wc -l` }
-      pty.onData((data) => { run.out += data })
-      pty.onExit(({ exitCode }) => { run.code = exitCode })
-      return run
-    }
-    type Run = ReturnType<typeof start>
-    /** The tab ends and gives its place back. */
-    const over = async (run: Run) => {
-      run.pty.kill()
-      await run.pty.ended
-      inUse = 0
-    }
-    /** A wait on a tab that ran out, with what the tab last showed, as words, and never the value. */
-    const withTab = (run: Run, err: Error) => {
-      const words = stripVTControlCharacters(run.out).split(run.tail).join('(value)').replace(/[^\x20-\x7e\n]+/g, ' ').trim()
-      return new Error(`${err.message}; the tab last showed: ${words.slice(-600)}`)
-    }
-    const shows = (run: Run, what: string, ok: () => boolean) => until(what, ok).catch((err: Error) => { throw withTab(run, err) })
-    /** A start up to where its program waits for a line; where it does not get there, its tab is ended. */
-    const begin = async (shell: string) => {
-      const run = start(shell, home)
-      await until(`the program under ${shell}`, () => run.out.includes('ready-to-read')).catch(async (err: Error) => {
-        await over(run)
-        throw withTab(run, err)
-      })
-      return run
+      const plain = remoteLaunchSpec(m, { program: '/bin/sh', args: ['-c', tokenProgram(mark)], env: { ANTHROPIC_API_KEY: 'set-before' } }, {}, '~', 100, 30)
+      const spec = tokenStartSpec(m, { ...plain, env: { ...plain.env, HOME: at, ZDOTDIR: at } }, { name: 'CLAUDE_CODE_OAUTH_TOKEN', value: token.value, clears: ['ANTHROPIC_API_KEY'], email: 'someone@example.com' })
+      return tokenTab(`e2e-handoff-${++n}`, m, spec, token, mark)
     }
     for (const shell of shells) {
-      const run = await begin(shell)
+      const run = start(shell, home)
       try {
-        for (const line of ['token-given', 'carrier:gone other:gone', 'group-terminal']) expect(run.out, shell).toContain(line)
-        run.pty.write('\x03')
-        await shows(run, `Ctrl+C under ${shell}`, () => run.out.includes('caught-int'))
-        run.pty.write('bye\r')
-        await shows(run, `the end under ${shell}`, () => run.code !== undefined)
-        expect(run.code, shell).toBe(7)
-        expect(run.out.includes(run.tail), 'the value on the screen').toBe(false)
+        await tokenProgramHolds(run, shell)
       } finally {
-        await over(run)
+        await tokenTabOver(run)
       }
       // The carrier did not come through the start-up files: one sentence, exit 127, and no program.
       const none = start(shell, cleared)
       try {
-        await shows(none, `the end under ${shell} with no token`, () => none.code !== undefined && none.out.includes('did not reach this session'))
+        await tokenTabShows(none, `the end under ${shell} with no token`, () => none.code !== undefined && none.out.includes('did not reach this session'))
         expect(none.code, shell).toBe(127)
-        expect(none.out, shell).toContain('The setup token did not reach this session, so nothing was started.')
-        expect(none.out, shell).not.toContain('ready-to-read')
+        expect(tokenTabShown(none), shell).toContain('The setup token did not reach this session, so nothing was started.')
+        expect(tokenTabShown(none), shell).not.toContain('ready-to-read')
       } finally {
-        await over(none)
+        await tokenTabOver(none)
       }
     }
-    const lost = await begin(shells[0])
+    const lost = start(shells[0], home)
+    await tokenTabReady(lost, shells[0])
     try {
       const holder = /holder\s+(\d+)/.exec(lost.out)?.[1] ?? ''
       expect(sshRun(`ps -o args= -p ${holder}`).out).toContain('aicc-helper')
       sshRun(`kill -9 ${holder}`)
       await untilHost('the program to end with its holder', lost.gone, '0')
     } finally {
-      await over(lost)
+      await tokenTabOver(lost)
     }
     for (const tail of tails) expect([...sessionLogs, ...machineLogs].join('\n').includes(tail), 'the value in a line the app wrote').toBe(false)
     await untilHost('the holders to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
   }, 240_000)
+
+  // 2.2.0-rc.1: the same start where the account's login shell is outside the sh family (fish on Linux, tcsh on a Mac). No shell
+  // is in the launch: the program starts itself, the token under its own name in its environment, and what the login shell's
+  // start-up file exports never reaches it. The record is the app's own: the account's login shell is changed (on the CI runner
+  // alone), a Check reads it, and the shell, the file and the record are put back.
+  it('a setup token start under a login shell outside the sh family: the program starts itself with the token, and has the terminal', async () => {
+    // An account's login shell is changed on a runner of the run's own only: never a host line's account.
+    if (!onRunner()) { note('token-direct', 'not run: the login shell is changed on the CI runner alone'); return }
+    const mac = machine.os === 'Darwin'
+    const before = machine.shell
+    const outside = mac ? '/bin/tcsh' : sshRun('command -v fish').out.trim()
+    const me = sshRun('id -un').out.trim()
+    for (const word of [before, outside, me]) expect(word).toMatch(/^[A-Za-z0-9_./-]+$/)
+    const loginShell = (shell: string) => sshRun(mac
+      ? `sudo -n dscl . -create /Users/${me} UserShell ${shell} && sudo -n dscacheutil -flushcache`
+      : `sudo -n usermod -s ${shell} ${me}`)
+    // The login shell's own start-up file exports the variable the start clears, and puts the stand-in CLI's folder on PATH as a
+    // person of this shell would (the leg's rc files do that for the runner's own shell only, and the app's Check looks on the
+    // login shell's PATH): written and put back under the account's own shell.
+    const rc = mac ? '"$HOME/.tcshrc"' : '"$HOME/.config/fish/config.fish"'
+    const onPath = mac ? 'setenv PATH "${HOME}/aicc-e2e-bin:${PATH}"' : 'set -gx PATH "$HOME/aicc-e2e-bin" $PATH'
+    const exported = 'from-the-start-up-file'
+    const line = mac ? `setenv ANTHROPIC_API_KEY ${exported}` : `set -gx ANTHROPIC_API_KEY ${exported}`
+    const keep = `${remoteFakeDir}/token-rc-keep`
+    const wrote = sshRun(`mkdir -p "$(dirname ${rc})" && if [ -e ${rc} ]; then cp -p ${rc} '${keep}'; fi && printf '%s\\n' '${onPath}' '${line}' >> ${rc}`)
+    expect(wrote.code, wrote.err).toBe(0)
+    try {
+      const set = loginShell(outside)
+      expect(set.code, set.err).toBe(0)
+      // The control: what this login shell starts has what its start-up file exports, the app's helper as any program.
+      expect(sshRun(`env | grep -c '^ANTHROPIC_API_KEY=${exported}$'`).out.trim(), 'the login shell reads its start-up file').toBe('1')
+      const checked = await machines.check(machine.did)
+      expect(checked.ok, checked.message).toBe(true)
+      const found = machines.get(machine.did)!
+      expect([found.shell, found.shellIsSh]).toEqual([outside, false])
+
+      const m: RemoteMachineRecord = { ...found, claudePath: '/bin/sh', check: { at: Date.now(), ok: true } }
+      const token = madeUpToken()
+      const mark = `aicc-e2e-handoff-${randomBytes(6).toString('hex')}`
+      const program = tokenProgram(mark)
+      const plain = remoteLaunchSpec(m, { program: '/bin/sh', args: ['-c', program], env: { ANTHROPIC_API_KEY: 'set-before' } }, {}, '~', 100, 30)
+      // No shell is put in front: the program is what the holder starts.
+      expect(plain.argv).toEqual(['/bin/sh', '-c', program])
+      const spec = tokenStartSpec(m, plain, { name: 'CLAUDE_CODE_OAUTH_TOKEN', value: token.value, clears: ['ANTHROPIC_API_KEY'], email: 'someone@example.com' })
+      expect(spec.argv).toEqual(plain.argv)
+      const run = tokenTab('e2e-token-direct', m, spec, token, mark)
+      let processes = 0
+      try {
+        await tokenTabReady(run, outside)
+        processes = lookOnHostFor(run.tail)
+        await tokenProgramHolds(run, outside)
+      } finally {
+        await tokenTabOver(run)
+      }
+      note('token-direct', { shell: outside, processes, filesWithValue: 0 })
+      expect([...sessionLogs, ...machineLogs].join('\n').includes(token.tail), 'the value in a line the app wrote').toBe(false)
+      await untilHost('the program to be gone', run.gone, '0')
+      await untilHost('the holder to end', `pgrep -f -- "--store $HOME/[.]aicc/${machine.did}/store" | wc -l`, '0')
+    } finally {
+      const back = loginShell(before)
+      const restored = sshRun(`if [ -e '${keep}' ]; then cp -p '${keep}' ${rc} && rm -f -- '${keep}'; else rm -f -- ${rc}; fi`)
+      expect(back.code, back.err).toBe(0)
+      expect(restored.code, restored.err).toBe(0)
+    }
+    // The record as it was, for the cases after this one.
+    const again = await machines.check(machine.did)
+    expect(again.ok, again.message).toBe(true)
+    expect([machines.get(machine.did)?.shell, machines.get(machine.did)?.shellIsSh]).toEqual([before, true])
+  })
 
   // 2.1.3-beta.26 (ADR-030 D20, parity rows Plain terminal and
   // Partner terminal): the launches the app gives a Terminal only tab, a
@@ -1086,7 +1196,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     try {
       await until('the note', () => out.includes('so this terminal opened in your home folder there.]') || exited !== undefined)
       expect(exited, out).toBeUndefined()
-      expect(out).toContain(`[${gone} could not be opened on ${machine.host} (`)
+      expect(out).toContain(`[The folder ${gone} is not on ${machine.label || machine.host}, so this terminal opened in your home folder there.]`)
       pty.write(`echo "P5:$(pwd):${LOGIN()}"\r`)
       await until('the home folder', () => out.includes(`P5:${machine.home}:L`))
     } finally {

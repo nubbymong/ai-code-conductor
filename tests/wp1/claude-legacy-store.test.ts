@@ -4,7 +4,7 @@
 // reader itself is covered against real files in registry-fs-port.test.ts
 // (VM/CI).
 import { describe, it, expect, beforeEach } from 'vitest'
-import type { AccountProfile } from '../../src/shared/account-types'
+import { localDay, type AccountProfile } from '../../src/shared/account-types'
 import { createClaudeLegacyAccountsPort } from '../../src/main/providers/claude/legacy-store'
 import { createClaudePackage } from '../../src/main/providers/claude'
 import type { ClaudeLegacyAccountsIo } from '../../src/main/providers/claude'
@@ -63,6 +63,21 @@ describe('reading (strict: unreadable is null, never "no accounts")', () => {
 
 describe('writing back (design 6.1)', () => {
   const port = () => createClaudeLegacyAccountsPort(io)
+
+  it('a switch made here is one the user made: the mark is written with the inactive state and goes with it', () => {
+    const b2 = () => state.profiles!.find((p) => p.id === 'profile-b2')!
+    port().apply([{ providerId: 'claude', legacyId: 'profile-b2', field: 'lifecycle', value: 'inactive' }])
+    expect(b2()).toMatchObject({ active: false, inactiveByHand: true })
+    port().apply([{ providerId: 'claude', legacyId: 'profile-b2', field: 'lifecycle', value: 'active' }])
+    expect(b2().active).toBe(true)
+    expect(b2()).not.toHaveProperty('inactiveByHand')
+  })
+
+  it('made active here on an account whose day has passed and was not applied yet: today is kept as applied', () => {
+    state.profiles = [P('profile-a1', { isPrimary: true }), P('profile-b2', { active: false, throwaway: true, throwawayUntil: '2020-01-01' })]
+    port().apply([{ providerId: 'claude', legacyId: 'profile-b2', field: 'lifecycle', value: 'active' }])
+    expect(state.profiles?.[1]).toMatchObject({ active: true, throwawayExpiredOn: localDay(Date.now()) })
+  })
 
   it('a name lands in profiles.json', () => {
     port().apply([{ providerId: 'claude', legacyId: 'profile-b2', field: 'friendlyName', value: 'Office' }])

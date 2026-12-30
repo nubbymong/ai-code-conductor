@@ -37,6 +37,7 @@ export const SIDEBAR_FEATURES = [
           { id: 'sidebar.lists.session-menu.web', name: '[data]', anchor: { menu: 1, item: 'web' }, kinds: ['action'], does: 'Signs the account in to claude.ai' },
           { id: 'sidebar.lists.session-menu.code', name: '[data]', anchor: { menu: 1, item: 'code' }, kinds: ['action'], does: 'Runs the sign-in in the session\'s terminal' },
           { id: 'sidebar.lists.session-menu.chatgpt', name: '[data]', anchor: { menu: 1, item: 'chatgpt' }, kinds: ['action'], does: 'Signs the account in to chatgpt.com' },
+          { id: 'sidebar.lists.session-menu.switch-now', name: 'Switch now', anchor: { menu: 1, item: 'switch-now' }, kinds: ['action'], does: 'Runs the waiting switch at once' },
           { id: 'sidebar.lists.session-menu.switch', name: 'Switch account', anchor: { menu: 1, item: 'switch' }, kinds: ['action'], does: 'Opens the Switch account list beside the card, or takes back a waiting switch', opens: 'status-strip.account.list' },
           { id: 'sidebar.lists.session-menu.restart', name: 'Restart', anchor: { menu: 1, item: 'restart' }, kinds: ['action'], does: 'Restarts the session, after the restart warning' },
           { id: 'sidebar.lists.session-menu.close', name: 'Close session', anchor: { menu: 1, item: 'close' }, kinds: ['action'], does: 'Closes the session, after the close question' },
