@@ -29,7 +29,7 @@ function recordingCdp() {
     on: (event: string, cb: () => void) => { if (event === 'disconnect') dropped.push(cb) },
     removeListener: (_event: string, cb: () => void) => { const i = dropped.indexOf(cb); if (i >= 0) dropped.splice(i, 1) },
     close: async () => {},
-    Page: { enable: async () => {}, navigate: async () => ({}), frameNavigated: () => () => {}, loadEventFired: () => () => {} },
+    Page: { enable: async () => {}, navigate: async () => ({}), frameNavigated: () => () => {}, loadEventFired: () => () => {}, javascriptDialogOpening: () => () => {} },
     Runtime: { enable: async () => {}, evaluate: async () => ({ result: { value: '' } }) },
     Network: { enable: async () => {}, setBlockedURLs: async () => {} },
     Target: {

@@ -10,7 +10,8 @@
  * What it shows:
  *   - an http page on localhost opens, is read and is photographed;
  *   - a part of the open page and an address with nothing at it are answered at
- *     once, and a page that is there before the app listens is not waited for;
+ *     once, a page that asks whether it may be left is left, and a load that
+ *     comes together with the browser's answer is heard;
  *   - a file address is not opened, by the tool or by the page's own script;
  *   - the browser's own port shows nothing, by the tool, a link, a redirect, a
  *     frame and script;
@@ -180,6 +181,7 @@ function servePages(): Promise<string> {
     const pages: Record<string, string> = {
       '/built': '<title>Built site</title><h1>Shown words</h1><div style="display:none">unshown words</div>',
       '/second': '<title>Second</title><p>Second page</p>',
+      '/asks': '<title>Asks</title><p>Words not saved</p><script>onbeforeunload = (e) => { e.preventDefault(); return 1 }</script>',
       '/parts': '<title>Parts</title><p id="one">First part</p><p id="two">Second part</p>',
       '/link': `<title>Link</title><a id="go" href="${to}">go</a>`,
       '/new-window': '<title>Opener</title><a id="go" href="/second" target="_blank">go</a>',
@@ -229,6 +231,10 @@ test('an address that brings no new page is answered, and a load is heard while 
   expect(empty.isError).toBe(true)
   expect(empty.text).toContain('opened no page')
   expect((await good(a, 'vision_url')).data).toBe(`${site}/parts#two`)
+  await good(a, 'vision_navigate', { url: `${site}/asks` })
+  await good(a, 'vision_click', { target: 'p' })
+  await good(a, 'vision_navigate', { url: `${site}/parts` })
+  expect((await good(a, 'vision_text')).data).toContain('First part')
   // The app's main process, busy in stretches of 60 ms: a page's load comes in one go with the browser's answer.
   await ctx!.app.evaluate(() => {
     const g = globalThis as unknown as { __busy?: NodeJS.Timeout }

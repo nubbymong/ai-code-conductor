@@ -1,6 +1,7 @@
 /**
  * vision_navigate and vision_reload answer: when the page has loaded, at once
- * when no new page is coming, and after 30 seconds when a page has not finished.
+ * when no new page is coming, and after 30 seconds when a page has not finished
+ * or none has come. A stop of the browser ends while a call waits.
  * The browser is a stand-in whose messages the test sends in the order it wants.
  */
 import { EventEmitter } from 'node:events'
@@ -18,23 +19,34 @@ const SITE = 'http://localhost:3000/'
 /** One page's DevTools client: `heard` counts what listens on it. */
 class PageStandIn extends EventEmitter {
   answer: Record<string, unknown> | undefined = { frameId: 'f', loaderId: 'l1' }
+  /** Whether the browser answers at all: it waits for the server. */
+  answers = true
   /** What the browser sends before its answer is handed over. */
   before: () => void = () => {}
   /** What it sends after. */
   after: () => void = () => {}
   closed = 0
+  stopped = 0
+  accepted: unknown[] = []
   private listen = (name: string) => (heard: (...a: any[]) => void) => { this.on(name, heard); return () => { this.off(name, heard) } }
   private open = async (): Promise<unknown> => {
     this.before()
     setTimeout(() => this.after(), 10)
-    return this.answer
+    return this.answers ? this.answer : new Promise(() => {})
   }
-  Page = { enable: async () => {}, frameNavigated: this.listen('navigated'), loadEventFired: this.listen('load'), navigate: this.open, reload: this.open }
+  Page = { enable: async () => {}, frameNavigated: this.listen('navigated'), loadEventFired: this.listen('load'), navigate: this.open, reload: this.open,
+    javascriptDialogOpening: this.listen('dialog'), handleJavaScriptDialog: async (o: unknown) => { this.accepted.push(o) }, stopLoading: async () => { this.stopped++ } }
   Runtime = { enable: async () => {} }
   Network = { enable: async () => {}, setBlockedURLs: async () => {} }
-  close = async (): Promise<void> => { this.closed++ }
-  commit(parentId?: string): void { this.emit('navigated', { frame: parentId ? { parentId } : {} }) }
-  heard(): number { return this.eventNames().reduce((n, name) => n + this.listenerCount(name), 0) }
+  /** As the DevTools client closes: it takes 400 ms, and a second close takes the first one's listener away. */
+  close = (): Promise<void> => {
+    this.closed++
+    this.removeAllListeners('closed')
+    if (this.closed === 1) setTimeout(() => this.emit('closed'), 400)
+    return new Promise((resolve) => { this.once('closed', resolve) })
+  }
+  commit(loaderId = 'l1', parentId?: string): void { this.emit('navigated', { frame: { loaderId, parentId } }) }
+  heard(): number { return this.eventNames().filter((n) => n !== 'closed').reduce((n, name) => n + this.listenerCount(name), 0) }
 }
 
 beforeEach(() => { vi.useFakeTimers() })
@@ -49,8 +61,8 @@ async function after<T>(call: Promise<T>, ms: number): Promise<T | 'waiting' | s
 }
 
 describe('openAndWait', () => {
-  const run = (page: PageStandIn, comes = true, kept = () => true) =>
-    openAndWait(page as never, () => page.Page.navigate(), () => comes, kept).then((r) => r.load)
+  const run = (page: PageStandIn, next: string | true | null = 'l1', kept = () => true) =>
+    openAndWait(page as never, () => page.Page.navigate(), () => next, kept).then((r) => r.load)
 
   it('hears a load that comes together with the answer', async () => {
     const page = new PageStandIn()
@@ -70,7 +82,7 @@ describe('openAndWait', () => {
 
   it('does not take the load of the page before for the new one, nor a frame for the page', async () => {
     const page = new PageStandIn()
-    page.before = () => { page.emit('load'); page.commit('parent'); page.emit('load') }
+    page.before = () => { page.emit('load'); page.commit('l1', 'parent'); page.emit('load') }
     const call = run(page)
     expect(await after(call, 1000)).toBe('waiting')
     page.commit()
@@ -78,15 +90,41 @@ describe('openAndWait', () => {
     expect(await after(call, 0)).toBe('loaded')
   })
 
+  it('does not take a page that was on its way before the call for the one asked for', async () => {
+    const page = new PageStandIn()
+    page.before = () => { page.commit('earlier'); page.emit('load') }
+    const call = run(page)
+    expect(await after(call, 1000)).toBe('waiting')
+    page.commit()
+    expect(await after(call, 1000)).toBe('waiting')
+    page.emit('load')
+    expect(await after(call, 0)).toBe('loaded')
+  })
+
   it('takes the load of the page a redirect of the page leads to', async () => {
     const page = new PageStandIn()
-    page.after = () => { page.commit(); page.commit(); page.emit('load') }
+    page.after = () => { page.commit(); page.commit('next'); page.emit('load') }
     expect(await after(run(page), 10)).toBe('loaded')
+  })
+
+  it('waits for the page a redirect leads to when the first has loaded already', async () => {
+    const page = new PageStandIn()
+    page.before = () => { page.commit(); page.emit('load'); page.commit('next') }
+    const call = run(page)
+    expect(await after(call, 1000)).toBe('waiting')
+    page.emit('load')
+    expect(await after(call, 0)).toBe('loaded')
+  })
+
+  it('takes any new page for a reload, whose answer names none', async () => {
+    const page = new PageStandIn()
+    page.after = () => { page.commit('new'); page.emit('load') }
+    expect(await after(run(page, true), 10)).toBe('loaded')
   })
 
   it('answers at once when no new page is coming', async () => {
     const page = new PageStandIn()
-    expect(await after(run(page, false), 0)).toBe('none')
+    expect(await after(run(page, null), 0)).toBe('none')
     expect(page.heard()).toBe(0)
   })
 
@@ -99,6 +137,29 @@ describe('openAndWait', () => {
     expect(page.heard()).toBe(0)
   })
 
+  it('answers after the same time when the browser has not answered, or no page came', async () => {
+    const silent = new PageStandIn()
+    silent.answers = false
+    const page = new PageStandIn()
+    const calls = [run(silent), run(page), run(page, true)]
+    for (const call of calls) expect(await after(call, 0)).toBe('waiting')
+    await vi.advanceTimersByTimeAsync(PAGE_LOAD_WAIT_SECONDS * 1000 - 500)
+    for (const call of calls) expect(await after(call, 0)).toBe('waiting')
+    await vi.advanceTimersByTimeAsync(1000)
+    for (const call of calls) expect(await after(call, 0)).toBe('unopened')
+    expect(silent.heard() + page.heard()).toBe(0)
+  })
+
+  it('leaves a page that asks whether it may be left, and answers no other dialog', async () => {
+    const page = new PageStandIn()
+    page.answers = false
+    void run(page)
+    page.emit('dialog', { type: 'alert' })
+    expect(page.accepted).toEqual([])
+    page.emit('dialog', { type: 'beforeunload' })
+    expect(page.accepted).toEqual([{ accept: true }])
+  })
+
   it('ends with the connection, and with the page no longer the session’s', async () => {
     const page = new PageStandIn()
     const cut = run(page)
@@ -106,7 +167,8 @@ describe('openAndWait', () => {
     page.emit('disconnect')
     expect(await after(cut, 0)).toBe('threw: WebSocket connection closed')
     let mine = true
-    const stopped = run(page, true, () => mine)
+    page.answers = false
+    const stopped = run(page, 'l1', () => mine)
     expect(await after(stopped, 1000)).toBe('waiting')
     mine = false
     expect(await after(stopped, 300)).toBe('threw: WebSocket connection closed')
@@ -115,19 +177,21 @@ describe('openAndWait', () => {
 
   it('leaves nothing listening when the browser refuses', async () => {
     const page = new PageStandIn()
-    expect(await after(openAndWait(page as never, async () => { throw new Error('no') }, () => true, () => true), 0)).toBe('threw: no')
+    expect(await after(openAndWait(page as never, async () => { throw new Error('no') }, () => 'l1', () => true), 0)).toBe('threw: no')
     expect(page.heard()).toBe(0)
   })
 })
 
 describe('the two commands', () => {
   /** A manager on a browser that gives each session `page`. */
+  const contexts = { made: 0, ended: 0 }
+  beforeEach(() => { contexts.made = 0; contexts.ended = 0 })
   async function manager(page: PageStandIn, noContext = false): Promise<VisionManager> {
     const root = {
       on: () => {}, close: async () => {},
       Target: {
-        createBrowserContext: async () => { if (noContext) throw new Error('no context'); return { browserContextId: 'c' } },
-        createTarget: async () => ({ targetId: 't' }), closeTarget: async () => {}, disposeBrowserContext: async () => {}, getTargets: async () => ({ targetInfos: [] }),
+        createBrowserContext: async () => { if (noContext) throw new Error('no context'); contexts.made++; return { browserContextId: 'c' } },
+        createTarget: async () => ({ targetId: 't' }), closeTarget: async () => {}, disposeBrowserContext: async () => { contexts.ended++ }, getTargets: async () => ({ targetInfos: [] }),
       },
     }
     _setDevtoolsEndpointForTest((async () => ({ port: 9, path: '/devtools/browser/x' })) as never)
@@ -163,9 +227,12 @@ describe('the two commands', () => {
 
   it('the browser’s own page for a site that does not answer counts as a page', async () => {
     const page = new PageStandIn()
-    page.answer = { loaderId: 'l', errorText: 'net::ERR_CONNECTION_REFUSED' }
-    page.after = () => { page.commit(); page.emit('load') }
-    expect(await after(go(await manager(page)), 20)).toEqual({ ok: true, data: { url: SITE } })
+    page.answer = { loaderId: 'l1', errorText: 'net::ERR_CONNECTION_REFUSED' }
+    const call = go(await manager(page))
+    expect(await after(call, 100)).toBe('waiting')
+    page.commit()
+    page.emit('load')
+    expect(await after(call, 0)).toEqual({ ok: true, data: { url: SITE } })
   })
 
   it('a page that has not finished is said to be loading, beside the word on shared sign-ins', async () => {
@@ -177,6 +244,29 @@ describe('the two commands', () => {
     expect(await after(go(vm), wait)).toEqual({ ok: true, data: { url: SITE, note: `${loading} Sessions share sign-ins in this browser.` } })
     expect(await after(go(vm), wait)).toEqual({ ok: true, data: { url: SITE, note: loading } })
     expect(await after(vm.executeCommand({ command: 'reload', args: [], sessionId: 's' }), wait)).toEqual({ ok: true, data: `reloaded. ${loading}` })
+  })
+
+  it('a server that does not answer: the call says that no page opened, and the browser stops asking', async () => {
+    const page = new PageStandIn()
+    const vm = await manager(page)
+    const wait = PAGE_LOAD_WAIT_SECONDS * 1000 + 500
+    const none = { ok: false, error: `No new page opened within ${PAGE_LOAD_WAIT_SECONDS} seconds. vision_url says which page is open.` }
+    page.answers = false
+    expect(await after(go(vm), wait)).toEqual(none)
+    expect(page.stopped).toBe(1)
+    page.answers = true
+    page.answer = undefined
+    expect(await after(vm.executeCommand({ command: 'reload', args: [], sessionId: 's' }), wait)).toEqual(none)
+    expect(page.stopped).toBe(2)
+  })
+
+  it('calls of a session that come together at its start have one page', async () => {
+    const page = new PageStandIn()
+    page.before = () => { page.commit(); page.emit('load') }
+    const vm = await manager(page)
+    const calls = [go(vm), go(vm)]
+    expect(await after(Promise.all(calls), 0)).toEqual([{ ok: true, data: { url: SITE } }, { ok: true, data: { url: SITE } }])
+    expect(contexts.made).toBe(1)
   })
 
   it('reload answers with a load that came with the answer', async () => {
@@ -199,12 +289,27 @@ describe('the two commands', () => {
     expect(other.closed).toBe(0)
   })
 
-  it('a stop of the browser ends a call that waits for a page', async () => {
+  it.each(['navigate', 'reload'] as const)('a stop of the browser ends a %s that waits for a page, and itself', async (command) => {
     const page = new PageStandIn()
     const vm = await manager(page)
-    const call = go(vm)
+    const call = vm.executeCommand({ command, args: [SITE], sessionId: 's' })
     expect(await after(call, 1000)).toBe('waiting')
-    void vm.stop()
+    const stop = vm.stop().then(() => 'stopped')
     expect(await after(call, 300)).toEqual({ ok: false, error: 'WebSocket connection closed' })
+    expect(await after(stop, 1000)).toBe('stopped')
+    expect(page.closed).toBe(1)
+    expect(contexts.ended).toBe(1)
+  })
+
+  it('a connection that ends is let go once, and the next call makes it again', async () => {
+    const page = new PageStandIn()
+    const vm = await manager(page)
+    const calls = [go(vm), go(vm)]
+    expect(await after(Promise.all(calls), 1000)).toBe('waiting')
+    page.emit('disconnect')
+    expect(await after(Promise.all(calls), 1000)).toEqual([1, 2].map(() => ({ ok: false, error: 'WebSocket connection closed' })))
+    expect(page.closed).toBe(1)
+    page.before = () => { page.commit(); page.emit('load') }
+    expect(await after(go(vm), 0)).toEqual({ ok: true, data: { url: SITE } })
   })
 })

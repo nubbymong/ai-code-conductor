@@ -131,6 +131,8 @@ const SHARED_SIGN_INS = 'Sessions share sign-ins in this browser.'
 const STILL_LOADING = `The page was still loading after ${PAGE_LOAD_WAIT_SECONDS} seconds. What has arrived can be read.`
 /** The browser's word for an address that opened no page: a file, an empty answer, or another address opened meanwhile. */
 const NO_PAGE_OPENED = 'net::ERR_ABORTED'
+const NO_NEW_PAGE = `No new page opened within ${PAGE_LOAD_WAIT_SECONDS} seconds. vision_url says which page is open.`
+const TAB_CLOSED = `This session's browser tab was closed; run vision_navigate to start a fresh one.`
 
 /** What vision_text runs in the page: the text that shows in the element, empty
  *  when nothing of it is drawn, undefined when there is no such element. The
@@ -162,6 +164,7 @@ export class VisionManager {
   private browser: string
   private rootClient: any = null            // browser-level client for Target.* + listing
   private sessions = new Map<string, SessionBrowser>() // cccSessionId -> pinned target/context
+  private opening = new Map<string, Promise<SessionBrowser>>() // cccSessionId -> its page being made
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
   private connected: boolean = false
   /** Where the browser was at the last connect, as its profile folder said. */
@@ -267,12 +270,22 @@ export class VisionManager {
     return this.rootClient
   }
 
+  /** End a session's connection to its page. It leaves the session first, so
+   *  that nothing else closes it again: of two closes of one client the first
+   *  never ends. */
+  private async letGo(sb: SessionBrowser): Promise<void> {
+    const client = sb.client
+    sb.client = null
+    try { await client?.close() } catch { /* ignore */ }
+  }
+
   /** Drop every per-session client (close its socket best-effort) so they
    *  re-allocate lazily against the fresh browser; avoids leaking sockets on a
    *  transient reconnect to a still-live browser. */
   private dropSessions(): void {
-    for (const sb of this.sessions.values()) { try { sb.client?.close() } catch { /* ignore */ } }
+    for (const sb of this.sessions.values()) void this.letGo(sb)
     this.sessions.clear()
+    this.opening.clear()
   }
 
   private reconnectRoot(): Promise<void> {
@@ -397,6 +410,13 @@ export class VisionManager {
     return urls.some((url) => isBrowsersOwnPort(url, this.getBrowserPort()))
   }
 
+  /** No new page came in time: the browser stops asking for it, so that a late
+   *  one does not take the open page's place under the session's next call. */
+  private gaveUp(client: any): VisionResult {
+    client.Page.stopLoading().catch(() => { /* the connection has ended */ })
+    return { ok: false, error: NO_NEW_PAGE }
+  }
+
   /** A page's title and address as a session is told them. */
   private told(page: { title: string; url: string }): { title: string; url: string } {
     return isBrowsersOwnPort(page.url, this.getBrowserPort()) ? { title: '', url: '' } : { title: page.title, url: page.url }
@@ -417,11 +437,20 @@ export class VisionManager {
     sb.pageIds.add(targetId)
   }
 
+  /** The session's page, made once: calls that come while it is being made wait for the same one. */
+  private ensureSessionBrowser(sessionId: string): Promise<SessionBrowser> {
+    const under = this.opening.get(sessionId)
+    if (under) return under
+    const opening = this.openSessionBrowser(sessionId).finally(() => { if (this.opening.get(sessionId) === opening) this.opening.delete(sessionId) })
+    this.opening.set(sessionId, opening)
+    return opening
+  }
+
   /** Allocate (or return) a session's page in a BrowserContext of its own.
    *  Where the browser gives none (private windows switched off), the page is
    *  made in the default context. A session is only ever given a page made for
    *  it. */
-  private async ensureSessionBrowser(sessionId: string): Promise<SessionBrowser> {
+  private async openSessionBrowser(sessionId: string): Promise<SessionBrowser> {
     const existing = this.sessions.get(sessionId)
     if (existing) {
       if (existing.client) return existing
@@ -492,9 +521,10 @@ export class VisionManager {
     const page = pages.find((t) => t.targetId === ids[idx])
     if (!page) return { ok: false, error: 'That tab was closed. Run vision_tabs again for the tabs there are now.' }
     const client = await this.openClient(page.targetId)
-    try { await sb.client?.close() } catch { /* ignore */ }
+    const before = sb.client
     sb.client = client
     sb.targetId = page.targetId
+    try { await before?.close() } catch { /* ignore */ }
     return { ok: true, data: { index: idx, ...this.told(page) } }
   }
 
@@ -503,7 +533,7 @@ export class VisionManager {
     const sb = this.sessions.get(sessionId)
     if (!sb) return
     this.sessions.delete(sessionId)
-    try { await sb.client?.close() } catch { /* ignore */ }
+    await this.letGo(sb)
     try {
       const root = await this.ensureRoot()
       const pages = await this.ownPages(sb).catch(() => [])
@@ -563,13 +593,13 @@ export class VisionManager {
     // Guard: never operate on a page that has been closed under this session.
     // Its other pages stay; the next call makes a page in its context.
     if (!sb.targetId || !(await this.targetAlive(sb.targetId))) {
-      try { await sb.client.close() } catch { /* ignore */ }
-      sb.client = null
       sb.targetId = null
-      return { ok: false, error: `This session's browser tab was closed; run vision_navigate to start a fresh one.` }
+      await this.letGo(sb)
+      return { ok: false, error: TAB_CLOSED }
     }
 
     const client = sb.client
+    if (!client) return { ok: false, error: TAB_CLOSED }  // let go while its page was looked for
     const stillThisPage = (): boolean => this.sessions.get(sid) === sb && sb.client === client
     try {
       if (READS_THE_PAGE.has(cmd.command) && await this.showsBrowsersOwnPort(sb)) {
@@ -624,7 +654,8 @@ export class VisionManager {
           const url = cmd.args[0]
           type Answer = { loaderId?: string; errorText?: string; isDownload?: boolean } | undefined
           const { answer, load } = await openAndWait<Answer>(client, () => client.Page.navigate({ url }),
-            (a) => a?.loaderId !== undefined && a.errorText !== NO_PAGE_OPENED, stillThisPage)
+            (a) => (a?.errorText !== NO_PAGE_OPENED && a?.loaderId) || null, stillThisPage)
+          if (load === 'unopened') return this.gaveUp(client)
           if (answer?.errorText === NO_PAGE_OPENED) {
             return { ok: false, error: `${answer.isDownload ? 'That address is a file to download, not a page.' : `That address opened no page (${NO_PAGE_OPENED}).`} vision_url says which page is open.` }
           }
@@ -726,8 +757,11 @@ export class VisionManager {
           await new Promise(r => setTimeout(r, 500))
           return { ok: true, data: 'navigated forward' }
 
-        case 'reload':
-          return { ok: true, data: (await openAndWait(client, () => client.Page.reload(), () => true, stillThisPage)).load === 'loading' ? `reloaded. ${STILL_LOADING}` : 'reloaded' }
+        case 'reload': {
+          const { load } = await openAndWait(client, () => client.Page.reload(), () => true, stillThisPage)
+          if (load === 'unopened') return this.gaveUp(client)
+          return { ok: true, data: load === 'loading' ? `reloaded. ${STILL_LOADING}` : 'reloaded' }
+        }
 
         case 'scroll': {
           const direction = cmd.args[0] || 'down'
@@ -749,10 +783,7 @@ export class VisionManager {
       logError(`[vision] Command '${cmd.command}' failed:`, err?.message || err)
       if (err?.message?.includes('not attached') || err?.message?.includes('ECONNREFUSED') || err?.message?.includes('WebSocket')) {
         // This page's client is dead: the next call makes it again. One that a vision_tab put in its place stays.
-        if (sb.client === client) {
-          sb.client = null
-          try { await client.close() } catch { /* ignore */ }
-        }
+        if (sb.client === client) await this.letGo(sb)
       }
       return { ok: false, error: err?.message || 'Command failed' }
     }

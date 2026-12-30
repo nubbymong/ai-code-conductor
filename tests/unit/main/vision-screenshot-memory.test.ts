@@ -67,7 +67,7 @@ function fakeCdp() {
   const page = () => ({
     on: () => {}, removeListener: () => {},
     Network: { enable: async () => {}, setBlockedURLs: async () => {} },
-    Page: { getFrameTree: async () => ({ frameTree: { frame: { url: 'about:blank' } } }), enable: async () => {}, navigate: async () => {}, frameNavigated: () => () => {}, loadEventFired: () => () => {}, captureScreenshot: async () => ({ data: Buffer.from('jpeg-bytes').toString('base64') }), reload: async () => {} },
+    Page: { getFrameTree: async () => ({ frameTree: { frame: { url: 'about:blank' } } }), enable: async () => {}, navigate: async () => {}, frameNavigated: () => () => {}, loadEventFired: () => () => {}, javascriptDialogOpening: () => () => {}, captureScreenshot: async () => ({ data: Buffer.from('jpeg-bytes').toString('base64') }), reload: async () => {} },
     Runtime: { enable: async () => {}, evaluate: async () => ({ result: { value: undefined } }) },
     Emulation: { setDeviceMetricsOverride: async () => {} },
     Input: { dispatchMouseEvent: async () => {}, dispatchKeyEvent: async () => {} },

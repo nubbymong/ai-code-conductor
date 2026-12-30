@@ -70,7 +70,7 @@ function makeFakeCdp(opts: { noBrowserContext?: boolean; noPages?: boolean; docu
       enable: async () => {},
       navigate: async ({ url }: any) => { navigations.push(url); const t = targets.find(t => t.id === targetId); if (t) t.url = url },
       frameNavigated: () => () => {},
-      loadEventFired: () => () => {},
+      loadEventFired: () => () => {}, javascriptDialogOpening: () => () => {},
       captureScreenshot: async () => ({ data: Buffer.from('img').toString('base64') }),
       reload: async () => {},
     },

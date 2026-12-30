@@ -83,7 +83,7 @@ function makeCdp() {
   const client = (targetId?: string) => ({
     on: () => {}, removeListener: () => {},
     Network: { enable: async () => {}, setBlockedURLs: async () => {} },
-    Page: { getFrameTree: async () => ({ frameTree: { frame: { url: 'about:blank' } } }), enable: async () => {}, navigate: async ({ url }: { url: string }) => { const t = state.targets.find((x) => x.id === targetId); if (t) t.url = url }, frameNavigated: () => () => {}, loadEventFired: () => () => {}, captureScreenshot: async () => ({ data: '' }), reload: async () => {} },
+    Page: { getFrameTree: async () => ({ frameTree: { frame: { url: 'about:blank' } } }), enable: async () => {}, navigate: async ({ url }: { url: string }) => { const t = state.targets.find((x) => x.id === targetId); if (t) t.url = url }, frameNavigated: () => () => {}, loadEventFired: () => () => {}, javascriptDialogOpening: () => () => {}, captureScreenshot: async () => ({ data: '' }), reload: async () => {} },
     Runtime: { enable: async () => {}, evaluate: async () => ({ result: { value: 'x' } }) },
     Emulation: { setDeviceMetricsOverride: async () => {} },
     Input: { dispatchMouseEvent: async () => {}, dispatchKeyEvent: async () => {} },
