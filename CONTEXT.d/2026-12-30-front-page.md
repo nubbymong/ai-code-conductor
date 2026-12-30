@@ -8,4 +8,4 @@
 - The pictures are of the same recording as the Feature Guide's own, which is taken new with them.
 - The page tests read the page their words stand on, and what a page must not say is held on both.
 
-Line for the 2.2.0-rc.2 entry: none (the project's pages, and new pictures of the same guide).
+Line for the 2.2.0-rc.2 entry: "The Feature Guide's pictures no longer keep parts of the step before, such as the edge of a card that has gone or a digit that has changed (#948)." The project's pages need none.
