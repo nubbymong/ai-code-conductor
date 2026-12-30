@@ -1732,9 +1732,11 @@ describe('a Codex session kept for its tab: its turn\'s end and its question, be
     expect(timers).toEqual([])
   })
 
-  it('the wait is over while the tab is still not shown: one mark', async () => {
-    await kept()
+  it('the wait is over while the tab is still not shown: one mark, which stays when its CLI ends, as any finished turn\'s does', async () => {
+    const { ho } = await kept()
     waitIsOver()
+    expect(told).toEqual([[OTHER_TAB, true]])
+    await cliEnds(ho)
     expect(told).toEqual([[OTHER_TAB, true]])
   })
 
@@ -1769,7 +1771,10 @@ describe('a Codex session kept for its tab: its turn\'s end and its question, be
   it('it asks, and is ended on the Machines page: the question goes with it', async () => {
     const { m2, ho } = await kept('PermissionRequest', asks)
     expect(pendingQuestions.has(OTHER_TAB)).toBe(true)
+    const cameBack = async () => (await m2.handoverOutcomes([{ id: OTHER_TAB, terminal: false }])).get(OTHER_TAB)
+    expect(await cameBack()).toBe('kept')
     expect(await m2.endSession(otherSid)).toMatchObject({ ok: true })
+    expect(await cameBack()).toBeUndefined()
     expect(ho.ended).toBe(true)
     expect(keptSeam.keptProviderOf(OTHER_TAB)).toBeNull()
     expect(pendingQuestions.has(OTHER_TAB)).toBe(false)

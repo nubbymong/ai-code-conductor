@@ -2873,7 +2873,7 @@ export class SessionHelperManager implements MachinesSource {
       // with what it asked.
       const forTab = this.keptForTabs.get(record.session)
       this.forgetKeptForTab(record.session)
-      if (forTab) this.tellKeptOver(forTab.kept)
+      if (forTab) this.keptIsOver(forTab.kept)
     }
   }
 
@@ -3753,9 +3753,12 @@ export class SessionHelperManager implements MachinesSource {
     return null
   }
 
-  /** What a session kept for a tab asked goes with it (SessionHelperDeps.keptOver). */
-  private tellKeptOver(kept: KeptForTab['kept']): void {
-    try { this.deps.keptOver?.(kept.label) } catch { /* its end goes on */ }
+  /** A session kept for a tab is over, not taken over: what it asked goes with
+   *  it (SessionHelperDeps.keptOver), unless a start of its tab ends it. */
+  private keptIsOver(kept: KeptForTab['kept'], byStart = false): void {
+    // 2.1.3-beta.34 (lane UH): no longer kept; its tab resumes the conversation.
+    if (this.handover.get(kept.label) === 'kept') this.handover.delete(kept.label)
+    if (!byStart) { try { this.deps.keptOver?.(kept.label) } catch { /* its end goes on */ } }
   }
 
   /** An agent session kept for its tab that the tab will not take over: it is
@@ -3766,10 +3769,8 @@ export class SessionHelperManager implements MachinesSource {
     const entry = this.keptForTabs.get(sid)
     if (!entry) return
     this.forgetKeptForTab(sid)
-    // 2.1.3-beta.34 (lane UH): no longer kept; its tab resumes the conversation.
-    if (this.handover.get(entry.kept.label) === 'kept') this.handover.delete(entry.kept.label)
     this.deps.log(`[session-helper] ${sid}: the session kept for tab ${entry.kept.label} to take over is ended, because ${why}`)
-    if (!byStart) this.tellKeptOver(entry.kept)
+    this.keptIsOver(entry.kept, byStart)
     void this.clearAgent(sid, entry.record)
   }
 
