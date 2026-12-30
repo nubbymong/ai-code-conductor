@@ -50,6 +50,15 @@ import { heldAgentSessionId } from '../../../src/main/session-helper/protocol'
 import type { HookEventFrame } from '../../../src/main/session-helper/protocol'
 import { LOST_EXIT_CODE, setHeldTerminalLostNotice, type HelperPty } from '../../../src/main/session-helper/helper-pty'
 import { FakeHelper, type FakeHolder } from './session-helper-fake-holder'
+import { block, runCut } from '../../helpers/main-index-cut'
+import { ClaudeProvider } from '../../../src/main/providers/claude'
+import { CodexProvider } from '../../../src/main/providers/codex'
+import { CODEX_HOOK_EVENTS } from '../../../src/main/providers/codex/hooks'
+import { feedEntryOf } from '../../../src/main/hooks/hooks-gateway'
+import { hookEvent, _resetHookSignalsForTest } from '../../../src/main/session-signals/hooks'
+import { startAttentionSource, _resetAttentionSourceForTest } from '../../../src/main/attention-source'
+import { idleMarks, pendingQuestions } from '../../../src/main/attention-state'
+import { heldRows } from '../../../src/main/sessions/release-table'
 import type { InboxHolderPort } from '../../../src/main/canvas/decision-inbox'
 
 const SHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
@@ -118,6 +127,8 @@ let servedOther: Array<{ id: string; opts: { toolsChanged?: boolean } | undefine
 let events: Array<{ id: string; e: HookEventFrame }>
 /** B1e: each tab whose hook record the stand-in signals module was told is over (endHelperHooks). */
 let endedHooks: string[]
+/** The other provider's (Codex's) hook functions, for every run of a case; null: none, its events stay on the gateway. */
+let otherHooks: HelperHookDeps | null
 /** The saved tabs the stand-in app-wiring answers; null: none given. */
 let savedTabs: ReadonlySet<string> | null
 /** Whether Claude Code's tool functions say its CLI lists its tools again. */
@@ -134,7 +145,7 @@ function claudeTools(): HelperToolDeps {
 const otherTools: HelperToolDeps = { serve: (id, _link, opts) => { servedOther.push({ id, opts }); return true }, serving: () => true, relayLaunch: (_id, launch) => ({ args: typeof launch.args === 'string' ? launch.args : [...launch.args] }) }
 const hooks: HelperHookDeps = { taking: () => true, useHelperHooks: () => 'switched', event: (id, e) => { events.push({ id, e }) }, ended: (id) => { endedHooks.push(id) } }
 
-function makeManager(o: { takeOver?: false | 'claude' | 'both'; waitMs?: number; serveMs?: number } = {}): SessionHelperManager {
+function makeManager(o: { takeOver?: false | 'claude' | 'both'; waitMs?: number; serveMs?: number; keptOver?: (tab: string) => void } = {}): SessionHelperManager {
   let self: SessionHelperManager | undefined
   const alive = () => { if (self && gone.has(self)) throw new Error('this app is gone') }
   const m = new SessionHelperManager({
@@ -144,8 +155,9 @@ function makeManager(o: { takeOver?: false | 'claude' | 'both'; waitMs?: number;
     spawnDirect: (file, args, opts) => ptySpawn(file, args, opts),
     conptySource: () => null,
     log: (l) => logs.push(l),
-    hooks: { claude: hooks },
+    hooks: { claude: hooks, ...(otherHooks ? { codex: otherHooks } : {}) },
     tools: { claude: claudeTools(), codex: otherTools },
+    ...(o.keptOver ? { keptOver: o.keptOver } : {}),
     ...(o.takeOver === false ? {} : { takeOver: o.takeOver === 'both' ? { claude: true as const, codex: true as const } : { claude: true as const } }),
     ...(savedTabs ? { savedTabs: () => savedTabs! } : {}),
     ...(o.waitMs !== undefined ? { keptTakeOverWaitMs: o.waitMs } : {}),
@@ -202,6 +214,7 @@ beforeEach(() => {
   servedOther = []
   events = []
   endedHooks = []
+  otherHooks = null
   savedTabs = null
   listsAgain = true
   setKeptLaunchBindings({ describe: (id) => facts[id] ?? { conversation: null, account: null, hookFolder: null }, remove: (k) => { removed.push(k) } })
@@ -1631,5 +1644,140 @@ describe('B1e: a session kept for a restored tab not shown has its hook events t
     expect(hc.attached!.ackedCaps).not.toContain('hooks')
     expect(hc.waitingEvents).toHaveLength(1)
     expect(waitsForTakeOver(CLAUDE_TAB)).toBe(true)
+  })
+})
+
+// #936: from the event its holder queued, by the real manager, the real hook
+// signals and the real attention source, to the mark on the card. The wiring
+// (whose session an event is of; what goes when a kept one is over) is the
+// app's own, cut from its files.
+describe('a Codex session kept for its tab: its turn\'s end and its question, before the take-over and after it', () => {
+  const src = (f: string): string => readFileSync(join(__dirname, '../../../src/main', f), 'utf8').replace(/\r\n/g, '\n')
+  const INDEX = src('index.ts')
+  const WIRING = src('session-helper/app-wiring.ts')
+  const SOURCE = 'startAttentionSource('
+  const providers = { codex: new CodexProvider(), claude: new ClaudeProvider() } as Record<string, unknown>
+  const WAIT_MS = new CodexProvider().attentionHooks!.waitingMarkAfterTurnMs!
+  let runs: Record<string, string>
+  let heard: Array<[string, string]>
+  let pushed: Array<[string, boolean]>
+  let timers: Array<{ cb: () => void; ms: number; cleared: boolean }>
+  const waitIsOver = (): void => { for (const t of timers.splice(0)) if (!t.cleared) t.cb() }
+  const codexHooks: HelperHookDeps = {
+    taking: () => true, kinds: () => CODEX_HOOK_EVENTS, byLaunch: true, keptOnGateway: true, ended: () => {},
+    event: (id, e) => { heard.push([id, e.kind]); hookEvent(feedEntryOf(id, e.kind, e.payload), 'helper') },
+  }
+  const names = { providerOfSession: (id: string) => runs[id] ?? null }
+
+  beforeEach(() => {
+    _resetHookSignalsForTest()
+    _resetAttentionSourceForTest()
+    helper.holderCaps = ['core', 'local', 'hooks', 'mcp', 'status']
+    otherHooks = codexHooks
+    runs = {}
+    heard = []
+    pushed = []
+    timers = []
+    setKeptLaunchBindings({ describe: (id) => facts[id] ?? { conversation: null, account: null, hookFolder: null }, remove: (k) => { removed.push(k) }, hold: () => {}, serve: () => true, unserve: () => {} } as KeptLaunchBindings)
+    const { assistantOf } = runCut<{ assistantOf: (id: string) => never }>(block(INDEX, INDEX.indexOf(SOURCE) + SOURCE.length), {
+      ...names,
+      gatewayTokenProvider: () => null, // its hooks go through its holder: no token is written for it
+      keptProviderOf: keptSeam.keptProviderOf,
+      tryGetProvider: (id: string) => providers[id] ?? null,
+    })
+    startAttentionSource({
+      assistantOf,
+      push: (sid, v) => { pushed.push([sid, v]) },
+      setTimer: (cb, ms) => { const t = { cb, ms, cleared: false }; timers.push(t); return t as never },
+      clearTimer: (h) => { (h as never as { cleared: boolean }).cleared = true },
+    })
+  })
+  afterEach(() => { _resetAttentionSourceForTest(); _resetHookSignalsForTest() })
+
+  async function kept(kind = 'Stop', payload: Record<string, unknown> = {}): Promise<{ m2: SessionHelperManager; ho: FakeHolder }> {
+    const { ho } = await updated()
+    ho.hookEvent(kind as never, { hook_event_name: kind, session_id: OTHER_CONV, ...payload })
+    heard = []
+    const at = WIRING.indexOf('new SessionHelperManager(')
+    expect(at).toBeGreaterThan(0)
+    const { letGoAtKeptEnd } = await import('../../../src/main/sessions/release-table')
+    const { keptOver } = runCut<{ keptOver: (id: string) => void }>(block(WIRING, at + 'new SessionHelperManager('.length), { ...names, letGoAtKeptEnd, process: { pid: 1, execPath: '' } })
+    const m2 = await startedWith(makeManager({ takeOver: 'both', serveMs: 30, keptOver }))
+    await until(() => !!ho.attached, 'the keeper')
+    m2.restoredTabs?.([{ id: OTHER_TAB, cwd: CWD }])
+    await until(() => heard.length === 1, 'the event its holder queued')
+    expect(keptSeam.keptProviderOf(OTHER_TAB)).toBe('codex')
+    return { m2, ho }
+  }
+  const cliEnds = async (ho: FakeHolder): Promise<void> => {
+    ho.exitChild(0)
+    await until(() => logs.some((l) => l.includes('its CLI ended before its tab took it over')), 'its end')
+  }
+  const asks = { tool_name: 'Bash', tool_input: { command: 'x' } }
+
+  it('the turn that ended while no app ran is heard before the take-over: one wait, one mark after it, and the event is not taken again', async () => {
+    const { m2, ho } = await kept()
+    expect(timers.map((t) => t.ms)).toEqual([WAIT_MS])
+    expect(heldRows(OTHER_TAB)).toEqual(['idleMarks'])
+    const keeper = ho.attached
+    m2.tabShown?.(OTHER_TAB)
+    expect(takeKeptSession(OTHER_TAB, 'codex', SIZE, 'acct-7')).not.toBeNull()
+    runs[OTHER_TAB] = 'codex'
+    await until(() => !!ho.attached && ho.attached !== keeper && ho.attached.ackedCaps.includes('hooks'), 'the take-over')
+    expect(keptSeam.keptProviderOf(OTHER_TAB)).toBeNull()
+    await tick(40)
+    expect(heard).toEqual([[OTHER_TAB, 'Stop']])
+    waitIsOver()
+    expect(pushed).toEqual([[OTHER_TAB, true]])
+    expect(timers).toEqual([])
+  })
+
+  it('the wait is over while the tab is still not shown: one mark', async () => {
+    await kept()
+    waitIsOver()
+    expect(pushed).toEqual([[OTHER_TAB, true]])
+  })
+
+  it('its tab closed within the wait: nothing is kept of it and no mark comes', async () => {
+    const { m2 } = await kept()
+    m2.tabClosed?.(OTHER_TAB)
+    expect(idleMarks.has(OTHER_TAB)).toBe(false)
+    waitIsOver()
+    expect(pushed).toEqual([])
+  })
+
+  it('its CLI ended within the wait: the same', async () => {
+    const { ho } = await kept()
+    await cliEnds(ho)
+    expect(idleMarks.has(OTHER_TAB)).toBe(false)
+    waitIsOver()
+    expect(pushed).toEqual([])
+  })
+
+  it('it asks, and its CLI ends before its tab takes it over: the question goes with it', async () => {
+    const { ho } = await kept('PermissionRequest', asks)
+    expect(pushed).toEqual([[OTHER_TAB, true]])
+    expect(pendingQuestions.has(OTHER_TAB)).toBe(true)
+    await cliEnds(ho)
+    expect(pendingQuestions.has(OTHER_TAB)).toBe(false)
+    expect(heldRows(OTHER_TAB)).toEqual([])
+  })
+
+  it('its tab runs an assistant by the time it ends: what is asked there stays', async () => {
+    const { ho } = await kept('PermissionRequest', asks)
+    runs[OTHER_TAB] = 'claude'
+    await cliEnds(ho)
+    expect(pendingQuestions.has(OTHER_TAB)).toBe(true)
+  })
+
+  it('a start of its tab ends it: that start has let go already, so nothing is let go of a second time', async () => {
+    const over: string[] = []
+    await updated()
+    const m2 = await startedWith(makeManager({ takeOver: 'both', keptOver: (tab) => { over.push(tab) } }))
+    m2.restoredTabs?.([{ id: OTHER_TAB, cwd: CWD }])
+    await until(() => keptSeam.keptProviderOf(OTHER_TAB) === 'codex', 'the session to be kept')
+    spawnAgentPty(otherTab(OTHER_TAB), SHELL, [], agentOpts())
+    expect(logs.some((l) => l.includes('its tab started a new CLI instead of taking it over'))).toBe(true)
+    expect(over).toEqual([])
   })
 })

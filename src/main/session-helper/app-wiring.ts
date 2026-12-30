@@ -24,6 +24,8 @@ import { bundledHelperPath, helperRootDir } from './install'
 import { noteSavedSessions } from '../session-accounts'
 import { noteSavedCards } from '../remote-helper/cards-note'
 import { killedEndsWait } from '../sessions/process-gone'
+import { letGoAtKeptEnd } from '../sessions/release-table'
+import { providerOfSession } from '../session-input'
 import { SessionHelperManager, getSessionHelper, keptHookFoldersIn, keptSessionIdsIn, setSessionHelper, type HelperHookDeps, type HelperInboxDeps, type HelperToolDeps, type SessionHelperServiceState } from './manager'
 
 let notify: (() => void) | null = null
@@ -160,6 +162,9 @@ function ensureManager(): SessionHelperManager {
     // 2.1.3-beta.38: null when the saved file is missing or does not read,
     // so the records decide (savedStateFromHelperRecords answers the load).
     savedTabs: savedTabIdsAtStart,
+    // What a session kept for a tab asked goes with it, where the tab runs no
+    // assistant by then: what one that runs asked is its own.
+    keptOver: (appPtyId) => { if (providerOfSession(appPtyId) === null) letGoAtKeptEnd(appPtyId) },
     // 2.1.3-beta.37 (lane TRAY37): the helper's tray icon (Windows) watches
     // this process, and its menu opens the installed app; a dev run, which
     // runs from electron.exe, has no installed app to open.
