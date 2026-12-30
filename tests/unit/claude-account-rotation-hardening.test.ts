@@ -22,9 +22,9 @@
 //     again in between, and a stall can make that last as long as the proof's
 //     ten minutes) gives no backup that poll, and the backup's own check never
 //     starts icacls from the timer;
-//   - an account name icacls cannot take has nothing to prove the folder with:
-//     the follower goes on to the backup's own owner-only check, as it did
-//     before the proof was asked ahead, and no icacls starts.
+//   - an account name icacls cannot take: the folder is hardened by SID off
+//     the main thread like any other, and the follower goes on to the
+//     backup's own owner-only check whether or not a read could show it.
 //
 // Host-safe: icacls and whoami are a fake in memory (`node:child_process` is
 // mocked, and every other program start throws); no access list on this
@@ -542,15 +542,17 @@ describe('the real backup after a rotation', () => {
     identity.stopWatchingAccountIdentity('real-4')
   })
 
-  it.runIf(process.platform === 'win32')('an account name icacls cannot take has no name to prove the folder with: the folder is let on to the backup\'s own check and no icacls starts', async () => {
+  it.runIf(process.platform === 'win32')('an account name icacls cannot take: the folder is made owner-only by SID off the main thread and let on to the backup\'s own check', async () => {
     const id = account()
-    // A parenthesis in the name: windowsAclPrincipals refuses it, so there is no name to give icacls.
+    // A parenthesis in the name: windowsAclPrincipals refuses it.
     vi.spyOn(os, 'userInfo').mockImplementation(() => ({ username: 'dev (x)', uid: -1, gid: -1, shell: null, homedir: os.tmpdir() }))
     _resetAclStateForTest()
-    expect(windowsAclPrincipals(), 'no name to prove with').toEqual([])
+    expect(windowsAclPrincipals(), 'a name icacls cannot take').toEqual([])
     h.calls.length = 0
     await expect(proveAccountIdentityFolder(id)).resolves.toBe(true)
-    expect(h.calls, 'nothing is read or written, on either thread').toEqual([])
+    expect(h.calls.filter((c) => c.kind === 'sync'), 'nothing on the main thread').toEqual([])
+    expect(h.calls.filter((c) => c.program === 'icacls.exe' && !c.read).length, 'written').toBe(1)
+    expect(h.folders.get(keyOf(getAccountIdentityDir(id)))?.entries, 'by SID').toEqual(ownerOnly())
   })
 
   describe('the start removal as the app runs it: its own proof, save, folder check and second read', () => {

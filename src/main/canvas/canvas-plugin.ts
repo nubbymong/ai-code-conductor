@@ -15,7 +15,7 @@
 
 import * as fs from 'fs'
 import * as path from 'path'
-import { atomicWriteSecure, hardenCredentialDir, hardenCredentialDirOffThread, mkdirOnce, mkdirSecure, realFolderId } from '../account-profiles'
+import { atomicWriteSecure, hardenCredentialDirProven, hardenCredentialDirProvenOffThread, mkdirOnce, mkdirSecure, realFolderId } from '../account-profiles'
 import { getResourcesDirectory } from '../ipc/setup-handlers'
 import { logWarn } from '../debug-logger'
 import { pluginFileTexts, VISION_SKILL } from './canvas-plugin-text'
@@ -272,7 +272,7 @@ export function ensureCanvasPlugin(): string | null {
       return null
     }
     const steps = rebuildSteps(pluginDir, tree)
-    for (let r = steps.next(); !r.done; r = steps.next(hardenCredentialDir(r.value)));
+    for (let r = steps.next(); !r.done; r = steps.next(hardenCredentialDirProven(r.value)));
     ensured.add(pluginDir)
     return pluginDir
   } catch (err) {
@@ -285,12 +285,13 @@ export function ensureCanvasPlugin(): string | null {
  * The rebuild, in its order: the tree wiped, then each owned folder made and
  * made owner-only before anything is made inside it, then the owned files.
  * Each folder to make owner-only is handed out (yielded), and the rebuild goes
- * on only once it is handed back whether that took, so the synchronous
- * rebuild (ensureCanvasPlugin) and the one that hardens off the main thread
- * (ensureCanvasPluginOffThread) are one sequence and cannot differ in order.
+ * on only once it is handed back whether a read showed it so, so the
+ * synchronous rebuild (ensureCanvasPlugin) and the one that hardens off the
+ * main thread (ensureCanvasPluginOffThread) are one sequence and cannot differ
+ * in order.
  *
- * A folder it could not make owner-only is logged and the rebuild goes on:
- * that folder keeps whatever access its parent grants.
+ * A folder it could not make owner-only, or that no read showed to be so, is
+ * logged and the rebuild goes on: the tree is handed out all the same.
  *
  * It throws, so the session starts without the plugin (the caller answers
  * null and memoises nothing), whenever a folder of the tree is not one it
@@ -327,7 +328,7 @@ function* rebuildSteps(pluginDir: string, tree: OwnedTree): Generator<string, vo
     // dir happens to grant on Windows. SKILL.md is instruction content fed to
     // the agent every session — its integrity is the whole point.
     if (!(yield dir)) {
-      logWarn(`[canvas-plugin] could not restrict permissions on ${dir}; it keeps whatever access its parent grants`)
+      logWarn(`[canvas-plugin] could not restrict permissions on ${dir}, or no read showed it done; the folder is used as it is`)
     }
     if (realFolderId(dir) !== id) throw new Error(`${dir} is no longer the folder this rebuild made`)
     made.push([dir, id])
@@ -346,18 +347,16 @@ function* rebuildSteps(pluginDir: string, tree: OwnedTree): Generator<string, vo
 const rebuildingOffThread = new Map<string, Promise<string | null>>()
 
 /**
- * ensureCanvasPlugin with each folder made owner-only off the main thread
- * (hardenCredentialDirOffThread): the same check of the
- * tree, the same rebuild in the same order (rebuildSteps), the same answer
- * and the same memo. For a session start to await before its spawn
+ * The form of ensureCanvasPlugin that hands each folder to
+ * hardenCredentialDirProvenOffThread, so the main thread waits for no icacls
+ * run. It checks the tree and rebuilds it in the same order (rebuildSteps),
+ * with the same answer and memo. For a session start to await before its spawn
  * (spawn-folders-ahead.ts), whose own ensureCanvasPlugin then finds the tree
  * ready and hardens nothing on the main thread; a tree that is not exactly
- * ours by then is rebuilt there, as before. Never rejects.
+ * ours by then is rebuilt there. Never rejects.
  *
- * Each folder is hardened without the read that would prove a folder it
- * wrote (`readBackAfterWrite: false`), so this asks icacls exactly what the
- * synchronous rebuild asks: nothing reads that memo for these folders (the
- * spawn checks the tree, not the memo, and a rebuild makes new folders).
+ * Each folder is read once more after it is written, as in the synchronous
+ * rebuild, so this asks icacls exactly what that one asks.
  *
  * Two starts asking at once (tabs restored together) share one rebuild: a
  * second rebuild would wipe the tree under the first one's hardening.
@@ -382,7 +381,7 @@ export function ensureCanvasPluginOffThread(): Promise<string | null> {
       if (ensured.has(pluginDir) && treeIsPristine(pluginDir, tree)) return pluginDir
       ensured.delete(pluginDir)
       const steps = rebuildSteps(pluginDir, tree)
-      for (let r = steps.next(); !r.done; r = steps.next(await hardenCredentialDirOffThread(r.value, { readBackAfterWrite: false })));
+      for (let r = steps.next(); !r.done; r = steps.next(await hardenCredentialDirProvenOffThread(r.value)));
       ensured.add(pluginDir)
       return pluginDir
     } catch (err) {

@@ -41,7 +41,9 @@ const {
   prepareSessionStagingDir, writeSessionTokenFile, _blanksForTest, _resetSessionTokenFilesForTest, BLANKS_TARGET,
 } = await import('../../../src/main/hooks/session-token-files')
 const { localSessionFilesDir, localSessionStagingDir } = await import('../../../src/main/hooks/local-session-files-dir')
-const { _icaclsCallsForTest, _resetAclStateForTest, fileAclIsOwnerOnlyProtected } = await import('../../../src/main/account-profiles')
+const {
+  _icaclsCallsForTest, _resetAclStateForTest, fileAclIsOwnerOnlyProtected, forgetHardenedDir, hardenCredentialDir,
+} = await import('../../../src/main/account-profiles')
 
 const IS_WINDOWS = process.platform === 'win32'
 const SYSTEM32 = path.join(process.env.SystemRoot || 'C:\\Windows', 'System32')
@@ -90,8 +92,21 @@ beforeAll(() => {
   userSid = /"(S-1-[\d-]+)"/.exec(who)?.[1] ?? ''
   _resetAclStateForTest()
   _resetSessionTokenFilesForTest()
+  // The app is warmed up first, on a folder of this file's own, so it knows
+  // this machine's pair before a case asks: at most three tries, as one icacls
+  // run can end at its time limit on a busy runner, and it fails if none learns.
+  const warm = path.join(root, 'warm-up')
+  fs.mkdirSync(warm)
+  let cost = 0
+  for (let attempt = 0; attempt < 3 && cost !== 1; attempt++) {
+    forgetHardenedDir(warm)
+    const before = _icaclsCallsForTest()
+    const ok = hardenCredentialDir(warm)
+    cost = ok ? _icaclsCallsForTest() - before : 0
+  }
+  expect(cost, 'warm-up: a folder that is right already costs one read').toBe(1)
   armStartOffThread()
-})
+}, 120_000)
 
 afterAll(() => {
   _resetStartOffThreadForTest()

@@ -16,7 +16,8 @@
 // own declaration are left out). The off-thread and write-side variants have
 // names of their own and are not counted. hardenDirAclWindows, which
 // hardenCredentialDir calls on Windows and which starts the same runs, is
-// counted the same way, so a new caller of it cannot go round the list.
+// counted the same way, so a new caller of it cannot go round the list; so is
+// hardenCredentialDirProven, which starts the same runs and may read once more.
 //
 // WHAT FAILS: a file that is not in the list, or whose count is over its number
 // (a new place that can start icacls on the main thread: use one of the off-thread
@@ -32,16 +33,12 @@ const ROOT = resolve(__dirname, '..', '..', '..')
 /** The code that may still start icacls on the main thread, by file, with its count and why. */
 const FROZEN: Readonly<Record<string, { count: number; reason: string }>> = {
   'src/main/account-profiles.ts': {
-    count: 7,
-    reason: 'An account the user adds or captures (writeCanonicalIdentity: captureGlobalLogin, captureDetectedAccount, and the exit backup of a session, which is a session\'s end), a sign-in salvaged at the app\'s start, a profile\'s folders before the start work is armed (hardenProfileFolder), the POSIX branch of hardenCredentialDirOffThread (a chmod, which starts nothing), and the last case of hardenCredentialDirForWrite: a folder never proven in this run, or another one at the path, hardened before the write as it always was (CONFIG\'s first write, at the start, before any window).',
+    count: 8,
+    reason: 'An account the user adds or captures (writeCanonicalIdentity: captureGlobalLogin, captureDetectedAccount, and the exit backup of a session, which is a session\'s end), a sign-in salvaged at the app\'s start, a profile\'s folders before the start work is armed (hardenProfileFolder), the POSIX branches of hardenCredentialDirOffThread and hardenCredentialDirProven (a chmod, which starts nothing), and the last case of hardenCredentialDirForWrite: a folder never proven in this run, or another one at the path, hardened before the write as it always was (CONFIG\'s first write, at the start, before any window).',
   },
   'src/main/ask-conductor/ask-mod.ts': {
     count: 1,
     reason: 'Ask Conductor\'s mod folder, when the user opens Ask before the start work is armed; armed, it is made owner-only off the thread and the start goes without the mod.',
-  },
-  'src/main/canvas/canvas-plugin.ts': {
-    count: 1,
-    reason: 'The canvas plugin\'s rebuild before the start work is armed; armed, the rebuild runs off the thread (ensureCanvasPluginOffThread).',
   },
   'src/main/claude-backup.ts': {
     count: 4,
@@ -62,6 +59,14 @@ const FROZEN_DIRECT: Readonly<Record<string, { count: number; reason: string }>>
   'src/main/account-profiles.ts': {
     count: 1,
     reason: 'hardenCredentialDir\'s Windows branch, which is the only caller: every other place reaches the sequence through hardenCredentialDir (counted above) or through the off-thread and write-side variants.',
+  },
+}
+
+/** The code that may name hardenCredentialDirProven (the form that answers by what a read shows), and why. */
+const FROZEN_PROVEN: Readonly<Record<string, { count: number; reason: string }>> = {
+  'src/main/canvas/canvas-plugin.ts': {
+    count: 1,
+    reason: 'The canvas plugin\'s rebuild before the start work is armed; armed, the rebuild runs off the thread (ensureCanvasPluginOffThread).',
   },
 }
 
@@ -136,8 +141,23 @@ describe('the places that can still start icacls on the main thread', () => {
     expect(problems).toEqual([])
   })
 
+  it('hardenCredentialDirProven, which starts the same runs, is named by the places listed alone', () => {
+    const found = counts('hardenCredentialDirProven')
+    const problems: string[] = []
+    for (const [file, n] of found) {
+      const frozen = FROZEN_PROVEN[file]
+      if (!frozen) problems.push(`${file}: ${n} place(s) name hardenCredentialDirProven, which starts icacls and waits for it on the main thread. Go through hardenCredentialDirProvenOffThread, or add the file with the reason.`)
+      else if (n > frozen.count) problems.push(`${file}: ${n} places name hardenCredentialDirProven, the list holds ${frozen.count}.`)
+      else if (n < frozen.count) problems.push(`${file}: ${n} places name hardenCredentialDirProven, the list holds ${frozen.count}: lower the number (the list only shrinks).`)
+    }
+    for (const file of Object.keys(FROZEN_PROVEN)) {
+      if (!found.has(file)) problems.push(`${file}: it names hardenCredentialDirProven nowhere now; remove it from the list.`)
+    }
+    expect(problems).toEqual([])
+  })
+
   it('every entry says why, in a sentence', () => {
-    for (const [file, { reason }] of [...Object.entries(FROZEN), ...Object.entries(FROZEN_DIRECT)]) {
+    for (const [file, { reason }] of [...Object.entries(FROZEN), ...Object.entries(FROZEN_DIRECT), ...Object.entries(FROZEN_PROVEN)]) {
       expect(reason.length, file).toBeGreaterThan(60)
     }
   })

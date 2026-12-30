@@ -384,7 +384,9 @@ describe('aclRemovalProvesUnnameable (runs on every leg of the matrix)', () => {
   // the process AND is discounted by the skip check. Getting into it on
   // anything other than proof is how a broad grant becomes permanent while the
   // directory reports itself hardened.
-  const ORPHAN = 'S-1-5-21-1-2-3-1001'
+  /** This computer's own account domain, as whoami shows it for one of its accounts. */
+  const LOCAL = 'S-1-5-21-1-2-3'
+  const ORPHAN = `${LOCAL}-1001`
   const UNNAMEABLE = 'NT AUTHORITY\\LogonSessionId_0_411756'
   /** `ERROR_NONE_MAPPED` — "no mapping between account names and security IDs". */
   const NONE_MAPPED = 1332
@@ -393,15 +395,15 @@ describe('aclRemovalProvesUnnameable (runs on every leg of the matrix)', () => {
     // Measured on Windows 11: an un-nameable principal exits 1332 every time, a
     // directory that has gone away exits 2, and a nameable principal that is
     // simply absent from the DACL exits 0 (a success, so it never gets here).
-    expect(aclRemovalProvesUnnameable(UNNAMEABLE, NONE_MAPPED)).toBe(true)
-    expect(aclRemovalProvesUnnameable(ORPHAN, NONE_MAPPED)).toBe(true)
+    expect(aclRemovalProvesUnnameable(UNNAMEABLE, NONE_MAPPED, LOCAL)).toBe(true)
+    expect(aclRemovalProvesUnnameable(ORPHAN, NONE_MAPPED, LOCAL)).toBe(true)
     // The transient failures, which used to memoise exactly like the above:
-    expect(aclRemovalProvesUnnameable(UNNAMEABLE, 2), 'directory vanished mid-loop').toBe(false)
-    expect(aclRemovalProvesUnnameable(UNNAMEABLE, 5), 'access denied').toBe(false)
-    expect(aclRemovalProvesUnnameable(UNNAMEABLE, 1), 'generic failure').toBe(false)
+    expect(aclRemovalProvesUnnameable(UNNAMEABLE, 2, LOCAL), 'directory vanished mid-loop').toBe(false)
+    expect(aclRemovalProvesUnnameable(UNNAMEABLE, 5, LOCAL), 'access denied').toBe(false)
+    expect(aclRemovalProvesUnnameable(UNNAMEABLE, 1, LOCAL), 'generic failure').toBe(false)
     // …and a timeout kill, which leaves no exit status at all. The resources
     // dir may be a network share and the call is capped at 5s.
-    expect(aclRemovalProvesUnnameable(UNNAMEABLE, null), 'killed on the timeout').toBe(false)
+    expect(aclRemovalProvesUnnameable(UNNAMEABLE, null, LOCAL), 'killed on the timeout').toBe(false)
   })
 
   it('NEVER trusts it for a principal too broad to give up on', () => {
@@ -415,15 +417,29 @@ describe('aclRemovalProvesUnnameable (runs on every leg of the matrix)', () => {
       'S-1-5-7',            // Anonymous Logon
       'S-1-5-32-544',       // BUILTIN\Administrators
       'S-1-5-32-545',       // BUILTIN\Users
-      'S-1-5-21-1-2-3-512', // Domain Admins — a DC it cannot reach prints these bare
-      'S-1-5-21-1-2-3-513', // Domain Users
-      'S-1-5-21-1-2-3-515', // Domain Computers
+      `${LOCAL}-512`,       // Domain Admins — a DC it cannot reach prints these bare
+      `${LOCAL}-513`,       // Domain Users
+      `${LOCAL}-515`,       // Domain Computers
     ]) {
-      expect(aclRemovalProvesUnnameable(broad, NONE_MAPPED), broad).toBe(false)
+      expect(aclRemovalProvesUnnameable(broad, NONE_MAPPED, LOCAL), broad).toBe(false)
     }
-    // A domain SID that is NOT one of those RIDs is an ordinary orphaned
-    // account, which is the case the memo exists for.
-    expect(aclRemovalProvesUnnameable('S-1-5-21-1-2-3-1105', NONE_MAPPED)).toBe(true)
+    // Any other relative id of this computer's own domain is set aside.
+    expect(aclRemovalProvesUnnameable(`${LOCAL}-1105`, NONE_MAPPED, LOCAL)).toBe(true)
+  })
+
+  it('does not set aside an account of another domain, of Entra ID or of Microsoft, or an abbreviation', () => {
+    // An account of another domain, of Entra ID or of Microsoft, and an
+    // abbreviation: never set aside.
+    expect(aclRemovalProvesUnnameable('S-1-5-21-7-8-9-1105', NONE_MAPPED, LOCAL), 'another domain').toBe(false)
+    expect(aclRemovalProvesUnnameable('S-1-5-21-1-2-33-1105', NONE_MAPPED, LOCAL), 'a domain that only begins like this one').toBe(false)
+    expect(aclRemovalProvesUnnameable(ORPHAN, NONE_MAPPED, null), 'this computer\'s domain not known').toBe(false)
+    expect(aclRemovalProvesUnnameable('S-1-12-1-1111-2222-3333-4444', NONE_MAPPED, LOCAL), 'an Entra ID account').toBe(false)
+    expect(aclRemovalProvesUnnameable('S-1-11-96-3623454863-58364-1-2-3', NONE_MAPPED, LOCAL), 'a Microsoft account').toBe(false)
+    for (const abbreviation of ['DU', 'DA', 'RO', 'AP', 'LA']) {
+      expect(aclRemovalProvesUnnameable(abbreviation, NONE_MAPPED, LOCAL), abbreviation).toBe(false)
+    }
+    // A logon session's SID is no account a person signs in as.
+    expect(aclRemovalProvesUnnameable('S-1-5-5-0-411756', NONE_MAPPED, null)).toBe(true)
   })
 })
 
@@ -442,6 +458,21 @@ describe('windowsAclRemovalArgs honours the memo in the printed spelling', () =>
 // ── the real thing, on Windows ──────────────────────────────────────────────
 
 describe.runIf(IS_WINDOWS)('hardenCredentialDir on Windows applies a real DACL', () => {
+  // The app is warmed up first, on a folder of its own, so it knows this
+  // machine's pair before a case asks: at most three tries, as one icacls run
+  // can end at its time limit on a busy runner, and it fails if none learns.
+  beforeAll(() => {
+    const dir = fs.mkdtempSync(path.join(testRoot, 'warm-up-'))
+    let cost = 0
+    for (let attempt = 0; attempt < 3 && cost !== 1; attempt++) {
+      forgetHardenedDir(dir)
+      const before = _icaclsCallsForTest()
+      const ok = hardenCredentialDir(dir)
+      cost = ok ? _icaclsCallsForTest() - before : 0
+    }
+    expect(cost, 'warm-up: a folder that is right already costs one read').toBe(1)
+  }, 120_000)
+
   it.each<BroadGrant>(['inherited', 'explicit'])(
     'replaces a %s broad grant with exactly the current user and SYSTEM',
     (broad) => {
@@ -536,10 +567,6 @@ describe.runIf(IS_WINDOWS)('hardenCredentialDir on Windows applies a real DACL',
       _resetAclStateForTest()
       const { dir } = dirWithBroadGrant(broad)
 
-      expect(hardenCredentialDir(dir)).toBe(true)
-      const settled = aces(dir)
-      const stuck = unnameable(settled.map(principalOf))
-
       // Bounded warm-up before the measurement. Hardening is a subprocess call
       // and the full suite runs 500+ files in parallel, so ANY single icacls
       // call can be lost to the 5s cap — and one lost call leaves the pair
@@ -551,19 +578,26 @@ describe.runIf(IS_WINDOWS)('hardenCredentialDir on Windows applies a real DACL',
       //
       // The read-first skip is what this measures, so what the step remembers
       // about the folder (a folder proven owner-only is not read again for ten
-      // minutes) is dropped before each attempt.
+      // minutes) is dropped before each attempt. The first call is one of the
+      // attempts, and only the one that settles is judged.
+      let ok = false
       let cost = 0
-      for (let attempt = 0; attempt < 3 && cost !== 1; attempt++) {
+      let asFound: string[] = []
+      for (let attempt = 0; attempt < 4 && !(ok && cost === 1); attempt++) {
         forgetHardenedDir(dir)
+        asFound = aces(dir)
         const before = _icaclsCallsForTest()
-        expect(hardenCredentialDir(dir)).toBe(true)
+        ok = hardenCredentialDir(dir)
         cost = _icaclsCallsForTest() - before
       }
+      const settled = aces(dir)
+      const stuck = unnameable(settled.map(principalOf))
+      expect(ok, 'a settled directory is answered yes').toBe(true)
       expect(
         cost,
         `a settled directory should cost ONE read and no writes; it carries ${stuck.length} un-nameable principal(s): ${stuck.join(', ') || 'none'}`,
       ).toBe(1)
-      expect(aces(dir), 'and a settled call must not change the DACL').toEqual(settled)
+      expect(settled, 'and a settled call must not change the DACL').toEqual(asFound)
 
       // That one read proved the folder owner-only, so the calls after it start
       // no icacls at all, by the same folder under another letter case and a
@@ -613,7 +647,7 @@ describe.runIf(IS_WINDOWS)('hardenCredentialDir on Windows applies a real DACL',
     expect(aces(dir).map(principalOf)).not.toContain(broadPrincipal)
   })
 
-  it('falls back to the bare account name when the domain half will not resolve', () => {
+  it('grants by SID, so a domain name that does not resolve changes nothing', () => {
     process.env.USERDOMAIN = 'NOSUCHDOMAIN12345'
     const { dir, broadPrincipal } = dirWithBroadGrant('inherited')
 
@@ -701,7 +735,7 @@ describe.runIf(IS_WINDOWS)('hardenDirAclWindows on a folder this user does not o
     }
   })
 
-  it('the same with no domain to spell the user by: the bare spelling\'s read-back is recognised', (ctx) => {
+  it('the same with no domain name in the environment: the read-back is recognised', (ctx) => {
     const dir = process.env.CCC_ACL_FOREIGN_OWNED_DIR
     if (!dir) return ctx.skip('needs CCC_ACL_FOREIGN_OWNED_DIR, a folder an elevated helper made (see the comment above)')
     // The case above left the folder the user's and SYSTEM's alone; through

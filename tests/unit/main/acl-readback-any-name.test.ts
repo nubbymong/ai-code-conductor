@@ -65,8 +65,8 @@ const h = vi.hoisted(() => {
   const ME_SID = `${MACHINE}-1001`
   /** The computer's built-in Administrator (relative id 500): a saved list names it LA. */
   const ADMIN_SID = `${MACHINE}-500`
-  /** An account that no longer exists: a read names it by SID, and icacls refuses that SID (1332). */
-  const GONE_SID = 'S-1-5-21-9999999999-8888888888-7777777777-1234'
+  /** An account of this computer that is gone: a read names it by SID, and icacls refuses that SID (1332). */
+  const GONE_SID = `${MACHINE}-1234`
   const FIXED: Account[] = [
     { sid: 'S-1-5-18', abbreviation: 'SY', name: 'NT AUTHORITY\\SYSTEM' },
     { sid: 'S-1-5-32-544', abbreviation: 'BA', name: 'BUILTIN\\Administrators' },
@@ -74,7 +74,7 @@ const h = vi.hoisted(() => {
     { sid: 'S-1-1-0', abbreviation: 'WD', name: 'Everyone' },
   ]
   return {
-    E_ACUTE, L_STROKE, Z_ACUTE, JAPAN, oemBytes, ME_SID, ADMIN_SID, GONE_SID, FIXED,
+    E_ACUTE, L_STROKE, Z_ACUTE, JAPAN, oemBytes, MACHINE, ME_SID, ADMIN_SID, GONE_SID, FIXED,
     /** The account name of the user the process runs as, as Windows holds it. */
     user: 'dev',
     /** The SID of the account the process runs as: what whoami gives. */
@@ -239,8 +239,11 @@ const DRIVERS = [
 ] as const
 
 const savedDomain = process.env.USERDOMAIN
+const savedComputer = process.env.COMPUTERNAME
 beforeEach(() => {
   process.env.USERDOMAIN = 'PC'
+  // whoami gives the domain PC, which is the computer's name here: a local user.
+  process.env.COMPUTERNAME = 'PC'
   h.user = 'dev'
   h.me = h.ME_SID
   h.folders.clear()
@@ -254,6 +257,8 @@ afterEach(() => {
   vi.restoreAllMocks()
   if (savedDomain === undefined) delete process.env.USERDOMAIN
   else process.env.USERDOMAIN = savedDomain
+  if (savedComputer === undefined) delete process.env.COMPUTERNAME
+  else process.env.COMPUTERNAME = savedComputer
 })
 afterAll(() => {
   for (const d of made) fs.rmSync(d, { recursive: true, force: true })
@@ -344,7 +349,7 @@ describe.runIf(process.platform === 'win32')('the folder-rights read-back matche
       argv.forEach((x, i) => {
         if (!x.startsWith('/remove') || !namesUser(argv[i + 1])) return
         expect(x, argv.join(' ')).toBe('/remove:g')
-        expect(argv.findIndex((y, j) => j > i && y.toUpperCase() === `PC\\${ODD}:(OI)(CI)F`.toUpperCase()), argv.join(' ')).toBeGreaterThan(i)
+        expect(argv.findIndex((y, j) => j > i && y === `*${ADMIN}:(OI)(CI)F`), argv.join(' ')).toBeGreaterThan(i)
       })
     }
     // Settled: the next call reads once and writes nothing.
@@ -397,7 +402,8 @@ describe('aclEntriesFromSddl: a saved access list as the step reads it (runs on 
     const entries = aclEntriesFromSddl('D:(A;OICI;0x1301bf;;;DU)')
     expect(entries).toEqual(['DU:(OI)(CI)(0x1301bf)'])
     expect(windowsAclRemovalArgs(entries)).toEqual(['/remove', '*DU'])
-    expect(aclRemovalProvesUnnameable('DU', 1332)).toBe(false)
+    expect(aclRemovalProvesUnnameable('DU', 1332, h.MACHINE)).toBe(false)
+    expect(aclRemovalProvesUnnameable('DU', 1332, null)).toBe(false)
   })
   it('keeps a conditional entry with its account and its kind, so it is named back and never read as the owner-only shape', () => {
     const entries = aclEntriesFromSddl('D:(XA;OICI;FA;;;WD;((@User.Title == "a)b;c") && (Member_of {SID(BA)})))(A;OICI;FA;;;SY)')
