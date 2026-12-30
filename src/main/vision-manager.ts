@@ -36,6 +36,7 @@ import { visionPageGoneWords } from '../shared/agent-tools'
 import { cleanLogHead } from './log-clean'
 import { browsersOwnPortPatterns, isAgentBrowserAddress, isBrowsersOwnPort, webOnlyWords } from './vision-address'
 import { sessionPages, type BrowserTarget } from './vision-session-pages'
+import { openAndWait, PAGE_LOAD_WAIT_SECONDS } from './vision-page-load'
 import { readDevtoolsEndpoint, removeDevtoolsPortFile, type DevtoolsEndpoint } from './devtools-port-file'
 import { findOnPosixPathAsync, keptLoginShellPath } from './login-shell'
 import { ownProfileDir } from './vision-profile-dir'
@@ -120,13 +121,23 @@ interface SessionBrowser {
   listed: string[] | null
   /** The session has been told that its pages share sign-ins. */
   toldShared: boolean
+  /** How many commands that can open a page it has given. */
+  asked: number
 }
 
 const NO_BROWSER_WORDS = 'Chrome or Edge was not found on this computer. Install one of them, then press Start browser on the MCP server row in Services.'
 /** The commands that give back what is on the page. */
 const READS_THE_PAGE = new Set(['text', 'html', 'screenshot', 'eval', 'url', 'title'])
+/** The commands after which another page can be on its way. */
+const CAN_OPEN_A_PAGE = new Set(['navigate', 'reload', 'back', 'forward', 'click', 'type', 'eval'])
 const NO_PAGE_WORDS = 'A page for this session could not be opened in the browser. Press Start browser on the MCP server row in Services, then try again.'
 const SHARED_SIGN_INS = 'Sessions share sign-ins in this browser.'
+const STILL_LOADING = `The page was still loading after ${PAGE_LOAD_WAIT_SECONDS} seconds. What has arrived can be read.`
+/** The browser's word for an address that opened no page: a file, an empty answer, or another address opened meanwhile. */
+const NO_PAGE_OPENED = 'net::ERR_ABORTED'
+const NO_NEW_PAGE = `No new page opened within ${PAGE_LOAD_WAIT_SECONDS} seconds. vision_url says which page is open.`
+const PAGE_LET_GO = "The connection to this session's page ended. Try again."
+const TAB_CLOSED = `This session's browser tab was closed; run vision_navigate to start a fresh one.`
 
 /** What vision_text runs in the page: the text that shows in the element, empty
  *  when nothing of it is drawn, undefined when there is no such element. The
@@ -158,6 +169,7 @@ export class VisionManager {
   private browser: string
   private rootClient: any = null            // browser-level client for Target.* + listing
   private sessions = new Map<string, SessionBrowser>() // cccSessionId -> pinned target/context
+  private opening = new Map<string, Promise<SessionBrowser>>() // cccSessionId -> its page being made
   private heartbeatTimer: ReturnType<typeof setInterval> | null = null
   private connected: boolean = false
   /** Where the browser was at the last connect, as its profile folder said. */
@@ -263,12 +275,22 @@ export class VisionManager {
     return this.rootClient
   }
 
+  /** End a session's connection to its page. It leaves the session first, so
+   *  that nothing else closes it again: of two closes of one client the first
+   *  never ends. */
+  private async letGo(sb: SessionBrowser): Promise<void> {
+    const client = sb.client
+    sb.client = null
+    try { await client?.close() } catch { /* ignore */ }
+  }
+
   /** Drop every per-session client (close its socket best-effort) so they
    *  re-allocate lazily against the fresh browser; avoids leaking sockets on a
    *  transient reconnect to a still-live browser. */
   private dropSessions(): void {
-    for (const sb of this.sessions.values()) { try { sb.client?.close() } catch { /* ignore */ } }
+    for (const sb of this.sessions.values()) void this.letGo(sb)
     this.sessions.clear()
+    this.opening.clear()
   }
 
   private reconnectRoot(): Promise<void> {
@@ -393,6 +415,15 @@ export class VisionManager {
     return urls.some((url) => isBrowsersOwnPort(url, this.getBrowserPort()))
   }
 
+  /** No new page came in time: the browser stops asking for it, so that a late
+   *  one does not take the open page's place under the session's next call.
+   *  Unless a call that can open a page has come since (`last` false): the stop
+   *  would end its page too. A late page can then still come. */
+  private gaveUp(client: any, last: boolean): VisionResult {
+    if (last) client.Page.stopLoading().catch(() => { /* the connection has ended */ })
+    return { ok: false, error: NO_NEW_PAGE }
+  }
+
   /** A page's title and address as a session is told them. */
   private told(page: { title: string; url: string }): { title: string; url: string } {
     return isBrowsersOwnPort(page.url, this.getBrowserPort()) ? { title: '', url: '' } : { title: page.title, url: page.url }
@@ -413,11 +444,20 @@ export class VisionManager {
     sb.pageIds.add(targetId)
   }
 
+  /** The session's page, made once: calls that come while it is being made wait for the same one. */
+  private ensureSessionBrowser(sessionId: string): Promise<SessionBrowser> {
+    const under = this.opening.get(sessionId)
+    if (under) return under
+    const opening = this.openSessionBrowser(sessionId).finally(() => { if (this.opening.get(sessionId) === opening) this.opening.delete(sessionId) })
+    this.opening.set(sessionId, opening)
+    return opening
+  }
+
   /** Allocate (or return) a session's page in a BrowserContext of its own.
    *  Where the browser gives none (private windows switched off), the page is
    *  made in the default context. A session is only ever given a page made for
    *  it. */
-  private async ensureSessionBrowser(sessionId: string): Promise<SessionBrowser> {
+  private async openSessionBrowser(sessionId: string): Promise<SessionBrowser> {
     const existing = this.sessions.get(sessionId)
     if (existing) {
       if (existing.client) return existing
@@ -427,11 +467,11 @@ export class VisionManager {
         return existing
       } catch (e: any) {
         logInfo(`[vision] session ${sessionId}: its page could not be opened again (${e?.message ?? e}); starting anew`)
-        await this.teardownSession(sessionId)
+        await this.endSession(sessionId)
       }
     }
     const root = await this.ensureRoot()
-    const sb: SessionBrowser = { client: null, contextId: undefined, targetId: null, pageIds: new Set(), listed: null, toldShared: false }
+    const sb: SessionBrowser = { client: null, contextId: undefined, targetId: null, pageIds: new Set(), listed: null, toldShared: false, asked: 0 }
 
     // Preferred: a BrowserContext of its own, which ends with this connection, and a page in it.
     try {
@@ -445,6 +485,8 @@ export class VisionManager {
       logInfo(`[vision] session ${sessionId}: BrowserContext unavailable (${e?.message ?? e}); a page in the default context`)
       if (sb.contextId) { try { await root.Target.disposeBrowserContext({ browserContextId: sb.contextId }) } catch { /* ignore */ } }
       sb.contextId = undefined
+      // The browser went meanwhile: the one that comes next may give a context.
+      if (this.rootClient !== root) throw new Error(NO_PAGE_WORDS)
     }
 
     try {
@@ -488,18 +530,25 @@ export class VisionManager {
     const page = pages.find((t) => t.targetId === ids[idx])
     if (!page) return { ok: false, error: 'That tab was closed. Run vision_tabs again for the tabs there are now.' }
     const client = await this.openClient(page.targetId)
-    try { await sb.client?.close() } catch { /* ignore */ }
+    const before = sb.client
     sb.client = client
     sb.targetId = page.targetId
+    try { await before?.close() } catch { /* ignore */ }
     return { ok: true, data: { index: idx, ...this.told(page) } }
   }
 
-  /** Tear down one session's pages, context and client. Best-effort. */
+  /** A session has ended: its pages, context and client go, those being made for it too. Best-effort. */
   async teardownSession(sessionId: string): Promise<void> {
+    const opening = this.opening.get(sessionId)
+    if (opening) await opening.catch(() => { /* there is none then */ })
+    await this.endSession(sessionId)
+  }
+
+  private async endSession(sessionId: string): Promise<void> {
     const sb = this.sessions.get(sessionId)
     if (!sb) return
     this.sessions.delete(sessionId)
-    try { await sb.client?.close() } catch { /* ignore */ }
+    await this.letGo(sb)
     try {
       const root = await this.ensureRoot()
       const pages = await this.ownPages(sb).catch(() => [])
@@ -511,7 +560,7 @@ export class VisionManager {
 
   private async teardownAll(): Promise<void> {
     const ids = [...this.sessions.keys()]
-    for (const id of ids) await this.teardownSession(id)
+    for (const id of ids) await this.endSession(id)
   }
 
   /** True when the session's pinned target still exists in the browser. */
@@ -559,13 +608,15 @@ export class VisionManager {
     // Guard: never operate on a page that has been closed under this session.
     // Its other pages stay; the next call makes a page in its context.
     if (!sb.targetId || !(await this.targetAlive(sb.targetId))) {
-      try { await sb.client.close() } catch { /* ignore */ }
-      sb.client = null
       sb.targetId = null
-      return { ok: false, error: `This session's browser tab was closed; run vision_navigate to start a fresh one.` }
+      await this.letGo(sb)
+      return { ok: false, error: TAB_CLOSED }
     }
 
     const client = sb.client
+    if (!client) return { ok: false, error: PAGE_LET_GO }  // while its page was looked for
+    const asked = CAN_OPEN_A_PAGE.has(cmd.command) ? ++sb.asked : sb.asked
+    const stillThisPage = (): boolean => this.sessions.get(sid) === sb && sb.client === client
     try {
       if (READS_THE_PAGE.has(cmd.command) && await this.showsBrowsersOwnPort(sb)) {
         return { ok: false, error: webOnlyWords(cmd.fromAnotherMachine === true) }
@@ -617,11 +668,16 @@ export class VisionManager {
 
         case 'navigate': {
           const url = cmd.args[0]
-          await client.Page.navigate({ url })
-          await client.Page.loadEventFired()
-          if (sb.contextId || sb.toldShared) return { ok: true, data: { url } }
-          sb.toldShared = true
-          return { ok: true, data: { url, note: SHARED_SIGN_INS } }
+          type Answer = { loaderId?: string; errorText?: string; isDownload?: boolean } | undefined
+          const { answer, load } = await openAndWait<Answer>(client, () => client.Page.navigate({ url }),
+            (a) => (a?.errorText !== NO_PAGE_OPENED && a?.loaderId) || null, stillThisPage)
+          if (load === 'unopened') return this.gaveUp(client, sb.asked === asked)
+          if (answer?.errorText === NO_PAGE_OPENED) {
+            return { ok: false, error: `${answer.isDownload ? 'That address is a file to download, not a page.' : `That address opened no page (${NO_PAGE_OPENED}).`} vision_url says which page is open.` }
+          }
+          const notes = load === 'loading' ? [STILL_LOADING] : []
+          if (!sb.contextId && !sb.toldShared) { sb.toldShared = true; notes.push(SHARED_SIGN_INS) }
+          return { ok: true, data: { url, ...(notes.length > 0 ? { note: notes.join(' ') } : {}) } }
         }
 
         case 'click': {
@@ -717,10 +773,11 @@ export class VisionManager {
           await new Promise(r => setTimeout(r, 500))
           return { ok: true, data: 'navigated forward' }
 
-        case 'reload':
-          await client.Page.reload()
-          await client.Page.loadEventFired()
-          return { ok: true, data: 'reloaded' }
+        case 'reload': {
+          const { load } = await openAndWait(client, () => client.Page.reload(), () => true, stillThisPage)
+          if (load === 'unopened') return this.gaveUp(client, sb.asked === asked)
+          return { ok: true, data: load === 'loading' ? `reloaded. ${STILL_LOADING}` : 'reloaded' }
+        }
 
         case 'scroll': {
           const direction = cmd.args[0] || 'down'
@@ -741,9 +798,8 @@ export class VisionManager {
     } catch (err: any) {
       logError(`[vision] Command '${cmd.command}' failed:`, err?.message || err)
       if (err?.message?.includes('not attached') || err?.message?.includes('ECONNREFUSED') || err?.message?.includes('WebSocket')) {
-        // This page's client is dead: the next call makes it again.
-        try { await sb.client?.close() } catch { /* ignore */ }
-        sb.client = null
+        // This page's client is dead: the next call makes it again. One that a vision_tab put in its place stays.
+        if (sb.client === client) await this.letGo(sb)
       }
       return { ok: false, error: err?.message || 'Command failed' }
     }

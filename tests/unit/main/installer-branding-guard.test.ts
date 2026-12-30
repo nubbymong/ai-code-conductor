@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest'
 import { existsSync, readdirSync, readFileSync } from 'node:fs'
-import { join } from 'node:path'
+import { join, relative } from 'node:path'
 import { ANIM_STEPS, artManifest, bmpMaxDelta, renderAll } from '../../../scripts/gen-installer-art.mjs'
 
 /**
@@ -3792,19 +3792,19 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       sessions: 1, logs: 1, debug: 1, config: 1, updates: 1,
       'transcripts.db': 1, 'transcripts.db-wal': 1, 'transcripts.db-shm': 1, 'transcripts.db-journal': 1,
       'logs.db': 1, 'logs.db-wal': 1, 'logs.db-shm': 1, 'logs.db-journal': 1,
-      'account-web': 2, 'codex-hooks': 2, 'tokenomics.db': 2, 'logging-gaps.json': 2, 'codex-user-skills.json': 2,
+      'account-web': 2, 'codex-hooks': 2, 'machine-conversations': 2, 'tokenomics.db': 2, 'logging-gaps.json': 2, 'codex-user-skills.json': 2,
       helper: 3, resources: 3,
     })
     expect(res).toEqual({
       CONFIG: 1, insights: 1, screenshots: 1, skills: 1, scripts: 1, status: 1, providers: 1, canvas: 1, tokenomics: 1, sentinel: 1, help: 1,
       'account-profiles': 2, 'account-homes': 2, 'codex-realms': 2, 'conductor-channels': 2, 'claude-config-backups': 2,
-      'claude-versions': 2, 'canvas-plugin': 2, 'glyph-diagnostics': 2, 'secret_notes': 2,
+      'claude-versions': 2, 'canvas-plugin': 2, 'canvas-plugin-no-vision': 2, 'glyph-diagnostics': 2, 'secret_notes': 2, 'ask-mod': 2,
     })
     // The prefixes of the files the app's own names leave beside them, each
     // compared at its own length.
     const body = bodyCode(lines, 'CccDataName')
     const prefixes = body.map((c, i) => [/^StrCpy \$\{OUT\} "\$\{NAME\}" (\d+)$/.exec(c)?.[1], /^\$\{If\} \$\{OUT\} CccNameIs "([^"]+)"$/.exec(body[i + 1] ?? '')?.[1]] as const).filter(([n, p]) => n && p)
-    expect(prefixes).toEqual([['14', 'tokenomics.db-'], ['18', 'logging-gaps.json.'], ['23', 'codex-user-skills.json.']])
+    expect(prefixes).toEqual([['14', 'tokenomics.db-'], ['18', 'logging-gaps.json.'], ['23', 'codex-user-skills.json.'], ['15', '.first-run-move']])
     for (const [n, p] of prefixes) expect(Number(n), p).toBe(p!.length)
 
     // What the app makes when a folder is chosen; Setup makes none.
@@ -3837,13 +3837,69 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       }
     }
     walk(join(ROOT, 'src', 'main'))
-    const joined = { data: new Set<string>(), res: new Set<string>() }
-    for (const f of files) {
-      const text = readFileSync(f, 'utf-8')
-      for (const m of text.matchAll(/join\(getDataDirectory\(\), '([^']+)'/g)) joined.data.add(m[1])
-      for (const m of text.matchAll(/join\(getResourcesDirectory\(\), '([^']+)'/g)) joined.res.add(m[1])
+    const texts = files.map((f) => ({ file: relative(join(ROOT, 'src', 'main'), f).replace(/\\/g, '/'), text: readFileSync(f, 'utf-8') }))
+    const main = (file: string): string => texts.find((t) => t.file === file)!.text
+    // The folder is asked for on the spot or handed in; the name is written out, a constant of the app's, or one of
+    // OTHER_FORMS. Any other name joined to such a folder comes back as itself, which is on no list.
+    const DATA_DIR = String.raw`(?:getDataDirectory\(\)|dataDir(?:ectory)?(?:\(\))?)`
+    const RES_DIR = String.raw`(?:getResourcesDirectory\(\)|res(?:ources)?Dir(?:ectory)?(?:\(\))?)`
+    const canvasFolders = [...main('canvas/canvas-plugin.ts').matchAll(/ownedTree\('([^']+)'/g)].map((m) => m[1])
+    expect(canvasFolders).toEqual(['canvas-plugin', 'canvas-plugin-no-vision'])
+    const OTHER_FORMS: Record<string, string[]> = {
+      'canvas/canvas-plugin.ts tree.folder': canvasFolders,
+      'canvas/canvas-plugin.ts treeNow(': canvasFolders,
+      'vision-manager.ts path.basename(inTemp': [], // the browser's profile, in the data folder on macOS and Linux only
     }
-    expect(joined.data.size + joined.res.size, 'the scan finds the app\'s joins').toBeGreaterThan(10)
+    const valueOf = (name: string, text: string): string => {
+      const value = new RegExp(`const ${name}(?:: string)? = '([^']+)'`)
+      const own = value.exec(text)?.[1]
+      if (own) return own
+      const all = new Set(texts.flatMap((t) => value.exec(t.text)?.[1] ?? []))
+      return all.size === 1 ? [...all][0] : `${name}: ${all.size} values found`
+    }
+    const namesIn = (dir: string): Set<string> => {
+      const out = new Set<string>()
+      const joins = new RegExp(String.raw`(?:join|resolve)\(\s*(?:\w+\.resolve\()?(?:[\w?.]+ (?:\?\?|\|\|) )?(?:\w+\??\.)*${dir}!?\)?,\s*(?:'([^']+)'(?=\s*[,)])|([A-Z][A-Z0-9_]+)(?=\s*[,)])|([^,)\n]+))`, 'g')
+      for (const { file, text } of texts) {
+        for (const m of text.matchAll(joins)) {
+          if (m[1]) out.add(m[1])
+          else if (m[2]) out.add(valueOf(m[2], text))
+          else for (const n of OTHER_FORMS[`${file} ${m[3].trim()}`] ?? [`${file}: ${m[3].trim()}, a name this scan cannot read`]) out.add(n)
+        }
+      }
+      return out
+    }
+    const joined = { data: namesIn(DATA_DIR), res: namesIn(RES_DIR) }
+    // One of each way of writing it, so that a scan that no longer sees one says so.
+    for (const n of ['transcripts.db', 'account-web', 'codex-hooks', 'machine-conversations', 'logs.db']) expect([...joined.data], n).toContain(n)
+    for (const n of ['canvas', 'ask-mod', 'account-homes', 'account-profiles', 'codex-realms', 'claude-config-backups', 'providers', 'conductor-channels', 'canvas-plugin-no-vision']) expect([...joined.res], n).toContain(n)
+    // The places that set a name of their own from either folder, and every name each of them joins to it. A folder
+    // that travels on inside an object, or as an argument of another name, is past this scan.
+    const FOLDER = String.raw`(?:\w+\??\.)*(?:get(?:Data|Resources)Directory|dataDir(?:ectory)?|res(?:ources)?Dir(?:ectory)?)(?:\(\))?`
+    const KEEPS = new RegExp(String.raw`\b(\w+)(?:: [\w |]+)? = (?:[\w?.()]+ (?:\?\?|\|\|) )?${FOLDER}(?=\s*(?:$|[;})]|\|\||\?\?|//))`, 'gm')
+    const kept = new Set(texts.flatMap(({ file, text }) => [...text.matchAll(KEEPS)].map((m) => `${file} ${m[1]}`)).filter((k) => !/ (?:dataDir|resourcesDir|resDir)$/.test(k)))
+    const joinedTo = (place: string): string[] => {
+      const [file, name] = place.split(' ')
+      return [...new Set([...main(file).matchAll(new RegExp(String.raw`(?:join|resolve)\(${name}, ([^,)]+)`, 'g'))].map((m) => m[1]))]
+    }
+    expect(Object.fromEntries([...kept].sort().map((k) => [k, joinedTo(k)]))).toEqual({
+      'canvas/canvas-store.ts configured': [],
+      'canvas/codex-canvas-launch.ts real': [],
+      'canvas/codex-user-skills.ts data': ['CODEX_USER_SKILLS_RECORD'],
+      'data-paths.ts cachedDataDir': [],
+      'data-paths.ts cachedResourcesDir': [],
+      'first-setup-folder.ts dir': ["'resources'"], // the resources folder inside a chosen data folder
+      'first-setup-folder.ts from': ['FIRST_RUN_MOVE_PENDING'],
+      'github-update.ts base': ['name', 'INSTALLER_DIR_PREFIX'], // privateSubdir's names, below; and a folder inside updates
+      'hooks/boot-cleanup.ts dir': ['name'], // another dir, the user's own .claude folder: nothing is joined to the one set from the resources folder
+      'index.ts rd': [],
+      'model-registry-service.ts overlayDir': ["'sentinel'"],
+      'provider-account-registry.ts storeResourcesDir': [],
+    })
+    // bin holds the Linux AppImage: never made on Windows.
+    expect([...new Set([...main('github-update.ts').matchAll(/privateSubdir\('([^']+)'\)/g)].map((m) => m[1]))].filter((n) => n !== 'bin' && !data[n])).toEqual([])
+    // The first setup's notes, written into a folder it is handed as from or to.
+    for (const n of ['FIRST_RUN_MOVE_MARK', 'FIRST_RUN_MOVE_PENDING']) expect(prefixes.some(([, p]) => valueOf(n, main('first-run-folder.ts')).startsWith(p!)), n).toBe(true)
     expect([...joined.data].filter((n) => !data[n])).toEqual([])
     expect([...joined.res].filter((n) => !res[n])).toEqual([])
   })
@@ -3876,6 +3932,7 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
       '${If} ${OUT} CccNameIs "tokenomics.db-"',
       '${If} ${OUT} CccNameIs "logging-gaps.json."',
       '${If} ${OUT} CccNameIs "codex-user-skills.json."',
+      '${If} ${OUT} CccNameIs ".first-run-move"',
     ])
     // What lstrcmpi would let through, as StrCmp runs (strCmp, above): a name
     // the app never makes compares equal to one of its own.

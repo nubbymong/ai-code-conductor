@@ -74,7 +74,7 @@ describe('the Feature Guide and the known issues', () => {
     expect(t).toContain('the session\'s next page command says its page is gone, and vision_navigate opens one again')
     expect(t).toContain('A session on another machine uses the same browser, on this computer, in the same way')
     expect(t).toContain('A page a session opened stays while that session is working (as the session list shows it, on this computer or another machine)')
-    expect(t).toContain('A sign-in a session makes in its own page is kept in memory and ends with the browser; one saved in the browser\'s own folder stays')
+    expect(t).toContain('A sign-in a session makes in its own page is in memory only and ends with the session or browser; one saved in the browser\'s own folder stays')
     expect(t).not.toContain(OLD_WORDS)
   })
 })
