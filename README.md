@@ -26,13 +26,13 @@ The card also shows how full the context is, the account and the model.
 
 Use several Claude and Codex accounts, each with its own sign-in. See how much of its week each has used and when it resets, and move a running session to another account with its conversation. On a Mac, Claude Code uses one account.
 
-<img src="docs/screenshots/guide-accounts.png" alt="Account cards on the Accounts page: for each Claude Code and Codex account, the share of the week it has used, the hours to its reset and the sessions on it">
+<img src="docs/screenshots/guide-accounts.png" alt="Account cards on the Accounts page: the share of the week each Claude Code and Codex account has used and, for those in use, the hours to its reset and its sessions">
 
 ## See what it costs
 
 What your sessions would cost at API prices, by day, model, account and saved config. Claude Code and Codex together.
 
-<img src="docs/screenshots/guide-tokenomics.png" alt="The Tokenomics page: cost to date, the last seven days and cache efficiency, a chart of cost over time, a breakdown by model and the cost of each config">
+<img src="docs/screenshots/guide-tokenomics.png" alt="The Tokenomics page: cost to date, the last seven days and cache efficiency, a chart of cost over time, a breakdown by model and the configs that cost the most">
 
 ## Review by pointing at it
 

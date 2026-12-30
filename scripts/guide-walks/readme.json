@@ -31,7 +31,7 @@
     "view": "list",
     "pad": [35, 22, 10, 22],
     "file": "guide-accounts.png",
-    "alt": "Account cards on the Accounts page: for each Claude Code and Codex account, the share of the week it has used, the hours to its reset and the sessions on it"
+    "alt": "Account cards on the Accounts page: the share of the week each Claude Code and Codex account has used and, for those in use, the hours to its reset and its sessions"
   },
   {
     "name": "tokenomics",
@@ -42,7 +42,7 @@
     "view": "figures",
     "pad": [12, 20, 7, 18],
     "file": "guide-tokenomics.png",
-    "alt": "The Tokenomics page: cost to date, the last seven days and cache efficiency, a chart of cost over time, a breakdown by model and the cost of each config"
+    "alt": "The Tokenomics page: cost to date, the last seven days and cache efficiency, a chart of cost over time, a breakdown by model and the configs that cost the most"
   },
   {
     "name": "canvas",
@@ -102,6 +102,7 @@
     "pad": 0,
     "file": "guide-command-button.png",
     "width": 456,
+    "round": 12,
     "alt": "The New button window: Prompt, Command or Page, the button's label and the words it sends, with the button drawn at the top as you fill it in"
   },
   {

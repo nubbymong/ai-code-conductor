@@ -78,10 +78,10 @@ describe('a pack read in Python', () => {
     expect(scripts.flatMap((f) => [...source(f).matchAll(/b'AICCGPK1'/g)].map(() => f))).toEqual(['packfile.py'])
   })
 
-  it('has one reader and one laying of its layers, which the compare and the README’s cutter both use', () => {
+  it('has one reader and one laying of its layers, which the compare, the README’s cutter and the packer’s own check use', () => {
     expect(holding(/^def read_pack\(/m)).toEqual(['packfile.py'])
     expect(holding(/layer\['x'\] \*/)).toEqual(['packfile.py'])
-    expect(holding(/^from packfile import .*\blay\b/m)).toEqual(['compare.py', 'readme-cut.py'])
+    expect(holding(/^from packfile import .*\blay\b/m)).toEqual(['compare.py', 'pack.py', 'readme-cut.py'])
   })
 })
 
