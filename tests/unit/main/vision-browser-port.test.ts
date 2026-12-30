@@ -27,8 +27,9 @@ function recordingCdp() {
   let made = 0
   const client = (boundToFirstPage: boolean) => ({
     on: (event: string, cb: () => void) => { if (event === 'disconnect') dropped.push(cb) },
+    removeListener: (_event: string, cb: () => void) => { const i = dropped.indexOf(cb); if (i >= 0) dropped.splice(i, 1) },
     close: async () => {},
-    Page: { enable: async () => {}, navigate: async () => ({}), loadEventFired: async () => ({}) },
+    Page: { enable: async () => {}, navigate: async () => ({}), frameNavigated: () => () => {}, loadEventFired: () => () => {} },
     Runtime: { enable: async () => {}, evaluate: async () => ({ result: { value: '' } }) },
     Network: { enable: async () => {}, setBlockedURLs: async () => {} },
     Target: {

@@ -36,6 +36,7 @@ import { visionPageGoneWords } from '../shared/agent-tools'
 import { cleanLogHead } from './log-clean'
 import { browsersOwnPortPatterns, isAgentBrowserAddress, isBrowsersOwnPort, webOnlyWords } from './vision-address'
 import { sessionPages, type BrowserTarget } from './vision-session-pages'
+import { openAndWait, PAGE_LOAD_WAIT_SECONDS } from './vision-page-load'
 import { readDevtoolsEndpoint, removeDevtoolsPortFile, type DevtoolsEndpoint } from './devtools-port-file'
 import { findOnPosixPathAsync, keptLoginShellPath } from './login-shell'
 import { ownProfileDir } from './vision-profile-dir'
@@ -127,6 +128,9 @@ const NO_BROWSER_WORDS = 'Chrome or Edge was not found on this computer. Install
 const READS_THE_PAGE = new Set(['text', 'html', 'screenshot', 'eval', 'url', 'title'])
 const NO_PAGE_WORDS = 'A page for this session could not be opened in the browser. Press Start browser on the MCP server row in Services, then try again.'
 const SHARED_SIGN_INS = 'Sessions share sign-ins in this browser.'
+const STILL_LOADING = `The page was still loading after ${PAGE_LOAD_WAIT_SECONDS} seconds. What has arrived can be read.`
+/** The browser's word for an address that opened no page: a file, an empty answer, or another address opened meanwhile. */
+const NO_PAGE_OPENED = 'net::ERR_ABORTED'
 
 /** What vision_text runs in the page: the text that shows in the element, empty
  *  when nothing of it is drawn, undefined when there is no such element. The
@@ -566,6 +570,7 @@ export class VisionManager {
     }
 
     const client = sb.client
+    const stillThisPage = (): boolean => this.sessions.get(sid) === sb && sb.client === client
     try {
       if (READS_THE_PAGE.has(cmd.command) && await this.showsBrowsersOwnPort(sb)) {
         return { ok: false, error: webOnlyWords(cmd.fromAnotherMachine === true) }
@@ -617,11 +622,15 @@ export class VisionManager {
 
         case 'navigate': {
           const url = cmd.args[0]
-          await client.Page.navigate({ url })
-          await client.Page.loadEventFired()
-          if (sb.contextId || sb.toldShared) return { ok: true, data: { url } }
-          sb.toldShared = true
-          return { ok: true, data: { url, note: SHARED_SIGN_INS } }
+          type Answer = { loaderId?: string; errorText?: string; isDownload?: boolean } | undefined
+          const { answer, load } = await openAndWait<Answer>(client, () => client.Page.navigate({ url }),
+            (a) => a?.loaderId !== undefined && a.errorText !== NO_PAGE_OPENED, stillThisPage)
+          if (answer?.errorText === NO_PAGE_OPENED) {
+            return { ok: false, error: `${answer.isDownload ? 'That address is a file to download, not a page.' : `That address opened no page (${NO_PAGE_OPENED}).`} vision_url says which page is open.` }
+          }
+          const notes = load === 'loading' ? [STILL_LOADING] : []
+          if (!sb.contextId && !sb.toldShared) { sb.toldShared = true; notes.push(SHARED_SIGN_INS) }
+          return { ok: true, data: { url, ...(notes.length > 0 ? { note: notes.join(' ') } : {}) } }
         }
 
         case 'click': {
@@ -718,9 +727,7 @@ export class VisionManager {
           return { ok: true, data: 'navigated forward' }
 
         case 'reload':
-          await client.Page.reload()
-          await client.Page.loadEventFired()
-          return { ok: true, data: 'reloaded' }
+          return { ok: true, data: (await openAndWait(client, () => client.Page.reload(), () => true, stillThisPage)).load === 'loading' ? `reloaded. ${STILL_LOADING}` : 'reloaded' }
 
         case 'scroll': {
           const direction = cmd.args[0] || 'down'
@@ -741,9 +748,11 @@ export class VisionManager {
     } catch (err: any) {
       logError(`[vision] Command '${cmd.command}' failed:`, err?.message || err)
       if (err?.message?.includes('not attached') || err?.message?.includes('ECONNREFUSED') || err?.message?.includes('WebSocket')) {
-        // This page's client is dead: the next call makes it again.
-        try { await sb.client?.close() } catch { /* ignore */ }
-        sb.client = null
+        // This page's client is dead: the next call makes it again. One that a vision_tab put in its place stays.
+        if (sb.client === client) {
+          sb.client = null
+          try { await client.close() } catch { /* ignore */ }
+        }
       }
       return { ok: false, error: err?.message || 'Command failed' }
     }

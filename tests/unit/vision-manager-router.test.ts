@@ -55,6 +55,7 @@ function makeFakeCdp(opts: { noBrowserContext?: boolean; noPages?: boolean; docu
   const dropped: Array<() => void> = []
 
   const targetClient = (targetId: string) => ({
+    on: () => {}, removeListener: () => {},
     Network: {
       enable: async () => {},
       setBlockedURLs: async ({ urls }: { urls: string[] }) => { blocked.push({ targetId, urls }) },
@@ -68,7 +69,8 @@ function makeFakeCdp(opts: { noBrowserContext?: boolean; noPages?: boolean; docu
       }),
       enable: async () => {},
       navigate: async ({ url }: any) => { navigations.push(url); const t = targets.find(t => t.id === targetId); if (t) t.url = url },
-      loadEventFired: async () => {},
+      frameNavigated: () => () => {},
+      loadEventFired: () => () => {},
       captureScreenshot: async () => ({ data: Buffer.from('img').toString('base64') }),
       reload: async () => {},
     },

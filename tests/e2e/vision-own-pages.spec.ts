@@ -9,6 +9,8 @@
  *
  * What it shows:
  *   - an http page on localhost opens, is read and is photographed;
+ *   - a part of the open page and an address with nothing at it are answered at
+ *     once, and a page that is there before the app listens is not waited for;
  *   - a file address is not opened, by the tool or by the page's own script;
  *   - the browser's own port shows nothing, by the tool, a link, a redirect, a
  *     frame and script;
@@ -174,9 +176,11 @@ function servePages(): Promise<string> {
     const url = new URL(req.url ?? '/', 'http://localhost')
     const to = url.searchParams.get('to') ?? ''
     if (url.pathname === '/redirect') { res.writeHead(302, { location: to }); res.end(); return }
+    if (url.pathname === '/empty') { res.writeHead(204); res.end(); return }
     const pages: Record<string, string> = {
       '/built': '<title>Built site</title><h1>Shown words</h1><div style="display:none">unshown words</div>',
       '/second': '<title>Second</title><p>Second page</p>',
+      '/parts': '<title>Parts</title><p id="one">First part</p><p id="two">Second part</p>',
       '/link': `<title>Link</title><a id="go" href="${to}">go</a>`,
       '/new-window': '<title>Opener</title><a id="go" href="/second" target="_blank">go</a>',
       '/frame': `<title>Frame</title><iframe src="${to}" width="600" height="400"></iframe><p>outer words</p>`,
@@ -213,6 +217,28 @@ test('an http page on localhost opens, shows its text and is photographed', asyn
   expect((await good(a, 'vision_screenshot')).images).toBe(1)
   const status = await good(a, 'vision_status')
   expect(Object.keys(status.data as object).sort()).toEqual(['browser', 'connected'])
+})
+
+test('an address that brings no new page is answered, and a load is heard while the app is busy', async () => {
+  test.setTimeout(90_000)
+  const [a] = clients
+  await good(a, 'vision_navigate', { url: `${site}/parts` })
+  await good(a, 'vision_navigate', { url: `${site}/parts#two` })
+  expect((await good(a, 'vision_text')).data).toContain('Second part')
+  const empty = await call(a, 'vision_navigate', { url: `${site}/empty` })
+  expect(empty.isError).toBe(true)
+  expect(empty.text).toContain('opened no page')
+  expect((await good(a, 'vision_url')).data).toBe(`${site}/parts#two`)
+  // The app's main process, busy in stretches of 60 ms: a page's load comes in one go with the browser's answer.
+  await ctx!.app.evaluate(() => {
+    const g = globalThis as unknown as { __busy?: NodeJS.Timeout }
+    g.__busy = setInterval(() => { const t = Date.now(); while (Date.now() - t < 60) { /* busy */ } }, 65)
+  })
+  try {
+    for (let i = 0; i < 20; i++) await good(a, 'vision_navigate', { url: `${site}/${i % 2 ? 'built' : 'second'}` })
+  } finally {
+    await ctx!.app.evaluate(() => { clearInterval((globalThis as unknown as { __busy?: NodeJS.Timeout }).__busy) })
+  }
 })
 
 test('a file address is not opened, by the tool or by the page itself', async () => {
