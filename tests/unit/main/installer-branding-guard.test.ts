@@ -3840,15 +3840,15 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     const texts = files.map((f) => ({ file: relative(join(ROOT, 'src', 'main'), f).replace(/\\/g, '/'), text: readFileSync(f, 'utf-8') }))
     const main = (file: string): string => texts.find((t) => t.file === file)!.text
     // The folder is asked for on the spot or handed in; the name is written out, a constant of the app's, or one of
-    // OTHER_FORMS. Any other form comes back as itself, which is on no list, so a name is never passed over in silence.
+    // OTHER_FORMS. Any other name joined to such a folder comes back as itself, which is on no list.
     const DATA_DIR = String.raw`(?:getDataDirectory\(\)|dataDir(?:ectory)?(?:\(\))?)`
     const RES_DIR = String.raw`(?:getResourcesDirectory\(\)|res(?:ources)?Dir(?:ectory)?(?:\(\))?)`
     const canvasFolders = [...main('canvas/canvas-plugin.ts').matchAll(/ownedTree\('([^']+)'/g)].map((m) => m[1])
     expect(canvasFolders).toEqual(['canvas-plugin', 'canvas-plugin-no-vision'])
     const OTHER_FORMS: Record<string, string[]> = {
-      'tree.folder': canvasFolders,
-      'treeNow(': canvasFolders,
-      'path.basename(inTemp': [], // the browser's profile, in the data folder on macOS and Linux only
+      'canvas/canvas-plugin.ts tree.folder': canvasFolders,
+      'canvas/canvas-plugin.ts treeNow(': canvasFolders,
+      'vision-manager.ts path.basename(inTemp': [], // the browser's profile, in the data folder on macOS and Linux only
     }
     const valueOf = (name: string, text: string): string => {
       const value = new RegExp(`const ${name}(?:: string)? = '([^']+)'`)
@@ -3859,12 +3859,12 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     }
     const namesIn = (dir: string): Set<string> => {
       const out = new Set<string>()
-      const joins = new RegExp(String.raw`(?:join|resolve)\(\s*(?:\w+\.resolve\()?(?:\w+ \?\? )?(?:\w+\.)*${dir}\)?,\s*(?:'([^']+)'|([A-Z][A-Z0-9_]+)\b|([^,)\n]+))`, 'g')
+      const joins = new RegExp(String.raw`(?:join|resolve)\(\s*(?:\w+\.resolve\()?(?:[\w?.]+ (?:\?\?|\|\|) )?(?:\w+\??\.)*${dir}!?\)?,\s*(?:'([^']+)'(?=\s*[,)])|([A-Z][A-Z0-9_]+)(?=\s*[,)])|([^,)\n]+))`, 'g')
       for (const { file, text } of texts) {
         for (const m of text.matchAll(joins)) {
           if (m[1]) out.add(m[1])
           else if (m[2]) out.add(valueOf(m[2], text))
-          else for (const n of OTHER_FORMS[m[3].trim()] ?? [`${file}: ${m[3].trim()}, a name this scan cannot read`]) out.add(n)
+          else for (const n of OTHER_FORMS[`${file} ${m[3].trim()}`] ?? [`${file}: ${m[3].trim()}, a name this scan cannot read`]) out.add(n)
         }
       }
       return out
@@ -3873,13 +3873,31 @@ describe('installer: a real uninstall removes the caches, and the user\'s data o
     // One of each way of writing it, so that a scan that no longer sees one says so.
     for (const n of ['transcripts.db', 'account-web', 'codex-hooks', 'machine-conversations', 'logs.db']) expect([...joined.data], n).toContain(n)
     for (const n of ['canvas', 'ask-mod', 'account-homes', 'account-profiles', 'codex-realms', 'claude-config-backups', 'providers', 'conductor-channels', 'canvas-plugin-no-vision']) expect([...joined.res], n).toContain(n)
-    // The places that keep either folder under a name of their own: these and no others, and what each puts there.
-    const kept = texts.flatMap(({ file, text }) => [...text.matchAll(/(?:const|let) (\w+)(?:: string)? = get(Data|Resources)Directory\(\)/g)].map((m) => `${file} ${m[1]}`)).filter((k) => !/ (?:dataDir|resourcesDir|resDir)$/.test(k))
-    expect([...new Set(kept)].sort()).toEqual(['canvas/codex-user-skills.ts data', 'github-update.ts base', 'index.ts rd'])
-    expect(main('canvas/codex-user-skills.ts')).toContain('path.join(data, CODEX_USER_SKILLS_RECORD)')
+    // The places that set a name of their own from either folder, and every name each of them joins to it. A folder
+    // that travels on inside an object, or as an argument of another name, is past this scan.
+    const FOLDER = String.raw`(?:\w+\??\.)*(?:get(?:Data|Resources)Directory|dataDir(?:ectory)?|res(?:ources)?Dir(?:ectory)?)(?:\(\))?`
+    const KEEPS = new RegExp(String.raw`\b(\w+)(?:: [\w |]+)? = (?:[\w?.()]+ (?:\?\?|\|\|) )?${FOLDER}(?=\s*(?:$|[;})]|\|\||\?\?|//))`, 'gm')
+    const kept = new Set(texts.flatMap(({ file, text }) => [...text.matchAll(KEEPS)].map((m) => `${file} ${m[1]}`)).filter((k) => !/ (?:dataDir|resourcesDir|resDir)$/.test(k)))
+    const joinedTo = (place: string): string[] => {
+      const [file, name] = place.split(' ')
+      return [...new Set([...main(file).matchAll(new RegExp(String.raw`(?:join|resolve)\(${name}, ([^,)]+)`, 'g'))].map((m) => m[1]))]
+    }
+    expect(Object.fromEntries([...kept].sort().map((k) => [k, joinedTo(k)]))).toEqual({
+      'canvas/canvas-store.ts configured': [],
+      'canvas/codex-canvas-launch.ts real': [],
+      'canvas/codex-user-skills.ts data': ['CODEX_USER_SKILLS_RECORD'],
+      'data-paths.ts cachedDataDir': [],
+      'data-paths.ts cachedResourcesDir': [],
+      'first-setup-folder.ts dir': ["'resources'"], // the resources folder inside a chosen data folder
+      'first-setup-folder.ts from': ['FIRST_RUN_MOVE_PENDING'],
+      'github-update.ts base': ['name', 'INSTALLER_DIR_PREFIX'], // privateSubdir's names, below; and a folder inside updates
+      'hooks/boot-cleanup.ts dir': ['name'], // what it finds in the folder: it makes nothing
+      'index.ts rd': [],
+      'model-registry-service.ts overlayDir': ["'sentinel'"],
+      'provider-account-registry.ts storeResourcesDir': [],
+    })
     // bin holds the Linux AppImage: never made on Windows.
     expect([...new Set([...main('github-update.ts').matchAll(/privateSubdir\('([^']+)'\)/g)].map((m) => m[1]))].filter((n) => n !== 'bin' && !data[n])).toEqual([])
-    expect([...main('index.ts').matchAll(/join\(rd, /g)]).toEqual([])
     // The first setup's notes, written into a folder it is handed as from or to.
     for (const n of ['FIRST_RUN_MOVE_MARK', 'FIRST_RUN_MOVE_PENDING']) expect(valueOf(n, main('first-run-folder.ts')), n).toMatch(/^\.first-run-move/)
     expect([...joined.data].filter((n) => !data[n])).toEqual([])

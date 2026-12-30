@@ -2591,7 +2591,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     const canary = join(root, 'elsewhere')
     file(join(canary, 'keep.txt'), 'keep')
     const both = join(root, 'Both')
-    for (const p of [join(both, 'sessions', 'tabs.json'), join(both, 'transcripts.db'), join(both, 'CONFIG', 'settings.json'), join(both, 'scripts', 'x.js'), join(both, 'machine-conversations', 'm1', 'c1.jsonl'), join(both, 'ask-mod', 'mod', 'register.mjs')]) file(p)
+    for (const p of [join(both, 'sessions', 'tabs.json'), join(both, 'transcripts.db'), join(both, 'CONFIG', 'settings.json'), join(both, 'scripts', 'x.js'), join(both, 'machine-conversations', 'm1', 'c1.jsonl'), join(both, 'ask-mod', 'mod', 'register.mjs'), join(both, '.first-run-move.json'), join(both, 'canvas-plugin-no-vision', 'skills', 'x', 'SKILL.md')]) file(p)
     dir(join(both, 'account-profiles', 'p'))
     junction(join(both, 'account-profiles', 'p', 'projects'), canary)
     // Spelled two ways: forward slashes and a trailing separator.
