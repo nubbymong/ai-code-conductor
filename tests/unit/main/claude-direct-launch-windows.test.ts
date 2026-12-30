@@ -70,8 +70,9 @@ function nodeReads(line: string): string[] {
 
 /** CommandLineToArgvW's reading of a whole command line, the program first. */
 function shellReads(whole: string): string[] {
+  // Named with its module: a bare name sends Windows PowerShell 5.1 through every module of the runner first.
   const script = [
-    "Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class CccArgv { [DllImport(\"shell32.dll\", SetLastError = true)] static extern IntPtr CommandLineToArgvW([MarshalAs(UnmanagedType.LPWStr)] string line, out int n); [DllImport(\"kernel32.dll\")] static extern IntPtr LocalFree(IntPtr p); public static string[] Split(string line) { int n; IntPtr p = CommandLineToArgvW(line, out n); var a = new string[n]; for (int i = 0; i < n; i++) a[i] = Marshal.PtrToStringUni(Marshal.ReadIntPtr(p, i * IntPtr.Size)); LocalFree(p); return a; } }'",
+    "Microsoft.PowerShell.Utility\\Add-Type -TypeDefinition 'using System; using System.Runtime.InteropServices; public static class CccArgv { [DllImport(\"shell32.dll\", SetLastError = true)] static extern IntPtr CommandLineToArgvW([MarshalAs(UnmanagedType.LPWStr)] string line, out int n); [DllImport(\"kernel32.dll\")] static extern IntPtr LocalFree(IntPtr p); public static string[] Split(string line) { int n; IntPtr p = CommandLineToArgvW(line, out n); var a = new string[n]; for (int i = 0; i < n; i++) a[i] = Marshal.PtrToStringUni(Marshal.ReadIntPtr(p, i * IntPtr.Size)); LocalFree(p); return a; } }'",
     '$line = [Text.Encoding]::UTF8.GetString([Convert]::FromBase64String($env:CCC_TEST_LINE))',
     "[Console]::Out.Write((([CccArgv]::Split($line)) | ForEach-Object { [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($_)) }) -join ';')",
   ].join('\n')
