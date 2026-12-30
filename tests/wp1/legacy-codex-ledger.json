@@ -2454,7 +2454,7 @@
       "predicates": [
         "P14"
       ],
-      "category": "DOCS",
+      "category": "UI-ONLY",
       "disposition": "added",
       "evidence": "the picture list of the two pages: one alt says the Accounts page has a card for each Claude Code and Codex account; no Codex code path, and it compares no provider name (WP1.35); tests/unit/scripts/guide-readme.test.ts",
       "note": "an alt text"
