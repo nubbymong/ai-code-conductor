@@ -1498,11 +1498,12 @@ Linux), then `npm install -g @anthropic-ai/claude-code`.
 - An npm command needs Node.js. When the app does not find Node.js, the npm
   command says so, and only **Copy** works for it.
 - Node.js is optional for running sessions. Without it a new session starts
-  Claude Code or Codex directly, with no resume list, and a Claude Code
-  session has no status line; in a Claude Code session `/resume` still lists
-  earlier conversations. On Windows, after you install Node.js, restart the app
-  before opening a new session (or press **Check again** on the Claude Code
-  row in Settings, Accounts when it shows one).
+  Claude Code or Codex directly, with no resume list, a Claude Code session
+  has no status line and the app's Codex hooks do nothing; in a Claude Code
+  session `/resume` still lists earlier conversations. On Windows, after you
+  install Node.js, restart the app before opening a new session (or press
+  **Check again** on the Claude Code row in Settings, Accounts when it shows
+  one).
 - On Windows the npm commands run as `npm.cmd`. After a command you copied
   and ran yourself, press **Check again**.
 - When OpenAI's installer asks whether to start Codex now, answer N: the app
