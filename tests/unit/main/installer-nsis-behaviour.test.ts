@@ -2354,6 +2354,8 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
       keptAside: join(data, 'codex-user-skills.json.damaged.1'),
       web: join(data, 'account-web', 'Partitions', 'acct', 'Cookies'),
       hooks: join(data, 'codex-hooks', 'h1', 'hook.cmd'),
+      machineCopies: join(data, 'machine-conversations', 'm1', 'c1.jsonl'),
+      setupNote: join(data, '.first-run-move-pending.json'),
       otherUpdate: join(data, 'updates', 'mine', 'notes.txt'),
     }
     for (const p of Object.values(dataApp)) file(p)
@@ -2365,6 +2367,8 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
       screenshots: join(res, 'screenshots', 'shot.png'),
       skills: join(res, 'skills', 'mine', 'SKILL.md'),
       backups: join(res, 'claude-config-backups', 'initial', 'settings.json'),
+      askMod: join(res, 'ask-mod', 'mod', 'register.mjs'),
+      canvasNoVision: join(res, 'canvas-plugin-no-vision', 'skills', 'agent-canvas', 'SKILL.md'),
       credentials: join(home, '.credentials.json'),
     }
     for (const p of Object.values(resApp)) file(p)
@@ -2525,7 +2529,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     const shared = join(root, 'Shared')
     const sharedRes = join(root, 'SharedRes')
     const generic = [join(shared, 'sessions', 'tabs.json'), join(shared, 'logs', 'app.log'), join(shared, 'config', 'x.json'), join(shared, 'transcripts.db'), join(sharedRes, 'CONFIG', 'settings.json'), join(sharedRes, 'scripts', 'mine.ps1'), join(sharedRes, 'providers', 'accounts.json')]
-    const distinct = [join(shared, 'account-web', 'Cookies'), join(shared, 'tokenomics.db'), join(shared, 'codex-hooks', 'h1', 'hook.cmd'), join(sharedRes, 'account-profiles', 'profile-abc123-def456', '.claude', '.credentials.json'), join(sharedRes, 'claude-versions', 'v', 'cli.js')]
+    const distinct = [join(shared, 'account-web', 'Cookies'), join(shared, 'tokenomics.db'), join(shared, 'codex-hooks', 'h1', 'hook.cmd'), join(sharedRes, 'account-profiles', 'profile-abc123-def456', '.claude', '.credentials.json'), join(sharedRes, 'claude-versions', 'v', 'cli.js'), join(shared, 'machine-conversations', 'm1', 'c1.jsonl'), join(shared, '.first-run-move.json'), join(sharedRes, 'ask-mod', 'mod', 'register.mjs'), join(sharedRes, 'canvas-plugin-no-vision', 'skills', 'x', 'SKILL.md')]
     const users = [join(shared, 'notes.txt'), join(shared, 'Projects', 'x.txt'), join(sharedRes, 'my-stuff', 'keep.txt')]
     for (const p of [...generic, ...distinct, ...users]) file(p)
     junction(join(sharedRes, 'account-profiles', 'profile-abc123-def456', '.claude', 'projects'), canary)
@@ -2587,7 +2591,7 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     const canary = join(root, 'elsewhere')
     file(join(canary, 'keep.txt'), 'keep')
     const both = join(root, 'Both')
-    for (const p of [join(both, 'sessions', 'tabs.json'), join(both, 'transcripts.db'), join(both, 'CONFIG', 'settings.json'), join(both, 'scripts', 'x.js')]) file(p)
+    for (const p of [join(both, 'sessions', 'tabs.json'), join(both, 'transcripts.db'), join(both, 'CONFIG', 'settings.json'), join(both, 'scripts', 'x.js'), join(both, 'machine-conversations', 'm1', 'c1.jsonl'), join(both, 'ask-mod', 'mod', 'register.mjs'), join(both, '.first-run-move.json'), join(both, 'canvas-plugin-no-vision', 'skills', 'x', 'SKILL.md')]) file(p)
     dir(join(both, 'account-profiles', 'p'))
     junction(join(both, 'account-profiles', 'p', 'projects'), canary)
     // Spelled two ways: forward slashes and a trailing separator.

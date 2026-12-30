@@ -82,7 +82,8 @@ function launchLine(userArgs: string): string {
 /** Each value's arguments as the program got them, in order; null when the
  *  line started nothing. */
 function runInPowerShell(values: string[]): Array<string[] | null> {
-  const script = values.map((v, i) => `Write-Output 'IDX=${i}'\r\n${launchLine(v)}`).join('\r\n') + '\r\n'
+  // Named with its module: a bare name sends Windows PowerShell 5.1 through every module of the runner first.
+  const script = values.map((v, i) => `Microsoft.PowerShell.Utility${BS}Write-Output 'IDX=${i}'\r\n${launchLine(v)}`).join('\r\n') + '\r\n'
   const file = path.join(ROOT, `lines-${Date.now()}.ps1`)
   fs.writeFileSync(file, script)
   const r = spawnSync(POWERSHELL, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', file],
