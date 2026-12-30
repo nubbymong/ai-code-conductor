@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-30T03:28:04.008Z",
-  "head": "88ef28cd10b77b961821c848d98db953e53903d0",
-  "tree": "978d3d16fe3ea3da14f5baeceaca63fce8297687",
+  "generatedAt": "2026-12-30T03:28:40.530Z",
+  "head": "ed8532d8651b4013c0a152067be130aa393c042a",
+  "tree": "8cc2b8463ff948a1fc6e601b978bf3b321e492a7",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -141,7 +141,7 @@
   "unscopedMentions": [],
   "unreadable": [],
   "matchedPathCount": 1499,
-  "pathDigest": "a57358bdcd24a2614f6b59352c720bbc9cf1940d5497800539fb55935a5d0557",
+  "pathDigest": "719f899c49e3ae5593571c7f5c52032a63cacda82108b6170d4d23b0549dd29b",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -7773,11 +7773,10 @@
     {
       "path": "tests/unit/main/session-helper-take-over.test.ts",
       "predicates": [
-        "P05",
         "P07",
         "P13"
       ],
-      "lineCount": 51
+      "lineCount": 49
     },
     {
       "path": "tests/unit/main/session-helper-update-keep.test.ts",
