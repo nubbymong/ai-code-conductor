@@ -113,21 +113,21 @@ describe('what the app reads of a ChatGPT sign-in', () => {
     }
   })
 
-  it('the README, PRIVACY.md and the user guide say the same', () => {
-    const readme = source('README.md')
-    expect(readme).not.toContain('the app never reads the sign-in')
-    for (const s of READS_NO_TOKEN) expect(readme, s).not.toContain(s)
+  it('the features page, PRIVACY.md and the user guide say the same', () => {
+    const readme = source('docs/features.md')
+    for (const page of [readme, source('README.md')]) expect(page).not.toContain('the app never reads the sign-in')
+    for (const s of READS_NO_TOKEN) for (const page of [readme, source('README.md')]) expect(page, s).not.toContain(s)
     // The accounts bullet and the Account isolation row.
     expect(readme.split('the app decodes only who a ChatGPT sign-in\'s ID token names').length - 1).toBe(2)
     // A sign-in as another ChatGPT account is caught only once the app has
     // that account's sign-in on record (the Feature Guide's field answers it).
-    expect(readme).not.toContain('so a sign-in as another ChatGPT account is caught. ')
+    for (const page of [readme, source('README.md')]) expect(page).not.toContain('so a sign-in as another ChatGPT account is caught. ')
     expect(readme).toContain('so a sign-in as another ChatGPT account is caught once the app has read that account\'s sign-in (ask about it in the Feature Guide).')
-    expect(readme).not.toContain('that ends as another account is caught. ')
+    for (const page of [readme, source('README.md')]) expect(page).not.toContain('that ends as another account is caught. ')
     expect(readme).toContain(' one once the app has read that account\'s sign-in; ask about it in the Feature Guide).')
     // The page has no list of known issues and no page of another inside it.
-    expect(readme).not.toContain('Known issues in the Feature Guide')
-    expect(readme).not.toContain('inside the Feature Guide')
+    for (const page of [readme, source('README.md')]) expect(page).not.toContain('Known issues in the Feature Guide')
+    for (const page of [readme, source('README.md')]) expect(page).not.toContain('inside the Feature Guide')
     expect(readme).toContain('the app decodes only who a ChatGPT sign-in\'s ID token names (the ChatGPT user, the ChatGPT account and the email address) and keeps and sends no token')
     const privacy = source('PRIVACY.md')
     expect(privacy).not.toContain('reads no sign-in file at all')
@@ -171,11 +171,11 @@ describe('the tray icon on Windows', () => {
     expect(body).toContain('to end all sessions, which asks first')
   })
 
-  it('is in the README', () => {
+  it('is in the features page', () => {
     // After an ordinary quit the icon goes with the app: it stays only while sessions are held (helper/src/tray.rs).
-    expect(source('README.md')).toContain('an icon in the notification area stays while sessions are held after the app closes')
+    expect(source('docs/features.md')).toContain('an icon in the notification area stays while sessions are held after the app closes')
     // The menu's items are quoted by the name the menu shows (helper/src/tray.rs OPEN_ITEM, built from the product name).
-    expect(source('README.md')).toContain(`its menu has Open ${APP_NAME} and End all sessions`)
+    expect(source('docs/features.md')).toContain(`its menu has Open ${APP_NAME} and End all sessions`)
   })
 })
 
@@ -194,22 +194,22 @@ describe('a sign-in link in a private window', () => {
     expect(body).toContain('Most sign-in links the app opens go to a **private window**')
   })
 
-  it('is in the README\'s Account isolation row, with the account window exception', () => {
-    expect(source('README.md')).toContain('A sign-in link the app opens goes to a private window of your default browser, so it does not start from the browser\'s own sign-in (a Claude account\'s own sign-in link in a sign-in tab on another machine opens in that account\'s own window in the app instead, when this computer holds the account and it does not sign in with SSO)')
+  it('is in the features page\'s Account isolation row, with the account window exception', () => {
+    expect(source('docs/features.md')).toContain('A sign-in link the app opens goes to a private window of your default browser, so it does not start from the browser\'s own sign-in (a Claude account\'s own sign-in link in a sign-in tab on another machine opens in that account\'s own window in the app instead, when this computer holds the account and it does not sign in with SSO)')
   })
 
 })
 
 describe('the lines brought up to date', () => {
-  it('No reading since reset and Refresh: the README', () => {
-    const readme = source('README.md')
-    expect(readme).not.toContain('There is no Refresh')
-    expect(readme).not.toContain('a window past its reset reads 0% used')
+  it('No reading since reset and Refresh: the features page', () => {
+    const readme = source('docs/features.md')
+    for (const page of [readme, source('README.md')]) expect(page).not.toContain('There is no Refresh')
+    for (const page of [readme, source('README.md')]) expect(page).not.toContain('a window past its reset reads 0% used')
     expect(readme).toContain('a window past its reset with no newer reading says No reading since reset, with the age of that reading, never 0%, and **Refresh** on it reads that one account now')
   })
 
-  it('the group drag: the README', () => {
-    expect(source('README.md')).toContain('(drag a group by its header to move it, and the tab bar follows)')
+  it('the group drag: the features page', () => {
+    expect(source('docs/features.md')).toContain('(drag a group by its header to move it, and the tab bar follows)')
   })
 
   it('a newer version raises no finding by itself: the Sentinel tip', () => {
@@ -233,8 +233,8 @@ describe('the lines brought up to date', () => {
     expect(tip('tip.accounts-throwaway')!.variants.primary.body).toContain('at midnight after that day the account turns inactive, unless it is your primary or your last active one.')
   })
 
-  it('the freeze the app never comes back from and Compact view: the README', () => {
-    const readme = source('README.md')
+  it('the freeze the app never comes back from and Compact view: the features page', () => {
+    const readme = source('docs/features.md')
     expect(readme).toContain('A freeze the app never comes back from is written down while it lasts, and the next start says **Not responding**')
     expect(readme).toContain('**Compact view**, in the bar\'s right-click menu, draws each command button as its symbol alone')
   })

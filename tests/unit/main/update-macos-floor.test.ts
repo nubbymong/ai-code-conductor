@@ -306,10 +306,10 @@ describe('the packaged app declares the floor the updater applies', () => {
     expect(pkg.build?.mac?.minimumSystemVersion).toBe(`${newest}.0`)
   })
 
-  it('the Feature Guide, the release notes and the README tell a Mac on an earlier version what to do, and no longer say it will be offered this release', () => {
+  it('the Feature Guide, the release notes and the features page tell a Mac on an earlier version what to do, and no longer say it will be offered this release', () => {
     const knowledge = fs.readFileSync(path.join(ROOT, 'src/shared/app-knowledge.ts'), 'utf8')
     const changelog = fs.readFileSync(path.join(ROOT, 'src/renderer/changelog.ts'), 'utf8')
-    const readme = fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8')
+    const readme = fs.readFileSync(path.join(ROOT, 'docs/features.md'), 'utf8')
     expect(knowledge).not.toMatch(/can still offer this update/)
     // 2.1.1 is the stable release a 2.1.0 Mac moves to, so a Mac that cannot
     // run it is sent back to 2.1.0, not to a prerelease. The 2.1.1-beta.2
@@ -321,7 +321,7 @@ describe('the packaged app declares the floor the updater applies', () => {
       expect(text).toMatch(/On macOS 12, stay on 2\.1\.0\./)
       expect(text).toMatch(/On macOS 13 or later, download .{1,40}\.dmg from the Releases page on GitHub once by hand/)
     }
-    for (const text of [knowledge, readme]) expect(text).not.toMatch(/stay on 2\.1\.1-beta\.1/)
+    for (const text of [knowledge, readme, fs.readFileSync(path.join(ROOT, 'README.md'), 'utf8')]) expect(text).not.toMatch(/stay on 2\.1\.1-beta\.1/)
     for (const text of [knowledge, changelog]) expect(text).toMatch(/ending in macos13\.dmg/)
     expect(readme).toMatch(/AICodeConductor-x\.y\.z-macos13\.dmg/)
     expect(builtMacName('2.1.1-beta.2').endsWith('macos13.dmg')).toBe(true)

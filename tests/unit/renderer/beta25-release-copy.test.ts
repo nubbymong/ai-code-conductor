@@ -97,8 +97,8 @@ describe('the remote Codex preview is named as one, in the app on every system',
     // 2.1.3-beta.30 (plan section 7, L9): the preview runs in the app on every system, and a Codex
     // config runs on a Mac or a Windows machine you added too, so README says so.
     // 2.1.3-beta.39: every remote session does, so one sentence names the three kinds it runs.
-    ['README.md', 'A remote session runs Claude Code, Codex or a plain terminal on a Linux machine, a Mac or a Windows machine you added. A Codex session there runs on its Codex account signed in on that machine, or on the machine\'s own Codex sign-in when the config has no account.'],
-    ['README.md', 'Sessions run on this computer, or on a Linux machine, a Mac or a Windows machine you added, through the session helper (a preview, on a Codex account'],
+    ['docs/features.md', 'A remote session runs Claude Code, Codex or a plain terminal on a Linux machine, a Mac or a Windows machine you added. A Codex session there runs on its Codex account signed in on that machine, or on the machine\'s own Codex sign-in when the config has no account.'],
+    ['docs/features.md', 'Sessions run on this computer, or on a Linux machine, a Mac or a Windows machine you added, through the session helper (a preview, on a Codex account'],
   ]
   for (const [file, pin] of PINS) {
     it(`${file}: ${pin.slice(0, 50)}`, () => {
@@ -151,9 +151,9 @@ describe('the right-click tip names the box only where a program draws one', () 
 
 describe('README and the Hello Codex page', () => {
   it("README names Codex accounts on a machine, Codex pictures, the Claude review from a Codex session and the ended sessions' files", () => {
-    const r = read('README.md')
+    const r = read('docs/features.md')
     expect(r).toContain('on a Codex account signed in on that machine or on its own Codex sign-in')
-    expect(r).not.toContain("on that machine's own Codex sign-in);")
+    for (const page of [r, read('README.md')]) expect(page).not.toContain("on that machine's own Codex sign-in);")
     expect(r).toContain('a Codex session there takes pictures the same way')
     expect(r).toContain('as does a Claude review asked for from a Codex session there')
     // 2.1.3-beta.32 (lane L10): the helper on a machine updates itself, and Check's toast says Checked with no counts
@@ -163,7 +163,7 @@ describe('README and the Hello Codex page', () => {
 
   it('README says Codex on an arm64 machine has not been tried yet, beside the Codex config line', () => {
     // 2.1.3-beta.30 (plan section 7, L9): Codex starts on a Windows machine too, so the line names it.
-    expect(read('README.md')).toContain('and so does a Codex config (through the helper only): it has run on Linux x86-64, and on a Windows machine it starts and shows its own sign-in screen; Codex on an arm64 Linux machine has not been tried yet.')
+    expect(read('docs/features.md')).toContain('and so does a Codex config (through the helper only): it has run on Linux x86-64, and on a Windows machine it starts and shows its own sign-in screen; Codex on an arm64 Linux machine has not been tried yet.')
   })
 })
 

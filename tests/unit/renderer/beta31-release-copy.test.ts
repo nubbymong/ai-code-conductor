@@ -351,7 +351,7 @@ describe('the tips, the user guide and README', () => {
     expect(`${p.shortText}\n${p.title}\n${p.body}\n${p.focusHint}`).toMatch(/^[\x20-\x7e\n]*$/)
   })
 
-  it('the user guide and README', () => {
+  it('the user guide and the features page', () => {
     const g = read('docs/USER_GUIDE.md')
     expect(g).toContain('### Announce, and the order of the sidebar')
     expect(g).toContain('### Canvas decisions')
@@ -374,7 +374,7 @@ describe('the tips, the user guide and README', () => {
     expect(g).toContain('| Repaint terminal | `Ctrl+Alt+R` |')
     expect(g).not.toContain('## Keyboard shortcuts (defaults, rebindable in Settings)')
     expect(g).not.toMatch(/open line|Not in use and Not usable now|Resets soonest/)
-    const r = read('README.md')
+    const r = read('docs/features.md')
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(r).toContain('account as a card, with its usage, the hours to its reset and its sign-in, grouped In use, Available and Not usable now')
     expect(r).toContain('Remove, or Archive once the account is inactive.')
@@ -387,7 +387,7 @@ describe('the tips, the user guide and README', () => {
     expect(r).toContain('while Anthropic rate-limits those checks, the page says so under its contexts, with a countdown to the next one, once for the whole page.')
     expect(r).toContain('**Announce**, the megaphone before the All configs buttons')
     expect(r).toContain('**make inactive** the ones you are not using')
-    expect(r).not.toMatch(/Not in use and Not usable now|Resets soonest|Most room now|Usage heading|each bar fills|over the line's bar|Click a line to open it|Rows are named for where a button runs|carries a `global` mark|\*\*park\*\*/)
+    for (const page of [r, read('README.md')]) expect(page).not.toMatch(/Not in use and Not usable now|Resets soonest|Most room now|Usage heading|each bar fills|over the line's bar|Click a line to open it|Rows are named for where a button runs|carries a `global` mark|\*\*park\*\*/)
   })
 
   it('the user guide: the session dialog\'s extra arguments field, and the Accounts page without its foot (#544 part 2, L2f)', () => {

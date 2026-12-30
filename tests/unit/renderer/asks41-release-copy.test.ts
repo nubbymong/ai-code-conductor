@@ -59,11 +59,11 @@ describe('the side of a broadcast and Announce (#819), as the surfaces say it', 
     expect(announce).not.toContain('then choose where it goes in **Send announcement to**')
   })
 
-  it('the README and the user guide say the side and no longer say Announce asks where it goes', () => {
-    const readme = source('README.md')
+  it('the features page and the user guide say the side and no longer say Announce asks where it goes', () => {
+    const readme = source('docs/features.md')
     expect(readme).toContain('to the ones on this computer (Local), to the ones on another machine (Remote), or to the ones you pick')
     expect(readme).toContain('pick its side beside it, All, Local or Remote')
-    expect(readme).not.toContain('a small chooser offers All or Choose sessions')
+    for (const page of [readme, source('README.md')]) expect(page).not.toContain('a small chooser offers All or Choose sessions')
     const guide = source('docs/USER_GUIDE.md')
     expect(guide).toContain('pick **All**, **Local** (this computer) or **Remote** (another machine) above its buttons, and press **Enter** or **Send**: it goes at once to that side')
     expect(guide).toContain('with a switch beside it for the side it goes to: **All**, **Local** or **Remote**')

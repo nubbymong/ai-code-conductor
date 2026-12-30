@@ -184,7 +184,7 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
     // account's details in the right bar, and Escape closes them.
     expect(JSON.stringify(tip.variants)).not.toContain('Several lines can be open at once')
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/one line is open at a time/i)
-    for (const file of ['README.md', 'docs/USER_GUIDE.md']) expect(read(file), file).not.toMatch(/one line is open at a time/i)
+    for (const file of ['README.md', 'docs/features.md', 'docs/USER_GUIDE.md']) expect(read(file), file).not.toMatch(/one line is open at a time/i)
     expect(read('docs/USER_GUIDE.md')).not.toContain('Lines open and close on their own')
     expect(read('docs/USER_GUIDE.md')).toContain('Escape closes the details.')
   })
@@ -199,12 +199,12 @@ describe('the surfaces beside the entry say what the merged beta does', () => {
   // 2.1.3-beta.45: the first start of a new version brings the saved sessions back with no window, whatever saved them.
   it('every surface that says an update asks nothing says so for an update from beta.27 or earlier too', () => {
     // GUIDE45: the README names 2.1.2 as the page below does.
-    expect(read('README.md')).toContain('even a tab you open later. The first start of a new version asks nothing, also after an update from 2.1.2, or 2.1.3-beta.27 or earlier.')
+    expect(read('docs/features.md')).toContain('even a tab you open later. The first start of a new version asks nothing, also after an update from 2.1.2, or 2.1.3-beta.27 or earlier.')
     expect(flat(section('updates'))).toContain('The first start of a new version asks nothing: an update from 2.1.2, or 2.1.3-beta.27 or earlier, brings your saved sessions back too')
   })
 
-  it('the README keeps both hand-merged lines: the update restore and the rate limit countdown', () => {
-    const readme = read('README.md')
+  it('the features page keeps both hand-merged lines: the update restore and the rate limit countdown', () => {
+    const readme = read('docs/features.md')
     // 2.1.3-beta.32 (lane L10): the update dialog's buttons are Keep running and Close all (lane L15)
     expect(readme).toContain('On Windows they do survive an app update when you choose Keep running: the new version reopens your tabs with nothing asked (no Resume sessions window, no account picker), and each restored tab takes over the same running session, with no resume, even a tab you open later.')
     // 2.1.3-beta.31 (lane L11 fix round 1): the dashboard has no Usage

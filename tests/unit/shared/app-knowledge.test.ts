@@ -355,7 +355,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
   // The 2.1.1-beta.2 entry, found by its highlight so that a later release's
   // entry above it moves nothing here.
   const top = changelog.find((e) => e.highlights?.startsWith('Codex becomes a full second assistant'))!
-  const readme = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8')
+  const readme = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'features.md'), 'utf8')
   // The pins match the facts by key phrases, so a copy edit that keeps the fact
   // keeps them green.
 
@@ -480,7 +480,7 @@ describe('the PR 3 user-facing sweep (P3.16)', () => {
     // The model list is read from the Codex that is
     // installed; the list shipped with the app is offered only without it.
     expect(readme).toMatch(/the models your installed Codex offers in the Model menu/)
-    expect(readme).not.toMatch(/the supported Codex versions offer/)
+    for (const page of [readme, fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8')]) expect(page).not.toMatch(/the supported Codex versions offer/)
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')).toContain('one card each, grouped In use, Available and Not usable now, each group in the order of the week. Each card shows its usage and the hours to its reset')
     expect(tip('tip.github.ai-usage-meter').variants.primary.body).toMatch(/a click shows the split by model and your assistants' limits/)
@@ -580,7 +580,8 @@ describe('app knowledge after PR 4 (ADR-009 round 2)', () => {
 // Feature Guide, Ask Conductor's documentation, the README and the user guide.
 describe('the PR 4 user-facing sweep (P4.11)', () => {
   const root = path.resolve(__dirname, '..', '..', '..')
-  const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8')
+  const readme = fs.readFileSync(path.join(root, 'docs', 'features.md'), 'utf8')
+  const front = fs.readFileSync(path.join(root, 'README.md'), 'utf8')
   const guide = fs.readFileSync(path.join(root, 'docs', 'USER_GUIDE.md'), 'utf8')
 
   it('no surface labels Codex Beta', () => {
@@ -590,7 +591,7 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     }
     expect(APP_KNOWLEDGE_SECTIONS.find((s) => s.id === 'codex')!.title).toBe('Codex: sessions and accounts')
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toMatch(/see Codex \(Beta\)/)
-    expect(readme).not.toMatch(/Still marked Beta/)
+    for (const page of [readme, front]) expect(page).not.toMatch(/Still marked Beta/)
     expect(guide).not.toMatch(/\*\*Codex\*\* \(Beta\)/)
   })
 
@@ -622,21 +623,21 @@ describe('the PR 4 user-facing sweep (P4.11)', () => {
     expect(tip('tip.transparency.vision-mcp').body).toMatch(/give your sessions a browser, the \*\*Agent Canvas\*\* and reviews/)
   })
 
-  it('the README says what PR 3 and PR 4 made true', () => {
-    expect(readme).not.toMatch(/Ask Conductor, Cloud Agents and Insights are unavailable/)
+  it('the features page says what PR 3 and PR 4 made true', () => {
+    for (const page of [readme, front]) expect(page).not.toMatch(/Ask Conductor, Cloud Agents and Insights are unavailable/)
     // 2.1.3-beta.37: cloud agents is retired, and replaced in a later version.
     expect(readme).toMatch(/With Claude Code off, Insights runs for Codex accounts only, Ask Conductor runs on Codex, and Terminal only configs still run/)
-    expect(readme).not.toMatch(/Cloud Agents runs Codex agents only|dispatch headless agents|cloud-agent dispatch/)
+    for (const page of [readme, front]) expect(page).not.toMatch(/Cloud Agents runs Codex agents only|dispatch headless agents|cloud-agent dispatch/)
     // 2.1.3-beta.39: its page is the Orchestration preview (orchestration-preview-surfaces.test.ts reads the rest).
     expect(readme).toMatch(/Cloud agents is being replaced in a later version with new features: in this version no agent starts, and the agents you saved are kept for it/)
-    expect(readme).not.toMatch(/Insights is unavailable/)
+    for (const page of [readme, front]) expect(page).not.toMatch(/Insights is unavailable/)
     expect(readme).toMatch(/Ask Conductor opens a real session, on Claude Code or Codex,/)
-    expect(readme).not.toMatch(/review what Claude built|giving Claude eighteen|dispatch headless Claude|notices when Claude Code updates|straight into Claude|sends a prompt to Claude|driven by Claude's own hooks/)
+    for (const page of [readme, front]) expect(page).not.toMatch(/review what Claude built|giving Claude eighteen|dispatch headless Claude|notices when Claude Code updates|straight into Claude|sends a prompt to Claude|driven by Claude's own hooks/)
     expect(readme).toMatch(/notices when Claude Code or Codex updates/)
     // 2.1.3-beta.34 (lane MB): the Memory page v2 is Claude Code's memory only;
     // the dashboard's KPI strip, reading drawer and Codex accounts' list are gone.
     expect(readme).toMatch(/Codex accounts' own memories are not on this page/)
-    expect(readme).not.toMatch(/KPI strip|reading drawer|write missing frontmatter|each Codex account's own memories/)
+    for (const page of [readme, front]) expect(page).not.toMatch(/KPI strip|reading drawer|write missing frontmatter|each Codex account's own memories/)
     expect(readme).toMatch(/Your agent, Claude or Codex, renders a design mockup/)
   })
 
@@ -716,6 +717,7 @@ describe('What\'s New after PR 4 (P4.11)', () => {
     const surfaces = [
       all,
       fs.readFileSync(path.join(root, 'README.md'), 'utf8'),
+      fs.readFileSync(path.join(root, 'docs', 'features.md'), 'utf8'),
       ...APP_KNOWLEDGE_SECTIONS.map((s) => s.body),
       ...TIPS_LIBRARY.map((t) => t.variants.primary.body),
     ]
@@ -728,7 +730,7 @@ describe('the P4.11 review: images, privacy and the first-launch session', () =>
   const root = path.resolve(__dirname, '..', '..', '..')
   const read = (...p: string[]) => fs.readFileSync(path.join(root, ...p), 'utf8')
   it('the README shows no superseded Memory page, and the release record names the README images WP2 changed', () => {
-    expect(read('README.md')).not.toMatch(/shot-memory\.png/)
+    for (const page of ['README.md', 'docs/features.md']) expect(read(page), page).not.toMatch(/shot-memory\.png/)
     const rq = read('docs', 'wp1', 'evidence', 'release-qualification.md').replace(/\s+/g, ' ')
     expect(rq).not.toMatch(/shows a surface WP2 changed, so all references stay/)
     // The record says what was done: the images recaptured on the 2.1.1-beta.2 candidate and
@@ -1035,7 +1037,7 @@ describe("an installer's folder off PATH, in What's New, the Feature Guide, the 
   it('the reference, the README and the user guide name the Codex hooks among what needs Node.js, on every system', () => {
     const doc = (name: string): string => fs.readFileSync(path.join(__dirname, '../../..', name), 'utf8').replace(/\s+/g, ' ')
     expect(body('troubleshooting')).toContain("a Claude Code session's status line and the Codex hooks; an npm install command needs it too")
-    expect(doc('README.md')).toContain("a Claude Code session's status line and the Codex hooks. Without Node.js")
+    expect(doc('docs/features.md')).toContain("a Claude Code session's status line and the Codex hooks. Without Node.js")
     expect(doc('docs/USER_GUIDE.md')).toContain("a Claude Code session has no status line and the app's Codex hooks do nothing")
     expect(body('known-issues')).toContain("without the resume list, Claude Code's status line or the Codex hooks")
     // On another machine the session helper runs both, not node.
@@ -1148,24 +1150,25 @@ describe('tips after the 2.1.1-beta.3 sweep', () => {
 // The 2.1.1-beta.3 README and user guide: the computer's own Codex sign-in is
 // no longer offered, Node.js is optional, the pages after setup have the
 // window's own buttons, and codex resume reaches the earlier Codex history.
-describe('README and user guide after the 2.1.1-beta.3 sweep', () => {
+describe('the features page and user guide after the 2.1.1-beta.3 sweep', () => {
   const root = path.resolve(__dirname, '..', '..', '..')
-  const readme = fs.readFileSync(path.join(root, 'README.md'), 'utf8')
+  const readme = fs.readFileSync(path.join(root, 'docs', 'features.md'), 'utf8')
+  const front = fs.readFileSync(path.join(root, 'README.md'), 'utf8')
   const guide = fs.readFileSync(path.join(root, 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
-  it('the README no longer offers the computer\'s own Codex sign-in, and says Node.js is optional', () => {
-    expect(readme).not.toMatch(/can be used too, confirmed at each launch/)
-    expect(readme).not.toMatch(/used only after you choose \*\*Use this sign-in\*\*/)
+  it('the features page no longer offers the computer\'s own Codex sign-in, and says Node.js is optional', () => {
+    for (const page of [readme, front]) expect(page).not.toMatch(/can be used too, confirmed at each launch/)
+    for (const page of [readme, front]) expect(page).not.toMatch(/used only after you choose \*\*Use this sign-in\*\*/)
     expect(readme).toMatch(/Codex accounts are always added in the app, as Claude accounts are/)
     expect(readme).toMatch(/`codex resume` in a terminal picks them up/)
     expect(readme).toMatch(/\| \*\*Node\.js\*\* \(optional\) \|/)
   })
-  it('the README security table and remote paragraph say no more than is true', () => {
+  it('the features page\'s security table and remote paragraph say no more than is true', () => {
     // A session on an account 2.1.1-beta.2 registered for ~/.codex does sign in
     // from it once the launch is confirmed, so "never used for sign-in" was false.
-    expect(readme).not.toMatch(/`~\/\.codex` is never used for sign-in/)
+    for (const page of [readme, front]) expect(page).not.toMatch(/`~\/\.codex` is never used for sign-in/)
     expect(readme).toMatch(/Your own `~\/\.codex` is no longer offered as an account; one that 2\.1\.1-beta\.2 registered for it is used for a session only when you confirm that launch, and never for a review/)
     // Windows remotes report status like the others but do not raise attention yet.
-    expect(readme).not.toMatch(/macOS remotes all behave identically/)
+    for (const page of [readme, front]) expect(page).not.toMatch(/macOS remotes all behave identically/)
     expect(readme).toMatch(/Windows, Linux and macOS remotes all report status identically/)
   })
   it('the user guide: window buttons after setup, no Sign in again on the retired sign-in, and codex resume', () => {
@@ -1446,8 +1449,8 @@ describe('surfaces for the last 2.1.1-beta.3 fixes', () => {
     expect(body('code-review')).toContain("Choose it with Make reviewer in the account's menu, for a Codex or a Claude account, on the Accounts page.")
   })
 
-  it('still said: the README says which drive the resources folder needs', () => {
-    const readme = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8')
+  it('still said: the features page says which drive the resources folder needs', () => {
+    const readme = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'features.md'), 'utf8')
     expect(readme).toContain('| **Resources folder** | On a drive that keeps file permissions (NTFS on Windows), not a FAT or exFAT drive or a network share that does not keep them; otherwise the app\'s status line, the resume list and the Codex hooks are not used |')
   })
 })
@@ -1643,10 +1646,10 @@ describe('2.1.1: the stable entry and its known issues', () => {
     expect(entry).toContain("A model a newer Codex adds shows up in the model picker by itself: the picker lists the installed Codex's own models.")
   })
 
-  it('still said: the user guide and the README say a newer Codex runs with no notice', () => {
+  it('still said: the user guide and the features page say a newer Codex runs with no notice', () => {
     const read = (...p: string[]) => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', ...p), 'utf8')
     expect(read('docs', 'USER_GUIDE.md')).toContain('(0.180.0) runs with no notice')
-    expect(read('README.md')).toContain("tested up to 0.180.0 (a newer one runs with no notice; Sentinel's Codex row shows the version found against the newest tested)")
+    expect(read('docs/features.md')).toContain("tested up to 0.180.0 (a newer one runs with no notice; Sentinel's Codex row shows the version found against the newest tested)")
   })
 })
 
@@ -1742,8 +1745,8 @@ describe('the 2.1.3-beta.7 sweep', () => {
     expect(`${t.variants.primary.title} ${t.variants.primary.body}`).not.toMatch(/\u2014/)
   })
 
-  it('the README says the helper holds every terminal, and names no switch', () => {
-    const readme = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8')
+  it('the features page says the helper holds every terminal, and names no switch', () => {
+    const readme = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'features.md'), 'utf8')
     const line = readme.split('\n').find((l) => l.startsWith('- **Machines and the session helper**'))!
     expect(line).toContain('It holds every terminal on this computer')
     expect(line).not.toContain('through the session helper**')
@@ -1793,7 +1796,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
   const body = (id: string) => APP_KNOWLEDGE_SECTIONS.find((x) => x.id === id)!.body
   const tipOf = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!
   const entry = changelog.find((e) => e.version === '2.1.3-beta.8')!
-  const readme = () => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8')
+  const readme = () => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'features.md'), 'utf8')
 
   it('the installer paragraph says the app check closes only your own copy and waits at its save dialog (#720)', () => {
     const p = body('providers')
@@ -1805,7 +1808,7 @@ describe('the 2.1.3-beta.8 sweep', () => {
     const all = [
       ...APP_KNOWLEDGE_SECTIONS.map((s) => s.body),
       ...TIPS_LIBRARY.map((t) => t.variants.primary.body),
-      readme(),
+      readme(), fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8'),
     ].join('\n')
     expect(all).not.toMatch(/Visual C\+\+|VCRUNTIME/i)
     expect(all).not.toMatch(/Re-attach it first to keep it/i)
@@ -1814,22 +1817,22 @@ describe('the 2.1.3-beta.8 sweep', () => {
     expect(`${all}\n${notes}`).not.toMatch(/\bchoos(?:e|ing) (?:\*\*)?Save\b(?! sessions)/)
   })
 
-  it('after an update no question about Codex is asked: the guide, the user guide and README say what happens instead', () => {
+  it('after an update no question about Codex is asked: the guide, the user guide and the features page say what happens instead', () => {
     // 2.1.3-beta.45: the question went with the old update pages; Codex is on where a saved config or a sign-in uses it.
     const userGuide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
     const guide = APP_KNOWLEDGE_SECTIONS.map((s) => s.body).join(' ')
     expect(guide).toContain('The app does not ask whether you use Codex.')
     expect(userGuide).toContain('The app does not ask whether you use Codex.')
-    const readme = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8').replace(/\s+/g, ' ')
+    const readme = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'features.md'), 'utf8').replace(/\s+/g, ' ')
     expect(readme).toContain('The app does not ask whether you use Codex:')
-    expect(`${guide} ${userGuide} ${readme}`).not.toMatch(/asks (?:you )?(?:once )?whether you use Codex|Do you use Codex\?/)
+    expect(`${guide} ${userGuide} ${readme} ${fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8')}`).not.toMatch(/asks (?:you )?(?:once )?whether you use Codex|Do you use Codex\?/)
     // Finish setting up has a row for an assistant that a saved config on this computer uses, and none for a sign-in
     // alone (setup/finish-rows.ts, assistantDue).
     const said = `${guide} ${userGuide} ${readme}`.replace(/\*\*/g, '')
     expect(said.match(/Codex is on\. If a saved config uses it, Finish setting up after the update shows what it still needs\./g)).toHaveLength(3)
   })
 
-  it('a Windows tip for Save sessions at an update, and the README says it', () => {
+  it('a Windows tip for Save sessions at an update, and the features page says it', () => {
     const t = tipOf('tip.update-keeps-terminals')
     expect(t.platforms).toEqual(['win32'])
     expect(t.provider).toBeUndefined()
@@ -2333,9 +2336,9 @@ describe('the 2.1.3-beta.21 image paste, remote review and send-to-all text', ()
     const b21 = changelog.find((e) => e.version === '2.1.3-beta.21')!
     const item = b21.changes.find((c) => c.description.includes('choose Send to all sessions'))!.description
     expect(item).toMatch(/^Right-click a prompt button that is not set to send to every session and choose Send to all sessions/)
-    const readme = fs.readFileSync(path.resolve(__dirname, '../../../README.md'), 'utf8')
+    const readme = fs.readFileSync(path.resolve(__dirname, '../../../docs/features.md'), 'utf8')
     expect(readme).toContain('Right-click a prompt button with no arguments that is not set to send to every session and choose Broadcast')
-    expect(readme).not.toContain('Right-click any prompt button')
+    for (const page of [readme, fs.readFileSync(path.resolve(__dirname, '../../../README.md'), 'utf8')]) expect(page).not.toContain('Right-click any prompt button')
   })
 
   // Codex sessions stay off the helper; a review asked for from a Claude Code
@@ -2640,7 +2643,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
   const times = (text: string) => text.split(PACE).length - 1
 
   it('every text that says how often an idle account is read says the same, a run of the app\'s own and Refresh included', () => {
-    const readme = flat('README.md')
+    const readme = flat('docs/features.md')
     const privacy = flat('PRIVACY.md')
     const guide = flat('docs', 'USER_GUIDE.md')
     const net = tip('tip.transparency.network-activity')
@@ -2651,7 +2654,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(times(body('accounts')), 'the Accounts section').toBe(1)
     expect(times(body('privacy')), 'the privacy topic').toBe(2)
     expect(times(body('known-issues')), 'the known issues').toBe(2)
-    for (const text of [readme, privacy, guide, net, ...APP_KNOWLEDGE_SECTIONS.map((s) => s.body)]) {
+    for (const text of [readme, flat('README.md'), privacy, guide, net, ...APP_KNOWLEDGE_SECTIONS.map((s) => s.body)]) {
       expect(text).not.toMatch(/once every (3|few) hours(?!, or, after)/)
       expect(text).not.toMatch(/account at most every 3 hours/)
       // The read is not the background check's alone.
@@ -2736,8 +2739,8 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(net).toContain('Anthropic\'s public list of Claude models (`platform.claude.com`)')
   })
 
-  it('README, PRIVACY.md and the user guide name no renewal and no read on opening the page', () => {
-    const readme = flat('README.md')
+  it('the features page, PRIVACY.md and the user guide name no renewal and no read on opening the page', () => {
+    const readme = flat('docs/features.md')
     const privacy = flat('PRIVACY.md')
     const guide = flat('docs', 'USER_GUIDE.md')
     expect(readme).toContain('The app never renews a sign-in itself: Claude Code renews an account\'s sign-in when you open a session on it')
@@ -2747,7 +2750,7 @@ describe('the #509 follow-up: no renewal, one slow background check of idle acco
     expect(privacy).toContain(`in the app\'s slow background check (one request at a time, at least 10 minutes apart), each account ${PACE}. Only while the account\'s stored sign-in is still valid`)
     expect(privacy).toContain(`| In the app\'s slow background check of idle accounts (one request at a time, at least 10 minutes apart), each account ${PACE}. About a second each.`)
     expect(guide).toContain('that the app\'s slow background check of idle accounts asks Codex to run in that account\'s own folder')
-    for (const text of [readme, privacy, guide]) {
+    for (const text of [readme, flat('README.md'), privacy, guide]) {
       expect(text).not.toContain('Read usage again')
       expect(text).not.toContain('renews its sign-in by itself')
     }
@@ -2847,7 +2850,7 @@ describe('the Accounts page sweep', () => {
     const flat = (...p: string[]) => fs.readFileSync(path.join(root, ...p), 'utf8').replace(/\s+/g, ' ')
     const tipBody = TIPS_LIBRARY.find((t) => t.id === 'tip.account-usage-reuse')!.variants.primary.body
     const guide = flat('docs', 'USER_GUIDE.md')
-    const readme = flat('README.md')
+    const readme = flat('docs/features.md')
     for (const gone of ['from its card', "first account's card", 'the card shows the last reading', 'its card shows its last reading', 'its row reads', 'Check sign-in on its row', 'shows the answer on the row', 'The row then reads']) {
       expect(all, gone).not.toContain(gone)
       expect(tipBody, gone).not.toContain(gone)
@@ -2875,7 +2878,7 @@ describe('the Accounts page sweep', () => {
     expect(guide).toContain('its sign-in reads **Needs attention** and its details say')
     expect(guide).not.toContain('a Codex account you added in Settings, Accounts')
     expect(readme).toContain("The old Settings Codex tab's switch is now on the Providers card in **Settings → Accounts**, and its accounts are on the **Accounts** page.")
-    expect(readme).not.toContain('The old Settings Codex tab is now part of **Settings → Accounts**.')
+    for (const page of [readme, flat('README.md')]) expect(page).not.toContain('The old Settings Codex tab is now part of **Settings → Accounts**.')
   })
 
   // Round 3, F1: a Codex line's menu holds Make default, Make reviewer, Sign out
@@ -2907,7 +2910,7 @@ describe('the Accounts page sweep', () => {
     const root = path.resolve(__dirname, '..', '..', '..')
     const flat = (...p: string[]) => fs.readFileSync(path.join(root, ...p), 'utf8').replace(/\s+/g, ' ')
     const guide = flat('docs', 'USER_GUIDE.md')
-    const readme = flat('README.md')
+    const readme = flat('docs/features.md')
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.accounts-page-line')!.variants.primary.body
     // Archive is in a Codex line's menu only once the account is inactive (canOfferArchive).
     // 2.1.3-beta.31: the details' menu says Sign out of Codex.
@@ -2916,7 +2919,7 @@ describe('the Accounts page sweep', () => {
     expect(guide).toContain('**Sign out of Codex** and, once the account is inactive, **Archive**. The details also hold **Sign in again**')
     expect(guide).not.toContain('**Sign out** and **Archive**. Open the line for')
     expect(readme).toContain('Remove, or Archive once the account is inactive.')
-    expect(readme).not.toContain('Remove or Archive.')
+    for (const page of [readme, flat('README.md')]) expect(page).not.toContain('Remove or Archive.')
     expect(tip).not.toContain('holds the rest: **Make default**, **Make reviewer**, **Remove** or **Archive**.')
     // Settings, General: the per-limit toggles' hint named a view that is gone.
     const settings = flat('src', 'renderer', 'components', 'SettingsPage.tsx')
@@ -3580,14 +3583,14 @@ describe('the 2.1.3-beta.38 Codex credits, refresh and Pick a conversation text 
     for (const id of ['statusline', 'codex', 'remote-sessions']) expect(body(id), id).not.toMatch(/caret/i)
   })
 
-  it('the tip, the onboarding pages, the user guide and the README say the warning\'s Pick a conversation', () => {
+  it('the tip, the onboarding pages, the user guide and the features page say the warning\'s Pick a conversation', () => {
     const tip = TIPS_LIBRARY.find((x) => x.id === 'tip.codex-restart-pick')!.variants.primary
     expect(tip.body).toContain('its warning offers Pick a conversation: with it on, Restart lists the session\'s recent conversations in the terminal')
     expect(`${tip.body} ${tip.focusHint}`).not.toMatch(/caret/i)
-    for (const f of ['README.md']) expect(file(f), f).not.toMatch(/caret/i)
+    for (const f of ['README.md', 'docs/features.md']) expect(file(f), f).not.toMatch(/caret/i)
     expect(file('docs/USER_GUIDE.md')).toContain("Its warning offers **Pick a conversation**: with it on, Restart lists the session's recent conversations in the terminal")
     expect(file('docs/USER_GUIDE.md')).not.toMatch(/conversation caret|caret in its header/)
-    expect(file('README.md')).toContain("use **Pick a conversation**, in a Codex session's Restart warning, to go back to an earlier conversation")
+    expect(file('docs/features.md')).toContain("use **Pick a conversation**, in a Codex session's Restart warning, to go back to an earlier conversation")
   })
 
   it('the changelog has one line for all three', () => {
@@ -3877,8 +3880,8 @@ describe('the first start is told once, as the one short setup does it', () => {
 
   it("nothing tells of the old setup's screens, and the facts other topics still hold are said for the new one", () => {
     expect(all).not.toMatch(/Use Codex only|Which assistants will you use\?|first setup screen|Setup's first step|Choosing Codex during setup/)
-    // The README is read for the same: a new install shows both assistants, and asks neither which of them you use.
-    expect(fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'README.md'), 'utf8')).not.toContain('asks which assistants you use')
+    // The front page and the features page are read for the same: a new install shows both assistants, and asks neither which of them you use.
+    for (const page of [['README.md'], ['docs', 'features.md']]) expect(fs.readFileSync(path.resolve(__dirname, '..', '..', '..', ...page), 'utf8')).not.toContain('asks which assistants you use')
     expect(all).not.toMatch(/A setup page, Title bar statuses|one of them is Title bar statuses|Title bar statuses page|first-run Review page|first-run setup terminal/)
     expect(all).not.toMatch(/setup stays on that step|setup says so|Claude CLI Setup|The folders page|Stop it and continue|right after first setup|If the app stops during setup|First setup checks/)
     // An update no longer opens pages of its own for what is new: the release notes, and the Machines page where one is due.

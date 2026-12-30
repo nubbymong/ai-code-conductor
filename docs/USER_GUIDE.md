@@ -1,14 +1,15 @@
 # AI Dev Conductor — User Guide
 
-A task-oriented manual: *how do I…* for everyday use. For what the app does and the
-install instructions see [`README.md`](../README.md); for running a dev build
-next to your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
+A task-oriented manual: *how do I…* for everyday use. For what the app does see
+[`README.md`](../README.md), for every feature and the install instructions
+[`features.md`](./features.md#getting-started); for running a dev build next to
+your install see [`dev-alongside-prod.md`](./dev-alongside-prod.md).
 
 ---
 
 ## Getting started
 
-1. Install (see README → Getting started) and launch. A new install opens on
+1. Install (see [Getting started](./features.md#getting-started)) and launch. A new install opens on
    the setup, one short walk: **Your assistants** (Claude Code and Codex, each
    installed and signed in on its row; one must be ready to go on), **Your
    sessions**, **What the app adds**, **What the app keeps** (what stays on this
@@ -1890,10 +1891,10 @@ Tokenomics shows Claude Code and Codex apart once both have usage:
 
 ## Tokenomics, Memory, and the rest
 
-The README has more on **Tokenomics** (cost and usage) and the **Memory** page,
-each in a section of its own, and on **Sentinel**, **Agent tools** (with
-Vision), **Codex**, the **GitHub panel**, the **Browser pane** and **Snap**,
-under *And the rest of the surface*. **Dynamic workflows** is in the Feature
+[Every feature in detail](./features.md) has more on **Tokenomics** (cost and
+usage) and the **Memory** page, each in a section of its own, and on
+**Sentinel**, **Agent tools** (with Vision), **Codex**, the **GitHub panel**,
+the **Browser pane** and **Snap**, under *And the rest of the surface*. **Dynamic workflows** is in the Feature
 Guide. Codex accounts and code review are covered above.
 
 **Orchestration preview** is the first page on the left rail, where Cloud Agents

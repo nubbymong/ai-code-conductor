@@ -80,12 +80,12 @@ describe('the Feature Guide and the known issues', () => {
 })
 
 describe('the other surfaces', () => {
-  it('the tip, the README and the user guide say it the same way', () => {
+  it('the tip, the features page and the user guide say it the same way', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.vision-system')!.variants.primary.body
     expect(tip).toContain('at the first use and closes it 15 minutes after the last one, once no session with a page in it is working')
-    const readme = read('README.md')
+    const readme = read('docs/features.md')
     expect(readme).toContain('Vision on lets its browser run, starting at the first vision call and ending 15 minutes after the last once no session holding a page in it is working')
-    expect(readme).not.toContain(OLD_WORDS)
+    for (const page of [readme, read('README.md')]) expect(page).not.toContain(OLD_WORDS)
     const guide = read('docs/USER_GUIDE.md')
     expect(guide).toContain('reads *Idle* until an agent first uses a vision tool')
     expect(guide).toContain('ends 15 minutes after the last vision call, once no session that holds a page in it is working; while it starts the row draws a moving line')

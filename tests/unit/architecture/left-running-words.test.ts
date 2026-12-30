@@ -118,8 +118,8 @@ describe('Remote Resumable and Not reachable are gone from what a user reads', (
     expect(bad).toEqual([])
   })
 
-  it('the user guide and the README say neither', () => {
-    for (const rel of ['docs/USER_GUIDE.md', 'README.md']) {
+  it('the user guide, the README and the features page say neither', () => {
+    for (const rel of ['docs/USER_GUIDE.md', 'README.md', 'docs/features.md']) {
       const text = fs.readFileSync(path.join(ROOT, rel), 'utf8')
       expect(OLD_GROUP.test(text), `${rel} says Remote Resumable`).toBe(false)
       expect(OLD_MACHINE_WORD.test(text), `${rel} says Not reachable`).toBe(false)
@@ -171,13 +171,13 @@ describe('the surfaces say the group as it is drawn', () => {
     expect(read('src/renderer/components/sidebar/Badges.tsx')).toContain('resume from Left running, at the foot of the Running tab')
   })
 
-  it('the user guide and the README describe the group as it is drawn', () => {
+  it('the user guide and the features page describe the group as it is drawn', () => {
     const g = read('docs/USER_GUIDE.md')
     expect(g).toContain('Sessions you left running (the Left running section)')
     for (const must of ['*Ready*', '*Checking*', '*Unreachable*', '*Needs Check*', '*Ended*', 'Next try 4 min', 'Open', 'Continue', 'Try now', 'Shift+F10']) expect(g, must).toContain(must)
     expect(g).toContain('**All**,\n**Reachable**, **Needs Check** and **Unreachable** choose which machines')
     expect(g).toContain('a machine that is out while a tab is open on')
-    const r = read('README.md')
+    const r = read('docs/features.md')
     expect(r).toContain('A session you left running is a card under **Left running**, at the foot of the Running tab')
     expect(r).toContain('Needs Check and Unreachable choose which machines are listed')
   })

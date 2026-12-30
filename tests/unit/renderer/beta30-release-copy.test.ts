@@ -326,8 +326,8 @@ describe('a tip says how to add a Windows machine', () => {
 
 // Item F: README's remote section and its downloads say what beta.30 ships, and
 // the release workflow's installer name is the one README gives.
-describe('README: a Windows machine, the Machines page, and one Windows installer for x64 and Arm64', () => {
-  const readme = (): string => read('README.md')
+describe('the features page: a Windows machine, the Machines page, and one Windows installer for x64 and Arm64', () => {
+  const readme = (): string => read('docs/features.md')
 
   it('adds a Windows machine on the Machines page, which is no preview', () => {
     const r = readme()
@@ -340,14 +340,14 @@ describe('README: a Windows machine, the Machines page, and one Windows installe
     expect(r).toContain('A Windows machine\'s bar says whether it keeps them; where it does not, such a tab ends with its connection and carries on its conversation at its next start.')
     // 2.1.3-beta.32 (lane L10): a tab's notices rise as a toast out of its status line (lane L19)
     expect(r).toContain('starts nothing and the tab says Opens a shell (a saved sudo password with a post-connect command goes through the helper, and that sudo asks in the terminal); Git for Windows is not needed there, image paste and Snap put the picture on that machine\'s clipboard, and code reviews are not available there yet.')
-    expect(r).not.toMatch(/A third preview on Windows|a preview in the app on Windows|On Windows, with remote sessions through the session helper on/)
+    for (const page of [r, read('README.md')]) expect(page).not.toMatch(/A third preview on Windows|a preview in the app on Windows|On Windows, with remote sessions through the session helper on/)
   })
 
   it('names the attention indicator, reviews and account sign-in on a Windows machine as they are', () => {
     const r = readme()
     // 2.1.3-beta.39: the signal comes one way, through the helper, on every system.
     expect(r).toContain('A remote session raises the attention indicator too when it is waiting on you, through the session helper there, on Linux, macOS and Windows alike.')
-    expect(r).not.toContain('but not on Windows hosts yet')
+    for (const page of [r, read('README.md')]) expect(page).not.toContain('but not on Windows hosts yet')
     // 2.1.3-beta.42: such a tab is no longer shown the tool at all.
     expect(r).toContain('a tab on any other machine (a Mac or a Windows machine among them) is not offered the review.')
     expect(r).toContain('reach a Windows machine with its saved password, since a key sign-in cannot unlock Windows\' data protection there, so a CLI that keeps its sign-in that way cannot sign in')
@@ -419,6 +419,7 @@ describe('no surface promises a Remote OS setting or a drive-path folder the app
       ...TIPS_LIBRARY.map((t) => flat(t.variants.primary.body)),
       read('docs/USER_GUIDE.md'),
       read('README.md'),
+      read('docs/features.md'),
     ].join('\n')
     // L9 fix round (the review's MINOR 3): nothing measured that either CLI
     // keeps its sign-in with Windows' data protection.
@@ -446,8 +447,8 @@ describe('a saved password on a Mac: tried in beta.30, a saved sudo password sti
     expect(tip('tip.remote-sudo-and-containers').variants.primary.body).toContain('On a Mac, a saved sudo password has not been tried yet.')
     expect(section('sessions')).toContain('(on a Mac, a saved sudo password has not been tried yet)')
     expect(read('docs/USER_GUIDE.md')).toContain('On a Mac, the app\'s tests signed in with a key and with a saved password. For a saved password')
-    expect(read('README.md')).toContain('signing a Claude Code account in there has not been tried with a real account, and a saved sudo password has not been tried there yet.')
-    const said = [knowledge, ...TIPS_LIBRARY.map((t) => flat(t.variants.primary.body)), read('docs/USER_GUIDE.md'), read('README.md')].join('\n')
+    expect(read('docs/features.md')).toContain('signing a Claude Code account in there has not been tried with a real account, and a saved sudo password has not been tried there yet.')
+    const said = [knowledge, ...TIPS_LIBRARY.map((t) => flat(t.variants.primary.body)), read('docs/USER_GUIDE.md'), read('README.md'), read('docs/features.md')].join('\n')
     expect(said).not.toMatch(/saved password has not been tried on a Mac|a saved password, and a saved sudo password, have not|a saved password and a saved sudo password have not/)
   })
 })

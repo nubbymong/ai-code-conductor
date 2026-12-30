@@ -18,6 +18,7 @@ const SURFACES = [
   'src/shared/app-knowledge.ts',
   'docs/USER_GUIDE.md',
   'README.md',
+  'docs/features.md',
 ]
 
 /** What each surface said before Codex ran on another machine. */

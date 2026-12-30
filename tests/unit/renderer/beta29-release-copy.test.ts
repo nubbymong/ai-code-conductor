@@ -118,15 +118,15 @@ describe('the 2.1.3-beta.29 changelog entry', () => {
 })
 
 describe('the surfaces beside it', () => {
-  it('README and the helper README name the Mac rows, and README no sort the dashboard does not have', () => {
-    const readme = read('README.md')
+  it('the features page and the helper README name the Mac rows, and neither page a sort the dashboard does not have', () => {
+    const readme = read('docs/features.md')
     // 2.1.3-beta.30 (plan section 7, L9): a Windows machine joins the list, with the Windows mark.
     expect(readme).toContain('the Machines page adds a Linux machine (x86-64 or arm64), a Mac (Apple silicon or Intel) or a Windows machine (x64 or Arm64;')
     expect(readme).toContain('a plain laptop outline for a Mac, or the Windows mark')
     // 2.1.3-beta.31 (lane L11 fix round 1): the Accounts dashboard has no
     // sort (the tiles and the contexts took its place), so README names none.
-    expect(readme).not.toContain('you sort by Room, Weekly, Name or Resets soonest')
-    expect(readme).not.toContain('you sort by Room, Weekly or Name,')
+    for (const page of [readme, read('README.md')]) expect(page).not.toContain('you sort by Room, Weekly, Name or Resets soonest')
+    for (const page of [readme, read('README.md')]) expect(page).not.toContain('you sort by Room, Weekly or Name,')
     const helper = read('helper/README.md')
     expect(helper).toContain('`resources/helper/darwin-arm64/aicc-helper` for Apple silicon and `resources/helper/darwin-x64/aicc-helper` for Intel')
     expect(helper).toContain('The app picks the file by the machine\'s `uname -s` and `uname -m`, each compared by equality')
@@ -161,19 +161,19 @@ describe('the review round on lane L6', () => {
   it('does not say the account sign-in is for a Linux machine only, and points a Mac at what is untried', () => {
     expect(section('accounts')).toContain('a Claude Code tab on a machine you added (Linux, macOS or Windows), where each account signs in once on that machine')
     expect(section('accounts')).toContain('on a Mac or a Windows machine, signing in there has not been tried with a real account yet')
-    const readme = read('README.md')
+    const readme = read('docs/features.md')
     // 2.1.3-beta.30 (plan section 7, L9): a Windows machine's card lists accounts too, and README names it.
     expect(readme).toContain('can sign in once on a Linux machine, a Mac or a Windows machine you added (on a Mac or a Windows machine, signing in has not been tried with a real account yet;')
-    expect(readme).not.toContain('can sign in once on a Linux machine you added')
+    for (const page of [readme, read('README.md')]) expect(page).not.toContain('can sign in once on a Linux machine you added')
   })
 
   // Round 2: every other place that offers the saved-password route, or the
   // saved sudo password, says what no macOS leg showed (every macOS leg signed
   // in by key, and none of them ran a sudo check). From 2.1.3-beta.30 a macOS
   // leg signs in by a saved password, so only the sudo caveat stays.
-  it('says in README, the tips and the user guide that a Mac has not tried a saved sudo password', () => {
-    expect(read('README.md')).toContain('and a saved sudo password has not been tried there yet')
-    expect(read('README.md')).not.toContain('a saved password and a saved sudo password have not been tried there yet')
+  it('says in the features page, the tips and the user guide that a Mac has not tried a saved sudo password', () => {
+    expect(read('docs/features.md')).toContain('and a saved sudo password has not been tried there yet')
+    for (const page of [read('docs/features.md'), read('README.md')]) expect(page).not.toContain('a saved password and a saved sudo password have not been tried there yet')
     expect(tip('tip.remote-sessions-helper').variants.primary.body).not.toContain('a saved password has not been tried on a Mac yet')
     expect(tip('tip.remote-sudo-and-containers').variants.primary.body).toContain('On a Mac, a saved sudo password has not been tried yet.')
     const guide = read('docs/USER_GUIDE.md')

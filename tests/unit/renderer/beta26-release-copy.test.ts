@@ -178,13 +178,13 @@ describe('the user guide and the README', () => {
     expect(read('docs/USER_GUIDE.md')).toContain('The meter comes only from the session\'s own status line, so a figure in the conversation (a reply that says 100% used, say) cannot move it')
   })
 
-  it('the README says a machine can be added with a saved password and what the helper now carries', () => {
-    const readme = read('README.md')
+  it('the features page says a machine can be added with a saved password and what the helper now carries', () => {
+    const readme = read('docs/features.md')
     expect(readme).toContain('over SSH with a key or a saved password')
     expect(readme).toContain('A Terminal only SSH tab and the partner terminal beside an SSH tab go through the helper too')
     // 2.1.3-beta.34: the Restart menu is gone; the one Restart does the same, and installs a waiting update first.
     expect(readme).toContain('has the same **Restart** as every tab, at the right of its status line: it ends that program there and starts it again on the same conversation')
-    expect(readme).not.toMatch(/over SSH with a key \(/)
+    for (const page of [readme, read('README.md')]) expect(page).not.toMatch(/over SSH with a key \(/)
   })
 })
 
@@ -193,7 +193,7 @@ describe('the surfaces beside the entry name the page and the sign-in as the app
   // beta.27 they read Accounts (beta27-release-copy.test.ts pins the new name).
   it('never writes the half-name "Usage page" in the Feature Guide, the tips, the README, PRIVACY.md and the user guide', () => {
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('Usage page')
-    for (const file of ['src/renderer/tips-library.ts', 'README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']) {
+    for (const file of ['src/renderer/tips-library.ts', 'README.md', 'docs/features.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']) {
       expect(read(file), file).not.toContain('Usage page')
     }
   })

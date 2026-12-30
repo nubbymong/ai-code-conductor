@@ -251,12 +251,12 @@ describe('the surface sweep for the Machines page', () => {
     expect(pages.body).toContain('The Machines page')
   })
 
-  it('still said elsewhere: the tips and the README say what a machine\'s bar lists, and where an account signs in', async () => {
+  it('still said elsewhere: the tips and the features page say what a machine\'s bar lists, and where an account signs in', async () => {
     const tip = (id: string) => TIPS_LIBRARY.find((t) => t.id === id)!.variants.primary
     expect(tip('tip.remote-account-sign-in').body).toContain('A machine\'s bar on the Machines page lists the accounts signed in there, with Sign out.')
     expect(tip('tip.remote-sessions-helper').body).toContain('**Add a machine** (a Linux machine, a Mac or a Windows machine, x86-64 or arm64)')
     expect(tip('tip.remote-account-sign-in').body).toContain('choose Sign in on the machine in its Machines row\'s menu')
-    const readme = readFileSync(resolve(__dirname, '../../../README.md'), 'utf8')
+    const readme = readFileSync(resolve(__dirname, '../../../docs/features.md'), 'utf8')
     expect(readme).toContain('an account\'s **Machines** row, in its details on the Accounts page, signs it in on a machine')
   })
 
