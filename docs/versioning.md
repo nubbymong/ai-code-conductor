@@ -19,7 +19,7 @@ dot-numbered prerelease suffixes:
 
 The release that was to be 2.1.3 ships as 2.2.0 (2026-12-26): it holds more than a
 patch release does, so it takes the next minor number. The betas published as
-2.1.3-beta.N keep their numbers and tags, and the next one is 2.2.0-beta.1:
+2.1.3-beta.N keep their numbers and tags, and 2.2.0-beta.1 followed them:
 2.1.2 < 2.1.3-beta.44 < 2.2.0-beta.1 < 2.2.0-rc.1 < 2.2.0. Issues and pull
 requests of this line carry `release-2.2` (CONTRIBUTING.md, "Release-line
 labels"). In code comments, 2.1.3-beta.45 is 2.2.0-beta.1 (nothing was published
@@ -49,7 +49,7 @@ under that number), and 2.1.3 alone is the release that ships as 2.2.0.
 
 - `stable` — final releases only (`vX.Y.Z`).
 - `beta` — final **plus** `-beta.N` and `-rc.N` prereleases.
-- `-dev` tags are **not** served by the updater — manual download only.
+- Tags ending in `-dev` are **not** served by the updater (manual download only). Only a bare version gets one: with a suffix in `package.json`, `channel=dev` uses the tag `v<version>`, so the beta channel is offered it, and a release already out under that tag has its files replaced. For a trial build use `dry_run`.
 
 Which channel a build starts on: the user's own choice when they made one (either way), otherwise `beta` if `beta` is saved or the running build is a beta or rc, otherwise `stable` (`effectiveUpdateChannel` in `src/shared/build-identity.ts`).
 
@@ -60,13 +60,17 @@ The updater ranks by **semver, not by date**:
 - final > `rc.N` > `beta.N`; within the same base version a higher `.N` wins.
 - A `beta`-channel user is therefore offered the `rc` and final of a line as they
   publish; a `stable` user only ever sees finals.
+- Someone on the beta channel gets the final version when it is out and, once
+  `beta` is saved (any change in Settings saves it), stays on that channel and
+  is offered the next betas too. For finals only, pick Stable at Settings,
+  General, Update Channel.
 
 ## Rolling re-release vs. a new version (read this)
 
 Re-running the release workflow with the **same** `package.json` version does
 **not** create a new version. `release.yml` detects the existing `v<version>`
 release and **replaces its assets in place** (`gh release upload --clobber`),
-leaving the hand-written notes untouched — a *rolling re-release*.
+leaving its release notes untouched — a *rolling re-release*.
 
 - **Use it** to refresh a build for **manual download** (e.g. fold in a
   just-merged fix without a version churn).
@@ -89,7 +93,8 @@ leaving the hand-written notes untouched — a *rolling re-release*.
 `scripts/release-gate.mjs` runs before any release is made — as the first step
 of `scripts/release.js` (before `package.json` is touched) and as the first job
 of `release.yml` on every dispatch (`gate`; every build job `needs` it). It has
-no bypass. Two checks, both must pass:
+no bypass. Four checks, all must pass (a fifth applies to a carry-forward,
+below):
 
 1. **Milestone (#375).** A GitHub milestone titled exactly the version being cut
    (e.g. `2.1.0-beta.17`) must exist and have **no open issue** without the
@@ -114,6 +119,12 @@ no bypass. Two checks, both must pass:
    nowhere and is not warned about. A copy of
    either model list (check 2's or check 3's) more than 90 days old, or with no
    date, is a **warning** too: read the source again before cutting.
+3. **Codex models.** The Codex model list,
+   `resources/codex-model-catalogue.json`, must be there, and no id in it may
+   also be a Claude model's id or alias, and the
+   registry may list no id twice.
+4. **macOS floor.** `resources/macos-release-floors.json` must give this
+   version at least the oldest macOS its Electron opens on.
 
 **The Feature Guide's pictures.** `release.yml`'s `gate` job asks one thing
 more, which `release.js` does not: the guide's accepted pictures must show the

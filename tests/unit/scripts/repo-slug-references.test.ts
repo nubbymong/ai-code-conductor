@@ -38,9 +38,9 @@ describe('the repository is named by its new name wherever a person or a script 
     for (const rel of ['README.md', 'CONTRIBUTING.md', 'PRIVACY.md', '.github/ISSUE_TEMPLATE/config.yml', '.claude/skills/LoopReady/SKILL.md']) {
       expect(read(rel), rel).not.toContain(OLD)
     }
-    for (const rel of ['README.md', 'CONTRIBUTING.md']) {
-      expect(read(rel), rel).toContain(`git clone https://github.com/${NEW}.git\ncd ai-code-conductor\n`)
-    }
+    expect(read('README.md')).toContain(`git clone https://github.com/${NEW}.git\ncd ai-code-conductor\n`)
+    // A contributor starts from beta, not from the default branch.
+    expect(read('CONTRIBUTING.md')).toContain(`git clone -b beta https://github.com/${NEW}.git\ncd ai-code-conductor\n`)
     expect(read('README.md')).toContain(`img.shields.io/github/v/release/${NEW}?`)
   })
 

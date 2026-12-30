@@ -45,6 +45,6 @@ describe('no user-facing text says Codex runs on this computer only', () => {
     // 2.1.3-beta.30 (plan section 7, L9): the remote preview runs in the app on every system, and on a Windows machine too.
     // 2.1.3-beta.38 (the remote cutover, ADR-046): no remote sessions setting, so no "off by default"; the words below are the cutover's.
     expect(read('src/renderer/tips-library.ts')).toContain('As a preview, add the machine on the **Machines** page, install Codex there')
-    expect(read('docs/USER_GUIDE.md')).toContain('A Codex session never takes the usual SSH path')
+    expect(read('docs/USER_GUIDE.md')).toContain('Where the helper cannot take a Codex session, nothing starts and the tab says what to change.')
   })
 })

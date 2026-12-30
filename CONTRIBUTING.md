@@ -8,12 +8,13 @@ Thanks for your interest in contributing! This document covers setup, coding sta
 - npm 9+
 - [Claude Code CLI](https://docs.anthropic.com/en/docs/claude-code) installed and authenticated
 - Optional: OpenAI's [Codex CLI](https://github.com/openai/codex) 0.153.4 or newer, to work on Codex features
+- Optional: Rust 1.90, to work on the session helper in `helper/` (`helper/rust-toolchain.toml` pins it)
 - Windows 10/11, macOS 13+, or Linux with glibc 2.39+ (Linux support is experimental — verified on Ubuntu 24.04 and Rocky 10)
 
 ## Getting Started
 
 ```bash
-git clone https://github.com/nubbymong/ai-code-conductor.git
+git clone -b beta https://github.com/nubbymong/ai-code-conductor.git
 cd ai-code-conductor
 npm install
 npm run dev
@@ -28,7 +29,7 @@ The install's `postinstall` (`scripts/postinstall-native.mjs`) gets node-pty and
 - **Windows:** it uses the prebuilt binaries both packages ship, as CI and the release build do, so no C++ toolchain is needed. A module with no prebuild for your architecture is built from source. Building from source (`npm run rebuild`) needs Visual Studio 2022 with the Desktop development with C++ workload and the Spectre-mitigated libraries for its MSVC version; without them node-pty's build stops at MSB8040. After `npm run rebuild`, run `node node_modules/node-pty/scripts/post-install.js`: it puts node-pty's bundled ConPTY beside the from-source build, which loads ahead of the prebuilds (the install's own postinstall runs it for you).
 - **macOS and Linux:** it rebuilds node-pty from source against Electron, as CI and the release build do there, so you need Xcode's command line tools, or a C++ compiler, make and Python. better-sqlite3 is passed to the same rebuild, which compiles nothing while its package ships a prebuild for your machine. Before that rebuild it runs `scripts/node-pty-close-on-exec.mjs`, which puts one line into node-pty's Linux source so a terminal closes with the app (ADR-051). CI and the release build run it in each step that rebuilds node-pty, since their installs skip the postinstall, and `package:mac` and `package:linux` run it before electron-builder. When it changes the source it also clears node-pty's "already built" note (`build/Release/.forge-meta`, and Debug's), because @electron/rebuild skips a module that note says is built, and the change would not be compiled on a tree built before.
 
-`npm run package` (and `package:win`, `package:store`) packages those binaries as they are installed (`--config.npmRebuild=false`, as `release.yml` does), then `npm run verify:package` checks them in `dist/`.
+`npm run package` (and `package:win`, `package:store`) packages those binaries as they are installed (`--config.npmRebuild=false`, as `release.yml` does), then runs `npm run verify:helper`. To check those binaries in `dist/`, run `npm run verify:package` yourself.
 
 A Windows package holds two apps, x64 and arm64, in one installer (from 2.1.3-beta.30). Before `npm run package` or `package:win` on an x64 PC, put in place what `release.yml`'s `build-windows` lays out:
 
@@ -42,23 +43,25 @@ Both scripts run electron-builder through `scripts/with-7z-filter.mjs`, which pa
 ```
 src/
   main/           # Electron main process (PTY, IPC, config, vision, agents)
-  renderer/       # React UI (components, pages, stores, utils)
-    components/   # Reusable UI components
-    pages/        # Full-page views (Tokenomics, Memory, Agents, etc.)
+  renderer/       # React UI (components, stores, utils)
+    components/   # UI components and the full pages (TokenomicsPage, MemoryPage, ...)
     stores/       # Zustand state stores
     utils/        # Shared utilities
   shared/         # Types and constants shared between main/renderer
   preload/        # Electron preload scripts (IPC bridge)
 scripts/          # Build, release, and promotion scripts
-tests/            # Unit tests (Vitest)
+helper/           # The session helper (Rust), see helper/README.md
+tests/            # Unit and integration tests (Vitest), end-to-end tests (Playwright)
 ```
 
 ## Running Tests
 
 ```bash
-npx vitest run         # Run all tests once
-npx vitest --watch     # Watch mode
-npx tsc --noEmit       # Type-check only
+npx vitest run             # Run the Vitest tests once
+npx vitest --watch         # Watch mode
+npm run test:unit:native   # Tests of the native modules, under Electron's Node
+npm run test:e2e           # Playwright tests, on a build (npm run build first)
+npm run typecheck          # Type-check only
 ```
 
 A test makes its folders under `os.tmpdir()`, never a fixed temp path: under the test config that is the worker's own temp folder, removed when the run ends, and a test that leaves `TEMP`, `TMP` or `TMPDIR` pointing elsewhere fails.
@@ -80,11 +83,12 @@ A test makes its folders under `os.tmpdir()`, never a fixed temp path: under the
 
 ### For contributors
 
-1. Fork the repo (or create a feature branch in-repo) from `beta`
+1. Fork the repo with all its branches (clear "Copy the `main` branch only"), or create a branch in the repo, and start from `beta`
 2. Add a test that fails without your change, for a new feature or a bug fix (`tests/unit`, or `tests/e2e` for a whole flow), and run `npx vitest run` before you open the pull request
 3. Submit a PR targeting `beta`
+4. A maintainer adds the `ci-run` label when the pull request is ready: that starts the tests on Windows, macOS and Linux, and `Test (windows-2025)` and `Test (macos-latest)` must pass before a merge. An outside contributor cannot add a label, so ask for it in a comment. If this is your first contribution, a maintainer also approves the workflow run. Resolve every review conversation.
 
-That's the whole contributor surface — everything below this line is maintainer/release-manager process, documented for transparency.
+Please also read [Commit Messages](#commit-messages) (your pull request's title is checked against them) and [Changelog & Release Notes](#changelog--release-notes). The rest of this section is maintainer process, documented for transparency.
 
 ### Release process (maintainers)
 
@@ -172,22 +176,22 @@ Orthogonal to the `in-beta` lifecycle above, these release labels say **which
 release line, or which patch on a shipped line,** an issue belongs to:
 
 - **`release-2.2`** — the line in work: the release that was to be 2.1.3 ships as
-  2.2.0 (2026-12-26). **Apply it** to any issue or PR on this line
+  2.2.0 (2026-12-26). **Apply it** to any issue or PR that ships in 2.2.0,
   while 2.2.0 is unreleased; in particular, every `in-beta` issue then also carries
   `release-2.2`, so a "what ships in 2.2?" query stays accurate. An open issue of
   this release that still carries a 2.1 label takes `release-2.2` in its place.
   After 2.2.0 ships, new work on the line takes the patch label below instead —
   never both (two release labels are two dispositions).
-- **`release-2.2.1`** — a patch release on a line whose x.y.0 has already shipped
-  gets its own label (owner decision, 2026-09-16): once 2.2.0 is live, `release-2.2`
-  reads as "ships in 2.2", so 2.2.1 PRs and issues carry `release-2.2.1` instead.
+- **`release-2.2.1`**: the next release after 2.2.0. Work moved out of 2.2.0
+  takes this label now, in place of `release-2.2`, and so does every new fix once
+  2.2.0 is live.
   Same pattern for later patches (`release-2.2.2`, ...). The disposition job
   (`scripts/reconcile-issue-dispositions.js`) understands both shapes: it treats
   `release-2.2` and `release-2.2.1` as the same line, and derives the label it
   auto-adds from `beta`'s `package.json` -- an unshipped `x.y.0-…` gives
   `release-x.y`, a shipped `x.y.z` gives the next patch, `release-x.y.(z+1)`.
-- **Work deferred past the line in work** takes no label of this line: it is
-  `backlog`, or carries a later line's label once that line is named.
+- **Work with no release yet** is `backlog`, or carries a later line's label once
+  that line is named.
 
 **`in-beta` and `in-release` issues carry the line in work.** Either lifecycle
 label means the fix is already merged to `beta` or is in a cut rc, so another
@@ -355,7 +359,7 @@ last one, and either update it or satisfy yourself it needs nothing:
 | What's New / CHANGELOG | `src/renderer/changelog.ts` | (CI catches this one) |
 | Feature Guide reference + what Ask Conductor knows | `src/shared/app-knowledge.ts` | Asking the app about a live bug and being told the docs don't cover it |
 | Tips | `src/renderer/tips-library.ts` | Tips for deleted features; nothing for anything shipped recently |
-| Feature Guide cards | guide cards | A whole page nothing mentions |
+| Feature Guide cards | `src/shared/guide/` | A whole page nothing mentions |
 | README + screenshots | `README.md` | Describes features that were never built |
 | Vulnerability ids in the release notes | `src/renderer/changelog.ts` | A fixed runtime vulnerability, a dependency one included, with no CVE or GHSA id in the notes |
 | OpenSSF Best Practices answers | `.bestpractices.json` and the project's entry at bestpractices.dev | An answer that no longer matches what the project does |
@@ -368,9 +372,11 @@ than concluding there isn't one.
 
 - Bug fixes with reproduction steps
 - Performance improvements with before/after measurements
-- New features that align with the project's scope (Claude Code orchestration)
+- New features that align with the project's scope (running Claude Code and Codex sessions side by side)
 - Test coverage for untested code paths
 - Documentation improvements
+
+Found a security problem? Report it privately first, not in an issue or a pull request: see [SECURITY.md](SECURITY.md).
 
 ## What to Avoid
 
