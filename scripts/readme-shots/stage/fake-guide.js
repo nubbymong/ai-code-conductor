@@ -313,6 +313,21 @@ exports.run = function run({ argv, STAGE }) {
     { label: 'Bash(npm test -- checkout)', result: ['Tests: 25 passed, 25 total'] },
     { type: 'text', text: 'All three are drawn and the checkout tests pass.' },
   ]
+  // The pipeline session's own work.
+  const INGEST_STEPS = [
+    { label: 'Read(pipeline/ingest/backfill.py)', result: ['Read 118 lines'] },
+    { label: 'Grep(pattern: "event_id", path: "pipeline")', result: ['Found 9 files'] },
+    { type: 'text', text: 'One day at a time, oldest first, so a stop loses at most the day it is on.' },
+    { label: 'Update(pipeline/ingest/backfill.py)', result: ['Updated with 14 additions and 3 removals'] },
+    { label: 'Bash(pytest tests/ingest -q)', result: ['....................... 23 passed in 7.08s'] },
+    { label: 'Bash(python -m pipeline.backfill --days 10)', result: ['10 days done, 3,912 duplicates removed'] },
+    { label: 'Read(pipeline/reports/sources.py)', result: ['Read 77 lines'] },
+    { type: 'text', text: 'Nearly all of them come from one source, the shop tills, which retry the most.' },
+    { label: 'Bash(python -m pipeline.backfill --days 10 --skip 10)', result: ['10 days done, 4,120 duplicates removed'] },
+    { label: 'Write(reports/dedupe-by-source.md)', result: ['Wrote 31 lines to reports/dedupe-by-source.md'] },
+    { label: 'Bash(python -m pipeline.tools.compare --by source)', result: ['6 sources compared, totals agree'] },
+    { type: 'text', text: 'The counts before and after are in the report, a row for each source.' },
+  ]
   let step = 0
   let timers = []
   /** `most` tool lines and then only the spinner, so that what was just typed
@@ -430,7 +445,7 @@ exports.run = function run({ argv, STAGE }) {
   paint()
   if (asks) setInterval(look, 100)
   if (want === 'working') {
-    work('')
+    work('', Infinity, seeded && seeded.scenario === 'dedupe' ? INGEST_STEPS : STEPS)
     setTimeout(() => hook('UserPromptSubmit', { prompt: 'keep going' }), 1500)
   } else if (want === 'needs-you') {
     const ask = () => {
