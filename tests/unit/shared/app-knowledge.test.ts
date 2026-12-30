@@ -1031,6 +1031,18 @@ describe("an installer's folder off PATH, in What's New, the Feature Guide, the 
     expect(tips).not.toMatch(/install or update command to copy, then \*\*Check again\*\*/)
   })
 
+  // Codex's hook is started with node on every system: ccc-codex-hook.cmd ends at once when Windows finds none (#939).
+  it('the reference, the README and the user guide name the Codex hooks among what needs Node.js, on every system', () => {
+    const doc = (name: string): string => fs.readFileSync(path.join(__dirname, '../../..', name), 'utf8').replace(/\s+/g, ' ')
+    expect(body('troubleshooting')).toContain("a Claude Code session's status line and the Codex hooks; an npm install command needs it too")
+    expect(doc('README.md')).toContain("a Claude Code session's status line and the Codex hooks. Without Node.js")
+    expect(doc('docs/USER_GUIDE.md')).toContain("a Claude Code session has no status line and the app's Codex hooks do nothing")
+    expect(body('known-issues')).toContain("without the resume list, Claude Code's status line or the Codex hooks")
+    // On another machine the session helper runs both, not node.
+    expect(body('troubleshooting')).toContain('A few parts of a session on this computer run on it:')
+    expect(doc('scripts/ccc-codex-hook.cmd')).toContain('where /q $PATH:node >nul 2>nul || exit /b 0')
+  })
+
   it('still said: Known issues carries the live workarounds this ships with', () => {
     expect(body('troubleshooting')).toContain('On macOS and Linux a Claude Code session asks your own shell for node, so a Node.js set up by nvm or Homebrew in your shell files is found, a lazy nvm loader included; a node that is only a shell alias does not count.')
   })
