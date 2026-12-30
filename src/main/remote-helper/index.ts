@@ -1264,10 +1264,10 @@ function ownNameLaunch(folder: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfi
  * itself; the tab then starts nothing and says its state (or, when it is marked as kept
  * by the helper, the step). `launchAs`: the
  * account's own folder on the host and a sign-in tab's sign-in (2.1.3-beta.20
- * section 3), and the conversation the tab is on, or the user's ask to pick
- * one (2.1.3-beta.25 phase 2).
+ * section 3), the conversation the tab is on, or the user's ask to pick
+ * one (2.1.3-beta.25 phase 2), and that the tab names an account.
  */
-export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir' | 'signIn' | 'conversation' | 'pickConversation' | 'skillsOff'> = {}, sudoToken?: string, tmuxName?: string): RemoteLaunchPlan {
+export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord, options: RemoteSpawnOptions, settings: Readonly<Record<string, unknown>> | null, systemPrefersDark: () => boolean, sid: string, cols: number, rows: number, tools = false, resumes = false, launchAs: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir' | 'signIn' | 'conversation' | 'pickConversation' | 'skillsOff' | 'accountChosen'> = {}, sudoToken?: string, tmuxName?: string): RemoteLaunchPlan {
   const remotePath = options.ssh?.remotePath
   const sessionName = launchSessionName({ configLabel: options.configLabel, isAsk: options.isAsk, extraArgs: options.extraArgs })
   const launchOptions: RemoteLaunchOptions = {
@@ -1276,6 +1276,8 @@ export function remoteLaunchOf(via: ProviderRemoteLaunch, m: RemoteMachineRecord
     // #862: the name its CLI is given it by, where the caller made one there (accountLaunchFolder).
     ...(launchAs.cliConfigDir ? { cliConfigDir: launchAs.cliConfigDir } : {}),
     ...(launchAs.signIn ? { signIn: launchAs.signIn } : {}),
+    // A tab that names an account: its launch is asked about the project's settings there, named as this machine.
+    ...(launchAs.accountChosen ? { accountChosen: true, machineName: machineName(m) } : {}),
     // 2.1.3-beta.25 phase 2: the conversation the tab's hook events named, for its provider's resume.
     ...(launchAs.conversation ? { conversation: launchAs.conversation } : {}),
     // Review round 2: a Restart and pick a conversation, for its provider's own list there.
@@ -1669,8 +1671,10 @@ function startThroughHelper(win: OutputWindow, sessionId: string, options: Remot
     // launches a tab on an account may run.
     // None for a container config (its saved password is the engine's), on the container route and on the tmux route alike.
     const sudo = apart ? undefined : sudoAnswerFor(mm, ssh, ssh.postCommand)
+    // A launch that attaches under tmux (tmuxName) starts no program, so it names no chosen account: nothing of the
+    // project's settings is read for it, and nothing in them refuses it.
     const launchFor = (machine: RemoteMachineRecord, account: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir'> = {}): RemoteLaunchPlan =>
-      remoteLaunchOf(remote, machine, { ...options, ...(apart ? { ssh: launchSsh } : {}), provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}), skillsOff }, sudo?.token, tmuxName)
+      remoteLaunchOf(remote, machine, { ...options, ...(apart ? { ssh: launchSsh } : {}), provider: providerId }, settings, d.systemPrefersDark, remoteSessionId(sessionId), cols, rows, tools, resumes, { ...account, ...(namedAccount && tmuxName === undefined ? { accountChosen: true } : {}), ...(conversation ? { conversation } : {}), ...(pick ? { pickConversation: true } : {}), skillsOff }, sudo?.token, tmuxName)
     const launchOn = (account: Pick<RemoteLaunchOptions, 'configDir' | 'cliConfigDir'> = {}): RemoteLaunchPlan => launchFor(mm, account)
     // 2.1.3-beta.20 section 3.1.7: the config's account decides. Its launch
     // on its own folder there, and the same on the machine's own sign-in;

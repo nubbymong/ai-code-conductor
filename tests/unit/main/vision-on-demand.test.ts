@@ -689,14 +689,14 @@ describe('a start that fails says what went wrong', () => {
     expect(sw.visionBrowserState()).toBe('idle')
   })
 
-  it('the debug port in use: the answer names it', async () => {
+  it('the profile folder in use: the answer names it', async () => {
     saved({})
     await sw.startVisionAtBoot(win)
-    f.launchError = new VisionPortHeldError(9322)
+    f.launchError = new VisionPortHeldError('/tmp/chrome-debug-9322')
     const r = call(sid())
     await settle(300)
     const answer = await r
-    expect((answer as { error: string }).error).toContain('9322')
+    expect((answer as { error: string }).error).toContain('/tmp/chrome-debug-9322')
   })
 
   it('a browser that starts and never answers: the call waits the 30 seconds and says so', async () => {

@@ -39,6 +39,8 @@ vi.mock('node:fs', () => ({
   rmSync: vi.fn(),
 }))
 
+vi.mock('node:fs/promises', () => ({ readFile: async () => '51234\n', rm: async () => {} }))
+
 // The in-app path (BrowserWindow) is tested on its own; here it is mocked so the
 // ROUTING decision can be checked without a window. A non-SSO account must take
 // this path (no browser spawn); an SSO account must NOT.

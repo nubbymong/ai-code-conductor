@@ -54,6 +54,8 @@ const win = { isDestroyed: () => false, webContents: { send: (channel: string, p
 
 let port = 0
 beforeAll(async () => {
+  // The session of these calls runs on this computer.
+  server.setToolSessionWhere((sid) => (sid === SID ? 'local' : null))
   // Its own range, stepped on a restart (tests/unit/main/mcp-test-port.ts, #831).
   port = await startOnNextPort(nextPort, (p) => server.startMcpServer(p, () => vm as never, () => win as never))
 })
@@ -87,7 +89,7 @@ describe.each(['mcp', 'sse'] as const)('a Codex session\'s vision tools (over /%
   it('are routed to that session\'s own pinned browser target', async () => {
     const r = await withCodexClient((c) => c.callTool({ name: 'vision_text', arguments: { selector: 'main' } }), route)
     expect(textOf(r)).toContain('page text')
-    expect(visionCalls).toEqual([{ command: 'text', args: ['main'], sessionId: SID }])
+    expect(visionCalls).toEqual([{ command: 'text', args: ['main'], sessionId: SID, fromAnotherMachine: false }])
   })
 })
 

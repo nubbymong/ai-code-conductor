@@ -108,16 +108,27 @@ describe('Windows', () => {
 })
 
 describe('elsewhere', () => {
-  it('a named claude the user may run is the one started; anything else is claude by name, as before', () => {
+  it('a named claude the user may run is the one started; anything else is the full path of one in PATH\'s folders', () => {
     const pin = '/home/u/res/legacy-versions/2.0.0/node_modules/.bin/claude'
     expect(picker.resolveClaudeCmd('linux', { PATH: '/usr/bin', CCC_CLAUDE_BIN: pin }, recorder(pin).isFile)).toBe(pin)
     for (const p of ['claude', './claude', 'bin/claude', '/opt/x/node', '/opt/x/claude.sh', '/opt/x/cl\u001baude/claude']) {
-      expect(picker.resolveClaudeCmd('darwin', { PATH: '/usr/bin', CCC_CLAUDE_BIN: p }, recorder(p).isFile), p).toBe('claude')
+      expect(picker.resolveClaudeCmd('darwin', { PATH: '/usr/bin', CCC_CLAUDE_BIN: p }, recorder(p, '/usr/bin/claude').isFile), p).toBe('/usr/bin/claude')
     }
     // Not runnable, or not there.
-    expect(picker.resolveClaudeCmd('linux', { PATH: '/usr/bin', CCC_CLAUDE_BIN: pin }, () => false)).toBe('claude')
+    expect(picker.resolveClaudeCmd('linux', { PATH: '/usr/bin', CCC_CLAUDE_BIN: pin }, () => false)).toBeNull()
     // The variable's name is matched exactly off Windows.
-    expect(picker.resolveClaudeCmd('linux', { PATH: '/usr/bin', ccc_claude_bin: pin }, recorder(pin).isFile)).toBe('claude')
+    expect(picker.resolveClaudeCmd('linux', { PATH: '/usr/bin', ccc_claude_bin: pin }, recorder(pin, '/usr/bin/claude').isFile)).toBe('/usr/bin/claude')
+  })
+
+  it('starts the resume list\'s Claude Code by full path: the first absolute folder of PATH that holds it, never a name or a relative folder', () => {
+    // Every candidate "exists", the ones a relative or empty entry would name included.
+    const asked: string[] = []
+    const all = (p: string): boolean => { asked.push(p); return true }
+    expect(picker.resolveClaudeCmd('linux', { PATH: ':.:bin:./tools:/opt/a/bin:/usr/bin' }, all)).toBe('/opt/a/bin/claude')
+    expect(asked).toEqual(['/opt/a/bin/claude'])
+    expect(picker.resolveClaudeCmd('darwin', { PATH: ':.:bin' }, () => true)).toBeNull()
+    expect(picker.resolveClaudeCmd('linux', {}, () => true)).toBeNull()
+    expect(picker.resolveClaudeCmd('linux', { PATH: '/usr/bin' }, (p) => p === 'claude')).toBeNull()
   })
 })
 
@@ -273,6 +284,19 @@ describe('the launch starts the named Claude Code by the route and checks of one
         expect(outsideCmdQuotes(read), what).toBe('  ')
       }
     }
+  })
+
+  it('elsewhere: the program started is Claude Code\'s full path, in a folder PATH names in full', () => {
+    const out = run({ PATH: ':.:/usr/bin' }, 'linux', () => true)
+    expect(out.calls).toEqual([{ file: '/usr/bin/claude', argv: ['--model', 'opus'] }])
+  })
+
+  it('elsewhere: with no Claude Code in a folder PATH names, nothing starts and the line says so, naming no Windows file', () => {
+    const out = run({ PATH: ':.:/usr/bin' }, 'linux', () => false)
+    expect(out.calls).toEqual([])
+    expect(out.exits).toEqual([1])
+    expect(out.said).toContain('Not starting Claude Code: it was not found in a folder PATH names. Install it, or add its folder to PATH, then start the session again.')
+    expect(out.said).not.toContain('claude.exe')
   })
 
   it('elsewhere: the named claude is the program started', () => {

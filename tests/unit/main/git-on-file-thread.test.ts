@@ -337,9 +337,9 @@ describe('runGitOnFileThread: the same question asked while the first is out joi
     expect(b.sent).toHaveLength(1)
   })
 
-  it('the Local Git poll, while the first look is still in its FIRST run: the same five questions sent again send none of them (the whole look is joined in local-git-look.ts)', async () => {
+  it('the Local Git poll, while the first look is still in its FIRST run: the same six questions sent again send none of them (the whole look is joined in local-git-look.ts)', async () => {
     const t = held()
-    const questions = [['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-list', '--left-right', '--count', 'HEAD...@{upstream}'], ['status', '--porcelain'], ['stash', 'list'], ['log', '-5', '--format=%H|%s|%ct']]
+    const questions = [['rev-parse', '--abbrev-ref', 'HEAD'], ['rev-list', '--left-right', '--count', 'HEAD...@{upstream}'], ['config', '--name-only', '--get-regexp', '^filter\\.'], ['status', '--porcelain', '--ignore-submodules=dirty'], ['stash', 'list'], ['log', '-5', '--format=%H|%s|%ct']]
     const look = async (): Promise<number> => { let n = 0; for (const args of questions) { await ask(t, { args }); n++ } return n }
     const one = look()
     const two = look() // 15 s later, the first look is still out on its first git
@@ -348,7 +348,7 @@ describe('runGitOnFileThread: the same question asked while the first is out joi
       t.sent[i].done(exited(0, ''))
       for (let k = 0; k < 6; k++) await Promise.resolve()
     }
-    await expect(Promise.all([one, two])).resolves.toEqual([5, 5])
-    expect(t.sent).toHaveLength(5) // not ten
+    await expect(Promise.all([one, two])).resolves.toEqual([6, 6])
+    expect(t.sent).toHaveLength(6) // not twelve
   })
 })

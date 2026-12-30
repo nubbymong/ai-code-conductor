@@ -10,6 +10,8 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 vi.mock('../../src/main/claude-cli-probe', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/main/claude-cli-probe')>()),
   recentClaudeOnWindows: () => 'C:\\Tools\\claude.exe',
+  // Off Windows the Claude Code the app starts is a stand-in full path here (claude-full-path-runs.test.ts holds the lookup).
+  claudeProgramOffWindows: async () => '/opt/test/bin/claude',
 }))
 // On Windows, programs are found in PATH's folders (windows-programs.ts); stubbed here,
 // so no real PATH is read: the first name asked for, in one fully qualified folder

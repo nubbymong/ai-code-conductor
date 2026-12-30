@@ -377,6 +377,11 @@ export interface LocalGitState {
   untracked: string[]
   stashCount: number
   recentCommits: Array<{ sha: string; subject: string; at: number }>
+  /** The changed files were not read (a git filter the panel cannot leave empty): the lists above are empty and
+   *  say nothing about the project. */
+  filesNotShown?: boolean
+  /** The project has submodules and no change of its own; changes inside a submodule are not read. */
+  submodulesNotRead?: true
 }
 
 /** Per-profile re-auth plan, derived from the profile's kind + pending features. */

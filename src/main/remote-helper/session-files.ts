@@ -10,7 +10,7 @@
  *
  * This file imports nothing of Electron.
  */
-import { decodeSettingsText } from '../settings-text'
+import { MAX_PROJECT_SETTINGS_BYTES, decodeSettingsText } from '../settings-text'
 import type { RemoteHostFile, RemoteHostRead, RemoteLaunch } from '../providers/types'
 import { FILES_LAYOUT_RE, HOST_READ_MAX } from './scripts'
 import type { ScriptResult } from './ssh-exec'
@@ -20,7 +20,11 @@ import { hostNameFits, hostPathIsAbsolute, type HostFlavour } from './host-flavo
 export const HOST_READS_MAX = 16
 /** One name in a host read's path: a plain name, never `.` or `..`. */
 const READ_NAME_RE = /^[A-Za-z0-9._-]{1,255}$/
-const READ_FROM: ReadonlySet<string> = new Set(['home', 'cwd', 'checkout'])
+const READ_FROM: ReadonlySet<string> = new Set(['home', 'cwd', 'checkout', 'cwd-followed', 'checkout-followed'])
+/** A read made as the CLI reads the file (providers/types.ts RemoteHostRead). */
+export const isFollowedRead = (r: Pick<RemoteHostRead, 'from'>): boolean => r.from === 'cwd-followed' || r.from === 'checkout-followed'
+/** The most bytes a read takes of its file (scripts.ts ONE_READ, scripts-windows.ts W_ONE). */
+export const hostReadBound = (r: Pick<RemoteHostRead, 'from'>): number => (isFollowedRead(r) ? MAX_PROJECT_SETTINGS_BYTES : HOST_READ_MAX)
 /** What a host read's exec says of a file it did not take. */
 export const HOST_READ_SKIPS: ReadonlySet<string> = new Set(['link', 'type', 'owner', 'mode', 'size'])
 
@@ -39,6 +43,9 @@ const CONTROL_RE = /[\u0000-\u001f\u007f]/
 /** A share path's start, as the helper's launch check reads one
  *  (session-helper/protocol.ts isAbsoluteFor). */
 const WINDOWS_SHARE_RE = /^\\\\[^\\]+\\[^\\]+/
+
+/** Whether a Windows session folder is a share's: the `reads` script reads no file of the folder there. */
+export const isShareFolder = (cwd: string): boolean => WINDOWS_SHARE_RE.test(cwd)
 
 /** A Windows session folder without its trailing backslashes, a drive root
  *  (`C:`) given its backslash back. */
@@ -87,8 +94,8 @@ export interface HostReadsAnswer {
 }
 
 /** The bytes of one read, from its hex, or null when that does not read. */
-function bytesOfHex(hex: string): Buffer | null {
-  if (hex.length > HOST_READ_MAX * 2 || hex.length % 2 !== 0 || !/^[0-9a-f]*$/.test(hex)) return null
+function bytesOfHex(hex: string, max: number): Buffer | null {
+  if (hex.length > max * 2 || hex.length % 2 !== 0 || !/^[0-9a-f]*$/.test(hex)) return null
   return Buffer.from(hex, 'hex')
 }
 
@@ -105,7 +112,7 @@ export function hostReadsOf(result: ScriptResult | null, reads: readonly RemoteH
   reads.forEach((read, i) => {
     const said = result?.ok ? result.values.get(`f${i}`) : undefined
     const ok = said !== undefined ? /^ok ([0-9a-f]*)$/.exec(said) : null
-    const bytes = ok ? bytesOfHex(ok[1]) : null
+    const bytes = ok ? bytesOfHex(ok[1], hostReadBound(read)) : null
     const file = { from: read.from, path: read.path }
     if (bytes) {
       files.push({ ...file, content: decodeSettingsText(bytes, bytes.length), bytes })

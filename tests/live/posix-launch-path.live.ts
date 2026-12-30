@@ -199,7 +199,7 @@ describe.skipIf(process.platform === 'win32')('a login shell on this machine', (
     const found = await probeClaudeCli()
     expect(found).toMatchObject({ installed: true, path: claude })
 
-    // The headless run, by name through sh.
+    // The headless run, by its full path.
     const run = await spawnClaudeHeadless(['--version'], 60_000)
     expect(run.code, run.stderr).toBe(0)
     expect(run.stdout).toContain(`ran-by=${nodeBin}`)

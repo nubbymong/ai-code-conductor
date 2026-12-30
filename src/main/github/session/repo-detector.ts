@@ -1,6 +1,7 @@
 import { parseRepoUrl } from '../security/repo-url-parser'
 import { withoutCurrentFolderLookup } from '../../windows-programs'
 import { textEnvironment, type FileThreads } from '../../file-thread'
+import { GIT_HARDENING, gitEnv } from '../../review-diff'
 import { GIT_OUTPUT_MAX_BYTES, GIT_RUN_LIMIT_MS, gitNotAnswered, runGitOnFileThread, type GitRunAnswer } from '../../git-on-file-thread'
 import { forgetGitPath, keptGitPath, lookUpGit } from './git-found-once'
 import { GitNotAnswered } from './git-not-answered'
@@ -25,9 +26,19 @@ export async function detectRepoFromCwd(
   }
 }
 
-/** git's own switches on every run here: no pager, no fsmonitor and no
- *  signature display, whatever the repository's configuration says. */
-export const GIT_RUN_PREFIX: readonly string[] = ['--no-pager', '-c', 'core.fsmonitor=false', '-c', 'log.showSignature=false']
+/** git's own switches on every run here: the review reader's (GIT_HARDENING: no pager, no fsmonitor, no external
+ *  diff, no transport) and no signature display, whatever the repository's configuration says. */
+export const GIT_RUN_PREFIX: readonly string[] = [...GIT_HARDENING, '-c', 'log.showSignature=false']
+
+/** No hooks on a run here: the hooks folder is the null device, which holds no file. */
+const noHooks = (platform: NodeJS.Platform): string[] => ['-c', `core.hooksPath=${platform === 'win32' ? '\\\\.\\nul' : '/dev/null'}`]
+
+/** git's environment: the review reader's (no GIT_* variable of the app's own start, no optional index lock, no
+ *  prompt, no lazy fetch), and no transport protocol allowed, whatever the repository allows per protocol. */
+function runEnv(source: NodeJS.ProcessEnv, platform: NodeJS.Platform): Record<string, string> {
+  const own = { ...gitEnv(source, platform), GIT_ALLOW_PROTOCOL: 'none' }
+  return textEnvironment(platform === 'win32' ? withoutCurrentFolderLookup(own) : own)
+}
 
 /** What a run without git says (every caller reads an error as "no integration"). */
 const NO_GIT = 'git was not found in a folder PATH names'
@@ -35,7 +46,8 @@ const NO_GIT = 'git was not found in a folder PATH names'
 /** A run's answer as the callers have always had it: git's output, or an error they read as "git said no". */
 function outcomeOf(answer: GitRunAnswer): string {
   if (answer.error === null) {
-    if (answer.code !== 0) throw new Error(answer.stderr || `git exited ${answer.code}`)
+    // The exit code goes with it: a caller tells "nothing matched" from a fault by it (git config's exit 1).
+    if (answer.code !== 0) throw Object.assign(new Error(answer.stderr || `git exited ${answer.code}`), { exitCode: answer.code })
     return answer.stdout.toString('utf8')
   }
   // git said nothing (the thread refused, failed or gave up, or git hit its time limit): nothing is known.
@@ -50,7 +62,8 @@ function outcomeOf(answer: GitRunAnswer): string {
  * asynchronously, once per process and PATH, shared while in flight, and looked
  * up again when a start says ENOENT, once), started ON THE FILE THREAD (git-on-file-thread.ts,
  * job `git`, a lane of its own per drive of the working folder) with an argument list and no
- * shell, with GIT_RUN_PREFIX before the caller's arguments, and a limit of 30 s from its start.
+ * shell, with GIT_RUN_PREFIX and no hooks before the caller's arguments, in the review reader's
+ * environment (runEnv), and a limit of 30 s from its start.
  * Never on the main thread: a process is made on the thread that starts it, and one start of
  * git.exe held the window 14.1 s and 22.5 s on beta.41 (#826). When the thread refuses, fails or
  * does not answer, the run rejects as GitNotAnswered, and git is NOT started here instead: every caller
@@ -80,11 +93,11 @@ export function defaultGitRun(deps: {
   }
   const start = async (git: string, cwd: string, args: string[]): Promise<string> => outcomeOf(await runGitOnFileThread({
     program: git,
-    args: [...GIT_RUN_PREFIX, ...args],
+    args: [...GIT_RUN_PREFIX, ...noHooks(platform), ...args],
     cwd,
     timeoutMs: GIT_RUN_LIMIT_MS,
     maxBytes: GIT_OUTPUT_MAX_BYTES,
-    env: textEnvironment(platform === 'win32' ? withoutCurrentFolderLookup(env) : env),
+    env: runEnv(env, platform),
     ...(deps.threads ? { threads: deps.threads } : {}),
   }))
   return async (cwd, args) => {

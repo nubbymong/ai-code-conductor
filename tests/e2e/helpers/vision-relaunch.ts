@@ -2,7 +2,7 @@
  * Whether the e2e app's vision browser was started again (2.1.3-beta.40, lane SNAPEND40).
  *
  * The app starts a vision browser and, while it does not answer on its debug port, ends it and
- * starts another every 30 s, and logs why ("Browser gone on port 9322 -- auto-relaunching",
+ * starts another every 30 s, and logs why ("Browser of lane 9322 gone -- auto-relaunching",
  * src/main/vision-manager.ts). Chrome started with a home that lacks AppData\Local and
  * AppData\Roaming never opens the port, so the e2e home holds both (HOME_FOLDERS,
  * isolated-env.ts). A start that meets the test's tree kill outlives the app holding its output

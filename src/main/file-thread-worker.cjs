@@ -284,6 +284,8 @@ function save(fs, path, job) {
 
 /** What every job that starts a program (`run`, `git`) is held to. */
 const START_MAX_ARGS = 64
+/** A git run takes more: the Local Git status names every filter of a project empty, eight arguments a filter. */
+const GIT_MAX_ARGS = 256
 const START_MAX_ARG_CHARS = 4096
 const START_MAX_ENV_ENTRIES = 512
 const START_MIN_TIMEOUT_MS = 1000
@@ -293,15 +295,15 @@ const EINVAL = () => ({ kind: 'error', name: 'EINVAL' })
 
 /**
  * The checks of a job that starts a program, made once for both (`run` and `git`; before a job starts anything):
- * the program is a path of a length, with no NUL, absolute; the arguments are a short list of short text with no NUL;
+ * the program is a path of a length, with no NUL, absolute; the arguments are a short list (`maxArgs`) of short text with no NUL;
  * the time limit is one second to two minutes; `notAfter` is a time; the environment is an object of text with no
  * NUL, of a few entries. true when all hold. What differs is each job's own (its allow-list, its output, `endBy`).
  */
-function startJobIsWellFormed(path, job) {
+function startJobIsWellFormed(path, job, maxArgs = START_MAX_ARGS) {
   const program = job.program
   if (typeof program !== 'string' || program.length === 0 || program.length > 4096 || program.includes('\0') || !path.isAbsolute(program)) return false
   const args = job.args
-  if (!Array.isArray(args) || args.length > START_MAX_ARGS) return false
+  if (!Array.isArray(args) || args.length > maxArgs) return false
   for (const a of args) {
     if (typeof a !== 'string' || a.length > START_MAX_ARG_CHARS || a.includes('\0')) return false
   }
@@ -363,7 +365,7 @@ const NO_BYTES = () => Buffer.alloc(0)
 
 /** git started here and waited for (see the head of this file). `cp` is the test's stand-in for child_process. */
 function git(path, job, cp) {
-  if (!startJobIsWellFormed(path, job)) return EINVAL()
+  if (!startJobIsWellFormed(path, job, GIT_MAX_ARGS)) return EINVAL()
   const program = job.program
   const win = process.platform === 'win32'
   if (win && !WINDOWS_FULL_PATH.test(program)) return EINVAL()

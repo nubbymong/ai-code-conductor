@@ -351,15 +351,15 @@ const helperLines = (dataDir: string): string[] => {
 
 /** This checkout's Electron (the app's own processes run it). */
 const ELECTRON_DIST = path.resolve(__dirname, '../../node_modules/electron/dist')
-/** The vision browser's debug port in this run: the app is not packaged (it
- *  starts out/main/index.js), so the dev port (9322 in every run so far). */
+/** The vision lane in this run (the number in its profile folder's name): the
+ *  app is not packaged (it starts out/main/index.js), so the dev one (9322). */
 const VISION_PORT = resolveCdpPort(false)
 
-/** Whether a command line is a vision browser on this run's port
- *  (src/main/vision-manager.ts launchBrowser: --remote-debugging-port and a
- *  <browser>-debug-<port> profile). */
+/** Whether a command line is a vision browser of this run's lane
+ *  (src/main/vision-manager.ts launchBrowser: --remote-debugging-port=0 and a
+ *  <browser>-debug-<lane> profile). */
 function visionBrowserOfThisPort(args: string): boolean {
-  return new RegExp(`--remote-debugging-port=${VISION_PORT}(?![0-9])`).test(args) && new RegExp(`(?:chrome|edge)-debug-${VISION_PORT}(?![0-9])`).test(args)
+  return new RegExp(`--remote-debugging-port=(?:0|${VISION_PORT})(?![0-9])`).test(args) && new RegExp(`(?:chrome|edge)-debug-${VISION_PORT}(?![0-9])`).test(args)
 }
 
 /** Every program that ran before this run's app started: someone else's (a
@@ -367,7 +367,7 @@ function visionBrowserOfThisPort(args: string): boolean {
  *  earlier run left), never swept (review round 1, N6; what is under it:
  *  helpers/leftover-sweep.ts).
  *  By pid and start time, so a reused pid is not one of them. (The app's own
- *  boot still ends an earlier vision browser on the same port and profile,
+ *  boot still ends an earlier vision browser of the same lane's profile folder,
  *  vision-manager.ts launchBrowser; that is the app's doing, not this
  *  sweep's.) */
 let runningBefore: Identity[] = []

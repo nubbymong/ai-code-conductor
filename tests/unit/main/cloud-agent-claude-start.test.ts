@@ -22,6 +22,8 @@ const h = vi.hoisted(() => ({
   spawnSync: [] as Array<{ file: string; args: string[] }>,
   execSync: [] as string[],
   pin: null as string | null,
+  /** What the lookup off Windows answers (claude-full-path-runs.test.ts holds the lookup). */
+  posixClaude: null as string | null,
   /** Every question put to the folder of pinned versions. */
   asked: [] as string[],
   syncWalks: 0,
@@ -66,6 +68,10 @@ vi.mock('../../../src/main/config-manager', () => ({
   writeConfig: () => true,
   getConfigDir: () => '/mock/CONFIG',
   ensureConfigDir: vi.fn(),
+}))
+vi.mock('../../../src/main/claude-cli-probe', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/claude-cli-probe')>()),
+  claudeProgramOffWindows: async () => h.posixClaude,
 }))
 // The folder of pinned versions: a stand-in that answers with h.pin and
 // records every question (2.1.1-beta.3: an agent never asks it).
@@ -124,6 +130,7 @@ beforeEach(() => {
   h.spawnSync.length = 0
   h.execSync.length = 0
   h.pin = null
+  h.posixClaude = '/opt/claude/bin/claude'
   h.asked = []
   h.syncWalks = 0
   h.spawnSyncError = null
@@ -293,21 +300,30 @@ describe('a cloud agent starts claude code by its full path, without a shell (Wi
 })
 
 describe('a cloud agent starts claude code with an argument list, never sh -c (macOS/Linux)', () => {
-  it('claude with -p as arguments, the prompt on stdin, no shell', async () => {
+  it('Claude Code by its full path, -p as arguments, the prompt on stdin, no shell', async () => {
     platform('linux')
     await dispatchAgent({ name: 'A', description: PROMPT, projectPath: '/work/project', skipPermissions: true })
     expect(h.spawn).toHaveLength(1)
-    expect(h.spawn[0].file).toBe('claude')
+    expect(h.spawn[0].file).toBe('/opt/claude/bin/claude')
+    expect(h.spawn[0].opts.env.PATH.split(':').every((p: string) => p.startsWith('/'))).toBe(true)
     expect(h.spawn[0].args).toEqual(['-p', '--dangerously-skip-permissions'])
     expect(h.spawn[0].opts).not.toHaveProperty('shell')
     expect(promptSent()).toBe(PROMPT)
+  })
+
+  it('with none found, the agent fails with the sentence and nothing starts', async () => {
+    platform('linux')
+    h.posixClaude = null
+    const agent = await dispatchAgent({ name: 'A', description: PROMPT, projectPath: '/work/project' }) as { status: string; error?: string }
+    expect([agent.status, agent.error]).toEqual(['failed', 'Claude Code was not found in the folders your login shell names. Install it, or add its folder to PATH, then try again.'])
+    expect(h.spawn).toEqual([])
   })
 
   it('a config pinned to an older Claude Code version: claude, never the pinned launcher', async () => {
     platform('darwin')
     h.pin = `/res/claude-versions/${PINNED_VERSION}/node_modules/.bin/claude`
     await dispatchAgent({ name: 'A', description: PROMPT, projectPath: '/work/project', legacyVersion: { enabled: true, version: PINNED_VERSION } })
-    expect(h.spawn[0].file).toBe('claude')
+    expect(h.spawn[0].file).toBe('/opt/claude/bin/claude')
     expect(h.spawn[0].args).toEqual(['-p'])
     expect(h.asked).toEqual([])
   })

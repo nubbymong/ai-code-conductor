@@ -5,18 +5,20 @@
 // observed nothing is done with that pid.
 //
 // Before every launch, browsers left by an earlier run are found by their
-// profile (this port's chrome-debug-<port> or edge-debug-<port> folder),
+// profile (this lane's chrome-debug-<lane> or edge-debug-<lane> folder),
 // whether or not they listen, and ended only once identified as the app's
 // vision browser by name, command line and creation time. Then the launch
-// waits for the port and the profile to be free. While the debug port stays
-// in use, the launch stops with VisionPortHeldError.
+// waits for the profile folder to be free; a folder that stays in use stops
+// the launch with VisionPortHeldError. The port is the system's to give, so
+// another program's port does not matter.
 //
 // The OS here is a fake process table behind the injected OwnerPorts, and
-// child_process / net are replaced: no test in this file starts a program.
+// child_process is replaced: no test in this file starts a program.
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { EventEmitter } from 'events'
 import * as path from 'path'
 import * as nodeOs from 'os'
+import * as net from 'node:net'
 import type { OwnerPorts } from '../../src/main/vision-browser-owner'
 
 interface Proc { name: string; commandLine: string; created: string; port: number | null; group: number }
@@ -114,24 +116,14 @@ vi.mock('child_process', async () => {
     execFileSync: () => { throw new Error('test: execFileSync must not run') },
   }
 })
-// isPortListening: a port is held while a process in the table listens on it.
-vi.mock('net', () => ({
-  Socket: class {
-    private handlers: Record<string, (arg?: unknown) => void> = {}
-    setTimeout() { /* noop */ }
-    once(ev: string, cb: (arg?: unknown) => void) { this.handlers[ev] = cb; return this }
-    connect(port: number) {
-      queueMicrotask(() => {
-        const held = [...sys.procs.values()].some((p) => p.port === port)
-        if (held) this.handlers['connect']?.()
-        else this.handlers['error']?.(new Error('ECONNREFUSED'))
-      })
-    }
-    destroy() { /* noop */ }
-  },
-}))
-vi.mock('fs', () => ({ existsSync: () => false }))
+// Chrome is at its known install path on every system.
+vi.mock('fs', () => ({ existsSync: (p: string) => /(?:google-chrome|chrome\.exe|Google Chrome)$/.test(String(p)) }))
 vi.mock('../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 19333 }))
+// The app's data folder, where the browser's profile folder goes on Linux when the temp one cannot be used.
+vi.mock('../../src/main/data-paths', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/main/data-paths')>()),
+  getDataDirectory: () => require('path').join(process.env.TEMP || require('os').tmpdir(), 'aicc-data'),
+}))
 vi.mock('../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '/res' }))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: log.info, logError: log.error }))
 
@@ -222,7 +214,8 @@ const fakePorts: OwnerPorts = {
     // The same folder in any spelling (a short or other-case TEMP on Windows).
     const canon = (p: string) => { const r = sys.realpaths.get(p) ?? p; return sys.platform === 'win32' ? r.toLowerCase() : r }
     const held = [...sys.procs.values()].some((p) => {
-      if (/--type=/.test(p.commandLine)) return false
+      // Only a browser holds the lock: a program that has since taken a browser's pid does not.
+      if (!/^(chrome|msedge)(\.exe)?$/i.test(p.name) || /--type=/.test(p.commandLine)) return false
       const m = /--user-data-dir=(\S+)/.exec(p.commandLine)
       return !!m && canon(m[1].replace(/"/g, '')) === canon(dir)
     })
@@ -248,6 +241,8 @@ const flush = async () => { for (let i = 0; i < 3; i++) await new Promise((r) =>
 /** Let relaunches fired in the background run to their end, so none reaches the next test. */
 const settle = () => new Promise((r) => setTimeout(r, 150))
 const tmp = () => process.env.TEMP || process.env.TMP || nodeOs.tmpdir()
+/** What a launch says of the chrome profile folder of lane 9222 staying in use. */
+const HELD_MESSAGE = () => `the vision browser's profile folder ${path.join(tmp(), 'chrome-debug-9222')} is still in use; vision was not started. Close the browser that uses it or restart the computer, then press Start browser on the MCP server row in Services.`
 const scriptOf = (r: { args: string[] }) => r.args[r.args.length - 1]
 /** Every kill the app asked the OS for: taskkill directly, a verified kill script, or a signal. */
 const directKills = () => sys.runs.filter((r) => r.file.endsWith('taskkill.exe'))
@@ -270,7 +265,7 @@ function addProc(pid: number, opts: { name?: string; profile?: string; port?: nu
   })
 }
 
-describe.each(['win32', 'linux'] as const)('vision browser teardown and launch (%s)', (platform) => {
+describe.each(['win32', 'linux', 'darwin'] as const)('vision browser teardown and launch (%s)', (platform) => {
   beforeEach(() => {
     sys.platform = platform
     _setVisionOwnerPortsForTest(fakePorts)
@@ -455,6 +450,15 @@ describe.each(['win32', 'linux'] as const)('vision browser teardown and launch (
     else expect(sys.signals).toEqual([[-500, 'SIGTERM']])
   })
 
+  if (platform !== 'win32') {
+    it('a leftover on the profile folder in the app\'s data folder is ended before the launch too', async () => {
+      addProc(500, { port: null, portArg: 0, profile: path.join(tmp(), 'aicc-data', 'chrome-debug-9222') })
+      await launchBrowser('chrome', 9222, undefined, true)
+      expect(sys.procs.has(500)).toBe(false)
+      expect(sys.browserSpawns).toHaveLength(1)
+    })
+  }
+
   it('ends the leftovers on either profile folder (chrome or edge), listening or not, verified, then launches', async () => {
     addProc(500)
     addProc(501, { profile: path.join(tmp(), 'edge-debug-9222'), port: null, name: platform === 'win32' ? 'msedge.exe' : 'msedge' })
@@ -511,12 +515,12 @@ describe.each(['win32', 'linux'] as const)('vision browser teardown and launch (
       expect(sys.browserSpawns).toHaveLength(1)
     })
 
-    // Fixer 3 (F3, lens B VA2): a process naming the port that exits between
+    // Fixer 3 (F3, lens B VA2): a process on the profile folder that exits between
     // the list and its own read is skipped; one that still runs and cannot be
     // read makes the query no answer.
-    it('a process naming the port that exits between the list and its own read is skipped: the leftover is ended and the launch goes ahead', async () => {
+    it('a process on the profile folder that exits between the list and its own read is skipped: the leftover is ended and the launch goes ahead', async () => {
       addProc(500, { port: null })                              // the app's leftover, holding the profile only
-      addProc(501, { port: null, extra: ['--type=renderer'] }) // a child naming the port
+      addProc(501, { port: null, extra: ['--type=renderer'] }) // a child on that folder
       _setVisionOwnerPortsForTest({
         ...fakePorts,
         platform,
@@ -531,7 +535,7 @@ describe.each(['win32', 'linux'] as const)('vision browser teardown and launch (
       expect(sys.browserSpawns).toHaveLength(1)
     })
 
-    it('a process naming the port that still runs and cannot be read: nothing is ended, and the launch stops', async () => {
+    it('a process on the profile folder that still runs and cannot be read: nothing is ended, and the launch stops', async () => {
       addProc(500, { port: null })
       addProc(501, { port: null, extra: ['--type=renderer'] })
       _setVisionOwnerPortsForTest({
@@ -543,13 +547,30 @@ describe.each(['win32', 'linux'] as const)('vision browser teardown and launch (
         },
       })
       const err = await launchBrowser('chrome', 9222, undefined, true).catch((e: unknown) => e)
-      expect((err as Error)?.message).toBe("the vision browser's profile folder is still in use; vision was not started")
+      expect(err).toBeInstanceOf(VisionPortHeldError)
+      expect((err as Error)?.message).toBe(HELD_MESSAGE())
       expect(sys.procs.has(500)).toBe(true)
       expect(sys.procs.has(501)).toBe(true)
       expect(sys.browserSpawns).toHaveLength(0)
       expect(sys.signals).toHaveLength(0)
     })
   }
+
+  it('a start that is overtaken while the processes are read ends no browser of the newer start', async () => {
+    let release: () => void = () => {}
+    const gate = new Promise<void>((r) => { release = r })
+    let reads = 0
+    // The first list of processes is read a while after it was asked for, as PowerShell or ps take their time.
+    _setVisionOwnerPortsForTest({ ...fakePorts, get platform() { return sys.platform }, run: async (file: string, args: string[], ms: number) => { if (reads++ === 0) await gate; return fakePorts.run(file, args, ms) } } as never)
+    addProc(500, { port: null })
+    const first = launchBrowser('chrome', 9222, undefined, true).then(() => 'started', (e: Error) => e.name)
+    await vi.waitFor(() => expect(reads).toBe(1))
+    sys.procs.delete(500)
+    const second = await launchBrowser('chrome', 9222, undefined, true)
+    release()
+    expect(await first).toBe('VisionStartCancelledError')
+    expect(sys.procs.has(second.pid)).toBe(true)
+  })
 
   it('an ended leftover whose pid at once names another process does not hold the launch', async () => {
     addProc(500, { port: null })
@@ -563,29 +584,62 @@ describe.each(['win32', 'linux'] as const)('vision browser teardown and launch (
     addProc(500, { port: null })
     sys.unkillable.add(500)
     const err = await launchBrowser('chrome', 9222, undefined, true).catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(Error)
-    expect(err).not.toBeInstanceOf(VisionPortHeldError)
-    expect((err as Error).message).toBe("the vision browser's profile folder is still in use; vision was not started")
+    expect(err).toBeInstanceOf(VisionPortHeldError)
+    expect((err as Error).message).toBe(HELD_MESSAGE())
     expect(sys.browserSpawns).toHaveLength(0)
   })
 
-  it('a program on the port that is not the app vision browser: the launch throws and spawns nothing', async () => {
+  it('goes ahead while another program listens on the port of the lane\'s number', async () => {
+    const held = net.createServer()
+    await new Promise<void>((r) => held.listen(0, '127.0.0.1', r))
+    try {
+      await launchBrowser('chrome', (held.address() as net.AddressInfo).port, undefined, true)
+      expect(sys.browserSpawns).toHaveLength(1)
+    } finally {
+      await new Promise<void>((r) => held.close(() => r()))
+    }
+  })
+
+  it('a program that holds a port, with a profile of its own, does not stop the launch and is not ended', async () => {
     addProc(600, { profile: path.join(tmp(), 'MyOwnProfile') })                    // another profile
-    addProc(601, { name: platform === 'win32' ? 'node.exe' : 'node' })            // not a browser
-    addProc(602, { extra: ['--type=renderer'] })                                   // not a main browser process
-    addProc(603, { portArg: 92220 })                                               // another port argument
+    addProc(601, { name: platform === 'win32' ? 'node.exe' : 'node', profile: path.join(tmp(), 'NotABrowser') })
     addProc(604, { profile: `${path.join(tmp(), 'chrome-debug-9222')}-x` })       // another profile folder
-    const err = await launchBrowser('chrome', 9222, undefined, true).catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(VisionPortHeldError)
-    expect((err as Error).message).toBe("the vision browser's debug port 9222 is in use; vision was not started")
-    for (const pid of [600, 601, 602, 603, 604]) expect(sys.procs.has(pid), String(pid)).toBe(true)
-    expect(sys.browserSpawns).toHaveLength(0)
+    await launchBrowser('chrome', 9222, undefined, true)
+    expect(sys.browserSpawns).toHaveLength(1)
+    for (const pid of [600, 601, 604]) expect(sys.procs.has(pid), String(pid)).toBe(true)
     expect(directKills()).toHaveLength(0)
     expect(verifiedKills()).toHaveLength(0)
     expect(sys.signals).toHaveLength(0)
   })
 
-  it('a listener whose facts cannot be read is not ended, and the launch throws', async () => {
+  // A locked profile folder that no left-over accounts for: on Windows the lock
+  // is the browser's open file, so it stops the launch; elsewhere the lock names
+  // a pid, which after a crash can be any program's, so it does not.
+  if (platform === 'win32') {
+    it('a browser that holds the app\'s profile folder and is not the app\'s own is not ended, and the launch stops, naming the folder', async () => {
+      addProc(603, { portArg: 92220 }) // the app's folder, another port argument
+      const err = await launchBrowser('chrome', 9222, undefined, true).catch((e: unknown) => e)
+      expect(err).toBeInstanceOf(VisionPortHeldError)
+      expect((err as Error).message).toBe(HELD_MESSAGE())
+      expect(queries()).toHaveLength(1)
+      expect(sys.browserSpawns).toHaveLength(0)
+      expect(sys.procs.has(603)).toBe(true)
+      expect(directKills()).toHaveLength(0)
+      expect(verifiedKills()).toHaveLength(0)
+      expect(sys.signals).toHaveLength(0)
+    })
+  } else {
+    it('a browser that holds the app\'s profile folder and is not the app\'s own is not ended, and the launch goes on', async () => {
+      addProc(603, { portArg: 92220 }) // the app's folder, another port argument
+      await launchBrowser('chrome', 9222, undefined, true)
+      expect(sys.browserSpawns).toHaveLength(1)
+      expect(sys.procs.has(603)).toBe(true)
+      expect(verifiedKills()).toHaveLength(0)
+      expect(sys.signals).toHaveLength(0)
+    })
+  }
+
+  it('a browser whose facts cannot be read is not ended, and the launch throws', async () => {
     addProc(500)
     sys.failReads = true
     const err = await launchBrowser('chrome', 9222, undefined, true).catch((e: unknown) => e)
@@ -620,9 +674,8 @@ describe.each(['win32', 'linux'] as const)('vision browser teardown and launch (
     addProc(500, { port: null })
     sys.failReads = true
     const err = await launchBrowser('chrome', 9222, undefined, true).catch((e: unknown) => e)
-    expect(err).toBeInstanceOf(Error)
-    expect(err).not.toBeInstanceOf(VisionPortHeldError)
-    expect((err as Error).message).toBe("the vision browser's profile folder is still in use; vision was not started")
+    expect(err).toBeInstanceOf(VisionPortHeldError)
+    expect((err as Error).message).toBe(HELD_MESSAGE())
     expect(sys.procs.has(500)).toBe(true)
     expect(sys.browserSpawns).toHaveLength(0)
     expect(directKills()).toHaveLength(0)
@@ -635,7 +688,7 @@ describe.each(['win32', 'linux'] as const)('vision browser teardown and launch (
     else sys.failReads = true
     sys.lockReads = 'unknown'
     const err = await launchBrowser('chrome', 9222, undefined, true).catch((e: unknown) => e)
-    expect((err as Error)?.message).toBe("the vision browser's profile folder is still in use; vision was not started")
+    expect((err as Error)?.message).toBe(HELD_MESSAGE())
     expect(sys.browserSpawns).toHaveLength(0)
   })
 
@@ -664,7 +717,7 @@ describe.each(['win32', 'linux'] as const)('vision browser teardown and launch (
     addProc(500, { port: null })
     sys.failReadsAfterQuery = true
     const err = await launchBrowser('chrome', 9222, undefined, true).catch((e: unknown) => e)
-    expect((err as Error)?.message).toBe("the vision browser's profile folder is still in use; vision was not started")
+    expect((err as Error)?.message).toBe(HELD_MESSAGE())
     expect(sys.procs.has(500)).toBe(true)
     expect(sys.browserSpawns).toHaveLength(0)
   })
@@ -691,8 +744,8 @@ describe.each(['win32', 'linux'] as const)('vision browser teardown and launch (
     try {
       await startGlobalVision({ browser: 'chrome', debugPort: 9222, headless: true } as any, () => null)
       expect(maybeAutoRelaunchBrowser(9222)).toBe(true)   // attempt 1: relaunch (async)
-      await flush()
-      expect(sys.browserSpawns).toHaveLength(1)
+      // The relaunch reads and writes real folders on the way: waited for, not counted in turns.
+      await vi.waitFor(() => expect(sys.browserSpawns).toHaveLength(1))
       expect(maybeAutoRelaunchBrowser(9222)).toBe(false)  // backoff blocks an immediate retry
       await flush()
       expect(sys.browserSpawns).toHaveLength(1)

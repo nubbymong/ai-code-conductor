@@ -3,6 +3,7 @@ import * as fs from 'fs'
 import { homedir } from 'os'
 import { devDataRoot, fullLocalAppData, runsFromAppArchive } from './dev-data-root'
 import { readRegistry, writeRegistry, RegistryUnreadableError } from './registry'
+import { platformConfigUnread } from './platform-config-store'
 import { windowsPathFolderIsFullyQualified } from './providers/windows-path-names'
 import { logInfo } from './debug-logger'
 
@@ -83,7 +84,13 @@ function readFolderSetting(valueName: 'DataDirectory' | 'ResourcesDirectory'): s
   if (folderReadBusy) throw new Error('The data and resources folders are being read from the registry')
   folderReadBusy = true
   try {
-    return readRegistry(valueName)
+    const saved = readRegistry(valueName)
+    // macOS and Linux: a settings file that is there and did not read, with nothing read from it earlier in this
+    // run, is not "no folder saved". The start would show the first setup where the default folder holds no
+    // finished one, so it stops there instead.
+    const unread = saved === null && process.platform !== 'win32' ? platformConfigUnread() : null
+    if (unread && !finishedSetupInDefaultFolder()) throw new SettingsFileNotReadError(unread)
+    return saved
   } catch (err) {
     if (err instanceof RegistryUnreadableError) folderReadFailure = err
     throw err
@@ -147,21 +154,49 @@ function readSaved(setting: FolderSetting, saved: string | null, maySave: boolea
  *  for the data or resources folder. */
 export const DATA_FOLDERS_NO_ANSWER = 'The Windows registry did not answer when asked where your data is. Nothing was changed. Start the app again.'
 
+/** macOS and Linux: the settings file that names the folders is there and did not read. */
+export class SettingsFileNotReadError extends Error {
+  constructor(readonly file: string) {
+    super('The settings file that names the data folder did not read')
+    this.name = 'SettingsFileNotReadError'
+  }
+}
+
+/** What a start says, and stops with, when that file does not read and there is no finished setup to go on with. */
+export const settingsFileNotReadLine = (file: string): string =>
+  `The app cannot read the file that says where your data is: ${file}. Nothing was changed. Make it readable for your account, or move it away to set up the app again, then start the app.`
+
+/** Whether the default data folder holds a finished setup: the record a setup leaves in its CONFIG folder
+ *  (config-manager.ts APP_META_FILE_NAME). */
+function finishedSetupInDefaultFolder(): boolean {
+  return isThere(path.join(getDefaultDataDir(), 'resources', 'CONFIG', 'app-meta.json'))
+}
+
 /** The same where no registry was asked: a start of the chosen folder's move cannot read what says where its data is,
  *  or the folder it names (first-setup-move.ts). */
 export const DATA_FOLDER_NOT_READ = 'The app cannot read its data folder. Nothing was changed. Start the app again.'
 
+/** A line an earlier step of this start stops it with (folder-owner-start.ts), or null. */
+let startStopLine: string | null = null
+export function stopStartWith(line: string): void {
+  startStopLine = line
+}
+
 /** The start's check of its data and resources folders, made before
  *  anything reads or writes them (index.ts, first thing once the app is
- *  ready): null when both resolved, DATA_FOLDERS_NO_ANSWER when the registry
- *  did not answer for either. Any other failure is left to the code that
- *  asks for the folders, as before this check. */
+ *  ready): the line an earlier step gave, with nothing read; else null when
+ *  both resolved, DATA_FOLDERS_NO_ANSWER when the registry did not answer
+ *  for either, the settings file's line when that file did not read and
+ *  there is no finished setup to go on with. Any other failure is left to
+ *  the code that asks for the folders. */
 export function dataFoldersUnreadable(): string | null {
+  if (startStopLine !== null) return startStopLine
   try {
     getDataDirectory()
     getResourcesDirectory()
   } catch (err) {
     if (err instanceof RegistryUnreadableError) return DATA_FOLDERS_NO_ANSWER
+    if (err instanceof SettingsFileNotReadError) return settingsFileNotReadLine(err.file)
   }
   return null
 }

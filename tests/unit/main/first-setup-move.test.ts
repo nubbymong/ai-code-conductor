@@ -466,7 +466,7 @@ describe('the start of the app', () => {
   const index = readFileSync(join(__dirname, '..', '..', '..', 'src', 'main', 'index.ts'), 'utf8')
 
   it('makes a waiting move before the app is ready for anything that opens a file', () => {
-    expect(index).toMatch(/let movingFolder = folderMoveWaiting\(\)\s+const folderMoved = \(movingFolder \? finishWaitingFolderMove\(\) : Promise\.resolve\(null\)\)/)
+    expect(index).toMatch(/let movingFolder = folderMoveWaiting\(\)\s+const folderMoved = settingsFileStop\(\(\) => \{ movingFolder = true \}\)\s+\.then\(\(stop\) => stop \?\? \(movingFolder \? finishWaitingFolderMove\(\) : null\)\)/)
     expect(index.indexOf('folderMoved')).toBeLessThan(index.indexOf('app.whenReady().then(() => {'))
     expect(index).toMatch(/folderMoved[\s\S]{0,400}app\.whenReady\(\)\.then\(\(\) => \{/)
   })

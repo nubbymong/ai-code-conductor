@@ -54,7 +54,7 @@ const DIST = '<repo>/node_modules/electron/dist'
 const PORT = 9322
 // The specs' own test of a leftover by its command line (crash-keepers.spec.ts, paste-unix.spec.ts).
 const visionBrowserOfThisPort = (args: string): boolean =>
-  new RegExp(`--remote-debugging-port=${PORT}(?![0-9])`).test(args) && new RegExp(`(?:chrome|edge)-debug-${PORT}(?![0-9])`).test(args)
+  new RegExp(`--remote-debugging-port=(?:0|${PORT})(?![0-9])`).test(args) && new RegExp(`(?:chrome|edge)-debug-${PORT}(?![0-9])`).test(args)
 const ours = (args: string): boolean => args.includes(DATA) || args.includes(DIST) || visionBrowserOfThisPort(args)
 
 /** A row in a program group of its own (pgid = pid) unless one is given: `ps` lists the group, the log's readings do not. */
@@ -130,6 +130,14 @@ const SELF = RUNNER
 
 const OLD_RULE = [9051, 9082, 9103, 9104, 9152, 9848, 9928, 9937, 9940, 9967]
 const pidsOf = (rows: readonly SweepRow[]): number[] => rows.map((r) => r.pid)
+
+describe('the specs\' rule for a vision browser on a command line', () => {
+  it('takes the app\'s start on a port the system gave, by its profile folder, and no other folder\'s', () => {
+    expect(visionBrowserOfThisPort(`/opt/google/chrome/chrome --remote-debugging-port=0 --user-data-dir=/tmp/chrome-debug-${PORT}`)).toBe(true)
+    expect(visionBrowserOfThisPort(`/opt/google/chrome/chrome --remote-debugging-port=0 --user-data-dir=/tmp/account-web-profile`)).toBe(false)
+    expect(visionBrowserOfThisPort(`/opt/google/chrome/chrome --remote-debugging-port=0 --user-data-dir=/tmp/chrome-debug-${PORT}0`)).toBe(false)
+  })
+})
 
 describe('parseSweepRows', () => {
   it('reads pid, parent, program group, state, start and the whole command line of each ps line', () => {

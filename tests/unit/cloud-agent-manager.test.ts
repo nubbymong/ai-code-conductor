@@ -2,10 +2,21 @@ import { describe, it, expect, beforeAll, beforeEach, afterEach, vi } from 'vite
 // On Windows a start with a recent answer of the PATH walk (claude-cli-probe.ts) is synchronous, and the
 // cases here are about that path (the hold, the release, the waits), not about the lookup, which
 // windows-program-lookup.test.ts covers: the answer is always recent here.
-vi.mock('../../src/main/claude-cli-probe', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../src/main/claude-cli-probe')>()),
-  recentClaudeOnWindows: () => 'C:\\Tools\\claude.exe',
-}))
+// Off Windows the lookup's answer is a stand-in here (claude-full-path-runs.test.ts holds the lookup); null asks the real one.
+const posix = vi.hoisted(() => ({ claude: '/opt/test/bin/claude' as string | null, there: null as string | null }))
+// The one program file a case says is there off Windows; no real file is asked for.
+vi.mock('../../src/main/login-shell', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/login-shell')>()
+  return { ...real, findOnPosixPathAsync: (name: string, pathValue: string) => real.findOnPosixPathAsync(name, pathValue, async (p) => p === posix.there) }
+})
+vi.mock('../../src/main/claude-cli-probe', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../src/main/claude-cli-probe')>()
+  return {
+    ...real,
+    recentClaudeOnWindows: () => 'C:\\Tools\\claude.exe',
+    claudeProgramOffWindows: async (env: NodeJS.ProcessEnv, platform?: NodeJS.Platform, signal?: AbortSignal) => posix.claude ?? real.claudeProgramOffWindows(env, platform, signal),
+  }
+})
 // Every provider is on here: main's launch rule has its own suites
 // (tests/unit/main/provider-launch-gate.test.ts and the provider-off tests).
 vi.mock('../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => null }))
@@ -242,7 +253,7 @@ describe('cloud-agent-manager', () => {
       // An argument list, never a shell command line; on Windows the full path
       // found in PATH's folders (stubbed above).
       const [file, args, opts] = mockSpawn.mock.calls[0]
-      expect(file).toBe(process.platform === 'win32' ? 'C:\\Tools\\claude.exe' : 'claude')
+      expect(file).toBe(process.platform === 'win32' ? 'C:\\Tools\\claude.exe' : '/opt/test/bin/claude')
       expect(args).toEqual(['-p'])
       expect(opts).not.toHaveProperty('shell')
       expect(opts).toEqual(expect.objectContaining({
@@ -261,6 +272,8 @@ describe('cloud-agent-manager', () => {
       const real = Object.getOwnPropertyDescriptor(process, 'platform')!
       mockSpawn.mockReturnValue(createMockProcess())
       keepInstallFolderAnswer('claude', '/home/u/.local/bin/claude')
+      posix.claude = null
+      posix.there = '/home/u/.local/bin/claude'
       Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
       try {
         await dispatchAgent({ name: 'Test', description: 'Fix the bug', projectPath: '/work' })
@@ -268,6 +281,8 @@ describe('cloud-agent-manager', () => {
       } finally {
         Object.defineProperty(process, 'platform', real)
         _resetInstallFoldersForTest()
+        posix.claude = '/opt/test/bin/claude'
+        posix.there = null
         killAllAgents()
       }
     })

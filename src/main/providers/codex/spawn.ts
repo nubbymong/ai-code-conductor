@@ -291,9 +291,10 @@ export interface NodeExeLookup {
  * outside the folders PATH names in full; the launch then skips the resume
  * list (pickerNodeFor).
  *
- * macOS and Linux: bare 'node' works under a PTY (execvp looks PATH up), but
- * an app started from Finder or the Dock has launchd's minimal PATH, so the
- * absolute path comes from a login shell; cached on the first that answers.
+ * macOS and Linux: an app started from Finder or the Dock has launchd's
+ * minimal PATH, so the absolute path comes from a login shell, cached on the
+ * first that answers; the bare 'node' until one has, which pickerNodeFor turns
+ * into a full path from the launch's own PATH.
  */
 let cachedNodeExe: string | null = null
 let cachedWindowsNodeExe: { pathVar: string; exe: string } | null = null
@@ -326,17 +327,17 @@ export function resolveNodeExe(lookup: NodeExeLookup = {}): string | null {
 }
 
 /**
- * The node a launch's resume list can run on, with `env` (the launch's own
- * environment), or null when there is none, and the session starts Codex
- * directly. resolveNodeExe's answer, except off Windows when the login shell
- * named no node: the PTY then starts the bare name, which execvp looks up in
- * `env`'s PATH only, so a PATH with no node in its absolute folders
- * (findOnPosixPath) gives none.
+ * The node a launch's resume list runs on, with `env` (the launch's own
+ * environment), as a full path, or null when there is none, and the session
+ * starts Codex directly. resolveNodeExe's answer, except off Windows when the
+ * login shell named no node: then the node in the first of `env`'s PATH's
+ * absolute folders that holds it (findOnPosixPath), so the PTY is never given
+ * the bare name.
  */
 export function pickerNodeFor(env: Readonly<Record<string, string | undefined>>, platform: NodeJS.Platform = process.platform): string | null {
   const exe = resolveNodeExe({ env, platform })
   if (exe !== 'node' || platform === 'win32') return exe
-  return findOnPosixPath('node', env.PATH ?? '') ? exe : null
+  return findOnPosixPath('node', env.PATH ?? '')
 }
 
 /** What the log says when a launch through the resume list starts Codex

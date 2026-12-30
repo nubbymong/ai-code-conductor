@@ -19,8 +19,8 @@
  *     browsers of one start share it), so the close stays inside its hook's
  *     30 s (tests/unit/e2e-app-end.test.ts);
  *   - the start is read from that app's OWN output, kept from its launch: its
- *     `[vision] Launching browser:` line (the port and the profile folder,
- *     chrome-debug-<port> or edge-debug-<port>, which the app builds from the
+ *     `[vision] Launching browser:` line (the port argument, 0, and the profile
+ *     folder, chrome-debug-<lane> or edge-debug-<lane>, which the app builds from the
  *     TEMP folder it was started with: the runner's own, shared by every app
  *     of the job, so the folder says nothing of which app) and the pid it then
  *     says it started the browser with (`[vision] The app spawned the vision
@@ -46,6 +46,12 @@
 import { execFileSync } from 'child_process'
 import path from 'path'
 import type { Running } from './app-end'
+
+/** The debug port argument of a command line, or NaN when it names none. The app starts its browser with 0 (the system gives the port). */
+function debugPortOf(commandLine: string): number {
+  const value = argValue(commandLine, '--remote-debugging-port')
+  return value === null ? Number.NaN : Number(value)
+}
 
 /** A vision browser start, as the app's own output says it. */
 export interface VisionStart { pid: number; port: number; profileDir: string }
@@ -85,9 +91,9 @@ export function visionStarts(lines: readonly string[]): VisionStart[] {
   for (const line of lines) {
     const l = LAUNCH.exec(line)
     if (l) {
-      const port = Number(argValue(l[1], '--remote-debugging-port'))
+      const port = debugPortOf(l[1])
       const profileDir = argValue(l[1], '--user-data-dir')
-      launch = Number.isInteger(port) && port > 0 && profileDir ? { port, profileDir } : null
+      launch = Number.isInteger(port) && port >= 0 && profileDir ? { port, profileDir } : null
       continue
     }
     const s = STARTED.exec(line)
@@ -104,7 +110,7 @@ export function leftoverBrowsers(starts: readonly VisionStart[], procs: readonly
   const found: Array<BrowserProcess & { start: VisionStart }> = []
   for (const p of procs) {
     if (/(?:^|\s)"?--type=/.test(p.commandLine)) continue
-    const port = Number(argValue(p.commandLine, '--remote-debugging-port'))
+    const port = debugPortOf(p.commandLine)
     const dir = argValue(p.commandLine, '--user-data-dir')
     if (!dir) continue
     const start = starts.find((s) => s.port === port && samePath(s.profileDir, dir) && (p.pid === s.pid || p.ppid === s.pid))

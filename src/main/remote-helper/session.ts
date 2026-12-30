@@ -143,7 +143,8 @@ import { recordAccountSettingsFindings } from '../managed-launch-state'
 import { ANCHOR_HELD, holderLabel, type HolderKind, type ScriptName } from './scripts'
 import { listKept, machineHolds, scriptHostOf, untilEnded } from './kept'
 import { afterHashLine, exitText, localSshEnd, markedLines, newNonce, notStartedLogLine, openScriptStream, readHashLine, readScriptResult, reachOf, runScript, sshFailure, type ExecResult, type OpenExec, type SshRunner, type SshTarget } from './ssh-exec'
-import { sessionFilesInput } from './session-files'
+import { isFollowedRead, sessionFilesInput } from './session-files'
+import { MANAGED_LAUNCH_REFUSAL, launchRefusalText } from '../launch-refusal'
 import { PLUGIN_FLAT_NAMES } from '../canvas/canvas-plugin-text'
 import { readHostForStart, readLimitsCopyOnHost } from './host-reads'
 import { RemoteSignals, type RemoteSignalDeps } from './signals'
@@ -1990,6 +1991,12 @@ function launcherRefusedText(host: string, why: string): string {
   return `${host} did not start the session helper: ${why}`
 }
 
+/** The plan of a start that only attaches: nothing of the project's settings is asked of it, or read for it. */
+function attachingPlan(plan: RemoteLaunchPlan): RemoteLaunchPlan {
+  if (!plan.options.accountChosen) return plan
+  return { ...plan, options: { ...plan.options, accountChosen: false }, reads: plan.reads.filter((r) => !isFollowedRead(r)) }
+}
+
 /** Why a tab's start starts nothing for its account: the machine's read of it
  *  (HostLaunchRefusal, which the renderer's notice reads), or, plan phase 4
  *  fix round 2, an account this computer starts no session on now
@@ -2479,6 +2486,8 @@ export class RemoteDriver implements HelperPtyDriver {
   private settingsLeftOut: readonly string[] | undefined
   /** The tab started nothing for its account: why, for its note. */
   private accountRefused: AccountRefusal | undefined
+  /** The sentence of a launch its package refused (the project's own settings there): the tab's whole note. */
+  private refusalSentence: string | undefined
   /** Whether this start's read of the machine's accounts was ANSWERED by the machine (HostMachineAccounts.ok). False before
    *  the read, and for an account that is stopped on this computer (the machine is not read at all): a refusal built from a
    *  read that never reached the machine says nothing of the link (refuseForAccount). */
@@ -2851,7 +2860,9 @@ export class RemoteDriver implements HelperPtyDriver {
     }
     if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
     const plan = this.current.plan
-    const read = plan ? await this.launchWithReads(plan, sid) : undefined
+    // A start that will only attach (the machine's list already named its session) asks nothing of the project.
+    const attaching = this.attachOnly || (this.listed?.session === sid && this.o.replaceKept !== true)
+    const read = plan ? await this.launchWithReads(attaching ? attachingPlan(plan) : plan, sid) : undefined
     let launch = read?.launch
     if (abandoned()) throw new NothingStartedError('the tab was closed while it started')
     // Its own folder's links and settings copy, before any holder starts.
@@ -3129,16 +3140,34 @@ export class RemoteDriver implements HelperPtyDriver {
       this.failWith((err as Error).message, false, (err as { answered?: unknown }).answered === true, (err as { reach?: ReachState }).reach, (err as { missed?: SignInMissed }).missed)
     }
     const { files, signInMethod } = reads
-    return { launch: this.launchFromReads(plan, files), files, ...(signInMethod ? { signInMethod } : {}) }
+    let launch: RemoteLaunch
+    try {
+      launch = this.launchFromReads(plan, files)
+    } catch (err) {
+      // A session kept for this tab runs on with what it started with: a launch refused stops only a new one.
+      const kept = this.refusalSentence !== undefined && this.untilEnded && this.o.replaceKept !== true && !this.closed && (await this.keptFor(sid)) !== null
+      if (!kept) throw err
+      this.o.log(`[remote-helper] ${sid}: a session kept for this tab runs on ${this.o.machine.host}; attaching to it, nothing is launched`)
+      this.attachOnly = true
+      launch = this.launchFromReads(attachingPlan(plan), files)
+    }
+    return { launch, files, ...(signInMethod ? { signInMethod } : {}) }
   }
 
   /** The launch `plan` makes with the files a start read on the host, held to the program, arguments and variables its
    *  spec was built from. Throws, saying why. */
   private launchFromReads(plan: RemoteLaunchPlan, files: RemoteHostFile[]): RemoteLaunch {
     let launch: RemoteLaunch
+    this.refusalSentence = undefined
     try {
       launch = plan.via.launch(plan.options, this.o.machine, plan.helper, files)
     } catch (err) {
+      // A launch refused is said as it is, from its first letter, and needs no step of the app's.
+      const message = (err as Error).message
+      if (message.startsWith(`${MANAGED_LAUNCH_REFUSAL}: `)) {
+        this.refusalSentence = launchRefusalText(message)
+        this.failWith(this.refusalSentence, true, true)
+      }
       // The host read answered: what follows is the app's own, with the machine there.
       this.failWith(`its provider's launch could not be made: ${(err as Error).message}`, false, true)
     }
@@ -3965,6 +3994,8 @@ export class RemoteDriver implements HelperPtyDriver {
     // 2.1.3-beta.20 section 3.1.7: a tab that started nothing for its account says only why, and its steps (the control they
     // name is press's too, from the same `answered` its FinalError carries here: refuseForAccount).
     if (this.accountRefused) return new NoticePty(this.accountRefused.text, this.o.spec.cols, this.o.spec.rows)
+    // A launch refused over the project's own settings says only that.
+    if (this.refusalSentence !== undefined && this.refusalSentence === this.why) return new NoticePty(this.refusalSentence, this.o.spec.cols, this.o.spec.rows)
     // #925: a launch refused over its folder says that, and what helps.
     const refused = this.folderRefused
     if (refused && refused.why === this.why) {

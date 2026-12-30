@@ -44,6 +44,11 @@ const sys = vi.hoisted(() => ({
   failAsync: false,
   /** The helper's end mode fails with this error (a timeout, an exit 1). */
   helperEndFails: null as Error | null,
+  /** The files a lookup by name may find, and what each lookup was asked. */
+  runnable: new Set<string>(),
+  lookups: [] as Array<{ name: string; path: string }>,
+  /** Called as the browser program is started. */
+  atStart: undefined as undefined | (() => void),
   /** The user data folder: a real temp folder of this test, where the record goes. */
   userData: '',
   /** The per-user copy of the helper the session helper checked, once a test makes one. */
@@ -82,6 +87,7 @@ vi.mock('child_process', async () => {
       return new EE()
     },
     spawn: (executable: string, args: string[], opts: Record<string, unknown>) => {
+      sys.atStart?.()
       sys.spawns.push({ executable, args, opts })
       const pid = sys.nextPid++
       sys.procs.set(pid, String(sys.nextCreated += 10))
@@ -109,6 +115,18 @@ vi.mock('net', () => ({
     destroy() { /* noop */ }
   },
 }))
+// The login shell's kept PATH and the lookup by name, over the files a test names.
+vi.mock('../../../src/main/login-shell', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/login-shell')>()
+  return {
+    ...actual,
+    keptLoginShellPath: () => '/from/login/shell',
+    findOnPosixPathAsync: (name: string, pathValue: string) => {
+      sys.lookups.push({ name, path: pathValue })
+      return actual.findOnPosixPathAsync(name, pathValue, async (file) => sys.runnable.has(file))
+    },
+  }
+})
 vi.mock('electron', () => ({
   app: {
     get isPackaged() { return sys.isPackaged },
@@ -122,6 +140,10 @@ vi.mock('electron', () => ({
   nativeImage: {},
 }))
 vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: () => 19333 }))
+vi.mock('../../../src/main/data-paths', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/data-paths')>()),
+  getDataDirectory: () => sys.userData,
+}))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => '/res' }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: log.info, logError: log.error, logWarn: vi.fn() }))
 
@@ -214,7 +236,7 @@ const fakePorts: OwnerPorts = {
 }
 
 const tmp = () => process.env.TEMP || process.env.TMP || nodeOs.tmpdir()
-const argsFor = (headless: boolean) => buildBrowserLaunchArgs(9222, path.join(tmp(), 'chrome-debug-9222'), headless)
+const argsFor = (headless: boolean) => buildBrowserLaunchArgs(path.join(tmp(), 'chrome-debug-9222'), headless)
 const logged = (re: RegExp) => log.info.mock.calls.filter(([m]) => re.test(String(m)))
 const realPlatform = process.platform
 const setPlatform = (p: NodeJS.Platform) => {
@@ -246,6 +268,9 @@ beforeEach(() => {
   _setVisionOwnerPortsForTest(fakePorts)
   sys.helperEndFails = null
   sys.failAsync = false
+  sys.atStart = undefined
+  sys.runnable.clear()
+  sys.lookups.length = 0
   killSpawnedBrowser() // drop anything tracked by an earlier test
   _resetVisionQuitForTest() // the hard exit's refusal outlives a test otherwise
   _forgetCheckedHelperCopyForTest()
@@ -696,7 +721,7 @@ describe('Windows: one look, 2 s after a start through the helper', () => {
     sys.browsers.set(pid, { name: path.win32.basename(exe).toLowerCase(), commandLine: winCommandLine(exe, args) })
   }
   /** The program the helper started hands off to another browser process on
-   *  the same debug port and profile (pid 8740), and exits, as Edge did on the
+   *  the same port argument and profile (pid 8740), and exits, as Edge did on the
    *  2.1.3-beta.21 smoke. */
   const handOff = (from: number) => {
     sys.procs.delete(from)
@@ -704,8 +729,8 @@ describe('Windows: one look, 2 s after a start through the helper', () => {
     // One of the copy's own child processes: never a main browser process.
     addBrowser(8741, '134078000000087410', CHROME, [...argsFor(true), '--type=renderer'])
   }
-  /** The user's own Edge: one as it usually runs, and one debugging on the same
-   *  port with a profile of its own. Neither names the app's profile folder. */
+  /** The user's own Edge: one as it usually runs, and one debugging on the lane's
+   *  number with a profile of its own. Neither names the app's profile folder. */
   const usersOwnEdge = () => {
     addBrowser(9100, '134077000000000010', EDGE, ['--profile-directory=Default'])
     addBrowser(9101, '134077000000000020', EDGE, ['--remote-debugging-port=9222', '--user-data-dir=C:\\Users\\me\\EdgeDev'])
@@ -738,7 +763,7 @@ describe('Windows: one look, 2 s after a start through the helper', () => {
       vi.useRealTimers()
       expect(scans()).toEqual(['scan'])
       expect(logged(/took its place/).map(([m]) => m)).toEqual([
-        '[vision] The vision browser that took its place (pid 8740) on port 9222 is tracked instead, so a stop or a quit ends it',
+        '[vision] The vision browser that took its place (pid 8740) of lane 9222 is tracked instead, so a stop or a quit ends it',
       ])
       // Its record replaces the first one's, so the next start ends it if this run cannot.
       expect(recordText()).toBe(recordOf(8740, '134078000000087400'))
@@ -782,12 +807,12 @@ describe('Windows: one look, 2 s after a start through the helper', () => {
   for (const [what, arrange, line] of [
     ['more than one of the app\'s browsers in its place', (pid: number) => {
       handOff(pid)
-      addBrowser(8750, '134078000000087500', EDGE, buildBrowserLaunchArgs(9222, path.join(tmp(), 'edge-debug-9222'), true))
-    }, '[vision] 2 vision browsers run on port 9222 in its place; none is tracked, and the next launch ends them'],
+      addBrowser(8750, '134078000000087500', EDGE, buildBrowserLaunchArgs(path.join(tmp(), 'edge-debug-9222'), true))
+    }, '[vision] 2 vision browsers of lane 9222 run in its place; none is tracked, and the next launch ends them'],
     ['a check that does not answer', (pid: number) => {
       handOff(pid)
       sys.failAsync = true
-    }, '[vision] The check for a vision browser in its place on port 9222 did not answer; none is tracked, and the next launch ends any that runs'],
+    }, '[vision] The check for a vision browser in its place of lane 9222 did not answer; none is tracked, and the next launch ends any that runs'],
   ] as Array<[string, (pid: number) => void, string]>) {
     it(`${what}: none is tracked, with one line in the log, and the quit ends nothing`, async () => {
       vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout'] })
@@ -1009,14 +1034,6 @@ describe('Windows: a start that started nothing is the plain spawn, as before', 
       expect(logged(/did not say whether/)).toEqual([])
     })
   }
-
-  it('a browser named by a bare name (found on PATH): spawned, and the helper is never asked', async () => {
-    sys.present = new Set([HELPER])
-    await launchBrowser('chrome', 9222, undefined, true)
-    expect(sys.execFiles).toEqual([])
-    expectPlainSpawn('chrome')
-    expect(logged(/named without a full path \(chrome\)/)).toHaveLength(1)
-  })
 })
 
 describe('Windows: a start that may have started the browser without saying so is not followed by a second one', () => {
@@ -1038,6 +1055,21 @@ describe('Windows: a start that may have started the browser without saying so i
       // Nothing is tracked, so nothing is ended by a pid it does not know.
       killSpawnedBrowser()
       expect(sys.runs).toEqual([])
+    })
+  }
+})
+
+describe('Windows: a start address in the log', () => {
+  for (const [what, helperAnswer] of [
+    ['the helper started nothing', { kind: 'exit', code: 1, stderr: '' }],
+    ['the helper did not say what it did', { kind: 'exit', code: 3, stderr: '' }],
+  ] as Array<[string, HelperAnswer]>) {
+    it(`${what}: no line holds the address`, async () => {
+      sys.answer = helperAnswer
+      await launchBrowser('chrome', 9222, 'http://user:pw@example.com/a-page-of-the-user', true).catch(() => {})
+      expect(logged(/Command failed/).length).toBeGreaterThan(0)
+      // The command line of the start holds the address: no line holds the command line or the address.
+      expect(logged(/aicc-helper\.exe start|a-page-of-the-user|user:pw/)).toEqual([])
     })
   }
 })
@@ -1068,5 +1100,82 @@ describe('the start mode\'s answer is read strictly', () => {
     ]) {
       expect(parseHelperStart(bad), bad).toBeNull()
     }
+  })
+})
+
+describe('the port file of a browser before', () => {
+  it('is gone before the browser is started, which is asked for a port of the system\'s', async () => {
+    setPlatform('linux')
+    sys.present = new Set([POSIX_CHROME.linux])
+    const dir = path.join(tmp(), 'chrome-debug-9222')
+    realFs.mkdirSync(dir, { recursive: true })
+    const left = path.join(dir, 'DevToolsActivePort')
+    realFs.writeFileSync(left, '40000\n/devtools/browser/before\n')
+    let thereAtStart: boolean | null = null
+    sys.atStart = () => { try { realFs.statSync(left); thereAtStart = true } catch { thereAtStart = false } }
+    await launchBrowser('chrome', 9222, undefined, true)
+    expect(thereAtStart).toBe(false)
+    expect(sys.spawns[0].args).toContain('--remote-debugging-port=0')
+  })
+})
+
+const NOT_FOUND = 'Chrome or Edge was not found on this computer. Install one of them, then press Start browser on the MCP server row in Services.'
+
+describe('with no known install holding Chrome or Edge', () => {
+  const savedPath = process.env.PATH
+  afterEach(() => { process.env.PATH = savedPath })
+
+  it('Windows: nothing is started by a bare name, and the answer says what to do', async () => {
+    sys.present = new Set([HELPER])
+    await expect(launchBrowser('chrome', 9222, undefined, true)).rejects.toThrow(NOT_FOUND)
+    expect([sys.spawns, sys.execFiles]).toEqual([[], []])
+    expect(sys.lookups).toEqual([])
+  })
+
+  it('off Windows: the browser found by its name in a folder the PATH names in full is started by that full path', async () => {
+    setPlatform('linux')
+    sys.present = new Set()
+    process.env.PATH = '/opt/tools/bin:/usr/local/bin'
+    sys.runnable.add('/opt/tools/bin/chromium')
+    await launchBrowser('chrome', 9222, undefined, true)
+    expect(sys.spawns.map((x) => x.executable)).toEqual(['/opt/tools/bin/chromium'])
+    expect(sys.lookups).toEqual([{ name: 'chromium', path: '/from/login/shell:/opt/tools/bin:/usr/local/bin' }])
+  })
+
+  it('off Windows: a name only a relative entry of PATH holds is not started', async () => {
+    setPlatform('linux')
+    sys.present = new Set()
+    process.env.PATH = 'bin:.'
+    sys.runnable.add('bin/chromium')
+    sys.runnable.add('chromium')
+    await expect(launchBrowser('chrome', 9222, undefined, true)).rejects.toThrow(NOT_FOUND)
+    expect(sys.spawns).toEqual([])
+  })
+})
+
+// Mutation to prove this can fail: look at the folder on Linux only.
+describe.each(['linux', 'darwin'] as const)('%s: the profile folder in the system temp folder', (platform) => {
+  const inTemp = () => path.join(tmp(), 'chrome-debug-9222')
+  const usedBy = () => sys.spawns[0].args.find((a) => a.startsWith('--user-data-dir='))?.slice('--user-data-dir='.length)
+  beforeEach(() => {
+    setPlatform(platform)
+    sys.present = new Set([POSIX_CHROME[platform]])
+    realFs.rmSync(inTemp(), { recursive: true, force: true })
+  })
+  afterEach(() => { realFs.rmSync(inTemp(), { recursive: true, force: true }) })
+
+  it('is made and used while nothing else stands at its name', async () => {
+    await launchBrowser('chrome', 9222, undefined, true)
+    expect(usedBy()).toBe(inTemp())
+    expect(realFs.statSync(inTemp()).isDirectory()).toBe(true)
+  })
+
+  it('is the folder of the same name in the data folder, said in the log, when something else stands there', async () => {
+    realFs.writeFileSync(inTemp(), 'not a folder')
+    await launchBrowser('chrome', 9222, undefined, true)
+    const elsewhere = path.join(sys.userData, 'chrome-debug-9222')
+    expect(usedBy()).toBe(elsewhere)
+    expect(realFs.statSync(elsewhere).isDirectory()).toBe(true)
+    expect(logged(/is not a folder of this account/)).toHaveLength(1)
   })
 })

@@ -604,17 +604,22 @@ over CDP. It renders JavaScript, passes many walls that block a bare HTTP
 fetch, and can hand you a page as PLAIN TEXT — so a blocked WebFetch is not a
 dead end, and a screenshot is not the default.
 
+It opens http and https pages only. A page you built is looked at on the Agent
+Canvas (\`canvas_render\`), or through a local web server when the session runs
+on the same computer as the app.
+
 ## Read a page (the common case — no screenshot)
 
 1. \`vision_navigate { url }\`
-2. \`vision_text {}\` — the page's textContent (default: body). Scope it with a
+2. \`vision_text {}\` — the text that shows on the page (default: body). Scope it with a
    CSS selector (\`{ selector: "main" }\`, \`"#content"\`, \`"article"\`) to skip
    nav and chrome; a scoped read is far cheaper and usually all you need.
 3. Dynamic page? \`vision_wait { selector }\` for the content you expect, then
    read. Long page? Read a tighter selector rather than scrolling blind.
 
 \`vision_html { selector }\` is for when STRUCTURE matters (tables, attribute
-values, link hrefs) — it costs more than text; scope it tightly.
+values, link hrefs) or you need the page's source — it costs more than text;
+scope it tightly.
 \`vision_screenshot\` is for when PIXELS matter (layout, rendering bugs,
 "what does it look like?") — never use it just to read words. For layout
 checks, \`vision_setViewport\` first (the default viewport is small, ~800x600).
@@ -626,7 +631,8 @@ checks, \`vision_setViewport\` first (the default viewport is small, ~800x600).
 - The user asks you to look at a site, a wiki, docs, or their running app.
 - You need to interact: \`vision_click\`, \`vision_type\`, \`vision_scroll\`,
   \`vision_back\` / \`vision_forward\` / \`vision_reload\`, \`vision_tabs\` /
-  \`vision_tab\`. \`vision_eval\` runs JavaScript when a selector can't reach it.
+  \`vision_tab\` (this session's own pages). \`vision_eval\` runs JavaScript
+  when a selector can't reach it.
 
 \`vision_status\` first if unsure the browser is up. If the vision_* tools are
 not available at all, Vision is toggled off — tell the user its switch is on

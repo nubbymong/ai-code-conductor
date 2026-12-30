@@ -678,8 +678,9 @@ describe('git and Claude Code are run only from the folders PATH names', () => {
     // None there: no bare name to fall back on; the launch refuses, visibly.
     expect(picker.resolveClaudeCmd('win32', { Path: '.;relative;%X%' }, isFile)).toBeNull()
     expect(picker.resolveClaudeCmd('win32', {}, () => true)).toBeNull()
-    // Elsewhere the name, as before.
-    expect(picker.resolveClaudeCmd('darwin', { PATH: '/usr/bin' }, () => false)).toBe('claude')
+    // Elsewhere the full path in one of PATH's absolute folders, or none.
+    expect(picker.resolveClaudeCmd('darwin', { PATH: '/usr/bin' }, (p) => p === '/usr/bin/claude')).toBe('/usr/bin/claude')
+    expect(picker.resolveClaudeCmd('darwin', { PATH: '/usr/bin' }, () => false)).toBeNull()
   })
 
   it('finds Claude Code without starting anything', () => {

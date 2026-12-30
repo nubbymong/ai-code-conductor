@@ -22,7 +22,7 @@ const PATH_HASHES: Record<string, string> = {
   '.claude-plugin/plugin.json': '6943ffbc066e3dff8ebea297f3c4ccc153f7251297418c32a6c481df64845be9',
   'skills/agent-canvas/SKILL.md': '9cc4dbda01b7facf610576a28028437e3350e5582e654c86399411b08e620bc8',
   'skills/canvas-plan/SKILL.md': '880c66af645b0b954e7c912320ca3d51e9a3e1d1f3b71593d2b6482ac0f164fc',
-  'skills/conductor-vision/SKILL.md': '0f042ef11bacff73d0e5978106d9f31b7a4278d15972696f9fe21b409cb010d0',
+  'skills/conductor-vision/SKILL.md': '133c55bcdb91cffee3889af7640adbbeb3db29d63045c044225b47006213b845',
 }
 
 describe('the plugin\'s files: one list, one builder', () => {

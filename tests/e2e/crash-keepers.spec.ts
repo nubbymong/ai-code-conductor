@@ -194,8 +194,8 @@ const STAND_IN_SLEEP = 'sleep 3600'
 const STAND_IN_AUTH_STATUS = '{"loggedIn":false}'
 /**
  * macOS and Linux: a stand-in for Claude Code that answers its version and its sign-in check, and otherwise waits. The app runs the sign-in check
- * at its start through `sh -c claude auth status`, and the stand-in used to wait there for good: the test ends the app with SIGKILL, so nobody ended
- * that `sh` or the `sleep` under it, and both held the app's output (Playwright's pipes 3 and 4), which the worker teardown waits for past its 30 s
+ * at its start (`claude auth status`), and a stand-in that waited there would wait for good: the test ends the app with SIGKILL, so nobody would
+ * end it or the `sleep` under it, and both would hold the app's output (Playwright's pipes 3 and 4), which the worker teardown waits for past its 30 s
  * (CI runs 50511914191 and 50515915012). The real CLI answers and exits; so does this.
  */
 function standInBin(dataDir: string): string {
@@ -374,10 +374,10 @@ async function endStart(app: ElectronApplication | undefined): Promise<void> {
 // the sweep takes every program under a leftover as well, and it is made
 // by helpers/leftover-sweep.ts, as paste-unix.spec.ts makes it.
 const ELECTRON_DIST = path.resolve(__dirname, '../../node_modules/electron/dist')
-/** The vision browser's debug port here: the app is not packaged (out/main/index.js). */
+/** The vision lane here (the number in its profile folder's name): the app is not packaged (out/main/index.js). */
 const VISION_PORT = resolveCdpPort(false)
 const visionBrowserOfThisPort = (args: string): boolean =>
-  new RegExp(`--remote-debugging-port=${VISION_PORT}(?![0-9])`).test(args) && new RegExp(`(?:chrome|edge)-debug-${VISION_PORT}(?![0-9])`).test(args)
+  new RegExp(`--remote-debugging-port=(?:0|${VISION_PORT})(?![0-9])`).test(args) && new RegExp(`(?:chrome|edge)-debug-${VISION_PORT}(?![0-9])`).test(args)
 
 type Proc = { pid: number; ppid: number; stat: string; args: string }
 /** Every process now, by its pid, its parent, its state and its command line. */
@@ -785,7 +785,7 @@ test.describe('A crash offers each tab resumed (macOS, Linux)', () => {
           // Hard checks (2.1.3-beta.42 review): a launch that failed, or a browser that never showed, fails the test;
           // it is never a note that lets the #791 guard stop checking without a sound.
           expect((masters.launch as { ok?: unknown } | null)?.ok, `Start browser launched the vision browser: ${JSON.stringify(masters.launch)}`).toBe(true)
-          expect(masters.browser, `the vision browser on port ${VISION_PORT} was listed within ${VISION_WAIT_MS / 1000} s`).not.toBeNull()
+          expect(masters.browser, `the vision browser of lane ${VISION_PORT} was listed within ${VISION_WAIT_MS / 1000} s`).not.toBeNull()
           expect.soft(masters.error, 'the vision browser\'s descriptors were read').toBeUndefined()
           expect.soft(masters.ptmx, 'the vision browser holds no terminal master').toBe(0)
         }

@@ -976,6 +976,15 @@ account:
   Remove the key or move it to your personal settings file, then start the
   session again; a session on no added account is not checked.
 
+  On a machine you added the same check is made for a tab that names an
+  account: the session folder's two files, and on macOS and Linux the
+  `settings.local.json` at the root of the git checkout. The machine's own
+  sign-in is checked too, except where the session folder is the home folder. A
+  tab that attaches to a running session is never refused. On a Windows machine a
+  session folder on a network share is not checked, and the app log says so. The
+  line the Accounts page shows of a refusal (below) is for sessions on this
+  computer.
+
 **What it does not cover**, so you are not relying on something it never
 promised: settings edited after a session has started; settings your
 organisation manages, which Claude Code fetches for a signed-in account; and a
@@ -2006,14 +2015,18 @@ first-run setup:
 | What | macOS | Linux |
 |---|---|---|
 | Data folder (the resources folder is inside it by default) | `~/Library/Application Support/AI Code Conductor` | `~/.ai-code-conductor/data` |
-| The settings file that names the data folder (`platform-config.json`) | `~/.ai-code-conductor` | `~/.ai-code-conductor` |
+| The settings file that names the data folder (`platform-config.json`), readable by you alone | `~/.ai-code-conductor` | `~/.ai-code-conductor` |
 | The app's own folder of browser sign-ins and caches | `~/Library/Application Support/claude-conductor` | `~/.config/claude-conductor` |
 
-A data or resources folder you chose at setup is wherever you put it. An
-install from before the app was called AI Code Conductor
-can use `Claude Conductor` (macOS) or `~/.claude-conductor` instead. The in-app
-browser's temporary profile (`chrome-debug-9222` or `edge-debug-9222`) stays in
-the system temp folder until the system clears it.
+A data or resources folder you chose at setup is wherever you put it. If the
+folder, on any system, belongs to another account of the computer, the app asks
+once whether to use it: **Use this folder**, or **Quit**. It asks the same where
+Windows does not let your account see whose the folder is. An install from
+before the app was called AI Code Conductor can use `Claude Conductor` (macOS)
+or `~/.claude-conductor` instead. The in-app browser's temporary profile
+(`chrome-debug-9222` or `edge-debug-9222`) stays in the system temp folder until
+the system clears it. On macOS and Linux it is in the data folder instead when
+that name is taken in the temp folder.
 
 ## Troubleshooting
 
@@ -2030,6 +2043,9 @@ the system temp folder until the system clears it.
   the tab names (**Restart** or **Reconnect**). Or close the tab, choose another
   folder under **Folder** in the config, and start it again: an open tab keeps
   the folder it started with.
+- **"The file that says where your data is belongs to the account …" (macOS and
+  Linux):** the app does not start, and changes nothing. Make the file it names
+  your own, then start the app again.
 - **No terminal cursor:** the caret is a thin bar; it shows a hollow outline when
   the terminal isn't focused. (A Claude Code or Codex tab draws no terminal
   cursor, on purpose.)

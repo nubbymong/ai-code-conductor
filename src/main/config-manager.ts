@@ -173,8 +173,16 @@ export function ensureConfigDir(): void {
   // hardenCredentialDirOffThread). A folder never proven in this run, or
   // another one at the path, is hardened here first, as it always was
   // (hardenCredentialDirForWrite).
-  hardenCredentialDirForWrite(dir)
+  if (!hardenCredentialDirForWrite(dir)) sayConfigNotThisUsersAlone()
   if (!existed) logInfo(`[config-manager] Created CONFIG directory: ${dir}`)
+}
+
+let saidConfigNotThisUsersAlone = false
+/** CONFIG could not be made readable by this user alone: the line that names the folder, once a run. */
+function sayConfigNotThisUsersAlone(): void {
+  if (saidConfigNotThisUsersAlone) return
+  saidConfigNotThisUsersAlone = true
+  logWarn('[config-manager] the CONFIG folder could not be made readable by this user alone')
 }
 
 /**
@@ -196,7 +204,11 @@ export function proveConfigDirOffThread(): Promise<boolean> {
     const dir = getConfigDir()
     // Looked for off the thread too: a stat of a drive that does not answer
     // would hold the start where the proof is meant not to.
-    return statAsync(dir).then(() => hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })).catch(() => false)
+    return statAsync(dir).then(async () => {
+      const taken = await hardenCredentialDirOffThread(dir, { readBackAfterWrite: true })
+      if (!taken) sayConfigNotThisUsersAlone()
+      return taken
+    }).catch(() => false)
   } catch {
     return Promise.resolve(false) // the first write hardens it itself
   }

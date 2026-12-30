@@ -114,7 +114,8 @@ npm run test:e2e     # Playwright
   results are checked.
 - **dev/prod isolation:** new dev-only behavior gates on `!app.isPackaged` and
   must be a no-op when packaged. New long-lived ports must be split dev/prod (see
-  `resolveHooksPort` / `resolveConductorMcpPort` / `resolveCdpPort`). See ADR-001.
+  `resolveHooksPort` / `resolveConductorMcpPort`). The vision browser's port is the
+  system's; `resolveCdpPort` splits the name of its profile folder. See ADR-001.
 - **A page's effects run again each time its tab is shown.** A page (the ones
   `components/PageHost.tsx` keeps) is hidden with React's Activity, which lets
   every effect go at a hide and sets every one up again at a show, whatever its

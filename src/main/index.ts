@@ -79,6 +79,7 @@ import { registerSetupHandlers, getResourcesDirectory, getDataDirectory } from '
 // before app-ready, so it must not pull the IPC registration side of that module
 // in ahead of time.
 import { devSessionDataDir, onResourcesDirectoryChanged, dataFoldersUnreadable, savedFoldersNotUsed } from './data-paths'
+import { folderOwnerStep, settingsFileStop } from './folder-owner-start'
 import { fullLocalAppData } from './dev-data-root'
 import { ensureHelpWorkspace } from './help-workspace'
 import { registerScreenshotHandlers } from './ipc/screenshot-handlers'
@@ -662,11 +663,15 @@ if (!gotTheLock) {
   // #872: the spelling check fetches no dictionary, in any session (spell-check.ts).
   app.on('session-created', (made) => keepSpellCheckLocal(made))
 
+  // macOS and Linux: a settings file of another account stops the start before anything is read by it.
   // 2.1.3-beta.45: a data folder the setup chose is moved to now, before anything opens a file. With none waiting,
-  // nothing of it runs. A move this start cannot go on from answers the short error it stops with.
+  // it does nothing: Windows does not ask for it then, macOS and Linux do and get no move. A move this start cannot go on from answers the short error it stops with.
   let movingFolder = folderMoveWaiting()
-  const folderMoved = (movingFolder ? finishWaitingFolderMove() : Promise.resolve(null))
+  const folderMoved = settingsFileStop(() => { movingFolder = true })
+    .then((stop) => stop ?? (movingFolder ? finishWaitingFolderMove() : null))
     .catch((err) => { logError('[first-setup] the waiting folder move failed:', err); return null })
+    // A data or resources folder of another account is asked about before anything is read from it.
+    .then((stop) => folderOwnerStep(stop, () => { movingFolder = true }))
     // A start that stops makes no window either.
     .then((stop) => { movingFolder = stop !== null; return stop })
   void folderMoved.then((folderStop) => app.whenReady().then(() => {

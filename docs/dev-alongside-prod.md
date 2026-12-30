@@ -69,7 +69,7 @@ The dev data dir starts empty. To work with your real configs:
 | CONFIG / sessions / transcripts / logs / profiles | under the data root | under the dev data root |
 | Electron session data (cookies, localStorage, caches) and the per-account **claude.ai web session** partitions | `userData` (Electron's default) | `…\dev\session\` (#261) |
 | MCP server port | 19333 | 19433 |
-| Vision CDP port | 9222 | 9322 |
+| Vision browser's profile folder (the port is the system's) | `chrome-debug-9222` | `chrome-debug-9322` |
 | Hooks gateway port | 19334 | 19434 |
 | Update-server / Vite | (prod doesn't run them) | 9847 / 5173 |
 | Single-instance lock | held (2nd prod focuses the 1st) | skipped (coexists with prod); 2nd dev refused by the launcher |

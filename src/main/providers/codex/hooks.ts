@@ -45,7 +45,9 @@ import * as fs from 'fs'
 import * as path from 'path'
 import { createHash } from 'crypto'
 import { atomicWriteFileSync } from '../../atomic-write'
+import { logWarn } from '../../debug-logger'
 import { deployScriptFile } from '../../script-deploy'
+import { scriptFolderPassed } from '../../script-folders'
 import { codexFolderIdentity } from './rollout-lookup'
 import { CMD_UNSAFE_PATH_RE } from './cli-runner'
 import type { PickFolderIdentity } from '../types'
@@ -587,8 +589,12 @@ export function removeKeptCodexHookFolder(dir: string, dataDir: string | null): 
  *  still checked against these bytes before each use
  *  (verifyPlainCodexHookWrapper). */
 export async function deployCodexHookScripts(resourcesDir: string, sourceRoot?: string): Promise<void> {
+  // Written only into a scripts folder that passed the check in this run (script-folders.ts).
   const scriptsDir = path.join(resourcesDir, 'scripts')
-  if (!fs.existsSync(scriptsDir)) fs.mkdirSync(scriptsDir, { recursive: true, mode: 0o700 })
+  if (!scriptFolderPassed(scriptsDir)) {
+    logWarn('[scripts] the scripts folder in the resources folder did not pass the check in this run, so the Codex hook scripts are not deployed')
+    return
+  }
   for (const name of [CODEX_HOOK_SCRIPT, CODEX_HOOK_WRAPPER]) {
     const src = sourceRoot ? path.join(sourceRoot, 'scripts', name) : path.join(__dirname, '../../scripts', name)
     deployScriptFile(src, path.join(scriptsDir, name))

@@ -1,5 +1,5 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
-import { mkdtempSync, existsSync, rmSync, mkdirSync, writeFileSync, readFileSync, statSync, utimesSync, chmodSync } from 'fs'
+import { mkdtempSync, existsSync, rmSync, mkdirSync, writeFileSync, readFileSync, statSync, utimesSync, chmodSync, readdirSync } from 'fs'
 import nodeFs from 'node:fs'
 import { syncBuiltinESMExports } from 'node:module'
 import { join } from 'path'
@@ -13,6 +13,13 @@ vi.mock('../../../../src/main/debug-logger', async (importOriginal) => ({
 
 import { CodexProvider } from '../../../../src/main/providers/codex'
 import { deployCodexResumePickerScript } from '../../../../src/main/providers/codex/resume-picker'
+import { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests } from '../../../../src/main/script-folders'
+
+/** As the start does before the deploys: the scripts folders there, and passed by the check. */
+function passScriptFolders(resourcesDir: string): void {
+  mkdirSync(join(resourcesDir, 'scripts', 'lib'), { recursive: true, mode: 0o700 })
+  __markScriptFoldersCheckedForTests(resourcesDir)
+}
 
 /** A spy on one fs function that the code under test sees: it imports fs as a
  *  module namespace, whose bindings follow the fs object only once synced. */
@@ -40,9 +47,11 @@ describe('Codex resume picker deploy', () => {
     mkdirSync(join(tempSrcRoot, 'scripts', 'lib'), { recursive: true })
     writeFileSync(join(tempSrcRoot, 'scripts', 'codex-resume-picker.js'), '// test stub picker')
     writeFileSync(join(tempSrcRoot, 'scripts', 'lib', 'codex-resume-picker-lib.js'), '// test stub lib')
+    passScriptFolders(resDir)
   })
 
   afterEach(() => {
+    __resetScriptFoldersForTests()
     try { rmSync(resDir, { recursive: true, force: true }) } catch {}
     try { rmSync(tempSrcRoot, { recursive: true, force: true }) } catch {}
   })
@@ -62,10 +71,29 @@ describe('Codex resume picker deploy', () => {
     expect(existsSync(join(resDir, 'scripts', 'lib', 'codex-resume-picker-lib.js'))).toBe(true)
   })
 
-  it('creates the scripts dir if missing', async () => {
-    expect(existsSync(join(resDir, 'scripts'))).toBe(false)
+  // The deploy writes into folders that passed the check of this run
+  // (script-folders.ts) and into no other. Mutation to prove this can fail:
+  // deploy without asking.
+  it('a scripts folder that did not pass gets nothing, and one line says so', async () => {
+    __resetScriptFoldersForTests()
+    rmSync(join(resDir, 'scripts'), { recursive: true, force: true })
+    warned.length = 0
     await deployCodexResumePickerScript(resDir, tempSrcRoot)
-    expect(existsSync(join(resDir, 'scripts'))).toBe(true)
+    expect(existsSync(join(resDir, 'scripts'))).toBe(false)
+    expect(warned).toHaveLength(1)
+    expect(warned[0]).toContain('scripts folder')
+    expect(warned[0]).not.toContain(resDir)
+  })
+
+  it('the lib folder is asked on its own: not passed, the picker is deployed and its helper is not', async () => {
+    rmSync(join(resDir, 'scripts', 'lib'), { recursive: true, force: true })
+    __markScriptFoldersCheckedForTests(resDir) // the scripts folder alone passes
+    warned.length = 0
+    await deployCodexResumePickerScript(resDir, tempSrcRoot)
+    expect(existsSync(join(resDir, 'scripts', 'codex-resume-picker.js'))).toBe(true)
+    expect(readdirSync(join(resDir, 'scripts', 'lib'))).toEqual([])
+    expect(warned).toHaveLength(1)
+    expect(warned[0]).toContain('lib folder')
   })
 
   it('does not throw when called twice', async () => {
@@ -210,18 +238,21 @@ describe('Codex resume picker deploy', () => {
 
     afterEach(() => { restoreFs() })
 
-    it('a link there is removed as a link and a real folder made in its place, with the lib in it; the folder it named keeps what it holds', async () => {
+    it('a link there is removed as a link and a real folder made in its place, written into once it passed; the folder it named keeps what it holds', async () => {
       await deployCodexResumePickerScript(resDir, tempSrcRoot)
       expect(calledOn(unlinks, libDir())).toBe(true)
       expect(calledOn(rms, libDir())).toBe(false)
       const st = nodeFs.lstatSync(libDir())
       expect(st.isDirectory() && !st.isSymbolicLink()).toBe(true)
-      expect(nodeFs.readdirSync(libDir())).toEqual(['codex-resume-picker-lib.js'])
-      expect(readFileSync(lib(), 'utf8')).toBe('// test stub lib')
+      expect(nodeFs.readdirSync(libDir())).toEqual([])
       expect(readFileSync(join(named(), 'codex-resume-picker-lib.js'), 'utf8')).toBe('// their own lib')
       expect(readFileSync(join(named(), 'theirs.txt'), 'utf8')).toBe('kept')
       expect(readFileSync(join(resDir, 'scripts', 'codex-resume-picker.js'), 'utf8')).toBe('// test stub picker')
-      expect(warned).toEqual([])
+      expect(warned).toHaveLength(1)
+      // The next start's check passes the folder, and its deploy writes the helper.
+      __markScriptFoldersCheckedForTests(resDir)
+      await deployCodexResumePickerScript(resDir, tempSrcRoot)
+      expect(readFileSync(lib(), 'utf8')).toBe('// test stub lib')
     })
 
     it('a link there that cannot be removed: the deploy throws, logged by the folder name, and nothing is written through it', async () => {
@@ -239,6 +270,7 @@ describe('Codex resume picker deploy', () => {
 
     it('a real folder there is kept, with what it holds: nothing removed', async () => {
       linked = false
+      __markScriptFoldersCheckedForTests(resDir)
       await deployCodexResumePickerScript(resDir, tempSrcRoot)
       expect(calledOn(unlinks, libDir())).toBe(false)
       expect(calledOn(rmdirs, libDir())).toBe(false)
@@ -247,7 +279,7 @@ describe('Codex resume picker deploy', () => {
     })
 
     // Mutation to prove this can fail: keep any directory lstat reads as plain.
-    it('a directory there that resolves to another folder is removed without recursion and a real folder made in its place, with the lib in it; the folder it resolved to keeps what it holds', async () => {
+    it('a directory there that resolves to another folder is removed without recursion and a real folder made in its place, written into once it passed; the folder it resolved to keeps what it holds', async () => {
       linked = false
       resolvesElsewhere = true
       await deployCodexResumePickerScript(resDir, tempSrcRoot)
@@ -255,11 +287,13 @@ describe('Codex resume picker deploy', () => {
       expect(calledOn(rms, libDir())).toBe(false)
       const st = nodeFs.lstatSync(libDir())
       expect(st.isDirectory() && !st.isSymbolicLink()).toBe(true)
-      expect(nodeFs.readdirSync(libDir())).toEqual(['codex-resume-picker-lib.js'])
-      expect(readFileSync(lib(), 'utf8')).toBe('// test stub lib')
+      expect(nodeFs.readdirSync(libDir())).toEqual([])
       expect(readFileSync(join(named(), 'codex-resume-picker-lib.js'), 'utf8')).toBe('// their own lib')
       expect(readFileSync(join(named(), 'theirs.txt'), 'utf8')).toBe('kept')
-      expect(warned).toEqual([])
+      expect(warned).toHaveLength(1)
+      __markScriptFoldersCheckedForTests(resDir)
+      await deployCodexResumePickerScript(resDir, tempSrcRoot)
+      expect(readFileSync(lib(), 'utf8')).toBe('// test stub lib')
     })
   })
 })

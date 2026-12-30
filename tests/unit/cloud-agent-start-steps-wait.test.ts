@@ -19,6 +19,8 @@ import * as path from 'path'
 vi.mock('../../src/main/claude-cli-probe', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/main/claude-cli-probe')>()),
   recentClaudeOnWindows: () => 'C:\\Tools\\claude.exe',
+  // Off Windows the Claude Code the app starts is a stand-in full path here (claude-full-path-runs.test.ts holds the lookup).
+  claudeProgramOffWindows: async () => '/opt/test/bin/claude',
 }))
 vi.mock('../../src/main/windows-programs', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../src/main/windows-programs')>()),

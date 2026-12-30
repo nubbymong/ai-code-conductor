@@ -56,6 +56,7 @@ const { createClaudePackage } = await import('../../src/main/providers/claude')
 const { buildHooksBlock } = await import('../../src/main/hooks/session-hooks-writer')
 const { buildStatuslineSetting } = await import('../../src/main/providers/claude/statusline-command')
 const { deployClaudeStatuslineScript } = await import('../../src/main/providers/claude/statusline')
+const { __markScriptFoldersCheckedForTests } = await import('../../src/main/script-folders')
 
 const BIN = process.env.CCC_QUIT_EXIT_CLAUDE_BIN ?? ''
 const LIVE = BIN.length > 0 && process.platform === 'win32'
@@ -235,6 +236,9 @@ async function quitFrom(state: Case): Promise<QuitRun> {
   // which this job does not build.)
   if (state === 'bg') {
     const resources = path.join(d.base, 'resources')
+    // As the app's start does before its deploys: the scripts folder there, and passed by the check.
+    fs.mkdirSync(path.join(resources, 'scripts'), { recursive: true })
+    __markScriptFoldersCheckedForTests(resources)
     await deployClaudeStatuslineScript(resources)
     settings.statusLine = buildStatuslineSetting(resources, SID)
     settings.hooks = buildHooksBlock(SID, port, HOOK_SECRET)

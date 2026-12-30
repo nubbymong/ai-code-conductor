@@ -23,9 +23,18 @@ const h = vi.hoisted(() => ({
   /** The folder that stands in for the account's home (it must exist). */
   home: '',
   inUseDuringWarm: null as null | boolean,
+  /** The lookups of Claude Code made off Windows. */
+  posixLookups: 0,
+  /** Run as an agent's account wait begins. */
+  atRefreshWait: null as null | (() => void),
 }))
 const PROFILE_ID = 'profile-abc-123'
 
+// Off Windows the Claude Code the app starts is a stand-in full path here (claude-full-path-runs.test.ts holds the lookup).
+vi.mock('../../../src/main/claude-cli-probe', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/claude-cli-probe')>()),
+  claudeProgramOffWindows: async () => { h.posixLookups += 1; return '/opt/test/bin/claude' },
+}))
 vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => null }))
 vi.mock('../../../src/main/managed-launch-diagnostics', () => ({ gateManagedLaunch: async () => ({ status: 'clean' }), peekGateVerdict: () => undefined }))
 vi.mock('child_process', async (importOriginal) => ({
@@ -78,7 +87,7 @@ vi.mock('../../../src/main/profile-consumers', async (importOriginal) => {
   return {
     ...real,
     acquireProfileConsumer: (id: string, opts?: { maxAgeMs?: number }) => { h.order.push(`hold ${id}`); return real.acquireProfileConsumer(id, opts) },
-    waitForProfileRefresh: (id: string) => { h.order.push(`refresh-wait ${id}`); return real.waitForProfileRefresh(id) },
+    waitForProfileRefresh: (id: string) => { h.order.push(`refresh-wait ${id}`); h.atRefreshWait?.(); return real.waitForProfileRefresh(id) },
   }
 })
 vi.mock('../../../src/main/first-start-warmup', async (importOriginal) => ({
@@ -117,6 +126,8 @@ beforeEach(() => {
   h.warmImpl = null
   h.home = ''
   h.inUseDuringWarm = null
+  h.posixLookups = 0
+  h.atRefreshWait = null
   h.present = new Set()
   _resetProfileConsumersForTest()
   Object.defineProperty(process, 'platform', { value: 'win32', configurable: true })
@@ -251,6 +262,8 @@ describe('a cloud agent asked for after the quit teardown', () => {
     const dispatched = dispatchAgent({ name: 'A', description: 'Summarise.', projectPath: 'C:\\dev\\project' })
     expect(await stateOf(dispatched)).toBe('pending') // the candidate: a spawn on Linux and for claude.cmd
     expect(h.order.filter((o) => o.startsWith('spawn '))).toEqual([])
+    // Off Windows the lookup can start a login shell: none is made once the app is quitting.
+    expect(h.posixLookups).toBe(0)
     expect(listAgents()[0]?.name).toBe('A')
     expect(promptFileLeft()).toBe(false)
   })
@@ -259,11 +272,11 @@ describe('a cloud agent asked for after the quit teardown', () => {
   // dispatch that kept it would leave the account in use for good after a
   // quit that was cancelled. Mutation to prove this can fail: drop
   // releaseProfile() from the held branch in cloud-agent-manager.ts.
-  it('on Linux, an agent on an account lets the account go, and is never answered', async () => {
+  it('on Linux, a quit during the account wait: the account is let go, and the agent is never answered', async () => {
     Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
     // A fresh folder of this case's own: the account's home is only checked for being there.
     h.home = fs.mkdtempSync(join(os.tmpdir(), HOME_PREFIX))
-    beginQuitHold()
+    h.atRefreshWait = beginQuitHold
     const dispatched = dispatchAgent({ name: 'A', description: 'Summarise.', projectPath: 'C:\\dev\\project', profileId: PROFILE_ID })
     expect(await stateOf(dispatched)).toBe('pending')
     // The account was held on the way (the hold comes before the refresh
@@ -277,6 +290,6 @@ describe('a cloud agent asked for after the quit teardown', () => {
     Object.defineProperty(process, 'platform', { value: 'linux', configurable: true })
     const agent = (await dispatchAgent({ name: 'A', description: 'Summarise.', projectPath: 'C:\\dev\\project' })) as { status: string }
     expect(agent.status).toBe('running')
-    expect(h.order).toEqual(['spawn claude'])
+    expect(h.order).toEqual(['spawn /opt/test/bin/claude'])
   })
 })

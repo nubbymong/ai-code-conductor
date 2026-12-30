@@ -12,7 +12,10 @@
 // on Windows, they never passed through the warm-up, so its latch did not hold
 // them. Each of the four now reads this hold in the same step as its own
 // start, whatever the platform or the program, and starts nothing once it is
-// set. An Insights report's /insights terminal (insights-runner.ts) awaits the
+// set. Off Windows a headless run, a cloud agent, that status read and the
+// command for this computer's own sign-in ask it before they look for Claude
+// Code too, since the lookup can start a login shell; the lookup itself asks it
+// again before it starts one (claude-cli-probe.ts claudeProgramOffWindows). An Insights report's /insights terminal (insights-runner.ts) awaits the
 // warm-up on every path, so the latch already held it; it reads this hold as
 // well, in the same step as its start (#317).
 //
