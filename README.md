@@ -79,7 +79,7 @@ Install **Node.js** 22 or later too: Claude Code's context bar and Codex's bell 
 - The app has **no telemetry** of its own.
 - It runs the **official** Claude Code and Codex on your own sign-ins.
 - Passwords you save are **encrypted** with your system's own key store. A Linux computer may have none: the app tells you before it saves one.
-- Windows and Mac installers are **signed**, and every download has a checksum.
+- The Windows installer and the Mac app are **signed**, and every download has a checksum.
 
 [Privacy](PRIVACY.md) · [Security](SECURITY.md) · [What the app connects to](docs/features.md#security--privacy)
 
