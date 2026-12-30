@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-29T21:28:22.252Z",
-  "head": "53fb6c6782cde1128f78885b39bd9882f8040434",
-  "tree": "3b3b96009811a77cf151834819efbccd5ffe53bd",
+  "generatedAt": "2026-12-30T00:28:18.196Z",
+  "head": "63ba59c40ffc551ef6bfdebc6b030720abb5fb82",
+  "tree": "8fffd93b8fb419344914a0c8baefae05aa062f58",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6952,
-  "excludedFileCount": 1245,
-  "scannedFileCount": 5707,
+  "trackedFileCount": 6979,
+  "excludedFileCount": 1248,
+  "scannedFileCount": 5731,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -2388,7 +2388,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 104
+      "lineCount": 105
     },
     {
       "path": "src/main/providers/codex/index.ts",
@@ -2565,7 +2565,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 11
+      "lineCount": 13
     },
     {
       "path": "src/main/providers/codex/review.ts",
@@ -8463,7 +8463,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 192
+      "lineCount": 195
     },
     {
       "path": "tests/unit/providers/codex/insights-exec.test.ts",
@@ -8637,7 +8637,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 61
+      "lineCount": 66
     },
     {
       "path": "tests/unit/providers/codex/resume-picker-lib-links.test.ts",
@@ -8646,7 +8646,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 29
+      "lineCount": 31
     },
     {
       "path": "tests/unit/providers/codex/resume-real-path-links.test.ts",
