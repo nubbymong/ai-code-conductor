@@ -14,7 +14,7 @@
 //  - each JSX text, and each string or template that has a space in it or starts with a capital letter (a user-read
 //    string, not an id: `logs`, `logs-view` and `logging-off` are ids and stay), but not a line for the app's own log (a
 //    console call, or a string that starts with its [tag]) and not a class, a selector or an import;
-//  - README.md, PRIVACY.md and docs/USER_GUIDE.md, line by line.
+//  - README.md, docs/features.md, PRIVACY.md and docs/USER_GUIDE.md, line by line.
 // It fails on the words Logs, Log, Logging (any case; `log in` and `log out` are not the noun) unless the find is in
 // ALLOWED with its reason. A find is the word with 40 characters either side of it, so one long string (the app's
 // knowledge is one line of 430 KB) is judged word by word, and a failure prints 80 characters, never the line. An
@@ -142,7 +142,7 @@ const SOURCE_FILES = [
   join(ROOT, 'src/main/logging/transcripts-worker.ts'),
   join(ROOT, 'src/main/logging/log-supervisor.ts'),
 ].filter((f) => !f.endsWith(`${sep}changelog.ts`))
-const MARKDOWN_FILES = ['README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']
+const MARKDOWN_FILES = ['README.md', 'docs/features.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']
 
 /** The app's own log, and history. file -> [the words around the find, why it keeps the word]. */
 const OWN = 'the app\'s own log or its data folder, not a conversation'
@@ -168,7 +168,7 @@ const ALLOWED: Record<string, Array<[string, string]>> = {
     ['sessions and logs from before', OWN], ['(sessions, logs, CONFIG', OWN],
   ],
   'docs/USER_GUIDE.md': [['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['sessions and logs from before', OWN], ['`logs`, `CONFIG`', OWN], ['called Logs before 2.2.0', OLD_NAME], ['called Logging before 2.2.0', OLD_NAME]],
-  'README.md': [['called Logs before 2.2.0', OLD_NAME]],
+  'docs/features.md': [['called Logs before 2.2.0', OLD_NAME]],
   'PRIVACY.md': [['logs nothing from that file', 'the verb: the app writes nothing of it to its log'], ['logs nothing from it', 'the verb: the app writes nothing of it to its log'], ['- application logs', 'the app\'s own log files'], ['writes it to disk or to a log', 'the app\'s own log: the sign-in secret is never written to it']],
 }
 /** The most entries ALLOWED may hold: a new entry raises it here, where a reviewer sees it. */
@@ -228,8 +228,8 @@ describe('no screen, tip or guide calls conversations logs', () => {
   })
 
   it('an allowed phrase excuses the word it contains and no other near it', () => {
-    expect(leftOf('Transcripts (called Logs before 2.2.0) keeps each', 'README.md')).toEqual([])
-    expect(leftOf('(called Logs before 2.2.0) and Logs keeps each', 'README.md').map((f) => f.word)).toEqual(['Logs'])
+    expect(leftOf('Transcripts (called Logs before 2.2.0) keeps each', 'docs/features.md')).toEqual([])
+    expect(leftOf('(called Logs before 2.2.0) and Logs keeps each', 'docs/features.md').map((f) => f.word)).toEqual(['Logs'])
   })
 
   it('every user-read find is the app\'s own log or history, with its reason', () => {

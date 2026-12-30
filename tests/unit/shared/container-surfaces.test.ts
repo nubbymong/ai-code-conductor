@@ -149,20 +149,20 @@ describe('the Feature Guide, the route points and the guides after PR 4', () => 
     expect(REMOTE_ROUTE_POINTS.join(' ')).not.toContain('keeps the usual SSH path for now')
   })
 
-  it('the user guide and README: no container on a Windows machine on the usual SSH path', () => {
+  it('the user guide and the features page: no container on a Windows machine on the usual SSH path', () => {
     const guide = flat(readFileSync(resolve(__dirname, '../../../docs/USER_GUIDE.md'), 'utf8'))
-    const readme = flat(readFileSync(resolve(__dirname, '../../../README.md'), 'utf8'))
+    const readme = flat(readFileSync(resolve(__dirname, '../../../docs/features.md'), 'utf8'))
     expect(guide).toContain('goes through the helper too, on a Linux machine, a Mac or a Windows machine: the app')
     expect(guide).toContain('A container on a Windows machine goes through the helper too, as Docker Desktop\'s Linux containers do, and has no sudo: a saved sudo password is never used or sent for it.')
     expect(guide).not.toContain('A config in a container on a Windows machine keeps the usual SSH path')
     expect(guide).not.toContain('so does a config whose Runtime is a container on a Windows machine')
     expect(guide).not.toContain('A few saved shapes the helper cannot run yet (a config in a container on a Windows machine,')
     expect(guide).not.toContain('helper cannot run there (a container, a cmd.exe command')
-    expect(readme).not.toContain('(a container, or a cmd.exe command that holds %, among them)')
+    for (const page of [readme, flat(readFileSync(resolve(__dirname, '../../../README.md'), 'utf8'))]) expect(page).not.toContain('(a container, or a cmd.exe command that holds %, among them)')
     // CPC39: a command of its own beside a container runs on the machine first; it is no case that keeps the usual SSH path.
     expect(guide).not.toContain('(a config in a container with a post-connect command of its own,')
     expect(guide).not.toContain('(a container with a post-connect command of its own, among them)')
-    expect(readme).not.toContain('(a container with a post-connect command of its own, among them)')
+    for (const page of [readme, flat(readFileSync(resolve(__dirname, '../../../README.md'), 'utf8'))]) expect(page).not.toContain('(a container with a post-connect command of its own, among them)')
     expect(guide).not.toContain('beside the container keeps the usual SSH path for now')
     expect(guide).toContain('runs it on the machine first, as a step of its own through the helper, and enters the container only when it ends with exit status 0: a failed command says *Command failed*, with *Retry*, and starts nothing in the container')
     expect(readme).toContain('a post-connect command that opens a shell of its own there starts nothing and the tab says Opens a shell')
@@ -203,6 +203,7 @@ describe('the review of PR 4: the sudo and containers tip, the saved password, a
       ...TIPS_LIBRARY.map((t) => flat(t.variants.primary?.body ?? "")),
       flat(readFileSync(resolve(__dirname, '../../../docs/USER_GUIDE.md'), 'utf8')),
       flat(readFileSync(resolve(__dirname, '../../../README.md'), 'utf8')),
+      flat(readFileSync(resolve(__dirname, '../../../docs/features.md'), 'utf8')),
     ].join(' ')
     expect(everything).not.toMatch(/sudo password is never read for/)
     expect(everything).toContain('a saved sudo password is never used or sent for it')

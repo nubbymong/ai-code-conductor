@@ -21,6 +21,9 @@ const MODELS = [
   { alias: 'haiku', label: 'Haiku 5.5', id: 'claude-haiku-5-5' },
 ]
 
+/** A tool's first three lines, and how many more it had, as Claude Code shows them. */
+const firstLines = (lines) => (lines.length <= 3 ? lines : [...lines.slice(0, 3), `… +${lines.length - 3} line${lines.length === 4 ? '' : 's'} (ctrl+o to expand)`])
+
 function modelOf(text) {
   const want = String(text || '').replace(/\[1m\]$/i, '')
   return MODELS.find((m) => m.alias === want || m.id === want) || null
@@ -292,6 +295,41 @@ exports.run = function run({ argv, STAGE }) {
     { label: 'Read(src/checkout/PromoCode.tsx)', result: ['Read 84 lines'] },
     { label: 'Grep(pattern: "promoCode", path: "src")', result: ['Found 6 files'] },
     { label: 'Read(src/checkout/usePromo.ts)', result: ['Read 41 lines'] },
+    { label: 'Read(src/checkout/Summary.tsx)', result: ['Read 196 lines'] },
+    { type: 'text', text: 'Three places the field can go: above the total, behind an "Add a code" link, or in a small dialog. Drawing all three.' },
+    { label: 'Write(.ccc-canvas/promo-inline.tsx)', result: ['Wrote 58 lines to .ccc-canvas/promo-inline.tsx'] },
+    { label: 'Read(src/theme/tokens.css)', result: ['Read 112 lines'] },
+    { label: 'Write(.ccc-canvas/promo-link.tsx)', result: ['Wrote 64 lines to .ccc-canvas/promo-link.tsx'] },
+    { label: 'Grep(pattern: "tone-success", path: "src")', result: ['Found 4 files'] },
+    { label: 'Write(.ccc-canvas/promo-modal.tsx)', result: ['Wrote 83 lines to .ccc-canvas/promo-modal.tsx'] },
+    { label: 'Bash(npm run build:sketches)', result: ['Built 3 pages in 2.4 s'] },
+    { type: 'text', text: 'The link keeps the summary short until a code is wanted. Checking it at phone width next.' },
+    { label: 'Update(.ccc-canvas/promo-link.tsx)', result: ['Updated with 6 additions and 2 removals'] },
+    { label: 'Read(src/components/Modal.tsx)', result: ['Read 74 lines'] },
+    { label: 'Update(.ccc-canvas/promo-modal.tsx)', result: ['Updated with 11 additions and 4 removals'] },
+    { label: 'Bash(npm run lint -- src/checkout)', result: ['No problems found'] },
+    { label: 'Grep(pattern: "expiresAt", path: "src")', result: ['Found 3 files'] },
+    { type: 'text', text: 'The message for an expired code reads the same in all three layouts.' },
+    { label: 'Read(src/checkout/LineItem.tsx)', result: ['Read 38 lines'] },
+    { label: 'Update(.ccc-canvas/promo-inline.tsx)', result: ['Updated with 3 additions and 3 removals'] },
+    { label: 'Read(src/checkout/__tests__/PromoField.test.tsx)', result: ['Read 96 lines'] },
+    { label: 'Bash(npm test -- checkout)', result: ['Tests: 25 passed, 25 total'] },
+    { type: 'text', text: 'All three are drawn and the checkout tests pass.' },
+  ]
+  // The pipeline session's own work.
+  const INGEST_STEPS = [
+    { label: 'Read(pipeline/ingest/backfill.py)', result: ['Read 118 lines'] },
+    { label: 'Grep(pattern: "event_id", path: "pipeline")', result: ['Found 9 files'] },
+    { type: 'text', text: 'One day at a time, oldest first, so a stop loses at most the day it is on.' },
+    { label: 'Update(pipeline/ingest/backfill.py)', result: ['Updated with 14 additions and 3 removals'] },
+    { label: 'Bash(pytest tests/ingest -q)', result: ['....................... 23 passed in 7.08s'] },
+    { label: 'Bash(python -m pipeline.backfill --days 10)', result: ['10 days done, 3,912 duplicates removed'] },
+    { label: 'Read(pipeline/reports/sources.py)', result: ['Read 77 lines'] },
+    { type: 'text', text: 'Nearly all of them come from one source, the shop tills, which retry the most.' },
+    { label: 'Bash(python -m pipeline.backfill --days 10 --skip 10)', result: ['10 days done, 4,120 duplicates removed'] },
+    { label: 'Write(reports/dedupe-by-source.md)', result: ['Wrote 31 lines to reports/dedupe-by-source.md'] },
+    { label: 'Bash(python -m pipeline.tools.compare --by source)', result: ['6 sources compared, totals agree'] },
+    { type: 'text', text: 'The counts before and after are in the report, a row for each source.' },
   ]
   let step = 0
   let timers = []
@@ -346,7 +384,7 @@ exports.run = function run({ argv, STAGE }) {
       if (t.text) items.push({ type: 'text', text: t.text })
       if (t.tool) {
         const i = t.input || {}
-        items.push({ type: 'tool', label: `${t.tool}(${i.command || i.file_path || i.pattern || ''})`, result: (t.result || []).slice(0, 3) })
+        items.push({ type: 'tool', label: `${t.tool}(${i.command || i.file_path || i.pattern || ''})`, result: firstLines(t.result || []) })
       }
       if (t.done) items.push({ type: 'done', dur: t.done })
     }
@@ -410,7 +448,7 @@ exports.run = function run({ argv, STAGE }) {
   paint()
   if (asks) setInterval(look, 100)
   if (want === 'working') {
-    work('')
+    work('', Infinity, seeded && seeded.scenario === 'dedupe' ? INGEST_STEPS : STEPS)
     setTimeout(() => hook('UserPromptSubmit', { prompt: 'keep going' }), 1500)
   } else if (want === 'needs-you') {
     const ask = () => {

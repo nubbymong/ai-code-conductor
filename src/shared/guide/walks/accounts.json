@@ -44,6 +44,40 @@
     ]
   },
   "views": {
+    "list": {
+      "parts": [
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-row",
+          "text": "sam.rivera"
+        },
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-row",
+          "text": "jordan@"
+        },
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-row",
+          "text": "alex@example.dev"
+        },
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-row",
+          "text": "Website"
+        },
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-row",
+          "text": "Reviews"
+        },
+        {
+          "file": "src/renderer/components/accounts/AccountCard.tsx",
+          "testid": "accounts-line-figure",
+          "within": "[data-testid=\"accounts-row\"]:has-text(\"alex@example.dev\")"
+        }
+      ]
+    },
     "nav": {
       "parts": [
         {

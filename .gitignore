@@ -109,3 +109,6 @@ helper/target/
 # scripts/guide-walks/unpack.cjs from the packs of guide-walks.yml.
 src/renderer/public/guide-pictures/
 src/renderer/guide/pictures/
+
+# What Python compiles beside its scripts.
+__pycache__/

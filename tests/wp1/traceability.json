@@ -713,6 +713,7 @@
       "tests": [],
       "evidence": [
         "README.md",
+        "docs/features.md",
         "src/shared/app-knowledge.ts",
         "docs/USER_GUIDE.md",
         "PRIVACY.md",

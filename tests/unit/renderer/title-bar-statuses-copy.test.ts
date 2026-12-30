@@ -122,9 +122,9 @@ describe('the user guide', () => {
   })
 })
 
-describe('the README', () => {
+describe('the features page', () => {
   it('has a Statuses line, and says the Sentinel part slides out of a folded bar', () => {
-    const readme = read('README.md')
+    const readme = read('docs/features.md')
     expect(readme).toContain('**Title bar statuses** — one Statuses button, just left of the theme toggle')
     expect(readme).toContain('a pin on each')
     expect(readme).toContain('slides out of a folded bar')

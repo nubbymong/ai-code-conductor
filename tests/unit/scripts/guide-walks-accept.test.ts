@@ -45,8 +45,8 @@ const nameOf = (pack: string) => ({ feature: pack.replace(/-(dark|light)\.pack$/
 const PICTURES = 'docs/screenshots'
 /** The README's list of this checkout: two pictures of views these packs hold. */
 const LIST = [
-  { name: 'first', walk: 'canvas', step: 1, theme: 'dark', view: 'seen', pad: 4, file: 'guide-first.png', alt: 'The first' },
-  { name: 'second', walk: 'memory', step: 2, theme: 'light', view: 'other', pad: 0, file: 'guide-second.png', width: 300, alt: 'The second' },
+  { name: 'first', page: 'README.md', walk: 'canvas', step: 1, theme: 'dark', view: 'seen', pad: 4, file: 'guide-first.png', alt: 'The first' },
+  { name: 'second', page: 'docs/features.md', walk: 'memory', step: 2, theme: 'light', view: 'other', pad: 0, file: 'guide-second.png', width: 300, alt: 'The second' },
 ]
 const VIEWS: Record<string, Record<string, { b: number[] }>> = { canvas: { seen: { b: [10, 20, 30, 40] } }, memory: { other: { b: [100, 200, 300, 400] } } }
 

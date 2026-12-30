@@ -82,7 +82,7 @@ describe('the 2.1.3-beta.33 changelog entry', () => {
     const said = /Built on Electron (\d+) \(/.exec(entry?.highlights ?? '')?.[1]
     expect(said).toBe('45')
     expect(pinned).toBeDefined()
-    expect(/Electron (\d+) with a frameless/.exec(read('README.md'))?.[1]).toBe(pinned)
+    expect(/Electron (\d+) with a frameless/.exec(read('docs/features.md'))?.[1]).toBe(pinned)
     const later = changelog.slice(0, changelog.indexOf(entry!))
     const moved = later.filter((e) => e.changes.some((c) => new RegExp(`Electron ${pinned}\\b`).test(c.description)))
     if (pinned !== said) expect(moved.map((e) => e.version)).toContain('2.1.3-beta.40')
@@ -248,21 +248,21 @@ describe('the tips', () => {
 })
 
 describe('the README and the strays', () => {
-  it('the README says the Services dot, GitHub\'s group and the Memory search', () => {
-    const r = read('README.md')
+  it('the features page says the Services dot, GitHub\'s group and the Memory search', () => {
+    const r = read('docs/features.md')
     // The Electron it names is package.json's (the case above reads both).
     expect(r).toMatch(/Electron \d+ with a frameless, sandboxed renderer/)
-    expect(r).not.toContain('The pill turns amber')
+    for (const page of [r, read('README.md')]) expect(page).not.toContain('The pill turns amber')
     // Moved (STAT40, 2.1.3-beta.40): the README says the lost-machine part of the title bar in place of an amber dot.
     expect(r).toContain('A machine you added that is unreachable shows in the title bar, with its session, only while a tab is open on it or a session you left running waits for it.')
     expect(r).toContain('opened from the GitHub group in each tab\'s header')
-    expect(r).not.toContain('Full-text search runs across everything.')
+    for (const page of [r, read('README.md')]) expect(page).not.toContain('Full-text search runs across everything.')
     // The Accounts details as v2 draws them: a pie and whole hours, the 5-hour
     // limit only while it is the blocker; no "in 2h 14m", no "every limit".
     expect(r).toContain('Click a card for its details in the right bar: each limit it reports as a pie with its share and the hours to its reset as one number (the 5-hour one only while it is used up and the week is not), with the exact day and time when you point at it')
-    expect(r).not.toContain('in 2h 14m')
-    expect(r).not.toContain('every limit the account reports')
-    expect(r).not.toMatch(BETA32_ACCOUNTS_CARD)
+    for (const page of [r, read('README.md')]) expect(page).not.toContain('in 2h 14m')
+    for (const page of [r, read('README.md')]) expect(page).not.toContain('every limit the account reports')
+    for (const page of [r, read('README.md')]) expect(page).not.toMatch(BETA32_ACCOUNTS_CARD)
   })
 
   it('names Services one way: no Services pill in a tip, the Feature Guide, the README or the user guide', () => {
@@ -270,7 +270,7 @@ describe('the README and the strays', () => {
     expect(p.shortText).toBe('Services shows what runs in the background')
     expect(p.shortText.length).toBeLessThan(60)
     expect(section('services')).toContain('Services is a dot, with a word such as Down when one is needed')
-    const surfaces: ReadonlyArray<readonly [string, string]> = [['tips', tips], ['Feature Guide', knowledge], ['README', read('README.md')], ['user guide', read('docs/USER_GUIDE.md')]]
+    const surfaces: ReadonlyArray<readonly [string, string]> = [['tips', tips], ['Feature Guide', knowledge], ['README', read('README.md')], ['features page', read('docs/features.md')], ['user guide', read('docs/USER_GUIDE.md')]]
     for (const [name, text] of surfaces) expect(text, name).not.toContain('Services pill')
   })
 

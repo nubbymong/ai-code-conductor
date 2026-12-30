@@ -188,6 +188,18 @@
     ]
   },
   "views": {
+    "close": {
+      "parts": [
+        {
+          "file": "src/renderer/components/KeepRunningDialog.tsx",
+          "testid": "close-dialog-panel"
+        },
+        {
+          "file": "src/renderer/components/KeepRunningDialog.tsx",
+          "testid": "close-dialog-save"
+        }
+      ]
+    },
     "all": {
       "parts": [
         "window"

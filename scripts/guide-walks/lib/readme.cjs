@@ -1,7 +1,9 @@
-// The README's pictures (scope: six of the app's own screens, cut out of the
-// recordings). scripts/guide-walks/readme.json lists each: the walk, the step,
-// the theme and the view of the walk it is cut by, its file in docs/screenshots
-// and the words that say what it shows. The recorder measures those views
+// The pictures of the app's own screens on the README and on docs/features.md,
+// cut out of the recordings. scripts/guide-walks/readme.json lists each: the
+// page that shows it, the walk, the step, the theme and the view of the walk it
+// is cut by, its file in docs/screenshots and the words that say what it shows.
+// One whose corners are round in the app says their radius (`round`), and is
+// see-through outside them. The recorder measures those views
 // (record.cjs), accept.cjs cuts the pictures out of the accepted packs with
 // readme-cut.py, and recorded.json names each by its size and SHA-256.
 'use strict'
@@ -13,7 +15,9 @@ const { execFileSync } = require('child_process')
 const LIST_FILE = 'scripts/guide-walks/readme.json'
 const PICTURES = 'docs/screenshots'
 const FILE = /^guide-[a-z0-9-]+\.png$/
-const KEYS = ['name', 'walk', 'step', 'theme', 'view', 'pad', 'file', 'alt']
+const PAGES = ['README.md', 'docs/features.md']
+const KEYS = ['name', 'page', 'walk', 'step', 'theme', 'view', 'pad', 'file', 'alt']
+const MAY_HAVE = ['width', 'round']
 
 const REPO = path.resolve(__dirname, '..', '..', '..')
 
@@ -31,14 +35,16 @@ function readList(repo = REPO) {
   if (!Array.isArray(list) || !list.length) no('lists no picture')
   const seen = new Set()
   for (const e of list) {
-    const keys = Object.keys(e).filter((k) => k !== 'width').sort().join()
-    if (keys !== [...KEYS].sort().join()) no(`has an entry without its ${KEYS.join(', ')} (and a width, where it is shown narrower than the page)`)
+    const keys = Object.keys(e).filter((k) => !MAY_HAVE.includes(k)).sort().join()
+    if (keys !== [...KEYS].sort().join()) no(`has an entry without its ${KEYS.join(', ')} (and a width, where it is shown narrower than the page, or a round, where its corners are round)`)
+    if (!PAGES.includes(e.page)) no(`gives ${e.name} no page (${PAGES.join(' or ')})`)
     if (!FILE.test(e.file)) no(`names a file that is none: ${JSON.stringify(e.file)}`)
     if (!['dark', 'light'].includes(e.theme)) no(`gives ${e.name} no theme`)
     if (!Number.isInteger(e.step) || e.step < 1) no(`gives ${e.name} no step`)
     if (!sidesOf(e.pad)) no(`gives ${e.name} no pad (a number, or one for the top, right, bottom and left)`)
     if (/["<>\r\n]/.test(e.alt) || !e.alt) no(`gives ${e.name} no words that can stand in an alt`)
     if (e.width !== undefined && !(Number.isInteger(e.width) && e.width > 0)) no(`gives ${e.name} no width`)
+    if (e.round !== undefined && !(Number.isInteger(e.round) && e.round > 0)) no(`gives ${e.name} no round`)
     for (const key of [e.name, e.file]) {
       if (seen.has(key)) no(`names ${key} twice`)
       seen.add(key)
@@ -47,8 +53,8 @@ function readList(repo = REPO) {
   return list
 }
 
-/** The line README shows a picture by. */
-const imageLine = (e) => `<img src="${PICTURES}/${e.file}" alt="${e.alt}"${e.width === undefined ? '' : ` width="${e.width}"`}>`
+/** The line its page shows a picture by, the picture's path as that page has to write it. */
+const imageLine = (e) => `<img src="${path.posix.relative(path.posix.dirname(e.page), `${PICTURES}/${e.file}`)}" alt="${e.alt}"${e.width === undefined ? '' : ` width="${e.width}"`}>`
 
 /** The pictures the list cuts from a walk: the recorder measures each one's view
  *  on its step, though the page may look through none of them, and ends the walk
@@ -93,7 +99,7 @@ function cutPictures({ list, packs, headers, into, sha256, cut = cutWithPython }
     if (!data || !header) throw new Error(`no pack ${name} for the README's ${e.name}`)
     const pack = path.join(into, name)
     fs.writeFileSync(pack, data)
-    return { pack, step: e.step, box: boxOf(e, header), out: path.join(into, e.file) }
+    return { pack, step: e.step, box: boxOf(e, header), out: path.join(into, e.file), ...(e.round === undefined ? {} : { round: e.round }) }
   })
   cut(job)
   return list.map((e) => {

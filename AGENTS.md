@@ -164,7 +164,7 @@ RC-branch model (adopted with #89): `beta` is never frozen — features merge th
   - `src/shared/app-knowledge.ts` — the Feature Guide reference AND what "Ask Conductor" knows; **add a known-issues entry for anything shipping with a live workaround**, so users are not left believing a bug has no fix
   - `src/renderer/tips-library.ts` — a tip for anything discoverable that a user would not find alone; delete tips for removed features
   - the setup + the Feature Guide cards — a new page or panel that no card mentions is invisible
-  - `README.md` — screenshots included; a shot of a superseded UI is worse than none
+  - `README.md` and `docs/features.md` — screenshots included; a shot of a superseded UI is worse than none
   - the feature map — run `npm run feature-map:page` and render `.ccc-canvas/feature-map/index.html` on the Agent Canvas (the `agent-canvas` skill); its "nothing explains it" report lists the elements that need a tip, a line of guide text or a card (`docs/agent-conventions.md`, "Feature map")
   - the release notes in `src/renderer/changelog.ts` — name the CVE (or GHSA) id of every publicly known runtime vulnerability the release fixes, dependency ones included
   - `.bestpractices.json` and the project's OpenSSF Best Practices entry — update both when an answer changes

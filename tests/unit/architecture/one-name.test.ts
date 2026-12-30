@@ -103,6 +103,10 @@ const SET45 = 'goes with SET45 PR 5, which replaces the file'
 /** file -> [the words around the older name, why they keep it]. */
 const PLACES: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>> = {
   'README.md': [
+    ['Formerly AI Code Conductor, and before that Claude Command Center', OLD],
+    ['The file still has the old name, AI Code Conductor', 'the name the installer file on the releases page still has'],
+  ],
+  'docs/features.md': [
     ['Formerly **AI Code Conductor**, and before that **Claude Command Center**', OLD],
     ['open-sourced in April 2026 as Claude Command Center', 'the name the project had when it was opened, said as history'],
   ],
@@ -240,7 +244,7 @@ const PLACES: Readonly<Record<string, ReadonlyArray<readonly [string, string]>>>
   ],
 }
 /** The most entries PLACES may hold: a new entry raises it here, where a reviewer sees it. */
-const MAX_PLACES = 68
+const MAX_PLACES = 70
 
 const excused = (f: Find): boolean => KEPT.some(([re]) => covers(f, re)) || (PLACES[f.file] ?? []).some(([words]) => covers(f, words))
 const show = (f: Find): string => `${f.file}:${f.line}  ...${f.text.slice(Math.max(0, f.start - 40), f.start + f.word.length + 40).trim()}...`

@@ -240,6 +240,7 @@ describe('the onboarding pages, the README and the user guide (beta.34)', () => 
     const surfaces: Array<readonly [string, string]> = [
       ...onboarding,
       ['README.md', read('README.md')],
+      ['docs/features.md', read('docs/features.md')],
       ['docs/USER_GUIDE.md', read('docs/USER_GUIDE.md')],
       ['app-knowledge', APP_KNOWLEDGE_SECTIONS.map((s) => flat(s.body)).join('\n')],
     ]
@@ -253,15 +254,15 @@ describe('the onboarding pages, the README and the user guide (beta.34)', () => 
     expect(tipText('tip.memory-visualiser')).toContain('one tree')
   })
 
-  it('the README says what Tokenomics counts, and no longer says SSH sessions read Not recorded', () => {
-    const r = read('README.md')
+  it('the features page says what Tokenomics counts, and no longer says SSH sessions read Not recorded', () => {
+    const r = read('docs/features.md')
     expect(r).toContain('Tokenomics counts this computer and the Claude Code and Codex tabs on the machines you added, as its header says (*This computer*, or *This computer and machines*)')
     expect(r).toContain('older usage and sessions with no account profile read *Not recorded*')
-    expect(r).not.toContain('older usage, SSH sessions and sessions with no account profile read *Not recorded*')
+    for (const page of [r, read('README.md')]) expect(page).not.toContain('older usage, SSH sessions and sessions with no account profile read *Not recorded*')
   })
 
-  it('the README says the one Restart, Ask Conductor\'s look and the freeze record', () => {
-    const r = read('README.md')
+  it('the features page says the one Restart, Ask Conductor\'s look and the freeze record', () => {
+    const r = read('docs/features.md')
     expect(r).toContain('has the same **Restart** as every tab, at the right of its status line')
     expect(r).toContain('On Claude Code 2.1.337 or later it has a look of its own: a band above its prompt')
     expect(r).toContain('is recorded in `freezes.jsonl` beside `app.log`')

@@ -36,7 +36,7 @@ describe('the 2.1.3-beta.40 changelog lines for the title bar signals', () => {
 
 describe('the lost machine, Not reporting and Copy report, said right on every surface (the review round)', () => {
   const guide = read('docs/USER_GUIDE.md')
-  const readme = read('README.md')
+  const readme = read('docs/features.md')
 
   it('Services has no broken join, and Not reporting is a helper that has stopped reporting', () => {
     const s = section('services')
@@ -71,7 +71,7 @@ describe('the lost machine, Not reporting and Copy report, said right on every s
     expect(lines).toContain('with a Copy report in its header')
   })
 
-  it('the README says an unreachable machine once', () => {
+  it('the features page says an unreachable machine once', () => {
     expect(readme.split('A machine you added that is unreachable shows in the title bar').length - 1).toBe(1)
     expect(readme).toContain('with its session, only while a tab is open on it or a session you left running waits for it. **Reconnect** shows while it is unreachable, and two or more machines are one part that says how many.')
   })
@@ -103,13 +103,13 @@ describe('the Feature Guide, Ask Conductor, the tips, the README and the user gu
     expect(tipText('tip.freeze-report')).not.toContain('Froze 8 s')
   })
 
-  it('the README and the user guide say the same, and neither says the dot beats', () => {
-    const readme = read('README.md')
+  it('the features page and the user guide say the same, and neither says the dot beats', () => {
+    const readme = read('docs/features.md')
     const guide = read('docs/USER_GUIDE.md')
     expect(readme).toContain('a freeze that is slow now makes Services in the title bar say **Slow**')
     expect(guide).toContain('say **Slow**, never a toast; press it to open Advanced at that line')
     expect(guide).toContain('**Down**, **Degraded** or **Fallback** only after 10 seconds')
-    for (const t of [readme, guide]) {
+    for (const t of [readme, read('README.md'), guide]) {
       expect(t).not.toContain('shows **Froze**')
       expect(t).not.toContain('then turns amber, with no word')
     }

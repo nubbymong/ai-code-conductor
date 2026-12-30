@@ -167,7 +167,7 @@ describe('the surfaces beside the entry name the Accounts page', () => {
   it('every surface names the page Accounts, never the Account usage page', () => {
     for (const s of APP_KNOWLEDGE_SECTIONS) expect(s.body, s.id).not.toContain('Account usage page')
     for (const t of TIPS_LIBRARY) expect(JSON.stringify(t.variants), t.id).not.toContain('Account usage page')
-    for (const file of ['README.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']) {
+    for (const file of ['README.md', 'docs/features.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']) {
       expect(read(file), file).not.toContain('Account usage page')
     }
   })
@@ -181,13 +181,13 @@ describe('the surfaces beside the entry name the Accounts page', () => {
     expect(privacy).not.toMatch(/Account usage page/)
   })
 
-  it('the README says a Codex account\'s sign-in has no date, and the user guide says where the name and colour conflict shows', () => {
-    const readme = read('README.md')
+  it('the features page says a Codex account\'s sign-in has no date, and the user guide says where the name and colour conflict shows', () => {
+    const readme = read('docs/features.md')
     // 2.1.3-beta.31: the dashboard's line has no web sign-in
     // column; the claude.ai or chatgpt.com sign-in is in the details.
     // 2.1.3-beta.32 (lane L10): the Accounts page shows one card per account
     expect(readme).toContain('with its usage, the hours to its reset and its sign-in, grouped In use, Available and Not usable now, and in each group in the order of its week.')
-    expect(readme).not.toContain('with its usage, when it must sign in again and its claude.ai')
+    for (const page of [readme, read('README.md')]) expect(page).not.toContain('with its usage, when it must sign in again and its claude.ai')
     const guide = read('docs/USER_GUIDE.md')
     expect(guide).toContain('the top of the Accounts page shows both and lets you pick one')
     expect(guide).not.toContain('its line on the Accounts page shows both')

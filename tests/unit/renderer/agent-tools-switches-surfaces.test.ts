@@ -48,8 +48,8 @@ describe('the Vision browser follows its switch: what every surface says', () =>
     expect(tools).toContain('Vision off stops the browser (so does turning Agent tools off); a vision tool a session calls after that says which switch is off.')
   })
 
-  it('the README and the user guide', () => {
-    const readme = read('README.md')
+  it('the features page and the user guide', () => {
+    const readme = read('docs/features.md')
     expect(readme).toContain('Vision on lets its browser run, starting at the first vision call and ending 15 minutes after the last once no session holding a page in it is working, and Vision off stops it')
     expect(readme).toContain('Start browser says why while Vision or Agent tools is off')
     const guide = read('docs/USER_GUIDE.md')
@@ -60,8 +60,8 @@ describe('the Vision browser follows its switch: what every surface says', () =>
 describe('the Agent Canvas has no switch: what every surface says', () => {
   const NONE = 'the Agent Canvas has none: it is always on while Agent tools are on'
 
-  it('the README row says it', () => {
-    expect(read('README.md')).toContain(`its switch (${NONE})`)
+  it('the features page says it in its row', () => {
+    expect(read('docs/features.md')).toContain(`its switch (${NONE})`)
   })
 })
 

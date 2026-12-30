@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "c9c706074d805c124c5e1d132687210660ffb0820d32725e3154e1e569a852b0",
-  "manifestHead": "a6a51734a0f49ae76131a442298a208489b5f0ba",
+  "manifestPathDigest": "82f5478af51e4e11640cf7887336f133ec3b60c7508d5af161062121a9aadc7d",
+  "manifestHead": "7c39c495dc46a9792d5c27767e57124adb2c52cc",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -745,6 +745,16 @@
       "disposition": "retain",
       "evidence": "WP2 PR 4 P4.6 (row 58): the dev start's orphan-partition warning counts a Codex account's codex-web-* partitions too; accurate operator text, no Codex code path (WP1.35)",
       "note": "operator doc, not a user-facing claim"
+    },
+    {
+      "path": "docs/features.md",
+      "predicates": [
+        "P12"
+      ],
+      "category": "DOCS",
+      "disposition": "added",
+      "evidence": "new 2.2.0-rc.2 page: every feature, moved from README.md with its words on Codex (accounts, models, usage, conversations, the Memory page), each still held by the page tests; no Codex code path (WP1.35); tests/unit/shared/app-knowledge.test.ts",
+      "note": "the words README.md had; README.md is the short front page"
     },
     {
       "path": "docs/remote/helper-protocol.md",
@@ -2438,6 +2448,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.45 file (scripts/guide-walks/before/linux-machine.cjs): makes the Linux machine of the machine walks on a hosted runner and copies the sample assistants onto it, among them the stand-ins named fake-codex.js and fake-guide-codex.js; no provider name compared and no Codex code path (WP1.68); tests/unit/scripts/guide-walks-linux.test.ts",
       "note": "created by the Feature Guide walks of another machine (GUIDE45)"
+    },
+    {
+      "path": "scripts/guide-walks/readme.json",
+      "predicates": [
+        "P14"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "the picture list of the two pages: one alt says the Accounts page has a card for each Claude Code and Codex account; no Codex code path, and it compares no provider name (WP1.35); tests/unit/scripts/guide-readme.test.ts",
+      "note": "an alt text"
     },
     {
       "path": "scripts/guide-walks/stand-in/review-turn.cjs",

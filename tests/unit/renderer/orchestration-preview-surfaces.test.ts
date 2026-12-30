@@ -51,12 +51,12 @@ describe('the tip', () => {
   })
 })
 
-describe('the README, the user guide and the feature request form', () => {
+describe('the features page, the user guide and the feature request form', () => {
   it('say what the page is, and keep the cloud agents sentence', () => {
-    const readme = repo('README.md')
+    const readme = repo('docs/features.md')
     expect(readme).toMatch(/^- \*\*Orchestration preview\*\* — the first page on the left rail, where Cloud Agents was: a guided walkthrough of an orchestrated project in eight chapters/m)
     expect(readme).toMatch(/Cloud agents is being replaced in a later version with new features: in this version no agent starts, and the agents you saved are kept for it, listed read-only by \*\*Earlier agents\*\* in the preview's header\./)
-    expect(readme).not.toMatch(/\*\*Cloud Agents\*\* — being replaced/)
+    for (const page of [readme, repo('README.md')]) expect(page).not.toMatch(/\*\*Cloud Agents\*\* — being replaced/)
     const guide = flat(repo('docs/USER_GUIDE.md'))
     expect(guide).toContain('**Orchestration preview** is the first page on the left rail, where Cloud Agents was')
     expect(guide).toContain('**Earlier agents**, with its count, is in the preview\'s header')

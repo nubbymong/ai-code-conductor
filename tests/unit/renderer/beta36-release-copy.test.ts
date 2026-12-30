@@ -85,14 +85,14 @@ describe('the short button dialog, by its own names', () => {
     const tip = TIPS_LIBRARY.find((t) => t.id === 'tip.command-broadcast-shift-click')!
     expect(tip.variants.primary.body).toContain('turn on Broadcast under More')
     expect(tip.variants.primary.body).not.toContain('**Send to every open session**')
-    expect(source('README.md')).toContain('turn on **Broadcast** under More')
-    expect(source('README.md')).not.toContain('**Send to every open session**')
+    expect(source('docs/features.md')).toContain('turn on **Broadcast** under More')
+    for (const page of [source('docs/features.md'), source('README.md')]) expect(page).not.toContain('**Send to every open session**')
   })
 
   it('the Webview Pane card names Page watch, the Page button and the Browser button', () => {
     // Ask Conductor's bar has no Browser button (CommandBar: !caps.isAsk).
     expect(source('src/renderer/components/CommandBar.tsx')).toContain('{!caps.isAsk && !hiddenHere.has(\'browser\') && coreWrap(\'browser\', <WebviewButton')
-    expect(source('README.md')).not.toContain('("watch for a page")')
+    for (const page of [source('docs/features.md'), source('README.md')]) expect(page).not.toContain('("watch for a page")')
   })
 })
 
@@ -112,11 +112,11 @@ describe('the version check Sentinel shows for a newer assistant', () => {
   })
 })
 
-describe('the README', () => {
+describe('the features page', () => {
   it('says the Services figures are read once, as the page opens (2.1.3-beta.43, #850: no press, no chevron)', () => {
-    const r = source('README.md')
+    const r = source('docs/features.md')
     expect(r).toContain('The CPU and memory are read once, as the page opens')
     expect(r).toContain('has one card for each machine, with everything that runs there')
-    expect(r).not.toContain('the chevron on the App head')
+    for (const page of [r, source('README.md')]) expect(page).not.toContain('the chevron on the App head')
   })
 })

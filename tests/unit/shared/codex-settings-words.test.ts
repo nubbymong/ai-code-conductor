@@ -69,7 +69,7 @@ describe('the known issues of this release', () => {
 
 describe('the pages a user reads are true of this release', () => {
   it('a Mac takes pictures: no page says it does not', () => {
-    for (const text of [body('remote-sessions'), tip('tip.remote-add-mac'), doc('README.md'), ...TIPS_LIBRARY.map((t) => t.variants.primary.body ?? '')]) {
+    for (const text of [body('remote-sessions'), tip('tip.remote-add-mac'), doc('README.md'), doc('docs/features.md'), ...TIPS_LIBRARY.map((t) => t.variants.primary.body ?? '')]) {
       expect(text).not.toMatch(/image paste and code reviews are not available/i)
     }
   })
@@ -101,9 +101,9 @@ describe('the pages a user reads are true of this release', () => {
     expect(privacy).not.toContain('can change later in')
   })
 
-  it('the README and the User Guide say the same of your own settings', () => {
-    expect(doc('README.md')).toContain('Your own Codex settings (`config.toml`) and your `AGENTS.md` reach each account you add')
-    expect(doc('README.md')).toContain('is not offered the review')
+  it('the features page and the User Guide say the same of your own settings', () => {
+    expect(doc('docs/features.md')).toContain('Your own Codex settings (`config.toml`) and your `AGENTS.md` reach each account you add')
+    expect(doc('docs/features.md')).toContain('is not offered the review')
     const guide = doc('docs/USER_GUIDE.md')
     expect(guide).toContain('### Your own Codex settings and instructions')
     expect(guide).toContain('**Hooks in your own Codex settings do not run in an account you added.**')

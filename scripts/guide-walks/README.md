@@ -96,22 +96,26 @@ CCC_SHOTS_DENYLIST=<private list> node scripts/guide-walks/accept.cjs <run> <fol
 ```
 
 It writes `src/shared/guide/recorded.json` (the run, the commit, the version, each
-pack's size and SHA-256, and each of the README's pictures') and the README's
+pack's size and SHA-256, and each of the pages' pictures') and the pages'
 pictures into `docs/screenshots`. Commit those files on their own.
 
-## The README's pictures
+## The pages' pictures
 
-`readme.json` lists the pictures the repository's README shows: each a walk, a
-step, a theme, a view of the walk and a pad around it, its file in
-`docs/screenshots`, its width on the page and the words that say what it shows.
-The recorder measures each listed view on its step, whether or not the guide's
-page looks through it, and ends the walk, naming the picture and the part, where
+`readme.json` lists the pictures the repository's `README.md` and
+`docs/features.md` show: each the page that shows it, a walk, a step, a theme, a
+view of the walk and a pad around it, its file in `docs/screenshots`, its width
+on the page and the words that say what it shows. A part whose corners are round
+in the app gives their radius as `round`, and its picture is see-through outside
+them. A view names elements of the app (or the whole `window`), never a box in
+pixels. The recorder measures each listed view on its step, whether or not the
+guide's page looks through it, and, for a step that closes the app, while the
+app's question is open. It ends the walk, naming the picture and the part, where
 a part of the view is not on the screen there. `accept.cjs` cuts the pictures
 out of the accepted packs with `readme-cut.py` (Python with Pillow, as `requirements.txt` names it;
 `CCC_PYTHON` names another Python). No hand makes or changes one:
-`tests/unit/scripts/guide-readme.test.ts` holds the list to the walks, README's
-image lines to the list and each file to `recorded.json`. A picture is added by a
-line in the list, a line in the README and a take.
+`tests/unit/scripts/guide-readme.test.ts` holds the list to the walks, each
+page's image lines to the list and each file to `recorded.json`. A picture is
+added by an entry in the list, a line in its page and a take.
 
 ## How a release takes the pictures
 

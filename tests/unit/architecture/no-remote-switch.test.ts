@@ -100,7 +100,7 @@ describe('no remote sessions switch', () => {
 // answer), fails here. "A preview" as a maturity label is not the switch's
 // state and is not read here; the history in the changelog is not either.
 describe('no surface a user reads names the switch, or a fallback the cutover took away', () => {
-  const SURFACES = ['src/shared/app-knowledge.ts', 'src/renderer/tips-library.ts', 'README.md', 'docs/USER_GUIDE.md']
+  const SURFACES = ['src/shared/app-knowledge.ts', 'src/renderer/tips-library.ts', 'README.md', 'docs/features.md', 'docs/USER_GUIDE.md']
   const STALE = [
     'the remote sessions setting off',
     'turn the preview off',

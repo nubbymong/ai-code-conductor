@@ -23,6 +23,7 @@ const SURFACES = [
   'src/shared/app-knowledge.ts',
   'docs/USER_GUIDE.md',
   'README.md',
+  'docs/features.md',
 ]
 
 /** A name of something the old dialog drew, with what the editor calls it now. */

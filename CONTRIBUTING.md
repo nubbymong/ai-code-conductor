@@ -360,7 +360,7 @@ last one, and either update it or satisfy yourself it needs nothing:
 | Feature Guide reference + what Ask Conductor knows | `src/shared/app-knowledge.ts` | Asking the app about a live bug and being told the docs don't cover it |
 | Tips | `src/renderer/tips-library.ts` | Tips for deleted features; nothing for anything shipped recently |
 | Feature Guide cards | `src/shared/guide/` | A whole page nothing mentions |
-| README + screenshots | `README.md` | Describes features that were never built |
+| README, the features page and screenshots | `README.md`, `docs/features.md` | Describes features that were never built |
 | Vulnerability ids in the release notes | `src/renderer/changelog.ts` | A fixed runtime vulnerability, a dependency one included, with no CVE or GHSA id in the notes |
 | OpenSSF Best Practices answers | `.bestpractices.json` and the project's entry at bestpractices.dev | An answer that no longer matches what the project does |
 

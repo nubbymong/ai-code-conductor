@@ -76,22 +76,34 @@ describe('the 2.1.3-beta.32 changelog entry', () => {
   })
 })
 
-describe('README: the pictures are of the UI this beta ships', () => {
+describe('the front page and the features page: the pictures are of the UI this beta ships', () => {
   const readme = (): string => read('README.md')
+  const features = (): string => read('docs/features.md')
+  // Each page, with how it writes the path of a picture from where it stands.
+  const PAGES: ReadonlyArray<readonly [string, () => string, string]> = [
+    ['README.md', readme, 'docs/screenshots/'],
+    ['docs/features.md', features, 'screenshots/'],
+  ]
 
   it('shows no shot of the old UI', () => {
-    const r = readme()
     // 2.1.3-beta.38 surface sweep: the beta.32 shot is off the page (its rail predates Agent tools). The sidebar is
     // the guide's session cards picture now (tests/unit/scripts/guide-readme.test.ts).
-    expect(r).not.toContain('<img src="docs/screenshots/shot-sidebar.png"')
-    for (const old of ['hero-banner.png', 'shot-sessions.png', 'shot-canvas.png', 'shot-tokenomics.png', 'shot-logs.png', 'shot-insights.png']) {
-      expect(r, old).not.toContain(`docs/screenshots/${old}`)
+    for (const [name, page, shots] of PAGES) {
+      const r = page()
+      expect(r, name).not.toContain(`<img src="${shots}shot-sidebar.png"`)
+      for (const old of ['hero-banner.png', 'shot-sessions.png', 'shot-canvas.png', 'shot-tokenomics.png', 'shot-logs.png', 'shot-insights.png']) {
+        expect(r, `${name} ${old}`).not.toContain(`${shots}${old}`)
+      }
     }
   })
 
   it('names only pictures that are in the tree, or one the take has still to cut', () => {
-    const named = [...readme().matchAll(/src="(docs\/screenshots\/[^"]+)"/g)].map((m) => m[1])
-    expect(named.length).toBeGreaterThan(0)
+    const named = [
+      ...[...readme().matchAll(/src="(docs\/screenshots\/[^"]+)"/g)].map((m) => m[1]),
+      // The features page stands in docs/: its paths start at screenshots/.
+      ...[...features().matchAll(/src="(screenshots\/[^"]+)"/g)].map((m) => `docs/${m[1]}`),
+    ]
+    for (const [name, page, shots] of PAGES) expect(page().split(`src="${shots}`).length, name).toBeGreaterThan(1)
     // The guide's pictures come with the take (scripts/guide-walks/readme.json); guide-readme.test.ts holds each to
     // recorded.json: not there before the take, there with its size and SHA-256 after it.
     const coming = new Set((JSON.parse(read('scripts/guide-walks/readme.json')) as { file: string }[]).map((e) => `docs/screenshots/${e.file}`))
@@ -115,12 +127,12 @@ describe('README: the pictures are of the UI this beta ships', () => {
   })
 
   it('says what is built: the card, the Accounts page as cards, Keep running, and no picture kept', () => {
-    const r = readme()
+    const r = features()
     expect(r).toContain('Each session card carries the whole picture: one pill at its top right for how it connects and the state it is in')
     expect(r).toContain('a session that needs you pulses three times, then holds, and its card glows amber from its right edge')
     expect(r).toContain('the Machines page on the left rail shows every machine as a card')
     expect(r).toContain('capped at 1920px, with no copy kept on disk.')
-    expect(r).not.toMatch(/when you choose Save sessions|with a JPEG copy saved|green \*\*working\*\* pill|one line each with one figure|folded to one line until you open it/)
+    for (const page of [r, readme()]) expect(page).not.toMatch(/when you choose Save sessions|with a JPEG copy saved|green \*\*working\*\* pill|one line each with one figure|folded to one line until you open it/)
   })
 })
 
@@ -171,9 +183,9 @@ describe('the Machines and Accounts pages as merged, in the tips and the Feature
   it('only an agent session row names an account: a held terminal does not', () => {
     // MachinesPage.tsx gives a held row an account only when its kind is an agent; every other
     // held row gets the Terminal or Partner terminal pill (the card's line above says so too).
-    // The README says the same (fix round 3): a terminal on no account says Terminal or Partner terminal instead.
-    const readme = read('README.md')
-    expect(readme).not.toContain('naming the account it runs on, with Go to tab')
+    // The features page says the same (fix round 3): a terminal on no account says Terminal or Partner terminal instead.
+    const readme = read('docs/features.md')
+    for (const page of [readme, read('README.md')]) expect(page).not.toContain('naming the account it runs on, with Go to tab')
     expect(readme).toContain('naming the account it runs on (a terminal on no account says Terminal or Partner terminal instead), with Go to tab, Re-attach and End where each applies')
   })
 
@@ -190,9 +202,9 @@ describe('the Machines and Accounts pages as merged, in the tips and the Feature
     expect(tipText('tip.tab-toast')).toContain('A prompt or announcement that was not sent, and a canvas decision, have three dots with **Copy line**.')
   })
 
-  it('still said: the Machines tip and the README say what Running lists', () => {
+  it('still said: the Machines tip and the features page say what Running lists', () => {
     expect(tipText('tip.machines-page')).toContain('it lists the terminals and sessions running here')
-    expect(read('README.md')).toContain('lists the terminals and sessions on it, each open tab and what the helper holds that no tab shows')
+    expect(read('docs/features.md')).toContain('lists the terminals and sessions on it, each open tab and what the helper holds that no tab shows')
   })
 })
 
@@ -237,12 +249,12 @@ describe('pass 2: a key file and a password in Add a machine', () => {
     expect(tip).not.toContain('the app asks for the password the first time it connects and keeps it in its credential store')
   })
 
-  it('the user guide and the README say the key file and the password', () => {
+  it('the user guide and the features page say the key file and the password', () => {
     const g = read('docs/USER_GUIDE.md')
     expect(g).toContain('type a key\'s path or press **Browse**; left empty, the app uses your own SSH keys. With **Saved password**')
     expect(g).not.toContain('A tab on the usual SSH path does not use that key file')
     expect(g).not.toContain('the app asks for the password the first time it connects and')
-    expect(read('README.md')).toContain('(a key file of its own, typed or picked with Browse, or the password typed when you add it)')
+    expect(read('docs/features.md')).toContain('(a key file of its own, typed or picked with Browse, or the password typed when you add it)')
   })
 
   it('ADR-036 records the key file and the password the Connect request carries', () => {
@@ -315,7 +327,7 @@ describe('pass 2: the Services overlay v3', () => {
     expect(tips).not.toMatch(/Services panel|Services Panel/)
   })
 
-  it('the user guide and the README say the overlay', () => {
+  it('the user guide and the features page say the overlay', () => {
     const g = read('docs/USER_GUIDE.md')
     expect(g).toContain('### The Services overlay')
     expect(g).toContain('The overlay opens in the view you chose last.')
@@ -326,10 +338,10 @@ describe('pass 2: the Services overlay v3', () => {
     expect(g).not.toContain('the Services dot then turns amber')
     expect(g).not.toContain('point at it for which card')
     expect(g).not.toContain('with its one action')
-    const r = read('README.md')
+    const r = read('docs/features.md')
     // Moved (STAT40, 2.1.3-beta.40): the README says the title bar's lost-machine part, not an amber dot.
     // Moved (2.1.3-beta.43, #850): one card for each machine, so the README says what a machine's card holds.
     expect(r).toContain('on every other machine its session helper and its sessions. A machine you added that is unreachable shows in the title bar, with its session, only while a tab is open on it or a session you left running waits for it.')
-    expect(r).not.toContain('has a card for each background service')
+    for (const page of [r, read('README.md')]) expect(page).not.toContain('has a card for each background service')
   })
 })

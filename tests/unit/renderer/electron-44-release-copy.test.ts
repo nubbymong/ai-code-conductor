@@ -39,7 +39,7 @@ describe('2.1.3-beta.40: the window that took no click', () => {
   })
 
   it('no surface a user reads says the app is on Electron 45, but beta.33\'s own entry', () => {
-    expect(read('README.md')).not.toContain('Electron 45')
+    for (const page of ['README.md', 'docs/features.md']) expect(read(page), page).not.toContain('Electron 45')
     expect(JSON.stringify(APP_KNOWLEDGE_SECTIONS)).not.toContain('Electron 45')
     expect(JSON.stringify(TIPS_LIBRARY)).not.toContain('Electron 45')
     const says = changelog.filter((e) => [e.highlights ?? '', ...e.changes.map((c) => c.description)].join(' ').includes('Built on Electron 45'))
