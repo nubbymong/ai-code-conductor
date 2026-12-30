@@ -185,17 +185,21 @@ describe('openAndWait', () => {
 describe('the two commands', () => {
   /** A manager on a browser that gives each session `page`. */
   const contexts = { made: 0, ended: 0 }
-  beforeEach(() => { contexts.made = 0; contexts.ended = 0 })
+  /** What the browser does before it lists its pages, and before it makes one. */
+  let listing: () => Promise<void> | void
+  let making: () => Promise<void> | void
+  let pages = 0
+  beforeEach(() => { contexts.made = 0; contexts.ended = 0; pages = 0; listing = making = () => {} })
   async function manager(page: PageStandIn, noContext = false): Promise<VisionManager> {
     const root = {
       on: () => {}, close: async () => {},
       Target: {
         createBrowserContext: async () => { if (noContext) throw new Error('no context'); contexts.made++; return { browserContextId: 'c' } },
-        createTarget: async () => ({ targetId: 't' }), closeTarget: async () => {}, disposeBrowserContext: async () => { contexts.ended++ }, getTargets: async () => ({ targetInfos: [] }),
+        createTarget: async () => { pages++; await making(); return { targetId: 't' } }, closeTarget: async () => {}, disposeBrowserContext: async () => { contexts.ended++ }, getTargets: async () => ({ targetInfos: [] }),
       },
     }
     _setDevtoolsEndpointForTest((async () => ({ port: 9, path: '/devtools/browser/x' })) as never)
-    _setCdpForTest(Object.assign(async (o: { target?: string }) => (o.target?.startsWith('/') ? root : page), { List: async () => [{ id: 't', type: 'page' }] }))
+    _setCdpForTest(Object.assign(async (o: { target?: string }) => (o.target?.startsWith('/') ? root : page), { List: async () => { await listing(); return [{ id: 't', type: 'page' }] } }))
     const vm = new VisionManager(1, 'chrome')
     await vm.start(() => null)
     // The look at the browser every 30 seconds asks a real port: there is none here.
@@ -258,6 +262,50 @@ describe('the two commands', () => {
     page.answer = undefined
     expect(await after(vm.executeCommand({ command: 'reload', args: [], sessionId: 's' }), wait)).toEqual(none)
     expect(page.stopped).toBe(2)
+  })
+
+  it('does not stop a page that another call has asked for meanwhile', async () => {
+    const page = new PageStandIn()
+    const vm = await manager(page)
+    const reload = vm.executeCommand({ command: 'reload', args: [], sessionId: 's' })
+    expect(await after(reload, 25_000)).toBe('waiting')
+    page.answers = false
+    const navigate = go(vm)
+    expect(await after(navigate, 6000)).toBe('waiting')
+    expect(await after(reload, 0)).toMatchObject({ ok: false })
+    expect(page.stopped).toBe(0)
+    expect(await after(navigate, 25_000)).toMatchObject({ ok: false })
+    expect(page.stopped).toBe(1)
+  })
+
+  it('a call whose page is let go while it is looked for says that the connection ended', async () => {
+    const page = new PageStandIn()
+    page.before = () => { page.commit(); page.emit('load') }
+    const vm = await manager(page)
+    await after(go(vm), 0)
+    listing = () => { (vm as unknown as { sessions: Map<string, { client: unknown }> }).sessions.get('s')!.client = null }
+    expect(await after(vm.executeCommand({ command: 'title', args: [], sessionId: 's' }), 0)).toEqual({ ok: false, error: "The connection to this session's page ended. Try again." })
+  })
+
+  it('a session that ends while its page is being made leaves none', async () => {
+    const vm = await manager(new PageStandIn())
+    let made = (): void => {}
+    making = () => new Promise((resolve) => { made = resolve })
+    const call = go(vm)
+    expect(await after(call, 0)).toBe('waiting')
+    const ended = vm.teardownSession('s').then(() => 'ended')
+    expect(await after(ended, 100)).toBe('waiting')
+    made()
+    expect(await after(ended, 1000)).toBe('ended')
+    expect(contexts).toEqual({ made: 1, ended: 1 })
+    expect((vm as unknown as { sessions: Map<string, unknown> }).sessions.size).toBe(0)
+  })
+
+  it('a browser that goes while a page is being made: the call says so, and no second page is made', async () => {
+    const vm = await manager(new PageStandIn())
+    making = () => { (vm as unknown as { rootClient: unknown }).rootClient = null; throw new Error('gone') }
+    expect(await after(go(vm), 0)).toMatchObject({ ok: false, error: expect.stringContaining('could not be opened in the browser') })
+    expect(pages).toBe(1)
   })
 
   it('calls of a session that come together at its start have one page', async () => {

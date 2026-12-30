@@ -233,7 +233,17 @@ test('an address that brings no new page is answered, and a load is heard while 
   expect((await good(a, 'vision_url')).data).toBe(`${site}/parts#two`)
   await good(a, 'vision_navigate', { url: `${site}/asks` })
   await good(a, 'vision_click', { target: 'p' })
-  await good(a, 'vision_navigate', { url: `${site}/parts` })
+  const asked = await devtools(async (client) => {
+    const { targetInfos } = await client.Target.getTargets()
+    const { targetId } = targetInfos.find((t: { type: string; url: string }) => t.type === 'page' && t.url === `${site}/asks`)
+    const { sessionId } = await client.Target.attachToTarget({ targetId, flatten: true })
+    let n = 0
+    client.on('Page.javascriptDialogOpening', (d: { type: string }) => { if (d.type === 'beforeunload') n++ })
+    await client.send('Page.enable', {}, sessionId)
+    await good(a, 'vision_navigate', { url: `${site}/parts` })
+    return n
+  })
+  expect(asked, 'the page asked whether it may be left').toBe(1)
   expect((await good(a, 'vision_text')).data).toContain('First part')
   // The app's main process, busy in stretches of 60 ms: a page's load comes in one go with the browser's answer.
   await ctx!.app.evaluate(() => {

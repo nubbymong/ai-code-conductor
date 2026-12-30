@@ -121,17 +121,22 @@ interface SessionBrowser {
   listed: string[] | null
   /** The session has been told that its pages share sign-ins. */
   toldShared: boolean
+  /** How many commands that can open a page it has given. */
+  asked: number
 }
 
 const NO_BROWSER_WORDS = 'Chrome or Edge was not found on this computer. Install one of them, then press Start browser on the MCP server row in Services.'
 /** The commands that give back what is on the page. */
 const READS_THE_PAGE = new Set(['text', 'html', 'screenshot', 'eval', 'url', 'title'])
+/** The commands after which another page can be on its way. */
+const CAN_OPEN_A_PAGE = new Set(['navigate', 'reload', 'back', 'forward', 'click', 'type', 'eval'])
 const NO_PAGE_WORDS = 'A page for this session could not be opened in the browser. Press Start browser on the MCP server row in Services, then try again.'
 const SHARED_SIGN_INS = 'Sessions share sign-ins in this browser.'
 const STILL_LOADING = `The page was still loading after ${PAGE_LOAD_WAIT_SECONDS} seconds. What has arrived can be read.`
 /** The browser's word for an address that opened no page: a file, an empty answer, or another address opened meanwhile. */
 const NO_PAGE_OPENED = 'net::ERR_ABORTED'
 const NO_NEW_PAGE = `No new page opened within ${PAGE_LOAD_WAIT_SECONDS} seconds. vision_url says which page is open.`
+const PAGE_LET_GO = "The connection to this session's page ended. Try again."
 const TAB_CLOSED = `This session's browser tab was closed; run vision_navigate to start a fresh one.`
 
 /** What vision_text runs in the page: the text that shows in the element, empty
@@ -411,9 +416,11 @@ export class VisionManager {
   }
 
   /** No new page came in time: the browser stops asking for it, so that a late
-   *  one does not take the open page's place under the session's next call. */
-  private gaveUp(client: any): VisionResult {
-    client.Page.stopLoading().catch(() => { /* the connection has ended */ })
+   *  one does not take the open page's place under the session's next call.
+   *  Unless another call has asked for a page since (`last` false): the stop
+   *  would end that one too. */
+  private gaveUp(client: any, last: boolean): VisionResult {
+    if (last) client.Page.stopLoading().catch(() => { /* the connection has ended */ })
     return { ok: false, error: NO_NEW_PAGE }
   }
 
@@ -460,11 +467,11 @@ export class VisionManager {
         return existing
       } catch (e: any) {
         logInfo(`[vision] session ${sessionId}: its page could not be opened again (${e?.message ?? e}); starting anew`)
-        await this.teardownSession(sessionId)
+        await this.endSession(sessionId)
       }
     }
     const root = await this.ensureRoot()
-    const sb: SessionBrowser = { client: null, contextId: undefined, targetId: null, pageIds: new Set(), listed: null, toldShared: false }
+    const sb: SessionBrowser = { client: null, contextId: undefined, targetId: null, pageIds: new Set(), listed: null, toldShared: false, asked: 0 }
 
     // Preferred: a BrowserContext of its own, which ends with this connection, and a page in it.
     try {
@@ -478,6 +485,8 @@ export class VisionManager {
       logInfo(`[vision] session ${sessionId}: BrowserContext unavailable (${e?.message ?? e}); a page in the default context`)
       if (sb.contextId) { try { await root.Target.disposeBrowserContext({ browserContextId: sb.contextId }) } catch { /* ignore */ } }
       sb.contextId = undefined
+      // The browser went meanwhile: the one that comes next may give a context.
+      if (this.rootClient !== root) throw new Error(NO_PAGE_WORDS)
     }
 
     try {
@@ -528,8 +537,14 @@ export class VisionManager {
     return { ok: true, data: { index: idx, ...this.told(page) } }
   }
 
-  /** Tear down one session's pages, context and client. Best-effort. */
+  /** A session has ended: its pages, context and client go, those being made for it too. Best-effort. */
   async teardownSession(sessionId: string): Promise<void> {
+    const opening = this.opening.get(sessionId)
+    if (opening) await opening.catch(() => { /* there is none then */ })
+    await this.endSession(sessionId)
+  }
+
+  private async endSession(sessionId: string): Promise<void> {
     const sb = this.sessions.get(sessionId)
     if (!sb) return
     this.sessions.delete(sessionId)
@@ -545,7 +560,7 @@ export class VisionManager {
 
   private async teardownAll(): Promise<void> {
     const ids = [...this.sessions.keys()]
-    for (const id of ids) await this.teardownSession(id)
+    for (const id of ids) await this.endSession(id)
   }
 
   /** True when the session's pinned target still exists in the browser. */
@@ -599,7 +614,8 @@ export class VisionManager {
     }
 
     const client = sb.client
-    if (!client) return { ok: false, error: TAB_CLOSED }  // let go while its page was looked for
+    if (!client) return { ok: false, error: PAGE_LET_GO }  // while its page was looked for
+    const asked = CAN_OPEN_A_PAGE.has(cmd.command) ? ++sb.asked : sb.asked
     const stillThisPage = (): boolean => this.sessions.get(sid) === sb && sb.client === client
     try {
       if (READS_THE_PAGE.has(cmd.command) && await this.showsBrowsersOwnPort(sb)) {
@@ -655,7 +671,7 @@ export class VisionManager {
           type Answer = { loaderId?: string; errorText?: string; isDownload?: boolean } | undefined
           const { answer, load } = await openAndWait<Answer>(client, () => client.Page.navigate({ url }),
             (a) => (a?.errorText !== NO_PAGE_OPENED && a?.loaderId) || null, stillThisPage)
-          if (load === 'unopened') return this.gaveUp(client)
+          if (load === 'unopened') return this.gaveUp(client, sb.asked === asked)
           if (answer?.errorText === NO_PAGE_OPENED) {
             return { ok: false, error: `${answer.isDownload ? 'That address is a file to download, not a page.' : `That address opened no page (${NO_PAGE_OPENED}).`} vision_url says which page is open.` }
           }
@@ -759,7 +775,7 @@ export class VisionManager {
 
         case 'reload': {
           const { load } = await openAndWait(client, () => client.Page.reload(), () => true, stillThisPage)
-          if (load === 'unopened') return this.gaveUp(client)
+          if (load === 'unopened') return this.gaveUp(client, sb.asked === asked)
           return { ok: true, data: load === 'loading' ? `reloaded. ${STILL_LOADING}` : 'reloaded' }
         }
 
