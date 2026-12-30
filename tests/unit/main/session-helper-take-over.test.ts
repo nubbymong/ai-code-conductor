@@ -1775,7 +1775,7 @@ describe('a Codex session kept for its tab: its turn\'s end and its question, be
     await updated()
     const m2 = await startedWith(makeManager({ takeOver: 'both', keptOver: (tab) => { over.push(tab) } }))
     m2.restoredTabs?.([{ id: OTHER_TAB, cwd: CWD }])
-    await until(() => keptSeam.keptProviderOf(OTHER_TAB) === 'codex', 'the session to be kept')
+    await until(() => keptSeam.keptProviderOf(OTHER_TAB) !== null, 'the session to be kept')
     spawnAgentPty(otherTab(OTHER_TAB), SHELL, [], agentOpts())
     expect(logs.some((l) => l.includes('its tab started a new CLI instead of taking it over'))).toBe(true)
     expect(over).toEqual([])

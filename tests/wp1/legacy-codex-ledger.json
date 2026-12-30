@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "a0461b1341ff8ddf0cb096539298501440233cc7b77163ee4fba3e7b271706ff",
-  "manifestHead": "63ba59c40ffc551ef6bfdebc6b030720abb5fb82",
+  "manifestPathDigest": "a57358bdcd24a2614f6b59352c720bbc9cf1940d5497800539fb55935a5d0557",
+  "manifestHead": "88ef28cd10b77b961821c848d98db953e53903d0",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -11853,12 +11853,13 @@
     {
       "path": "tests/unit/main/session-helper-take-over.test.ts",
       "predicates": [
+        "P07",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.1.3-beta.17 section B1 test (tests/unit/main/session-helper-take-over.test.ts, S16 steps 5 and 6): the next start keeps a session an update kept running for its restored tab, which takes it over with no launch (queued hook events, the kept tool stream, list_changed for Claude Code only); every other case ends it as before (WP1.68)",
-      "note": "created by 2.1.3-beta.17 section B1; the P13 hits are the Codex tab and its hook folder; a fake helper in memory and a mocked node-pty, no process starts"
+      "evidence": "new 2.1.3-beta.17 section B1 test (tests/unit/main/session-helper-take-over.test.ts, S16 steps 5 and 6): the next start keeps a session an update kept running for its restored tab, which takes it over with no launch (queued hook events, the kept tool stream, list_changed for Claude Code only); every other case ends it as before (WP1.68); 2.2.0-rc.2 (#936): a kept Codex session's turn end and question, heard before the take-over, from the event its holder queued to the mark on the card (WP1.68); tests/unit/main/session-helper-take-over.test.ts",
+      "note": "created by 2.1.3-beta.17 section B1; the P13 hits are the Codex tab and its hook folder; a fake helper in memory and a mocked node-pty, no process starts; the P07 hits are the real Codex package, made and asked what it declares, never started"
     },
     {
       "path": "tests/unit/main/session-helper-update-keep.test.ts",
