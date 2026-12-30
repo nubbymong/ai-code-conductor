@@ -83,6 +83,10 @@ aicc-helper memory
 aicc-helper tray --store <folder> (--app-pid <n> [--open <app .exe>] [--agents] | --end)   (Windows only)
 ```
 
+`clip` stands in for `xclip` and `wl-paste` in a remote session. `tools` and
+`memory` each print one line of JSON: the machine's VM and container tools, and
+the size of Claude Code's memory there. `tray` starts or ends the tray icon.
+
 `hold --detach` prints the holder's record as one JSON line once the holder
 listens; the app then connects to the record's endpoint, launches the program
 with `term.launch` and attaches with `term.attach`. With `--until-ended`

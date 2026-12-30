@@ -47,8 +47,9 @@ instance of it. You can run many sessions from the same config.
 - **Close** a session from its tab's ✕, the sidebar right-click menu, or
   `Ctrl+W`.
 - **Close or update the app** with sessions open and it asks first: **Keep
-  running** (your sessions are saved for the next start, and those their
-  machine keeps run on), **Close all** (they are not saved) or **Cancel**. A
+  running** (your sessions are saved for the next start), **Close all** (they
+  are not saved) or **Cancel**. Either way a session another machine keeps (SSH
+  Persistent) runs on there: end it first, or later on the Machines page. A
   session it would end that is still working, or has background tasks, is a row
   of its own with **Tell session** (it asks that session to stop its background
   agents and commands, then write a resume prompt) and **Go to tab**. Nothing
@@ -66,8 +67,9 @@ instance of it. You can run many sessions from the same config.
   with one of another machine, start its config and type `/resume` there), and
   a Terminal only one stays closed. **Don't open** opens none; nothing is ended
   or deleted. The first start of a new version asks nothing: after an update
-  they come back by themselves. After a crash, those still running come back by
-  themselves and the window lists only the others.
+  they come back by themselves. After a crash on Windows, the Claude Code and
+  Codex sessions of this computer that are still running come back by
+  themselves, and the window lists the others.
 - **Long tabs**. A terminal keeps its newest 1,000 lines on
   screen, and scrolling to the top draws the earlier ones from a copy kept in
   memory only. A tab you leave gives back the graphics memory its terminal used
@@ -865,8 +867,8 @@ e.g. `IM-8315 keychain fix`. The name:
 
 **How to rename** (any of these):
 
-- **`F2`** with the session active and the sidebar open → edits it in the
-  **Running** list.
+- **`F2`** with the session active and the sidebar open on **Running** → edits
+  it there.
 - **Double-click** the tab, or **right-click** the tab → *Rename…*.
 - Click the **name in the header bar**.
 - **`/rename`** in Claude Code: the tab takes the new name too, on this
@@ -1042,7 +1044,7 @@ a ticked one when it is the only account there.
 - The row says so when no start takes the token: **Ended on** its date, **Made
   for another account** when the account now has another address, or **Could
   not be read on this computer**. **Replace** makes a new one.
-- **Delete** removes it from this computer. The token itself stays valid until
+- **Delete** removes it from the app. The token itself stays valid until
   its date.
 - A computer with no key store of its own makes none.
 - On a Mac only your primary account (your normal Claude sign-in) can make one.
@@ -1929,7 +1931,9 @@ prompt** and **Copy output**.
 
 ## Keyboard shortcuts
 
-These are the defaults; change any of them in **Settings → Shortcuts**.
+These are the defaults; change any of them in **Settings → Shortcuts**. On a
+Mac, give **Repaint terminal** and **Capture glyph diagnostic** a shortcut
+without Option there.
 
 | Action | Shortcut |
 |---|---|
@@ -1941,9 +1945,6 @@ These are the defaults; change any of them in **Settings → Shortcuts**.
 | Paste clipboard image | `Alt+V` |
 | Repaint terminal | `Ctrl+Alt+R` |
 | Capture glyph diagnostic | `Ctrl+Alt+G` |
-
-On a Mac, give **Repaint terminal** and **Capture glyph diagnostic** a shortcut
-without Option in **Settings → Shortcuts**.
 
 These two are fixed: Settings does not change them.
 
@@ -1969,9 +1970,11 @@ An item that asks something before it acts ends in **…**; **End**,
 
 ## Removing the app
 
-First choose **Remove** for each machine you added, on the Machines page, while
-it answers: that signs your accounts out there and takes the app's folders off
-it. Uninstalling here does not.
+If you are leaving the app for good, first end the sessions and close the tabs
+on each machine you added, then choose **Remove** for it on the Machines page
+while it answers: that signs your accounts out there and takes the app's folders
+off it. Uninstalling here does not. If you will install the app again and keep
+your data, leave your machines as they are.
 
 **Windows.** Uninstall from Settings → Apps. The uninstaller always removes
 the program, the updates the app downloaded (`ccc-upd-*` in the data folder's
@@ -2071,7 +2074,7 @@ that name is taken in the temp folder.
 - **Slow first paint in dev:** use a current build — the boot-time backfill and
   dev source-watcher now run deferred/async.
 - **Where's my data?** In the folder chosen at setup. On Windows a **new**
-  install uses `%LOCALAPPDATA%\AI Code Conductor`, and an **upgraded** one keeps
+  install offers `%LOCALAPPDATA%\AI Code Conductor`, and an **upgraded** one keeps
   the folder it had, which may be `%LOCALAPPDATA%\Claude Command Center`: the
   installer reads that path from the registry and never moves your data. For
   macOS and Linux see the table under [Removing the app](#removing-the-app). A

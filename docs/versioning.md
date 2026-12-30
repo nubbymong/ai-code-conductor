@@ -93,8 +93,8 @@ leaving its release notes untouched — a *rolling re-release*.
 `scripts/release-gate.mjs` runs before any release is made — as the first step
 of `scripts/release.js` (before `package.json` is touched) and as the first job
 of `release.yml` on every dispatch (`gate`; every build job `needs` it). It has
-no bypass. Four checks, all must pass (a fifth applies to a carry-forward,
-below):
+no bypass. Four checks, all must pass (a fifth applies to a stable cut and to a
+carry-forward, below):
 
 1. **Milestone (#375).** A GitHub milestone titled exactly the version being cut
    (e.g. `2.1.0-beta.17`) must exist and have **no open issue** without the
@@ -120,9 +120,8 @@ below):
    either model list (check 2's or check 3's) more than 90 days old, or with no
    date, is a **warning** too: read the source again before cutting.
 3. **Codex models.** The Codex model list,
-   `resources/codex-model-catalogue.json`, must be there, and no id in it may
-   also be a Claude model's id or alias, and the
-   registry may list no id twice.
+   `resources/codex-model-catalogue.json`, must be there, no id in it may also be
+   a Claude model's id or alias, and the registry may list no id twice.
 4. **macOS floor.** `resources/macos-release-floors.json` must give this
    version at least the oldest macOS its Electron opens on.
 

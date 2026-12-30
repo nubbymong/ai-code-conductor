@@ -767,6 +767,16 @@
       "note": "threat model; names Codex as the session that reads the holder's screen; the session helper's engineering spec, not a front-facing doc of WP1.35, so OTHER, as helper/probes/README.md"
     },
     {
+      "path": "docs/versioning.md",
+      "predicates": [
+        "P12"
+      ],
+      "category": "DOCS",
+      "disposition": "retain",
+      "evidence": "the release gate's check of the Codex model list, as scripts/release-gate.mjs evaluateCodexModels does it; no Codex code path and no account or history claim (WP1.35)",
+      "note": "names a gate check, not a runtime claim"
+    },
+    {
       "path": "docs/wp2/completion-plan.md",
       "predicates": [
         "P12"
