@@ -183,7 +183,7 @@ export function startFaults(os: Os, which: Which, expected: readonly ExpectedAcc
 
 /* ---------- the user's files ---------- */
 
-/** 'whole' is a file with no part the user names: compared by all it holds. */
+/** 'whole' is a file with no part the user names: every top-level name it holds is compared. */
 export type FileKind = 'credentials' | 'transcript' | 'configs' | 'commands' | 'profiles' | 'claude-json' | 'whole'
 
 export interface FileRead {
@@ -217,9 +217,12 @@ export function readOf(name: string, kind: FileKind, bytes: Buffer | null): File
   const base = { name, kind, sha256: sha(bytes) }
   if (kind === 'transcript') return { ...base, parts: {}, rest: {} }
   if (kind === 'whole') {
-    let held: string
-    try { held = stable(JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''))) } catch { held = base.sha256 }
-    return { ...base, parts: {}, rest: { '(all of it)': sha(held) } }
+    let held: unknown
+    try { held = JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, '')) } catch { return { ...base, parts: {}, rest: { '(all of it)': base.sha256 } } }
+    const rest = held && typeof held === 'object' && !Array.isArray(held)
+      ? Object.fromEntries(Object.entries(held as Record<string, unknown>).map(([k, v]) => [k, sha(stable(v))]))
+      : { '(all of it)': sha(stable(held)) }
+    return { ...base, parts: {}, rest }
   }
   let json: unknown
   try { json = JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, '')) } catch { return { ...base, parts: null, rest: null } }

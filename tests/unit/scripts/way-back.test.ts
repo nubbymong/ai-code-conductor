@@ -167,7 +167,10 @@ describe('the user\'s files', () => {
   it('compares a file with no named part by all it holds', () => {
     const state = J.readOf('the app\'s file window-state.json', 'whole', buf({ x: 1, y: 2 }))
     expect(J.judgeFile(state, J.readOf(state.name, 'whole', Buffer.from('{ "y": 2, "x": 1 }')), []).state).toBe('changed')
-    expect(J.judgeFile(state, J.readOf(state.name, 'whole', buf({ x: 1, y: 3 })), []).faults[0]).toContain('(all of it)')
+    expect(J.judgeFile(state, J.readOf(state.name, 'whole', buf({ x: 1, y: 3 })), []).faults[0]).toContain('"y" changed')
+    const bar = J.readOf('the app\'s file command-bar-ui.json', 'whole', buf({ barCollapsed: false, overflow: 'fold' }))
+    expect(J.judgeFile(bar, J.readOf(bar.name, 'whole', buf({ barCollapsed: false, lastButtonKind: 'shell' })), EXPLAINED)).toMatchObject({ state: 'changed', faults: [] })
+    expect(J.judgeFile(bar, J.readOf(bar.name, 'whole', buf({ overflow: 'fold' })), EXPLAINED).faults[0]).toContain('barCollapsed')
     expect(J.judgeFile(state, J.readOf(state.name, 'whole', null), []).faults[0]).toContain('is gone')
   })
   it('keeps the conversation to its bytes', () => {
@@ -177,7 +180,8 @@ describe('the user\'s files', () => {
   it('names each explained change with its source, and never one that drops a user\'s value', () => {
     for (const e of EXPLAINED) {
       expect(e.why).toMatch(/src\/[\w./-]+\.tsx?/)
-      expect(e.how).not.toBe('gone')
+      // Never a value of an account, a config or a button.
+      if (e.how === 'gone') expect(e.kind).toBe('whole')
     }
     for (const a of ALLOWED_LOG) expect(a.why).toMatch(/src\/[\w./-]+\.tsx?/)
   })

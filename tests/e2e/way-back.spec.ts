@@ -624,7 +624,12 @@ function userFiles(ids: Ids): J.FileRead[] {
       )
     }
     for (const n of filesUnder(CONFIG, 2).filter((f) => /(^|[\\/])(window-state|command-bar-ui)[^\\/]*$/.test(f))) there.push([`the app's file ${n.replace(/\\/g, '/')}`, 'whole', path.join(CONFIG, n)])
-    for (const n of filesUnder(path.join(RESOURCES, 'claude-config-backups'))) there.push([`the copy of the Claude settings ${n.replace(/\\/g, '/')}`, 'whole', path.join(RESOURCES, 'claude-config-backups', n)])
+    for (const n of filesUnder(path.join(RESOURCES, 'claude-config-backups'))) {
+      // What the first run kept of the computer's own Claude settings.
+      const at = n.replace(/\\/g, '/')
+      const name = /\.credentials\.json$/.test(at) ? 'the first run\'s kept sign-in' : /\/\.claude\.json$/.test(at) ? 'the first run\'s kept settings file' : `the first run's kept file ${at}`
+      there.push([name, 'whole', path.join(RESOURCES, 'claude-config-backups', n)])
+    }
     watched = [...list, ...there.filter(([, , file]) => fs.existsSync(file))]
   }
   return watched.map(([name, kind, file]) => J.readOf(name, kind, bytesOf(file)))

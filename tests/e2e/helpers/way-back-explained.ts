@@ -6,10 +6,25 @@
  */
 import type { AllowedLine, Explained } from './way-back-judges'
 
-export const EXPLAINED: readonly Explained[] = []
+export const EXPLAINED: readonly Explained[] = [
+  {
+    kind: 'whole',
+    how: 'added',
+    part: /^lastButtonKind$/,
+    why: 'the kind picked for a new button, written when the check makes its button (src/renderer/stores/commandBarStore.ts, setLastButtonKind)',
+  },
+  {
+    // A setting of 2.1.x's command bar that the new version does not have: its bar is one row.
+    kind: 'whole',
+    how: 'gone',
+    part: /^overflow$/,
+    why: 'the new version writes the command bar\'s settings without it (src/renderer/stores/commandBarStore.ts, coerceCommandBarUi)',
+  },
+]
 
 /** Who takes a file away, where the source says so. It is added to the fault's line, and the line stays a fault. */
 export const REMOVED_BY: ReadonlyArray<{ name: RegExp; by: string }> = [
+  { name: /^the first run's kept sign-in$/, by: 'the new version takes such a file away at its start: src/main/claude-backup.ts, removeSnapshotSignIns' },
   { name: /kept sign-in$/, by: 'the new version takes such a file away at its start: src/main/account-profiles.ts, removeStoredSignInCopies' },
 ]
 
