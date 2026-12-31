@@ -72,7 +72,7 @@ export const KEPT_COPIES: readonly KeptCopy[] = [
 export const SAME_VALUES: ReadonlyArray<{ name: RegExp; why: string }> = [
   {
     name: /^the (first|second) account's kept settings file$/,
-    why: 'the new version writes the copy of an account\'s settings file as one line (src/main/account-profiles.ts, writeCanonicalIdentity and stripIdentityTokens, from backupProfileHomeToCanonical when a session ends), and the older versions copy the account\'s own file (their backupProfileHomeToCanonical)',
+    why: 'the copy of an account\'s settings file is made again from the account\'s own file when a session ends (src/main/account-profiles.ts, backupProfileHomeToCanonical and writeCanonicalIdentity): the new version writes it as one line (stripIdentityTokens), and 2.1.x writes the file\'s own bytes',
   },
 ]
 

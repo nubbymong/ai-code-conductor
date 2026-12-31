@@ -5,7 +5,7 @@
  * permissions, its pinned actions and that an input reaches a command only after
  * its check.
  */
-import { describe, it, expect } from 'vitest'
+import { afterAll, describe, it, expect } from 'vitest'
 import { createHash } from 'crypto'
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'fs'
 import { tmpdir } from 'os'
@@ -182,6 +182,7 @@ describe('the stand-in\'s record of a start', () => {
   const root = mkdtempSync(join(tmpdir(), 'way-back-standin-'))
   const own = join(root, 'home')
   const account = join(root, 'account-profiles', 'profile-mabc12-0123ab')
+  afterAll(() => rmSync(root, { recursive: true, force: true }))
   mkdirSync(own, { recursive: true })
   mkdirSync(join(account, 'work'), { recursive: true })
   it('names an account\'s folder, the computer\'s own home, another folder or none', () => {
