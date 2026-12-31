@@ -15,8 +15,8 @@ Write-Output 'the user of this run is not an administrator: not in that role, an
 
 # Its own folders. This process started with the variables of the user that started
 # it, so each one that names a user's folder is set to this user's own. The folders
-# are made from the profile's path: asked while the variables still name the other
-# user's, Windows answers nothing for them.
+# are made from the profile's path: this process has already asked Windows for them
+# under the other user's variables, and keeps the empty answer.
 $profileDir = [Environment]::GetFolderPath('UserProfile', 'DoNotVerify')
 if (-not $profileDir) { throw "this user has no profile folder of its own: '$profileDir'" }
 $roaming = Join-Path $profileDir 'AppData\Roaming'
@@ -32,9 +32,14 @@ $env:LOCALAPPDATA = $local
 $env:TEMP = $temp
 $env:TMP = $temp
 $env:USERNAME = $identity.Name.Split('\')[-1]
-# Now Windows must answer the same: the programs the tests start ask it.
-$known = [Environment]::GetFolderPath('LocalApplicationData')
+# The programs started from here inherit these, and Windows must answer them with
+# the same folders: asked of a new process, as the tests' own programs are.
+$key = 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders'
+Write-Output "this user's local folder is written in its registry as: $((Get-Item $key).GetValue('Local AppData', '', 'DoNotExpandEnvironmentNames'))"
+$ask = "[Environment]::GetFolderPath('LocalApplicationData')"
+$known = "$(& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -NoProfile -NonInteractive -Command $ask)".Trim()
 if ($known -ne $local) { throw "Windows names another local folder for this user: '$known', expected '$local'" }
+Write-Output 'a program this user starts is answered with its own folders'
 
 # These two files run only on CI or a test VM (scripts/host-quarantine.mjs): this is a CI runner.
 $env:GITHUB_ACTIONS = 'true'
