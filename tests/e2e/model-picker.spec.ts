@@ -1,5 +1,5 @@
 /**
- * E2E: the versioned model picker (#385), driven in the REAL packaged app.
+ * E2E: the versioned model picker (#385), driven in the real built app.
  *
  * Before the versioned rows the starting-model picker offered only family ALIASES (opus,
  * sonnet, …); a user could not pin an exact release, and a stored versioned id
@@ -71,7 +71,7 @@ test.describe('Model picker — versioned ids (#385)', () => {
     // flattened alias) — the row that was added. An older pin sits in the menu's
     // More versions fold, so the fold is opened when the row is not shown.
     await page.locator('[data-testid="model-control"]').click()
-    const pinned = page.locator('[data-testid="model-menu"] [data-testid="model-menu-item"][value="claude-opus-4-6"]')
+    const pinned = page.locator('[data-testid="model-menu"] [data-testid="model-menu-item"][data-value="claude-opus-4-6"]')
     if (!(await pinned.isVisible().catch(() => false))) await page.locator('[data-testid="model-menu-more"]').click()
     await expect(pinned).toHaveCount(1)
     await expect(pinned).toContainText('Opus 4.6')

@@ -14,7 +14,7 @@
 // app's own Codex auth operations and the accounts service's archive, which
 // signs out before it retires the folder. The native smoke on a real keyring,
 // with an ephemeral identity and its own residue check, stays OR1's
-// (docs/wp1/evidence/keyring-smoke.md).
+// (the record the item names in traceability.json).
 //
 // PURE: no process, no file written, no keyring touched.
 import { describe, it, expect } from 'vitest'

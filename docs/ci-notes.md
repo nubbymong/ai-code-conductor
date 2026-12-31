@@ -143,6 +143,59 @@ No git operation in these jobs needs the token (the scope reads local git,
 and the WP1 ledger fetch reads the public origin), so the checkouts do not
 leave it on disk while the PR's own code runs.
 
+## test-windows: the required Windows check
+
+The required check `Test (windows-2025)`, for the Windows suite jobs above
+(`test-windows-part` and `test-windows-build`, not the release/* installer
+jobs). It needs both of them and starts whatever they ended with (`always()`:
+without it, a part that failed would leave this job skipped, and a skipped
+job reports as passed). scripts/ci/all-parts-passed.mjs then passes only
+when each of them passed: a part that failed, was cancelled, timed out or
+was skipped fails it. That includes a run cancelled as a whole (a newer
+push or run replaced it, or someone cancelled it): this job still starts
+and fails, so a Windows run that did not finish never reads as passed. It
+is not `!cancelled()`, which does not start it in a cancelled run and can
+leave the check skipped. The red check left on a commit that a newer push
+replaced is harmless, as the old Windows matrix job's cancelled check was.
+Its event rule is otherwise the Test jobs', so on a label change or an
+edit it is skipped with them and the results already reported for the
+commit stand.
+
+It is a matrix of one, named from `matrix.os` as the `test` job is, for
+that skip: a job skipped by its condition reports its name unexpanded, and
+GitHub counts a skipped check as passed. With a plain name, a label change
+would report a skipped `Test (windows-2025)` over a red one. `os` only
+names the check; the job runs on Linux (below).
+
+It ends, as the Test jobs do, with the step named after the tree under
+test, which a beta release reads to reuse this run (ADR-028, rule 4;
+scripts/ci/reuse-green-ci.mjs). Every job of a run checks out the same
+commit, so that is the tree the parts tested; on a documentation-only
+change, when every part skipped the suite, the step is skipped too. Keep
+these two steps last, and never give them always() or continue-on-error.
+Nothing in this job is Windows, so it runs on a Linux runner, which starts
+in seconds. It only reads.
+
+## The suite's reports
+
+The Test jobs (macOS and Linux), each Windows part and the Windows native
+tests write vitest's JSON report and keep it for 90 days as an artifact whose
+name begins `vitest-`, after a failed suite too. The reporters named beside
+`json` are vitest's two defaults on GitHub Actions, which naming any reporter
+would otherwise replace; no test is filtered out by them. The native tests
+are started with the script `npm run test:unit:native` runs, so that the
+flags reach vitest in every shell.
+
+`scripts/wp1/skip-ledger.mjs` reads the reports of one run and writes, per
+system, every skipped, todo and expected-to-fail test by file and name, and
+the ones that differ between the systems:
+
+    gh run download <run> -p 'vitest-*' -D <folder>
+    node scripts/wp1/skip-ledger.mjs <folder> --out <file.md>
+
+An expected-to-fail test reads as passed in vitest's report, so
+`tests/unit/setup.ts` marks each one there.
+
 ## snap-e2e: Snap on Windows end to end, and the checks the job runs
 
 Snap on Windows, end to end (plan 2.1.3-beta.16, section A1).
@@ -855,3 +908,15 @@ to that one step and to no other, and the job holds no secret. A run keeps its
 packs for 90 days: with none left for a case's walks the job fails at that step, and
 the recorder is run again. The release takes its pictures another way (GUIDE45 PR 10), so this
 job is evidence for a change and nothing waits for it.
+
+## screen-tests.yml: the end-to-end files no other job runs
+
+`.github/workflows/screen-tests.yml`, a workflow of its own (ci.yml is at its
+size limit): the `tests/e2e` files that no other job starts, on windows-2025 in
+parts, each file on its own with no retry, the app built from the commit with its
+session helper beside it. It starts where ci.yml starts its full run (the
+`ci-run` label), by hand, or on a push to `probe/screen-tests`, and keeps each
+file's report for 30 days. The codex part also installs the real Codex CLI and
+starts `tests/integration/codex-plain-stand-in.mjs`. A new spec file goes into
+one of its parts, or into a job elsewhere:
+`tests/unit/scripts/screen-tests-job.test.ts` fails while it has neither.

@@ -21,6 +21,12 @@
  * conversation. One named known fault of 2.1.2 on Linux is written down as
  * known instead (update-unix-judges.ts).
  *
+ * The second test takes a build instead of a published version
+ * (update-mac-linux.yml, build_run): the package of a release.yml run,
+ * installed the same way as a new install, with no update in it. It starts a
+ * session of each assistant from a saved config (Codex on an added account's
+ * own folder), quits, and is to come back to the same conversations.
+ *
  * The app under test is the installed one, in the runner's own profile and
  * folders, driven through its main process's inspector (helpers/running-app.ts),
  * so this refuses every machine but a GitHub-hosted runner. Every reading is
@@ -63,6 +69,10 @@ const ASSET = process.env.UML_ASSET ?? ''
 /** The installed app: the AppImage file, or the app in Applications. */
 const APP = process.env.UML_APP ?? ''
 const LEG = process.env.UML_LEG ?? ''
+/** The number of the release.yml run whose package is installed, for the new install. */
+const BUILD = process.env.UML_BUILD ?? ''
+/** The commit that run built its packages from. */
+const BUILD_SHA = process.env.UML_SHA ?? ''
 const CODEX_DIR = process.env.UML_CODEX_DIR ?? ''
 const CLAUDE_DIR = process.env.UML_CLAUDE_DIR ?? ''
 const OUT = process.env.UML_OUT ?? path.resolve(__dirname, '../../test-results/update-mac-linux')
@@ -98,7 +108,10 @@ const script = (held: Promise<unknown>): Record<string, ScriptedStep> => ({
 })
 
 interface Tab {
+  /** The session's id. */
   id: string
+  /** What names its work folder and its saved config, where the app gives the session an id of its own. */
+  key?: string
   label: string
   kind: 'codex' | 'claude'
   /** The old app's turn: what is typed, and how it is left ('done': its answer is on the screen; 'asked': its question is left open; 'working': the model has not answered yet). */
@@ -114,6 +127,15 @@ const TABS: readonly Tab[] = [
   { id: 'uml-codex-work', label: 'Codex at work', kind: 'codex', first: { prompt: 'p11 probe hold-turn-1', leave: 'working', run: 'hold-turn-1' }, back: { prompt: 'p11 probe back-work-1', answer: 'uml back work done' } },
 ]
 const CLAUDE_TAB = TABS.find((t) => t.kind === 'claude')!
+
+/** The new install's two sessions, each started from a saved config of the same name; `id` becomes the session's own once it runs. */
+const NEW_TABS: Tab[] = [
+  { id: 'uml-new-codex', key: 'uml-new-codex', label: 'Codex new', kind: 'codex', first: { prompt: 'p11 probe say-before-1', leave: 'done', answer: 'uml first answer' }, back: { prompt: 'p11 probe say-after-1', answer: 'uml later answer' } },
+  { id: 'uml-new-claude', key: 'uml-new-claude', label: 'Claude new', kind: 'claude', first: { prompt: 'qa say first-1', leave: 'done', answer: 'qa said first-1' }, back: { prompt: 'qa say later-1', answer: 'qa said later-1' } },
+]
+
+/** The tabs of the test that runs: the ones the window is read for and the processes are told apart by. */
+let shown: readonly Tab[] = TABS
 
 /* ---------- the record ---------- */
 
@@ -182,14 +204,14 @@ const holdersOf = (t: Tab): number[] => storeRecords().filter((r) => r.label ===
 
 /** Each tab's own work folder, by its real path. */
 const folderOf = (t: Tab): string => {
-  const folder = path.join(WORK, `project-${t.id}`)
+  const folder = path.join(WORK, `project-${t.key ?? t.id}`)
   fs.mkdirSync(folder, { recursive: true })
   return fs.realpathSync(folder)
 }
 
 const short = (p: UnixProc) => ({ pid: p.pid, ppid: p.ppid, name: p.name, started: p.started, cmd: p.cmd.slice(0, 260) })
 /** Each tab's processes, and how many of them are its assistant. */
-const tabsNow = (all: UnixProc[]) => TABS.map((t) => {
+const tabsNow = (all: UnixProc[]) => shown.map((t) => {
   const processes = tabProcesses(all, folderOf(t), holdersOf(t))
   const programs = topPrograms(all, processes, t.kind)
   return { id: t.id, label: t.label, processes, programs: programs.length, commands: programs.map((p) => p.cmd), own: programs.map((p) => ({ pid: p.pid, started: p.started })) }
@@ -366,6 +388,18 @@ function seed(codexPort: number): void {
   const registry = path.join(resources, 'providers', 'registry.json')
   if (FROM === '2.1.2') write(registry, { ...readJson(registry), schemaVersion: 4 })
   const projects = TABS.map(folderOf)
+  codexHome(codexPort, projects)
+  const sessions = TABS.map((t) => ({
+    id: t.id, label: t.label, workingDirectory: folderOf(t), color: '#89b4fa', sessionType: 'local', provider: t.kind,
+    ...(t.kind === 'codex' ? { providerAccountId: CODEX_ACCOUNT.accountId, codexOptions: { permissionsPreset: 'standard' } } : {}),
+  }))
+  write(path.join(config, 'session-state.json'), { sessions, activeSessionId: TABS[0].id, savedAt: Date.now() })
+  seedClaude(projects)
+  pointInstalledAt(resources)
+}
+
+/** The added account's own folder: the model is the stand-in, the folders are trusted, the made-up key is signed in. */
+function codexHome(codexPort: number, projects: string[]): void {
   const realm = realmDirOf(DATA)
   fs.writeFileSync(path.join(realm, 'config.toml'), codexStandInConfig({
     comment: '# update-mac-linux: TEST HARNESS ONLY, a throwaway Codex home. The model is the loopback stand-in; no network.',
@@ -380,15 +414,38 @@ function seed(codexPort: number): void {
     tables: ['[analytics]', 'enabled = false', '', '[notice.model_migrations]', '"gpt-5.5" = "gpt-6-sol"', ''],
   }))
   codexSignIn(realm)
-  const sessions = TABS.map((t) => ({
-    id: t.id, label: t.label, workingDirectory: folderOf(t), color: '#89b4fa', sessionType: 'local', provider: t.kind,
-    ...(t.kind === 'codex' ? { providerAccountId: CODEX_ACCOUNT.accountId, codexOptions: { permissionsPreset: 'standard' } } : {}),
-  }))
-  write(path.join(config, 'session-state.json'), { sessions, activeSessionId: TABS[0].id, savedAt: Date.now() })
-  seedClaude(projects)
-  // Where an installed build reads which folders are its own.
+}
+
+/** Where an installed build reads which folders are its own. */
+function pointInstalledAt(resources: string): void {
   fs.mkdirSync(path.join(HOME, '.ai-code-conductor'), { recursive: true })
-  write(path.join(HOME, '.ai-code-conductor', 'platform-config.json'), { DataDirectory: DATA, ResourcesDirectory: resources })
+  fs.writeFileSync(path.join(HOME, '.ai-code-conductor', 'platform-config.json'), JSON.stringify({ DataDirectory: DATA, ResourcesDirectory: resources }, null, 2))
+}
+
+/** A new install of the build as its user has set it up: the first run seen at its own version, one added Codex account
+ *  and one saved config for each assistant. No session is saved: each is started from its config. */
+function seedNewInstall(codexPort: number, version: string): void {
+  const resources = path.join(DATA, 'resources')
+  const config = path.join(resources, 'CONFIG')
+  const meta = path.join(config, 'app-meta.json')
+  const settings = path.join(config, 'settings.json')
+  const write = (file: string, value: unknown) => fs.writeFileSync(file, JSON.stringify(value, null, 2))
+  seedCleanConfig(DATA)
+  const steps = ['whatsNewV2', 'machinesMove', 'welcome', 'assistants', 'commandBar', 'statuses', 'findClaude', 'compatibility', 'accounts', 'codexSetup', 'helloCodex', 'github', 'statusline', 'builtinTools', 'transparency', 'finish']
+  write(meta, {
+    ...readJson(meta), setupVersion: version, lastSeenVersion: version, lastRunVersion: version, onboardingAppVersion: version, setupDone: version,
+    lastTrainingVersion: 5, onboardingCompletedVersion: '3', completedSteps: Object.fromEntries(steps.map((s) => [s, version])),
+  })
+  write(settings, { ...readJson(settings), localMachineName: 'e2e-host' })
+  seedCodexAccount(DATA, { fake: false, domTerminal: true, method: 'apiKey' })
+  const projects = NEW_TABS.map(folderOf)
+  codexHome(codexPort, projects)
+  write(path.join(config, 'configs.json'), NEW_TABS.map((t) => ({
+    id: t.key, label: t.label, workingDirectory: folderOf(t), color: '#89b4fa', identityColorKey: 'slate-blue', sessionType: 'local', provider: t.kind,
+    ...(t.kind === 'codex' ? { providerAccountId: CODEX_ACCOUNT.accountId, codexOptions: { permissionsPreset: 'standard' } } : {}),
+  })))
+  seedClaude(projects)
+  pointInstalledAt(resources)
 }
 
 /** Claude Code's first-run questions answered beforehand (the runner's own profile, which is thrown away): onboarding done, the made-up key approved, the work folders trusted. */
@@ -443,7 +500,7 @@ type WindowRead = {
   /** The tab whose terminal is on screen. */
   front: string | null
 }
-const NAMED: Array<[string, string]> = TABS.map((t) => [t.id, t.label])
+const named = (): Array<[string, string]> => shown.map((t) => [t.id, t.label])
 
 const readPage = (app: RunningApp): Promise<Omit<WindowRead, 'resumePrompt'>> => app.page((tabs: Array<[string, string]>) => {
   const visible = (e: HTMLElement) => e.checkVisibility({ visibilityProperty: true })
@@ -469,7 +526,7 @@ const readPage = (app: RunningApp): Promise<Omit<WindowRead, 'resumePrompt'>> =>
     terminals: tabs.filter(([id]) => document.querySelector(`[data-terminal-session="${id}"]`)).map(([id]) => id),
     front: tabs.find(([id]) => [...document.querySelectorAll<HTMLElement>(`[data-terminal-session="${id}"] .xterm-rows`)].some(visible))?.[0] ?? null,
   }
-}, NAMED)
+}, named())
 
 const readWindow = async (app: RunningApp): Promise<WindowRead> => {
   const read = await readPage(app)
@@ -598,10 +655,10 @@ async function submit(app: RunningApp, id: string, text: string): Promise<void> 
 
 /* ---------- what the CLIs wrote ---------- */
 
-interface Conversation { id: string; folder: string; said: string[] }
+interface Conversation { id: string; folder: string; said: string[]; version?: string }
 
-/** Every Codex conversation of the account: its id, the folder it was started in and the user's messages. */
-function codexWrote(): Conversation[] {
+/** Every Codex conversation of the account (or of another folder): its id, the folder it was started in and the user's messages. */
+function codexWrote(home: string = realmDirOf(DATA)): Conversation[] {
   const out: Conversation[] = []
   const walk = (dir: string, depth: number): void => {
     let entries: fs.Dirent[] = []
@@ -611,12 +668,14 @@ function codexWrote(): Conversation[] {
       if (e.isDirectory() && depth < 4) walk(full, depth + 1)
       else if (e.isFile() && /^rollout-.*\.jsonl$/.test(e.name)) {
         let folder = ''
+        let version: string | undefined
         const said: string[] = []
         for (const line of fs.readFileSync(full, 'utf8').split('\n')) {
           let row: { type?: string; payload?: Record<string, unknown> }
           try { row = JSON.parse(line) } catch { continue }
           const p = row.payload ?? {}
           if (row.type === 'session_meta' && typeof p.cwd === 'string') folder = p.cwd
+          if (row.type === 'session_meta' && typeof p.cli_version === 'string') version = p.cli_version
           // The user's words, in either of the two histories Codex writes.
           const item = p.item as { type?: string; content?: Array<{ text?: string }> } | undefined
           const words = row.type !== 'event_msg' ? ''
@@ -625,11 +684,11 @@ function codexWrote(): Conversation[] {
           if (words) said.push(words)
         }
         try { folder = fs.realpathSync(folder) } catch { /* as written */ }
-        out.push({ id: e.name.slice(-42, -6), folder, said })
+        out.push({ id: e.name.slice(-42, -6), folder, said, version })
       }
     }
   }
-  walk(path.join(realmDirOf(DATA), 'sessions'), 0)
+  walk(path.join(home, 'sessions'), 0)
   return out
 }
 
@@ -640,14 +699,16 @@ function claudeIn(name: string): Conversation[] {
   try { files = fs.readdirSync(dir).filter((n) => n.endsWith('.jsonl')) } catch { return [] }
   return files.map((n) => {
     const said: string[] = []
+    let version: string | undefined
     for (const line of fs.readFileSync(path.join(dir, n), 'utf8').split('\n')) {
-      let row: { type?: string; message?: { role?: string; content?: unknown } }
+      let row: { type?: string; version?: unknown; message?: { role?: string; content?: unknown } }
       try { row = JSON.parse(line) } catch { continue }
+      if (typeof row.version === 'string') version = row.version
       if (row.type !== 'user' || row.message?.role !== 'user') continue
       const c = row.message.content
       said.push(typeof c === 'string' ? c : Array.isArray(c) ? c.map((b: { type?: string; text?: string }) => (b?.type === 'text' ? b.text ?? '' : '')).join(' ') : '')
     }
-    return { id: n.slice(0, -'.jsonl'.length), folder: name, said }
+    return { id: n.slice(0, -'.jsonl'.length), folder: name, said, version }
   })
 }
 
@@ -1164,5 +1225,285 @@ test.describe('The update with sessions running (macOS and Linux, a GitHub runne
       save()
     }
     expect(faults, `the faults the update check found:\n${faults.join('\n')}`).toEqual([])
+  })
+})
+
+/* ---------- a new install of a build ---------- */
+
+/** The files a process runs, as the system names them: its program on Linux; on a Mac what lsof lists as its texts. */
+function programFiles(pid: number): string[] {
+  try {
+    if (!MAC) return [fs.readlinkSync(`/proc/${pid}/exe`)]
+    return execFileSync('/usr/sbin/lsof', ['-n', '-P', '-a', '-p', String(pid), '-d', 'txt', '-F', 'n'], { encoding: 'utf8', timeout: 60_000 })
+      .split('\n').filter((l) => l.startsWith('n')).map((l) => l.slice(1))
+  } catch { return [] }
+}
+
+/** The session ids that have a terminal in the window. */
+const terminalIds = (app: RunningApp): Promise<string[]> => app.page(() => [...new Set([...document.querySelectorAll('[data-terminal-session]')]
+  .map((e) => e.getAttribute('data-terminal-session') ?? '').filter(Boolean))], null)
+
+/** The installed app started as a user starts it: it is to run from the installed place and to be the build. */
+async function launch(tag: string, pids: number[]): Promise<{ app: RunningApp; pid: number; windowPid: number }> {
+  startApp(APP)
+  const proc = await until(`the installed app to run (${tag})`, 90_000, () => appProcess(), 1_000)
+  pids.push(proc.pid)
+  const from = startedFrom(proc)
+  record(`app-process-${tag}`, { pid: proc.pid, from })
+  if (from !== APP) fault(`install: the app runs from ${from || 'a place that was not read'}, not from where it was installed (${APP})`)
+  const app = await attachWhenUp(proc.pid)
+  const version = await app.main<string>("process.mainModule.require('electron').app.getVersion()")
+  record(`app-version-${tag}`, version)
+  if (version !== EXPECT) fault(`install: the app says ${version}, not ${EXPECT}`)
+  await until('the window answers', 120_000, () => app.page(() => true, null), 500)
+  return { app, pid: proc.pid, windowPid: await watchWindowProcess(app) }
+}
+
+/** What a start shows before the sidebar can be used: a page is closed by its own primary button, and the question
+ *  about saved sessions is answered with Resume. Where sessions are saved (`saved`), the window is not ready until
+ *  that question was answered or their terminals are there: it can come up after the sidebar. Says whether it was asked. */
+async function pastOpening(app: RunningApp, tag: string, saved = false): Promise<boolean> {
+  const closed: string[] = []
+  let asked = false
+  let standing = 0
+  await until(`the window ready for the user (${tag})`, 180_000, async () => {
+    const w = await readWindow(app)
+    if (w.resumePrompt) {
+      asked = true
+      if (!(await click(app, '[data-testid="resume-window-resume"]'))) await click(app, '[role="dialog"] button', 'Resume')
+      standing = 0
+      return false
+    }
+    if (w.dialogs.some((d) => /^New: GitHub sidebar/.test(d)) && await click(app, '[role="dialog"] button', 'Later')) {
+      closed.push('Later')
+      standing = 0
+      return false
+    }
+    if (!w.cover) {
+      const button = await pressPage(app)
+      if (button) {
+        closed.push(button)
+        standing = 0
+        return false
+      }
+    }
+    const sidebar = !w.cover && await app.page(() => !!document.querySelector('[data-testid="panel-tab-saved"]'), null)
+    standing = sidebar && (!saved || asked || w.terminals.length > 0) ? standing + 1 : 0
+    // Three readings in a row: a page can come up a moment after the sidebar.
+    return standing >= 3
+  }, 1_000)
+  record(`opening-${tag}`, { asked, closed })
+  return asked
+}
+
+/** One program of its assistant runs for each tab, and it is the one installed for this run. */
+async function readPrograms(when: string): Promise<void> {
+  const dirs = { codex: fs.realpathSync(path.dirname(CODEX_DIR)), claude: fs.realpathSync(CLAUDE_DIR) }
+  const read = tabsNow(await unixProcesses()).map((t) => ({
+    label: t.label, kind: shown.find((x) => x.id === t.id)!.kind, programs: t.programs, commands: t.commands.map((c) => c.slice(0, 260)),
+    files: t.own.length ? programFiles(t.own[0].pid) : [],
+  }))
+  record(`programs-${when}`, read.map((t) => ({ ...t, files: t.files.slice(0, 3) })))
+  for (const t of read) {
+    if (t.programs !== 1) fault(`${when}: ${t.programs} programs run for ${t.label}`)
+    else if (!t.files.some((f) => f.startsWith(`${dirs[t.kind]}/`))) fault(`${when}: the program of ${t.label} is not the ${t.kind} installed for this run (${t.files[0] ?? 'its file was not read'})`)
+  }
+}
+
+/** Quit as a user does (what Cmd+Q asks of the app), with `button` of the close dialog; the app is to end and leave none
+ *  of its sessions' processes. Answers the time the quit was asked. */
+async function quit(app: RunningApp, pid: number, button: 'close-dialog-save' | 'close-dialog-discard', reading: string): Promise<string> {
+  const open = tabsNow(await unixProcesses())
+  const quitAt = new Date().toISOString()
+  await app.main("(setTimeout(() => process.mainModule.require('electron').app.quit(), 300), true)")
+  const dialog = await until('the close dialog', 15_000, async () => await readDialog(app)).catch(() => null)
+  record(`dialog-${reading}`, dialog)
+  if (!dialog) fault('quit: the app asked nothing with two sessions open')
+  else {
+    await app.screenshot(path.join(OUT, `${reading}.png`))
+    await click(app, `[data-testid="${button}"]`)
+    // Let the click be taken, then leave: an app with a debugger on it does not exit.
+    await sleep(1_500)
+  }
+  app.detach()
+  const asked = at()
+  await until('the app to end after it is quit', 90_000, () => !running(pid), 1_000)
+  const seconds = at() - asked
+  await sleep(10_000)
+  const now = await unixProcesses()
+  const left = open.flatMap((t) => t.processes.filter((p) => now.some((q) => q.pid === p.pid && q.started === p.started)).map((p) => ({ tab: t.label, ...short(p) })))
+  record(reading, { seconds, left, mains: appMains(now, isApp).map((p) => p.pid) })
+  if (left.length) fault(`quit: processes of the sessions are left over after the app ended (${left.map((p) => `${p.tab}: ${p.name} ${p.pid}`).join(', ')})`)
+  return quitAt
+}
+
+/** The judges of the update's conversations, in the words of a restart. */
+const ofRestart = (faultsRead: string[]) => faultsRead.map((w) => w.replace(/^(R5b|update):/, 'restart:').replace(/the update/g, 'the restart'))
+
+test.describe('A new install of a built package (macOS and Linux, a GitHub runner only)', () => {
+  test.skip(REFUSED !== null || !BUILD, REFUSED ?? 'UML_BUILD names the release.yml run whose package is installed (update-mac-linux.yml)')
+
+  test(`a new install of a build starts both assistants and comes back to their conversations (${LEG})`, async () => {
+    test.setTimeout(30 * 60_000)
+    shown = NEW_TABS
+    readings.build = BUILD
+    readings.commit = BUILD_SHA
+    const events: Array<ToolStandInEvent & { at: number }> = []
+    const codexStandIn = createToolStandIn(script(Promise.resolve()), (e) => { events.push({ ...e, at: at() }) })
+    const claudeStandIn = createMessagesStandIn({ slowMs: 20_000 })
+    const pids: number[] = []
+    let app: RunningApp | null = null
+    try {
+      for (const [name, value] of Object.entries({ UML_EXPECT: EXPECT, UML_ASSET: ASSET, UML_APP: APP, UML_LEG: LEG, UML_CODEX_DIR: CODEX_DIR, UML_CLAUDE_DIR: CLAUDE_DIR })) {
+        if (!value) throw new Error(`${name} is not set`)
+      }
+      if (!/^[0-9a-f]{40}$/.test(BUILD_SHA)) throw new Error('UML_SHA is not the commit the packages were built from')
+      if (!fs.existsSync(APP)) throw new Error(`the installed app is not at ${APP}`)
+      const codexPort = await codexStandIn.listen()
+      await new Promise<void>((r) => claudeStandIn.server.listen(0, '127.0.0.1', r))
+      const claudePort = (claudeStandIn.server.address() as { port: number }).port
+      fs.mkdirSync(WORK, { recursive: true })
+      if (!MAC) record('linux-host', linuxHost())
+      const held = { dataFolder: fs.existsSync(DATA), platformConfig: fs.existsSync(path.join(HOME, '.ai-code-conductor', 'platform-config.json')) }
+      record('new-install', { asset: ASSET, held })
+      if (held.dataFolder || held.platformConfig) fault('install: the runner already held data of the app, so this is not a new install')
+      seedNewInstall(codexPort, EXPECT)
+      const profiles = writeProfiles(claudePort)
+      const shell = process.env.SHELL || (MAC ? '/bin/zsh' : '/bin/bash')
+      const probe = spawnSync(shell, ['-l', '-c', 'command -v codex; command -v claude; echo "$ANTHROPIC_BASE_URL"'], { encoding: 'utf8', timeout: 60_000 })
+      record('login-shell', { shell, profiles, said: probe.stdout?.trim().split('\n'), status: probe.status })
+      const crashesBefore = crashFiles()
+
+      /* a. The first start: a session of each assistant, from its saved config. */
+      const first = await launch('first', pids)
+      app = first.app
+      await step('the first window', first.app, async () => { await pastOpening(first.app, 'first') })
+      for (const t of NEW_TABS) {
+        await step(`${t.label}: the first session`, first.app, async () => {
+          const before = await terminalIds(first.app)
+          await click(first.app, '[data-testid="panel-tab-saved"]')
+          await until(`the saved config of ${t.label}`, 30_000, () => click(first.app, `[data-config-id="${t.key}"]`))
+          t.id = await until(`a terminal for ${t.label}`, 60_000, async () => (await terminalIds(first.app)).find((id) => !before.includes(id)))
+          await show(first.app, t)
+          await ready(first.app, t, 'first')
+          await submit(first.app, t.id, t.first.prompt)
+          if (t.first.leave === 'done') {
+            const { answer } = t.first
+            await until(`the answer of ${t.label} on its screen`, TURN_MS, async () => (await screen(first.app, t.id)).includes(answer))
+          }
+          await sleep(3_000)
+          await first.app.screenshot(path.join(OUT, `first-${t.key}.png`))
+        })
+      }
+      await step('the programs of the first sessions', first.app, () => readPrograms('first start'))
+      const conversationsBefore = new Map(NEW_TABS.map((t) => [t, conversationsOf(t)]))
+      const everyBefore = everyConversation().map((c) => c.id)
+      record('first-sessions', {
+        cards: (await readWindow(first.app)).cards, holders: storeRecords().map(withoutSecrets),
+        conversations: NEW_TABS.map((t) => ({ label: t.label, conversations: conversationsBefore.get(t) })),
+      })
+      const versions = { codex: process.env.CODEX_VERSION ?? '', claude: process.env.CLAUDE_VERSION ?? '' }
+      for (const t of NEW_TABS) {
+        const read = conversationsBefore.get(t)!
+        if (read.length !== 1) fault(`first start: ${t.label} has ${read.length} conversations`)
+        else if (read[0].version !== versions[t.kind]) fault(`first start: the conversation of ${t.label} was written by version ${read[0].version ?? 'unknown'} of its CLI, not ${versions[t.kind]}`)
+      }
+      // The Codex conversation is in the added account's folder (where it was just read), and the default one has none.
+      const inDefault = codexWrote(path.join(HOME, '.codex'))
+      record('default-codex-folder', { conversations: inDefault.length })
+      if (inDefault.length) fault(`first start: ${inDefault.length} Codex conversations are in the default folder, not in the added account's own`)
+      await step('the window process of the first start', first.app, async () => {
+        const end = await readWindowProcess(first.app)
+        record('window-process-first', { whenUp: first.windowPid, ...end })
+        for (const why of windowProcessFaults(first.windowPid, end)) fault(why)
+      })
+      const firstQuit = await quit(first.app, first.pid, 'close-dialog-save', 'first-quit')
+      app = null
+      const logAtFirstQuit = appLog(DATA)
+      for (const why of serviceCrashFaults(logAtFirstQuit, EXPECT, firstQuit)) fault(why)
+      const saved = (readJson(path.join(DATA, 'resources', 'CONFIG', 'session-state.json')) as { sessions?: Array<{ id?: string }> } | null)?.sessions?.map((s) => s.id) ?? []
+      record('saved-at-first-quit', saved)
+      for (const t of NEW_TABS) if (!saved.includes(t.id)) fault(`quit: ${t.label} is not among the saved sessions`)
+
+      /* b. The second start: each session back on its own conversation. */
+      const second = await launch('second', pids)
+      app = second.app
+      let asked = false
+      await step('the second window', second.app, async () => { asked = await pastOpening(second.app, 'second', true) })
+      await step('the sessions are back', second.app, async () => {
+        await click(second.app, '[data-testid="panel-tab-running"]')
+        await until('both sessions back', 90_000, async () => {
+          const ids = await terminalIds(second.app)
+          return NEW_TABS.every((t) => ids.includes(t.id))
+        })
+      })
+      record('back', { asked, terminals: await terminalIds(second.app) })
+      for (const t of NEW_TABS) {
+        await step(`${t.label} after the restart`, second.app, async () => {
+          await show(second.app, t)
+          await sleep(3_000)
+          await ready(second.app, t, 'second')
+          const earlier = await until('the earlier message', 45_000, async () => (await screen(second.app, t.id)).includes(t.first.prompt)).catch(() => false)
+          const answer = t.first.leave === 'done' && (await screen(second.app, t.id)).includes(t.first.answer)
+          record(`earlier-${t.key}`, { messageOnScreen: earlier, answerOnScreen: answer, rows: tail((await readWindow(second.app)).screens[t.id] ?? []) })
+          if (!earlier) fault(`restart: the earlier message of ${t.label} is not on its screen`)
+          if (!answer) fault(`restart: the earlier answer of ${t.label} is not on its screen`)
+          await submit(second.app, t.id, t.back.prompt)
+          await until(`the answer to the new message of ${t.label} on its screen`, TURN_MS, async () => (await screen(second.app, t.id)).includes(t.back.answer))
+            .catch((e: Error) => fault(`restart: ${e.message}`))
+          await sleep(5_000)
+          await second.app.screenshot(path.join(OUT, `second-${t.key}.png`))
+          const conversations = conversationsOf(t)
+          record(`after-${t.key}`, { conversations, rows: tail((await readWindow(second.app)).screens[t.id] ?? []) })
+          const before = conversationsBefore.get(t)!.map((c) => c.id)
+          for (const why of ofRestart([...backFaults(t.label, conversations, t.first.prompt, t.back.prompt), ...sameConversationFaults(t.label, before, conversations, t.first.prompt)])) fault(why)
+        })
+      }
+      await step('the programs after the restart', second.app, () => readPrograms('second start'))
+      const added = everyConversation().filter((c) => !everyBefore.includes(c.id))
+      record('conversations-started-after', added)
+      if (added.length) fault(`restart: ${added.length} new conversations were started after the restart`)
+      await step('the window process of the second start', second.app, async () => {
+        const end = await readWindowProcess(second.app)
+        record('window-process-second', { whenUp: second.windowPid, ...end })
+        for (const why of windowProcessFaults(second.windowPid, end)) fault(why)
+      })
+      const lastQuit = await quit(second.app, second.pid, 'close-dialog-discard', 'after-quit')
+      app = null
+      for (const why of serviceCrashFaults(appLog(DATA).slice(logAtFirstQuit.length), EXPECT, lastQuit)) fault(why)
+      const crashes = crashFiles().filter((n) => !crashesBefore.includes(n))
+      record('crash-files', MAC ? { files: crashes } : 'not read on Linux; a window process that ends is judged instead')
+      if (crashes.length) fault(`crash: ${crashes.length} crash files appeared (${crashes.slice(0, 4).join(', ')})`)
+    } catch (e) {
+      fault(`stopped: ${(e as Error).message.slice(0, 900)}`)
+      await evidence(app, 'stopped')
+    } finally {
+      try {
+        // Every error line a new install writes is a fault.
+        const troubles = logTroubles(appLog(DATA))
+        record('log-errors', troubles.errors.slice(-60).map((l) => l.slice(0, 500)))
+        record('log-warnings', troubles.warnings.slice(-60).map((l) => l.slice(0, 500)))
+        for (const line of troubles.errors.slice(0, 40)) fault(`log: ${line.slice(0, 200)}`)
+        record('stand-in', events.map((e) => ({ run: e.run, step: e.step, at: e.at })))
+        record('claude-stand-in', claudeStandIn.seen)
+        keepLog()
+        fs.writeFileSync(path.join(OUT, 'store-records.json'), JSON.stringify(storeRecords().map(withoutSecrets), null, 2))
+      } catch (e) {
+        fault(`the readings were not all kept: ${(e as Error).message.slice(0, 300)}`)
+      }
+      app?.detach()
+      // Only what this run started: the app, and what its sessions ran.
+      try {
+        for (const pid of pids) if (running(pid)) await endUnixTree(pid)
+        for (const t of tabsNow(await unixProcesses())) for (const p of t.processes) await endUnixTree(p.pid)
+      } catch (e) {
+        console.log(`[uml] not everything was ended: ${(e as Error).message}`)
+      }
+      await codexStandIn.close().catch(() => undefined)
+      claudeStandIn.server.closeAllConnections()
+      await new Promise<void>((r) => claudeStandIn.server.close(() => r()))
+      save()
+    }
+    expect(faults, `the faults the new install check found:\n${faults.join('\n')}`).toEqual([])
   })
 })

@@ -16,6 +16,10 @@ import { MOCK_RESOURCES, MOCK_USERDATA } from '../helpers/test-tmp'
 import { resetKeptConfig } from '../../src/main/config-kept'
 beforeEach(() => { resetKeptConfig() })
 
+// An expected-to-fail test (`it.fails`) reads as passed in vitest's JSON report. This marks it there, so
+// scripts/wp1/skip-ledger.mjs can name it. It changes no result.
+beforeEach(({ task }) => { if (task.type === 'test' && task.fails) (task.meta as Record<string, unknown>).expectedFail = true })
+
 // The file thread (src/main/file-thread.ts, FRZ40): a timer's file reads run on a worker thread
 // in the app. A unit test runs with fake timers and expects what a read gives in the turn that
 // asked for it, and the isolation guard refuses a worker thread made here, so the default is the

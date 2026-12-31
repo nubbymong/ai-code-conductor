@@ -1,10 +1,10 @@
 /**
  * E2E (#480): durable, cross-safe session->conversation tracking, validated in the
- * REAL packaged app.
+ * real built app.
  *
  * Scope — what e2e can honestly assert here:
  *   1. The new `session_conversation` durable table ships and is created when the
- *      packaged app opens transcripts.db at startup (the DDL runs for real, not
+ *      built app opens transcripts.db at startup (the DDL runs for real, not
  *      only under the unit `openTranscriptsDb`).
  *   2. The Restart action — the exact user gesture that used to resume the wrong
  *      conversation — runs end-to-end in the app without crashing, and the session
@@ -48,7 +48,7 @@ function dbFilesContain(dataDir: string, needle: string): boolean {
   return false
 }
 
-test.describe('#480 durable session-conversation tracking (packaged app)', () => {
+test.describe('#480 durable session-conversation tracking (built app)', () => {
   test.describe.configure({ mode: 'serial' })
 
   test('the app ships and creates the session_conversation durable table', async () => {
