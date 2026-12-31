@@ -1,6 +1,6 @@
 /**
  * E2E (#513): the Artifacts command-bar button renders for an account-backed
- * local session and its click is wired, in the REAL packaged app.
+ * local session and its click is wired, in the real built app.
  *
  * The isolated harness has no account by default, so this seeds a primary
  * account profile (profiles.json) and a restored Claude local session bound to

@@ -126,6 +126,8 @@ test.describe('Machines page content', () => {
     // No other machine is listed.
     await expect(page.locator('[data-testid="remote-machines"]')).toBeVisible()
     await expect(page.locator('[data-testid="remote-machine"]')).toHaveCount(0)
+    // Read, and empty: not a list that could not be read.
+    await expect(page.locator('[data-testid="remote-not-read"]')).toHaveCount(0)
   })
 })
 

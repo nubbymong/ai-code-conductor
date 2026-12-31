@@ -14,7 +14,7 @@
  *   - the selected row is the LAST row with the selection mark and an option
  *     number, and Enter may confirm only when that row lies in the live menu
  *     and is the one option the spec answers (never option 1 of the sandbox
- *     menu, the administrator set-up: the owner's, OR6);
+ *     menu, which starts the administrator set-up);
  *   - each screen is answered once (the probes show one of each; a second one
  *     would need its own option text), and nothing is answered while the
  *     screen is unchanged since the last answer;
