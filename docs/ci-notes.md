@@ -939,3 +939,13 @@ a password that is made there and never written out, runs
 `tests/integration/standard-user-cases.mjs` then fails the job unless all four
 cases ran and passed, and the log names them. A case added to that group needs
 its name in that script.
+
+## way-back.yml: from 2.1.2 to a new version and back
+
+`.github/workflows/way-back.yml`, a workflow of its own: `tests/e2e/way-back.spec.ts`
+on windows-2025, ubuntu-24.04 and macos-15 with made-up accounts and a stand-in
+for the assistant. The new version is a published one (`new`) or the packages of a
+finished, green, hand-started release.yml run (`build_run`), whose reading is the
+one job that holds `actions: read`. It is no part of a pull request's run: it
+starts by hand, once the file is on the default branch, or on a push to
+`probe/way-back`. Each system keeps its readings, logs and pictures for 30 days.
