@@ -1,5 +1,5 @@
 /**
- * E2E (#501): the Artifacts core tool ships in the real packaged app.
+ * E2E (#501): the Artifacts core tool is there in the real built app.
  *
  * The command-bar button itself only shows for a local, non-shell session that
  * resolves to an account profile — a state the isolated e2e harness (no accounts,
@@ -29,7 +29,7 @@ test.afterAll(async () => {
   await closeIsolatedApp(ctx)
 })
 
-test.describe('#501 Artifacts core tool (packaged app)', () => {
+test.describe('#501 Artifacts core tool (built app)', () => {
   test('appears in Settings → Custom Commands → Core tools, beside Browser', async () => {
     test.setTimeout(60000)
     // Open Settings from the nav rail. The data-tour anchor is the

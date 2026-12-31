@@ -1,0 +1,221 @@
+# The end-to-end files of tests/e2e that no other workflow starts, run against
+# the app this commit builds, on windows-2025, in parallel parts. Each file runs
+# on its own with retries off, and every file of a part runs even after one is
+# red. A file is red when a test of it fails, is retried, is reported flaky or is
+# skipped, or when none runs; the part is red when any of its files was. Each
+# file's Playwright JSON report (and what its run left, pictures included) is
+# kept for 30 days.
+#
+# It starts where ci.yml starts its full run (a pull request labelled ci-run), by
+# hand, or by a push to probe/screen-tests. It holds no secret and publishes
+# nothing. tests/unit/scripts/screen-tests-job.test.ts holds that every
+# tests/e2e/*.spec.ts is started by this workflow or another.
+
+name: Screen tests
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited]
+    branches: [main, beta, 'release/**']
+  push:
+    branches: ['probe/screen-tests']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# As ci.yml's: the code events of one pull request share a group that cancels;
+# a label or text change that asks for nothing has a group of its own, so it
+# cannot cancel the run of the code; every other run is never cancelled.
+concurrency:
+  group: >-
+    ${{
+      (github.event_name != 'pull_request' || github.run_attempt != 1) && format('screen-tests-run-{0}', github.run_id)
+      || (github.event.action == 'labeled' && github.event.label.name != 'ci-run'
+          || github.event.action == 'unlabeled'
+          || github.event.action == 'edited' && github.event.changes.base.ref.from == '')
+         && format('screen-tests-pr-{0}-labels', github.event.pull_request.number)
+      || format('screen-tests-pr-{0}', github.event.pull_request.number)
+    }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  screen-tests:
+    # The pull request condition is ci.yml's Test jobs' own.
+    if: |
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
+      (contains(github.event.pull_request.labels.*.name, 'ci-run') &&
+       github.event.action != 'unlabeled' &&
+       (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
+       (github.event.action != 'edited' || github.event.changes.base.ref.from != ''))
+    name: Screen tests (${{ matrix.part }})
+    runs-on: windows-2025
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [codex, app, pages, sessions]
+        include:
+          # real_cli: the part also installs the real Codex CLI and starts the
+          # stand-in model that codex-real-launch needs.
+          - part: codex
+            real_cli: true
+            files: >-
+              codex-session-creation codex-mode-restart codex-mode-enable-disable
+              codex-settings-section codex-real-launch
+          - part: app
+            files: >-
+              agent-canvas-frame-security app-launch artifacts-button
+              artifacts-button-click debug-log-bounded footer-account-wrap
+          - part: pages
+            files: github-oauth-ui github-panel model-picker navigation views
+          - part: sessions
+            files: pty-launch-hold session-resume-tracking ssh-mouse-selection terminal-links
+    env:
+      CARGO_TERM_COLOR: never
+      CARGO_INCREMENTAL: '0'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install the pinned Rust toolchain
+        shell: bash
+        working-directory: helper
+        run: rustup show active-toolchain || rustup toolchain install
+
+      - name: Build the session helper (release)
+        shell: bash
+        working-directory: helper
+        run: cargo build --locked --release --bin aicc-helper
+
+      - name: Check the helper carries its own C runtime
+        run: node scripts/check-pe-imports.mjs helper/target/release/aicc-helper.exe
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install the Electron binary
+        run: node node_modules/electron/install.js
+
+      - name: Build the app
+        run: npm run build
+
+      # An unpackaged app reads its session helper beside out/main
+      # (app.getAppPath()), so the tests run the app as a user has it.
+      - name: Put the session helper beside the built app
+        shell: bash
+        run: |
+          mkdir -p out/main/helper/target/release
+          cp helper/target/release/aicc-helper.exe out/main/helper/target/release/aicc-helper.exe
+
+      # The real Codex CLI, at the minimum and the pinned version of the app's
+      # contract, each into a prefix of its own with no install script, as
+      # ci.yml's Codex jobs install it. Neither goes on the job's PATH.
+      - name: Resolve the minimum Codex version
+        id: minimum
+        if: matrix.real_cli
+        run: node tests/integration/codex-conformance-ci.mjs version minimum
+
+      - name: Resolve the pinned Codex version
+        id: pinned
+        if: matrix.real_cli
+        run: node tests/integration/codex-conformance-ci.mjs version pinned
+
+      - name: The runner's own Codex home, before
+        if: matrix.real_cli
+        shell: bash
+        run: node tests/integration/codex-conformance-ci.mjs own-home record "$RUNNER_TEMP/own-codex-home.txt"
+
+      - name: Install both Codex versions, each into its own prefix
+        if: matrix.real_cli
+        shell: bash
+        env:
+          MINIMUM_VERSION: ${{ steps.minimum.outputs.version }}
+          PINNED_VERSION: ${{ steps.pinned.outputs.version }}
+        run: |
+          npm install --global --prefix "$RUNNER_TEMP/codex-minimum" --ignore-scripts --cache "$RUNNER_TEMP/npm-codex-cache" --no-audit --no-fund "@openai/codex@$MINIMUM_VERSION"
+          npm install --global --prefix "$RUNNER_TEMP/codex-pinned" --ignore-scripts --cache "$RUNNER_TEMP/npm-codex-cache" --no-audit --no-fund "@openai/codex@$PINNED_VERSION"
+
+      # The minimum runs by npm's codex.cmd shim, the pinned by the codex.exe
+      # its package holds: both ways the app starts it.
+      - name: Locate the minimum version's npm shim
+        id: shim
+        if: matrix.real_cli
+        shell: bash
+        run: GITHUB_PATH= node tests/integration/codex-conformance-ci.mjs bin "$RUNNER_TEMP/codex-minimum"
+
+      - name: Locate the pinned version's native program
+        id: native
+        if: matrix.real_cli
+        shell: bash
+        run: node tests/integration/codex-conformance-ci.mjs native "$RUNNER_TEMP/codex-pinned"
+
+      - name: Run each file on its own
+        shell: bash
+        env:
+          FILES: ${{ matrix.files }}
+          REAL_CLI: ${{ matrix.real_cli && 'true' || 'false' }}
+          OUT: ${{ runner.temp }}/screen-tests
+          CCC_E2E_REAL_CODEX: ${{ matrix.real_cli && format('{0}={1};{2}={3}', steps.minimum.outputs.version, steps.shim.outputs.bin, steps.pinned.outputs.version, steps.native.outputs.bin) || '' }}
+        run: |
+          mkdir -p "$OUT"
+          stand_in=''
+          if [ "$REAL_CLI" = true ]; then
+            node tests/integration/codex-plain-stand-in.mjs "$RUNNER_TEMP/stand-in.url" > "$OUT/stand-in.log" 2>&1 &
+            stand_in=$!
+            for _ in $(seq 1 100); do
+              if [ -s "$RUNNER_TEMP/stand-in.url" ]; then break; fi
+              sleep 0.2
+            done
+            if [ ! -s "$RUNNER_TEMP/stand-in.url" ]; then
+              echo '::error::the stand-in model did not start'
+              cat "$OUT/stand-in.log"
+              exit 1
+            fi
+            CCC_E2E_FAKE_MODEL_URL="$(cat "$RUNNER_TEMP/stand-in.url")"
+            export CCC_E2E_FAKE_MODEL_URL
+          fi
+          red=''
+          for name in $FILES; do
+            echo "::group::$name"
+            ok=true
+            PLAYWRIGHT_JSON_OUTPUT_NAME="$OUT/$name.json" npx playwright test "tests/e2e/$name.spec.ts" --retries=0 --workers=1 --reporter=list,json --output "$OUT/results/$name" || ok=false
+            node scripts/ci/playwright-no-retry.mjs "$OUT/$name.json" || ok=false
+            node -e "const n = require(process.argv[1]).stats.skipped; if (n) { console.error(n + ' test(s) skipped'); process.exit(1) }" "$OUT/$name.json" || ok=false
+            echo "::endgroup::"
+            if [ "$ok" = true ]; then
+              echo "green: $name"
+            else
+              echo "::error::red: $name"
+              red="$red $name"
+            fi
+          done
+          if [ -n "$stand_in" ]; then
+            kill "$stand_in" 2>/dev/null || true
+            cat "$OUT/stand-in.log"
+          fi
+          if [ -n "$red" ]; then
+            echo "red files:$red"
+            exit 1
+          fi
+
+      - name: No run of the CLI touched the runner's own Codex home
+        if: ${{ !cancelled() && matrix.real_cli }}
+        shell: bash
+        run: node tests/integration/codex-conformance-ci.mjs own-home check "$RUNNER_TEMP/own-codex-home.txt"
+
+      - name: Keep the reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: screen-tests-${{ matrix.part }}
+          path: ${{ runner.temp }}/screen-tests
+          retention-days: 30
+          if-no-files-found: error

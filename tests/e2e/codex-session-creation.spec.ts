@@ -1,5 +1,5 @@
 /**
- * E2E: a Codex saved config, created in the REAL packaged app and bound to a
+ * E2E: a Codex saved config, created in the real built app and bound to a
  * Codex account (WP2).
  *
  * The first cut of this spec (P1.4) opened a "New Terminal Config" entry that

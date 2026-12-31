@@ -5,8 +5,8 @@
  * the way a user does, reading the active terminal's text, the Codex switch
  * in Settings, Accounts, and relaunching the app against the same data dir.
  *
- * VM ONLY, like every e2e helper: the specs that use it launch the Electron
- * app. Nothing here reads or writes the runner's own ~/.codex or ~/.claude:
+ * The specs that use it launch the Electron app, so they run on a CI runner or
+ * a test machine. Nothing here reads or writes the runner's own ~/.codex or ~/.claude:
  * the account's folder and the instance's home are inside the spec's data dir
  * (helpers/electron-app.ts, helpers/isolated-env.ts).
  */

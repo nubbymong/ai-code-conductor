@@ -18,7 +18,8 @@
 // tests/wp1/codex-realm-folders.test.ts (canonical roots and the external
 // overlap, WP1.28/WP1.30) and tests/wp1/codex-realm-isolation.test.ts (two
 // real homes through a fake CLI; CI and VM only). The native keyring smoke on
-// an ephemeral identity is docs/wp1/evidence/keyring-smoke.md, not this file.
+// an ephemeral identity is in the record its item names in
+// tests/wp1/traceability.json, not in this file.
 //
 // PURE: reads one fixture; every filesystem call goes to an in-memory fake.
 // No file is written, no process started, no keyring touched.

@@ -14,10 +14,11 @@
  * Which Codex the app sees is the spec's fake (helpers/fake-codex.ts), which
  * records every session it is started as and stays up until `/exit`; the
  * "sign-in already on this computer" is an empty folder of the spec's own,
- * never the VM user's ~/.codex. Terminals draw with the DOM renderer (GPU
+ * never the user's own ~/.codex. Terminals draw with the DOM renderer (GPU
  * rendering off in the seed) so the spec reads what a tab says.
  *
- * VM ONLY: this launches the Electron app (never on the owner's workstation).
+ * It launches the Electron app; .github/workflows/screen-tests.yml runs it on
+ * a Windows runner.
  */
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import fs from 'fs'

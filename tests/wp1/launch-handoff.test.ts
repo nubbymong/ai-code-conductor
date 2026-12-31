@@ -10,7 +10,7 @@
 //
 // PURE: the real Codex package on a fake CLI, in-memory everything.
 //
-// WP1.2 (the contract half; the real run is docs/wp1/evidence/real-cli-matrix.md):
+// WP1.2 (the contract half; the real run is in the record the item names in traceability.json):
 // a session launches on the account it names, else the provider default, in
 // that account's own realm, and its environment carries nothing of Claude
 // ('preparing a launch in its account's realm').
