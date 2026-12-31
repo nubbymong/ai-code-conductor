@@ -353,11 +353,19 @@ jobs:
 
       - name: Unit tests
         if: steps.scope.outputs.suite != 'false'
-        run: npx vitest run
+        run: npx vitest run --reporter=default --reporter=github-actions --reporter=json --outputFile.json=${{ runner.temp }}/vitest-unit.json
 
       - name: Unit tests (native / SQLite under Electron-as-Node)
         if: steps.scope.outputs.suite != 'false'
-        run: npm run test:unit:native
+        run: node scripts/run-native-tests.mjs --reporter=default --reporter=github-actions --reporter=json --outputFile.json=${{ runner.temp }}/vitest-native.json
+
+      # The suites' reports: docs/ci-notes.md, "The suite's reports".
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.scope.outputs.suite != 'false' }}
+        with:
+          name: vitest-${{ matrix.os }}
+          path: ${{ runner.temp }}/vitest-*.json
+          retention-days: 90
 
       # What a login shell says (2.1.3-beta.43, lane FLT43), on a real fish with
       # nvm.fish 3.1.0 (by its commit) and a real zsh or bash: the check is
@@ -600,6 +608,13 @@ jobs:
           TMP: ${{ steps.temp.outputs.dir }}
         run: npx vitest run --shard=${{ matrix.part }}/${{ matrix.of }} --reporter=default --reporter=github-actions --reporter=json --outputFile.json=${{ runner.temp }}/vitest-part.json
 
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.scope.outputs.suite != 'false' }}
+        with:
+          name: vitest-${{ matrix.os }}-${{ matrix.part }}
+          path: ${{ runner.temp }}/vitest-part.json
+          retention-days: 90
+
       - name: Slowest test files in this part
         if: ${{ !cancelled() && steps.scope.outputs.suite != 'false' }}
         run: node scripts/ci/slow-test-files.mjs "${{ runner.temp }}/vitest-part.json" 15 "part ${{ matrix.part }} of ${{ matrix.of }} on ${{ matrix.os }}"
@@ -671,7 +686,14 @@ jobs:
         env:
           TEMP: ${{ steps.temp.outputs.dir }}
           TMP: ${{ steps.temp.outputs.dir }}
-        run: npm run test:unit:native
+        run: node scripts/run-native-tests.mjs --reporter=default --reporter=github-actions --reporter=json --outputFile.json=${{ runner.temp }}/vitest-native.json
+
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() && steps.scope.outputs.suite != 'false' }}
+        with:
+          name: vitest-${{ matrix.os }}-native
+          path: ${{ runner.temp }}/vitest-native.json
+          retention-days: 90
 
       - name: Build
         if: steps.scope.outputs.suite != 'false'
@@ -1685,36 +1707,7 @@ jobs:
           node scripts/ci/windows-install-check.mjs update --from $from --from-sha256 $sum --to $to --before $env:BEFORE --arch $env:ARCH --files app-files/windows-app-files.json @seed @mode
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
 
-  # The required check `Test (windows-2025)`, for the Windows suite jobs above
-  # (`test-windows-part` and `test-windows-build`, not the release/* installer
-  # jobs). It needs both of them and starts whatever they ended with (`always()`:
-  # without it, a part that failed would leave this job skipped, and a skipped
-  # job reports as passed). scripts/ci/all-parts-passed.mjs then passes only
-  # when each of them passed: a part that failed, was cancelled, timed out or
-  # was skipped fails it. That includes a run cancelled as a whole (a newer
-  # push or run replaced it, or someone cancelled it): this job still starts
-  # and fails, so a Windows run that did not finish never reads as passed. It
-  # is not `!cancelled()`, which does not start it in a cancelled run and can
-  # leave the check skipped. The red check left on a commit that a newer push
-  # replaced is harmless, as the old Windows matrix job's cancelled check was.
-  # Its event rule is otherwise the Test jobs', so on a label change or an
-  # edit it is skipped with them and the results already reported for the
-  # commit stand.
-  #
-  # It is a matrix of one, named from `matrix.os` as the `test` job is, for
-  # that skip: a job skipped by its condition reports its name unexpanded, and
-  # GitHub counts a skipped check as passed. With a plain name, a label change
-  # would report a skipped `Test (windows-2025)` over a red one. `os` only
-  # names the check; the job runs on Linux (below).
-  #
-  # It ends, as the Test jobs do, with the step named after the tree under
-  # test, which a beta release reads to reuse this run (ADR-028, rule 4;
-  # scripts/ci/reuse-green-ci.mjs). Every job of a run checks out the same
-  # commit, so that is the tree the parts tested; on a documentation-only
-  # change, when every part skipped the suite, the step is skipped too. Keep
-  # these two steps last, and never give them always() or continue-on-error.
-  # Nothing in this job is Windows, so it runs on a Linux runner, which starts
-  # in seconds. It only reads.
+  # The required check for the two Windows suite jobs above. docs/ci-notes.md, "test-windows: the required Windows check".
   test-windows:
     needs: [test-windows-part, test-windows-build]
     if: |

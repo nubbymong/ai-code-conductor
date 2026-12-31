@@ -27,6 +27,10 @@ const load = (p: string) => yaml.load(read(p)) as Workflow
 const ci = load('.github/workflows/ci.yml')
 const release = load('.github/workflows/release.yml')
 
+/** What the Test jobs add to `npx vitest run`: reporters and nothing else (the
+ *  JSON report is kept for scripts/wp1/skip-ledger.mjs). No file filter, no -t. */
+const TEST_JOB_REPORTERS = '--reporter=default --reporter=github-actions --reporter=json --outputFile.json=${{ runner.temp }}/vitest-unit.json'
+
 /** The checks the three branch rulesets require (protect-beta, protect-main,
  *  protect-release-lines), as read on 2026-11-14. Rulesets are not in the
  *  repository, so the names are held here: a job renamed away from one of
@@ -529,7 +533,7 @@ describe('ci.yml: a docs-only change skips the suite on Windows and macOS, and t
     for (const name of ['Package Windows installer (release/* branches only)', 'Verify native modules unpacked (release/* branches only)', 'Upload Windows installer', 'Package macOS DMG (release/* branches only)', 'Upload macOS DMG']) {
       expect(Object.values(ci.jobs).flatMap((j) => j.steps.filter((s) => s.name === name)), name).toHaveLength(1)
     }
-    expect(test.steps.find((s) => s.name === 'Unit tests')!.run).toBe('npx vitest run')
+    expect(test.steps.find((s) => s.name === 'Unit tests')!.run).toBe(`npx vitest run ${TEST_JOB_REPORTERS}`)
     expect(test.steps.find((s) => s.name === 'Unit tests')!.env).toBeUndefined()
     // On Windows the unit tests are given a temp folder and nothing else. It is on the runner's other disk, as the
     // system disk, where TEMP is, can stand almost still for minutes (#839, #924); windows-11-arm's parts keep the
@@ -845,11 +849,11 @@ describe('release.yml: a beta release reuses green CI for the same tree; a stabl
     // protected; ci.yml runs on PRs into each of them.
     for (const base of REUSE_PR_BASES) expect(ci.on.pull_request.branches, base).toContain(base)
     expect(REUSE_PR_BASES.some((b) => /[*?]|release/.test(b))).toBe(false)
-    // Linux: the Test job's own runner and command.
+    // Linux: the Test job's own runner, and the release's command with reporters added.
     const ciOses = ci.jobs.test.strategy!.matrix.os as string[]
     const ciSuite = ci.jobs.test.steps.find((s) => s.name === 'Unit tests')!
     expect(ciOses).toContain(release.jobs['build-linux']['runs-on'])
-    expect(suiteStepsOf('build-linux')[0].run).toBe(ciSuite.run)
+    expect(ciSuite.run).toBe(`${suiteStepsOf('build-linux')[0].run} ${TEST_JOB_REPORTERS}`)
     // Windows: the parts' runner, and the release's command split into the
     // parts' shards, with reporters added and nothing filtered out (the parts
     // describe above pins the rest of the command).
