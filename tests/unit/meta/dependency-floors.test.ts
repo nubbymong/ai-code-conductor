@@ -49,7 +49,8 @@
 // 2.2.0 (issue #954) raises both copies of ws for four published advisories:
 // 8.23.4 at the top, and 7.5.16 under chrome-remote-interface, held by the
 // override written under that package. A floor with "under" reads that override
-// and that one nested copy.
+// and that one nested copy. It also raises electron to 44.13.4 (issue #956), whose
+// Chromium backports come from Electron's own security job.
 //
 // The checker is a pure function of the two parsed files, and each way it can
 // fail is run below on a copy put back to the old value, so the checks are
@@ -90,7 +91,7 @@ const FLOORS: Floor[] = [
   { name: 'vite', floor: '8.4.2', was: '7.3.8', sites: ['devDependencies'], allCopies: false },
   { name: 'electron-vite', floor: '6.0.0', was: '5.0.0', sites: ['devDependencies'], allCopies: false },
   { name: 'unzipper', floor: '0.12.4', was: '0.12.3', sites: ['overrides'], allCopies: true },
-  { name: 'electron', floor: '44.13.3', was: '44.11.3', sites: ['devDependencies'], allCopies: false },
+  { name: 'electron', floor: '44.13.4', was: '44.13.3', sites: ['devDependencies'], allCopies: false }, // issue #956
   { name: 'vitest', floor: '5.1.2', was: '4.1.12', sites: ['devDependencies'], allCopies: false },
   { name: 'jsdom', floor: '31.0.1', was: '30.0.1', sites: ['devDependencies'], allCopies: false },
   { name: 'marked', floor: '18.4.2', was: '18.4.0', sites: ['dependencies'], allCopies: false }, // beta.43, LIBS43

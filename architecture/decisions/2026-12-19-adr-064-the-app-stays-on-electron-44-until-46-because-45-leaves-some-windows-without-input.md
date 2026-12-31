@@ -1,6 +1,7 @@
 # ADR-064: The app stays on Electron 44 until 46, because 45 leaves some windows without input
 
-- Status: Accepted (2.1.3-beta.40, lane ELEC40); point 3 amended 26 December 2026 (2.1.3-beta.44)
+- Status: Accepted (2.1.3-beta.40, lane ELEC40); point 3 amended 26 December 2026 (2.1.3-beta.44); the version
+  of point 1 raised 31 December 2026 (2.2.0-rc.2)
 - Date: 2026-12-19
 - Related: issue #816 (the fault and its measurements); CONTEXT.d/2026-12-09-b33-db-dependency-bumps.md
   (the move to 45 in beta.33); CONTEXT.d/2026-12-19-b40-electron-44.md (what was run, and its
@@ -110,6 +111,14 @@ Who else meets the key. In the page it goes no further than the check's own list
 of the app is set up before that one and hears the key first: the keyboard shortcuts' capture listener on the window (useKeyboardShortcuts). It
 has no shortcut for F24, and at a start the user's own shortcuts are not read yet. In main, window-home.ts watches the window's input too; it
 acts on input only while the window's own screen is gone.
+
+## Amendment, 31 December 2026 (2.2.0-rc.2, #956): 44.13.4
+
+The one exact version of point 1 is 44.13.4. It carries 18 changes over from Chromium, put together by Electron's
+backport job for security fixes, on the same Chromium (152.0.7977.169) and Node (24.24.0) versions; the API types are
+the same. The figures above were read on 44.13.3. The check at the start stays as it is.
+
+## What a move to 46 needs
 
 A move to Electron 46 still needs the two readings named above. The first is then read with the check taken out, or from the check's own
 line in the log, which says each time a page was loaded again.
