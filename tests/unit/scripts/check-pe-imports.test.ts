@@ -598,7 +598,7 @@ describe('every Windows build of the shipped helper is checked right after it is
         })
       }
     }
-    // The three files that build the shipped helper, and no other. ci.yml builds it
+    // The four files that build the shipped helper, and no other. ci.yml builds it
     // nine times on Windows: the Helper job (both Windows legs, one step), the
     // release/* test installer and, from 2.1.3-beta.30, its arm64 Windows helper
     // job, the dispatch-only Probe P21 job, which measures the program it builds,
@@ -609,8 +609,9 @@ describe('every Windows build of the shipped helper is checked right after it is
     // from 2.1.3-beta.45, the dispatch-only first start job, whose packaged app carries it.
     // release.yml builds it twice: build-windows (x64) and, from 2.1.3-beta.30,
     // helper-windows-arm64 on the Windows on Arm runner. From 2.1.3-beta.45
-    // guide-walks.yml builds it once, for the app the Feature Guide records.
-    expect(builds).toEqual({ '.github/workflows/ci.yml': 9, '.github/workflows/guide-walks.yml': 1, '.github/workflows/release.yml': 2 })
+    // guide-walks.yml builds it once, for the app the Feature Guide records, and
+    // screen-tests.yml once, for the app its end-to-end files run against.
+    expect(builds).toEqual({ '.github/workflows/ci.yml': 9, '.github/workflows/guide-walks.yml': 1, '.github/workflows/release.yml': 2, '.github/workflows/screen-tests.yml': 1 })
   })
 
   it('the arm64 check form is the x64 one with the machine type given, and only a Windows on Arm job uses it', () => {
