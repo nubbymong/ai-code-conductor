@@ -8,7 +8,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'fs'
 import { resolve } from 'path'
 import * as J from '../../e2e/helpers/way-back-judges'
-import { EXPLAINED, ALLOWED_LOG } from '../../e2e/helpers/way-back-explained'
+import { EXPLAINED, ALLOWED_LOG, REMOVED_BY } from '../../e2e/helpers/way-back-explained'
 
 const W = require('../../../scripts/ci/way-back.cjs') as {
   asked: (env: Record<string, string>) => { new: string; build_run: string }
@@ -137,6 +137,23 @@ describe('the user\'s files', () => {
     expect(J.judgeFile(before, undefined, []).faults[0]).toContain('not proven')
     expect(J.judgeFiles([before], null, [])[0].faults[0]).toContain('not proven')
   })
+  it('passes the parts of what the check itself made, and no other addition', () => {
+    const now = J.readOf('the saved configs', 'configs', buf([...configs, { id: 'c3', label: 'Made here', sessionType: 'local' }]))
+    expect(J.judgeFile(before, now, [], { made: ['c3'] })).toMatchObject({ state: 'changed', faults: [] })
+    expect(J.judgeFile(before, now, [], { made: ['c4'] }).faults.length).toBeGreaterThan(0)
+    expect(J.judgeFile(before, now, []).faults.length).toBeGreaterThan(0)
+    // Never a value of an item that was there at the start.
+    expect(J.judgeFile(before, J.readOf('the saved configs', 'configs', buf([{ ...configs[0], label: 'Uno' }, configs[1]])), [], { made: ['c1'] }).faults[0]).toContain('c1: label')
+  })
+  it('keeps a file that is gone a fault, and says who takes it away where the source does', () => {
+    const kept = J.readOf('the first account\'s kept sign-in', 'credentials', buf({ claudeAiOauth: {} }))
+    const gone = J.readOf('the first account\'s kept sign-in', 'credentials', null)
+    const verdict = J.judgeFile(kept, gone, EXPLAINED, { removedBy: REMOVED_BY })
+    expect(verdict.state).toBe('fault')
+    expect(verdict.faults[0]).toContain('is gone (the new version takes such a file away')
+    expect(J.judgeFile(before, J.readOf('the saved configs', 'configs', null), [], { removedBy: REMOVED_BY }).faults[0]).toBe('files: the saved configs is gone')
+    for (const r of REMOVED_BY) expect(r.by).toMatch(/src\/[\w./-]+\.tsx?/)
+  })
   it('faults a part that changed by nothing named, and passes one the source names', () => {
     const now = [{ ...configs[0], model: 'x' }, configs[1]]
     expect(judged(now).faults[0]).toContain('nothing this check can name')
@@ -153,7 +170,23 @@ describe('the user\'s files', () => {
       expect(e.why).toMatch(/src\/[\w./-]+\.tsx?/)
       expect(e.how).not.toBe('gone')
     }
-    for (const a of ALLOWED_LOG) expect(a.why.length).toBeGreaterThan(20)
+    for (const a of ALLOWED_LOG) expect(a.why).toMatch(/src\/[\w./-]+\.tsx?/)
+  })
+})
+
+describe('the app\'s error lines', () => {
+  const registry = '[2026-01-01T00:00:00.000Z] [ERROR] [registry] claude: reconcile not applied (recovery): the account registry is in recovery mode'
+  const refused = (account: string) => `[2026-01-01T00:00:00.000Z] [ERROR] [profiles] session 0a1b: fresh deferred spawn failed with no PTY -- notifying the renderer | machine=this-computer account=${account} feature=x`
+  const left = (line: string, os: J.Os, which: J.Which) => J.unexpectedErrors([line], ALLOWED_LOG, os, which)
+  it('passes a line only where it is right', () => {
+    expect(left(registry, 'linux', 'old')).toEqual([])
+    expect(left(registry, 'linux', 'new')).toHaveLength(1)
+    expect(left(registry, 'win32', 'older')).toHaveLength(1)
+    expect(left(refused('Second'), 'darwin', 'new')).toEqual([])
+    expect(left(refused('Second'), 'darwin', 'old')).toHaveLength(1)
+    expect(left(refused('Second'), 'win32', 'new')).toHaveLength(1)
+    expect(left(refused('first@example.invalid'), 'darwin', 'new')).toHaveLength(1)
+    expect(left('[2026-01-01T00:00:00.000Z] [ERROR] [profiles] something else', 'linux', 'old')).toHaveLength(1)
   })
 })
 

@@ -27,7 +27,7 @@ import { appMains, catchesSigUsr1, endUnixTree, unixProcesses } from './helpers/
 import { appLog } from './helpers/kept-sessions'
 import { logTroubles } from './helpers/update-unix-judges'
 import * as J from './helpers/way-back-judges'
-import { EXPLAINED, ALLOWED_LOG } from './helpers/way-back-explained'
+import { ALLOWED_LOG, EXPLAINED, REMOVED_BY } from './helpers/way-back-explained'
 import { emptyGitHubConfig } from '../../src/shared/github-constants'
 
 const HOSTED = process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted'
@@ -385,9 +385,11 @@ async function reachWorkbench(s: Started): Promise<void> {
       const words = (e: Element) => (e.textContent ?? '').replace(/\s+/g, ' ').trim()
       const buttons = [...document.querySelectorAll<HTMLButtonElement>('button')].filter((b) => shown(b) && !b.disabled)
       // A way past a page before the way through it: nothing is set up that the person did not have.
-      const pick = buttons.find((b) => /^(Skip for now|Not now|Later|Maybe later|Skip to the app|Skip)$/.test(words(b)))
+      const pick = buttons.find((b) => /^(Skip for now|Not now|Later|Maybe later|Skip to the app|Skip|Continue anyway)( →)?$/.test(words(b)))
         ?? buttons.find((b) => b.dataset.testid === 'setup-next' || b.dataset.testid === 'look-main')
-        ?? buttons.find((b) => (b.classList.contains('cta') ? /^(Set it up|Continue|Next|Done|Finish)\b/.test(words(b)) : /^(Continue|Got it|Done)$/.test(words(b))))
+        ?? buttons.find((b) => (b.classList.contains('cta') ? /^(Set it up|Let's go|Continue|Next|Done|Finish)\b/.test(words(b)) : /^(Continue|Got it|Done)$/.test(words(b))))
+        // A page that will not go on until something is connected is turned off, as a person without it does.
+        ?? (document.querySelector('button.cta:disabled') ? buttons.find((b) => words(b) === 'Off') : undefined)
       if (pick) { const said = words(pick); pick.click(); return { pressed: said, ready: false } }
       const saved = document.querySelector<HTMLElement>('[data-testid="panel-tab-saved"]')
       if (!saved || !shown(saved)) return { pressed: '', ready: false }
@@ -468,7 +470,8 @@ async function readAccounts(s: Started, which: J.Which, ids: Ids): Promise<Accou
           const card = cards.find((c) => (c.dataset.accountKey ?? '').includes(id)) ?? cards.find((c) => c.innerText.includes(email))
           if (!card) return { signIn: '', words: '', hovers: [] as string[] }
           const cell = card.querySelector<HTMLElement>('[data-testid="accounts-card-sign-in"]')
-          return { signIn: (cell?.innerText ?? '').replace(/\s+/g, ' ').trim(), words: card.innerText.replace(/\s+/g, ' ').trim(), hovers: [...card.querySelectorAll('[title]')].map((e) => e.getAttribute('title') ?? '') }
+          // The cell shows a dot; its words are the version's own hover, "Sign-in: ...".
+          return { signIn: (cell?.getAttribute('title') || cell?.innerText || '').replace(/\s+/g, ' ').trim(), words: card.innerText.replace(/\s+/g, ' ').trim(), hovers: [...card.querySelectorAll('[title]')].map((e) => e.getAttribute('title') ?? '') }
         }, [ids[role], EMAILS[role]] as [string, string])
         : await s.app.page((id: string) => {
           const el = document.querySelector<HTMLElement>(`[data-testid="profile-row-${id}"]`)
@@ -486,6 +489,9 @@ async function readAccounts(s: Started, which: J.Which, ids: Ids): Promise<Accou
     }
     return out
   })
+  // What a version says about the list of accounts itself, kept for the record.
+  const notice = await s.app.page(() => (document.body.innerText ?? '').split('\n').find((l) => l.includes('The account list is not available'))?.trim() ?? '', null).catch(() => '')
+  if (notice) note(`${s.step}: the accounts page also says: ${notice}`)
   await reading(s.step, 'the way back to the saved list', () => must('the Saved tab', 20_000, s, '[data-testid="panel-tab-saved"]'))
   return { profiles: profiles as J.Profile[] | null, auth, rows: seen, whole }
 }
@@ -551,7 +557,15 @@ async function makeThings(s: Started): Promise<void> {
   await sleep(3_000)
 }
 
-const madeShown = async (s: Started): Promise<{ config: boolean; command: boolean; seededCommand: boolean }> => {
+/** What the window shows of what was made. A button given to one config is looked for on that config's tab. */
+const madeShown = async (s: Started): Promise<{ scopedTo: string; config: boolean; command: boolean; seededCommand: boolean }> => {
+  const given = (jsonOf<Array<{ label: string; configId?: string }>>(path.join(CONFIG, 'commands.json')) ?? []).find((c) => c.label === MADE.commandLabel)?.configId
+  const role = (['first', 'second'] as const).find((r) => CONFIGS[r].id === given)
+  if (role) {
+    await click(s, '[data-testid="session-tab"]', CONFIGS[role].label)
+    await sleep(1_500)
+  }
+  await picture(s, 'made-shown')
   const command = await s.app.page(([made, seeded]: [string, string]) => {
     const shown = [...document.querySelectorAll<HTMLElement>('button, [data-command-id]')].filter((e) => e.checkVisibility({ visibilityProperty: true })).map((e) => e.textContent ?? '')
     return { command: shown.some((t) => t.includes(made)), seededCommand: shown.some((t) => t.includes(seeded)) }
@@ -559,7 +573,7 @@ const madeShown = async (s: Started): Promise<{ config: boolean; command: boolea
   await must('the Saved tab', 20_000, s, '[data-testid="panel-tab-saved"]')
   await sleep(1_000)
   const config = await s.app.page((label: string) => [...document.querySelectorAll('[data-testid="config-row"]')].some((r) => (r.textContent ?? '').includes(label)), MADE.configLabel)
-  return { config, ...command }
+  return { scopedTo: role ? `the config on the ${role} account` : given ? 'another config' : 'every config', config, ...command }
 }
 
 /* ---------- the files ---------- */
@@ -692,7 +706,13 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
               row.started = starts.map((r) => (r.starts.length === 0 ? `${r.role}: none${J.refusesOnMac(OS, step.which, r.role) ? ' (the Mac rule)' : ''}` : `${r.role}${r.starts[0].account === ids![r.role] ? '' : ' (another account folder)'}`)).join(', ') || 'none'
               await sleep(2_000)
               await picture(app, 'sessions')
-              if (step.n === 1) await reading(step.id, 'the making of a config and a button', () => makeThings(app))
+              if (step.n === 1) {
+                await reading(step.id, 'the making of a config and a button', () => makeThings(app))
+                const shown = await reading(step.id, 'what was just made, as shown', () => madeShown(app))
+                record(`${step.id}-made-shown`, shown)
+                if (shown && !shown.config) fault(step.id, [`made: right after it was saved, the saved list does not show ${MADE.configLabel}`])
+                if (shown && !shown.command) fault(step.id, [`made: right after it was saved, the command bar for ${shown.scopedTo} does not show ${MADE.commandLabel}`])
+              }
               if (step.n >= 2) {
                 const shown = await reading(step.id, 'what was made in the new version, as shown', () => madeShown(app))
                 record(`${step.id}-made-shown`, shown)
@@ -710,27 +730,13 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
           const whole = appLog(DATA)
           const said = whole.slice(whole.length >= logAt ? logAt : 0)
           const troubles = logTroubles(said)
-          const errors = troubles.errors.filter((l) => !ALLOWED_LOG.some((a) => a.line.test(l)))
+          const errors = J.unexpectedErrors(troubles.errors, ALLOWED_LOG, OS, step.which)
           record(`${step.id}-log`, { lines: said.split('\n').length, errors: troubles.errors.map((l) => l.slice(0, 400)), warnings: troubles.warnings.length, allowed: troubles.errors.length - errors.length })
           if (s && !said.trim()) fault(step.id, ['log: app.log holds no line of this run (not proven)'])
           fault(step.id, errors.slice(0, 20).map((l) => `log: ${l.replace(/^\[[^\]]+\] /, '').slice(0, 240)}`))
 
           const files = userFiles(ids, baseline?.map((b) => b.name) ?? null)
           record(`${step.id}-files`, files.map((f) => ({ name: f.name, sha256: f.sha256 })))
-          if (step.n === 0) {
-            baseline = files
-            record('baseline-parts', files.map((f) => ({ name: f.name, parts: Object.keys(f.parts ?? {}), rest: Object.keys(f.rest ?? {}) })))
-            row.equal = `${files.filter((f) => f.sha256).length} hashed`
-            row.changed = 'the start of the chain'
-            fault(step.id, files.filter((f) => !f.sha256).map((f) => `files: ${f.name} is not there before the first change`))
-          } else if (baseline) {
-            const verdicts = J.judgeFiles(baseline, files, EXPLAINED)
-            record(`${step.id}-files-against-start`, verdicts)
-            if (previous) record(`${step.id}-files-against-the-step-before`, J.judgeFiles(previous, files, EXPLAINED).filter((v) => v.state !== 'equal').map((v) => ({ name: v.name, state: v.state, named: v.named, faults: v.faults })))
-            fault(step.id, verdicts.flatMap((v) => v.faults))
-            row.equal = `${verdicts.filter((v) => v.state === 'equal').length} of ${verdicts.length}`
-            row.changed = verdicts.filter((v) => v.state === 'changed').map((v) => v.name).join('; ') || 'none'
-          }
           if (step.n === 1) {
             const configs = jsonOf<Array<{ id: string; label: string }>>(path.join(CONFIG, 'configs.json')) ?? []
             const commands = jsonOf<Array<{ id: string; label: string }>>(path.join(CONFIG, 'commands.json')) ?? []
@@ -743,6 +749,21 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
             } else {
               fault(step.id, [`made: ${!config ? 'the config' : 'the button'} made in the new version is not in its file`])
             }
+          }
+          if (step.n === 0) {
+            baseline = files
+            record('baseline-parts', files.map((f) => ({ name: f.name, parts: Object.keys(f.parts ?? {}), rest: Object.keys(f.rest ?? {}) })))
+            row.equal = `${files.filter((f) => f.sha256).length} hashed`
+            row.changed = 'the start of the chain'
+            fault(step.id, files.filter((f) => !f.sha256).map((f) => `files: ${f.name} is not there before the first change`))
+          } else if (baseline) {
+            const known: J.Known = { made: made ? [made.configId, made.commandId] : [], removedBy: REMOVED_BY }
+            const verdicts = J.judgeFiles(baseline, files, EXPLAINED, known)
+            record(`${step.id}-files-against-start`, verdicts)
+            if (previous) record(`${step.id}-files-against-the-step-before`, J.judgeFiles(previous, files, EXPLAINED, known).filter((v) => v.state !== 'equal').map((v) => ({ name: v.name, state: v.state, named: v.named, faults: v.faults })))
+            fault(step.id, verdicts.flatMap((v) => v.faults))
+            row.equal = `${verdicts.filter((v) => v.state === 'equal').length} of ${verdicts.length}`
+            row.changed = verdicts.filter((v) => v.state === 'changed').map((v) => v.name).join('; ') || 'none'
           }
           previous = files
         }

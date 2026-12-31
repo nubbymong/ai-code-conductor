@@ -254,11 +254,18 @@ export interface FileVerdict { name: string; state: 'equal' | 'changed' | 'fault
 
 const bare = (part: string): string => part.replace(/^.*: /, '')
 
-export function judgeFile(before: FileRead, now: FileRead | undefined, explained: readonly Explained[]): FileVerdict {
+/** What the check itself knows: the ids of what it made after the start, and who takes a file away where the source says so. */
+export interface Known { made?: readonly string[]; removedBy?: ReadonlyArray<{ name: RegExp; by: string }> }
+
+export function judgeFile(before: FileRead, now: FileRead | undefined, explained: readonly Explained[], known: Known = {}): FileVerdict {
   const fault = (line: string): FileVerdict => ({ name: before.name, state: 'fault', named: [], faults: [`files: ${before.name} ${line}`] })
   if (before.sha256 === null) return fault('was not there before the first change (not proven)')
   if (!now) return fault('was not read (not proven)')
-  if (now.sha256 === null) return fault('is gone')
+  // A file that is gone stays a fault where the source says who took it away; the line says so.
+  if (now.sha256 === null) {
+    const by = known.removedBy?.find((r) => r.name.test(before.name))?.by
+    return fault(by ? `is gone (${by})` : 'is gone')
+  }
   if (now.sha256 === before.sha256) return { name: before.name, state: 'equal', named: [], faults: [] }
   if (before.kind === 'transcript') return fault('has other bytes than before')
   if (!before.parts || !before.rest) return fault('could not be read as it was before the first change (not proven)')
@@ -270,6 +277,11 @@ export function judgeFile(before: FileRead, now: FileRead | undefined, explained
     const d = differing(a, b)
     for (const how of ['added', 'changed', 'gone'] as const) {
       for (const part of d[how]) {
+        // A config or a button the check made after the start is not there to compare with: madeFaults follows it.
+        if (how === 'added' && (before.kind === 'configs' || before.kind === 'commands') && known.made?.some((id) => part.startsWith(`${id}: `))) {
+          named.push(`${part} added: made in the new version by this check`)
+          continue
+        }
         const found = explained.find((e) => e.kind === before.kind && e.how === how && e.part.test(bare(part)))
         if (found) named.push(`${part} ${how}: ${found.why}`)
         else faults.push(`files: ${before.name}: ${users ? 'what the user made' : 'a part'} "${part}" ${how}${users ? '' : ', by nothing this check can name'}`)
@@ -281,10 +293,18 @@ export function judgeFile(before: FileRead, now: FileRead | undefined, explained
   return { name: before.name, state: faults.length ? 'fault' : 'changed', named, faults }
 }
 
-export function judgeFiles(before: readonly FileRead[], now: readonly FileRead[] | null, explained: readonly Explained[]): FileVerdict[] {
+export function judgeFiles(before: readonly FileRead[], now: readonly FileRead[] | null, explained: readonly Explained[], known: Known = {}): FileVerdict[] {
   if (!now) return before.map((b) => ({ name: b.name, state: 'fault' as const, named: [], faults: [`files: ${b.name} was not read (not proven)`] }))
-  return before.map((b) => judgeFile(b, now.find((n) => n.name === b.name), explained))
+  return before.map((b) => judgeFile(b, now.find((n) => n.name === b.name), explained, known))
 }
+
+/* ---------- the app's log ---------- */
+
+/** An error line that is right to see, and where: on which system, on which of the chain's versions. */
+export interface AllowedLine { line: RegExp; why: string; os?: Os; which?: Which }
+
+export const unexpectedErrors = (errors: readonly string[], allowed: readonly AllowedLine[], os: Os, which: Which): string[] =>
+  errors.filter((l) => !allowed.some((a) => (!a.os || a.os === os) && (!a.which || a.which === which) && a.line.test(l)))
 
 /* ---------- what was made in the new version ---------- */
 
