@@ -10,6 +10,8 @@
  *     that conversation.
  *   - Row 33: each tab's resume list ("Restart and pick a conversation") holds
  *     its own conversation and nothing of the other's, both ways.
+ *   - Row 21: with the two tabs live at once, the footer holds one pill for
+ *     each account, each with the figures the stand-in model sent that account.
  *   - Row 25: the usage index lists the two accounts' sessions and this
  *     computer's own (made by a `codex exec` of the run, in the run's home),
  *     each under its own source, each turn of the session file priced once: in
@@ -30,64 +32,20 @@ import fs from 'fs'
 import path from 'path'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import {
-  CODEX_ACCOUNT, seedCodexAccount, openSession, activeSessionId, terminalRows, ptyWrite, answerFirstScreen, relaunchAt, savedSessions, sameFolder,
+  CODEX_ACCOUNT, seedCodexAccount, openSession, activeSessionId, terminalRows, relaunchAt, savedSessions, sameFolder,
 } from './helpers/codex-mode'
-import { nextFirstScreen, composerReady, type FirstScreenAnswer } from './helpers/codex-first-screens'
 import {
   DEAD_PROXY, SECOND_ACCOUNT, realmOf, ownCodexHome, seedSecondAccount, writeCodexHome, pathFor, cliEnv, signIn, askOnce, conversationsIn,
-  createConfigFor, programsNaming, quitKeepingSessions, priceOfTheRun,
+  createConfigFor, programsNaming, quitKeepingSessions, priceOfTheRun, readyComposer, ask, installsGiven,
 } from './helpers/codex-rows'
-import { row9Faults, row33Faults, row25Faults, row25Counts, resumeList, rowPrompt, rowReply, shortId, type Row25Source, type IndexRow, type IndexReading, type SessionDetail, type RowTab } from './helpers/codex-row-judges'
+import { row9Faults, row33Faults, row25Faults, row25Counts, row21Faults, ROWS_ALLOWANCE, resumeList, rowPrompt, rowReply, shortId, type Row25Source, type IndexRow, type IndexReading, type SessionDetail, type RowTab, type AccountPill } from './helpers/codex-row-judges'
 import { classifyCodexVersion, CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION } from '../../src/main/providers/codex/cli-contract'
 
 const MODEL_URL = (process.env.CCC_E2E_FAKE_MODEL_URL ?? '').trim()
 const GIVEN = (process.env.CCC_E2E_REAL_CODEX ?? '').trim()
 
 /** The installs given, each an absolute path to an existing file. */
-const INSTALLS = GIVEN.split(';').flatMap((part) => {
-  const at = part.indexOf('=')
-  const version = part.slice(0, at).trim()
-  const bin = part.slice(at + 1).trim()
-  return at > 0 && /^\d+\.\d+\.\d+$/.test(version) && path.isAbsolute(bin) && fs.existsSync(bin) ? [{ version, bin }] : []
-})
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const shown = async (page: Page): Promise<string> => (await terminalRows(page)).filter((l) => l.trim()).join('\n')
-
-/**
- * Answer Codex's first screens (the 9.2 rules, helpers/codex-first-screens.ts)
- * until the composer of the tab on screen is ready. Answers the screens seen,
- * and `list` where the tab drew the app's resume list instead.
- */
-async function readyComposer(page: Page, sid: string): Promise<{ screens: string; list: boolean }> {
-  const answered: FirstScreenAnswer[] = []
-  const seen = () => answered.map((a) => a.kind).join(', ') || 'none'
-  const deadline = Date.now() + 150_000
-  while (Date.now() < deadline) {
-    const rows = await terminalRows(page)
-    if (resumeList(rows)) return { screens: seen(), list: true }
-    const next = nextFirstScreen(rows, answered)
-    if (next.act === 'answer') {
-      answered.push({ kind: next.kind, screen: await answerFirstScreen(page, sid, next.kind) })
-      continue
-    }
-    if (next.act === 'none' && composerReady(rows)) {
-      await sleep(300)
-      if (composerReady(await terminalRows(page))) return { screens: seen(), list: false }
-    }
-    await sleep(250)
-  }
-  throw new Error(`no ready composer within the bound; the screen:\n${await shown(page)}`)
-}
-
-/** Type a prompt into the tab on screen, send it, and wait for the stand-in's answer to it. */
-async function ask(page: Page, sid: string, tag: string): Promise<void> {
-  await ptyWrite(page, sid, rowPrompt(tag))
-  await expect.poll(async () => (await terminalRows(page)).some((l) => l.includes(rowPrompt(tag))), { timeout: 10_000, message: `the composer never showed ${rowPrompt(tag)}` }).toBe(true)
-  await sleep(300)
-  await ptyWrite(page, sid, '\r')
-  await expect.poll(async () => (await terminalRows(page)).some((l) => l.includes(rowReply(tag))), { timeout: 60_000, message: `no answer to ${rowPrompt(tag)}` }).toBe(true)
-}
+const INSTALLS = installsGiven(GIVEN)
 
 /** The page keeps the last conversation id the app's status named for each session. */
 async function watchConversations(page: Page): Promise<void> {
@@ -171,6 +129,15 @@ async function usageReadings(page: Page, files: number): Promise<{ before: Index
   return { before, after: await readIndex(page) }
 }
 
+/** The account pills of the footer: each one's label, and what each of its meters reads. */
+const footerPills = (page: Page): Promise<AccountPill[]> => page.getByTestId('multi-account-pill').evaluateAll((pills) => pills.map((pill) => ({
+  label: (pill.querySelector('[data-testid="multi-account-pill-label"]')?.textContent ?? '').trim(),
+  meters: Array.from(pill.querySelectorAll('[role="progressbar"]')).map((m) => ({
+    window: (m.getAttribute('aria-label') ?? '').replace(/ rate limit used$/, ''),
+    used: Number(m.getAttribute('aria-valuenow')),
+  })),
+})))
+
 function record(line: string): void {
   test.info().annotations.push({ type: 'rows', description: line })
   console.log(`rows: ${line}`)
@@ -253,6 +220,14 @@ for (const { version, bin } of INSTALLS) {
       const idA = await conversationWith(homeA, 1)
       const idB = await conversationWith(homeB, 1)
       expect(idA).not.toBe(idB)
+
+      // Row 21: both accounts are live, each with the allowance its own answers carried.
+      const wanted = ([[CODEX_ACCOUNT.name, ROWS_ALLOWANCE.A], [SECOND_ACCOUNT.name, ROWS_ALLOWANCE.B]] as const)
+        .map(([name, [fiveHour, weekly]]) => ({ name, figures: { '5h': fiveHour, Weekly: weekly } }))
+      await expect.poll(async () => row21Faults(wanted, await footerPills(page)).length, { timeout: 60_000 }).toBe(0).catch(() => {})
+      const pills = await footerPills(page)
+      const faults21 = row21Faults(wanted, pills)
+      record(`row 21: the footer's pills, with both tabs live: ${pills.map((p) => `${p.label} (${p.meters.map((m) => `${m.window} ${m.used}%`).join(', ') || 'no meter'})`).join('; ') || 'none'}; ${faults21.length ? faults21.join(' | ') : 'one for each account, each with its own figures'}`)
       // The app itself has taken each tab's conversation before it is quit.
       await expect.poll(() => namedConversation(page, sidA), { timeout: 60_000, message: 'the app never named the conversation of the first tab' }).toBe(idA)
       await expect.poll(() => namedConversation(page, sidB), { timeout: 60_000, message: 'the app never named the conversation of the second tab' }).toBe(idB)
@@ -300,7 +275,7 @@ for (const { version, bin } of INSTALLS) {
           + `its folder ${path.basename(t.home)} then holds ${folders.find((f) => f.label === t.label)?.conversations.map((c) => `${shortId(c.id)} (${c.said.filter((x) => t.prompts.some((p) => x.includes(p))).length} of its 2 prompts)`).join(', ')}`)
       }
       record(`row 9: ${faults9.length ? `${faults9.length} faults` : 'as the row says'}`)
-      if (listShown.length) expect(faults9).toEqual([])
+      if (listShown.length) expect([...faults21, ...faults9]).toEqual([])
 
       // Row 33: each tab's own resume list, both ways.
       const faults33: string[] = []
@@ -334,7 +309,7 @@ for (const { version, bin } of INSTALLS) {
       for (const line of row25Counts(sources, readings, price)) record(`row 25, ${line}`)
       record(`row 25: ${before.rows.length} Codex sessions listed before the Rescan and ${after.rows.length} after it; ${faults25.length ? `${faults25.length} faults: ${faults25.join(' | ')}` : 'as the row says'}`)
 
-      expect([...faults9, ...faults33, ...faults25]).toEqual([])
+      expect([...faults21, ...faults9, ...faults33, ...faults25]).toEqual([])
     })
   })
 }

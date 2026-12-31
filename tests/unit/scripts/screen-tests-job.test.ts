@@ -205,6 +205,7 @@ describe('how screen-tests.yml runs', () => {
   it('the part that runs the real launch and the rows installs the real CLI and starts the stand-in model, and only that part', () => {
     expect(parts.filter((p) => p.files.split(/\s+/).includes('codex-real-launch'))).toEqual(parts.filter((p) => p.real_cli))
     expect(parts.filter((p) => p.files.split(/\s+/).includes('codex-rows'))).toEqual(parts.filter((p) => p.real_cli))
+    expect(parts.filter((p) => p.files.split(/\s+/).includes('codex-setup-rows'))).toEqual(parts.filter((p) => p.real_cli))
     expect(parts.filter((p) => p.real_cli).length).toBe(1)
     const installs = job.steps.filter((s) => /npm install --global --prefix/.test(s.run ?? ''))
     expect(installs.length).toBe(1)
@@ -238,9 +239,9 @@ describe('the macOS and Linux job of the Codex rows file', () => {
     }
   })
 
-  it('runs the rows file with retries off and judges its report: no retry, nothing skipped', () => {
+  it('runs the two rows files with retries off and judges their report: no retry, nothing skipped', () => {
     expect(run.shell).toBe('bash')
-    expect(run.run).toContain('npx playwright test tests/e2e/codex-rows.spec.ts --retries=0 --workers=1 --reporter=list,json')
+    expect(run.run).toContain('npx playwright test tests/e2e/codex-rows.spec.ts tests/e2e/codex-setup-rows.spec.ts --retries=0 --workers=1 --reporter=list,json')
     expect(run.run).toContain('node scripts/ci/playwright-no-retry.mjs "$OUT/codex-rows.json" || ok=false')
     expect(run.run).toContain('stats.skipped')
     expect(run.run).toContain('xvfb-run')

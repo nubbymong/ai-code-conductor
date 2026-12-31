@@ -46,14 +46,17 @@ export function isolatedHomeDir(dataDir: string): string {
 /** The launch environment for the instance whose data dir is `dataDir`: the
  *  runner's (`base`), the app's e2e switches, the isolated home, then `extra`.
  *  Makes the home with its `.claude` folder and the two AppData folders a
- *  Windows home has. */
+ *  Windows home has; `folders` names others, for a spec that reads what the
+ *  app itself makes there. */
 export function isolatedLaunchEnv(
   dataDir: string,
   extra: Record<string, string | undefined> = {},
   base: Record<string, string | undefined> = process.env,
+  folders: readonly string[] = HOME_FOLDERS,
 ): Record<string, string> {
   const home = isolatedHomeDir(dataDir)
-  for (const dir of HOME_FOLDERS) fs.mkdirSync(path.join(home, dir), { recursive: true })
+  fs.mkdirSync(home, { recursive: true })
+  for (const dir of folders) fs.mkdirSync(path.join(home, dir), { recursive: true })
   const env: Record<string, string | undefined> = { ...base }
   const set = (key: string, value: string | undefined): void => {
     for (const existing of Object.keys(env)) {

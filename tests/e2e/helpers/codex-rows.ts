@@ -1,6 +1,6 @@
 /**
- * What tests/e2e/codex-rows.spec.ts does to the machine it runs on: the second
- * Codex account, the throwaway Codex homes (each signed in with a made-up key
+ * What tests/e2e/codex-rows.spec.ts and codex-setup-rows.spec.ts do to the
+ * machine they run on: the second Codex account, the throwaway Codex homes (each signed in with a made-up key
  * and pointed at the loopback stand-in model), the Codex run outside the app
  * that fills this computer's own folder, the reading of session files and of
  * running processes, and the quit that keeps the sessions. What is judged is in
@@ -15,13 +15,21 @@ import { execFileSync, spawnSync } from 'child_process'
 import { expect, type ElectronApplication, type Page } from '@playwright/test'
 import { beginAccountSetup, checkRegistryInvariants, commitAccountSetup, createIdentity, parseRegistryDoc } from '../../../src/shared/providers'
 import type { ProviderRegistryDoc, RegistryResult } from '../../../src/shared/providers'
-import { runCodexOnce } from './codex-mode'
-import { codexStandInConfig } from './codex-first-screens'
+import { answerFirstScreen, ptyWrite, runCodexOnce, terminalRows } from './codex-mode'
+import { codexStandInConfig, composerReady, nextFirstScreen, type FirstScreenAnswer } from './codex-first-screens'
 import { editorSave, fillEditorFolder, fillEditorName, openNewConfigEditor, pickEditorHarness, saveEditor } from './config-editor'
 import { pathWithoutCodex } from './fake-codex'
 import { isolatedHomeDir } from './isolated-env'
 import { unixProcesses } from './running-app-posix'
-import { readConversation, priceInForce, ROWS_MODEL, type Conversation, type PriceInForce, type ProgramReading } from './codex-row-judges'
+import { readConversation, priceInForce, resumeList, rowPrompt, rowReply, ROWS_MODEL, type Conversation, type PriceInForce, type ProgramReading } from './codex-row-judges'
+
+/** The installs a run gives: `<version>=<absolute path to an existing file>` joined by `;`. */
+export const installsGiven = (given: string): Array<{ version: string; bin: string }> => given.split(';').flatMap((part) => {
+  const at = part.indexOf('=')
+  const version = part.slice(0, at).trim()
+  const bin = part.slice(at + 1).trim()
+  return at > 0 && /^\d+\.\d+\.\d+$/.test(version) && path.isAbsolute(bin) && fs.existsSync(bin) ? [{ version, bin }] : []
+})
 
 /** Every request but loopback goes to a port nothing listens on. */
 export const DEAD_PROXY = { HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost' }
@@ -132,15 +140,18 @@ export function conversationsIn(codexHome: string): Conversation[] {
   return out
 }
 
-/** Creating a config also launches it. `account` is picked from the Account menu when it is not the default. */
-export async function createConfigFor(page: Page, o: { label: string; dir: string; account: { accountId: string; name: string }; pick: boolean }): Promise<void> {
+/** A new Codex config filled in, not yet saved. `account` is picked from the Account menu when it is not the default. Answers the text of the menu row pressed. */
+export async function fillCodexConfig(page: Page, o: { label: string; dir: string; account: { accountId: string; name: string }; pick: boolean }): Promise<string> {
+  let menuRow = ''
   await openNewConfigEditor(page)
   await pickEditorHarness(page, 'codex')
   const control = page.getByTestId('account-launch-control')
   await expect(control, 'the Account row shows no account').toBeVisible({ timeout: 15000 })
   if (o.pick) {
     await control.click()
-    await page.getByTestId(`account-launch-row-${o.account.accountId}`).first().click()
+    const row = page.getByTestId(`account-launch-row-${o.account.accountId}`).first()
+    menuRow = ((await row.textContent({ timeout: 10_000 })) ?? '').trim()
+    await row.click()
   }
   await expect(control, `the Account row does not show ${o.account.name}`).toContainText(o.account.name, { timeout: 15000 })
   // A model the app's own price table holds: it has a price with or without the list the app reads from the network.
@@ -152,6 +163,12 @@ export async function createConfigFor(page: Page, o: { label: string; dir: strin
   await expect(field, 'the Model field does not show GPT-5.5').toContainText('GPT-5.5')
   await fillEditorFolder(page, o.dir)
   await fillEditorName(page, o.label)
+  return menuRow
+}
+
+/** Creating a config also launches it. */
+export async function createConfigFor(page: Page, o: { label: string; dir: string; account: { accountId: string; name: string }; pick: boolean }): Promise<void> {
+  await fillCodexConfig(page, o)
   await expect(editorSave(page), 'Create is held back').toBeEnabled()
   await saveEditor(page)
 }
@@ -194,4 +211,42 @@ export async function quitKeepingSessions(app: ElectronApplication, page: Page):
   await app.evaluate(({ app: electronApp }) => { setTimeout(() => electronApp.quit(), 0) })
   await page.getByTestId('close-dialog-save').click({ timeout: 15_000 })
   await expect.poll(() => child.exitCode !== null || child.signalCode !== null, { timeout: 90_000, message: 'the app did not exit' }).toBe(true)
+}
+
+const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
+const shown = async (page: Page): Promise<string> => (await terminalRows(page)).filter((l) => l.trim()).join('\n')
+
+/**
+ * Answer Codex's first screens (the 9.2 rules, helpers/codex-first-screens.ts)
+ * until the composer of the tab on screen is ready. Answers the screens seen,
+ * and `list` where the tab drew the app's resume list instead.
+ */
+export async function readyComposer(page: Page, sid: string): Promise<{ screens: string; list: boolean }> {
+  const answered: FirstScreenAnswer[] = []
+  const seen = () => answered.map((a) => a.kind).join(', ') || 'none'
+  const deadline = Date.now() + 150_000
+  while (Date.now() < deadline) {
+    const rows = await terminalRows(page)
+    if (resumeList(rows)) return { screens: seen(), list: true }
+    const next = nextFirstScreen(rows, answered)
+    if (next.act === 'answer') {
+      answered.push({ kind: next.kind, screen: await answerFirstScreen(page, sid, next.kind) })
+      continue
+    }
+    if (next.act === 'none' && composerReady(rows)) {
+      await sleep(300)
+      if (composerReady(await terminalRows(page))) return { screens: seen(), list: false }
+    }
+    await sleep(250)
+  }
+  throw new Error(`no ready composer within the bound; the screen:\n${await shown(page)}`)
+}
+
+/** Type a prompt into the tab on screen, send it, and wait for the stand-in's answer to it. */
+export async function ask(page: Page, sid: string, tag: string): Promise<void> {
+  await ptyWrite(page, sid, rowPrompt(tag))
+  await expect.poll(async () => (await terminalRows(page)).some((l) => l.includes(rowPrompt(tag))), { timeout: 10_000, message: `the composer never showed ${rowPrompt(tag)}` }).toBe(true)
+  await sleep(300)
+  await ptyWrite(page, sid, '\r')
+  await expect.poll(async () => (await terminalRows(page)).some((l) => l.includes(rowReply(tag))), { timeout: 60_000, message: `no answer to ${rowPrompt(tag)}` }).toBe(true)
 }

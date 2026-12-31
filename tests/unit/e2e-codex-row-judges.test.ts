@@ -1,16 +1,17 @@
 /**
- * The judges of tests/e2e/codex-rows.spec.ts (rows 9, 25 and 33 of the Codex
- * qualification): each passes a reading that is as the row says, and fails each
+ * The judges of tests/e2e/codex-rows.spec.ts (rows 9, 21, 25 and 33 of the
+ * Codex qualification): each passes a reading that is as the row says, and fails each
  * way the row can be broken. The file they judge runs only on a runner; these
  * run everywhere.
  */
 import { describe, it, expect } from 'vitest'
 import {
   readConversation, repeatsIn, resumes, isCodexProgram, row9Faults, resumeList, listEntries, row33Faults, row25Faults, row25Counts,
-  priceInForce, costOf, ROWS_MODEL, SAVED_PRICE_LIST, APP_PRICE_LIST,
+  priceInForce, costOf, ROWS_MODEL, SAVED_PRICE_LIST, APP_PRICE_LIST, row21Faults, ROWS_ALLOWANCE, type AccountPill, type PillWanted,
   rowPrompt, rowReply, type Row9Reading, type Conversation, type IndexRow, type Row25Source, type IndexReading, type SessionDetail, type ModelRow, type PriceInForce,
 } from '../e2e/helpers/codex-row-judges'
 import appPrices from '../../resources/codex-pricing.json'
+import { ROW_ALLOWANCE } from '../integration/codex-plain-stand-in.mjs'
 
 const A = 'aaaaaaaa-1111-4111-8111-111111111111'
 const B = 'bbbbbbbb-2222-4222-8222-222222222222'
@@ -345,5 +346,31 @@ describe('what a tab is asked', () => {
   it('a prompt and the answer to it that does not hold the prompt', () => {
     expect([rowPrompt('A1'), rowReply('A1')]).toEqual(['ROWS-A1', 'Done: ROWS A1'])
     expect(rowReply('A1')).not.toContain(rowPrompt('A1'))
+  })
+})
+
+describe('row 21: two accounts live at once, a pill for each with its own figures', () => {
+  const wanted: PillWanted[] = [{ name: 'One', figures: { '5h': 11, Weekly: 31 } }, { name: 'Two', figures: { '5h': 22, Weekly: 42 } }]
+  const pill = (label: string, five: number, week: number): AccountPill => ({ label, meters: [{ window: '5h', used: five }, { window: 'Weekly', used: week }] })
+  const pills = [pill('One', 11, 31), pill('Two', 22, 42)]
+
+  it('passes one pill for each account with that account\'s figures, in either order', () => {
+    expect(row21Faults(wanted, pills)).toEqual([])
+    expect(row21Faults(wanted, [...pills].reverse())).toEqual([])
+  })
+
+  it('fails a missing, a shared, a swapped or a third pill, and figures that prove nothing', () => {
+    expect(row21Faults(wanted, []).join('\n')).toContain('holds 0 account pills for 2 accounts live')
+    expect(row21Faults(wanted, [pills[0]]).join('\n')).toContain('holds 0 pills for Two')
+    expect(row21Faults(wanted, [...pills, pill('Three', 1, 2)]).join('\n')).toContain('holds 3 account pills')
+    expect(row21Faults(wanted, [pills[0], pill('One', 22, 42)]).join('\n')).toContain('holds 2 pills for One')
+    expect(row21Faults(wanted, [pill('One', 22, 42), pill('Two', 11, 31)]).join('\n')).toContain('the pill of One reads {"5h":22,"Weekly":42}')
+    expect(row21Faults(wanted, [pills[0], { label: 'Two', meters: [] }]).join('\n')).toContain('the pill of Two reads {}')
+    expect(row21Faults([wanted[0], { name: 'Two', figures: wanted[0].figures }], [pills[0], pill('Two', 11, 31)]).join('\n')).toContain('given the same figures')
+    expect(row21Faults([wanted[0]], pills)[0]).toContain('fewer than two accounts')
+  })
+
+  it('looks for the figures the stand-in model sends', () => {
+    expect(ROWS_ALLOWANCE).toEqual(ROW_ALLOWANCE)
   })
 })

@@ -305,6 +305,9 @@ export async function launchIsolatedApp(opts?: {
    *  `Path`, and two spellings in one environment block leave which one wins
    *  to chance); `undefined` removes it. */
   env?: (dataDir: string) => Record<string, string | undefined>
+  /** The folders made in the instance's home (isolated-env.ts HOME_FOLDERS by
+   *  default): a spec that reads what the app makes there leaves one out. */
+  homeFolders?: readonly string[]
   /** Diagnostics only (LaunchProbe): nothing in it changes a start that finishes. */
   probe?: LaunchProbe
   /** Arguments for Electron before the app's path (Electron reads a `-r`
@@ -338,7 +341,7 @@ export async function launchIsolatedApp(opts?: {
       // P3.16 (M7): a home of its own inside dataDir, so a session's files under
       // the home never land in the runner's real one (isolated-env.ts). Written
       // in the call itself, where tests/unit/e2e-isolated-env.test.ts reads it.
-      env: isolatedLaunchEnv(dataDir, opts?.env?.(dataDir) ?? {}),
+      env: isolatedLaunchEnv(dataDir, opts?.env?.(dataDir) ?? {}, process.env, opts?.homeFolders),
       ...(probe?.launchTimeoutMs !== undefined ? { timeout: probe.launchTimeoutMs } : {}),
     })
     reach('launched')

@@ -921,11 +921,15 @@ starts `tests/integration/codex-plain-stand-in.mjs`. A new spec file goes into
 one of its parts, or into a job elsewhere:
 `tests/unit/scripts/screen-tests-job.test.ts` fails while it has neither.
 
-`codex-rows` (rows 9, 25 and 33 of the Codex qualification, with the real CLI
-at the minimum and the pinned version) is in the codex part for Windows and in a
-job of its own for each of macOS (`macos-15`) and Linux (`ubuntu-24.04`, under
-Xvfb): those two rebuild node-pty as the packaged app does. What it read is in
-the log as `rows:` lines and in the report.
+`codex-rows` (rows 9, 21, 25 and 33 of the Codex qualification) and
+`codex-setup-rows` (a setup with Codex and no Claude Code, and rows 1, 23 and
+48), both with the real CLI at the minimum and the pinned version (row 48 with
+the pinned one), are in the codex part for Windows and in a job of its own for
+each of macOS (`macos-15`) and Linux (`ubuntu-24.04`, under Xvfb): those two
+rebuild node-pty as the packaged app does. What they read is in the log as
+`rows:` lines and in the report. No account and no key of anyone's is used: each
+Codex folder of a run is signed in with a made-up key and answered by the
+loopback stand-in model.
 
 ## standard-user-tests.yml: the cases that need a user who is not an administrator
 
