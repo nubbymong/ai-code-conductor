@@ -144,6 +144,13 @@ async function listedTools(page: Page, sid: string): Promise<string[] | null> {
   return toolList(await terminalText(page))
 }
 
+/** The tabs of the Running list, counted once the list has drawn: it draws after the press that selects it. A list that stays empty counts 0. */
+async function runningTabs(page: Page): Promise<number> {
+  await page.locator('[data-testid="panel-tab-running"]').click()
+  await page.locator('.session-card').first().waitFor({ state: 'visible', timeout: 10_000 }).catch(() => {})
+  return page.locator('.session-card').count()
+}
+
 /** The row of a saved config. */
 const configRow = (page: Page, label: string) => page.getByTestId('saved-tab').locator('[data-testid="config-row"]').filter({ hasText: label })
 
@@ -423,14 +430,12 @@ for (const { version, bin } of INSTALLS) {
       await look(moments, 'with the restored tab open')
 
       // The saved config, pressed: it cannot start.
-      await page.locator('[data-testid="panel-tab-running"]').click()
-      const tabsBefore = await page.locator('.session-card').count()
+      const tabsBefore = await runningTabs(page)
       const shown = await tagged()
       const row = configRow(page, label)
       const idle = (await row.getAttribute('aria-disabled')) === 'true'
       await row.click({ force: true })
-      await page.locator('[data-testid="panel-tab-running"]').click()
-      const tabsAfter = await page.locator('.session-card').count()
+      const tabsAfter = await runningTabs(page)
       await look(moments, 'after the saved config was pressed')
       record(`row 1, the saved config after the start: tagged ${JSON.stringify(shown.tag)}, ${idle ? 'not startable' : 'startable'}; pressed, the tabs went from ${tabsBefore} to ${tabsAfter}; processes of Codex: ${moments.map((m) => `${m.processes.filter((p) => isCodexRun(p, installs)).length} of ${m.processes.length} ${m.when}`).join(', ')}`)
 
