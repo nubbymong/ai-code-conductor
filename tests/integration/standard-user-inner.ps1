@@ -14,11 +14,14 @@ if ($inRole -or $held) { throw 'the user of this run is an administrator, so the
 Write-Output 'the user of this run is not an administrator: not in that role, and its token holds no Administrators group'
 
 # Its own folders: the environment this process started with may still name the runner's.
-$profileDir = [Environment]::GetFolderPath('UserProfile')
-$local = [Environment]::GetFolderPath('LocalApplicationData')
+# 'Create': a profile just made has none of these yet, and a folder that is not there is answered with nothing.
+$profileDir = [Environment]::GetFolderPath('UserProfile', 'Create')
+$local = [Environment]::GetFolderPath('LocalApplicationData', 'Create')
+$roaming = [Environment]::GetFolderPath('ApplicationData', 'Create')
+if (-not ($profileDir -and $local -and $roaming)) { throw "this user has no folders of its own: '$profileDir', '$local', '$roaming'" }
 $env:USERPROFILE = $profileDir
 $env:HOME = $profileDir
-$env:APPDATA = [Environment]::GetFolderPath('ApplicationData')
+$env:APPDATA = $roaming
 $env:LOCALAPPDATA = $local
 $env:TEMP = Join-Path $local 'Temp'
 $env:TMP = $env:TEMP
