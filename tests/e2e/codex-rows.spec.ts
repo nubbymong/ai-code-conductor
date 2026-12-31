@@ -110,6 +110,14 @@ async function conversationWith(home: string, turns: number): Promise<string> {
   return conversationsIn(home)[0].id
 }
 
+/** Waits for the next turn of one conversation. What else its folder holds is for the judges to say. */
+async function turnsReached(home: string, id: string, turns: number): Promise<void> {
+  await expect.poll(() => {
+    const own = conversationsIn(home).find((c) => c.id === id)
+    return own ? new Set(own.turns.map((t) => t.total)).size : -1
+  }, { timeout: 60_000, message: `the conversation ${short(id)} never held ${turns} turns (${home})` }).toBe(turns)
+}
+
 interface UsageApi {
   indexStatus: () => Promise<{ firstIndexComplete: boolean; indexing: boolean; lastIndexAt: number | null; accountReread?: unknown; off?: boolean; error?: string | null; filesFailed?: number }>
   rescan: () => Promise<{ ok: boolean }>
@@ -252,8 +260,8 @@ for (const { version, bin } of INSTALLS) {
           await openSession(page, t.label)
           await ask(page, sids[i], i === 0 ? 'A2' : 'B2')
         }
-        await conversationWith(homeA, 2)
-        await conversationWith(homeB, 2)
+        await turnsReached(homeA, idA, 2)
+        await turnsReached(homeB, idB, 2)
       }
 
       const folders = tabs.map((t) => ({ label: t.label, conversations: conversationsIn(t.home) }))
