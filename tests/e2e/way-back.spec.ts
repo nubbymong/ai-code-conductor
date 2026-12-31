@@ -191,10 +191,10 @@ function seed(): void {
   const fixture = path.resolve(__dirname, '../fixtures/upgrade/stable-2.1.2')
   writeJson(path.join(CONFIG, 'app-meta.json'), jsonOf(path.join(fixture, 'app-meta.json')))
   // The fixture's settings, with the terminal drawn in the page (so its words can be read) and the one question an
-  // update asks about another assistant answered: not turned on.
+  // update asks about another assistant answered: not turned on. 2.1.2 saves that answer as both values together.
   writeJson(path.join(CONFIG, 'settings.json'), {
     ...jsonOf<Record<string, unknown>>(path.join(fixture, 'settings.json')), localMachineName: 'example-pc',
-    codexAnswered: true, terminal: { gpuRendering: false }, gpuDefaultOnMigrated: true,
+    codexAnswered: true, codexEnabled: false, terminal: { gpuRendering: false }, gpuDefaultOnMigrated: true,
   })
   writeJson(path.join(CONFIG, 'github-config.json'), { ...emptyGitHubConfig(), seenOnboardingVersion: '2.1.2' })
   writeJson(path.join(CONFIG, 'configs.json'), [localConfig('first'), sshConfig()])
