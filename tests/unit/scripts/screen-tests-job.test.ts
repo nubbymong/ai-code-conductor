@@ -2,8 +2,9 @@
  * screen-tests.yml: the workflow of the end-to-end files that no other workflow
  * starts. Held here: every tests/e2e/*.spec.ts is started by some workflow, so
  * a new file with no job fails; the workflow starts where ci.yml starts its
- * full run; it runs every file of a part on its own, with retries off; and the
- * stand-in model it starts answers what the real launch test waits for.
+ * full run; it runs every file of a part on its own, with retries off; its
+ * macOS and Linux job runs the Codex rows file the same way; and the stand-in
+ * model it starts answers what the real-Codex tests wait for.
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -13,7 +14,8 @@ import type { Server } from 'node:http'
 // overrides; nothing is installed for this test.
 import yaml from 'js-yaml'
 import { evalIf, evalValue, type GhaContext } from '../../helpers/gha-expr'
-import { createPlainStandIn, PROMPT, REPLY } from '../../integration/codex-plain-stand-in.mjs'
+import { createPlainStandIn, PROMPT, REPLY, ROW_USAGE } from '../../integration/codex-plain-stand-in.mjs'
+import { rowPrompt, rowReply } from '../../e2e/helpers/codex-row-judges'
 
 const ROOT = resolve(__dirname, '../../..')
 const read = (p: string) => readFileSync(resolve(ROOT, p), 'utf-8').replace(/\r\n/g, '\n')
@@ -29,6 +31,7 @@ const screen = load(SCREEN)
 const ci = load('.github/workflows/ci.yml')
 const job = screen.jobs['screen-tests']
 const parts = job.strategy!.matrix.include
+const rows = screen.jobs['rows-mac-linux']
 
 /** The other workflows that start end-to-end files. */
 const OTHER_WORKFLOWS = ['ci.yml', 'update-mac-linux.yml', 'guide-walks.yml']
@@ -132,6 +135,7 @@ describe('when screen-tests.yml starts', () => {
     for (const [what, ctx] of PR_EVENTS) {
       const full = evalIf(ci.jobs.test.if, ctx)
       expect(evalIf(job.if, ctx), what).toBe(full)
+      expect(evalIf(rows.if, ctx), what).toBe(full)
       expect(evalIf(ci.jobs['test-windows-part'].if, ctx), what).toBe(full)
       if (full) started++
     }
@@ -139,6 +143,8 @@ describe('when screen-tests.yml starts', () => {
     expect(started).toBeLessThan(PR_EVENTS.length)
     expect(evalIf(job.if, other('push'))).toBe(true)
     expect(evalIf(job.if, other('workflow_dispatch'))).toBe(true)
+    expect(evalIf(rows.if, other('push'))).toBe(true)
+    expect(evalIf(rows.if, other('workflow_dispatch'))).toBe(true)
   })
 
   it('has a concurrency group of its own, shared and cancelled as ci.yml does it', () => {
@@ -196,8 +202,9 @@ describe('how screen-tests.yml runs', () => {
     expect(runStep.env!.OUT).toBe('${{ runner.temp }}/screen-tests')
   })
 
-  it('the part that runs the real launch installs the real CLI and starts the stand-in model, and only that part', () => {
+  it('the part that runs the real launch and the rows installs the real CLI and starts the stand-in model, and only that part', () => {
     expect(parts.filter((p) => p.files.split(/\s+/).includes('codex-real-launch'))).toEqual(parts.filter((p) => p.real_cli))
+    expect(parts.filter((p) => p.files.split(/\s+/).includes('codex-rows'))).toEqual(parts.filter((p) => p.real_cli))
     expect(parts.filter((p) => p.real_cli).length).toBe(1)
     const installs = job.steps.filter((s) => /npm install --global --prefix/.test(s.run ?? ''))
     expect(installs.length).toBe(1)
@@ -211,7 +218,58 @@ describe('how screen-tests.yml runs', () => {
   })
 })
 
-describe('the stand-in model of the real launch test', () => {
+describe('the macOS and Linux job of the Codex rows file', () => {
+  const run = rows.steps.find((s) => s.name === 'Run the rows')!
+
+  it('is one job on each of the two systems, reading only, pinned as ci.yml pins, with no failure forgiven', () => {
+    expect((rows.strategy!.matrix as unknown as { os: string[] }).os).toEqual(['ubuntu-24.04', 'macos-15'])
+    expect(rows['runs-on']).toBe('${{ matrix.os }}')
+    expect(rows.strategy!['fail-fast']).toBe(false)
+    expect(rows.permissions).toBeUndefined()
+    expect(rows['continue-on-error']).toBeUndefined()
+    const pinned = new Set(Object.values(ci.jobs).flatMap((j) => (j.steps ?? []).map((s) => s.uses ?? '')).filter((u) => /@[0-9a-f]{40}$/.test(u)))
+    const uses = rows.steps.map((s) => s.uses).filter((u): u is string => !!u)
+    expect(uses.length).toBe(4)
+    for (const u of uses) expect([...pinned], u).toContain(u)
+    expect(rows.steps.find((s) => s.uses?.startsWith('actions/checkout@'))!.with).toEqual({ 'persist-credentials': false })
+    for (const s of rows.steps) {
+      expect(s['continue-on-error'], s.name).toBeUndefined()
+      expect(String(s.run ?? ''), s.name).not.toContain('${{')
+    }
+  })
+
+  it('runs the rows file with retries off and judges its report: no retry, nothing skipped', () => {
+    expect(run.shell).toBe('bash')
+    expect(run.run).toContain('npx playwright test tests/e2e/codex-rows.spec.ts --retries=0 --workers=1 --reporter=list,json')
+    expect(run.run).toContain('node scripts/ci/playwright-no-retry.mjs "$OUT/codex-rows.json" || ok=false')
+    expect(run.run).toContain('stats.skipped')
+    expect(run.run).toContain('xvfb-run')
+    expect(run.run).toMatch(/if \[ "\$ok" != true \]; then\n\s*echo '::error::red: codex-rows'\n\s*exit 1\n\s*fi$/m)
+  })
+
+  it('installs the two real CLIs with no install script and starts the stand-in model', () => {
+    const installs = rows.steps.filter((s) => /npm install --global --prefix/.test(s.run ?? ''))
+    expect(installs.length).toBe(1)
+    const lines = installs[0].run!.split('\n').filter((l) => l.includes('npm install'))
+    expect(lines.length).toBe(2)
+    for (const line of lines) {
+      expect(line).toContain('--ignore-scripts')
+      expect(line).toContain('--cache "$RUNNER_TEMP/npm-codex-cache"')
+    }
+    expect(run.run).toContain('node tests/integration/codex-plain-stand-in.mjs "$RUNNER_TEMP/stand-in.url"')
+    expect(run.run).toContain('export CCC_E2E_FAKE_MODEL_URL')
+    expect(run.env!.CCC_E2E_REAL_CODEX).toContain('steps.at_minimum.outputs.bin')
+    expect(run.env!.CCC_E2E_REAL_CODEX).toContain('steps.at_pinned.outputs.bin')
+  })
+
+  it("keeps each system's report, whatever the run's end", () => {
+    const keep = rows.steps.find((s) => s.uses?.startsWith('actions/upload-artifact@'))!
+    expect(keep.if).toBe('always()')
+    expect(keep.with).toEqual({ name: 'codex-rows-${{ matrix.os }}', path: '${{ runner.temp }}/codex-rows', 'retention-days': 30, 'if-no-files-found': 'error' })
+  })
+})
+
+describe('the stand-in model of the real-Codex tests', () => {
   let server: Server | null = null
   afterEach(async () => {
     const s = server
@@ -234,5 +292,28 @@ describe('the stand-in model of the real launch test', () => {
     expect(await post('hello')).toContain('"text":"ok"')
     expect((await fetch(`${base}/models`)).status).toBe(404)
     expect(said).toEqual(['POST /v1/responses: the prompt, answered', 'POST /v1/responses: another request, ok', 'GET /v1/models: nothing here'])
+  })
+
+  it("answers each of the rows test's prompts with its own line and figures, by the last one a history holds", async () => {
+    const said: string[] = []
+    server = createPlainStandIn((line: string) => said.push(line)) as Server
+    await new Promise<void>((done) => server!.listen(0, '127.0.0.1', () => done()))
+    const base = `http://127.0.0.1:${(server.address() as { port: number }).port}/v1`
+    const message = (text: string) => ({ type: 'message', role: 'user', content: [{ type: 'input_text', text }] })
+    const post = async (...texts: string[]) => (await fetch(`${base}/responses`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ model: 'm', input: texts.map(message) }) })).text()
+    const usage = (answer: string) => {
+      const data = /event: response\.completed\ndata: (.*)/.exec(answer)![1]
+      const u = JSON.parse(data).response.usage
+      return [u.input_tokens, u.input_tokens_details.cached_tokens, u.output_tokens, u.total_tokens]
+    }
+    for (const [tag, [input, cached, output]] of Object.entries(ROW_USAGE)) {
+      const answered = await post('<environment>', rowPrompt(tag))
+      expect(answered, tag).toContain(`"text":"${rowReply(tag)} (stand-in)"`)
+      expect(usage(answered), tag).toEqual([input, cached, output, input + output])
+    }
+    expect(await post(rowPrompt('A1'), rowPrompt('A2'), 'context')).toContain(`"text":"${rowReply('A2')} (stand-in)"`)
+    expect(said[0]).toBe('POST /v1/responses: the rows prompt A1, answered')
+    // No two turns of a run carry the same figures, in any of the three kinds.
+    for (const i of [0, 1, 2]) expect(new Set(Object.values(ROW_USAGE).map((u) => u[i])).size).toBe(Object.keys(ROW_USAGE).length)
   })
 })
