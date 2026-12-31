@@ -2013,6 +2013,15 @@ jobs:
           CCC_CODEX_CONFORMANCE_OUT: ${{ runner.temp }}/codex-conformance
         run: node tests/live/codex-sign-in-file.live.mjs
 
+      # WP1.11: its password store check on macOS and Linux, in a store made for the run.
+      - name: "The password store, two folders: the real CLI, made-up keys"
+        if: ${{ !cancelled() && runner.os != 'Windows' && matrix.cli != 'rc' && steps.bin.outcome == 'success' }}
+        env:
+          CCC_CODEX_CONFORMANCE_BIN: ${{ steps.bin.outputs.bin }}
+          CCC_CODEX_CONFORMANCE_VERSION: ${{ steps.ver.outputs.version }}
+          CCC_CODEX_CONFORMANCE_OUT: ${{ runner.temp }}/codex-conformance
+        run: bash scripts/ci/with-password-store.sh node tests/live/codex-sign-in-file.live.mjs
+
       - name: Upload the help captures and the run report
         if: always()
         uses: actions/upload-artifact@v7
