@@ -855,3 +855,15 @@ to that one step and to no other, and the job holds no secret. A run keeps its
 packs for 90 days: with none left for a case's walks the job fails at that step, and
 the recorder is run again. The release takes its pictures another way (GUIDE45 PR 10), so this
 job is evidence for a change and nothing waits for it.
+
+## screen-tests.yml: the end-to-end files no other job runs
+
+`.github/workflows/screen-tests.yml`, a workflow of its own (ci.yml is at its
+size limit): the `tests/e2e` files that no other job starts, on windows-2025 in
+parts, each file on its own with no retry, the app built from the commit with its
+session helper beside it. It starts where ci.yml starts its full run (the
+`ci-run` label), by hand, or on a push to `probe/screen-tests`, and keeps each
+file's report for 30 days. The codex part also installs the real Codex CLI and
+starts `tests/integration/codex-plain-stand-in.mjs`. A new spec file goes into
+one of its parts, or into a job elsewhere:
+`tests/unit/scripts/screen-tests-job.test.ts` fails while it has neither.
