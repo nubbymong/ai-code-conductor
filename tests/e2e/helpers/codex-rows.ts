@@ -21,7 +21,7 @@ import { editorSave, fillEditorFolder, fillEditorName, openNewConfigEditor, pick
 import { pathWithoutCodex } from './fake-codex'
 import { isolatedHomeDir } from './isolated-env'
 import { unixProcesses } from './running-app-posix'
-import { readConversation, type Conversation, type ProgramReading } from './codex-row-judges'
+import { readConversation, priceInForce, ROWS_MODEL, type Conversation, type PriceInForce, type ProgramReading } from './codex-row-judges'
 
 /** Every request but loopback goes to a port nothing listens on. */
 export const DEAD_PROXY = { HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost' }
@@ -62,19 +62,29 @@ export function seedSecondAccount(dataDir: string): void {
   fs.mkdirSync(realmOf(dataDir, a.realmId), { recursive: true })
 }
 
+/** The price list the app is built with (src/main/providers/codex/pricing.ts imports this file). */
+const APP_PRICES = path.resolve(__dirname, '../../../resources/codex-pricing.json')
+
+/** The price in force for the run's model, from the two lists as they are on disk (codex-row-judges.ts priceInForce has the app's rule). */
+export function priceOfTheRun(dataDir: string): PriceInForce | null {
+  const saved = path.join(dataDir, 'resources', 'CONFIG', 'openai-model-pricing.json')
+  const read = (file: string): unknown => JSON.parse(fs.readFileSync(file, 'utf8'))
+  return priceInForce(ROWS_MODEL, fs.existsSync(saved) ? read(saved) : null, read(APP_PRICES))
+}
+
 /** A throwaway Codex home's config.toml: the loopback stand-in model, no retries, the project trusted. */
 export function writeCodexHome(home: string, o: { modelUrl: string; project: string }): void {
   fs.mkdirSync(home, { recursive: true })
   fs.writeFileSync(path.join(home, 'config.toml'), codexStandInConfig({
     comment: '# codex-rows spec: TEST HARNESS ONLY (a throwaway Codex home). The model is the loopback stand-in; no network.',
     // Named, so that every turn is of a model the index has a price for.
-    model: 'gpt-5.5',
+    model: ROWS_MODEL,
     provider: 'rows',
     name: 'rows model stand-in (loopback test harness)',
     port: Number(new URL(o.modelUrl).port),
     noUpdateCheck: true,
     projects: [o.project],
-    tables: ['[analytics]', 'enabled = false', '', '[notice.model_migrations]', '"gpt-5.5" = "gpt-6-sol"', ''],
+    tables: ['[analytics]', 'enabled = false', '', '[notice.model_migrations]', `"${ROWS_MODEL}" = "gpt-6-sol"`, ''],
   }))
 }
 
@@ -133,10 +143,10 @@ export async function createConfigFor(page: Page, o: { label: string; dir: strin
     await page.getByTestId(`account-launch-row-${o.account.accountId}`).first().click()
   }
   await expect(control, `the Account row does not show ${o.account.name}`).toContainText(o.account.name, { timeout: 15000 })
-  // A model the app's own price table holds: row 25 then rests on no price list read from the network.
+  // A model the app's own price table holds: it has a price with or without the list the app reads from the network.
   const field = page.getByTestId('model-control')
   await field.click()
-  const item = page.locator('[data-testid="model-menu"] [data-testid="model-menu-item"][data-value="gpt-5.5"]')
+  const item = page.locator(`[data-testid="model-menu"] [data-testid="model-menu-item"][data-value="${ROWS_MODEL}"]`)
   if (!(await item.isVisible())) await page.getByTestId('model-menu-more').click()
   await item.click()
   await expect(field, 'the Model field does not show GPT-5.5').toContainText('GPT-5.5')

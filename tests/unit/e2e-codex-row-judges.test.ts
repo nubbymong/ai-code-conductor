@@ -7,8 +7,10 @@
 import { describe, it, expect } from 'vitest'
 import {
   readConversation, repeatsIn, resumes, isCodexProgram, row9Faults, resumeList, listEntries, row33Faults, row25Faults, row25Counts,
-  rowPrompt, rowReply, type Row9Reading, type Conversation, type IndexRow, type Row25Source,
+  priceInForce, costOf, ROWS_MODEL, SAVED_PRICE_LIST, APP_PRICE_LIST,
+  rowPrompt, rowReply, type Row9Reading, type Conversation, type IndexRow, type Row25Source, type IndexReading, type SessionDetail, type ModelRow, type PriceInForce,
 } from '../e2e/helpers/codex-row-judges'
+import appPrices from '../../resources/codex-pricing.json'
 
 const A = 'aaaaaaaa-1111-4111-8111-111111111111'
 const B = 'bbbbbbbb-2222-4222-8222-222222222222'
@@ -104,6 +106,11 @@ describe('row 9: a restored tab resumes in its own account folder', () => {
     expect(after((r) => ({ running: [r.running[0], { ...program(2, B, null), unreadable: 'denied' }] }))).toContain('was not read: denied')
   })
 
+  it('fails a label saved more than once, whatever the second copy says', () => {
+    expect(after((r) => ({ saved: [...r.saved, { ...r.saved[0], providerAccountId: 'acct-b' }] }))).toContain('tab A was saved 2 times')
+    expect(after((r) => ({ saved: [...r.saved, r.saved[1]] }))).toContain('tab B was saved 2 times')
+  })
+
   it("fails a second conversation, a lost prompt, and the other tab's prompt in a conversation", () => {
     expect(after((r) => ({ folders: [{ label: 'tab A', conversations: [convA(), convOwn()] }, r.folders[1]] }))).toContain('the account folder of tab A holds aaaaaaaa..111111, cccccccc..333333, not only aaaaaaaa..111111')
     expect(after((r) => ({ folders: [r.folders[0], { label: 'tab B', conversations: [] }] }))).toContain('holds no conversation')
@@ -168,24 +175,129 @@ describe("row 33: a resume list holds its own account's conversation alone", () 
   })
 })
 
-const listed = (c: Conversation, accountKey: string, over: Partial<IndexRow> = {}): IndexRow => ({
+/** The price of the run's model in these cases, and what each file's tokens cost at it, worked out by hand:
+ *  A 2000 in, 303 cached, 23 out; B 3600, 703, 43; this computer's own 2600, 501, 31. */
+const PRICE: PriceInForce = { model: ROWS_MODEL, list: APP_PRICE_LIST, inputPer1M: 5, cachedInputPer1M: 1.25, outputPer1M: 30 }
+const COST_A = 0.01106875
+const COST_B = 0.02016875
+const COST_OWN = 0.01455625
+/** A's first turn alone: 1000 in, 101 cached, 11 out. */
+const COST_A_FIRST_TURN = 0.00545625
+
+const listed = (c: Conversation, accountKey: string, costUsd: number, over: Partial<IndexRow> = {}): IndexRow => ({
   sessionId: c.id, accountKey, msgCount: c.turns.length,
   inTok: c.turns.reduce((n, t) => n + t.inTok, 0), cacheReadTok: c.turns.reduce((n, t) => n + t.cacheReadTok, 0), outTok: c.turns.reduce((n, t) => n + t.outTok, 0),
-  costUsd: 0.01, unpricedTokens: 0, ...over,
+  costUsd, unpricedTokens: 0, ...over,
 })
+
+const modelRow = (r: IndexRow): ModelRow => ({ model: ROWS_MODEL, costUsd: r.costUsd, inTok: r.inTok, outTok: r.outTok, cacheReadTok: r.cacheReadTok, cacheCreateTok: 0, msgCount: r.msgCount })
+const detailOf = (r: IndexRow): SessionDetail => ({ sessionId: r.sessionId, costUsd: r.costUsd, byModel: [modelRow(r)] })
+const reading = (rows: IndexRow[], details: SessionDetail[] = rows.map(detailOf)): IndexReading => ({ rows, details })
 
 const SOURCES: Row25Source[] = [
   { name: 'account A', key: 'codex:acct-a', prompts: 2, conversations: [convA()] },
   { name: 'account B', key: 'codex:acct-b', prompts: 2, conversations: [convB()] },
   { name: 'own', key: 'codex:external', prompts: 1, conversations: [convOwn()] },
 ]
-const INDEX = [listed(convA(), 'codex:acct-a'), listed(convB(), 'codex:acct-b'), listed(convOwn(), 'codex:external')]
+const INDEX = [listed(convA(), 'codex:acct-a', COST_A), listed(convB(), 'codex:acct-b', COST_B), listed(convOwn(), 'codex:external', COST_OWN)]
+
+/** The reading with account A's detail changed. */
+const withDetailA = (change: (d: SessionDetail) => SessionDetail): IndexReading => reading(INDEX, [change(detailOf(INDEX[0])), detailOf(INDEX[1]), detailOf(INDEX[2])])
+/** The reading with account A's one model row changed. */
+const withModelA = (over: Partial<ModelRow>): IndexReading => withDetailA((d) => ({ ...d, byModel: [{ ...d.byModel[0], ...over }] }))
+/** The reading with every cost in it, the list's and the detail's, turned by one function. */
+const costing = (turn: (cost: number) => number): IndexReading => {
+  const rows = INDEX.map((r) => ({ ...r, costUsd: turn(r.costUsd!) }))
+  return reading(rows)
+}
+
+describe('the price in force, as the app decides it', () => {
+  const saved = { models: { [ROWS_MODEL]: { inputPer1M: 4, cachedInputPer1M: 0.5, outputPer1M: 20 } } }
+
+  it('is the entry of the list the run saved, when it has one', () => {
+    expect(priceInForce(ROWS_MODEL, saved, appPrices)).toEqual({ model: ROWS_MODEL, list: SAVED_PRICE_LIST, inputPer1M: 4, cachedInputPer1M: 0.5, outputPer1M: 20 })
+  })
+
+  it('is the entry of the list that comes with the app with no saved list, one that does not name the model, or an entry that is not a price', () => {
+    const builtIn = { model: ROWS_MODEL, list: APP_PRICE_LIST, inputPer1M: 5, cachedInputPer1M: 1.25, outputPer1M: 30 }
+    for (const none of [null, {}, { models: {} }, { models: { 'another-model': saved.models[ROWS_MODEL] } },
+      { models: { [ROWS_MODEL]: { inputPer1M: '4', cachedInputPer1M: null, outputPer1M: 20 } } },
+      { models: { [ROWS_MODEL]: { inputPer1M: 4, outputPer1M: 20 } } },
+      { models: { [ROWS_MODEL]: { inputPer1M: 0, cachedInputPer1M: null, outputPer1M: 0 } } }]) {
+      expect(priceInForce(ROWS_MODEL, none, appPrices), JSON.stringify(none)).toEqual(builtIn)
+    }
+  })
+
+  it('charges cached input at the input rate for a model with no cached rate, and names no price for a model neither list holds', () => {
+    expect(priceInForce('m', { models: { m: { inputPer1M: 2, cachedInputPer1M: null, outputPer1M: 8 } } }, {})?.cachedInputPer1M).toBe(2)
+    expect(priceInForce('not-listed', saved, appPrices)).toBeNull()
+  })
+
+  it('costs every usage event of a file: uncached input, cached input and output, each at its rate', () => {
+    expect(costOf(convA().turns, PRICE)).toBeCloseTo(COST_A, 12)
+    expect(costOf(convB().turns, PRICE)).toBeCloseTo(COST_B, 12)
+    expect(costOf(convOwn().turns, PRICE)).toBeCloseTo(COST_OWN, 12)
+    expect(costOf(convA().turns.slice(0, 1), PRICE)).toBeCloseTo(COST_A_FIRST_TURN, 12)
+  })
+})
 
 describe('row 25: each session under its own source, each turn priced once', () => {
-  const faults = (index: IndexRow[], sources: Row25Source[] = SOURCES) => row25Faults(sources, index).join('\n')
+  const faultsOf = (read: IndexReading, sources: Row25Source[] = SOURCES, price: PriceInForce | null = PRICE) => row25Faults(sources, read, price).join('\n')
+  const faults = (rows: IndexRow[], sources: Row25Source[] = SOURCES) => faultsOf(reading(rows), sources)
 
-  it('passes the index that says what the files say', () => {
-    expect(row25Faults(SOURCES, INDEX)).toEqual([])
+  it('passes the index that says what the files say, at the price in force', () => {
+    expect(row25Faults(SOURCES, reading(INDEX), PRICE)).toEqual([])
+  })
+
+  it('fails every cost doubled', () => {
+    const said = faultsOf(costing((c) => c * 2))
+    expect(said).toContain('the list of sessions prices account A at 0.0221375')
+    expect(said).toContain('the total of the detail prices account B at')
+    expect(said).toContain(`the ${ROWS_MODEL} row of the detail prices own at`)
+  })
+
+  it('fails a cost a hundred times too high', () => {
+    expect(faultsOf(costing((c) => c * 100))).toContain('the list of sessions prices account A at 1.10687')
+  })
+
+  it("fails one turn's cost missing, in the list and in the detail, the tokens being right", () => {
+    const rows = [{ ...INDEX[0], costUsd: COST_A_FIRST_TURN }, INDEX[1], INDEX[2]]
+    const said = faultsOf(reading(rows))
+    expect(said).toContain('the list of sessions prices account A at 0.00545625')
+    expect(said).toContain(`the ${ROWS_MODEL} row of the detail prices account A at 0.00545625`)
+    expect(said).not.toContain('account B')
+  })
+
+  it('fails a wrong cost in the list alone, or in the detail alone, and a cost that is not there', () => {
+    expect(faults([{ ...INDEX[0], costUsd: COST_B }, INDEX[1], INDEX[2]])).toContain('the list of sessions prices account A at')
+    expect(faultsOf(withDetailA((d) => ({ ...d, costUsd: COST_A * 2 })))).toContain('the total of the detail prices account A at')
+    expect(faultsOf(withModelA({ costUsd: COST_A * 2 }))).toContain(`the ${ROWS_MODEL} row of the detail prices account A at`)
+    expect(faultsOf(withModelA({ costUsd: null }))).toContain(`the ${ROWS_MODEL} row of the detail prices account A at null`)
+  })
+
+  it('fails another model', () => {
+    expect(faultsOf(withModelA({ model: 'gpt-5.5-pro' }))).toContain(`names the model gpt-5.5-pro; the run used ${ROWS_MODEL}`)
+  })
+
+  it('fails cache-write tokens, which no file of the run holds', () => {
+    expect(faultsOf(withModelA({ cacheCreateTok: 500 }))).toContain('counts 500 cache-write tokens')
+  })
+
+  it('fails a detail row twice, no model row, and a detail that was not read', () => {
+    expect(faultsOf(withDetailA((d) => ({ ...d, byModel: [d.byModel[0], d.byModel[0]] })))).toContain(`holds 2 model rows (${ROWS_MODEL}, ${ROWS_MODEL}), not one`)
+    expect(faultsOf(withDetailA((d) => ({ ...d, byModel: [] })))).toContain('holds 0 model rows (none), not one')
+    expect(faultsOf(reading(INDEX, INDEX.slice(1).map(detailOf)))).toContain('the detail of the conversation of account A was not read')
+  })
+
+  it("fails a detail whose counts are not the file's", () => {
+    expect(faultsOf(withModelA({ msgCount: 4 }))).toContain('counts 4 turns for gpt-5.5; its file has 2 usage events')
+    expect(faultsOf(withModelA({ inTok: 4000 }))).toContain('says inTok 4000 for gpt-5.5; its file adds up to 2000')
+    expect(faultsOf(withModelA({ cacheReadTok: 0 }))).toContain('says cacheReadTok 0')
+    expect(faultsOf(withModelA({ outTok: 46 }))).toContain('says outTok 46')
+  })
+
+  it('proves no cost with no price for the model', () => {
+    expect(faultsOf(reading(INDEX), SOURCES, null)).toContain('no price list names gpt-5.5')
   })
 
   it('fails a session under another source, missing, listed twice, or one no file holds', () => {
@@ -207,18 +319,25 @@ describe('row 25: each session under its own source, each turn priced once', () 
   it('fails a file that does not hold one turn for each prompt, a source with no file, and no source', () => {
     expect(faults(INDEX, [{ ...SOURCES[0], prompts: 3 }, SOURCES[1], SOURCES[2]])).toContain('holds 2 turns for 3 prompts')
     expect(faults(INDEX.slice(1), [{ ...SOURCES[0], conversations: [] }, SOURCES[1], SOURCES[2]])).toContain('account A holds 0 session files')
-    expect(row25Faults([], INDEX)[0]).toContain('no source')
+    expect(row25Faults([], reading(INDEX), PRICE)[0]).toContain('no source')
   })
 
-  it('counts a repeated total as the index does (AM3), and shows it in the counts', () => {
+  it('counts a repeated total as the index does (AM3), and shows it and the cost in the counts', () => {
     const c = readConversation(sessionFile(A, [turnA1, turnA2, { input: 1202, cached: 202, out: 12, repeat: true }]))
     const sources = [{ ...SOURCES[0], conversations: [c] }]
-    expect(row25Faults(sources, [listed(c, 'codex:acct-a')])).toEqual([])
-    expect(row25Faults(sources, [listed(convA(), 'codex:acct-a')]).join('\n')).toContain('counts 2 turns for account A; its file has 3 usage events')
-    expect(row25Counts(sources, [listed(c, 'codex:acct-a')])).toEqual([
-      'account A, conversation aaaaaaaa..111111; file: 3 usage events, 1 repeating the total before, 2 turns, in 3000 cached 505 out 35; index: 3 turns, in 3000 cached 505 out 35, key codex:acct-a',
+    const all = reading([listed(c, 'codex:acct-a', 0.01668125)])
+    const once = reading([listed(convA(), 'codex:acct-a', COST_A)])
+    expect(row25Faults(sources, all, PRICE)).toEqual([])
+    expect(row25Faults(sources, once, PRICE).join('\n')).toContain('counts 2 turns for account A; its file has 3 usage events')
+    expect(row25Counts(sources, [{ when: 'before', reading: once }, { when: 'after', reading: all }], PRICE)).toEqual([
+      'account A, conversation aaaaaaaa..111111; file: 3 usage events, 1 repeating the total before, 2 turns, in 3000 cached 505 out 35; '
+      + 'before: index 2 turns, in 2000 cached 303 out 23, key codex:acct-a, cost 0.01106875; detail gpt-5.5: 2 turns, in 2000 cached 303 out 23 cache-write 0, cost 0.01106875; detail total 0.01106875; '
+      + 'after: index 3 turns, in 3000 cached 505 out 35, key codex:acct-a, cost 0.01668125; detail gpt-5.5: 3 turns, in 3000 cached 505 out 35 cache-write 0, cost 0.01668125; detail total 0.01668125; '
+      + "expected cost 0.01668125 at 5 input, 1.25 cached, 30 output per million tokens of gpt-5.5 (the list that comes with the app, resources/codex-pricing.json)",
     ])
-    expect(row25Counts(sources, [])[0]).toContain('index: not listed')
+    const [line] = row25Counts(sources, [{ when: 'before', reading: reading([]) }, { when: 'after', reading: reading([listed(c, 'codex:acct-a', 1)], []) }], null)
+    expect(line).toContain('before: not listed; after: index 3 turns')
+    expect(line).toContain('cost 1.00000000; detail not read; no expected cost: no price list names gpt-5.5')
   })
 })
 

@@ -60,6 +60,9 @@ export function repeatsIn(turns: readonly UsageTurn[]): number {
   return turns.filter((t, i) => i > 0 && t.total === turns[i - 1].total).length
 }
 
+/** The one model every turn of the run is asked of: every config and Codex home of the run names it, and row 25 reads it back from the index. */
+export const ROWS_MODEL = 'gpt-5.5'
+
 /** What a row's tab is asked, and the stand-in model's answer to it (tests/integration/codex-plain-stand-in.mjs). */
 export const rowPrompt = (tag: string): string => `ROWS-${tag}`
 export const rowReply = (tag: string): string => `Done: ROWS ${tag}`
@@ -102,7 +105,9 @@ export function row9Faults(r: Row9Reading): string[] {
   if (r.tabs.length < 2) return ['row 9: fewer than two tabs were read, so nothing is proven']
   const faults: string[] = []
   for (const t of r.tabs) {
-    const saved = r.saved.find((s) => s.label === t.label)
+    const savedAs = r.saved.filter((s) => s.label === t.label)
+    if (savedAs.length > 1) faults.push(`row 9: ${t.label} was saved ${savedAs.length} times at the quit`)
+    const saved = savedAs[0]
     if (!saved) faults.push(`row 9: ${t.label} was not saved at the quit`)
     else {
       if (saved.providerAccountId !== t.accountId) faults.push(`row 9: ${t.label} was saved with another account (${String(saved.providerAccountId)})`)
@@ -198,18 +203,110 @@ export interface IndexRow {
 /** One source of session files: a folder the run filled, the key the index gives it, and the prompts the run sent into it. */
 export interface Row25Source { name: string; key: string; prompts: number; conversations: readonly Conversation[] }
 
+/** One model's figures in the app's detail of a session (`byModel`). */
+export interface ModelRow {
+  model: string
+  costUsd: number | null
+  inTok: number
+  outTok: number
+  cacheReadTok: number
+  cacheCreateTok: number
+  msgCount: number
+}
+
+/** The app's detail of one session (`tokenomics.sessionDetail`), as far as row 25 reads it. */
+export interface SessionDetail { sessionId: string; costUsd: number | null; byModel: readonly ModelRow[] }
+
+/** One reading of the app's usage index: the Codex sessions it lists, and its detail of each. */
+export interface IndexReading { rows: readonly IndexRow[]; details: readonly SessionDetail[] }
+
+/** A model's price per million tokens, and the list it was read from. A model with no cached rate carries its input rate there. */
+export interface PriceInForce { model: string; list: string; inputPer1M: number; cachedInputPer1M: number; outputPer1M: number }
+
+export const SAVED_PRICE_LIST = 'the list the run saved, CONFIG/openai-model-pricing.json'
+export const APP_PRICE_LIST = 'the list that comes with the app, resources/codex-pricing.json'
+
+/** One price list's entry for a model, or null where it holds none that can be used. */
+function listedPrice(list: unknown, model: string): Pick<PriceInForce, 'inputPer1M' | 'cachedInputPer1M' | 'outputPer1M'> | null {
+  const p = (list as { models?: Record<string, Record<string, unknown> | undefined> } | null)?.models?.[model]
+  const rate = (v: unknown): v is number => typeof v === 'number' && Number.isFinite(v) && v >= 0
+  if (!p || !rate(p.inputPer1M) || !rate(p.outputPer1M) || (p.inputPer1M === 0 && p.outputPer1M === 0)) return null
+  if (p.cachedInputPer1M !== null && !rate(p.cachedInputPer1M)) return null
+  return { inputPer1M: p.inputPer1M, cachedInputPer1M: p.cachedInputPer1M ?? p.inputPer1M, outputPer1M: p.outputPer1M }
+}
+
+/**
+ * The price in force for a model, as the app decides it: the entry of the list
+ * the run saved when it has one, else the entry of the list that comes with the
+ * app; null when neither names the model. The rule stands in src:
+ *   - src/main/providers/codex/pricing.ts: priceForModel takes the live list's
+ *     entry for the exact id, else resources/codex-pricing.json;
+ *     parseCachedCodexPricing drops a saved entry that is not a price; and
+ *     codexCachedInputPer1M makes a missing cached rate the input rate;
+ *   - src/main/tokenomics/tk-pricing.ts: the live list is kept as
+ *     CONFIG/openai-model-pricing.json (the name is `savedAs` of CODEX_PRICING,
+ *     src/main/providers/codex/index.ts) and read back from there.
+ * Worked out here on its own: none of those functions is used.
+ */
+export function priceInForce(model: string, saved: unknown, comesWithApp: unknown): PriceInForce | null {
+  const fromSaved = listedPrice(saved, model)
+  if (fromSaved) return { model, list: SAVED_PRICE_LIST, ...fromSaved }
+  const fromApp = listedPrice(comesWithApp, model)
+  return fromApp ? { model, list: APP_PRICE_LIST, ...fromApp } : null
+}
+
 const sum = (turns: readonly UsageTurn[], f: 'inTok' | 'outTok' | 'cacheReadTok'): number => turns.reduce((n, t) => n + t[f], 0)
+
+/** What the usage events of a session file cost at a price, a repeated total included, as the index counts them (AM3). */
+export function costOf(turns: readonly UsageTurn[], price: PriceInForce): number {
+  return (sum(turns, 'inTok') * price.inputPer1M + sum(turns, 'cacheReadTok') * price.cachedInputPer1M + sum(turns, 'outTok') * price.outputPer1M) / 1e6
+}
+
+/** Two sums of money the same but for rounding: far below the price of one token. */
+const sameCost = (a: unknown, b: number): boolean => typeof a === 'number' && Math.abs(a - b) < 1e-9
+
+/** What one conversation's detail must say, against its file and the price. */
+function detailFaults(name: string, c: Conversation, row: IndexRow, detail: SessionDetail, price: PriceInForce | null): string[] {
+  const faults: string[] = []
+  if (detail.byModel.length !== 1) {
+    faults.push(`row 25: the detail of ${name} holds ${detail.byModel.length} model rows (${detail.byModel.map((m) => m.model).join(', ') || 'none'}), not one`)
+  }
+  for (const m of detail.byModel) {
+    if (m.model !== ROWS_MODEL) faults.push(`row 25: the detail of ${name} names the model ${m.model}; the run used ${ROWS_MODEL}`)
+    if (m.msgCount !== c.turns.length) faults.push(`row 25: the detail of ${name} counts ${m.msgCount} turns for ${m.model}; its file has ${c.turns.length} usage events`)
+    for (const f of ['inTok', 'cacheReadTok', 'outTok'] as const) {
+      if (m[f] !== sum(c.turns, f)) faults.push(`row 25: the detail of ${name} says ${f} ${m[f]} for ${m.model}; its file adds up to ${sum(c.turns, f)}`)
+    }
+    if (m.cacheCreateTok !== 0) faults.push(`row 25: the detail of ${name} counts ${m.cacheCreateTok} cache-write tokens; its file has none`)
+  }
+  if (!price) return faults
+  const expected = costOf(c.turns, price)
+  const costs: Array<[string, number | null]> = [
+    ['the list of sessions', row.costUsd],
+    ['the total of the detail', detail.costUsd],
+    ...detail.byModel.map((m): [string, number | null] => [`the ${m.model} row of the detail`, m.costUsd]),
+  ]
+  for (const [where, cost] of costs) {
+    if (!sameCost(cost, expected)) faults.push(`row 25: ${where} prices ${name} at ${String(cost)}; its file's tokens cost ${expected} at the price in force`)
+  }
+  return faults
+}
 
 /**
  * Row 25: each source's sessions are listed once, under that source's key, with
- * each turn of its file priced once. The one limit the row allows
+ * each turn of its file priced once: the list's tokens and turns are the file's,
+ * the detail holds the one model of the run with those same figures and no
+ * cache writes, and the cost, in both, is the file's tokens at the price in
+ * force. The one limit the row allows
  * (docs/wp1/owner-decisions-2026-10-13.md, AM3): an event that repeats the total
  * before it exactly is priced again, so the index counts every event, and the
  * events that are not repeats must be one for each prompt.
  */
-export function row25Faults(sources: readonly Row25Source[], rows: readonly IndexRow[]): string[] {
+export function row25Faults(sources: readonly Row25Source[], reading: IndexReading, price: PriceInForce | null): string[] {
   if (!sources.length) return ['row 25: no source of session files was read']
+  const { rows } = reading
   const faults: string[] = []
+  if (!price) faults.push(`row 25: no price list names ${ROWS_MODEL}, the model of the run, so no cost is proven`)
   const known = new Set<string>()
   for (const s of sources) {
     if (s.conversations.length !== 1) faults.push(`row 25: ${s.name} holds ${s.conversations.length} session files, not one`)
@@ -231,6 +328,9 @@ export function row25Faults(sources: readonly Row25Source[], rows: readonly Inde
       if (row.unpricedTokens !== 0 || !(typeof row.costUsd === 'number' && row.costUsd > 0)) {
         faults.push(`row 25: the turns of ${s.name} are not priced (cost ${String(row.costUsd)}, ${row.unpricedTokens} tokens with no price)`)
       }
+      const detail = reading.details.find((d) => d.sessionId === c.id)
+      if (!detail) faults.push(`row 25: the detail of the conversation of ${s.name} was not read`)
+      else faults.push(...detailFaults(s.name, c, row, detail, price))
     }
   }
   const extra = rows.filter((r) => !known.has(r.sessionId))
@@ -238,13 +338,29 @@ export function row25Faults(sources: readonly Row25Source[], rows: readonly Inde
   return faults
 }
 
-/** What row 25 read, one line for each source, for the record: the counts of the file beside the index's. */
-export function row25Counts(sources: readonly Row25Source[], rows: readonly IndexRow[]): string[] {
+/** A sum of money, and a rate, as the record shows them. */
+const usd = (v: number | null): string => (typeof v === 'number' ? v.toFixed(8) : 'none')
+const rate = (v: number): number => Number(v.toFixed(6))
+
+/** One reading's figures for a conversation: the list's line, and the detail's model rows and total. */
+function readingOf(reading: IndexReading, id: string): string {
+  const row = reading.rows.find((r) => r.sessionId === id)
+  if (!row) return 'not listed'
+  const detail = reading.details.find((d) => d.sessionId === id)
+  const models = detail?.byModel.map((m) => `${m.model}: ${m.msgCount} turns, in ${m.inTok} cached ${m.cacheReadTok} out ${m.outTok} cache-write ${m.cacheCreateTok}, cost ${usd(m.costUsd)}`).join(' and ')
+  return `index ${row.msgCount} turns, in ${row.inTok} cached ${row.cacheReadTok} out ${row.outTok}, key ${row.accountKey}, cost ${usd(row.costUsd)}; `
+    + (detail ? `detail ${models || 'with no model row'}; detail total ${usd(detail.costUsd)}` : 'detail not read')
+}
+
+/** What row 25 read, one line for each source, for the record: the counts of the file beside each reading of the index, and the cost beside the cost expected. */
+export function row25Counts(sources: readonly Row25Source[], readings: ReadonlyArray<{ when: string; reading: IndexReading }>, price: PriceInForce | null): string[] {
   return sources.flatMap((s) => s.conversations.map((c) => {
-    const row = rows.find((r) => r.sessionId === c.id)
     const repeats = repeatsIn(c.turns)
     const file = `file: ${c.turns.length} usage events, ${repeats} repeating the total before, ${c.turns.length - repeats} turns, in ${sum(c.turns, 'inTok')} cached ${sum(c.turns, 'cacheReadTok')} out ${sum(c.turns, 'outTok')}`
-    const index = row ? `index: ${row.msgCount} turns, in ${row.inTok} cached ${row.cacheReadTok} out ${row.outTok}, key ${row.accountKey}` : 'index: not listed'
-    return `${s.name}, conversation ${shortId(c.id)}; ${file}; ${index}`
+    const read = readings.map(({ when, reading }) => `${when}: ${readingOf(reading, c.id)}`).join('; ')
+    const expected = price
+      ? `expected cost ${usd(costOf(c.turns, price))} at ${rate(price.inputPer1M)} input, ${rate(price.cachedInputPer1M)} cached, ${rate(price.outputPer1M)} output per million tokens of ${price.model} (${price.list})`
+      : `no expected cost: no price list names ${ROWS_MODEL}`
+    return `${s.name}, conversation ${shortId(c.id)}; ${file}; ${read}; ${expected}`
   }))
 }

@@ -12,7 +12,9 @@
  *     its own conversation and nothing of the other's, both ways.
  *   - Row 25: the usage index lists the two accounts' sessions and this
  *     computer's own (made by a `codex exec` of the run, in the run's home),
- *     each under its own source, each turn of the session file priced once.
+ *     each under its own source, each turn of the session file priced once: in
+ *     the list and in each session's detail, before the page's Rescan and after
+ *     it, the cost is the file's tokens at the price in force.
  *
  * It launches the app and a real CLI, and is skipped unless the run gives both:
  *   CCC_E2E_REAL_CODEX       the installs, `<version>=<absolute path>` joined by `;`;
@@ -33,9 +35,9 @@ import {
 import { nextFirstScreen, composerReady, type FirstScreenAnswer } from './helpers/codex-first-screens'
 import {
   DEAD_PROXY, SECOND_ACCOUNT, realmOf, ownCodexHome, seedSecondAccount, writeCodexHome, pathFor, cliEnv, signIn, askOnce, conversationsIn,
-  createConfigFor, programsNaming, quitKeepingSessions,
+  createConfigFor, programsNaming, quitKeepingSessions, priceOfTheRun,
 } from './helpers/codex-rows'
-import { row9Faults, row33Faults, row25Faults, row25Counts, resumeList, rowPrompt, rowReply, shortId, type Row25Source, type IndexRow, type RowTab } from './helpers/codex-row-judges'
+import { row9Faults, row33Faults, row25Faults, row25Counts, resumeList, rowPrompt, rowReply, shortId, type Row25Source, type IndexRow, type IndexReading, type SessionDetail, type RowTab } from './helpers/codex-row-judges'
 import { classifyCodexVersion, CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION } from '../../src/main/providers/codex/cli-contract'
 
 const MODEL_URL = (process.env.CCC_E2E_FAKE_MODEL_URL ?? '').trim()
@@ -117,30 +119,56 @@ async function turnsReached(home: string, id: string, turns: number): Promise<vo
 }
 
 interface UsageApi {
-  indexStatus: () => Promise<{ firstIndexComplete: boolean; indexing: boolean; lastIndexAt: number | null; accountReread?: unknown; off?: boolean; error?: string | null; filesFailed?: number }>
+  indexStatus: () => Promise<{ firstIndexComplete: boolean; indexing: boolean; filesTotal: number; lastIndexAt: number | null; accountReread?: unknown; off?: boolean; error?: string | null; filesFailed?: number }>
   rescan: () => Promise<{ ok: boolean }>
   sessions: (q: { provider: 'codex'; limit: number }) => Promise<{ rows: IndexRow[] }>
+  sessionDetail: (sessionId: string) => Promise<SessionDetail | null>
+  onIndexComplete: (cb: (c: { drained: boolean }) => void) => () => void
 }
+type UsageWindow = { rowsReadAgain?: boolean; electronAPI: { tokenomics: UsageApi } }
 
-/** The app's usage index, read once after it has gone over every file again.
- *  The Tokenomics page is opened first, as a user would: asked without it, the
- *  index answers from what it has stored and goes over no file. */
-async function indexedSessions(page: Page): Promise<IndexRow[]> {
+/** The app's usage index as it answers now: the Codex sessions it lists, and its detail of each. */
+const readIndex = (page: Page): Promise<IndexReading> => page.evaluate(async () => {
+  const api = (window as unknown as UsageWindow).electronAPI.tokenomics
+  const rows = (await api.sessions({ provider: 'codex', limit: 200 })).rows
+  const details: SessionDetail[] = []
+  for (const r of rows) {
+    const d = await api.sessionDetail(r.sessionId)
+    if (d) details.push(d)
+  }
+  return { rows, details }
+})
+
+/** The app's usage index, read before and after its Rescan has gone over every
+ *  file again. The Tokenomics page is opened first, as a user would: asked
+ *  without it, the index answers from what it has stored and goes over no
+ *  file. `files` is how many session files the run holds: the first reading
+ *  waits for a pass that listed them all, the accounts' folders being named to
+ *  the index only after it has started. */
+async function usageReadings(page: Page, files: number): Promise<{ before: IndexReading; after: IndexReading }> {
   await page.locator('aside [data-tour="nav-tokenomics"]').click()
   await expect(page.locator('[data-testid="page-tab"][data-page="tokenomics"][aria-current="page"]')).toBeVisible({ timeout: 10_000 })
-  const status = () => page.evaluate(() => (window as unknown as { electronAPI: { tokenomics: UsageApi } }).electronAPI.tokenomics.indexStatus())
+  const status = () => page.evaluate(() => (window as unknown as UsageWindow).electronAPI.tokenomics.indexStatus())
   const atRest = async (since: number): Promise<boolean> => {
     const s = await status()
     if (s.off || s.error) throw new Error(`the usage index is not reading: ${JSON.stringify(s)}`)
-    return s.firstIndexComplete && !s.indexing && !s.accountReread && (s.lastIndexAt ?? 0) >= since
+    return s.firstIndexComplete && !s.indexing && !s.accountReread && s.filesTotal >= files && (s.lastIndexAt ?? 0) >= since
   }
-  await expect.poll(() => atRest(0), { timeout: 120_000, message: 'the usage index never finished its first read' }).toBe(true)
+  await expect.poll(() => atRest(0), { timeout: 120_000, message: `the usage index never finished a read of the run's ${files} session files` }).toBe(true)
+  const before = await readIndex(page)
   const since = Date.now()
-  const asked = await page.evaluate(() => (window as unknown as { electronAPI: { tokenomics: UsageApi } }).electronAPI.tokenomics.rescan())
+  // A pass that started before the Rescan, or read the reported files alone, never says it is drained.
+  const asked = await page.evaluate(() => {
+    const w = window as unknown as UsageWindow
+    w.rowsReadAgain = false
+    w.electronAPI.tokenomics.onIndexComplete((c) => { if (c.drained) w.rowsReadAgain = true })
+    return w.electronAPI.tokenomics.rescan()
+  })
   expect(asked, 'the usage index did not take the Rescan').toMatchObject({ ok: true })
+  await expect.poll(() => page.evaluate(() => (window as unknown as UsageWindow).rowsReadAgain), { timeout: 120_000, message: 'the usage index never said it had read everything again' }).toBe(true)
   await expect.poll(() => atRest(since), { timeout: 120_000, message: 'the usage index never finished reading again' }).toBe(true)
   expect((await status()).filesFailed ?? 0, 'the usage index could not read a file').toBe(0)
-  return (await page.evaluate(() => (window as unknown as { electronAPI: { tokenomics: UsageApi } }).electronAPI.tokenomics.sessions({ provider: 'codex', limit: 200 }))).rows
+  return { before, after: await readIndex(page) }
 }
 
 function record(line: string): void {
@@ -293,16 +321,18 @@ for (const { version, bin } of INSTALLS) {
         record(`row 33, ${t.label}: the list reads ${JSON.stringify((resumeList(rows) ?? []).map((l) => l.replace(/^\s*\u2502/, '').trim()).filter(Boolean))}; ${found.length ? `${found.length} faults` : 'its one conversation and nothing of the other'}`)
       }
 
-      // Row 25: the index against the session files, counted here.
+      // Row 25: the index against the session files, counted and priced here.
       const sources: Row25Source[] = [
         { name: 'account A', key: `codex:${CODEX_ACCOUNT.accountId}`, prompts: 2, conversations: conversationsIn(homeA) },
         { name: 'account B', key: `codex:${SECOND_ACCOUNT.accountId}`, prompts: 2, conversations: conversationsIn(homeB) },
         { name: "this computer's own", key: 'codex:external', prompts: 1, conversations: conversationsIn(ownCodexHome(dataDir)) },
       ]
-      const listed = await indexedSessions(page)
-      const faults25 = row25Faults(sources, listed)
-      for (const line of row25Counts(sources, listed)) record(`row 25, ${line}`)
-      record(`row 25: ${listed.length} Codex sessions listed; ${faults25.length ? `${faults25.length} faults` : 'as the row says'}`)
+      const { before, after } = await usageReadings(page, sources.reduce((n, s) => n + s.conversations.length, 0))
+      const price = priceOfTheRun(dataDir)
+      const readings = [{ when: 'before the Rescan', reading: before }, { when: 'after the Rescan', reading: after }]
+      const faults25 = readings.flatMap(({ when, reading }) => row25Faults(sources, reading, price).map((f) => `${f} (${when})`))
+      for (const line of row25Counts(sources, readings, price)) record(`row 25, ${line}`)
+      record(`row 25: ${before.rows.length} Codex sessions listed before the Rescan and ${after.rows.length} after it; ${faults25.length ? `${faults25.length} faults: ${faults25.join(' | ')}` : 'as the row says'}`)
 
       expect([...faults9, ...faults33, ...faults25]).toEqual([])
     })
