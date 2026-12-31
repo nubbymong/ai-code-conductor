@@ -215,9 +215,7 @@ function placeStandIn(): void {
     fs.writeFileSync(path.join(STANDIN, 'claude.cmd'), `@echo off\r\n"${process.execPath}" "%~dp0way-back-claude.cjs" %*\r\n`)
     return
   }
-  // THROWAWAY, taken out by the next commit: on Linux the stand-in is given the computer's own home as HOME.
-  const wrongHome = process.platform === 'linux' ? `export HOME="${HOME}"\n` : ''
-  fs.writeFileSync(path.join(STANDIN, 'claude'), `#!/bin/sh\n${wrongHome}exec "${process.execPath}" "${path.join(STANDIN, 'way-back-claude.cjs')}" "$@"\n`)
+  fs.writeFileSync(path.join(STANDIN, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(STANDIN, 'way-back-claude.cjs')}" "$@"\n`)
   fs.chmodSync(path.join(STANDIN, 'claude'), 0o755)
   const text = `\n# way-back check, a throwaway runner\nexport PATH="${STANDIN}:$PATH"\n`
   const bash = ['.bash_profile', '.bash_login', '.profile'].map((n) => path.join(HOME, n)).find((f) => fs.existsSync(f)) ?? path.join(HOME, '.profile')
