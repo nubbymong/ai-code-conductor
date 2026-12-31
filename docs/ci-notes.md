@@ -921,6 +921,25 @@ starts `tests/integration/codex-plain-stand-in.mjs`. A new spec file goes into
 one of its parts, or into a job elsewhere:
 `tests/unit/scripts/screen-tests-job.test.ts` fails while it has neither.
 
+`codex-rows` (rows 9, 25 and 33 of the Codex qualification, with the real CLI
+at the minimum and the pinned version) is in the codex part for Windows and in a
+job of its own for each of macOS (`macos-15`) and Linux (`ubuntu-24.04`, under
+Xvfb): those two rebuild node-pty as the packaged app does. What it read is in
+the log as `rows:` lines and in the report.
+
+## standard-user-tests.yml: the cases that need a user who is not an administrator
+
+`.github/workflows/standard-user-tests.yml`, a workflow of its own, started as
+screen-tests.yml is (its probe branch is `probe/standard-user-tests`). The
+hosted Windows user is an administrator, so four cases of the unit suite skip
+themselves. Its one job on windows-2025 makes a standard user for the run, with
+a password that is made there and never written out, runs
+`tests/unit/main/owner-only-folders-real.test.ts` and
+`tests/wp1/codex-realm-isolation.test.ts` as that user, and removes the user.
+`tests/integration/standard-user-cases.mjs` then fails the job unless all four
+cases ran and passed, and the log names them. A case added to that group needs
+its name in that script.
+
 ## way-back.yml: from 2.1.2 to a new version and back
 
 `.github/workflows/way-back.yml`, a workflow of its own: `tests/e2e/way-back.spec.ts`

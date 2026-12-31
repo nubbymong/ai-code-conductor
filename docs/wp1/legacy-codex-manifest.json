@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-31T21:37:50.587Z",
-  "head": "0feb0aafa249272e820b4cbb0c95014a04ff2669",
-  "tree": "8895b30b7bcc830b325e93d9bca361e2b99980e6",
+  "generatedAt": "2026-12-31T22:24:36.934Z",
+  "head": "9f4bd719d8fc6bb63e7d86076af538d2e93ecfa0",
+  "tree": "bd4b3abb5cd03095200f7573eb1c634844bddbc6",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 7029,
-  "excludedFileCount": 1275,
-  "scannedFileCount": 5754,
+  "trackedFileCount": 7040,
+  "excludedFileCount": 1276,
+  "scannedFileCount": 5764,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1509,
-  "pathDigest": "023a68710082593814b516d4ac1da685fdff5f932c4ff0413b35a471333012fe",
+  "matchedPathCount": 1516,
+  "pathDigest": "f5d193f8b3f96bdef6099241bb7b846082be716133982db42cb481311af95e1e",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -156,7 +156,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 24
+      "lineCount": 50
     },
     {
       "path": ".github/workflows/update-mac-linux.yml",
@@ -227,7 +227,7 @@
       "predicates": [
         "P12"
       ],
-      "lineCount": 27
+      "lineCount": 30
     },
     {
       "path": "docs/dev-alongside-prod.md",
@@ -4428,6 +4428,15 @@
       "lineCount": 23
     },
     {
+      "path": "tests/e2e/codex-rows.spec.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "lineCount": 43
+    },
+    {
       "path": "tests/e2e/codex-session-creation.spec.ts",
       "predicates": [
         "P01",
@@ -4499,6 +4508,33 @@
         "P01",
         "P04",
         "P05",
+        "P13"
+      ],
+      "lineCount": 55
+    },
+    {
+      "path": "tests/e2e/helpers/codex-process-env.ps1",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "lineCount": 7
+    },
+    {
+      "path": "tests/e2e/helpers/codex-row-judges.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "lineCount": 27
+    },
+    {
+      "path": "tests/e2e/helpers/codex-rows.ts",
+      "predicates": [
+        "P01",
+        "P04",
         "P13"
       ],
       "lineCount": 55
@@ -5591,7 +5627,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 6
+      "lineCount": 8
     },
     {
       "path": "tests/integration/codex-real-cli-conformance.test.ts",
@@ -5663,6 +5699,20 @@
         "P13"
       ],
       "lineCount": 9
+    },
+    {
+      "path": "tests/integration/standard-user-cases.mjs",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
+      "path": "tests/integration/standard-user-inner.ps1",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/live/codex-sign-in-file.live.mjs",
@@ -6007,6 +6057,14 @@
         "P13"
       ],
       "lineCount": 3
+    },
+    {
+      "path": "tests/unit/e2e-codex-row-judges.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "lineCount": 34
     },
     {
       "path": "tests/unit/e2e-config-editor-presses.test.ts",
@@ -11494,7 +11552,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 5
+      "lineCount": 19
     },
     {
       "path": "tests/unit/scripts/snap-e2e-job.test.ts",

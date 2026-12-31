@@ -181,7 +181,7 @@ jobs:
           fi
 
       # Before anything of the run is shown or uploaded: no file of it holds one
-      # of the invented tokens. The run has no others.
+      # of the invented tokens. The check is given no other.
       - name: Take out any file that holds an invented token
         if: always()
         run: node scripts/ci/way-back.cjs tokens --dir "$RUNNER_TEMP/way-back-out"

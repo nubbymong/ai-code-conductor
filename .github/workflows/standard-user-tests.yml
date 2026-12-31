@@ -1,0 +1,86 @@
+# Four cases of the unit suite need a Windows user who is not an administrator:
+# an elevated process has full control under a folder that gives this user
+# Modify alone, so they skip themselves. The hosted Windows user is an
+# administrator, so here a standard user is made for the run and runs the two
+# test files that hold them, with the repository's own vitest config. The job is
+# red when any of the four did not run and pass, when anything else in the two
+# files failed, or when the user turns out to be an administrator; its log names
+# the four that ran.
+#
+# It starts where ci.yml starts its full run (a pull request labelled ci-run), by
+# hand, or by a push to probe/standard-user-tests. It holds no secret and
+# publishes nothing. tests/unit/scripts/standard-user-tests-job.test.ts holds it.
+
+name: Standard user tests
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled, edited]
+    branches: [main, beta, 'release/**']
+  push:
+    branches: ['probe/standard-user-tests']
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# As ci.yml's and screen-tests.yml's.
+concurrency:
+  group: >-
+    ${{
+      (github.event_name != 'pull_request' || github.run_attempt != 1) && format('standard-user-tests-run-{0}', github.run_id)
+      || (github.event.action == 'labeled' && github.event.label.name != 'ci-run'
+          || github.event.action == 'unlabeled'
+          || github.event.action == 'edited' && github.event.changes.base.ref.from == '')
+         && format('standard-user-tests-pr-{0}-labels', github.event.pull_request.number)
+      || format('standard-user-tests-pr-{0}', github.event.pull_request.number)
+    }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  standard-user-tests:
+    # The pull request condition is ci.yml's Test jobs' own.
+    if: |
+      github.event_name == 'push' ||
+      github.event_name == 'workflow_dispatch' ||
+      (contains(github.event.pull_request.labels.*.name, 'ci-run') &&
+       github.event.action != 'unlabeled' &&
+       (github.event.action != 'labeled' || github.event.label.name == 'ci-run') &&
+       (github.event.action != 'edited' || github.event.changes.base.ref.from != ''))
+    name: Standard user cases
+    runs-on: windows-2025
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Run the two test files as a standard user made for this run
+        shell: pwsh
+        env:
+          OUT: ${{ runner.temp }}/standard-user
+        run: ./tests/integration/standard-user-run.ps1 -Out $env:OUT
+
+      - name: The four cases ran
+        if: ${{ !cancelled() }}
+        shell: bash
+        env:
+          OUT: ${{ runner.temp }}/standard-user
+        run: node tests/integration/standard-user-cases.mjs "$OUT/report.json"
+
+      - name: Keep the report
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: standard-user-tests
+          path: ${{ runner.temp }}/standard-user
+          retention-days: 30
+          if-no-files-found: error

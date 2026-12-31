@@ -340,7 +340,7 @@ function blockFault(run: string): string | null {
 }
 
 describe('the guard: every place that builds node-pty from source runs the script first', () => {
-  it('every run block of every workflow that rebuilds node-pty runs it on an earlier line of the same block (ten in ci.yml, two in release.yml)', () => {
+  it('every run block of every workflow that rebuilds node-pty runs it on an earlier line of the same block (ten in ci.yml, two in release.yml, one in screen-tests.yml)', () => {
     const found: string[] = []
     const faults: string[] = []
     for (const { file, job, steps } of workflowSteps()) {
@@ -358,7 +358,8 @@ describe('the guard: every place that builds node-pty from source runs the scrip
     // parses, or a renamed rebuild, would otherwise pass on nothing).
     expect(found.filter((f) => f.startsWith('ci.yml ')), found.join('\n')).toHaveLength(10)
     expect(found.filter((f) => f.startsWith('release.yml ')), found.join('\n')).toHaveLength(2)
-    expect(found).toHaveLength(12)
+    expect(found.filter((f) => f.startsWith('screen-tests.yml ')), found.join('\n')).toHaveLength(1)
+    expect(found).toHaveLength(13)
   })
 
   it('the guard\'s own reading of a block: the line above the rebuild passes; missing, after it, twice or reworded fails; a rebuild of another module alone needs nothing', () => {

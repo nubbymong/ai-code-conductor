@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "023a68710082593814b516d4ac1da685fdff5f932c4ff0413b35a471333012fe",
-  "manifestHead": "0feb0aafa249272e820b4cbb0c95014a04ff2669",
+  "manifestPathDigest": "f5d193f8b3f96bdef6099241bb7b846082be716133982db42cb481311af95e1e",
+  "manifestHead": "9f4bd719d8fc6bb63e7d86076af538d2e93ecfa0",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -7190,6 +7190,18 @@
       "note": ""
     },
     {
+      "path": "tests/e2e/codex-rows.spec.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0 (issue 972): rows 9, 25 and 33 with the real Codex CLI at the minimum and the pinned version, two made-up accounts and the loopback stand-in model, on hosted runners only (WP1.2); tests/unit/e2e-codex-row-judges.test.ts, tests/unit/scripts/screen-tests-job.test.ts",
+      "note": "P04: the check reads which account folder each running Codex was given; it resolves no home"
+    },
+    {
       "path": "tests/e2e/codex-session-creation.spec.ts",
       "predicates": [
         "P01",
@@ -7301,6 +7313,42 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.9 (row 67): what the mode-matrix specs share: Codex on with a managed account, the fake's launch record, the Codex switch, a relaunch (WP1.60); tests/e2e/codex-mode-restart.spec.ts; docs/wp1/evidence/mode-matrix.md; since 2.1.3-beta.18 section 7.5 it holds answerFirstScreen, shared by codex-real-launch.spec.ts and snap-windows.spec.ts",
       "note": "P04: CODEX_HOME of the fake's record and the spec's own folders; P05: codexEnabled seeds and provider checks"
+    },
+    {
+      "path": "tests/e2e/helpers/codex-process-env.ps1",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0 (issue 972): reads CODEX_HOME of the running processes that name one of the run's conversations, on Windows, for row 9 (WP1.2); tests/unit/e2e-codex-row-judges.test.ts",
+      "note": "P04: a reading of a running process, not a resolver"
+    },
+    {
+      "path": "tests/e2e/helpers/codex-row-judges.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0 (issue 972): the pure judges of rows 9, 25 and 33 and the reader of the session files (WP1.2); tests/unit/e2e-codex-row-judges.test.ts",
+      "note": "P04: the folder a process was given, compared with its account's"
+    },
+    {
+      "path": "tests/e2e/helpers/codex-rows.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0 (issue 972): the second made-up account, the throwaway Codex homes and the process readings of the rows check (WP1.2); tests/unit/e2e-codex-row-judges.test.ts",
+      "note": "P04: CODEX_HOME is a folder of the run's own data, set for the made-up-key sign-in and one run outside the app (isolation, not a resolver)"
     },
     {
       "path": "tests/e2e/helpers/config-editor.ts",
@@ -8918,6 +8966,26 @@
       "note": "P01: a local stand-in for the model service, on 127.0.0.1"
     },
     {
+      "path": "tests/integration/standard-user-cases.mjs",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0 (issue 972): names the four cases that need a user who is not an administrator and fails the job unless all four ran and passed (WP1.30); tests/unit/scripts/standard-user-tests-job.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/integration/standard-user-inner.ps1",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0 (issue 972): runs the two test files that hold those cases as a standard user made for the run (WP1.30); tests/unit/scripts/standard-user-tests-job.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/live/codex-sign-in-file.live.mjs",
       "predicates": [
         "P01",
@@ -9391,6 +9459,17 @@
       "category": "TEST",
       "disposition": "replace",
       "evidence": "WP2 PR 4 P4.7 (row 68; 9c4f219e): every kpis.json and report.json the insights runner writes, a Codex report's included, goes through the atomic helper with mode 0600 (WP1.33); tests/unit/credential-file-mode-hardening.test.ts; WP2 PR 4 P4.7 fix pass 6 (d4c9fcb2): the fifth kpis.json writer, a roll-up kept as numbers only, pinned atomic and 0600 (WP1.33); tests/unit/credential-file-mode-hardening.test.ts; 2.1.1-beta.2 (WP1.33): a run's files have one writer, the atomic helper with mode 0600, and Claude Code's report and its facets are copied through it, never by a plain copy; tests/unit/credential-file-mode-hardening.test.ts; 2.1.3-beta.40: its five cases on the files the old SSH path's setup script wrote on a host went with that script (WP1.33)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/e2e-codex-row-judges.test.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0 (issue 972): each judge of the rows check passes the right reading and names a fault for each wrong one (WP1.2); tests/unit/scripts/screen-tests-job.test.ts",
       "note": ""
     },
     {
