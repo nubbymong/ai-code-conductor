@@ -2,19 +2,24 @@
  * The readings and judges of the macOS and Linux update check, on the shapes a
  * run can give them: each judge must fault a reading that was not taken, and
  * each parser must give what the check then compares. Then the workflow's
- * input check and release picker. The spec itself runs on a GitHub runner only.
+ * input check, release picker and the checks of a release.yml run and its
+ * package. The spec itself runs on a GitHub runner only.
  */
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { createHash } from 'node:crypto'
+import { tmpdir } from 'node:os'
+import { join, resolve } from 'node:path'
 import yaml from 'js-yaml'
 import { describe, it, expect } from 'vitest'
 import * as P from '../../e2e/helpers/running-app-posix'
 import * as J from '../../e2e/helpers/update-unix-judges'
 
-const { asked, choose, ranToTheEnd } = require('../../../scripts/ci/update-target-unix.cjs') as {
-  asked: (from?: string, channel?: string) => { from: string[]; channel: string }
+const { asked, choose, ranToTheEnd, buildProblem, buildPackage } = require('../../../scripts/ci/update-target-unix.cjs') as {
+  asked: (from?: string, channel?: string, buildRun?: string) => { from: string[]; channel: string; buildRun?: string }
   choose: (releases: unknown[], from: string, platform: string, channel: string) => { expect: string; asset: string; old: string }
   ranToTheEnd: (readings: string) => void
+  buildProblem: (number: string, run: unknown, listed: unknown, repo: string) => string | null
+  buildPackage: (dir: string, platform: string) => { expect: string; asset: string }
 }
 
 const proc = (pid: number, ppid: number, name: string, cmd = name, cwd = '') => ({ pid, ppid, name, exe: name, cmd, cwd, started: String(pid).padStart(20, '0') })
@@ -275,5 +280,98 @@ describe('what the run is asked for', () => {
     const all = [release('v2.0.0', []), release('v2.2.0')]
     expect(() => choose(all, '2.0.0', 'linux', 'beta')).toThrow('release v2.0.0 has no file for linux under a name this check knows')
     expect(() => choose(all, '2.2.0-rc.9', 'linux', 'beta')).toThrow('no published release v2.2.0-rc.9')
+  })
+})
+
+describe('a new install of a build (build_run)', () => {
+  const REPO = 'made-up/app'
+  const RUN = '1234567890'
+  const good = () => ({
+    id: Number(RUN), repository: { full_name: REPO }, head_repository: { full_name: REPO },
+    path: '.github/workflows/release.yml', event: 'workflow_dispatch', status: 'completed', conclusion: 'success',
+  })
+  const artifacts = (over: Array<{ name: string; expired: boolean }> = [{ name: 'macos-dmg', expired: false }, { name: 'linux-appimage', expired: false }, { name: 'windows-installer', expired: false }]) => ({ artifacts: over })
+
+  it('takes only the number of a run', () => {
+    expect(asked('', '', RUN)).toEqual({ from: ['2.2.0-rc.1', '2.1.2'], channel: 'beta', buildRun: RUN })
+    expect(asked('', '', '')).toEqual({ from: ['2.2.0-rc.1', '2.1.2'], channel: 'beta' })
+    for (const bad of [' ', 'latest', '12345', '0123456789', `${RUN} `, `${RUN};id`, `${RUN}\nfrom=x`, '1'.repeat(21), '-1234567', '1234567.0']) {
+      expect(() => asked('', '', bad), JSON.stringify(bad)).toThrow('not the number of a run')
+    }
+  })
+
+  it('takes a finished, green release.yml run of this repository on one of its own commits, and nothing else', () => {
+    expect(buildProblem(RUN, good(), artifacts(), REPO)).toBeNull()
+    for (const [why, over] of [
+      ['another run\'s answer', { id: 1234567891 }],
+      ['another repository', { repository: { full_name: 'other/app' } }],
+      ['a commit of another repository', { head_repository: { full_name: 'other/app' } }],
+      ['a commit of a repository that is gone', { head_repository: null }],
+      ['another workflow', { path: '.github/workflows/ci.yml' }],
+      ['not started by hand', { event: 'pull_request' }],
+      ['still running', { status: 'in_progress', conclusion: null }],
+      ['not green', { conclusion: 'failure' }],
+    ] as const) {
+      expect(buildProblem(RUN, { ...good(), ...over }, artifacts(), REPO), why).not.toBeNull()
+    }
+    expect(buildProblem(RUN, good(), artifacts(), ''), 'no repository named').not.toBeNull()
+    expect(buildProblem(RUN, {}, artifacts(), REPO)).not.toBeNull()
+    expect(buildProblem('x', good(), artifacts(), REPO)).toBe('not the number of a run')
+    for (const [why, list] of [
+      ['one package missing', [{ name: 'macos-dmg', expired: false }]],
+      ['a package expired', [{ name: 'macos-dmg', expired: true }, { name: 'linux-appimage', expired: false }]],
+      ['a package twice', [{ name: 'macos-dmg', expired: false }, { name: 'macos-dmg', expired: false }, { name: 'linux-appimage', expired: false }]],
+    ] as const) {
+      expect(buildProblem(RUN, good(), artifacts([...list]), REPO), why).toContain('artifacts named')
+    }
+    expect(buildProblem(RUN, good(), {}, REPO)).toContain('artifacts named')
+  })
+
+  it('takes the one package of the artifact, by the version and SHA-512 its update manifest gives', () => {
+    const name = 'AI-Code-Conductor-9.9.9-rc.1-linux-x86_64.AppImage'
+    const bytes = 'made-up package bytes'
+    const sum = createHash('sha512').update(bytes).digest('base64')
+    const manifest = (version = '9.9.9-rc.1', url = name, sha512 = sum) => `version: ${version}\nfiles:\n  - url: ${url}\n    sha512: ${sha512}\n    size: 1\npath: ${url}\nsha512: ${sha512}\n`
+    const made = (files: Record<string, string>, run: (dir: string) => void): void => {
+      const dir = mkdtempSync(join(tmpdir(), 'uml-build-'))
+      try {
+        for (const [file, text] of Object.entries(files)) writeFileSync(join(dir, file), text)
+        run(dir)
+      } finally {
+        rmSync(dir, { recursive: true, force: true })
+      }
+    }
+    made({ [name]: bytes, 'latest-linux.yml': manifest() }, (dir) => {
+      expect(buildPackage(dir, 'linux')).toEqual({ expect: '9.9.9-rc.1', asset: name })
+      expect(() => buildPackage(dir, 'darwin')).toThrow('holds 0 files for darwin')
+    })
+    made({ [name]: 'other bytes', 'latest-linux.yml': manifest() }, (dir) => expect(() => buildPackage(dir, 'linux')).toThrow('SHA-512'))
+    made({ [name]: bytes, 'latest-linux.yml': manifest('9.9.9;id') }, (dir) => expect(() => buildPackage(dir, 'linux')).toThrow('names no version'))
+    made({ [name]: bytes, 'latest-linux.yml': manifest('9.9.9-rc.1', 'another.AppImage') }, (dir) => expect(() => buildPackage(dir, 'linux')).toThrow('does not list'))
+    made({ [name]: bytes, 'AI-Code-Conductor-9.9.8-linux-x86_64.AppImage': bytes, 'latest-linux.yml': manifest() }, (dir) => expect(() => buildPackage(dir, 'linux')).toThrow('holds 2 files'))
+    made({ [name]: bytes }, (dir) => expect(() => buildPackage(dir, 'linux')).toThrow('latest-linux.yml'))
+  })
+
+  it('runs the new install only for a build run, checked before anything is taken from it, with actions read there alone', () => {
+    const file = readFileSync(resolve(__dirname, '../../../.github/workflows/update-mac-linux.yml'), 'utf8')
+    type Job = { if?: string; needs?: string; permissions?: Record<string, string>; steps: Array<{ name?: string; run?: string; env?: Record<string, string> }> }
+    const flow = yaml.load(file) as { permissions: Record<string, string>; on: { workflow_dispatch: { inputs: Record<string, { default: string }> } }; jobs: Record<string, Job> }
+    expect(flow.on.workflow_dispatch.inputs.build_run.default).toBe('')
+    expect(flow.permissions).toEqual({ contents: 'read' })
+    expect(flow.jobs.plan.permissions).toBeUndefined()
+    expect(flow.jobs.update.permissions).toBeUndefined()
+    expect(flow.jobs.update.if).toBe(`needs.plan.outputs.build_run == ''`)
+    const installed = flow.jobs.installed
+    expect(installed.if).toBe(`needs.plan.outputs.build_run != ''`)
+    expect(installed.permissions).toEqual({ contents: 'read', actions: 'read' })
+    const lines = installed.steps.map((s) => s.run ?? '').join('\n')
+    const checked = lines.indexOf('update-target-unix.cjs build --run')
+    const taken = lines.indexOf('gh run download')
+    expect(checked).toBeGreaterThan(-1)
+    expect(taken).toBeGreaterThan(checked)
+    expect(lines.match(/gh run download[^\n]*/g)).toEqual(['gh run download "$BUILD_RUN" --repo "$REPO" --name "$artifact" --dir "$RUNNER_TEMP/build"'])
+    // A step that fails stops the job: the check of the run stands in the same script as the download.
+    expect(installed.steps.find((s) => s.run?.includes('gh run download'))!.run).toContain('update-target-unix.cjs build --run')
+    for (const step of installed.steps) expect(step.run ?? '').not.toContain('${{')
   })
 })
