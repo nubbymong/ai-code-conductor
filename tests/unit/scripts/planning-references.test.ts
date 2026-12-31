@@ -57,7 +57,7 @@ const CLOSED: Listed = {
 
 /** The frozen files, left as they are, each at its exact count. */
 const FROZEN: Listed = {
-  'docs/wp1/evidence/ci-matrix.md': { lines: 2, why: 'pinned by its sha256 in tests/wp1/traceability.json, which tests/wp1/binding.ts checks' },
+  'docs/wp1/evidence/ci-matrix.md': { lines: 2, why: 'part of the record of 2.1.1, held by its sha256 in tests/unit/meta/evidence-record-2.1.1.test.ts' },
   'docs/wp1/evidence/claude-settings-isolation-2026-09-21.md': { lines: 15, why: 'the sweep\'s brief froze it as pinned evidence, but no tracked file records its hash; the next change given it rewrites these lines and lowers the count' },
   'helper/probes/p19-record.cjs': { lines: 2, why: 'its sha256 is written into the recorded screens under helper/fixtures/screens/' },
   'helper/probes/c7-scenarios.json': { lines: 1, why: 'its sha256 is written into two recorded screens under helper/fixtures/screens/' },

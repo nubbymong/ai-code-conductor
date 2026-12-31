@@ -13,7 +13,10 @@
  * own setting, which the app never sets), a made-up key each. Each reads back
  * its own, signing one out leaves the other, and at the end neither folder has
  * a sign-in or an entry in the store. The store is asked by name for each
- * folder's entry, so a run that never used it cannot pass.
+ * folder's entry, so a run that never used it cannot pass, and an answer that
+ * is neither "there" nor "not there" ends the check. On Windows the CLI's
+ * sign-out leaves each folder's entry in Credential Manager: the check records
+ * that (leftBySignOut) and then removes it.
  *
  * GitHub's machines only (the codex-conformance job): it writes to this
  * machine's password store and, on Windows, in one run to the default Codex
@@ -167,16 +170,27 @@ function entryName(home) {
   return `${WINDOWS ? 'secrets' : 'cli'}|${hash}`
 }
 const ask = (command, args) => spawnSync(command, args, { encoding: 'utf8', windowsHide: true, timeout: 60_000 })
+/** A store's tool that gave no answer: never read as "not there". */
+const noAnswer = (tool, got) => new Error(`${tool} gave no answer about the store (${got.error?.code ?? got.signal ?? `exit ${got.status}`})`)
 /** Credential Manager's entries, by name (Windows). */
-const credentialNames = () => String(ask(sys32('cmdkey.exe'), ['/list']).stdout ?? '')
-  .split(/\r?\n/).map((l) => /^\s*Target:\s*(?:.*?target=)?(.+?)\s*$/.exec(l)?.[1]).filter(Boolean)
+function credentialNames() {
+  const got = ask(sys32('cmdkey.exe'), ['/list'])
+  if (got.status !== 0 || !got.stdout?.trim()) throw noAnswer('cmdkey', got)
+  return got.stdout.split(/\r?\n/).map((l) => /^\s*Target:\s*(?:.*?target=)?(.+?)\s*$/.exec(l)?.[1]).filter(Boolean)
+}
 /** Whether the store holds the entry of this name. Nothing it keeps is read back here or printed. */
 function inStore(name) {
   if (WINDOWS) return credentialNames().includes(`${name}.${SERVICE}`)
-  if (process.platform === 'darwin') return ask('security', ['find-generic-password', '-s', SERVICE, '-a', name]).status === 0
-  const found = ask('secret-tool', ['lookup', 'service', SERVICE, 'username', name])
-  if (found.error) throw new Error(`secret-tool did not run (${found.error.code})`)
-  return found.status === 0
+  if (process.platform === 'darwin') {
+    const got = ask('security', ['find-generic-password', '-s', SERVICE, '-a', name])
+    // 44: errSecItemNotFound, the one answer that says the entry is not there.
+    if (got.status !== 0 && got.status !== 44) throw noAnswer('security', got)
+    return got.status === 0
+  }
+  // Not there: exit 1 with nothing said. A store that cannot be reached is exit 1 too, with its reason on stderr.
+  const got = ask('secret-tool', ['lookup', 'service', SERVICE, 'username', name])
+  if (got.status !== 0 && !(got.status === 1 && !got.stderr?.trim())) throw noAnswer('secret-tool', got)
+  return got.status === 0
 }
 
 /** Two folders, a made-up key each, kept in the password store: each reads back

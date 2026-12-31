@@ -71,6 +71,8 @@ const APP = process.env.UML_APP ?? ''
 const LEG = process.env.UML_LEG ?? ''
 /** The number of the release.yml run whose package is installed, for the new install. */
 const BUILD = process.env.UML_BUILD ?? ''
+/** The commit that run built its packages from. */
+const BUILD_SHA = process.env.UML_SHA ?? ''
 const CODEX_DIR = process.env.UML_CODEX_DIR ?? ''
 const CLAUDE_DIR = process.env.UML_CLAUDE_DIR ?? ''
 const OUT = process.env.UML_OUT ?? path.resolve(__dirname, '../../test-results/update-mac-linux')
@@ -1345,6 +1347,7 @@ test.describe('A new install of a built package (macOS and Linux, a GitHub runne
     test.setTimeout(30 * 60_000)
     shown = NEW_TABS
     readings.build = BUILD
+    readings.commit = BUILD_SHA
     const events: Array<ToolStandInEvent & { at: number }> = []
     const codexStandIn = createToolStandIn(script(Promise.resolve()), (e) => { events.push({ ...e, at: at() }) })
     const claudeStandIn = createMessagesStandIn({ slowMs: 20_000 })
@@ -1354,6 +1357,7 @@ test.describe('A new install of a built package (macOS and Linux, a GitHub runne
       for (const [name, value] of Object.entries({ UML_EXPECT: EXPECT, UML_ASSET: ASSET, UML_APP: APP, UML_LEG: LEG, UML_CODEX_DIR: CODEX_DIR, UML_CLAUDE_DIR: CLAUDE_DIR })) {
         if (!value) throw new Error(`${name} is not set`)
       }
+      if (!/^[0-9a-f]{40}$/.test(BUILD_SHA)) throw new Error('UML_SHA is not the commit the packages were built from')
       if (!fs.existsSync(APP)) throw new Error(`the installed app is not at ${APP}`)
       const codexPort = await codexStandIn.listen()
       await new Promise<void>((r) => claudeStandIn.server.listen(0, '127.0.0.1', r))

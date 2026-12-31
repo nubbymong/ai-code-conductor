@@ -292,6 +292,7 @@ jobs:
       - name: The new install of the build
         env:
           UML_BUILD: ${{ needs.plan.outputs.build_run }}
+          UML_SHA: ${{ steps.target.outputs.sha }}
           UML_EXPECT: ${{ steps.target.outputs.expect }}
           UML_ASSET: ${{ steps.target.outputs.asset }}
           UML_APP: ${{ steps.app.outputs.app }}

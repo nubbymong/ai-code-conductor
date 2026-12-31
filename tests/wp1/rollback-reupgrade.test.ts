@@ -9,7 +9,7 @@
 // registry or lost links reattach by deterministic id (:90, :218); only name, active and
 // colour written, stray entries untouched (claude-legacy-store.test.ts:64-122); the real
 // writer keeps other top-level keys on disk (registry-fs-port.test.ts:108, CI/VM).
-// This file does NOT evidence WP1.31: docs/wp1/evidence/rollback.md owes a real VM run.
+// This file does NOT evidence WP1.31: the record the item names in traceability.json owes a real run.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import os from 'node:os'
 import path from 'node:path'
