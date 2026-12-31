@@ -23,8 +23,8 @@
  * The first-screen rules of completion plan 9.2 hold here:
  *   - should Codex's sandbox menu come up all the same, it is answered only by
  *     moving the selection to "2" and pressing Enter once "2." is the selected
- *     row; never option 1 (the administrator setup is the owner's), never a
- *     digit and Enter at once;
+ *     row; never option 1 (it starts the administrator setup), never a digit
+ *     and Enter at once;
  *   - Enter goes only on a verified row of the LIVE menu, each screen is
  *     answered once, and never while the screen is unchanged since the last
  *     answer (helpers/codex-first-screens.ts: an answered menu can stay on
