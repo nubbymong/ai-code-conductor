@@ -50,7 +50,7 @@ jobs:
         id: asked
         env:
           ASKED_NEW: ${{ inputs.new }}
-          ASKED_BUILD_RUN: ${{ inputs.build_run || '52938743337' }}
+          ASKED_BUILD_RUN: ${{ inputs.build_run }}
         run: node scripts/ci/way-back.cjs inputs
 
   # Only where a build is asked for: the one job that may read another run.
