@@ -1,7 +1,7 @@
 /**
  * Codex's first-launch screens, as the real-launch spec reads them
- * (tests/e2e/codex-real-launch.spec.ts; P4.9, row 67), by the rules the
- * 2026-10-02 VM incident left (completion plan 9.2). PURE: a terminal's rows
+ * (tests/e2e/codex-real-launch.spec.ts; P4.9, row 67), by the rules of
+ * completion plan 9.2. PURE: a terminal's rows
  * in, a decision out. tests/wp1/mode-matrix.test.ts checks it on screen text
  * rendered from the 9.2 probe captures of the real CLI.
  *
@@ -14,7 +14,7 @@
  *   - the selected row is the LAST row with the selection mark and an option
  *     number, and Enter may confirm only when that row lies in the live menu
  *     and is the one option the spec answers (never option 1 of the sandbox
- *     menu, the administrator set-up: the owner's, OR6);
+ *     menu, which starts the administrator set-up);
  *   - each screen is answered once (the probes show one of each; a second one
  *     would need its own option text), and nothing is answered while the
  *     screen is unchanged since the last answer;

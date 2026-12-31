@@ -12,9 +12,10 @@
  * pid) beside itself and stays up, so the spec counts starts and compares
  * them. It is first on the instance's PATH with every real Codex taken off
  * it, and the "sign-in already on this computer" the app checks is an empty
- * folder of the spec's own: nothing reads the VM user's ~/.codex.
+ * folder of the spec's own: nothing reads the user's own ~/.codex.
  *
- * VM ONLY: this launches the Electron app (never on the owner's workstation).
+ * It launches the Electron app; .github/workflows/screen-tests.yml runs it on
+ * a Windows runner.
  * The data dir outlives the first launch (the relaunch reads it), so it is
  * removed here, not by closeIsolatedApp.
  */

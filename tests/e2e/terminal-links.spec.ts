@@ -56,9 +56,12 @@ async function printUrlAndPoint(url = URL): Promise<{ x: number; y: number }> {
   return { x: box.x + 30, y: box.y + 6 }
 }
 
-/** Move onto the link so xterm's linkifier computes it and fires hover. */
+/** Move onto the link so xterm's linkifier computes it and fires hover. The
+ *  pointer comes from a row below: xterm keeps what it last read for a row and
+ *  answers a move along that row from it, so a pointer left resting there while
+ *  the screen was cleared and printed again could be told there is no link. */
 async function hoverLink(p: { x: number; y: number }) {
-  await page.mouse.move(p.x - 20, p.y)
+  await page.mouse.move(p.x, p.y + 120)
   await page.mouse.move(p.x, p.y, { steps: 8 })
   await page.waitForTimeout(500) // linkifier hover debounce
 }

@@ -6,8 +6,8 @@
  *
  * Navigation model (rc.10, pages-as-tabs): the sidebar nav rail has NO
  * "Sessions" button — 'sessions' is the DEFAULT view. Every rail entry
- * (Orchestration preview, Insights, Tokenomics, Agent tools, Memory, Logs, Settings,
- * Feature Guide) opens its page as a TAB in the main strip; closing the last
+ * (Orchestration preview, Insights, Tokenomics, Machines, Accounts, Agent tools,
+ * Memory, Logs, Settings, Feature Guide) opens its page as a TAB in the main strip; closing the last
  * page tab falls back to the sessions stage. Rail buttons carry the stable
  * `data-tour="nav-<view>"` anchor (aria-labels are legitimately dynamic —
  * e.g. a page's name can carry a count — so the anchor, not the
@@ -102,18 +102,32 @@ for (const { view, title } of RAIL_PAGES) {
 }
 
 // The loop above only proves a tab opens and the main area is not empty (the tab bar
-// alone satisfies that), so the Machines page also has to show its own card.
+// alone satisfies that), so the Machines page also has to show its own card. The
+// session helper is on for everybody: the run puts it beside the built app, and
+// the card and its right bar say it is ready, with no switch to turn on.
 test.describe('Machines page content', () => {
-  test('shows the This computer card, with the session helper off by default', async () => {
+  test('shows the This computer card and its bar, with the session helper ready', async () => {
     await openPage('machines')
-    const card = page.locator('[data-testid="machines-page"]')
+    const card = page.locator('[data-testid="machines-this-card"]')
     await expect(card).toBeVisible({ timeout: 5000 })
-    await expect(card.locator('h2')).toHaveText('This computer')
-    await expect(page.locator('[data-testid="machines-state"]')).toContainText('Off')
-    await expect(page.locator('[data-testid="machines-state-text"]')).toContainText(
-      'Switch it on in Settings, General, under Terminal.',
-    )
-    await expect(page.locator('[data-testid="machines-empty"]')).toBeVisible()
+    // The seed names this computer (helpers/electron-app.ts); the card keeps what it is under the name.
+    await expect(card.locator('h2')).toHaveText('e2e-host')
+    await expect(card.locator('[data-testid="machines-this-is"]')).toHaveText('This computer')
+    await expect(card.locator('[data-testid="machines-state"]')).toHaveText('Ready', { timeout: 30000 })
+
+    // The right bar opens on This computer: no session held, the helper's version, no problem, the self-test offered.
+    const bar = page.locator('[data-testid="machines-bar-this"]')
+    await expect(bar).toBeVisible()
+    await expect(bar.locator('[data-testid="machines-bar-running-empty"]')).toHaveText('No sessions')
+    await expect(bar.locator('[data-testid="machines-version"]')).toHaveText(/^\d+\.\d+\.\d+/)
+    await expect(bar.locator('[data-testid="machines-bar-problem"]')).toHaveCount(0)
+    await expect(bar.locator('[data-testid="machines-run-self-test"]')).toBeVisible()
+
+    // No other machine is listed.
+    await expect(page.locator('[data-testid="remote-machines"]')).toBeVisible()
+    await expect(page.locator('[data-testid="remote-machine"]')).toHaveCount(0)
+    // Read, and empty: not a list that could not be read.
+    await expect(page.locator('[data-testid="remote-not-read"]')).toHaveCount(0)
   })
 })
 
