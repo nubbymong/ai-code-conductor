@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2026-12-31T07:38:45.505Z",
-  "head": "5de4f0017d41046814d36e62c79b872929d826fd",
-  "tree": "61fb5476d5f52008abfd1ae20a340cb4b3dd5e77",
+  "generatedAt": "2026-12-31T15:39:17.108Z",
+  "head": "602fa2efdb9b2d7db93ebe9a463ab8cdf86a1b71",
+  "tree": "1bf7c737a8925cf29f9b58ccb29f21862080c4b5",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 6997,
-  "excludedFileCount": 1263,
-  "scannedFileCount": 5734,
+  "trackedFileCount": 7004,
+  "excludedFileCount": 1264,
+  "scannedFileCount": 5740,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1502,
-  "pathDigest": "82f5478af51e4e11640cf7887336f133ec3b60c7508d5af161062121a9aadc7d",
+  "matchedPathCount": 1505,
+  "pathDigest": "023e09c9bb1327401e8cb4a354c829440334e7209264d529ddfb88c36366f09f",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -150,6 +150,13 @@
         "P14"
       ],
       "lineCount": 285
+    },
+    {
+      "path": ".github/workflows/update-mac-linux.yml",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 6
     },
     {
       "path": ".github/workflows/upstream-cli-watch.yml",
@@ -4587,6 +4594,16 @@
         "P13"
       ],
       "lineCount": 77
+    },
+    {
+      "path": "tests/e2e/update-mac-linux.spec.ts",
+      "predicates": [
+        "P04",
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "lineCount": 57
     },
     {
       "path": "tests/e2e/web-signin-update.spec.ts",
@@ -11476,6 +11493,13 @@
         "P13"
       ],
       "lineCount": 14
+    },
+    {
+      "path": "tests/unit/scripts/update-mac-linux.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 5
     },
     {
       "path": "tests/unit/scripts/upstream-cli-watch-workflow.test.ts",
