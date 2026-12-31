@@ -7467,6 +7467,17 @@
       "note": "P04: CODEX_HOME is the account folder in the run's own data dir, set only for the made-up-key sign-in the seed makes (isolation, not a resolver); P05: the check asks which CLI a tab of its own table runs"
     },
     {
+      "path": "tests/e2e/way-back.spec.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0 (issue 967): from 2.1.2 to a new version, back to 2.1.2 and to 2.1.0 and forward again, with made-up Claude accounts and a stand-in for the assistant, on hosted runners only (WP1.31); tests/unit/scripts/way-back.test.ts",
+      "note": "no Codex account and no Codex session: P05 is the saved answer that Codex is off, in the settings the check starts from; the CODEX_ variables are left out of the environment of the app under test"
+    },
+    {
       "path": "tests/e2e/web-signin-update.spec.ts",
       "predicates": [
         "P13"

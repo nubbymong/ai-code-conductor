@@ -49,6 +49,9 @@ export const EXPLAINED: readonly Explained[] = [
   newDefault(/^tokenomicsEnabled$/, true),
   newDefault(/^startClaudeInPowerShell$/, false),
   newDefault(/^commandPromptButtons$/, 'send'),
+  // The two settings the new version leaves out, which an older version saves again when it runs.
+  { kind: 'settings', how: 'added', part: /^debugMode$/, to: false, goingBack: true, why: 'the older version saves its own default of this setting again (its src/renderer/stores/settingsStore.ts, DEFAULT_SETTINGS)' },
+  { kind: 'settings', how: 'added', part: /^conductorTools\.canvas$/, to: true, goingBack: true, why: 'the older version saves its own default of this setting again (its src/renderer/stores/settingsStore.ts, DEFAULT_SETTINGS)' },
 ]
 
 /** The copies of a sign-in the new version takes away at its start, with the live sign-in files of the account each is a copy of. */

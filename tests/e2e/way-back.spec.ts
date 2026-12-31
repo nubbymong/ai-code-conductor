@@ -720,9 +720,9 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
       const before = faults.length
       let s: Started | null = null
       // What this step read of the accounts, the sessions and the window: a copy that is gone is judged by them.
-      let accountFaults: string[] | null = null
+      let accountFaults: J.Fault[] | null = null
       let starts: J.StartRead[] | null = null
-      let startFaults: string[] | null = null
+      let startFaults: J.Fault[] | null = null
       let shown: J.Shown | null = null
       const installed = await reading(step.id, `the install of ${pkg.version}`, () => install(step.id, pkg))
       if (installed) {
@@ -761,7 +761,7 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
               const accounts = await reading(step.id, 'the accounts', () => readAccounts(app, step.which, ids!))
               record(`${step.id}-accounts`, accounts)
               accountFaults = J.accountFaults(expected, accounts?.profiles ?? null, accounts?.auth ?? null, accounts?.rows ?? null)
-              fault(step.id, accountFaults)
+              fault(step.id, J.linesOf(accountFaults))
               row.signedIn = J.signedInCell(OS, expected, accountFaults)
               const reviews = J.reviewerVerdict(step, accounts?.reviewer ?? null, EMAILS.first)
               row.reviews = reviews.cell
@@ -777,7 +777,7 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
               starts = reads
               record(`${step.id}-starts`, starts)
               startFaults = J.startFaults(OS, step.which, expected, starts)
-              fault(step.id, startFaults)
+              fault(step.id, J.linesOf(startFaults))
               row.started = J.startedCell(OS, step.which, expected, starts)
               await sleep(2_000)
               await picture(app, 'sessions')
@@ -844,7 +844,7 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
             const judged = (against: J.FileRead[], more: J.Known = {}) => J.passRemovedCopies(J.judgeFiles(against, files, EXPLAINED, { ...known, ...more }), KEPT_COPIES, facts, taken)
             const verdicts = judged(baseline)
             record(`${step.id}-files-against-start`, verdicts)
-            if (previous) record(`${step.id}-files-against-the-step-before`, judged(previous, { previous: true }).filter((v) => v.state !== 'equal').map((v) => ({ name: v.name, state: v.state, named: v.named, faults: v.faults })))
+            if (previous) record(`${step.id}-files-against-the-step-before`, judged(previous, { previous: true, goingBack: step.which !== 'new' }).filter((v) => v.state !== 'equal').map((v) => ({ name: v.name, state: v.state, named: v.named, faults: v.faults })))
             fault(step.id, verdicts.flatMap((v) => v.faults))
             row.equal = `${verdicts.filter((v) => v.state === 'equal').length} of ${verdicts.length}`
             row.changed = verdicts.filter((v) => v.state === 'changed').map((v) => (v.removedByDesign ? `${v.name} (removed: changed by design)` : v.name)).join('; ') || 'none'
@@ -856,7 +856,7 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
       save()
     }
 
-    // What leaves the runner holds no token, invented or not: every text file of the upload is read.
+    // What leaves the runner holds none of the invented tokens: every text file of the upload is read.
     fs.writeFileSync(path.join(OUT, 'app.log'), appLog(DATA))
     fs.writeFileSync(path.join(OUT, 'record.jsonl'), bytesOf(path.join(STANDIN, 'record.jsonl'))?.toString('utf8') ?? '')
     save()

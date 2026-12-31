@@ -31,7 +31,7 @@ const job = screen.jobs['screen-tests']
 const parts = job.strategy!.matrix.include
 
 /** The other workflows that start end-to-end files. */
-const OTHER_WORKFLOWS = ['ci.yml', 'update-mac-linux.yml', 'guide-walks.yml']
+const OTHER_WORKFLOWS = ['ci.yml', 'update-mac-linux.yml', 'guide-walks.yml', 'way-back.yml']
 /** A spec file no workflow starts, by name, each with its reason. */
 const NO_JOB: Record<string, string> = {}
 
@@ -71,7 +71,7 @@ function judge(all: string[], started: string[]): { unstarted: string[]; missing
 const elsewhere = OTHER_WORKFLOWS.flatMap((f) => startedBy(load(`.github/workflows/${f}`)))
 
 describe('every end-to-end file is started by a workflow', () => {
-  it('screen-tests.yml and ci.yml, update-mac-linux.yml and guide-walks.yml together start every tests/e2e spec file', () => {
+  it('screen-tests.yml and ci.yml, update-mac-linux.yml, guide-walks.yml and way-back.yml together start every tests/e2e spec file', () => {
     const all = specFiles()
     expect(all.length).toBeGreaterThan(20)
     expect(elsewhere.length, 'the other workflows start no file: the reading of them is broken').toBeGreaterThan(20)

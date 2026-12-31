@@ -91,53 +91,59 @@ describe('what runs, and what is installed', () => {
   })
 })
 
+const accountLines = (...a: Parameters<typeof J.accountFaults>) => J.linesOf(J.accountFaults(...a))
+const startLines = (...a: Parameters<typeof J.startFaults>) => J.linesOf(J.startFaults(...a))
+
 describe('the accounts', () => {
   const profiles = both.map((a) => ({ id: a.id, name: '', accountEmail: a.email }))
   const auth = both.map((a) => ({ profileId: a.id, oauthEmail: a.email, hasRefreshToken: true }))
   const rows: J.AccountRowRead[] = [{ role: 'first', signIn: 'Code session — signed in · max', words: 'first@example.invalid Code session — signed in' }, { role: 'second', signIn: 'Signed in', words: 'Second Signed in' }]
   it('passes two accounts listed and read as signed in', () => {
-    expect(J.accountFaults(both, profiles, auth, rows)).toEqual([])
+    expect(accountLines(both, profiles, auth, rows)).toEqual([])
   })
   it('faults one gone from the list, one with no sign-in and one signed in as another', () => {
-    expect(J.accountFaults(both, profiles.slice(0, 1), auth, rows).join(' ')).toContain('the second account is not in the list')
-    expect(J.accountFaults(both, profiles, [auth[0], { ...auth[1], credentialsMissing: true }], rows)).toEqual(['accounts: the app reads the second account as having no sign-in'])
-    expect(J.accountFaults(both, profiles, [{ ...auth[0], identityMismatch: true }, auth[1]], rows)).toHaveLength(1)
-    expect(J.accountFaults(both, profiles, [{ ...auth[0], oauthEmail: 'other@example.invalid' }, auth[1]], rows)).toHaveLength(1)
-    expect(J.accountFaults(both, profiles, [auth[0]], rows)).toHaveLength(1)
+    expect(accountLines(both, profiles.slice(0, 1), auth, rows).join(' ')).toContain('the second account is not in the list')
+    expect(accountLines(both, profiles, [auth[0], { ...auth[1], credentialsMissing: true }], rows)).toEqual(['accounts: the app reads the second account as having no sign-in'])
+    expect(accountLines(both, profiles, [{ ...auth[0], identityMismatch: true }, auth[1]], rows)).toHaveLength(1)
+    expect(accountLines(both, profiles, [{ ...auth[0], oauthEmail: 'other@example.invalid' }, auth[1]], rows)).toHaveLength(1)
+    expect(accountLines(both, profiles, [auth[0]], rows)).toHaveLength(1)
   })
   it('faults a row that says it is not signed in, says nothing, or is not there', () => {
-    const said = (signIn: string, words = 'x') => J.accountFaults(both, profiles, auth, [rows[0], { role: 'second', signIn, words }])
+    const said = (signIn: string, words = 'x') => accountLines(both, profiles, auth, [rows[0], { role: 'second', signIn, words }])
     expect(said('Code session — not signed in')).toHaveLength(1)
     expect(said('Not signed in')).toHaveLength(1)
     expect(said('Code session (not checked)')).toHaveLength(1)
     expect(said('Signed in', 'setup incomplete')).toHaveLength(1)
     expect(said('', 'a row with no sign-in line')).toHaveLength(1)
     expect(said('12 Dec')).toEqual([])
-    expect(J.accountFaults(both, profiles, auth, [rows[0]])).toHaveLength(1)
+    expect(accountLines(both, profiles, auth, [rows[0]])).toHaveLength(1)
   })
   it('faults each reading that was not taken', () => {
-    expect(J.accountFaults(both, null, null, null).filter((f) => f.includes('not proven'))).toHaveLength(3)
+    expect(accountLines(both, null, null, null).filter((f) => f.includes('not proven'))).toHaveLength(3)
   })
   it('counts in the table no account a fault is about, and none under a fault about neither', () => {
     expect(J.signedInCell('linux', both, [])).toBe('first, second')
-    expect(J.signedInCell('linux', both, ['accounts: the app reads the second account as having no sign-in'])).toBe('first')
-    expect(J.signedInCell('linux', both, ['accounts: the accounts page was not read (not proven)'])).toBe('none')
+    expect(J.signedInCell('linux', both, J.accountFaults(both, profiles, [auth[0], { ...auth[1], credentialsMissing: true }], rows))).toBe('first')
+    expect(J.signedInCell('linux', both, J.accountFaults(both, profiles, auth, null))).toBe('none')
+    // Whose a fault is does not hang on the words it quotes.
+    expect(J.signedInCell('linux', both, J.accountFaults(both, profiles, auth, [rows[0], { role: 'second', signIn: 'Use the first account', words: 'x' }]))).toBe('first')
+    expect(J.signedInCell('linux', both, J.accountFaults(both, profiles, auth, [{ role: 'first', signIn: 'Use the second account', words: 'x' }, rows[1]]))).toBe('second')
     expect(J.signedInCell('darwin', both, [])).toBe('first, second (its files only)')
   })
 })
 
 describe('the sessions', () => {
-  const faults = (os: J.Os, s: J.Start) => J.startFaults(os, 'old', [first], [read('first', first.id, { starts: [s] })])
+  const faults = (os: J.Os, s: J.Start) => startLines(os, 'old', [first], [read('first', first.id, { starts: [s] })])
   it('passes one start each, on the account of its config', () => {
-    for (const os of ['win32', 'linux'] as const) expect(J.startFaults(os, 'new', both, [read('first', first.id), read('second', second.id)])).toEqual([])
+    for (const os of ['win32', 'linux'] as const) expect(startLines(os, 'new', both, [read('first', first.id), read('second', second.id)])).toEqual([])
   })
   it('faults none, two, the other account, the wrong choice and a config never started', () => {
-    expect(J.startFaults('linux', 'old', [first], [read('first', first.id, { starts: [] })])).toHaveLength(1)
-    expect(J.startFaults('linux', 'old', [first], [read('first', first.id, { starts: [start(first.id), start(first.id)] })])).toHaveLength(1)
-    expect(J.startFaults('linux', 'old', both, [read('first', first.id), read('second', second.id, { starts: [start(first.id)] })])[0]).toContain('another account')
-    expect(J.startFaults('win32', 'old', [first], [read('first', first.id, { starts: [start('another folder')] })])[0]).toContain('not given its account\'s folder')
-    expect(J.startFaults('win32', 'old', [first], [read('first', first.id, { chosen: second.id })])[0]).toContain('another account')
-    expect(J.startFaults('win32', 'old', both, [read('first', first.id)])[0]).toContain('not proven')
+    expect(startLines('linux', 'old', [first], [read('first', first.id, { starts: [] })])).toHaveLength(1)
+    expect(startLines('linux', 'old', [first], [read('first', first.id, { starts: [start(first.id), start(first.id)] })])).toHaveLength(1)
+    expect(startLines('linux', 'old', both, [read('first', first.id), read('second', second.id, { starts: [start(first.id)] })])[0]).toContain('another account')
+    expect(startLines('win32', 'old', [first], [read('first', first.id, { starts: [start('another folder')] })])[0]).toContain('not given its account\'s folder')
+    expect(startLines('win32', 'old', [first], [read('first', first.id, { chosen: second.id })])[0]).toContain('another account')
+    expect(startLines('win32', 'old', both, [read('first', first.id)])[0]).toContain('not proven')
   })
   it('judges HOME on Linux: the account\'s folder in USERPROFILE alone is not enough', () => {
     expect(faults('linux', start(first.id, { fromHome: J.OWN_HOME }))).toEqual([`start: the config on the first account was not given its account's folder in HOME (${J.OWN_HOME})`])
@@ -162,11 +168,11 @@ describe('the sessions', () => {
   })
   it('on a Mac, wants the new version to start the first account only, and to say why', () => {
     const refused = read('second', second.id, { starts: [], said: 'On a Mac, only your normal Claude sign-in can be used, so this account cannot start it.' })
-    expect(J.startFaults('darwin', 'new', both, [macRead('first', first.id), refused])).toEqual([])
-    expect(J.startFaults('darwin', 'new', both, [macRead('first', first.id), macRead('second', second.id)])).toHaveLength(2)
-    expect(J.startFaults('darwin', 'new', both, [macRead('first', first.id), { ...refused, said: '' }])).toHaveLength(1)
+    expect(startLines('darwin', 'new', both, [macRead('first', first.id), refused])).toEqual([])
+    expect(startLines('darwin', 'new', both, [macRead('first', first.id), macRead('second', second.id)])).toHaveLength(2)
+    expect(startLines('darwin', 'new', both, [macRead('first', first.id), { ...refused, said: '' }])).toHaveLength(1)
     // 2.1.2 and 2.1.0 have no such rule.
-    for (const which of ['old', 'older'] as const) expect(J.startFaults('darwin', which, both, [macRead('first', first.id), macRead('second', second.id)])).toEqual([])
+    for (const which of ['old', 'older'] as const) expect(startLines('darwin', which, both, [macRead('first', first.id), macRead('second', second.id)])).toEqual([])
     expect(J.refusesOnMac('linux', 'new', 'second')).toBe(false)
   })
   it('says in the table who a session runs as, and on a Mac never that the second ran on its own account', () => {
@@ -368,6 +374,20 @@ describe('the app\'s settings', () => {
   })
 })
 
+describe('a setting an older version saves again', () => {
+  const file = (held: unknown) => J.readOf('the settings', 'settings', buf(held))
+  const judge = (now: unknown, known: J.Known) => J.judgeFile(file({ theme: 'x' }), file(now), EXPLAINED, known)
+  it('passes at a step back, against the step before, with the older version\'s default only', () => {
+    const back = { previous: true, goingBack: true }
+    for (const now of [{ theme: 'x', debugMode: false }, { theme: 'x', conductorTools: { canvas: true } }]) {
+      expect(judge(now, back)).toMatchObject({ state: 'changed', faults: [] })
+      for (const known of [{}, { previous: true }, { goingBack: true }]) expect(judge(now, known).faults).toHaveLength(1)
+    }
+    expect(judge({ theme: 'x', debugMode: true }, back).faults).toHaveLength(1)
+    expect(judge({ theme: 'x', conductorTools: { canvas: false } }, back).faults).toHaveLength(1)
+  })
+})
+
 describe('a kept copy of a sign-in that is gone', () => {
   const copyOf = (role: 'first' | 'second') => KEPT_COPIES.find((k) => k.name === J.FILE_NAMES.keptSignIn(role))!
   const verdict = (name: string, state: J.FileVerdict['state'] = 'equal'): J.FileVerdict => ({ name, state, named: [], faults: [] })
@@ -376,8 +396,8 @@ describe('a kept copy of a sign-in that is gone', () => {
   const equal = live.map((n) => verdict(n))
   const right: J.StepFacts = { os: 'linux', accountFaults: [], starts: [read('first', first.id), read('second', second.id)], startFaults: [] }
   const why = (role: 'first' | 'second', over: Partial<J.StepFacts> = {}, verdicts = equal, taken = true) => J.removedCopyReasons(copyOf(role), { ...right, ...over }, verdicts, taken)
-  const about = (role: string) => [`accounts: the app reads the ${role} account as having no sign-in`]
-  const unstarted = (role: string) => [`start: the config on the ${role} account was not given its account's folder in HOME (none)`]
+  const about = (role: J.Role): J.Fault[] => [{ role, line: `accounts: the app reads the ${role} account as having no sign-in` }]
+  const unstarted = (role: J.Role): J.Fault[] => [{ role, line: `start: the config on the ${role} account was not given its account's folder in HOME (none)` }]
 
   it('covers each account\'s copy and the first run\'s, each with its live files', () => {
     expect(KEPT_COPIES.map((k) => k.name)).toEqual([J.FILE_NAMES.keptSignIn('first'), J.FILE_NAMES.keptSignIn('second'), J.FILE_NAMES.firstRunSignIn])
@@ -395,14 +415,31 @@ describe('a kept copy of a sign-in that is gone', () => {
   })
   it('does not pass where the account is not read as signed in', () => {
     expect(why('second', { accountFaults: about('second') })).toEqual(['the account is not read as signed in'])
-    expect(why('second', { accountFaults: ['accounts: the accounts page was not read (not proven)'] })).toHaveLength(1)
+    for (const role of ['first', 'second'] as const) expect(why(role, { accountFaults: J.accountFaults(both, null, null, null) })).toEqual(['the account is not read as signed in'])
     expect(why('second', { accountFaults: null })).toEqual(['the accounts were not read'])
   })
   it('does not pass where the account\'s session did not start from its own folder', () => {
-    expect(why('second', { startFaults: unstarted('second') })).toEqual(['its session did not start from its own folder'])
+    expect(why('second', { startFaults: unstarted('second') })).toEqual(['its session did not start as it should'])
     expect(why('second', { starts: [read('first', first.id)] })).toEqual(['no session start of the account was read'])
     expect(why('second', { starts: null })).toEqual(['no session start of the account was read'])
     expect(why('second', { startFaults: null })).toHaveLength(1)
+  })
+  it('does not pass where nothing started and the window\'s words name the other account', () => {
+    for (const [role, other] of [['first', 'second'], ['second', 'first']] as const) {
+      const starts = both.map((a) => (a.role === role ? { ...read(role, a.id, { starts: [] }), said: `Choose the ${other} account and try again.` } : read(a.role, a.id)))
+      const startFaults = J.startFaults('linux', 'new', both, starts)
+      expect(startFaults).toHaveLength(1)
+      expect(why(role, { starts, startFaults })).toEqual(['its session did not start as it should'])
+      expect(why(other, { starts, startFaults })).toEqual([])
+    }
+  })
+  it('says on a Mac that the first account\'s session runs on the computer\'s sign-in, and nothing of a session on the second', () => {
+    const taken = new Set(KEPT_COPIES.map((k) => k.name))
+    const said = (os: J.Os, role: J.Role) => J.passRemovedCopies([...equal, gone(copyOf(role).name)], KEPT_COPIES, { ...right, os }, taken).at(-1)!.named[0]
+    expect(said('darwin', 'first')).toContain('started on the computer\'s own sign-in')
+    expect(said('darwin', 'first')).not.toContain('own folder')
+    expect(said('darwin', 'second')).not.toContain('session')
+    for (const os of ['win32', 'linux'] as const) expect(said(os, 'second')).toContain('its session started from its own folder')
   })
   it('on a Mac asks a session start of the first account only', () => {
     const none = { os: 'darwin' as const, starts: null, startFaults: null }

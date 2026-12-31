@@ -920,3 +920,13 @@ file's report for 30 days. The codex part also installs the real Codex CLI and
 starts `tests/integration/codex-plain-stand-in.mjs`. A new spec file goes into
 one of its parts, or into a job elsewhere:
 `tests/unit/scripts/screen-tests-job.test.ts` fails while it has neither.
+
+## way-back.yml: from 2.1.2 to a new version and back
+
+`.github/workflows/way-back.yml`, a workflow of its own: `tests/e2e/way-back.spec.ts`
+on windows-2025, ubuntu-24.04 and macos-15 with made-up accounts and a stand-in
+for the assistant. The new version is a published one (`new`) or the packages of a
+finished, green, hand-started release.yml run (`build_run`), whose reading is the
+one job that holds `actions: read`. It is no part of a pull request's run: it
+starts by hand, once the file is on the default branch, or on a push to
+`probe/way-back`. Each system keeps its readings, logs and pictures for 30 days.

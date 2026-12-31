@@ -32,7 +32,10 @@ export const short = (version: string): boolean => /^\d+\.\d+\.\d+(-(beta|rc)\.\
 export const sha = (data: string | Buffer): string => crypto.createHash('sha256').update(data).digest('hex')
 
 export type Role = 'first' | 'second'
-const otherRole = (role: Role): Role => (role === 'first' ? 'second' : 'first')
+/** A fault and the account it is about; null where it is about both. Lines quote what a window says, so whose a fault is is never read from its words. */
+export interface Fault { role: Role | null; line: string }
+const about = (faults: readonly Fault[], role: Role): boolean => faults.some((f) => f.role === null || f.role === role)
+export const linesOf = (faults: readonly Fault[]): string[] => faults.map((f) => f.line)
 export const isPrerelease = (version: string): boolean => /^\d+\.\d+\.\d+-(beta|rc)\.\d+$/.test(version)
 
 /** The invented sign-in tokens, in no format any service issues. scripts/ci/way-back.cjs knows their shape. */
@@ -126,13 +129,14 @@ export const NOT_SIGNED_IN_WORDS = /setup incomplete|not signed in|not checked|s
 /** Words that say it is: "signed in", or the end date of its sign-in. */
 export const SIGNED_IN_WORDS = /signed in|\bends\b|\b\d{1,2} (Jan|Feb|Mar|Apr|May|Jun|Jul|Aug|Sep|Oct|Nov|Dec)\b/i
 
-export function accountFaults(expected: readonly ExpectedAccount[], profiles: readonly Profile[] | null, auth: readonly AuthInfo[] | null, rows: readonly AccountRowRead[] | null): string[] {
-  const out: string[] = []
-  if (!profiles) out.push('accounts: the app\'s list of accounts was not read (not proven)')
-  if (!auth) out.push('accounts: the app\'s reading of the sign-ins was not read (not proven)')
-  if (!rows) out.push('accounts: the accounts page was not read (not proven)')
-  if (profiles && profiles.length !== expected.length) out.push(`accounts: ${profiles.length} accounts are listed, where ${expected.length} were made`)
-  for (const want of expected) {
+export function accountFaults(expected: readonly ExpectedAccount[], profiles: readonly Profile[] | null, auth: readonly AuthInfo[] | null, rows: readonly AccountRowRead[] | null): Fault[] {
+  const both: string[] = []
+  if (!profiles) both.push('accounts: the app\'s list of accounts was not read (not proven)')
+  if (!auth) both.push('accounts: the app\'s reading of the sign-ins was not read (not proven)')
+  if (!rows) both.push('accounts: the accounts page was not read (not proven)')
+  if (profiles && profiles.length !== expected.length) both.push(`accounts: ${profiles.length} accounts are listed, where ${expected.length} were made`)
+  const ofOne = (want: ExpectedAccount): string[] => {
+    const out: string[] = []
     const name = `the ${want.role} account`
     if (profiles && !profiles.some((p) => p.id === want.id)) out.push(`accounts: ${name} is not in the list`)
     if (auth) {
@@ -156,13 +160,14 @@ export function accountFaults(expected: readonly ExpectedAccount[], profiles: re
         else if (!SIGNED_IN_WORDS.test(row.signIn)) out.push(`accounts: the accounts page does not say that ${name} is signed in (it says "${row.signIn.slice(0, 80)}")`)
       }
     }
+    return out
   }
-  return out
+  return [...both.map((line) => ({ role: null, line })), ...expected.flatMap((want) => ofOne(want).map((line) => ({ role: want.role, line })))]
 }
 
 /** The table's words for the accounts read as signed in. On a Mac the second account is only a check that its files are read. */
-export function signedInCell(os: Os, expected: readonly ExpectedAccount[], faults: readonly string[]): string {
-  return expected.filter((e) => !faults.some((f) => !f.includes(`the ${otherRole(e.role)} account`)))
+export function signedInCell(os: Os, expected: readonly ExpectedAccount[], faults: readonly Fault[]): string {
+  return expected.filter((e) => !about(faults, e.role))
     .map((e) => (os === 'darwin' && e.role === 'second' ? 'second (its files only)' : e.role)).join(', ') || 'none'
 }
 
@@ -210,19 +215,19 @@ export function refusesOnMac(os: Os, which: Which, role: 'first' | 'second'): bo
  * (HOME is not changed there), so the computer's sign-in is the one in use; the
  * account's folder is then only what the app named for it (USERPROFILE).
  */
-export function startFaults(os: Os, which: Which, expected: readonly ExpectedAccount[], reads: readonly StartRead[]): string[] {
-  const out: string[] = []
-  for (const want of expected) {
+export function startFaults(os: Os, which: Which, expected: readonly ExpectedAccount[], reads: readonly StartRead[]): Fault[] {
+  const ofOne = (want: ExpectedAccount): string[] => {
+    const out: string[] = []
     const name = `the config on the ${want.role} account`
     const read = reads.find((r) => r.role === want.role)
-    if (!read) { out.push(`start: ${name} was not started (not proven)`); continue }
+    if (!read) { out.push(`start: ${name} was not started (not proven)`); return out }
     if (read.chosen && read.chosen !== want.id) out.push(`start: the dialog for ${name} had another account chosen`)
     if (refusesOnMac(os, which, want.role)) {
       if (read.starts.length) out.push(`start: ${name} started ${read.starts.length} session(s), where this version starts none on a Mac`)
       if (!MAC_REFUSAL_WORDS.test(read.said)) out.push(`start: ${name} did not start, and the window does not say why`)
-      continue
+      return out
     }
-    if (read.starts.length !== 1) { out.push(`start: ${name} recorded ${read.starts.length} starts, where one is right${read.said ? ` (the window says: ${read.said.slice(0, 200)})` : ''}`); continue }
+    if (read.starts.length !== 1) { out.push(`start: ${name} recorded ${read.starts.length} starts, where one is right${read.said ? ` (the window says: ${read.said.slice(0, 200)})` : ''}`); return out }
     const start = read.starts[0]
     const given = givenHome(os, start)
     const whose = (value: string) => (expected.some((e) => e.id === value) ? 'another account\'s folder' : value)
@@ -234,8 +239,9 @@ export function startFaults(os: Os, which: Which, expected: readonly ExpectedAcc
     }
     if (start.configDirSet !== 'no') out.push(`start: ${name} ${start.configDirSet === 'yes' ? 'had CLAUDE_CONFIG_DIR set' : 'did not record whether CLAUDE_CONFIG_DIR was set (not proven)'}`)
     if (start.signInVarSet !== 'no') out.push(`start: ${name} ${start.signInVarSet === 'yes' ? 'had a sign-in variable set' : 'did not record whether a sign-in variable was set (not proven)'}`)
+    return out
   }
-  return out
+  return expected.flatMap((want) => ofOne(want).map((line) => ({ role: want.role, line })))
 }
 
 /** The table's words for who each started session runs as. On a Mac that is the computer's sign-in, for either config. */
@@ -375,9 +381,10 @@ export function differing(a: Record<string, string>, b: Record<string, string>):
  * `part` matches a part's name without its item's id. The rest narrow it: `to`
  * is the one value the part may then have, `prerelease` holds only where the new
  * version is a beta or rc build, `buttonsShown` only where the user's button and
- * the made one are both shown at the same step.
+ * the made one are both shown at the same step, `goingBack` only in the comparison
+ * of a step back with the step before it.
  */
-export interface Explained { kind: FileKind; how: 'added' | 'changed' | 'gone'; part: RegExp; why: string; to?: unknown; prerelease?: true; buttonsShown?: true }
+export interface Explained { kind: FileKind; how: 'added' | 'changed' | 'gone'; part: RegExp; why: string; to?: unknown; prerelease?: true; buttonsShown?: true; goingBack?: true }
 
 /** `gone` marks a file that is no longer there, which only passRemovedCopies may pass. */
 export interface FileVerdict { name: string; state: 'equal' | 'changed' | 'fault'; named: string[]; faults: string[]; gone?: true; removedByDesign?: true }
@@ -392,6 +399,8 @@ export interface Known {
   buttonsShown?: boolean
   /** This compares with the step before, not with the start: a file that returns is named. */
   previous?: boolean
+  /** This step runs an older version than the step before. */
+  goingBack?: boolean
   /** Which code writes a file again with the same values, by the file's name. */
   sameValues?: ReadonlyArray<{ name: RegExp; why: string }>
 }
@@ -400,6 +409,7 @@ export interface Known {
 function notHeld(e: Explained, value: string | undefined, known: Known): string | null {
   if (e.prerelease && !isPrerelease(known.newVersion ?? '')) return 'right only where the new version is a beta or rc build'
   if (e.buttonsShown && !known.buttonsShown) return 'right only where the user\'s button and the made one are both shown at this step'
+  if (e.goingBack && !(known.previous && known.goingBack)) return 'right only against the step before, where an older version runs again'
   if (e.to !== undefined && value !== sha(stable(e.to))) return `right only where it is ${JSON.stringify(e.to)}`
   return null
 }
@@ -457,7 +467,7 @@ export function judgeFiles(before: readonly FileRead[], now: readonly FileRead[]
 export interface KeptCopy { name: string; role: Role; live: readonly string[]; by: string }
 
 /** What a step read of the accounts and of the sessions; null where that was not reached. */
-export interface StepFacts { os: Os; accountFaults: readonly string[] | null; starts: readonly StartRead[] | null; startFaults: readonly string[] | null }
+export interface StepFacts { os: Os; accountFaults: readonly Fault[] | null; starts: readonly StartRead[] | null; startFaults: readonly Fault[] | null }
 
 /** The new version's own line for what it took away: how many copies it says it removed. */
 export function copiesTheAppTookAway(log: string): number {
@@ -483,20 +493,18 @@ export function takenByApp(copies: readonly KeptCopy[], taken: ReadonlySet<strin
  * does. The new version keeps no copy of its own of a sign-in (CHANGELOG
  * 2.1.3-beta.43, PRIVACY.md), so the copy may be gone only where the app says it
  * took it away and the account is right at this same step in all three things:
- * it reads as signed in, its session started from its own folder (on a Mac no
- * session starts on a second account's own folder) and its live sign-in file is
- * there and equal.
+ * it reads as signed in, its session started from its own folder (on a Mac the
+ * first account's runs on the computer's own sign-in, and none starts on a second
+ * account's own folder) and its live sign-in file is there and equal.
  */
 export function removedCopyReasons(copy: KeptCopy, facts: StepFacts, verdicts: readonly FileVerdict[], taken: boolean): string[] {
   const out: string[] = []
-  // A line that names only the other account says nothing of this one.
-  const about = (lines: readonly string[]) => lines.some((l) => !l.includes(`the ${otherRole(copy.role)} account`))
   if (!taken) out.push('no line of app.log says the app took it away')
   if (!facts.accountFaults) out.push('the accounts were not read')
-  else if (about(facts.accountFaults)) out.push('the account is not read as signed in')
+  else if (about(facts.accountFaults, copy.role)) out.push('the account is not read as signed in')
   if (!(facts.os === 'darwin' && copy.role === 'second')) {
     if (!facts.startFaults || !facts.starts?.some((r) => r.role === copy.role)) out.push('no session start of the account was read')
-    else if (about(facts.startFaults)) out.push('its session did not start from its own folder')
+    else if (about(facts.startFaults, copy.role)) out.push('its session did not start as it should')
   }
   for (const live of copy.live) {
     if (verdicts.find((v) => v.name === live)?.state !== 'equal') out.push(`${live} is not there and equal`)
@@ -511,7 +519,8 @@ export function passRemovedCopies(verdicts: readonly FileVerdict[], copies: read
     if (!copy) return v
     const reasons = removedCopyReasons(copy, facts, verdicts, taken.has(v.name))
     if (reasons.length) return { ...v, faults: [`files: ${v.name} is gone, and it is not passed as removed by design: ${reasons.join('; ')}`] }
-    const started = facts.os === 'darwin' && copy.role === 'second' ? 'its live sign-in file is equal' : 'its session started from its own folder and its live sign-in file is equal'
+    const session = facts.os !== 'darwin' ? 'its session started from its own folder and ' : copy.role === 'first' ? 'its session started on the computer\'s own sign-in, which is this account\'s, and ' : ''
+    const started = `${session}its live sign-in file is equal`
     return { name: v.name, state: 'changed' as const, removedByDesign: true as const, faults: [], named: [`removed, changed by design: the new version keeps no copy of a sign-in and takes away what an earlier version kept (${copy.by}); at this step the account is signed in, ${started}`] }
   })
 }
