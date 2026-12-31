@@ -115,8 +115,12 @@ interface UsageApi {
   sessions: (q: { provider: 'codex'; limit: number }) => Promise<{ rows: IndexRow[] }>
 }
 
-/** The app's usage index, read once after it has gone over every file again. */
+/** The app's usage index, read once after it has gone over every file again.
+ *  The Tokenomics page is opened first, as a user would: asked without it, the
+ *  index answers from what it has stored and goes over no file. */
 async function indexedSessions(page: Page): Promise<IndexRow[]> {
+  await page.locator('aside [data-tour="nav-tokenomics"]').click()
+  await expect(page.locator('[data-testid="page-tab"][data-page="tokenomics"][aria-current="page"]')).toBeVisible({ timeout: 10_000 })
   const status = () => page.evaluate(() => (window as unknown as { electronAPI: { tokenomics: UsageApi } }).electronAPI.tokenomics.indexStatus())
   const atRest = async (since: number): Promise<boolean> => {
     const s = await status()
