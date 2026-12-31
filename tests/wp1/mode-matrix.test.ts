@@ -3,11 +3,11 @@
 // only, Codex only or both; an upgrade; a restart; an enable and disable
 // round trip -- is checked here against the accounts service's own rules.
 // The minimum real launch has no accounts-service case: its contract half is
-// its e2e spec (tests/e2e/codex-real-launch.spec.ts, VM) and P4.8's
+// its e2e spec (tests/e2e/codex-real-launch.spec.ts, on GitHub) and P4.8's
 // codex-conformance job (CI); what of it is host-checkable is the spec's
 // first-screen reader, checked below on screen text rendered from the 9.2
 // probe captures. Every cell names the e2e spec that drives it in the real
-// app (VM), and the current record's matrix table (the record WP1.60 names in
+// app on GitHub, and the current record's matrix table (the record WP1.60 names in
 // traceability.json) must say the same cells, items and specs once that item
 // no longer reads planned. The real-CLI half of WP1.2 is in the record WP1.2
 // names (P4.10).
@@ -176,7 +176,7 @@ describe('an enable and disable round trip (WP1.60)', () => {
   })
 })
 
-// Every cell of the matrix is driven in the real app by its e2e spec (VM),
+// Every cell of the matrix is driven in the real app by its e2e spec (on GitHub),
 // and the CURRENT record's matrix table says the same cell, items and specs:
 // a cell with no spec, a spec that does not exist, or a table row that
 // differs from this list (or is missing, extra or said twice) fails here.
@@ -267,7 +267,7 @@ describe('the matrix and its evidence (WP1.60)', () => {
     const PATH = 'docs/wp1/evidence/made-up/mode-matrix.md'
     const made = (rows: string[]) => [
       '# A made-up record', '', '## The mode matrix (made up)', '', 'What the cells are.', '',
-      '| Cell | Items | E2e spec (VM) | What it drives |', '|---|---|---|---|', ...rows, '',
+      '| Cell | Items | E2e spec | What it drives |', '|---|---|---|---|', ...rows, '',
       '## After the table', '', '| Not a cell | WP1.60 | `tests/e2e/navigation.spec.ts` | x |', '',
     ].join('\r\n')
     const rows = CELLS.map(row)

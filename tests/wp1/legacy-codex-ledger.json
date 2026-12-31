@@ -653,7 +653,7 @@
       "category": "OTHER",
       "disposition": "added",
       "evidence": "2.2.0 (issue 968): the end-to-end files no other workflow starts, on hosted runners; one part installs the real Codex 0.153.4 and 0.155.1 into prefixes of their own for the launch test, with a stand-in model on loopback, no sign-in, no secrets (WP1.60, WP1.2); tests/unit/scripts/screen-tests-job.test.ts",
-      "note": "names the two Codex versions the launch test starts"
+      "note": "names Codex in its steps and comments; the two versions are the minimum and the pinned one of cli-contract.ts"
     },
     {
       "path": ".github/workflows/update-mac-linux.yml",
@@ -7150,7 +7150,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 4 P4.9: enable and disable round trips, the in-use refusal, the config's reason, Not started tabs, on hosted runners (.github/workflows/screen-tests.yml) (WP1.60); docs/wp1/evidence/mode-matrix.md",
+      "evidence": "new WP2 PR 4 P4.9: enable and disable round trips, the in-use refusal, the config's reason, Not started tabs, on hosted runners (.github/workflows/screen-tests.yml) (WP1.60); docs/wp1/evidence/2.2.0/mode-matrix.md",
       "note": ""
     },
     {
@@ -7163,7 +7163,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 4 P4.9: restart, a Codex tab and an app relaunch, on the fake CLI, on hosted runners (.github/workflows/screen-tests.yml) (WP1.60); docs/wp1/evidence/mode-matrix.md",
+      "evidence": "new WP2 PR 4 P4.9: restart, a Codex tab and an app relaunch, on the fake CLI, on hosted runners (.github/workflows/screen-tests.yml) (WP1.60); docs/wp1/evidence/2.2.0/mode-matrix.md",
       "note": ""
     },
     {
@@ -7175,7 +7175,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 4 P4.9: the minimum real launch of Codex 0.153.4 and 0.155.1, no sign-in, the loopback fake model, the 9.2 rules, on hosted runners (.github/workflows/screen-tests.yml) (WP1.60, WP1.2); docs/wp1/evidence/mode-matrix.md",
+      "evidence": "new WP2 PR 4 P4.9: the minimum real launch of Codex 0.153.4 and 0.155.1, no sign-in, the loopback fake model, the 9.2 rules, on hosted runners (.github/workflows/screen-tests.yml) (WP1.60, WP1.2); docs/wp1/evidence/2.2.0/mode-matrix.md",
       "note": "P04: CODEX_HOME is the account folder in the data dir; the runner's own .codex is only listed read-only"
     },
     {
@@ -8915,7 +8915,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.1.3-beta.43 reading (tests/live/codex-sign-in-file.live.mjs): the real Codex CLI, the pinned and the minimum version, signs in with a made-up key over a sign-in file left in each of several states on a hosted Windows machine, in the codex-conformance job; a test of the CLI, no app Codex code path but the owner-only folder rule it bundles (WP1.68)",
+      "evidence": "2.1.3-beta.43 reading (tests/live/codex-sign-in-file.live.mjs): the real Codex CLI, the pinned and the minimum version, signs in with a made-up key over a sign-in file left in each of several states on a hosted Windows machine, in the codex-conformance job; a test of the CLI, no app Codex code path but the owner-only folder rule it bundles (WP1.68); 2.2.0 (issue 970): on Windows, macOS and Linux it also checks that the password store keeps two Codex folders apart, with made-up keys (WP1.11, WP1.72); scripts/ci/with-password-store.sh",
       "note": "never part of the unit suite: it is run by node from ci.yml"
     },
     {
