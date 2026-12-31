@@ -215,7 +215,9 @@ function placeStandIn(): void {
     fs.writeFileSync(path.join(STANDIN, 'claude.cmd'), `@echo off\r\n"${process.execPath}" "%~dp0way-back-claude.cjs" %*\r\n`)
     return
   }
-  fs.writeFileSync(path.join(STANDIN, 'claude'), `#!/bin/sh\nexec "${process.execPath}" "${path.join(STANDIN, 'way-back-claude.cjs')}" "$@"\n`)
+  // THROWAWAY, taken out by the next commit: on Linux the stand-in is given the computer's own home as HOME.
+  const wrongHome = process.platform === 'linux' ? `export HOME="${HOME}"\n` : ''
+  fs.writeFileSync(path.join(STANDIN, 'claude'), `#!/bin/sh\n${wrongHome}exec "${process.execPath}" "${path.join(STANDIN, 'way-back-claude.cjs')}" "$@"\n`)
   fs.chmodSync(path.join(STANDIN, 'claude'), 0o755)
   const text = `\n# way-back check, a throwaway runner\nexport PATH="${STANDIN}:$PATH"\n`
   const bash = ['.bash_profile', '.bash_login', '.profile'].map((n) => path.join(HOME, n)).find((f) => fs.existsSync(f)) ?? path.join(HOME, '.profile')
@@ -724,11 +726,6 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
       let starts: J.StartRead[] | null = null
       let startFaults: string[] | null = null
       let shown: J.Shown | null = null
-      // THROWAWAY, taken out by the next commit: the check has to go red for this.
-      if (step.n === 5 && ids) {
-        fs.rmSync(path.join(PROFILES, ids.second), { recursive: true, force: true })
-        note('THROWAWAY: the second account\'s folder was removed before this step')
-      }
       const installed = await reading(step.id, `the install of ${pkg.version}`, () => install(step.id, pkg))
       if (installed) {
         row.place = installed.place
