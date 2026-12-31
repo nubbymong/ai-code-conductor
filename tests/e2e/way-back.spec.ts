@@ -655,6 +655,8 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
     // What the name claude finds with the environment the app is started with: a real one before the stand-in would record nothing.
     record('claude-on-path', spawnSync(WIN ? 'where.exe' : 'which', WIN ? ['claude'] : ['-a', 'claude'], { env: appEnv(), encoding: 'utf8', timeout: 30_000 }).stdout?.trim().split(/\r?\n/))
 
+    if (MAC) note('Mac: the new version starts a session on the first account only (src/main/account-profiles.ts, MAC_NON_PRIMARY_REFUSAL). 2.1.2 and 2.1.0 have no such rule. What is read here is the account folder a session was given, not what a real Claude Code would do with it.')
+
     let ids: Ids | null = null
     let expected: J.ExpectedAccount[] = []
     let baseline: J.FileRead[] | null = null
@@ -745,6 +747,7 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
           record(`${step.id}-log`, { lines: said.split('\n').length, errors: troubles.errors.map((l) => l.slice(0, 400)), warnings: troubles.warnings.length, allowed: troubles.errors.length - errors.length })
           if (s && !said.trim()) fault(step.id, ['log: app.log holds no line of this run (not proven)'])
           fault(step.id, errors.slice(0, 20).map((l) => `log: ${l.replace(/^\[[^\]]+\] /, '').slice(0, 240)}`))
+          if (errors.length > 20) fault(step.id, [`log: ${errors.length - 20} more error lines (app.log)`])
 
           const files = userFiles(ids, baseline?.map((b) => b.name) ?? null)
           record(`${step.id}-files`, files.map((f) => ({ name: f.name, sha256: f.sha256 })))
