@@ -1,7 +1,7 @@
 /**
  * Codex's first-launch screens, as the real-launch spec reads them
- * (tests/e2e/codex-real-launch.spec.ts; P4.9, row 67), by the rules the
- * 2026-10-02 VM incident left (completion plan 9.2). PURE: a terminal's rows
+ * (tests/e2e/codex-real-launch.spec.ts; P4.9, row 67), by the rules of
+ * completion plan 9.2. PURE: a terminal's rows
  * in, a decision out. tests/wp1/mode-matrix.test.ts checks it on screen text
  * rendered from the 9.2 probe captures of the real CLI.
  *
