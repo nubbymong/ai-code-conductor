@@ -35,7 +35,7 @@ import {
   DEAD_PROXY, SECOND_ACCOUNT, realmOf, ownCodexHome, seedSecondAccount, writeCodexHome, pathFor, cliEnv, signIn, askOnce, conversationsIn,
   createConfigFor, programsNaming, quitKeepingSessions,
 } from './helpers/codex-rows'
-import { row9Faults, row33Faults, row25Faults, row25Counts, resumeList, rowPrompt, rowReply, type Row25Source, type IndexRow, type RowTab } from './helpers/codex-row-judges'
+import { row9Faults, row33Faults, row25Faults, row25Counts, resumeList, rowPrompt, rowReply, shortId, type Row25Source, type IndexRow, type RowTab } from './helpers/codex-row-judges'
 import { classifyCodexVersion, CODEX_MIN_SUPPORTED_VERSION, CODEX_PINNED_CLI_VERSION } from '../../src/main/providers/codex/cli-contract'
 
 const MODEL_URL = (process.env.CCC_E2E_FAKE_MODEL_URL ?? '').trim()
@@ -50,8 +50,6 @@ const INSTALLS = GIVEN.split(';').flatMap((part) => {
 })
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-/** An id as the record shows it: its start is the time, so the end tells two made together apart. */
-const short = (id: string): string => `${id.slice(0, 8)}..${id.slice(-6)}`
 const shown = async (page: Page): Promise<string> => (await terminalRows(page)).filter((l) => l.trim()).join('\n')
 
 /**
@@ -115,7 +113,7 @@ async function turnsReached(home: string, id: string, turns: number): Promise<vo
   await expect.poll(() => {
     const own = conversationsIn(home).find((c) => c.id === id)
     return own ? new Set(own.turns.map((t) => t.total)).size : -1
-  }, { timeout: 60_000, message: `the conversation ${short(id)} never held ${turns} turns (${home})` }).toBe(turns)
+  }, { timeout: 60_000, message: `the conversation ${shortId(id)} never held ${turns} turns (${home})` }).toBe(turns)
 }
 
 interface UsageApi {
@@ -269,9 +267,9 @@ for (const { version, bin } of INSTALLS) {
       for (const t of tabs) {
         const s = saved.find((x) => x.label === t.label)
         const given = running.filter((p) => p.commandLine.includes(t.conversationId))
-        record(`row 9, ${t.label}: conversation ${short(t.conversationId)}, saved with account ${String(s?.providerAccountId)} and conversation ${short(String(s?.resumeUuid))}; `
+        record(`row 9, ${t.label}: conversation ${shortId(t.conversationId)}, saved with account ${String(s?.providerAccountId)} and conversation ${shortId(String(s?.resumeUuid))}; `
           + `after the relaunch ${given.map((p) => `${p.name} ${p.pid} given ${p.codexHome === null ? `nothing read (${p.unreadable ?? 'no CODEX_HOME'})` : `the folder ${path.basename(p.codexHome)}`}`).join(', ') || 'no process names it'}; `
-          + `its folder ${path.basename(t.home)} then holds ${folders.find((f) => f.label === t.label)?.conversations.map((c) => `${short(c.id)} (${c.said.filter((x) => t.prompts.some((p) => x.includes(p))).length} of its 2 prompts)`).join(', ')}`)
+          + `its folder ${path.basename(t.home)} then holds ${folders.find((f) => f.label === t.label)?.conversations.map((c) => `${shortId(c.id)} (${c.said.filter((x) => t.prompts.some((p) => x.includes(p))).length} of its 2 prompts)`).join(', ')}`)
       }
       record(`row 9: ${faults9.length ? `${faults9.length} faults` : 'as the row says'}`)
       if (listShown.length) expect(faults9).toEqual([])

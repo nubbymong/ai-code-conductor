@@ -105,7 +105,7 @@ describe('row 9: a restored tab resumes in its own account folder', () => {
   })
 
   it("fails a second conversation, a lost prompt, and the other tab's prompt in a conversation", () => {
-    expect(after((r) => ({ folders: [{ label: 'tab A', conversations: [convA(), convOwn()] }, r.folders[1]] }))).toContain('the account folder of tab A holds aaaaaaaa, cccccccc, not only aaaaaaaa')
+    expect(after((r) => ({ folders: [{ label: 'tab A', conversations: [convA(), convOwn()] }, r.folders[1]] }))).toContain('the account folder of tab A holds aaaaaaaa..111111, cccccccc..333333, not only aaaaaaaa..111111')
     expect(after((r) => ({ folders: [r.folders[0], { label: 'tab B', conversations: [] }] }))).toContain('holds no conversation')
     expect(after((r) => ({ folders: [r.folders[0]] }))).toContain('the account folder of tab B was not read')
     expect(after((r) => ({ folders: [{ label: 'tab A', conversations: [{ ...convA(), said: ['ROWS-A1'] }] }, r.folders[1]] }))).toContain('does not hold ROWS-A2')
@@ -190,9 +190,9 @@ describe('row 25: each session under its own source, each turn priced once', () 
 
   it('fails a session under another source, missing, listed twice, or one no file holds', () => {
     expect(faults([{ ...INDEX[0], accountKey: 'codex:external' }, INDEX[1], INDEX[2]])).toContain('gives the conversation of account A to codex:external')
-    expect(faults(INDEX.slice(0, 2))).toContain('lists the conversation of own (cccccccc) 0 times')
-    expect(faults([...INDEX, INDEX[0]])).toContain('account A (aaaaaaaa) 2 times')
-    expect(faults([...INDEX, { ...INDEX[0], sessionId: 'dddddddd-4444' }])).toContain('1 Codex sessions no file of the run holds (dddddddd)')
+    expect(faults(INDEX.slice(0, 2))).toContain('lists the conversation of own (cccccccc..333333) 0 times')
+    expect(faults([...INDEX, INDEX[0]])).toContain('account A (aaaaaaaa..111111) 2 times')
+    expect(faults([...INDEX, { ...INDEX[0], sessionId: 'dddddddd-4444' }])).toContain('1 Codex sessions no file of the run holds (dddddddd..d-4444)')
   })
 
   it('fails a count or a sum that is not the file\'s, and a turn with no price', () => {
@@ -216,7 +216,7 @@ describe('row 25: each session under its own source, each turn priced once', () 
     expect(row25Faults(sources, [listed(c, 'codex:acct-a')])).toEqual([])
     expect(row25Faults(sources, [listed(convA(), 'codex:acct-a')]).join('\n')).toContain('counts 2 turns for account A; its file has 3 usage events')
     expect(row25Counts(sources, [listed(c, 'codex:acct-a')])).toEqual([
-      'account A, conversation aaaaaaaa; file: 3 usage events, 1 repeating the total before, 2 turns, in 3000 cached 505 out 35; index: 3 turns, in 3000 cached 505 out 35, key codex:acct-a',
+      'account A, conversation aaaaaaaa..111111; file: 3 usage events, 1 repeating the total before, 2 turns, in 3000 cached 505 out 35; index: 3 turns, in 3000 cached 505 out 35, key codex:acct-a',
     ])
     expect(row25Counts(sources, [])[0]).toContain('index: not listed')
   })

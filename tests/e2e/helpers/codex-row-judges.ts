@@ -64,7 +64,8 @@ export function repeatsIn(turns: readonly UsageTurn[]): number {
 export const rowPrompt = (tag: string): string => `ROWS-${tag}`
 export const rowReply = (tag: string): string => `Done: ROWS ${tag}`
 
-const short = (id: string): string => id.slice(0, 8)
+/** An id as a line shows it: its start is the time, so the end tells two made together apart. */
+export const shortId = (id: string): string => (id.length > 8 ? `${id.slice(0, 8)}..${id.slice(-6)}` : id)
 const holds = (said: readonly string[], text: string): boolean => said.some((s) => s.includes(text))
 
 /* ---------- row 9 ---------- */
@@ -105,13 +106,13 @@ export function row9Faults(r: Row9Reading): string[] {
     if (!saved) faults.push(`row 9: ${t.label} was not saved at the quit`)
     else {
       if (saved.providerAccountId !== t.accountId) faults.push(`row 9: ${t.label} was saved with another account (${String(saved.providerAccountId)})`)
-      if (saved.resumeUuid !== t.conversationId) faults.push(`row 9: ${t.label} was saved with conversation ${String(saved.resumeUuid)}, and had ${short(t.conversationId)}`)
+      if (saved.resumeUuid !== t.conversationId) faults.push(`row 9: ${t.label} was saved with conversation ${String(saved.resumeUuid)}, and had ${shortId(t.conversationId)}`)
     }
     if (r.listShown.includes(t.label)) faults.push(`row 9: ${t.label} drew the resume list after the relaunch instead of resuming`)
 
     const naming = r.running.filter((p) => resumes(p.commandLine, t.conversationId))
     if (!naming.some((p) => isCodexProgram(p.name) && p.codexHome !== null)) {
-      faults.push(`row 9: no running Codex resuming the conversation of ${t.label} (${short(t.conversationId)}) was read with its account folder`)
+      faults.push(`row 9: no running Codex resuming the conversation of ${t.label} (${shortId(t.conversationId)}) was read with its account folder`)
     }
     for (const p of naming) {
       if (p.codexHome === null) {
@@ -124,7 +125,7 @@ export function row9Faults(r: Row9Reading): string[] {
     const folder = r.folders.find((f) => f.label === t.label)
     if (!folder) faults.push(`row 9: the account folder of ${t.label} was not read`)
     else if (folder.conversations.length !== 1 || folder.conversations[0].id !== t.conversationId) {
-      faults.push(`row 9: the account folder of ${t.label} holds ${folder.conversations.map((c) => short(c.id)).join(', ') || 'no conversation'}, not only ${short(t.conversationId)}`)
+      faults.push(`row 9: the account folder of ${t.label} holds ${folder.conversations.map((c) => shortId(c.id)).join(', ') || 'no conversation'}, not only ${shortId(t.conversationId)}`)
     } else {
       const c = folder.conversations[0]
       for (const prompt of t.prompts) if (!holds(c.said, prompt)) faults.push(`row 9: the conversation of ${t.label} does not hold ${prompt}`)
@@ -218,7 +219,7 @@ export function row25Faults(sources: readonly Row25Source[], rows: readonly Inde
       if (once !== s.prompts) faults.push(`row 25: the session file of ${s.name} holds ${once} turns for ${s.prompts} prompts`)
       const listed = rows.filter((r) => r.sessionId === c.id)
       if (listed.length !== 1) {
-        faults.push(`row 25: the index lists the conversation of ${s.name} (${short(c.id)}) ${listed.length} times`)
+        faults.push(`row 25: the index lists the conversation of ${s.name} (${shortId(c.id)}) ${listed.length} times`)
         continue
       }
       const row = listed[0]
@@ -233,7 +234,7 @@ export function row25Faults(sources: readonly Row25Source[], rows: readonly Inde
     }
   }
   const extra = rows.filter((r) => !known.has(r.sessionId))
-  if (extra.length) faults.push(`row 25: the index lists ${extra.length} Codex sessions no file of the run holds (${extra.map((r) => short(r.sessionId)).join(', ')})`)
+  if (extra.length) faults.push(`row 25: the index lists ${extra.length} Codex sessions no file of the run holds (${extra.map((r) => shortId(r.sessionId)).join(', ')})`)
   return faults
 }
 
@@ -244,6 +245,6 @@ export function row25Counts(sources: readonly Row25Source[], rows: readonly Inde
     const repeats = repeatsIn(c.turns)
     const file = `file: ${c.turns.length} usage events, ${repeats} repeating the total before, ${c.turns.length - repeats} turns, in ${sum(c.turns, 'inTok')} cached ${sum(c.turns, 'cacheReadTok')} out ${sum(c.turns, 'outTok')}`
     const index = row ? `index: ${row.msgCount} turns, in ${row.inTok} cached ${row.cacheReadTok} out ${row.outTok}, key ${row.accountKey}` : 'index: not listed'
-    return `${s.name}, conversation ${short(c.id)}; ${file}; ${index}`
+    return `${s.name}, conversation ${shortId(c.id)}; ${file}; ${index}`
   }))
 }
