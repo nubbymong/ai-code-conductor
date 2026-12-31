@@ -13,20 +13,28 @@ $held = & "$env:SystemRoot\System32\whoami.exe" /groups /fo csv | ConvertFrom-Cs
 if ($inRole -or $held) { throw 'the user of this run is an administrator, so the four cases would be skipped' }
 Write-Output 'the user of this run is not an administrator: not in that role, and its token holds no Administrators group'
 
-# Its own folders: the environment this process started with may still name the runner's.
-# 'Create': a profile just made has none of these yet, and a folder that is not there is answered with nothing.
-$profileDir = [Environment]::GetFolderPath('UserProfile', 'Create')
-$local = [Environment]::GetFolderPath('LocalApplicationData', 'Create')
-$roaming = [Environment]::GetFolderPath('ApplicationData', 'Create')
-if (-not ($profileDir -and $local -and $roaming)) { throw "this user has no folders of its own: '$profileDir', '$local', '$roaming'" }
+# Its own folders. This process started with the variables of the user that started
+# it, so each one that names a user's folder is set to this user's own. The folders
+# are made from the profile's path: asked while the variables still name the other
+# user's, Windows answers nothing for them.
+$profileDir = [Environment]::GetFolderPath('UserProfile', 'DoNotVerify')
+if (-not $profileDir) { throw "this user has no profile folder of its own: '$profileDir'" }
+$roaming = Join-Path $profileDir 'AppData\Roaming'
+$local = Join-Path $profileDir 'AppData\Local'
+$temp = Join-Path $local 'Temp'
+$null = New-Item -ItemType Directory -Force -Path $roaming, $temp
 $env:USERPROFILE = $profileDir
 $env:HOME = $profileDir
+$env:HOMEDRIVE = Split-Path -Qualifier $profileDir
+$env:HOMEPATH = Split-Path -NoQualifier $profileDir
 $env:APPDATA = $roaming
 $env:LOCALAPPDATA = $local
-$env:TEMP = Join-Path $local 'Temp'
-$env:TMP = $env:TEMP
+$env:TEMP = $temp
+$env:TMP = $temp
 $env:USERNAME = $identity.Name.Split('\')[-1]
-$null = New-Item -ItemType Directory -Force -Path $env:TEMP
+# Now Windows must answer the same: the programs the tests start ask it.
+$known = [Environment]::GetFolderPath('LocalApplicationData')
+if ($known -ne $local) { throw "Windows names another local folder for this user: '$known', expected '$local'" }
 
 # These two files run only on CI or a test VM (scripts/host-quarantine.mjs): this is a CI runner.
 $env:GITHUB_ACTIONS = 'true'
