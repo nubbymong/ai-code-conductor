@@ -20,6 +20,16 @@ export const ALLOWED_LOG: readonly AllowedLine[] = [
     why: '2.1.2 does not write an account registry of a newer schema than its own, and says so (src/shared/providers/registry.ts, REGISTRY_SCHEMA_VERSION); the Claude accounts are judged on their own',
   },
   {
+    line: /\[github-update\] Public API rate-limited \(resets at /,
+    which: 'old',
+    why: '2.1.2 asks GitHub for updates and logs the hourly limit as an error; a runner\'s shared address can have used it up (src/main/github-update.ts)',
+  },
+  {
+    line: /\[github-update\] Public API rate-limited \(resets at /,
+    which: 'older',
+    why: '2.1.0 asks GitHub for updates and logs the hourly limit as an error; a runner\'s shared address can have used it up (src/main/github-update.ts)',
+  },
+  {
     line: /\] \[profiles\] session [0-9a-f]+: (the spawn after the wait failed|fresh deferred spawn failed with no PTY).*\baccount=Second\b/,
     os: 'darwin',
     which: 'new',

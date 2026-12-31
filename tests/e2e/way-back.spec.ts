@@ -448,6 +448,12 @@ async function readAccounts(s: Started, which: J.Which, ids: Ids): Promise<Accou
   // The page's own reads of each account (the address, the sign-in) come after it is drawn.
   await sleep(10_000)
   await picture(s, 'accounts')
+  // The older versions' rows are tall: the second account is below the first screen.
+  if (which !== 'new') {
+    await s.app.page((id: string) => (document.querySelector(`[data-testid="profile-row-${id}"]`)?.scrollIntoView({ block: 'start' }), true), ids.second)
+    await sleep(1_000)
+    await picture(s, 'accounts-second')
+  }
   const profiles = await reading(s.step, 'the app\'s list of accounts', () => s.app.page(async () => {
     const got = await (window as unknown as { electronAPI: { accountProfiles: { list(): Promise<unknown> } } }).electronAPI.accountProfiles.list()
     return (Array.isArray(got) ? got : (got as { profiles: unknown[] }).profiles).map((p) => {
@@ -548,6 +554,11 @@ async function makeThings(s: Started): Promise<void> {
   await must('Create', 10_000, s, '[data-testid="config-editor-submit"]')
   await until('the editor to close', 20_000, () => s.app.page(() => !document.querySelector('[data-testid="config-editor"]'), null))
   await sleep(2_000)
+  // A new config asks which account its first session is for. No session is wanted of it: Cancel, which closes its tab.
+  await click(s, '[data-testid="account-launch-cancel"]')
+  // The button is made on the first account's tab, so it is given to that config (This config only, as Save leaves it).
+  await must('the tab of the config on the first account', 20_000, s, '[data-testid="session-tab"]', CONFIGS.first.label)
+  await sleep(1_500)
   await must('the Add button of the command bar', 30_000, s, '[data-testid="command-add-button"]')
   await must('a shell line', 10_000, s, '[data-testid="command-kind-shell"]')
   await until('the button\'s name', 10_000, () => fill(s, '[data-testid="command-label"]', MADE.commandLabel))

@@ -187,6 +187,9 @@ describe('the app\'s error lines', () => {
     expect(left(refused('Second'), 'win32', 'new')).toHaveLength(1)
     expect(left(refused('first@example.invalid'), 'darwin', 'new')).toHaveLength(1)
     expect(left('[2026-01-01T00:00:00.000Z] [ERROR] [profiles] something else', 'linux', 'old')).toHaveLength(1)
+    const limit = '[2026-01-01T00:00:00.000Z] [ERROR] [github-update] Public API rate-limited (resets at 2026-01-01T01:00:00.000Z) -- skipping update check'
+    for (const which of ['old', 'older'] as const) expect(left(limit, 'darwin', which)).toEqual([])
+    expect(left(limit, 'darwin', 'new')).toHaveLength(1)
   })
 })
 
