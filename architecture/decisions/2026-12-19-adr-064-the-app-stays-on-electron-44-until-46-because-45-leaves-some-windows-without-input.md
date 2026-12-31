@@ -116,8 +116,11 @@ acts on input only while the window's own screen is gone.
 
 The one exact version of point 1 is 44.13.4. It carries 18 changes over from Chromium, put together by Electron's
 backport job for security fixes, on the same Chromium (152.0.7977.169) and Node (24.24.0) versions; the API types are
-the same. The figures above for Electron 44 were read on 44.13.3; none was read again on 44.13.4. The check at the
-start stays as it is.
+the same. The figures above for Electron 44 were read on 44.13.3. On 44.13.4, with the check at the start in place, 480
+starts of the built app under the test tool on hosted Windows machines left no window without input (run 52928312925):
+240 with nothing changed and 240 with Chromium's native window occlusion off, half of each on Arm. The check frees such
+a window before the test presses a key, and the run did not keep the check's own line, so this does not say how often
+44.13.4 gives one. The check stays as it is.
 
 ## What a move to 46 needs
 
