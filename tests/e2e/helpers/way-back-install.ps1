@@ -1,8 +1,9 @@
 # Reads what is installed for tests/e2e/way-back.spec.ts: the entries of this
 # program in the Apps list, its program folders and the Start menu and desktop
-# links to it, and what Windows reads of the signature of the installer named and
-# of each uninstaller. Prints one JSON line. It changes nothing. A GitHub runner
-# only.
+# links to it, what Windows reads of the signature of the installer named and of
+# each uninstaller (its status and the signing certificate's thumbprint), and
+# whether this is an administrator, as the installer was run by. Prints one JSON
+# line. It changes nothing. A GitHub runner only.
 param([string]$Installer)
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
@@ -46,6 +47,9 @@ foreach ($name in $places.Keys) {
 $signed = @($Installer)
 foreach ($f in $folders) { foreach ($x in @($f.exes | Where-Object { $_ -like 'Uninstall*' -or $_ -like 'unins*' })) { $signed += Join-Path $f.path $x } }
 $signatures = @($signed | Where-Object { $_ } | ForEach-Object {
-  [pscustomobject]@{ name = (Split-Path -Leaf $_); status = [string](Get-AuthenticodeSignature -LiteralPath $_).Status }
+  $read = Get-AuthenticodeSignature -LiteralPath $_
+  [pscustomobject]@{ name = (Split-Path -Leaf $_); status = [string]$read.Status; signer = [string]$read.SignerCertificate.Thumbprint }
 })
-[pscustomobject]@{ entries = @($entries); folders = @($folders); links = @($links); signatures = @($signatures) } | ConvertTo-Json -Depth 6 -Compress
+$identity = [Security.Principal.WindowsIdentity]::GetCurrent()
+$administrator = ([Security.Principal.WindowsPrincipal]$identity).IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator)
+[pscustomobject]@{ entries = @($entries); folders = @($folders); links = @($links); signatures = @($signatures); administrator = [bool]$administrator } | ConvertTo-Json -Depth 6 -Compress

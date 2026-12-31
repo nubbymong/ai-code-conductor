@@ -1,10 +1,15 @@
 /**
  * The changes to the user's files that are right across the chain of
  * tests/e2e/way-back.spec.ts, each named from the source (which code writes it,
- * and what), and the app.log error lines that are right to see on a runner.
- * A change or a line that is not here is a fault.
+ * and what), the copies of a sign-in the new version takes away, and the app.log
+ * error lines that are right to see on a runner. A change or a line that is not
+ * here is a fault.
  */
-import type { AllowedLine, Explained } from './way-back-judges'
+import { FILE_NAMES, type AllowedLine, type Explained, type KeptCopy } from './way-back-judges'
+
+const HYDRATE = 'src/renderer/stores/settingsStore.ts, hydrate'
+/** A setting the new version has and the older ones do not: written with its default when the new version first saves. */
+const newDefault = (part: RegExp, to: unknown): Explained => ({ kind: 'settings', how: 'added', part, to, why: `a setting of the new version, saved with its default (${HYDRATE}, DEFAULT_SETTINGS)` })
 
 export const EXPLAINED: readonly Explained[] = [
   {
@@ -14,24 +19,70 @@ export const EXPLAINED: readonly Explained[] = [
     why: 'the kind picked for a new button, written when the check makes its button (src/renderer/stores/commandBarStore.ts, setLastButtonKind)',
   },
   {
-    // A setting of 2.1.x's command bar that the new version does not have: its bar is one row.
+    // A setting of 2.1.x's command bar that the new version does not have: its bar is one row. Right only while
+    // the buttons are all shown.
     kind: 'whole',
     how: 'gone',
     part: /^overflow$/,
+    buttonsShown: true,
     why: 'the new version writes the command bar\'s settings without it (src/renderer/stores/commandBarStore.ts, coerceCommandBarUi)',
+  },
+  {
+    // A stable new version leaves the channel as it was: the user never chose one.
+    kind: 'settings',
+    how: 'changed',
+    part: /^updateChannel$/,
+    to: 'beta',
+    prerelease: true,
+    why: 'a beta or rc build saves its own update channel where the user never chose one (src/shared/build-identity.ts, effectiveUpdateChannel)',
+  },
+  {
+    kind: 'settings',
+    how: 'added',
+    part: /^statusPins\.\*$/,
+    to: true,
+    why: `an install that updates keeps every group of the title bar statuses pinned (src/renderer/stores/settingsStore.ts, migrateStatusPins)`,
+  },
+  { kind: 'settings', how: 'gone', part: /^conductorTools\.canvas$/, why: 'the saved switch of Agent Canvas is taken out, which is always on now (src/renderer/stores/settingsStore.ts, migrateCanvasAlwaysOn)' },
+  { kind: 'settings', how: 'gone', part: /^debugMode$/, why: `the switch is gone, and what a file saved for it is left out (${HYDRATE})` },
+  newDefault(/^logsView$/, 'chat'),
+  newDefault(/^tokenomicsEnabled$/, true),
+  newDefault(/^startClaudeInPowerShell$/, false),
+  newDefault(/^commandPromptButtons$/, 'send'),
+]
+
+/** The copies of a sign-in the new version takes away at its start, with the live sign-in files of the account each is a copy of. */
+export const KEPT_COPIES: readonly KeptCopy[] = [
+  ...(['first', 'second'] as const).map((role) => ({
+    name: FILE_NAMES.keptSignIn(role),
+    role,
+    // The first account is the computer's own sign-in: both of its files have to be right.
+    live: role === 'first' ? [FILE_NAMES.computerSignIn, FILE_NAMES.signIn(role)] : [FILE_NAMES.signIn(role)],
+    by: 'src/main/account-profiles.ts, removeStoredSignInCopies',
+  })),
+  {
+    name: FILE_NAMES.firstRunSignIn,
+    role: 'first',
+    live: [FILE_NAMES.computerSignIn, FILE_NAMES.signIn('first')],
+    by: 'src/main/claude-backup.ts, removeSnapshotSignIns',
   },
 ]
 
-/** Who takes a file away, where the source says so. It is added to the fault's line, and the line stays a fault. */
-export const REMOVED_BY: ReadonlyArray<{ name: RegExp; by: string }> = [
-  { name: /^the first run's kept sign-in$/, by: 'the new version takes such a file away at its start: src/main/claude-backup.ts, removeSnapshotSignIns' },
-  { name: /kept sign-in$/, by: 'the new version takes such a file away at its start: src/main/account-profiles.ts, removeStoredSignInCopies' },
+/** Which code writes a file again with the same values. */
+export const SAME_VALUES: ReadonlyArray<{ name: RegExp; why: string }> = [
+  {
+    name: /^the (first|second) account's kept settings file$/,
+    why: 'the new version writes the copy of an account\'s settings file as one line (src/main/account-profiles.ts, writeCanonicalIdentity and stripIdentityTokens, from backupProfileHomeToCanonical when a session ends), and the older versions copy the account\'s own file (their backupProfileHomeToCanonical)',
+  },
 ]
 
 export const ALLOWED_LOG: readonly AllowedLine[] = [
   {
     line: /\[registry\] claude: reconcile not applied \(recovery\)/,
     which: 'old',
+    // Back from the new version only, and only for this reason: a damaged or unreadable registry writes the same line.
+    step: 2,
+    needs: /\[registry\] recovery mode \(newer-schema\)/,
     why: '2.1.2 does not write an account registry of a newer schema than its own, and says so (src/shared/providers/registry.ts, REGISTRY_SCHEMA_VERSION); the Claude accounts are judged on their own',
   },
   {

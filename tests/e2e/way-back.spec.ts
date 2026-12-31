@@ -12,7 +12,9 @@
  * each, one config for a documentation address, a command button and a saved
  * conversation. The assistant is a stand-in named claude (helpers/way-back-
  * claude.cjs). At every step each reading is written down before it is judged,
- * and one fault does not stop the next reading.
+ * and one fault does not stop the next reading. readings.json also says what a
+ * record of the run needs: the version, the build it came from where it was
+ * one, the commit of the check, the runner's image and the start and end time.
  *
  * Started by .github/workflows/way-back.yml; it does nothing anywhere else.
  */
@@ -27,8 +29,10 @@ import { appMains, catchesSigUsr1, endUnixTree, unixProcesses } from './helpers/
 import { appLog } from './helpers/kept-sessions'
 import { logTroubles } from './helpers/update-unix-judges'
 import * as J from './helpers/way-back-judges'
-import { ALLOWED_LOG, EXPLAINED, REMOVED_BY } from './helpers/way-back-explained'
+import { ALLOWED_LOG, EXPLAINED, KEPT_COPIES, SAME_VALUES } from './helpers/way-back-explained'
 import { emptyGitHubConfig } from '../../src/shared/github-constants'
+
+const { scrubTokens } = require('../../scripts/ci/way-back.cjs') as { scrubTokens: (dir: string) => string[] }
 
 const HOSTED = process.env.GITHUB_ACTIONS === 'true' && process.env.RUNNER_ENVIRONMENT === 'github-hosted'
 const PACKAGES = process.env.WAY_PACKAGES ?? ''
@@ -50,16 +54,13 @@ const WORK = path.join(HOME, 'way-back')
 const FOLDERS = { first: path.join(WORK, 'alpha'), second: path.join(WORK, 'beta'), made: path.join(WORK, 'gamma'), notes: path.join(WORK, 'notes') }
 const STANDIN = path.join(WORK, 'bin')
 const EMAILS = { first: 'first@example.invalid', second: 'second@example.invalid' } as const
-/** Invented, in no format any service issues. */
-const TOKENS = {
-  first: { access: 'made-up-access-token-one-000000000000', refresh: 'made-up-refresh-token-one-000000000000' },
-  second: { access: 'made-up-access-token-two-000000000000', refresh: 'made-up-refresh-token-two-000000000000' },
-} as const
-const ALL_TOKENS = [TOKENS.first.access, TOKENS.first.refresh, TOKENS.second.access, TOKENS.second.refresh]
+const TOKENS = J.TOKENS
+const ALL_TOKENS = Object.values(J.TOKENS).flatMap((t) => [t.access, t.refresh])
 const EXPIRES = Date.UTC(2099, 0, 1)
 const CONFIGS = { first: { id: 'cfg-way-first', label: 'Alpha work' }, second: { id: 'cfg-way-second', label: 'Beta work' } } as const
 const MADE = { configLabel: 'Gamma made here', commandLabel: 'Say made here', commandText: 'echo made in the new version' } as const
 const SEEDED_BUTTON = 'List the notes'
+const LABELS = { config: MADE.configLabel, command: MADE.commandLabel, seeded: SEEDED_BUTTON }
 /** No way out for what honours a proxy; the workflow also points the providers' names at this computer. */
 const QUIET: Record<string, string> = {
   HTTPS_PROXY: 'http://127.0.0.1:9', HTTP_PROXY: 'http://127.0.0.1:9', ALL_PROXY: 'http://127.0.0.1:9', NO_PROXY: '127.0.0.1,localhost',
@@ -69,7 +70,7 @@ const APPIMAGE = /^AI-?Code-?Conductor.*\.AppImage$/i
 const BUNDLE = /^AI (Code|Dev) Conductor\.app$/
 const EXE = /^AI (Code|Dev) Conductor\.exe$/i
 
-interface Package { version: string; file: string; sha256: string; source: string }
+interface Package { version: string; file: string; sha256: string; source: string; build?: { run: string; commit: string; branch: string } }
 type Packages = Record<J.Which, Package>
 
 /* ---------- the record ---------- */
@@ -82,10 +83,21 @@ let complete = false
 let newVersion = ''
 const startedAt = Date.now()
 const at = () => Math.round((Date.now() - startedAt) / 1000)
+/** What a record of the run needs beside its readings. */
+const runRecord = {
+  check: { commit: process.env.GITHUB_SHA ?? '', ref: process.env.GITHUB_REF_NAME ?? '', run: process.env.GITHUB_RUN_ID ?? '', attempt: process.env.GITHUB_RUN_ATTEMPT ?? '' },
+  runner: { image: process.env.ImageOS ?? '', version: process.env.ImageVersion ?? '', system: `${os.type()} ${os.release()} ${os.arch()}` },
+  build: null as Package['build'] | null,
+  startedAt: new Date(startedAt).toISOString(),
+  endedAt: null as string | null,
+}
 
 function save(): void {
   fs.mkdirSync(OUT, { recursive: true })
-  fs.writeFileSync(path.join(OUT, 'readings.json'), JSON.stringify({ new: newVersion, leg: LEG, complete, rows, table: J.summaryTable(rows), faults, notes, readings }, null, 2))
+  let text = JSON.stringify({ new: newVersion, leg: LEG, complete, record: runRecord, rows, table: J.summaryTable(rows), faults, notes, readings }, null, 2)
+  // This file is written after each reading: it never holds a token. One that a reading held is a fault at the end.
+  for (const token of ALL_TOKENS) text = text.split(token).join('(an invented token)')
+  fs.writeFileSync(path.join(OUT, 'readings.json'), text)
 }
 function record(key: string, value: unknown): void {
   readings[key] = value
@@ -432,7 +444,7 @@ async function quit(s: Started): Promise<Quit> {
 
 interface Ids { first: string; second: string }
 
-interface AccountsRead { profiles: J.Profile[] | null; auth: J.AuthInfo[] | null; rows: J.AccountRowRead[] | null; whole: unknown }
+interface AccountsRead { profiles: J.Profile[] | null; auth: J.AuthInfo[] | null; rows: J.AccountRowRead[] | null; whole: unknown; reviewer: string | null; oneAccount: string | null }
 
 async function readAccounts(s: Started, which: J.Which, ids: Ids): Promise<AccountsRead> {
   const roles = ['first', 'second'] as const
@@ -448,6 +460,13 @@ async function readAccounts(s: Started, which: J.Which, ids: Ids): Promise<Accou
   // The page's own reads of each account (the address, the sign-in) come after it is drawn.
   await sleep(10_000)
   await picture(s, 'accounts')
+  // 2.1.2 says which account code reviews use; on a Mac both older versions say they have one Claude account.
+  const reviewer = which === 'old'
+    ? await reading(s.step, 'the line about code reviews', () => s.app.page(() => (document.querySelector<HTMLElement>('[data-testid="reviewer-line-claude"]')?.innerText ?? '').split('\n')[0].trim(), null))
+    : null
+  const oneAccount = MAC && which !== 'new'
+    ? await reading(s.step, 'what the page says about accounts on a Mac', () => s.app.page(() => (document.body.innerText ?? '').split('\n').find((l) => l.includes('Multiple accounts are not available'))?.trim() ?? '', null))
+    : null
   // The older versions' rows are tall: the second account is below the first screen.
   if (which !== 'new') {
     await s.app.page((id: string) => (document.querySelector(`[data-testid="profile-row-${id}"]`)?.scrollIntoView({ block: 'start' }), true), ids.second)
@@ -499,7 +518,7 @@ async function readAccounts(s: Started, which: J.Which, ids: Ids): Promise<Accou
   const notice = await s.app.page(() => (document.body.innerText ?? '').split('\n').find((l) => l.includes('The account list is not available'))?.trim() ?? '', null).catch(() => '')
   if (notice) note(`${s.step}: the accounts page also says: ${notice}`)
   await reading(s.step, 'the way back to the saved list', () => must('the Saved tab', 20_000, s, '[data-testid="panel-tab-saved"]'))
-  return { profiles: profiles as J.Profile[] | null, auth, rows: seen, whole }
+  return { profiles: profiles as J.Profile[] | null, auth, rows: seen, whole, reviewer, oneAccount }
 }
 
 async function startConfig(s: Started, which: J.Which, role: 'first' | 'second'): Promise<J.StartRead> {
@@ -568,8 +587,11 @@ async function makeThings(s: Started): Promise<void> {
   await sleep(3_000)
 }
 
-/** What the window shows of what was made. A button given to one config is looked for on that config's tab. */
-const madeShown = async (s: Started): Promise<{ scopedTo: string; config: boolean; command: boolean; seededCommand: boolean }> => {
+/**
+ * What the window shows of what was made and of the button the user had from the
+ * start. A button given to one config is looked for on that config's tab.
+ */
+const madeShown = async (s: Started): Promise<J.Shown & { scopedTo: string }> => {
   const given = (jsonOf<Array<{ label: string; configId?: string }>>(path.join(CONFIG, 'commands.json')) ?? []).find((c) => c.label === MADE.commandLabel)?.configId
   const role = (['first', 'second'] as const).find((r) => CONFIGS[r].id === given)
   if (role) {
@@ -602,12 +624,13 @@ const filesUnder = (dir: string, depth = 3): string[] => {
 function userFiles(ids: Ids): J.FileRead[] {
   if (!watched) {
     const list: Array<[string, J.FileKind, string]> = [
-      ['the computer\'s Claude sign-in', 'credentials', path.join(HOME, '.claude', '.credentials.json')],
+      [J.FILE_NAMES.computerSignIn, 'credentials', path.join(HOME, '.claude', '.credentials.json')],
       ['the computer\'s Claude settings file', 'claude-json', path.join(HOME, '.claude.json')],
       ['the saved conversation', 'transcript', transcriptFile()],
       ['the saved configs', 'configs', path.join(CONFIG, 'configs.json')],
       ['the command buttons', 'commands', path.join(CONFIG, 'commands.json')],
       ['the accounts list', 'profiles', path.join(PROFILES, 'profiles.json')],
+      ['the app\'s settings', 'settings', path.join(CONFIG, 'settings.json')],
     ]
     // The rest that the run by hand compared (docs/wp1/evidence/rollback.md), and the files of an account the app
     // keeps of its own: each where it is there before the first change.
@@ -615,19 +638,19 @@ function userFiles(ids: Ids): J.FileRead[] {
     for (const role of ['first', 'second'] as const) {
       const home = path.join(PROFILES, ids[role])
       list.push(
-        [`the ${role} account's sign-in`, 'credentials', path.join(home, '.claude', '.credentials.json')],
+        [J.FILE_NAMES.signIn(role), 'credentials', path.join(home, '.claude', '.credentials.json')],
         [`the ${role} account's settings file`, 'claude-json', path.join(home, '.claude.json')],
       )
       there.push(
-        [`the ${role} account's kept sign-in`, 'credentials', path.join(home, 'identity', '.credentials.json')],
-        [`the ${role} account's kept settings file`, 'claude-json', path.join(home, 'identity', '.claude.json')],
+        [J.FILE_NAMES.keptSignIn(role), 'credentials', path.join(home, 'identity', '.credentials.json')],
+        [J.FILE_NAMES.settingsCopy(role), 'claude-json', path.join(home, 'identity', '.claude.json')],
       )
     }
     for (const n of filesUnder(CONFIG, 2).filter((f) => /(^|[\\/])(window-state|command-bar-ui)[^\\/]*$/.test(f))) there.push([`the app's file ${n.replace(/\\/g, '/')}`, 'whole', path.join(CONFIG, n)])
     for (const n of filesUnder(path.join(RESOURCES, 'claude-config-backups'))) {
       // What the first run kept of the computer's own Claude settings.
       const at = n.replace(/\\/g, '/')
-      const name = /\.credentials\.json$/.test(at) ? 'the first run\'s kept sign-in' : /\/\.claude\.json$/.test(at) ? 'the first run\'s kept settings file' : `the first run's kept file ${at}`
+      const name = /\.credentials\.json$/.test(at) ? J.FILE_NAMES.firstRunSignIn : /\/\.claude\.json$/.test(at) ? 'the first run\'s kept settings file' : `the first run's kept file ${at}`
       there.push([name, 'whole', path.join(RESOURCES, 'claude-config-backups', n)])
     }
     watched = [...list, ...there.filter(([, , file]) => fs.existsSync(file))]
@@ -663,7 +686,8 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
     fs.mkdirSync(OUT, { recursive: true })
     const packages = jsonOf<Packages>(path.join(PACKAGES, 'packages.json'))!
     newVersion = packages.new.version
-    record('packages', Object.fromEntries(Object.entries(packages).map(([k, p]) => [k, { version: p.version, file: path.basename(p.file), sha256: p.sha256, source: p.source }])))
+    runRecord.build = packages.new.build ?? null
+    record('packages', Object.fromEntries(Object.entries(packages).map(([k, p]) => [k, { version: p.version, file: path.basename(p.file), sha256: p.sha256, source: p.source, build: p.build }])))
     // No request to a provider leaves this computer.
     const names: Record<string, string> = {}
     for (const host of ['api.anthropic.com', 'claude.ai', 'platform.claude.com']) names[host] = await lookup(host, { family: 4 }).then((r) => r.address, (e: Error) => e.message)
@@ -675,24 +699,36 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
     // What the name claude finds with the environment the app is started with: a real one before the stand-in would record nothing.
     record('claude-on-path', spawnSync(WIN ? 'where.exe' : 'which', WIN ? ['claude'] : ['-a', 'claude'], { env: appEnv(), encoding: 'utf8', timeout: 30_000 }).stdout?.trim().split(/\r?\n/))
 
-    if (MAC) note('Mac: the new version starts a session on the first account only (src/main/account-profiles.ts, MAC_NON_PRIMARY_REFUSAL). 2.1.2 and 2.1.0 have no such rule. What is read here is the account folder a session was given, not what a real Claude Code would do with it.')
+    if (MAC) {
+      note('Mac: what is claimed for a person here is the first account only, which is the computer\'s own Claude sign-in. A session on either config is given the computer\'s own home, and the new version starts none on the second (src/main/account-profiles.ts, MAC_NON_PRIMARY_REFUSAL). The second account is a check that its files survive, nothing more.')
+      note('Mac: 2.1.2 and 2.1.0 say on their accounts page that multiple accounts are not available on macOS, so a person cannot make the second account there from the screens. The check made it through the app\'s own internal channel.')
+      note('Mac: Claude Code keeps its sign-in in the Keychain there (CHANGELOG, 2.1.3-beta.43). The sign-in files of this run are files the check wrote, so what a Keychain holds is not read.')
+    }
 
     let ids: Ids | null = null
     let expected: J.ExpectedAccount[] = []
     let baseline: J.FileRead[] | null = null
     let previous: J.FileRead[] | null = null
     let made: J.Made | null = null
+    /** The kept copies of a sign-in the app has said it took away, and that are still gone. */
+    let taken = new Set<string>()
 
     for (const step of J.CHAIN) {
       const pkg = packages[step.which]
-      const row: J.Row = { step: step.id, version: pkg.version, place: '', signedIn: 'not read', started: 'not read', equal: 'not read', changed: 'not read', faults: 0 }
+      const row: J.Row = { step: step.id, version: pkg.version, place: '', signedIn: 'not read', started: 'not read', reviews: step.which === 'old' ? 'not read' : '-', equal: 'not read', changed: 'not read', faults: 0 }
       rows.push(row)
       const before = faults.length
       let s: Started | null = null
+      // What this step read of the accounts, the sessions and the window: a copy that is gone is judged by them.
+      let accountFaults: string[] | null = null
+      let starts: J.StartRead[] | null = null
+      let startFaults: string[] | null = null
+      let shown: J.Shown | null = null
       const installed = await reading(step.id, `the install of ${pkg.version}`, () => install(step.id, pkg))
       if (installed) {
         row.place = installed.place
         record(`${step.id}-installed`, installed)
+        if (WIN && step.n === 0) note(`Windows: every version is installed silently (/S /currentuser) by its own installer, run ${installed.state?.administrator ? 'by an administrator of the runner' : 'by a user who is not an administrator'}, not clicked through as a person would. No claude.ai sign-in is made, and no other assistant's sign-in file is compared.`)
         if (WIN) fault(step.id, J.installFaults(installed.state, pkg.version))
         else fault(step.id, J.programsFaults(installed.programs, installed.place))
         const logAt = appLog(DATA).length
@@ -724,34 +760,40 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
               await picture(app, 'start')
               const accounts = await reading(step.id, 'the accounts', () => readAccounts(app, step.which, ids!))
               record(`${step.id}-accounts`, accounts)
-              const accountFaults = J.accountFaults(expected, accounts?.profiles ?? null, accounts?.auth ?? null, accounts?.rows ?? null)
+              accountFaults = J.accountFaults(expected, accounts?.profiles ?? null, accounts?.auth ?? null, accounts?.rows ?? null)
               fault(step.id, accountFaults)
-              row.signedIn = expected.filter((e) => !accountFaults.some((f) => f.includes(`the ${e.role} account`))).map((e) => e.role).join(', ') || 'none'
+              row.signedIn = J.signedInCell(OS, expected, accountFaults)
+              const reviews = J.reviewerVerdict(step, accounts?.reviewer ?? null, EMAILS.first)
+              row.reviews = reviews.cell
+              fault(step.id, reviews.faults)
+              if (reviews.named) note(`${step.id}: ${reviews.named}`)
+              fault(step.id, J.macOneAccountFaults(OS, step.which, accounts?.oneAccount ?? null))
 
-              const starts: J.StartRead[] = []
+              const reads: J.StartRead[] = []
               for (const role of ['first', 'second'] as const) {
                 const read = await reading(step.id, `the start of the config on the ${role} account`, () => startConfig(app, step.which, role))
-                if (read) starts.push(read)
+                if (read) reads.push(read)
               }
+              starts = reads
               record(`${step.id}-starts`, starts)
-              const startFaults = J.startFaults(OS, step.which, expected, starts)
+              startFaults = J.startFaults(OS, step.which, expected, starts)
               fault(step.id, startFaults)
-              row.started = starts.map((r) => (r.starts.length === 0 ? `${r.role}: none${J.refusesOnMac(OS, step.which, r.role) ? ' (the Mac rule)' : ''}` : `${r.role}${r.starts[0].account === ids![r.role] ? '' : ' (another account folder)'}`)).join(', ') || 'none'
+              row.started = J.startedCell(OS, step.which, expected, starts)
               await sleep(2_000)
               await picture(app, 'sessions')
               if (step.n === 1) {
                 await reading(step.id, 'the making of a config and a button', () => makeThings(app))
-                const shown = await reading(step.id, 'what was just made, as shown', () => madeShown(app))
+                shown = await reading(step.id, 'what was just made, as shown', () => madeShown(app))
                 record(`${step.id}-made-shown`, shown)
-                if (shown && !shown.config) fault(step.id, [`made: right after it was saved, the saved list does not show ${MADE.configLabel}`])
-                if (shown && !shown.command) fault(step.id, [`made: right after it was saved, the command bar for ${shown.scopedTo} does not show ${MADE.commandLabel}`])
+                fault(step.id, J.shownFaults(shown, LABELS))
               }
               if (step.n >= 2) {
-                const shown = await reading(step.id, 'what was made in the new version, as shown', () => madeShown(app))
+                shown = await reading(step.id, 'what was made in the new version, as shown', () => madeShown(app))
                 record(`${step.id}-made-shown`, shown)
+                fault(step.id, J.shownFaults(shown, LABELS))
                 const files = userFiles(ids)
                 const look = (kind: J.FileKind) => files.find((f) => f.kind === kind)
-                fault(step.id, J.madeFaults(made, look('configs'), look('commands'), step.which === 'new' ? shown : 'not asked'))
+                fault(step.id, J.madeFaults(made, look('configs'), look('commands')))
               }
             }
             const end = await reading(step.id, 'the quit', () => quit(app))
@@ -763,7 +805,7 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
           const whole = appLog(DATA)
           const said = whole.slice(whole.length >= logAt ? logAt : 0)
           const troubles = logTroubles(said)
-          const errors = J.unexpectedErrors(troubles.errors, ALLOWED_LOG, OS, step.which)
+          const errors = J.unexpectedErrors(troubles.errors, ALLOWED_LOG, OS, step, said)
           record(`${step.id}-log`, { lines: said.split('\n').length, errors: troubles.errors.map((l) => l.slice(0, 400)), warnings: troubles.warnings.length, allowed: troubles.errors.length - errors.length })
           if (s && !said.trim()) fault(step.id, ['log: app.log holds no line of this run (not proven)'])
           fault(step.id, errors.slice(0, 20).map((l) => `log: ${l.replace(/^\[[^\]]+\] /, '').slice(0, 240)}`))
@@ -791,13 +833,21 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
             row.changed = 'the start of the chain'
             fault(step.id, files.filter((f) => !f.sha256).map((f) => `files: ${f.name} is not there before the first change`))
           } else if (baseline) {
-            const known: J.Known = { made: made ? [made.configId, made.commandId] : [], removedBy: REMOVED_BY }
-            const verdicts = J.judgeFiles(baseline, files, EXPLAINED, known)
+            const took = J.takenByApp(KEPT_COPIES, taken, previous ?? baseline, files, said)
+            taken = took.taken
+            fault(step.id, took.faults)
+            const known: J.Known = {
+              made: made ? [made.configId, made.commandId] : [], newVersion, sameValues: SAME_VALUES,
+              buttonsShown: !!shown && shown.command && shown.seededCommand,
+            }
+            const facts: J.StepFacts = { os: OS, accountFaults, starts, startFaults }
+            const judged = (against: J.FileRead[], more: J.Known = {}) => J.passRemovedCopies(J.judgeFiles(against, files, EXPLAINED, { ...known, ...more }), KEPT_COPIES, facts, taken)
+            const verdicts = judged(baseline)
             record(`${step.id}-files-against-start`, verdicts)
-            if (previous) record(`${step.id}-files-against-the-step-before`, J.judgeFiles(previous, files, EXPLAINED, known).filter((v) => v.state !== 'equal').map((v) => ({ name: v.name, state: v.state, named: v.named, faults: v.faults })))
+            if (previous) record(`${step.id}-files-against-the-step-before`, judged(previous, { previous: true }).filter((v) => v.state !== 'equal').map((v) => ({ name: v.name, state: v.state, named: v.named, faults: v.faults })))
             fault(step.id, verdicts.flatMap((v) => v.faults))
             row.equal = `${verdicts.filter((v) => v.state === 'equal').length} of ${verdicts.length}`
-            row.changed = verdicts.filter((v) => v.state === 'changed').map((v) => v.name).join('; ') || 'none'
+            row.changed = verdicts.filter((v) => v.state === 'changed').map((v) => (v.removedByDesign ? `${v.name} (removed: changed by design)` : v.name)).join('; ') || 'none'
           }
           previous = files
         }
@@ -806,13 +856,16 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
       save()
     }
 
-    // What leaves the runner holds no token, invented or not.
-    for (const [name, text] of [['app.log', appLog(DATA)], ['record.jsonl', bytesOf(path.join(STANDIN, 'record.jsonl'))?.toString('utf8') ?? '']] as const) {
-      const found = J.tokensIn(text, ALL_TOKENS)
-      record(`tokens-in-${name}`, found)
-      if (found) fault('end', [`log: ${name} holds ${found} of the invented tokens`])
-      fs.writeFileSync(path.join(OUT, name), found ? 'left out: it held a token\n' : text)
-    }
+    // What leaves the runner holds no token, invented or not: every text file of the upload is read.
+    fs.writeFileSync(path.join(OUT, 'app.log'), appLog(DATA))
+    fs.writeFileSync(path.join(OUT, 'record.jsonl'), bytesOf(path.join(STANDIN, 'record.jsonl'))?.toString('utf8') ?? '')
+    save()
+    const inReadings = J.tokensIn(JSON.stringify({ readings, faults, notes }), ALL_TOKENS)
+    if (inReadings) fault('end', [`log: the readings held ${inReadings} of the invented tokens, and are written without them`])
+    const held = scrubTokens(OUT)
+    record('files-that-held-a-token', held)
+    if (held.length) fault('end', [`log: ${held.join(', ')} held an invented token, and was taken out before the upload`])
+    runRecord.endedAt = new Date().toISOString()
     complete = true
     save()
     expect(faults, 'faults, each one line').toEqual([])

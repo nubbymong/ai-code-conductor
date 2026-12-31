@@ -63,19 +63,37 @@ jobs:
     permissions:
       contents: read
       actions: read
+    outputs:
+      sha: ${{ steps.run.outputs.sha }}
+      branch: ${{ steps.run.outputs.branch }}
     steps:
-      - name: Take the packages of a release.yml run of this repository
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+
+      # A finished, green release.yml run of this repository, started by hand, on
+      # one of its own commits, that still holds the three packages.
+      - name: Check the run is a build whose packages may be taken
+        id: run
         env:
           GH_TOKEN: ${{ github.token }}
           REPO: ${{ github.repository }}
-          RUN: ${{ needs.plan.outputs.build_run }}
+          BUILD_RUN: ${{ needs.plan.outputs.build_run }}
         run: |
-          path="$(gh api "repos/$REPO/actions/runs/$RUN" --jq '.path')"
-          case "$path" in
-            .github/workflows/release.yml*) ;;
-            *) echo "run $RUN is not a run of release.yml"; exit 1 ;;
-          esac
-          gh run download "$RUN" --repo "$REPO" --dir "$RUNNER_TEMP/build" -n windows-installer -n linux-appimage -n macos-dmg
+          gh api "repos/$REPO/actions/runs/$BUILD_RUN" > "$RUNNER_TEMP/run.json"
+          gh api "repos/$REPO/actions/runs/$BUILD_RUN/artifacts?per_page=100" > "$RUNNER_TEMP/artifacts.json"
+          node scripts/ci/way-back.cjs build --run "$RUNNER_TEMP/run.json" --artifacts "$RUNNER_TEMP/artifacts.json"
+
+      - name: Take its packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BUILD_RUN: ${{ needs.plan.outputs.build_run }}
+        run: gh run download "$BUILD_RUN" --repo "$REPO" --dir "$RUNNER_TEMP/build" -n windows-installer -n linux-appimage -n macos-dmg
 
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
         with:
@@ -142,6 +160,8 @@ jobs:
           REPO: ${{ github.repository }}
           NEW: ${{ needs.plan.outputs.new }}
           BUILD_RUN: ${{ needs.plan.outputs.build_run }}
+          BUILD_SHA: ${{ needs.build.outputs.sha }}
+          BUILD_BRANCH: ${{ needs.build.outputs.branch }}
         run: |
           case "$RUNNER_OS" in Windows) kind=windows-installer ;; Linux) kind=linux-appimage ;; *) kind=macos-dmg ;; esac
           if [ -n "$BUILD_RUN" ]; then export BUILD_DIR="$RUNNER_TEMP/build/$kind"; fi
@@ -159,6 +179,12 @@ jobs:
           else
             "${run[@]}"
           fi
+
+      # Before anything of the run is shown or uploaded: no file of it holds a
+      # token, invented or not.
+      - name: Take out any file that holds a token
+        if: always()
+        run: node scripts/ci/way-back.cjs tokens --dir "$RUNNER_TEMP/way-back-out"
 
       - name: The table of the run
         if: always()
