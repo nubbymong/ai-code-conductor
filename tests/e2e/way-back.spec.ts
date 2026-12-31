@@ -724,6 +724,11 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
       let starts: J.StartRead[] | null = null
       let startFaults: string[] | null = null
       let shown: J.Shown | null = null
+      // THROWAWAY, taken out by the next commit: the check has to go red for this.
+      if (step.n === 5 && ids) {
+        fs.rmSync(path.join(PROFILES, ids.second), { recursive: true, force: true })
+        note('THROWAWAY: the second account\'s folder was removed before this step')
+      }
       const installed = await reading(step.id, `the install of ${pkg.version}`, () => install(step.id, pkg))
       if (installed) {
         row.place = installed.place
