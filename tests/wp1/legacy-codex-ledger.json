@@ -646,6 +646,16 @@
       "note": "the job's name, comments and test paths; no Codex code path; P04 (P4.8 review): CODEX_HOME set to fresh empty folders made by codex-conformance-ci.mjs homes for the PATH check and the flag-drift suite; no global home resolver"
     },
     {
+      "path": ".github/workflows/screen-tests.yml",
+      "predicates": [
+        "P14"
+      ],
+      "category": "OTHER",
+      "disposition": "added",
+      "evidence": "2.2.0 (issue 968): the end-to-end files no other workflow starts, on hosted runners; one part installs the real Codex 0.153.4 and 0.155.1 into prefixes of their own for the launch test, with a stand-in model on loopback, no sign-in, no secrets (WP1.60, WP1.2); tests/unit/scripts/screen-tests-job.test.ts",
+      "note": "names the two Codex versions the launch test starts"
+    },
+    {
       "path": ".github/workflows/update-mac-linux.yml",
       "predicates": [
         "P14"
@@ -7140,7 +7150,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 4 P4.9: enable and disable round trips, the in-use refusal, the config's reason, Not started tabs, VM only (WP1.60); docs/wp1/evidence/mode-matrix.md",
+      "evidence": "new WP2 PR 4 P4.9: enable and disable round trips, the in-use refusal, the config's reason, Not started tabs, on hosted runners (.github/workflows/screen-tests.yml) (WP1.60); docs/wp1/evidence/mode-matrix.md",
       "note": ""
     },
     {
@@ -7153,7 +7163,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 4 P4.9: restart, a Codex tab and an app relaunch, on the fake CLI, VM only (WP1.60); docs/wp1/evidence/mode-matrix.md",
+      "evidence": "new WP2 PR 4 P4.9: restart, a Codex tab and an app relaunch, on the fake CLI, on hosted runners (.github/workflows/screen-tests.yml) (WP1.60); docs/wp1/evidence/mode-matrix.md",
       "note": ""
     },
     {
@@ -7165,8 +7175,8 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new WP2 PR 4 P4.9: the minimum real launch of Codex 0.153.4 and 0.155.1, no sign-in, the loopback fake model, the 9.2 rules, VM only (WP1.60, WP1.2); docs/wp1/evidence/mode-matrix.md",
-      "note": "P04: CODEX_HOME is the account folder in the data dir; the VM user's own .codex is only listed read-only"
+      "evidence": "new WP2 PR 4 P4.9: the minimum real launch of Codex 0.153.4 and 0.155.1, no sign-in, the loopback fake model, the 9.2 rules, on hosted runners (.github/workflows/screen-tests.yml) (WP1.60, WP1.2); docs/wp1/evidence/mode-matrix.md",
+      "note": "P04: CODEX_HOME is the account folder in the data dir; the runner's own .codex is only listed read-only"
     },
     {
       "path": "tests/e2e/codex-right-press.spec.ts",
@@ -8790,6 +8800,17 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 P4.8 re-review (RCEF-2, RCEF-3, d7b38752): the own-home check proven red on each change and on a missing record, host-safe (WP1.71); tests/integration/codex-own-home.test.ts",
       "note": "P04: `.codex` is an in-memory stand-in path; no real home is read"
+    },
+    {
+      "path": "tests/integration/codex-plain-stand-in.mjs",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0 (issue 968): a stand-in model on a loopback port that answers the one prompt of the real-Codex launch test, in a process of its own, with no sign-in (WP1.60, WP1.2); tests/unit/scripts/screen-tests-job.test.ts",
+      "note": "P01: a local stand-in for the model service, on 127.0.0.1"
     },
     {
       "path": "tests/integration/codex-real-cli-conformance.test.ts",
@@ -17248,6 +17269,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.21 phase 6 case in a 2.1.3-beta.17 test (tests/unit/scripts/remote-helper-e2e-job.test.ts): the job then runs the review check, its own live file with retries off and the stand-in Codex on the login PATH, and fails when that check ran no test or one did not pass (WP1.68) 2.1.3-beta.30 lane L7 part 2b (fact F11): it pins that the restart check gives its Codex tab its config's own options (the P07 hit) and reads its version before the launch (WP1.68)",
       "note": "the P13 hits name the stand-in Codex and its variable"
+    },
+    {
+      "path": "tests/unit/scripts/screen-tests-job.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0 (issue 968): every end-to-end file is started by a workflow, and the screen tests workflow starts under the rule of ci.yml and runs each file on its own (WP1.67); tests/integration/codex-plain-stand-in.mjs",
+      "note": "reads the workflows as text and starts the stand-in model on loopback"
     },
     {
       "path": "tests/unit/scripts/snap-e2e-job.test.ts",
