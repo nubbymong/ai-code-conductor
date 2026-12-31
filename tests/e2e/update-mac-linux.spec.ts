@@ -1258,8 +1258,9 @@ async function launch(tag: string, pids: number[]): Promise<{ app: RunningApp; p
 }
 
 /** What a start shows before the sidebar can be used: a page is closed by its own primary button, and the question
- *  about saved sessions is answered with Resume. Says whether that question was asked. */
-async function pastOpening(app: RunningApp, tag: string): Promise<boolean> {
+ *  about saved sessions is answered with Resume. Where sessions are saved (`saved`), the window is not ready until
+ *  that question was answered or their terminals are there: it can come up after the sidebar. Says whether it was asked. */
+async function pastOpening(app: RunningApp, tag: string, saved = false): Promise<boolean> {
   const closed: string[] = []
   let asked = false
   let standing = 0
@@ -1285,7 +1286,7 @@ async function pastOpening(app: RunningApp, tag: string): Promise<boolean> {
       }
     }
     const sidebar = !w.cover && await app.page(() => !!document.querySelector('[data-testid="panel-tab-saved"]'), null)
-    standing = sidebar ? standing + 1 : 0
+    standing = sidebar && (!saved || asked || w.terminals.length > 0) ? standing + 1 : 0
     // Three readings in a row: a page can come up a moment after the sidebar.
     return standing >= 3
   }, 1_000)
@@ -1424,7 +1425,7 @@ test.describe('A new install of a built package (macOS and Linux, a GitHub runne
       const second = await launch('second', pids)
       app = second.app
       let asked = false
-      await step('the second window', second.app, async () => { asked = await pastOpening(second.app, 'second') })
+      await step('the second window', second.app, async () => { asked = await pastOpening(second.app, 'second', true) })
       await step('the sessions are back', second.app, async () => {
         await click(second.app, '[data-testid="panel-tab-running"]')
         await until('both sessions back', 90_000, async () => {
