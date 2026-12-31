@@ -1,6 +1,9 @@
 # Reads what is installed for tests/e2e/way-back.spec.ts: the entries of this
 # program in the Apps list, its program folders and the Start menu and desktop
-# links to it. Prints one JSON line. It changes nothing. A GitHub runner only.
+# links to it, and what Windows reads of the signature of the installer named and
+# of each uninstaller. Prints one JSON line. It changes nothing. A GitHub runner
+# only.
+param([string]$Installer)
 $ErrorActionPreference = 'SilentlyContinue'
 [Console]::OutputEncoding = [Text.Encoding]::UTF8
 $keys = @(
@@ -40,4 +43,9 @@ foreach ($name in $places.Keys) {
     }
   }
 }
-[pscustomobject]@{ entries = @($entries); folders = @($folders); links = @($links) } | ConvertTo-Json -Depth 6 -Compress
+$signed = @($Installer)
+foreach ($f in $folders) { foreach ($x in @($f.exes | Where-Object { $_ -like 'Uninstall*' -or $_ -like 'unins*' })) { $signed += Join-Path $f.path $x } }
+$signatures = @($signed | Where-Object { $_ } | ForEach-Object {
+  [pscustomobject]@{ name = (Split-Path -Leaf $_); status = [string](Get-AuthenticodeSignature -LiteralPath $_).Status }
+})
+[pscustomobject]@{ entries = @($entries); folders = @($folders); links = @($links); signatures = @($signatures) } | ConvertTo-Json -Depth 6 -Compress

@@ -50,6 +50,8 @@ export interface InstallState {
   entries: Array<{ displayName: string; version: string; hive: string }>
   folders: Array<{ path: string; exes: string[] }>
   links: Array<{ place: string; name: string; target: string; targetThere: boolean }>
+  /** The installer's and each uninstaller's, as Windows reads them. */
+  signatures: Array<{ name: string; status: string }>
 }
 
 /** One program, never two: one entry in the Apps list, one program folder, and in each place at most one link, to a file that is there. */
@@ -68,6 +70,9 @@ export function installFaults(state: InstallState | null, version: string): stri
   }
   for (const [place, names] of byPlace) if (names.length > 1) out.push(`install: ${names.length} links in ${place} (${names.join(', ')}), where one is right`)
   if (state.links.length === 0) out.push('install: no link to the program was found in the Start menu or on the desktop')
+  const signatures = state.signatures ?? []
+  if (signatures.length < 2) out.push('install: the signatures of the installer and of the uninstaller were not both read (not proven)')
+  for (const s of signatures) if (s.status !== 'Valid') out.push(`install: the signature of ${s.name} reads ${s.status || 'nothing'}, not Valid`)
   return out
 }
 
@@ -178,7 +183,8 @@ export function startFaults(os: Os, which: Which, expected: readonly ExpectedAcc
 
 /* ---------- the user's files ---------- */
 
-export type FileKind = 'credentials' | 'transcript' | 'configs' | 'commands' | 'profiles' | 'claude-json'
+/** 'whole' is a file with no part the user names: compared by all it holds. */
+export type FileKind = 'credentials' | 'transcript' | 'configs' | 'commands' | 'profiles' | 'claude-json' | 'whole'
 
 export interface FileRead {
   /** A neutral name of the file, the same at every step. */
@@ -195,7 +201,7 @@ export interface FileRead {
 const stable = (v: unknown): string => JSON.stringify(v, (_k, val: unknown) => (val && typeof val === 'object' && !Array.isArray(val) ? Object.fromEntries(Object.entries(val as Record<string, unknown>).sort(([a], [b]) => (a < b ? -1 : 1))) : val)) ?? 'undefined'
 
 /** The parts of each kind of file that the user made, by name. */
-export const USER_FIELDS: Record<Exclude<FileKind, 'transcript'>, readonly string[]> = {
+export const USER_FIELDS: Record<Exclude<FileKind, 'transcript' | 'whole'>, readonly string[]> = {
   configs: ['label', 'workingDirectory', 'color', 'sessionType', 'profileId', 'shellOnly', 'sshConfig.host', 'sshConfig.port', 'sshConfig.username', 'sshConfig.remotePath'],
   commands: ['label', 'prompt', 'scope', 'kind', 'configId'],
   profiles: ['name', 'accountEmail', 'isPrimary'],
@@ -210,6 +216,11 @@ export function readOf(name: string, kind: FileKind, bytes: Buffer | null): File
   if (bytes === null) return { name, kind, sha256: null, parts: null, rest: null }
   const base = { name, kind, sha256: sha(bytes) }
   if (kind === 'transcript') return { ...base, parts: {}, rest: {} }
+  if (kind === 'whole') {
+    let held: string
+    try { held = stable(JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, ''))) } catch { held = base.sha256 }
+    return { ...base, parts: {}, rest: { '(all of it)': sha(held) } }
+  }
   let json: unknown
   try { json = JSON.parse(bytes.toString('utf8').replace(/^\uFEFF/, '')) } catch { return { ...base, parts: null, rest: null } }
   const parts: Record<string, string> = {}

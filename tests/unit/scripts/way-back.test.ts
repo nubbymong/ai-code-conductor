@@ -40,6 +40,7 @@ describe('what runs, and what is installed', () => {
     entries: [{ displayName: 'AI Dev Conductor', version: '2.2.0', hive: 'HKEY_CURRENT_USER' }],
     folders: [{ path: 'C:\\p\\AI Code Conductor', exes: ['AI Code Conductor.exe', 'Uninstall AI Dev Conductor.exe'] }],
     links: [{ place: 'startMenuUser', name: 'AI Dev Conductor.lnk', target: 'x', targetThere: true }, { place: 'desktopUser', name: 'AI Dev Conductor.lnk', target: 'x', targetThere: true }],
+    signatures: [{ name: 'AI-Code-Conductor-2.2.0.exe', status: 'Valid' }, { name: 'Uninstall AI Code Conductor.exe', status: 'Valid' }],
   }
   it('wants one entry, one program folder and one link in a place, to a file that is there', () => {
     expect(J.installFaults(good, '2.2.0')).toEqual([])
@@ -50,6 +51,8 @@ describe('what runs, and what is installed', () => {
     expect(J.installFaults({ ...good, links: [{ ...good.links[0], targetThere: false }] }, '2.2.0')[0]).toContain('not there')
     expect(J.installFaults({ ...good, links: [] }, '2.2.0')[0]).toContain('no link')
     expect(J.installFaults(null, '2.2.0')[0]).toContain('not proven')
+    expect(J.installFaults({ ...good, signatures: [good.signatures[0]] }, '2.2.0')[0]).toContain('not both read')
+    expect(J.installFaults({ ...good, signatures: [good.signatures[0], { name: 'u.exe', status: 'NotSigned' }] }, '2.2.0')[0]).toContain('reads NotSigned, not Valid')
   })
   it('wants the one program of a Linux or Mac user', () => {
     expect(J.programsFaults(['/a'], '/a')).toEqual([])
@@ -160,6 +163,12 @@ describe('the user\'s files', () => {
     const named = judged(now, [{ kind: 'configs', how: 'added', part: /^model$/, why: 'the model the app keeps' }])
     expect(named).toMatchObject({ state: 'changed', faults: [] })
     expect(named.named[0]).toContain('the model the app keeps')
+  })
+  it('compares a file with no named part by all it holds', () => {
+    const state = J.readOf('the app\'s file window-state.json', 'whole', buf({ x: 1, y: 2 }))
+    expect(J.judgeFile(state, J.readOf(state.name, 'whole', Buffer.from('{ "y": 2, "x": 1 }')), []).state).toBe('changed')
+    expect(J.judgeFile(state, J.readOf(state.name, 'whole', buf({ x: 1, y: 3 })), []).faults[0]).toContain('(all of it)')
+    expect(J.judgeFile(state, J.readOf(state.name, 'whole', null), []).faults[0]).toContain('is gone')
   })
   it('keeps the conversation to its bytes', () => {
     const t = J.readOf('the saved conversation', 'transcript', Buffer.from('a\n'))

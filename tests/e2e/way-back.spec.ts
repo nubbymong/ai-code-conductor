@@ -217,9 +217,9 @@ const sameFolder = (a: string, b: string): boolean => (OS === 'linux' ? path.res
 
 interface Installed { place: string; state: J.InstallState | null; programs: string[] }
 
-const winState = (): J.InstallState => {
+const winState = (installer: string): J.InstallState => {
   const powershell = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32', 'WindowsPowerShell', 'v1.0', 'powershell.exe')
-  return JSON.parse(execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.resolve(__dirname, 'helpers/way-back-install.ps1')], { encoding: 'utf8', timeout: 120_000, windowsHide: true }).trim()) as J.InstallState
+  return JSON.parse(execFileSync(powershell, ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-File', path.resolve(__dirname, 'helpers/way-back-install.ps1'), '-Installer', installer], { encoding: 'utf8', timeout: 120_000, windowsHide: true }).trim()) as J.InstallState
 }
 
 /** The app's own processes: main, windows and helpers of the installed program. */
@@ -258,7 +258,7 @@ async function install(step: string, pkg: Package): Promise<Installed> {
       record(`${step}-running-after-the-installer`, started.map((p) => p.exe))
       await endProcesses(started)
     }
-    const state = winState()
+    const state = winState(pkg.file)
     const found = state.folders.flatMap((f) => f.exes.filter((x) => EXE.test(x)).map((x) => path.join(f.path, x)))
     const linked = state.links.map((l) => l.target).filter((t) => found.some((f) => sameFolder(f, t)))
     return { place: linked[0] ?? found[0] ?? '', state, programs: found }
@@ -589,30 +589,45 @@ const madeShown = async (s: Started): Promise<{ scopedTo: string; config: boolea
 
 /* ---------- the files ---------- */
 
-function userFiles(ids: Ids, withIdentity: readonly string[] | null): J.FileRead[] {
-  const list: Array<[string, J.FileKind, string]> = [
-    ['the computer\'s Claude sign-in', 'credentials', path.join(HOME, '.claude', '.credentials.json')],
-    ['the computer\'s Claude settings file', 'claude-json', path.join(HOME, '.claude.json')],
-    ['the saved conversation', 'transcript', transcriptFile()],
-    ['the saved configs', 'configs', path.join(CONFIG, 'configs.json')],
-    ['the command buttons', 'commands', path.join(CONFIG, 'commands.json')],
-    ['the accounts list', 'profiles', path.join(PROFILES, 'profiles.json')],
-  ]
-  for (const role of ['first', 'second'] as const) {
-    const home = path.join(PROFILES, ids[role])
-    list.push(
-      [`the ${role} account's sign-in`, 'credentials', path.join(home, '.claude', '.credentials.json')],
-      [`the ${role} account's settings file`, 'claude-json', path.join(home, '.claude.json')],
-    )
-    // The copies the app keeps of an account's sign-in are judged where they were there before the first change.
-    for (const [name, kind, file] of [
-      [`the ${role} account's kept sign-in`, 'credentials', path.join(home, 'identity', '.credentials.json')],
-      [`the ${role} account's kept settings file`, 'claude-json', path.join(home, 'identity', '.claude.json')],
-    ] as Array<[string, J.FileKind, string]>) {
-      if (withIdentity ? withIdentity.includes(name) : fs.existsSync(file)) list.push([name, kind, file])
+/** The files read at every step: fixed at the first reading, so that one that goes is seen as gone. */
+let watched: Array<[string, J.FileKind, string]> | null = null
+
+/** The files of a folder, to a small depth, by their path under it. */
+const filesUnder = (dir: string, depth = 3): string[] => {
+  let entries: fs.Dirent[] = []
+  try { entries = fs.readdirSync(dir, { withFileTypes: true }) } catch { return [] }
+  return entries.flatMap((e) => (e.isDirectory() ? (depth > 1 ? filesUnder(path.join(dir, e.name), depth - 1).map((f) => path.join(e.name, f)) : []) : [e.name])).sort()
+}
+
+function userFiles(ids: Ids): J.FileRead[] {
+  if (!watched) {
+    const list: Array<[string, J.FileKind, string]> = [
+      ['the computer\'s Claude sign-in', 'credentials', path.join(HOME, '.claude', '.credentials.json')],
+      ['the computer\'s Claude settings file', 'claude-json', path.join(HOME, '.claude.json')],
+      ['the saved conversation', 'transcript', transcriptFile()],
+      ['the saved configs', 'configs', path.join(CONFIG, 'configs.json')],
+      ['the command buttons', 'commands', path.join(CONFIG, 'commands.json')],
+      ['the accounts list', 'profiles', path.join(PROFILES, 'profiles.json')],
+    ]
+    // The rest that the run by hand compared (docs/wp1/evidence/rollback.md), and the files of an account the app
+    // keeps of its own: each where it is there before the first change.
+    const there: Array<[string, J.FileKind, string]> = []
+    for (const role of ['first', 'second'] as const) {
+      const home = path.join(PROFILES, ids[role])
+      list.push(
+        [`the ${role} account's sign-in`, 'credentials', path.join(home, '.claude', '.credentials.json')],
+        [`the ${role} account's settings file`, 'claude-json', path.join(home, '.claude.json')],
+      )
+      there.push(
+        [`the ${role} account's kept sign-in`, 'credentials', path.join(home, 'identity', '.credentials.json')],
+        [`the ${role} account's kept settings file`, 'claude-json', path.join(home, 'identity', '.claude.json')],
+      )
     }
+    for (const n of filesUnder(CONFIG, 2).filter((f) => /(^|[\\/])(window-state|command-bar-ui)[^\\/]*$/.test(f))) there.push([`the app's file ${n.replace(/\\/g, '/')}`, 'whole', path.join(CONFIG, n)])
+    for (const n of filesUnder(path.join(RESOURCES, 'claude-config-backups'))) there.push([`the copy of the Claude settings ${n.replace(/\\/g, '/')}`, 'whole', path.join(RESOURCES, 'claude-config-backups', n)])
+    watched = [...list, ...there.filter(([, , file]) => fs.existsSync(file))]
   }
-  return list.map(([name, kind, file]) => J.readOf(name, kind, bytesOf(file)))
+  return watched.map(([name, kind, file]) => J.readOf(name, kind, bytesOf(file)))
 }
 
 /* ---------- the chain ---------- */
@@ -729,7 +744,7 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
               if (step.n >= 2) {
                 const shown = await reading(step.id, 'what was made in the new version, as shown', () => madeShown(app))
                 record(`${step.id}-made-shown`, shown)
-                const files = userFiles(ids, baseline?.map((b) => b.name) ?? null)
+                const files = userFiles(ids)
                 const look = (kind: J.FileKind) => files.find((f) => f.kind === kind)
                 fault(step.id, J.madeFaults(made, look('configs'), look('commands'), step.which === 'new' ? shown : 'not asked'))
               }
@@ -749,7 +764,7 @@ test.describe('The way back to an older version, with the Claude accounts (a Git
           fault(step.id, errors.slice(0, 20).map((l) => `log: ${l.replace(/^\[[^\]]+\] /, '').slice(0, 240)}`))
           if (errors.length > 20) fault(step.id, [`log: ${errors.length - 20} more error lines (app.log)`])
 
-          const files = userFiles(ids, baseline?.map((b) => b.name) ?? null)
+          const files = userFiles(ids)
           record(`${step.id}-files`, files.map((f) => ({ name: f.name, sha256: f.sha256 })))
           if (step.n === 1) {
             const configs = jsonOf<Array<{ id: string; label: string }>>(path.join(CONFIG, 'configs.json')) ?? []
