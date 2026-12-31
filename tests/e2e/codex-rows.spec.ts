@@ -20,7 +20,7 @@
  *                            running (tests/integration/codex-plain-stand-in.mjs).
  * .github/workflows/screen-tests.yml gives them on Windows, macOS and Linux.
  * Every folder it reads or writes is inside the run's data dir, and every
- * request stays on the machine (a dead proxy for all but loopback). What it
+ * request of the CLI stays on the machine (a dead proxy for all but loopback). What it
  * read is printed as `rows:` lines and kept as annotations of the report.
  */
 import { test, expect, type Page } from '@playwright/test'
@@ -50,7 +50,8 @@ const INSTALLS = GIVEN.split(';').flatMap((part) => {
 })
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms))
-const short = (id: string): string => id.slice(0, 8)
+/** An id as the record shows it: its start is the time, so the end tells two made together apart. */
+const short = (id: string): string => `${id.slice(0, 8)}..${id.slice(-6)}`
 const shown = async (page: Page): Promise<string> => (await terminalRows(page)).filter((l) => l.trim()).join('\n')
 
 /**
@@ -281,7 +282,7 @@ for (const { version, bin } of INSTALLS) {
         await expect.poll(async () => resumeList(await terminalRows(page)) !== null, { timeout: 60_000, message: `no resume list in ${t.label}` }).toBe(true)
         const rows = await terminalRows(page)
         const other = tabs[1 - i]
-        const found = row33Faults({ label: t.label, rows, own: t.prompts[0], others: [...other.prompts, other.label, short(other.conversationId), rowPrompt('OWN')] })
+        const found = row33Faults({ label: t.label, rows, own: t.prompts[0], others: [...other.prompts, other.label, other.conversationId.slice(-12), rowPrompt('OWN')] })
         faults33.push(...found)
         record(`row 33, ${t.label}: the list reads ${JSON.stringify((resumeList(rows) ?? []).map((l) => l.replace(/^\s*\u2502/, '').trim()).filter(Boolean))}; ${found.length ? `${found.length} faults` : 'its one conversation and nothing of the other'}`)
       }

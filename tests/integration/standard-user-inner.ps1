@@ -41,11 +41,11 @@ $known = "$(& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -
 if ($known -ne $local) { throw "Windows names another local folder for this user: '$known', expected '$local'" }
 Write-Output 'a program this user starts is answered with its own folders'
 
-# A profile just made carries its folders' rights as their own, not as ones passed
-# down from above, so a folder made in its temporary folder cannot be given other
-# rights by dropping what was passed to it, which is how two of the files' cases
-# set their folder up. The temporary folder is made to take its rights from above,
-# as a user's temporary folder does, and a folder made in it is read back.
+# The temporary folder of a profile just made lacks the mark that says its rights
+# were passed down to it (no AI in its descriptor), so a folder made in it gets them
+# as its own, and cannot be given others by dropping what was passed to it, which is
+# how the files' cases set their folder up. The folder is made to take its rights
+# from above, as a user's temporary folder does, and a folder made in it is read back.
 $rights = { [IO.Directory]::GetAccessControl($temp).GetSecurityDescriptorSddlForm('Access') }
 Write-Output "the temporary folder's rights as the profile was made: $(& $rights)"
 & "$env:SystemRoot\System32\icacls.exe" $temp /reset /q

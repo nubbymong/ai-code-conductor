@@ -133,6 +133,13 @@ export async function createConfigFor(page: Page, o: { label: string; dir: strin
     await page.getByTestId(`account-launch-row-${o.account.accountId}`).first().click()
   }
   await expect(control, `the Account row does not show ${o.account.name}`).toContainText(o.account.name, { timeout: 15000 })
+  // A model the app's own price table holds: row 25 then rests on no price list read from the network.
+  const field = page.getByTestId('model-control')
+  await field.click()
+  const item = page.locator('[data-testid="model-menu"] [data-testid="model-menu-item"][data-value="gpt-5.5"]')
+  if (!(await item.isVisible())) await page.getByTestId('model-menu-more').click()
+  await item.click()
+  await expect(field, 'the Model field does not show GPT-5.5').toContainText('GPT-5.5')
   await fillEditorFolder(page, o.dir)
   await fillEditorName(page, o.label)
   await expect(editorSave(page), 'Create is held back').toBeEnabled()
