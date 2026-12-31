@@ -439,7 +439,7 @@ function seedNewInstall(codexPort: number, version: string): void {
   const projects = NEW_TABS.map(folderOf)
   codexHome(codexPort, projects)
   write(path.join(config, 'configs.json'), NEW_TABS.map((t) => ({
-    id: t.key, label: t.label, workingDirectory: folderOf(t), color: '#89b4fa', sessionType: 'local', provider: t.kind,
+    id: t.key, label: t.label, workingDirectory: folderOf(t), color: '#89b4fa', identityColorKey: 'slate-blue', sessionType: 'local', provider: t.kind,
     ...(t.kind === 'codex' ? { providerAccountId: CODEX_ACCOUNT.accountId, codexOptions: { permissionsPreset: 'standard' } } : {}),
   })))
   seedClaude(projects)
