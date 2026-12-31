@@ -41,6 +41,21 @@ $known = "$(& "$env:SystemRoot\System32\WindowsPowerShell\v1.0\powershell.exe" -
 if ($known -ne $local) { throw "Windows names another local folder for this user: '$known', expected '$local'" }
 Write-Output 'a program this user starts is answered with its own folders'
 
+# A profile just made carries its folders' rights as their own, not as ones passed
+# down from above, so a folder made in its temporary folder cannot be given other
+# rights by dropping what was passed to it, which is how two of the files' cases
+# set their folder up. The temporary folder is made to take its rights from above,
+# as a user's temporary folder does, and a folder made in it is read back.
+$rights = { [IO.Directory]::GetAccessControl($temp).GetSecurityDescriptorSddlForm('Access') }
+Write-Output "the temporary folder's rights as the profile was made: $(& $rights)"
+& "$env:SystemRoot\System32\icacls.exe" $temp /reset /q
+if ($LASTEXITCODE -ne 0) { throw "the temporary folder's rights were not reset" }
+Write-Output "and passed down from above: $(& $rights)"
+$probe = (New-Item -ItemType Directory -Path (Join-Path $temp 'ccc-probe')).FullName
+$own = @([IO.Directory]::GetAccessControl($probe).GetAccessRules($true, $false, [Security.Principal.SecurityIdentifier]))
+[IO.Directory]::Delete($probe)
+if ($own.Count -ne 0) { throw "a folder made there has $($own.Count) rights of its own" }
+
 # These two files run only on CI or a test VM (scripts/host-quarantine.mjs): this is a CI runner.
 $env:GITHUB_ACTIONS = 'true'
 & $Node node_modules/vitest/vitest.mjs run tests/unit/main/owner-only-folders-real.test.ts tests/wp1/codex-realm-isolation.test.ts --reporter=default --reporter=json "--outputFile.json=$Report"
