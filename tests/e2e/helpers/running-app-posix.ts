@@ -83,7 +83,7 @@ function linuxProcesses(): UnixProc[] {
 
 /** A command's output. lsof ends with 1 where it could not read some process: what it did read is used. */
 const output = (file: string, args: string[]): Promise<string> => new Promise((resolve, reject) => {
-  execFile(file, args, { timeout: 60_000, maxBuffer: 32 * 1024 * 1024, env: { ...process.env, LC_ALL: 'C' } }, (err, stdout) => {
+  execFile(file, args, { timeout: 60_000, maxBuffer: 32 * 1024 * 1024, env: { PATH: '/usr/bin:/bin:/usr/sbin:/sbin', LC_ALL: 'C' } }, (err, stdout) => {
     if (err && !stdout) reject(new Error(`${file} could not be read: ${err.message}`))
     else resolve(stdout)
   })
