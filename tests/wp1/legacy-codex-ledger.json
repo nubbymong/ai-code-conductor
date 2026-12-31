@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "b44376073e874e52030db77a6be9d7e84c26775bf846879d63f3cd905d205b91",
-  "manifestHead": "052f85aa90cf76cb37ac88317ba7e7819dac3df2",
+  "manifestPathDigest": "023a68710082593814b516d4ac1da685fdff5f932c4ff0413b35a471333012fe",
+  "manifestHead": "0feb0aafa249272e820b4cbb0c95014a04ff2669",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -7465,6 +7465,17 @@
       "disposition": "added",
       "evidence": "2.2.0 (issue 959): a published build updates itself to the newest published one on macOS and Linux with a real Codex CLI and Claude Code open, on hosted runners only, no sign-in, the loopback stand-ins, made-up keys (WP1.60, WP1.2); tests/unit/scripts/update-mac-linux.test.ts",
       "note": "P04: CODEX_HOME is the account folder in the run's own data dir, set only for the made-up-key sign-in the seed makes (isolation, not a resolver); P05: the check asks which CLI a tab of its own table runs"
+    },
+    {
+      "path": "tests/e2e/way-back.spec.ts",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0 (issue 967): from 2.1.2 to a new version, back to 2.1.2 and to 2.1.0 and forward again, with made-up Claude accounts and a stand-in for the assistant, on hosted runners only (WP1.31); tests/unit/scripts/way-back.test.ts",
+      "note": "no Codex account and no Codex session: P05 is the saved answer that Codex is off, in the settings the check starts from; the CODEX_ variables are left out of the environment of the app under test"
     },
     {
       "path": "tests/e2e/web-signin-update.spec.ts",

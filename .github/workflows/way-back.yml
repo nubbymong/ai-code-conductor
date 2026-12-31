@@ -1,0 +1,205 @@
+name: The way back to older versions
+
+# Shows that a person can go back from the new version to the last stable one,
+# and on to 2.1.0, and still use their Claude accounts (public issue 967;
+# tests/e2e/way-back.spec.ts). Installed builds on GitHub-hosted Windows, Linux
+# and macOS runners, with made-up data only. It reads the repository, publishes
+# nothing and holds no secret but the job's own token. Started by hand, or by a
+# push to probe/way-back.
+
+on:
+  push:
+    branches: ['probe/way-back']
+  workflow_dispatch:
+    inputs:
+      new:
+        description: 'The new version, a published one (left empty: 2.2.0-rc.2)'
+        type: string
+        default: ''
+      build_run:
+        description: 'Or the number of a release.yml run of this repository whose packages are taken in its place'
+        type: string
+        default: ''
+
+permissions:
+  contents: read
+
+concurrency:
+  # A newer push stops the older run; starts by hand with other inputs run side by side.
+  group: way-back-${{ github.ref }}-${{ github.event_name }}-${{ inputs.new }}-${{ inputs.build_run }}
+  cancel-in-progress: true
+
+jobs:
+  plan:
+    name: Check what was asked
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      new: ${{ steps.asked.outputs.new }}
+      build_run: ${{ steps.asked.outputs.build_run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+
+      - name: Check the inputs
+        id: asked
+        env:
+          ASKED_NEW: ${{ inputs.new }}
+          ASKED_BUILD_RUN: ${{ inputs.build_run }}
+        run: node scripts/ci/way-back.cjs inputs
+
+  # Only where a build is asked for: the one job that may read another run.
+  build:
+    needs: plan
+    if: needs.plan.outputs.build_run != ''
+    name: Take the packages of a build
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      sha: ${{ steps.run.outputs.sha }}
+      branch: ${{ steps.run.outputs.branch }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+
+      # A finished, green release.yml run of this repository, started by hand, on
+      # one of its own commits, that still holds the three packages.
+      - name: Check the run is a build whose packages may be taken
+        id: run
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BUILD_RUN: ${{ needs.plan.outputs.build_run }}
+        run: |
+          gh api "repos/$REPO/actions/runs/$BUILD_RUN" > "$RUNNER_TEMP/run.json"
+          gh api "repos/$REPO/actions/runs/$BUILD_RUN/artifacts?per_page=100" > "$RUNNER_TEMP/artifacts.json"
+          node scripts/ci/way-back.cjs build --run "$RUNNER_TEMP/run.json" --artifacts "$RUNNER_TEMP/artifacts.json"
+
+      - name: Take its packages
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          BUILD_RUN: ${{ needs.plan.outputs.build_run }}
+        run: gh run download "$BUILD_RUN" --repo "$REPO" --dir "$RUNNER_TEMP/build" -n windows-installer -n linux-appimage -n macos-dmg
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: way-back-build
+          path: ${{ runner.temp }}/build
+          retention-days: 1
+          if-no-files-found: error
+
+  chain:
+    needs: [plan, build]
+    if: ${{ !cancelled() && needs.plan.result == 'success' && (needs.build.result == 'success' || needs.build.result == 'skipped') }}
+    name: The chain on ${{ matrix.os }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2025, ubuntu-24.04, macos-15]
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7
+        with:
+          node-version: '24'
+          cache: 'npm'
+
+      - name: Install the test tools
+        run: npm ci --ignore-scripts
+
+      # A display (Xvfb), and FUSE 2, without which the AppImage does not mount.
+      - name: What the AppImage needs on this runner
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q xvfb libfuse2t64
+
+      # No request leaves this runner to any provider: besides the dead proxy the
+      # check starts the app with, the providers' names point at the runner itself.
+      - name: Point the providers' names at this computer
+        run: |
+          hosts=/etc/hosts
+          as=sudo
+          if [ "$RUNNER_OS" = Windows ]; then hosts=/c/Windows/System32/drivers/etc/hosts; as=; fi
+          for name in api.anthropic.com claude.ai www.claude.ai platform.claude.com console.anthropic.com status.claude.com status.anthropic.com downloads.claude.ai mcp-proxy.anthropic.com statsig.anthropic.com; do
+            printf '\n127.0.0.1 %s\n' "$name" | $as tee -a "$hosts" > /dev/null
+          done
+
+      - name: The packages of the build
+        if: needs.plan.outputs.build_run != ''
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8
+        with:
+          name: way-back-build
+          path: ${{ runner.temp }}/build
+
+      # 2.1.2 and 2.1.0 from their releases, and the new version, each sum checked.
+      - name: Get each version's package and check its sum
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPO: ${{ github.repository }}
+          NEW: ${{ needs.plan.outputs.new }}
+          BUILD_RUN: ${{ needs.plan.outputs.build_run }}
+          BUILD_SHA: ${{ needs.build.outputs.sha }}
+          BUILD_BRANCH: ${{ needs.build.outputs.branch }}
+        run: |
+          case "$RUNNER_OS" in Windows) kind=windows-installer ;; Linux) kind=linux-appimage ;; *) kind=macos-dmg ;; esac
+          if [ -n "$BUILD_RUN" ]; then export BUILD_DIR="$RUNNER_TEMP/build/$kind"; fi
+          DEST="$RUNNER_TEMP/packages" node scripts/ci/way-back.cjs fetch
+
+      - name: The way back and forward again
+        env:
+          WAY_PACKAGES: ${{ runner.temp }}/packages
+          WAY_OUT: ${{ runner.temp }}/way-back-out
+          WAY_LEG: ${{ matrix.os }}
+        run: |
+          run=(npx playwright test tests/e2e/way-back.spec.ts --retries=0 --workers=1 --reporter=list)
+          if [ "$RUNNER_OS" = Linux ]; then
+            xvfb-run -a --server-args="-screen 0 1920x1080x24" "${run[@]}"
+          else
+            "${run[@]}"
+          fi
+
+      # Before anything of the run is shown or uploaded: no file of it holds one
+      # of the invented tokens. The run has no others.
+      - name: Take out any file that holds an invented token
+        if: always()
+        run: node scripts/ci/way-back.cjs tokens --dir "$RUNNER_TEMP/way-back-out"
+
+      - name: The table of the run
+        if: always()
+        run: node scripts/ci/way-back.cjs summary --readings "$RUNNER_TEMP/way-back-out/readings.json" >> "$GITHUB_STEP_SUMMARY"
+
+      # Red where the test was skipped or stopped before its last reading.
+      - name: Check the run reached its last reading
+        if: always()
+        run: node scripts/ci/way-back.cjs ran --readings "$RUNNER_TEMP/way-back-out/readings.json"
+
+      - name: Keep the readings, the pictures and the app's log
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7
+        with:
+          name: way-back-${{ matrix.os }}
+          path: ${{ runner.temp }}/way-back-out
+          retention-days: 30
+          if-no-files-found: error
