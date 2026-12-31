@@ -43,6 +43,24 @@ export interface ChangelogEntry {
 // a backtick in a comment opens a phantom string and the parse fails.
 export const changelog: ChangelogEntry[] = [
   {
+    version: '2.2.0-rc.2',
+    date: '2026-12-31',
+    highlights: 'The second release candidate for 2.2.0. It mends what was found in the first: the agent browser could wait without end for a page, a Codex session could miss its Needs you after an update, and the Windows uninstaller left some folders behind. It also takes the newest fixes of Electron and of the ws library.',
+    warnings: [
+      'In a session that stays running through the update on another machine with Linux or macOS, the rows under Claude Code\'s prompt can still blink while agents run. Press Restart on it once to end that.',
+      'On another machine, a Claude Code session on one of your accounts does not start when the project\'s settings there set their own address or key. The tab names the setting to remove. A session already running there goes on until you restart it, so remove the setting first.',
+      'Coming from 2.1.2, each computer your remote sessions run on needs to be set up once. The page after the update lists those your open sessions run on, each with a Set up button; any other asks the first time you start a session on it.',
+    ],
+    changes: [
+      { type: 'fix', description: 'The agent browser always answers when it opens or reloads a page: at once when an address is a part of the open page, a file or an empty answer, and after 30 seconds when a page is still loading, its server does not answer, or a reload brings no new page (#944).' },
+      { type: 'fix', description: 'After an app update, a Codex session whose turn ended before its tab was back shows Needs you too. A question of a session that has ended meanwhile no longer stays on its card (#936).' },
+      { type: 'fix', description: 'On Windows, uninstalling with Remove them also removes the copies of conversations from the machines you added, Ask Conductor\'s own folder, and the folder of the canvas tools the app uses while Vision is off (#941).' },
+      { type: 'fix', description: 'The Feature Guide\'s pictures no longer keep parts of the step before, such as the edge of a card that has gone or a digit that has changed (#948).' },
+      { type: 'improvement', description: 'The app runs on Electron 44.13.4, which carries the newest fixes from Chromium (#956).' },
+      { type: 'fix', description: 'Security: the ws library is updated to 8.23.4 and 7.5.16, with the fixes of four published advisories: GHSA-w7p6-25gg-jppr, GHSA-rx28-c24h-x234, GHSA-25qv-j4h4-x525 and GHSA-8862-65x6-997w (#954).' },
+    ],
+  },
+  {
     version: '2.2.0-rc.1',
     date: '2026-12-30',
     highlights: 'The release candidate for 2.2.0. A Codex account signs in on the Accounts page itself now, in its right-hand panel. The rest mends what was found in the beta: a switch of account that waited for agents already stopped, signing in again on an inactive account, the number on a session card, CPU in Services, rows that blinked while agents run, and a window whose memory kept growing.',
