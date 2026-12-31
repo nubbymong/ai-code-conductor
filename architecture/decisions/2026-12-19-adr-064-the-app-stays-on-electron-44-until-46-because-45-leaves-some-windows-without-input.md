@@ -116,7 +116,8 @@ acts on input only while the window's own screen is gone.
 
 The one exact version of point 1 is 44.13.4. It carries 18 changes over from Chromium, put together by Electron's
 backport job for security fixes, on the same Chromium (152.0.7977.169) and Node (24.24.0) versions; the API types are
-the same. The figures above were read on 44.13.3. The check at the start stays as it is.
+the same. The figures above for Electron 44 were read on 44.13.3; none was read again on 44.13.4. The check at the
+start stays as it is.
 
 ## What a move to 46 needs
 
