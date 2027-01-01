@@ -6,6 +6,8 @@
 import { describe, it, expect, vi, beforeAll } from 'vitest'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { createRoot } from 'react-dom/client'
+import { act } from 'react'
 import type { ProviderId } from '../../../src/shared/providers'
 import { kiteDescriptor } from '../../fixtures/third-harness/window'
 
@@ -27,11 +29,12 @@ vi.mock('../../../src/shared/providers/ids', async (importOriginal) => {
   }
 })
 
-;(window as any).electronAPI = {}
+;(window as any).electronAPI = { firstSetup: { finished: async () => undefined } }
+;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const KITE = 'kite' as ProviderId
 const { composeRendererProviders } = await import('../../../src/renderer/providers')
-const { registerRendererProvider } = await import('../../../src/renderer/providers/core')
+const { registerRendererProvider, tryGetRendererProvider, PALETTE_ACCENTS } = await import('../../../src/renderer/providers/core')
 const { assistantName, assistantShortName } = await import('../../../src/renderer/provider-names')
 const { ProviderMark, HarnessPill, harnessName } = await import('../../../src/renderer/components/sidebar/Badges')
 const { sessionAgentName } = await import('../../../src/renderer/utils/sessionLaunch')
@@ -41,6 +44,10 @@ const launch = await import('../../../src/renderer/hooks/useLaunchConfig')
 const ask = await import('../../../src/renderer/lib/askConductorGate')
 const choice = await import('../../../src/renderer/onboarding/provider-choice')
 const accounts = await import('../../../src/renderer/stores/providerAccountsStore')
+const { AgentHubExplainer } = await import('../../../src/renderer/components/agent-hub/AgentHubOnboarding')
+const { finishShortSetup } = await import('../../../src/renderer/setup/finish')
+const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
+const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
 
 beforeAll(() => {
   composeRendererProviders()
@@ -65,6 +72,51 @@ describe('a third assistant in the window', () => {
     const pill = markup(<HarnessPill harness={KITE} label="Kite" />)
     expect(pill).toContain('--h:var(--color-teal)')
     expect(pill).toContain('d="M8 1 14 8 8 15 2 8Z"')
+  })
+
+  it('is drawn in whichever colour of the app palette its package names, and in peach if it names none of them', () => {
+    const own = tryGetRendererProvider(KITE) as unknown as { accentToken: string }
+    const was = own.accentToken
+    try {
+      for (const accent of PALETTE_ACCENTS) {
+        own.accentToken = accent
+        expect(markup(<ProviderMark providerId={KITE} />), accent).toContain(`bg-${accent}/20 text-${accent}`)
+      }
+      own.accentToken = 'chartreuse'
+      expect(markup(<ProviderMark providerId={KITE} />)).toContain('bg-peach/20 text-peach')
+    } finally {
+      own.accentToken = was
+    }
+  })
+
+  it('stands with the others where the Agent Hub says who runs an agent', async () => {
+    useSettingsStore.setState({ settings: { ...DEFAULT_SETTINGS, claudeEnabled: true, codexEnabled: false, kiteEnabled: true } as any })
+    const container = document.createElement('div')
+    const root = createRoot(container)
+    await act(async () => { root.render(<AgentHubExplainer onDismiss={() => {}} />) })
+    expect(container.textContent).toContain('Claude Code, Codex or Kite runs it, headless, in your project folder')
+    act(() => { root.unmount() })
+  })
+
+  it('has its own two settings held back at the end of the setup while its look has not answered', async () => {
+    const saves: Array<Record<string, unknown>> = []
+    useAppMetaStore.setState({ update: () => {} } as any)
+    const wrote = async (saved: Record<string, unknown>, unanswered: ProviderId[]) => {
+      useSettingsStore.setState({
+        settings: { ...DEFAULT_SETTINGS, codexAnswered: undefined, ...saved } as any,
+        updateSettings: async (u: Record<string, unknown>) => { saves.push(u) },
+      } as any)
+      saves.length = 0
+      await finishShortSetup('1.0.0', new Set(unanswered))
+      const { loggingConsentSeen: _seen, loggingConsentVersion: _version, ...switches } = saves[0]
+      return switches
+    }
+    const codex = { codexEnabled: false, codexAnswered: true }
+    const kite = { kiteEnabled: false, kiteAnswered: true }
+    expect(await wrote({}, [])).toStrictEqual({ ...codex, ...kite })
+    expect(await wrote({}, [KITE])).toStrictEqual(codex)
+    expect(await wrote({}, ['codex'])).toStrictEqual(kite)
+    expect(await wrote({ kiteAnswered: true }, [])).toStrictEqual(codex)
   })
 
   it('goes by its own switch: not set up until it has one saved, then off or on', () => {

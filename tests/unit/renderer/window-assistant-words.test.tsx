@@ -58,6 +58,8 @@ const { offOnPurpose } = await import('../../../src/renderer/setup/finish-rows')
 const { finishShortSetup } = await import('../../../src/renderer/setup/finish')
 const { recentFilesHeading } = await import('../../../src/renderer/components/github/sections/recent-files-heading')
 const { sessionAgentName } = await import('../../../src/renderer/utils/sessionLaunch')
+const { assistantName } = await import('../../../src/renderer/provider-names')
+const { LiveCard } = await import('../../../src/renderer/setup/LiveCard')
 const badges = await import('../../../src/renderer/components/sidebar/Badges')
 const tabWhere = await import('../../../src/renderer/utils/tabWhere')
 const heldRows = await import('../../../src/renderer/utils/heldRows')
@@ -338,6 +340,8 @@ describe('every setting of the two switches', () => {
             useSessionStore.setState({ sessions: front ? [session({ provider: front })] : [], activeSessionId: front ? 's1' : null } as any)
             await draw(<SettingsPage key={String(front)} initialTab="statusline" />)
             expect(byId('statusline-codex-note')?.textContent ?? null, String(front)).toBe(note ? BANNER : null)
+            // The page's settings are Claude Code's own: no line says they reach it too.
+            expect(byId('statusline-claude-note'), String(front)).toBeNull()
           }
         })
 
@@ -386,5 +390,38 @@ describe('every setting of the two switches', () => {
     expect(accounts.providerNotSetUp({ providerId: 'claude', preference: 'undecided' } as never)).toBe(false)
     expect(accounts.providerNotSetUp({ providerId: 'codex', preference: 'undecided' } as never)).toBe(true)
     expect(accounts.providerNotSetUp({ providerId: 'codex', preference: 'on' } as never)).toBe(false)
+  })
+})
+
+describe('an assistant with no package registered', () => {
+  const GONE = 'gemini' as ProviderId
+
+  it('goes by its own id, has no switch to read, and the recent files are headed as Claude Code\'s', () => {
+    expect(assistantName(GONE)).toBe('gemini')
+    expect(choice.assistantPreference(GONE, {})).toBe('undecided')
+    expect(recentFilesHeading(GONE)).toBe('Claude recently edited:')
+  })
+
+  it('wears the peach tile as its mark', async () => {
+    await draw(<badges.ProviderMark providerId={GONE} />)
+    expect(byId('provider-mark-gemini')!.className).toBe('inline-flex items-center justify-center shrink-0 bg-peach/20 text-peach')
+  })
+})
+
+describe('the model on a session card', () => {
+  // The card of the update page (setup/LiveCard.tsx) reads what the sidebar's card reads, and draws it whatever the tab is.
+  async function liveCard(over: Record<string, unknown>, harness: string) {
+    useSessionStore.setState({ sessions: [session(over)], activeSessionId: null } as any)
+    await draw(<LiveCard key={JSON.stringify(over)} s={{ id: 's1', name: 'web', color: '#89b4fa', harness, machine: 'box' }} machine="box" />)
+    return { bare: byId('harness-pill')!.hasAttribute('data-bare'), model: byId('harness-model')?.textContent ?? null }
+  }
+
+  it('a terminal only tab shows the model its record holds, as written: no assistant is asked to name it', async () => {
+    expect(await liveCard({ shellOnly: true, model: 'fable' }, 'shell')).toEqual({ bare: false, model: 'fable' })
+  })
+
+  it('an assistant with no package shows its logo alone for "default", and any other model as written', async () => {
+    expect(await liveCard({ provider: 'gemini', model: 'default' }, 'gemini')).toEqual({ bare: true, model: null })
+    expect(await liveCard({ provider: 'gemini', model: 'kite-large' }, 'gemini')).toEqual({ bare: false, model: 'kite-large' })
   })
 })

@@ -193,4 +193,8 @@ describe('SessionRow: a Codex tab', () => {
     act(() => { root.render(createElement(SessionRow, { session: codex({ modelName: 'gpt-6-astra', reasoningEffort: 'low' }), ...baseProps })) })
     expect(shown()).toEqual({ model: 'GPT-6-Astra', level: 'low' })
   })
+  it('shows no level from its config alone: only a live reading gives one', () => {
+    act(() => { root.render(createElement(SessionRow, { session: codex({ codexOptions: { permissionsPreset: 'standard', model: 'gpt-6-astra', reasoningEffort: 'high' } }), ...baseProps })) })
+    expect(shown()).toEqual({ model: 'GPT-6-Astra', level: null })
+  })
 })
