@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2027-01-01T16:41:35.672Z",
-  "head": "b4062c5e2ea6f5b48c6ecc6947a6fd933ab049ad",
-  "tree": "d98438459c287ea74598c38766e3bb38ec3d542a",
+  "generatedAt": "2027-01-01T19:36:01.074Z",
+  "head": "efee9902c5fab0c6b12c232c974e1077ac00356d",
+  "tree": "07775d3b529b51066679911daa0e34719c917250",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 7130,
-  "excludedFileCount": 1289,
-  "scannedFileCount": 5841,
+  "trackedFileCount": 7142,
+  "excludedFileCount": 1293,
+  "scannedFileCount": 5849,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1582,
-  "pathDigest": "37a677593d6481155600ac0e634affa17436515d5b57509404574fb87c2a0523",
+  "matchedPathCount": 1586,
+  "pathDigest": "1ade75e6a0485a89bf95b1f1d6dcdf84a6dde3e55a06038260b981e6b6e12f17",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1837,7 +1837,7 @@
         "P01",
         "P14"
       ],
-      "lineCount": 31
+      "lineCount": 32
     },
     {
       "path": "src/main/codex-review-mcp-tool.ts",
@@ -1940,7 +1940,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 51
+      "lineCount": 50
     },
     {
       "path": "src/main/insights-codex.ts",
@@ -2050,7 +2050,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 98
+      "lineCount": 92
     },
     {
       "path": "src/main/ipc/registry-handlers.ts",
@@ -2238,7 +2238,7 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 6
+      "lineCount": 5
     },
     {
       "path": "src/main/providers/claude/legacy-store.ts",
@@ -2253,6 +2253,13 @@
         "P14"
       ],
       "lineCount": 10
+    },
+    {
+      "path": "src/main/providers/claude/prepare.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
     },
     {
       "path": "src/main/providers/claude/remote-launch.ts",
@@ -2824,7 +2831,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 160
+      "lineCount": 149
     },
     {
       "path": "src/main/remote-helper/host-accounts.ts",
@@ -3017,10 +3024,9 @@
     {
       "path": "src/main/session-resume-enrich.ts",
       "predicates": [
-        "P05",
         "P14"
       ],
-      "lineCount": 7
+      "lineCount": 5
     },
     {
       "path": "src/main/session-signals/hooks.ts",
@@ -5729,6 +5735,13 @@
       "truncated": true
     },
     {
+      "path": "tests/fixtures/tab-start-characterisation.json",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "tests/fixtures/tokenomics/tk-db-v1.ts",
       "predicates": [
         "P13"
@@ -5819,6 +5832,14 @@
         "P13"
       ],
       "lineCount": 3
+    },
+    {
+      "path": "tests/helpers/app-packages.ts",
+      "predicates": [
+        "P10",
+        "P13"
+      ],
+      "lineCount": 6
     },
     {
       "path": "tests/helpers/codex-paste-shown.ts",
@@ -6031,7 +6052,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 508,
+      "lineCount": 518,
       "truncated": true
     },
     {
@@ -6304,7 +6325,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 17
+      "lineCount": 18
     },
     {
       "path": "tests/unit/architecture/tips-words.test.ts",
@@ -6717,7 +6738,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 12
+      "lineCount": 14
     },
     {
       "path": "tests/unit/main/ask-answer-process.test.ts",
@@ -7122,7 +7143,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 40
+      "lineCount": 48
     },
     {
       "path": "tests/unit/main/codex-logging-optout-spawn.test.ts",
@@ -7741,7 +7762,7 @@
         "P10",
         "P13"
       ],
-      "lineCount": 15
+      "lineCount": 14
     },
     {
       "path": "tests/unit/main/log-clean.test.ts",
@@ -8067,7 +8088,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 14
+      "lineCount": 17
     },
     {
       "path": "tests/unit/main/pty-spawn-restart-pending.test.ts",
@@ -8428,7 +8449,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 37
+      "lineCount": 39
     },
     {
       "path": "tests/unit/main/sign-in-tab-held-counts-as-claude.test.ts",
@@ -8484,6 +8505,13 @@
     },
     {
       "path": "tests/unit/main/statusline-helper-status.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
+    },
+    {
+      "path": "tests/unit/main/tab-start-characterisation.test.ts",
       "predicates": [
         "P13"
       ],
