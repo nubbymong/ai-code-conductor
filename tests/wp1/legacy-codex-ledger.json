@@ -9692,8 +9692,8 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "replace",
-      "evidence": "WP1.33 mapping, not a WP1 change: 2.2.1 added a case: an Insights run of Claude Code waits for nothing of another assistant, shown with a wait of the Codex package's that has not ended; the existing cases are kept; tests/unit/insights-first-start.test.ts",
+      "disposition": "added",
+      "evidence": "a test the WP1 base does not have: the first start of the Insights terminal; 2.2.1 added a case: a run of Claude Code waits for nothing of another assistant, shown with a wait of the Codex package's that has not ended (WP1.68); tests/unit/insights-first-start.test.ts",
       "note": "a stand-in list on the registered Codex package; no Codex code path is added"
     },
     {
@@ -10254,8 +10254,8 @@
         "P13"
       ],
       "category": "TEST",
-      "disposition": "replace",
-      "evidence": "WP1.33 mapping, not a WP1 change: 2.2.1 added a case: the CLI check and path ask Claude Code's package alone, shown with a stand-in provider under Codex's id whose wait never ends; the bound case now reads the whole log line; the existing cases are kept; tests/unit/main/cli-check-waits-for-start-lookup.test.ts",
+      "disposition": "added",
+      "evidence": "a test the WP1 base does not have: the CLI check at start; 2.2.1 added a case: the check and the path ask Claude Code's package alone, shown with a stand-in provider under Codex's id whose wait never ends, and the bound case now reads the whole log line (WP1.68); tests/unit/main/cli-check-waits-for-start-lookup.test.ts",
       "note": "P10: the stand-in is registered under the id codex; no onboarding step is involved"
     },
     {
