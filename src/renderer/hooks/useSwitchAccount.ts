@@ -467,9 +467,10 @@ const goingBack = new Set<string>()
 /** Switch back of the card a tab moved from no account shows once it has ended
  *  (offersSwitchBackToNone). Nothing runs to take the conversation from, so it
  *  is named here: the one the record still keeps for the tab's next start
- *  (nothing has started since), else the one main knows the tab was last on,
- *  else a new one; where main cannot be asked, as for any Restart. False when
- *  it did not go. */
+ *  (nothing has started since), else the one main knows the tab was last on.
+ *  With neither, a start that never ran began none, so a new one; after a run,
+ *  and where main cannot be asked, as for any Restart, which lists the
+ *  folder's conversations. False when it did not go. */
 export async function switchClaudeTabBackToNone(session: Session, restart: Restart): Promise<boolean> {
   if (goingBack.has(session.id)) return true
   goingBack.add(session.id)
@@ -482,7 +483,8 @@ export async function switchClaudeTabBackToNone(session: Session, restart: Resta
     // Closed, or started again by other means, while main was asked.
     if (!live || live.createdAt !== session.createdAt || !hasEnded(live)) return false
     const kept = live.resumeUuid && live.resumeCwd ? { uuid: live.resumeUuid, cwd: live.resumeCwd } : undefined
-    return switchClaudeTabBack(live, restart, kept ?? on)
+    const named = kept ?? on
+    return switchClaudeTabBack(live, restart, named === null && !live.neverStarted ? undefined : named)
   } finally {
     goingBack.delete(session.id)
   }

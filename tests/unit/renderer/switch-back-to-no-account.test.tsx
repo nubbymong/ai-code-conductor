@@ -216,6 +216,7 @@ describe('the way back after a switch from no account', () => {
     expect(endNote()).toBeNull()
 
     takeFreshConversation('sess-1')
+    shouldUseResumePicker('sess-1')
     const before = live().createdAt
     kill.mockClear()
     vi.setSystemTime(Date.now() + 1000)
@@ -225,6 +226,7 @@ describe('the way back after a switch from no account', () => {
     expect(kill).toHaveBeenCalledWith('sess-1', 'restart')
     // Nothing was ever begun: a new conversation, and no list to pick from.
     expect(takeFreshConversation('sess-1')).toBe(true)
+    expect(shouldUseResumePicker('sess-1')).toBe(false)
     expect(live().resumeUuid).toBeUndefined()
     expect(card()).toBeNull()
     // The config goes back too: its next new tab names no account.
@@ -297,6 +299,19 @@ describe('the way back after a switch from no account', () => {
     await ends()
     resumeTarget.mockRejectedValueOnce(new Error('gone'))
     takeFreshConversation('sess-1')
+    shouldUseResumePicker('sess-1')
+    await switchBack()
+    expect(live().profileId).toBeUndefined()
+    expect(takeFreshConversation('sess-1')).toBe(false)
+    expect(shouldUseResumePicker('sess-1')).toBe(true)
+  })
+
+  it('a run that ended with no conversation main can name is restarted as usual, which lists the folder\'s', async () => {
+    await strip(tab())
+    await switchTo(ADDED.id)
+    await ends()
+    takeFreshConversation('sess-1')
+    shouldUseResumePicker('sess-1')
     await switchBack()
     expect(live().profileId).toBeUndefined()
     expect(takeFreshConversation('sess-1')).toBe(false)
