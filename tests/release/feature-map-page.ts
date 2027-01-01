@@ -66,7 +66,7 @@ li.item{margin-left:26px}
 a{color:var(--blue)}.bad{color:var(--red)}
 table{border-collapse:collapse}td,th{border:1px solid var(--surface0);padding:2px 8px;text-align:left}
 table.sides{width:100%;table-layout:fixed;margin:6px 0;font-size:13px}table.sides td,table.sides th,table.gaps td,table.gaps th{vertical-align:top}
-table.sides .kind{margin:0 6px 0 0}.kind.gap{background:var(--red);color:var(--base)}.kind.differs{background:var(--yellow);color:var(--base)}
+table.sides .kind{margin:0 6px 0 0}table.sides .line+.line{margin-top:6px}.kind.gap{background:var(--red);color:var(--base)}.kind.differs{background:var(--yellow);color:var(--base)}
 [hidden]{display:none!important}
 `
 
@@ -97,6 +97,11 @@ const elementsOf = (f: MapFeature): MapElement[] => f.elements.flatMap((e) => [e
 
 /** A feature's lines, in the order of the assistants; none for one with no assistant, or with nothing written. */
 const linesOf = (f: MapFeature): readonly AssistantLine[] => (f.assistants && !('none' in f.assistants) ? f.assistants : [])
+/** One assistant's lines of a feature: its same or differs line first, then its gaps. */
+const ofAssistant = (f: MapFeature, id: string): AssistantLine[] => {
+  const own = linesOf(f).filter((x) => x.assistant === id)
+  return [...own.filter((x) => x.kind !== 'gap'), ...own.filter((x) => x.kind === 'gap')]
+}
 const issueSays = (issue: number): string => (issue > 0 ? `#${issue}` : 'no issue yet')
 
 interface Gap { layer: string; feature: MapFeature; assistant: string; what: string; issue: number }
@@ -118,10 +123,12 @@ export function sidesText(input: Pick<PageInput, 'map' | 'assistants'>): string 
         continue
       }
       for (const a of input.assistants) {
-        const line = linesOf(f).find((x) => x.assistant === a.id)
-        if (!line) { rows.push([f.id, a.name, '-', 'nothing is written']); continue }
-        count[line.kind]++
-        rows.push([f.id, a.name, line.kind, line.kind === 'gap' ? `${line.what} (${issueSays(line.issue)})` : line.what])
+        const lines = ofAssistant(f, a.id)
+        if (lines.length === 0) rows.push([f.id, a.name, '-', 'nothing is written'])
+        for (const line of lines) {
+          count[line.kind]++
+          rows.push([f.id, a.name, line.kind, line.kind === 'gap' ? `${line.what} (${issueSays(line.issue)})` : line.what])
+        }
       }
     }
   }
@@ -184,21 +191,23 @@ export function renderFeatureMapPage(input: PageInput): string {
     return `<li id="${esc(el.id)}" data-ux-id="${esc(el.id)}" data-el data-layer="${esc(layer.id)}" data-kinds="${esc(el.kinds.join(' '))}" data-harness="${esc((where?.harness ?? []).join(' '))}" data-place="${esc((where?.place ?? []).join(' '))}" data-text="${esc(text)}" class="el${parent ? ' item' : ''}">${parts.join('')}</li>`
   }
 
-  /** One assistant's cell of a feature. */
-  const cell = (line: AssistantLine | undefined): string => {
-    if (!line) return '<td><span class="bad">nothing is written</span></td>'
+  /** One line of a cell. */
+  const drawn = (line: AssistantLine): string => {
     const more = line.kind === 'gap'
       ? `<div class="sub${line.issue > 0 ? '' : ' bad'}">${esc(issueSays(line.issue))}</div>`
       : line.kind === 'differs'
         ? `<div class="sub">${line.says ? `the screen says &quot;${esc(line.says.words)}&quot; ${codeRef(line.says.file)}` : 'the screen says nothing of it'}</div>`
         : ''
-    return `<td><span class="kind ${esc(line.kind)}">${esc(line.kind)}</span>${esc(line.what)}${more}</td>`
+    return `<div class="line"><span class="kind ${esc(line.kind)}">${esc(line.kind)}</span>${esc(line.what)}${more}</div>`
   }
+  /** One assistant's cell of a feature: every line it has there. */
+  const cell = (lines: readonly AssistantLine[]): string =>
+    `<td>${lines.length === 0 ? '<span class="bad">nothing is written</span>' : lines.map(drawn).join('')}</td>`
   const sides = (f: MapFeature): string => {
     const said = f.assistants
     if (!said) return ''
     if ('none' in said) return `<p class="sub">No assistant matters: ${esc(said.none)}</p>`
-    return `<table class="sides"><tr>${input.assistants.map((a) => `<th>${esc(a.name)}</th>`).join('')}</tr><tr>${input.assistants.map((a) => cell(said.find((x) => x.assistant === a.id))).join('')}</tr></table>`
+    return `<table class="sides"><tr>${input.assistants.map((a) => `<th>${esc(a.name)}</th>`).join('')}</tr><tr>${input.assistants.map((a) => cell(ofAssistant(f, a.id))).join('')}</tr></table>`
   }
 
   const gapList = gapsOf(map, input.assistants)

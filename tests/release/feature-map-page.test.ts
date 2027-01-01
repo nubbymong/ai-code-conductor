@@ -42,7 +42,9 @@ const FAKE_MAP = [
         guide: [],
         assistants: [
           { assistant: 'claude', kind: 'gap', what: 'Misses <it>.', issue: 12 },
+          { assistant: 'codex', kind: 'gap', what: 'Loses <that>.', issue: 14 },
           { assistant: 'codex', kind: 'differs', what: 'Goes without it.', says: null },
+          { assistant: 'codex', kind: 'gap', what: 'Loses this too.', issue: 15 },
         ],
         elements: [{ id: 'demo.two.lonely', name: 'Lonely', anchor: { testid: 'lonely' }, kinds: ['input'] }],
       },
@@ -178,7 +180,8 @@ describe('what each assistant does', () => {
     expect([...doc.getElementById('demo.one')!.querySelectorAll('table.sides th')].map((th) => th.textContent)).toEqual(['Claude Code', 'Codex'])
     expect(cells(doc, 'demo.one')[0]).toBe('sameDoes <b>it</b>.')
     expect(cells(doc, 'demo.one')[1]).toContain('the screen says "Another <way>"')
-    expect(cells(doc, 'demo.two')).toEqual(['gapMisses <it>.#12', 'differsGoes without it.the screen says nothing of it'])
+    expect(cells(doc, 'demo.two')).toEqual(['gapMisses <it>.#12', 'differsGoes without it.the screen says nothing of itgapLoses <that>.#14gapLoses this too.#15'])
+    expect([...doc.getElementById('demo.two')!.querySelectorAll('table.sides td')].map((td) => td.querySelectorAll('.line').length)).toEqual([1, 3])
     expect(doc.getElementById('other.f')!.textContent).toContain('No assistant matters: No <assistant> here.')
     expect(doc.getElementById('other.f')!.querySelector('table.sides')).toBeNull()
   })
@@ -189,23 +192,25 @@ describe('what each assistant does', () => {
     expect(cells(three, 'demo.one')[2]).toBe('nothing is written')
   })
 
-  it('the gaps are listed at the top, each with its feature, its assistant and its issue', () => {
+  it('the gaps are listed at the top, each with its feature, its assistant and its issue, every one of them', () => {
     expect(doc.querySelector('main')!.firstElementChild!.id).toBe('gaps')
     const rows = [...doc.querySelectorAll('#gaps tr')].slice(1).map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent))
-    expect(rows).toEqual([['Two', 'Claude Code', 'Misses <it>.', '#12']])
+    expect(rows).toEqual([['Two', 'Claude Code', 'Misses <it>.', '#12'], ['Two', 'Codex', 'Loses <that>.', '#14'], ['Two', 'Codex', 'Loses this too.', '#15']])
     expect(doc.querySelector('#gaps a')!.getAttribute('href')).toBe('#demo.two')
   })
 
-  it('sides: feature, assistant, kind and words, one line each, and the counts at the end', () => {
+  it('sides: feature, assistant, kind and words, one row for each line, an assistant\'s gaps after its own, and the counts at the end', () => {
     const text = sidesText(input()).split('\n')
     expect(text.map((l) => l.split(/ {2,}/))).toEqual([
       ['demo.one', 'Claude Code', 'same', 'Does <b>it</b>.'],
       ['demo.one', 'Codex', 'differs', 'Does it another way.'],
       ['demo.two', 'Claude Code', 'gap', 'Misses <it>. (#12)'],
       ['demo.two', 'Codex', 'differs', 'Goes without it.'],
+      ['demo.two', 'Codex', 'gap', 'Loses <that>. (#14)'],
+      ['demo.two', 'Codex', 'gap', 'Loses this too. (#15)'],
       ['other.f', '-', 'none', 'No <assistant> here.'],
       [''],
-      ['same 1, differs 2, gap 1, none 1'],
+      ['same 1, differs 2, gap 3, none 1'],
       [''],
     ])
   })
@@ -292,6 +297,7 @@ describe('the real map', () => {
     for (const f of features) {
       const section = doc.getElementById(f.id)!
       expect(section.querySelectorAll('table.sides td').length === real.assistants.length || section.textContent!.includes('No assistant matters:'), f.id).toBe(true)
+      expect(section.querySelectorAll('table.sides .line').length, f.id).toBe(f.assistants && !('none' in f.assistants) ? f.assistants.length : 0)
     }
     expect(sidesText(real)).not.toContain('nothing is written')
   })
