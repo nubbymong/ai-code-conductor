@@ -2455,7 +2455,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     await comes(tui, '(d) the prompt is ready again', tui.ready(30_000))
     const next = 'p11 probe say-rights-2 go'
     expect(await submitToCodexComposer(next, depsOf(tui), { readyWaitMs: 30_000 })).toEqual({ delivered: true })
-    expect(await until(() => tui.turnContexts().length > 1, 30_000), 'the next turn\'s record').toBe(true)
+    await comes(tui, '(d) the next turn\'s record', until(() => tui.turnContexts().length > 1, 30_000))
     // What Codex writes of its rights: sandbox_policy, or (newer) a permission profile with write access.
     const writes = (c: Record<string, unknown>) => (c.sandbox_policy as { type?: string } | undefined)?.type === 'workspace-write' || JSON.stringify(c.permission_profile ?? null).includes('"access":"write"')
     const rights = (c: Record<string, unknown>) => JSON.stringify([c.sandbox_policy, c.permission_profile])
@@ -2474,7 +2474,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     screens.afterStreaming = tui.screen()
     expect(result).toEqual({ delivered: true })
     stand!.release('stream-reply-1')
-    expect(await until(() => carrying(text).length > 0, 30_000), 'the text reaches the model').toBe(true)
+    await comes(tui, '(e) the text reaches the model', until(() => carrying(text).length > 0, 30_000))
     await sleep(2_000)
     screens.wrappedStatus = tui.screen()
     record({ case: '(e) a streaming reply', result, requests: carrying(text).length, turns: tui.turnContexts().length })
@@ -2493,13 +2493,13 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const after = codexComposerDraft(tui.screen(), null)
     tui.write(`${TURN_DEL}\r`)
     const sentText = await until(() => carrying(typed).length > 0, 20_000)
-    await comes(tui, '(f) the prompt is ready again', tui.ready(30_000))
+    await comes(tui, '(f) the prompt is ready again after the text', tui.ready(30_000))
     const folded = `p11 probe say-delete-2 ${letters(1_100)}`
     tui.write(`${PASTE_START}${folded}${PASTE_END}`)
     await sleep(2_500)
     tui.write(`${TURN_DEL}\r`)
     const sentFolded = await until(() => carrying(folded).length > 0, 20_000)
-    await comes(tui, '(f) the prompt is ready again', tui.ready(30_000))
+    await comes(tui, '(f) the prompt is ready again after the folded text', tui.ready(30_000))
     tui.write('/model')
     await sleep(1_000)
     await tui.settled()
@@ -2649,7 +2649,7 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
       record({ case: '(i) the warning count at the start of the held run', shown: await until(() => WARNING_SHOWN_RE.test(tui.shown()), 30_000) })
       await held(tui, 'hold-picture-1')
       tui.write('look at this')
-      expect(await until(() => codexComposerDraft(tui.screen(), null) === 'lookatthis', 15_000), 'the text is in the box').toBe(true)
+      await comes(tui, '(i) the text is in the box', until(() => codexComposerDraft(tui.screen(), null) === 'lookatthis', 15_000))
       await paste(tui, 'into a held turn', 'look at this')
     } finally {
       stand!.release('hold-picture-1')
