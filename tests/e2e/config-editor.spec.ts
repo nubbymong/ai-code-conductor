@@ -359,7 +359,7 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     probeDirToClean = probeDir
     const probeJs = path.join(probeDir, 'probe.js')
     const probeOut = path.join(probeDir, 'argv.txt')
-    fs.writeFileSync(probeJs, `require('fs').writeFileSync(${JSON.stringify(probeOut)}, 'ARGV=' + process.argv.slice(2).join('|') + '\\nCWD=' + process.cwd())`)
+    fs.writeFileSync(probeJs, `require('fs').writeFileSync(${JSON.stringify(probeOut)}, 'ARGV=' + process.argv.slice(2).join('|') + '\\nCWD=' + process.cwd() + '\\nEND\\n')`)
     const SECRET = 'E2E-SECRET-9f3a'
     const LABEL = 'E2E Terminal'
 
@@ -383,7 +383,8 @@ test.describe('The config editor (beta.39, PR 1)', () => {
     await expect.poll(() => savedBy(LABEL)?.terminalOptions?.hasSecretArg, { timeout: 30_000 }).toBe(true)
     expect(fs.readFileSync(configsFile(), 'utf8')).not.toContain(SECRET)
     // Creating from the sidebar launches the config: the shell got the secret as a real argument, in the folder.
-    await expect.poll(() => (fs.existsSync(probeOut) ? fs.readFileSync(probeOut, 'utf8') : ''), { timeout: 90_000, intervals: [1000] }).toContain('ARGV=')
+    // END is written last: with it there, the arguments and the folder are all there.
+    await expect.poll(() => (fs.existsSync(probeOut) ? fs.readFileSync(probeOut, 'utf8') : ''), { timeout: 90_000, intervals: [1000] }).toContain('\nEND\n')
     const shown = fs.readFileSync(probeOut, 'utf8')
     expect(shown).toContain(`--token|${SECRET}`)
     // The folder the shell started in, by its own name: the OS reports a long path where the temp folder was given in its 8.3 short form.
