@@ -412,7 +412,7 @@ export function PageToast({ toast, onGone, testId = 'machines-toast' }: { toast:
           {toast.code || toast.data
             ? <ReasonLine code={toast.code} data={toast.data} fallback={toast.text} tone={toast.ok ? 'secondary' : 'danger'} />
             : toast.name
-              ? <span className="min-w-0 truncate" title={`${toast.name} ${toast.text}`}><span data-copy="data">{toast.name}</span> <span>{toast.text}</span></span>
+              ? <span className="flex gap-1 min-w-0" title={`${toast.name} ${toast.text}`}><span className="min-w-0 truncate" data-copy="data">{toast.name}</span> <span className="shrink-0">{toast.text}</span></span>
               : <span className="min-w-0 truncate" title={toast.text}>{toast.text}</span>}
         </p>
       )}

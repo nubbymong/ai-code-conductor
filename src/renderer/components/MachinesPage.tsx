@@ -87,6 +87,10 @@ function openAccounts(account?: { provider: ProviderId; id: string }) {
 // 2.1.3-beta.38 (the remote cutover): the Add panel may open filled with a
 // saved config (a tab's Install: its `config`).
 type Bar = { kind: 'this' } | { kind: 'remote'; did: string } | { kind: 'add'; config?: string }
+/** The machine whose bar it is. */
+function didOf(bar: Bar | null): string | null {
+  return bar?.kind === 'remote' ? bar.did : null
+}
 
 /** A tab of this app that runs on no machine's helper list. Of the tabs that
  *  are never saved, only the sign-in tab on this computer (signInAgain) is one:
@@ -130,7 +134,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   const signIns = useLocalSignIns(active, PROFILE_PROVIDER, snapshot)
   const [bar, setBar] = useState<Bar | null>({ kind: 'this' })
   // The machine whose bar is open.
-  const openDid = bar?.kind === 'remote' ? bar.did : null
+  const openDid = didOf(bar)
   const [accountsOpen, setAccountsOpen] = useState(false)
   const [context, setContext] = useState<MachineContext>('all')
   const [toast, setToast] = useState<Toast | null>(null)
@@ -167,14 +171,15 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
     setArrival(null)
   }, [active])
   useEffect(() => { setRemoving(null); setStoppingRead(null); setJustPassed(false) }, [bar])
-  // The bar on screen (a machine's by its id), for an answer that comes after a wait. A page that is left has none.
-  const openNow = useRef<string | null>(null)
+  // The bar on screen, for an answer that comes after a wait; 'left' while the page is left.
+  const barNow = useRef<Bar | null | 'left'>('left')
   useEffect(() => {
-    openNow.current = active && bar ? openDid ?? bar.kind : null
-    return () => { openNow.current = null }
-  }, [active, bar, openDid])
-  // The machine's name for an answer said away from its bar: beside another bar, and with none open where it was refused.
-  const nameAway = (m: RemoteMachineView, ok: boolean) => (openNow.current === m.did || (ok && openNow.current === null) ? undefined : machineLabel(m))
+    barNow.current = active ? bar : 'left'
+    return () => { barNow.current = 'left' }
+  }, [active, bar])
+  const onScreen = (m: RemoteMachineView) => barNow.current !== 'left' && didOf(barNow.current) === m.did
+  // The machine's name for an answer said away from its bar. With no bar open only a refusal needs it.
+  const nameAway = (m: RemoteMachineView, ok: boolean) => (onScreen(m) || (ok && barNow.current === null) ? undefined : machineLabel(m))
 
   // `from`: the machine that answered (nameAway).
   const say = useCallback((r: LocalResult | RemoteResult, done: string, name?: string, from?: string) => {
@@ -468,15 +473,17 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   async function onRemove(m: RemoteMachineView) {
     const forget = removing?.did === m.did && removing.step === 'not-answering'
     const r = await remote.remove(m.did, forget)
-    const stillOpen = openNow.current === m.did
+    const stillOpen = onScreen(m)
     if (stillOpen && !r.ok && r.notAnswering && !forget) { setRemoving({ did: m.did, step: 'not-answering' }); return }
     if (stillOpen) setRemoving(null)
     say(r, MACHINE_WORDS.done.remove, undefined, nameAway(m, r.ok))
     if (stillOpen && r.ok) closeBar()
   }
   async function onSignOut(m: RemoteMachineView, row: AccountRow, confirmMachineOwn: boolean): Promise<'done' | 'confirm'> {
+    // The bar asks its own question, so it must be the same opening of it: one opened again has a new list.
+    const asked = barNow.current
     const r = await remote.signOut(m.did, row.id, confirmMachineOwn)
-    if (r.needsConfirm && openNow.current === m.did) return 'confirm'
+    if (r.needsConfirm && barNow.current === asked) return 'confirm'
     const said: RemoteResult = r.needsConfirm ? { ok: false, code: 'not-signed-out' } : r
     say(said, MACHINE_WORDS.done.signOut, undefined, nameAway(m, said.ok))
     return 'done'

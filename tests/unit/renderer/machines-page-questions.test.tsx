@@ -113,6 +113,35 @@ describe('a question on the Machines page stays with its machine', () => {
     expect(visible($('machines-toast'))).toMatch(/^build-box A tab runs through the session helper/)
   })
 
+  for (const [what, open] of [['This computer', 'machines-this-card'], ['Add a machine', 'remote-add']] as const) {
+    it(`a machine removed while ${what} is open: the answer names its machine`, async () => {
+      const f = install({ remote: remoteState([ONE, TWO]) })
+      const answer = slowRemoval(f)
+      await mount(page())
+      await removing()
+      await click($(open))
+      await answer({ ok: true, message: '' })
+      expect(visible($('machines-toast'))).toBe('build-box Removed')
+    })
+  }
+
+  it('with no bar open: the plain word for a removal, the machine\'s name for a refusal', async () => {
+    for (const [said, toast] of [
+      [{ ok: true, message: '' }, /^Removed$/],
+      [{ ok: false, message: 'A tab runs through the session helper on this machine. Close it first.' }, /^build-box A tab runs/],
+    ] as const) {
+      const f = install({ remote: remoteState([ONE, TWO]) })
+      const answer = slowRemoval(f)
+      await mount(page())
+      await removing()
+      await click($('machines-bar-close'))
+      expect(openBar()).toBe('')
+      await answer(said)
+      expect(visible($('machines-toast'))).toMatch(toast)
+      unmount()
+    }
+  })
+
   it('a removal that ends while Add a machine is open leaves that open', async () => {
     const f = install({ remote: remoteState([ONE, TWO]) })
     const answer = slowRemoval(f)
@@ -144,7 +173,38 @@ describe('a question on the Machines page stays with its machine', () => {
     await answer({ ok: false, notAnswering: true, message: 'build-box.lan could not be reached' })
     await rerender(kept(true))
     expect(question()).toBe('none')
-    expect(visible($('machines-toast'))).toContain('build-box.lan could not be reached')
+    expect(visible($('machines-toast'))).toMatch(/^build-box build-box.lan could not be reached/)
+  })
+
+  it('another bar open and the page left: a removal that ends then names its machine when the page is back', async () => {
+    const f = install({ remote: remoteState([ONE, TWO]) })
+    const answer = slowRemoval(f)
+    await mount(kept(true))
+    await removing()
+    await click(card(TWO.did))
+    await rerender(kept(false))
+    await answer({ ok: true, message: '' })
+    await rerender(kept(true))
+    expect(openBar()).toContain('lab-pi')
+    expect(visible($('machines-toast'))).toBe('build-box Removed')
+  })
+
+  it('a sign-out the machine must be asked about first, its own bar closed and opened again by then: it is said', async () => {
+    useAccountProfilesStore.setState({ profiles: [{ id: 'p1', name: 'Work', accountEmail: '', active: true }] as never })
+    const there = (did: string) => ({ did, readAt: 1, ok: true, own: null, others: [], accounts: [{ profileId: 'p1', state: 'signed-in-here', facts: null, folder: true }] })
+    const f = install({ remote: remoteState([ONE, TWO]), accounts: { machines: [there(ONE.did), there(TWO.did)] } })
+    let answer: (r: object) => void = () => {}
+    f.remote.accountSignOut.mockImplementationOnce((() => new Promise((res) => { answer = res })) as never)
+    await mount(page())
+    await click($$('remote-machine-accounts')[0])
+    await click(await pick($('machines-bar-accounts-row-menu'), 'sign-out'))
+    await click($$('remote-machine-accounts')[1])
+    await click($$('remote-machine-accounts')[0])
+    expect(openBar()).toContain('build-box')
+    await act(async () => { answer({ ok: false, needsConfirm: 'machine-own', message: 'its own sign-in' }) })
+    await flush()
+    expect($('machines-bar-accounts-question')).toBeNull()
+    expect(visible($('machines-toast'))).toBe('Not signed out')
   })
 
   it('a sign-out the machine must be asked about first, with another bar open by then: no question there, nothing signed out, and it is said', async () => {

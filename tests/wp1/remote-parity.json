@@ -1781,7 +1781,7 @@
   },
   {
    "file": "src/renderer/components/MachinesPage.tsx",
-   "in": "MachinesPage",
+   "in": "didOf",
    "asks": "bar?.kind === 'remote'",
    "entry": "K13",
    "why": "Not about a session: `bar.kind` is the page’s own state, and says which machine’s bar is open: for its row, its questions, its lit card, and to close it when that machine was removed elsewhere."

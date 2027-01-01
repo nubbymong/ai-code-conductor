@@ -75,6 +75,11 @@ describe('App clears only the account that was answered (#979)', () => {
     now = second
     done(first)
     expect(now).toBe(second)
+    // The prompt is keyed by the address: the same address found again meanwhile goes with it,
+    // or a prompt that is already closing would stay, unseen, over the window.
+    now = { ...first }
+    done(first)
+    expect(now).toBeNull()
   })
   it('nothing in App clears an offer any other way', () => {
     expect(APP).not.toContain('setNewAccountDetected(null)')
