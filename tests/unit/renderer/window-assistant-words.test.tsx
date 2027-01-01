@@ -358,6 +358,28 @@ describe('every setting of the two switches', () => {
     }
   }
 
+  it('what the end of the setup writes, for every saved value of the switches and the answer', async () => {
+    useAppMetaStore.setState({ update: () => {} } as any)
+    const VALUES = [undefined, true, false]
+    // The assistants whose look has not answered when the setup ends.
+    const LOOKS: ProviderId[][] = [[], ['claude'], ['codex'], ['claude', 'codex']]
+    for (const claudeEnabled of VALUES) {
+      for (const codexEnabled of VALUES) {
+        for (const codexAnswered of VALUES) {
+          for (const unanswered of LOOKS) {
+            const saved = Object.fromEntries(Object.entries({ claudeEnabled, codexEnabled, codexAnswered }).filter(([, v]) => v !== undefined))
+            setSwitches(saved)
+            saves.length = 0
+            await finishShortSetup('1.0.0', new Set(unanswered))
+            const declined = codexAnswered === true || unanswered.includes('codex') ? {} : { codexEnabled: false, codexAnswered: true }
+            expect(saves, JSON.stringify([saved, unanswered]))
+              .toStrictEqual([{ loggingConsentSeen: true, loggingConsentVersion: expect.any(Number), ...declined }])
+          }
+        }
+      }
+    }
+  })
+
   it('what the open Ask Conductor tab is told, and who can be not set up', () => {
     expect(ask.askTabProviderOff('claude')).toBe(ASK_TAB_OFF.claude)
     expect(ask.askTabProviderOff('codex')).toBe(ASK_TAB_OFF.codex)
