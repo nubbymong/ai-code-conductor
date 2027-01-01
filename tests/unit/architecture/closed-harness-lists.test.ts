@@ -26,7 +26,8 @@
 //    parameter to a `Record` (inside `Partial`, `Readonly` or `Required` too)
 //    and is given one, or has one as that parameter's default.
 //    Not a constant typed `Partial<Record<...>>` whose object literal names no
-//    id: it has an entry for no assistant, so a new one needs none.
+//    id and which the file does not fill by an id further on: it has an entry
+//    for no assistant, so a new one needs none.
 //  - union: a union that names two ids or more as literal types, or whose
 //    object types say two of them in a member named as an entry's is (below):
 //    `{ provider: 'claude' } | { provider: 'codex' }`.
@@ -48,7 +49,9 @@
 //
 // WHAT IS NOT COUNTED: reading a member by an id (`caps.codex`), one id on its
 // own, ids built from something else (a split string, a `Map` filled with
-// `.set`, a key worked out), a list of the ids made from PROVIDER_IDS, names
+// `.set`, a key worked out), a list filled a piece at a time (one push, or one
+// spread, for each assistant), elements that say an id from inside a wrapper of
+// their own or as entries of an array, a list of the ids made from PROVIDER_IDS, names
 // that differ by an id and are not members of one thing or strings of one
 // union (two constants, two parameters, two destructured names, two JSX
 // attributes, two strings of an array), a member an interface takes from one it
@@ -137,7 +140,7 @@ function parsed({ file, text }: Source): Node {
   try {
     return parse(text, { sourceType: 'module', plugins: file.endsWith('.tsx') ? ['typescript', 'jsx'] : ['typescript'] }).program
   } catch (err) {
-    throw new Error(`${file}: the list reader cannot parse it: ${(err as Error).message}. Add the parser plugin it names in factsOf.`)
+    throw new Error(`${file}: the list reader cannot parse it: ${(err as Error).message}. Add the parser plugin it names in parsed.`)
   }
 }
 
@@ -309,8 +312,8 @@ class Program {
 
   /**
    * The `Record` of a constant typed `Partial<Record<...>>` whose object
-   * literal names no id: it has an entry for no assistant, so a new one needs
-   * none in it. Null for any other declaration.
+   * literal names no id, and which the file does not fill by an id further on: it
+   * has an entry for no assistant, so a new one needs none in it. Null for any other declaration.
    */
   private spareRecord(file: string, declared: Node): Node | null {
     let type = declared.id.typeAnnotation?.typeAnnotation
@@ -331,7 +334,13 @@ class Program {
       const key = p.computed ? this.idOf(file, p.key) : nameOf(p.key)
       return !(p.computed && !key) && !IDS.has(key ?? '') && !this.idOf(file, p.value)
     })
-    return noId ? type : null
+    // Filled by name further on, it has an entry for an assistant after all.
+    let filled = false
+    walk(this.files.get(file)!.ast, (n) => {
+      if (n.type !== 'AssignmentExpression' || n.left.type !== 'MemberExpression' || nameOf(n.left.object) !== declared.id.name) return
+      if (IDS.has((n.left.computed ? this.idOf(file, n.left.property) : nameOf(n.left.property)) ?? '')) filled = true
+    })
+    return noId && !filled ? type : null
   }
 
   /** The ids the object types of a union say in a member that says which assistant. */
@@ -693,6 +702,7 @@ describe('each way of writing the assistants out is counted', () => {
     ['a mapped type over those names', `${from('Caps')}type A = { [K in keyof Caps]: number }`, ['table']],
     ['a partial constant that has an entry', `${from('ProviderId')}const a: Partial<Record<ProviderId, number>> = { ${first}: 1 }`, ['table']],
     ['a partial one that can be filled again', `${from('ProviderId')}let a: Partial<Record<ProviderId, number>> = {}`, ['table']],
+    ['a partial constant filled by name further on', `${from('ProviderId')}const a: Partial<Record<ProviderId, number>> = {}\na.${first} = 1\na['${second}'] = 2`, ['table']],
     ['a partial constant built elsewhere', `${from('ProviderId')}const a: Partial<Record<ProviderId, number>> = build({})`, ['table']],
     ['a partial constant spread from another', `${from('ProviderId')}const a: Partial<Record<ProviderId, number>> = { ...base }`, ['table']],
     ['a whole constant with no entry written', `${from('ProviderId')}const a: Record<ProviderId, number> = {} as never`, ['table']],
@@ -725,7 +735,7 @@ describe('each way of writing the assistants out is counted', () => {
   })
 
   it('a file the reader cannot parse is named, with what to do', () => {
-    expect(() => kindsIn('function dec(x: unknown) {}\n@dec\nexport class A {}')).toThrow(/^src\/shared\/a\.ts: the list reader cannot parse it: [\s\S]*Add the parser plugin it names in factsOf\.$/)
+    expect(() => kindsIn('function dec(x: unknown) {}\n@dec\nexport class A {}')).toThrow(/^src\/shared\/a\.ts: the list reader cannot parse it: [\s\S]*Add the parser plugin it names in parsed\.$/)
   })
 
   it('what names no list is not counted', () => {
