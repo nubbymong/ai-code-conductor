@@ -19,6 +19,7 @@ import { buildCodexRegistry, type CodexSeedAccount } from '../../../scripts/capt
 import { captureFakeBinDir, captureHomeDir, captureLaunchEnv, captureTempDir, pathWithoutAssistantClis } from '../../../scripts/capture-env'
 import { codexPlainWrapperDir } from '../../../src/main/providers/codex/hooks'
 import { checkRegistryInvariants } from '../../../src/shared/providers'
+import { channelForVersion } from '../../../src/shared/build-identity'
 
 const PREFIX = 'ccc-test-capture-seed-'
 const made: string[] = []
@@ -40,7 +41,17 @@ describe('the README staging (P4.11 recapture of the README images)', () => {
     CODEX_ACCOUNTS: Array<CodexSeedAccount & { key: string }>
     CONFIGS: Array<{ id: string; provider: string; codexAccountKey?: string; profileKey?: string }>
     SESSIONS: Array<{ provider?: string; codexAccountKey?: string }>
+    channelOf: (version: string) => string
   }
+
+  // Mutation to prove this can fail: the seed names a channel itself.
+  it('[host] the sample install is on the update channel its version comes from', () => {
+    const versions = ['2.2.0', '2.2.0-rc.2', '2.2.1-beta.1']
+    expect(versions.map((v) => C.channelOf(v))).toEqual(['stable', 'beta', 'beta'])
+    // The app's own rule says the same.
+    expect(versions.map((v) => channelForVersion(v))).toEqual(versions.map((v) => C.channelOf(v)))
+    expect(readFileSync(join(stage, 'seed.js'), 'utf8').match(/updateChannel: [^,]+,/g)).toEqual(['updateChannel: C.channelOf(APP_VERSION),'])
+  })
 
   it('[host] its Codex accounts build a valid registry through the app\'s transitions: a default and a reviewer', () => {
     const doc = buildCodexRegistry(C.CODEX_ACCOUNTS, 1_780_000_000_000)

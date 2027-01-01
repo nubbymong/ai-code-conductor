@@ -141,7 +141,9 @@ accumulate. Where a property is conditional, it says so.
   listed in [PRIVACY.md](PRIVACY.md#every-network-request-the-app-makes).
 - **Renderer sandboxing — enforced.** Application windows run with
   `contextIsolation: true`, `nodeIntegration: false`, and `sandbox: true`. All
-  renderer↔main communication crosses a typed preload bridge.
+  renderer↔main communication crosses a typed preload bridge. On Linux, the engine's own
+  process sandbox also needs user namespaces for normal users. Where the system turns them
+  off, as Ubuntu 24.04 does as installed, the AppImage starts without it.
 - **Credential storage — the OS credential store for the credentials the app owns.** Provider
   sign-ins are not among them: Claude Code and Codex keep their own, in a file in the
   account's own folder, except that on a Mac Claude Code keeps its own in the Keychain. This

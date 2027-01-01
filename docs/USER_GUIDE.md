@@ -48,8 +48,9 @@ instance of it. You can run many sessions from the same config.
 - **Close** a session from its tab's ✕, the sidebar right-click menu, or
   `Ctrl+W`.
 - **Close or update the app** with sessions open and it asks first: **Keep
-  running** (your sessions are saved for the next start), **Close all** (they
-  are not saved) or **Cancel**. Either way a session another machine keeps (SSH
+  running** (your sessions are saved for the next start; where an update ends
+  the sessions of this computer, as on a Mac and on Linux, the button says
+  **Save sessions**), **Close all** (they are not saved) or **Cancel**. Either way a session another machine keeps (SSH
   Persistent) runs on there: end it first, or later on the Machines page. A
   session it would end that is still working, or has background tasks, is a row
   of its own with **Tell session** (it asks that session to stop its background
@@ -881,6 +882,9 @@ e.g. `IM-8315 keychain fix`. The name:
 Clear the name (blank + Enter) to revert to the config's label.
 
 ## Multiple accounts
+
+What the app does with your sign-ins, and how we read the providers' terms:
+[Your accounts and the providers' terms](./accounts-and-terms.md).
 
 The app isolates accounts per session so you can run different Claude logins
 side by side. With another account for its assistant, switch a session's

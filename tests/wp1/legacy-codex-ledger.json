@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "d9b8332ba533f5e6509ba83e7f9cfa4f764b6d3d92ef35ad87c1402f4835ca49",
-  "manifestHead": "48923dd3ee47cdc489667ba11862967110a3aef3",
+  "manifestPathDigest": "8f63cc4c7fc1bb9a7df78ed5ffc94d459c03b8066e1fc0729785793ed2e6728f",
+  "manifestHead": "6b7956f7c0771cc807db77c00db5e1de9c2855a7",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -652,7 +652,7 @@
       ],
       "category": "OTHER",
       "disposition": "added",
-      "evidence": "2.2.0 (issue 968): the end-to-end files no other workflow starts, on hosted runners; one part installs the real Codex 0.153.4 and 0.155.1 into prefixes of their own for the launch test, with a stand-in model on loopback, no sign-in, no secrets (WP1.60, WP1.2); tests/unit/scripts/screen-tests-job.test.ts",
+      "evidence": "2.2.0 (issue 968): the end-to-end files no other workflow starts, on hosted runners; one part installs the real Codex 0.153.4 and 0.155.1 into prefixes of their own for the launch test, with a stand-in model on loopback, no sign-in, no secrets (WP1.60, WP1.2); tests/unit/scripts/screen-tests-job.test.ts; 2.2.0 (issue 972): the codex part also runs rows 9, 25 and 33 with the real Codex, and a second job runs them on macOS and Linux; tests/unit/scripts/screen-tests-job.test.ts",
       "note": "names Codex in its steps and comments; the two versions are the minimum and the pinned one of cli-contract.ts"
     },
     {
@@ -745,6 +745,16 @@
       "disposition": "replace",
       "evidence": "WP1.36 documentation sweep recorded in docs/wp1/evidence/release-qualification.md; WP2 reconfirm (owner decision 2026-09-26) (WP1.36): the upgrade note, this computer's sign-in and the known issue describe the one-time question and the explicit adoption; docs/wp1/evidence/release-qualification.md; WP2 P3 usage track MP13 (the user-facing sweep for the usage UX the owner approved 2026-09-27): a Codex usage section: the Usage page figures, the check and where it never runs, and Tokenomics by account (WP1.36); WP2 P3 usage track MP13 round 1 (spec review): a Tokenomics section for the Provider and Account filters, the KPI split, attribution and Not recorded, no price and the sorting notice (WP1.36); WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.35): the Logs section says Codex conversations are indexed, from each session's own account folder; tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 P4.11 (4bf3d0ac, 103a5b7b): no Beta label; what runs with Claude Code off; the Codex known issues PR 4 ships with (WP1.36); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 P4.11 review (1948b98a): the known issue for the first Codex session that answers the first-launch questions (plan 9.6 item 21), with its Restart workaround (WP1.36); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 owner answers (2026-10-04) (integration round 3, lane B's patch): the Codex known issue says the canvas skills are copied into your own Codex skills folder, a same-named skill of yours never touched (WP1.36); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 owner answers (2026-10-04), the surface sweep: the Providers card list says Codex on Windows is the first codex.exe or codex.cmd in PATH order (WP1.35); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 owner answers review fix pass (FI): the Providers list says a PATH folder on a network share is not looked in; the Codex known issue adds a link at a skill's name, a linked skills folder and the copies left after an uninstall (WP1.35, WP1.36); tests/unit/shared/app-knowledge.test.ts; WP2 PR 4 owner answers review round 2 (FI): the Providers list no longer says a share PATH folder is skipped (WP1.35, WP1.36); tests/unit/shared/app-knowledge.test.ts",
       "note": "provider selection, account vs identity, managed vs external Codex homes, recovery"
+    },
+    {
+      "path": "docs/accounts-and-terms.md",
+      "predicates": [
+        "P12"
+      ],
+      "category": "DOCS",
+      "disposition": "added",
+      "evidence": "new 2.2.0 page: what the app does with a person's sign-ins, Codex's among them (codex login, a typed OpenAI key, usage as Codex reports it), and how the project reads the providers' terms; no Codex code path and no unsupported account claim (WP1.35); tests/unit/shared/accounts-page.test.ts",
+      "note": "each sentence checked against the code; says what the app does now"
     },
     {
       "path": "docs/ci-notes.md",
@@ -7336,7 +7346,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.2.0 (issue 972): reads CODEX_HOME of the running processes that name one of the run's conversations, on Windows, for row 9 (WP1.2); tests/unit/e2e-codex-row-judges.test.ts",
+      "evidence": "2.2.0 (issue 972): reads CODEX_HOME of the running processes that name one of the run's conversations, on Windows, for row 9 (WP1.2); tests/e2e/codex-rows.spec.ts",
       "note": "P04: a reading of a running process, not a resolver"
     },
     {
@@ -7360,7 +7370,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.2.0 (issue 972): the second made-up account, the throwaway Codex homes and the process readings of the rows check (WP1.2); tests/unit/e2e-codex-row-judges.test.ts",
+      "evidence": "2.2.0 (issue 972): the second made-up account, the throwaway Codex homes and the process readings of the rows check (WP1.2); tests/e2e/codex-rows.spec.ts",
       "note": "P04: CODEX_HOME is a folder of the run's own data, set for the made-up-key sign-in and one run outside the app (isolation, not a resolver)"
     },
     {
@@ -8917,7 +8927,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.2.0 (issue 968): a stand-in model on a loopback port that answers the one prompt of the real-Codex launch test, in a process of its own, with no sign-in (WP1.60, WP1.2); tests/unit/scripts/screen-tests-job.test.ts",
+      "evidence": "2.2.0 (issue 968): a stand-in model on a loopback port that answers the one prompt of the real-Codex launch test, in a process of its own, with no sign-in (WP1.60, WP1.2); tests/unit/scripts/screen-tests-job.test.ts; 2.2.0 (issue 972): it also answers the prompts of the rows check, each with token counts of its own; tests/unit/scripts/screen-tests-job.test.ts",
       "note": "P01: a local stand-in for the model service, on 127.0.0.1"
     },
     {
@@ -9518,7 +9528,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.2.0 (issue 972): each judge of the rows check passes the right reading and names a fault for each wrong one (WP1.2); tests/unit/e2e-codex-row-judges.test.ts, tests/unit/scripts/screen-tests-job.test.ts",
+      "evidence": "2.2.0 (issue 972): each judge of the rows check passes the right reading and names a fault for each wrong one (WP1.2); tests/unit/e2e-codex-row-judges.test.ts, tests/unit/e2e-codex-row-judges.test.ts",
       "note": ""
     },
     {

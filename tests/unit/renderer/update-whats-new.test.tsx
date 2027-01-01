@@ -80,16 +80,16 @@ describe('page 1', () => {
     expect($('look-pick-needs')!.getAttribute('aria-pressed')).toBe('false')
   })
 
-  it('Everything that changed: a stable person reads one release in four groups, no beta number', async () => {
+  it('Everything that changed: a stable person reads one release in five groups, what works differently for them first, no beta number', async () => {
     await open('stable', '2.1.2')
     await click($('look-full-list'))
     const box = $('full-list')!
     expect(box.textContent).toContain('2.2.0')
     expect(box.textContent).not.toContain('beta')
-    for (const g of drawn.fullList) {
-      expect(box.textContent).toContain(g.title)
-      for (const l of g.lines) expect(box.textContent).toContain(l)
-    }
+    // Changed for you stands first: it is what a person from 2.1.2 has to know before the new things.
+    expect(drawn.fullList[0].title).toBe('Changed for you')
+    expect([...box.querySelectorAll('section')].map((s) => ({ title: s.querySelector('h3')!.textContent, lines: [...s.querySelectorAll('li')].map((l) => l.textContent) })))
+      .toEqual(drawn.fullList.map((g) => ({ title: g.title, lines: g.lines })))
     await click($('full-list-close'))
     expect($('full-list')).toBeNull()
   })
@@ -143,7 +143,7 @@ describe('who reads what on the way to 2.2.0', () => {
     expect(oldNameFor(seen)).toBe(oldName)
     const list = fullListFor({ road, seen, current }, entries)
     if (road === 'stable') {
-      // One release in four groups, under its own number, whatever it goes out as.
+      // One release in five groups, under its own number, whatever it goes out as.
       expect(list.summary?.version).toBe('2.2.0')
       expect(list.entries).toEqual([])
     } else {

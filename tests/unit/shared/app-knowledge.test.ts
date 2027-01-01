@@ -952,7 +952,7 @@ describe('app knowledge for the 2.1.1-beta.2 hardening', () => {
     const a = body('accounts')
     expect(a).toContain('A switch from one account to another also keeps your MCP servers: ')
     expect(a).not.toMatch(/A switch also keeps your MCP servers/)
-    expect(a).toContain('A session that was on no account takes none along: add them on the new account.')
+    expect(a).toContain('A session on this computer that was on no account takes none along: add them on the new account.')
     expect(a).toContain('A session on this computer moved from no account to one can go back until the app closes: end it with /exit, then press Switch back.')
     const guide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
     expect(guide).toContain('A session on this computer that you moved from no account to one can go back until the app closes: end it with `/exit`, then press **Switch back**.')

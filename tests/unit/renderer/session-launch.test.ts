@@ -122,8 +122,8 @@ describe('Settings, Resuming sessions wording (O9)', () => {
     expect(section).toContain('>Ask each time, with that account already chosen</option>')
     expect(section).not.toContain('Auto-resume last')
   })
-  it('says which sessions it does not touch, that an update with Keep running asks nothing, and nothing about a Codex sign-in on this computer', () => {
-    expect(section).toContain("Only matters with two or more Claude accounts. Applies when you open the app again and resume your sessions. After an app update where you chose Keep running, you are not asked: each session keeps the account it was on. Codex sessions keep their own Codex account, and SSH sessions use the remote machine's sign-in.")
+  it('says which sessions it does not touch, that an update asks nothing, and nothing about a Codex sign-in on this computer', () => {
+    expect(section).toContain("Only matters with two or more Claude accounts. Applies when you open the app again and resume your sessions. After an app update you are not asked: each session keeps the account it was on. Codex sessions keep their own Codex account, and SSH sessions use the remote machine's sign-in.")
     expect(section).not.toMatch(/this computer/i)
     expect(section).not.toContain(String.fromCodePoint(0x2014))
   })

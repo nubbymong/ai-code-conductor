@@ -915,7 +915,8 @@ job is evidence for a change and nothing waits for it.
 size limit): the `tests/e2e` files that no other job starts, on windows-2025 in
 parts, each file on its own with no retry, the app built from the commit with its
 session helper beside it. It starts where ci.yml starts its full run (the
-`ci-run` label), by hand, or on a push to `probe/screen-tests`, and keeps each
+`ci-run` label), by hand once the file is on the default branch, or on a push to
+`probe/screen-tests`, and keeps each
 file's report for 30 days. The codex part also installs the real Codex CLI and
 starts `tests/integration/codex-plain-stand-in.mjs`. A new spec file goes into
 one of its parts, or into a job elsewhere:
