@@ -48,8 +48,8 @@ pub const DEADLINE: Duration = Duration::from_secs(2);
 /// A connection this old that has not shown the token gives up its place when
 /// none is free. A caller with the token sends it at once.
 const GRACE: Duration = Duration::from_millis(100);
-/// How often a free place is looked for, and the longest a read of a head
-/// waits before its connection's place and time are looked at again.
+/// How often a free place is looked for, and the longest a head is waited
+/// for before its connection's place and time are looked at again.
 const LOOK: Duration = Duration::from_millis(5);
 /// How long what a caller still sends is read and thrown away after its
 /// answer: closing with it unread can lose the answer.
@@ -211,6 +211,10 @@ impl Server {
     /// One connection: one request, one answer, the whole in `DEADLINE`.
     fn serve(&self, stream: &TcpStream, place: &Place) {
         let until = place.since + DEADLINE;
+        // A read takes what is there and never waits: `readable` waits.
+        if stream.set_nonblocking(true).is_err() {
+            return;
+        }
         let (head, mut body) = match read_head(stream, until, place) {
             Some(Ok(read)) => read,
             Some(Err(status)) => return answer(stream, status),
@@ -333,9 +337,8 @@ fn same_token(given: &[u8], token: &[u8]) -> bool {
 /// it; `Err` for a head over `HEAD_MAX`; None where it did not come in time,
 /// the caller went or its place was given away.
 fn read_head(stream: &TcpStream, until: Instant, place: &Place) -> Option<Result<(Vec<u8>, Vec<u8>), u16>> {
-    // A read waits `LOOK` at most: what comes is taken as it comes, and a
+    // It is waited for `LOOK` at most: what comes is taken as it comes, and a
     // place given away or a time that is up is still seen.
-    stream.set_read_timeout(Some(LOOK)).ok()?;
     let mut got = Vec::new();
     let mut chunk = [0u8; 2048];
     loop {
@@ -353,13 +356,10 @@ fn read_head(stream: &TcpStream, until: Instant, place: &Place) -> Option<Result
         if place.dropped.load(Ordering::SeqCst) || Instant::now() >= until {
             return None;
         }
-        // The wait is a look, which takes nothing: where a system gives a read
-        // up at its limit as bytes come, none of them goes with it.
-        match stream.peek(&mut chunk).and_then(|_| (&*stream).read(&mut chunk)) {
+        match read_within(stream, &mut chunk, LOOK) {
             Ok(0) => return None,
             Ok(n) => got.extend_from_slice(&chunk[..n]),
-            // At its limit a read says one or the other, by the system.
-            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut | io::ErrorKind::Interrupted) => {}
+            Err(e) if nothing_yet(&e) => {}
             Err(_) => return None,
         }
     }
@@ -373,13 +373,61 @@ fn read_by(stream: &TcpStream, into: &mut [u8], until: Instant) -> Option<usize>
         if left.is_zero() {
             return None;
         }
-        stream.set_read_timeout(Some(left.max(Duration::from_millis(1)))).ok()?;
-        match (&*stream).read(into) {
+        match read_within(stream, into, left) {
             Ok(0) => return None,
             Ok(n) => return Some(n),
-            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) if nothing_yet(&e) => {}
             Err(_) => return None,
         }
+    }
+}
+
+/// What a connection has, waited for at most `limit`; `WouldBlock` when
+/// nothing came. The wait is for the connection to have something and the read
+/// takes what is there. A read with a time limit of its own can end, on
+/// Windows, with error 997 when its bytes come just at that limit.
+fn read_within(mut stream: &TcpStream, into: &mut [u8], limit: Duration) -> io::Result<usize> {
+    if !readable(stream, limit)? {
+        return Err(io::ErrorKind::WouldBlock.into());
+    }
+    stream.read(into)
+}
+
+/// Nothing came yet, or a signal ended the wait.
+fn nothing_yet(e: &io::Error) -> bool {
+    matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::Interrupted)
+}
+
+/// A wait in whole milliseconds, never shorter than asked.
+fn millis(limit: Duration) -> i32 {
+    i32::try_from(limit.as_nanos().div_ceil(1_000_000)).unwrap_or(i32::MAX)
+}
+
+/// Whether `stream` has something for a read within `limit`: bytes, its end or
+/// a fault.
+#[cfg(windows)]
+#[allow(unsafe_code)]
+fn readable(stream: &TcpStream, limit: Duration) -> io::Result<bool> {
+    use std::os::windows::io::AsRawSocket;
+    use windows_sys::Win32::Networking::WinSock::{WSAPoll, POLLRDNORM, SOCKET, WSAPOLLFD};
+    let mut one = WSAPOLLFD { fd: stream.as_raw_socket() as SOCKET, events: POLLRDNORM, revents: 0 };
+    // SAFETY: one entry, which lives through the call, for an open socket.
+    match unsafe { WSAPoll(&mut one, 1, millis(limit)) } {
+        n if n < 0 => Err(io::Error::last_os_error()),
+        n => Ok(n > 0),
+    }
+}
+
+/// As above.
+#[cfg(unix)]
+#[allow(unsafe_code)]
+fn readable(stream: &TcpStream, limit: Duration) -> io::Result<bool> {
+    use std::os::fd::AsRawFd;
+    let mut one = libc::pollfd { fd: stream.as_raw_fd(), events: libc::POLLIN, revents: 0 };
+    // SAFETY: one entry, which lives through the call, for an open socket.
+    match unsafe { libc::poll(&mut one, 1, millis(limit)) } {
+        n if n < 0 => Err(io::Error::last_os_error()),
+        n => Ok(n > 0),
     }
 }
 
@@ -396,7 +444,8 @@ fn answer(stream: &TcpStream, status: u16) {
         411 => "Length Required",
         _ => "Request Header Fields Too Large",
     };
-    if stream.set_write_timeout(Some(DEADLINE)).is_err() {
+    // The answer is written with the wait a full buffer needs.
+    if stream.set_nonblocking(false).is_err() || stream.set_write_timeout(Some(DEADLINE)).is_err() {
         return;
     }
     let mut out = stream;
@@ -404,6 +453,9 @@ fn answer(stream: &TcpStream, status: u16) {
         return;
     }
     let _ = stream.shutdown(Shutdown::Write);
+    if stream.set_nonblocking(true).is_err() {
+        return;
+    }
     let until = Instant::now() + LINGER;
     let mut chunk = [0u8; 4096];
     while read_by(stream, &mut chunk, until).is_some() {}
@@ -437,5 +489,38 @@ mod tests {
         let body = &source[source.find("fn same_token").expect("same_token")..];
         let body = &body[..body.find("\n}").expect("its end")];
         assert!(body.contains("differ |= ") && !body.contains("given == token"), "{body}");
+    }
+
+    #[test]
+    fn no_read_of_a_connection_has_a_time_limit_of_its_own() {
+        // What such a read does now and then (Windows error 997) no test can
+        // bring about at will, so the source is read: one wait, `readable`,
+        // before the one read.
+        let source = include_str!("hook_http.rs");
+        // The code alone: a comment neither breaks the rule nor keeps it.
+        let code: String = source[..source.find("#[cfg(test)]").expect("the tests")]
+            .lines()
+            .filter(|line| !line.trim_start().starts_with("//"))
+            .collect::<Vec<_>>()
+            .join("\n");
+        for other in ["set_read_timeout", ".peek(", ".read_exact(", ".read_to_end(", ".read_vectored(", "Read::read("] {
+            assert!(!code.contains(other), "{other}");
+        }
+        assert_eq!(code.matches(".read(").count(), 1);
+        let one = &code[code.find("fn read_within").expect("read_within")..];
+        let one = &one[..one.find("\n}").expect("its end")];
+        assert!(one.find("readable(stream, limit)").expect("the wait") < one.find("stream.read(into)").expect("the read"), "{one}");
+        // And the socket does not block before the first read of it.
+        let serve = &code[code.find("fn serve").expect("serve")..];
+        assert!(serve.find("set_nonblocking(true)").expect("the mode") < serve.find("read_head(").expect("the head"));
+    }
+
+    #[test]
+    fn a_wait_is_never_shorter_than_asked() {
+        assert_eq!(millis(Duration::ZERO), 0);
+        assert_eq!(millis(Duration::from_nanos(1)), 1);
+        assert_eq!(millis(Duration::from_micros(4_001)), 5);
+        assert_eq!(millis(LOOK), 5);
+        assert_eq!(millis(Duration::from_secs(1 << 40)), i32::MAX);
     }
 }

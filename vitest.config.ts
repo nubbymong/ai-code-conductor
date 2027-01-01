@@ -125,7 +125,7 @@ export default defineConfig({
     testTimeout: process.platform === 'win32' && process.arch === 'arm64' ? 120_000 : 30_000,
     // A hook has a test's limit (#1021). With the runner's own 10s a machine that
     // stands still for longer lets the test get through and stops its clean-up:
-    // a macos-latest job gave no output for 18, 16, 12 and 11 s in one run.
+    // a macos-latest job gave no output for 18, 16, 11 and 11 s in one run.
     hookTimeout: process.platform === 'win32' && process.arch === 'arm64' ? 120_000 : 30_000,
     alias: {
       // Allow renderer store tests to import from src/renderer
