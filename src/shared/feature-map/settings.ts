@@ -12,6 +12,10 @@ export const SETTINGS_FEATURES = [
     files: [R + 'components/SettingsPage.tsx', R + 'components/settings/LogsSettings.tsx'],
     knowledge: [],
     guide: ['kept-and-sent'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'An Index Claude Code switch turns the saving of its conversations on or off.' },
+      { assistant: 'codex', kind: 'same', what: 'An Index Codex switch turns the saving of its conversations on or off.' },
+    ],
     elements: [
       { id: 'settings.transcripts-group.heading', name: 'Transcripts', anchor: { testid: 'settings-section-hover' }, kinds: ['hover'], hover: 'Logs before 2.2.0' },
       { id: 'settings.transcripts-group.restart', name: 'Restart', anchor: { testid: 'settings-logs-restart' }, kinds: ['action'], does: 'Restarts Transcripts when it stops answering, the same Restart the Services row has' },
@@ -29,6 +33,10 @@ export const SETTINGS_FEATURES = [
     files: [R + 'components/SettingsPage.tsx', R + 'components/BuildIdentityLine.tsx', R + 'components/settings/AccountLogFoldersPanel.tsx', R + 'components/SettingsRange.tsx', R + 'components/ThemeToggle.tsx', R + 'components/github/config/HooksGatewaySection.tsx'],
     knowledge: [],
     guide: ['settings'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: "The settings pages hold what applies to its sessions; App log opens the app's own log folder." },
+      { assistant: 'codex', kind: 'differs', what: "App log also lists each Codex account's own log folders, under their own heading.", says: { words: 'Codex log folders', file: 'src/renderer/components/settings/AccountLogFoldersPanel.tsx' } },
+    ],
     elements: [
       { id: 'settings.page.page', name: 'Settings', anchor: { page: 'settings' }, kinds: ['status'], states: ['shown'] },
       { id: 'settings.page.tab', name: '[data]', anchor: { testid: 'settings-tab-*' }, kinds: ['action'], does: 'Shows that tab' },
@@ -51,6 +59,10 @@ export const SETTINGS_FEATURES = [
     files: [R + 'components/settings/TokenomicsSettings.tsx'],
     knowledge: [],
     guide: ['kept-and-sent'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'The Tokenomics switch and the account list cover Claude Code accounts, each labelled with its assistant.' },
+      { assistant: 'codex', kind: 'same', what: 'The Tokenomics switch and the account list cover Codex accounts, each labelled with its assistant.' },
+    ],
     elements: [
       { id: 'settings.usage.section', name: 'Tokenomics', anchor: { testid: 'settings-tokenomics' }, kinds: ['status'], states: ['shown'] },
     ],
@@ -62,6 +74,10 @@ export const SETTINGS_FEATURES = [
     files: [R + 'components/SettingsPage.tsx', R + 'providers/core/descriptor.ts'],
     knowledge: [{ section: 'shortcuts', starts: 'Right-click in a terminal, with Select and right-click to copy', covers: 'Clickable question options, Disable background tasks and, on Windows, Start in PowerShell are for Claude Code' }],
     guide: ['settings'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Clickable questions, Disable background tasks and PowerShell startup apply to the Claude Code sessions started afterwards.' },
+      { assistant: 'codex', kind: 'differs', what: 'None of the three rows reaches Codex; each row says what Codex does instead.', says: { words: 'has no clickable answers', file: 'src/renderer/providers/codex/index.ts' } },
+    ],
     elements: [
       {
         id: 'settings.terminal.clickable-questions', name: 'Clickable question options', anchor: { setting: 'clickableQuestions' }, kinds: ['choice'],
