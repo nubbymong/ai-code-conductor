@@ -33,6 +33,26 @@ export const APP_FEATURES = [
     ],
   },
   {
+    // 2.2.1: the dot on the bottom bar that says whether the Claude Code program is there.
+    id: 'app.cli-check',
+    name: 'Program check',
+    files: [R + 'components/BottomBar.tsx'],
+    knowledge: [],
+    guide: [],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'The bottom bar checks that the Claude Code program is there, and offers help when it is not.' },
+      { assistant: 'codex', kind: 'gap', what: 'The bottom bar does not say when the Codex program is missing.', issue: 1011 },
+    ],
+    elements: [
+      {
+        id: 'app.cli-check.dot', name: 'CLI', anchor: { testid: 'bottom-bar-cli' }, kinds: ['action', 'hover', 'status'], states: ['shown', 'not-installed'],
+        when: { harness: ['claude'] }, does: 'Opens help when Claude Code is not found', hover: 'Whether Claude Code was found',
+      },
+      // Out of sight: what a screen reader is told once the check settles on not found.
+      { id: 'app.cli-check.said', name: 'CLI not found', anchor: { testid: 'bottom-bar-cli-status' }, kinds: ['status'], states: ['not-installed'], when: { harness: ['claude'] } },
+    ],
+  },
+  {
     id: 'app.key-store',
     name: 'No key store on this computer',
     files: [R + 'components/NoKeyStoreAsk.tsx'],

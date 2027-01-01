@@ -77,7 +77,7 @@ export const NOT_YET: { readonly elements: Readonly<Record<string, number>> } = 
     'src/renderer/components/AgentCanvasPane.tsx': 23,
     'src/renderer/components/AgentToolsPage.tsx': 3,
     'src/renderer/components/AiUsagePopover.tsx': 5,
-    'src/renderer/components/BottomBar.tsx': 7,
+    'src/renderer/components/BottomBar.tsx': 5,
     'src/renderer/components/CanvasCompleteButton.tsx': 8,
     'src/renderer/components/CanvasDecisionNotices.tsx': 7,
     'src/renderer/components/CanvasEmptyState.tsx': 17,
