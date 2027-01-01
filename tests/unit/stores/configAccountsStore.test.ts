@@ -110,6 +110,22 @@ describe('forgetConfigAccount', () => {
     expect(useConfigAccountsStore.getState().entries).toEqual([entry({ configId: 'cfgY' })])
   })
 
+  it('this computer only: the mark goes to main, and a machine\'s entry stays here, at once and on a push', async () => {
+    let answer: (v: boolean) => void = () => {}
+    const b = bridge({ forgetConfigAccount: vi.fn(() => new Promise<boolean>((r) => { answer = r })) })
+    await useConfigAccountsStore.getState().hydrate()
+    const here = entry()
+    const there = entry({ machineId: DID })
+    pushTo!([here, there])
+    const forgot = forgetConfigAccount('cfgX', PROFILES, true)
+    expect(b.forgetConfigAccount).toHaveBeenCalledWith({ configId: 'cfgX', providerId: PROFILES, thisComputer: true })
+    expect(useConfigAccountsStore.getState().entries).toEqual([there])
+    pushTo!([here, there])
+    expect(useConfigAccountsStore.getState().entries).toEqual([there])
+    answer(true)
+    await forgot
+  })
+
   // Review round 1, NIT 2: a push main sent before it took the forget (from
   // a launch, say) must not bring the dropped entry back; once the forget has
   // answered, main's pushes are taken whole again.

@@ -790,7 +790,7 @@ function AccountGroups({ session }: { session: Session }) {
   // The accounts the switch offers: the rule counts them where they are the
   // registry's, and the account's hover reads them for two of one name.
   const switchItems = useSwitchAccountItems(codexTab || profiles.length > 1 ? session : null, { profiles, aliases: accountAliases }, helperTab.host)
-  const switchable = !isAsk && canSwitchAccountForSession({ provider: session.provider, isSsh: !!session.sshConfig, viaHelper: helperTab.viaHelper, shellOnly: !!session.shellOnly, profileCount: profiles.length, providerAccountCount: switchItems.length })
+  const switchable = !isAsk && canSwitchAccountForSession({ provider: session.provider, isSsh: !!session.sshConfig, viaHelper: helperTab.viaHelper, shellOnly: !!session.shellOnly, profileCount: profiles.length, profiles, profileId: session.profileId, providerAccountCount: switchItems.length })
   // It hovers with the address the app knows for this session's account; with none, with the address of one of two accounts named alike.
   const address = useSessionAccountAddress(session, profiles)
   const switchTitle = address ? switchHover(address) : (addressWhereNamedAlike(switchItems, switchItems.find((i) => i.active)) || undefined)

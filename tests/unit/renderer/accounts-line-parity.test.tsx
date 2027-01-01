@@ -422,6 +422,42 @@ describe('the web layer offers what the Settings row did', () => {
   })
 })
 
+describe('a Claude Code line with no claude.ai session (#991)', () => {
+  it('reads None, offers the sign-in, and neither Open my artifacts nor Sign out', async () => {
+    const s = ownerSeed()
+    const id = pid('w0rk')
+    // What main answers for an account with no record: a view, not null.
+    const seed: Seed = { ...s, profiles: { ...s.profiles, web: { ...s.profiles.web, [id]: { profileId: id, status: 'none' } } }, initialOpen: profileKey('w0rk') }
+    const actions = await draw(seed)
+    const row = rowOf(profileKey('w0rk'))
+    expect(one('accounts-web-email', row)).toBeNull()
+    expect(one('accounts-open-artifacts', row)).toBeNull()
+    expect(one('accounts-web-sign-out', row)).toBeNull()
+    expect(one('accounts-web-sign-in-again', row)).toBeNull()
+    const signIn = one('accounts-web-sign-in', row)
+    expect(signIn?.textContent).toBe('Sign in to claude.ai')
+    expect(one('accounts-layer-web', row)!.textContent).toContain('for artifacts')
+    await click(signIn)
+    expect(actions.webSignIn).toHaveBeenCalledWith(expect.objectContaining({ id }))
+  })
+
+  it('records a newer app wrote: Not available with the reason, Sign out, and no sign-in', async () => {
+    const s = ownerSeed()
+    const id = pid('w0rk')
+    const reason = 'Saved by a newer version of the app.'
+    const seed: Seed = { ...s, profiles: { ...s.profiles, web: { ...s.profiles.web, [id]: { profileId: id, status: 'none', unavailable: reason } } }, initialOpen: profileKey('w0rk') }
+    const actions = await draw(seed)
+    const row = rowOf(profileKey('w0rk'))
+    expect(row.textContent).toContain('Web: Not available')
+    expect(one('accounts-web-unavailable', row)!.textContent).toBe(reason)
+    expect(one('accounts-web-unavailable', row)!.title).toBe(reason)
+    expect(one('accounts-web-sign-in', row)).toBeNull()
+    expect(one('accounts-open-artifacts', row)).toBeNull()
+    await click(one('accounts-web-sign-out', row))
+    expect(actions.webSignOut).toHaveBeenCalledWith(expect.objectContaining({ id }))
+  })
+})
+
 describe('chatgpt.com on a Codex line, as its Settings row offered it', () => {
   it('signed in: Sign out and a quiet Sign in again, for that account; no artifacts', async () => {
     const actions = await draw(withRegistry(ownerSeed(), 1, {}))

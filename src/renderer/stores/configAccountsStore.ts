@@ -15,7 +15,7 @@
 // once, as soon as the record names a machine, so a fresh start of a config
 // on that machine finds its place.
 import { create } from 'zustand'
-import type { ConfigAccountEntry } from '../../shared/account-types'
+import type { ConfigAccountEntry, ForgetConfigAccountRequest } from '../../shared/account-types'
 import type { ProviderId } from '../../shared/providers/ids'
 import { configAccountsBridge } from '../components/accounts/accountsApi'
 import { lastAccountFields, type ConfigAccountContext, type ConfigForAccount } from '../utils/configAccount'
@@ -32,9 +32,10 @@ interface ConfigAccountsState {
   hydrate: () => Promise<void>
   /** A pushed record. Pushes arrive in order, so the latest wins. */
   receive: (entries: ConfigAccountEntry[]) => void
-  /** Drop a config's entries here at once (every provider's, or one's), as
-   *  main does on the forget request. */
-  dropConfig: (configId: string, providerId?: ProviderId) => void
+  /** Drop a config's entries here at once (every provider's, or one's; with
+   *  `thisComputer`, this computer's only), as main does on the forget
+   *  request. */
+  dropConfig: (configId: string, providerId?: ProviderId, thisComputer?: boolean) => void
 }
 
 // Module-level: armed once per renderer lifetime, never torn down on unmount.
@@ -47,10 +48,14 @@ let machinesAsked = false
  *  A push main sent before it took the forget (a launch's, say) would bring
  *  the entry back, so such entries stay out until the forget answers; main's
  *  own push of the list after the forget arrives before that answer. */
-const pendingDrops: Array<{ configId: string; providerId?: ProviderId }> = []
+const pendingDrops: ForgetConfigAccountRequest[] = []
 
-const dropsEntry = (d: { configId: string; providerId?: ProviderId }, e: ConfigAccountEntry): boolean =>
-  e.configId === d.configId && (d.providerId === undefined || e.providerId === d.providerId)
+const dropsEntry = (d: ForgetConfigAccountRequest, e: ConfigAccountEntry): boolean =>
+  e.configId === d.configId && (d.providerId === undefined || e.providerId === d.providerId) && (d.thisComputer !== true || e.machineId === undefined)
+
+/** The request that lets a config's record go, as main takes it. */
+const dropOf = (configId: string, providerId?: ProviderId, thisComputer?: boolean): ForgetConfigAccountRequest =>
+  ({ configId, ...(providerId !== undefined ? { providerId } : {}), ...(thisComputer === true ? { thisComputer: true as const } : {}) })
 
 /** The record without the entries a forget under way lets go. */
 const withoutPending = (list: ConfigAccountEntry[]): ConfigAccountEntry[] =>
@@ -101,8 +106,8 @@ export const useConfigAccountsStore = create<ConfigAccountsState>((set, get) => 
     set({ entries, loaded: true })
     machinesForRecord(entries)
   },
-  dropConfig: (configId, providerId) => set((s) => ({
-    entries: s.entries.filter((e) => !dropsEntry({ configId, providerId }, e)),
+  dropConfig: (configId, providerId, thisComputer) => set((s) => ({
+    entries: s.entries.filter((e) => !dropsEntry(dropOf(configId, providerId, thisComputer), e)),
   })),
 }))
 
@@ -122,14 +127,15 @@ function contextNow(): ConfigAccountContext {
   }
 }
 
-/** Ask main to let a config's record go (every provider's, or one's), and
- *  drop it here at once; a push main sent before it took the forget does not
- *  bring it back. Never throws; false when it could not be asked. */
-export async function forgetConfigAccount(configId: string, providerId?: ProviderId): Promise<boolean> {
-  const drop = providerId === undefined ? { configId } : { configId, providerId }
+/** Ask main to let a config's record go (every provider's, or one's; with
+ *  `thisComputer`, this computer's only), and drop it here at once; a push
+ *  main sent before it took the forget does not bring it back. Never throws;
+ *  false when it could not be asked. */
+export async function forgetConfigAccount(configId: string, providerId?: ProviderId, thisComputer?: boolean): Promise<boolean> {
+  const drop = dropOf(configId, providerId, thisComputer)
   const api = configAccountsBridge()
   if (api.forgetConfigAccount) pendingDrops.push(drop)
-  try { useConfigAccountsStore.getState().dropConfig(configId, providerId) } catch { /* the ask still goes */ }
+  try { useConfigAccountsStore.getState().dropConfig(configId, providerId, thisComputer) } catch { /* the ask still goes */ }
   if (!api.forgetConfigAccount) return false
   try {
     return (await api.forgetConfigAccount(drop)) === true

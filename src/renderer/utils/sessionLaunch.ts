@@ -46,7 +46,10 @@ export function shouldGateAccountChoice(opts: {
  * Whether the mid-session "Switch Account" control applies to a session (the
  * Sidebar context menu + the SessionStatusStrip pill). Same rule as the launch
  * gate minus the launch-only conditions: a LOCAL session with a real choice of
- * its own provider's accounts. Claude's are its local profiles, so an SSH
+ * its own provider's accounts. For Claude Code a real choice is an account to go
+ * to: one it is not on (its own `profileId`, else the primary), so a single
+ * added account with no primary one is offered to a session that names none.
+ * Ask Conductor is offered it from two accounts up. Claude's are its local profiles, so an SSH
  * session (the remote host's login) never switches one (BUG-13). P3.6 (row
  * 22): a Codex session switches among the Codex accounts (its registry
  * accounts, archived ones left out: `providerAccountCount`), also local only
@@ -65,6 +68,11 @@ export function canSwitchAccountForSession(opts: {
   /** The SSH tab runs through the session helper (isHelperTab). */
   viaHelper?: boolean
   profileCount: number
+  /** The app's Claude Code accounts and the one the session names, and whether
+   *  it is Ask Conductor: how one account alone is judged on this computer. */
+  profiles?: ReadonlyArray<{ id: string; isPrimary?: boolean }>
+  profileId?: string
+  isAsk?: boolean
   /** How many accounts a Switch account would list for a session of a
    *  provider other than Claude Code (utils/switchAccountItems). */
   providerAccountCount?: number
@@ -92,7 +100,10 @@ export function canSwitchAccountForSession(opts: {
   // Claude Code's; a Codex session switches as it launches, in the account's
   // own folder.)
   if (typeof window !== 'undefined' && window.electronPlatform === 'darwin') return false
-  return opts.profileCount >= 2
+  if (opts.profileCount >= 2) return true
+  if (opts.isAsk) return false
+  const own = opts.profileId ?? opts.profiles?.find((p) => p.isPrimary)?.id
+  return !!opts.profiles?.some((p) => p.id !== own)
 }
 
 /**

@@ -68,6 +68,33 @@ describe('codex login status', () => {
     expect(parseCodexLoginStatus(0, 'Lоgged in using ChatGPT', '')).toEqual({ state: 'error' })
     expect(parseCodexLoginStatus(0, '\u0000Logged in using ChatGPT', '')).toEqual({ state: 'error' })
   })
+
+  // #989: 0.164.0 and later name a key in two lines, the second a notice.
+  const NOTICE = 'Authentication is checked when you send a request.'
+
+  it('takes the two lines 0.164.0 and later print for a key as signed in with a key, on either stream, keeping nothing of the key', () => {
+    const printed = `API key configured - sk-proj-SECRET***WXYZ\n${NOTICE}\n`
+    for (const r of [parseCodexLoginStatus(0, '', printed), parseCodexLoginStatus(0, printed.replace(/\n/g, '\r\n'), '')]) {
+      expect(r).toEqual({ state: 'signed-in', via: 'api-key' })
+      expect(JSON.stringify(r)).not.toMatch(/sk-|SECRET|WXYZ/)
+    }
+    expect(parseCodexLoginStatus(0, '', `WARNING: proceeding without the sandbox\nAPI key configured - sk-***\n${NOTICE}`)).toEqual({ state: 'signed-in', via: 'api-key' })
+  })
+
+  it('the new wording keeps every rule: one status line, a non-zero exit is never signed in, anything else is an error', () => {
+    const line = 'API key configured - sk-***'
+    expect(parseCodexLoginStatus(1, '', line)).toEqual({ state: 'error' })
+    expect(parseCodexLoginStatus(2, '', line)).toEqual({ state: 'error' })
+    expect(parseCodexLoginStatus(null, '', line)).toEqual({ state: 'error' })
+    expect(parseCodexLoginStatus(0, '', `${line}\nLogged in using ChatGPT`)).toEqual({ state: 'error' })
+    expect(parseCodexLoginStatus(0, line, 'Not logged in')).toEqual({ state: 'error' })
+    expect(parseCodexLoginStatus(1, line, 'Not logged in')).toEqual({ state: 'error' })
+    expect(parseCodexLoginStatus(0, '', `${line}\n${line}`)).toEqual({ state: 'error' })
+    expect(parseCodexLoginStatus(0, '', NOTICE)).toEqual({ state: 'error' })
+    expect(parseCodexLoginStatus(0, '', 'API key configured')).toEqual({ state: 'error' })
+    expect(parseCodexLoginStatus(0, '', 'warning: API key configured - sk-***')).toEqual({ state: 'error' })
+    expect(parseCodexLoginStatus(0, '', 'API key saved. Authentication is checked when you send a request.')).toEqual({ state: 'error' })
+  })
 })
 
 // ---------------------------------------------------------------------------
@@ -162,6 +189,21 @@ const ONE_ENTRY: FolderCheckFs = { lstat: async () => ({ dev: 9n, ino: 11n }) as
 const SIGNED_IN_ACCOUNT = { ok: true, state: 'signed-in', credential: 'account' }
 
 describe('Codex status (A7, D3)', () => {
+  it('a key named in the 0.164.0 words is signed in with a key, for a status check and at the end of a key sign-in (#989)', async () => {
+    const newWords = (home: string, signedIn: Map<string, Via>): Partial<CodexRunResult> =>
+      signedIn.get(home) === 'api-key'
+        ? { exitCode: 0, stderr: 'API key configured - sk-proj-***1234\nAuthentication is checked when you send a request.\n' }
+        : { exitCode: 1, stderr: 'Not logged in\n' }
+    const w: ReturnType<typeof world> = world({}, { 'login status': (r) => newWords(r.env.CODEX_HOME, w.signedIn) })
+    w.signedIn.set(HOME_A, 'api-key')
+    const signed = await w.ops.status(MANAGED)
+    expect(signed).toEqual({ ok: true, state: 'signed-in', credential: 'api-key' })
+    expect(JSON.stringify(signed)).not.toMatch(/sk-|1234/)
+    // A new key sign-in ends on the same check: it is done, not left unrecognised.
+    const done = await w.ops.login(MANAGED_B, 'apiKey', { secretHandle: 'h1' })
+    expect(done).toEqual({ ok: true, state: 'signed-in', credential: 'api-key' })
+  })
+
   it('runs `login status` in the realm home the package derives, under the allowlisted environment, from the proven executable', async () => {
     const w = world()
     expect(await w.ops.status(MANAGED)).toEqual({ ok: true, state: 'signed-out' })

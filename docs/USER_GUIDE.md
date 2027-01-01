@@ -883,7 +883,7 @@ Clear the name (blank + Enter) to revert to the config's label.
 ## Multiple accounts
 
 The app isolates accounts per session so you can run different Claude logins
-side by side. With a second account for its assistant, switch a session's
+side by side. With another account for its assistant, switch a session's
 account from its sidebar right-click menu → *Switch account* (its accounts
 open beside the menu), or from the account pill at the far left of its status
 line. Point at the account there, or in the tab's header, for the address it is
@@ -906,6 +906,8 @@ While Claude Code's own question, *This session belongs to another account*,
 is on screen, a note in the tab says what each answer does. If Claude Code
 ends at it, the tab offers **Start a new conversation**, and **Switch back**
 when the account it came from can still be used.
+A session on this computer that you moved from no account to one can go back
+until the app closes: end it with `/exit`, then press **Switch back**.
 
 **The Accounts page** (Accounts on the left rail) shows every account as a
 card: its assistant, **Claude** or **Codex**, in its harness pill, one pie of

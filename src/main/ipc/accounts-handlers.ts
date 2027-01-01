@@ -30,7 +30,7 @@
 //    a change, only on a change.
 import { ipcMain, type BrowserWindow, type IpcMainInvokeEvent } from 'electron'
 import { IPC } from '../../shared/ipc-channels'
-import { isCalendarDay, type AccountUsageHistory, type ConfigAccountEntry, type SessionAccountEntry, type SetThrowawayResult } from '../../shared/account-types'
+import { isCalendarDay, type AccountUsageHistory, type ConfigAccountEntry, type ForgetConfigAccountRequest, type SessionAccountEntry, type SetThrowawayResult } from '../../shared/account-types'
 import { isValidProfileId } from '../../shared/profile-id'
 import { isOpaqueId, isProviderId, type ProviderId } from '../../shared/providers/ids'
 import type { MachineStatus } from '../../shared/machines'
@@ -87,19 +87,21 @@ export async function setThrowaway(raw: unknown): Promise<SetThrowawayResult> {
 }
 
 /** The keys a forget request takes. */
-const FORGET_KEYS = new Set(['configId', 'providerId'])
+const FORGET_KEYS = new Set(['configId', 'providerId', 'thisComputer'])
 /** A config id: letters and digits, at most 64 (pty-handlers' configIdSchema). */
 const CONFIG_ID_RE = /^[A-Za-z0-9]{1,64}$/
 
 /** A forget request as it was sent, checked: a config id and, when named, a
- *  provider id. Null for anything else (an extra key included). */
-export function forgetConfigAccountRequestOf(raw: unknown): { configId: string; providerId?: ProviderId } | null {
+ *  provider id and the this-computer mark (`true` only). Null for anything
+ *  else (an extra key included). */
+export function forgetConfigAccountRequestOf(raw: unknown): ForgetConfigAccountRequest | null {
   if (!raw || typeof raw !== 'object' || Array.isArray(raw)) return null
   const r = raw as Record<string, unknown>
   if (Object.keys(r).some((k) => !FORGET_KEYS.has(k))) return null
   if (typeof r.configId !== 'string' || !CONFIG_ID_RE.test(r.configId)) return null
   if (r.providerId !== undefined && !isProviderId(r.providerId)) return null
-  return { configId: r.configId, ...(r.providerId !== undefined ? { providerId: r.providerId as ProviderId } : {}) }
+  if (r.thisComputer !== undefined && r.thisComputer !== true) return null
+  return { configId: r.configId, ...(r.providerId !== undefined ? { providerId: r.providerId as ProviderId } : {}), ...(r.thisComputer === true ? { thisComputer: true as const } : {}) }
 }
 
 let listing: Promise<void> | null = null
@@ -150,7 +152,7 @@ export function registerAccountsHandlers(getWindow: () => BrowserWindow | null):
   handle(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET, (_e, raw): boolean => {
     const req = forgetConfigAccountRequestOf(raw)
     if (!req) return false
-    forgetConfigAccounts(req.configId, req.providerId)
+    forgetConfigAccounts(req.configId, req.providerId, req.thisComputer)
     return true
   })
 

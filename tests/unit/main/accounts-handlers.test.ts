@@ -171,7 +171,13 @@ describe('2.1.3-beta.37: the config accounts record\'s two channels and its push
     const forget = handlers.get(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET)!
     expect(await forget({}, { configId: CFG })).toBe(true)
     expect(await forget({}, { configId: CFG, providerId: 'claude' })).toBe(true)
-    expect(stores.forgets).toEqual([[CFG, undefined], [CFG, 'claude']])
+    expect(stores.forgets).toEqual([[CFG, undefined, undefined], [CFG, 'claude', undefined]])
+  })
+
+  it('the forget passes on the this-computer mark, which leaves the machines\' entries', async () => {
+    const forget = handlers.get(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET)!
+    expect(await forget({}, { configId: CFG, providerId: 'claude', thisComputer: true })).toBe(true)
+    expect(stores.forgets).toEqual([[CFG, 'claude', true]])
   })
 
   it.each([
@@ -182,6 +188,8 @@ describe('2.1.3-beta.37: the config accounts record\'s two channels and its push
     ['a config id that is not a string', { configId: 7 }],
     ['a provider it does not know', { configId: CFG, providerId: 'other' }],
     ['a key it does not take', { configId: CFG, accountId: PROFILE }],
+    ['a this-computer mark that is not true', { configId: CFG, thisComputer: false }],
+    ['a this-computer mark that is a word', { configId: CFG, thisComputer: 'yes' }],
   ])('the forget refuses %s, letting nothing go', async (_what, req) => {
     expect(forgetConfigAccountRequestOf(req)).toBeNull()
     expect(await handlers.get(IPC.ACCOUNTS_CONFIG_ACCOUNT_FORGET)!({}, req)).toBe(false)

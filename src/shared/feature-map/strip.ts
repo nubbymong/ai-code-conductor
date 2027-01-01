@@ -34,7 +34,7 @@ export const STRIP_FEATURES = [
     // signed in (which opens the list by itself).
     id: 'status-strip.account',
     name: 'Switch account',
-    files: [R + 'components/SessionStatusStrip.tsx', R + 'components/switch-account/SwitchMenu.tsx', R + 'components/SessionHeader.tsx', R + 'components/sidebar/SessionContextMenu.tsx', R + 'components/LaunchAckConfirm.tsx', R + 'components/switch-account/switchWait.tsx'],
+    files: [R + 'components/SessionStatusStrip.tsx', R + 'components/switch-account/SwitchMenu.tsx', R + 'components/SessionHeader.tsx', R + 'components/sidebar/SessionContextMenu.tsx', R + 'components/LaunchAckConfirm.tsx', R + 'components/switch-account/switchWait.tsx', R + 'components/SwitchAccountChoice.tsx'],
     knowledge: [{ section: 'accounts', starts: 'Claude Code and Codex each have accounts of their own', covers: 'Switch account is one list, opened at what you pressed' }, { section: 'statusline', starts: 'Each Claude session can show a live status line', covers: 'From the left: the account' }],
     guide: ['switch-account', 'status-line'],
     elements: [
@@ -75,6 +75,10 @@ export const STRIP_FEATURES = [
         does: 'Cancels, waits for the work to end, switches now, starts a new conversation or carries the conversation on',
       },
       { id: 'status-strip.account.rows', name: 'Accounts to switch to', anchor: { testid: 'switch-list-rows' }, kinds: ['status'], states: ['shown'] },
+      // The card an ended tab shows when Switch account moved it from no account (#990).
+      { id: 'status-strip.account.way-back', name: 'This session now runs on', anchor: { testid: 'claude-switch-back-card' }, kinds: ['status'], states: ['shown'] },
+      { id: 'status-strip.account.way-back-switch', name: 'Switch back', anchor: { testid: 'claude-switch-back' }, kinds: ['action'], does: 'Starts the tab on none of your accounts again' },
+      { id: 'status-strip.account.way-back-dismiss', name: 'Dismiss', anchor: { testid: 'claude-switch-back-dismiss' }, kinds: ['action'], does: 'Lets the way back go' },
     ],
   },
   {

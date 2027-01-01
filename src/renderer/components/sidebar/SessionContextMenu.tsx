@@ -32,7 +32,8 @@ interface SessionContextMenuProps {
   /** Multi-account switch: gated by the caller. When false the item is hidden. */
   canSwitchAccount?: boolean
   /** The accounts Switch account offers, for the session's provider
-   *  (utils/switchAccountItems; P3.6): the item stands with two or more. */
+   *  (utils/switchAccountItems; P3.6): the item stands where the caller's rule
+   *  says so and there is a list. */
   switchItems?: SwitchAccountItem[]
   /** #216: open claude.ai artifacts as THIS session's account. Hidden when undefined. */
   onOpenArtifacts?: () => void
@@ -181,7 +182,7 @@ export function sessionMenu(v: SessionMenuView): MenuEntry[] {
 export default function SessionContextMenu({
   x, y, from, session, onDismiss, canSwitchAccount, switchItems, ...rest
 }: SessionContextMenuProps) {
-  const showSwitch = !!canSwitchAccount && !!switchItems && switchItems.length > 1
+  const showSwitch = !!canSwitchAccount && !!switchItems?.length
   const held = useRestartHeld(session.id)
   const waitingTo = useSwitchChoiceStore((s) => s.waiting[session.id])
   const waits = waitingTo !== undefined
