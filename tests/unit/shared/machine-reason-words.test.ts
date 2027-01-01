@@ -105,6 +105,7 @@ const PLAN: Record<MachineReasonCode, { text: string; state?: string; action?: s
   'password-refused': { text: 'Password not taken' },
   // 2.1.3-beta.42 (MACP41 stage 8, review NIT 7): the Machines page's Copy command, where the clipboard refuses.
   'not-copied': { text: 'Not copied' },
+  'not-signed-out': { text: 'Not signed out' },
 }
 
 /** Which code fills each slot the contract opened, so no slot is left with

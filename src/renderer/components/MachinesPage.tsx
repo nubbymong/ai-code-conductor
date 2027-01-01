@@ -167,15 +167,21 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
     setArrival(null)
   }, [active])
   useEffect(() => { setRemoving(null); setStoppingRead(null); setJustPassed(false) }, [bar])
-  // The same machine, for an answer that comes after a wait.
-  const openNow = useRef(openDid)
-  useEffect(() => { openNow.current = openDid }, [openDid])
+  // The bar on screen (a machine's by its id), for an answer that comes after a wait. A page that is left has none.
+  const openNow = useRef<string | null>(null)
+  useEffect(() => {
+    openNow.current = active && bar ? openDid ?? bar.kind : null
+    return () => { openNow.current = null }
+  }, [active, bar, openDid])
+  // The machine's name for an answer said away from its bar: beside another bar, and with none open where it was refused.
+  const nameAway = (m: RemoteMachineView, ok: boolean) => (openNow.current === m.did || (ok && openNow.current === null) ? undefined : machineLabel(m))
 
-  const say = useCallback((r: LocalResult | RemoteResult, done: string, name?: string) => {
+  // `from`: the machine that answered (nameAway).
+  const say = useCallback((r: LocalResult | RemoteResult, done: string, name?: string, from?: string) => {
     toastSeq.current += 1
     setToast(r.ok
-      ? { id: toastSeq.current, ok: true, text: done, ...(name ? { name } : {}) }
-      : { id: toastSeq.current, ok: false, text: '', ...(r.code ? { code: r.code } : {}), ...(r.data ? { data: r.data } : {}), ...(!r.code && !r.data ? { code: 'no-answer' as const } : {}) })
+      ? { id: toastSeq.current, ok: true, text: done, ...(name ?? from ? { name: name ?? from } : {}) }
+      : { id: toastSeq.current, ok: false, text: '', ...(from ? { from } : {}), ...(r.code ? { code: r.code } : {}), ...(r.data ? { data: r.data } : {}), ...(!r.code && !r.data ? { code: 'no-answer' as const } : {}) })
   }, [])
   const gone = useCallback(() => setToast(null), [])
 
@@ -458,20 +464,21 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
     say(r, MACHINE_WORDS.done.rename)
     return r.ok
   }
-  async function onRemove(did: string) {
-    const forget = removing?.did === did && removing.step === 'not-answering'
-    const r = await remote.remove(did, forget)
-    // With another bar open by now, the answer is said and nothing is asked there.
-    const stillOpen = openNow.current === did
-    if (stillOpen && !r.ok && r.notAnswering && !forget) { setRemoving({ did, step: 'not-answering' }); return }
+  // Remove and Sign out wait for the machine. With another bar open by then, the answer is said and nothing is asked there.
+  async function onRemove(m: RemoteMachineView) {
+    const forget = removing?.did === m.did && removing.step === 'not-answering'
+    const r = await remote.remove(m.did, forget)
+    const stillOpen = openNow.current === m.did
+    if (stillOpen && !r.ok && r.notAnswering && !forget) { setRemoving({ did: m.did, step: 'not-answering' }); return }
     if (stillOpen) setRemoving(null)
-    say(r, MACHINE_WORDS.done.remove)
-    if (r.ok && stillOpen) closeBar()
+    say(r, MACHINE_WORDS.done.remove, undefined, nameAway(m, r.ok))
+    if (stillOpen && r.ok) closeBar()
   }
-  async function onSignOut(did: string, row: AccountRow, confirmMachineOwn: boolean): Promise<'done' | 'confirm'> {
-    const r = await remote.signOut(did, row.id, confirmMachineOwn)
-    if (r.needsConfirm) return 'confirm'
-    say(r, MACHINE_WORDS.done.signOut)
+  async function onSignOut(m: RemoteMachineView, row: AccountRow, confirmMachineOwn: boolean): Promise<'done' | 'confirm'> {
+    const r = await remote.signOut(m.did, row.id, confirmMachineOwn)
+    if (r.needsConfirm && openNow.current === m.did) return 'confirm'
+    const said: RemoteResult = r.needsConfirm ? { ok: false, code: 'not-signed-out' } : r
+    say(said, MACHINE_WORDS.done.signOut, undefined, nameAway(m, said.ok))
     return 'done'
   }
 
@@ -593,7 +600,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
             onOpenAccounts: () => openAccounts(),
             onOpenAccount: (a) => openAccounts(a),
           }}
-          onSignOut={(a, confirm) => onSignOut(m.did, a, confirm)}
+          onSignOut={(a, confirm) => onSignOut(m, a, confirm)}
           connection={connectionRowsOf(m, listed)}
           helperVersion={m.helperVersion}
           harnesses={harnessesOf(m)}
@@ -605,7 +612,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
           removing={removing?.did === m.did ? removing.step : null}
           signedIn={accountRows.filter((a) => a.signOut).length}
           sameComputerListed={m.sameComputerListed}
-          onRemoveConfirm={() => { void onRemove(m.did) }}
+          onRemoveConfirm={() => { void onRemove(m) }}
           onRemoveKeep={() => setRemoving(null)}
           read={!(leftOut ?? []).includes(m.did)}
           onRead={(read) => onRead(m.did, read)}

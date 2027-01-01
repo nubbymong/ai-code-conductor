@@ -68,6 +68,7 @@ export const MACHINE_REASON_CODES = Object.freeze([
   'no-answer',
   // 2.1.3-beta.42 (MACP41 stage 8): the Machines page's Copy command, where the clipboard refuses.
   'not-copied',
+  'not-signed-out',
   'resumes-in-tab',
   'app-updating',
   'refused',
@@ -184,6 +185,8 @@ export const MACHINE_REASON_WORDS: Readonly<Record<MachineReasonCode, MachineRea
   'no-answer': { place: 'action', line: 'No answer' },
   // The page's Copy command, where the clipboard refuses or the window has none (renderer only; main never sends it).
   'not-copied': { place: 'action', line: 'Not copied' },
+  // The page's Sign out, where the machine must be asked about first and its bar is no longer open (renderer only).
+  'not-signed-out': { place: 'action', line: 'Not signed out' },
   // HELPER_SENTENCES.agentNotReattached.
   'resumes-in-tab': { place: 'action', line: 'Resumes in its own tab' },
   // HELPER_SENTENCES.updating (the app's own update).

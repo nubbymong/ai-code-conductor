@@ -352,7 +352,16 @@ export function ReasonLine({ code, data, fallback, tone = 'muted', bare = false,
 /** One toast at a time, from the page's foot at the left (the status line's
  *  top left), over the page: role=status, so it is read out. It goes by
  *  itself after a few seconds: it fades out first, then leaves. */
-export interface Toast { id: number; ok: boolean; text: string; code?: MachineReasonCode; data?: string; name?: string }
+export interface Toast {
+  id: number
+  ok: boolean
+  text: string
+  code?: MachineReasonCode
+  data?: string
+  name?: string
+  /** The machine a refusal came from, when its bar is not the open one. */
+  from?: string
+}
 
 export const TOAST_MS = 4000
 /** How long its exit fade runs before it leaves (MOTION's 220 ms, and a little). */
@@ -399,6 +408,7 @@ export function PageToast({ toast, onGone, testId = 'machines-toast' }: { toast:
           }}
           data-ok={toast.ok ? 'true' : 'false'}
         >
+          {toast.from && <span className="shrink-0 max-w-[160px] truncate" data-copy="data">{toast.from}</span>}
           {toast.code || toast.data
             ? <ReasonLine code={toast.code} data={toast.data} fallback={toast.text} tone={toast.ok ? 'secondary' : 'danger'} />
             : toast.name

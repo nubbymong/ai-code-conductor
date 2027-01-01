@@ -179,6 +179,8 @@ export default function App() {
   /** Set by a start that shows those pages, and kept for as long as the app runs. */
   const [startedAfterUpdate, setStartedAfterUpdate] = useState(false)
   const [newAccountDetected, setNewAccountDetected] = useState<{ sessionId: string; profileId: string; email: string } | null>(null)
+  // Ends one offer only: an account found while the one before is being added keeps its own (#979).
+  const newAccountAnswered = (answered: NonNullable<typeof newAccountDetected>) => setNewAccountDetected((now) => (now === answered ? null : now))
   const addAccount = useAddAccount()
   // Deep-link the Settings page to a specific tab the next time it opens.
   // Set by the onboarding "Set up now" button and the auto-detect banner
@@ -1334,12 +1336,12 @@ export default function App() {
         {newAccountDetected && window.electronPlatform !== 'darwin' && bootGate === null && !splashUp && (
           <NewAccountPrompt
             email={newAccountDetected.email}
-            onDismiss={() => setNewAccountDetected(null)}
+            onDismiss={() => newAccountAnswered(newAccountDetected)}
             onAdd={async (name) => {
               const np = await window.electronAPI.accountProfiles.captureDetected(newAccountDetected.sessionId, name || undefined)
               await useAccountProfilesStore.getState().hydrate()
               if (np) useSessionStore.getState().updateSession(newAccountDetected.sessionId, { profileId: np.id })
-              setNewAccountDetected(null)
+              newAccountAnswered(newAccountDetected)
             }}
           />
         )}

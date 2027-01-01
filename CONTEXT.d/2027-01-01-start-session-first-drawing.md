@@ -8,6 +8,6 @@
 
 ## 2027-01-01 -- A question stays with its machine or account (#979)
 
-- `src/renderer/components/MachinesPage.tsx`: Remove, Remove anyway and the question before a machine is left out are kept with the machine they were asked for. When a machine answers a removal after another bar was opened, the page says the answer and asks nothing there, and the open bar stays. The bar's fields are made anew for each machine.
-- `src/renderer/components/NewAccountPrompt.tsx`: a second new account found while the prompt is open gets a prompt of its own.
+- `src/renderer/components/MachinesPage.tsx`: Remove, Remove anyway, the question before a machine is left out and Sign out are kept with the machine they were asked for. When a machine answers a removal or a sign-out after another bar was opened, or after the page was left, the page says the answer with the machine's name and asks nothing there, and the open bar stays. The bar's fields and its account questions are made anew for each machine.
+- `src/renderer/components/NewAccountPrompt.tsx`: a second new account found while the prompt is open gets a prompt of its own, and the end of the first one leaves it there (`src/renderer/App.tsx`).
 - `tests/unit/renderer/machines-page-questions.test.tsx` and `new-account-prompt.test.tsx`.

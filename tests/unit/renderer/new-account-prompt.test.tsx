@@ -12,6 +12,8 @@ import { describe, it, expect, vi, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import { readFileSync } from 'node:fs'
+import { resolve } from 'node:path'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -53,6 +55,30 @@ describe('NewAccountPrompt, a second new account while it is open (#979)', () =>
     expect(second).toHaveBeenCalledWith('')
     act(() => root.unmount())
     container.remove()
+  })
+})
+
+describe('App clears only the account that was answered (#979)', () => {
+  // A second account can be found while the first is being added or is closing:
+  // its offer comes once, so the end of the first must not take it away.
+  const APP = readFileSync(resolve(__dirname, '../../../src/renderer/App.tsx'), 'utf8')
+  it('the prompt of the account that was answered goes, the one of an account found meanwhile stays', () => {
+    const body = /const newAccountAnswered = (\(.*\) => .*)$/m.exec(APP.replace(/\r/g, ''))?.[1]
+    expect(body, 'App.tsx names what ends an offer').toBeTruthy()
+    let now: object | null = null
+    const first = { email: 'first@example.com' }
+    const second = { email: 'second@example.com' }
+    const done = new Function('setNewAccountDetected', `return ${body!.replace(/: NonNullable<typeof newAccountDetected>/, '')}`)((next: (x: object | null) => object | null) => { now = next(now) }) as (x: object) => void
+    now = first
+    done(first)
+    expect(now).toBeNull()
+    now = second
+    done(first)
+    expect(now).toBe(second)
+  })
+  it('nothing in App clears an offer any other way', () => {
+    expect(APP).not.toContain('setNewAccountDetected(null)')
+    expect(APP.match(/newAccountAnswered\(newAccountDetected\)/g)).toHaveLength(2)
   })
 })
 

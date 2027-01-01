@@ -551,9 +551,10 @@ async function startConfig(s: Started, which: J.Which, role: 'first' | 'second')
     if (which !== 'new') {
       await until(`the account dialog for ${label} to settle`, 5_000, async () => {
         const before = chosen
+        await sleep(300)
         chosen = await shown()
         return chosen !== '' && chosen === before
-      }, 300)
+      }, 0)
     }
     await picture(s, `dialog-${role}`)
     await must('Launch in the account dialog', 10_000, s, '[data-testid="account-launch-confirm"]')
