@@ -1,9 +1,17 @@
 // Kite, a made-up assistant (tests/fixtures/third-harness), registered the way
-// the app registers its own and asked at each surface of the app whether it is
-// carried there. The surfaces that do not carry it today are named, each with
-// what mends it, in tests/wp1/third-harness-missing.json. That list only gets
-// shorter: a listed surface that passes fails here until it is taken out, and a
-// surface that is not listed must pass.
+// the app registers its own and asked at the surfaces of the table below whether
+// it is carried there. The surfaces of that table that do not carry it today are
+// named, each with what mends it, in tests/wp1/third-harness-missing.json. That
+// list only gets shorter: a listed surface that passes fails here until it is
+// taken out, and a surface that is not listed must pass.
+//
+// NOT ASKED HERE. The table is not every surface a person meets with an
+// assistant. It does not ask about its service status in the title bar
+// (TitleBar.tsx, service-status.ts), the first-start and setup pages, usage and
+// limits on cards, Switch account, the list of conversations to resume, the
+// model and mode pickers of a tab, or a review asked for from another machine.
+// So an empty list of missing surfaces does not say that an assistant is carried
+// at these: a row for each can come with the change that mends it.
 //
 // Each check drives the code of its surface and answers null (carried) or what
 // happened instead. A check that throws fails this test: it is never counted as
@@ -283,13 +291,19 @@ const SURFACES: readonly Surface[] = [
   },
   {
     // The card's own pill, which the sidebar, the top bar and the account cards all draw.
-    id: 'card-mark-name', what: 'its mark and name on a card', control: true,
+    id: 'card-mark', what: 'its mark on a card', control: true,
+    check: (s) => {
+      const mark = windowCore.tryGetRendererProvider(s.id as never)?.icon?.paths[0]
+      const drawn = renderToStaticMarkup(createElement(HarnessPill, { harness: s.id as never, label: s.name }))
+      return mark && drawn.includes(`d="${mark}"`) ? null : 'a card does not draw its mark'
+    },
+  },
+  // The name a card says, by the sidebar's own rule.
+  {
+    id: 'card-name', what: 'its name on a card', control: true,
     check: (s) => {
       const name = harnessName(s.id as never)
-      if (name !== s.name) return `a card names it "${name}"`
-      const mark = windowCore.tryGetRendererProvider(s.id as never)?.icon?.paths[0]
-      const drawn = renderToStaticMarkup(createElement(HarnessPill, { harness: s.id as never, label: name }))
-      return mark && drawn.includes(`d="${mark}"`) ? null : 'a card does not draw its mark'
+      return name === s.name ? null : `a card names it "${name}"`
     },
   },
   {
@@ -379,14 +393,20 @@ const SURFACES: readonly Surface[] = [
     },
   },
   {
-    // The tools server's record of a session's assistant, and the tool groups it serves from; serving takes a running server and a client.
-    id: 'tools-server', what: 'known to the app\'s tools server, and its review offered there', control: true,
+    // The tools server's record of a session's assistant; serving takes a running server and a client.
+    id: 'tools-server-session', what: 'its session known to the app\'s tools server', control: true,
     check: (s) => {
       const sid = `tools-${s.id}`
       issueMcpSessionToken(sid, s.id as never)
       const known = mcpSessionProvider(sid)
       releaseMcpSessionProvider(sid)
-      if (known !== s.id) return `the tools server takes its session for ${String(known)}`
+      return known === s.id ? null : `the tools server takes its session for ${String(known)}`
+    },
+  },
+  // The tool groups the server serves from, as the Agent tools page draws them.
+  {
+    id: 'tools-server-review', what: 'its review offered by the app\'s tools server', control: true,
+    check: (s) => {
       if (!mainCore.tryGetProviderPackage(s.id as never)?.review) throw new Error(`${s.name} has no review operation`)
       return agentToolRowOf(s.reviewTool) === s.reviewRow ? null : `there is no ${s.reviewTool} tool, so no session can ask for its review`
     },
@@ -397,14 +417,18 @@ const SURFACES: readonly Surface[] = [
     check: (s) => (shouldRegisterRun({ provider: s.id as never }, { loggingEnabled: true, loggingConsentSeen: true, loggingConsentVersion: LOGGING_CONSENT_VERSION })
       ? null : 'a session of it is not registered for logging'),
   },
-  // The price list main builds from the packages, and the page's list of assistants that have data.
+  // The price list main builds from the packages.
   {
-    id: 'tokenomics', what: 'priced, and listed in Tokenomics', control: true,
+    id: 'tokenomics-priced', what: 'its models priced', control: true,
     check: (s) => {
       const model = mainCore.tryGetProviderPackage(s.id as never)?.pricing?.keys()[0]
-      if (!model || !getAllPricing()[model]) return 'its prices are not among the app\'s'
-      return tkProvidersWithData([{ provider: s.id }] as never).includes(s.id as never) ? null : 'its usage is priced, but the Tokenomics page lists no such assistant'
+      return model && getAllPricing()[model] ? null : 'its prices are not among the app\'s'
     },
+  },
+  // The page's list of assistants that have data.
+  {
+    id: 'tokenomics-listed', what: 'listed in Tokenomics', control: true,
+    check: (s) => (tkProvidersWithData([{ provider: s.id }] as never).includes(s.id as never) ? null : 'the Tokenomics page lists no such assistant'),
   },
   // The door a run request comes in by; a run itself starts the program.
   {
