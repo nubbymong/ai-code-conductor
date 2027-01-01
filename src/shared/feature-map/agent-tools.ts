@@ -10,6 +10,10 @@ export const AGENT_TOOLS_FEATURES = [
     files: [R + 'components/AgentToolsPage.tsx'],
     knowledge: [{ section: 'tools', starts: 'The app can hand every session a small set of ready-made tools', covers: 'a small set of ready-made tools with no setup' }, { section: 'code-review', starts: 'Each direction has its own switch on the Agent tools page', covers: 'Codex review (Claude sessions can ask Codex to review)' }],
     guide: ['agent-tools', 'code-review'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Claude Code sessions get the tools switched on here: browser, canvas, review and vision tools.' },
+      { assistant: 'codex', kind: 'differs', what: 'On the Auto preset only the canvas snapshot, review and inbox tools run without asking; Codex is refused the others.', says: null },
+    ],
     elements: [
       { id: 'agent-tools.page.page', name: 'Agent tools', anchor: { page: 'vision', testid: 'mcp-tools' }, kinds: ['status'], states: ['shown'] },
       { id: 'agent-tools.page.head', name: 'Agent tools switch', anchor: { testid: 'tools-head' }, kinds: ['status'], states: ['shown'] },
@@ -22,6 +26,10 @@ export const AGENT_TOOLS_FEATURES = [
     files: [R + 'components/sentinel/SentinelDot.tsx', R + 'components/sentinel/SentinelPanel.tsx', R + 'components/sentinel/HarnessMark.tsx'],
     knowledge: [{ section: 'sentinel', starts: 'Sentinel is an optional watcher', covers: 'checks new releases of the assistants you use' }],
     guide: ['sentinel'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: "Watches Claude Code's releases and models, and that account analyses an update for changes that affect you." },
+      { assistant: 'codex', kind: 'same', what: "Watches Codex's releases, and that account analyses an update for changes that affect you." },
+    ],
     elements: [
       { id: 'agent-tools.sentinel.pill', name: 'Sentinel', anchor: { testid: 'sentinel-cap' }, kinds: ['hover', 'action'], does: 'Opens the findings', hover: 'What Sentinel last found' },
       { id: 'agent-tools.sentinel.pill-folded', name: 'Sentinel, folded', anchor: { testid: 'status-sentinel' }, kinds: ['hover', 'action'], does: 'Opens the findings', hover: 'What Sentinel last found' },
@@ -42,6 +50,7 @@ export const AGENT_TOOLS_FEATURES = [
     files: [R + 'components/CloudAgentsPage.tsx', R + 'components/orchestration-preview/OrchestrationPreview.tsx', R + 'components/EarlierAgents.tsx', R + 'components/orchestration-preview/Board.tsx', R + 'components/orchestration-preview/Inspector.tsx'],
     knowledge: [],
     guide: ['orchestration'],
+    assistants: { none: 'A walkthrough with mock data, and the saved list of earlier cloud agents; it starts no assistant.' },
     elements: [
       { id: 'agent-tools.orchestration.page', name: 'Orchestration preview', anchor: { page: 'cloud-agents', testid: 'cloud-agents-page' }, kinds: ['status'], states: ['shown'] },
       { id: 'agent-tools.orchestration.chapters', name: 'Walkthrough chapters', anchor: { testid: 'orchestration-chapters' }, kinds: ['status'], states: ['shown'] },
@@ -55,6 +64,10 @@ export const AGENT_TOOLS_FEATURES = [
     files: [R + 'components/settings/CodeReviewTools.tsx', R + 'components/AgentToolsPage.tsx', R + 'components/SessionStatusStrip.tsx', R + 'components/settings/accounts/AccountsSurface.tsx'],
     knowledge: [{ section: 'code-review', starts: 'Code review asks the other assistant for a second opinion', covers: 'From a Claude session, ask for a Codex review' }],
     guide: ['code-review'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Claude Code can ask Codex for a review and counts them on its status line; on another machine only on Linux x86-64, never a container.' },
+      { assistant: 'codex', kind: 'gap', what: 'A Codex session can ask Claude Code for a review, but its status line shows no review count.', issue: 0 },
+    ],
     elements: [
       {
         id: 'agent-tools.code-review.switches', name: 'Tool switches', anchor: { setting: 'conductorTools' }, kinds: ['choice'],
@@ -69,6 +82,10 @@ export const AGENT_TOOLS_FEATURES = [
     files: [R + 'components/SettingsPage.tsx', R + 'components/sidebar/Badges.tsx', R + 'components/sidebar/SessionRow.tsx'],
     knowledge: [{ section: 'sessions', starts: 'The sidebar. Saved and Running are one switch', covers: 'how many agents, shells or watchers the session runs' }],
     guide: ['dynamic-workflows'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: "Cards show the agents a workflow runs, and a setting can switch Claude Code's dynamic workflows off." },
+      { assistant: 'codex', kind: 'differs', what: 'The switch is for Claude Code only; Codex sessions start as before.', says: { words: 'Disable Claude Code dynamic workflows', file: 'src/renderer/components/SettingsPage.tsx' } },
+    ],
     elements: [
       {
         id: 'agent-tools.workflows.off', name: 'Disable Claude Code dynamic workflows', anchor: { setting: 'disableClaudeWorkflows' }, kinds: ['choice'],
