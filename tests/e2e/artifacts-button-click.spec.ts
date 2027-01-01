@@ -81,11 +81,11 @@ test.describe('#513 Artifacts button — account-backed session', () => {
     test.setTimeout(90000)
     const page: Page = ctx.page
 
-    // Resume the seeded session so its pane (and command bar) mount.
+    // Resume the seeded session so its pane (and command bar) mount. The app
+    // always asks here (a session was saved), a moment after its window is up.
     const prompt = page.getByRole('dialog', { name: /Resume sessions/i })
-    if (await prompt.isVisible().catch(() => false)) {
-      await prompt.getByRole('button', { name: 'Resume' }).click()
-    }
+    await expect(prompt).toBeVisible({ timeout: 30000 })
+    await prompt.getByRole('button', { name: 'Resume' }).click()
     await expect(page.locator('.session-card').filter({ hasText: SESSION_LABEL }).first()).toBeVisible({ timeout: 30000 })
 
     // The command bar's core tools render, and the Artifacts button is among them.
