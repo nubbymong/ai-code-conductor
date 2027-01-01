@@ -56,7 +56,7 @@ export interface BuildClaudeLaunchCommandOptions {
   platform: 'win32' | 'posix' | string
   /** The (already account/worktree-resolved) directory to cd into before launch. */
   cwd: string
-  /** Resolved claude binary path/command (resolveClaudeForPty().cmd). */
+  /** Resolved claude binary path/command (the provider's resolveBinary). */
   claudeBin: string
   /** Pre-built extra flag string (e.g. ` --effort high --settings '...' --mcp-config '...'`). */
   extraFlags: string
@@ -1342,7 +1342,7 @@ function claudeLaunchLine(opts: BuildClaudeLaunchCommandOptions, counted: (lengt
 
 /**
  * The line a sign-in tab on this computer types:
- * the installed Claude Code (`claudeBin`, resolveClaudeForPty's answer), in
+ * the installed Claude Code (`claudeBin`, the provider's resolveBinary answer), in
  * `cwd`, with no options, no resume list and no conversation to resume.
  *
  * It is buildClaudeLaunchCommand's line, not a line of its own, so it is

@@ -23,6 +23,10 @@ export function claudeStartAtBoot({ env, refreshPath }: ProviderStartAtBoot): vo
   })
 }
 
+/** SessionProvider.primaryAccountByDefault, writesTokenFiles and takesAskMod:
+ *  what pty:spawn makes ready before a start of Claude Code on this computer. */
+export const CLAUDE_START_NEEDS = Object.freeze({ primaryAccountByDefault: true, writesTokenFiles: true, takesAskMod: true } as const)
+
 /** SessionProvider.startWaits. First the app's own look for Claude Code at its
  *  start (start-lookup.ts), then the walk of PATH a later launch makes off the
  *  event loop when no recent answer is kept (launch-walk.ts): never side by

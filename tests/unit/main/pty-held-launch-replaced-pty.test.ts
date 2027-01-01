@@ -142,7 +142,8 @@ vi.mock('../../../src/main/provider-accounts', () => ({
 }))
 
 const consumers = await import('../../../src/main/profile-consumers')
-const { spawnPty, killPty, isSessionWritable, beginSpawnPreparation, REMOVED_ACCOUNT_REFUSAL } = await import('../../../src/main/pty-manager')
+const { spawnPty, killPty, isSessionWritable, beginSpawnPreparation } = await import('../../../src/main/pty-manager')
+const { REMOVED_ACCOUNT_REFUSAL } = await import('../../../src/main/providers/claude/prepare')
 const { isPtySessionLive } = await import('../../../src/main/session-registry')
 const { PROVIDER_IDS, providerOffMessage } = await import('../../../src/shared/providers')
 const { registerFakeClaudePackage } = await import('../../helpers/claude-package')

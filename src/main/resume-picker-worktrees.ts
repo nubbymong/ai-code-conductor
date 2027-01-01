@@ -1,7 +1,7 @@
 // The resume picker's list of worktrees, read the way the picker reads it
 // (scripts/resume-picker.js), for the project-settings gate of a managed
-// launch that runs the picker: pty-manager.ts gates each folder in the list
-// before the launch starts (managedPickerLaunch, gatePickerSiblingDirs).
+// launch that runs the picker: each folder in the list is gated before the
+// launch starts (start-preparation.ts projectCheckHold, gatePickerSiblingDirs).
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'

@@ -652,7 +652,7 @@
    "what": "The session's environment",
    "state": "different",
    "natural": true,
-   "why": "Natural, by reason: It runs there. Here: This computer's. On a machine: The machine's: src/main/remote-helper/session.ts. Scan B finds these for the second assistant’s start (src/main/providers/codex/spawn.ts against src/main/providers/codex/remote-launch.ts), each a variable of one side’s own machinery: here the resume list’s program of this computer (CCC_CODEX_EXECUTABLE, CCC_CODEX_PICK_FILE, CCC_CODEX_PICK_DIR_ID, CCC_CODEX_OPEN_ELSEWHERE, CCC_CONFIG_DIR, CCC_CODEX_RESUME_WORDS, what that list adds to a conversation it resumes, which a machine’s launch writes on its own line after `resume`, and CCC_CODEX_EXECUTABLE_ARGS, what goes before every argument of the Codex it starts: on Windows an npm or pnpm install is node with the package’s entry, src/main/providers/codex/codex-start.ts), for that same install on Windows the NODE_PATH pnpm’s own launcher sets (NODE_PATH), the hook forwarder’s file and the session id it names the session by (CCC_CODEX_HOOK_FILE, CLAUDE_MULTI_SESSION_ID), the token of this computer’s tool server (CONDUCTOR_MCP_TOKEN) and, on Windows, the setting that has cmd.exe look programs up on PATH only (NoDefaultCurrentDirectoryInExePath); on a machine the helper’s hook mode names the session and its store (AICC_HELPER_SESSION, AICC_HELPER_STORE, AICC_HELPER_STATUS_FROM) and the tools go through its relay with no token. pty-manager.ts finishes Claude Code’s start with two more of this computer’s own: the app’s config folder for the resume list (CCC_CONFIG_DIR) and the folders the project gate checked, which the resume list may relaunch in (CCC_GATED_DIRS); the second assistant’s start does not pass through that finish, sets the config folder itself (above) and sets nothing for the gate’s folders; a machine has no such list. Claude Code’s own start function (src/main/providers/claude/local-launch.ts) sets one more: the tab’s name (CCC_SESSION_NAME), for the line it types into this computer’s shell, which names the variable after --name so that no shell parses the name; both starts give Claude Code the name with --name, but a direct start on Windows and a machine’s launch (src/main/providers/claude/remote-launch.ts, src/main/session-name-launch.ts) pass it as an argument of their own, so a machine sets no variable for it. On a Windows host the machine’s launch writes that argument into the one line Windows hands the program (session-name-launch.ts remoteSessionNameArgs; src/main/remote-helper/session.ts checkWindowsLineValues and windowsLineArgs), as a direct start writes its own (src/main/providers/claude/direct-launch.ts). Claude Code’s start sets two more of this computer’s own, the twins of the second assistant’s above. On Windows, the setting that has a program looked up only in the folders PATH names in full, never in the project folder (NoDefaultCurrentDirectoryInExePath, src/main/windows-programs.ts withFullyQualifiedProgramLookup, which buildClaudeLocalSpawn in src/main/providers/claude/spawn.ts applies to every Windows start of Claude Code and to the app’s install or update tab). On every system where the resume list runs, the Claude Code the list starts (CCC_CLAUDE_BIN, src/main/providers/claude/launch-command.ts CLAUDE_BIN_ENV): the line typed for the list sets it (buildClaudeLaunchCommand, in PowerShell or in a POSIX shell), and on Windows a direct start that runs the list sets it too (src/main/providers/claude/direct-launch.ts buildClaudeDirectLaunch), which is where scan B reads it. A machine’s launch sets neither. On this computer a session on an added account, and a sign-in tab, also name, for the line typed into its shell or PowerShell, what that line clears before it starts the CLI (CCC_LEFT_OUT, src/main/terminal-launch-line.ts, set by Claude Code’s own start function and, for a sign-in tab, src/main/local-sign-in-tab.ts). A machine’s start is not that line and sets no such variable.",
+   "why": "Natural, by reason: It runs there. Here: This computer's. On a machine: The machine's: src/main/remote-helper/session.ts. Scan B finds these for the second assistant’s start (src/main/providers/codex/spawn.ts against src/main/providers/codex/remote-launch.ts), each a variable of one side’s own machinery: here the resume list’s program of this computer (CCC_CODEX_EXECUTABLE, CCC_CODEX_PICK_FILE, CCC_CODEX_PICK_DIR_ID, CCC_CODEX_OPEN_ELSEWHERE, CCC_CONFIG_DIR, CCC_CODEX_RESUME_WORDS, what that list adds to a conversation it resumes, which a machine’s launch writes on its own line after `resume`, and CCC_CODEX_EXECUTABLE_ARGS, what goes before every argument of the Codex it starts: on Windows an npm or pnpm install is node with the package’s entry, src/main/providers/codex/codex-start.ts), for that same install on Windows the NODE_PATH pnpm’s own launcher sets (NODE_PATH), the hook forwarder’s file and the session id it names the session by (CCC_CODEX_HOOK_FILE, CLAUDE_MULTI_SESSION_ID), the token of this computer’s tool server (CONDUCTOR_MCP_TOKEN) and, on Windows, the setting that has cmd.exe look programs up on PATH only (NoDefaultCurrentDirectoryInExePath); on a machine the helper’s hook mode names the session and its store (AICC_HELPER_SESSION, AICC_HELPER_STORE, AICC_HELPER_STATUS_FROM) and the tools go through its relay with no token. pty-manager.ts finishes Claude Code’s start with two more of this computer’s own: the app’s config folder for the resume list (CCC_CONFIG_DIR) and the folders the project gate checked, which the resume list may relaunch in (CCC_GATED_DIRS); the second assistant’s start does not pass through that finish, sets the config folder itself (above) and sets nothing for the gate’s folders; a machine has no such list. Claude Code’s own start function (src/main/providers/claude/local-launch.ts) sets one more: the tab’s name (CCC_SESSION_NAME), for the line it types into this computer’s shell, which names the variable after --name so that no shell parses the name; both starts give Claude Code the name with --name, but a direct start on Windows and a machine’s launch (src/main/providers/claude/remote-launch.ts, src/main/session-name-launch.ts) pass it as an argument of their own, so a machine sets no variable for it. On a Windows host the machine’s launch writes that argument into the one line Windows hands the program (session-name-launch.ts remoteSessionNameArgs; src/main/remote-helper/session.ts checkWindowsLineValues and windowsLineArgs), as a direct start writes its own (src/main/providers/claude/direct-launch.ts). Claude Code’s start sets two more of this computer’s own, the twins of the second assistant’s above. On Windows, the setting that has a program looked up only in the folders PATH names in full, never in the project folder (NoDefaultCurrentDirectoryInExePath, src/main/windows-programs.ts withFullyQualifiedProgramLookup, which buildClaudeLocalSpawn in src/main/providers/claude/spawn.ts applies to every Windows start of Claude Code, and buildTerminalShell in src/main/terminal-tab.ts to the app’s install or update tab and to a sign-in tab). On every system where the resume list runs, the Claude Code the list starts (CCC_CLAUDE_BIN, src/main/providers/claude/launch-command.ts CLAUDE_BIN_ENV): the line typed for the list sets it (buildClaudeLaunchCommand, in PowerShell or in a POSIX shell), and on Windows a direct start that runs the list sets it too (src/main/providers/claude/direct-launch.ts buildClaudeDirectLaunch), which is where scan B reads it. A machine’s launch sets neither. On this computer a session on an added account, and a sign-in tab, also name, for the line typed into its shell or PowerShell, what that line clears before it starts the CLI (CCC_LEFT_OUT, src/main/terminal-launch-line.ts, set by Claude Code’s own start function and, for a sign-in tab, src/main/local-sign-in-tab.ts). A machine’s start is not that line and sets no such variable.",
    "scans": [
     "B:claude:env:CCC_CLAUDE_BIN",
     "B:claude:env:CCC_CONFIG_DIR",
@@ -1252,10 +1252,10 @@
   {
    "file": "src/main/ipc/pty-handlers.ts",
    "in": "spawnSession",
-   "asks": "!options.ssh",
+   "asks": "!options?.ssh",
    "nth": 1,
    "entry": "K14",
-   "why": "The second assistant’s own-sign-in launch is a local start only; a remote start of it goes through the helper and the package’s own remote launch, which is why this flag is false for any start with a connection."
+   "why": "The accounts service prepares an account before a start only for a session on this computer whose package lists that launch; a remote start of the same assistant runs on its machine’s own sign-in and goes through the helper and the package’s own remote launch."
   },
   {
    "file": "src/main/ipc/pty-handlers.ts",
@@ -1269,17 +1269,9 @@
    "file": "src/main/ipc/pty-handlers.ts",
    "in": "spawnSession",
    "asks": "!options?.ssh",
-   "nth": 1,
-   "entry": "K14",
-   "why": "A local Claude launch is held while the start’s profile steps run; a remote start has no profile of this computer to wait for, so it is never held."
-  },
-  {
-   "file": "src/main/ipc/pty-handlers.ts",
-   "in": "spawnSession",
-   "asks": "!options?.ssh",
    "nth": 2,
    "entry": "K14",
-   "why": "A local launch waits for the script folders to be read; a remote start reads its folders on the machine and never waits on this computer’s."
+   "why": "The tab’s own package is asked about a start on this computer: its start waits, whether it runs on the primary account (held while the start’s profile steps run), its token files and the Ask Conductor mod. A remote start’s program starts on the machine, which has no profile, folder or program of this computer to wait for."
   },
   {
    "file": "src/main/ipc/pty-handlers.ts",
@@ -1287,13 +1279,13 @@
    "asks": "!options?.ssh",
    "nth": 3,
    "entry": "K14",
-   "why": "A start on this computer: its package’s start waits are asked for it, and a local Claude launch is marked for the resume-list steps that follow. A remote start’s program starts on the machine, and its resume list is the machine’s own, asked through the helper."
+   "why": "A local launch waits for the script folders to be read; a remote start reads its folders on the machine and never waits on this computer’s."
   },
   {
    "file": "src/main/ipc/pty-handlers.ts",
    "in": "spawnSession",
    "asks": "!options.ssh",
-   "nth": 2,
+   "nth": 1,
    "entry": "K14",
    "why": "An elevated Windows shell is a local-only start (the owner’s Windows rights are this computer’s); a shell on another machine cannot be elevated from here, which is a natural difference."
   },
@@ -1325,7 +1317,7 @@
    "file": "src/main/ipc/pty-handlers.ts",
    "in": "spawnSession",
    "asks": "!options.ssh",
-   "nth": 3,
+   "nth": 2,
    "entry": "D70",
    "why": "Button secrets are collected for a local terminal-only start; a remote shell is never given them, which is the listed natural difference of button secrets."
   },
@@ -1418,20 +1410,6 @@
   },
   {
    "file": "src/main/pty-manager.ts",
-   "in": "managedLaunchGateDirs",
-   "asks": "options?.ssh",
-   "entry": "K14",
-   "why": "The folders a managed launch gate checks are this computer’s; a remote start’s project is asked on its machine, by the package’s own remote launch."
-  },
-  {
-   "file": "src/main/pty-manager.ts",
-   "in": "managedPickerLaunch",
-   "asks": "!options.ssh",
-   "entry": "K14",
-   "why": "The managed resume picker is a local Claude launch; a remote start’s picker is the machine’s own list, shown through the helper."
-  },
-  {
-   "file": "src/main/pty-manager.ts",
    "in": "localLaunchFor",
    "asks": "options?.ssh",
    "entry": "K14",
@@ -1473,22 +1451,6 @@
    "nth": 2,
    "entry": "K5",
    "why": "The watchdog is started for local agent sessions only; a remote session’s watchdog runs on the helper side with what it needs before it types (D82)."
-  },
-  {
-   "file": "src/main/pty-manager.ts",
-   "in": "spawnPtyResolved",
-   "asks": "!options?.ssh",
-   "nth": 3,
-   "entry": "K1",
-   "why": "The run record’s Codex flag is set for a local start only; a remote Codex session’s run is recorded by the helper, which is the status-fields difference the list names."
-  },
-  {
-   "file": "src/main/pty-manager.ts",
-   "in": "spawnPtyResolved",
-   "asks": "!options?.ssh",
-   "nth": 4,
-   "entry": "K1",
-   "why": "The run record’s Claude flag likewise is set for a local start only; the helper records a remote one."
   },
   {
    "file": "src/main/remote-helper/askpass.ts",

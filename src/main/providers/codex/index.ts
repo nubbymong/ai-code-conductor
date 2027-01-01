@@ -226,6 +226,8 @@ export class CodexProvider implements SessionProvider {
   readonly id = 'codex' as const
   readonly displayName = 'Codex'
   readonly exitKeys = CODEX_EXIT_KEYS
+  /** Its local runs are bound by the log binder of its session files (SessionProvider.recordedByRolloutBinder). */
+  readonly recordedByRolloutBinder = true as const
 
   /** `liveUsage` (usage track MP3): where each session's allowance is
    *  recorded, by its realm's sessions folder, for the Account usage page. */

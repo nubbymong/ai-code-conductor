@@ -24,7 +24,8 @@
 import { describe, it, expect } from 'vitest'
 import { AGENTS_LAUNCHER_ROOM, LAUNCHER_PROGRAM_LOOKUP, buildClaudeLaunchCommand, openingTextRoom } from '../../../src/main/providers/claude/launch-command'
 import { CMD_EXE_LINE_LIMIT, OPENING_TEXT_MIN, askPromptEnvValue, askPromptRef, fitOpeningText, secretRef } from '../../../src/main/terminal-launch-line'
-import { buildClaudeLocalSpawn } from '../../../src/main/providers/claude/spawn'
+import { buildClaudeLocalSpawn, claudeTerminalTabEnv } from '../../../src/main/providers/claude/spawn'
+import { flatTerminalTab } from '../../helpers/flat-launch'
 import { sessionNameForWindowsShell } from '../../../src/shared/session-name'
 
 const BASE = {
@@ -383,11 +384,14 @@ describe('buildClaudeLocalSpawn — the question lives in the env', () => {
   it('an inherited value, in any spelling, reaches no session; the launch\'s own does', () => {
     const source = { SystemRoot: 'C:\\Windows', PATH: 'C:\\Windows\\System32', SHELL: '/bin/bash', CCC_ASK_PROMPT: 'inherited', ccc_ask_prompt: 'x', Ccc_Ask_Prompt: 'y', KEEP: '1' }
     const named = (env: Record<string, string>) => Object.keys(env).filter((k) => k.toUpperCase() === 'CCC_ASK_PROMPT')
-    for (const opts of [BASE_SPAWN, { ...BASE_SPAWN, shellOnly: true }, { ...BASE_SPAWN, askPrompt: '' }]) {
+    for (const opts of [BASE_SPAWN, { ...BASE_SPAWN, askPrompt: '' }]) {
       const { env } = buildClaudeLocalSpawn(opts, source)
       expect(named(env)).toEqual([])
       expect(env.KEEP).toBe('1')
     }
+    const tab = flatTerminalTab({ terminalTabEnv: claudeTerminalTabEnv }, { ...BASE_SPAWN, shellOnly: true }, source)
+    expect(named(tab.env)).toEqual([])
+    expect(tab.env.KEEP).toBe('1')
     const { env } = buildClaudeLocalSpawn({ ...BASE_SPAWN, askPrompt: 'my question' }, source)
     expect(named(env)).toEqual(['CCC_ASK_PROMPT'])
     expect(env.CCC_ASK_PROMPT).toBe(askPromptEnvValue('my question', isWindows))

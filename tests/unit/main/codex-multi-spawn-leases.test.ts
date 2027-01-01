@@ -182,6 +182,8 @@ const { _resetConfigLaunchClaimsForTest, seedRestoredSessions } = await import('
 
 const fakeWin = { isDestroyed: () => false, webContents: { send: (...args: unknown[]) => { h.sent.push(args) } } }
 registerPtyHandlers(() => fakeWin as never)
+// pty:spawn asks the session's own package what its start takes: the app's packages, registered.
+await (await import('../../helpers/app-packages')).registerAppPackages()
 const spawnAs = (id: string, over: Record<string, unknown> = {}) =>
   h.handlers.get('pty:spawn')!({}, id, { cwd: os.tmpdir(), provider: 'codex', codexOptions: { permissionsPreset: 'read-only' }, configId: 'cfgcodex', ...over })
 const closeTab = (id: string) => h.listeners.get('pty:kill')!({}, id)

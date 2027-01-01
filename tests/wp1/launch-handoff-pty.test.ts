@@ -20,9 +20,10 @@
 // cases here put the REAL accounts service over the REAL Claude Code and
 // Codex packages behind that question, on each platform the app runs on, so
 // the answer a Codex launch gets is the Codex package's own `session.launch`
-// declaration and not a stand-in's. They also hold the line at a launch: the
-// row that runs Claude Code's launch is Claude Code's alone (Codex has no row
-// since 2.1.3-beta.19 section 2: its package's local launch group starts it).
+// declaration and not a stand-in's. They also hold the line at a launch: each
+// assistant is started by its own package's local launch group (2.1.3-beta.19
+// section 2), Claude Code's in the shell the app opens, Codex's as the
+// terminal's own program.
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 // The Ask Conductor mod's look-ahead and folder build write under the resources
 // folder. This file's folder is a temp folder, and no case here reaches the mod
@@ -214,7 +215,7 @@ vi.mock('../../src/main/provider-accounts', () => ({
   }),
 }))
 
-const { LOCAL_LAUNCH_STYLE, _setLocalLaunchStylesForTest, spawnPty, killPty, killAllPty, holdsCodexLaunchLease, countUnleasedAgentSessions, beginSpawnPreparation, CODEX_LEASE_EXIT_GRACE_MS, codexRunEnded, rememberUncertainCodexConversationsFrom, getKeptCodexConversation, noteCodexHookTranscript } = await import('../../src/main/pty-manager')
+const { spawnPty, killPty, killAllPty, holdsCodexLaunchLease, countUnleasedAgentSessions, beginSpawnPreparation, CODEX_LEASE_EXIT_GRACE_MS, codexRunEnded, rememberUncertainCodexConversationsFrom, getKeptCodexConversation, noteCodexHookTranscript } = await import('../../src/main/pty-manager')
 h.watchFn = (await import('../../src/main/providers/codex/telemetry')).watchAndClaimRollout as never
 const { codexDayFolders, codexFolderIdentity } = await import('../../src/main/providers/codex/rollout-lookup')
 const { registerPtyHandlers, CODEX_CARRY_EXIT_WAIT_MS, CODEX_CARRY_TIMEOUT_MS } = await import('../../src/main/ipc/pty-handlers')
@@ -232,6 +233,8 @@ const sent: string[] = []
 let destroyed = false
 const fakeWin = { isDestroyed: () => destroyed, webContents: { send: (ch: string) => { sent.push(ch) } } } as unknown as Parameters<typeof spawnPty>[0]
 registerPtyHandlers(() => fakeWin as never)
+// pty:spawn asks the session's own package what its start takes: the app's packages, registered.
+await (await import('../helpers/app-packages')).registerAppPackages()
 const spawnIpc = (opts: Record<string, unknown>) => h.handlers.get('pty:spawn')!({}, SID, opts)
 const killIpc = () => h.listeners.get('pty:kill')!({}, SID)
 
@@ -276,7 +279,6 @@ beforeEach(() => {
   h.claudeReview = []
   h.ptyCwds = []
   h.localLaunch = null
-  _setLocalLaunchStylesForTest(null)
   sent.length = 0
   destroyed = false
 })
@@ -1199,61 +1201,13 @@ describe('a Codex launch asks whether its sessions start here of the Codex packa
   })
 })
 
-describe('the row that runs Claude Code\'s launch is Claude Code\'s alone (WP1.38)', () => {
-  // Two lines hold this at a launch: the lookup gives that row to Claude Code
-  // alone (before anything of the session is touched), and the branch that
-  // runs Claude Code's launch refuses any other id. Mutation to prove this
-  // can fail: remove both. With only the lookup's check removed the launch is
-  // still refused, by the branch (the lookup's own case, in
-  // tests/unit/main/pty-local-launch-registry.test.ts, fails then); with only
-  // the branch's removed it is still refused, by the lookup (the branch's own
-  // case, the next one here, fails then).
-  it('Codex under a copy of that row is refused at a launch, and is not started the way Claude Code is', () => {
-    _setLocalLaunchStylesForTest({ claude: LOCAL_LAUNCH_STYLE.claude, codex: LOCAL_LAUNCH_STYLE.claude })
-    expect(() => start(launch('a'))).toThrow(/is not one this app can start/)
-    expect(h.ptys).toHaveLength(0)
-    expect(h.built).toHaveLength(0)
-    // Claude Code itself is started by that row, as before.
-    spawnPty(fakeWin, SID, { cwd: os.tmpdir(), provider: 'claude' })
-    expect(h.ptys).toHaveLength(1)
-    expect(h.ptys[0].cmd).toBe('pwsh')
-  })
-
-  // The branch's own refusal, by itself. The lookup answers first at every
-  // launch, so the branch is reached with another id only when the lookup did
-  // not refuse it: here the lookup is made to take each row as the rows hold
-  // it (the test hook's second argument), and Codex holds a copy of Claude
-  // Code's row. The lookup then hands the branch a launch that is not Claude
-  // Code's, and the branch refuses it. Mutation to prove this can fail:
-  // remove the branch's refusal alone (the lookup's stays as it is).
-  it('handed Codex under that row by a lookup that did not refuse it, the branch that runs Claude Code\'s launch refuses it by itself', () => {
-    _setLocalLaunchStylesForTest({ claude: LOCAL_LAUNCH_STYLE.claude, codex: LOCAL_LAUNCH_STYLE.claude }, true)
-    expect(() => start(launch('a'))).toThrow(/is not one this app can start/)
-    expect(h.ptys, 'Claude Code\'s shell was opened for Codex').toHaveLength(0)
-    expect(h.built, 'a launch was built for Codex by Claude Code\'s branch').toHaveLength(0)
-    // Claude Code is started by that branch from the same lookup, as before.
-    spawnPty(fakeWin, SID, { cwd: os.tmpdir(), provider: 'claude' })
-    expect(h.ptys.map((pty) => pty.cmd)).toEqual(['pwsh'])
-  })
-
-  // The hook's second argument lasts until the hook is called again: a later
-  // call without it has the lookup ask again whose row it is. Mutation to
-  // prove this can fail: let the second argument stay set once it was given.
-  it('the lookup takes the rows as they are held only while the hook says so: the next rows are checked again, before the session is touched', () => {
-    _setLocalLaunchStylesForTest({ ...LOCAL_LAUNCH_STYLE }, true)
-    // The app's own rows, taken as they are held: Claude Code's row stays its own, and Codex, with no row, is looked up as the app looks it up and started by its package's local launch group.
+describe('each assistant is started by its own package (WP1.38)', () => {
+  // Mutation to prove this can fail: start Codex in the shell the app opens,
+  // the way a package that prepares its start is started.
+  it('a Codex launch runs its prepared executable and no shell is opened for it; Claude Code is started in its shell', () => {
     start(launch('a'))
     expect(h.ptys.map((pty) => pty.cmd)).toEqual(['/proven/a/codex'])
-    _setLocalLaunchStylesForTest({ claude: LOCAL_LAUNCH_STYLE.claude, codex: LOCAL_LAUNCH_STYLE.claude })
-    // Refused by the lookup: the running process is not ended for it (the
-    // branch is reached only once it has been).
-    expect(() => start(launch('b'))).toThrow(/is not one this app can start/)
-    expect(h.ptys[0].kill).not.toHaveBeenCalled()
-    expect(h.ptys).toHaveLength(1)
-  })
-
-  it('with the rows as the app has them, a Codex launch runs its prepared executable and Claude Code\'s shell is not opened for it', () => {
-    start(launch('a'))
-    expect(h.ptys.map((pty) => pty.cmd)).toEqual(['/proven/a/codex'])
+    spawnPty(fakeWin, SID, { cwd: os.tmpdir(), provider: 'claude' })
+    expect(h.ptys.map((pty) => pty.cmd)).toEqual(['/proven/a/codex', 'pwsh'])
   })
 })

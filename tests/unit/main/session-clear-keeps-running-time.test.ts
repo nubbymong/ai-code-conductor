@@ -105,6 +105,7 @@ describe('the durability core: a clear keeps main\'s running times (fixer 9 A1)'
         getExactResumeTarget: () => null,
         getLatestTranscriptPath: () => null,
         isExactBindSourceActive: () => true,
+        recordsConversationsOf: (p: string) => p === 'claude',
         resolveResumeTargetFromTranscript: () => null,
         getProviderResumeTarget: () => ({ uuid: CONV, cwd: 'C:/work/orchard' }),
         getUncertainProviderConversations: () => [CONV],
@@ -341,7 +342,7 @@ describe('the durability core: a clear keeps main\'s running times (fixer 9 A1)'
     const clear = clearFailing(Infinity)
     const fresh = freshSet()
     const load = vi.fn((): SessionState | null => fresh)
-    const enrichDeps = { getExactResumeTarget: () => null, getLatestTranscriptPath: () => null, isExactBindSourceActive: () => true, resolveResumeTargetFromTranscript: () => null }
+    const enrichDeps = { getExactResumeTarget: () => null, getLatestTranscriptPath: () => null, isExactBindSourceActive: () => true, recordsConversationsOf: (p: string) => p === 'claude', resolveResumeTargetFromTranscript: () => null }
     const d = createSessionDurability({ enrichDeps, save: () => true, load, clear })
     d.saveEnriched(theSet())
     d.clear()
@@ -373,7 +374,7 @@ describe('the durability core: a clear keeps main\'s running times (fixer 9 A1)'
   it('[host] a load while the clear is pending retries it first, and never hands back the discarded set', () => {
     const readBack = vi.fn()
     const load = vi.fn((): SessionState | null => theSet())
-    const enrichDeps = { getExactResumeTarget: () => null, getLatestTranscriptPath: () => null, isExactBindSourceActive: () => true, resolveResumeTargetFromTranscript: () => null }
+    const enrichDeps = { getExactResumeTarget: () => null, getLatestTranscriptPath: () => null, isExactBindSourceActive: () => true, recordsConversationsOf: (p: string) => p === 'claude', resolveResumeTargetFromTranscript: () => null }
     // Still held: the load answers as the clear would have (nothing saved),
     // without reading the file.
     const held = clearFailing(Infinity)
@@ -416,7 +417,7 @@ describe('the durability core: a clear keeps main\'s running times (fixer 9 A1)'
     const load = vi.fn((): SessionState | null => null)
     const save = vi.fn((_s: SessionState) => true)
     const d = createSessionDurability({
-      enrichDeps: { getExactResumeTarget: () => null, getLatestTranscriptPath: () => null, isExactBindSourceActive: () => true, resolveResumeTargetFromTranscript: () => null, getConversationRunningTimes: () => t },
+      enrichDeps: { getExactResumeTarget: () => null, getLatestTranscriptPath: () => null, isExactBindSourceActive: () => true, recordsConversationsOf: (p: string) => p === 'claude', resolveResumeTargetFromTranscript: () => null, getConversationRunningTimes: () => t },
       save,
       load,
       clear,
@@ -442,7 +443,7 @@ describe('the durability core: a clear keeps main\'s running times (fixer 9 A1)'
     const save = vi.fn((_s: SessionState) => true)
     const log = vi.fn()
     const d = createSessionDurability({
-      enrichDeps: { getExactResumeTarget: () => null, getLatestTranscriptPath: () => null, isExactBindSourceActive: () => true, resolveResumeTargetFromTranscript: () => null, getConversationRunningTimes: () => t },
+      enrichDeps: { getExactResumeTarget: () => null, getLatestTranscriptPath: () => null, isExactBindSourceActive: () => true, recordsConversationsOf: (p: string) => p === 'claude', resolveResumeTargetFromTranscript: () => null, getConversationRunningTimes: () => t },
       save,
       load,
       clear,

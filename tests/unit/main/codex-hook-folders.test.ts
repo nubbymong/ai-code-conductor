@@ -6,7 +6,7 @@
 // path: the preparation is the provider's (asynchronous), injected here.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import {
-  startCodexHookFolders, stopCodexHookFolders, codexHookFoldersSettingsChanged, awaitCodexHookFolders,
+  startCodexHookFolders, stopCodexHookFolders, codexHookFoldersSettingsChanged, awaitCodexHookFolders, hookFolderPreparation,
   CODEX_HOOK_FOLDERS_START_DELAY_MS, CODEX_HOOK_FOLDERS_LAUNCH_WAIT_MS,
 } from '../../../src/main/codex-hook-folders'
 
@@ -25,6 +25,49 @@ function deps(o: { on?: boolean; result?: () => Promise<boolean> } = {}) {
 
 beforeEach(() => vi.useFakeTimers())
 afterEach(() => { stopCodexHookFolders(); vi.useRealTimers() })
+
+// Mutations to prove these can fail: prepare asks every package, whether on or not; providerOn answers without reading
+// the switches; or the answer with none switched on is taken from an empty list (true).
+describe('the packages the composition root hands on: only those switched on', () => {
+  function packages(on: Array<'claude' | 'codex'>, ready: Partial<Record<'claude' | 'codex', boolean>> = {}) {
+    const prepared: string[] = []
+    const switched = new Set<string>(on)
+    const wired = hookFolderPreparation(
+      () => (['claude', 'codex'] as const).map((id) => ({ id })),
+      (id) => switched.has(id),
+      ({ id }) => { prepared.push(id); return Promise.resolve(ready[id] ?? true) },
+    )
+    return { wired, prepared, switched }
+  }
+
+  it('none switched on: not on, nothing prepared, not ready', async () => {
+    const { wired, prepared } = packages([])
+    expect(wired.providerOn()).toBe(false)
+    expect(await wired.prepare()).toBe(false)
+    expect(prepared).toEqual([])
+  })
+
+  it('one of two switched on: it alone prepares, and the answer is its own', async () => {
+    const { wired, prepared } = packages(['codex'], { claude: false })
+    expect(wired.providerOn()).toBe(true)
+    expect(await wired.prepare()).toBe(true)
+    expect(prepared).toEqual(['codex'])
+  })
+
+  it('both switched on: both prepare, and one that is not ready makes the answer no', async () => {
+    const { wired, prepared } = packages(['claude', 'codex'], { claude: false })
+    expect(await wired.prepare()).toBe(false)
+    expect(prepared).toEqual(['claude', 'codex'])
+  })
+
+  it('a package switched on later is asked at the next preparation', async () => {
+    const { wired, prepared, switched } = packages([])
+    switched.add('codex')
+    expect(wired.providerOn()).toBe(true)
+    expect(await wired.prepare()).toBe(true)
+    expect(prepared).toEqual(['codex'])
+  })
+})
 
 describe('the hook folders at the app\'s start (round 4, P1)', () => {
   it('nothing before the delay; then once, while Codex is on', async () => {

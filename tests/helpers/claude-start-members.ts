@@ -6,10 +6,11 @@
  */
 import { registerProvider } from '../../src/main/providers/core'
 import type { SessionProvider } from '../../src/main/providers/types'
-import { claudeSignInTabLine, claudeStartWaits, claudeStartsWithoutShell } from '../../src/main/providers/claude/start'
+import { CLAUDE_START_NEEDS, claudeSignInTabLine, claudeStartWaits, claudeStartsWithoutShell } from '../../src/main/providers/claude/start'
 
 export function registerClaudeStartMembers(more: Partial<SessionProvider> = {}): void {
   registerProvider({
+    ...CLAUDE_START_NEEDS,
     ...more,
     id: 'claude',
     signInTabLine: claudeSignInTabLine,

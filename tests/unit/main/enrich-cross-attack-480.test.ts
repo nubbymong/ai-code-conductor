@@ -29,6 +29,7 @@ function prodDeps(hooksEnabled: boolean): ResumeEnrichDeps & { _getLatest: Retur
     getExactResumeTarget: (_id: string) => null,
     getLatestTranscriptPath: (id: string) => getLatest(id),
     isExactBindSourceActive: () => hooksEnabled,
+    recordsConversationsOf: (p: string) => p === 'claude',
     resolveResumeTargetFromTranscript: (p: string) => ({
       uuid: p.split('/').pop()!.replace(/\.jsonl$/i, ''),
       cwd: '/repo/proj',

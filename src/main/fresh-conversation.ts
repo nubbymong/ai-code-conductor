@@ -5,7 +5,7 @@
  * The spawn option `freshConversation: true` comes from a Switch Account's
  * "Start a new conversation" and a Restart that starts one. Every resume target main would otherwise use
  * at a local launch goes through here: the launch gate's view of the
- * Claude Code target (pty-manager.ts managedLaunchGateDirs), Claude Code's
+ * Claude Code target (providers/claude/prepare.ts gateDirs), Claude Code's
  * own pick (a restored tab's persisted target, else the one a Restart kept),
  * and the other local CLI's pick (its local-launch.ts). So the option can
  * only ever REMOVE a resume, never add one: with it, the target is dropped;

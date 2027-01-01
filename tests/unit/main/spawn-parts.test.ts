@@ -43,7 +43,8 @@ vi.mock('../../../src/main/conductor-mcp-server', () => ({ getConductorMcpPort: 
 
 import { PROVIDER_IDS, DEFAULT_PROVIDER_ID } from '../../../src/shared/providers/ids'
 import { SPAWN_SHARED_KEYS, foldFlatSpawn } from '../../../src/main/providers/spawn-part'
-import { requestPartProblems, terminalTabEnvOf, windowPartOf, tryGetProvider, registerProvider, _resetProviderRegistryForTest } from '../../../src/main/providers/core'
+import { requestPartProblems, terminalTabEnvOf, terminalTabKeepsOf, windowPartOf, tryGetProvider, registerProvider, _resetProviderRegistryForTest } from '../../../src/main/providers/core'
+import { buildTerminalShell } from '../../../src/main/terminal-tab'
 import { composeProviders } from '../../../src/main/providers/compose'
 import type { SessionProvider, SpawnPartContract } from '../../../src/main/providers/types'
 
@@ -54,8 +55,8 @@ const ROOT = resolve(__dirname, '..', '..', '..')
 
 /** What a launch shares, whatever the program. */
 const SHARED = [
-  'sessionId', 'provider', 'cwd', 'cols', 'rows', 'ssh', 'shellOnly', 'elevated', 'fullyQualifiedLookup', 'signIn',
-  'terminalSecret', 'commandSecrets', 'configLabel', 'useResumePicker', 'model', 'effortLevel', 'hostColorScheme', 'askPrompt',
+  'sessionId', 'provider', 'cwd', 'cols', 'rows', 'ssh',
+  'configLabel', 'useResumePicker', 'model', 'effortLevel', 'hostColorScheme', 'askPrompt',
 ]
 /** The default provider's part: three fields the window sends, three the app builds from its settings. */
 const FIRST_WINDOW = ['legacyVersion', 'agentsConfig', 'disableAutoMemory']
@@ -80,7 +81,7 @@ afterAll(() => _resetProviderRegistryForTest())
 describe('the shared part of a launch', () => {
   it('is exactly these keys', () => {
     expect(sorted(SPAWN_SHARED_KEYS)).toEqual(sorted(SHARED))
-    expect(SPAWN_SHARED_KEYS).toHaveLength(18)
+    expect(SPAWN_SHARED_KEYS).toHaveLength(12)
   })
 
   it('names no key of any harness part', () => {
@@ -296,39 +297,55 @@ describe('the variables a terminal tab carries', () => {
     }
   })
 
+  // Mutation to prove this can fail: ask only the first provider for the words a tab keeps.
+  it('keeps through sudo the words of every registered provider that offers them', () => {
+    _resetProviderRegistryForTest()
+    try {
+      const standIn = (id: string): SessionProvider => ({ id, displayName: id, spawnPart: { owner: id, keys: [], windowKeys: [], requires: [], parse: () => ({ ok: true, part: {} }) }, terminalTabKeeps: (env: Record<string, string>) => [`${id.toUpperCase()}_KEPT=${env.A_TAB_VARIABLE}`] }) as unknown as SessionProvider
+      registerProvider(standIn(FIRST))
+      registerProvider(standIn(SECOND))
+      expect(terminalTabKeepsOf({ A_TAB_VARIABLE: 'yes' })).toEqual([`${FIRST.toUpperCase()}_KEPT=yes`, `${SECOND.toUpperCase()}_KEPT=yes`])
+    } finally {
+      _resetProviderRegistryForTest()
+      composeProviders()
+    }
+  })
+
+  // Mutation to prove this can fail: hand the providers the settings alone.
+  it('are told what the tab\'s own config says of auto-memory', () => {
+    expect(terminalTabEnvOf(null, { disableAutoMemory: true }).CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBe('1')
+    expect(terminalTabEnvOf(null, { disableAutoMemory: false }).CLAUDE_CODE_DISABLE_AUTO_MEMORY).toBeUndefined()
+  })
+
+  // Mutation to prove this can fail: have the tab's shell add a harness's defaults of its own where the caller handed none.
   it('reach a shell tab through the caller, never through the shared part', () => {
-    const claude = tryGetProvider(FIRST as never) as SessionProvider
     const carried = { A_TAB_VARIABLE: 'yes' }
-    const tab = claude.buildSpawnCommand({ sessionId: 'tab-1', shellOnly: true }, carried)
+    const tab = buildTerminalShell({ sessionId: 'tab-1' }, { env: carried, keeps: () => [] })
     expect(tab.env.A_TAB_VARIABLE).toBe('yes')
-    // A shell the caller handed nothing for fails closed: the builder gives it the harness's protective
-    // defaults, as before this split (the app's own environment, which a session may already hold these in,
-    // is cleared for the look). Only a caller that says what the tab carries, an empty answer included
-    // (the user opted out of every one), is taken at its word.
+    // The tab's shell carries what the caller hands it and nothing of a harness's own: an empty answer stays
+    // empty (the user opted out of every one). The app's own environment, which a session may already hold
+    // these in, is cleared for the look.
     for (const v of FIRST_VARS) vi.stubEnv(v, undefined as unknown as string)
     try {
-      const bare = claude.buildSpawnCommand({ sessionId: 'tab-2', shellOnly: true })
-      for (const v of FIRST_VARS) expect(bare.env[v], `${v} with nothing handed`).toBe('1')
-      const optedOut = claude.buildSpawnCommand({ sessionId: 'tab-2b', shellOnly: true }, {})
-      for (const v of FIRST_VARS) expect(optedOut.env[v], `${v} with an empty answer`).toBeUndefined()
-      const signInTab = claude.buildSpawnCommand({ sessionId: 'tab-2c', shellOnly: true, signIn: true })
-      for (const v of FIRST_VARS) expect(signInTab.env[v], `${v} on a sign-in tab with nothing handed`).toBe('1')
+      for (const signIn of [false, true]) {
+        const optedOut = buildTerminalShell({ sessionId: 'tab-2', signIn }, { env: {}, keeps: () => [] })
+        for (const v of FIRST_VARS) expect(optedOut.env[v], `${v} with an empty answer, signIn ${signIn}`).toBeUndefined()
+      }
     } finally {
       vi.unstubAllEnvs()
     }
-    const same = claude.buildSpawnCommand({ sessionId: 'tab-3', shellOnly: true }, terminalTabEnvOf(null))
+    const same = buildTerminalShell({ sessionId: 'tab-3' }, { env: terminalTabEnvOf(null), keeps: terminalTabKeepsOf })
     for (const v of FIRST_VARS) expect(same.env[v], v).toBe('1')
-    expect(Object.keys(foldFlatSpawn(contractOf(FIRST), { sessionId: 'tab-4', shellOnly: true }))).not.toContain(FIRST_APP[0])
+    expect(Object.keys(foldFlatSpawn(contractOf(FIRST), { sessionId: 'tab-4' }))).not.toContain(FIRST_APP[0])
   })
 
   it('reach an elevated shell\'s kept variables as before, on a POSIX host', () => {
     // An elevated Windows shell is gsudo's, found by its folder (launch-lookups-off-main-thread.test.ts), so
     // this case runs as a Linux host on every platform it is run on, and never skips.
-    const claude = tryGetProvider(FIRST as never) as SessionProvider
     host.platform = 'linux'
     vi.stubEnv('SHELL', '/bin/bash')
     try {
-      const tab = claude.buildSpawnCommand({ sessionId: 'tab-5', shellOnly: true, elevated: true }, terminalTabEnvOf(null))
+      const tab = buildTerminalShell({ sessionId: 'tab-5', elevated: true }, { env: terminalTabEnvOf(null), keeps: terminalTabKeepsOf })
       expect(tab.cmd).toBe('sudo')
       for (const v of [...FIRST_VARS, 'CLAUDE_CODE_FORCE_SYNC_OUTPUT']) expect(tab.args).toContain(`${v}=1`)
     } finally {

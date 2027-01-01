@@ -111,6 +111,7 @@ function rig() {
       getExactResumeTarget: (id: string) => binder.getExactResumeTarget(id),
       getLatestTranscriptPath: (id: string) => binder.getLatestTranscriptPath(id),
       isExactBindSourceActive: () => true,
+      recordsConversationsOf: (p: string) => p === 'claude',
       getLastExactResumeTarget: (id: string) => binder.getLastExactResumeTarget(id),
       resolveResumeTargetFromTranscript: resolve,
     },
@@ -320,6 +321,7 @@ describe('a move to another conversation is saved at once', () => {
         getExactResumeTarget: () => null,
         getLatestTranscriptPath: () => null,
         isExactBindSourceActive: () => true,
+        recordsConversationsOf: (p: string) => p === 'claude',
         resolveResumeTargetFromTranscript: () => null,
         getConversationRunningTimes: () => [{ id: A.uuid, ms: 1_000, until: 1 }],
       },
@@ -770,6 +772,7 @@ describe('loadNewest: the session:load step', () => {
     getExactResumeTarget: () => null,
     getLatestTranscriptPath: () => null,
     isExactBindSourceActive: () => true,
+    recordsConversationsOf: (p: string) => p === 'claude',
     resolveResumeTargetFromTranscript: () => null,
   }
   const loaded = () => ({ sessions: [{ id: 'T', provider: 'claude', resumeUuid: A.uuid, resumeCwd: A.cwd }], activeSessionId: null, savedAt: 1 }) as unknown as SessionState
@@ -804,6 +807,7 @@ describe('the bound mark at a save (session-resume-enrich.ts)', () => {
     getExactResumeTarget: (id: string) => bound[id] ?? null,
     getLatestTranscriptPath: () => null,
     isExactBindSourceActive: () => true,
+    recordsConversationsOf: (p: string) => p === 'claude',
     getLastExactResumeTarget: () => null,
     resolveResumeTargetFromTranscript: readable,
   })

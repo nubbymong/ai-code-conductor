@@ -110,6 +110,7 @@ describe('index.ts hands both sweeps the kept set', () => {
   it('sessionHelperKeptIds reads the helper\'s records from its folder, and the hook folder sweep is given the same records\' folders', () => {
     expect(wiring).toMatch(/export function sessionHelperKeptIds\(\): Set<string> \{\n {2}try \{\n {4}return keptSessionIdsIn\(rootDir\(\)\)/)
     expect(wiring).toMatch(/export function sessionHelperKeptHookFolders\(\): string\[\] \{\n {2}try \{\n {4}return keptHookFoldersIn\(rootDir\(\)\)/)
-    expect(index).toContain('prepareHookFolders?.(getResourcesDirectory(), secureOwnerOnlyFolders, sessionHelperKeptHookFolders)')
+    // The packages asked are the ones that have the member and are switched on (hookFolderPreparation).
+    expect(index).toMatch(/hookFolderPreparation\(\(\) => providerMembers\(\['prepareHookFolders'\]\), providerOnNow,\s+\(\{ call \}\) => call\(getResourcesDirectory\(\), secureOwnerOnlyFolders, sessionHelperKeptHookFolders\)\)/)
   })
 })

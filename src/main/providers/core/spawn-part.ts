@@ -80,9 +80,15 @@ export function earlierOptionFields(): readonly string[] {
 
 /** The variables a terminal tab carries: every registered provider that offers
  *  terminalTabEnv, asked in the registry's order, merged (a later one wins a
- *  name two give). A terminal tab starts no harness, so its launch names none. */
-export function terminalTabEnvOf(settings: Readonly<Record<string, unknown>> | null): Record<string, string> {
+ *  name two give). A terminal tab starts no harness, so its shell names none. */
+export function terminalTabEnvOf(settings: Readonly<Record<string, unknown>> | null, tab?: { readonly disableAutoMemory?: boolean }): Record<string, string> {
   const env: Record<string, string> = {}
-  for (const { call } of providerMembers(['terminalTabEnv'])) Object.assign(env, call(settings))
+  for (const { call } of providerMembers(['terminalTabEnv'])) Object.assign(env, call(settings, tab))
   return env
+}
+
+/** The NAME=value words an elevated terminal tab keeps through sudo: every
+ *  registered provider that offers terminalTabKeeps, in the registry's order. */
+export function terminalTabKeepsOf(env: Readonly<Record<string, string | undefined>>): string[] {
+  return providerMembers(['terminalTabKeeps']).flatMap(({ call }) => call(env))
 }

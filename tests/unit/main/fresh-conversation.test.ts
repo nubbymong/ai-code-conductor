@@ -125,11 +125,12 @@ describe('spawnOptionsSchema.freshConversation (the door)', () => {
 describe('wiring: every resume pick goes through resumeUnlessFresh, wrapping the target it had', () => {
   const mgr = code('src/main/pty-manager.ts')
   const handlers = code('src/main/ipc/pty-handlers.ts')
+  const prepare = code('src/main/providers/claude/prepare.ts')
 
-  it('the launch gate\'s folder check (managedLaunchGateDirs)', () => {
-    const gate = mgr.slice(mgr.indexOf('function managedLaunchGateDirs('), mgr.indexOf('function managedPickerLaunch('))
-    // S2.10: the launch bindings' door by its own name (pty-manager.ts's getLastResumeTarget, a pass-through, went).
-    expect(gate).toContain('const target = resumeUnlessFresh(options, options?.resume ?? resumeTargetOf(sessionId))')
+  it('the launch gate\'s folder check (Claude Code\'s gateDirs)', () => {
+    const gate = prepare.slice(prepare.indexOf('function gateDirs('), prepare.indexOf('export function askGitCeiling('))
+    // The manager's door that reads the target and keeps it (LocalLaunchCore.resumeTargetOf).
+    expect(gate).toContain('const target = resumeUnlessFresh(options, options?.resume ?? core.resumeTargetOf(sessionId))')
     expect(gate).not.toMatch(/const target = options\?\.resume/)
   })
 
@@ -139,8 +140,9 @@ describe('wiring: every resume pick goes through resumeUnlessFresh, wrapping the
     expect(code('src/main/providers/claude/local-launch.ts')).toMatch(/const selfCapturedTarget = resumeTargetTaken\(sessionId\)\s*const effectiveTarget = resumableTarget\(sessionId, resumeUnlessFresh\(options, persistedTarget \?\? selfCapturedTarget\)\)/)
   })
 
-  it('pty-manager reads the option nowhere else (the gate\'s pick only; Claude Code\'s is its start\'s)', () => {
-    expect(mgr.match(/resumeUnlessFresh\(/g)).toHaveLength(1)
+  it('the terminal manager reads the option nowhere (Claude Code\'s two picks are its preparation\'s and its start\'s)', () => {
+    expect(mgr).not.toMatch(/resumeUnlessFresh\(/)
+    expect(prepare.match(/resumeUnlessFresh\(/g)).toHaveLength(1)
     expect(code('src/main/providers/claude/local-launch.ts').match(/resumeUnlessFresh\(/g)).toHaveLength(1)
     expect(mgr).not.toMatch(/options\??\.freshConversation/)
   })

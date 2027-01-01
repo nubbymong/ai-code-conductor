@@ -3,9 +3,9 @@
 //
 // The tab the app opens to run its own install or update line
 // (openCommandTerminal) carries terminalOptions.noCommandSecrets. The REAL
-// spawnPty hands that mark to the session's spawn builder as
+// spawnPty hands that mark to the tab's shell (terminal-tab.ts) as
 // fullyQualifiedLookup, which on Windows keeps the tab's program lookup to the
-// folders PATH names in full (session-launch-env.test.ts covers the builder;
+// folders PATH names in full (session-launch-env.test.ts covers the shell;
 // install-tab-command-secrets.test.ts the leg from the renderer to spawnPty).
 // Any other terminal tab, and any session that is not a terminal tab, gets no
 // such mark. node-pty records; nothing is started.
@@ -18,6 +18,12 @@ const h = vi.hoisted(() => ({
   built: [] as Array<Record<string, unknown>>,
   writes: [] as string[],
 }))
+
+// What a terminal tab's shell is asked for (the real one builds it), beside what a session's builder is asked.
+vi.mock('../../../src/main/terminal-tab', async (importOriginal) => {
+  const real = await importOriginal<typeof import('../../../src/main/terminal-tab')>()
+  return { ...real, buildTerminalShell: (...a: Parameters<typeof real.buildTerminalShell>) => { h.built.push({ ...a[0], tab: true }); return real.buildTerminalShell(...a) } }
+})
 
 vi.mock('os', async (importOriginal) => {
   const real = await importOriginal<typeof import('os')>()
@@ -75,12 +81,12 @@ const open = (options: Record<string, unknown>): Record<string, unknown> => {
   return h.built[0]
 }
 
-describe('the spawn builder is told which tab is the install or update tab', () => {
+describe('a start is told which tab is the install or update tab', () => {
   // Mutation to prove this can fail: pass fullyQualifiedLookup as undefined.
   it('the install or update tab: marked, and its line is still typed as built', () => {
     const opts = open({ shellOnly: true, terminalOptions: { command: RUN_LINE, elevated: false, noCommandSecrets: true } })
     expect(opts.fullyQualifiedLookup).toBe(true)
-    expect(opts.shellOnly).toBe(true)
+    expect(opts.tab).toBe(true)
     expect(h.writes).toContain(`${RUN_LINE}\r`)
   })
 
@@ -98,6 +104,8 @@ describe('the spawn builder is told which tab is the install or update tab', () 
   })
 
   it('a session that is not a terminal tab is never marked, whatever its options say', () => {
-    expect(open({ terminalOptions: { noCommandSecrets: true } }).fullyQualifiedLookup).toBe(false)
+    const opts = open({ terminalOptions: { noCommandSecrets: true } })
+    expect(opts.tab).toBeUndefined()
+    expect(opts.fullyQualifiedLookup).toBeUndefined()
   })
 })

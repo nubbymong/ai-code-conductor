@@ -109,7 +109,8 @@ vi.mock('../../src/main/provider-launch-gate', async (importOriginal) => ({
   providerLaunchRefusal: () => null,
 }))
 
-const { spawnPty, killPty, pickerGitPath, askGitEnvironment, askGitCeiling, _setPickerGitLookupForTest } = await import('../../src/main/pty-manager')
+const { spawnPty, killPty, pickerGitPath, _setPickerGitLookupForTest } = await import('../../src/main/pty-manager')
+const { askGitEnvironment, askGitCeiling } = await import('../../src/main/providers/claude/prepare')
 
 const win = { webContents: { send: () => {} }, isDestroyed: () => false } as never
 const until = async (cond: () => boolean, why: string): Promise<void> => {

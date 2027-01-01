@@ -393,7 +393,7 @@ describe('what the profile\'s first reading does not hold', () => {
     await startsAtOnce(S, LOCAL, 'not known, no look')
   })
 
-  // Mutation to prove this can fail: decide on localClaudeLaunch, not
+  // Mutation to prove this can fail: decide on startProvider?.writesTokenFiles, not
   // startWritesSpawnFolders (the sign-in tab is the one launch that decides:
   // a Claude Code launch, yet terminal-only, starting no session).
   it('a restored terminal-only tab and a sign-in tab start at once', async () => {

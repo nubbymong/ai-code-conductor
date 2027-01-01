@@ -15,6 +15,8 @@
 // wiring within its bound (CODEX_HOOK_FOLDERS_LAUNCH_WAIT_MS), then resolves
 // false.
 
+import type { ProviderId } from '../shared/providers'
+
 /** How long after start the first preparation waits (past first paint). */
 export const CODEX_HOOK_FOLDERS_START_DELAY_MS = 5000
 /** How long a local Codex launch waits for its hook folders. */
@@ -28,6 +30,22 @@ export interface CodexHookFolderDeps {
   /** A change announced by the accounts service (a switch made there). */
   subscribe?: (listener: () => void) => () => void
   log?: (level: 'info' | 'warn', message: string) => void
+}
+
+/** What the composition root wires as `providerOn` and `prepare`, from the
+ *  packages whose hooks want folders of their own: one that is switched on
+ *  prepares, one that is off neither prepares nor decides the answer. False
+ *  with none switched on. Each call reads the switches again. */
+export function hookFolderPreparation<M extends { readonly id: ProviderId }>(
+  packages: () => readonly M[],
+  onNow: (id: ProviderId) => boolean,
+  prepareOne: (member: M) => Promise<boolean>,
+): Pick<CodexHookFolderDeps, 'providerOn' | 'prepare'> {
+  const on = (): M[] => packages().filter(({ id }) => onNow(id))
+  return {
+    providerOn: () => on().length > 0,
+    prepare: () => Promise.all(on().map((member) => prepareOne(member))).then((ready) => ready.length > 0 && ready.every(Boolean)),
+  }
 }
 
 let deps: CodexHookFolderDeps | null = null

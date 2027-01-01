@@ -21,10 +21,10 @@
 //
 // Like a Claude tab, a sign-in tab runs only on the account it names and
 // that is set up here, never on this computer's own Claude sign-in:
-// pty-manager's account checks ask signInTabAccountRefusal, and the line is
-// built only under the account's own home (localSignInLine). And, like a
-// Claude tab, never on an account that is inactive (Make inactive in
-// Settings, Accounts): pty-manager asks assertSignInTabAccountActive.
+// the tab's account checks (start-preparation.ts) ask signInTabAccountRefusal,
+// and the line is built only under the account's own home (localSignInLine).
+// And, like a Claude tab, never on an account that is inactive (Make inactive
+// in Settings, Accounts): they ask assertSignInTabAccountActive.
 import { ambientAuthVariablesForProvider, getProvider, tryGetProvider } from './providers'
 import { LEFT_OUT_ENV, leftOutValue } from './terminal-launch-line'
 import { DEFAULT_PROVIDER_ID, isProviderId, type ProviderId } from '../shared/providers/ids'
@@ -74,12 +74,12 @@ export const SIGN_IN_NO_ACCOUNT_REFUSAL = 'This sign-in tab has no Claude accoun
  *  folder is gone, as when the account was removed while the tab was open and
  *  the tab is restarted, or the id is not an account's), so Claude Code is not
  *  started. A Claude tab is told to choose another account
- *  (pty-manager REMOVED_ACCOUNT_REFUSAL); a sign-in tab cannot be, since it was
+ *  (providers/claude/prepare REMOVED_ACCOUNT_REFUSAL); a sign-in tab cannot be, since it was
  *  opened to sign one account in, so it says how to get that account back. */
 export const SIGN_IN_REMOVED_ACCOUNT_REFUSAL = 'This sign-in tab\'s Claude account is no longer set up here, so Claude Code was not started. Add the account again on the Accounts page.'
 
 /**
- * Why a sign-in tab starts nothing when pty-manager's account checks find
+ * Why a sign-in tab starts nothing when its account checks find
  * that the account it names is not set up here (its folder is missing, or
  * the id is not an account's), or that it names none. Logs why and gives
  * back the sentence: a deferred start writes it to the terminal
@@ -126,8 +126,8 @@ export function signInTabInactiveRefusal(profileId: string, list?: () => Account
 }
 
 /**
- * The one call pty-manager makes, before anything starts, for a sign-in tab
- * whose account is set up here: logs and throws the sentence above when that
+ * The one call a sign-in tab's preparation makes (start-preparation.ts), before
+ * anything starts, for a tab whose account is set up here: logs and throws the sentence above when that
  * account is inactive. A direct start refuses pty:spawn with it; a held one
  * (asked again when its wait ends) writes it to the tab
  * (pty-manager emitDeferredSpawnFailure). A plain terminal tab is not asked.
@@ -149,7 +149,7 @@ export function assertSignInTabAccountActive(profileId: string, sessionId: strin
  * that is not found, or a line the builder refuses, starts nothing and the
  * tab says why, as a Claude tab does.
  *
- * Only under the account's own home (`home`): pty-manager's account checks
+ * Only under the account's own home (`home`): the tab's account checks
  * already refuse a sign-in tab without one (signInTabAccountRefusal), and
  * this is the second guard, so Claude Code is never typed into a tab on this
  * computer's own sign-in. The program is looked up only once the home is

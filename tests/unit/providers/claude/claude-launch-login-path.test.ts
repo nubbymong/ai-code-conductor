@@ -124,8 +124,8 @@ vi.mock('../../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirector
 vi.mock('../../../../src/main/help-workspace', () => ({ ensureHelpWorkspace: () => null }))
 vi.mock('../../../../src/main/provider-launch-gate', () => ({ providerProbeRefusal: () => null, providerLaunchRefusal: () => null }))
 
-const { buildClaudeLocalSpawn: buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv, resolveClaudeBinary } = await import('../../../../src/main/providers/claude/spawn')
-const buildClaudeLocalSpawn = flatLaunch(CLAUDE_SPAWN_PART, buildClaudeParts, claudeTerminalTabEnv)
+const { buildClaudeLocalSpawn: buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv, claudeSignInTabPath, elevatedKeptVariables, resolveClaudeBinary } = await import('../../../../src/main/providers/claude/spawn')
+const buildClaudeLocalSpawn = flatLaunch(CLAUDE_SPAWN_PART, buildClaudeParts, { terminalTabEnv: claudeTerminalTabEnv, terminalTabKeeps: elevatedKeptVariables, signInTabPath: claudeSignInTabPath })
 const { registerCliHandlers } = await import('../../../../src/main/ipc/cli-handlers')
 const { probeClaudeCli, claudeInLoginShellPathAsync, recentClaudeInLoginShellPath, _resetClaudeCliProbeForTest, _resetClaudeLoginShellLookupForTest, CLAUDE_LOOKUP_REUSE_MS } = await import('../../../../src/main/claude-cli-probe')
 const { LOGIN_SHELL_PATH_COMMAND, loginShellFindCommand } = await import('../../../../src/main/login-shell')

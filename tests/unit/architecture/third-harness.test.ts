@@ -24,7 +24,7 @@
 // registration surfaces have been asked. The registries and everything else of
 // a provider are the app's real ones. The other mocks keep a test from starting
 // a program or reading this computer.
-import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest'
 import fs from 'node:fs'
 import os from 'node:os'
 import path from 'node:path'
@@ -40,6 +40,8 @@ const h = vi.hoisted(() => ({
   ids: [] as string[],
   root: '',
   spawns: [] as string[],
+  /** What was typed into the terminals started. */
+  writes: [] as string[],
   settings: {} as Record<string, unknown>,
   helperDeps: null as null | Record<string, Record<string, unknown> | undefined>,
 }))
@@ -67,7 +69,7 @@ vi.mock('electron', () => ({
 vi.mock('node-pty', () => ({
   spawn: (file: string) => {
     h.spawns.push(file)
-    return { pid: 4545, cols: 80, rows: 24, process: file, onData: () => ({ dispose() {} }), onExit: () => ({ dispose() {} }), write() {}, resize() {}, kill() {}, pause() {}, resume() {}, clear() {} }
+    return { pid: 4545, cols: 80, rows: 24, process: file, onData: () => ({ dispose() {} }), onExit: () => ({ dispose() {} }), write: (data: string) => { h.writes.push(data) }, resize() {}, kill() {}, pause() {}, resume() {}, clear() {} }
   },
 }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
@@ -657,5 +659,66 @@ describe('what a config holds of Kite\'s own rows', () => {
     for (const [field, row] of [['wind', 'field-model'], ['course', 'kite-course'], ['permission', 'kite-mode'], ['gusts', 'kite-gusts'], ['tether', 'kite-tether'], ['tail', 'kite-tail'], ['shelf', 'kite-shelf']]) {
       expect(table.get(`harnessOptions.${KITE_ID}.${field}`), field).toEqual({ row })
     }
+  })
+})
+
+// Which way a start on this computer goes is read from the assistant's own
+// package, through the app's real spawnPty: never from its name, and never
+// from another package.
+describe('Kite is started by its own package', () => {
+  const win = { webContents: { send: () => {} }, isDestroyed: () => false } as never
+  const sid = 'kite00000000000000000002'
+  type Group = NonNullable<(typeof kitePackage.session)['localLaunch']>
+  const own = kitePackage.session.localLaunch as Group
+  /** Kite registered with `localLaunch` as its group, beside the app's own two. */
+  function register(localLaunch: Group | undefined): void {
+    mainCore._resetProviderRegistryForTest()
+    mainCore.registerProviderPackage(createClaudePackage())
+    mainCore.registerProviderPackage(createCodexPackage({ realms: { lookup: async () => null, mkdirSecure: async () => true } as never }))
+    mainCore.registerProviderPackage({ ...kitePackage, session: { ...kitePackage.session, localLaunch } })
+  }
+  beforeEach(() => { h.spawns.length = 0; h.writes.length = 0; vi.useFakeTimers() })
+  afterEach(() => { killPty(sid); vi.useRealTimers() })
+  afterAll(() => register(own))
+
+  // Mutation to prove this can fail: open the app's shell for it, the way
+  // Claude Code is started.
+  it('its group alone starts it: its own program, with nothing prepared for it and nothing typed', () => {
+    const handed: unknown[] = []
+    register({ start: (request, core) => { handed.push(request.prepared); return own.start(request, core) } })
+    spawnPty(win, sid, { provider: KITE_ID, cwd: project } as never)
+    vi.advanceTimersByTime(1000)
+    expect(h.spawns).toEqual(['/opt/kite/bin/kite'])
+    expect(handed).toEqual([undefined])
+    expect(h.writes).toEqual([])
+  })
+
+  // Mutation to prove this can fail: ask for a preparation only of the
+  // assistant the app names for it, and start any other without.
+  it('with a preparation of its own, that is asked first, its start is handed what it answered, and the line it answers is typed', () => {
+    const asked: string[] = []
+    let handed: unknown
+    register({
+      prepare: () => { asked.push('prepare'); return { kind: 'ready', account: undefined, designatedWorktree: null, prepared: { wind: 'north' } as never } },
+      start: (request, core) => {
+        asked.push('start')
+        handed = request.prepared
+        return { ...own.start(request, core), typedLine: 'kite --resume' }
+      },
+    })
+    spawnPty(win, sid, { provider: KITE_ID, cwd: project } as never)
+    expect(asked).toEqual(['prepare', 'start'])
+    expect(handed).toMatchObject({ wind: 'north' })
+    expect(h.spawns).toEqual(['/opt/kite/bin/kite'])
+    vi.advanceTimersByTime(1000)
+    expect(h.writes).toEqual(['kite --resume\r'])
+  })
+
+  // Mutation to prove this can fail: open a terminal for an assistant whose
+  // package has no group.
+  it('with no local launch group it is refused, and nothing is started, not even a shell', () => {
+    register(undefined)
+    expect(() => spawnPty(win, sid, { provider: KITE_ID, cwd: project } as never)).toThrow(/is not one this app can start/)
+    expect(h.spawns).toEqual([])
   })
 })

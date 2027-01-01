@@ -969,7 +969,7 @@ export function recordManagedLaunchPreflight(
   gate: ProjectGateResult | null = null,
   kind: ManagedLaunchKind = 'launch',
   /** A refusal decided AFTER the gate, by the spawn itself: the directory it
-   *  would use is not one the verdict covers (see pty-manager's
+   *  would use is not one the verdict covers (see start-preparation's
    *  assertGatedDirectory). Recorded here so the panel shows it. */
   extra: {
     launchDirectoryUnverified?: string

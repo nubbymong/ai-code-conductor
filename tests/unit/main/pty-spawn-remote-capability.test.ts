@@ -57,16 +57,19 @@ vi.mock('../../../src/main/provider-accounts', () => ({
 }))
 // The registry's own declarations, as stand-ins: which providers declare
 // sessions on another machine, and what each is called.
-const registry = vi.hoisted(() => ({ remote: new Set<string>(), names: {} as Record<string, string> }))
+const registry = vi.hoisted(() => ({ remote: new Set<string>(), names: {} as Record<string, string>, prepares: new Set<string>() }))
 vi.mock('../../../src/main/providers/core', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/providers/core')>()),
   providerCapability: (id: string, key: string) => ({ key, state: 'supported', enabled: key === 'session.ssh' && registry.remote.has(id), labelExperimental: false }),
-  tryGetProviderPackage: (id: string) => (registry.names[id] ? { id, displayName: registry.names[id] } : null),
+  // `prepares`: the packages that list a session among the launches they prepare for the accounts service.
+  tryGetProviderPackage: (id: string) => (registry.names[id] ? { id, displayName: registry.names[id], ...(registry.prepares.has(id) ? { launch: { kinds: ['session'] } } : {}) } : null),
 }))
 
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 const { PROVIDER_IDS } = await import('../../../src/shared/providers')
 registerPtyHandlers(() => ({} as never))
+// pty:spawn asks the session's own package what its start takes: the app's packages, registered.
+await (await import('../../helpers/app-packages')).registerAppPackages()
 const spawn = handlers.get('pty:spawn')!
 const SID = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 
@@ -85,6 +88,7 @@ beforeEach(() => {
   acct.prepared.length = 0
   registry.remote = new Set([CLAUDE])
   registry.names = { [CLAUDE]: 'Claude Code', [OTHER]: 'Second Assistant' }
+  registry.prepares = new Set([OTHER])
   configsOnDisk = [{ id: 'cfgssh', sessionType: 'ssh', sshConfig: { ...SSH, hasPassword: true } }]
 })
 
@@ -189,6 +193,14 @@ describe('a Codex session on another machine prepares nothing of this computer\'
     const given = spawnPty.mock.calls[0][2] as Record<string, unknown>
     expect(given.codexLaunch).toBeUndefined()
     expect(given.codexOptions).toEqual({ permissionsPreset: 'standard' })
+  })
+
+  // Mutation to prove this can fail: decide it by the assistant's name (`launchProvider === 'codex'`).
+  it('a local spawn of an assistant whose package lists no session launch prepares none', async () => {
+    registry.prepares.clear()
+    await spawn({}, SID, { cwd: 'C:/w', provider: OTHER, codexOptions: { permissionsPreset: 'standard' } })
+    expect(acct.prepared).toEqual([])
+    expect(spawnPty).toHaveBeenCalledTimes(1)
   })
 
   it('a local Codex spawn still prepares its own launch here (and is refused when it cannot be)', async () => {

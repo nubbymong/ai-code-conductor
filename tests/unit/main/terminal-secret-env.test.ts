@@ -7,8 +7,12 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => ({
   findOnWindowsPath: (names: readonly string[]) => `C:\\Tools\\${names[0]}`,
   findOnWindowsPathAsync: async (names: readonly string[]) => `C:\\Tools\\${names[0]}`,
 }))
-import { buildClaudeLocalSpawn } from '../../../src/main/providers/claude/spawn'
+import { buildClaudeLocalSpawn, claudeTerminalTabEnv, elevatedKeptVariables } from '../../../src/main/providers/claude/spawn'
+import { flatTerminalTab } from '../../helpers/flat-launch'
 import { buildTerminalLaunchLine } from '../../../src/main/terminal-launch-line'
+
+/** A terminal tab's shell, as pty-manager builds it, with Claude Code's tab members. */
+const tabShell = (flat: object, source?: NodeJS.ProcessEnv) => flatTerminalTab({ terminalTabEnv: claudeTerminalTabEnv, terminalTabKeeps: elevatedKeptVariables }, flat, source)
 
 /**
  * 2.1.0-beta.6 — Terminal-only secret argument.
@@ -24,7 +28,7 @@ describe('terminal-only secret argument → spawn env', () => {
   const base = { sessionId: 's1', cols: 80, rows: 24 } as any
 
   it('puts the secret in CCC_ARG_SECRET for a shell-only spawn', () => {
-    const { env } = buildClaudeLocalSpawn({ ...base, shellOnly: true, terminalSecret: 'sk-supersecret' })
+    const { env } = tabShell({ ...base, shellOnly: true, terminalSecret: 'sk-supersecret' })
     expect(env.CCC_ARG_SECRET).toBe('sk-supersecret')
   })
 
@@ -34,18 +38,18 @@ describe('terminal-only secret argument → spawn env', () => {
   })
 
   it('sets nothing when no secret is stored', () => {
-    const { env } = buildClaudeLocalSpawn({ ...base, shellOnly: true })
+    const { env } = tabShell({ ...base, shellOnly: true })
     expect(env.CCC_ARG_SECRET).toBeUndefined()
   })
 
   it('keeps the secret out of the spawn command and argv entirely', () => {
-    const { cmd, args } = buildClaudeLocalSpawn({ ...base, shellOnly: true, terminalSecret: 'sk-supersecret' })
+    const { cmd, args } = tabShell({ ...base, shellOnly: true, terminalSecret: 'sk-supersecret' })
     expect(cmd).not.toContain('sk-supersecret')
     expect(args.join(' ')).not.toContain('sk-supersecret')
   })
 
   it('still elevates when asked (gsudo/sudo wraps the shell)', () => {
-    const { cmd, args } = buildClaudeLocalSpawn({ ...base, shellOnly: true, elevated: true })
+    const { cmd, args } = tabShell({ ...base, shellOnly: true, elevated: true })
     // Windows: gsudo by its full path from PATH's folders (stubbed above).
     expect(cmd).toMatch(/^(sudo|C:\\Tools\\gsudo\.exe)$/)
     expect(args.length).toBeGreaterThan(0)

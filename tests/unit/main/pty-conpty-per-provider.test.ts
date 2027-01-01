@@ -564,7 +564,7 @@ describe('an EAGAIN on a PTY\'s output (round 5, R1)', () => {
   const realPlatform = Object.getOwnPropertyDescriptor(process, 'platform')!
   const onPlatform = (p: NodeJS.Platform) => Object.defineProperty(process, 'platform', { value: p, configurable: true })
   beforeEach(() => { vi.useFakeTimers(); sent.length = 0 })
-  afterEach(() => { vi.useRealTimers(); Object.defineProperty(process, 'platform', realPlatform) })
+  afterEach(() => { vi.useRealTimers(); vi.unstubAllEnvs(); Object.defineProperty(process, 'platform', realPlatform) })
   const failure = (code: string) => Object.assign(new Error(`read ${code}`), { code, syscall: 'read' })
   const kinds: Array<[string, string, () => void]> = [
     ['Codex', CX, () => startCodex()],
@@ -614,6 +614,7 @@ describe('an EAGAIN on a PTY\'s output (round 5, R1)', () => {
 
   it('on Windows (node-pty closes the PTY on an EAGAIN) it is still a failure: logged once, and a session that does not end is ended', () => {
     onPlatform('win32')
+    vi.stubEnv('SystemRoot', 'C:\\Windows') // a plain terminal's shell is in the system folder, which Linux and macOS name nowhere
     for (const [name, id, start] of kinds) {
       h.warns = []
       sent.length = 0

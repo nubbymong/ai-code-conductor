@@ -18,7 +18,7 @@
 //
 // WHAT IS COUNTED, per file. Code only: before anything is matched, every
 // comment is blanked, and so is the text of every string and template literal
-// that is not exactly a provider name or a launch style (the expressions inside
+// that is not exactly a provider name (the expressions inside
 // a template literal's `${}` are code, and stay). A provider name is one of the
 // app's provider ids (PROVIDER_IDS) as a string literal: in single quotes,
 // double quotes or backticks, bare or in its own parentheses, with or without
@@ -64,15 +64,6 @@
 // imports it under. A loop over the registered providers, or the session's
 // own provider id, names none.
 //
-// A launch-style test is a comparison, in any of the shapes above, with one of
-// the launch styles' words (LocalLaunchStyle in src/main/pty-manager.ts, read
-// from its source) in place of a provider name. A style stands for one
-// provider's launch, so a test of it is a provider test by another name. The
-// count reads words, not types, in every folder above: one of those words
-// compared for any other reason is counted all the same (`mode === 'direct'`
-// in a renderer file is one). Give that other thing another word, or narrow
-// this count to the files that hold a launch style in the same change.
-//
 // In src/main/remote-helper alone, a CLI's own words, which belong in the
 // provider's package: a string that is exactly one long flag (`'--effort'`,
 // or one with its value after `=`); a CLI variable, a name that starts with a
@@ -111,7 +102,6 @@
 //    do (providerOnNow, providerProbeRefusal, the accounts service's);
 //  - a boolean that stands for a provider (an `is<Provider>Session` flag),
 //    handed in or worked out elsewhere;
-//  - a launch style kept in a row, passed or returned (LOCAL_LAUNCH_STYLE);
 //  - in src/main/remote-helper: a flag with one dash (`'-p'`, ssh's own), a
 //    flag or variable inside a longer string (a command line), a flag built
 //    in a template literal with `${}`, the machine record's `claudePath` field
@@ -152,16 +142,15 @@ import { codeOf, isCounted, isProviderName, LEFT_OUT, lineAt, readSource, readSo
 /** The folder whose CLI flags, variables and paths are counted. */
 const REMOTE_HELPER = 'src/main/remote-helper/'
 
-const KINDS = ['comparisons', 'rederivations', 'lookups', 'launchStyleTests', 'remoteCliTerms'] as const
+const KINDS = ['comparisons', 'rederivations', 'lookups', 'remoteCliTerms'] as const
 type Kind = typeof KINDS[number]
 type Counts = Record<Kind, number>
-const NONE: Counts = { comparisons: 0, rederivations: 0, lookups: 0, launchStyleTests: 0, remoteCliTerms: 0 }
+const NONE: Counts = { comparisons: 0, rederivations: 0, lookups: 0, remoteCliTerms: 0 }
 /** What each count is, and what to do in place of a new one. */
 const KIND_TEXT: Readonly<Record<Kind, { what: string; instead: string }>> = {
   comparisons: { what: 'comparisons with a provider name', instead: 'use the provider registry instead of a new name check' },
   rederivations: { what: 'ids defaulted to a provider name', instead: 'use the provider registry instead of a new name check' },
   lookups: { what: 'registry lookups by a provider name', instead: 'loop over the registered providers, or look up the session\'s own provider, instead of naming one' },
-  launchStyleTests: { what: 'launch styles compared with a style', instead: 'ask the provider\'s package instead of testing its launch style' },
   remoteCliTerms: { what: 'CLI flags, variables and paths named in the remote helper', instead: 'let the provider\'s package build its CLI\'s launch instead' },
 }
 
@@ -192,14 +181,6 @@ function wordsOf(list: readonly string[]): Words {
 }
 const PROVIDER_NAMES = wordsOf(PROVIDER_IDS)
 
-/** The launch styles' words, read from LocalLaunchStyle's own line. */
-const STYLE_SOURCE = 'src/main/pty-manager.ts'
-const STYLE_WORDS: readonly string[] = (() => {
-  const line = /^export type LocalLaunchStyle\s*=\s*(.+)$/m.exec(readSource(STYLE_SOURCE))
-  return line ? [...line[1].matchAll(/'([^'\n]+)'/g)].map((w) => w[1]) : []
-})()
-const STYLES: Words | null = STYLE_WORDS.length ? wordsOf(STYLE_WORDS) : null
-
 /** The registries' lookups: each function a registry exports that takes a
  *  provider id and gives back that provider, its package or its descriptor. */
 const REGISTRIES = ['src/main/providers/core/registry.ts', 'src/renderer/providers/core/registry.ts']
@@ -212,8 +193,6 @@ const CLI_FLAG = /^--[A-Za-z][\w-]*(?:=[^\n]*)?$/
 const CLI_VARIABLE = new RegExp(`^(?:${CLI_VARIABLE_HEADS})_[A-Z0-9_]*[A-Z0-9]$`)
 const CLI_PATH = new RegExp(`[/\\\\](?:${IDS})(?:\\.exe)?$`)
 const isCliWord = (s: string): boolean => CLI_FLAG.test(s) || CLI_VARIABLE.test(s) || CLI_PATH.test(s)
-
-const isNameOrStyle = (s: string): boolean => isProviderName(s) || STYLE_WORDS.includes(s)
 
 /** The constants `code` declares for one of `words` or for a list that holds
  *  one: a `const` at the start of a line, set to a word and nothing else, or
@@ -288,22 +267,20 @@ function importedAs(code: string, name: string): string[] {
 }
 
 /** A constant some file exports, and which words it holds. */
-interface Exported extends Known { file: string; words: 'names' | 'styles' }
+interface Exported extends Known { file: string }
 
 /** All of one file's checks. `exported` are the constants files export; the
  *  ones it declares itself are found here. */
 function placesIn({ file, text }: Source, code: string, exported: readonly Exported[]): Places {
-  const imported = (words: Exported['words']): Known[] => exported
-    .filter((e) => e.words === words && e.file !== file)
+  const imported: Known[] = exported
+    .filter((e) => e.file !== file)
     .flatMap((e) => importedAs(code, e.name).map((name) => ({ name, kind: e.kind })))
   const lookups = [...LOOKUPS, ...LOOKUPS.flatMap((l) => importedAs(code, l))]
-  const names = patterns(PROVIDER_NAMES, [...declaredIn(code), ...imported('names')], lookups)
-  const styles = STYLES ? patterns(STYLES, [...declaredIn(code, STYLES), ...imported('styles')]) : null
+  const names = patterns(PROVIDER_NAMES, [...declaredIn(code), ...imported], lookups)
   return {
     comparisons: linesOf(code, names.comparison),
     rederivations: linesOf(code, names.rederivation),
     lookups: linesOf(code, names.lookup),
-    launchStyleTests: styles ? linesOf(code, styles.comparison) : [],
     remoteCliTerms: file.startsWith(REMOTE_HELPER) ? remoteCliTermsIn(text) : [],
   }
 }
@@ -311,12 +288,10 @@ function placesIn({ file, text }: Source, code: string, exported: readonly Expor
 /** Every file of `counted` with where its checks stand. `elsewhere` are
  *  files read for the constants they export and never counted. Pure. */
 function placesOfAll(counted: ReadonlyArray<Source>, elsewhere: ReadonlyArray<Source> = []): Array<{ file: string; places: Places }> {
-  const read = (s: Source): Source & { code: string } => ({ ...s, code: codeOf(s.text, isNameOrStyle) })
+  const read = (s: Source): Source & { code: string } => ({ ...s, code: codeOf(s.text, isProviderName) })
   const mine = counted.map(read)
-  const exported: Exported[] = [...mine, ...elsewhere.map(read)].flatMap(({ file, code }) => [
-    ...declaredIn(code).filter((d) => d.exported).map((d) => ({ file, name: d.name, kind: d.kind, words: 'names' as const })),
-    ...(STYLES ? declaredIn(code, STYLES).filter((d) => d.exported).map((d) => ({ file, name: d.name, kind: d.kind, words: 'styles' as const })) : []),
-  ])
+  const exported: Exported[] = [...mine, ...elsewhere.map(read)].flatMap(({ file, code }) =>
+    declaredIn(code).filter((d) => d.exported).map((d) => ({ file, name: d.name, kind: d.kind })))
   return mine.map((s) => ({ file: s.file, places: placesIn(s, s.code, exported) }))
 }
 
@@ -401,9 +376,8 @@ describe('provider-name checks in src outside the provider packages, file by fil
     expect(isCounted('src/renderer/providers/core/registry.ts')).toBe(true)
   })
 
-  it('the lookups, the launch styles and the CLI names are read from the code, not written here', () => {
+  it('the lookups and the CLI names are read from the code, not written here', () => {
     expect(LOOKUPS).toEqual(expect.arrayContaining(['getProvider', 'tryGetProvider', 'getProviderPackage', 'tryGetProviderPackage', 'getRendererProvider', 'tryGetRendererProvider']))
-    expect(STYLE_WORDS.length, `LocalLaunchStyle is no longer on one line of ${STYLE_SOURCE}: read its words again, or take the launch-style count out if the styles are gone`).toBeGreaterThan(0)
     for (const id of PROVIDER_IDS) expect(isCliWord(`/usr/local/bin/${id}`), id).toBe(true)
   })
 
@@ -430,13 +404,11 @@ describe('provider-name checks in src outside the provider packages, file by fil
 
 describe('the new shapes and folders are counted', () => {
   const [first, second = first] = PROVIDER_IDS
-  const [style] = STYLE_WORDS
-  // One registry lookup by a name in a main file, one launch-style test in
-  // another, one comparison in a renderer file and one CLI flag in the remote
+  // One registry lookup by a name in a main file, one comparison in a renderer
+  // file, one defaulted id in a shared one and one CLI flag in the remote
   // helper: none of them is in the ceilings, so each is named.
   const fixture: Source[] = [
     { file: 'src/main/fixture-lookup.ts', text: `const p = getProvider('${first}')\n` },
-    { file: 'src/main/fixture-style.ts', text: `if (launch.style === '${style}') start()\n` },
     { file: 'src/renderer/fixture-view.tsx', text: `export const View = ({ p }: Props) => (p === '${second}' ? <A /> : <B />)\n` },
     { file: 'src/shared/fixture-shared.ts', text: `export const kind = (id?: string) => id ?? '${first}'\n` },
     { file: 'src/main/remote-helper/fixture-launch.ts', text: `args.push('--fixture-flag')\n` },
@@ -449,7 +421,6 @@ describe('the new shapes and folders are counted', () => {
     const { counted, elsewhere } = select(fixture)
     expect(problems(scanTexts(counted, elsewhere), {})).toEqual([
       `src/main/fixture-lookup.ts: 1 ${KIND_TEXT.lookups.what}, and it had none: ${KIND_TEXT.lookups.instead}`,
-      `src/main/fixture-style.ts: 1 ${KIND_TEXT.launchStyleTests.what}, and it had none: ${KIND_TEXT.launchStyleTests.instead}`,
       `src/main/remote-helper/fixture-launch.ts: 1 ${KIND_TEXT.remoteCliTerms.what}, and it had none: ${KIND_TEXT.remoteCliTerms.instead}`,
       `src/renderer/fixture-view.tsx: 1 ${KIND_TEXT.comparisons.what}, and it had none: ${KIND_TEXT.comparisons.instead}`,
       `src/shared/fixture-shared.ts: 1 ${KIND_TEXT.rederivations.what}, and it had none: ${KIND_TEXT.rederivations.instead}`,
@@ -607,11 +578,9 @@ describe('what the count sees, spelling by spelling', () => {
   })
 })
 
-describe('registry lookups by a name, launch-style tests and the remote helper\'s CLI words, spelling by spelling', () => {
+describe('registry lookups by a name and the remote helper\'s CLI words, spelling by spelling', () => {
   const [first, second = first] = PROVIDER_IDS
-  const [style, otherStyle = style] = STYLE_WORDS
   const ONE_LOOKUP: Counts = { ...NONE, lookups: 1 }
-  const ONE_STYLE_TEST: Counts = { ...NONE, launchStyleTests: 1 }
   const REMOTE = `${REMOTE_HELPER}launch.ts`
 
   it.each<[string, string]>([
@@ -645,25 +614,6 @@ describe('registry lookups by a name, launch-style tests and the remote helper\'
 
   it('an id defaulted to a name and handed to a lookup is a default, not a lookup', () => {
     expect(countIn(`const p = getProvider(id ?? '${first}')`)).toEqual({ ...NONE, rederivations: 1 })
-  })
-
-  it.each<[string, string]>([
-    ['a member compared with a style', `if (launch.style === '${style}') {}`],
-    ['an optional member, turned round', `if ('${otherStyle}' !== localLaunch?.style) {}`],
-    ['a style in a constant of its own', `const LAUNCH = '${style}'\nconst launchedSo = b.style === LAUNCH`],
-    ['a case label', `switch (style) { case '${otherStyle}': break }`],
-    ['a list of styles asked includes', `if (['${style}'].includes(s)) {}`],
-  ])('a launch-style test: %s', (_what, text) => {
-    expect(countIn(text)).toEqual(ONE_STYLE_TEST)
-  })
-
-  it.each<[string, string]>([
-    ['a style assigned', `const s: LocalLaunchStyle = '${style}'`],
-    ['a row of styles', `const ROWS = Object.freeze({ ${first}: '${otherStyle}', ${second}: '${style}' })`],
-    ['a style in a comment', `// launch.style === '${style}'`],
-    ['a longer word that begins with a style', `if (s === '${style}ory') {}`],
-  ])('not a launch-style test: %s', (_what, text) => {
-    expect(countIn(text)).toEqual(NONE)
   })
 
   it.each<[string, string, number]>([
@@ -808,12 +758,6 @@ describe('a constant one file exports, in the files that import it', () => {
     expect(scanTexts([importer])).toEqual([])
   })
 
-  it('a launch style kept in a constant another file exports is counted where it is compared', () => {
-    const [style] = STYLE_WORDS
-    const exporting: Source = { file: 'src/main/styles.ts', text: `export const THE_STYLE = '${style}'\n` }
-    const importer = { file: 'src/main/uses-style.ts', text: `import { THE_STYLE } from './styles'\nif (launch.style === THE_STYLE) {}` }
-    expect(scanTexts([exporting, importer])).toEqual([{ file: 'src/main/uses-style.ts', ...NONE, launchStyleTests: 1 }])
-  })
 })
 
 describe('what a file off its ceiling is told', () => {
@@ -846,8 +790,8 @@ describe('what a file off its ceiling is told', () => {
   })
 
   it('a file that gains its first of a count it did not hold is named with a ceiling of none', () => {
-    expect(problems([{ ...files[0], launchStyleTests: 1 }, files[1]], onIt))
-      .toEqual([`src/main/a.ts: 1 launch styles compared with a style, and its ceiling is 0: ${KIND_TEXT.launchStyleTests.instead}`])
+    expect(problems([{ ...files[0], lookups: 1 }, files[1]], onIt))
+      .toEqual([`src/main/a.ts: 1 registry lookups by a provider name, and its ceiling is 0: ${KIND_TEXT.lookups.instead}`])
   })
 
   it('a file below a ceiling is told its new number, a count that reached none is to be taken out of its line, and a file with no check left is to be taken out', () => {

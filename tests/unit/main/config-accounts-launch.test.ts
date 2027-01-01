@@ -88,6 +88,8 @@ const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers
 const appFrame = { frame: 'app' }
 const appWindow = { isDestroyed: () => false, webContents: { mainFrame: appFrame, send: vi.fn() } }
 registerPtyHandlers(() => appWindow as never)
+// pty:spawn asks the session's own package what its start takes: the app's packages, registered.
+await (await import('../../helpers/app-packages')).registerAppPackages()
 const fromApp = { sender: appWindow.webContents, senderFrame: appFrame }
 const spawn = (id: string, options: Record<string, unknown>) => h.handlers.get('pty:spawn')!(fromApp, id, { cwd: 'C:/w', ...options })
 const restored = (ids: string[]) => h.listeners.get('pty:tabsRestored')!(fromApp, ids.map((id) => ({ id })))

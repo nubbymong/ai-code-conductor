@@ -95,15 +95,19 @@ function codeOnly(text: string): string {
   return out
 }
 
+/** Where the launch held for its project check is made, and where it is handed back to be held. */
+const HELD_FROM = /export function projectCheckHold\(/
+const HELD_TO = "kind: 'hold',"
+
 /** Whether the launch held for its project check awaits its own profile's
- *  folder check, in `src` (pty-manager.ts with its whole-line comments taken
- *  out): from the folders its project check reads to the hold itself, the
+ *  folder check, in `src` (start-preparation.ts with its whole-line comments
+ *  taken out): from the start of its project check to the hold itself, the
  *  check awaited on its own, or as an element of an awaited Promise.all's
  *  array (read element by element, so whatever the other elements hold).
  *  Only code counts (codeOnly). */
 function heldAwaitsFolderCheck(src: string): { ok: boolean; held: string } {
-  const from = src.search(/=\s*managedLaunchGateDirs\(sessionId/)
-  const to = from < 0 ? -1 : src.indexOf('deferSpawnUntil(', from)
+  const from = src.search(HELD_FROM)
+  const to = from < 0 ? -1 : src.indexOf(HELD_TO, from)
   if (from < 0 || to < 0) return { ok: false, held: '' }
   const held = codeOnly(src.slice(from, to))
   const CHECK = /^checkProfileCredentialFolders\(\s*\w+\s*\)$/
@@ -143,14 +147,14 @@ describe('at start the profile steps that write a sign-in run only after every p
 })
 
 describe('a managed launch held for its project check waits for its profile\'s folder check too', () => {
-  const src = code('src/main/pty-manager.ts')
+  const src = code('src/main/start-preparation.ts')
 
-  it('the terminal manager waits for the profile\'s check while the launch is held', () => {
+  it('the held launch waits for the profile\'s check', () => {
     expect(src).toMatch(/import \{[^}]*\bcheckProfileCredentialFolders\b[^}]*\} from '\.\/account-profiles'/)
-    // Where the launch is held: from the folders its project check reads to the hold itself.
-    const from = src.search(/=\s*managedLaunchGateDirs\(sessionId/)
+    // Where the launch is held: from the start of its project check to the hold itself.
+    const from = src.search(HELD_FROM)
     expect(from).toBeGreaterThan(-1)
-    expect(src.indexOf('deferSpawnUntil(', from)).toBeGreaterThan(from)
+    expect(src.indexOf(HELD_TO, from)).toBeGreaterThan(from)
     const { ok, held } = heldAwaitsFolderCheck(src)
     expect(ok, held).toBe(true)
   })
@@ -163,19 +167,19 @@ describe('a managed launch held for its project check waits for its profile\'s f
   describe('the pin fails when the check is gone and only named', () => {
     /** The real source with the check's element taken out of the awaited array. */
     const withoutCheck = (): string => {
-      const from = src.search(/=\s*managedLaunchGateDirs\(sessionId/)
-      const to = src.indexOf('deferSpawnUntil(', from)
+      const from = src.search(HELD_FROM)
+      const to = src.indexOf(HELD_TO, from)
       const m = /^[ \t]*checkProfileCredentialFolders\(\s*\w+\s*\),?[ \t]*\r?\n/m.exec(src.slice(from, to))
       expect(m, 'the check is an element of its own line in the held launch').not.toBeNull()
       const at = from + m!.index
       return src.slice(0, at) + src.slice(at + m![0].length)
     }
     /** `add` written right after the first match of `line` inside the held
-     *  launch (from the folders its project check reads on), so the mutant
+     *  launch (from the start of its project check on), so the mutant
      *  lands where the pin reads. */
     const onLine = (text: string, line: RegExp, add: string): string => {
-      const from = text.search(/=\s*managedLaunchGateDirs\(sessionId/)
-      const to = text.indexOf('deferSpawnUntil(', from)
+      const from = text.search(HELD_FROM)
+      const to = text.indexOf(HELD_TO, from)
       const m = new RegExp(line.source).exec(text.slice(from))
       expect(m, String(line)).not.toBeNull()
       const at = from + m!.index + m![0].length
@@ -225,8 +229,11 @@ describe('a Claude session that names no account waits for the start\'s profile 
     expect(src).toMatch(/import \{[^}]*\bstartProfileStepsPending\b[^}]*\} from '\.\.\/account-profiles'/)
     expect(src).toMatch(/import \{[^}]*\bstartProfileStepsSettled\b[^}]*\} from '\.\.\/account-profiles'/)
     expect(body.length).toBeGreaterThan(0)
-    // Decided for a local Claude launch that names no account, while the steps are pending.
-    const hold = body.match(/const (\w+) = launchProvider === 'claude' && !options\?\.ssh && !options\?\.profileId && startProfileStepsPending\(\)/)
+    // Decided for a local launch that names no account, of a package whose start takes the primary one (Claude
+    // Code's), while the steps are pending. The tab's package is asked of a start on this computer alone.
+    expect(body).toMatch(/const startProvider = launchProvider && !options\?\.ssh \? tryGetProvider\(launchProvider\) : null/)
+    expect(code('src/main/providers/claude/start.ts')).toMatch(/\bprimaryAccountByDefault: true,/)
+    const hold = body.match(/const (\w+) = startProvider\?\.primaryAccountByDefault === true && !options\?\.profileId && startProfileStepsPending\(\)/)
     expect(hold).not.toBeNull()
     const name = hold![1]
     // Held as a prepared spawn, so a close or a newer spawn of the tab supersedes it while it waits.

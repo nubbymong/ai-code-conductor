@@ -2,7 +2,7 @@ import type { BrowserWindow } from 'electron'
 import type { IPty, IPtyForkOptions } from 'node-pty'
 import type { CodexOptions, LegacyVersion, PromptButtonResult, ProviderId, RunRightsReport, SessionSandboxState, SshConfig, StatuslineData, SubmitTextResult } from '../../shared/types'
 import type { AccountUsage, AllowanceCredits, CreditsInfo, UsageBucket } from '../../shared/usage-types'
-import type { RealmOwnership } from '../../shared/providers'
+import type { RealmOwnership, ProjectGateResult } from '../../shared/providers'
 import type { HarnessStatus } from '../../shared/providers/harness'
 import type { AccountLease, ProviderSettingsPart } from './core'
 
@@ -27,29 +27,6 @@ export interface SpawnShared {
   cols?: number
   rows?: number
   ssh?: SshConfig
-  shellOnly?: boolean
-  elevated?: boolean
-  /** A tab the app opens to run one line it built (the install or update tab,
-   *  terminalOptions.noCommandSecrets). On Windows its shell, and what that line
-   *  starts by a bare name (npm.cmd's node), finds programs only in the folders
-   *  PATH names in full (withFullyQualifiedProgramLookup). Any other terminal
-   *  tab keeps the user's own lookup. */
-  fullyQualifiedLookup?: boolean
-  /** A sign-in tab on this computer (pty:spawn's localAccountSignIn, decided in
-   *  pty-manager): a shell-only tab the app types Claude Code's own launch line
-   *  into (buildClaudeSignInLine), so its shell is the one a Claude session
-   *  runs under, with the same program lookup, never the user's own terminal
-   *  shell and never an elevated one. */
-  signIn?: boolean
-  /** Terminal-only secret argument, resolved from the OS keychain in main. Placed
-   *  in the spawn ENV (never interpolated into the command text) so it cannot land
-   *  in the shell's on-disk history. See buildSpawnCommand + the shell-only write. */
-  terminalSecret?: string
-  /** Secret arguments of command BUTTONS visible to this config, keyed by
-   *  command id, resolved from the keychain in main (collectCommandSecrets).
-   *  Each becomes CCC_CMD_SECRET_<id> in a SHELL spawn's env; the button types
-   *  the reference. Never accepted from the renderer. */
-  commandSecrets?: Record<string, string>
   configLabel?: string
   useResumePicker?: boolean
   // Widened to string — the IPC schema's charset guard is the real contract.
@@ -60,7 +37,7 @@ export interface SpawnShared {
    *  caller from AppSettings.theme + the OS preference. Absent = no COLORFGBG. */
   hostColorScheme?: 'light' | 'dark'
   /** Ask Conductor: the user's question, launched as Claude's opening prompt so
-   *  nobody has to paste it. Like {@link terminalSecret} this goes in the spawn
+   *  nobody has to paste it. It goes in the spawn
    *  ENV and the command text carries only a REFERENCE to the variable, so the
    *  question is never parsed by the shell — free text is exactly the input that
    *  would otherwise need quoting to be safe — and never reaches PSReadLine's
@@ -834,8 +811,9 @@ export interface LocalLaunchOptions {
  *  provider, the one the launch builds through), the saved options, the
  *  configured folder resolved, and the terminal's size. */
 export interface LocalLaunchRequest {
-  /** What the manager prepared, for a start in the shell it built (Claude Code's); Codex's start does not read it.
-   *  The options it reads there (LocalLaunchShellOptions) are this request's own `options`, passed once. */
+  /** What the package's prepare answered, handed to its start by the manager; absent from a request to prepare, and
+   *  from the start of a group that has none (Codex's). The options it reads there (LocalLaunchShellOptions) are this
+   *  request's own `options`, passed once. */
   readonly prepared?: LocalLaunchPrepared
   readonly win: BrowserWindow
   readonly sessionId: string
@@ -947,8 +925,15 @@ export interface LocalLaunchCore extends LifecycleCore {
   /** The conversation a Restart or an account switch captured for the tab, taken once and never for a later
    *  start (sessions/launch-bindings.ts). */
   resumeTargetTaken(sessionId: string): { uuid: string; cwd: string } | undefined
+  /** The same target, read and kept. */
+  resumeTargetOf(sessionId: string): { uuid: string; cwd: string } | undefined
   /** The folder the app keeps its own files in. */
   resourcesDirectory(): string
+  /** Whether `profileId` names an account that is set up here: an account's id, checked before it is joined to a path
+   *  (pty:spawn checks a named id's type and not its characters), whose folder is there. */
+  accountSetUpHere(profileId: string): boolean
+  /** The primary account, when its folder is there. */
+  primaryAccountSetUpHere(): string | undefined
 }
 
 /** One side process a launch owns beside the tab's terminal (a private server
@@ -990,9 +975,8 @@ export interface LocalLaunchStarted {
   readonly typedLine?: string
 }
 
-/** What the PTY manager prepares for a local session whose CLI is started in the shell it built (Claude Code's):
- *  the shell and the variables of its launch, the account it runs under, the worktree its session says, and
- *  the doors of what it keeps. A start that is handed none (Codex's) does not read them. */
+/** The options of a start in the shell the PTY manager serves, as its package's prepare and start read them (Claude
+ *  Code's). A start that has no prepare (Codex's) does not read them. */
 export interface LocalLaunchShellOptions extends LocalLaunchOptions {
   readonly legacyVersion?: { enabled: boolean; version: string }
   readonly provider?: ProviderId
@@ -1001,7 +985,44 @@ export interface LocalLaunchShellOptions extends LocalLaunchOptions {
   readonly model?: string
   readonly permissionMode?: string
   readonly extraArgs?: string
+  readonly disableAutoMemory?: boolean
+  /** The account the tab names. */
+  readonly profileId?: string
+  /** Set by a hold's answer: the start is not held for the same thing again. */
+  readonly refreshAwaited?: boolean
+  readonly projectGate?: ProjectGateResult
+  readonly projectGateDirs?: string[]
+  readonly shellOnly?: boolean
 }
+
+/** What the start options of a held launch are asked again with, over its own. */
+export interface LocalLaunchHeldOptions {
+  readonly refreshAwaited: true
+  readonly projectGate?: ProjectGateResult
+  readonly projectGateDirs?: string[]
+}
+
+/** A start on this computer that is not ready: the PTY manager holds it and asks again. */
+export interface LocalLaunchHold {
+  readonly kind: 'hold'
+  /** The account the wait holds: no renewal of its sign-in begins meanwhile. */
+  readonly account: string
+  /** Said in the log when the hold begins. */
+  readonly why: string
+  readonly until: Promise<LocalLaunchHeldOptions>
+}
+
+/** A package's answer before its start (SessionProvider.localLaunch.prepare): ready, with the account, the worktree
+ *  its session says and what the start is handed, or a hold. A start it refuses, it throws, in the words the tab is
+ *  told. */
+export type LocalLaunchPreparation =
+  | LocalLaunchHold
+  | {
+    readonly kind: 'ready'
+    readonly account: string | undefined
+    readonly designatedWorktree: string | null
+    readonly prepared: Omit<LocalLaunchPrepared, 'started'>
+  }
 
 export interface LocalLaunchPrepared {
   readonly spawnCmd: string
@@ -1014,7 +1035,7 @@ export interface LocalLaunchPrepared {
   recordUnverifiedDirectory(directory: string): void
   /** Called once the process is started, so a failure after it ends it. */
   started(proc: IPty): void
-  /** The manager's own steps the start asks for: which program it runs (and the version it is pinned to),
+  /** The package's own steps its start asks for: which program it runs (and the version it is pinned to),
    *  where the resume list's script is, the check that a folder it launches in is one the project settings
    *  check covered, and the environment of an Ask Conductor launch inside its git ceiling. */
   resolveProgram(legacyVersion?: { enabled: boolean; version: string }): { cmd: string; args: string[] }
@@ -1023,14 +1044,14 @@ export interface LocalLaunchPrepared {
   askGitEnvironment(env: NodeJS.ProcessEnv, ceiling: string, platform: NodeJS.Platform): NodeJS.ProcessEnv
 }
 
-/** 2.1.3-beta.19 section 2: how a provider whose CLI is
- *  the terminal's own program starts a local session (a `direct` launch,
- *  src/main/pty-manager.ts launchStyleOf). The PTY manager asks the session's
- *  provider for it through the registry and names no provider: it runs any
- *  provider that has this group, and refuses one with none. `start` starts
- *  the CLI itself (it hands the PTY manager no program to start: Codex's body
- *  moved here unchanged, its spawn included), so it owes what the PTY
- *  manager's own branches do for a session: the terminal started through
+/** 2.1.3-beta.19 section 2: how a provider starts a local session. The PTY
+ *  manager asks the session's provider for it through the registry and names
+ *  no provider (src/main/pty-manager.ts localLaunchOf): it runs any provider
+ *  that has this group, and refuses one with none. A group with `prepare`
+ *  starts in the shell the manager serves. Without it the provider's CLI is
+ *  the terminal's own program and `start` starts the CLI itself (it hands the
+ *  PTY manager no program to start), so it owes what the PTY manager's own
+ *  branches do for a session: the terminal started through
  *  `core.spawnAgentPty`; its data sent to the window on `pty:data:<session id>`
  *  only while this terminal is the session's (`core.isCurrentProcess`), counted
  *  by the PTY integrity monitor and fed to the Watchdog first; what its run
@@ -1038,6 +1059,10 @@ export interface LocalLaunchPrepared {
  *  or that fails, a throw having started nothing, or having ended what it
  *  started and let go of what it took. */
 export interface ProviderLocalLaunch {
+  /** With a start in the shell the PTY manager serves: asked first, once for each pass of a start, before anything is
+   *  started. The manager then routes that terminal's output, types the line the start answers and takes back what
+   *  was started when a later step fails. Absent: the start does all of this itself. */
+  prepare?(request: LocalLaunchRequest, core: LocalLaunchCore): LocalLaunchPreparation
   start(request: LocalLaunchRequest, core: LocalLaunchCore): LocalLaunchStarted
   /** True when the launch keeps the opening text of a Start from this (the Logs page: a new tab on a conversation whose
    *  file is gone; spawn option startFrom) and delivers it as the Ask question is. A launch that does not say so drops
@@ -1417,21 +1442,28 @@ export interface SessionProvider {
   readonly displayName: string
 
   resolveBinary(legacyVersion?: LegacyVersion): { cmd: string; args: string[] } | null
-  /** See ProviderSpawnCommand. `tabEnv`: the variables a terminal tab carries
-   *  (terminalTabEnv of every registered provider, merged by the caller that
-   *  starts the tab); only a shell tab's launch reads it. */
-  buildSpawnCommand(opts: SpawnOptions, tabEnv?: Readonly<Record<string, string>>): ProviderSpawnCommand
+  /** See ProviderSpawnCommand. */
+  buildSpawnCommand(opts: SpawnOptions): ProviderSpawnCommand
   /** What this harness's own launch fields are (SpawnPartContract): the one
    *  field of a launch the core never reads. A launch's `harnessPart` is
    *  parsed here, and a field that is not this harness's is refused by name. */
   readonly spawnPart: SpawnPartContract
   /** Optional: the variables a terminal tab (a shell, which starts no harness)
    *  carries for this harness, read from the app's settings (null when they
-   *  cannot be read, which is the default). A program the user starts by hand
-   *  in any terminal tab still finds its protective settings there. Every
-   *  registered provider that offers it is asked (terminalTabEnvOf), so the
-   *  shared part of a launch names none. */
-  terminalTabEnv?(settings: Readonly<Record<string, unknown>> | null): Record<string, string>
+   *  cannot be read, which is the default) and from what the tab's config says
+   *  of it. A program the user starts by hand in any terminal tab still finds
+   *  its protective settings there. Every registered provider that offers it is
+   *  asked (terminalTabEnvOf), so the tab's shell names none. */
+  terminalTabEnv?(settings: Readonly<Record<string, unknown>> | null, tab?: { readonly disableAutoMemory?: boolean }): Record<string, string>
+  /** Optional: the NAME=value words of an elevated terminal tab's environment
+   *  that this harness needs kept through sudo, which resets the environment.
+   *  Only plain values that are no secret: they stand on the command line.
+   *  Every registered provider that offers it is asked (terminalTabKeepsOf). */
+  terminalTabKeeps?(env: Readonly<Record<string, string | undefined>>): string[]
+  /** Optional, with localSignInTab: off Windows, the PATH the tab's shell is
+   *  given where the user's login shell cannot run the sign-in line and this
+   *  CLI is on the PATH that shell builds; else null. */
+  signInTabPath?(source: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | null
   /** Whether `data` shows the provider's UI running. `commandSent`: whether
    *  the launch command has been written yet (Claude reads more of the screen
    *  as its UI once it has; absent = it has). */
@@ -1486,10 +1518,9 @@ export interface SessionProvider {
    *  session on another machine through the session helper there. Absent:
    *  the provider has no launch on another machine. */
   readonly remoteLaunch?: ProviderRemoteLaunch
-  /** Optional -- Codex only (2.1.3-beta.19 section 2): a local session whose
-   *  CLI is the terminal's own program. A provider with this group is
-   *  started by it (pty-manager.ts launchStyleOf); one with none is refused
-   *  unless its row is Claude Code's shell launch. */
+  /** Optional -- both packages declare it (2.1.3-beta.19 section 2): how a
+   *  local session of this provider starts (pty-manager.ts localLaunchOf). A
+   *  provider with none starts no session on this computer. */
   readonly localLaunch?: ProviderLocalLaunch
   /** Optional -- both packages declare it (2.1.3-beta.19 section 2): what
    *  the app makes around the provider's local session and drops when it
@@ -1624,6 +1655,15 @@ export interface SessionProvider {
    *  order it is waited; an empty list for nothing. `resumeList`: the start
    *  opens the resume list. Absent: it waits for nothing. */
   startWaits?(start: { readonly resumeList: boolean }): readonly ProviderStartWait[]
+  /** True when a local start that names no account runs on the app's primary account profile: pty:spawn holds such a
+   *  start while the app's start steps that make the first profile still run. */
+  readonly primaryAccountByDefault?: true
+  /** True when its local start writes the session's owner-only token files and the app's canvas plugin tree: on
+   *  Windows pty:spawn has them made ready off the main thread, and holds the start for them where it must. */
+  readonly writesTokenFiles?: true
+  /** True when an Ask Conductor launch of it on this computer takes the app's Ask Conductor mod: pty:spawn has the
+   *  mod made ready ahead of the start and marks the launch. */
+  readonly takesAskMod?: true
   /** Optional: whether a start on this computer would run its program directly,
    *  with no shell under the tab, once the shell profile's reading is in hand.
    *  `settings` reads the app's settings. Undefined while which program that
@@ -1640,9 +1680,17 @@ export interface SessionProvider {
    *  here, by a restored tab's own provider id, whether that record can be
    *  the tab's conversation (session-restore-newest.ts, wired in
    *  app-session-durability.ts). Absent: the provider's tabs are never read
-   *  against those records and restore as saved. Claude Code's alone: the
-   *  binder reads Claude Code's transcripts. */
+   *  against those records and restore as saved. A start on this computer
+   *  asks it too: before a Restart ends the running process it reads the
+   *  conversation the binder holds, and the run it registers for the log is
+   *  one the binder is told of. Claude Code's alone: the binder reads Claude
+   *  Code's transcripts. */
   readonly recordedByTranscriptBinder?: true
+  /** True when the transcripts of this provider's local sessions are bound by
+   *  the Codex log binder, from the session file each launch claims: the start
+   *  tells that binder the run began, and marks its conversations when the run
+   *  is not indexed. Codex's alone. */
+  readonly recordedByRolloutBinder?: true
   /** Subscribe to live telemetry for a spawned session (see TelemetryOptions). */
   ingestSessionTelemetry(
     sessionId: string,

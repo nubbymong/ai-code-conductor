@@ -39,7 +39,7 @@ import { startsAsExe } from './terminal-launch-line'
 
 /** The variable a local Claude Code launch typed into the tab's shell reads
  *  the name from. App-owned: one inherited from the app's own environment is
- *  removed before every local session starts (buildClaudeLocalSpawn), and the
+ *  removed before every local session starts (terminal-tab.ts localShellEnv), and the
  *  line names it only when the launch set it (claudeShellLine reads it off
  *  the environment the spawn got). */
 export const SESSION_NAME_ENV = 'CCC_SESSION_NAME'

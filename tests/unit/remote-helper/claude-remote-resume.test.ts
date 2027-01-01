@@ -467,6 +467,7 @@ describe('a save writes a Claude Code tab\'s conversation on its machine', () =>
     getExactResumeTarget: () => null,
     getLatestTranscriptPath: () => null,
     isExactBindSourceActive: () => true,
+    recordsConversationsOf: (p: string) => p === 'claude',
     resolveResumeTargetFromTranscript: () => null,
     ...over,
   })

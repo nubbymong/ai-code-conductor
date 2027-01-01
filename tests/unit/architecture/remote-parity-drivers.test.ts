@@ -347,13 +347,13 @@ describe('the one reader reads every name a start can set', () => {
     const file = 'src/main/providers/claude/made-up.ts'
     const program = parseSource(`
       import { commandSecretEnvName } from '../../../shared/command-secret'
-      function buildClaudeLocalSpawn(opts) { for (const [id] of Object.entries(opts.commandSecrets)) { const name = commandSecretEnvName(id); env[name] = 'x' } }
+      function buildTerminalShell(opts) { for (const [id] of Object.entries(opts.commandSecrets)) { const name = commandSecretEnvName(id); env[name] = 'x' } }
       function otherFunction(opts) { const name = commandSecretEnvName('a'); env[name] = 'x' }
     `, file)
-    expect(ownLaunchNamesOf(program, 'buildClaudeLocalSpawn', {}, file)).toEqual([family])
+    expect(ownLaunchNamesOf(program, 'buildTerminalShell', {}, file)).toEqual([family])
     expect(ownLaunchNamesOf(program, 'otherFunction', {}, file)).toEqual(['<unreadable env[name]>'])
-    const madeOtherwise = parseSource("function buildClaudeLocalSpawn(opts) { const name = pick(opts); env[name] = 'x' }", file)
-    expect(ownLaunchNamesOf(madeOtherwise, 'buildClaudeLocalSpawn', {}, file), 'the key\'s one binding is made by another call: not held').toEqual(['<unreadable env[name]>'])
+    const madeOtherwise = parseSource("function buildTerminalShell(opts) { const name = pick(opts); env[name] = 'x' }", file)
+    expect(ownLaunchNamesOf(madeOtherwise, 'buildTerminalShell', {}, file), 'the key\'s one binding is made by another call: not held').toEqual(['<unreadable env[name]>'])
   })
 
   // The sixth round: a family or a copy hold is checked AT THE WRITE, not once for the whole function. A second key of the same
@@ -363,7 +363,7 @@ describe('the one reader reads every name a start can set', () => {
     const family = `${commandSecretEnvName('id')!.slice(0, -2)}*`
     const file = 'src/main/providers/claude/made-up.ts'
     const imported = "import { commandSecretEnvName } from '../../../shared/command-secret'\n"
-    const read = (body: string, head = imported): string[] => ownLaunchNamesOf(parseSource(`${head}function buildClaudeLocalSpawn(opts) { ${body} }`, file), 'buildClaudeLocalSpawn', {}, file)
+    const read = (body: string, head = imported): string[] => ownLaunchNamesOf(parseSource(`${head}function buildTerminalShell(opts) { ${body} }`, file), 'buildTerminalShell', {}, file)
     const real = "for (const [id, value] of Object.entries(opts.commandSecrets)) { const name = commandSecretEnvName(id); if (name) env[name] = value }"
     expect(read(real), 'the one binding, made by the imported call: the family').toEqual([family])
     expect(read(`${real} { const name = pickName(opts); env[name] = '1' }`), 'P12: a second key of the same name made another way').toEqual(['<unreadable env[name]>'])
@@ -397,8 +397,8 @@ describe('the one reader reads every name a start can set', () => {
   })
 
   it('a for-of variable named like a held family key is reported as unreadable, not a crash (its declarator has no initialiser)', () => {
-    const program = parseSource("function buildClaudeLocalSpawn(opts) { for (const name of ['A']) env[name] = '1' }", 'made-up.ts')
-    expect(ownLaunchNamesOf(program, 'buildClaudeLocalSpawn')).toEqual(['<unreadable env[name]>'])
+    const program = parseSource("function buildTerminalShell(opts) { for (const name of ['A']) env[name] = '1' }", 'made-up.ts')
+    expect(ownLaunchNamesOf(program, 'buildTerminalShell')).toEqual(['<unreadable env[name]>'])
   })
 
   it('a copy held by hand adds no name where its key is the variable of a loop over the names it copies, and is unread anywhere else', () => {

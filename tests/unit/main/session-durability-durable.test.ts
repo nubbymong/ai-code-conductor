@@ -14,6 +14,7 @@ const enrichDeps = {
   getExactResumeTarget: () => '/x/f.jsonl',
   getLatestTranscriptPath: () => '/x/f.jsonl',
   isExactBindSourceActive: () => true,
+  recordsConversationsOf: (p: string) => p === 'claude',
   resolveResumeTargetFromTranscript: () => target,
 }
 const state = (): SessionState => ({ sessions: [{ id: 's1', provider: 'claude' } as never], activeSessionId: 's1', savedAt: 1 } as SessionState)

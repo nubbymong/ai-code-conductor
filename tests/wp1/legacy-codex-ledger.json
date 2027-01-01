@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "37a677593d6481155600ac0e634affa17436515d5b57509404574fb87c2a0523",
-  "manifestHead": "b4062c5e2ea6f5b48c6ecc6947a6fd933ab049ad",
+  "manifestPathDigest": "1ade75e6a0485a89bf95b1f1d6dcdf84a6dde3e55a06038260b981e6b6e12f17",
+  "manifestHead": "efee9902c5fab0c6b12c232c974e1077ac00356d",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -3666,6 +3666,16 @@
       "note": "reached from the Claude Code package's entry point (lifecycle); the P14 hits are moved comments and the codex_review registration"
     },
     {
+      "path": "src/main/providers/claude/prepare.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "2.2.1 module: what comes before a Claude Code start on this computer (the account, the wait for a sign-in renewal, the project check, the account's home variables, Ask Conductor's Git limit), moved from pty-manager.ts into the Claude Code package as its local launch group's prepare; it names Codex in one comment only; no Codex code path (WP1.38, WP1.68); tests/unit/main/tab-start-characterisation.test.ts, tests/unit/main/claude-local-launch-characterisation.test.ts, tests/unit/pty-ask-git-ceiling.test.ts",
+      "note": "P14: the comment naming Codex"
+    },
+    {
       "path": "src/main/providers/claude/remote-launch.ts",
       "predicates": [
         "P14"
@@ -4747,12 +4757,11 @@
     {
       "path": "src/main/session-resume-enrich.ts",
       "predicates": [
-        "P05",
         "P14"
       ],
       "category": "OTHER",
       "disposition": "replace",
-      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); skips non-Claude sessions (runtime work package scope); WP2 PR 3 P3.5 (row 34, parity): a Codex session is stamped with the conversation main keeps for it (getProviderResumeTarget), a conversation id only; the Claude path is unchanged (WP1.33); tests/unit/main/session-resume-enrich.test.ts; WP2 PR 3 P3.16a main track (WP1.68): the saved running-time entry type names gapMs (type only); tests/unit/main/session-resume-enrich.test.ts; WP2 PR 3 P3.7 (row 36): the conversations' running times are written from main's own list at every save, and none is written when main cannot give one (WP1.33, WP1.38); tests/unit/main/session-resume-enrich.test.ts; WP2 PR 3 fixer 9 A3 (row 36): the comment and its test say what the code does, the running-time list dropped when main's getter throws while the uncertain list keeps the state's copy, no change in behaviour (WP1.33); tests/unit/main/session-resume-enrich.test.ts",
+      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); skips non-Claude sessions (runtime work package scope); WP2 PR 3 P3.5 (row 34, parity): a Codex session is stamped with the conversation main keeps for it (getProviderResumeTarget), a conversation id only; the Claude path is unchanged (WP1.33); tests/unit/main/session-resume-enrich.test.ts; WP2 PR 3 P3.16a main track (WP1.68): the saved running-time entry type names gapMs (type only); tests/unit/main/session-resume-enrich.test.ts; WP2 PR 3 P3.7 (row 36): the conversations' running times are written from main's own list at every save, and none is written when main cannot give one (WP1.33, WP1.38); tests/unit/main/session-resume-enrich.test.ts; WP2 PR 3 fixer 9 A3 (row 36): the comment and its test say what the code does, the running-time list dropped when main's getter throws while the uncertain list keeps the state's copy, no change in behaviour (WP1.33); tests/unit/main/session-resume-enrich.test.ts; whether a tab's conversation comes from the transcript record is asked of its own provider (recordedByTranscriptBinder, handed in as recordsConversationsOf), and no provider name is compared (WP1.33); tests/unit/main/session-resume-enrich.test.ts",
       "note": "P3.5 rebuilt it for non-Claude sessions (replace)"
     },
     {
@@ -9029,6 +9038,16 @@
       "note": "created by 2.1.3-beta.19 section 2; paths normalised to <root>, <home> and <sid>"
     },
     {
+      "path": "tests/fixtures/tab-start-characterisation.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new record: what comes before a tab starts on this computer and what its shell is started with, for a plain terminal (elevated too), a sign-in tab and a Claude Code session's account, waits and refusals, read by tests/unit/main/tab-start-characterisation.test.ts (WP1.68)",
+      "note": "paths normalised to <root> and <sid>"
+    },
+    {
       "path": "tests/fixtures/tokenomics/tk-db-v1.ts",
       "predicates": [
         "P13"
@@ -9155,6 +9174,17 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.45 one short setup: settings as beta.44 left them, for the upgrade test of the one short setup (WP1.33); tests/unit/renderer/setup-upgrade.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/helpers/app-packages.ts",
+      "predicates": [
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.1 test helper: what pty:spawn reads from the registry about a session's own assistant, for the tests of the handler that cannot load the app's packages; its Codex entry is a stand-in package that lists the launches Codex's prepares, and P10 matches its id only, no onboarding step (WP1.68); tests/unit/main/pty-spawn-one-at-a-time.test.ts, tests/wp1/launch-handoff-pty.test.ts",
+      "note": "P10: the stand-in package's id"
     },
     {
       "path": "tests/helpers/codex-paste-shown.ts",
@@ -12883,6 +12913,16 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.42 lane PARI42 PR 6 (tests/unit/main/statusline-helper-status.test.ts) (D35): the file gains one describe for noteHelperNoReading, the word that no limits are coming for a tab on a machine (the same word the Codex tail sends a local tab, WP1.68); its other tests are as they were",
       "note": "P13: a new line names the Codex tail in a test title; the file is a helper-status unit test"
+    },
+    {
+      "path": "tests/unit/main/tab-start-characterisation.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: the real spawnPty, packages, account list and project check run for each recorded case, with the platform stood in for the macOS and Linux shells; one case names the other assistant on a plain terminal tab (WP1.68); tests/unit/main/tab-start-characterisation.test.ts",
+      "note": "Codex is named only as a provider a terminal tab may name"
     },
     {
       "path": "tests/unit/main/terminal-query-responder-xterm.test.ts",

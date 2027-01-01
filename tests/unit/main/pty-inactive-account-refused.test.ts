@@ -46,7 +46,8 @@ vi.mock('../../../src/main/provider-launch-gate', async (importOriginal) => ({
 }))
 
 const profiles = await import('../../../src/main/account-profiles')
-const { spawnPty, REMOVED_ACCOUNT_REFUSAL } = await import('../../../src/main/pty-manager')
+const { spawnPty } = await import('../../../src/main/pty-manager')
+const { REMOVED_ACCOUNT_REFUSAL } = await import('../../../src/main/providers/claude/prepare')
 const { registerFakeClaudePackage } = await import('../../helpers/claude-package')
 
 const win = { webContents: { send: () => {} }, isDestroyed: () => false } as never
