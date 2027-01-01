@@ -3885,6 +3885,17 @@
       "note": "file work only; the realm checks and locks are realm-folders.ts copyConversation, the leases accounts-service.ts carryConversation"
     },
     {
+      "path": "src/main/providers/codex/conversations.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "new module: Codex's part of the conversations group of the session contract (src/main/providers/parts/conversations.ts), empty so far; data only, no process, no Codex behaviour changed (WP1.55); tests/wp1/provider-conformance.test.ts, tests/wp1/dependency-boundaries.test.ts",
+      "note": "reached through the package entry point (providers/codex/index.ts)"
+    },
+    {
       "path": "src/main/providers/codex/discovery.ts",
       "predicates": [
         "P01",
@@ -3907,6 +3918,28 @@
       "disposition": "added",
       "evidence": "new WP2 data-only statement of where Codex on/off is saved (codexEnabled; absent = not answered yet) read by the accounts service through the package contract instead of a provider-name condition; covered by tests/wp1/setup-journal-recovery.test.ts (WP1.47) and tests/wp1/fault-isolation.test.ts (WP1.59); WP2 reconfirm (owner decision 2026-09-26): answeredKey codexAnswered, so the saved on/off counts only once the user has answered in this model (WP1.60 enable/disable); tests/unit/main/codex-unanswered-service.test.ts",
       "note": "created by WP2; the renderer codexEnabled gates are retired with the legacy Codex surfaces"
+    },
+    {
+      "path": "src/main/providers/codex/events.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "new module: Codex's part of the events group of the session contract (src/main/providers/parts/events.ts), holding the checklist cells for status, events and held tools that the package entry point held; data only, no process, no Codex behaviour changed (WP1.55); tests/wp1/provider-conformance.test.ts, tests/wp1/dependency-boundaries.test.ts",
+      "note": "reached through the package entry point (providers/codex/index.ts)"
+    },
+    {
+      "path": "src/main/providers/codex/figures.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "new module: Codex's part of the figures group of the session contract (src/main/providers/parts/figures.ts), empty so far; data only, no process, no Codex behaviour changed (WP1.55); tests/wp1/provider-conformance.test.ts, tests/wp1/dependency-boundaries.test.ts",
+      "note": "reached through the package entry point (providers/codex/index.ts)"
     },
     {
       "path": "src/main/providers/codex/held-tool-launch.ts",
@@ -4292,6 +4325,17 @@
       ]
     },
     {
+      "path": "src/main/providers/codex/tools.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "new module: Codex's part of the tools group of the session contract (src/main/providers/parts/tools.ts), empty so far; data only, no process, no Codex behaviour changed (WP1.55); tests/wp1/provider-conformance.test.ts, tests/wp1/dependency-boundaries.test.ts",
+      "note": "reached through the package entry point (providers/codex/index.ts)"
+    },
+    {
       "path": "src/main/providers/codex/ui-detection.ts",
       "predicates": [
         "P01",
@@ -4324,6 +4368,17 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.44 (UNI44): the Codex package's own check of a version read on this computer or on a machine, over the rule Sentinel already had (WP1.68); tests/unit/sentinel-machine-versions.test.ts",
       "note": "the package's member; no condition names a provider"
+    },
+    {
+      "path": "src/main/providers/codex/watch.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "new module: Codex's part of the watch group of the session contract (src/main/providers/parts/watch.ts), empty so far; data only, no process, no Codex behaviour changed (WP1.55); tests/wp1/provider-conformance.test.ts, tests/wp1/dependency-boundaries.test.ts",
+      "note": "reached through the package entry point (providers/codex/index.ts)"
     },
     {
       "path": "src/main/providers/compose.ts",
@@ -11783,6 +11838,16 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.24 test (tests/unit/main/pty-spawn-waits-for-spawn-folders.test.ts): a local Claude Code start whose folders are still to make owner-only is held as a prepared spawn while that is done off the main thread, and starts once it is done; a close while it waits starts nothing; a launch over SSH, a terminal-only one or a Codex one is not held (WP1.68); tests/unit/main/pty-spawn-waits-for-spawn-folders.test.ts",
       "note": "created by the change that made session folders owner-only off the main thread; the Codex launch is named only as a launch this does not hold"
+    },
+    {
+      "path": "tests/unit/main/pty-spawn-waits-for-what-the-package-lists.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: a start waits for what the tab's own package lists (SessionProvider.startWaits), shown with the made-up third assistant registered beside Claude Code (WP1.68); tests/unit/main/pty-spawn-waits-for-what-the-package-lists.test.ts",
+      "note": "drives the real pty:spawn handler; no Codex behaviour is involved"
     },
     {
       "path": "tests/unit/main/pty-spawn-warms-codex-resume.test.ts",

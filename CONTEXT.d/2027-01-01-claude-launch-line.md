@@ -1,0 +1,7 @@
+## 2027-01-01 -- Claude Code's launch line moves into its package (#996)
+
+- `spawn-claude-command.ts`, `claude-direct-launch.ts`, `claude-launch-walk.ts` and `claude-start-lookup.ts` are now `launch-command.ts`, `direct-launch.ts`, `launch-walk.ts` and `start-lookup.ts` under `src/main/providers/claude/`. The move is a commit of its own. No change a user could see: the launch line, the log's words, the limits and the order of the waits are as before.
+- The app asks the package instead of naming those files: `startAtBoot`, `startWaits`, `startsWithoutShell` and `signInTabLine` on the session provider (`providers/types.ts`; `providers/claude/start.ts`), `lifecycle.conversationFile`, and `providers/core/start.ts` for the work that has no tab of one harness (the look for each CLI, the CLI check and path, Insights, the question of the PowerShell profile).
+- The five member groups have their own files, a type in `providers/parts/` and a part in each package. The checklist's cells for status, events and held tools are in the events parts; the other four have no members yet.
+- One built-in row fewer (the launch line), and four files and their importers left the list of harness code outside its package.
+- Tests that drive a start now register the package's own members (`tests/helpers/claude-start-members.ts`). New: `pty-spawn-waits-for-what-the-package-lists.test.ts`, with the made-up third assistant.
