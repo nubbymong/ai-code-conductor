@@ -4,8 +4,9 @@
 // remembered account goes back with it.
 //
 // PURE: the real list, stores, switch, cards and main's config accounts record; a fake window.electronAPI; nothing spawns.
-// How a start ends is written on the tab's record as the terminal view writes it: an end is ptyExited, a start main
-// refused is neverStarted and ptyExited, and a spawn that threw is neverStarted alone.
+// How a start ends is written on the tab's record as the terminal view writes it: an end is ptyExited, and so is a start
+// the project's settings refused; a start main refused at once is neverStarted and ptyExited; a spawn that threw is
+// neverStarted alone.
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
@@ -129,6 +130,7 @@ const END = {
   ended: { ptyExited: true },
   refused: { neverStarted: true, ptyExited: true },
   threw: { neverStarted: true },
+  refusedByProject: { ptyExited: true },
 } as const
 const ends = (how: keyof typeof END = 'ended') => update(END[how])
 /** Main notes the account the tab's start names, as it does for a config's session, and pushes the record. */
@@ -521,5 +523,76 @@ describe('the config\'s record after Switch back', () => {
     const left = [{ configId: CONFIG.id, providerId: OTHER_ASSISTANT, accountId: OTHER_ASSISTANT_ACCOUNT }, { configId: CONFIG.id, providerId: 'claude', accountId: ADDED.id, machineId: DID }]
     expect(configAccountEntries()).toEqual(left)
     expect(useConfigAccountsStore.getState().entries).toEqual(left)
+  })
+
+  it('a start the project\'s settings refused (ended, not marked Not started) has the way back too, and lists the folder\'s conversations', async () => {
+    await strip(tab())
+    await switchTo(ADDED.id)
+    started()
+    await ends('refusedByProject')
+    expect(card()).not.toBeNull()
+    takeFreshConversation('sess-1')
+    shouldUseResumePicker('sess-1')
+    await switchBack()
+    expect(live().profileId).toBeUndefined()
+    expect(takeFreshConversation('sess-1')).toBe(false)
+    expect(shouldUseResumePicker('sess-1')).toBe(true)
+    expect(configAccountEntries()).toEqual([])
+    expect(buildLaunchSession(CONFIG as never)!.profileId).toBeUndefined()
+  })
+
+  it('a read that fails on a tab marked Not started lists the folder\'s conversations, not a new one', async () => {
+    await strip(tab())
+    await switchTo(ADDED.id)
+    await ends('refused')
+    resumeTarget.mockRejectedValueOnce(new Error('gone'))
+    takeFreshConversation('sess-1')
+    shouldUseResumePicker('sess-1')
+    await switchBack()
+    expect(live().profileId).toBeUndefined()
+    expect(takeFreshConversation('sess-1')).toBe(false)
+    expect(shouldUseResumePicker('sess-1')).toBe(true)
+  })
+
+  it('another config on the same account keeps its record', async () => {
+    noteConfigLaunch({ configId: 'cfg0', providerId: 'claude', profileId: ADDED.id, sessionId: 'sess-0' })
+    await strip(tab())
+    await switchTo(ADDED.id)
+    started()
+    await ends()
+    await switchBack()
+    expect(forgets).toEqual([{ configId: CONFIG.id, providerId: 'claude', thisComputer: true }])
+    expect(configAccountEntries()).toEqual([{ configId: 'cfg0', providerId: 'claude', accountId: ADDED.id }])
+  })
+
+  it('a way back the Multi Spawn rule refuses changes nothing and can be pressed again', async () => {
+    await strip(tab())
+    await switchTo(ADDED.id)
+    started()
+    await ends('threw')
+    await act(async () => { useSessionStore.setState((s) => ({ sessions: [...s.sessions, tab({ id: 'sess-2', createdAt: 2_000 })] })) })
+    kill.mockClear()
+    await switchBack()
+    expect(kill).not.toHaveBeenCalled()
+    expect(forgets).toEqual([])
+    expect(live().profileId).toBe(ADDED.id)
+    expect(card()).not.toBeNull()
+    await act(async () => { useSessionStore.setState((s) => ({ sessions: s.sessions.filter((x) => x.id !== 'sess-2') })) })
+    await switchBack()
+    expect(live().profileId).toBeUndefined()
+    expect(configAccountEntries()).toEqual([])
+  })
+
+  it('a tab that came back to the account from another one is not said to have run on none before', async () => {
+    accounts([ADDED, OTHER])
+    conversation = A
+    await strip(tab())
+    await switchTo(ADDED.id, 'new')
+    useTabLinkStore.setState({ links: {} } as never)
+    await switchTo(OTHER.id, 'new')
+    useTabLinkStore.setState({ links: {} } as never)
+    await switchTo(ADDED.id, 'new')
+    await ends()
+    expect(card()).toBeNull()
   })
 })

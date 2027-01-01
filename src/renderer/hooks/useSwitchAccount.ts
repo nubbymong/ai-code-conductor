@@ -453,6 +453,8 @@ export function switchClaudeTabBack(session: Session, restart: Restart, on?: Con
       { profileId: back.from, ...(on ? { resumeUuid: on.uuid, resumeCwd: on.cwd } : {}) },
       on === null ? { freshConversation: true } : { keepConversation: true },
     )
+    // It did not go: the tab stays on the account it names.
+    if (!went) void persistLastUsedAccount(session.id, session.profileId, { recordMostRecent: false })
   }
   if (went) {
     switchedFrom.delete(session.id)
@@ -468,9 +470,10 @@ const goingBack = new Set<string>()
  *  (offersSwitchBackToNone). Nothing runs to take the conversation from, so it
  *  is named here: the one the record still keeps for the tab's next start
  *  (nothing has started since), else the one main knows the tab was last on.
- *  With neither, a start that never ran began none, so a new one; after a run,
- *  and where main cannot be asked, as for any Restart, which lists the
- *  folder's conversations. False when it did not go. */
+ *  With neither, a start refused at once (Not started) began none, so a new
+ *  one; any other end, also of a start the project's settings refused, and
+ *  where main cannot be asked, as for any Restart, which lists the folder's
+ *  conversations. False when it did not go. */
 export async function switchClaudeTabBackToNone(session: Session, restart: Restart): Promise<boolean> {
   if (goingBack.has(session.id)) return true
   goingBack.add(session.id)
@@ -671,8 +674,9 @@ export function useSwitchAccount(
         //    or none at all for a new conversation.
         if (carry) {
           if (shown({ profileId: newProfileId }, { keepConversation: true })) switchedFrom.set(sessionId, { from, to: newProfileId })
-        } else if (shown({ profileId: newProfileId }, { freshConversation: true }) && onNoAccount(from) && session.kind !== 'ask') {
-          switchedFrom.set(sessionId, { from, to: newProfileId })
+        } else if (shown({ profileId: newProfileId }, { freshConversation: true })) {
+          if (onNoAccount(from) && session.kind !== 'ask') switchedFrom.set(sessionId, { from, to: newProfileId })
+          else switchedFrom.delete(sessionId)
         }
       }
       settle(run)

@@ -907,7 +907,7 @@ is on screen, a note in the tab says what each answer does. If Claude Code
 ends at it, the tab offers **Start a new conversation**, and **Switch back**
 when the account it came from can still be used.
 A session on this computer that you moved from no account to one can go back
-until the app closes: end it, then press **Switch back**.
+until the app closes: end it with `/exit`, then press **Switch back**.
 
 **The Accounts page** (Accounts on the left rail) shows every account as a
 card: its assistant, **Claude** or **Codex**, in its harness pill, one pie of
