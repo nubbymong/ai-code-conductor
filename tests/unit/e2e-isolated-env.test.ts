@@ -15,7 +15,7 @@ import { describe, it, expect, afterEach } from 'vitest'
 import { existsSync, mkdtempSync, readdirSync, readFileSync, rmSync, statSync } from 'fs'
 import { basename, dirname, join, relative, resolve } from 'path'
 import { tmpdir } from 'os'
-import { isolatedHomeDir, isolatedLaunchEnv } from '../e2e/helpers/isolated-env'
+import { HOME_FOLDERS, isolatedHomeDir, isolatedLaunchEnv } from '../e2e/helpers/isolated-env'
 
 const PREFIX = 'ccc-test-e2e-env-'
 const made: string[] = []
@@ -46,6 +46,14 @@ describe('the e2e launch environment (P3.16, M7)', () => {
     expect(env.E2E_HEADLESS).toBe('1')
     expect(env.CCC_FORCE_SPLASH).toBe('0')
     expect(env.PATH).toBe('x')
+  })
+
+  it('a spec that reads what the app makes there names the folders: the home is made with those alone', () => {
+    const d = dataDir()
+    isolatedLaunchEnv(d, {}, { PATH: 'x' }, HOME_FOLDERS.filter((f) => f !== '.claude'))
+    const home = isolatedHomeDir(d)
+    expect(existsSync(join(home, '.claude'))).toBe(false)
+    expect(statSync(join(home, 'AppData', 'Local')).isDirectory()).toBe(true)
   })
 
   it('the runner\'s own home, Claude config folder and Codex home go, whatever their case', () => {

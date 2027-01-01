@@ -3,8 +3,9 @@
  * starts. Held here: every tests/e2e/*.spec.ts is started by some workflow, so
  * a new file with no job fails; the workflow starts where ci.yml starts its
  * full run; it runs every file of a part on its own, with retries off; its
- * macOS and Linux job runs the Codex rows file the same way; and the stand-in
- * model it starts answers what the real-Codex tests wait for.
+ * macOS and Linux job runs the Codex rows files and the two mode files the same
+ * way; and the stand-in model it starts answers what the real-Codex tests wait
+ * for.
  */
 import { describe, it, expect, afterEach } from 'vitest'
 import { readdirSync, readFileSync, statSync } from 'node:fs'
@@ -205,6 +206,7 @@ describe('how screen-tests.yml runs', () => {
   it('the part that runs the real launch and the rows installs the real CLI and starts the stand-in model, and only that part', () => {
     expect(parts.filter((p) => p.files.split(/\s+/).includes('codex-real-launch'))).toEqual(parts.filter((p) => p.real_cli))
     expect(parts.filter((p) => p.files.split(/\s+/).includes('codex-rows'))).toEqual(parts.filter((p) => p.real_cli))
+    expect(parts.filter((p) => p.files.split(/\s+/).includes('codex-setup-rows'))).toEqual(parts.filter((p) => p.real_cli))
     expect(parts.filter((p) => p.real_cli).length).toBe(1)
     const installs = job.steps.filter((s) => /npm install --global --prefix/.test(s.run ?? ''))
     expect(installs.length).toBe(1)
@@ -218,7 +220,7 @@ describe('how screen-tests.yml runs', () => {
   })
 })
 
-describe('the macOS and Linux job of the Codex rows file', () => {
+describe('the macOS and Linux job of the Codex rows and mode files', () => {
   const run = rows.steps.find((s) => s.name === 'Run the rows')!
 
   it('is one job on each of the two systems, reading only, pinned as ci.yml pins, with no failure forgiven', () => {
@@ -238,13 +240,36 @@ describe('the macOS and Linux job of the Codex rows file', () => {
     }
   })
 
-  it('runs the rows file with retries off and judges its report: no retry, nothing skipped', () => {
+  it('runs the two rows files with retries off and judges their report: no retry, nothing skipped', () => {
     expect(run.shell).toBe('bash')
-    expect(run.run).toContain('npx playwright test tests/e2e/codex-rows.spec.ts --retries=0 --workers=1 --reporter=list,json')
+    expect(run.run).toContain('npx playwright test tests/e2e/codex-rows.spec.ts tests/e2e/codex-setup-rows.spec.ts --retries=0 --workers=1 --reporter=list,json')
     expect(run.run).toContain('node scripts/ci/playwright-no-retry.mjs "$OUT/codex-rows.json" || ok=false')
     expect(run.run).toContain('stats.skipped')
     expect(run.run).toContain('xvfb-run')
     expect(run.run).toMatch(/if \[ "\$ok" != true \]; then\n\s*echo '::error::red: codex-rows'\n\s*exit 1\n\s*fi$/m)
+  })
+
+  it('runs the two mode files in the same job, each on its own with retries off and its report judged, also after red rows', () => {
+    const mode = rows.steps.find((s) => s.name === 'Run the mode files')!
+    expect(run.id).toBe('rows')
+    expect(rows.steps.indexOf(mode)).toBe(rows.steps.indexOf(run) + 1)
+    expect(mode.if).toBe("${{ !cancelled() && steps.rows.outcome != 'skipped' }}")
+    expect(mode.shell).toBe('bash')
+    expect(mode.env!.OUT).toBe(run.env!.OUT)
+    const named = /for name in ([\w -]+); do/.exec(mode.run!)![1].split(' ')
+    expect(named).toEqual(['codex-mode-restart', 'codex-mode-enable-disable'])
+    // The same files the codex part runs on Windows.
+    const codex = parts.find((p) => p.part === 'codex')!.files.split(/\s+/)
+    for (const name of named) expect(codex).toContain(name)
+    const loop = mode.run!.slice(mode.run!.indexOf('for name in '), mode.run!.indexOf('\ndone', mode.run!.indexOf('for name in ')))
+    expect(loop).toContain('npx playwright test "tests/e2e/$name.spec.ts" --retries=0 --workers=1 --reporter=list,json')
+    expect(loop).toContain('PLAYWRIGHT_JSON_OUTPUT_NAME="$OUT/$name.json" ${display[@]+"${display[@]}"}')
+    expect(loop).toContain('node scripts/ci/playwright-no-retry.mjs "$OUT/$name.json" || ok=false')
+    expect(loop).toContain('stats.skipped')
+    for (const line of loop.split('\n').map((l) => l.trim()).filter((l) => /(^|\s)(npx|node)\s/.test(l))) expect(line, line).toMatch(/\|\| ok=false$/)
+    expect(loop).not.toMatch(/(^|;|&&|\|\|)\s*exit\b/m)
+    expect(mode.run).toContain('xvfb-run')
+    expect(mode.run!.trimEnd()).toMatch(/if \[ -n "\$red" \]; then\n\s*echo "red files:\$red"\n\s*exit 1\n\s*fi$/)
   })
 
   it('installs the two real CLIs with no install script and starts the stand-in model', () => {

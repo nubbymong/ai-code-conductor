@@ -292,10 +292,11 @@ export function savedSessions(dataDir: string): Array<Record<string, unknown>> {
 /** Launch the app against an existing data dir (a relaunch), with a fresh
  *  Electron user-data dir so the killed instance's single-instance lock does
  *  not collide (session-restore.spec.ts). Waits for the main shell. */
-export async function relaunchAt(dataDir: string, tag: string, env: Record<string, string | undefined>): Promise<{ app: ElectronApplication; page: Page }> {
+export async function relaunchAt(dataDir: string, tag: string, env: Record<string, string | undefined>, homeFolders?: readonly string[]): Promise<{ app: ElectronApplication; page: Page }> {
   const app = await electron.launch({
     args: [APP_PATH, `--user-data-dir=${path.join(dataDir, `electron-userdata-${tag}`)}`],
-    env: isolatedLaunchEnv(dataDir, env),
+    // `homeFolders`: the folders made in the run's home (isolated-env.ts), for a spec that reads what the app itself makes there.
+    env: isolatedLaunchEnv(dataDir, env, process.env, homeFolders),
   })
   const page = await app.firstWindow()
   await page.waitForLoadState('domcontentloaded')

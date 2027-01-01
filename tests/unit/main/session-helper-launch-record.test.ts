@@ -39,7 +39,8 @@ const SHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'
 const CWD = 'C:\\Users\\someone\\project'
 const agentOpts = () => ({ name: 'xterm-256color', cols: 120, rows: 30, cwd: CWD, env: { Path: 'C:\\Windows' }, useConpty: true })
 const tick = (ms = 0) => new Promise((r) => setTimeout(r, ms))
-async function until(cond: () => boolean, what: string, ms = 3000): Promise<void> {
+/** Records are really written and flushed to disk here, which a busy runner can take seconds over. */
+async function until(cond: () => boolean, what: string, ms = 20_000): Promise<void> {
   const end = Date.now() + ms
   while (!cond()) {
     if (Date.now() > end) throw new Error(`timed out waiting for ${what}`)

@@ -15,7 +15,7 @@
  * folder of the spec's own: nothing reads the user's own ~/.codex.
  *
  * It launches the Electron app; .github/workflows/screen-tests.yml runs it on
- * a Windows runner.
+ * Windows, macOS and Linux runners.
  * The data dir outlives the first launch (the relaunch reads it), so it is
  * removed here, not by closeIsolatedApp.
  */

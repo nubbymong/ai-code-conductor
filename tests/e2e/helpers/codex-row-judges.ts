@@ -364,3 +364,42 @@ export function row25Counts(sources: readonly Row25Source[], readings: ReadonlyA
     return `${s.name}, conversation ${shortId(c.id)}; ${file}; ${read}; ${expected}`
   }))
 }
+
+/* ---------- row 21 ---------- */
+
+/**
+ * The allowance the stand-in model reports with each account's answers, as
+ * [percent used of the 5-hour window, percent used of the weekly one]: the
+ * stand-in's ROW_ALLOWANCE (tests/unit/e2e-codex-row-judges.test.ts holds them
+ * the same).
+ */
+export const ROWS_ALLOWANCE = { A: [11, 31], B: [22, 42] } as const
+
+/** One pill of the footer's account line: its label, the providers of the groups it holds, and the figure each of its meters reads. */
+export interface AccountPill { label: string; groups: readonly string[]; meters: ReadonlyArray<{ window: string; used: number }> }
+
+/** An account live at the time, and the figures the stand-in model gave with its answers. */
+export interface PillWanted { name: string; figures: Readonly<Record<string, number>> }
+
+/** Row 21: two accounts live at once have one pill each, each pill holds one Codex group, and reads its own account's figures. */
+export function row21Faults(wanted: readonly PillWanted[], pills: readonly AccountPill[]): string[] {
+  if (wanted.length < 2) return ['row 21: fewer than two accounts were looked for, so nothing is proven']
+  const faults: string[] = []
+  if (new Set(wanted.map((w) => JSON.stringify(w.figures))).size !== wanted.length) faults.push('row 21: two accounts were given the same figures, so neither pill is proven its own')
+  if (pills.length !== wanted.length) faults.push(`row 21: the footer holds ${pills.length} account pills for ${wanted.length} accounts live`)
+  for (const w of wanted) {
+    const own = pills.filter((p) => p.label === w.name)
+    if (own.length !== 1) {
+      faults.push(`row 21: the footer holds ${own.length} pills for ${w.name}`)
+      continue
+    }
+    const { groups } = own[0]
+    if (groups.length !== 1 || groups[0] !== 'codex') faults.push(`row 21: the pill of ${w.name} holds ${groups.length ? `the groups ${groups.join(', ')}` : 'no group'}, not one Codex group`)
+    const read = Object.fromEntries(own[0].meters.map((m) => [m.window, m.used]))
+    const figures = Object.entries(w.figures)
+    if (own[0].meters.length !== figures.length || figures.some(([window, used]) => read[window] !== used)) {
+      faults.push(`row 21: the pill of ${w.name} reads ${JSON.stringify(read)} on ${own[0].meters.length} meters, not ${JSON.stringify(w.figures)} on ${figures.length}`)
+    }
+  }
+  return faults
+}

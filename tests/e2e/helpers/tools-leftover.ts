@@ -5,18 +5,18 @@
  * (helper/src/tools.rs, its `tools` mode), and the helper counts Hyper-V's
  * machines with one short Windows PowerShell command (HYPERV_SCRIPT). An app
  * that ends meanwhile ends the helper with it, not the helper's own child:
- * that goes on until it is done by itself, 21 to 40 s on GitHub's Windows
- * runners, and holds the app's output, which Playwright waits for at the
+ * that goes on until it is done by itself, about 20 to over 39 s on GitHub's
+ * Windows runners, and holds the app's output, which Playwright waits for at the
  * worker's end until its 30 s teardown limit. What the helper does about it
  * is #980.
  *
  * So closeIsolatedApp, when the app's `close` did not come after the tree
  * kill (app-end.ts readAppEnd), ends that one process, and only that one:
  *   - from the process list that reading already made, no list of its own;
- *   - a process is it when it is Windows' own powershell.exe, its command line
- *     holds the command's own words (HYPERV_READ), and it started since this
- *     app did, with the process that started it gone (app-end.ts survivors:
- *     `under` the app, or `parentGone`). One whose helper still runs is that
+ *   - a process is it when its name is powershell.exe, its command line holds
+ *     the command's own words (HYPERV_READ), it started since this app did
+ *     (app-end.ts survivors: `under` the app, or `parentGone`), and the helper
+ *     that started it is not in the list. One whose helper still runs is that
  *     helper's to end;
  *   - by its pid, with its children, in what the list left of its limit, one
  *     deadline with the vision browser's end (vision-leftover.ts).
@@ -36,13 +36,16 @@ export function isHyperVRead(r: Running): boolean {
   return /^powershell(?:\.exe)?$/i.test(r.name) && r.args.includes(HYPERV_READ)
 }
 
+/** Whether the process that started `r` still runs. One with its id that started after it is another process. */
+const starterRuns = (r: Running, rows: readonly Running[]): boolean => rows.some((p) => p.pid === r.ppid && !(p.at > 0 && r.at > 0 && p.at > r.at))
+
 /**
- * End the Hyper-V reads an app left. Says one line for each, nothing when
+ * End the Hyper-V reads an app left, of the list `rows`. Says one line for each, nothing when
  * there is none. Never throws. Returns the pids it ended.
  */
-export function endToolsLeftovers(left: Pick<Survivors, 'under' | 'parentGone'>, say: (line: string) => void, endTree: (pid: number) => void): number[] {
+export function endToolsLeftovers(left: Pick<Survivors, 'under' | 'parentGone'>, rows: readonly Running[], say: (line: string) => void, endTree: (pid: number) => void): number[] {
   const ended: number[] = []
-  for (const r of [...left.under, ...left.parentGone].filter(isHyperVRead)) {
+  for (const r of [...left.under, ...left.parentGone].filter((x) => isHyperVRead(x) && !starterRuns(x, rows))) {
     try {
       endTree(r.pid)
       ended.push(r.pid)

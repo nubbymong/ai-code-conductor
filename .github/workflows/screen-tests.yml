@@ -1,6 +1,8 @@
 # The end-to-end files of tests/e2e that no other workflow starts, run against
-# the app this commit builds, on windows-2025, in parallel parts; one of them,
-# codex-rows, runs on macOS and Linux too, in a job of its own for each. Each
+# the app this commit builds, on windows-2025, in parallel parts; four of them,
+# codex-rows, codex-setup-rows, codex-mode-restart and
+# codex-mode-enable-disable, run on macOS and Linux too, in a job of its own for
+# each system. Each
 # file runs on its own with retries off, and every file of a part runs even
 # after one is red. A file is red when a test of it fails, is retried, is reported flaky or is
 # skipped, or when none runs; the part is red when any of its files was. Each
@@ -59,12 +61,14 @@ jobs:
         part: [codex, app, pages, sessions]
         include:
           # real_cli: the part also installs the real Codex CLI and starts the
-          # stand-in model that codex-real-launch and codex-rows need.
+          # stand-in model that codex-real-launch, codex-rows and
+          # codex-setup-rows need.
           - part: codex
             real_cli: true
             files: >-
               codex-session-creation codex-mode-restart codex-mode-enable-disable
               codex-settings-section codex-real-launch codex-rows
+              codex-setup-rows
           - part: app
             files: >-
               agent-canvas-frame-security app-launch artifacts-button
@@ -221,9 +225,12 @@ jobs:
           retention-days: 30
           if-no-files-found: error
 
-  # Rows 9, 25 and 33 of docs/wp1/evidence/release-qualification.md section 4
-  # (tests/e2e/codex-rows.spec.ts) on the two other systems: the same file the
-  # codex part above runs on Windows, one job for each system.
+  # Rows 9, 21, 25 and 33 of docs/wp1/evidence/release-qualification.md section
+  # 4 (tests/e2e/codex-rows.spec.ts), and a setup with Codex and no Claude Code
+  # with rows 1, 23 and 48 (tests/e2e/codex-setup-rows.spec.ts), on the two
+  # other systems, and the two mode-matrix files on the fake CLI
+  # (tests/e2e/codex-mode-restart.spec.ts and codex-mode-enable-disable.spec.ts):
+  # the same files the codex part above runs on Windows, one job for each system.
   rows-mac-linux:
     # The condition of the job above.
     if: |
@@ -342,6 +349,7 @@ jobs:
         run: GITHUB_PATH= node tests/integration/codex-conformance-ci.mjs bin "$RUNNER_TEMP/codex-pinned"
 
       - name: Run the rows
+        id: rows
         shell: bash
         env:
           OUT: ${{ runner.temp }}/codex-rows
@@ -364,13 +372,45 @@ jobs:
           display=()
           if [ "$RUNNER_OS" = Linux ]; then display=(xvfb-run -a --server-args='-screen 0 1920x1080x24'); fi
           ok=true
-          PLAYWRIGHT_JSON_OUTPUT_NAME="$OUT/codex-rows.json" ${display[@]+"${display[@]}"} npx playwright test tests/e2e/codex-rows.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$OUT/results" || ok=false
+          PLAYWRIGHT_JSON_OUTPUT_NAME="$OUT/codex-rows.json" ${display[@]+"${display[@]}"} npx playwright test tests/e2e/codex-rows.spec.ts tests/e2e/codex-setup-rows.spec.ts --retries=0 --workers=1 --reporter=list,json --output "$OUT/results" || ok=false
           node scripts/ci/playwright-no-retry.mjs "$OUT/codex-rows.json" || ok=false
           node -e "const n = require(process.argv[1]).stats.skipped; if (n) { console.error(n + ' test(s) skipped'); process.exit(1) }" "$OUT/codex-rows.json" || ok=false
           kill "$stand_in" 2>/dev/null || true
           cat "$OUT/stand-in.log"
           if [ "$ok" != true ]; then
             echo '::error::red: codex-rows'
+            exit 1
+          fi
+
+      # The two mode-matrix files start the fake CLI, so they need no install and
+      # no stand-in. Each runs on its own, under the rule of the rows, also after
+      # the rows are red.
+      - name: Run the mode files
+        if: ${{ !cancelled() && steps.rows.outcome != 'skipped' }}
+        shell: bash
+        env:
+          OUT: ${{ runner.temp }}/codex-rows
+        run: |
+          mkdir -p "$OUT"
+          display=()
+          if [ "$RUNNER_OS" = Linux ]; then display=(xvfb-run -a --server-args='-screen 0 1920x1080x24'); fi
+          red=''
+          for name in codex-mode-restart codex-mode-enable-disable; do
+            echo "::group::$name"
+            ok=true
+            PLAYWRIGHT_JSON_OUTPUT_NAME="$OUT/$name.json" ${display[@]+"${display[@]}"} npx playwright test "tests/e2e/$name.spec.ts" --retries=0 --workers=1 --reporter=list,json --output "$OUT/results/$name" || ok=false
+            node scripts/ci/playwright-no-retry.mjs "$OUT/$name.json" || ok=false
+            node -e "const n = require(process.argv[1]).stats.skipped; if (n) { console.error(n + ' test(s) skipped'); process.exit(1) }" "$OUT/$name.json" || ok=false
+            echo "::endgroup::"
+            if [ "$ok" = true ]; then
+              echo "green: $name"
+            else
+              echo "::error::red: $name"
+              red="$red $name"
+            fi
+          done
+          if [ -n "$red" ]; then
+            echo "red files:$red"
             exit 1
           fi
 

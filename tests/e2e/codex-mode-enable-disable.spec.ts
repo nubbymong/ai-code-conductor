@@ -18,7 +18,7 @@
  * rendering off in the seed) so the spec reads what a tab says.
  *
  * It launches the Electron app; .github/workflows/screen-tests.yml runs it on
- * a Windows runner.
+ * Windows, macOS and Linux runners.
  */
 import { test, expect, type ElectronApplication, type Page } from '@playwright/test'
 import fs from 'fs'
