@@ -1784,7 +1784,7 @@ function spawnPtyResolved(
       // A sign-in tab's line (signInTab above), built BEFORE the shell starts
       // and only under the account's own home (local-sign-in-tab.ts
       // localSignInLine), so a line that cannot be built starts nothing.
-      const signIn = signInTab ? localSignInLine({ sessionId, home, platform: os.platform(), cwd: resolvedCwd, claudeBin: () => resolveClaudeForPty().cmd, held: Object.keys(finalSpawnEnv), provider: signInProvider }) : null
+      const signIn = signInTab ? localSignInLine({ sessionId, home, platform: os.platform(), cwd: resolvedCwd, held: Object.keys(finalSpawnEnv), provider: signInProvider }) : null
       const signInLine = signIn?.line ?? null
       signInPtyProvider = signInLine !== null ? signInProvider : null
 

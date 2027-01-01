@@ -140,22 +140,22 @@ export function assertSignInTabAccountActive(profileId: string, sessionId: strin
 }
 
 /**
- * A sign-in tab's line: the Claude Code a Claude tab would start
- * (`claudeBin`, pty-manager's resolveClaudeForPty: on Windows the full path
- * of claude.exe, claude.cmd or claude.bat found in PATH's folders), built by
- * the tab's own package (SessionProvider.signInTabLine: Claude Code's is the
- * Claude tab's own builder), for the tab's folder
- * (`cwd`). pty-manager asks for it BEFORE the shell starts, so a Claude Code
+ * A sign-in tab's line: the program a tab of its assistant would start (the
+ * package's resolveBinary: for Claude Code the one a Claude tab starts, on
+ * Windows the full path of claude.exe, claude.cmd or claude.bat found in
+ * PATH's folders), built by the same package (SessionProvider.signInTabLine:
+ * Claude Code's is the Claude tab's own builder), for the tab's folder
+ * (`cwd`). pty-manager asks for it BEFORE the shell starts, so a program
  * that is not found, or a line the builder refuses, starts nothing and the
  * tab says why, as a Claude tab does.
  *
  * Only under the account's own home (`home`): pty-manager's account checks
  * already refuse a sign-in tab without one (signInTabAccountRefusal), and
  * this is the second guard, so Claude Code is never typed into a tab on this
- * computer's own sign-in. Claude Code is looked up (`claudeBin`) only once
- * the home is known.
+ * computer's own sign-in. The program is looked up only once the home is
+ * known.
  */
-export function localSignInLine(opts: { sessionId: string; home: string | null; platform: NodeJS.Platform; cwd: string; claudeBin: () => string
+export function localSignInLine(opts: { sessionId: string; home: string | null; platform: NodeJS.Platform; cwd: string
   /** The names the environment of the tab's shell has. */
   held: readonly string[]
   /** The tab's assistant (localSignInProvider). */
@@ -167,7 +167,11 @@ export function localSignInLine(opts: { sessionId: string; home: string | null; 
   // A sign-in tab only signs its account in, so on every account, this computer's own included, the line clears, after the
   // shell's own files ran, what its assistant says decides who signs in. `env` is what the shell's environment also gets.
   const leftOut = leftOutValue(ambientAuthVariablesForProvider(opts.provider), opts.held, opts.platform)
+  const assistant = getProvider(opts.provider)
+  // The tab's own program. It throws, saying why, where it cannot name one.
+  const resolved = assistant.resolveBinary()
+  if (!resolved) throw new Error(`the ${opts.provider.charAt(0).toUpperCase()}${opts.provider.slice(1)} provider resolved no executable`)
   // A provider with localSignInTab, which is how the tab got here, has the line.
-  const line = getProvider(opts.provider).signInTabLine!({ platform: opts.platform === 'win32' ? 'win32' : 'posix', cwd: opts.cwd, program: opts.claudeBin(), leftOutFromEnv: leftOut !== null })
+  const line = assistant.signInTabLine!({ platform: opts.platform === 'win32' ? 'win32' : 'posix', cwd: opts.cwd, program: resolved.cmd, leftOutFromEnv: leftOut !== null })
   return { line, env: leftOut === null ? {} : { [LEFT_OUT_ENV]: leftOut } }
 }
