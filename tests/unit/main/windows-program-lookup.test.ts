@@ -91,6 +91,8 @@ vi.mock('../../../src/main/provider-launch-gate', () => ({ providerProbeRefusal:
 
 const { resolveClaudeBinary, buildClaudeLocalSpawn, CLAUDE_NOT_ON_PATH } = await import('../../../src/main/providers/claude/spawn')
 const { registerCliHandlers } = await import('../../../src/main/ipc/cli-handlers')
+// The app asks the session's own package what a start waits for: Claude Code's real one is registered.
+;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers()
 const { spawnClaudeHeadless } = await import('../../../src/main/claude-headless')
 const { claudeAuthStatusCommand } = await import('../../../src/main/account-web/claude-cli-auth')
 const { defaultGhRun } = await import('../../../src/main/github/auth/gh-cli-delegate')
@@ -98,7 +100,7 @@ const { npmCommand, fetchAvailableVersions } = await import('../../../src/main/l
 const { keepLoginShellPath, _resetKeptLoginShellPathForTest } = await import('../../../src/main/login-shell')
 const { probeClaudeCli, _resetClaudeCliProbeForTest, _resetClaudeWindowsLookupForTest } = await import('../../../src/main/claude-cli-probe')
 const { IPC } = await import('../../../src/shared/ipc-channels')
-const spawnClaudeCommand = await import('../../../src/main/spawn-claude-command')
+const spawnClaudeCommand = await import('../../../src/main/providers/claude/launch-command')
 
 /** Relative entries first, then the real folders. */
 const PATH = '.;rel\\bin;%APPDATA%\\npm;C:\\Npm;C:\\Tools'

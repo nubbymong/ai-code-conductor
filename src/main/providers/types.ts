@@ -1192,6 +1192,9 @@ export interface ProviderLifecycle<Bind = unknown> {
   notIndexedKeys?(sessionId: string, core: LifecycleCore): { folders: readonly string[]; rollout: string | undefined }
   // S2.7, second part: what the launch bindings and pty-manager.ts's hook route hand the run part of a provider that
   // keeps its transcript by the folder its run was launched in.
+  /** The file the conversation `conversationId` of a launch in `launchFolder` is kept in; null when there is none to
+   *  name. An exact resume binds it at the launch, before a hook or the status line names it. */
+  conversationFile?(launchFolder: string, conversationId: string): string | null
   /** The folder the session's run was launched in (after its adoption, at its logging run's binding). `reached`: this
    *  provider's own run part, when the door that called already found it by the tab's id (read by the member itself
    *  when omitted). */
@@ -1365,6 +1368,48 @@ export interface AttentionHookTraits {
  *  go by http. It only reads files. */
 export interface HeldToolPost {
   refusal(launch: { settingsPath: string; cwd: string; env: Readonly<Record<string, string>>; version: string | null }): Promise<string | null>
+}
+
+/** What the app hands a harness at its own start (SessionProvider.startAtBoot). */
+export interface ProviderStartAtBoot {
+  /** This process's environment: the PATH a launch reads. */
+  readonly env: NodeJS.ProcessEnv
+  /** Bring this process's PATH up to date from the registry (windows-path-refresh.ts). */
+  readonly refreshPath: () => Promise<unknown>
+}
+
+/** One thing waited for before a harness's program is started on this computer
+ *  (SessionProvider.startWaits). */
+export interface ProviderStartWait {
+  /** What is waited for, in the words the log gives a hold. */
+  readonly hold: string
+  /** Whether it still runs, or is still to be made. */
+  readonly pending: () => boolean
+  /** The wait, bounded by the package. Asked when its turn comes. Never rejects. */
+  readonly wait: () => Promise<void>
+  /** What was answered can have run out by the time a launch is made: waited
+   *  again just before it, and the one wait of a run outside a tab. */
+  readonly beforeAnyLaunch?: true
+  /** For work that reads what this brings and starts no program (a check, the
+   *  question of the shell profile): resolves once that is there. `onBound`
+   *  says it when the package's bound ends the wait; without one the package
+   *  says its own line. Never rejects. */
+  readonly settled?: (onBound?: (waitMs: number) => void) => Promise<void>
+  /** Beside a check that walks PATH anyway: look up, without being waited for,
+   *  what the next start will read. */
+  readonly lookAhead?: () => void
+}
+
+/** What a sign-in tab's line is built from (SessionProvider.signInTabLine). */
+export interface ProviderSignInTab {
+  readonly platform: 'win32' | 'posix'
+  /** The tab's folder. */
+  readonly cwd: string
+  /** The program a tab of this harness would start. */
+  readonly program: string
+  /** The line clears, after the shell's own files ran, the names that decide who signs in
+   *  (terminal-launch-line.ts). */
+  readonly leftOutFromEnv: boolean
 }
 
 export interface SessionProvider {
@@ -1567,9 +1612,26 @@ export interface SessionProvider {
    *  add-account and re-auth tabs ask for it (pty:spawn's
    *  localAccountSignIn), and local-sign-in-tab.ts asks here whether the
    *  tab's provider has it. Absent: such a tab is a plain terminal tab and
-   *  starts nothing. Claude Code's alone: the line the tab types is its
-   *  shell launch's (buildClaudeSignInLine). */
+   *  starts nothing. Claude Code's alone today. A package that has it gives
+   *  the line the tab types (signInTabLine): the registry refuses one
+   *  without. */
   readonly localSignInTab?: true
+  /** Optional: what this harness does at the app's start, once, before any
+   *  window exists, so that its waits (startWaits) are pending from the
+   *  return. */
+  startAtBoot?(boot: ProviderStartAtBoot): void
+  /** Optional: what a start of this harness on this computer waits for, in the
+   *  order it is waited; an empty list for nothing. `resumeList`: the start
+   *  opens the resume list. Absent: it waits for nothing. */
+  startWaits?(start: { readonly resumeList: boolean }): readonly ProviderStartWait[]
+  /** Optional: whether a start on this computer would run its program directly,
+   *  with no shell under the tab, once the shell profile's reading is in hand.
+   *  `settings` reads the app's settings. Undefined while which program that
+   *  would be is not known. Starts nothing and walks no PATH. Absent: never. */
+  startsWithoutShell?(settings: () => Readonly<Record<string, unknown>> | null): boolean | undefined
+  /** With localSignInTab: the line that tab types, which starts this CLI so the
+   *  user only signs in. */
+  signInTabLine?(tab: ProviderSignInTab): string
   /** Optional: the app's transcript binder
    *  (src/main/logging/transcript-binder.ts) binds this provider's
    *  transcripts and keeps, for each of its sessions, the durable record of

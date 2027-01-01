@@ -87,7 +87,6 @@ import { createColorQueryResponder, terminalReplyColors, type ColorQueryResponde
 import { shouldRegisterRun } from '../logging/should-register-run'
 import { getLogSupervisor } from '../logging/logging-service'
 import { getCodexLogBinder } from '../logging/codex-log-binder'
-import { buildResumeTranscriptPath } from '../spawn-claude-command'
 import { carryLaunched } from './carry-doors'
 import { clearClaudeAccount, getAccountIdentity, stopWatchingAccountIdentity } from '../claude-account-identity'
 import { unregisterCodexReviewSession, releaseMcpSessionProvider, recordHeldToolSession, getConductorMcpPort } from '../conductor-mcp-server'
@@ -363,7 +362,7 @@ export function bindLoggingRun(binding: LoggingRunBinding): LoggingRun {
   // reports (carried-journals.ts). Any other launch arms nothing.
   carryLaunched(sessionId, claudeRunProvider ? { provider: runProvider, account: resolvedProfileId ?? '', resumes: resumeUuidForBind } : null)
   if (claudeRunProvider && resumeUuidForBind && effectiveLaunchCwd) {
-    const resumed = buildResumeTranscriptPath(effectiveLaunchCwd, resumeUuidForBind)
+    const resumed = tryGetProvider(runProvider)?.lifecycle?.conversationFile?.(effectiveLaunchCwd, resumeUuidForBind)
     if (resumed) transcriptNamed(sessionId, resumed)
   }
   if (logSup) {

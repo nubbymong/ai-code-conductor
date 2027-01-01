@@ -85,7 +85,7 @@ vi.mock('../../../src/main/spawn-folders-ahead', async (importOriginal) => ({
 }))
 // The launch's own walk of PATH: one to wait for while `pending`, and when it was asked.
 const walk = vi.hoisted(() => ({ asked: [] as string[], pending: false }))
-vi.mock('../../../src/main/claude-launch-walk', () => ({
+vi.mock('../../../src/main/providers/claude/launch-walk', () => ({
   armClaudeLaunchWalk: () => {},
   claudeLaunchWalkPending: () => walk.pending,
   awaitClaudeLaunchWalk: async () => { walk.asked.push(ahead.want ? 'while the folders were being done' : 'after the folders were done') },
@@ -117,11 +117,11 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   startProfileStepsPending: () => steps.pending,
   startProfileStepsSettled: () => steps.settled,
 }))
-// The start's look for Claude Code (claude-start-lookup.ts): pending while
+// The start's look for Claude Code (providers/claude/start-lookup.ts): pending while
 // `pending`, answered when the test opens its gate.
 const lookup = vi.hoisted(() => ({ pending: false, settled: Promise.resolve() as Promise<void>, open: () => {} }))
-vi.mock('../../../src/main/claude-start-lookup', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/claude-start-lookup')>()),
+vi.mock('../../../src/main/providers/claude/start-lookup', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/providers/claude/start-lookup')>()),
   claudeStartLookupPending: () => lookup.pending,
   awaitClaudeStartLookup: () => lookup.settled,
 }))
@@ -135,8 +135,8 @@ const kill = handlers.get('pty:kill')!
 // (SessionProvider.localSignInTab, asked by local-sign-in-tab.ts): the one
 // thing asked of it here, so the real rule makes the sign-in tab below a
 // Claude Code launch, as it is in the app.
-const { registerProvider } = await import('../../../src/main/providers/core')
-registerProvider({ id: 'claude', localSignInTab: true } as unknown as Parameters<typeof registerProvider>[0])
+// Its start waits are the real package's too (tests/helpers/claude-start-members.ts).
+;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers({ localSignInTab: true })
 
 const S = 'c1d2e3f4a5b6c1d2e3f4a5b6'
 const outcome = async (p: unknown): Promise<string> => {

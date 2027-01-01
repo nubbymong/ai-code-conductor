@@ -3,6 +3,22 @@ import * as os from 'os'
 import * as path from 'path'
 
 /**
+ * A resume target's cwd as the launch would use it: a leading `~` expanded
+ * against `home` (the OS does not expand it on Windows), anything else made
+ * absolute. NOT `resolveCwd()`, which collapses a missing path to the home
+ * directory -- the exact retargeting the resume gate exists to prevent.
+ *
+ * One function, three callers: `resolveResumeLaunch`, `recoverOrphanResumeLaunch`
+ * and the project-settings gate in pty-manager, which must gate the directory
+ * an exact resume will actually run in and so has to spell it the same way.
+ */
+export function expandResumeTargetCwd(cwd: string, home: string): string {
+  if (cwd === '~') return home
+  if (cwd.startsWith('~/') || cwd.startsWith('~\\')) return path.join(home, cwd.slice(2))
+  return path.resolve(cwd)
+}
+
+/**
  * Resolve ~ to the user's home directory.
  * On Windows, ~ is not resolved by the OS -- only by shells.
  *

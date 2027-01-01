@@ -1,6 +1,6 @@
 /**
  * On Windows, while the start still looks for Claude Code
- * (claude-start-lookup.ts: its walk of PATH and, when that finds none, the
+ * (providers/claude/start-lookup.ts: its walk of PATH and, when that finds none, the
  * PATH refresh, the first Claude Code lookup and the version probe),
  * pty:spawn holds a local Claude Code launch as a prepared spawn and starts
  * it only once they have answered (or the wait's bound passed), so a tab
@@ -59,7 +59,7 @@ vi.mock('../../../src/main/pty-manager', () => ({
 // Each wait is recorded with what the handler passed it: nothing, so the
 // bound is the module's own CLAUDE_START_LOOKUP_WAIT_MS.
 const lookup = vi.hoisted(() => ({ pending: false, settled: Promise.resolve() as Promise<void>, open: () => {}, waits: [] as unknown[][] }))
-vi.mock('../../../src/main/claude-start-lookup', () => ({
+vi.mock('../../../src/main/providers/claude/start-lookup', () => ({
   CLAUDE_START_LOOKUP_WAIT_MS: 15_000,
   claudeStartLookupPending: () => lookup.pending,
   awaitClaudeStartLookup: (...passed: unknown[]) => { lookup.waits.push(passed); return lookup.settled },
@@ -97,6 +97,8 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
 }))
 
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
+// The app asks the session's own package what a start waits for: Claude Code's real one is registered.
+;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers()
 registerPtyHandlers(() => ({} as never))
 const spawn = handlers.get('pty:spawn')!
 const kill = handlers.get('pty:kill')!

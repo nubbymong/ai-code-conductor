@@ -370,7 +370,7 @@ const CLAUDE_SPAWN = 'src/main/providers/claude/spawn.ts'
 const WINDOWS_PROGRAMS = 'src/main/windows-programs.ts'
 const ACCOUNT_PROFILES = 'src/main/account-profiles.ts'
 const PTY_MANAGER = 'src/main/pty-manager.ts'
-const CLAUDE_DIRECT = 'src/main/claude-direct-launch.ts'
+const CLAUDE_DIRECT = 'src/main/providers/claude/direct-launch.ts'
 const SESSION_HELPER = 'src/main/session-helper/manager.ts'
 
 /** What a key held by hand stands for, with the reason read from its code. Every hold is checked AT THE WRITE it holds: the key's
@@ -1308,7 +1308,7 @@ export function claudeLocalStartNames(load: (file: string) => N = programOf): St
   keys.add('hooks')
   const allow = [...stringArrayConst(settingsProgram, 'CANVAS_TOOL_PERMISSIONS'), ...stringArrayConst(settingsProgram, 'ASK_TOOL_PERMISSIONS')]
   const flags = new Set<string>()
-  for (const file of ['src/main/spawn-claude-command.ts', 'src/main/providers/claude/local-launch.ts']) for (const f of flagsInLiterals(literalsIn(load(file)))) flags.add(f)
+  for (const file of ['src/main/providers/claude/launch-command.ts', 'src/main/providers/claude/local-launch.ts']) for (const f of flagsInLiterals(literalsIn(load(file)))) flags.add(f)
   return { settings: [...keys].sort(), allow: allow.sort(), env: namesSetAlong(CLAUDE_LOCAL_START, load), flags: [...flags].sort() }
 }
 

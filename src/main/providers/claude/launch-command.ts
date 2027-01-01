@@ -1,5 +1,5 @@
 /**
- * spawn-claude-command.ts — pure builder for the Claude launch command string.
+ * launch-command.ts — pure builder for the Claude launch command string.
  *
  * Extracted verbatim from pty-manager.ts's Claude branch (the shell command
  * written into the PTY after spawn) so it can be unit-tested WITHOUT node-pty /
@@ -41,14 +41,15 @@
 
 import * as nodePath from 'node:path'
 import * as nodeOs from 'node:os'
-import { UUID_RE, claudeProjectDirName, type ClaudeLaunchFolderOptions } from './logging/transcript-discovery'
-import { CMD_EXE_LINE_LIMIT, PS_LEGACY_ARGUMENT_PASSING, PS_SET_LOCATION, agentsRef, askPromptRef, leftOutStatement, startsAsExe, windowsCommandLineLimit } from './terminal-launch-line'
-import { escapeForCwdQuote, quoteArgForShell } from '../shared/shell-quote'
-import { sessionNameRef } from './session-name-launch'
-import { findOnWindowsPath, findOnWindowsPathAsync, folderFileTest, pathWalkDeadline, windowsEnvValue, withPathWalkDeadline, type PathWalkInFlight } from './windows-programs'
-import { logInfo } from './debug-logger'
-import { launchLookupsArmed } from './launch-lookups-armed'
-import { RESUME_NOT_FOUND_NOTE, RESUME_NOT_FOUND_NO_LIST_NOTE, type ResumeNotFoundNote } from '../shared/resume-not-found'
+import { UUID_RE, claudeProjectDirName, type ClaudeLaunchFolderOptions } from '../../logging/transcript-discovery'
+import { CMD_EXE_LINE_LIMIT, PS_LEGACY_ARGUMENT_PASSING, PS_SET_LOCATION, agentsRef, askPromptRef, leftOutStatement, startsAsExe, windowsCommandLineLimit } from '../../terminal-launch-line'
+import { escapeForCwdQuote, quoteArgForShell } from '../../../shared/shell-quote'
+import { sessionNameRef } from '../../session-name-launch'
+import { expandResumeTargetCwd } from '../../path-utils'
+import { findOnWindowsPath, findOnWindowsPathAsync, folderFileTest, pathWalkDeadline, windowsEnvValue, withPathWalkDeadline, type PathWalkInFlight } from '../../windows-programs'
+import { logInfo } from '../../debug-logger'
+import { launchLookupsArmed } from '../../launch-lookups-armed'
+import { RESUME_NOT_FOUND_NOTE, RESUME_NOT_FOUND_NO_LIST_NOTE, type ResumeNotFoundNote } from '../../../shared/resume-not-found'
 
 export interface BuildClaudeLaunchCommandOptions {
   /** 'win32' produces a PowerShell command; anything else produces a POSIX sh command. */
@@ -200,36 +201,6 @@ export interface ResolveResumeLaunchDeps {
 }
 
 /**
- * A resume target's cwd as the launch would use it: a leading `~` expanded
- * against `home` (the OS does not expand it on Windows), anything else made
- * absolute. NOT `resolveCwd()`, which collapses a missing path to the home
- * directory -- the exact retargeting the resume gate exists to prevent.
- *
- * One function, three callers: `resolveResumeLaunch`, `recoverOrphanResumeLaunch`
- * and the project-settings gate in pty-manager, which must gate the directory
- * an exact resume will actually run in and so has to spell it the same way.
- */
-/**
- * The worktree paths in `git worktree list --porcelain` output, in order.
- * Mirrors the parser in scripts/resume-picker.js, which builds the picker's
- * candidate list from the same command: the directories the picker may
- * relaunch the CLI in are exactly these, and the project-settings gate must
- * gate every one of them before a managed picker launch (adversarial final
- * pass, MAJOR). Tolerant of CRLF and of a missing trailing blank line.
- */
-export function parseWorktreePaths(porcelainText: string): string[] {
-  const out: string[] = []
-  for (const rawLine of String(porcelainText ?? '').split('\n')) {
-    const line = rawLine.replace(/\r$/, '')
-    if (line.startsWith('worktree ')) {
-      const p = line.slice('worktree '.length).trim()
-      if (p) out.push(p)
-    }
-  }
-  return out
-}
-
-/**
  * The file reads the exact check and the check under the tab's own folder make, each in
  * one place, so neither names a synchronous call of its own: the main thread's ratchet
  * counts them by name, and this file's number is held
@@ -241,12 +212,6 @@ function present(deps: Pick<ResolveResumeLaunchDeps, 'existsSync'>, p: string): 
 }
 function isFolder(deps: Pick<ResolveResumeLaunchDeps, 'existsSync' | 'statSync'>, p: string): boolean {
   return deps.existsSync(p) && deps.statSync(p).isDirectory()
-}
-
-export function expandResumeTargetCwd(cwd: string, home: string): string {
-  if (cwd === '~') return home
-  if (cwd.startsWith('~/') || cwd.startsWith('~\\')) return nodePath.join(home, cwd.slice(2))
-  return nodePath.resolve(cwd)
 }
 
 /**
@@ -733,7 +698,7 @@ function recentPickerNodeAnswer(pathValue: string, now: number): string | null |
  * check calls it beside its own look for
  * Claude Code (ipc/cli-handlers.ts), so a launch normally reads a recent
  * answer and walks no PATH on the main process; a session's launch that has
- * none to read waits for this look first (claude-launch-walk.ts), a bounded
+ * none to read waits for this look first (launch-walk.ts), a bounded
  * time (pickerNodeLookAnswered). The look itself waits for every folder in
  * PATH's order, however long one takes, one file test at a time in a folder
  * (windows-programs.ts folderFileTest): it never goes past a folder that has
@@ -845,7 +810,7 @@ function pickerNodeOnWindows(): string | null | undefined {
   // 2.1.3-beta.5: from the start of main on, PATH is not walked here: the
   // look off the event loop (warmPickerNodeOnWindows) is started, and keeps
   // its answer for the next launch. A launch that opens the resume list is
-  // held for it first (claude-launch-walk.ts), so this is one asked for in
+  // held for it first (launch-walk.ts), so this is one asked for in
   // the moment between: no answer yet (undefined), and the resume list is
   // left out for this one. Before main has started no launch is asked for,
   // and a unit test that drives one walks in place, as before.
@@ -916,7 +881,7 @@ export interface PickerAnswer { node: string | null; skipped: string | null }
  *  line: the full path of the node.exe the app found (windowsPickerNode),
  *  the program it starts; when there is none it can start, `skipped` is
  *  what the log says. Elsewhere `node`, which the session's own shell looks
- *  up. A direct start (claude-direct-launch.ts, #556) asks the same, with
+ *  up. A direct start (direct-launch.ts, #556) asks the same, with
  *  `direct`: the PTY starts the program by its path and no PowerShell reads
  *  it, so a path holding [ or ] is started too. */
 export function pickerNodeFor(opts: PickerLaunchOptions & { direct?: boolean }): PickerAnswer {

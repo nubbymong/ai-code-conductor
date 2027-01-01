@@ -5,10 +5,29 @@
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { parseWorktreePaths } from './spawn-claude-command'
 import { findOnWindowsPathAsync } from './windows-programs'
 import { textEnvironment, type FileThreads } from './file-thread'
 import { runGitOnFileThread } from './git-on-file-thread'
+
+/**
+ * The worktree paths in `git worktree list --porcelain` output, in order.
+ * Mirrors the parser in scripts/resume-picker.js, which builds the picker's
+ * candidate list from the same command: the directories the picker may
+ * relaunch the CLI in are exactly these, and the project-settings gate must
+ * gate every one of them before a managed picker launch (adversarial final
+ * pass, MAJOR). Tolerant of CRLF and of a missing trailing blank line.
+ */
+export function parseWorktreePaths(porcelainText: string): string[] {
+  const out: string[] = []
+  for (const rawLine of String(porcelainText ?? '').split('\n')) {
+    const line = rawLine.replace(/\r$/, '')
+    if (line.startsWith('worktree ')) {
+      const p = line.slice('worktree '.length).trim()
+      if (p) out.push(p)
+    }
+  }
+  return out
+}
 
 /** The picker's own limit on its worktree list: for the WHOLE wait, queue behind other gits included, because a
  *  session's launch waits for it. */

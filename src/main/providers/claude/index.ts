@@ -29,8 +29,10 @@ import { claudeFirstSignIn } from './first-sign-in'
 import type { ClaudeFirstSignInPorts } from './first-sign-in'
 import { CLAUDE_ENABLEMENT } from './enablement'
 import { claudeRemoteLaunch } from './remote-launch'
+import { claudeSignInTabLine, claudeStartAtBoot, claudeStartWaits, claudeStartsWithoutShell } from './start'
 import { CLAUDE_HELD_TOOL_POST } from './tool-post'
 import { CLAUDE_RUN_SCREEN } from './run-screen'
+import { CLAUDE_EVENTS } from './events'
 import { classifyUserText } from '../../logging/transcript-normalizer'
 import { CLAUDE_CLIPBOARD_PASTE } from './clipboard-paste'
 import { CLAUDE_HOME_LEFTOVERS } from './home-leftovers'
@@ -128,6 +130,10 @@ export class ClaudeProvider implements SessionProvider {
    *  tab the app starts Claude Code in, so the user only signs in, when it
    *  asks or with /login (SessionProvider.localSignInTab). */
   readonly localSignInTab = true as const
+  readonly signInTabLine = claudeSignInTabLine
+  readonly startAtBoot = claudeStartAtBoot
+  readonly startWaits = claudeStartWaits
+  readonly startsWithoutShell = claudeStartsWithoutShell
   /** The app's transcript binder binds Claude Code's
    *  transcripts and keeps each session's conversation record, which a
    *  restored tab resumes when the saved tab state is behind it
@@ -351,8 +357,6 @@ const claudeBuiltIn = (file: string, name: string): HarnessCell => ({ builtIn: {
  *  session gets is the app's (session-helper/app-wiring.ts useRelayConfig: the package has no heldToolLaunch, which
  *  only Codex gives), so the cell is a built-in row, not those members, until that prologue moves. */
 const CLAUDE_LAUNCH_CORE = claudeBuiltIn('src/main/pty-manager.ts', 'spawnPty')
-const CLAUDE_ATTENTION = claudeBuiltIn('src/main/attention-source.ts', 'attentionForEvent')
-const CLAUDE_HOOKS = claudeBuiltIn('src/main/hooks/session-hooks-writer.ts', 'injectHooks')
 const CLAUDE_PROFILE_HOME = claudeBuiltIn('src/main/account-profiles.ts', 'withProfileHome')
 // What an account's usage is without a request: the figure an open session delivered, and the newest reading (usage.ts).
 const CLAUDE_USAGE: HarnessCell = { members: ['usage.live', 'usage.lastSeen'] }
@@ -366,10 +370,7 @@ const CLAUDE_QUIT: HarnessCell = { members: ['session.exitKeys', 'session.detect
 const CLAUDE_STATUS_LINE: HarnessCell = { members: ['session.deliverStatusline', 'session.statuslineSetting', 'session.statusPostUrl'] }
 const CLAUDE_RESUME: HarnessCell = { members: ['session.lifecycle.keepResumeTarget', 'session.lifecycle.resumeTarget', 'session.resumeCommand', 'session.listHistorySessions'] }
 /** The seam gap: the app's own code does it, and this package has no member that does. Options: the config
- *  editor's rows and the launch's fields are the app's. The tool relay a held tab gets: the session helper's wiring
- *  (session-helper/app-wiring.ts useRelayConfig; the tool config of a tab on this computer is written by this
- *  package's own start); this package's configureMcpServer is a documented no-op, so it is not named as the member
- *  that does it. */
+ *  editor's rows and the launch's fields are the app's. */
 const CLAUDE_IN_APP_CODE: HarnessCell = { gap: HARNESS_SEAM_GAP }
 /** The models and effort levels, and how a pick applies: the window part's model control, the same at every place
  *  (a run on another machine answers the harness's own picker). */
@@ -388,23 +389,28 @@ const CLAUDE_SIGN_IN: HarnessCell = { members: ['auth', 'descriptor.authMethods'
 /** The user's own settings in an added account: one part serves every place, and on a machine it is the same object on
  *  the remote launch's accounts. */
 const CLAUDE_SETTINGS_HERE: HarnessCell = { members: ['settings.compose'] }
+// The groups that have no members yet (../parts).
+export { CLAUDE_FIGURES } from './figures'
+export { CLAUDE_WATCH } from './watch'
+export { CLAUDE_CONVERSATIONS } from './conversations'
+export { CLAUDE_TOOLS } from './tools'
 export const CLAUDE_HARNESS: HarnessClaim = {
   level: 'full',
   firstParty: true,
   items: {
     name: { members: ['displayName', 'session.displayName'] },
     icon: { members: ['descriptor.icon'] },
-    launchLine: claudeBuiltIn('src/main/spawn-claude-command.ts', 'buildClaudeLaunchCommand'),
+    // The line, and what is waited for before it, asked of this package (local-launch.ts, start.ts).
+    launchLine: { members: ['session.localLaunch.start', 'session.buildSpawnCommand', 'session.startWaits'] },
     options: CLAUDE_IN_APP_CODE,
     tab: { local: CLAUDE_LAUNCH_CORE, helperHere: CLAUDE_LAUNCH_CORE, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.hostReads'] } },
     restartClose: { local: CLAUDE_QUIT, helperHere: CLAUDE_QUIT, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.updateArgv'] } },
-    status: { local: CLAUDE_ATTENTION, helperHere: CLAUDE_ATTENTION, helperThere: CLAUDE_ATTENTION },
-    events: { local: CLAUDE_HOOKS, helperHere: CLAUDE_HOOKS, helperThere: { members: ['session.remoteLaunch.launch'] } },
+    status: CLAUDE_EVENTS.claim.status,
+    events: CLAUDE_EVENTS.claim.events,
     statusLine: { local: CLAUDE_STATUS_LINE, helperHere: CLAUDE_STATUS_LINE, helperThere: { members: ['session.remoteLaunch.statusLine'] } },
     modelEffort: { local: CLAUDE_MODEL_EFFORT, helperHere: CLAUDE_MODEL_EFFORT, helperThere: CLAUDE_MODEL_EFFORT },
     imagePaste: { local: CLAUDE_IMAGE_PASTE, helperHere: CLAUDE_IMAGE_PASTE, helperThere: CLAUDE_IMAGE_PASTE_ON_MACHINE },
-    // Its tool config of a tab on this computer is written by its own start (local-launch.ts); the relay a held tab gets is the app's.
-    agentTools: { local: { members: ['session.localLaunch.start', 'session.buildSpawnCommand'] }, helperHere: CLAUDE_IN_APP_CODE, helperThere: { members: ['session.remoteLaunch.launch'] } },
+    agentTools: CLAUDE_EVENTS.claim.agentTools,
     accountIsolation: { local: CLAUDE_PROFILE_HOME, helperHere: CLAUDE_PROFILE_HOME, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     settings: { local: CLAUDE_SETTINGS_HERE, helperHere: CLAUDE_SETTINGS_HERE, helperThere: { members: ['settings.compose', 'session.remoteLaunch.accounts'] } },
     // Claude Code steps through its modes with Shift+Tab and shows the mode in its own screen; no command names one (#847).

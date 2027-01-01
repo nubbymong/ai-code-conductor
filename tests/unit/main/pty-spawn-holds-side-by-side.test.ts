@@ -92,11 +92,14 @@ vi.mock('../../../src/main/pty-manager', () => ({
  *    and end at `settled`;
  *  - the start's look for Claude Code runs from the start too, and here never
  *    answers: a launch's wait ends at its own bound, `ms` from the call
- *    (claude-start-lookup.ts awaitClaudeStartLookup). */
+ *    (providers/claude/start-lookup.ts awaitClaudeStartLookup);
+ *  - the launch's own walk of PATH: pending until a wait for it has ended,
+ *    `ms` from the call (providers/claude/launch-walk.ts). */
 const holds = vi.hoisted(() => ({
   folders: { want: false, work: null as Promise<void> | null, asked: [] as number[] },
   steps: { pending: false, settled: Promise.resolve() as Promise<void> },
   lookup: { pending: false, ms: 0 },
+  walk: { pending: false, ms: 0 },
 }))
 /** `ms` from now on the fake clock, then `end`. */
 const endsIn = (ms: number, end: () => void = () => {}): Promise<void> =>
@@ -119,18 +122,18 @@ vi.mock('../../../src/main/spawn-folders-ahead', async (importOriginal) => {
     },
   }
 })
-vi.mock('../../../src/main/claude-launch-walk', () => ({
+vi.mock('../../../src/main/providers/claude/launch-walk', () => ({
   armClaudeLaunchWalk: () => {},
-  claudeLaunchWalkPending: () => false,
-  awaitClaudeLaunchWalk: async () => {},
+  claudeLaunchWalkPending: () => holds.walk.pending,
+  awaitClaudeLaunchWalk: () => (holds.walk.pending ? endsIn(holds.walk.ms, () => { holds.walk.pending = false }) : Promise.resolve()),
 }))
 vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/account-profiles')>()),
   startProfileStepsPending: () => holds.steps.pending,
   startProfileStepsSettled: () => holds.steps.settled,
 }))
-vi.mock('../../../src/main/claude-start-lookup', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/claude-start-lookup')>()),
+vi.mock('../../../src/main/providers/claude/start-lookup', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/providers/claude/start-lookup')>()),
   claudeStartLookupPending: () => holds.lookup.pending,
   awaitClaudeStartLookup: () => endsIn(holds.lookup.ms),
 }))
@@ -160,8 +163,8 @@ const spawn = handlers.get('pty:spawn')!
 // Claude Code's accounts sign in in a tab on this computer
 // (SessionProvider.localSignInTab, asked by local-sign-in-tab.ts), so the real
 // rule makes the sign-in tab below a Claude Code launch, as in the app.
-const { registerProvider } = await import('../../../src/main/providers/core')
-registerProvider({ id: 'claude', localSignInTab: true } as unknown as Parameters<typeof registerProvider>[0])
+// Its start waits are the real package's too (tests/helpers/claude-start-members.ts).
+;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers({ localSignInTab: true })
 
 const S = 'c1d2e3f4a5b6c1d2e3f4a5b6'
 const CLAUDE_TAB = { cwd: 'C:/w' }
@@ -215,6 +218,7 @@ const HOLDS: Record<string, (ms: number) => void> = {
   "the session folders' owner-only step": (ms) => foldersWork(ms),
   "the start's profile steps": (ms) => { holds.steps.pending = true; holds.steps.settled = endsIn(ms, () => { holds.steps.pending = false }) },
   "the start's look for Claude Code": (ms) => { holds.lookup.pending = true; holds.lookup.ms = ms },
+  'the walk of PATH': (ms) => { holds.walk.pending = true; holds.walk.ms = ms },
 }
 
 beforeEach(() => {
@@ -225,6 +229,7 @@ beforeEach(() => {
   holds.folders.want = false; holds.folders.work = null; holds.folders.asked = []
   holds.steps.pending = false; holds.steps.settled = Promise.resolve()
   holds.lookup.pending = false; holds.lookup.ms = 0
+  holds.walk.pending = false; holds.walk.ms = 0
   __resetScriptFoldersForTests()
 })
 afterEach(() => {
@@ -445,6 +450,21 @@ describe('what is said of the holds', () => {
     expect(await asItStands(started)).toBe('started')
     expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([
       `[spawn] Session ${S}: held 500 ms for the start's look for Claude Code (still pending when the wait ended)`,
+    ])
+  })
+})
+
+describe('the launch\'s own walk of PATH', () => {
+  // The log's name for it, which the package gives (providers/claude/start.ts).
+  // Mutation to prove this can fail: give the wait any other name there.
+  it('a hold for it is said by that name', async () => {
+    const { SPAWN_HOLD_LOG_MS } = await import('../../../src/main/ipc/pty-handlers')
+    HOLDS['the walk of PATH'](SPAWN_HOLD_LOG_MS)
+    const started = outcome(spawn({}, S, CLAUDE_TAB))
+    await after(SPAWN_HOLD_LOG_MS)
+    expect(await asItStands(started)).toBe('started')
+    expect(logged.filter((l) => l.startsWith('[spawn]'))).toEqual([
+      `[spawn] Session ${S}: held ${SPAWN_HOLD_LOG_MS} ms for the walk of PATH (no longer pending)`,
     ])
   })
 })

@@ -4,7 +4,7 @@
 // A local Claude Code tab on Windows ran inside a Windows PowerShell 5.1 host
 // for its whole life: the app typed the launch line into it, and PowerShell
 // stayed as Claude Code's parent (about 80 MB a tab). A native Claude Code now
-// starts directly (claude-direct-launch.ts), with no PowerShell under the tab.
+// starts directly (providers/claude/direct-launch.ts), with no PowerShell under the tab.
 // The one thing that PowerShell gave the session besides the line is what the
 // user's profile does to the environment (a PATH entry, a proxy, a base
 // address for the CLI). So the app runs Windows PowerShell once, in the
@@ -16,7 +16,7 @@
 //  - No profile file: nothing is run at all, and a start applies nothing.
 //  - The read at the app's start is made only where a start would use it
 //    (beta.36 lane SNAPD1): main hands startClaudeProfileRead the launch's own
-//    rule for the Claude Code its start found (claude-direct-launch.ts
+//    rule for the Claude Code its start found (providers/claude/direct-launch.ts
 //    profileReadWantedAtStart), asked once the start's look for it is over.
 //    For an npm claude.cmd, or with the switch "Start in PowerShell" on, no
 //    start uses the reading, and the Windows PowerShell for it would only run

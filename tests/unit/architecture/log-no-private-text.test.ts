@@ -150,7 +150,7 @@ const LISTED: Array<[string, number, string]> = [
   ['account-settings.ts | line | [profiles] ', 1, OWN],
   ['account-web/in-app-sign-in.ts | shown | [codex-web] sign-in for ', 1, 'the names of cookies, never their values'],
   ['claude-cli-probe.ts | line | [setup] Claude CLI found: ', 2, 'the path of the program found'],
-  ['claude-start-lookup.ts | line | ', 1, OWN],
+  ['providers/claude/start-lookup.ts | line | ', 1, OWN],
   ['cloud-agent-manager.ts | lastLine | [cloud-agent] ', 1, "the last line of an agent's error output, cut"],
   ['cloud-agent-manager.ts | shown | [cloud-agent] ', 1, "a line of an agent's error output, redacted and cut"],
   ['conductor-mcp-server.ts | line | ', 2, OWN],

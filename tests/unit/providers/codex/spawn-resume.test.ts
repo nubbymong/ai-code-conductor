@@ -1,6 +1,6 @@
 // HOST QUARANTINE: plants hard links. [CI] [VM] only -- never run on the owner's machine.
 // P3.5 (rows 34, 35): the Codex launch resumes a conversation by its id, as
-// Claude's does (`claude --resume <uuid>`, spawn-claude-command's
+// Claude's does (`claude --resume <uuid>`, providers/claude/launch-command.ts's
 // resolveResumeLaunch): only a conversation id, only when its rollout is in the
 // launch's own realm, in the directory the conversation ran in, and never
 // through the resume picker. The resume picker's launch gets a place to record

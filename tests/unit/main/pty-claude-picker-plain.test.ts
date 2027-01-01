@@ -55,8 +55,8 @@ vi.mock('electron', () => ({
 }))
 vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.res, getDataDirectory: () => os.tmpdir(), registerSetupHandlers: () => {} }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { h.infos.push(String(m)) }, logWarn: (m: string) => { h.warns.push(String(m)) }, logError: () => {} }))
-vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()
+vi.mock('../../../src/main/providers/claude/launch-command', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/providers/claude/launch-command')>()
   return {
     ...actual,
     resolveResumeLaunch: () => null,

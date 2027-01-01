@@ -17,7 +17,7 @@
  * (there is no longer a non-enriched writer to clobber with).
  *
  * Pure + dependency-injected so it is unit-testable without the Electron ABI or a
- * live binder (the repo's spawn-claude-command / resume-picker convention).
+ * live binder (the repo's providers/claude/launch-command / resume-picker convention).
  */
 import type { SavedSession, SessionState } from './session-state'
 

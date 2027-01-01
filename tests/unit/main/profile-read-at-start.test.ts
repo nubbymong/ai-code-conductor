@@ -28,7 +28,7 @@ const h = vi.hoisted(() => ({
   onBound: null as ((waitMs: number) => void) | null,
   log: [] as string[],
 }))
-vi.mock('../../../src/main/claude-start-lookup', () => ({
+vi.mock('../../../src/main/providers/claude/start-lookup', () => ({
   claudeStartLookupSettled: (waitMs?: number, onBound?: (waitMs: number) => void) => {
     h.order.push('look settled asked')
     h.waitMs = waitMs
@@ -54,6 +54,8 @@ vi.mock('../../../src/main/debug-logger', () => ({
 }))
 
 const { profileReadWantedAfterStartLookup, profileQuestionBoundLine } = await import('../../../src/main/profile-read-at-start')
+// The app asks the session's own package what a start waits for: Claude Code's real one is registered.
+;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers()
 
 const NPM = 'C:\\Users\\someone\\AppData\\Roaming\\npm\\claude.cmd'
 const NATIVE = 'C:\\Users\\someone\\.local\\bin\\claude.exe'

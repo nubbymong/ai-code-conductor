@@ -7,7 +7,7 @@
  * goes through PowerShell for the tab's whole life (PROFILE_NOT_READ_YET).
  *
  * Only a start that would go direct is held: the switch "Start in PowerShell"
- * off and a native claude.exe (claude-direct-launch.ts claudeStartWay). With
+ * off and a native claude.exe (providers/claude/direct-launch.ts claudeStartWay). With
  * the switch on, or an npm claude.cmd, a start goes through PowerShell
  * whatever the reading says, so it waits for nothing. A start whose Claude
  * Code is not known yet waits for the start's look for it, and is asked again
@@ -92,11 +92,11 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/account-profiles')>()),
   startProfileStepsPending: () => false,
 }))
-// The start's look for Claude Code (claude-start-lookup.ts): pending while
+// The start's look for Claude Code (providers/claude/start-lookup.ts): pending while
 // `pending`, answered when the test opens its gate.
 const lookup = vi.hoisted(() => ({ pending: false, settled: Promise.resolve() as Promise<void>, open: () => {} }))
-vi.mock('../../../src/main/claude-start-lookup', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/claude-start-lookup')>()),
+vi.mock('../../../src/main/providers/claude/start-lookup', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/providers/claude/start-lookup')>()),
   claudeStartLookupPending: () => lookup.pending,
   awaitClaudeStartLookup: () => lookup.settled,
 }))
@@ -105,7 +105,7 @@ const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers
 const { _configureLoginEnvForTest, profileForLaunch, profileReadPending, PROFILE_FIRST_READ_WAIT_MS, PROFILE_NOT_READ_YET } = await import('../../../src/main/login-env')
 type ProfileCapture = import('../../../src/main/login-env').ProfileCapture
 const { recordClaudeOnWindows, _resetClaudeWindowsLookupForTest } = await import('../../../src/main/claude-cli-probe')
-const { claudeStartWay, CLAUDE_NOT_NATIVE, START_IN_POWERSHELL_ON } = await import('../../../src/main/claude-direct-launch')
+const { claudeStartWay, CLAUDE_NOT_NATIVE, START_IN_POWERSHELL_ON } = await import('../../../src/main/providers/claude/direct-launch')
 const { windowsEnvValue } = await import('../../../src/main/windows-programs')
 
 /** The app's window as trusted-sender.ts reads it, so pty:tabsRestored is heard. */
@@ -116,8 +116,8 @@ const FROM_APP = { sender: webContents, senderFrame: mainFrame }
 // Claude Code says its accounts sign in in a tab on this computer
 // (SessionProvider.localSignInTab, asked by local-sign-in-tab.ts), so the real
 // rule makes the sign-in tab below a Claude Code launch, as it is in the app.
-const { registerProvider } = await import('../../../src/main/providers/core')
-registerProvider({ id: 'claude', localSignInTab: true } as unknown as Parameters<typeof registerProvider>[0])
+// Its start waits are the real package's too (tests/helpers/claude-start-members.ts).
+;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers({ localSignInTab: true })
 const spawn = handlers.get('pty:spawn')!
 const kill = handlers.get('pty:kill')!
 const tabsRestored = handlers.get('pty:tabsRestored')!
@@ -248,7 +248,7 @@ describe('the first start of a tab restored at the app\'s start, while the profi
   })
 
   // Mutation to prove this can fail: drop the rule asked again in the hold
-  // (`if (claudeStartWouldGoDirect() !== true) return`).
+  // (`if (startWouldGoDirect(startProvider) !== true || keptForItsTab(sessionId)) return`).
   it('its Claude Code not known yet: held for the start\'s look for it, then a claude.cmd it names starts at once, waiting for no reading', async () => {
     await beginTheFirstReading()
     holdTheLookup()
@@ -294,7 +294,7 @@ describe('what the profile\'s first reading does not hold', () => {
     expect(profileReadPending(), `${label}: the reading still runs`).toBe(true)
   }
 
-  // Mutation to prove this can fail: hold every restored start (drop claudeStartWouldGoDirect).
+  // Mutation to prove this can fail: hold every restored start (drop startWouldGoDirect).
   it('with the switch "Start in PowerShell" on, a restored tab starts at once, through PowerShell', async () => {
     await beginTheFirstReading()
     claudeFound(CLAUDE_EXE)
@@ -305,7 +305,7 @@ describe('what the profile\'s first reading does not hold', () => {
     expect(ways[0]).toEqual({ direct: false, why: START_IN_POWERSHELL_ON })
   })
 
-  // Mutation to prove this can fail: hold every restored start (drop claudeStartWouldGoDirect).
+  // Mutation to prove this can fail: hold every restored start (drop startWouldGoDirect).
   it('an npm install (claude.cmd): a restored tab starts at once, through PowerShell', async () => {
     await beginTheFirstReading()
     claudeFound(CLAUDE_CMD)

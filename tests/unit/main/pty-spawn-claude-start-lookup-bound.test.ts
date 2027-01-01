@@ -1,7 +1,7 @@
 /**
  * The hold pty:spawn puts on a local Claude Code launch while the start still
  * looks for Claude Code on Windows, with the REAL start module
- * (src/main/claude-start-lookup.ts) behind the REAL pty:spawn handler: its
+ * (src/main/providers/claude/start-lookup.ts) behind the REAL pty:spawn handler: its
  * own bound ends the hold and the launch starts; a newer spawn of the same
  * session id supersedes the one held; the start answering ends the hold
  * before the bound; and once the start's deadline has passed nothing is held.
@@ -119,14 +119,16 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
 
 // The start module itself: not a stand-in.
 const { startClaudeLookup, claudeStartLookupPending, CLAUDE_START_LOOKUP_WAIT_MS, CLAUDE_START_DEADLINE_MS, _resetClaudeStartLookupForTest } =
-  await import('../../../src/main/claude-start-lookup')
+  await import('../../../src/main/providers/claude/start-lookup')
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
+// The app asks the session's own package what a start waits for: Claude Code's real one is registered.
+;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers()
 // The launch's own walk: the real module, and the real answers a launch reads.
-const { armClaudeLaunchWalk, _resetClaudeLaunchWalkForTest } = await import('../../../src/main/claude-launch-walk')
+const { armClaudeLaunchWalk, _resetClaudeLaunchWalkForTest } = await import('../../../src/main/providers/claude/launch-walk')
 const { recentClaudeOnWindows, recordClaudeOnWindows, CLAUDE_LOOKUP_REUSE_MS, _resetClaudeWindowsLookupForTest } = await import('../../../src/main/claude-cli-probe')
 const { WINDOWS_PATH_WALK_WAIT_MS, _resetFolderFileTestForTest } = await import('../../../src/main/windows-programs')
 // The look for node.exe, which runs the resume list: the real module, and the real answer it keeps.
-const { pickerNodeAnswerKept, _resetPickerNodeFoundForTest } = await import('../../../src/main/spawn-claude-command')
+const { pickerNodeAnswerKept, _resetPickerNodeFoundForTest } = await import('../../../src/main/providers/claude/launch-command')
 registerPtyHandlers(() => ({} as never))
 const spawn = handlers.get('pty:spawn')!
 
@@ -246,7 +248,7 @@ describe('a local Claude Code launch held by the real start module, through the 
 
 // The same handler, at any later time: a launch with no recent answer about
 // Claude Code to read. The real launch-walk module
-// (src/main/claude-launch-walk.ts), the real walk and the real look for
+// (src/main/providers/claude/launch-walk.ts), the real walk and the real look for
 // node.exe are behind it; only the file test under them is a stand-in.
 // Nothing is ever held for this off Windows (the last case, which runs on
 // every platform); the cases that hold a launch run on Windows only.

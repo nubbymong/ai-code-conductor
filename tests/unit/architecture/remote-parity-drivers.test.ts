@@ -387,7 +387,7 @@ describe('the one reader reads every name a start can set', () => {
     expect(lookup("for (const [k] of Object.keys(env)) out[k] = 'v';"), 'a pattern over the keys is a letter of a name').toEqual(['<unreadable out[k]>'])
     expect(lookup("env = extra; for (const [k, v] of Object.entries(env)) out[k] = v;", 'env, extra'), 'the parameter copied is set again').toEqual(['<unreadable out[k]>'])
     // The direct start's file, with the direct launch a top-level function of it, as the hold names it.
-    const directFile = 'src/main/claude-direct-launch.ts'
+    const directFile = 'src/main/providers/claude/direct-launch.ts'
     const launch = 'function buildClaudeDirectLaunch(o) { return { file: o.bin } }'
     const readDirect = (src: string): string[] => ownLaunchNamesOf(parseSource(`${launch} ${src}`, directFile), 'claudeDirectStart', {}, directFile)
     const direct = (body: string): string[] => readDirect(`function claudeDirectStart(i) { const direct = buildClaudeDirectLaunch(i); let env = {}; ${body} return env }`)
@@ -534,7 +534,7 @@ describe('the one reader reads by an allow-list: a use it cannot prove is a find
   })
 
   it('a call a hold or a setter names is proven by its one binding in the program, not by its text: the direct launch shadowed or made locally, the lookup shadowed by a parameter, a setter shadowed around the function', () => {
-    const directFile = 'src/main/claude-direct-launch.ts'
+    const directFile = 'src/main/providers/claude/direct-launch.ts'
     const readDirect = (src: string): string[] => ownLaunchNamesOf(parseSource(src, directFile), 'claudeDirectStart', {}, directFile)
     const copy = 'const direct = buildClaudeDirectLaunch(i); let env = {}; for (const [name, value] of Object.entries(direct.env)) env[name] = value; return env'
     const launch = 'function buildClaudeDirectLaunch(o) { return { file: o.bin } }'
@@ -564,7 +564,7 @@ describe('the one reader reads by an allow-list: a use it cannot prove is a find
     expect(read("function f() { const env = Object.fromEntries([['CCC_X', '1']]); return { cmd: 'x', env } }"), 'made by a call that is not proven').toEqual(['<unreadable Object.fromEntries() in env at line 1>'])
     expect(read("function f(env) { return { cmd: 'x', env: { ...env, ...extra() } } }"), 'a spread of a call that is not proven into an environment').toEqual(['<unreadable ...extra() at line 1>'])
     expect(read("function f() { const out = { lower: 1 }; out.CCC_X = '1'; return out }"), 'a literal a binding written as an environment is made of is one: its keys are read').toEqual(['CCC_X', 'lower'])
-    const direct = 'src/main/claude-direct-launch.ts'
+    const direct = 'src/main/providers/claude/direct-launch.ts'
     const rows = (withRule: boolean): CallRow[] => [{ file: direct, fn: 'claudeDirectStart', read: 'all' }, ...(withRule ? [{ file: direct, fn: 'askGitEnvironment', read: 'no' as const, why: 'a made-up row for the function the held call stands for, which sets the git ceiling' }] : [])]
     const start = (body: string): string[] => namesSetAlong(rows(true), () => parseSource(`function claudeDirectStart(i) { let env = {}; ${body} return { cmd: 'x', env } }`, direct))
     expect(start('env = i.askGit(env);'), 'a call held by hand, its root the function\'s own parameter').toEqual([])

@@ -15,17 +15,17 @@ import { createRequire } from 'node:module'
 
 const h = vi.hoisted(() => ({ node: null as string | null, skipped: null as string | null, infos: [] as string[] }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { h.infos.push(String(m)) }, logWarn: () => {}, logError: () => {} }))
-vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()
+vi.mock('../../../src/main/providers/claude/launch-command', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/providers/claude/launch-command')>()
   return { ...actual, pickerNodeFor: () => ({ node: h.node, skipped: h.skipped }) }
 })
 
 import {
   CLAUDE_NOT_FULL_PATH, CLAUDE_NOT_NATIVE, DIRECT_COMMAND_LINE_LIMIT, START_IN_POWERSHELL_ON,
   buildClaudeDirectLaunch, claudeDirectStart, claudeShellLine, claudeStartWay, optionArguments, profileReadWantedAtStart, windowsArgument, type ClaudeDirectLaunchOptions,
-} from '../../../src/main/claude-direct-launch'
+} from '../../../src/main/providers/claude/direct-launch'
 import { AGENTS_ENV } from '../../../src/main/terminal-launch-line'
-import { AGENTS_LAUNCHER_ROOM, CLAUDE_BIN_ENV, CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, buildClaudeLaunchCommand, quoteArgForShell } from '../../../src/main/spawn-claude-command'
+import { AGENTS_LAUNCHER_ROOM, CLAUDE_BIN_ENV, CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, buildClaudeLaunchCommand, quoteArgForShell } from '../../../src/main/providers/claude/launch-command'
 import { PROFILE_NOT_READ_YET, type ProfileReading } from '../../../src/main/login-env'
 
 const BS = '\\'
@@ -391,7 +391,7 @@ describe('an npm install keeps today\'s PowerShell line', () => {
     // Brackets in an npm install's path are refused on that line, as before (D24 keeps it).
     const npm = 'C:\\Users\\Zo\u00eb O Neil (x)\\AppData\\Roaming\\npm\\claude.cmd'
     expect(claudeStartWay({ platform: 'win32', claudeBin: npm, startInPowerShell: false, profile: () => ({ ok: true, reading: null }) })).toEqual({ direct: false, why: CLAUDE_NOT_NATIVE })
-    // The golden lines themselves are spawn-claude-command's own tests, untouched by this lane.
+    // The golden lines themselves are the launch command builder's own tests, untouched by this lane.
     expect(buildClaudeLaunchCommand({ platform: 'win32', cwd: 'C:\\p', claudeBin: npm, extraFlags: ' --effort high', agentsFlag: '' })).toContain(`& '${npm}' --effort high; exit`)
   })
 })

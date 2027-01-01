@@ -17,7 +17,7 @@ import { describe, it, expect, vi } from 'vitest'
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { buildResumeTranscriptPath, resolveConfiguredFolderResume, type ResolveResumeLaunchDeps } from '../../../src/main/spawn-claude-command'
+import { buildResumeTranscriptPath, resolveConfiguredFolderResume, type ResolveResumeLaunchDeps } from '../../../src/main/providers/claude/launch-command'
 import { claudeProjectDirName } from '../../../src/main/logging/transcript-discovery'
 
 // Absolute, cross-platform bases (a Windows path literal is not absolute on POSIX).

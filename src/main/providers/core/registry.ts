@@ -90,6 +90,8 @@ export function packageRegistrationProblem(pkg: ProviderPackage): string | null 
   if (!pkg || typeof pkg !== 'object') return `package must be an object, got ${pkg === null ? 'null' : typeof pkg}`
   if (!isProviderId(pkg.id)) return `unknown provider id "${String(pkg.id)}"`
   if (!pkg.session || pkg.session.id !== pkg.id) return `session provider id "${String(pkg.session?.id)}" does not match`
+  // A sign-in tab types the line its own package gives.
+  if (pkg.session.localSignInTab === true && typeof pkg.session.signInTabLine !== 'function') return 'session.signInTabLine() must be a function when localSignInTab is declared'
   const missing = missingCapabilityKeys(pkg.capabilities)
   if (missing.length) return `capability declaration incomplete or invalid: ${missing.join(', ')}`
   for (const list of ['ambientAuthVariables', 'ownedLaunchVariables'] as const) {

@@ -13,7 +13,7 @@ import { acquireProfileConsumer, pendingProfileRefresh } from '../../profile-con
 import { gateManagedLaunch } from '../../managed-launch-diagnostics'
 import { withLoginShellFolders } from '../../login-shell'
 import { providerLaunchRefusal } from '../../provider-launch-gate'
-import { claudeLaunchWalkPending, awaitClaudeLaunchWalk } from '../../claude-launch-walk'
+import { claudeLaunchWalkPending, awaitClaudeLaunchWalk } from './launch-walk'
 import { quitHold } from '../../quit-hold'
 import { logWarn } from '../../debug-logger'
 import { PROFILE_ID_RE } from '../../../shared/account-web-session'

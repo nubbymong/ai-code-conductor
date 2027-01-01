@@ -21,6 +21,7 @@ import { captureClaudeAccount, forgetClaudeAccountCapture, getClaudeProfileId, g
 import { backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal } from '../../account-profiles'
 import { takeKey } from '../../sessions/session-directory'
 import { dropResumeTarget, keepResumeTarget, makeRunPart, namedTranscript, noteRunFolder, noteTranscript, openNotIndexedWindows, partFactsForTest, resumeTarget, takeResumeTarget, unbindRunPart } from './session-part'
+import { buildResumeTranscriptPath } from './launch-command'
 import { registerCodexReviewSession, getConductorMcpPort } from '../../conductor-mcp-server'
 import { CLAUDE_SWITCH_CARRY, claudeCarryPrompted } from './journal-carries'
 import { registerCanvasUatRoot, designateCanvasWorktreeRoot, canvasRootRefusalReason, describeCanvasRootRefusal, setCanvasRootRefusal, isAppHelpFolder } from '../../canvas/canvas-store'
@@ -255,4 +256,5 @@ export const CLAUDE_LIFECYCLE: ProviderLifecycle<ClaudeLaunchBinding> = Object.f
   dropResumeTarget: (sessionId, core) => dropResumeTarget(sessionId, core),
   takeResumeTarget: (sessionId, core) => takeResumeTarget(sessionId, core),
   factsForTest: (sessionId, core) => partFactsForTest(sessionId, core),
+  conversationFile: (launchFolder, conversationId) => buildResumeTranscriptPath(launchFolder, conversationId),
 })

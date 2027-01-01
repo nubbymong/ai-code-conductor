@@ -7,7 +7,7 @@
 // warm-up; nothing is started.
 //
 // Before it resolves Claude Code, the run waits for the walk of PATH a
-// session's launch waits for (claude-launch-walk.ts; the last two cases). On
+// session's launch waits for (providers/claude/launch-walk.ts; the last two cases). On
 // Windows the resolution takes a walk under a minute old as the answer, found
 // or not, and that walk is made off the event loop and waited for no longer
 // than its deadline: so a Claude Code installed a moment ago is found, and
@@ -55,7 +55,7 @@ vi.mock('../../src/main/account-profiles', async (importOriginal) => ({
   listProfiles: () => h.profiles,
 }))
 vi.mock('../../src/main/update-watcher', () => ({ getInstallPath: () => h.installPath, getProjectRootPath: () => '' }))
-vi.mock('../../src/main/claude-launch-walk', () => ({
+vi.mock('../../src/main/providers/claude/launch-walk', () => ({
   awaitClaudeLaunchWalk: async (resumeList: boolean) => {
     h.steps.push(`walk asked (resume list: ${resumeList})`)
     if (h.walkGate) await h.walkGate
@@ -92,6 +92,8 @@ vi.mock('../../src/main/first-start-warmup', () => ({
 
 import { runInsights, getCatalogue } from '../../src/main/insights-runner'
 import { composeProviders } from '../../src/main/providers/compose'
+import { getProvider } from '../../src/main/providers'
+import type { SessionProvider } from '../../src/main/providers/types'
 import { _resetProfileConsumersForTest } from '../../src/main/profile-consumers'
 import { _resetProjectScanStateForTest } from '../../src/main/managed-launch-diagnostics'
 
@@ -182,6 +184,23 @@ describe('the /insights terminal (ADR-025)', () => {
     await run
     await vi.waitFor(() => expect(h.order).toEqual([`warm ${RESOLVED}`, `pty ${RESOLVED}`]), REACH)
     expect(h.steps).toEqual(['walk asked (resume list: false)', 'walk ended', 'resolved'])
+  })
+
+  // Mutation to prove this can fail: have the run wait for every assistant's package.
+  it('waits for nothing of another assistant: a wait of Codex\'s that has not ended holds no run of Claude Code', async () => {
+    let release!: () => void
+    const held = new Promise<void>((r) => { release = r })
+    const other = vi.spyOn(getProvider('codex') as Required<Pick<SessionProvider, 'startWaits'>>, 'startWaits')
+      .mockReturnValue([{ hold: "another's look", pending: () => true, wait: () => held, beforeAnyLaunch: true }])
+    try {
+      const run = runInsights(() => null, { profileId: 'a' })
+      await vi.waitFor(() => expect(h.steps).toEqual(['walk asked (resume list: false)', 'walk ended', 'resolved']), REACH)
+      await run
+      await vi.waitFor(() => expect(h.order).toEqual([`warm ${RESOLVED}`, `pty ${RESOLVED}`]), REACH)
+    } finally {
+      release()
+      other.mockRestore()
+    }
   })
 
   // That wait can take seconds (a PATH folder that does not answer), and the

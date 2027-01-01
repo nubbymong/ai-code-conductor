@@ -5,7 +5,7 @@
 // were coming back; the bar took it as final and asked again 30 s later.
 //
 // The check (ipc/cli-handlers.ts IPC.CLI_CHECK) now waits for the start's own
-// look for Claude Code (claude-start-lookup.ts claudeStartLookupSettled: its
+// look for Claude Code (providers/claude/start-lookup.ts claudeStartLookupSettled: its
 // walk and, when that finds none, the PATH refresh and the first lookup), at
 // most that wait's own bound, and walks PATH after it. After the first
 // refresh it never waits; a refresh that fails or never ends never holds the
@@ -28,6 +28,8 @@ const h = vi.hoisted(() => ({
   /** The walks of PATH the check made, by the names each was for. */
   walks: [] as string[],
   handlers: new Map<string, (...a: unknown[]) => unknown>(),
+  /** The looks for node.exe the check made, by the environment each was given. */
+  nodeLooks: [] as unknown[],
   /** What was logged. */
   log: [] as string[],
   /** What the PowerShell profile question answers when a case lets it be asked. */
@@ -54,10 +56,10 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
     findWithPowerShellProfile: () => Promise.resolve({ outcome: h.profile }),
   }
 })
-// The look for node.exe the check makes beside its own walk is not this file's subject.
-vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()),
-  warmPickerNodeOnWindows: () => Promise.resolve(),
+// The look for node.exe the check makes beside its own walk never ends here: the check does not wait for it.
+vi.mock('../../../src/main/providers/claude/launch-command', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/providers/claude/launch-command')>()),
+  warmPickerNodeOnWindows: (env: unknown) => { h.nodeLooks.push(env); return new Promise<void>(() => { /* never */ }) },
 }))
 vi.mock('../../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'unused' }) }))
 vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => null }))
@@ -70,10 +72,14 @@ vi.mock('../../../src/main/debug-logger', () => ({
   logError: vi.fn(),
 }))
 
-const { startClaudeLookup, CLAUDE_START_LOOKUP_WAIT_MS, _resetClaudeStartLookupForTest } = await import('../../../src/main/claude-start-lookup')
+const { startClaudeLookup, CLAUDE_START_LOOKUP_WAIT_MS, _resetClaudeStartLookupForTest } = await import('../../../src/main/providers/claude/start-lookup')
 const { _resetClaudeWindowsLookupForTest, setClaudeProfileLookupAllowed, PROFILE_RETRY_AFTER_FAILURE_MS } = await import('../../../src/main/claude-cli-probe')
 const { _resetFolderFileTestForTest } = await import('../../../src/main/windows-programs')
 const { registerCliHandlers } = await import('../../../src/main/ipc/cli-handlers')
+// The app asks the session's own package what a start waits for: Claude Code's real one is registered.
+const { registerClaudeStartMembers } = await import('../../helpers/claude-start-members')
+registerClaudeStartMembers()
+const { registerProvider, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { IPC } = await import('../../../src/shared/ipc-channels')
 
 const SHORT = 'C:\\Windows\\System32'
@@ -106,6 +112,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   h.present = new Set()
   h.walks = []
+  h.nodeLooks = []
   h.log = []
   h.profile = 'none'
   _resetClaudeStartLookupForTest()
@@ -125,6 +132,17 @@ afterEach(() => {
 })
 
 describe('the CLI check at start, Windows (IPC.CLI_CHECK)', () => {
+  // Mutation to prove this can fail: take lookAhead out of Claude Code's package.
+  it('a check also looks for node.exe, once, for the next launch, and answers without waiting for it', async () => {
+    registryAddsClaude()
+    let answer: unknown = 'not answered yet'
+    void cliCheck().then((a) => { answer = a })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(answer).toBe(true)
+    expect(h.nodeLooks).toHaveLength(1)
+    expect(h.nodeLooks[0]).toBe(process.env)
+  })
+
   it('while the start\'s PATH refresh runs the check does not walk; after it, the walk sees the new PATH and says found', async () => {
     let finishRefresh!: () => void
     startPending(() => new Promise<void>((resolve) => { finishRefresh = () => { registryAddsClaude(); resolve() } }))
@@ -164,6 +182,7 @@ describe('the CLI check at start, Windows (IPC.CLI_CHECK)', () => {
     expect(h.walks.length, 'the walk ran at the bound').toBeGreaterThan(0)
     const said = h.log.filter((l) => /\[cli\]/.test(l))
     expect(said, 'the wait that ended at its bound is in the log, once').toHaveLength(1)
+    expect(said[0]).toBe(`[cli] The check waited ${CLAUDE_START_LOOKUP_WAIT_MS / 1000} s for the start's look for Claude Code (PATH from the registry) and walks the PATH there is`)
     // A second check, asked after the start's own deadline, waits for nothing.
     await vi.advanceTimersByTimeAsync(CLAUDE_START_LOOKUP_WAIT_MS)
     let second: unknown = 'not answered yet'
@@ -284,5 +303,27 @@ describe('the CLI check at start, Windows (IPC.CLI_CHECK)', () => {
     void cliCheck().then((a) => { answer = a })
     await vi.advanceTimersByTimeAsync(1)
     expect(answer).toBe(true)
+  })
+})
+
+describe('the CLI check and path ask Claude Code\'s package alone', () => {
+  // Mutation to prove this can fail: have the check, or the path, wait for every package's.
+  it('another assistant\'s wait that never ends holds neither of them', async () => {
+    h.present = new Set([CLAUDE.toLowerCase()])
+    process.env.PATH = `${SHORT};${TOOLS}`
+    const never = new Promise<void>(() => {})
+    registerProvider({ id: 'codex', startWaits: () => [{ hold: "another's look", pending: () => true, wait: () => never, settled: () => never, beforeAnyLaunch: true }] } as never)
+    try {
+      let answer: unknown = 'not answered yet'
+      void cliCheck().then((a) => { answer = a })
+      let shown: unknown = 'not answered yet'
+      void Promise.resolve(h.handlers.get(IPC.CLI_PATH)!({ sender: {} })).then((p) => { shown = p })
+      await vi.advanceTimersByTimeAsync(1)
+      expect(answer).toBe(true)
+      expect(shown).toBe('unused')
+    } finally {
+      _resetProviderRegistryForTest()
+      registerClaudeStartMembers()
+    }
   })
 })

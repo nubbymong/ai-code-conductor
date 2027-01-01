@@ -121,8 +121,8 @@ vi.mock('../../../src/main/canvas/canvas-plugin', () => ({ ensureCanvasPlugin: (
 // P3.16 (M1): an exact Claude resume the launch applies, when a test sets one;
 // otherwise the real resolution.
 const resumeAs = vi.hoisted(() => ({ next: null as null | { resumeUuid: string; claudeCwd: string } }))
-vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => {
-  const actual = await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()
+vi.mock('../../../src/main/providers/claude/launch-command', async (importOriginal) => {
+  const actual = await importOriginal<typeof import('../../../src/main/providers/claude/launch-command')>()
   return { ...actual, resolveResumeLaunch: (...a: Parameters<typeof actual.resolveResumeLaunch>) => resumeAs.next ?? actual.resolveResumeLaunch(...a) }
 })
 vi.mock('../../../src/main/hooks', () => ({

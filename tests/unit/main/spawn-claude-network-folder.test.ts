@@ -1,4 +1,4 @@
-// A Claude Code session in a network folder (src/main/spawn-claude-command.ts
+// A Claude Code session in a network folder (src/main/providers/claude/launch-command.ts
 // buildClaudeLaunchCommand): cmd.exe cannot start in a share or a device path
 // (two leading slashes of either kind), so a launch line that would start
 // Claude Code's npm launcher (claude.cmd) in such a folder is refused with the
@@ -10,7 +10,7 @@
 import { describe, it, expect, vi } from 'vitest'
 import { readFileSync } from 'fs'
 import { join } from 'path'
-import { buildClaudeLaunchCommand, CLAUDE_NETWORK_FOLDER_REFUSAL, LAUNCHER_PROGRAM_LOOKUP } from '../../../src/main/spawn-claude-command'
+import { buildClaudeLaunchCommand, CLAUDE_NETWORK_FOLDER_REFUSAL, LAUNCHER_PROGRAM_LOOKUP } from '../../../src/main/providers/claude/launch-command'
 
 // The picker cases assume node.exe is found (pickerNodeFound, 2.1.1-beta.3):
 // answered here, never by this runner's PATH (spawn-claude-no-node covers

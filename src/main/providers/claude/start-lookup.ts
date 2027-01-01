@@ -58,8 +58,8 @@
 // launch's: the look waits at most that bound beyond the accounts work it
 // comes after, and never past the start's deadline.
 
-import { logInfo, logWarn } from './debug-logger'
-import { armClaudeLaunchWalk } from './claude-launch-walk'
+import { logInfo, logWarn } from '../../debug-logger'
+import { armClaudeLaunchWalk } from './launch-walk'
 
 /** How long a launch waits for the start (the walk of PATH and, when that
  *  finds no Claude Code, the PATH refresh, the first lookup and the version
@@ -291,8 +291,8 @@ export function claudeStartLookupSettled(waitMs: number = CLAUDE_START_LOOKUP_WA
   })
 }
 
-/** What main hands the start (index.ts): the functions themselves, so that
- *  what is done with them is here, where a test can run it. */
+/** What the package hands the start (start.ts): the functions themselves, so
+ *  that what is done with them is here, where a test can run it. */
 export interface ClaudeStartAtBoot {
   /** Main's launch rule for Claude Code (claude-cli-version.ts
    *  claudeCliProbeAllowed). */
@@ -309,27 +309,21 @@ export interface ClaudeStartAtBoot {
   findClaude: (env: NodeJS.ProcessEnv) => Promise<unknown>
   /** The version probe; what it returns settles once it has answered. */
   versionProbe: () => Promise<unknown>
-  /** The accounts start-up work the look for each provider's CLI comes
-   *  after, as a promise that does not reject; null when the accounts
-   *  service did not start (nothing is looked for then). */
-  accountsWork: Promise<unknown> | null
-  /** The look for each switched-on provider's CLI (provider-accounts.ts
-   *  discoverProvidersAtStart). */
-  discover: () => unknown
 }
 
 /** The start, as main runs it once, before any window exists: the start is
  *  pending when this returns (on Windows, Claude Code switched on), so a
  *  launch a window asks for afterwards waits for it. Claude Code is not
- *  looked for, by the walk or by the lookup, while it is switched off. Then,
- *  after the accounts work, the look for each provider's CLI: on Windows it
- *  reads PATH, so it waits (bounded, claudeStartLookupSettled) for the walk,
- *  the refresh and the first lookup, which are under way by the time the
- *  accounts work can have answered; a look on the PATH from before would say
- *  "missing" until Check again for a CLI the refresh adds.
+ *  looked for, by the walk or by the lookup, while it is switched off. The
+ *  app's look for each provider's CLI comes after this one (providers/core
+ *  discoverAfterStarts): on Windows it reads PATH, so it waits (bounded,
+ *  claudeStartLookupSettled) for the walk, the refresh and the first lookup,
+ *  which are under way by the time the accounts work can have answered; a
+ *  look on the PATH from before would say "missing" until Check again for a
+ *  CLI the refresh adds.
  *
  *  From here on a launch asked for with no recent answer about Claude Code
- *  to read walks PATH off the event loop first (claude-launch-walk.ts), on
+ *  to read walks PATH off the event loop first (launch-walk.ts), on
  *  Windows; armed here, on every platform, because this is what main runs
  *  once at every start. */
 export function startClaudeAtBoot(boot: ClaudeStartAtBoot, platform: string = process.platform): void {
@@ -341,10 +335,6 @@ export function startClaudeAtBoot(boot: ClaudeStartAtBoot, platform: string = pr
     lookup: () => (boot.claudeOn() ? boot.findClaude(boot.env) : Promise.resolve(null)),
     versionProbe: boot.versionProbe,
   }, platform)
-  if (boot.accountsWork === null) return
-  void boot.accountsWork
-    .then(() => claudeStartLookupSettled())
-    .then(() => { boot.discover() })
 }
 
 /** Test seam: as before any start. */

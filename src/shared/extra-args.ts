@@ -22,7 +22,7 @@ export function extraArgsBaseProblem(v: unknown): string | null {
 // -- A Claude Code session's extra CLI arguments ------------------------------
 // They are placed on the launch line a shell reads: PowerShell on Windows
 // (each word single-quoted, so PowerShell reads nothing in it,
-// spawn-claude-command.ts claudeUserArgsOnLine), a POSIX shell elsewhere and
+// providers/claude/launch-command.ts claudeUserArgsOnLine), a POSIX shell elsewhere and
 // on an SSH host, cmd.exe on a Windows SSH host. A POSIX shell drops unquoted
 // backslashes, so each word is matched with its backslashes removed and in
 // lower case: no other spelling of a refused option or word passes.

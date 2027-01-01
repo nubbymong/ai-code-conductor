@@ -22,7 +22,7 @@ import { providerIndexingOff } from './logging/should-register-run'
 import { UUID_RE } from './logging/transcript-discovery'
 import { captureResumeTarget, noteKillForResume } from './restart-resume-target'
 import { resumeUnlessFresh, onFreshStart, dropResumeAtFreshStart } from './fresh-conversation'
-import { buildResumeTranscriptPath, quoteArgForShell, expandResumeTargetCwd } from './spawn-claude-command'
+import { quoteArgForShell } from '../shared/shell-quote'
 import { forgetSessionName } from './logging/session-name-sidecar'
 import { logInfo, logError, logWarn } from './debug-logger'
 import { forRun } from './log-scope'
@@ -38,7 +38,7 @@ import { getProvider, providerCapability, terminalTabEnvOf } from './providers'
 import { foldFlatSpawn } from './providers/spawn-part'
 import { KEPT_CODEX_CONVERSATIONS_MAX, CODEX_CONTEXT_ROLLOUTS_MAX, CLAUDE_TRANSCRIPTS_MAX } from './providers/types'
 import type { SessionProvider, ProviderLocalLaunch, LocalLaunchCore } from './providers/types'
-import { resolveCwd, isHomeOrAncestor } from './path-utils'
+import { resolveCwd, isHomeOrAncestor, expandResumeTargetCwd } from './path-utils'
 import { PS_SET_LOCATION, buildTerminalLaunchLine } from './terminal-launch-line'
 
 import { pickerCandidateDirs } from './resume-picker-worktrees'
@@ -1784,7 +1784,7 @@ function spawnPtyResolved(
       // A sign-in tab's line (signInTab above), built BEFORE the shell starts
       // and only under the account's own home (local-sign-in-tab.ts
       // localSignInLine), so a line that cannot be built starts nothing.
-      const signIn = signInTab ? localSignInLine({ sessionId, home, platform: os.platform(), cwd: resolvedCwd, claudeBin: () => resolveClaudeForPty().cmd, held: Object.keys(finalSpawnEnv), provider: signInProvider }) : null
+      const signIn = signInTab ? localSignInLine({ sessionId, home, platform: os.platform(), cwd: resolvedCwd, held: Object.keys(finalSpawnEnv), provider: signInProvider }) : null
       const signInLine = signIn?.line ?? null
       signInPtyProvider = signInLine !== null ? signInProvider : null
 
@@ -1989,7 +1989,7 @@ function spawnPtyResolved(
       // one-shot didn't recover it). Routed through notifyTranscriptPath so the
       // existing debounce + idempotent canonicalize apply; a stale path just no-ops.
       if (binder && resumeUuidForBind) {
-        const resumePath = buildResumeTranscriptPath(effectiveLaunchCwd, resumeUuidForBind)
+        const resumePath = localLaunch.provider.lifecycle?.conversationFile?.(effectiveLaunchCwd, resumeUuidForBind)
         if (resumePath) {
           logInfo(`[binder] resume-bind sid=${sessionId} conversation=${resumeUuidForBind}`)
           binder.notifyTranscriptPath(sessionId, resumePath, 'launch')

@@ -6,11 +6,11 @@
 // file test there for tens of seconds, and no window was repainted. It is
 // looked for once, before the launch, off the event loop, one file test at a
 // time through the shared one (windows-programs.ts findOnWindowsPathAsync,
-// folderFileTest), as the look for node.exe is (spawn-claude-command.ts
+// folderFileTest), as the look for node.exe is (providers/claude/launch-command.ts
 // warmPickerNodeOnWindows). The answer, the full path or none, is kept for
 // the PATH it was made under, and the launch reads it. An elevated terminal
 // is held for the look, bounded, as a prepared spawn (ipc/pty-handlers.ts),
-// the way a Claude Code launch is held for its walk (claude-launch-walk.ts).
+// the way a Claude Code launch is held for its walk (providers/claude/launch-walk.ts).
 
 import { findOnWindowsPathAsync, folderFileTest, pathWalkDeadline, windowsEnvValue, withPathWalkDeadline, type PathWalkInFlight } from './windows-programs'
 

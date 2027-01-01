@@ -22,8 +22,8 @@ import { describePathForLog } from '../../../shared/safe-text'
 import { sendStartNote } from '../../start-notes'
 import { OPENING_TEXT_NOT_SENT_NOTE } from '../../../shared/opening-text-note'
 import type { LocalLaunchCore, LocalLaunchRequest, LocalLaunchShellOptions, LocalLaunchStarted, ProviderLocalLaunch } from '../types'
-import { claudeAgentsObject, claudeLaunchProgram, modelFlag, pickerNodeFor, quoteArgForShell, recoverOrphanResumeLaunch, resolveConfiguredFolderResume, resolveResumeLaunch, resumeNotFoundWord, type PickerAnswer, type ResolveResumeLaunchDeps } from '../../spawn-claude-command'
-import { claudeDirectStart, claudeShellLine, claudeShellLineTextRoom, claudeStartWay } from '../../claude-direct-launch'
+import { claudeAgentsObject, claudeLaunchProgram, modelFlag, pickerNodeFor, quoteArgForShell, recoverOrphanResumeLaunch, resolveConfiguredFolderResume, resolveResumeLaunch, resumeNotFoundWord, type PickerAnswer, type ResolveResumeLaunchDeps } from './launch-command'
+import { claudeDirectStart, claudeShellLine, claudeShellLineTextRoom, claudeStartWay } from './direct-launch'
 import { CLAUDE_SETTINGS, claudeAuthorityEnvVariables } from './managed-launch'
 import { carryServersAtStart } from './carried-servers'
 import { getPrimaryProfileId } from '../../account-profiles'
@@ -195,7 +195,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
   // reading fresh per spawn is what lets a Settings toggle apply to the
   // next session without an app restart.
   const appSettings = readConfig<{ disableClaudeWorkflows?: boolean; statusLineEnabled?: boolean; startClaudeInPowerShell?: boolean }>('settings')
-  // #556: on Windows a native claude.exe starts directly, with no PowerShell under the tab (claude-direct-launch.ts).
+  // #556: on Windows a native claude.exe starts directly, with no PowerShell under the tab (direct-launch.ts).
   const startWay = claudeStartWay({ platform: os.platform(), claudeBin: cmd, startInPowerShell: appSettings?.startClaudeInPowerShell === true, sessionId })
   // #513: a resume-list launch says if its script was ready (if not, the direct line runs); never its path.
   logInfo(`[pty-manager] Launching Claude ${startWay.direct ? 'directly in PTY:' : `via shell in PTY: ${spawnCmd} ->`} ${cmd} cwd=${describePathForLog(claudeCwd)} (resumePicker=${!!options?.useResumePicker}${options?.useResumePicker ? `, pickerScript=${pickerScript ? 'ready' : 'not ready'}` : ''}, resume=${resumeUuid ?? 'none'})`)
@@ -439,7 +439,7 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
     logInfo(`[pty] Agents for ${sessionId}: ${agentTemplates.length} given on the command line (${agentsFlag.length} characters)`)
   }
 
-  // The launch (claude-direct-launch.ts). #556, a direct start: Claude Code
+  // The launch (direct-launch.ts). #556, a direct start: Claude Code
   // itself, once its options are built, with nothing typed and so nothing
   // held (the end of spawnPty releases the input hold). Otherwise the line
   // typed into the shell. A refusal before a process started takes back what

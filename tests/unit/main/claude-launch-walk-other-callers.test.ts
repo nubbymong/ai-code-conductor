@@ -5,7 +5,7 @@
 // answer, found or not, and PATH is not walked again in place.
 //
 // So both wait first for the walk a session's launch waits for
-// (claude-launch-walk.ts): off the event loop, for at most the walk's one
+// (providers/claude/launch-walk.ts): off the event loop, for at most the walk's one
 // deadline. Without that wait a Claude Code installed in the last minute,
 // into a folder PATH already names, was seen by neither for up to a minute,
 // while the check beside the path (IPC.CLI_CHECK, which walks every time)
@@ -85,8 +85,8 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
 })
 // The look for node.exe the check makes beside its own walk is not this
 // file's subject: it looks at nothing here.
-vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()),
+vi.mock('../../../src/main/providers/claude/launch-command', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/providers/claude/launch-command')>()),
   warmPickerNodeOnWindows: () => Promise.resolve(),
 }))
 // The resolution every caller here asks for: the registered Claude provider's,
@@ -112,10 +112,12 @@ vi.mock('../../../src/main/data-paths', () => ({
   setDataDirectory: vi.fn(), setResourcesDirectory: vi.fn(), isDataDirFromRegistry: () => true,
 }))
 
-const { armClaudeLaunchWalk, _resetClaudeLaunchWalkForTest } = await import('../../../src/main/claude-launch-walk')
+const { armClaudeLaunchWalk, _resetClaudeLaunchWalkForTest } = await import('../../../src/main/providers/claude/launch-walk')
 const { WINDOWS_PATH_WALK_WAIT_MS, _resetFolderFileTestForTest } = await import('../../../src/main/windows-programs')
 const { claudeOnWindowsPathAsync, recordClaudeOnWindows, CLAUDE_NOT_ON_PATH, CLAUDE_PATH_NOT_ANSWERING, _resetClaudeWindowsLookupForTest } = await import('../../../src/main/claude-cli-probe')
 const { registerCliHandlers } = await import('../../../src/main/ipc/cli-handlers')
+// The app asks the session's own package what a start waits for: Claude Code's real one is registered.
+;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers()
 const { IPC } = await import('../../../src/shared/ipc-channels')
 
 const GONE = 'S:\\gone'

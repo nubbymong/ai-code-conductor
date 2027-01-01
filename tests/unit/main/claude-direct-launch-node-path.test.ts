@@ -1,6 +1,6 @@
 // beta.32 lane L3, review round 1: the resume list on a direct
 // start runs on a node.exe in a folder holding [ or ]. The PowerShell line
-// refuses such a path (spawn-claude-command.ts PICKER_NODE_UNSTARTABLE_RE): its
+// refuses such a path (providers/claude/launch-command.ts PICKER_NODE_UNSTARTABLE_RE): its
 // `&` reads [ and ] as a wildcard pattern. A direct start names the program
 // to the PTY by its path, no PowerShell reads it, so there is nothing to
 // refuse and the resume list stays. This file runs the REAL pickerNodeFor and
@@ -15,8 +15,8 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
 const logged: string[] = []
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { logged.push(String(m)) }, logWarn: () => {}, logError: () => {} }))
 
-const mod = await import('../../../src/main/spawn-claude-command')
-const { buildClaudeDirectLaunch } = await import('../../../src/main/claude-direct-launch')
+const mod = await import('../../../src/main/providers/claude/launch-command')
+const { buildClaudeDirectLaunch } = await import('../../../src/main/providers/claude/direct-launch')
 
 const PICKER = 'C:\\ccc\\scripts\\resume-picker.js'
 const CLAUDE = 'C:\\Users\\u\\.local\\bin\\claude.exe'

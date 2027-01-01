@@ -3,7 +3,7 @@
 // under the tab.
 //
 // Until now the tab's PTY started Windows PowerShell 5.1 and typed the launch
-// line into it (spawn-claude-command.ts buildClaudeLaunchCommand); PowerShell
+// line into it (launch-command.ts buildClaudeLaunchCommand); PowerShell
 // stayed as Claude Code's parent for the tab's whole life, about 80 MB a tab.
 // Now, for a native claude.exe named by its full path (and for the resume
 // list, which starts node.exe by the full path the app found), the PTY starts
@@ -34,12 +34,12 @@
 // never through cmd.exe. node-pty (and the session helper, manager.ts
 // nodePtyCommandLine) put the program's own path in front, quoted the same
 // way; the whole must fit Windows' 32766 characters.
-import { CLAUDE_BIN_ENV, CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, FULLY_QUALIFIED_FOLDER_PATTERN, AGENTS_LAUNCHER_ROOM, agentsTooLongRefusal, buildClaudeLaunchCommand, openingTextRoom, pickerNodeFor, powerShellWords, type BuildClaudeLaunchCommandOptions, type PickerAnswer } from './spawn-claude-command'
-import { UUID_RE } from './logging/transcript-discovery'
-import { AGENTS_ENV, LEFT_OUT_ENV, startsAsExe } from './terminal-launch-line'
-import { SESSION_NAME_ENV } from './session-name-launch'
-import { logInfo } from './debug-logger'
-import { profileForLaunch, withProfileDifference, type ProfileForLaunch, type ProfileReading } from './login-env'
+import { CLAUDE_BIN_ENV, CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, FULLY_QUALIFIED_FOLDER_PATTERN, AGENTS_LAUNCHER_ROOM, agentsTooLongRefusal, buildClaudeLaunchCommand, openingTextRoom, pickerNodeFor, powerShellWords, type BuildClaudeLaunchCommandOptions, type PickerAnswer } from './launch-command'
+import { UUID_RE } from '../../logging/transcript-discovery'
+import { AGENTS_ENV, LEFT_OUT_ENV, startsAsExe } from '../../terminal-launch-line'
+import { SESSION_NAME_ENV } from '../../session-name-launch'
+import { logInfo } from '../../debug-logger'
+import { profileForLaunch, withProfileDifference, type ProfileForLaunch, type ProfileReading } from '../../login-env'
 
 /** The longest command line Windows hands a program started directly. */
 export const DIRECT_COMMAND_LINE_LIMIT = 32_766
@@ -79,8 +79,8 @@ export function claudeStartWay(o: { platform: NodeJS.Platform | string; claudeBi
  * (login-env.ts startClaudeProfileRead): by the launch's own rule, so the two
  * cannot drift. The reading is used by one consumer only, a direct start of a
  * native claude.exe (claudeStartWay asks the profile last, after the checks
- * below; claudeStartWouldGoDirect in ipc/pty-handlers.ts asks the rule with a
- * stand-in reading). Where the Claude Code found at start is an npm
+ * below; SessionProvider.startsWithoutShell asks the rule with a stand-in
+ * reading, start.ts). Where the Claude Code found at start is an npm
  * claude.cmd (or any program not named a native .exe by its full path), or the
  * switch "Start in PowerShell" is on, no start uses it, and a Windows
  * PowerShell for it at start only competes with the tab's own. `claudeBin`

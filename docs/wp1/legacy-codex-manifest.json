@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2027-01-01T12:05:39.660Z",
-  "head": "2fe78d372db38afa0532083c0940f87b82e2f0a1",
-  "tree": "53b47ec17c491a06d0826a59d1c4c59c723dabb2",
+  "generatedAt": "2027-01-01T13:36:11.713Z",
+  "head": "ac4060a3a3be240ef1789e67ac2ef3baea2b4c0b",
+  "tree": "a497386107872e877b726d1203a68152f0e8fccd",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 7066,
-  "excludedFileCount": 1284,
-  "scannedFileCount": 5782,
+  "trackedFileCount": 7087,
+  "excludedFileCount": 1285,
+  "scannedFileCount": 5802,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1524,
-  "pathDigest": "7f5043ed89ba305b7710d502174e5ec300274eff0439bd47761899ed33599e34",
+  "matchedPathCount": 1533,
+  "pathDigest": "20715b37b5d39495f852bcb943dd9ae0bde287897c10d1fed0932f9441523f01",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -2398,6 +2398,14 @@
       "lineCount": 22
     },
     {
+      "path": "src/main/providers/codex/conversations.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "src/main/providers/codex/discovery.ts",
       "predicates": [
         "P01",
@@ -2414,6 +2422,22 @@
         "P14"
       ],
       "lineCount": 7
+    },
+    {
+      "path": "src/main/providers/codex/events.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "lineCount": 5
+    },
+    {
+      "path": "src/main/providers/codex/figures.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "lineCount": 2
     },
     {
       "path": "src/main/providers/codex/held-tool-launch.ts",
@@ -2441,7 +2465,7 @@
         "P09",
         "P14"
       ],
-      "lineCount": 456,
+      "lineCount": 462,
       "truncated": true
     },
     {
@@ -2698,6 +2722,14 @@
       "lineCount": 84
     },
     {
+      "path": "src/main/providers/codex/tools.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "src/main/providers/codex/ui-detection.ts",
       "predicates": [
         "P01",
@@ -2721,6 +2753,14 @@
         "P14"
       ],
       "lineCount": 8
+    },
+    {
+      "path": "src/main/providers/codex/watch.ts",
+      "predicates": [
+        "P01",
+        "P14"
+      ],
+      "lineCount": 2
     },
     {
       "path": "src/main/providers/compose.ts",
@@ -6184,6 +6224,13 @@
       "lineCount": 5
     },
     {
+      "path": "tests/unit/insights-first-start.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "tests/unit/internal-emit-sites.test.ts",
       "predicates": [
         "P13"
@@ -6568,6 +6615,14 @@
         "P13"
       ],
       "lineCount": 11
+    },
+    {
+      "path": "tests/unit/main/cli-check-waits-for-start-lookup.test.ts",
+      "predicates": [
+        "P10",
+        "P13"
+      ],
+      "lineCount": 2
     },
     {
       "path": "tests/unit/main/cli-command-ipc.test.ts",
@@ -7725,6 +7780,13 @@
         "P13"
       ],
       "lineCount": 11
+    },
+    {
+      "path": "tests/unit/main/pty-spawn-waits-for-what-the-package-lists.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 4
     },
     {
       "path": "tests/unit/main/pty-spawn-warms-codex-resume.test.ts",
@@ -9162,6 +9224,13 @@
         "P13"
       ],
       "lineCount": 181
+    },
+    {
+      "path": "tests/unit/providers/core/start-members.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 15
     },
     {
       "path": "tests/unit/providers/effort-word-bound.test.ts",

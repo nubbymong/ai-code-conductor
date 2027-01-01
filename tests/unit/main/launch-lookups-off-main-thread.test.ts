@@ -5,7 +5,7 @@
 //
 //  - Claude Code, the last resort of the launch's resolution (providers/claude/
 //    spawn.ts findClaudeOnWindows);
-//  - node.exe for the resume list (spawn-claude-command.ts pickerNodeOnWindows);
+//  - node.exe for the resume list (providers/claude/launch-command.ts pickerNodeOnWindows);
 //  - gsudo.exe for an elevated terminal (gsudo-lookup.ts, providers/claude/spawn.ts);
 //  - macOS and Linux: the login shell asked for its PATH
 //    (claude-cli-probe.ts claudeInLoginShellPathForLaunch).
@@ -90,10 +90,10 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
   }
 })
 
-const { armClaudeLaunchWalk, claudeLaunchWalkPending, awaitClaudeLaunchWalk, _resetClaudeLaunchWalkForTest } = await import('../../../src/main/claude-launch-walk')
+const { armClaudeLaunchWalk, claudeLaunchWalkPending, awaitClaudeLaunchWalk, _resetClaudeLaunchWalkForTest } = await import('../../../src/main/providers/claude/launch-walk')
 const probe = await import('../../../src/main/claude-cli-probe')
 const { WINDOWS_PATH_WALK_WAIT_MS, _resetFolderFileTestForTest } = await import('../../../src/main/windows-programs')
-const { pickerNodeFound, pickerNodeAnswerKept, _resetPickerNodeFoundForTest } = await import('../../../src/main/spawn-claude-command')
+const { pickerNodeFound, pickerNodeAnswerKept, _resetPickerNodeFoundForTest } = await import('../../../src/main/providers/claude/launch-command')
 const gsudo = await import('../../../src/main/gsudo-lookup')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
 const { findClaudeOnWindows } = await import('../../../src/main/providers/claude/spawn')

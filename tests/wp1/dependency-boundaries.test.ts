@@ -7,7 +7,7 @@
 // of internals by design and are out of scope). Each rule is a pure function
 // over extracted facts so the self-test can feed it synthetic violations.
 //   R1 provider core (src/shared/providers, src/main/providers/core, the
-//      neutral src/main/providers/{index,types,host-color-scheme}.ts,
+//      neutral src/main/providers/{index,types,host-color-scheme,start}.ts,
 //      src/renderer/providers/core) reaches no concrete provider module,
 //      directly or TRANSITIVELY through any re-exporting intermediary.
 //   R2 no provider's package (each id in PROVIDER_IDS: today Claude's and
@@ -70,7 +70,7 @@ const rel = (abs: string) => abs.replace(/\\/g, '/').slice(ROOT.replace(/\\/g, '
 const lower = (p: string) => p.toLowerCase()
 
 const CORE_DIRS = ['src/shared/providers/', 'src/main/providers/core/', 'src/renderer/providers/core/']
-const CORE_FILES = ['src/main/providers/index.ts', 'src/main/providers/types.ts', 'src/main/providers/host-color-scheme.ts']
+const CORE_FILES = ['src/main/providers/index.ts', 'src/main/providers/types.ts', 'src/main/providers/host-color-scheme.ts', 'src/main/providers/start.ts']
 const ROOTS = { main: 'src/main/providers/compose.ts', renderer: 'src/renderer/providers/index.ts' }
 const ROOT_FILES = [ROOTS.main, ROOTS.renderer, 'src/renderer/providers/compose-at-load.ts']
 const REGISTER_FNS = ['registerProviderPackage', 'registerRendererProvider', 'registerProvider']

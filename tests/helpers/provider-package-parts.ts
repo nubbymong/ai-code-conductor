@@ -25,7 +25,7 @@
 // is the test's own and reads flat fields, is handed the flat view of the
 // launch (flatLaunchView): what it records is what it always recorded.
 import { vi } from 'vitest'
-import type { ProviderLifecycle, ProviderLocalLaunch, SpawnOptions, SpawnPartContract } from '../../src/main/providers/types'
+import type { ProviderLifecycle, ProviderLocalLaunch, ProviderSignInTab, SpawnOptions, SpawnPartContract } from '../../src/main/providers/types'
 import { flatLaunchView } from './flat-launch'
 
 const loaded: {
@@ -34,6 +34,7 @@ const loaded: {
   lifecycle: Record<string, ProviderLifecycle | undefined>
   spawnPart: Record<string, SpawnPartContract | undefined>
   terminalTabEnv?: (settings: Readonly<Record<string, unknown>> | null) => Record<string, string>
+  claudeStart?: typeof import('../../src/main/providers/claude/start')
 } = { lifecycle: {}, spawnPart: {} }
 
 /** Load the packages' parts; at the test's top level, after its mocks. */
@@ -52,6 +53,7 @@ export async function loadProviderPackageParts(): Promise<void> {
   loaded.spawnPart.claude = claudeSpawn.CLAUDE_SPAWN_PART
   loaded.spawnPart.codex = codexSpawn.CODEX_SPAWN_PART
   loaded.terminalTabEnv = claudeSpawn.claudeTerminalTabEnv
+  loaded.claudeStart = await import('../../src/main/providers/claude/start')
 }
 
 function need<T>(part: T | undefined): T {
@@ -69,6 +71,7 @@ const OPTIONAL_MEMBERS = [
   'conversationsOpenElsewhere', 'conversationHeldElsewhere', 'notIndexedKeys', 'factsForTest', 'keptRunReportsMoves',
   // S2.7, second part: the Claude Code run part's and tab slot's.
   'noteRunFolder', 'noteTranscript', 'openNotIndexedWindows', 'keepResumeTarget', 'resumeTarget', 'dropResumeTarget', 'takeResumeTarget',
+  'conversationFile',
 ] as const satisfies ReadonlyArray<keyof ProviderLifecycle>
 
 function lifecycleOf(id: string): ProviderLifecycle {
@@ -95,9 +98,15 @@ function spawnPartOf(id: string): SpawnPartContract {
     parse: (raw, origin) => of().parse(raw, origin),
   })
 }
+/** The Claude Code package's own members around a start (providers/claude/start.ts). */
+const claudeStart = {
+  signInTabLine: (tab: ProviderSignInTab) => need(loaded.claudeStart).claudeSignInTabLine(tab),
+  startWaits: (start: { resumeList: boolean }) => need(loaded.claudeStart).claudeStartWaits(start),
+  startsWithoutShell: (settings: () => Readonly<Record<string, unknown>> | null) => need(loaded.claudeStart).claudeStartsWithoutShell(settings),
+}
 const PARTS: Record<string, Record<string, unknown>> = {
   codex: { localLaunch, lifecycle: lifecycleOf('codex'), spawnPart: spawnPartOf('codex') },
-  claude: { localLaunch: claudeLocalLaunch, lifecycle: lifecycleOf('claude'), spawnPart: spawnPartOf('claude'), recordedByTranscriptBinder: true },
+  claude: { localLaunch: claudeLocalLaunch, lifecycle: lifecycleOf('claude'), spawnPart: spawnPartOf('claude'), recordedByTranscriptBinder: true, ...claudeStart },
 }
 
 /** The registry mock `mod`, with each package's parts on the provider it
