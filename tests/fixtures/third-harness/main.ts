@@ -1,9 +1,10 @@
 // Kite: a made-up assistant, written against the provider contract only. It is
 // not part of the app, and nothing under src/ knows it. The test
 // tests/unit/architecture/third-harness.test.ts registers it the way the app
-// registers its own and asks each surface whether it carries it. It takes the
-// contract's types and the spawn-part helper, and no other assistant's code, so
-// whatever a surface cannot do for it is something the app decides by name.
+// registers its own and asks at the surfaces of its table whether it is carried
+// there. It takes the contract's types and the spawn-part helper, and no other
+// assistant's code, so whatever a surface cannot do for it is something the app
+// decides by name.
 //
 // Every item of the harness checklist is claimed by members (no built-in row,
 // no gap). Nothing here starts a program or reads a disk: the operations answer

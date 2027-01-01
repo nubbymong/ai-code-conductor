@@ -9187,7 +9187,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.2.1 test (tests/unit/architecture/closed-harness-lists.test.ts): counts the lists in the app that have to name every assistant, file by file, each number only going down; its own cases write such lists as text, and it reads source files only (WP1.33); tests/unit/architecture/closed-harness-lists.test.ts",
+      "evidence": "new 2.2.1 test (tests/unit/architecture/closed-harness-lists.test.ts): counts the places in the app that have to name every assistant, file by file, each number only going down; its own cases write such places as text, and it reads source files only (WP1.33); tests/unit/architecture/closed-harness-lists.test.ts",
       "note": "P04: a member read as caps.codex is named in a comment; it resolves no home and starts no program"
     },
     {
@@ -9293,7 +9293,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new 2.2.1 test (tests/unit/architecture/third-harness.test.ts): a made-up third assistant, registered as the app registers its own and asked at each surface, with Codex put to the same checks as the control; node-pty records and no program is started (WP1.33); tests/unit/architecture/third-harness.test.ts",
+      "evidence": "new 2.2.1 test (tests/unit/architecture/third-harness.test.ts): a made-up third assistant, registered as the app registers its own and asked at the surfaces of its table, with Codex put to the same checks as the control; node-pty records and no program is started (WP1.33); tests/unit/architecture/third-harness.test.ts",
       "note": "P05, P07, P10: the control names Codex, its switch and its options to the checks; no Codex code path is added"
     },
     {
