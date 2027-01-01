@@ -32,6 +32,8 @@
  *    (forgetAccountEverywhere);
  *  - by the config dialog, when its account field is edited (the forget
  *    channel: forgetConfigAccounts);
+ *  - this computer's entry only, by a Switch back to no account (the same
+ *    channel, `thisComputer`);
  *  - past CONFIG_ACCOUNTS_MAX, the entry written longest ago first.
  * Don't open, the zero-tab clear, a tab's close and every clean-up of
  * session-accounts.json have no door into this module.
@@ -358,14 +360,15 @@ function removeWhere(drop: (e: Kept) => boolean): boolean {
   return any
 }
 
-/** A config's record is let go (the config dialog's edit of its account):
- *  every place, for provider `providerId` or, with none, every provider.
+/** A config's record is let go (the config dialog's edit of its account, a
+ *  Switch back to no account): every place, or with `thisComputer` this
+ *  computer's only, for provider `providerId` or, with none, every provider.
  *  Never throws. */
-export function forgetConfigAccounts(configId: string, providerId?: ProviderId): void {
+export function forgetConfigAccounts(configId: string, providerId?: ProviderId, thisComputer?: boolean): void {
   try {
     if (!deps || typeof configId !== 'string' || !CONFIG_ID_RE.test(configId)) return
     if (providerId !== undefined && !isProviderId(providerId)) return
-    if (removeWhere((e) => e.configId === configId && (providerId === undefined || e.providerId === providerId))) changed()
+    if (removeWhere((e) => e.configId === configId && (providerId === undefined || e.providerId === providerId) && (thisComputer !== true || e.machineId === undefined))) changed()
   } catch { /* the record keeps them */ }
 }
 

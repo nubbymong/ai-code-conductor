@@ -12,7 +12,8 @@
 //    never types into that prompt.
 //  - L5.4: when Claude Code ended at that prompt, the end note says why and
 //    offers Switch back (when the app switched the tab and knows from where)
-//    and Start a new conversation.
+//    and Start a new conversation. A tab the app moved from no account that
+//    ends any other way says so, with Switch back.
 //  - L5r: the screen reads for the prompt are quiet (quietScreenRead), so a
 //    hidden tab keeps writing its output in batches.
 // App mounts SwitchAccountTabHost once per tab, beside the terminal pane.
@@ -26,9 +27,13 @@ import {
   claudeAccountName,
   claudeSwitchBackTarget,
   forgetClosedTabSwitch,
+  forgetSwitchBack,
+  hasEnded,
   isClaudeCodeTab,
+  offersSwitchBackToNone,
   startClaudeTabAfresh,
   switchClaudeTabBack,
+  switchClaudeTabBackToNone,
   useSwitchChoiceStore,
 } from '../hooks/useSwitchAccount'
 import { useSurfaceOnScreen } from '../stores/paneOcclusionStore'
@@ -121,8 +126,8 @@ function useSwitchQuestionAtTab(sessionId: string): void {
 /**
  * One tab's Switch Account surfaces: its questions (the list's one panel, any
  * assistant's tab); and, on a Claude Code tab only, the note while Claude
- * Code's account prompt is on its screen, and the end note when Claude Code
- * ended there.
+ * Code's account prompt is on its screen, the end note when Claude Code ended
+ * there, and else, on an ended tab moved from no account, the way back.
  */
 export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; shown: boolean }) {
   const session = useSessionBesidesFigures((list) => list.find((x) => x.id === sessionId))
@@ -132,13 +137,15 @@ export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; 
   const exited = session?.ptyExited === true
   const [reading, setReading] = useState<ClaudeAccountPromptReading | null>(null)
   const [noteHidden, setNoteHidden] = useState(false)
-  const [endedThere, setEndedThere] = useState(false)
+  // Undefined until the end of a run has been read: the card of the way back
+  // waits for that read, so it is never drawn before the end note.
+  const [endedThere, setEndedThere] = useState<boolean | undefined>(undefined)
   const [endHidden, setEndHidden] = useState(false)
   // When a read of the screen, while Claude Code ran, last found the prompt
   // (0: not since Claude Code went on, or since this run began).
   const promptSeenAt = useRef(0)
-  // A Switch back that did not go: drawn again, so the end note reads the
-  // record afresh.
+  // A Switch back that did not go, or a way back dismissed: drawn again, so
+  // the cards read the record afresh.
   const [, redraw] = useReducer((n: number) => n + 1, 0)
   // Switch back is offered only to an account that can be switched to now
   // (claudeSwitchBackTarget), so the end note follows the account list.
@@ -190,7 +197,7 @@ export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; 
       setReading(null)
       promptSeenAt.current = 0
     } else {
-      setEndedThere(false)
+      setEndedThere(undefined)
       setEndHidden(false)
     }
     // Read once, as the end arrives; the tab's kind and id stand for its run.
@@ -203,6 +210,8 @@ export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; 
 
   if (!session || !claude) return null
   const back = endedThere ? claudeSwitchBackTarget(session) : null
+  // One card at a time: an end at Claude Code's account question is the end note's.
+  const wayBack = hasEnded(session) && (exited ? endedThere === false : true) && offersSwitchBackToNone(session)
   return (
     <>
       {reading && !exited && !noteHidden && <AccountPromptNote reading={reading} onHide={() => setNoteHidden(true)} />}
@@ -214,6 +223,16 @@ export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; 
             <DialogButton variant="ghost" onClick={() => setEndHidden(true)} testId="claude-account-prompt-end-dismiss">Dismiss</DialogButton>
             {back && <DialogButton variant="secondary" onClick={() => { if (!switchClaudeTabBack(session, restart)) redraw() }} testId="claude-account-prompt-switch-back">Switch back</DialogButton>}
             <DialogButton variant="primary" onClick={() => { startClaudeTabAfresh(session, restart) }} testId="claude-account-prompt-start-new">Start a new conversation</DialogButton>
+          </div>
+        </div>
+      )}
+      {wayBack && (
+        <div className={CARD} style={cardStyle('var(--status-warning)')} data-testid="claude-switch-back-card" role="status">
+          <div className="font-medium mb-1" style={{ color: 'var(--status-warning)' }}>This session now runs on {claudeAccountName(session.profileId)}</div>
+          <p className="text-[11px] leading-snug mb-2" style={{ color: 'var(--text-muted)' }}>Before, it ran on none of your accounts. Switch back starts it that way again.</p>
+          <div className="flex gap-1.5 justify-end">
+            <DialogButton variant="ghost" onClick={() => { forgetSwitchBack(sessionId); redraw() }} testId="claude-switch-back-dismiss">Dismiss</DialogButton>
+            <DialogButton variant="secondary" onClick={() => { void switchClaudeTabBackToNone(session, restart).then((went) => { if (!went) redraw() }) }} testId="claude-switch-back">Switch back</DialogButton>
           </div>
         </div>
       )}

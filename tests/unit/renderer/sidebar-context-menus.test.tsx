@@ -76,6 +76,14 @@ describe('sidebar context menus — Quick Start + running lock', () => {
     } as any)))
   const menu = () => document.querySelector('[data-testid="session-ctx-menu"]') as HTMLElement
 
+  it('session menu: Switch account needs an account to list, not only the rule', () => {
+    renderSessionMenu({ canSwitchAccount: true, switchItems: [] })
+    expect(q('session-ctx-close')).not.toBeNull()
+    expect(q('session-ctx-switch')).toBeNull()
+    renderSessionMenu({ canSwitchAccount: true, switchItems: [{ value: 'p2', label: 'Home' }] })
+    expect(q('session-ctx-switch')).not.toBeNull()
+  })
+
   it('session menu: pin item pins the config, with no hint under it', () => {
     const onPinConfig = vi.fn()
     renderSessionMenu({ onPinConfig, configPinned: false })

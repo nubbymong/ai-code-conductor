@@ -188,6 +188,7 @@ describe('canSwitchAccountForSession with one account on the list', () => {
   })
   it('is offered to a session that names an account the list no longer holds', () => {
     expect(one(added, { profileId: 'profile-gone' })).toBe(true)
+    expect(one(primary, { profileId: 'profile-gone' })).toBe(true)
   })
   it('is not offered with no account at all', () => {
     expect(one([])).toBe(false)

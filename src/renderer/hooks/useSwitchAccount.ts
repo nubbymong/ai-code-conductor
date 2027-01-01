@@ -17,6 +17,8 @@ import { markRestarting, useTabLinkStore } from '../stores/tabLinkStore'
 import { tabStanding } from '../stores/reachStore'
 import { endedAtLimit, useActiveStore } from '../stores/activeStore'
 import { atWork, readSign, SIGN_READ_MS, type SessionSign } from '../lib/sessionSign'
+import { forgetConfigAccount, useConfigAccountsStore } from '../stores/configAccountsStore'
+import { DEFAULT_PROVIDER_ID } from '../../shared/providers/ids'
 
 /**
  * Guard for the mid-session account switch. A switch is only meaningful when
@@ -346,7 +348,9 @@ export function answerSwitchChoice(choice: 'carry' | 'new' | 'cancel'): void {
 
 /** L5.4: the account each tab was last switched from by a
  *  carried switch (undefined: the default account), and the one it went to,
- *  so the end note can offer to switch back. */
+ *  so the end note can offer to switch back. A switch from no account is noted
+ *  when it starts a new conversation too: such a tab has a way back
+ *  (offersSwitchBackToNone). */
 const switchedFrom = new Map<string, { from: string | undefined; to: string | undefined }>()
 
 /** The account to switch back to for the end note, while the tab is still on
@@ -367,6 +371,25 @@ export function claudeSwitchBackTarget(session: Pick<Session, 'id' | 'profileId'
     if (!p || !isAccountActive(p)) return null
   }
   return { from: s.from }
+}
+
+/** Whether a session that names `profileId` runs on none of the app's accounts:
+ *  it names none and there is no primary one for it to run on. */
+function onNoAccount(profileId: string | undefined): boolean {
+  return profileId === undefined && !useAccountProfilesStore.getState().profiles.some((p) => p.isPrimary)
+}
+
+/** Whether `session`, once it has ended, is offered the way back to no account:
+ *  the app moved it from none to an account it still names. Not Ask Conductor;
+ *  claudeSwitchBackTarget refuses a tab on a machine. */
+export function offersSwitchBackToNone(session: Pick<Session, 'id' | 'profileId' | 'sshConfig' | 'kind'> | null | undefined): boolean {
+  const back = session && session.kind !== 'ask' ? claudeSwitchBackTarget(session) : null
+  return !!back && onNoAccount(back.from)
+}
+
+/** That card's Dismiss: where the tab came from is let go for good. */
+export function forgetSwitchBack(sessionId: string): void {
+  switchedFrom.delete(sessionId)
 }
 
 /** L5.4: Switch Account of helper tab `session` to `to`
@@ -398,12 +421,26 @@ export function forgetClosedTabSwitch(sessionId: string): void {
   switchedFrom.delete(sessionId)
 }
 
+/** A tab gone back to no account: its config's remembered account on this
+ *  computer is let go, while it is still the one the tab left (another tab of
+ *  the config may have started on another account since). */
+function forgetLeftAccount(session: Session): void {
+  const providerId = session.provider ?? DEFAULT_PROVIDER_ID
+  const held = useConfigAccountsStore.getState().entries.find((e) => e.configId === session.configId && e.providerId === providerId && e.machineId === undefined)
+  if (held && held.accountId === session.profileId) void forgetConfigAccount(held.configId, providerId, true)
+}
+
+/** A conversation to resume, as main names it. */
+type Conversation = { uuid: string; cwd: string }
+
 /** L5.4: "Switch back": the tab starts again on the account
  *  it was switched from, carrying its conversation (which never left it),
  *  through the checks a switch makes (claudeSwitchBackTarget). False when
  *  there is nothing to switch back to, or the switch back did not go (the
- *  record stays, so it can be pressed again). */
-export function switchClaudeTabBack(session: Session, restart: Restart): boolean {
+ *  record stays, so it can be pressed again). `on`, for a tab on this
+ *  computer: the conversation to open, null for a new one; left out, main
+ *  finds it as for any Restart. */
+export function switchClaudeTabBack(session: Session, restart: Restart, on?: Conversation | null): boolean {
   const back = claudeSwitchBackTarget(session)
   if (!back) return false
   endTabSwitch(session.id)
@@ -412,10 +449,48 @@ export function switchClaudeTabBack(session: Session, restart: Restart): boolean
     went = back.from !== undefined && switchHelperTabAccount(session, back.from, restart) !== 'none'
   } else {
     void persistLastUsedAccount(session.id, back.from)
-    went = restart({ profileId: back.from }, { keepConversation: true })
+    went = restart(
+      { profileId: back.from, ...(on ? { resumeUuid: on.uuid, resumeCwd: on.cwd } : {}) },
+      on === null ? { freshConversation: true } : { keepConversation: true },
+    )
   }
-  if (went) switchedFrom.delete(session.id)
+  if (went) {
+    switchedFrom.delete(session.id)
+    if (back.from === undefined) forgetLeftAccount(session)
+  }
   return went
+}
+
+/** Tabs whose way back is being read: a second press meanwhile does nothing. */
+const goingBack = new Set<string>()
+
+/** Switch back of the card a tab moved from no account shows once it has ended
+ *  (offersSwitchBackToNone). Nothing runs to take the conversation from, so it
+ *  is named here: the one the record still keeps for the tab's next start
+ *  (nothing has started since), else the one main knows the tab was last on,
+ *  else a new one; where main cannot be asked, as for any Restart. False when
+ *  it did not go. */
+export async function switchClaudeTabBackToNone(session: Session, restart: Restart): Promise<boolean> {
+  if (goingBack.has(session.id)) return true
+  goingBack.add(session.id)
+  try {
+    const read = window.electronAPI?.logsdb?.getResumeTarget
+    const on = typeof read !== 'function' ? undefined : await Promise.resolve()
+      .then(() => read(session.id))
+      .then((t) => (t?.uuid && t.cwd ? { uuid: t.uuid, cwd: t.cwd } : null), () => undefined)
+    const live = useSessionStore.getState().getSession(session.id)
+    // Closed, or started again by other means, while main was asked.
+    if (!live || live.createdAt !== session.createdAt || !hasEnded(live)) return false
+    const kept = live.resumeUuid && live.resumeCwd ? { uuid: live.resumeUuid, cwd: live.resumeCwd } : undefined
+    return switchClaudeTabBack(live, restart, kept ?? on)
+  } finally {
+    goingBack.delete(session.id)
+  }
+}
+
+/** Whether a tab has ended: its program is gone, or its last start started nothing. */
+export function hasEnded(session: Pick<Session, 'ptyExited' | 'neverStarted'>): boolean {
+  return session.ptyExited === true || session.neverStarted === true
 }
 
 /** L5.4: "Start a new conversation" on the account the tab is
@@ -594,8 +669,8 @@ export function useSwitchAccount(
         //    or none at all for a new conversation.
         if (carry) {
           if (shown({ profileId: newProfileId }, { keepConversation: true })) switchedFrom.set(sessionId, { from, to: newProfileId })
-        } else {
-          shown({ profileId: newProfileId }, { freshConversation: true })
+        } else if (shown({ profileId: newProfileId }, { freshConversation: true }) && onNoAccount(from) && session.kind !== 'ask') {
+          switchedFrom.set(sessionId, { from, to: newProfileId })
         }
       }
       settle(run)
