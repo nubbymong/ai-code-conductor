@@ -311,7 +311,8 @@ shortcut, a drag handle.
   or `differs` line beside its gaps; a gap stands alone only where the assistant lacks the whole feature. A line is at
   least four words, and no two lines of a feature read alike unless both are `same` lines of two assistants. A
   `differs` line quotes what the screen shows for it (`says`: two words or eight letters, from a string or the text
-  between tags of a `.ts` or `.tsx` file under `src/renderer` or `src/shared`, never a comment, the map or a test), or
+  between tags of a `.ts` or `.tsx` file under `src/renderer` or `src/shared`, never a comment, the map, a test or the
+  value of `testId`, `data-testid`, `data-ux-id`, `className`, `id` or `key`), or
   `says: null`, which means somebody looked and found no words. Read each line from the code: on this computer, through
   the session helper, on another machine and on each system. A new feature and a changed one say it in the same pull
   request. `node scripts/feature-map.mjs sides` prints them all.
