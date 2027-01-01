@@ -2,18 +2,17 @@
 //
 // What each package gives the app around a start (SessionProvider.startAtBoot,
 // startWaits, startsWithoutShell, signInTabLine), and what the app does with
-// them for the work that has no tab (providers/core/start.ts).
+// them for the work that has no tab (providers/start.ts).
 //
 // The first block builds and registers the REAL packages and reads which
 // members each one has; none that would read this computer is run. The others
-// run providers/core/start.ts over stand-ins.
+// run providers/start.ts over stand-ins.
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createClaudePackage } from '../../../../src/main/providers/claude'
 import { claudeSignInTabLine, claudeStartAtBoot, claudeStartWaits, claudeStartsWithoutShell } from '../../../../src/main/providers/claude/start'
 import { createCodexPackage } from '../../../../src/main/providers/codex'
-import {
-  discoverAfterStarts, everyStartWait, getProvider, packageRegistrationProblem, providerMembers, registerProvider, registerProviderPackage, startHarnessesAtBoot, _resetProviderRegistryForTest,
-} from '../../../../src/main/providers/core'
+import { getProvider, packageRegistrationProblem, providerMembers, registerProvider, registerProviderPackage, _resetProviderRegistryForTest } from '../../../../src/main/providers/core'
+import { discoverAfterStarts, everyStartWait, startHarnessesAtBoot } from '../../../../src/main/providers/start'
 import type { ProviderStartAtBoot, SessionProvider } from '../../../../src/main/providers/types'
 
 /** The warnings the log was given. */

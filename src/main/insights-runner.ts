@@ -54,7 +54,8 @@ import { claudeVersionRunEnv, redactFailure, redactHead, redactTail } from './pr
 import { createLineRedactor } from './log-line-redact'
 import { isOpaqueId } from '../shared/providers'
 import type { AccountsSnapshot, ProviderId } from '../shared/providers'
-import { tryGetProviderPackage, awaitWaitsBeforeLaunch } from './providers/core'
+import { tryGetProviderPackage } from './providers/core'
+import { awaitWaitsBeforeLaunch } from './providers/start'
 import type { ProviderInsightsOperations } from './providers/core'
 import {
   CODEX_INSIGHTS_READ_TIME_LIMIT_MS,

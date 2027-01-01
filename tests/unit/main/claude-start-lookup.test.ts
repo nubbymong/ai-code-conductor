@@ -107,7 +107,7 @@ const { ClaudeProvider } = await import('../../../src/main/providers/claude')
 const { profileReadWantedAfterStartLookup, profileQuestionBoundLine } = await import('../../../src/main/profile-read-at-start')
 // The app asks the session's own package what a start waits for: Claude Code's real one is registered.
 ;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers()
-const { discoverAfterStarts } = await import('../../../src/main/providers/core')
+const { discoverAfterStarts } = await import('../../../src/main/providers/start')
 
 const SYSTEM = 'C:\\Windows\\System32'
 const LOCAL_BIN = 'C:\\Users\\me\\.local\\bin'
@@ -134,7 +134,7 @@ const versionProbe = vi.fn((): Promise<void> => {
 })
 const discover = vi.fn((): void => { order.push(`look for each CLI on ${process.env.PATH}`) })
 /** The start as main runs it (index.ts): the harness's own, then the look for
- *  each provider's CLI after the accounts work (providers/core discoverAfterStarts). */
+ *  each provider's CLI after the accounts work (providers/start discoverAfterStarts). */
 const runAsMain = (accountsWork: Promise<unknown> | null): void => {
   startClaudeAtBoot(boot())
   discoverAfterStarts(accountsWork, discover)

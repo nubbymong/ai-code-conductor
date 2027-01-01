@@ -5,11 +5,12 @@
 // and names none; what runs or looks for one assistant (a check, a run of the
 // app's own) asks that assistant's package alone. One with nothing to wait for
 // lists nothing. One that throws at the app's start is said in the log and
-// holds up neither the others nor the start.
-import type { ProviderId } from '../../../shared/providers'
-import type { ProviderStartAtBoot, ProviderStartWait } from '../types'
-import { providerMembers, tryGetProvider } from './registry'
-import { logWarn } from '../../debug-logger'
+// holds up neither the others nor the start: it writes to the app's log, which
+// the files of ./core may not import.
+import type { ProviderId } from '../../shared/providers'
+import type { ProviderStartAtBoot, ProviderStartWait } from './types'
+import { providerMembers, tryGetProvider } from './core'
+import { logWarn } from '../debug-logger'
 
 const failedAtStart = (id: ProviderId, what: string, err: unknown): void => {
   logWarn(`[start] ${what} of ${id} failed (${err instanceof Error ? err.message : String(err)}); the app goes on without it`)

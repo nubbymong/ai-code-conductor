@@ -24,7 +24,8 @@
 // question says so in its own [login-env] line (profileQuestionBoundLine), not
 // in the line of the look for each provider's CLI, which waits beside it and
 // says its own.
-import { everyStartWait, providerMembers } from './providers/core'
+import { providerMembers } from './providers/core'
+import { everyStartWait } from './providers/start'
 import { readConfig } from './config-manager'
 import { logInfo } from './debug-logger'
 
