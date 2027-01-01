@@ -18,12 +18,16 @@ import {
   isWebSignInMode,
   PROFILE_ID_RE,
   type AccountWebSession,
+  type WebSessionStatus,
+  type WebSessionView,
   type AuthBrowser,
   type CliAuthMethod,
   type WebSignInMode,
 } from '../../shared/account-web-session'
 import { peekJsonFile, quarantinedCopyOf, readJsonFile, writeJsonFile } from '../channel-storage'
 import { logError } from '../debug-logger'
+
+export type { WebSessionStatus, WebSessionView }
 
 const FILE = 'account-web-sessions.json'
 const SCHEMA_VERSION = 4
@@ -220,16 +224,6 @@ export function setAuthBrowser(profileId: string, browser: AuthBrowser): void {
   const f = readForWrite('the sign-in browser')
   f.authBrowsers = { ...f.authBrowsers, [profileId]: browser }
   writeJsonFile(FILE, f)
-}
-
-/** How a stored session looks to the UI once expiry is taken into account. */
-export type WebSessionStatus = 'none' | 'active' | 'expired'
-
-export interface WebSessionView extends Partial<AccountWebSession> {
-  profileId: string
-  status: WebSessionStatus
-  /** Why the record cannot be shown (the store was written by a newer build). */
-  unavailable?: string
 }
 
 /** PURE: decide a session's status. Exported so the expiry rule has a test. */

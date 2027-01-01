@@ -2155,7 +2155,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Switch account: carry on, or start anew',
         title: 'Take a conversation to another account',
-        body: 'Switching the account of a Claude Code tab asks whether to **Carry conversation** or start a New conversation; your MCP servers come along either way. Carrying copies its history, including files Claude read, to that account. While work runs there or a question is open, the switch asks about that first, and Cancel changes nothing.',
+        body: 'Switching the account of a Claude Code tab asks whether to **Carry conversation** or start a New conversation; from one account to another, your MCP servers come along either way. Carrying copies its history, including files Claude read, to that account. While work runs there or a question is open, the switch asks about that first, and Cancel changes nothing.',
       },
     },
   },

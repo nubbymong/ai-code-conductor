@@ -17,7 +17,7 @@
 import type { AccountProfile } from '../../../../src/shared/account-types'
 import type { ProfileAuthInfo } from '../../../../src/shared/account-auth'
 import type { AccountUsage, UsageBucket } from '../../../../src/shared/usage-types'
-import type { AccountWebSession, CliAuthMethod, CodexWebSessionView } from '../../../../src/shared/account-web-session'
+import type { CliAuthMethod, CodexWebSessionView, WebSessionView } from '../../../../src/shared/account-web-session'
 import type { AccountView, AccountsSnapshot, CapabilityView, IdentityView, ProviderAccountUsageView, ProviderId, ProviderInstallationView, PendingSetupView } from '../../../../src/shared/providers'
 import type { IdentityColorKey } from '../../../../src/shared/identity-colors'
 import type { AccountsPageData } from '../../../../src/renderer/components/accounts/model'
@@ -110,7 +110,7 @@ interface Built {
   list: AccountProfile[]
   auth: Record<string, ProfileAuthInfo>
   usage: Record<string, AccountUsage>
-  web: Record<string, AccountWebSession | null>
+  web: Record<string, WebSessionView | null>
   cliAuthMethod: Record<string, CliAuthMethod>
   identities: IdentityView[]
   accounts: AccountView[]
@@ -145,7 +145,7 @@ function profilesSide(seats: Seat[]): Built {
       active: !s.parked,
       ...s.usage,
     }
-    b.web[id] = s.web ? { profileId: id, accountEmail: s.email, acquiredAt: s.web.acquiredAt, expiresAt: s.web.expiresAt, origin: 'in-pane' } : null
+    b.web[id] = s.web ? { profileId: id, status: s.web.expiresAt !== null && s.web.expiresAt <= NOW ? 'expired' : 'active', accountEmail: s.email, acquiredAt: s.web.acquiredAt, expiresAt: s.web.expiresAt, origin: 'in-pane' } : null
     b.cliAuthMethod[id] = s.method ?? 'claudeai'
     const identityId = `ident-${hex(i + 1)}`
     b.identities.push({ id: identityId, friendlyName: s.name || undefined, colourKey: s.colour })

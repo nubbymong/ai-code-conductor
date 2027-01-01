@@ -115,7 +115,7 @@ export function signIn(bin: string, env: Record<string, string>, key: string, cw
   const login = runCodexOnce(bin, ['login', '--with-api-key'], { env, cwd, input: `${key}\n`, timeoutMs: 90_000 })
   if (login.status !== 0) throw new Error(`the made-up key's sign-in failed (exit ${login.status}): ${login.stderr}`)
   const status = runCodexOnce(bin, ['login', 'status'], { env, cwd })
-  if (!/Logged in using an API key/.test(`${status.stdout}${status.stderr}`)) throw new Error(`the folder is not signed in with the made-up key: ${status.stdout}${status.stderr}`)
+  if (!/Logged in using an API key|API key configured/.test(`${status.stdout}${status.stderr}`)) throw new Error(`the folder is not signed in with the made-up key: ${status.stdout}${status.stderr}`)
 }
 
 /** One `codex exec` turn outside the app, answered by the stand-in model: the session file of this computer's own folder. */

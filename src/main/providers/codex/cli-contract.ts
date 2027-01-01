@@ -89,20 +89,24 @@ const ANSI = /\u001b\[[0-9;?]*[ -/]*[@-~]|\u001b\][^\u0007\u001b]*(?:\u0007|\u00
 
 /** Classify `codex login status` from its exit code and output alone (A7).
  *  The pinned CLI prints one line: `Logged in using ChatGPT`, `Logged in using
- *  an API key - <redacted key>`, or `Not logged in` with exit 1. Only the
- *  leading words are matched, so no part of a printed key is ever retained.
+ *  an API key - <redacted key>`, or `Not logged in` with exit 1. 0.164.0 and
+ *  later name a key `API key configured - <redacted key>`, with a second line
+ *  that is a notice and no status. Only the leading words are matched, so no
+ *  part of a printed key is ever retained.
  *  Anything else -- a crash, a changed format, an unexpected exit code -- is
  *  `error`, never "signed out". */
 export function parseCodexLoginStatus(exitCode: number | null, stdout: string, stderr: string): CodexLoginStatus {
   const lines = `${stdout ?? ''}\n${stderr ?? ''}`.replace(ANSI, '').replace(/\r/g, '').split('\n').map((l) => l.trim()).filter(Boolean)
   // Exactly one status line. Other lines (a warning) may be present, but two
   // status lines that could disagree are not a verdict.
-  const status = lines.filter((l) => /^(Logged in|Not logged in)\b/.test(l))
+  const status = lines.filter((l) => /^(Logged in|Not logged in|API key configured)\b/.test(l))
   if (status.length !== 1) return { state: 'error' }
   const line = status[0]
   if (exitCode === 0) {
     if (/^Logged in using ChatGPT\b/.test(line)) return { state: 'signed-in', via: 'chatgpt' }
     if (/^Logged in using an API key\b/.test(line)) return { state: 'signed-in', via: 'api-key' }
+    // 0.164.0 and later name a key this way.
+    if (/^API key configured - /.test(line)) return { state: 'signed-in', via: 'api-key' }
     if (/^Logged in\b/.test(line)) return { state: 'signed-in', via: 'unknown' }
     return { state: 'error' }
   }

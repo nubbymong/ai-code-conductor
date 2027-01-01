@@ -270,6 +270,18 @@ describe('what removes an entry', () => {
     expect(configAccountEntries().map((e) => e.configId)).toEqual([Y])
   })
 
+  it('a config\'s own forget of this computer only: the machine entries and the other provider stay', () => {
+    noteConfigLaunch({ configId: X, providerId: PROFILES, profileId: A })
+    noteConfigLaunch({ configId: X, providerId: PROFILES, machineId: DID, accountId: B })
+    noteConfigLaunch({ configId: X, providerId: REGISTRY, providerAccountId: ACCT_A })
+    noteConfigLaunch({ configId: Y, providerId: PROFILES, profileId: A })
+    forgetConfigAccounts(X, PROFILES, true)
+    expect(on(X, PROFILES)).toBeUndefined()
+    expect(on(X, PROFILES, DID)).toBe(B)
+    expect(on(X, REGISTRY)).toBe(ACCT_A)
+    expect(on(Y, PROFILES)).toBe(A)
+  })
+
   it(`past ${CONFIG_ACCOUNTS_MAX}, the entry written longest ago goes first`, () => {
     // In memory: a write per launch here would be thousands of files on disk.
     plugIn({ read: () => { throw Object.assign(new Error('none'), { code: 'ENOENT' }) }, write: () => {} })

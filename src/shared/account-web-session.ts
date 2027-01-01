@@ -172,6 +172,19 @@ export interface AccountWebSession {
   origin: WebSessionOrigin
 }
 
+/** How a stored session looks to the UI once expiry is taken into account. */
+export type WebSessionStatus = 'none' | 'active' | 'expired'
+
+/** How a Claude account's claude.ai web session looks to the UI. An account
+ *  with no record is a view too: only `status` says whether there is a
+ *  session. */
+export interface WebSessionView extends Partial<AccountWebSession> {
+  profileId: string
+  status: WebSessionStatus
+  /** Why the record cannot be shown (the store was written by a newer build). */
+  unavailable?: string
+}
+
 /** The partition prefix of the `profile` id class: a Claude account's claude.ai web session. */
 export const CLAUDE_WEB_PARTITION_PREFIX = 'persist:claude-web-'
 

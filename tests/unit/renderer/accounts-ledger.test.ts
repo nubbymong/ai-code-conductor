@@ -161,6 +161,23 @@ describe('the Web session cell: never coloured (it never stops a session startin
     expect(claudeWebCell(null, true, NOW)).toEqual({ text: 'Couldn’t check', tone: 'muted' })
   })
 
+  it('claude.ai: an account with no record is a view too, and its status says there is no session (#991)', () => {
+    // What main answers for an account that never signed in to claude.ai.
+    const none = { profileId: 'p', status: 'none' as const }
+    expect(claudeWebCell(none, false, NOW)).toEqual({ text: 'None', tone: 'muted' })
+    expect(claudeWebState(none, false, NOW)).toBe('none')
+    // A session with no end date of its own is still a session.
+    const endless = { profileId: 'p', status: 'active' as const, accountEmail: null, acquiredAt: NOW, expiresAt: null, origin: 'in-pane' as const }
+    expect(claudeWebCell(endless, false, NOW)).toEqual({ text: 'Signed in', tone: 'plain' })
+    expect(claudeWebState(endless, false, NOW)).toBe('active')
+  })
+
+  it('claude.ai: a record a newer version of the app wrote is not available, as the chatgpt.com line says it (#991)', () => {
+    const newer = { profileId: 'p', status: 'none' as const, unavailable: 'x' }
+    expect(claudeWebCell(newer, false, NOW)).toEqual({ text: 'Not available', tone: 'muted' })
+    expect(claudeWebState(newer, false, NOW)).toBe('unavailable')
+  })
+
   it('chatgpt.com: the same grammar; expired and unavailable are quiet', () => {
     expect(codexWebCell({ accountId: 'a', status: 'expired', expiresAt: on(NOV, 30) }, NOW)).toEqual({ text: `Expired ${shortDate(on(NOV, 30), NOW)}`, tone: 'muted' })
     expect(codexWebCell({ accountId: 'a', status: 'none', unavailable: 'x' }, NOW)).toEqual({ text: 'Not available', tone: 'muted' })

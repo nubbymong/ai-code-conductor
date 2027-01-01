@@ -283,8 +283,11 @@ export interface ConfigAccountEntry {
 }
 
 /** ACCOUNTS_CONFIG_ACCOUNT_FORGET's request: a config's record is let go
- *  (all its places), for one provider or, with none named, for every one. */
+ *  (all its places, or with `thisComputer` this computer's only), for one
+ *  provider or, with none named, for every one. */
 export interface ForgetConfigAccountRequest {
   configId: string
   providerId?: ProviderId
+  /** This computer's entry only: the config's entries for machines stay. */
+  thisComputer?: true
 }
