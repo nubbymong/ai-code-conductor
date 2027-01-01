@@ -1,4 +1,4 @@
-// The full list a person from a stable release reads (2.1.3-beta.45, the approved drawing): one release, in four
+// The full list a person from a stable release reads (2.1.3-beta.45, the approved drawing): one release, in five
 // groups, with no beta number on their way. It is the release line that follows `after`, whatever number it goes out
 // under. A line with no summary shows the changelog's own entries.
 export interface ReleaseSummary {
@@ -11,6 +11,16 @@ export const RELEASE_SUMMARIES: readonly ReleaseSummary[] = [
   {
     after: '2.1.2',
     groups: [
+      {
+        title: 'Changed for you',
+        lines: [
+          'An After connecting command now runs by itself.',
+          'Each machine is set up once, before its sessions start.',
+          'Your usage is on the Accounts page, your conversations in Transcripts.',
+          'Cloud agents no longer start.',
+          'Sessions left under tmux open again, marked Under tmux.',
+        ],
+      },
       {
         title: 'Sessions',
         lines: [

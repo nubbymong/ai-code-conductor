@@ -652,7 +652,7 @@
       ],
       "category": "OTHER",
       "disposition": "added",
-      "evidence": "2.2.0 (issue 968): the end-to-end files no other workflow starts, on hosted runners; one part installs the real Codex 0.153.4 and 0.155.1 into prefixes of their own for the launch test, with a stand-in model on loopback, no sign-in, no secrets (WP1.60, WP1.2); tests/unit/scripts/screen-tests-job.test.ts",
+      "evidence": "2.2.0 (issue 968): the end-to-end files no other workflow starts, on hosted runners; one part installs the real Codex 0.153.4 and 0.155.1 into prefixes of their own for the launch test, with a stand-in model on loopback, no sign-in, no secrets (WP1.60, WP1.2); tests/unit/scripts/screen-tests-job.test.ts; 2.2.0 (issue 972): the codex part also runs rows 9, 25 and 33 with the real Codex, and a second job runs them on macOS and Linux; tests/unit/scripts/screen-tests-job.test.ts",
       "note": "names Codex in its steps and comments; the two versions are the minimum and the pinned one of cli-contract.ts"
     },
     {
@@ -7336,7 +7336,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.2.0 (issue 972): reads CODEX_HOME of the running processes that name one of the run's conversations, on Windows, for row 9 (WP1.2); tests/unit/e2e-codex-row-judges.test.ts",
+      "evidence": "2.2.0 (issue 972): reads CODEX_HOME of the running processes that name one of the run's conversations, on Windows, for row 9 (WP1.2); tests/e2e/codex-rows.spec.ts",
       "note": "P04: a reading of a running process, not a resolver"
     },
     {
@@ -7360,7 +7360,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.2.0 (issue 972): the second made-up account, the throwaway Codex homes and the process readings of the rows check (WP1.2); tests/unit/e2e-codex-row-judges.test.ts",
+      "evidence": "2.2.0 (issue 972): the second made-up account, the throwaway Codex homes and the process readings of the rows check (WP1.2); tests/e2e/codex-rows.spec.ts",
       "note": "P04: CODEX_HOME is a folder of the run's own data, set for the made-up-key sign-in and one run outside the app (isolation, not a resolver)"
     },
     {
@@ -8917,7 +8917,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.2.0 (issue 968): a stand-in model on a loopback port that answers the one prompt of the real-Codex launch test, in a process of its own, with no sign-in (WP1.60, WP1.2); tests/unit/scripts/screen-tests-job.test.ts",
+      "evidence": "2.2.0 (issue 968): a stand-in model on a loopback port that answers the one prompt of the real-Codex launch test, in a process of its own, with no sign-in (WP1.60, WP1.2); tests/unit/scripts/screen-tests-job.test.ts; 2.2.0 (issue 972): it also answers the prompts of the rows check, each with token counts of its own; tests/unit/scripts/screen-tests-job.test.ts",
       "note": "P01: a local stand-in for the model service, on 127.0.0.1"
     },
     {
@@ -9518,7 +9518,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.2.0 (issue 972): each judge of the rows check passes the right reading and names a fault for each wrong one (WP1.2); tests/unit/e2e-codex-row-judges.test.ts, tests/unit/scripts/screen-tests-job.test.ts",
+      "evidence": "2.2.0 (issue 972): each judge of the rows check passes the right reading and names a fault for each wrong one (WP1.2); tests/unit/e2e-codex-row-judges.test.ts, tests/unit/e2e-codex-row-judges.test.ts",
       "note": ""
     },
     {

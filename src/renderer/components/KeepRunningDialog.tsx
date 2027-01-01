@@ -67,6 +67,7 @@ export const KEEP_RUNNING_WORDS = Object.freeze({
   closeAll: 'Close all',
   cancel: 'Cancel',
   keepRunning: 'Keep running',
+  saveSessions: 'Save sessions',
   local: CHIP_WORDS.thisComputer,
   terminal: TAB_WHERE_WORDS.terminal,
   sessions: 'Sessions',
@@ -222,6 +223,8 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
   }, [rowTabs.length])
   const machineOf = (t: KeepRunningTab): string => chipMachine(t, machines as readonly HostMachineRef[])
   const title = mode === 'update' ? KEEP_RUNNING_WORDS.update : KEEP_RUNNING_WORDS.close
+  // An update that keeps no session of this computer (a Mac, Linux) ends them and brings their tabs back: the button says that (#962).
+  const savesOnly = mode === 'update' && here !== null && here.size === 0 && open.some((t) => t.sessionType !== 'ssh')
   return (
     <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} testId="close-dialog">
       <DialogPanel width="w-[540px]" labelledBy="keep-running-title" panelRef={panelRef} testId="close-dialog-panel">
@@ -288,7 +291,7 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
             or has the keyboard. */}
         <DialogFooter plain left={<KeepRunningButton data-danger={closingAll || closeAllEndsWork ? '' : undefined} onClick={onCloseAll} onMouseEnter={() => setClosingAll(true)} onMouseLeave={() => setClosingAll(false)} onFocus={() => setClosingAll(true)} onBlur={() => setClosingAll(false)} testId="close-dialog-discard">{KEEP_RUNNING_WORDS.closeAll}</KeepRunningButton>}>
           <KeepRunningButton onClick={onCancel} testId="close-dialog-cancel">{KEEP_RUNNING_WORDS.cancel}</KeepRunningButton>
-          <KeepRunningButton ref={keepRef} className="kr-btn--go" data-danger={keepRunningEndsWork ? '' : undefined} onClick={onKeepRunning} testId="close-dialog-save" autoFocus={!openedOnRowAtMount}>{KEEP_RUNNING_WORDS.keepRunning}</KeepRunningButton>
+          <KeepRunningButton ref={keepRef} className="kr-btn--go" data-danger={keepRunningEndsWork ? '' : undefined} onClick={onKeepRunning} testId="close-dialog-save" autoFocus={!openedOnRowAtMount}>{savesOnly ? KEEP_RUNNING_WORDS.saveSessions : KEEP_RUNNING_WORDS.keepRunning}</KeepRunningButton>
         </DialogFooter>
       </DialogPanel>
     </DialogOverlay>

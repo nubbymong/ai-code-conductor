@@ -542,6 +542,26 @@ describe('only sessions the close would end are rows', () => {
     expect(container.querySelector('h2')!.textContent).toBe('Update and restart')
   })
 
+  it('an update that keeps no session of this computer says Save sessions; one kept here, only machine sessions, or a close say Keep running (#962)', async () => {
+    const word = () => byTest('close-dialog-save')!.textContent
+    const again = () => { act(() => { root.unmount() }); root = createRoot(container) }
+    await open('update', [A, B, KEPT])
+    expect(word()).toBe('Save sessions')
+    click(byTest('close-dialog-save')!)
+    expect(on.keep).toHaveBeenCalledTimes(1)
+    again()
+    calls.sessionsKept.mockResolvedValue({ agents: ['a'], terminals: [] })
+    await open('update', [A, B])
+    expect(word()).toBe('Keep running')
+    again()
+    calls.sessionsKept.mockResolvedValue({ agents: [], terminals: [] })
+    await open('update', [KEPT])
+    expect(word()).toBe('Keep running')
+    again()
+    await open('close', [A, B])
+    expect(word()).toBe('Keep running')
+  })
+
   // Recheck 2 (NIT 5, ruled yes by the orchestrator). A kept session that became a row at an update lost the drawn kept
   // mark its chip has (the tick), so with kept and not-kept sessions both working
   // nothing visible said which rows Keep running would leave running. The row draws the chip's mark, at an update only,
