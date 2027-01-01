@@ -8,7 +8,7 @@
 // found with the group shut.
 import React, { useEffect, useId, useRef, useState } from 'react'
 import { AddButton, ArgChip, InlineAdd, MoreRow, NativeSelect, Switch } from '../ui/DialogFormParts'
-import { getRendererProvider } from '../../providers/core'
+import { getRendererProvider, type OptionRow } from '../../providers/core'
 import { useConfigStore } from '../../stores/configStore'
 import { generateId } from '../../utils/id'
 import { MULTI_SPAWN_MAX_COUNT, MULTI_SPAWN_MIN_COUNT, resolveMultiSpawnCount } from '../../utils/multiSpawn'
@@ -200,8 +200,8 @@ function OrganiseRows({ d, update }: Pick<GroupsProps, 'd' | 'update'>) {
   )
 }
 
-/** The refusal a group's rows hold, for its line. */
-const groupProblem = (problems: readonly Problem[], g: GroupId): Problem | undefined => problems.find((p) => groupOf(p.row) === g)
+/** The refusal a group's rows hold, for its line. A row only one assistant has is asked with that assistant. */
+const groupProblem = (problems: readonly Problem[], g: GroupId, harness: Draft['harness']): Problem | undefined => problems.find((p) => groupOf(p.row, harness) === g)
 
 export function Groups(p: GroupsProps) {
   const { d, update, rows, problems } = p
@@ -213,24 +213,43 @@ export function Groups(p: GroupsProps) {
   const only = (id: string) => rows.has(id)
   const persist = persistent(d)
   const platformIsWindows = window.electronPlatform === 'win32'
-  const mode = form && values ? form.permissions.find((c) => c.value === values.permission) : undefined
-  const modeNote = p.notes.find((n) => n.row === 'permissions-mode')
   const tokenUsed = `${d.termCommand} ${d.termArgs}`.includes('{secret}')
   const copies = copiesShown(d)
   const setCopies = (n: number) => update((x) => ({ ...x, copies: resolveMultiSpawnCount(n) }))
   const signIn = p.machine?.signIn
 
+  // A row of the harness's own options: the control its data names.
+  const optionRow = (r: OptionRow): React.ReactNode => {
+    if (!values || !only(r.row)) return null
+    if (r.control === 'list') {
+      const value = String((r.holds ? values[r.holds] : values.more?.[r.key]) ?? '')
+      const choice = r.choices.find((c) => c.value === value)
+      const note = p.notes.find((n) => n.row === r.row)
+      return (
+        <MoreRow key={r.row} name={r.label} uxId={r.row} title={r.hint}>
+          {note && <span className="nd-state" data-tone={toneOf(note)} title={note.title} data-ux-id={`state-${r.row}`}>{note.word}</span>}
+          <NativeSelect value={value} onChange={(v) => setValue(r.holds ? { [r.holds]: v } : { more: { ...values.more, [r.key]: v } })} label={r.label} title={choice?.hint} testId={r.testId}>
+            {r.choices.map((c) => <option key={c.value} value={c.value} title={c.hint}>{c.label}</option>)}
+          </NativeSelect>
+        </MoreRow>
+      )
+    }
+    if (r.control === 'switch') {
+      const checked = !!(r.holds ? values[r.holds] : values.more?.[r.key])
+      return (
+        <MoreRow key={r.row} name={r.label} uxId={r.row} title={r.hint}>
+          <Switch label={r.label} checked={checked} onChange={(on) => setValue(r.holds ? { [r.holds]: on } : { more: { ...values.more, [r.key]: on } })} testId={r.testId} />
+        </MoreRow>
+      )
+    }
+    return null
+  }
+  const optionRows = (g: GroupId): React.ReactNode => form?.rows.map((r) => ('group' in r && r.group === g ? optionRow(r) : null))
+
   const body: Record<GroupId, React.ReactNode> = {
     permissions: (
       <>
-        {only('permissions-mode') && form && values && (
-          <MoreRow name="Mode" uxId="permissions-mode">
-            {modeNote && <span className="nd-state" data-tone={toneOf(modeNote)} title={modeNote.title} data-ux-id="state-permissions-mode">{modeNote.word}</span>}
-            <NativeSelect value={values.permission} onChange={(v) => setValue({ permission: v })} label="Mode" title={mode?.hint} testId="permissions-mode-select">
-              {form.permissions.map((c) => <option key={c.value} value={c.value} title={c.hint}>{c.label}</option>)}
-            </NativeSelect>
-          </MoreRow>
-        )}
+        {optionRows('permissions')}
         {only('permissions-elevated') && (
           <MoreRow name={platformIsWindows ? 'Run as administrator' : 'Run with sudo'} uxId="permissions-elevated" title={platformIsWindows ? HINTS.elevatedWindows : HINTS.elevatedUnix}>
             <Switch label={platformIsWindows ? 'Run as administrator' : 'Run with sudo'} checked={d.termElevated} onChange={(on) => update((x) => ({ ...x, termElevated: on }))} testId="terminal-elevated" />
@@ -294,6 +313,7 @@ export function Groups(p: GroupsProps) {
             </button>
           </MoreRow>
         )}
+        {optionRows('secrets')}
       </>
     ),
     startup: (
@@ -310,6 +330,7 @@ export function Groups(p: GroupsProps) {
             <input className="cb-input cb-input--mono" value={d.postCommand} onChange={(e) => update((x) => ({ ...x, postCommand: e.target.value }))} aria-label="After connecting, run" placeholder="Command" data-user-text data-testid="post-command" />
           </MoreRow>
         )}
+        {optionRows('startup')}
       </>
     ),
     session: (
@@ -342,16 +363,7 @@ export function Groups(p: GroupsProps) {
             </span>
           </MoreRow>
         )}
-        {only('session-logs') && values && (
-          <MoreRow name="Index transcripts" uxId="session-logs" title={HINTS.logs}>
-            <Switch label="Index transcripts" checked={values.logging} onChange={(on) => setValue({ logging: on })} testId="logging-enabled" />
-          </MoreRow>
-        )}
-        {only('session-auto-memory') && values && (
-          <MoreRow name="Auto memory" uxId="session-auto-memory" title={HINTS.autoMemory}>
-            <Switch label="Auto memory" checked={values.autoMemory} onChange={(on) => setValue({ autoMemory: on })} testId="auto-memory" />
-          </MoreRow>
-        )}
+        {optionRows('session')}
         {only('session-quick-start') && (
           <MoreRow name="Quick Start" uxId="session-quick-start" title={HINTS.quickStart}>
             <Switch label="Quick Start" checked={d.pinned} onChange={(on) => update((x) => ({ ...x, pinned: on }))} testId="quick-start" />
@@ -359,14 +371,14 @@ export function Groups(p: GroupsProps) {
         )}
       </>
     ),
-    organise: <OrganiseRows d={d} update={update} />,
+    organise: <><OrganiseRows d={d} update={update} />{optionRows('organise')}</>,
   }
 
   return (
     <>
       {p.groups.map((g) => {
         // What a group's line says while it is shut: a refusal first, else what the draft says that does not hold Save.
-        const state = groupProblem(problems, g) ?? p.notes.find((n) => groupOf(n.row) === g)
+        const state = groupProblem(problems, g, d.harness) ?? p.notes.find((n) => groupOf(n.row, d.harness) === g)
         return (
           <details key={g} className="ce-grp" data-ux-id={`group-${g}`}>
             <summary data-testid={`config-group-${g}`}>

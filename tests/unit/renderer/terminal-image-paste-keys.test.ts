@@ -28,7 +28,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { installTerminalKeybindings, type ImagePasteBinding } from '../../../src/renderer/components/terminal/terminalKeybindings'
 import { terminalTakesImagePaste } from '../../../src/renderer/utils/imagePaste'
-import { answerClaudeMarkerAsk, claudeImagePlaceholders } from '../../../src/renderer/lib/claudePrompt'
+import { answerClaudeMarkerAsk, claudeImagePlaceholders } from '../../../src/renderer/providers/claude/prompt'
 
 const chord = (init: Partial<KeyboardEventInit> & { key: string }) => new KeyboardEvent('keydown', { bubbles: true, cancelable: true, ...init })
 const isAltV = (e: KeyboardEvent) => e.altKey && !e.ctrlKey && !e.metaKey && e.key.toLowerCase() === 'v'

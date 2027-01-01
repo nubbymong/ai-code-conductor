@@ -3,7 +3,7 @@
  * A third, made-up assistant (tests/fixtures/third-harness/window.ts) in the window: its own name, mark and colour and
  * its own switch, from its descriptor alone. The one thing changed for it is the app's list of ids, opened to it.
  */
-import { describe, it, expect, vi, beforeAll } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { createRoot } from 'react-dom/client'
@@ -48,6 +48,7 @@ const { AgentHubExplainer } = await import('../../../src/renderer/components/age
 const { finishShortSetup } = await import('../../../src/renderer/setup/finish')
 const { useSettingsStore, DEFAULT_SETTINGS } = await import('../../../src/renderer/stores/settingsStore')
 const { useAppMetaStore } = await import('../../../src/renderer/stores/appMetaStore')
+const { mountEditor, stubBridge, resetStores, savedConfig, buildBox } = await import('../../helpers/config-editor')
 
 beforeAll(() => {
   composeRendererProviders()
@@ -149,5 +150,63 @@ describe('a third assistant in the window', () => {
     expect(ask.askProviderIsOn(KITE, { kiteEnabled: true } as never)).toBe(true)
     expect([accounts.enabledSettingOf(KITE), accounts.answeredSettingOf(KITE)]).toEqual(['kiteEnabled', 'kiteAnswered'])
     expect(accounts.providerNotSetUp({ providerId: KITE, preference: 'undecided' })).toBe(true)
+  })
+})
+
+// The editor draws the rows Kite's descriptor lists, Kite's own among them, with
+// no change to the app.
+describe('Kite\'s own rows in the config window', () => {
+  let m: Awaited<ReturnType<typeof mountEditor>> | null = null
+  beforeEach(() => { stubBridge(); resetStores() })
+  afterEach(() => { m?.unmount(); m = null })
+
+  const config = (over: Record<string, unknown> = {}) => savedConfig({ provider: KITE, ...over } as never)
+  const onMachine = () => config({ sessionType: 'ssh', workingDirectory: '~', sshConfig: { host: 'build-box', port: 22, username: 'builder', remotePath: '~' } })
+  const mount = async (initial: ReturnType<typeof config>) => (m = await mountEditor({ initial, machines: [buildBox()] }))
+  /** The ux ids drawn inside one group under More. */
+  const inGroup = (group: string): string[] => [...m!.el.querySelectorAll(`[data-ux-id="group-${group}"] [data-ux-id]`)].map((n) => n.getAttribute('data-ux-id') ?? '')
+  const control = <T extends HTMLElement = HTMLElement>(testId: string): T => m!.el.querySelector<T>(`[data-testid="${testId}"]`)!
+  const checked = (testId: string): string | null => control(testId).getAttribute('aria-checked')
+  const written = () => (m!.onConfirm.mock.calls[0][0] as { harnessOptions: Record<string, Record<string, unknown>> }).harnessOptions.kite
+
+  // Mutants: a group's own rows are not drawn; a row's group or place is not its own.
+  it('draws each in its group, on the place the row names', async () => {
+    await mount(config())
+    expect(inGroup('permissions')).toEqual(expect.arrayContaining(['kite-course', 'kite-mode']))
+    expect(inGroup('secrets')).toContain('kite-tether')
+    expect(inGroup('startup')).toContain('kite-tail')
+    expect(inGroup('session')).toContain('kite-gusts')
+    expect(inGroup('organise')).toContain('kite-shelf')
+    m!.unmount()
+    await mount(onMachine())
+    expect(inGroup('startup')).toContain('kite-tail')
+    expect(inGroup('secrets')).not.toContain('kite-tether')
+  })
+
+  // Mutants: a press stores nothing; the switch or the list is drawn without its value.
+  it('draws the value each row holds, and saves what a press and a pick change', async () => {
+    await mount(config({ harnessOptions: { kite: { tail: false } } }))
+    expect([checked('kite-gusts'), checked('kite-tail')]).toEqual(['true', 'false'])
+    expect(control<HTMLSelectElement>('kite-course').value).toBe('calm')
+    m!.press('kite-gusts')
+    m!.type('kite-course', 'brisk')
+    expect(checked('kite-gusts')).toBe('false')
+    await m!.save()
+    expect(written()).toMatchObject({ gusts: false, course: 'brisk', tail: false })
+  })
+
+  // Mutants: an Effort field is drawn for an assistant with no effort row.
+  it('draws no Effort field, as Kite has no effort row', async () => {
+    await mount(config())
+    expect(m!.ux('field-model')).not.toBeNull()
+    expect(m!.ux('field-effort')).toBeNull()
+  })
+
+  // Mutants: the group of a row only Kite has is not found, on the More line or on the group's own.
+  it('says a state on a row of its own on that group\'s shut line and on the More line', async () => {
+    await mount(config({ harnessOptions: { kite: { permission: 'free' } } }))
+    expect(m!.ux('group-permissions-state')?.textContent).toBe('Prompts off')
+    m!.press('config-editor-more')
+    expect(m!.ux('more-state')?.textContent).toBe('Prompts off')
   })
 })

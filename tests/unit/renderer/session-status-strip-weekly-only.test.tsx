@@ -30,7 +30,7 @@ const sessionState: any = { sessions: [] }
 const settingsState: any = { settings: {} }
 const profilesState: any = { profiles: [] }
 
-// getState too: a Codex tab's strip reads its footer through the store (codexComposer.ts).
+// getState too: a Codex tab's strip reads its footer through the store (providers/codex/composer.ts).
 vi.mock('../../../src/renderer/stores/sessionStore', () => ({
   useSessionStore: Object.assign((sel: any) => sel(sessionState), { getState: () => sessionState }),
 }))

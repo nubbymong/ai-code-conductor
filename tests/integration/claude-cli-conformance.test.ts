@@ -85,7 +85,7 @@ import { claudeReviewArgs } from '../../src/main/providers/claude/review'
 import { CLAUDE_MIN_MANAGED_CLI_VERSION, CLAUDE_SETTINGS, claudeManagedCliCompatibility } from '../../src/main/providers/claude/managed-launch'
 import { accountUserSettings, sessionSettings } from '../../src/main/hooks/session-settings'
 import { CLI_AUTH_METHODS } from '../../src/shared/account-web-session'
-import { PERMISSION_MODES } from '../../src/renderer/lib/claude-cli-options'
+import { PERMISSION_MODES } from '../../src/renderer/providers/claude/cli-options'
 import { ASK_MOD_MIN_CLAUDE_CODE, askModAllowed, askModFiles } from '../../src/main/ask-conductor/ask-mod-files'
 import {
   expectedVersion, reviewerFlagProblems, choiceProblems, authProblems, withProveRed, declaredSwitches, linesNaming, flagListed, flagsOfArgs,

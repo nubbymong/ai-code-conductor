@@ -1,0 +1,2738 @@
+== claude all, container
+<div>
+ <div class="fixed inset-0 z-50 flex items-center justify-center p-4 " data-dialog-overlay="" data-testid="config-editor" style="background: color-mix(in srgb, var(--scrim) 60%, transparent);">
+  <form aria-labelledby="config-editor-title" aria-modal="true" class="nd-dlg cb-dlg ce-dlg border" data-testid="config-editor-window" data-ux-id="dialog" role="dialog" style="background: var(--surface-raised); border: 1px solid var(--border-subtle);">
+   [block 3]
+   <div class="ce-form">
+    <div class="ce-body">
+     <div class="cb-form">
+      [block 4]
+      [block 12]
+      [block 13]
+      [block 14]
+      <button aria-controls="config-editor-groups" aria-expanded="true" class="cb-more-line focus-ring" data-testid="config-editor-more" data-ux-id="more" type="button">
+       <span class="cb-lab">
+        "More"
+       <span aria-hidden="true" class="cb-exp">
+        <svg focusable="false" viewBox="0 0 12 12">
+         <path d="M4.5 2.5 8 6l-3.5 3.5">
+      <div class="cb-fold" data-open="" id="config-editor-groups">
+       <div>
+        <div class="cb-tray" data-ux-id="groups">
+         [block 16]
+         [block 19]
+         [block 22]
+         [block 29]
+         [block 31]
+    [block 32]
+Save hands on [
+ {
+  "provider": "claude",
+  "label": "Maps",
+  "workingDirectory": "~/maps",
+  "identityColorKey": "slate-blue",
+  "color": "#3ba8d4",
+  "sessionType": "ssh",
+  "shellOnly": false,
+  "terminalOptions": "<undefined>",
+  "groupId": "<undefined>",
+  "sshConfig": {
+   "host": "build-box",
+   "port": 22,
+   "username": "builder",
+   "remotePath": "~/maps",
+   "detachable": "<undefined>",
+   "remoteOs": "unix",
+   "runtime": {
+    "type": "container",
+    "engine": "docker",
+    "container": "web",
+    "mode": "exec",
+    "sudo": true,
+    "containerDir": "<undefined>",
+    "shell": "<undefined>"
+   },
+   "hasPassword": false,
+   "postCommand": "<undefined>",
+   "hasSudoPassword": false
+  },
+  "claudeOptions": {
+   "model": "opus",
+   "effortLevel": "high",
+   "permissionMode": "plan",
+   "extraArgs": "--verbose --add-dir=shared",
+   "loggingEnabled": false,
+   "disableAutoMemory": true,
+   "legacyVersion": {
+    "enabled": true,
+    "version": "2.0.1"
+   },
+   "agentIds": [
+    "agent-1"
+   ],
+   "enableCodexReview": true
+  },
+  "codexOptions": "<undefined>",
+  "providerAccountId": "<undefined>",
+  "allowMultiSpawn": "<undefined>",
+  "multiSpawnCount": "<undefined>",
+  "machineName": "<undefined>",
+  "profileId": "<undefined>",
+  "pinned": "<undefined>",
+  "alwaysNewConversation": "<undefined>"
+ },
+ "<undefined>",
+ "<undefined>",
+ "<undefined>",
+ "<undefined>"
+]
+model-control: [block 1]
+effort-control: [block 2]
+== claude none, container
+<div>
+ <div class="fixed inset-0 z-50 flex items-center justify-center p-4 " data-dialog-overlay="" data-testid="config-editor" style="background: color-mix(in srgb, var(--scrim) 60%, transparent);">
+  <form aria-labelledby="config-editor-title" aria-modal="true" class="nd-dlg cb-dlg ce-dlg border" data-testid="config-editor-window" data-ux-id="dialog" role="dialog" style="background: var(--surface-raised); border: 1px solid var(--border-subtle);">
+   [block 3]
+   <div class="ce-form">
+    <div class="ce-body">
+     <div class="cb-form">
+      [block 4]
+      [block 12]
+      [block 13]
+      [block 35]
+      <button aria-controls="config-editor-groups" aria-expanded="true" class="cb-more-line focus-ring" data-testid="config-editor-more" data-ux-id="more" type="button">
+       <span class="cb-lab">
+        "More"
+       <span aria-hidden="true" class="cb-exp">
+        <svg focusable="false" viewBox="0 0 12 12">
+         <path d="M4.5 2.5 8 6l-3.5 3.5">
+      <div class="cb-fold" data-open="" id="config-editor-groups">
+       <div>
+        <div class="cb-tray" data-ux-id="groups">
+         [block 37]
+         [block 19]
+         [block 39]
+         [block 42]
+         [block 31]
+    [block 32]
+Save hands on [
+ {
+  "provider": "claude",
+  "label": "Maps",
+  "workingDirectory": "~/maps",
+  "identityColorKey": "slate-blue",
+  "color": "#3ba8d4",
+  "sessionType": "ssh",
+  "shellOnly": false,
+  "terminalOptions": "<undefined>",
+  "groupId": "<undefined>",
+  "sshConfig": {
+   "host": "build-box",
+   "port": 22,
+   "username": "builder",
+   "remotePath": "~/maps",
+   "detachable": "<undefined>",
+   "remoteOs": "unix",
+   "runtime": {
+    "type": "container",
+    "engine": "docker",
+    "container": "web",
+    "mode": "exec",
+    "sudo": true,
+    "containerDir": "<undefined>",
+    "shell": "<undefined>"
+   },
+   "hasPassword": false,
+   "postCommand": "<undefined>",
+   "hasSudoPassword": false
+  },
+  "claudeOptions": {
+   "model": "<undefined>",
+   "effortLevel": "<undefined>",
+   "permissionMode": "<undefined>",
+   "extraArgs": "<undefined>",
+   "loggingEnabled": "<undefined>",
+   "disableAutoMemory": "<undefined>"
+  },
+  "codexOptions": "<undefined>",
+  "providerAccountId": "<undefined>",
+  "allowMultiSpawn": "<undefined>",
+  "multiSpawnCount": "<undefined>",
+  "machineName": "<undefined>",
+  "profileId": "<undefined>",
+  "pinned": "<undefined>",
+  "alwaysNewConversation": "<undefined>"
+ },
+ "<undefined>",
+ "<undefined>",
+ "<undefined>",
+ "<undefined>"
+]
+model-control: [block 33]
+effort-control: [block 34]
+== claude default, container
+<div>
+ <div class="fixed inset-0 z-50 flex items-center justify-center p-4 " data-dialog-overlay="" data-testid="config-editor" style="background: color-mix(in srgb, var(--scrim) 60%, transparent);">
+  <form aria-labelledby="config-editor-title" aria-modal="true" class="nd-dlg cb-dlg ce-dlg border" data-testid="config-editor-window" data-ux-id="dialog" role="dialog" style="background: var(--surface-raised); border: 1px solid var(--border-subtle);">
+   [block 3]
+   <div class="ce-form">
+    <div class="ce-body">
+     <div class="cb-form">
+      [block 4]
+      [block 12]
+      [block 13]
+      [block 35]
+      <button aria-controls="config-editor-groups" aria-expanded="true" class="cb-more-line focus-ring" data-testid="config-editor-more" data-ux-id="more" type="button">
+       <span class="cb-lab">
+        "More"
+       <span aria-hidden="true" class="cb-exp">
+        <svg focusable="false" viewBox="0 0 12 12">
+         <path d="M4.5 2.5 8 6l-3.5 3.5">
+      <div class="cb-fold" data-open="" id="config-editor-groups">
+       <div>
+        <div class="cb-tray" data-ux-id="groups">
+         [block 37]
+         [block 19]
+         [block 39]
+         [block 42]
+         [block 31]
+    [block 32]
+Save hands on [
+ {
+  "provider": "claude",
+  "label": "Maps",
+  "workingDirectory": "~/maps",
+  "identityColorKey": "slate-blue",
+  "color": "#3ba8d4",
+  "sessionType": "ssh",
+  "shellOnly": false,
+  "terminalOptions": "<undefined>",
+  "groupId": "<undefined>",
+  "sshConfig": {
+   "host": "build-box",
+   "port": 22,
+   "username": "builder",
+   "remotePath": "~/maps",
+   "detachable": "<undefined>",
+   "remoteOs": "unix",
+   "runtime": {
+    "type": "container",
+    "engine": "docker",
+    "container": "web",
+    "mode": "exec",
+    "sudo": true,
+    "containerDir": "<undefined>",
+    "shell": "<undefined>"
+   },
+   "hasPassword": false,
+   "postCommand": "<undefined>",
+   "hasSudoPassword": false
+  },
+  "claudeOptions": {
+   "model": "<undefined>",
+   "permissionMode": "<undefined>",
+   "extraArgs": "<undefined>",
+   "loggingEnabled": "<undefined>",
+   "disableAutoMemory": "<undefined>",
+   "effortLevel": "<undefined>"
+  },
+  "codexOptions": "<undefined>",
+  "providerAccountId": "<undefined>",
+  "allowMultiSpawn": "<undefined>",
+  "multiSpawnCount": "<undefined>",
+  "machineName": "<undefined>",
+  "profileId": "<undefined>",
+  "pinned": "<undefined>",
+  "alwaysNewConversation": "<undefined>"
+ },
+ "<undefined>",
+ "<undefined>",
+ "<undefined>",
+ "<undefined>"
+]
+model-control: [block 33]
+effort-control: [block 34]
+== claude wrong, container
+<div>
+ <div class="fixed inset-0 z-50 flex items-center justify-center p-4 " data-dialog-overlay="" data-testid="config-editor" style="background: color-mix(in srgb, var(--scrim) 60%, transparent);">
+  <form aria-labelledby="config-editor-title" aria-modal="true" class="nd-dlg cb-dlg ce-dlg border" data-testid="config-editor-window" data-ux-id="dialog" role="dialog" style="background: var(--surface-raised); border: 1px solid var(--border-subtle);">
+   [block 3]
+   <div class="ce-form">
+    <div class="ce-body">
+     <div class="cb-form">
+      [block 4]
+      [block 12]
+      [block 13]
+      [block 44]
+      <button aria-controls="config-editor-groups" aria-expanded="true" class="cb-more-line focus-ring" data-testid="config-editor-more" data-ux-id="more" type="button">
+       <span class="cb-lab">
+        "More"
+       <span aria-hidden="true" class="cb-exp">
+        <svg focusable="false" viewBox="0 0 12 12">
+         <path d="M4.5 2.5 8 6l-3.5 3.5">
+      <div class="cb-fold" data-open="" id="config-editor-groups">
+       <div>
+        <div class="cb-tray" data-ux-id="groups">
+         [block 46]
+         [block 19]
+         [block 48]
+         [block 42]
+         [block 31]
+    [block 49]
+Save is held
+model-control: [block 43]
+effort-control: [block 34]
+== claude wrong kinds, container
+the window threw a TypeError
+== claude wrong kinds, its arguments text, container
+the window threw a TypeError
+== claude wrong kinds, its model and arguments text, container
+<div>
+ <div class="fixed inset-0 z-50 flex items-center justify-center p-4 " data-dialog-overlay="" data-testid="config-editor" style="background: color-mix(in srgb, var(--scrim) 60%, transparent);">
+  <form aria-labelledby="config-editor-title" aria-modal="true" class="nd-dlg cb-dlg ce-dlg border" data-testid="config-editor-window" data-ux-id="dialog" role="dialog" style="background: var(--surface-raised); border: 1px solid var(--border-subtle);">
+   [block 3]
+   <div class="ce-form">
+    <div class="ce-body">
+     <div class="cb-form">
+      [block 4]
+      [block 12]
+      [block 13]
+      [block 50]
+      <button aria-controls="config-editor-groups" aria-expanded="true" class="cb-more-line focus-ring" data-testid="config-editor-more" data-ux-id="more" type="button">
+       <span class="cb-lab">
+        "More"
+       <span aria-hidden="true" class="cb-exp">
+        <svg focusable="false" viewBox="0 0 12 12">
+         <path d="M4.5 2.5 8 6l-3.5 3.5">
+      <div class="cb-fold" data-open="" id="config-editor-groups">
+       <div>
+        <div class="cb-tray" data-ux-id="groups">
+         [block 51]
+         [block 19]
+         [block 53]
+         [block 42]
+         [block 31]
+    [block 32]
+Save hands on [
+ {
+  "provider": "claude",
+  "label": "Maps",
+  "workingDirectory": "~/maps",
+  "identityColorKey": "slate-blue",
+  "color": "#3ba8d4",
+  "sessionType": "ssh",
+  "shellOnly": false,
+  "terminalOptions": "<undefined>",
+  "groupId": "<undefined>",
+  "sshConfig": {
+   "host": "build-box",
+   "port": 22,
+   "username": "builder",
+   "remotePath": "~/maps",
+   "detachable": "<undefined>",
+   "remoteOs": "unix",
+   "runtime": {
+    "type": "container",
+    "engine": "docker",
+    "container": "web",
+    "mode": "exec",
+    "sudo": true,
+    "containerDir": "<undefined>",
+    "shell": "<undefined>"
+   },
+   "hasPassword": false,
+   "postCommand": "<undefined>",
+   "hasSudoPassword": false
+  },
+  "claudeOptions": {
+   "model": "opus",
+   "effortLevel": "<undefined>",
+   "permissionMode": true,
+   "extraArgs": "--verbose",
+   "loggingEnabled": "<undefined>",
+   "disableAutoMemory": "<undefined>"
+  },
+  "codexOptions": "<undefined>",
+  "providerAccountId": "<undefined>",
+  "allowMultiSpawn": "<undefined>",
+  "multiSpawnCount": "<undefined>",
+  "machineName": "<undefined>",
+  "profileId": "<undefined>",
+  "pinned": "<undefined>",
+  "alwaysNewConversation": "<undefined>"
+ },
+ "<undefined>",
+ "<undefined>",
+ "<undefined>",
+ "<undefined>"
+]
+model-control: [block 1]
+effort-control: [block 34]
+== claude with both, container
+<div>
+ <div class="fixed inset-0 z-50 flex items-center justify-center p-4 " data-dialog-overlay="" data-testid="config-editor" style="background: color-mix(in srgb, var(--scrim) 60%, transparent);">
+  <form aria-labelledby="config-editor-title" aria-modal="true" class="nd-dlg cb-dlg ce-dlg border" data-testid="config-editor-window" data-ux-id="dialog" role="dialog" style="background: var(--surface-raised); border: 1px solid var(--border-subtle);">
+   [block 3]
+   <div class="ce-form">
+    <div class="ce-body">
+     <div class="cb-form">
+      [block 4]
+      [block 12]
+      [block 13]
+      [block 55]
+      <button aria-controls="config-editor-groups" aria-expanded="true" class="cb-more-line focus-ring" data-testid="config-editor-more" data-ux-id="more" type="button">
+       <span class="cb-lab">
+        "More"
+       <span aria-hidden="true" class="cb-exp">
+        <svg focusable="false" viewBox="0 0 12 12">
+         <path d="M4.5 2.5 8 6l-3.5 3.5">
+      <div class="cb-fold" data-open="" id="config-editor-groups">
+       <div>
+        <div class="cb-tray" data-ux-id="groups">
+         [block 37]
+         [block 19]
+         [block 39]
+         [block 42]
+         [block 31]
+    [block 32]
+Save hands on [
+ {
+  "provider": "claude",
+  "label": "Maps",
+  "workingDirectory": "~/maps",
+  "identityColorKey": "slate-blue",
+  "color": "#3ba8d4",
+  "sessionType": "ssh",
+  "shellOnly": false,
+  "terminalOptions": "<undefined>",
+  "groupId": "<undefined>",
+  "sshConfig": {
+   "host": "build-box",
+   "port": 22,
+   "username": "builder",
+   "remotePath": "~/maps",
+   "detachable": "<undefined>",
+   "remoteOs": "unix",
+   "runtime": {
+    "type": "container",
+    "engine": "docker",
+    "container": "web",
+    "mode": "exec",
+    "sudo": true,
+    "containerDir": "<undefined>",
+    "shell": "<undefined>"
+   },
+   "hasPassword": false,
+   "postCommand": "<undefined>",
+   "hasSudoPassword": false
+  },
+  "claudeOptions": {
+   "model": "sonnet",
+   "effortLevel": "<undefined>",
+   "permissionMode": "<undefined>",
+   "extraArgs": "<undefined>",
+   "loggingEnabled": "<undefined>",
+   "disableAutoMemory": "<undefined>"
+  },
+  "codexOptions": "<undefined>",
+  "providerAccountId": "<undefined>",
+  "allowMultiSpawn": "<undefined>",
+  "multiSpawnCount": "<undefined>",
+  "machineName": "<undefined>",
+  "profileId": "<undefined>",
+  "pinned": "<undefined>",
+  "alwaysNewConversation": "<undefined>"
+ },
+ "<undefined>",
+ "<undefined>",
+ "<undefined>",
+ "<undefined>"
+]
+model-control: [block 54]
+effort-control: [block 34]
+== codex all, container
+<div>
+ <div class="fixed inset-0 z-50 flex items-center justify-center p-4 " data-dialog-overlay="" data-testid="config-editor" style="background: color-mix(in srgb, var(--scrim) 60%, transparent);">
+  <form aria-labelledby="config-editor-title" aria-modal="true" class="nd-dlg cb-dlg ce-dlg border" data-testid="config-editor-window" data-ux-id="dialog" role="dialog" style="background: var(--surface-raised); border: 1px solid var(--border-subtle);">
+   [block 58]
+   <div class="ce-form">
+    <div class="ce-body">
+     <div class="cb-form">
+      [block 4]
+      [block 12]
+      [block 13]
+      [block 59]
+      [block 60]
+      <button aria-controls="config-editor-groups" aria-expanded="true" class="cb-more-line focus-ring" data-testid="config-editor-more" data-ux-id="more" type="button">
+       <span class="cb-lab">
+        "More"
+       <span aria-hidden="true" class="cb-exp">
+        <svg focusable="false" viewBox="0 0 12 12">
+         <path d="M4.5 2.5 8 6l-3.5 3.5">
+      <div class="cb-fold" data-open="" id="config-editor-groups">
+       <div>
+        <div class="cb-tray" data-ux-id="groups">
+         [block 62]
+         [block 19]
+         [block 64]
+         [block 65]
+         [block 31]
+    [block 32]
+Save hands on [
+ {
+  "provider": "codex",
+  "label": "Maps",
+  "workingDirectory": "~/maps",
+  "identityColorKey": "slate-blue",
+  "color": "#3ba8d4",
+  "sessionType": "ssh",
+  "shellOnly": false,
+  "terminalOptions": "<undefined>",
+  "groupId": "<undefined>",
+  "sshConfig": {
+   "host": "build-box",
+   "port": 22,
+   "username": "builder",
+   "remotePath": "~/maps",
+   "detachable": "<undefined>",
+   "remoteOs": "unix",
+   "runtime": {
+    "type": "container",
+    "engine": "docker",
+    "container": "web",
+    "mode": "exec",
+    "sudo": true,
+    "containerDir": "<undefined>",
+    "shell": "<undefined>"
+   },
+   "hasPassword": false,
+   "postCommand": "<undefined>",
+   "hasSudoPassword": false
+  },
+  "claudeOptions": "<undefined>",
+  "codexOptions": {
+   "model": "gpt-5.5",
+   "reasoningEffort": "high",
+   "permissionsPreset": "unrestricted",
+   "extraArgs": "--search",
+   "loggingEnabled": false
+  },
+  "providerAccountId": "<undefined>",
+  "allowMultiSpawn": "<undefined>",
+  "multiSpawnCount": "<undefined>",
+  "machineName": "<undefined>",
+  "profileId": "<undefined>",
+  "pinned": "<undefined>",
+  "alwaysNewConversation": "<undefined>"
+ },
+ "<undefined>",
+ "<undefined>",
+ "<undefined>",
+ "<undefined>"
+]
+model-control: [block 56]
+effort-control: [block 57]
+== codex none, container
+<div>
+ <div class="fixed inset-0 z-50 flex items-center justify-center p-4 " data-dialog-overlay="" data-testid="config-editor" style="background: color-mix(in srgb, var(--scrim) 60%, transparent);">
+  <form aria-labelledby="config-editor-title" aria-modal="true" class="nd-dlg cb-dlg ce-dlg border" data-testid="config-editor-window" data-ux-id="dialog" role="dialog" style="background: var(--surface-raised); border: 1px solid var(--border-subtle);">
+   [block 58]
+   <div class="ce-form">
+    <div class="ce-body">
+     <div class="cb-form">
+      [block 4]
+      [block 12]
+      [block 13]
+      [block 59]
+      [block 35]
+      <button aria-controls="config-editor-groups" aria-expanded="true" class="cb-more-line focus-ring" data-testid="config-editor-more" data-ux-id="more" type="button">
+       <span class="cb-lab">
+        "More"
+       <span aria-hidden="true" class="cb-exp">
+        <svg focusable="false" viewBox="0 0 12 12">
+         <path d="M4.5 2.5 8 6l-3.5 3.5">
+      <div class="cb-fold" data-open="" id="config-editor-groups">
+       <div>
+        <div class="cb-tray" data-ux-id="groups">
+         [block 69]
+         [block 19]
+         [block 39]
+         [block 70]
+         [block 31]
+    [block 32]
+Save hands on [
+ {
+  "provider": "codex",
+  "label": "Maps",
+  "workingDirectory": "~/maps",
+  "identityColorKey": "slate-blue",
+  "color": "#3ba8d4",
+  "sessionType": "ssh",
+  "shellOnly": false,
+  "terminalOptions": "<undefined>",
+  "groupId": "<undefined>",
+  "sshConfig": {
+   "host": "build-box",
+   "port": 22,
+   "username": "builder",
+   "remotePath": "~/maps",
+   "detachable": "<undefined>",
+   "remoteOs": "unix",
+   "runtime": {
+    "type": "container",
+    "engine": "docker",
+    "container": "web",
+    "mode": "exec",
+    "sudo": true,
+    "containerDir": "<undefined>",
+    "shell": "<undefined>"
+   },
+   "hasPassword": false,
+   "postCommand": "<undefined>",
+   "hasSudoPassword": false
+  },
+  "claudeOptions": "<undefined>",
+  "codexOptions": {
+   "model": "<undefined>",
+   "reasoningEffort": "<undefined>",
+   "permissionsPreset": "standard",
+   "extraArgs": "<undefined>",
+   "loggingEnabled": "<undefined>"
+  },
+  "providerAccountId": "<undefined>",
+  "allowMultiSpawn": "<undefined>",
+  "multiSpawnCount": "<undefined>",
+  "machineName": "<undefined>",
+  "profileId": "<undefined>",
+  "pinned": "<undefined>",
+  "alwaysNewConversation": "<undefined>"
+ },
+ "<undefined>",
+ "<undefined>",
+ "<undefined>",
+ "<undefined>"
+]
+model-control: [block 66]
+effort-control: [block 67]
+== codex default, container
+<div>
+ <div class="fixed inset-0 z-50 flex items-center justify-center p-4 " data-dialog-overlay="" data-testid="config-editor" style="background: color-mix(in srgb, var(--scrim) 60%, transparent);">
+  <form aria-labelledby="config-editor-title" aria-modal="true" class="nd-dlg cb-dlg ce-dlg border" data-testid="config-editor-window" data-ux-id="dialog" role="dialog" style="background: var(--surface-raised); border: 1px solid var(--border-subtle);">
+   [block 58]
+   <div class="ce-form">
+    <div class="ce-body">
+     <div class="cb-form">
+      [block 4]
+      [block 12]
+      [block 13]
+      [block 59]
+      [block 35]
+      <button aria-controls="config-editor-groups" aria-expanded="true" class="cb-more-line focus-ring" data-testid="config-editor-more" data-ux-id="more" type="button">
+       <span class="cb-lab">
+        "More"
+       <span aria-hidden="true" class="cb-exp">
+        <svg focusable="false" viewBox="0 0 12 12">
+         <path d="M4.5 2.5 8 6l-3.5 3.5">
+      <div class="cb-fold" data-open="" id="config-editor-groups">
+       <div>
+        <div class="cb-tray" data-ux-id="groups">
+         [block 72]
+         [block 19]
+         [block 39]
+         [block 70]
+         [block 31]
+    [block 32]
+Save hands on [
+ {
+  "provider": "codex",
+  "label": "Maps",
+  "workingDirectory": "~/maps",
+  "identityColorKey": "slate-blue",
+  "color": "#3ba8d4",
+  "sessionType": "ssh",
+  "shellOnly": false,
+  "terminalOptions": "<undefined>",
+  "groupId": "<undefined>",
+  "sshConfig": {
+   "host": "build-box",
+   "port": 22,
+   "username": "builder",
+   "remotePath": "~/maps",
+   "detachable": "<undefined>",
+   "remoteOs": "unix",
+   "runtime": {
+    "type": "container",
+    "engine": "docker",
+    "container": "web",
+    "mode": "exec",
+    "sudo": true,
+    "containerDir": "<undefined>",
+    "shell": "<undefined>"
+   },
+   "hasPassword": false,
+   "postCommand": "<undefined>",
+   "hasSudoPassword": false
+  },
+  "claudeOptions": "<undefined>",
+  "codexOptions": {
+   "model": "<undefined>",
+   "reasoningEffort": "<undefined>",
+   "permissionsPreset": "default",
+   "extraArgs": "<undefined>",
+   "loggingEnabled": "<undefined>"
+  },
+  "providerAccountId": "<undefined>",
+  "allowMultiSpawn": "<undefined>",
+  "multiSpawnCount": "<undefined>",
+  "machineName": "<undefined>",
+  "profileId": "<undefined>",
+  "pinned": "<undefined>",
+  "alwaysNewConversation": "<undefined>"
+ },
+ "<undefined>",
+ "<undefined>",
+ "<undefined>",
+ "<undefined>"
+]
+model-control: [block 66]
+effort-control: [block 67]
+== codex wrong, container
+<div>
+ <div class="fixed inset-0 z-50 flex items-center justify-center p-4 " data-dialog-overlay="" data-testid="config-editor" style="background: color-mix(in srgb, var(--scrim) 60%, transparent);">
+  <form aria-labelledby="config-editor-title" aria-modal="true" class="nd-dlg cb-dlg ce-dlg border" data-testid="config-editor-window" data-ux-id="dialog" role="dialog" style="background: var(--surface-raised); border: 1px solid var(--border-subtle);">
+   [block 58]
+   <div class="ce-form">
+    <div class="ce-body">
+     <div class="cb-form">
+      [block 4]
+      [block 12]
+      [block 13]
+      [block 59]
+      [block 74]
+      <button aria-controls="config-editor-groups" aria-expanded="true" class="cb-more-line focus-ring" data-testid="config-editor-more" data-ux-id="more" type="button">
+       <span class="cb-lab">
+        "More"
+       <span aria-hidden="true" class="cb-exp">
+        <svg focusable="false" viewBox="0 0 12 12">
+         <path d="M4.5 2.5 8 6l-3.5 3.5">
+      <div class="cb-fold" data-open="" id="config-editor-groups">
+       <div>
+        <div class="cb-tray" data-ux-id="groups">
+         [block 76]
+         [block 19]
+         [block 78]
+         [block 70]
+         [block 31]
+    [block 79]
+Save is held
+model-control: [block 73]
+effort-control: [block 67]
+== codex wrong kinds, container
+the window threw a TypeError
+== codex wrong kinds, its arguments text, container
+<div>
+ <div class="fixed inset-0 z-50 flex items-center justify-center p-4 " data-dialog-overlay="" data-testid="config-editor" style="background: color-mix(in srgb, var(--scrim) 60%, transparent);">
+  <form aria-labelledby="config-editor-title" aria-modal="true" class="nd-dlg cb-dlg ce-dlg border" data-testid="config-editor-window" data-ux-id="dialog" role="dialog" style="background: var(--surface-raised); border: 1px solid var(--border-subtle);">
+   [block 58]
+   <div class="ce-form">
+    <div class="ce-body">
+     <div class="cb-form">
+      [block 4]
+      [block 12]
+      [block 13]
+      [block 59]
+      [block 35]
+      <button aria-controls="config-editor-groups" aria-expanded="true" class="cb-more-line focus-ring" data-testid="config-editor-more" data-ux-id="more" type="button">
+       <span class="cb-lab">
+        "More"
+       <span aria-hidden="true" class="cb-exp">
+        <svg focusable="false" viewBox="0 0 12 12">
+         <path d="M4.5 2.5 8 6l-3.5 3.5">
+      <div class="cb-fold" data-open="" id="config-editor-groups">
+       <div>
+        <div class="cb-tray" data-ux-id="groups">
+         [block 81]
+         [block 19]
+         [block 64]
+         [block 70]
+         [block 31]
+    [block 32]
+Save hands on [
+ {
+  "provider": "codex",
+  "label": "Maps",
+  "workingDirectory": "~/maps",
+  "identityColorKey": "slate-blue",
+  "color": "#3ba8d4",
+  "sessionType": "ssh",
+  "shellOnly": false,
+  "terminalOptions": "<undefined>",
+  "groupId": "<undefined>",
+  "sshConfig": {
+   "host": "build-box",
+   "port": 22,
+   "username": "builder",
+   "remotePath": "~/maps",
+   "detachable": "<undefined>",
+   "remoteOs": "unix",
+   "runtime": {
+    "type": "container",
+    "engine": "docker",
+    "container": "web",
+    "mode": "exec",
+    "sudo": true,
+    "containerDir": "<undefined>",
+    "shell": "<undefined>"
+   },
+   "hasPassword": false,
+   "postCommand": "<undefined>",
+   "hasSudoPassword": false
+  },
+  "claudeOptions": "<undefined>",
+  "codexOptions": {
+   "model": 7,
+   "reasoningEffort": "<undefined>",
+   "permissionsPreset": 2,
+   "extraArgs": "--search",
+   "loggingEnabled": "<undefined>"
+  },
+  "providerAccountId": "<undefined>",
+  "allowMultiSpawn": "<undefined>",
+  "multiSpawnCount": "<undefined>",
+  "machineName": "<undefined>",
+  "profileId": "<undefined>",
+  "pinned": "<undefined>",
+  "alwaysNewConversation": "<undefined>"
+ },
+ "<undefined>",
+ "<undefined>",
+ "<undefined>",
+ "<undefined>"
+]
+model-control: [block 80]
+effort-control: [block 67]
+== codex with both, container
+<div>
+ <div class="fixed inset-0 z-50 flex items-center justify-center p-4 " data-dialog-overlay="" data-testid="config-editor" style="background: color-mix(in srgb, var(--scrim) 60%, transparent);">
+  <form aria-labelledby="config-editor-title" aria-modal="true" class="nd-dlg cb-dlg ce-dlg border" data-testid="config-editor-window" data-ux-id="dialog" role="dialog" style="background: var(--surface-raised); border: 1px solid var(--border-subtle);">
+   [block 58]
+   <div class="ce-form">
+    <div class="ce-body">
+     <div class="cb-form">
+      [block 4]
+      [block 12]
+      [block 13]
+      [block 59]
+      [block 35]
+      <button aria-controls="config-editor-groups" aria-expanded="true" class="cb-more-line focus-ring" data-testid="config-editor-more" data-ux-id="more" type="button">
+       <span class="cb-lab">
+        "More"
+       <span aria-hidden="true" class="cb-exp">
+        <svg focusable="false" viewBox="0 0 12 12">
+         <path d="M4.5 2.5 8 6l-3.5 3.5">
+      <div class="cb-fold" data-open="" id="config-editor-groups">
+       <div>
+        <div class="cb-tray" data-ux-id="groups">
+         [block 83]
+         [block 19]
+         [block 39]
+         [block 70]
+         [block 31]
+    [block 32]
+Save hands on [
+ {
+  "provider": "codex",
+  "label": "Maps",
+  "workingDirectory": "~/maps",
+  "identityColorKey": "slate-blue",
+  "color": "#3ba8d4",
+  "sessionType": "ssh",
+  "shellOnly": false,
+  "terminalOptions": "<undefined>",
+  "groupId": "<undefined>",
+  "sshConfig": {
+   "host": "build-box",
+   "port": 22,
+   "username": "builder",
+   "remotePath": "~/maps",
+   "detachable": "<undefined>",
+   "remoteOs": "unix",
+   "runtime": {
+    "type": "container",
+    "engine": "docker",
+    "container": "web",
+    "mode": "exec",
+    "sudo": true,
+    "containerDir": "<undefined>",
+    "shell": "<undefined>"
+   },
+   "hasPassword": false,
+   "postCommand": "<undefined>",
+   "hasSudoPassword": false
+  },
+  "claudeOptions": {
+   "model": "opus",
+   "effortLevel": "high",
+   "permissionMode": "plan",
+   "extraArgs": "--verbose --add-dir=shared",
+   "loggingEnabled": false,
+   "disableAutoMemory": true,
+   "legacyVersion": {
+    "enabled": true,
+    "version": "2.0.1"
+   },
+   "agentIds": [
+    "agent-1"
+   ],
+   "enableCodexReview": true
+  },
+  "codexOptions": {
+   "model": "<undefined>",
+   "reasoningEffort": "<undefined>",
+   "permissionsPreset": "plan",
+   "extraArgs": "<undefined>",
+   "loggingEnabled": "<undefined>"
+  },
+  "providerAccountId": "<undefined>",
+  "allowMultiSpawn": "<undefined>",
+  "multiSpawnCount": "<undefined>",
+  "machineName": "<undefined>",
+  "profileId": "<undefined>",
+  "pinned": "<undefined>",
+  "alwaysNewConversation": "<undefined>"
+ },
+ "<undefined>",
+ "<undefined>",
+ "<undefined>",
+ "<undefined>"
+]
+model-control: [block 66]
+effort-control: [block 67]
+== terminal, container
+<div>
+ <div class="fixed inset-0 z-50 flex items-center justify-center p-4 " data-dialog-overlay="" data-testid="config-editor" style="background: color-mix(in srgb, var(--scrim) 60%, transparent);">
+  <form aria-labelledby="config-editor-title" aria-modal="true" class="nd-dlg cb-dlg ce-dlg border" data-testid="config-editor-window" data-ux-id="dialog" role="dialog" style="background: var(--surface-raised); border: 1px solid var(--border-subtle);">
+   [block 84]
+   <div class="ce-form">
+    <div class="ce-body">
+     <div class="cb-form">
+      [block 4]
+      [block 12]
+      [block 13]
+      <button aria-controls="config-editor-groups" aria-expanded="true" class="cb-more-line focus-ring" data-testid="config-editor-more" data-ux-id="more" type="button">
+       <span class="cb-lab">
+        "More"
+       <span aria-hidden="true" class="cb-exp">
+        <svg focusable="false" viewBox="0 0 12 12">
+         <path d="M4.5 2.5 8 6l-3.5 3.5">
+      <div class="cb-fold" data-open="" id="config-editor-groups">
+       <div>
+        <div class="cb-tray" data-ux-id="groups">
+         [block 19]
+         [block 85]
+         [block 86]
+         [block 31]
+    [block 32]
+Save hands on [
+ {
+  "provider": "claude",
+  "label": "Maps",
+  "workingDirectory": "~/maps",
+  "identityColorKey": "slate-blue",
+  "color": "#3ba8d4",
+  "sessionType": "ssh",
+  "shellOnly": true,
+  "terminalOptions": {
+   "command": "watch",
+   "args": "-n 5 status",
+   "elevated": true
+  },
+  "groupId": "<undefined>",
+  "sshConfig": {
+   "host": "build-box",
+   "port": 22,
+   "username": "builder",
+   "remotePath": "~/maps",
+   "detachable": "<undefined>",
+   "remoteOs": "unix",
+   "runtime": {
+    "type": "container",
+    "engine": "docker",
+    "container": "web",
+    "mode": "exec",
+    "sudo": true,
+    "containerDir": "<undefined>",
+    "shell": "<undefined>"
+   },
+   "hasPassword": false,
+   "postCommand": "<undefined>",
+   "hasSudoPassword": false
+  },
+  "claudeOptions": "<undefined>",
+  "codexOptions": "<undefined>",
+  "providerAccountId": "<undefined>",
+  "allowMultiSpawn": "<undefined>",
+  "multiSpawnCount": "<undefined>",
+  "machineName": "<undefined>",
+  "profileId": "<undefined>",
+  "pinned": "<undefined>",
+  "alwaysNewConversation": "<undefined>"
+ },
+ "<undefined>",
+ "<undefined>",
+ "<undefined>",
+ "<undefined>"
+]
+model-control: held
+effort-control: held
+== terminal with options, container
+<div>
+ <div class="fixed inset-0 z-50 flex items-center justify-center p-4 " data-dialog-overlay="" data-testid="config-editor" style="background: color-mix(in srgb, var(--scrim) 60%, transparent);">
+  <form aria-labelledby="config-editor-title" aria-modal="true" class="nd-dlg cb-dlg ce-dlg border" data-testid="config-editor-window" data-ux-id="dialog" role="dialog" style="background: var(--surface-raised); border: 1px solid var(--border-subtle);">
+   [block 84]
+   <div class="ce-form">
+    <div class="ce-body">
+     <div class="cb-form">
+      [block 4]
+      [block 12]
+      [block 13]
+      <button aria-controls="config-editor-groups" aria-expanded="true" class="cb-more-line focus-ring" data-testid="config-editor-more" data-ux-id="more" type="button">
+       <span class="cb-lab">
+        "More"
+       <span aria-hidden="true" class="cb-exp">
+        <svg focusable="false" viewBox="0 0 12 12">
+         <path d="M4.5 2.5 8 6l-3.5 3.5">
+      <div class="cb-fold" data-open="" id="config-editor-groups">
+       <div>
+        <div class="cb-tray" data-ux-id="groups">
+         [block 19]
+         [block 87]
+         [block 86]
+         [block 31]
+    [block 32]
+Save hands on [
+ {
+  "provider": "claude",
+  "label": "Maps",
+  "workingDirectory": "~/maps",
+  "identityColorKey": "slate-blue",
+  "color": "#3ba8d4",
+  "sessionType": "ssh",
+  "shellOnly": true,
+  "terminalOptions": "<undefined>",
+  "groupId": "<undefined>",
+  "sshConfig": {
+   "host": "build-box",
+   "port": 22,
+   "username": "builder",
+   "remotePath": "~/maps",
+   "detachable": "<undefined>",
+   "remoteOs": "unix",
+   "runtime": {
+    "type": "container",
+    "engine": "docker",
+    "container": "web",
+    "mode": "exec",
+    "sudo": true,
+    "containerDir": "<undefined>",
+    "shell": "<undefined>"
+   },
+   "hasPassword": false,
+   "postCommand": "<undefined>",
+   "hasSudoPassword": false
+  },
+  "claudeOptions": {
+   "model": "opus",
+   "effortLevel": "high",
+   "permissionMode": "plan",
+   "extraArgs": "--verbose --add-dir=shared",
+   "loggingEnabled": false,
+   "disableAutoMemory": true,
+   "legacyVersion": {
+    "enabled": true,
+    "version": "2.0.1"
+   },
+   "agentIds": [
+    "agent-1"
+   ],
+   "enableCodexReview": true
+  },
+  "codexOptions": "<undefined>",
+  "providerAccountId": "<undefined>",
+  "allowMultiSpawn": "<undefined>",
+  "multiSpawnCount": "<undefined>",
+  "machineName": "<undefined>",
+  "profileId": "<undefined>",
+  "pinned": "<undefined>",
+  "alwaysNewConversation": "<undefined>"
+ },
+ "<undefined>",
+ "<undefined>",
+ "<undefined>",
+ "<undefined>"
+]
+model-control: held
+effort-control: held
+## block 1
+<div aria-label="Model" class="svc-menu" data-item-menu="" data-testid="model-menu" data-ticks="" role="menu" style="left: 8px; top: 8px; max-height: 752px;" tabindex="-1">
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Default"
+ <button aria-checked="true" class="svc-mi" data-testid="model-menu-item" data-value="opus" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 1; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Opus"
+  <span class="svc-mi-end">
+   "5.6"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="opus[1m]" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Opus 1M"
+  <span class="svc-mi-end">
+   "5.6"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="fable" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Fable"
+  <span class="svc-mi-end">
+   "5.2"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="sonnet" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Sonnet"
+  <span class="svc-mi-end">
+   "5.6"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="haiku" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Haiku"
+  <span class="svc-mi-end">
+   "5.5"
+ <button aria-expanded="false" aria-haspopup="menu" class="svc-mi" data-sub="model-more" data-testid="model-menu-more" role="menuitem" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "More versions"
+  <svg aria-hidden="true" class="svc-mi-more" fill="none" height="10" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" stroke="currentColor" viewBox="0 0 10 10" width="10">
+   <path d="M3.5 1.5L7 5 3.5 8.5">
+## block 2
+<div aria-label="Effort" class="svc-menu" data-item-menu="" data-testid="effort-menu" data-ticks="" role="menu" style="left: 8px; top: 8px; max-height: 752px;" tabindex="-1">
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Default"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="low" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Low"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="medium" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Medium"
+ <button aria-checked="true" class="svc-mi" data-testid="effort-menu-item" data-value="high" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 1; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "High"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="xhigh" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Extra high"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="max" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Max"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="ultracode" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Ultracode"
+## block 3
+<div class="ce-head" data-ux-id="header">
+ <div class="flex items-center gap-3 px-[18px] pt-4">
+  <h2 class="flex-1 min-w-0 m-0 truncate text-[15px] leading-5 font-semibold" data-testid="config-editor-title" data-ux-id="title" id="config-editor-title" style="color: var(--text-primary);" title="Edit config">
+   "Edit config"
+  <span class="ce-ident" data-ux-id="header-identity" title="Maps">
+   <span aria-hidden="true" class="ce-chip" style="--c: #3ba8d4;">
+   <span data-user-text="true">
+    "Maps"
+ <div aria-label="Harness" class="cb-kind" data-at="0" data-kind="claude" data-testid="config-editor-tabs" data-ux-id="harness" role="radiogroup">
+  <button aria-checked="true" class="cb-seg focus-ring" data-kind="claude" data-testid="config-editor-tab-claude" data-ux-id="tab-claude" role="radio" tabindex="0" type="button">
+   <span aria-hidden="true" class="hpill hpill--mark" data-harness="claude">
+    <span class="hpill-logo" style="--h: var(--color-peach);">
+     <svg aria-hidden="true" fill="none" focusable="false" stroke-linecap="round" stroke-width="2.5" stroke="currentColor" viewBox="0 0 24 24">
+      <path d="M12 2v8.5M12 13.5V22M2 12h8.5M13.5 12H22M4.93 4.93l6.01 6.01M13.06 13.06l6.01 6.01M19.07 4.93l-6.01 6.01M10.94 13.06l-6.01 6.01">
+   <span>
+    "Claude Code"
+  <button aria-checked="false" class="cb-seg focus-ring" data-kind="codex" data-testid="config-editor-tab-codex" data-ux-id="tab-codex" role="radio" tabindex="-1" type="button">
+   <span aria-hidden="true" class="hpill hpill--mark" data-harness="codex">
+    <span class="hpill-logo" style="--h: var(--color-mauve);">
+     <svg aria-hidden="true" fill="none" focusable="false" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24">
+      <path d="M12 2C9 2 6.5 4 6 7c-2.5 1-4 3.5-4 6.5C2 17 5 20 8.5 20c1.5 0 3-.5 4-1.5 1 1 2.5 1.5 4 1.5 3.5 0 6.5-3 6.5-6.5 0-3-1.5-5.5-4-6.5C18.5 4 15.5 2 12 2z">
+      <path d="M12 8v8M8 12h8">
+   <span>
+    "Codex"
+  <button aria-checked="false" class="cb-seg focus-ring" data-kind="terminal" data-testid="config-editor-tab-terminal" data-ux-id="tab-terminal" role="radio" tabindex="-1" type="button">
+   <span aria-hidden="true" class="hpill hpill--mark" data-harness="shell">
+    <span class="hpill-logo">
+     <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <polyline fill="none" points="4 6 10 12 4 18" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor">
+      <rect fill="currentColor" height="4" rx="1" width="8" x="12.5" y="14.5">
+   <span>
+    "Terminal"
+## block 4
+<div class="ce-pair">
+ <div class="cb-field" data-ux-id="field-name" title="Names and colours this config so you can tell its sessions apart in the sidebar and tab strip.">
+  <div class="ce-labrow">
+   <label class="cb-lab" for="config-editor-name">
+    "Name"
+  <input class="cb-input" data-testid="config-editor-name" data-user-text="true" id="config-editor-name" value="Maps" {value="Maps"}>
+ <div class="cb-field">
+  <div class="ce-labrow">
+   <span class="cb-lab">
+    "Colour"
+  <span aria-label="Colour" class="cb-dots" data-testid="config-editor-colour" data-ux-id="field-colour" role="radiogroup">
+   <button aria-checked="true" aria-label="Slate blue" class="cb-dot focus-ring" data-testid="config-editor-colour-slate-blue" data-ux-id="colour-slate-blue" role="radio" style="--c: #3ba8d4;" title="Slate blue" type="button">
+   <button aria-checked="false" aria-label="Pink" class="cb-dot focus-ring" data-testid="config-editor-colour-pink" data-ux-id="colour-pink" role="radio" style="--c: #e8794a;" title="Pink" type="button">
+   <button aria-checked="false" aria-label="Indigo" class="cb-dot focus-ring" data-testid="config-editor-colour-indigo" data-ux-id="colour-indigo" role="radio" style="--c: #46b56e;" title="Indigo" type="button">
+   <button aria-checked="false" aria-label="Violet" class="cb-dot focus-ring" data-testid="config-editor-colour-violet" data-ux-id="colour-violet" role="radio" style="--c: #c071e0;" title="Violet" type="button">
+   <button aria-checked="false" aria-label="Plum" class="cb-dot focus-ring" data-testid="config-editor-colour-plum" data-ux-id="colour-plum" role="radio" style="--c: #d9a83f;" title="Plum" type="button">
+   <button aria-checked="false" aria-label="Lavender" class="cb-dot focus-ring" data-testid="config-editor-colour-lavender" data-ux-id="colour-lavender" role="radio" style="--c: #5d8bf0;" title="Lavender" type="button">
+   <button aria-checked="false" aria-label="Rose" class="cb-dot focus-ring" data-testid="config-editor-colour-rose" data-ux-id="colour-rose" role="radio" style="--c: #ef5f7e;" title="Rose" type="button">
+   <button aria-checked="false" aria-label="Orchid" class="cb-dot focus-ring" data-testid="config-editor-colour-orchid" data-ux-id="colour-orchid" role="radio" style="--c: #34b39a;" title="Orchid" type="button">
+   <button aria-checked="false" aria-label="Mauve" class="cb-dot focus-ring" data-testid="config-editor-colour-mauve" data-ux-id="colour-mauve" role="radio" style="--c: #9a8cf0;" title="Mauve" type="button">
+   <button aria-checked="false" aria-label="Periwinkle" class="cb-dot focus-ring" data-testid="config-editor-colour-periwinkle" data-ux-id="colour-periwinkle" role="radio" style="--c: #9bbf4e;" title="Periwinkle" type="button">
+## block 5
+<div class="cb-mrow" data-ux-id="container-runs">
+ <span class="cb-mrow-n">
+  "Runs on"
+ <span class="cb-mrow-e">
+  <span aria-label="Runs on" class="cb-sw2 cb-sw2--two" data-v="2" role="radiogroup">
+   <button aria-checked="false" data-ux-id="container-runs-host" role="radio" type="button">
+    "Host"
+   <button aria-checked="true" data-ux-id="container-runs-container" role="radio" type="button">
+    "Container"
+## block 6
+<div class="cb-mrow" data-ux-id="container-engine">
+ <span class="cb-mrow-n">
+  "Engine"
+ <span class="cb-mrow-e">
+  <span class="cb-select-at">
+   <select aria-label="Engine" class="cb-pick cb-select" data-testid="runtime-engine" {value="docker"}>
+    <option value="docker">
+     "docker"
+    <option value="podman">
+     "podman"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 7
+<div class="cb-mrow" data-ux-id="container-name">
+ <span class="cb-mrow-n">
+  "Name"
+ <span class="cb-mrow-e">
+  <input aria-label="Container name" class="cb-input cb-input--mono" data-testid="runtime-container-name" data-user-text="true" placeholder="claude-dev" value="web" {value="web"}>
+## block 8
+<div class="cb-mrow" data-ux-id="container-mode">
+ <span class="cb-mrow-n">
+  "Mode"
+ <span class="cb-mrow-e">
+  <span class="cb-select-at">
+   <select aria-label="Mode" class="cb-pick cb-select" data-testid="runtime-mode" {value="exec"}>
+    <option value="exec">
+     "Exec into running"
+    <option value="start">
+     "Start stopped"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 9
+<div class="cb-mrow" data-ux-id="container-directory" title="Working directory inside the container. Leave blank for the container’s default.">
+ <span class="cb-mrow-n">
+  "Directory"
+ <span class="cb-mrow-e">
+  <input aria-label="Container directory" class="cb-input cb-input--mono" data-testid="runtime-directory" data-user-text="true" placeholder="Default" value="" {value=""}>
+## block 10
+<div class="cb-mrow" data-ux-id="container-shell">
+ <span class="cb-mrow-n">
+  "Shell"
+ <span class="cb-mrow-e">
+  <span class="cb-select-at">
+   <select aria-label="Shell" class="cb-pick cb-select" data-testid="runtime-shell" {value="bash"}>
+    <option value="bash">
+     "bash"
+    <option value="sh">
+     "sh"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 11
+<div class="cb-mrow" data-ux-id="container-sudo">
+ <span class="cb-mrow-n">
+  "Needs sudo"
+ <span class="cb-mrow-e">
+  <input aria-checked="true" aria-label="Needs sudo" checked="" class="cb-sw" data-testid="runtime-sudo" role="switch" type="checkbox" {value="on"} {checked}>
+## block 12
+<div class="cb-field" data-testid="config-machine" data-ux-id="field-machine">
+ <div class="ce-labrow">
+  <span class="cb-lab">
+   "Machine"
+  <button class="cb-pick" data-testid="config-editor-add-machine" data-ux-id="btn-add-machine" type="button">
+   <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12">
+    <path d="M6 2.5v7M2.5 6h7" fill="none" stroke-linecap="round" stroke-width="1.4" stroke="currentColor">
+   <span>
+    "Add machine"
+ <div aria-label="Machine" class="nd-rows" role="radiogroup">
+  <button aria-checked="false" class="nd-row focus-ring" data-choice="this" data-testid="config-machine-this" data-ux-id="machine-this" role="radio" tabindex="-1" type="button">
+   <span aria-hidden="true" class="nd-ring">
+   <span class="nd-row-n">
+    "This computer"
+   <span class="nd-row-s">
+    <svg aria-hidden="true" class="ce-here" focusable="false" viewBox="0 0 24 24">
+     <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor">
+      <rect height="12.5" rx="2.2" width="18" x="3" y="4">
+      <path d="M8.5 21h7M12 16.5V21">
+  <button aria-checked="true" class="nd-row focus-ring" data-choice="m:dev-build" data-ux-id="machine-dev-build" role="radio" tabindex="0" type="button">
+   <span aria-hidden="true" class="nd-ring">
+   <span class="nd-row-n">
+    <span data-user-text="true">
+     "Build box"
+   <span class="nd-row-s">
+    <span class="ce-hostline" data-user-text="true">
+     "builder@build-box · 22"
+    <span class="nd-conn" data-conn="pssh" data-testid="config-machine-conn" data-ux-id="machine-conn" title="SSH Persistent">
+     <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <g fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.5" stroke="currentColor">
+       <path d="M10 13a5 5 0 0 0 7.54.54l3-3a5 5 0 0 0-7.07-7.07l-1.72 1.71">
+       <path d="M14 11a5 5 0 0 0-7.54-.54l-3 3a5 5 0 0 0 7.07 7.07l1.71-1.71">
+     <span>
+      "SSH"
+    <span class="ce-os" data-ux-id="machine-os">
+     <svg aria-label="Ubuntu" class="block shrink-0" data-kind="ubuntu" data-testid="machine-glyph" focusable="false" height="12" role="img" viewBox="3 3 38 38" width="12">
+      <g style="opacity: 0.4;">
+       <g transform="translate(1.4286 1.4286) scale(1.2857)">
+        <g fill="currentColor">
+         <circle cx="16" cy="16" r="14">
+      <g>
+       <g transform="translate(1.4286 1.4286) scale(1.2857)">
+        <circle cx="16" cy="16" fill="none" r="6.2" stroke-dasharray="11.485 1.5" stroke-dashoffset="-0.75" stroke-width="3" stroke="currentColor">
+      <g>
+       <g transform="translate(1.4286 1.4286) scale(1.2857)">
+        <g fill="currentColor">
+         <circle cx="5.8" cy="16" r="2.5">
+         <circle cx="21.1" cy="7.17" r="2.5">
+         <circle cx="21.1" cy="24.83" r="2.5">
+    <span class="nd-state" data-ux-id="machine-state">
+     <span aria-hidden="true" class="nd-dot" style="background: var(--color-green);">
+     "Reachable"
+ <div class="cb-tray" data-testid="config-editor-container" data-ux-id="container">
+  [block 5]
+  [block 6]
+  [block 7]
+  [block 8]
+  [block 9]
+  [block 10]
+  [block 11]
+## block 13
+<div class="cb-field" data-ux-id="field-folder" title="Where sessions land after connecting. Defaults to the home directory (~). This computer’s folders are not visible there.">
+ <div class="ce-labrow">
+  <label class="cb-lab" for="config-editor-folder">
+   "Folder"
+ <div class="ce-inrow">
+  <input class="cb-input cb-input--mono" data-testid="config-editor-folder" data-user-text="true" id="config-editor-folder" placeholder="~" value="~/maps" {value="~/maps"}>
+## block 14
+<div class="ce-two">
+ <div class="cb-field" data-ux-id="field-model" title="Which model sessions start on. Change it any time with /model. Latest always points at the newest model of a family.">
+  <div class="ce-labrow">
+   <span class="cb-lab" id="ce-lab-model">
+    "Model"
+  <span class="ce-selwrap">
+   <button aria-expanded="false" aria-haspopup="menu" aria-labelledby="ce-lab-model ce-model-control" class="cb-input ce-sel focus-ring" data-testid="model-control" id="ce-model-control" style="text-align: left;" type="button">
+    "Opus 5.6"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+ <div class="cb-field" data-ux-id="field-effort" title="How hard the model thinks before answering. Change it any time with /effort. Higher is slower and uses more of your quota.">
+  <div class="ce-labrow">
+   <span class="cb-lab" id="ce-lab-effort">
+    "Effort"
+  <span class="ce-selwrap">
+   <button aria-expanded="false" aria-haspopup="menu" aria-labelledby="ce-lab-effort ce-effort-control" class="cb-input ce-sel ce-eff focus-ring" data-level="high" data-testid="effort-control" id="ce-effort-control" style="text-align: left;" type="button">
+    "High"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 15
+<div class="cb-mrow" data-ux-id="permissions-mode">
+ <span class="cb-mrow-n">
+  "Mode"
+ <span class="cb-mrow-e">
+  <span class="cb-select-at">
+   <select aria-label="Mode" class="cb-pick cb-select" data-testid="permissions-mode-select" title="Read-only, no file edits" {value="plan"}>
+    <option title="Claude asks before most actions" value="default">
+     "Ask each time"
+    <option title="Auto-accept file edits, ask for others" value="acceptEdits">
+     "Accept edits"
+    <option title="Auto-accept most actions" value="auto">
+     "Auto"
+    <option title="Read-only, no file edits" value="plan">
+     "Plan mode"
+    <option title="Accepts everything without asking. Same risk as Bypass for anything inside the working directory." value="dontAsk">
+     "Don't ask"
+    <option title="Skips every permission prompt, including file writes and shell commands. Only use this in a folder you could throw away." value="bypassPermissions">
+     "Bypass"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 16
+<details class="ce-grp" data-ux-id="group-permissions">
+ <summary data-testid="config-group-permissions">
+  <span class="ce-gn">
+   "Permissions"
+  <span class="ce-gs">
+   "Plan mode"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 15]
+## block 17
+<div class="cb-mrow" data-ux-id="secret-sudo">
+ <span class="cb-mrow-n">
+  "Sudo password"
+ <span class="cb-mrow-e">
+  <button class="cb-pick" data-testid="secret-sudo-add" data-ux-id="secret-sudo-add" type="button">
+   <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12">
+    <path d="M6 2.5v7M2.5 6h7" fill="none" stroke-linecap="round" stroke-width="1.4" stroke="currentColor">
+   <span>
+    "Add"
+## block 18
+<div class="cb-mrow" data-ux-id="secret-machine">
+ <span class="cb-mrow-n">
+  "Machine secrets"
+ <span class="cb-mrow-e">
+  <button class="cb-pick" data-user-text="true" data-ux-id="secret-machine-open" type="button">
+   "Build box"
+## block 19
+<details class="ce-grp" data-ux-id="group-secrets">
+ <summary data-testid="config-group-secrets">
+  <span class="ce-gn">
+   "Secrets"
+  <span class="ce-gs">
+   "None"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 17]
+  [block 18]
+## block 20
+<div class="cb-mrow" data-ux-id="startup-arguments" title="Added to the command after the app’s own options. Start with an option. Shell characters are blocked.">
+ <span class="cb-mrow-n">
+  "Arguments"
+ <span class="cb-mrow-e">
+  <span class="cb-arg">
+   "--verbose"
+   <button aria-label="Remove --verbose" type="button">
+    <svg aria-hidden="true" fill="none" height="8" stroke-width="1.5" stroke="currentColor" viewBox="0 0 8 8" width="8">
+     <line x1="1" x2="7" y1="1" y2="7">
+     <line x1="7" x2="1" y1="1" y2="7">
+  <span class="cb-arg">
+   "--add-dir=shared"
+   <button aria-label="Remove --add-dir=shared" type="button">
+    <svg aria-hidden="true" fill="none" height="8" stroke-width="1.5" stroke="currentColor" viewBox="0 0 8 8" width="8">
+     <line x1="1" x2="7" y1="1" y2="7">
+     <line x1="7" x2="1" y1="1" y2="7">
+  <button aria-expanded="false" class="cb-pick" data-testid="startup-arguments-add" data-ux-id="startup-arguments-add" type="button">
+   <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12">
+    <path d="M6 2.5v7M2.5 6h7" fill="none" stroke-linecap="round" stroke-width="1.4" stroke="currentColor">
+   <span>
+    "Add"
+## block 21
+<div class="cb-mrow" data-ux-id="startup-after-connecting" title="Optional prep run once the connection is up. To enter a container, set it on the machine, not here.">
+ <span class="cb-mrow-n">
+  "After connecting"
+ <span class="cb-mrow-e">
+  <input aria-label="After connecting, run" class="cb-input cb-input--mono" data-testid="post-command" data-user-text="true" placeholder="Command" value="" {value=""}>
+## block 22
+<details class="ce-grp" data-ux-id="group-startup">
+ <summary data-testid="config-group-startup">
+  <span class="ce-gn">
+   "Startup"
+  <span class="ce-gs">
+   "2 arguments"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 20]
+  [block 21]
+## block 23
+<div class="cb-mrow" data-ux-id="session-persistent" title="Keeps the session running when you disconnect">
+ <span class="cb-mrow-n">
+  "Persistent"
+ <span class="cb-mrow-e">
+  <input aria-checked="true" aria-label="Persistent" checked="" class="cb-sw" data-testid="session-persistent-switch" role="switch" type="checkbox" {value="on"} {checked}>
+## block 24
+<div class="cb-mrow" data-testid="session-new-conversation" data-ux-id="session-new-conversation" title="Each start begins a new conversation; a switch of account keeps it">
+ <span class="cb-mrow-n">
+  "New conversation each time"
+ <span class="cb-mrow-e">
+  <input aria-checked="false" aria-label="New conversation each time" class="cb-sw" data-testid="session-new-conversation-switch" role="switch" type="checkbox" {value="on"}>
+## block 25
+<div class="cb-mrow" data-ux-id="session-multi-spawn" title="Launch several copies of this config at once">
+ <span class="cb-mrow-n">
+  "Multi spawn"
+ <span class="cb-mrow-e">
+  <input aria-checked="false" aria-label="Multi spawn" class="cb-sw" data-testid="allow-multi-spawn" role="switch" type="checkbox" {value="on"}>
+## block 26
+<div class="cb-mrow" data-ux-id="session-logs" title="Turning it off stops indexing at once; turning it on applies to sessions started after it">
+ <span class="cb-mrow-n">
+  "Index transcripts"
+ <span class="cb-mrow-e">
+  <input aria-checked="false" aria-label="Index transcripts" class="cb-sw" data-testid="logging-enabled" role="switch" type="checkbox" {value="on"}>
+## block 27
+<div class="cb-mrow" data-ux-id="session-auto-memory" title="Lets the assistant keep its own memory notes">
+ <span class="cb-mrow-n">
+  "Auto memory"
+ <span class="cb-mrow-e">
+  <input aria-checked="false" aria-label="Auto memory" class="cb-sw" data-testid="auto-memory" role="switch" type="checkbox" {value="on"}>
+## block 28
+<div class="cb-mrow" data-ux-id="session-quick-start" title="Pins this config to the Quick Start list">
+ <span class="cb-mrow-n">
+  "Quick Start"
+ <span class="cb-mrow-e">
+  <input aria-checked="false" aria-label="Quick Start" class="cb-sw" data-testid="quick-start" role="switch" type="checkbox" {value="on"}>
+## block 29
+<details class="ce-grp" data-ux-id="group-session">
+ <summary data-testid="config-group-session">
+  <span class="ce-gn">
+   "Session behaviour"
+  <span class="ce-gs">
+   "transcripts off · auto memory off"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 23]
+  [block 24]
+  [block 25]
+  [block 26]
+  [block 27]
+  [block 28]
+## block 30
+<div class="cb-mrow" data-ux-id="organise-group" title="A bundle that collapses into one sidebar row and can launch all its configs with one click.">
+ <span class="cb-mrow-n">
+  "Group"
+ <span class="cb-mrow-e">
+  <span class="cb-select-at">
+   <select aria-label="Group" class="cb-pick cb-select" data-user-text="" {value=""}>
+    <option value="">
+     "None"
+    <option value="__new__">
+     "New group…"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 31
+<details class="ce-grp" data-ux-id="group-organise">
+ <summary data-testid="config-group-organise">
+  <span class="ce-gn">
+   "Organise"
+  <span class="ce-gs">
+   "None"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 30]
+## block 32
+<div class="flex items-center gap-2 px-[18px] py-4" data-testid="config-editor-footer" data-ux-id="footer">
+ <span class="ce-foot-left" data-ux-id="footer-left">
+  <button class="kr-btn   inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs disabled:opacity-40 disabled:cursor-not-allowed " data-testid="config-editor-duplicate" data-ux-id="btn-duplicate" type="button">
+   <span class="restart-word-in">
+    "Duplicate"
+  <button class="kr-btn  kr-btn--quiet inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs disabled:opacity-40 disabled:cursor-not-allowed " data-testid="config-editor-delete" data-ux-id="btn-delete" type="button">
+   <span class="restart-word-in">
+    "Delete"
+ <span class="flex-1">
+ <span class="sr-only" data-ux-id="state-save-held" id="config-editor-held" role="status">
+ <button class="kr-btn   inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs disabled:opacity-40 disabled:cursor-not-allowed " data-testid="config-editor-cancel" data-ux-id="btn-cancel" type="button">
+  <span class="restart-word-in">
+   "Cancel"
+ <button class="kr-btn kr-btn--go  inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs disabled:opacity-40 disabled:cursor-not-allowed " data-testid="config-editor-submit" data-ux-id="btn-save" type="submit">
+  <span class="restart-word-in">
+   "Save"
+## block 33
+<div aria-label="Model" class="svc-menu" data-item-menu="" data-testid="model-menu" data-ticks="" role="menu" style="left: 8px; top: 8px; max-height: 752px;" tabindex="-1">
+ <button aria-checked="true" class="svc-mi" data-testid="model-menu-item" data-value="" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 1; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Default"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="opus" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Opus"
+  <span class="svc-mi-end">
+   "5.6"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="opus[1m]" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Opus 1M"
+  <span class="svc-mi-end">
+   "5.6"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="fable" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Fable"
+  <span class="svc-mi-end">
+   "5.2"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="sonnet" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Sonnet"
+  <span class="svc-mi-end">
+   "5.6"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="haiku" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Haiku"
+  <span class="svc-mi-end">
+   "5.5"
+ <button aria-expanded="false" aria-haspopup="menu" class="svc-mi" data-sub="model-more" data-testid="model-menu-more" role="menuitem" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "More versions"
+  <svg aria-hidden="true" class="svc-mi-more" fill="none" height="10" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" stroke="currentColor" viewBox="0 0 10 10" width="10">
+   <path d="M3.5 1.5L7 5 3.5 8.5">
+## block 34
+<div aria-label="Effort" class="svc-menu" data-item-menu="" data-testid="effort-menu" data-ticks="" role="menu" style="left: 8px; top: 8px; max-height: 752px;" tabindex="-1">
+ <button aria-checked="true" class="svc-mi" data-testid="effort-menu-item" data-value="" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 1; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Default"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="low" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Low"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="medium" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Medium"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="high" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "High"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="xhigh" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Extra high"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="max" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Max"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="ultracode" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Ultracode"
+## block 35
+<div class="ce-two">
+ <div class="cb-field" data-ux-id="field-model" title="Which model sessions start on. Change it any time with /model. Latest always points at the newest model of a family.">
+  <div class="ce-labrow">
+   <span class="cb-lab" id="ce-lab-model">
+    "Model"
+  <span class="ce-selwrap">
+   <button aria-expanded="false" aria-haspopup="menu" aria-labelledby="ce-lab-model ce-model-control" class="cb-input ce-sel focus-ring" data-testid="model-control" id="ce-model-control" style="text-align: left;" type="button">
+    "Default"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+ <div class="cb-field" data-ux-id="field-effort" title="How hard the model thinks before answering. Change it any time with /effort. Higher is slower and uses more of your quota.">
+  <div class="ce-labrow">
+   <span class="cb-lab" id="ce-lab-effort">
+    "Effort"
+  <span class="ce-selwrap">
+   <button aria-expanded="false" aria-haspopup="menu" aria-labelledby="ce-lab-effort ce-effort-control" class="cb-input ce-sel ce-eff focus-ring" data-level="default" data-testid="effort-control" id="ce-effort-control" style="text-align: left;" type="button">
+    "Default"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 36
+<div class="cb-mrow" data-ux-id="permissions-mode">
+ <span class="cb-mrow-n">
+  "Mode"
+ <span class="cb-mrow-e">
+  <span class="cb-select-at">
+   <select aria-label="Mode" class="cb-pick cb-select" data-testid="permissions-mode-select" title="Claude asks before most actions" {value="default"}>
+    <option title="Claude asks before most actions" value="default">
+     "Ask each time"
+    <option title="Auto-accept file edits, ask for others" value="acceptEdits">
+     "Accept edits"
+    <option title="Auto-accept most actions" value="auto">
+     "Auto"
+    <option title="Read-only, no file edits" value="plan">
+     "Plan mode"
+    <option title="Accepts everything without asking. Same risk as Bypass for anything inside the working directory." value="dontAsk">
+     "Don't ask"
+    <option title="Skips every permission prompt, including file writes and shell commands. Only use this in a folder you could throw away." value="bypassPermissions">
+     "Bypass"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 37
+<details class="ce-grp" data-ux-id="group-permissions">
+ <summary data-testid="config-group-permissions">
+  <span class="ce-gn">
+   "Permissions"
+  <span class="ce-gs">
+   "Ask each time"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 36]
+## block 38
+<div class="cb-mrow" data-ux-id="startup-arguments" title="Added to the command after the app’s own options. Start with an option. Shell characters are blocked.">
+ <span class="cb-mrow-n">
+  "Arguments"
+ <span class="cb-mrow-e">
+  <button aria-expanded="false" class="cb-pick" data-testid="startup-arguments-add" data-ux-id="startup-arguments-add" type="button">
+   <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12">
+    <path d="M6 2.5v7M2.5 6h7" fill="none" stroke-linecap="round" stroke-width="1.4" stroke="currentColor">
+   <span>
+    "Add"
+## block 39
+<details class="ce-grp" data-ux-id="group-startup">
+ <summary data-testid="config-group-startup">
+  <span class="ce-gn">
+   "Startup"
+  <span class="ce-gs">
+   "Default"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 38]
+  [block 21]
+## block 40
+<div class="cb-mrow" data-ux-id="session-logs" title="Turning it off stops indexing at once; turning it on applies to sessions started after it">
+ <span class="cb-mrow-n">
+  "Index transcripts"
+ <span class="cb-mrow-e">
+  <input aria-checked="true" aria-label="Index transcripts" checked="" class="cb-sw" data-testid="logging-enabled" role="switch" type="checkbox" {value="on"} {checked}>
+## block 41
+<div class="cb-mrow" data-ux-id="session-auto-memory" title="Lets the assistant keep its own memory notes">
+ <span class="cb-mrow-n">
+  "Auto memory"
+ <span class="cb-mrow-e">
+  <input aria-checked="true" aria-label="Auto memory" checked="" class="cb-sw" data-testid="auto-memory" role="switch" type="checkbox" {value="on"} {checked}>
+## block 42
+<details class="ce-grp" data-ux-id="group-session">
+ <summary data-testid="config-group-session">
+  <span class="ce-gn">
+   "Session behaviour"
+  <span class="ce-gs">
+   "transcripts indexed"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 23]
+  [block 24]
+  [block 25]
+  [block 40]
+  [block 41]
+  [block 28]
+## block 43
+<div aria-label="Model" class="svc-menu" data-item-menu="" data-testid="model-menu" data-ticks="" role="menu" style="left: 8px; top: 8px; max-height: 752px;" tabindex="-1">
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Default"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="opus" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Opus"
+  <span class="svc-mi-end">
+   "5.6"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="opus[1m]" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Opus 1M"
+  <span class="svc-mi-end">
+   "5.6"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="fable" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Fable"
+  <span class="svc-mi-end">
+   "5.2"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="sonnet" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Sonnet"
+  <span class="svc-mi-end">
+   "5.6"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="haiku" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Haiku"
+  <span class="svc-mi-end">
+   "5.5"
+ <button aria-expanded="false" aria-haspopup="menu" class="svc-mi" data-sub="model-more" data-testid="model-menu-more" role="menuitem" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "More versions"
+  <svg aria-hidden="true" class="svc-mi-more" fill="none" height="10" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" stroke="currentColor" viewBox="0 0 10 10" width="10">
+   <path d="M3.5 1.5L7 5 3.5 8.5">
+## block 44
+<div class="ce-two">
+ <div class="cb-field" data-ux-id="field-model" title="Which model sessions start on. Change it any time with /model. Latest always points at the newest model of a family.">
+  <div class="ce-labrow">
+   <span class="cb-lab" id="ce-lab-model">
+    "Model"
+  <span class="ce-selwrap">
+   <button aria-expanded="false" aria-haspopup="menu" aria-labelledby="ce-lab-model ce-model-control" class="cb-input ce-sel focus-ring" data-testid="model-control" id="ce-model-control" style="text-align: left;" type="button">
+    "no such model"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+ <div class="cb-field" data-ux-id="field-effort" title="How hard the model thinks before answering. Change it any time with /effort. Higher is slower and uses more of your quota.">
+  <div class="ce-labrow">
+   <span class="cb-lab" id="ce-lab-effort">
+    "Effort"
+  <span class="ce-selwrap">
+   <button aria-expanded="false" aria-haspopup="menu" aria-labelledby="ce-lab-effort ce-effort-control" class="cb-input ce-sel ce-eff focus-ring" data-level="default" data-testid="effort-control" id="ce-effort-control" style="text-align: left;" type="button">
+    "Default"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 45
+<div class="cb-mrow" data-ux-id="permissions-mode">
+ <span class="cb-mrow-n">
+  "Mode"
+ <span class="cb-mrow-e">
+  <span class="cb-select-at">
+   <select aria-label="Mode" class="cb-pick cb-select" data-testid="permissions-mode-select" {value="default"}>
+    <option title="Claude asks before most actions" value="default">
+     "Ask each time"
+    <option title="Auto-accept file edits, ask for others" value="acceptEdits">
+     "Accept edits"
+    <option title="Auto-accept most actions" value="auto">
+     "Auto"
+    <option title="Read-only, no file edits" value="plan">
+     "Plan mode"
+    <option title="Accepts everything without asking. Same risk as Bypass for anything inside the working directory." value="dontAsk">
+     "Don't ask"
+    <option title="Skips every permission prompt, including file writes and shell commands. Only use this in a folder you could throw away." value="bypassPermissions">
+     "Bypass"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 46
+<details class="ce-grp" data-ux-id="group-permissions">
+ <summary data-testid="config-group-permissions">
+  <span class="ce-gn">
+   "Permissions"
+  <span class="ce-gs">
+   "yolo"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 45]
+## block 47
+<div class="cb-mrow" data-ux-id="startup-arguments" title="Added to the command after the app’s own options. Start with an option. Shell characters are blocked.">
+ <span class="cb-mrow-n">
+  "Arguments"
+ <span class="cb-mrow-e">
+  <span class="nd-state" data-tone="danger" data-ux-id="state-startup-arguments" id="ce-state-startup-arguments" title="they hold a character other than letters, digits, spaces and _ - = . / \\ : @ , +">
+   "Argument refused"
+  <span class="cb-arg" data-tone="danger" title="they hold a character other than letters, digits, spaces and _ - = . / \\ : @ , +">
+   "a; rm"
+   <button aria-label="Remove a; rm" type="button">
+    <svg aria-hidden="true" fill="none" height="8" stroke-width="1.5" stroke="currentColor" viewBox="0 0 8 8" width="8">
+     <line x1="1" x2="7" y1="1" y2="7">
+     <line x1="7" x2="1" y1="1" y2="7">
+  <span class="cb-arg" data-tone="danger" title="\"-rf\": give a short option on its own, such as -d, or use its long form">
+   "-rf /"
+   <button aria-label="Remove -rf /" type="button">
+    <svg aria-hidden="true" fill="none" height="8" stroke-width="1.5" stroke="currentColor" viewBox="0 0 8 8" width="8">
+     <line x1="1" x2="7" y1="1" y2="7">
+     <line x1="7" x2="1" y1="1" y2="7">
+  <button aria-expanded="false" class="cb-pick" data-testid="startup-arguments-add" data-ux-id="startup-arguments-add" type="button">
+   <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12">
+    <path d="M6 2.5v7M2.5 6h7" fill="none" stroke-linecap="round" stroke-width="1.4" stroke="currentColor">
+   <span>
+    "Add"
+## block 48
+<details class="ce-grp" data-ux-id="group-startup">
+ <summary data-testid="config-group-startup">
+  <span class="ce-gn">
+   "Startup"
+  <span class="ce-gs">
+   "2 arguments"
+  <span class="nd-state" data-tone="danger" data-ux-id="group-startup-state" title="they hold a character other than letters, digits, spaces and _ - = . / \\ : @ , +">
+   "Argument refused"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 47]
+  [block 21]
+## block 49
+<div class="flex items-center gap-2 px-[18px] py-4" data-testid="config-editor-footer" data-ux-id="footer">
+ <span class="ce-foot-left" data-ux-id="footer-left">
+  <button class="kr-btn   inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs disabled:opacity-40 disabled:cursor-not-allowed " data-testid="config-editor-duplicate" data-ux-id="btn-duplicate" type="button">
+   <span class="restart-word-in">
+    "Duplicate"
+  <button class="kr-btn  kr-btn--quiet inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs disabled:opacity-40 disabled:cursor-not-allowed " data-testid="config-editor-delete" data-ux-id="btn-delete" type="button">
+   <span class="restart-word-in">
+    "Delete"
+ <span class="flex-1">
+ <span class="sr-only" data-ux-id="state-save-held" id="config-editor-held" role="status">
+  "Argument refused"
+ <button class="kr-btn   inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs disabled:opacity-40 disabled:cursor-not-allowed " data-testid="config-editor-cancel" data-ux-id="btn-cancel" type="button">
+  <span class="restart-word-in">
+   "Cancel"
+ <button aria-describedby="config-editor-held" class="kr-btn kr-btn--go  inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs disabled:opacity-40 disabled:cursor-not-allowed " data-testid="config-editor-submit" data-ux-id="btn-save" disabled="" title="Argument refused: they hold a character other than letters, digits, spaces and _ - = . / \\ : @ , +" type="submit">
+  <span class="restart-word-in">
+   "Save"
+## block 50
+<div class="ce-two">
+ <div class="cb-field" data-ux-id="field-model" title="Which model sessions start on. Change it any time with /model. Latest always points at the newest model of a family.">
+  <div class="ce-labrow">
+   <span class="cb-lab" id="ce-lab-model">
+    "Model"
+  <span class="ce-selwrap">
+   <button aria-expanded="false" aria-haspopup="menu" aria-labelledby="ce-lab-model ce-model-control" class="cb-input ce-sel focus-ring" data-testid="model-control" id="ce-model-control" style="text-align: left;" type="button">
+    "Opus 5.6"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+ <div class="cb-field" data-ux-id="field-effort" title="How hard the model thinks before answering. Change it any time with /effort. Higher is slower and uses more of your quota.">
+  <div class="ce-labrow">
+   <span class="cb-lab" id="ce-lab-effort">
+    "Effort"
+  <span class="ce-selwrap">
+   <button aria-expanded="false" aria-haspopup="menu" aria-labelledby="ce-lab-effort ce-effort-control" class="cb-input ce-sel ce-eff focus-ring" data-level="default" data-testid="effort-control" id="ce-effort-control" style="text-align: left;" type="button">
+    "Default"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 51
+<details class="ce-grp" data-ux-id="group-permissions">
+ <summary data-testid="config-group-permissions">
+  <span class="ce-gn">
+   "Permissions"
+  <span class="ce-gs">
+   <span data-user-text="true">
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 45]
+## block 52
+<div class="cb-mrow" data-ux-id="startup-arguments" title="Added to the command after the app’s own options. Start with an option. Shell characters are blocked.">
+ <span class="cb-mrow-n">
+  "Arguments"
+ <span class="cb-mrow-e">
+  <span class="cb-arg">
+   "--verbose"
+   <button aria-label="Remove --verbose" type="button">
+    <svg aria-hidden="true" fill="none" height="8" stroke-width="1.5" stroke="currentColor" viewBox="0 0 8 8" width="8">
+     <line x1="1" x2="7" y1="1" y2="7">
+     <line x1="7" x2="1" y1="1" y2="7">
+  <button aria-expanded="false" class="cb-pick" data-testid="startup-arguments-add" data-ux-id="startup-arguments-add" type="button">
+   <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12">
+    <path d="M6 2.5v7M2.5 6h7" fill="none" stroke-linecap="round" stroke-width="1.4" stroke="currentColor">
+   <span>
+    "Add"
+## block 53
+<details class="ce-grp" data-ux-id="group-startup">
+ <summary data-testid="config-group-startup">
+  <span class="ce-gn">
+   "Startup"
+  <span class="ce-gs">
+   "1 argument"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 52]
+  [block 21]
+## block 54
+<div aria-label="Model" class="svc-menu" data-item-menu="" data-testid="model-menu" data-ticks="" role="menu" style="left: 8px; top: 8px; max-height: 752px;" tabindex="-1">
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Default"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="opus" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Opus"
+  <span class="svc-mi-end">
+   "5.6"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="opus[1m]" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Opus 1M"
+  <span class="svc-mi-end">
+   "5.6"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="fable" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Fable"
+  <span class="svc-mi-end">
+   "5.2"
+ <button aria-checked="true" class="svc-mi" data-testid="model-menu-item" data-value="sonnet" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 1; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Sonnet"
+  <span class="svc-mi-end">
+   "5.6"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="haiku" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Haiku"
+  <span class="svc-mi-end">
+   "5.5"
+ <button aria-expanded="false" aria-haspopup="menu" class="svc-mi" data-sub="model-more" data-testid="model-menu-more" role="menuitem" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "More versions"
+  <svg aria-hidden="true" class="svc-mi-more" fill="none" height="10" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" stroke="currentColor" viewBox="0 0 10 10" width="10">
+   <path d="M3.5 1.5L7 5 3.5 8.5">
+## block 55
+<div class="ce-two">
+ <div class="cb-field" data-ux-id="field-model" title="Which model sessions start on. Change it any time with /model. Latest always points at the newest model of a family.">
+  <div class="ce-labrow">
+   <span class="cb-lab" id="ce-lab-model">
+    "Model"
+  <span class="ce-selwrap">
+   <button aria-expanded="false" aria-haspopup="menu" aria-labelledby="ce-lab-model ce-model-control" class="cb-input ce-sel focus-ring" data-testid="model-control" id="ce-model-control" style="text-align: left;" type="button">
+    "Sonnet 5.6"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+ <div class="cb-field" data-ux-id="field-effort" title="How hard the model thinks before answering. Change it any time with /effort. Higher is slower and uses more of your quota.">
+  <div class="ce-labrow">
+   <span class="cb-lab" id="ce-lab-effort">
+    "Effort"
+  <span class="ce-selwrap">
+   <button aria-expanded="false" aria-haspopup="menu" aria-labelledby="ce-lab-effort ce-effort-control" class="cb-input ce-sel ce-eff focus-ring" data-level="default" data-testid="effort-control" id="ce-effort-control" style="text-align: left;" type="button">
+    "Default"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 56
+<div aria-label="Model" class="svc-menu" data-item-menu="" data-testid="model-menu" data-ticks="" role="menu" style="left: 8px; top: 8px; max-height: 752px;" tabindex="-1">
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Default"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-6.3-astra" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-6.3-Astra"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-6.2-sol" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-6.2-Sol"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-6.1-terra" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-6.1 Terra"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-6-luna" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-6-Luna"
+ <button aria-checked="true" class="svc-mi" data-testid="model-menu-item" data-value="gpt-5.5" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 1; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-5.5"
+ <button aria-expanded="false" aria-haspopup="menu" class="svc-mi" data-sub="model-more" data-testid="model-menu-more" role="menuitem" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "More versions"
+  <svg aria-hidden="true" class="svc-mi-more" fill="none" height="10" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" stroke="currentColor" viewBox="0 0 10 10" width="10">
+   <path d="M3.5 1.5L7 5 3.5 8.5">
+## block 57
+<div aria-label="Effort" class="svc-menu" data-item-menu="" data-testid="effort-menu" data-ticks="" role="menu" style="left: 8px; top: 8px; max-height: 752px;" tabindex="-1">
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Default"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="low" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Low"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="medium" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Medium"
+ <button aria-checked="true" class="svc-mi" data-testid="effort-menu-item" data-value="high" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 1; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "High"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="xhigh" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Extra high"
+## block 58
+<div class="ce-head" data-ux-id="header">
+ <div class="flex items-center gap-3 px-[18px] pt-4">
+  <h2 class="flex-1 min-w-0 m-0 truncate text-[15px] leading-5 font-semibold" data-testid="config-editor-title" data-ux-id="title" id="config-editor-title" style="color: var(--text-primary);" title="Edit config">
+   "Edit config"
+  <span class="ce-ident" data-ux-id="header-identity" title="Maps">
+   <span aria-hidden="true" class="ce-chip" style="--c: #3ba8d4;">
+   <span data-user-text="true">
+    "Maps"
+ <div aria-label="Harness" class="cb-kind" data-at="1" data-kind="codex" data-testid="config-editor-tabs" data-ux-id="harness" role="radiogroup">
+  <button aria-checked="false" class="cb-seg focus-ring" data-kind="claude" data-testid="config-editor-tab-claude" data-ux-id="tab-claude" role="radio" tabindex="-1" type="button">
+   <span aria-hidden="true" class="hpill hpill--mark" data-harness="claude">
+    <span class="hpill-logo" style="--h: var(--color-peach);">
+     <svg aria-hidden="true" fill="none" focusable="false" stroke-linecap="round" stroke-width="2.5" stroke="currentColor" viewBox="0 0 24 24">
+      <path d="M12 2v8.5M12 13.5V22M2 12h8.5M13.5 12H22M4.93 4.93l6.01 6.01M13.06 13.06l6.01 6.01M19.07 4.93l-6.01 6.01M10.94 13.06l-6.01 6.01">
+   <span>
+    "Claude Code"
+  <button aria-checked="true" class="cb-seg focus-ring" data-kind="codex" data-testid="config-editor-tab-codex" data-ux-id="tab-codex" role="radio" tabindex="0" type="button">
+   <span aria-hidden="true" class="hpill hpill--mark" data-harness="codex">
+    <span class="hpill-logo" style="--h: var(--color-mauve);">
+     <svg aria-hidden="true" fill="none" focusable="false" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24">
+      <path d="M12 2C9 2 6.5 4 6 7c-2.5 1-4 3.5-4 6.5C2 17 5 20 8.5 20c1.5 0 3-.5 4-1.5 1 1 2.5 1.5 4 1.5 3.5 0 6.5-3 6.5-6.5 0-3-1.5-5.5-4-6.5C18.5 4 15.5 2 12 2z">
+      <path d="M12 8v8M8 12h8">
+   <span>
+    "Codex"
+  <button aria-checked="false" class="cb-seg focus-ring" data-kind="terminal" data-testid="config-editor-tab-terminal" data-ux-id="tab-terminal" role="radio" tabindex="-1" type="button">
+   <span aria-hidden="true" class="hpill hpill--mark" data-harness="shell">
+    <span class="hpill-logo">
+     <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <polyline fill="none" points="4 6 10 12 4 18" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor">
+      <rect fill="currentColor" height="4" rx="1" width="8" x="12.5" y="14.5">
+   <span>
+    "Terminal"
+## block 59
+<div class="cb-field" data-ux-id="field-account">
+ <div class="ce-labrow">
+  <span class="cb-lab" id="ce-lab-account">
+   "Account"
+ <button aria-expanded="false" aria-haspopup="menu" aria-labelledby="ce-lab-account ce-account-control" class="ce-acct focus-ring" data-testid="account-launch-control" id="ce-account-control" type="button">
+  <span aria-hidden="true" class="ce-acct-dot" style="--c: var(--text-muted);">
+  <span class="ce-acct-name ce-acct-wide" data-user-text="true">
+   "Machine’s own"
+  <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+   <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 60
+<div class="ce-two">
+ <div class="cb-field" data-ux-id="field-model" title="Which model sessions start on. Change it any time with /model. Latest always points at the newest model of a family.">
+  <div class="ce-labrow">
+   <span class="cb-lab" id="ce-lab-model">
+    "Model"
+  <span class="ce-selwrap">
+   <button aria-expanded="false" aria-haspopup="menu" aria-labelledby="ce-lab-model ce-model-control" class="cb-input ce-sel focus-ring" data-testid="model-control" id="ce-model-control" style="text-align: left;" type="button">
+    "GPT-5.5"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+ <div class="cb-field" data-ux-id="field-effort" title="How hard the model thinks before answering. Change it any time with /effort. Higher is slower and uses more of your quota.">
+  <div class="ce-labrow">
+   <span class="cb-lab" id="ce-lab-effort">
+    "Effort"
+  <span class="ce-selwrap">
+   <button aria-expanded="false" aria-haspopup="menu" aria-labelledby="ce-lab-effort ce-effort-control" class="cb-input ce-sel ce-eff focus-ring" data-level="high" data-testid="effort-control" id="ce-effort-control" style="text-align: left;" type="button">
+    "High"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 61
+<div class="cb-mrow" data-ux-id="permissions-mode">
+ <span class="cb-mrow-n">
+  "Mode"
+ <span class="cb-mrow-e">
+  <span class="nd-state" data-tone="danger" data-ux-id="state-permissions-mode" title="Full machine access -- rare">
+   "Prompts off"
+  <span class="cb-select-at">
+   <select aria-label="Mode" class="cb-pick cb-select" data-testid="permissions-mode-select" title="Full machine access -- rare" {value="unrestricted"}>
+    <option title="Codex's own settings (config.toml)" value="default">
+     "Default"
+    <option title="Safe browsing -- no file writes" value="read-only">
+     "Read-only"
+    <option title="Workspace writes, prompts on tool use" value="standard">
+     "Standard"
+    <option title="Starts read-only in Codex Plan mode -- plans first; /permissions lets it write" value="plan">
+     "Plan mode"
+    <option title="Workspace writes, Codex's own reviewer answers its questions" value="approve-for-me">
+     "Approve for me"
+    <option title="Workspace writes, no prompts. Most of the app's own tools are refused" value="auto">
+     "Auto"
+    <option title="Full machine access -- rare" value="unrestricted">
+     "Unrestricted"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 62
+<details class="ce-grp" data-ux-id="group-permissions">
+ <summary data-testid="config-group-permissions">
+  <span class="ce-gn">
+   "Permissions"
+  <span class="ce-gs">
+   "Unrestricted"
+  <span class="nd-state" data-tone="danger" data-ux-id="group-permissions-state" title="Full machine access -- rare">
+   "Prompts off"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 61]
+## block 63
+<div class="cb-mrow" data-ux-id="startup-arguments" title="Added to the command after the app’s own options. Start with an option. Shell characters are blocked.">
+ <span class="cb-mrow-n">
+  "Arguments"
+ <span class="cb-mrow-e">
+  <span class="cb-arg">
+   "--search"
+   <button aria-label="Remove --search" type="button">
+    <svg aria-hidden="true" fill="none" height="8" stroke-width="1.5" stroke="currentColor" viewBox="0 0 8 8" width="8">
+     <line x1="1" x2="7" y1="1" y2="7">
+     <line x1="7" x2="1" y1="1" y2="7">
+  <button aria-expanded="false" class="cb-pick" data-testid="startup-arguments-add" data-ux-id="startup-arguments-add" type="button">
+   <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12">
+    <path d="M6 2.5v7M2.5 6h7" fill="none" stroke-linecap="round" stroke-width="1.4" stroke="currentColor">
+   <span>
+    "Add"
+## block 64
+<details class="ce-grp" data-ux-id="group-startup">
+ <summary data-testid="config-group-startup">
+  <span class="ce-gn">
+   "Startup"
+  <span class="ce-gs">
+   "1 argument"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 63]
+  [block 21]
+## block 65
+<details class="ce-grp" data-ux-id="group-session">
+ <summary data-testid="config-group-session">
+  <span class="ce-gn">
+   "Session behaviour"
+  <span class="ce-gs">
+   "transcripts off"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 23]
+  [block 24]
+  [block 25]
+  [block 26]
+  [block 28]
+## block 66
+<div aria-label="Model" class="svc-menu" data-item-menu="" data-testid="model-menu" data-ticks="" role="menu" style="left: 8px; top: 8px; max-height: 752px;" tabindex="-1">
+ <button aria-checked="true" class="svc-mi" data-testid="model-menu-item" data-value="" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 1; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Default"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-6.3-astra" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-6.3-Astra"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-6.2-sol" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-6.2-Sol"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-6.1-terra" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-6.1 Terra"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-6-luna" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-6-Luna"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-5.5" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-5.5"
+ <button aria-expanded="false" aria-haspopup="menu" class="svc-mi" data-sub="model-more" data-testid="model-menu-more" role="menuitem" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "More versions"
+  <svg aria-hidden="true" class="svc-mi-more" fill="none" height="10" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" stroke="currentColor" viewBox="0 0 10 10" width="10">
+   <path d="M3.5 1.5L7 5 3.5 8.5">
+## block 67
+<div aria-label="Effort" class="svc-menu" data-item-menu="" data-testid="effort-menu" data-ticks="" role="menu" style="left: 8px; top: 8px; max-height: 752px;" tabindex="-1">
+ <button aria-checked="true" class="svc-mi" data-testid="effort-menu-item" data-value="" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 1; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Default"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="low" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Low"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="medium" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Medium"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="high" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "High"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="xhigh" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Extra high"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="max" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Max"
+ <button aria-checked="false" class="svc-mi" data-testid="effort-menu-item" data-value="ultra" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Ultra"
+## block 68
+<div class="cb-mrow" data-ux-id="permissions-mode">
+ <span class="cb-mrow-n">
+  "Mode"
+ <span class="cb-mrow-e">
+  <span class="cb-select-at">
+   <select aria-label="Mode" class="cb-pick cb-select" data-testid="permissions-mode-select" title="Workspace writes, prompts on tool use" {value="standard"}>
+    <option title="Codex's own settings (config.toml)" value="default">
+     "Default"
+    <option title="Safe browsing -- no file writes" value="read-only">
+     "Read-only"
+    <option title="Workspace writes, prompts on tool use" value="standard">
+     "Standard"
+    <option title="Starts read-only in Codex Plan mode -- plans first; /permissions lets it write" value="plan">
+     "Plan mode"
+    <option title="Workspace writes, Codex's own reviewer answers its questions" value="approve-for-me">
+     "Approve for me"
+    <option title="Workspace writes, no prompts. Most of the app's own tools are refused" value="auto">
+     "Auto"
+    <option title="Full machine access -- rare" value="unrestricted">
+     "Unrestricted"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 69
+<details class="ce-grp" data-ux-id="group-permissions">
+ <summary data-testid="config-group-permissions">
+  <span class="ce-gn">
+   "Permissions"
+  <span class="ce-gs">
+   "Standard"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 68]
+## block 70
+<details class="ce-grp" data-ux-id="group-session">
+ <summary data-testid="config-group-session">
+  <span class="ce-gn">
+   "Session behaviour"
+  <span class="ce-gs">
+   "transcripts indexed"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 23]
+  [block 24]
+  [block 25]
+  [block 40]
+  [block 28]
+## block 71
+<div class="cb-mrow" data-ux-id="permissions-mode">
+ <span class="cb-mrow-n">
+  "Mode"
+ <span class="cb-mrow-e">
+  <span class="cb-select-at">
+   <select aria-label="Mode" class="cb-pick cb-select" data-testid="permissions-mode-select" title="Codex's own settings (config.toml)" {value="default"}>
+    <option title="Codex's own settings (config.toml)" value="default">
+     "Default"
+    <option title="Safe browsing -- no file writes" value="read-only">
+     "Read-only"
+    <option title="Workspace writes, prompts on tool use" value="standard">
+     "Standard"
+    <option title="Starts read-only in Codex Plan mode -- plans first; /permissions lets it write" value="plan">
+     "Plan mode"
+    <option title="Workspace writes, Codex's own reviewer answers its questions" value="approve-for-me">
+     "Approve for me"
+    <option title="Workspace writes, no prompts. Most of the app's own tools are refused" value="auto">
+     "Auto"
+    <option title="Full machine access -- rare" value="unrestricted">
+     "Unrestricted"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 72
+<details class="ce-grp" data-ux-id="group-permissions">
+ <summary data-testid="config-group-permissions">
+  <span class="ce-gn">
+   "Permissions"
+  <span class="ce-gs">
+   "Default"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 71]
+## block 73
+<div aria-label="Model" class="svc-menu" data-item-menu="" data-testid="model-menu" data-ticks="" role="menu" style="left: 8px; top: 8px; max-height: 752px;" tabindex="-1">
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Default"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-6.3-astra" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-6.3-Astra"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-6.2-sol" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-6.2-Sol"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-6.1-terra" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-6.1 Terra"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-6-luna" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-6-Luna"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-5.5" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-5.5"
+ <button aria-checked="true" class="svc-mi" data-testid="model-menu-item" data-value="-x" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 1; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "-x (not in the list)"
+ <button aria-expanded="false" aria-haspopup="menu" class="svc-mi" data-sub="model-more" data-testid="model-menu-more" role="menuitem" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "More versions"
+  <svg aria-hidden="true" class="svc-mi-more" fill="none" height="10" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" stroke="currentColor" viewBox="0 0 10 10" width="10">
+   <path d="M3.5 1.5L7 5 3.5 8.5">
+## block 74
+<div class="ce-two">
+ <div class="cb-field" data-ux-id="field-model" title="Which model sessions start on. Change it any time with /model. Latest always points at the newest model of a family.">
+  <div class="ce-labrow">
+   <span class="cb-lab" id="ce-lab-model">
+    "Model"
+  <span class="ce-selwrap">
+   <button aria-expanded="false" aria-haspopup="menu" aria-labelledby="ce-lab-model ce-model-control" class="cb-input ce-sel focus-ring" data-testid="model-control" id="ce-model-control" style="text-align: left;" type="button">
+    "-x"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+ <div class="cb-field" data-ux-id="field-effort" title="How hard the model thinks before answering. Change it any time with /effort. Higher is slower and uses more of your quota.">
+  <div class="ce-labrow">
+   <span class="cb-lab" id="ce-lab-effort">
+    "Effort"
+  <span class="ce-selwrap">
+   <button aria-expanded="false" aria-haspopup="menu" aria-labelledby="ce-lab-effort ce-effort-control" class="cb-input ce-sel ce-eff focus-ring" data-level="default" data-testid="effort-control" id="ce-effort-control" style="text-align: left;" type="button">
+    "Default"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 75
+<div class="cb-mrow" data-ux-id="permissions-mode">
+ <span class="cb-mrow-n">
+  "Mode"
+ <span class="cb-mrow-e">
+  <span class="cb-select-at">
+   <select aria-label="Mode" class="cb-pick cb-select" data-testid="permissions-mode-select" {value="default"}>
+    <option title="Codex's own settings (config.toml)" value="default">
+     "Default"
+    <option title="Safe browsing -- no file writes" value="read-only">
+     "Read-only"
+    <option title="Workspace writes, prompts on tool use" value="standard">
+     "Standard"
+    <option title="Starts read-only in Codex Plan mode -- plans first; /permissions lets it write" value="plan">
+     "Plan mode"
+    <option title="Workspace writes, Codex's own reviewer answers its questions" value="approve-for-me">
+     "Approve for me"
+    <option title="Workspace writes, no prompts. Most of the app's own tools are refused" value="auto">
+     "Auto"
+    <option title="Full machine access -- rare" value="unrestricted">
+     "Unrestricted"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 76
+<details class="ce-grp" data-ux-id="group-permissions">
+ <summary data-testid="config-group-permissions">
+  <span class="ce-gn">
+   "Permissions"
+  <span class="ce-gs">
+   "root"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 75]
+## block 77
+<div class="cb-mrow" data-ux-id="startup-arguments" title="Added to the command after the app’s own options. Start with an option. Shell characters are blocked.">
+ <span class="cb-mrow-n">
+  "Arguments"
+ <span class="cb-mrow-e">
+  <span class="nd-state" data-tone="danger" data-ux-id="state-startup-arguments" id="ce-state-startup-arguments" title="\"--model\" sets the model; the app sets it from the config's Model">
+   "Argument refused"
+  <span class="cb-arg" data-tone="danger" title="\"--model\" sets the model; the app sets it from the config's Model">
+   "--model other"
+   <button aria-label="Remove --model other" type="button">
+    <svg aria-hidden="true" fill="none" height="8" stroke-width="1.5" stroke="currentColor" viewBox="0 0 8 8" width="8">
+     <line x1="1" x2="7" y1="1" y2="7">
+     <line x1="7" x2="1" y1="1" y2="7">
+  <button aria-expanded="false" class="cb-pick" data-testid="startup-arguments-add" data-ux-id="startup-arguments-add" type="button">
+   <svg aria-hidden="true" focusable="false" viewBox="0 0 12 12">
+    <path d="M6 2.5v7M2.5 6h7" fill="none" stroke-linecap="round" stroke-width="1.4" stroke="currentColor">
+   <span>
+    "Add"
+## block 78
+<details class="ce-grp" data-ux-id="group-startup">
+ <summary data-testid="config-group-startup">
+  <span class="ce-gn">
+   "Startup"
+  <span class="ce-gs">
+   "1 argument"
+  <span class="nd-state" data-tone="danger" data-ux-id="group-startup-state" title="\"--model\" sets the model; the app sets it from the config's Model">
+   "Argument refused"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 77]
+  [block 21]
+## block 79
+<div class="flex items-center gap-2 px-[18px] py-4" data-testid="config-editor-footer" data-ux-id="footer">
+ <span class="ce-foot-left" data-ux-id="footer-left">
+  <button class="kr-btn   inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs disabled:opacity-40 disabled:cursor-not-allowed " data-testid="config-editor-duplicate" data-ux-id="btn-duplicate" type="button">
+   <span class="restart-word-in">
+    "Duplicate"
+  <button class="kr-btn  kr-btn--quiet inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs disabled:opacity-40 disabled:cursor-not-allowed " data-testid="config-editor-delete" data-ux-id="btn-delete" type="button">
+   <span class="restart-word-in">
+    "Delete"
+ <span class="flex-1">
+ <span class="sr-only" data-ux-id="state-save-held" id="config-editor-held" role="status">
+  "Argument refused"
+ <button class="kr-btn   inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs disabled:opacity-40 disabled:cursor-not-allowed " data-testid="config-editor-cancel" data-ux-id="btn-cancel" type="button">
+  <span class="restart-word-in">
+   "Cancel"
+ <button aria-describedby="config-editor-held" class="kr-btn kr-btn--go  inline-flex items-center justify-center gap-1.5 whitespace-nowrap transition-colors focus-ring h-7 text-xs disabled:opacity-40 disabled:cursor-not-allowed " data-testid="config-editor-submit" data-ux-id="btn-save" disabled="" title="Argument refused: \"--model\" sets the model; the app sets it from the config's Model" type="submit">
+  <span class="restart-word-in">
+   "Save"
+## block 80
+<div aria-label="Model" class="svc-menu" data-item-menu="" data-testid="model-menu" data-ticks="" role="menu" style="left: 8px; top: 8px; max-height: 752px;" tabindex="-1">
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "Default"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-6.3-astra" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-6.3-Astra"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-6.2-sol" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-6.2-Sol"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-6.1-terra" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-6.1 Terra"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-6-luna" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-6-Luna"
+ <button aria-checked="false" class="svc-mi" data-testid="model-menu-item" data-value="gpt-5.5" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "GPT-5.5"
+ <button aria-checked="true" class="svc-mi" data-testid="model-menu-item" data-value="7" role="menuitemradio" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 1; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "7 (not in the list)"
+ <button aria-expanded="false" aria-haspopup="menu" class="svc-mi" data-sub="model-more" data-testid="model-menu-more" role="menuitem" tabindex="-1" type="button">
+  <svg aria-hidden="true" class="svc-mi-tick" data-testid="menu-tick" fill="none" height="12" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor" style="opacity: 0; color: var(--accent);" viewBox="0 0 24 24" width="12">
+   <polyline points="20 6 9 17 4 12">
+  <span class="svc-mi-l">
+   "More versions"
+  <svg aria-hidden="true" class="svc-mi-more" fill="none" height="10" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.5" stroke="currentColor" viewBox="0 0 10 10" width="10">
+   <path d="M3.5 1.5L7 5 3.5 8.5">
+## block 81
+<details class="ce-grp" data-ux-id="group-permissions">
+ <summary data-testid="config-group-permissions">
+  <span class="ce-gn">
+   "Permissions"
+  <span class="ce-gs">
+   <span data-user-text="true">
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 75]
+## block 82
+<div class="cb-mrow" data-ux-id="permissions-mode">
+ <span class="cb-mrow-n">
+  "Mode"
+ <span class="cb-mrow-e">
+  <span class="cb-select-at">
+   <select aria-label="Mode" class="cb-pick cb-select" data-testid="permissions-mode-select" title="Starts read-only in Codex Plan mode -- plans first; /permissions lets it write" {value="plan"}>
+    <option title="Codex's own settings (config.toml)" value="default">
+     "Default"
+    <option title="Safe browsing -- no file writes" value="read-only">
+     "Read-only"
+    <option title="Workspace writes, prompts on tool use" value="standard">
+     "Standard"
+    <option title="Starts read-only in Codex Plan mode -- plans first; /permissions lets it write" value="plan">
+     "Plan mode"
+    <option title="Workspace writes, Codex's own reviewer answers its questions" value="approve-for-me">
+     "Approve for me"
+    <option title="Workspace writes, no prompts. Most of the app's own tools are refused" value="auto">
+     "Auto"
+    <option title="Full machine access -- rare" value="unrestricted">
+     "Unrestricted"
+   <svg aria-hidden="true" class="cb-caret" focusable="false" viewBox="0 0 12 12">
+    <path d="M3 4.5 6 7.5 9 4.5" fill="none" stroke-linecap="round" stroke-linejoin="round" stroke-width="1.4" stroke="currentColor">
+## block 83
+<details class="ce-grp" data-ux-id="group-permissions">
+ <summary data-testid="config-group-permissions">
+  <span class="ce-gn">
+   "Permissions"
+  <span class="ce-gs">
+   "Plan mode"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 82]
+## block 84
+<div class="ce-head" data-ux-id="header">
+ <div class="flex items-center gap-3 px-[18px] pt-4">
+  <h2 class="flex-1 min-w-0 m-0 truncate text-[15px] leading-5 font-semibold" data-testid="config-editor-title" data-ux-id="title" id="config-editor-title" style="color: var(--text-primary);" title="Edit config">
+   "Edit config"
+  <span class="ce-ident" data-ux-id="header-identity" title="Maps">
+   <span aria-hidden="true" class="ce-chip" style="--c: #3ba8d4;">
+   <span data-user-text="true">
+    "Maps"
+ <div aria-label="Harness" class="cb-kind" data-at="2" data-kind="terminal" data-testid="config-editor-tabs" data-ux-id="harness" role="radiogroup">
+  <button aria-checked="false" class="cb-seg focus-ring" data-kind="claude" data-testid="config-editor-tab-claude" data-ux-id="tab-claude" role="radio" tabindex="-1" type="button">
+   <span aria-hidden="true" class="hpill hpill--mark" data-harness="claude">
+    <span class="hpill-logo" style="--h: var(--color-peach);">
+     <svg aria-hidden="true" fill="none" focusable="false" stroke-linecap="round" stroke-width="2.5" stroke="currentColor" viewBox="0 0 24 24">
+      <path d="M12 2v8.5M12 13.5V22M2 12h8.5M13.5 12H22M4.93 4.93l6.01 6.01M13.06 13.06l6.01 6.01M19.07 4.93l-6.01 6.01M10.94 13.06l-6.01 6.01">
+   <span>
+    "Claude Code"
+  <button aria-checked="false" class="cb-seg focus-ring" data-kind="codex" data-testid="config-editor-tab-codex" data-ux-id="tab-codex" role="radio" tabindex="-1" type="button">
+   <span aria-hidden="true" class="hpill hpill--mark" data-harness="codex">
+    <span class="hpill-logo" style="--h: var(--color-mauve);">
+     <svg aria-hidden="true" fill="none" focusable="false" stroke-linecap="round" stroke-width="2" stroke="currentColor" viewBox="0 0 24 24">
+      <path d="M12 2C9 2 6.5 4 6 7c-2.5 1-4 3.5-4 6.5C2 17 5 20 8.5 20c1.5 0 3-.5 4-1.5 1 1 2.5 1.5 4 1.5 3.5 0 6.5-3 6.5-6.5 0-3-1.5-5.5-4-6.5C18.5 4 15.5 2 12 2z">
+      <path d="M12 8v8M8 12h8">
+   <span>
+    "Codex"
+  <button aria-checked="true" class="cb-seg focus-ring" data-kind="terminal" data-testid="config-editor-tab-terminal" data-ux-id="tab-terminal" role="radio" tabindex="0" type="button">
+   <span aria-hidden="true" class="hpill hpill--mark" data-harness="shell">
+    <span class="hpill-logo">
+     <svg aria-hidden="true" focusable="false" viewBox="0 0 24 24">
+      <polyline fill="none" points="4 6 10 12 4 18" stroke-linecap="round" stroke-linejoin="round" stroke-width="2.4" stroke="currentColor">
+      <rect fill="currentColor" height="4" rx="1" width="8" x="12.5" y="14.5">
+   <span>
+    "Terminal"
+## block 85
+<details class="ce-grp" data-ux-id="group-startup">
+ <summary data-testid="config-group-startup">
+  <span class="ce-gn">
+   "Startup"
+  <span class="ce-gs">
+   "1 argument"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 21]
+## block 86
+<details class="ce-grp" data-ux-id="group-session">
+ <summary data-testid="config-group-session">
+  <span class="ce-gn">
+   "Session behaviour"
+  <span class="ce-gs">
+   "Default"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 23]
+  [block 25]
+  [block 28]
+## block 87
+<details class="ce-grp" data-ux-id="group-startup">
+ <summary data-testid="config-group-startup">
+  <span class="ce-gn">
+   "Startup"
+  <span class="ce-gs">
+   "Default"
+  <span aria-hidden="true" class="cb-exp">
+   <svg focusable="false" viewBox="0 0 12 12">
+    <path d="M4.5 2.5 8 6l-3.5 3.5">
+ <div class="ce-gb">
+  [block 21]

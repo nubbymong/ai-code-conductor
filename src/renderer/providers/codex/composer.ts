@@ -7,16 +7,16 @@
  * door for one of Codex's own control lines: the strip's Compact, its Model
  * and Effort picks and its mode pill.
  */
-import { useSessionStore, type Session } from '../stores/sessionStore'
-import { useRegistryStore } from '../stores/registryStore'
-import { codexModelNames, codexEffortRuns, type CodexModelSources, type ModelRegistry } from '../../shared/model-registry'
-import { CODEX_PERSISTENT_LEVEL, codexFooterModels, codexFooterReading, type CodexFooterModels, type CodexFooterReading } from '../../shared/codex-screen'
-import { readSessionScreen, type ScreenLine } from '../components/terminal/screenRegistry'
-import { tabRunsOnAMachine } from '../hooks/useRunsOnAMachine'
-import type { CliBarCommand, PlanModeWhy, SubmitTextResult } from '../../shared/types'
-import { IN_THE_WAY_WORDS } from './tab-toast-words'
+import { useSessionStore, type Session } from '../../stores/sessionStore'
+import { useRegistryStore } from '../../stores/registryStore'
+import { codexModelNames, codexEffortRuns, type CodexModelSources, type ModelRegistry } from '../../../shared/model-registry'
+import { CODEX_PERSISTENT_LEVEL, codexFooterModels, codexFooterReading, type CodexFooterModels, type CodexFooterReading } from '../../../shared/codex-screen'
+import { readSessionScreen, type ScreenLine } from '../../components/terminal/screenRegistry'
+import { tabRunsOnAMachine } from '../../hooks/useRunsOnAMachine'
+import type { CliBarCommand, PlanModeWhy, SubmitTextResult } from '../../../shared/types'
+import { IN_THE_WAY_WORDS } from '../../lib/tab-toast-words'
 
-export type { CodexFooterReading } from '../../shared/codex-screen'
+export type { CodexFooterReading } from '../../../shared/codex-screen'
 
 /** CXF38: what a Codex session knows of its model, for codexModelShown (the
  *  strip's Model pill and the sidebar card): the footer reading on its record,

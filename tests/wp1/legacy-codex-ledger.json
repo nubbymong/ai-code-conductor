@@ -3105,18 +3105,6 @@
       "note": "P14: the comment naming the Codex remote launch as a reader"
     },
     {
-      "path": "src/main/config-manager.ts",
-      "predicates": [
-        "P05",
-        "P07",
-        "P14"
-      ],
-      "category": "LAUNCH",
-      "disposition": "retain",
-      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); tests/unit/config-manager-migration.test.ts",
-      "note": "config migration strips legacy fields per provider; not account state"
-    },
-    {
       "path": "src/main/conversation-running-time.ts",
       "predicates": [
         "P14"
@@ -4072,6 +4060,18 @@
       "note": "P01 and P14: the file name and one mention; created by PARI42 PR 6, a constant and no logic"
     },
     {
+      "path": "src/main/providers/codex/options.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P14"
+      ],
+      "category": "LAUNCH",
+      "disposition": "added",
+      "evidence": "the checks a restored Codex session's options are held to, moved unchanged from the restored-start cleaning into Codex's package (WP1.42, WP1.68); tests/unit/main/sanitize-restored-spawn-options.test.ts, tests/unit/main/codex-extra-args-launch.test.ts",
+      "note": ""
+    },
+    {
       "path": "src/main/providers/codex/over-ssh-env.ts",
       "predicates": [
         "P01",
@@ -4563,13 +4563,11 @@
     {
       "path": "src/main/sanitize-restored-spawn-options.ts",
       "predicates": [
-        "P05",
-        "P07",
         "P14"
       ],
       "category": "LAUNCH",
       "disposition": "replace",
-      "evidence": "WP2 commit 4: the Codex model bound (CODEX_MODEL_RE, shared with the pty:spawn schema) and its fail-open repair for a restored session of any provider; tests/unit/main/sanitize-restored-spawn-options.test.ts, tests/wp1/launch-handoff.test.ts (WP1.42); WP2 PR 3 P3.8 (row 40): a restored Codex effort off CODEX_EFFORTS is dropped (the model default), never widened (WP1.42); tests/unit/main/codex-effort-allowlist.test.ts; WP2 PR 3 P3.8 round 1 (rows 39, 69): CODEX_PRESETS gains plan; the Codex model bound is the shared one the picker uses (WP1.42); tests/unit/main/codex-effort-allowlist.test.ts; WP2 PR 3 P3.11 (row 62, extra CLI arguments; parity) (WP1.42): codexExtraArgsProblem, next to Claude's rule: Claude's charset and cap, and Codex's refusals; a restored Codex session's refused extra arguments are dropped, never widened; tests/unit/main/codex-extra-args-guard.test.ts; WP2 PR 3 P3.11 round 1 (ADR-009 pass 1, spec and quality findings) (WP1.42): the extra CLI arguments rules move to src/shared/extra-args.ts and are re-exported; the Claude restore check calls the shared helper (the same values pass); tests/unit/main/sanitize-restored-spawn-options.test.ts, tests/unit/main/codex-extra-args-launch.test.ts",
+      "evidence": "WP2 commit 4: the Codex model bound (CODEX_MODEL_RE, shared with the pty:spawn schema) and its fail-open repair for a restored session of any provider; tests/unit/main/sanitize-restored-spawn-options.test.ts, tests/wp1/launch-handoff.test.ts (WP1.42); WP2 PR 3 P3.8 (row 40): a restored Codex effort off CODEX_EFFORTS is dropped (the model default), never widened (WP1.42); tests/unit/main/codex-effort-allowlist.test.ts; WP2 PR 3 P3.8 round 1 (rows 39, 69): CODEX_PRESETS gains plan; the Codex model bound is the shared one the picker uses (WP1.42); tests/unit/main/codex-effort-allowlist.test.ts; WP2 PR 3 P3.11 (row 62, extra CLI arguments; parity) (WP1.42): codexExtraArgsProblem, next to Claude's rule: Claude's charset and cap, and Codex's refusals; a restored Codex session's refused extra arguments are dropped, never widened; tests/unit/main/codex-extra-args-guard.test.ts; WP2 PR 3 P3.11 round 1 (ADR-009 pass 1, spec and quality findings) (WP1.42): the extra CLI arguments rules move to src/shared/extra-args.ts and are re-exported; the Claude restore check calls the shared helper (the same values pass); tests/unit/main/sanitize-restored-spawn-options.test.ts, tests/unit/main/codex-extra-args-launch.test.ts; a restored session's options are cleaned by the package that owns them (HarnessOptionsPart), the same checks in the same order, and this file names no provider (WP1.42, WP1.68); tests/unit/main/sanitize-restored-spawn-options.test.ts, tests/unit/config-options-files-record.test.ts",
       "note": "re-dispositioned in WP2 commit 4 (was retain)"
     },
     {
@@ -5008,7 +5006,9 @@
       "category": "MODELS-PRICING",
       "disposition": "replace",
       "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); tests/unit/renderer/codex-models.test.ts; WP2 PR 3 P3.8 (rows 39, 40): the hand-kept model list is replaced by the registry's Codex models with Default, a saved model the list no longer offers kept and marked, and Codex's levels per model (WP1.68); tests/unit/renderer/codex-models.test.ts; WP2 PR 3 P3.8 round 1 (row 40): a new config starts on the list's first model at Default effort, as a new Claude config does (WP1.68); session-dialog-codex-model.test.tsx (deleted with the session dialog in 2.1.3-beta.39; its cases moved to tests/unit/renderer/config-editor-carried.test.tsx, tests/unit/renderer/config-editor-save.test.tsx, tests/unit/renderer/config-editor-groups.test.tsx, tests/unit/renderer/codex-models.test.ts); 2.1.3-beta.11 aggregate: that first model counts only the models every supported version in resources/codex-model-catalogue.json lists, so a model only newer versions list is skipped, and Default when none qualifies (WP1.68); tests/unit/renderer/codex-models.test.ts",
-      "note": "re-dispositioned in WP2 PR 3 P3.8 (was retain)"
+      "note": "re-dispositioned in WP2 PR 3 P3.8 (was retain)",
+      "resolved": true,
+      "resolvedEvidence": "moved into the window's Codex package, src/renderer/providers/codex/models.ts, the same rows and the same new-config model; its effort rows are read from the registry's own builder, as the old helper read them (WP1.68); tests/unit/renderer/codex-models.test.ts, tests/unit/codex-models-from-installed-list.test.ts"
     },
     {
       "path": "src/renderer/components/AccountUsagePanel.tsx",
@@ -5194,13 +5194,11 @@
     {
       "path": "src/renderer/components/LogsPane.tsx",
       "predicates": [
-        "P05",
-        "P07",
         "P11"
       ],
       "category": "UI-ONLY",
       "disposition": "replace",
-      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); reads settings.codexEnabled (the saved Codex switch, which main also reads as the Codex package's enablement key) and the provider labels; WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): a Codex config's opt-out read from its codexOptions; the no-transcript text names Codex; tests/unit/renderer/logs-pane.test.tsx",
+      "evidence": "unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); reads settings.codexEnabled (the saved Codex switch, which main also reads as the Codex package's enablement key) and the provider labels; WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): a Codex config's opt-out read from its codexOptions; the no-transcript text names Codex; tests/unit/renderer/logs-pane.test.tsx; the config's indexing opt-out is read from the options of the session's own assistant, not by its name (WP1.68); tests/unit/renderer/logs-pane.test.tsx",
       "note": "session/logs/sidebar surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope; re-dispositioned in WP2 PR 3 P3.12 (was retain)"
     },
     {
@@ -6036,18 +6034,6 @@
       "note": "session/logs/sidebar surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope"
     },
     {
-      "path": "src/renderer/lib/codexComposer.ts",
-      "predicates": [
-        "P01",
-        "P07",
-        "P11"
-      ],
-      "category": "UI-ONLY",
-      "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.8 round 1 (rows 41, 61, 69) module (src/renderer/lib/codexComposer.ts): every command the app types into a Codex session (Compact's /compact, the model pill's /model, Plan mode's /plan) goes through one gate: typed only into Codex's ready, empty composer as the terminal's live screen shows it (the footer on the last line, the composer above it, no blocking prompt), Enter 300 ms later only in the same run and only when the composer holds exactly that command, else nothing typed and a reason; a bounded wait for Plan mode (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.8 round 2 (rows 41, 61, 69): the footer is anchored to a Codex level after the model (the session's launch model, codexOptions.model, or a listed one), approval requests block, only the two dim placeholders read as empty, the Enter needs the command typed with nothing in the way, one command per session is pending at a time, and Plan mode types only into the first ready prompt (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.8 round 3 (row 69): Codex's start-up MCP row reads as still starting; a withheld command is erased (the app's own characters only); Plan mode tries again and names the real reason; the Plan mode reading comes only from the footer under the composer (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.8 round 4 (row 69): the erase reads the screen again one poll later first; the start-up row counts only in its place and during the run's start-up; the Plan mode segment is held to Codex's right edge (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.8 round 5 (row 69): the runs past their start-up are kept one per session (its latest), a session seen with no live run let go, at most 256 (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.10: the pure screen reading moved byte-identically to src/shared/codex-screen.ts (re-exported here) so main's Watchdog uses the same reading; Codex's hook review screens read as blocking (WP1.68); tests/unit/renderer/codex-screen-hooks-review.test.ts, tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.15 (row 70): sendImagePathToCodex types the Alt+V line naming a saved image (ASCII, CODEX_IMAGE_LINE) through typeIntoCodexComposer and reports why it was not sent (WP1.68); the renderer's codex-image-paste.test.ts; WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.68): typeIntoCodexComposer takes a wrapped option, used only for the Alt+V image line, which is then read over the composer rows Codex wraps it onto (codexTextTyped); the renderer's codex-image-paste.test.ts; 2.1.3-beta.17 section C6: sendImagePathToCodex takes the line's words from its caller (the Snap sentence too) and, for a composer holding an image main pasted and left there, says the image is at the prompt and types nothing (WP1.68); the renderer's codex-image-paste.test.ts; 2.1.3-beta.22 (ADR-032): sendImagePathToCodex, its notes (CODEX_IMAGE_LINE, IMAGE_TYPED_NOT_SENT, IMAGE_TAKEN_BACK, IMAGE_BEHIND_QUESTION, IMAGE_AT_PROMPT) and typeIntoCodexComposer's `wrapped` option, which only it used, deleted with the path route; codexTextTyped's wrapped reading stays in src/shared/codex-screen.ts for main's submit primitive (WP1.68); tests/unit/main/path-route-deleted.test.ts, tests/unit/shared/codex-text-typed-wrap.test.ts, tests/unit/renderer/codex-composer.test.ts",
-      "note": "created by WP2 PR 3 P3.8 round 1; renderer only, writes constants through writeSessionInput 2.1.3-beta.42 CTRL42 PR 4 (#853): the window's typing described above went; main types (composer-submit.ts). The module keeps the footer reading, the next start's choices, main's answer in words and the Plan mode note."
-    },
-    {
       "path": "src/renderer/lib/command-upgrade.ts",
       "predicates": [
         "P05"
@@ -6262,6 +6248,28 @@
       "note": "created by the PR #705 review fix (2.1.3-beta.7 section A3); replaces four hand-written copies of the same map"
     },
     {
+      "path": "src/renderer/providers/claude/options.ts",
+      "predicates": [
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "what Claude Code's options give a tab's record and what a saved tab keeps of them, moved from the window's save and restore (WP1.68); tests/unit/config-options-files-record.test.ts, tests/unit/renderer/session-persistence-codex-review.test.ts",
+      "note": ""
+    },
+    {
+      "path": "src/renderer/providers/codex/composer.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "new WP2 PR 3 P3.8 round 1 (rows 41, 61, 69) module (src/renderer/lib/codexComposer.ts): every command the app types into a Codex session (Compact's /compact, the model pill's /model, Plan mode's /plan) goes through one gate: typed only into Codex's ready, empty composer as the terminal's live screen shows it (the footer on the last line, the composer above it, no blocking prompt), Enter 300 ms later only in the same run and only when the composer holds exactly that command, else nothing typed and a reason; a bounded wait for Plan mode (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.8 round 2 (rows 41, 61, 69): the footer is anchored to a Codex level after the model (the session's launch model, codexOptions.model, or a listed one), approval requests block, only the two dim placeholders read as empty, the Enter needs the command typed with nothing in the way, one command per session is pending at a time, and Plan mode types only into the first ready prompt (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.8 round 3 (row 69): Codex's start-up MCP row reads as still starting; a withheld command is erased (the app's own characters only); Plan mode tries again and names the real reason; the Plan mode reading comes only from the footer under the composer (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.8 round 4 (row 69): the erase reads the screen again one poll later first; the start-up row counts only in its place and during the run's start-up; the Plan mode segment is held to Codex's right edge (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.8 round 5 (row 69): the runs past their start-up are kept one per session (its latest), a session seen with no live run let go, at most 256 (WP1.68); tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.10: the pure screen reading moved byte-identically to src/shared/codex-screen.ts (re-exported here) so main's Watchdog uses the same reading; Codex's hook review screens read as blocking (WP1.68); tests/unit/renderer/codex-screen-hooks-review.test.ts, tests/unit/renderer/codex-composer.test.ts; WP2 PR 3 P3.15 (row 70): sendImagePathToCodex types the Alt+V line naming a saved image (ASCII, CODEX_IMAGE_LINE) through typeIntoCodexComposer and reports why it was not sent (WP1.68); the renderer's codex-image-paste.test.ts; WP2 PR 3 P3.15 round 1 (the spec, code-quality and ADR-009 lens findings, and the VM re-check) (WP1.68): typeIntoCodexComposer takes a wrapped option, used only for the Alt+V image line, which is then read over the composer rows Codex wraps it onto (codexTextTyped); the renderer's codex-image-paste.test.ts; 2.1.3-beta.17 section C6: sendImagePathToCodex takes the line's words from its caller (the Snap sentence too) and, for a composer holding an image main pasted and left there, says the image is at the prompt and types nothing (WP1.68); the renderer's codex-image-paste.test.ts; 2.1.3-beta.22 (ADR-032): sendImagePathToCodex, its notes (CODEX_IMAGE_LINE, IMAGE_TYPED_NOT_SENT, IMAGE_TAKEN_BACK, IMAGE_BEHIND_QUESTION, IMAGE_AT_PROMPT) and typeIntoCodexComposer's `wrapped` option, which only it used, deleted with the path route; codexTextTyped's wrapped reading stays in src/shared/codex-screen.ts for main's submit primitive (WP1.68); tests/unit/main/path-route-deleted.test.ts, tests/unit/shared/codex-text-typed-wrap.test.ts, tests/unit/renderer/codex-composer.test.ts; moved from src/renderer/lib/codexComposer.ts into the window's Codex package, whose descriptor hands the app Compact, the note's hover and the Plan mode note (WP1.68); tests/unit/renderer/codex-composer.test.ts, tests/unit/renderer/codex-command-on-machine.test.ts",
+      "note": "created by WP2 PR 3 P3.8 round 1; renderer only, writes constants through writeSessionInput 2.1.3-beta.42 CTRL42 PR 4 (#853): the window's typing described above went; main types (composer-submit.ts). The module keeps the footer reading, the next start's choices, main's answer in words and the Plan mode note."
+    },
+    {
       "path": "src/renderer/providers/codex/index.ts",
       "predicates": [
         "P01",
@@ -6286,6 +6294,29 @@
       "category": "UI-ONLY",
       "disposition": "added",
       "evidence": "2.1.3-beta.42 lane CTRL42 PR 2 (issues 847, 858): the Codex package's mode control: what the strip's mode pill reads from the conversation's record and what a pick types or saves (WP1.68); tests/unit/renderer/strip-mode-control.test.ts",
+      "note": ""
+    },
+    {
+      "path": "src/renderer/providers/codex/models.ts",
+      "predicates": [
+        "P01",
+        "P11"
+      ],
+      "category": "MODELS-PRICING",
+      "disposition": "added",
+      "evidence": "the Codex model and effort pickers' rows, moved from src/renderer/codex-models.ts into the window's Codex package, unchanged in what they offer (WP1.68); tests/unit/renderer/codex-models.test.ts, tests/unit/codex-models-from-installed-list.test.ts",
+      "note": ""
+    },
+    {
+      "path": "src/renderer/providers/codex/options.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P11"
+      ],
+      "category": "UI-ONLY",
+      "disposition": "added",
+      "evidence": "what Codex's options give a tab's record and what a saved tab keeps of them (WP1.68); tests/unit/config-options-files-record.test.ts",
       "note": ""
     },
     {
@@ -6322,13 +6353,12 @@
     {
       "path": "src/renderer/session-persistence.ts",
       "predicates": [
-        "P05",
         "P07",
         "P11"
       ],
       "category": "LAUNCH",
       "disposition": "replace",
-      "evidence": "WP2 commit 6c: a reopened Codex session keeps its account binding (providerAccountId, never a launch acknowledgement) and saves it again; a Claude session never carries one (WP1.38, WP1.42); tests/unit/renderer/session-persistence-restore.test.ts; WP2 commit 6e: a transient install tab is never saved, so a later start never runs it again (WP1.2); tests/unit/renderer/transient-terminal.test.tsx; WP2 PR 3 P3.6 (row 22): persistSessionProviderAccount pins and saves the Codex account a switched session runs under (WP1.68); tests/unit/renderer/codex-switch-account.test.tsx; WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): a restored Codex session's opt-out read from its codexOptions; tests/unit/renderer/session-persistence-restore.test.ts",
+      "evidence": "WP2 commit 6c: a reopened Codex session keeps its account binding (providerAccountId, never a launch acknowledgement) and saves it again; a Claude session never carries one (WP1.38, WP1.42); tests/unit/renderer/session-persistence-restore.test.ts; WP2 commit 6e: a transient install tab is never saved, so a later start never runs it again (WP1.2); tests/unit/renderer/transient-terminal.test.tsx; WP2 PR 3 P3.6 (row 22): persistSessionProviderAccount pins and saves the Codex account a switched session runs under (WP1.68); tests/unit/renderer/codex-switch-account.test.tsx; WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): a restored Codex session's opt-out read from its codexOptions; tests/unit/renderer/session-persistence-restore.test.ts; each assistant's options are saved and restored by its own window part, and what only one assistant has is asked of its descriptor, not its name (WP1.68); tests/unit/config-options-files-record.test.ts",
       "note": "saved sessions carry the provider-account binding so restore resolves an exact realm",
       "adaptsTests": [
         "tests/unit/renderer/session-persistence-restore.test.ts"
@@ -7238,6 +7268,16 @@
       "category": "LAUNCH",
       "disposition": "added",
       "evidence": "provider-neutral data contracts (design 5); realm kind codex-home; tests/wp1/provider-conformance.test.ts (WP1.56)",
+      "note": ""
+    },
+    {
+      "path": "src/shared/providers/options.ts",
+      "predicates": [
+        "P14"
+      ],
+      "category": "CORE",
+      "disposition": "added",
+      "evidence": "new module: the one pair that reads and writes an assistant's own options on a config and a saved tab (WP1.66); tests/unit/shared/harness-options.test.ts",
       "note": ""
     },
     {
@@ -8715,6 +8755,268 @@
       "note": ""
     },
     {
+      "path": "tests/fixtures/config-options/codex-model-catalogue.json",
+      "predicates": [
+        "P01"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: an input of the record of a config's and a tab's options (WP1.66); tests/unit/renderer/config-options-window-record.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/configs.json",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: an input of the record of a config's and a tab's options (WP1.66); tests/unit/config-options-files-record.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/model-registry.json",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: an input of the record of a config's and a tab's options (WP1.66); tests/unit/renderer/config-options-window-record.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/configs.read.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/config-options-files-record.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/configs.written.json",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/config-options-files-record.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/launched.session-state.json",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/config-options-files-record.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/launched.starts.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/config-options-files-record.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/launched.tabs.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/config-options-files-record.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/launched.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/config-options-files-record.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/tabs.loaded-again.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/config-options-files-record.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/tabs.loaded.json",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/config-options-files-record.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/tabs.read.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/config-options-files-record.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/tabs.restored-again.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/config-options-files-record.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/tabs.restored.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/config-options-files-record.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/tabs.saved.json",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/config-options-files-record.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/tabs.starts.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/config-options-files-record.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/texts.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/renderer/config-options-window-record.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/window.changed.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/renderer/config-options-window-record.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/window.container.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/renderer/config-options-window-record.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/window.here.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/renderer/config-options-window-record.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/window.machine.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/renderer/config-options-window-record.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/window.new.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/renderer/config-options-window-record.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/record/window.switched.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: what the app writes or draws, held byte for byte (WP1.66); tests/unit/renderer/config-options-window-record.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/fixtures/config-options/session-state.json",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new fixture: an input of the record of a config's and a tab's options (WP1.66); tests/unit/config-options-files-record.test.ts",
+      "note": ""
+    },
+    {
       "path": "tests/fixtures/local-launch-characterisation.json",
       "predicates": [
         "P04",
@@ -8896,6 +9198,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 lane ISO (2026-10-04) test helper (3c50f66f): the home guard every vitest run loads first; it names CODEX_HOME and .codex only to capture the real ones as protected roots and to point the variable at an isolated folder; tests never act on a real home (WP1.33); tests/unit/test-isolation/home-guard.test.ts",
       "note": "created by WP2 PR 4 (lane ISO): enforced test isolation"
+    },
+    {
+      "path": "tests/helpers/main-options-parts.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "test helper: the two packages' options parts stood in main's registry, for tests of a restored start and a saved file's read that compose no package (WP1.68); tests/unit/main/sanitize-restored-spawn-options.test.ts",
+      "note": ""
     },
     {
       "path": "tests/helpers/page-names.ts",
@@ -9725,6 +10037,18 @@
       "category": "TEST",
       "disposition": "retain",
       "evidence": "existing test retained unchanged; must stay green on the merge candidate (WP1.33); listed in docs/wp1/baseline-test-inventory.json",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/config-options-files-record.test.ts",
+      "predicates": [
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: a config file and a saved-tabs file with every option of each assistant are loaded, saved, launched and checked at start to the recorded bytes (WP1.66); tests/unit/config-options-files-record.test.ts",
       "note": ""
     },
     {
@@ -15250,11 +15574,12 @@
       "predicates": [
         "P01",
         "P07",
+        "P10",
         "P13"
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): a new Codex config starts on Default, and a saved one keeps what it says (WP1.33); tests/unit/renderer/codex-new-session-permissions.test.ts",
+      "evidence": "2.1.3-beta.42 lane CTRL42 PR 3 (issue 852): a new Codex config starts on Default, and a saved one keeps what it says (WP1.33); tests/unit/renderer/codex-new-session-permissions.test.ts; its reads of the form go through the row data's own readers (WP1.68); tests/unit/renderer/codex-new-session-permissions.test.ts",
       "note": ""
     },
     {
@@ -15522,6 +15847,17 @@
       "note": "P13: lines name the Codex descriptor; created by PARI42 PR 7, renamed in UNI44 PR 4"
     },
     {
+      "path": "tests/unit/renderer/config-options-window-record.test.tsx",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: every element of the config window for each assistant and a terminal, what Save hands on and what a descriptor says of a session's options, as recorded (WP1.66); tests/unit/renderer/config-options-window-record.test.tsx",
+      "note": ""
+    },
+    {
       "path": "tests/unit/renderer/config-row-persistent-title.test.tsx",
       "predicates": [
         "P05",
@@ -15647,6 +15983,18 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new 2.2.0 test (tests/unit/renderer/guide-topics.test.tsx): the Feature Guide's list of topics; it names Codex only to switch both assistants off, for the line that asking is off; no legacy Codex code path (WP1.68)",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/harness-options-kept.test.tsx",
+      "predicates": [
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: a tab of an assistant with no field of its own keeps its options through a launch, a save and a restore (WP1.66); tests/unit/renderer/harness-options-kept.test.tsx",
       "note": ""
     },
     {
@@ -17202,6 +17550,7 @@
       "path": "tests/unit/renderer/unknown-assistant-tab.test.tsx",
       "predicates": [
         "P05",
+        "P07",
         "P13"
       ],
       "category": "TEST",
@@ -18156,6 +18505,17 @@
       "disposition": "added",
       "evidence": "2.1.3 lane GUIDE45 PR 9: the list of ordinary questions asked of the guide's field has one that turns on the second assistant, by its name; words of a question only, no provider name is compared and no Codex code path is added (WP1.68); tests/unit/shared/guide-search.test.ts",
       "note": "newly names Codex in GUIDE45 PR 9"
+    },
+    {
+      "path": "tests/unit/shared/harness-options.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: an assistant's options are read and written in its package's field, or in its own entry of the slot (WP1.66); tests/unit/shared/harness-options.test.ts",
+      "note": ""
     },
     {
       "path": "tests/unit/shared/insights-codex-report.test.ts",

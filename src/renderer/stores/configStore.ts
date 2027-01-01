@@ -85,6 +85,8 @@ export interface TerminalConfig {
   provider: ProviderId
   claudeOptions?: ClaudeOptions
   codexOptions?: CodexOptions
+  /** The options of an assistant with no field of its own, by assistant id (shared/providers/options.ts). */
+  harnessOptions?: import('../../shared/providers/options').HarnessOptions
   /** WP2: the provider account a session of this config runs under (Codex
    *  only) -- an opaque registry id, never a path or a credential. Absent =
    *  the provider default at launch. */

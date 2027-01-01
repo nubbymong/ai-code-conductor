@@ -11,6 +11,9 @@
  * (tests/unit/renderer/session-dialog-codex-extra-args.test.tsx).
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import { standMainOptionsParts } from '../../helpers/main-options-parts'
+
+standMainOptionsParts()
 
 const handlers = new Map<string, (...a: unknown[]) => unknown>()
 vi.mock('electron', () => ({

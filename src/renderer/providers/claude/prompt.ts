@@ -29,12 +29,12 @@
  * session helper on its machine (the request's `enterApart`, 2.1.3-beta.19
  * section 6.1): there this types the line alone and main types its Enter.
  */
-import { claudeImagePlaceholders, claudeReadyEmptyWhy, claudeWhyTag, readClaudeForTyping, readClaudeScreenWhy, type ClaudeScreenReading } from '../../shared/claude-screen'
-import { CLAUDE_MARKER_REFUSED, canvasMarkerLineOk } from '../../shared/canvas-marker-line'
-import type { ClaudeMarkerAnswer } from '../../shared/types'
-import { readSessionScreen, type ScreenLine } from '../components/terminal/screenRegistry'
-import { writeSessionInput } from '../components/terminal/tmuxWheelScroll'
-import { claudeRunAnywayBox, CLAUDE_QUESTION_OVER_PROMPT } from '../../shared/claude-screen'
+import { claudeImagePlaceholders, claudeReadyEmptyWhy, claudeWhyTag, readClaudeForTyping, readClaudeScreenWhy, type ClaudeScreenReading } from '../../../shared/claude-screen'
+import { CLAUDE_MARKER_REFUSED, canvasMarkerLineOk } from '../../../shared/canvas-marker-line'
+import type { ClaudeMarkerAnswer } from '../../../shared/types'
+import { readSessionScreen, type ScreenLine } from '../../components/terminal/screenRegistry'
+import { writeSessionInput } from '../../components/terminal/tmuxWheelScroll'
+import { claudeRunAnywayBox, CLAUDE_QUESTION_OVER_PROMPT } from '../../../shared/claude-screen'
 
 export const CLAUDE_NOT_AT_PROMPT = 'Claude Code is not at its prompt, so nothing was sent.'
 export const CLAUDE_BUSY_NOW = 'Claude Code is busy with a turn, so nothing was sent.'

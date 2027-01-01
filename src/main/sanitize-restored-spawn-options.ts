@@ -14,6 +14,8 @@
  *     the charset guard that stops shell injection at the unquoted interpolation
  *     site; this helper only ever removes or floors, it never widens what the
  *     strict schema would accept.
+ * What a harness's own options and fields are held to is its package's
+ * (HarnessOptionsPart, each package's options.ts):
  *   - codex `permissionsPreset`: a missing/invalid preset is floored to the
  *     least-privilege 'read-only' so the codex session still launches.
  *   - codex `model`: an invalid one is DROPPED; the session launches on the
@@ -29,8 +31,9 @@
  * mutates the input.
  */
 import { UUID_RE } from './logging/transcript-discovery'
+import { harnessOptionsParts } from './providers'
 import { CODEX_MODEL_ID_MAX, CODEX_MODEL_ID_RE } from '../shared/model-registry'
-import { claudeExtraArgsProblem, codexExtraArgsProblem, type ClaudeLaunchHost } from '../shared/extra-args'
+import type { RestoredSpawnLaunch } from './providers/core'
 import { CODEX_PERMISSION_PRESETS } from '../shared/types'
 
 /** The Codex permission presets (the one list, src/shared/types.ts). 'plan'
@@ -72,16 +75,6 @@ export {
   codexExtraArgsProblem,
 } from '../shared/extra-args'
 
-/** What the spawn's door knows of the launch for the extra CLI arguments
- *  rule: the kind of machine it
- *  runs on (`host`: the door resolves it before this step, as the launch
- *  does), and where to say why saved arguments were left out (`extraArgsLeftOut`,
- *  the rule's own reason; the door hands it to the tab, S34). */
-export interface RestoredSpawnLaunch {
-  readonly host?: ClaudeLaunchHost
-  readonly extraArgsLeftOut?: (why: string) => void
-}
-
 export function sanitizeRestoredSpawnOptions<T>(
   options: T,
   log: (msg: string) => void = () => {},
@@ -101,81 +94,12 @@ export function sanitizeRestoredSpawnOptions<T>(
     }
   }
 
-  if (out.provider === 'codex') {
-    if (!out.codexOptions || typeof out.codexOptions !== 'object') {
-      log('[pty] #397: restored codex session had no codexOptions; defaulting to read-only')
-      out.codexOptions = { permissionsPreset: 'read-only' }
-    } else if (!(CODEX_PRESETS as readonly string[]).includes(out.codexOptions.permissionsPreset)) {
-      log('[pty] #397: restored codex session had an invalid permissionsPreset; defaulting to read-only')
-      out.codexOptions = { ...out.codexOptions, permissionsPreset: 'read-only' }
-    }
-  }
-  // A non-Codex session never reads codexOptions, but the strict parse still
-  // checks it: a malformed leftover (not an object, or no valid preset) is
-  // dropped rather than left to wedge the session.
-  if (out.provider !== 'codex' && out.codexOptions !== undefined
-      && (!out.codexOptions || typeof out.codexOptions !== 'object' || !(CODEX_PRESETS as readonly string[]).includes(out.codexOptions.permissionsPreset))) {
-    log('[pty] #397: dropping unusable Codex options left on a non-Codex session')
-    out.codexOptions = undefined
-  }
-  // Whatever the provider: the strict parse bounds codexOptions.model for
-  // every session, so a stale value left on a restored Claude session would
-  // otherwise wedge it too.
-  if (out.codexOptions && typeof out.codexOptions === 'object') {
-    const model = out.codexOptions.model
-    if (model !== undefined && model !== '' && !(typeof model === 'string' && model.length <= CODEX_MODEL_MAX && CODEX_MODEL_RE.test(model))) {
-      log('[pty] #397: dropping an invalid persisted Codex model; the session launches with the default model')
-      out.codexOptions = { ...out.codexOptions, model: undefined }
-    }
-    // P3.8: the same for the effort, which the strict parse holds to
-    // CODEX_EFFORTS; dropped, the session starts on its model's own default.
-    const effort = out.codexOptions.reasoningEffort
-    if (effort !== undefined && !(CODEX_EFFORTS as readonly unknown[]).includes(effort)) {
-      log('[pty] dropping an invalid persisted Codex reasoning effort; the session launches with the model default')
-      out.codexOptions = { ...out.codexOptions, reasoningEffort: undefined }
-    }
-    // P3.11 (row 62): extra CLI arguments the strict parse refuses are
-    // dropped; the session launches without them.
-    const extraArgs = out.codexOptions.extraArgs
-    if (extraArgs !== undefined && codexExtraArgsProblem(extraArgs) !== null) {
-      log('[pty] dropping invalid persisted Codex extra CLI arguments; the session launches without them')
-      out.codexOptions = { ...out.codexOptions, extraArgs: undefined }
-    }
-    // #852: the window asks for Standard or nothing (never saved).
-    if (out.codexOptions.resumePermissions !== undefined && out.codexOptions.resumePermissions !== 'standard') {
-      log('[pty] dropping an invalid Codex resume permissions request')
-      out.codexOptions = { ...out.codexOptions, resumePermissions: undefined }
-    }
-  }
-
-  // Phase 5 started PERSISTING these two, so a corrupt-but-parseable file can
-  // now carry values the strict parse rejects — which would wedge the whole
-  // spawn this helper exists to rescue (#413 review, S2). Dropped, never
-  // coerced: an absent value means "emit no flag", the least-privilege shape,
-  // and dropping preserves this helper's only-removes-or-floors property.
-  if (out.permissionMode !== undefined) {
-    const ok =
-      out.permissionMode === '' || (PERMISSION_MODES as readonly string[]).includes(out.permissionMode)
-    if (!ok) {
-      log('[pty] #397: dropping an invalid persisted permissionMode; the session launches with the default')
-      out.permissionMode = undefined
-    }
-  }
-  if (out.extraArgs !== undefined) {
-    // The cap, charset, trailing backslash and the table's rule the schema
-    // applies (claudeExtraArgsProblem, src/shared/extra-args.ts), with the
-    // kind of machine the launch runs on when the door gives it
-    // (a drive path is a folder of the session's own on a Mac
-    // or Linux machine). The log says why, and so does `extraArgsLeftOut`,
-    // which the door hands to the tab (S34); the tab's mark reads its saved
-    // arguments against the same rule (src/shared/extra-args-marks.ts).
-    const problem = claudeExtraArgsProblem(out.extraArgs, { host: launch.host })
-    if (problem !== null) {
-      log(`[pty] #397: dropping invalid persisted extraArgs; the session launches without them: ${problem}`)
-      out.extraArgs = undefined
-      launch.extraArgsLeftOut?.(problem)
-    }
-  }
+  // Each harness's own part of the request, by its package's checks
+  // (HarnessOptionsPart): every harness's options object first, then the
+  // fields a harness sends beside it.
+  const parts = harnessOptionsParts()
+  for (const [id, part] of parts) part.restoredOptions?.(out, out.provider === id, log)
+  for (const [, part] of parts) part.restoredFields?.(out, log, launch)
 
   return out as T
 }

@@ -1,7 +1,8 @@
 // The Account row of the config editor (2.1.3-beta.39; the approved mockup's
 // "Account", one Switch account v3 row with a caret, opening the Account menu,
 // menu 41, as the Start session dialog's does). Drawn for a harness that takes
-// an account (its configForm.hasAccount), on this computer and on a machine.
+// an account (its configForm has the account row: takesAccount), on this
+// computer and on a machine.
 //
 // What it shows and what holds a new config's launch is the old dialog's, from
 // the Accounts snapshot (utils/launchAccount.ts): the default first and

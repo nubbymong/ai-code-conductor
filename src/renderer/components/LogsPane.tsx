@@ -18,6 +18,7 @@ import { stripSpoofableText } from '../../shared/safe-text'
 import { acquireLogsFollow } from '../lib/logs-follow'
 import { restartLogging, useLoggingNow, useOnLoggingBack } from '../lib/logging-service'
 import { providerIndexingOff } from '../../shared/logs-retention'
+import { loggingOption } from '../providers/core'
 import { OPEN_MACHINES_EVENT } from './machines/useMachineFocus'
 
 interface Props {
@@ -60,12 +61,9 @@ export default function LogsPane({ sessionId }: Props) {
   // promises a transcript a session can't produce.
   const isShell = !!session?.shellOnly
   const isSSH = session?.sessionType === 'ssh'
-  const isCodex = provider === 'codex'
-  // Per-config opt-out (the config editor's Index logs row): Claude's on
-  // claudeOptions, Codex's on codexOptions (P3.12); DEFAULT-TRUE (only false off).
-  const perConfigOff = isCodex
-    ? config?.codexOptions?.loggingEnabled === false
-    : (config?.claudeOptions as { loggingEnabled?: boolean } | undefined)?.loggingEnabled === false
+  // Per-config opt-out (the config editor's Index logs row), in the options of
+  // the session's own assistant (P3.12); DEFAULT-TRUE (only false off).
+  const perConfigOff = loggingOption(session?.provider, config ?? {}) === false
   const loggingOff = globalLogging === false || providerOff || perConfigOff
 
   // Precedence: structural reasons (can never index) before logging-off before

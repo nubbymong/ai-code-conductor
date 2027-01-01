@@ -14,7 +14,7 @@ export const COMMAND_ROW_FEATURES = [
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'A prompt button sends its text, then Enter, to Claude Code by one rule, here and over SSH.' },
       { assistant: 'claude', kind: 'gap', what: 'On a heavily loaded Windows computer a prompt button can leave its text unsent in Claude Code and say it was sent.', issue: 903 },
-      { assistant: 'codex', kind: 'differs', what: 'A prompt goes in at the empty prompt or into the running turn; on Windows an older Codex makes some wait for the turn to end.', says: { words: 'Waiting for Codex', file: 'src/renderer/lib/codexComposer.ts' } },
+      { assistant: 'codex', kind: 'differs', what: 'A prompt goes in at the empty prompt or into the running turn; on Windows an older Codex makes some wait for the turn to end.', says: { words: 'Waiting for Codex', file: 'src/renderer/providers/codex/composer.ts' } },
     ],
     elements: [
       { id: 'command-row.buttons.add', name: 'Add', anchor: { testid: 'command-add-button' }, kinds: ['action', 'hover'], does: 'Opens the dialog for a new button', hover: 'What a press does' },

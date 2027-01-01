@@ -5,7 +5,7 @@ import { buildModelPickerRows } from '../../src/shared/model-registry'
 import {
   modelGroupsFromRegistry,
   effortsForModel,
-} from '../../src/renderer/lib/claude-cli-options'
+} from '../../src/renderer/providers/claude/cli-options'
 
 const reg = baselineJson as unknown as ModelRegistry
 

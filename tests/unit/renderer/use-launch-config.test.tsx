@@ -93,6 +93,13 @@ describe('useLaunchConfig loggingEnabled mapping (#188)', () => {
     expect(launchWith({ ...codex, claudeOptions: { loggingEnabled: false }, codexOptions: { permissionsPreset: 'read-only' } }).loggingEnabled).toBeUndefined()
   })
 
+  // Mutant: give every tab its config's account. An account left on the config of an assistant that takes none is not the tab's.
+  it('a Claude config with an account on it launches a tab without one', () => {
+    addSession.mockClear()
+    const launched = launchWith({ ...base, provider: 'claude' as const, providerAccountId: 'acct-stray' })
+    expect(launched.providerAccountId).toBeUndefined()
+  })
+
   it('does NOT copy the retired enableCodexReview flag onto the session', () => {
     const session = launchWith({ ...base, claudeOptions: { enableCodexReview: true } })
     expect(session.enableCodexReview).toBeUndefined()

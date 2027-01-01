@@ -150,7 +150,7 @@ import type { CodexCliOperation, CodexRunResult, CodexFileStat } from '../../src
 import { withInstalledCodexModels, buildModelPickerRows, buildEffortRows, type ModelRegistry } from '../../src/shared/model-registry'
 import { applyRolloutLine, newRolloutReadState } from '../../src/main/providers/codex/telemetry'
 import { codexDescriptor } from '../../src/renderer/providers/codex'
-import { codexFooterAfter } from '../../src/renderer/lib/codexComposer'
+import { codexFooterAfter } from '../../src/renderer/providers/codex/composer'
 import registryJson from '../../resources/model-registry.json'
 import {
   HELP_CAPTURES, formatCapture, compareCapture, parseFeaturesList, argvShape, flagsMissingFromHelp,

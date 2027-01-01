@@ -3,7 +3,7 @@
  * agent a verdict or a review was filed. Main's canvas:agentMarker schema
  * (src/main/ipc/canvas-handlers.ts) bounds it and replaces every control
  * character with a space; the renderer checks a line again before it types one
- * into a Claude Code session (src/renderer/lib/claudePrompt.ts). Both read the
+ * into a Claude Code session (src/renderer/providers/claude/prompt.ts). Both read the
  * bound and the control range from here, so they cannot drift apart.
  */
 

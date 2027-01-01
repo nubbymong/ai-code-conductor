@@ -104,15 +104,23 @@ npm run test:e2e     # Playwright
   and leaves it with nothing to run.
 - **One config editor, every config field in one closed table.** A saved config is
   made and edited in `components/ConfigEditor.tsx` and nowhere else.
-  `components/config-editor/places.ts` is a `Record` over every leaf of
-  `TerminalConfig`: a field is set by one row of the editor or is *carried*
-  (stored, round-tripped, set by no row, with where it is written said beside
-  it). Add a field to the type and the typecheck fails until the table names its
-  row; `tests/unit/renderer/config-editor-fields.test.tsx` holds it again, and
-  a row a harness draws is that harness's own `configForm` member, so the editor
-  never compares a provider name (ADR-056). A machine is picked from the Machine
-  tray, never typed; secrets leave through `utils/configSecrets.ts` and their
-  results are checked.
+  `components/config-editor/places.ts` is a `Record` over each of the config's
+  own fields, and each assistant's options are listed in its window package
+  (`providers/<id>`, `configForm`): a field is set by one row of the editor or
+  is *carried* (stored, round-tripped, set by no row, with where it is written
+  said beside it). Add a field to a type and the typecheck fails until its table
+  names its row; `tests/unit/renderer/config-editor-fields.test.tsx` holds it
+  again. The rows of an assistant's options are data (label, control, choices,
+  the field each reads and writes) that the editor draws, so the editor never
+  compares a provider name (ADR-056). A machine is picked from the Machine tray,
+  never typed; secrets leave through `utils/configSecrets.ts` and their results
+  are checked.
+- **An assistant's own options are reached through its packages.** A config and
+  a saved tab keep them where the package's options part says (an assistant
+  without one: `harnessOptions.<id>`), read and written by `readOptions` and
+  `writeOptions` (`src/shared/providers/options.ts`). Which of them count,
+  and what main checks of them, is the package's; app code names no assistant's
+  options field.
 - **An assistant is added by its package, not by editing the app.** Three tests under
   `tests/unit/architecture/` say how far that is true and refuse a step back.
   `provider-name-ratchet.test.ts` counts checks against an assistant's name;

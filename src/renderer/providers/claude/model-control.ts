@@ -2,7 +2,7 @@
 // ADR-053): the member the status strip's Model and Effort controls read
 // (shared/providers/model-control.ts). How a choice is applied is unchanged:
 // a model types "/model <value>" and a level "/effort <value>" at Claude
-// Code's ready, empty prompt (lib/claudePrompt.ts typeAtClaudePrompt, which
+// Code's ready, empty prompt (./prompt.ts typeAtClaudePrompt, which
 // adds the Enter), and a level is kept on the session only once it was
 // typed. A value outside isWritablePickerValue builds no line.
 //
@@ -17,8 +17,8 @@ import {
   buildModelPickerRows, familyDisplayLabel, isWritablePickerValue, resolvePickedModelId, usableEntries,
 } from '../../../shared/model-registry'
 import { DEFAULT_CHOICE, NOT_OFFERED, type LevelChoice, type ModelChoice } from '../../../shared/providers/model-control'
-import { effortsForModel, isModelActive, shortModelName } from '../../lib/claude-cli-options'
-import { typeAtClaudePrompt } from '../../lib/claudePrompt'
+import { effortsForModel, isModelActive, shortModelName } from './cli-options'
+import { typeAtClaudePrompt } from './prompt'
 
 /** The version an alias runs today: the label of the pinned entry that names
  *  it, less its family's name ("Opus 5.5" for opus: "5.5"). */

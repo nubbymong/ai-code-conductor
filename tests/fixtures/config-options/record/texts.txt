@@ -1,0 +1,3885 @@
+== claude all, here
+{
+ "not started: card": {
+  "name": "Opus 5.6"
+ },
+ "not started: current": {
+  "model": "opus",
+  "name": "Opus 5.6",
+  "level": "high",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 1",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "not started: pick model Default": {
+  "kind": "nextStart",
+  "save": {
+   "model": ""
+  }
+ },
+ "not started: pick model sonnet": {
+  "kind": "nextStart",
+  "save": {
+   "model": "sonnet"
+  }
+ },
+ "not started: pick model gpt-5.5": {
+  "kind": "nextStart",
+  "save": {
+   "model": "gpt-5.5"
+  }
+ },
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick level low": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "low"
+  }
+ },
+ "not started: pick level max": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "max"
+  }
+ },
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": "Opus 5.6"
+ },
+ "running: current": {
+  "model": "opus",
+  "name": "Opus 5.6",
+  "level": "high",
+  "byDefault": false,
+  "picker": false
+ },
+ "running: models": "answer 1",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "running: pick model Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick model sonnet": {
+  "kind": "line",
+  "line": "/model sonnet"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "line",
+  "line": "/model gpt-5.5"
+ },
+ "running: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level low": {
+  "kind": "line",
+  "line": "/effort low",
+  "keep": {
+   "effortLevel": "low"
+  }
+ },
+ "running: pick level max": {
+  "kind": "line",
+  "line": "/effort max",
+  "keep": {
+   "effortLevel": "max"
+  }
+ },
+ "running: pick level turbo": {
+  "kind": "line",
+  "line": "/effort turbo",
+  "keep": {
+   "effortLevel": "turbo"
+  }
+ },
+ "kept rights": "<undefined>",
+ "conversation rights": "<undefined>",
+ "conversation rights of a list": "<undefined>"
+}
+== claude all, machine
+{
+ "not started: card": {
+  "name": "Opus 5.6"
+ },
+ "not started: current": {
+  "model": "opus",
+  "name": "Opus 5.6",
+  "level": "high",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 1",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "not started: pick model Default": {
+  "kind": "nextStart",
+  "save": {
+   "model": ""
+  }
+ },
+ "not started: pick model sonnet": {
+  "kind": "nextStart",
+  "save": {
+   "model": "sonnet"
+  }
+ },
+ "not started: pick model gpt-5.5": {
+  "kind": "nextStart",
+  "save": {
+   "model": "gpt-5.5"
+  }
+ },
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick level low": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "low"
+  }
+ },
+ "not started: pick level max": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "max"
+  }
+ },
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": "Opus 5.6"
+ },
+ "running: current": {
+  "model": "opus",
+  "name": "Opus 5.6",
+  "level": "high",
+  "byDefault": false,
+  "picker": false
+ },
+ "running: models": "answer 1",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "running: pick model Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick model sonnet": {
+  "kind": "line",
+  "line": "/model sonnet"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "line",
+  "line": "/model gpt-5.5"
+ },
+ "running: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level low": {
+  "kind": "line",
+  "line": "/effort low",
+  "keep": {
+   "effortLevel": "low"
+  }
+ },
+ "running: pick level max": {
+  "kind": "line",
+  "line": "/effort max",
+  "keep": {
+   "effortLevel": "max"
+  }
+ },
+ "running: pick level turbo": {
+  "kind": "line",
+  "line": "/effort turbo",
+  "keep": {
+   "effortLevel": "turbo"
+  }
+ },
+ "kept rights": "<undefined>",
+ "conversation rights": "<undefined>",
+ "conversation rights of a list": "<undefined>"
+}
+== claude none, here
+{
+ "not started: card": {
+  "name": null
+ },
+ "not started: current": {
+  "model": "",
+  "name": null,
+  "level": "",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 1",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "not started: pick model Default": {
+  "kind": "nextStart",
+  "save": {
+   "model": ""
+  }
+ },
+ "not started: pick model sonnet": {
+  "kind": "nextStart",
+  "save": {
+   "model": "sonnet"
+  }
+ },
+ "not started: pick model gpt-5.5": {
+  "kind": "nextStart",
+  "save": {
+   "model": "gpt-5.5"
+  }
+ },
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick level low": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "low"
+  }
+ },
+ "not started: pick level max": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "max"
+  }
+ },
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": null
+ },
+ "running: current": {
+  "model": null,
+  "name": null,
+  "level": null,
+  "byDefault": false,
+  "picker": false
+ },
+ "running: models": "answer 1",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "running: pick model Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick model sonnet": {
+  "kind": "line",
+  "line": "/model sonnet"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "line",
+  "line": "/model gpt-5.5"
+ },
+ "running: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level low": {
+  "kind": "line",
+  "line": "/effort low",
+  "keep": {
+   "effortLevel": "low"
+  }
+ },
+ "running: pick level max": {
+  "kind": "line",
+  "line": "/effort max",
+  "keep": {
+   "effortLevel": "max"
+  }
+ },
+ "running: pick level turbo": {
+  "kind": "line",
+  "line": "/effort turbo",
+  "keep": {
+   "effortLevel": "turbo"
+  }
+ },
+ "kept rights": "<undefined>",
+ "conversation rights": "<undefined>",
+ "conversation rights of a list": "<undefined>"
+}
+== claude none, machine
+{
+ "not started: card": {
+  "name": null
+ },
+ "not started: current": {
+  "model": "",
+  "name": null,
+  "level": "",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 1",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "not started: pick model Default": {
+  "kind": "nextStart",
+  "save": {
+   "model": ""
+  }
+ },
+ "not started: pick model sonnet": {
+  "kind": "nextStart",
+  "save": {
+   "model": "sonnet"
+  }
+ },
+ "not started: pick model gpt-5.5": {
+  "kind": "nextStart",
+  "save": {
+   "model": "gpt-5.5"
+  }
+ },
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick level low": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "low"
+  }
+ },
+ "not started: pick level max": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "max"
+  }
+ },
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": null
+ },
+ "running: current": {
+  "model": null,
+  "name": null,
+  "level": null,
+  "byDefault": false,
+  "picker": false
+ },
+ "running: models": "answer 1",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "running: pick model Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick model sonnet": {
+  "kind": "line",
+  "line": "/model sonnet"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "line",
+  "line": "/model gpt-5.5"
+ },
+ "running: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level low": {
+  "kind": "line",
+  "line": "/effort low",
+  "keep": {
+   "effortLevel": "low"
+  }
+ },
+ "running: pick level max": {
+  "kind": "line",
+  "line": "/effort max",
+  "keep": {
+   "effortLevel": "max"
+  }
+ },
+ "running: pick level turbo": {
+  "kind": "line",
+  "line": "/effort turbo",
+  "keep": {
+   "effortLevel": "turbo"
+  }
+ },
+ "kept rights": "<undefined>",
+ "conversation rights": "<undefined>",
+ "conversation rights of a list": "<undefined>"
+}
+== claude default, here
+{
+ "not started: card": {
+  "name": null
+ },
+ "not started: current": {
+  "model": "",
+  "name": null,
+  "level": "",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 1",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "not started: pick model Default": {
+  "kind": "nextStart",
+  "save": {
+   "model": ""
+  }
+ },
+ "not started: pick model sonnet": {
+  "kind": "nextStart",
+  "save": {
+   "model": "sonnet"
+  }
+ },
+ "not started: pick model gpt-5.5": {
+  "kind": "nextStart",
+  "save": {
+   "model": "gpt-5.5"
+  }
+ },
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick level low": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "low"
+  }
+ },
+ "not started: pick level max": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "max"
+  }
+ },
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": null
+ },
+ "running: current": {
+  "model": null,
+  "name": null,
+  "level": null,
+  "byDefault": false,
+  "picker": false
+ },
+ "running: models": "answer 1",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "running: pick model Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick model sonnet": {
+  "kind": "line",
+  "line": "/model sonnet"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "line",
+  "line": "/model gpt-5.5"
+ },
+ "running: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level low": {
+  "kind": "line",
+  "line": "/effort low",
+  "keep": {
+   "effortLevel": "low"
+  }
+ },
+ "running: pick level max": {
+  "kind": "line",
+  "line": "/effort max",
+  "keep": {
+   "effortLevel": "max"
+  }
+ },
+ "running: pick level turbo": {
+  "kind": "line",
+  "line": "/effort turbo",
+  "keep": {
+   "effortLevel": "turbo"
+  }
+ },
+ "kept rights": "<undefined>",
+ "conversation rights": "<undefined>",
+ "conversation rights of a list": "<undefined>"
+}
+== claude default, machine
+{
+ "not started: card": {
+  "name": null
+ },
+ "not started: current": {
+  "model": "",
+  "name": null,
+  "level": "",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 1",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "not started: pick model Default": {
+  "kind": "nextStart",
+  "save": {
+   "model": ""
+  }
+ },
+ "not started: pick model sonnet": {
+  "kind": "nextStart",
+  "save": {
+   "model": "sonnet"
+  }
+ },
+ "not started: pick model gpt-5.5": {
+  "kind": "nextStart",
+  "save": {
+   "model": "gpt-5.5"
+  }
+ },
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick level low": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "low"
+  }
+ },
+ "not started: pick level max": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "max"
+  }
+ },
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": null
+ },
+ "running: current": {
+  "model": null,
+  "name": null,
+  "level": null,
+  "byDefault": false,
+  "picker": false
+ },
+ "running: models": "answer 1",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "running: pick model Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick model sonnet": {
+  "kind": "line",
+  "line": "/model sonnet"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "line",
+  "line": "/model gpt-5.5"
+ },
+ "running: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level low": {
+  "kind": "line",
+  "line": "/effort low",
+  "keep": {
+   "effortLevel": "low"
+  }
+ },
+ "running: pick level max": {
+  "kind": "line",
+  "line": "/effort max",
+  "keep": {
+   "effortLevel": "max"
+  }
+ },
+ "running: pick level turbo": {
+  "kind": "line",
+  "line": "/effort turbo",
+  "keep": {
+   "effortLevel": "turbo"
+  }
+ },
+ "kept rights": "<undefined>",
+ "conversation rights": "<undefined>",
+ "conversation rights of a list": "<undefined>"
+}
+== claude wrong, here
+{
+ "not started: card": {
+  "name": "no such model"
+ },
+ "not started: current": {
+  "model": null,
+  "name": "no such model",
+  "level": "turbo",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 1",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "not started: pick model Default": {
+  "kind": "nextStart",
+  "save": {
+   "model": "",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model sonnet": {
+  "kind": "nextStart",
+  "save": {
+   "model": "sonnet",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model gpt-5.5": {
+  "kind": "nextStart",
+  "save": {
+   "model": "gpt-5.5",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick level low": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "low"
+  }
+ },
+ "not started: pick level max": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "max"
+  }
+ },
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": "no such model"
+ },
+ "running: current": {
+  "model": null,
+  "name": "no such model",
+  "level": "turbo",
+  "byDefault": false,
+  "picker": false
+ },
+ "running: models": "answer 1",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "running: pick model Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick model sonnet": {
+  "kind": "line",
+  "line": "/model sonnet"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "line",
+  "line": "/model gpt-5.5"
+ },
+ "running: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level low": {
+  "kind": "line",
+  "line": "/effort low",
+  "keep": {
+   "effortLevel": "low"
+  }
+ },
+ "running: pick level max": {
+  "kind": "line",
+  "line": "/effort max",
+  "keep": {
+   "effortLevel": "max"
+  }
+ },
+ "running: pick level turbo": {
+  "kind": "line",
+  "line": "/effort turbo",
+  "keep": {
+   "effortLevel": "turbo"
+  }
+ },
+ "kept rights": "<undefined>",
+ "conversation rights": "<undefined>",
+ "conversation rights of a list": "<undefined>"
+}
+== claude wrong, machine
+{
+ "not started: card": {
+  "name": "no such model"
+ },
+ "not started: current": {
+  "model": null,
+  "name": "no such model",
+  "level": "turbo",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 1",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "not started: pick model Default": {
+  "kind": "nextStart",
+  "save": {
+   "model": "",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model sonnet": {
+  "kind": "nextStart",
+  "save": {
+   "model": "sonnet",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model gpt-5.5": {
+  "kind": "nextStart",
+  "save": {
+   "model": "gpt-5.5",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick level low": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "low"
+  }
+ },
+ "not started: pick level max": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "max"
+  }
+ },
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": "no such model"
+ },
+ "running: current": {
+  "model": null,
+  "name": "no such model",
+  "level": "turbo",
+  "byDefault": false,
+  "picker": false
+ },
+ "running: models": "answer 1",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "running: pick model Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick model sonnet": {
+  "kind": "line",
+  "line": "/model sonnet"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "line",
+  "line": "/model gpt-5.5"
+ },
+ "running: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level low": {
+  "kind": "line",
+  "line": "/effort low",
+  "keep": {
+   "effortLevel": "low"
+  }
+ },
+ "running: pick level max": {
+  "kind": "line",
+  "line": "/effort max",
+  "keep": {
+   "effortLevel": "max"
+  }
+ },
+ "running: pick level turbo": {
+  "kind": "line",
+  "line": "/effort turbo",
+  "keep": {
+   "effortLevel": "turbo"
+  }
+ },
+ "kept rights": "<undefined>",
+ "conversation rights": "<undefined>",
+ "conversation rights of a list": "<undefined>"
+}
+== claude wrong kinds, here
+{
+ "not started: card": {
+  "name": null
+ },
+ "not started: current": {
+  "model": null,
+  "name": "default",
+  "level": 3,
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 1",
+ "not started: levels": "threw a TypeError",
+ "not started: pick model Default": {
+  "kind": "nextStart",
+  "save": {
+   "model": "",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model sonnet": {
+  "kind": "nextStart",
+  "save": {
+   "model": "sonnet",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model gpt-5.5": {
+  "kind": "nextStart",
+  "save": {
+   "model": "gpt-5.5",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick level low": "threw a TypeError",
+ "not started: pick level max": "threw a TypeError",
+ "not started: pick level turbo": "threw a TypeError",
+ "running: card": {
+  "name": null
+ },
+ "running: current": {
+  "model": null,
+  "name": null,
+  "level": 3,
+  "byDefault": false,
+  "picker": false
+ },
+ "running: models": "answer 1",
+ "running: levels": "threw a TypeError",
+ "running: pick model Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick model sonnet": {
+  "kind": "line",
+  "line": "/model sonnet"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "line",
+  "line": "/model gpt-5.5"
+ },
+ "running: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level low": {
+  "kind": "line",
+  "line": "/effort low",
+  "keep": {
+   "effortLevel": "low"
+  }
+ },
+ "running: pick level max": {
+  "kind": "line",
+  "line": "/effort max",
+  "keep": {
+   "effortLevel": "max"
+  }
+ },
+ "running: pick level turbo": {
+  "kind": "line",
+  "line": "/effort turbo",
+  "keep": {
+   "effortLevel": "turbo"
+  }
+ },
+ "kept rights": "<undefined>",
+ "conversation rights": "<undefined>",
+ "conversation rights of a list": "<undefined>"
+}
+== claude wrong kinds, machine
+{
+ "not started: card": {
+  "name": null
+ },
+ "not started: current": {
+  "model": null,
+  "name": "default",
+  "level": 3,
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 1",
+ "not started: levels": "threw a TypeError",
+ "not started: pick model Default": {
+  "kind": "nextStart",
+  "save": {
+   "model": "",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model sonnet": {
+  "kind": "nextStart",
+  "save": {
+   "model": "sonnet",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model gpt-5.5": {
+  "kind": "nextStart",
+  "save": {
+   "model": "gpt-5.5",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick level low": "threw a TypeError",
+ "not started: pick level max": "threw a TypeError",
+ "not started: pick level turbo": "threw a TypeError",
+ "running: card": {
+  "name": null
+ },
+ "running: current": {
+  "model": null,
+  "name": null,
+  "level": 3,
+  "byDefault": false,
+  "picker": false
+ },
+ "running: models": "answer 1",
+ "running: levels": "threw a TypeError",
+ "running: pick model Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick model sonnet": {
+  "kind": "line",
+  "line": "/model sonnet"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "line",
+  "line": "/model gpt-5.5"
+ },
+ "running: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level low": {
+  "kind": "line",
+  "line": "/effort low",
+  "keep": {
+   "effortLevel": "low"
+  }
+ },
+ "running: pick level max": {
+  "kind": "line",
+  "line": "/effort max",
+  "keep": {
+   "effortLevel": "max"
+  }
+ },
+ "running: pick level turbo": {
+  "kind": "line",
+  "line": "/effort turbo",
+  "keep": {
+   "effortLevel": "turbo"
+  }
+ },
+ "kept rights": "<undefined>",
+ "conversation rights": "<undefined>",
+ "conversation rights of a list": "<undefined>"
+}
+== claude wrong kinds, its arguments text, here
+{
+ "not started: card": {
+  "name": null
+ },
+ "not started: current": {
+  "model": null,
+  "name": "default",
+  "level": 3,
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 1",
+ "not started: levels": "threw a TypeError",
+ "not started: pick model Default": {
+  "kind": "nextStart",
+  "save": {
+   "model": "",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model sonnet": {
+  "kind": "nextStart",
+  "save": {
+   "model": "sonnet",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model gpt-5.5": {
+  "kind": "nextStart",
+  "save": {
+   "model": "gpt-5.5",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick level low": "threw a TypeError",
+ "not started: pick level max": "threw a TypeError",
+ "not started: pick level turbo": "threw a TypeError",
+ "running: card": {
+  "name": null
+ },
+ "running: current": {
+  "model": null,
+  "name": null,
+  "level": 3,
+  "byDefault": false,
+  "picker": false
+ },
+ "running: models": "answer 1",
+ "running: levels": "threw a TypeError",
+ "running: pick model Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick model sonnet": {
+  "kind": "line",
+  "line": "/model sonnet"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "line",
+  "line": "/model gpt-5.5"
+ },
+ "running: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level low": {
+  "kind": "line",
+  "line": "/effort low",
+  "keep": {
+   "effortLevel": "low"
+  }
+ },
+ "running: pick level max": {
+  "kind": "line",
+  "line": "/effort max",
+  "keep": {
+   "effortLevel": "max"
+  }
+ },
+ "running: pick level turbo": {
+  "kind": "line",
+  "line": "/effort turbo",
+  "keep": {
+   "effortLevel": "turbo"
+  }
+ },
+ "kept rights": "<undefined>",
+ "conversation rights": "<undefined>",
+ "conversation rights of a list": "<undefined>"
+}
+== claude wrong kinds, its arguments text, machine
+{
+ "not started: card": {
+  "name": null
+ },
+ "not started: current": {
+  "model": null,
+  "name": "default",
+  "level": 3,
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 1",
+ "not started: levels": "threw a TypeError",
+ "not started: pick model Default": {
+  "kind": "nextStart",
+  "save": {
+   "model": "",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model sonnet": {
+  "kind": "nextStart",
+  "save": {
+   "model": "sonnet",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model gpt-5.5": {
+  "kind": "nextStart",
+  "save": {
+   "model": "gpt-5.5",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick level low": "threw a TypeError",
+ "not started: pick level max": "threw a TypeError",
+ "not started: pick level turbo": "threw a TypeError",
+ "running: card": {
+  "name": null
+ },
+ "running: current": {
+  "model": null,
+  "name": null,
+  "level": 3,
+  "byDefault": false,
+  "picker": false
+ },
+ "running: models": "answer 1",
+ "running: levels": "threw a TypeError",
+ "running: pick model Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick model sonnet": {
+  "kind": "line",
+  "line": "/model sonnet"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "line",
+  "line": "/model gpt-5.5"
+ },
+ "running: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level low": {
+  "kind": "line",
+  "line": "/effort low",
+  "keep": {
+   "effortLevel": "low"
+  }
+ },
+ "running: pick level max": {
+  "kind": "line",
+  "line": "/effort max",
+  "keep": {
+   "effortLevel": "max"
+  }
+ },
+ "running: pick level turbo": {
+  "kind": "line",
+  "line": "/effort turbo",
+  "keep": {
+   "effortLevel": "turbo"
+  }
+ },
+ "kept rights": "<undefined>",
+ "conversation rights": "<undefined>",
+ "conversation rights of a list": "<undefined>"
+}
+== claude wrong kinds, its model and arguments text, here
+{
+ "not started: card": {
+  "name": "Opus 5.6"
+ },
+ "not started: current": {
+  "model": "opus",
+  "name": "Opus 5.6",
+  "level": 3,
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 1",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "not started: pick model Default": {
+  "kind": "nextStart",
+  "save": {
+   "model": "",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model sonnet": {
+  "kind": "nextStart",
+  "save": {
+   "model": "sonnet",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model gpt-5.5": {
+  "kind": "nextStart",
+  "save": {
+   "model": "gpt-5.5",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick level low": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "low"
+  }
+ },
+ "not started: pick level max": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "max"
+  }
+ },
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": "Opus 5.6"
+ },
+ "running: current": {
+  "model": "opus",
+  "name": "Opus 5.6",
+  "level": 3,
+  "byDefault": false,
+  "picker": false
+ },
+ "running: models": "answer 1",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "running: pick model Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick model sonnet": {
+  "kind": "line",
+  "line": "/model sonnet"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "line",
+  "line": "/model gpt-5.5"
+ },
+ "running: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level low": {
+  "kind": "line",
+  "line": "/effort low",
+  "keep": {
+   "effortLevel": "low"
+  }
+ },
+ "running: pick level max": {
+  "kind": "line",
+  "line": "/effort max",
+  "keep": {
+   "effortLevel": "max"
+  }
+ },
+ "running: pick level turbo": {
+  "kind": "line",
+  "line": "/effort turbo",
+  "keep": {
+   "effortLevel": "turbo"
+  }
+ },
+ "kept rights": "<undefined>",
+ "conversation rights": "<undefined>",
+ "conversation rights of a list": "<undefined>"
+}
+== claude wrong kinds, its model and arguments text, machine
+{
+ "not started: card": {
+  "name": "Opus 5.6"
+ },
+ "not started: current": {
+  "model": "opus",
+  "name": "Opus 5.6",
+  "level": 3,
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 1",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "not started: pick model Default": {
+  "kind": "nextStart",
+  "save": {
+   "model": "",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model sonnet": {
+  "kind": "nextStart",
+  "save": {
+   "model": "sonnet",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model gpt-5.5": {
+  "kind": "nextStart",
+  "save": {
+   "model": "gpt-5.5",
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick level low": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "low"
+  }
+ },
+ "not started: pick level max": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "max"
+  }
+ },
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": "Opus 5.6"
+ },
+ "running: current": {
+  "model": "opus",
+  "name": "Opus 5.6",
+  "level": 3,
+  "byDefault": false,
+  "picker": false
+ },
+ "running: models": "answer 1",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "running: pick model Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick model sonnet": {
+  "kind": "line",
+  "line": "/model sonnet"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "line",
+  "line": "/model gpt-5.5"
+ },
+ "running: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level low": {
+  "kind": "line",
+  "line": "/effort low",
+  "keep": {
+   "effortLevel": "low"
+  }
+ },
+ "running: pick level max": {
+  "kind": "line",
+  "line": "/effort max",
+  "keep": {
+   "effortLevel": "max"
+  }
+ },
+ "running: pick level turbo": {
+  "kind": "line",
+  "line": "/effort turbo",
+  "keep": {
+   "effortLevel": "turbo"
+  }
+ },
+ "kept rights": "<undefined>",
+ "conversation rights": "<undefined>",
+ "conversation rights of a list": "<undefined>"
+}
+== claude with both, here
+{
+ "not started: card": {
+  "name": "Sonnet 5.6"
+ },
+ "not started: current": {
+  "model": "sonnet",
+  "name": "Sonnet 5.6",
+  "level": "",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 1",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "not started: pick model Default": {
+  "kind": "nextStart",
+  "save": {
+   "model": ""
+  }
+ },
+ "not started: pick model sonnet": {
+  "kind": "nextStart",
+  "save": {
+   "model": "sonnet"
+  }
+ },
+ "not started: pick model gpt-5.5": {
+  "kind": "nextStart",
+  "save": {
+   "model": "gpt-5.5"
+  }
+ },
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick level low": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "low"
+  }
+ },
+ "not started: pick level max": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "max"
+  }
+ },
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": "Sonnet 5.6"
+ },
+ "running: current": {
+  "model": "sonnet",
+  "name": "Sonnet 5.6",
+  "level": null,
+  "byDefault": false,
+  "picker": false
+ },
+ "running: models": "answer 1",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "running: pick model Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick model sonnet": {
+  "kind": "line",
+  "line": "/model sonnet"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "line",
+  "line": "/model gpt-5.5"
+ },
+ "running: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level low": {
+  "kind": "line",
+  "line": "/effort low",
+  "keep": {
+   "effortLevel": "low"
+  }
+ },
+ "running: pick level max": {
+  "kind": "line",
+  "line": "/effort max",
+  "keep": {
+   "effortLevel": "max"
+  }
+ },
+ "running: pick level turbo": {
+  "kind": "line",
+  "line": "/effort turbo",
+  "keep": {
+   "effortLevel": "turbo"
+  }
+ },
+ "kept rights": "<undefined>",
+ "conversation rights": "<undefined>",
+ "conversation rights of a list": "<undefined>"
+}
+== claude with both, machine
+{
+ "not started: card": {
+  "name": "Sonnet 5.6"
+ },
+ "not started: current": {
+  "model": "sonnet",
+  "name": "Sonnet 5.6",
+  "level": "",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 1",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "not started: pick model Default": {
+  "kind": "nextStart",
+  "save": {
+   "model": ""
+  }
+ },
+ "not started: pick model sonnet": {
+  "kind": "nextStart",
+  "save": {
+   "model": "sonnet"
+  }
+ },
+ "not started: pick model gpt-5.5": {
+  "kind": "nextStart",
+  "save": {
+   "model": "gpt-5.5"
+  }
+ },
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "<undefined>"
+  }
+ },
+ "not started: pick level low": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "low"
+  }
+ },
+ "not started: pick level max": {
+  "kind": "nextStart",
+  "save": {
+   "effortLevel": "max"
+  }
+ },
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": "Sonnet 5.6"
+ },
+ "running: current": {
+  "model": "sonnet",
+  "name": "Sonnet 5.6",
+  "level": null,
+  "byDefault": false,
+  "picker": false
+ },
+ "running: models": "answer 1",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultracode|Ultracode"
+ ],
+ "running: pick model Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick model sonnet": {
+  "kind": "line",
+  "line": "/model sonnet"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "line",
+  "line": "/model gpt-5.5"
+ },
+ "running: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level Default": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: pick level low": {
+  "kind": "line",
+  "line": "/effort low",
+  "keep": {
+   "effortLevel": "low"
+  }
+ },
+ "running: pick level max": {
+  "kind": "line",
+  "line": "/effort max",
+  "keep": {
+   "effortLevel": "max"
+  }
+ },
+ "running: pick level turbo": {
+  "kind": "line",
+  "line": "/effort turbo",
+  "keep": {
+   "effortLevel": "turbo"
+  }
+ },
+ "kept rights": "<undefined>",
+ "conversation rights": "<undefined>",
+ "conversation rights of a list": "<undefined>"
+}
+== codex all, here
+{
+ "not started: card": {
+  "name": "GPT-5.5",
+  "level": null
+ },
+ "not started: current": {
+  "model": "gpt-5.5",
+  "name": "GPT-5.5",
+  "level": "high",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 2",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high"
+ ],
+ "not started: pick model Default": "answer 3",
+ "not started: pick model sonnet": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick model gpt-5.5": "answer 4",
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": "answer 5",
+ "not started: pick level low": "answer 6",
+ "not started: pick level max": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": "GPT-5.5",
+  "level": null
+ },
+ "running: current": {
+  "model": "gpt-5.5",
+  "name": "GPT-5.5",
+  "level": "high",
+  "byDefault": false,
+  "picker": true
+ },
+ "running: models": "answer 2",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high"
+ ],
+ "running: pick model Default": {
+  "kind": "picker"
+ },
+ "running: pick model sonnet": {
+  "kind": "picker"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "picker"
+ },
+ "running: pick model a b": {
+  "kind": "picker"
+ },
+ "running: pick level Default": {
+  "kind": "picker"
+ },
+ "running: pick level low": {
+  "kind": "picker"
+ },
+ "running: pick level max": {
+  "kind": "picker"
+ },
+ "running: pick level turbo": {
+  "kind": "picker"
+ },
+ "kept rights": {
+  "fullAccessGiven": true
+ },
+ "conversation rights": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": true
+  }
+ },
+ "conversation rights of a list": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": true
+  }
+ }
+}
+== codex all, machine
+{
+ "not started: card": {
+  "name": "GPT-5.5",
+  "level": null
+ },
+ "not started: current": {
+  "model": "gpt-5.5",
+  "name": "GPT-5.5",
+  "level": "high",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 2",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high"
+ ],
+ "not started: pick model Default": "answer 3",
+ "not started: pick model sonnet": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick model gpt-5.5": "answer 4",
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": "answer 5",
+ "not started: pick level low": "answer 6",
+ "not started: pick level max": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": "GPT-5.5",
+  "level": null
+ },
+ "running: current": {
+  "model": "gpt-5.5",
+  "name": "GPT-5.5",
+  "level": "high",
+  "byDefault": false,
+  "picker": true
+ },
+ "running: models": "answer 2",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high"
+ ],
+ "running: pick model Default": {
+  "kind": "picker"
+ },
+ "running: pick model sonnet": {
+  "kind": "picker"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "picker"
+ },
+ "running: pick model a b": {
+  "kind": "picker"
+ },
+ "running: pick level Default": {
+  "kind": "picker"
+ },
+ "running: pick level low": {
+  "kind": "picker"
+ },
+ "running: pick level max": {
+  "kind": "picker"
+ },
+ "running: pick level turbo": {
+  "kind": "picker"
+ },
+ "kept rights": {
+  "fullAccessGiven": true
+ },
+ "conversation rights": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": true
+  }
+ },
+ "conversation rights of a list": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": true
+  }
+ }
+}
+== codex none, here
+{
+ "not started: card": {
+  "name": null,
+  "level": null
+ },
+ "not started: current": {
+  "model": "",
+  "name": null,
+  "level": "",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 2",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "not started: pick model Default": "answer 7",
+ "not started: pick model sonnet": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick model gpt-5.5": "answer 8",
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": "answer 9",
+ "not started: pick level low": "answer 10",
+ "not started: pick level max": "answer 11",
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": null,
+  "level": null
+ },
+ "running: current": {
+  "model": null,
+  "name": null,
+  "level": null,
+  "byDefault": false,
+  "picker": true
+ },
+ "running: models": "answer 2",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "running: pick model Default": {
+  "kind": "picker"
+ },
+ "running: pick model sonnet": {
+  "kind": "picker"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "picker"
+ },
+ "running: pick model a b": {
+  "kind": "picker"
+ },
+ "running: pick level Default": {
+  "kind": "picker"
+ },
+ "running: pick level low": {
+  "kind": "picker"
+ },
+ "running: pick level max": {
+  "kind": "picker"
+ },
+ "running: pick level turbo": {
+  "kind": "picker"
+ },
+ "kept rights": {},
+ "conversation rights": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ },
+ "conversation rights of a list": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ }
+}
+== codex none, machine
+{
+ "not started: card": {
+  "name": null,
+  "level": null
+ },
+ "not started: current": {
+  "model": "",
+  "name": null,
+  "level": "",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 2",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "not started: pick model Default": "answer 7",
+ "not started: pick model sonnet": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick model gpt-5.5": "answer 8",
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": "answer 9",
+ "not started: pick level low": "answer 10",
+ "not started: pick level max": "answer 11",
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": null,
+  "level": null
+ },
+ "running: current": {
+  "model": null,
+  "name": null,
+  "level": null,
+  "byDefault": false,
+  "picker": true
+ },
+ "running: models": "answer 2",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "running: pick model Default": {
+  "kind": "picker"
+ },
+ "running: pick model sonnet": {
+  "kind": "picker"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "picker"
+ },
+ "running: pick model a b": {
+  "kind": "picker"
+ },
+ "running: pick level Default": {
+  "kind": "picker"
+ },
+ "running: pick level low": {
+  "kind": "picker"
+ },
+ "running: pick level max": {
+  "kind": "picker"
+ },
+ "running: pick level turbo": {
+  "kind": "picker"
+ },
+ "kept rights": {},
+ "conversation rights": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ },
+ "conversation rights of a list": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ }
+}
+== codex default, here
+{
+ "not started: card": {
+  "name": null,
+  "level": null
+ },
+ "not started: current": {
+  "model": "",
+  "name": null,
+  "level": "",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 2",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "not started: pick model Default": "answer 12",
+ "not started: pick model sonnet": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick model gpt-5.5": "answer 13",
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": "answer 14",
+ "not started: pick level low": "answer 15",
+ "not started: pick level max": "answer 16",
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": null,
+  "level": null
+ },
+ "running: current": {
+  "model": null,
+  "name": null,
+  "level": "none",
+  "byDefault": false,
+  "picker": true
+ },
+ "running: models": "answer 2",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "running: pick model Default": {
+  "kind": "picker"
+ },
+ "running: pick model sonnet": {
+  "kind": "picker"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "picker"
+ },
+ "running: pick model a b": {
+  "kind": "picker"
+ },
+ "running: pick level Default": {
+  "kind": "picker"
+ },
+ "running: pick level low": {
+  "kind": "picker"
+ },
+ "running: pick level max": {
+  "kind": "picker"
+ },
+ "running: pick level turbo": {
+  "kind": "picker"
+ },
+ "kept rights": {
+  "fullAccessGiven": false
+ },
+ "conversation rights": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ },
+ "conversation rights of a list": "answer 17"
+}
+== codex default, machine
+{
+ "not started: card": {
+  "name": null,
+  "level": null
+ },
+ "not started: current": {
+  "model": "",
+  "name": null,
+  "level": "",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 2",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "not started: pick model Default": "answer 12",
+ "not started: pick model sonnet": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick model gpt-5.5": "answer 13",
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": "answer 14",
+ "not started: pick level low": "answer 15",
+ "not started: pick level max": "answer 16",
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": null,
+  "level": null
+ },
+ "running: current": {
+  "model": null,
+  "name": null,
+  "level": "none",
+  "byDefault": false,
+  "picker": true
+ },
+ "running: models": "answer 2",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "running: pick model Default": {
+  "kind": "picker"
+ },
+ "running: pick model sonnet": {
+  "kind": "picker"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "picker"
+ },
+ "running: pick model a b": {
+  "kind": "picker"
+ },
+ "running: pick level Default": {
+  "kind": "picker"
+ },
+ "running: pick level low": {
+  "kind": "picker"
+ },
+ "running: pick level max": {
+  "kind": "picker"
+ },
+ "running: pick level turbo": {
+  "kind": "picker"
+ },
+ "kept rights": {
+  "fullAccessGiven": false
+ },
+ "conversation rights": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ },
+ "conversation rights of a list": "answer 18"
+}
+== codex wrong, here
+{
+ "not started: card": {
+  "name": "-x",
+  "level": null
+ },
+ "not started: current": {
+  "model": "-x",
+  "name": "-x",
+  "level": "turbo",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 19",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "not started: pick model Default": "answer 20",
+ "not started: pick model sonnet": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick model gpt-5.5": "answer 21",
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": "answer 22",
+ "not started: pick level low": "answer 23",
+ "not started: pick level max": "answer 24",
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": "-x",
+  "level": null
+ },
+ "running: current": {
+  "model": null,
+  "name": "-x",
+  "level": "turbo",
+  "byDefault": false,
+  "picker": true
+ },
+ "running: models": "answer 2",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "running: pick model Default": {
+  "kind": "picker"
+ },
+ "running: pick model sonnet": {
+  "kind": "picker"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "picker"
+ },
+ "running: pick model a b": {
+  "kind": "picker"
+ },
+ "running: pick level Default": {
+  "kind": "picker"
+ },
+ "running: pick level low": {
+  "kind": "picker"
+ },
+ "running: pick level max": {
+  "kind": "picker"
+ },
+ "running: pick level turbo": {
+  "kind": "picker"
+ },
+ "kept rights": {
+  "fullAccessGiven": false
+ },
+ "conversation rights": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ },
+ "conversation rights of a list": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ }
+}
+== codex wrong, machine
+{
+ "not started: card": {
+  "name": "-x",
+  "level": null
+ },
+ "not started: current": {
+  "model": "-x",
+  "name": "-x",
+  "level": "turbo",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 19",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "not started: pick model Default": "answer 20",
+ "not started: pick model sonnet": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick model gpt-5.5": "answer 21",
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": "answer 22",
+ "not started: pick level low": "answer 23",
+ "not started: pick level max": "answer 24",
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": "-x",
+  "level": null
+ },
+ "running: current": {
+  "model": null,
+  "name": "-x",
+  "level": "turbo",
+  "byDefault": false,
+  "picker": true
+ },
+ "running: models": "answer 2",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "running: pick model Default": {
+  "kind": "picker"
+ },
+ "running: pick model sonnet": {
+  "kind": "picker"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "picker"
+ },
+ "running: pick model a b": {
+  "kind": "picker"
+ },
+ "running: pick level Default": {
+  "kind": "picker"
+ },
+ "running: pick level low": {
+  "kind": "picker"
+ },
+ "running: pick level max": {
+  "kind": "picker"
+ },
+ "running: pick level turbo": {
+  "kind": "picker"
+ },
+ "kept rights": {
+  "fullAccessGiven": false
+ },
+ "conversation rights": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ },
+ "conversation rights of a list": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ }
+}
+== codex wrong kinds, here
+{
+ "not started: card": {
+  "name": null,
+  "level": null
+ },
+ "not started: current": {
+  "model": 7,
+  "name": null,
+  "level": "",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 25",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "not started: pick model Default": "answer 26",
+ "not started: pick model sonnet": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick model gpt-5.5": "answer 27",
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": "answer 28",
+ "not started: pick level low": "answer 29",
+ "not started: pick level max": "answer 30",
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": null,
+  "level": null
+ },
+ "running: current": {
+  "model": null,
+  "name": null,
+  "level": null,
+  "byDefault": false,
+  "picker": true
+ },
+ "running: models": "answer 2",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "running: pick model Default": {
+  "kind": "picker"
+ },
+ "running: pick model sonnet": {
+  "kind": "picker"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "picker"
+ },
+ "running: pick model a b": {
+  "kind": "picker"
+ },
+ "running: pick level Default": {
+  "kind": "picker"
+ },
+ "running: pick level low": {
+  "kind": "picker"
+ },
+ "running: pick level max": {
+  "kind": "picker"
+ },
+ "running: pick level turbo": {
+  "kind": "picker"
+ },
+ "kept rights": {
+  "fullAccessGiven": false
+ },
+ "conversation rights": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ },
+ "conversation rights of a list": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ }
+}
+== codex wrong kinds, machine
+{
+ "not started: card": {
+  "name": null,
+  "level": null
+ },
+ "not started: current": {
+  "model": 7,
+  "name": null,
+  "level": "",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 25",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "not started: pick model Default": "answer 26",
+ "not started: pick model sonnet": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick model gpt-5.5": "answer 27",
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": "answer 28",
+ "not started: pick level low": "answer 29",
+ "not started: pick level max": "answer 30",
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": null,
+  "level": null
+ },
+ "running: current": {
+  "model": null,
+  "name": null,
+  "level": null,
+  "byDefault": false,
+  "picker": true
+ },
+ "running: models": "answer 2",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "running: pick model Default": {
+  "kind": "picker"
+ },
+ "running: pick model sonnet": {
+  "kind": "picker"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "picker"
+ },
+ "running: pick model a b": {
+  "kind": "picker"
+ },
+ "running: pick level Default": {
+  "kind": "picker"
+ },
+ "running: pick level low": {
+  "kind": "picker"
+ },
+ "running: pick level max": {
+  "kind": "picker"
+ },
+ "running: pick level turbo": {
+  "kind": "picker"
+ },
+ "kept rights": {
+  "fullAccessGiven": false
+ },
+ "conversation rights": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ },
+ "conversation rights of a list": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ }
+}
+== codex wrong kinds, its arguments text, here
+{
+ "not started: card": {
+  "name": null,
+  "level": null
+ },
+ "not started: current": {
+  "model": 7,
+  "name": null,
+  "level": "",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 25",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "not started: pick model Default": "answer 31",
+ "not started: pick model sonnet": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick model gpt-5.5": "answer 32",
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": "answer 33",
+ "not started: pick level low": "answer 34",
+ "not started: pick level max": "answer 35",
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": null,
+  "level": null
+ },
+ "running: current": {
+  "model": null,
+  "name": null,
+  "level": null,
+  "byDefault": false,
+  "picker": true
+ },
+ "running: models": "answer 2",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "running: pick model Default": {
+  "kind": "picker"
+ },
+ "running: pick model sonnet": {
+  "kind": "picker"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "picker"
+ },
+ "running: pick model a b": {
+  "kind": "picker"
+ },
+ "running: pick level Default": {
+  "kind": "picker"
+ },
+ "running: pick level low": {
+  "kind": "picker"
+ },
+ "running: pick level max": {
+  "kind": "picker"
+ },
+ "running: pick level turbo": {
+  "kind": "picker"
+ },
+ "kept rights": {
+  "fullAccessGiven": false
+ },
+ "conversation rights": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ },
+ "conversation rights of a list": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ }
+}
+== codex wrong kinds, its arguments text, machine
+{
+ "not started: card": {
+  "name": null,
+  "level": null
+ },
+ "not started: current": {
+  "model": 7,
+  "name": null,
+  "level": "",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 25",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "not started: pick model Default": "answer 31",
+ "not started: pick model sonnet": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick model gpt-5.5": "answer 32",
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": "answer 33",
+ "not started: pick level low": "answer 34",
+ "not started: pick level max": "answer 35",
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": null,
+  "level": null
+ },
+ "running: current": {
+  "model": null,
+  "name": null,
+  "level": null,
+  "byDefault": false,
+  "picker": true
+ },
+ "running: models": "answer 2",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "running: pick model Default": {
+  "kind": "picker"
+ },
+ "running: pick model sonnet": {
+  "kind": "picker"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "picker"
+ },
+ "running: pick model a b": {
+  "kind": "picker"
+ },
+ "running: pick level Default": {
+  "kind": "picker"
+ },
+ "running: pick level low": {
+  "kind": "picker"
+ },
+ "running: pick level max": {
+  "kind": "picker"
+ },
+ "running: pick level turbo": {
+  "kind": "picker"
+ },
+ "kept rights": {
+  "fullAccessGiven": false
+ },
+ "conversation rights": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ },
+ "conversation rights of a list": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ }
+}
+== codex with both, here
+{
+ "not started: card": {
+  "name": null,
+  "level": null
+ },
+ "not started: current": {
+  "model": "",
+  "name": null,
+  "level": "",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 2",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "not started: pick model Default": "answer 36",
+ "not started: pick model sonnet": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick model gpt-5.5": {
+  "kind": "nextStart",
+  "save": {
+   "codexOptions": {
+    "permissionsPreset": "plan",
+    "model": "gpt-5.5"
+   }
+  }
+ },
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": "answer 37",
+ "not started: pick level low": "answer 38",
+ "not started: pick level max": "answer 39",
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": null,
+  "level": null
+ },
+ "running: current": {
+  "model": null,
+  "name": null,
+  "level": null,
+  "byDefault": false,
+  "picker": true
+ },
+ "running: models": "answer 2",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "running: pick model Default": {
+  "kind": "picker"
+ },
+ "running: pick model sonnet": {
+  "kind": "picker"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "picker"
+ },
+ "running: pick model a b": {
+  "kind": "picker"
+ },
+ "running: pick level Default": {
+  "kind": "picker"
+ },
+ "running: pick level low": {
+  "kind": "picker"
+ },
+ "running: pick level max": {
+  "kind": "picker"
+ },
+ "running: pick level turbo": {
+  "kind": "picker"
+ },
+ "kept rights": {
+  "fullAccessGiven": false
+ },
+ "conversation rights": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ },
+ "conversation rights of a list": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ }
+}
+== codex with both, machine
+{
+ "not started: card": {
+  "name": null,
+  "level": null
+ },
+ "not started: current": {
+  "model": "",
+  "name": null,
+  "level": "",
+  "byDefault": true,
+  "picker": false
+ },
+ "not started: models": "answer 2",
+ "not started: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "not started: pick model Default": "answer 36",
+ "not started: pick model sonnet": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick model gpt-5.5": {
+  "kind": "nextStart",
+  "save": {
+   "codexOptions": {
+    "permissionsPreset": "plan",
+    "model": "gpt-5.5"
+   }
+  }
+ },
+ "not started: pick model a b": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "not started: pick level Default": "answer 37",
+ "not started: pick level low": "answer 38",
+ "not started: pick level max": "answer 39",
+ "not started: pick level turbo": {
+  "kind": "refused",
+  "why": "Not offered"
+ },
+ "running: card": {
+  "name": null,
+  "level": null
+ },
+ "running: current": {
+  "model": null,
+  "name": null,
+  "level": null,
+  "byDefault": false,
+  "picker": true
+ },
+ "running: models": "answer 2",
+ "running: levels": [
+  "low|Low",
+  "medium|Medium",
+  "high|High",
+  "xhigh|Extra high",
+  "max|Max",
+  "ultra|Ultra"
+ ],
+ "running: pick model Default": {
+  "kind": "picker"
+ },
+ "running: pick model sonnet": {
+  "kind": "picker"
+ },
+ "running: pick model gpt-5.5": {
+  "kind": "picker"
+ },
+ "running: pick model a b": {
+  "kind": "picker"
+ },
+ "running: pick level Default": {
+  "kind": "picker"
+ },
+ "running: pick level low": {
+  "kind": "picker"
+ },
+ "running: pick level max": {
+  "kind": "picker"
+ },
+ "running: pick level turbo": {
+  "kind": "picker"
+ },
+ "kept rights": {
+  "fullAccessGiven": false
+ },
+ "conversation rights": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ },
+ "conversation rights of a list": {
+  "request": {},
+  "keep": {
+   "fullAccessGiven": false
+  }
+ }
+}
+## answer 1
+[
+ "opus|Opus|false|5.6",
+ "opus[1m]|Opus 1M|false|5.6",
+ "fable|Fable|false|5.2",
+ "sonnet|Sonnet|false|5.6",
+ "haiku|Haiku|false|5.5",
+ "claude-opus-5-6|Opus 5.6|true|",
+ "claude-opus-5-5|Opus 5.5|true|",
+ "claude-opus-5|Opus 5|true|",
+ "claude-opus-4-8-fast|Opus 4.8 Fast|true|",
+ "claude-opus-4-8|Opus 4.8|true|",
+ "claude-opus-4-7|Opus 4.7|true|",
+ "claude-opus-4-6|Opus 4.6|true|",
+ "claude-opus-4-5|Opus 4.5|true|",
+ "claude-fable-5-2|Fable 5.2|true|",
+ "claude-fable-5-1|Fable 5.1|true|",
+ "claude-fable-5|Fable 5|true|",
+ "claude-sonnet-5-6|Sonnet 5.6|true|",
+ "claude-sonnet-5-5|Sonnet 5.5|true|",
+ "claude-sonnet-5|Sonnet 5|true|",
+ "claude-sonnet-4-6|Sonnet 4.6|true|",
+ "claude-haiku-5-5|Haiku 5.5|true|",
+ "claude-haiku-4-5|Haiku 4.5|true|"
+]
+## answer 2
+[
+ "gpt-6.3-astra|GPT-6.3-Astra|false|",
+ "gpt-6.2-sol|GPT-6.2-Sol|false|",
+ "gpt-6.2-astra|GPT-6.2-Astra|true|",
+ "gpt-6.1-terra|GPT-6.1 Terra|false|",
+ "gpt-6.1-sol|GPT-6.1-Sol|true|",
+ "gpt-6-astra|GPT-6-Astra|true|",
+ "gpt-6-sol|GPT-6-Sol|true|",
+ "gpt-6-luna|GPT-6-Luna|false|",
+ "gpt-5.6-sol|GPT-5.6-Sol|true|",
+ "gpt-5.6-terra|GPT-5.6-Terra|true|",
+ "gpt-5.6-luna|GPT-5.6-Luna|true|",
+ "gpt-5.5|GPT-5.5|false|",
+ "gpt-5.2|GPT-5.2|true|"
+]
+## answer 3
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "unrestricted",
+   "model": "<undefined>",
+   "reasoningEffort": "high",
+   "extraArgs": "--search",
+   "loggingEnabled": false
+  }
+ }
+}
+## answer 4
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "unrestricted",
+   "model": "gpt-5.5",
+   "reasoningEffort": "high",
+   "extraArgs": "--search",
+   "loggingEnabled": false
+  }
+ }
+}
+## answer 5
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "unrestricted",
+   "model": "gpt-5.5",
+   "reasoningEffort": "<undefined>",
+   "extraArgs": "--search",
+   "loggingEnabled": false
+  }
+ }
+}
+## answer 6
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "unrestricted",
+   "model": "gpt-5.5",
+   "reasoningEffort": "low",
+   "extraArgs": "--search",
+   "loggingEnabled": false
+  }
+ }
+}
+## answer 7
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "standard",
+   "model": "<undefined>"
+  }
+ }
+}
+## answer 8
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "standard",
+   "model": "gpt-5.5"
+  }
+ }
+}
+## answer 9
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "standard",
+   "reasoningEffort": "<undefined>"
+  }
+ }
+}
+## answer 10
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "standard",
+   "reasoningEffort": "low"
+  }
+ }
+}
+## answer 11
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "standard",
+   "reasoningEffort": "max"
+  }
+ }
+}
+## answer 12
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "default",
+   "model": "<undefined>",
+   "reasoningEffort": "<undefined>",
+   "extraArgs": "",
+   "loggingEnabled": true
+  }
+ }
+}
+## answer 13
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "default",
+   "model": "gpt-5.5",
+   "reasoningEffort": "<undefined>",
+   "extraArgs": "",
+   "loggingEnabled": true
+  }
+ }
+}
+## answer 14
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "default",
+   "model": "",
+   "reasoningEffort": "<undefined>",
+   "extraArgs": "",
+   "loggingEnabled": true
+  }
+ }
+}
+## answer 15
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "default",
+   "model": "",
+   "reasoningEffort": "low",
+   "extraArgs": "",
+   "loggingEnabled": true
+  }
+ }
+}
+## answer 16
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "default",
+   "model": "",
+   "reasoningEffort": "max",
+   "extraArgs": "",
+   "loggingEnabled": true
+  }
+ }
+}
+## answer 17
+{
+ "request": {
+  "codexOptions": {
+   "model": "",
+   "reasoningEffort": "none",
+   "permissionsPreset": "default",
+   "extraArgs": "",
+   "loggingEnabled": true,
+   "resumePermissions": "standard"
+  }
+ },
+ "keep": {
+  "fullAccessGiven": false
+ }
+}
+## answer 18
+{
+ "request": {
+  "codexOptions": {
+   "model": "",
+   "reasoningEffort": "none",
+   "permissionsPreset": "default",
+   "extraArgs": "",
+   "loggingEnabled": true,
+   "resumePermissions": "standard"
+  }
+ },
+ "keep": {
+  "fullAccessGiven": true
+ }
+}
+## answer 19
+[
+ "gpt-6.3-astra|GPT-6.3-Astra|false|",
+ "gpt-6.2-sol|GPT-6.2-Sol|false|",
+ "gpt-6.2-astra|GPT-6.2-Astra|true|",
+ "gpt-6.1-terra|GPT-6.1 Terra|false|",
+ "gpt-6.1-sol|GPT-6.1-Sol|true|",
+ "gpt-6-astra|GPT-6-Astra|true|",
+ "gpt-6-sol|GPT-6-Sol|true|",
+ "gpt-6-luna|GPT-6-Luna|false|",
+ "gpt-5.6-sol|GPT-5.6-Sol|true|",
+ "gpt-5.6-terra|GPT-5.6-Terra|true|",
+ "gpt-5.6-luna|GPT-5.6-Luna|true|",
+ "gpt-5.5|GPT-5.5|false|",
+ "gpt-5.2|GPT-5.2|true|",
+ "-x|-x (not in the list)|false|"
+]
+## answer 20
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "root",
+   "model": "<undefined>",
+   "reasoningEffort": "<undefined>",
+   "extraArgs": "--model other",
+   "loggingEnabled": "no"
+  }
+ }
+}
+## answer 21
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "root",
+   "model": "gpt-5.5",
+   "reasoningEffort": "<undefined>",
+   "extraArgs": "--model other",
+   "loggingEnabled": "no"
+  }
+ }
+}
+## answer 22
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "root",
+   "model": "-x",
+   "reasoningEffort": "<undefined>",
+   "extraArgs": "--model other",
+   "loggingEnabled": "no"
+  }
+ }
+}
+## answer 23
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "root",
+   "model": "-x",
+   "reasoningEffort": "low",
+   "extraArgs": "--model other",
+   "loggingEnabled": "no"
+  }
+ }
+}
+## answer 24
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "root",
+   "model": "-x",
+   "reasoningEffort": "max",
+   "extraArgs": "--model other",
+   "loggingEnabled": "no"
+  }
+ }
+}
+## answer 25
+[
+ "gpt-6.3-astra|GPT-6.3-Astra|false|",
+ "gpt-6.2-sol|GPT-6.2-Sol|false|",
+ "gpt-6.2-astra|GPT-6.2-Astra|true|",
+ "gpt-6.1-terra|GPT-6.1 Terra|false|",
+ "gpt-6.1-sol|GPT-6.1-Sol|true|",
+ "gpt-6-astra|GPT-6-Astra|true|",
+ "gpt-6-sol|GPT-6-Sol|true|",
+ "gpt-6-luna|GPT-6-Luna|false|",
+ "gpt-5.6-sol|GPT-5.6-Sol|true|",
+ "gpt-5.6-terra|GPT-5.6-Terra|true|",
+ "gpt-5.6-luna|GPT-5.6-Luna|true|",
+ "gpt-5.5|GPT-5.5|false|",
+ "gpt-5.2|GPT-5.2|true|",
+ "7|7 (not in the list)|false|"
+]
+## answer 26
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": 2,
+   "model": "<undefined>",
+   "reasoningEffort": false,
+   "extraArgs": [
+    "--search"
+   ],
+   "loggingEnabled": 0
+  }
+ }
+}
+## answer 27
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": 2,
+   "model": "gpt-5.5",
+   "reasoningEffort": false,
+   "extraArgs": [
+    "--search"
+   ],
+   "loggingEnabled": 0
+  }
+ }
+}
+## answer 28
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": 2,
+   "model": 7,
+   "reasoningEffort": "<undefined>",
+   "extraArgs": [
+    "--search"
+   ],
+   "loggingEnabled": 0
+  }
+ }
+}
+## answer 29
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": 2,
+   "model": 7,
+   "reasoningEffort": "low",
+   "extraArgs": [
+    "--search"
+   ],
+   "loggingEnabled": 0
+  }
+ }
+}
+## answer 30
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": 2,
+   "model": 7,
+   "reasoningEffort": "max",
+   "extraArgs": [
+    "--search"
+   ],
+   "loggingEnabled": 0
+  }
+ }
+}
+## answer 31
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": 2,
+   "model": "<undefined>",
+   "reasoningEffort": false,
+   "extraArgs": "--search",
+   "loggingEnabled": 0
+  }
+ }
+}
+## answer 32
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": 2,
+   "model": "gpt-5.5",
+   "reasoningEffort": false,
+   "extraArgs": "--search",
+   "loggingEnabled": 0
+  }
+ }
+}
+## answer 33
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": 2,
+   "model": 7,
+   "reasoningEffort": "<undefined>",
+   "extraArgs": "--search",
+   "loggingEnabled": 0
+  }
+ }
+}
+## answer 34
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": 2,
+   "model": 7,
+   "reasoningEffort": "low",
+   "extraArgs": "--search",
+   "loggingEnabled": 0
+  }
+ }
+}
+## answer 35
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": 2,
+   "model": 7,
+   "reasoningEffort": "max",
+   "extraArgs": "--search",
+   "loggingEnabled": 0
+  }
+ }
+}
+## answer 36
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "plan",
+   "model": "<undefined>"
+  }
+ }
+}
+## answer 37
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "plan",
+   "reasoningEffort": "<undefined>"
+  }
+ }
+}
+## answer 38
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "plan",
+   "reasoningEffort": "low"
+  }
+ }
+}
+## answer 39
+{
+ "kind": "nextStart",
+ "save": {
+  "codexOptions": {
+   "permissionsPreset": "plan",
+   "reasoningEffort": "max"
+  }
+ }
+}

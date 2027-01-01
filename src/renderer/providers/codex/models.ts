@@ -10,9 +10,8 @@
  * not found, or the read failed) they are the codex family's rows in
  * resources/model-registry.json alone. A hand-kept list lived here until P3.8.
  */
-import { buildModelPickerRows, codexEffortRuns, type ModelRegistry } from '../shared/model-registry'
-import { effortsForModel } from './lib/claude-cli-options'
-import codexCatalogueJson from '../../resources/codex-model-catalogue.json'
+import { buildEffortRows, buildModelPickerRows, codexEffortRuns, type ModelRegistry } from '../../../shared/model-registry'
+import codexCatalogueJson from '../../../../resources/codex-model-catalogue.json'
 
 export interface CodexPickerOption {
   value: string
@@ -48,7 +47,7 @@ export function codexModelOptions(registry: ModelRegistry, current?: string | nu
 export function codexEffortOptions(registry: ModelRegistry, model: string | null | undefined): CodexPickerOption[] {
   return [
     { value: CODEX_DEFAULT, label: 'Default' },
-    ...effortsForModel(registry, model || null, 'codex').map((e) => ({ value: e.value, label: e.label, ...(e.disabled ? { disabled: true } : {}) })),
+    ...buildEffortRows(registry, model || null, 'codex').map((e) => ({ value: e.value, label: e.label, ...(e.supported ? {} : { disabled: true }) })),
   ]
 }
 

@@ -13,7 +13,7 @@
 // and its wiring, the REAL session input module's submitMarker (which
 // writeCanvasMarkerLine became, 2.1.3-beta.9 A1) and the module that holds a
 // Claude marker (canvas/claude-marker-typing.ts), and the REAL renderer half
-// (answerClaudeMarkerAsk in src/renderer/lib/claudePrompt.ts reading
+// (answerClaudeMarkerAsk in src/renderer/providers/claude/prompt.ts reading
 // src/shared/claude-screen.ts) over a fake IPC hop. What reaches the session's
 // process is what the mocked node-pty records.
 //
@@ -114,7 +114,7 @@ const { submitMarker: writeCanvasMarkerLine } = await import('../../../src/main/
 const delivery = await import('../../../src/main/canvas/canvas-marker-delivery')
 const { MARKER_FALLBACK_FLUSH_MS } = await import('../../../src/main/canvas/canvas-marker-queue')
 const typing = await import('../../../src/main/canvas/claude-marker-typing')
-const { answerClaudeMarkerAsk } = await import('../../../src/renderer/lib/claudePrompt')
+const { answerClaudeMarkerAsk } = await import('../../../src/renderer/providers/claude/prompt')
 const S = await import('../shared/claude-screens')
 const inboxModule = await import('../../../src/main/canvas/decision-inbox')
 const { approvalMarkerLineFor } = await import('../../../src/shared/canvas-marker-line')

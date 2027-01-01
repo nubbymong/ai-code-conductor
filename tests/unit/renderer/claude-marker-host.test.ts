@@ -1,6 +1,6 @@
 // @vitest-environment jsdom
 // [host] The renderer half of a canvas marker into a Claude
-// Code session (answerClaudeMarkerAsk, src/renderer/lib/claudePrompt.ts). Main
+// Code session (answerClaudeMarkerAsk, src/renderer/providers/claude/prompt.ts). Main
 // asks it to read the session's prompt (a probe: nothing typed) or to type the
 // marker line; it answers from the session's own screen, read by
 // src/shared/claude-screen.ts, the same gate the status strip's Compact,
@@ -15,7 +15,7 @@ import * as path from 'path'
 import * as S from '../shared/claude-screens'
 import { CANVAS_MARKER_MAX_LINE, CLAUDE_MARKER_REFUSED } from '../../../src/shared/canvas-marker-line'
 
-const { answerClaudeMarkerAsk, setupClaudeMarkerHost, CLAUDE_SETTLE_MS } = await import('../../../src/renderer/lib/claudePrompt')
+const { answerClaudeMarkerAsk, setupClaudeMarkerHost, CLAUDE_SETTLE_MS } = await import('../../../src/renderer/providers/claude/prompt')
 
 const LINE = 'Approved v2 on the canvas · canvas_version_verdict recorded'
 let screen: S.Row[] | null
@@ -230,10 +230,16 @@ describe('setupClaudeMarkerHost', () => {
 })
 
 describe('the app arms the host at boot', () => {
-  it('App.tsx imports setupClaudeMarkerHost and calls it in the boot effect, beside the canvas snapshot host', () => {
+  // Mutant: delete App.tsx's loop over the assistants' window hosts
+  it('App.tsx calls what each assistant listens for in the boot effect, beside the canvas snapshot host', () => {
     // Without the call every Claude canvas marker is held until its run ends.
     const src = fs.readFileSync(path.join(process.cwd(), 'src', 'renderer', 'App.tsx'), 'utf8')
-    expect(src).toMatch(/import \{ setupClaudeMarkerHost \} from '\.\/lib\/claudePrompt'/)
-    expect(src).toMatch(/setupCanvasSnapshotHost\(\)[\s\S]{0,400}?\n\s*setupClaudeMarkerHost\(\)/)
+    expect(src).toMatch(/setupCanvasSnapshotHost\(\)[\s\S]{0,400}?\n\s*for \(const p of listRendererProviders\(\)\) p\.windowHost\?\.\(\)/)
+  })
+
+  // Mutant: remove windowHost from Claude Code's descriptor
+  it("Claude Code's descriptor names the marker host as what it listens for", async () => {
+    const { claudeDescriptor } = await import('../../../src/renderer/providers/claude')
+    expect(claudeDescriptor.windowHost).toBe(setupClaudeMarkerHost)
   })
 })

@@ -22,9 +22,6 @@
       "comparisons": 4,
       "lookups": 2
     },
-    "src/main/config-manager.ts": {
-      "comparisons": 1
-    },
     "src/main/github/session/codex-rollout-loader.ts": {
       "comparisons": 1
     },
@@ -73,9 +70,6 @@
       "lookups": 2,
       "launchStyleTests": 2
     },
-    "src/main/sanitize-restored-spawn-options.ts": {
-      "comparisons": 2
-    },
     "src/main/sentinel/index.ts": {
       "comparisons": 1,
       "lookups": 1
@@ -121,7 +115,6 @@
       "rederivations": 3
     },
     "src/renderer/components/LogsPane.tsx": {
-      "comparisons": 1,
       "rederivations": 1
     },
     "src/renderer/components/MemoryPage.tsx": {
@@ -146,7 +139,7 @@
       "rederivations": 1
     },
     "src/renderer/components/TerminalView.tsx": {
-      "comparisons": 3
+      "comparisons": 2
     },
     "src/renderer/components/WebviewPane.tsx": {
       "comparisons": 4,
@@ -187,18 +180,12 @@
     "src/renderer/components/tokenomics/tk-labels.ts": {
       "comparisons": 2
     },
-    "src/renderer/hooks/useLaunchConfig.ts": {
-      "comparisons": 2
-    },
     "src/renderer/hooks/useSwitchAccount.ts": {
       "comparisons": 1,
       "rederivations": 2
     },
     "src/renderer/lib/askConductor.ts": {
       "comparisons": 4
-    },
-    "src/renderer/lib/claude-cli-options.ts": {
-      "rederivations": 2
     },
     "src/renderer/lib/claude-web-targets.ts": {
       "comparisons": 4,
@@ -210,10 +197,6 @@
     },
     "src/renderer/lib/session-capabilities.ts": {
       "comparisons": 1
-    },
-    "src/renderer/session-persistence.ts": {
-      "comparisons": 5,
-      "rederivations": 4
     },
     "src/renderer/stores/cloudAgentStore.ts": {
       "comparisons": 2,

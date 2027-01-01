@@ -12,7 +12,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { act } from 'react'
 import { composeRendererProviders } from '../../../src/renderer/providers'
-import { tryGetRendererProvider } from '../../../src/renderer/providers/core'
+import { getRendererProvider, readFormValues, takesAccount, tryGetRendererProvider, writtenOptions } from '../../../src/renderer/providers/core'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
 import { IDENTITY_COLOR_KEYS } from '../../../src/shared/identity-colors'
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
@@ -28,7 +28,7 @@ import { paletteSurvivors, expectRaisedPanel, expectNoBackdropClose } from './di
 import { DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 
 composeRendererProviders()
-const ACC = PROVIDER_IDS.find((id) => tryGetRendererProvider(id)?.configForm?.hasAccount)!
+const ACC = PROVIDER_IDS.find((id) => takesAccount(tryGetRendererProvider(id)?.configForm))!
 const as = <T extends { providerId: string }>(a: T): T => ({ ...a, providerId: ACC })
 const ALL = [work, personal, local, old, parked, gone].map(as)
 const openSnapshot = (accounts = ALL) => useProviderAccountsStore.setState({ snapshot: snapshot({ accounts, externalDefaults: [{ providerId: ACC, home: '~/.agent' }] }), loaded: true })
@@ -452,7 +452,9 @@ describe('CARRIED: Model and Effort picks (menus 15 and 42) reach the saved conf
   it.each([...PROVIDER_IDS])('%s: a saved model the list no longer offers is shown as saved and kept', async (id) => {
     const reg = (await import('../../../src/renderer/stores/registryStore')).useRegistryStore.getState().registry
     const form = tryGetRendererProvider(id)!.configForm!
-    const stored = form.write(id as never, { ...form.read(undefined, reg), model: 'legacy-model-x', effort: '' } as never, undefined as never)
+    const { options } = getRendererProvider(id)
+    const values = { ...readFormValues({ id, options, configForm: form }, undefined, reg), model: 'legacy-model-x', effort: '' }
+    const stored = { [options!.field]: writtenOptions(form, values, undefined) }
     const n = await mount({ initial: savedConfig({ provider: id, id: 'c1', label: 'x', workingDirectory: 'C:\\proj', ...stored } as never) })
     expect(n.ux('field-model')!.textContent).toMatch(/legacy.model.x/i)
     await n.save()

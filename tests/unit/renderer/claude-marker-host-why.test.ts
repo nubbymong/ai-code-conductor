@@ -16,7 +16,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import * as S from '../shared/claude-screens'
 import { claudeWhyOfTag } from '../../../src/shared/claude-screen'
 
-const { answerClaudeMarkerAsk, typeAtClaudePrompt, CLAUDE_NOT_AT_PROMPT, CLAUDE_BUSY_NOW, CLAUDE_TEXT_IN_PROMPT, CLAUDE_SENT_JUST_NOW } = await import('../../../src/renderer/lib/claudePrompt')
+const { answerClaudeMarkerAsk, typeAtClaudePrompt, CLAUDE_NOT_AT_PROMPT, CLAUDE_BUSY_NOW, CLAUDE_TEXT_IN_PROMPT, CLAUDE_SENT_JUST_NOW } = await import('../../../src/renderer/providers/claude/prompt')
 
 const LINE = 'Review R1 · 1 note · canvas 0123456789abcdef01234567'
 let screen: S.Row[] | null

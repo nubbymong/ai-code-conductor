@@ -187,6 +187,12 @@ describe('sessionStore', () => {
       expect(structuralSessionsEqual(a, [a[0], makeSession({ id: 'b' })])).toBe(false)
     })
 
+    // Mutant: leave the options of an assistant with no field of its own off the structural list.
+    it('is false when a tab\'s options in the per-assistant slot change', () => {
+      const a = [makeSession({ id: 'a', harnessOptions: { kite: { wind: 1 } } })]
+      expect(structuralSessionsEqual(a, [{ ...a[0], harnessOptions: { kite: { wind: 2 } } }])).toBe(false)
+    })
+
     it('short-circuits true on reference equality', () => {
       const a = [makeSession({ id: 'a' })]
       expect(structuralSessionsEqual(a, a)).toBe(true)

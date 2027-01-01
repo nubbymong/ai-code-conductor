@@ -12,7 +12,7 @@
 // prompt, so it is not a marker; Codex's own pickers and the trust prompt
 // have no footer. A turn running is "busy".
 import { describe, it, expect } from 'vitest'
-import { planModeNote } from '../../../src/renderer/lib/codexComposer'
+import { planModeNote } from '../../../src/renderer/providers/codex/composer'
 import * as S from './codex-composer-screens'
 import { codexComposerState, codexPlanModeOnScreen } from './codex-screen-readings'
 import { readCodexScreen, codexFooterModels, codexModelLine,

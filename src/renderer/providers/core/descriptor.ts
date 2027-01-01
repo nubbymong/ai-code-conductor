@@ -10,9 +10,12 @@ import { joinNames, type HostSignInWords } from '../../../shared/host-accounts'
 import type { ModelControl } from '../../../shared/providers/model-control'
 import type { ModeControl } from '../../../shared/providers/mode-control'
 import type { ScreenRunning } from '../../../shared/hook-types'
+import type { PlanModeWhy } from '../../../shared/types'
 import type { ModelRegistry } from '../../../shared/model-registry'
 import type { HarnessIcon } from '../../../shared/providers/harness'
 import type { RendererConfigForm } from './config-form'
+import type { OptionsPart } from './options'
+import type { TuiWrap } from '../../lib/smartCopy'
 
 /** A harness's model and effort control as the core holds it
  *  (shared/providers/model-control.ts): read from the registry main hands
@@ -328,10 +331,33 @@ export interface RendererProviderDescriptor {
   /** 2.1.3-beta.42 (#847): the mode the session really runs in and how it is changed: the status strip's one mode pill
    *  (components/strip/ModeControl.tsx) reads this alone. Absent: the strip shows no pill. */
   readonly modeControl?: RendererModeControl
+  /** Where this harness's own options are on a config and a saved tab
+   *  (providers/core/options.ts). Absent: its entry of `harnessOptions`. */
+  readonly options?: OptionsPart
+  /** The app's logs know which conversation a tab of it holds (logsdb.getResumeTarget), so a save before a quit asks them.
+   *  Absent: they are not asked. */
+  readonly boundByLogs?: true
+  /** Its sessions on this computer run on the console host the app ships (main's package starts them so), not the one
+   *  built into Windows, so the terminal puts a redraw after a resize back where it was (terminal/consoleRepaint.ts). */
+  readonly shipsOwnConsole?: true
+  /** How its program breaks a long line itself (lib/smartCopy.ts), which every copy of a tab of it reads. Absent: a copy
+   *  is as the terminal holds it. */
+  readonly copyWrap?: TuiWrap
+  /** What the harness listens for in the window: called once, from the app's start (App.tsx), and armed once
+   *  however often it is called. Absent: nothing. */
+  readonly windowHost?: () => void
+  /** The status strip's Compact on a tab of it: typed where the harness takes a command, answering with what was in
+   *  the way, or null when it was sent; a promise where another process types it. Absent: the strip has no Compact. */
+  readonly compact?: (sessionId: string) => string | null | Promise<string | null>
+  /** What a hover says of one of the short notes the harness gives. Absent: the note itself. */
+  readonly noteTitle?: (note: string) => string
+  /** What the note above a tab says of a start that was asked for Plan mode and could not be put in it (main's
+   *  pty:planModeNote). Absent: main sends none for it. */
+  readonly planModeNote?: (why: PlanModeWhy) => string
   /** 2.1.3-beta.39 (the config editor): the harness's own part of the config
-   *  editor (components/ConfigEditor.tsx): its options' values, its permission
-   *  list, the rule its extra arguments are held to, the rows it adds and where
-   *  each of its option fields is set. Absent: the editor draws it no tab. */
+   *  editor (components/ConfigEditor.tsx): the rows of its options as data, the
+   *  fields no row sets, and the rules its effort and extra arguments are held
+   *  to. Absent: the editor draws it no tab. */
   readonly configForm?: RendererConfigForm
   /** A plain function (safe to pass as a prop); never depends on `this`. */
   readonly actions: (ctx: ProviderActionContext) => readonly ProviderActionRequest[]

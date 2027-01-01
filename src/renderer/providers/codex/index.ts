@@ -1,22 +1,25 @@
 // Codex renderer provider package: public entry point (WP1, design 7.1).
 // Descriptor and copy only; every action is a provider-neutral request.
-import type { ConfigForm, ConversationRights, PermissionChoice, RendererProviderDescriptor } from '../core'
-import { defaultProviderActions } from '../core'
+import type { ConfigForm, ConversationRights, FieldRow, PermissionChoice, RendererProviderDescriptor } from '../core'
+import { defaultProviderActions, rowsOfFields } from '../core'
+import { HINTS } from '../../components/config-editor/hints'
 import type { Session, SessionModelControl } from '../../stores/sessionStore'
 import { codexModeControl } from './mode'
 import type { TerminalConfig } from '../../stores/configStore'
 import type { CliBarCommand } from '../../../shared/types'
-import { codexEffortSupported, codexNewConfigModel } from '../../codex-models'
+import { codexEffortSupported, codexNewConfigModel } from './models'
 import { codexExtraArgsProblem } from '../../../shared/extra-args'
 import { CODEX_PERMISSION_PRESETS, type CodexPermissionsPreset } from '../../../shared/types'
 import { buildEffortRows, buildModelPickerRows, codexModelShown, resolveModelInfo, type ModelRegistry } from '../../../shared/model-registry'
 import { CODEX_PERSISTENT_LEVEL, codexModelLine, codexRunningOnScreen, codexTurnOnScreen, type ScreenLine } from '../../../shared/codex-screen'
 import { liveRun, takesLine } from './run'
+import { codexOptionsPart } from './options'
+import { SECOND_CLI_WRAP } from '../../lib/smartCopy'
 import { compareVersions } from '../../../shared/version-order'
 import { DEFAULT_CHOICE, NOT_OFFERED, type LevelChoice, type ModelChoice, type ModelReading, type ModelSent } from '../../../shared/providers/model-control'
 import {
-  codexFooterPatch, codexModelSources, codexNextStartPatch, sendCodexCommand,
-} from '../../lib/codexComposer'
+  codexCommandNoteTitle, codexFooterPatch, codexModelSources, codexNextStartPatch, planModeNote, sendCodexCommand,
+} from './composer'
 
 // 2.1.3-beta.38 (lane PICKM38; ADR-053): Codex's model and effort control,
 // the member the status strip's Model and Effort read. The rows are the
@@ -25,7 +28,7 @@ import {
 // versions (codexOlderModels below); the levels are those the model
 // runs. On a live run of Codex 0.164.0 or later a pick types a /model line
 // that applies at once (shared/codex-screen.ts codexModelLine, typed by main:
-// lib/codexComposer.ts sendCodexCommand); on an older or unknown version
+// ./composer.ts sendCodexCommand); on an older or unknown version
 // either control opens Codex's own picker (a bare /model); with no live run a
 // pick is saved for the next start.
 
@@ -189,10 +192,9 @@ const codexModelControl: SessionModelControl = {
 }
 
 // 2.1.3-beta.39 (the config editor): Codex's own part of it (the member
-// providers/core/config-form.ts describes): its options' values, its five
-// permission presets, the rule its extra arguments are held to, the rows it
-// adds (an account, the launch confirmation, logs on both places) and where each
-// option field is set.
+// providers/core/config-form.ts describes): the rows of its options (with an
+// account and the launch confirmation), its permission presets and the rule its
+// extra arguments are held to.
 // 2.1.3-beta.42 (#852): a row for every name of the one list, in its order
 // (src/shared/types.ts): the Record holds it to the list, a name without a row
 // or a row without a name is a type error.
@@ -212,53 +214,28 @@ const CODEX_PRESETS: readonly PermissionChoice[] = CODEX_PERMISSION_PRESETS.map(
 
 type Opts = NonNullable<TerminalConfig['codexOptions']>
 
-const codexConfigForm: ConfigForm<TerminalConfig> = {
-  // 2.1.3-beta.44: Index transcripts is on both, as Claude Code's is: the conversation of a tab on a machine is indexed here too.
-  rows: { 'field-account': 'both', 'account-confirm': 'local', 'session-logs': 'both' },
-  optionPlaces: {
-    model: 'field-model',
-    reasoningEffort: 'field-effort',
-    permissionsPreset: 'permissions-mode',
-    extraArgs: 'startup-arguments',
-    loggingEnabled: 'session-logs',
-  } satisfies Record<keyof Omit<Opts, 'resumePermissions'>, string>,
-  permissions: CODEX_PRESETS,
+/** The row of each field the editor sets, in the order a save writes them; the compiler holds the list to the options' fields. */
+const CODEX_FIELD_ROWS: Record<keyof Omit<Opts, 'resumePermissions'>, FieldRow> = {
+  // A new config starts on the first model every supported version lists, at Default effort.
+  model: { control: 'model', row: 'field-model', where: 'both', newConfig: codexNewConfigModel },
+  reasoningEffort: { control: 'effort', row: 'field-effort', where: 'both' },
   // 2.1.3-beta.42 (#852): a new session leaves the permissions to Codex's own
-  // settings; a config already saved keeps what it says (read below).
-  defaultPermission: 'default',
-  hasAccount: true,
-  read: (config, registry) => {
-    // An edit reopens what is stored ('' is Default), a new config starts on
-    // the first model every supported version lists, at Default effort.
-    const o = config?.codexOptions
-    const model = config ? (o?.model ?? '') : codexNewConfigModel(registry)
-    const saved = config ? (o?.reasoningEffort ?? '') : ''
-    return {
-      model,
-      effort: codexEffortSupported(registry, model, saved) ? saved : '',
-      // A saved config without the field still reads Standard.
-      permission: o?.permissionsPreset ?? (config ? 'standard' : 'default'),
-      extraArgs: o?.extraArgs ?? '',
-      logging: o?.loggingEnabled !== false,
-      autoMemory: true,
-    }
-  },
+  // settings; a saved config without the field still reads Standard.
+  permissionsPreset: { control: 'list', row: 'permissions-mode', where: 'both', group: 'permissions', label: 'Mode', testId: 'permissions-mode-select', choices: CODEX_PRESETS, absent: 'default', absentSaved: 'standard', holds: 'permission' },
+  extraArgs: { control: 'arguments', row: 'startup-arguments', where: 'both' },
+  // 2.1.3-beta.44: Index transcripts is on both, as Claude Code's is: the conversation of a tab on a machine is indexed here too.
+  loggingEnabled: { control: 'switch', row: 'session-logs', where: 'both', group: 'session', label: 'Index transcripts', hint: HINTS.logs, testId: 'logging-enabled', holds: 'logging' },
+}
+
+const codexConfigForm: ConfigForm = {
+  rows: [
+    ...rowsOfFields(CODEX_FIELD_ROWS),
+    { control: 'account', row: 'field-account', where: 'both' },
+    { control: 'account-confirm', row: 'account-confirm', where: 'local' },
+  ],
+  carried: {},
+  notSaved: 'drop',
   effortRuns: (registry, model, effort) => effort === '' || codexEffortSupported(registry, model, effort),
-  write: (active, v) => {
-    if (!active) return { codexOptions: undefined }
-    const options: Opts = {
-      model: v.model || undefined,
-      reasoningEffort: (v.effort || undefined) as Opts['reasoningEffort'],
-      permissionsPreset: v.permission as Opts['permissionsPreset'],
-      extraArgs: v.extraArgs.trim() || undefined,
-      loggingEnabled: v.logging ? undefined : false,
-    }
-    return { codexOptions: options }
-  },
-  fromRecord: (record) => {
-    const r = (record as { codexOptions?: Opts }).codexOptions
-    return { model: r?.model ?? '', effort: r?.reasoningEffort ?? '' }
-  },
   launchHost: () => undefined,
   extraArgsProblem: (value) => codexExtraArgsProblem(value),
   extraArgsWarnings: () => [],
@@ -393,6 +370,15 @@ export const codexDescriptor: RendererProviderDescriptor = {
   // 2.1.3-beta.38 (lane PICKM38): the status strip's Model and Effort.
   modelControl: codexModelControl,
   modeControl: codexModeControl(CODEX_PRESET_ROWS),
+  options: codexOptionsPart,
+  shipsOwnConsole: true,
+  copyWrap: SECOND_CLI_WRAP,
+  // Compact has main type Codex's own /compact, here and on another machine alike, and answers with what was in the
+  // way when it was not sent. The strip's note is short: its hover says the whole of it.
+  compact: (sessionId) => sendCodexCommand(sessionId, '/compact'),
+  noteTitle: codexCommandNoteTitle,
+  // Codex has no launch flag for Plan mode, so main types its /plan and says when it could not.
+  planModeNote,
   configForm: codexConfigForm,
   actions: (ctx) => defaultProviderActions(codexDescriptor, ctx),
 }

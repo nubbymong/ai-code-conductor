@@ -7,7 +7,7 @@
 // control character a key of its own only when the whole read it arrives in
 // is shorter than 64 characters, and a helper tab's holder hands Claude Code
 // each write as one read. The renderer typed a marker's line and its Enter in
-// one write (answerClaudeMarkerAsk, src/renderer/lib/claudePrompt.ts), and the
+// one write (answerClaudeMarkerAsk, src/renderer/providers/claude/prompt.ts), and the
 // Claude Code package's marker member did not read RunScreenTyping.wholeWrites,
 // so a marker of 63 characters or more was typed and not sent there (none has
 // reached that yet: an approval line is 59 to 61 characters, v1 to v999).
@@ -65,7 +65,7 @@ vi.mock('../../../src/renderer/components/terminal/tmuxWheelScroll', () => ({ wr
 
 const input = await import('../../../src/main/session-input')
 const typing = await import('../../../src/main/canvas/claude-marker-typing')
-const { answerClaudeMarkerAsk } = await import('../../../src/renderer/lib/claudePrompt')
+const { answerClaudeMarkerAsk } = await import('../../../src/renderer/providers/claude/prompt')
 const { WRITE_CHUNK_DELAY } = await import('../../../src/main/pty-chunked-write')
 const { CANVAS_MARKER_MAX_LINE } = await import('../../../src/shared/canvas-marker-line')
 const S = await import('../shared/claude-screens')

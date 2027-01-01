@@ -18,7 +18,7 @@ import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { changelog } from '../../../src/renderer/changelog'
 import { AGENT_TOOL_ROWS } from '../../../src/main/conductor-tools-groups'
 import { CODEX_PREALLOWED_TOOLS } from '../../../src/main/providers/codex/session-flags'
-import { codexModelOptions, codexNewConfigModel } from '../../../src/renderer/codex-models'
+import { codexModelOptions, codexNewConfigModel } from '../../../src/renderer/providers/codex/models'
 import type { ModelRegistry } from '../../../src/shared/model-registry'
 import { TERMINAL_SCROLLBACK_LINES } from '../../../src/shared/terminal-scrollback'
 import { REMOTE_ROUTE_POINTS } from '../../../src/shared/remote-machines'
@@ -1637,7 +1637,7 @@ describe('2.1.1: the stable entry and its known issues', () => {
   it('still said elsewhere: the newer-Codex entry says it runs with no notice, as a newer Claude Code does, and what Sentinel\'s version check reads', () => {
     const src = (...p: string[]) => fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', ...p), 'utf8')
     const entry = paraStarting('This release is tested with Codex up to version')
-    const models = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'codex-models.ts'), 'utf8')
+    const models = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'src', 'renderer', 'providers', 'codex', 'models.ts'), 'utf8')
     expect(models).toContain("label: 'Default: follows Codex'")
   })
 

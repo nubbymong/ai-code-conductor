@@ -17,6 +17,9 @@ import { describe, it, expect, vi } from 'vitest'
 import { spawnOptionsSchema } from '../../../src/main/ipc/pty-handlers'
 import { sanitizeRestoredSpawnOptions } from '../../../src/main/sanitize-restored-spawn-options'
 import { claudeExtraArgsProblem } from '../../../src/shared/extra-args'
+import { standMainOptionsParts } from '../../helpers/main-options-parts'
+
+standMainOptionsParts()
 
 // The REAL shipped schema, not a mirror. An earlier draft of this file copied
 // the field definition, which meant reverting the fix in the source left every

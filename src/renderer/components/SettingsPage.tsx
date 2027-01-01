@@ -41,7 +41,7 @@ import { resolveModelInfo } from '../../shared/model-registry'
 import { useRegistryStore } from '../stores/registryStore'
 import { SettingsRange } from './SettingsRange'
 import { WaitColumn } from './ui/Waiting'
-import { listRendererProviders, terminalSettingReach, type AssistantTerminalSetting } from '../providers/core'
+import { listRendererProviders, newConfigModel, terminalSettingReach, type AssistantTerminalSetting } from '../providers/core'
 import { assistantName } from '../provider-names'
 declare const __BUILD_TIME__: string
 declare const __BUILD_SHA__: string
@@ -1079,7 +1079,7 @@ export function StatusLinePreview({ sl }: { sl: StatusLineSettings }) {
   // The model the preview names is one a new session starts with, by the name the app's model list gives it: read,
   // never typed in, so it cannot go old. The assistants are asked in their own order, the first with one answers.
   const registry = useRegistryStore((s) => s.registry)
-  const startsWith = listRendererProviders().map((d) => d.configForm?.read(undefined, registry).model).find((m) => !!m) ?? ''
+  const startsWith = listRendererProviders().map((d) => (d.configForm ? newConfigModel(d.configForm, registry) : '')).find((m) => !!m) ?? ''
   const modelName = startsWith ? resolveModelInfo(registry, startsWith).label : ''
 
   // Elements that are toggled off render at 30% opacity with strikethrough

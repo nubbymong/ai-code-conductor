@@ -41,8 +41,8 @@ vi.mock('../../../src/renderer/stores/accountProfilesStore', () => ({
 vi.mock('../../../src/renderer/hooks/useRestartSession', () => ({ useRestartSession: () => ({ restart: vi.fn() }) }))
 vi.mock('../../../src/renderer/hooks/useSwitchAccount', () => ({ useSwitchAccount: () => () => {}, useSwitchChoiceStore: (pick: (s: object) => unknown) => pick({ waiting: {} }) }))
 vi.mock('../../../src/renderer/hooks/useThemeController', () => ({ useResolvedTheme: () => 'dark' }))
-vi.mock('../../../src/renderer/lib/claudePrompt', async (orig) => ({
-  ...(await orig<typeof import('../../../src/renderer/lib/claudePrompt')>()),
+vi.mock('../../../src/renderer/providers/claude/prompt', async (orig) => ({
+  ...(await orig<typeof import('../../../src/renderer/providers/claude/prompt')>()),
   typeAtClaudePrompt: (sessionId: string, line: string) => { typed.lines.push([sessionId, line]); return { ...typed.answer } },
 }))
 

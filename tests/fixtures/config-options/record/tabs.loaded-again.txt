@@ -1,0 +1,686 @@
+{
+ "sessions": [
+  {
+   "id": "tab-claude-all",
+   "configId": "c-claude-all",
+   "label": "Claude all",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "claude",
+   "claudeOptions": {
+    "model": "opus",
+    "legacyVersion": {
+     "enabled": true,
+     "version": "2.0.1"
+    },
+    "agentIds": [
+     "agent-1",
+     "agent-2"
+    ],
+    "effortLevel": "high",
+    "disableAutoMemory": true,
+    "enableCodexReview": true,
+    "permissionMode": "plan",
+    "extraArgs": "--verbose --add-dir=shared",
+    "loggingEnabled": false
+   }
+  },
+  {
+   "id": "tab-claude-none",
+   "configId": "c-claude-none",
+   "label": "Claude none",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "claude",
+   "claudeOptions": {}
+  },
+  {
+   "id": "tab-claude-absent",
+   "configId": "c-claude-absent",
+   "label": "Claude absent",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "claude",
+   "claudeOptions": {}
+  },
+  {
+   "id": "tab-claude-default",
+   "configId": "c-claude-default",
+   "label": "Claude default",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "claude",
+   "claudeOptions": {
+    "legacyVersion": {
+     "enabled": false,
+     "version": ""
+    },
+    "agentIds": [],
+    "disableAutoMemory": false,
+    "permissionMode": "default",
+    "extraArgs": "",
+    "loggingEnabled": true
+   }
+  },
+  {
+   "id": "tab-claude-wrong",
+   "configId": "c-claude-wrong",
+   "label": "Claude wrong",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "claude",
+   "claudeOptions": {
+    "model": "no-such-model",
+    "legacyVersion": "latest",
+    "agentIds": "agent-1",
+    "effortLevel": "turbo",
+    "disableAutoMemory": "yes",
+    "permissionMode": "yolo",
+    "extraArgs": "a; rm -rf /",
+    "loggingEnabled": "no"
+   }
+  },
+  {
+   "id": "tab-claude-wrong-kinds",
+   "configId": "c-claude-wrong-kinds",
+   "label": "Claude wrong kinds",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "claude",
+   "claudeOptions": {
+    "model": 7,
+    "effortLevel": 3,
+    "disableAutoMemory": 1,
+    "permissionMode": true,
+    "extraArgs": 42,
+    "loggingEnabled": 0
+   }
+  },
+  {
+   "id": "tab-claude-null",
+   "configId": "c-claude-null",
+   "label": "Claude null",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "claude",
+   "claudeOptions": {},
+   "codexOptions": null
+  },
+  {
+   "id": "tab-claude-not-object",
+   "configId": "c-claude-not-object",
+   "label": "Claude not an object",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "claude",
+   "claudeOptions": {}
+  },
+  {
+   "id": "tab-claude-both",
+   "configId": "c-claude-both",
+   "label": "Claude with both",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "claude",
+   "claudeOptions": {
+    "model": "sonnet"
+   },
+   "codexOptions": {
+    "model": "gpt-5.5",
+    "reasoningEffort": "high",
+    "permissionsPreset": "unrestricted",
+    "extraArgs": "--search",
+    "loggingEnabled": false
+   }
+  },
+  {
+   "id": "tab-claude-both-wrong",
+   "configId": "c-claude-both-wrong",
+   "label": "Claude with wrong other",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "claude",
+   "claudeOptions": {
+    "model": "sonnet"
+   },
+   "codexOptions": {
+    "model": "-x",
+    "reasoningEffort": "turbo",
+    "permissionsPreset": "root",
+    "extraArgs": "--model other",
+    "resumePermissions": "full",
+    "loggingEnabled": "no"
+   }
+  },
+  {
+   "id": "tab-claude-remote",
+   "configId": "c-claude-remote",
+   "label": "Claude on a machine",
+   "workingDirectory": "~",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "ssh",
+   "sshConfig": {
+    "host": "build-box",
+    "port": 22,
+    "username": "builder",
+    "remotePath": "~/maps",
+    "detachable": true,
+    "remoteOs": "unix"
+   },
+   "provider": "claude",
+   "claudeOptions": {
+    "model": "opus",
+    "legacyVersion": {
+     "enabled": true,
+     "version": "2.0.1"
+    },
+    "agentIds": [
+     "agent-1",
+     "agent-2"
+    ],
+    "effortLevel": "high",
+    "disableAutoMemory": true,
+    "enableCodexReview": true,
+    "permissionMode": "plan",
+    "extraArgs": "--verbose --add-dir=shared",
+    "loggingEnabled": false
+   }
+  },
+  {
+   "id": "tab-claude-container",
+   "configId": "c-claude-container",
+   "label": "Claude in a container",
+   "workingDirectory": "~",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "ssh",
+   "sshConfig": {
+    "host": "build-box",
+    "port": 22,
+    "username": "builder",
+    "remotePath": "~/maps",
+    "runtime": {
+     "type": "container",
+     "engine": "podman",
+     "container": "web",
+     "mode": "exec",
+     "sudo": true,
+     "containerDir": "/srv"
+    }
+   },
+   "provider": "claude",
+   "claudeOptions": {
+    "model": "opus",
+    "legacyVersion": {
+     "enabled": true,
+     "version": "2.0.1"
+    },
+    "agentIds": [
+     "agent-1",
+     "agent-2"
+    ],
+    "effortLevel": "high",
+    "disableAutoMemory": true,
+    "enableCodexReview": true,
+    "permissionMode": "plan",
+    "extraArgs": "--verbose --add-dir=shared",
+    "loggingEnabled": false
+   }
+  },
+  {
+   "id": "tab-codex-all",
+   "configId": "c-codex-all",
+   "label": "Codex all",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "codex",
+   "codexOptions": {
+    "model": "gpt-5.5",
+    "reasoningEffort": "high",
+    "permissionsPreset": "unrestricted",
+    "extraArgs": "--search",
+    "loggingEnabled": false
+   },
+   "fullAccessGiven": true,
+   "providerAccountId": "acct-made-up"
+  },
+  {
+   "id": "tab-codex-none",
+   "configId": "c-codex-none",
+   "label": "Codex none",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "codex",
+   "codexOptions": {},
+   "fullAccessGiven": false
+  },
+  {
+   "id": "tab-codex-absent",
+   "configId": "c-codex-absent",
+   "label": "Codex absent",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "codex"
+  },
+  {
+   "id": "tab-codex-default",
+   "configId": "c-codex-default",
+   "label": "Codex default",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "codex",
+   "codexOptions": {
+    "model": "",
+    "reasoningEffort": "none",
+    "permissionsPreset": "default",
+    "extraArgs": "",
+    "loggingEnabled": true
+   },
+   "fullAccessGiven": false
+  },
+  {
+   "id": "tab-codex-wrong",
+   "configId": "c-codex-wrong",
+   "label": "Codex wrong",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "codex",
+   "codexOptions": {
+    "model": "-x",
+    "reasoningEffort": "turbo",
+    "permissionsPreset": "root",
+    "extraArgs": "--model other",
+    "resumePermissions": "full",
+    "loggingEnabled": "no"
+   },
+   "fullAccessGiven": false
+  },
+  {
+   "id": "tab-codex-wrong-kinds",
+   "configId": "c-codex-wrong-kinds",
+   "label": "Codex wrong kinds",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "codex",
+   "codexOptions": {
+    "model": 7,
+    "reasoningEffort": false,
+    "permissionsPreset": 2,
+    "extraArgs": [
+     "--search"
+    ],
+    "loggingEnabled": 0
+   },
+   "fullAccessGiven": false
+  },
+  {
+   "id": "tab-codex-null",
+   "configId": "c-codex-null",
+   "label": "Codex null",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "codex",
+   "codexOptions": null
+  },
+  {
+   "id": "tab-codex-not-object",
+   "configId": "c-codex-not-object",
+   "label": "Codex not an object",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "codex",
+   "codexOptions": "plan",
+   "fullAccessGiven": false
+  },
+  {
+   "id": "tab-codex-both",
+   "configId": "c-codex-both",
+   "label": "Codex with both",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "codex",
+   "codexOptions": {
+    "permissionsPreset": "plan"
+   },
+   "fullAccessGiven": false
+  },
+  {
+   "id": "tab-codex-remote",
+   "configId": "c-codex-remote",
+   "label": "Codex on a machine",
+   "workingDirectory": "~",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "ssh",
+   "sshConfig": {
+    "host": "build-box",
+    "port": 22,
+    "username": "builder",
+    "remotePath": "~/maps",
+    "detachable": true,
+    "remoteOs": "unix"
+   },
+   "provider": "codex",
+   "codexOptions": {
+    "model": "gpt-5.5",
+    "reasoningEffort": "high",
+    "permissionsPreset": "unrestricted",
+    "extraArgs": "--search",
+    "loggingEnabled": false
+   },
+   "fullAccessGiven": true
+  },
+  {
+   "id": "tab-codex-container",
+   "configId": "c-codex-container",
+   "label": "Codex in a container",
+   "workingDirectory": "~",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "ssh",
+   "sshConfig": {
+    "host": "build-box",
+    "port": 22,
+    "username": "builder",
+    "remotePath": "~/maps",
+    "runtime": {
+     "type": "container",
+     "engine": "podman",
+     "container": "web",
+     "mode": "exec",
+     "sudo": true,
+     "containerDir": "/srv"
+    }
+   },
+   "provider": "codex",
+   "codexOptions": {
+    "model": "gpt-5.5",
+    "reasoningEffort": "high",
+    "permissionsPreset": "unrestricted",
+    "extraArgs": "--search",
+    "loggingEnabled": false
+   },
+   "fullAccessGiven": true
+  },
+  {
+   "id": "tab-terminal",
+   "configId": "c-terminal",
+   "label": "Terminal",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "shellOnly": true,
+   "terminalOptions": {
+    "command": "watch",
+    "args": "-n 5 status",
+    "elevated": true
+   },
+   "provider": "claude",
+   "claudeOptions": {}
+  },
+  {
+   "id": "tab-terminal-options",
+   "configId": "c-terminal-options",
+   "label": "Terminal with options",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "shellOnly": true,
+   "provider": "claude",
+   "claudeOptions": {
+    "model": "opus",
+    "legacyVersion": {
+     "enabled": true,
+     "version": "2.0.1"
+    },
+    "agentIds": [
+     "agent-1",
+     "agent-2"
+    ],
+    "effortLevel": "high",
+    "disableAutoMemory": true,
+    "enableCodexReview": true,
+    "permissionMode": "plan",
+    "extraArgs": "--verbose --add-dir=shared",
+    "loggingEnabled": false
+   }
+  },
+  {
+   "id": "tab-terminal-codex",
+   "configId": "c-terminal-codex",
+   "label": "Terminal of Codex",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "shellOnly": true,
+   "provider": "codex",
+   "codexOptions": {
+    "model": "gpt-5.5",
+    "reasoningEffort": "high",
+    "permissionsPreset": "unrestricted",
+    "extraArgs": "--search",
+    "loggingEnabled": false
+   },
+   "fullAccessGiven": true
+  },
+  {
+   "id": "tab-unknown",
+   "label": "Unknown assistant",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "workingDirectory": "C:\\work\\maps",
+   "sessionType": "local",
+   "provider": "made-up-cli",
+   "model": "top",
+   "effortLevel": "high",
+   "claudeOptions": {
+    "model": "opus"
+   },
+   "codexOptions": {
+    "model": "-x",
+    "reasoningEffort": "turbo",
+    "permissionsPreset": "root",
+    "extraArgs": "--model other",
+    "resumePermissions": "full",
+    "loggingEnabled": "no"
+   },
+   "harnessOptions": {
+    "made-up-cli": {
+     "pace": "slow"
+    }
+   },
+   "laterField": {
+    "kept": true
+   },
+   "configId": "c-unknown"
+  },
+  {
+   "id": "tab-claude-later",
+   "configId": "c-claude-later",
+   "label": "Claude later fields",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "claude",
+   "claudeOptions": {
+    "model": "opus"
+   }
+  },
+  {
+   "id": "tab-codex-later",
+   "configId": "c-codex-later",
+   "label": "Codex later fields",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "codex",
+   "codexOptions": {
+    "permissionsPreset": "standard",
+    "laterOption": "x"
+   },
+   "fullAccessGiven": false
+  },
+  {
+   "id": "tab-flat",
+   "configId": "c-flat",
+   "label": "Flat",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "claude",
+   "claudeOptions": {
+    "model": "sonnet",
+    "legacyVersion": {
+     "enabled": true,
+     "version": "2.0.0"
+    },
+    "agentIds": [
+     "agent-1"
+    ],
+    "effortLevel": "medium",
+    "disableAutoMemory": true
+   }
+  },
+  {
+   "id": "tab-flat-codex",
+   "configId": "c-flat-codex",
+   "label": "Flat Codex",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "codex",
+   "codexOptions": {
+    "model": "",
+    "reasoningEffort": "none",
+    "permissionsPreset": "default",
+    "extraArgs": "",
+    "loggingEnabled": true
+   },
+   "fullAccessGiven": false
+  },
+  {
+   "id": "tab-claude-flat",
+   "configId": "c-claude-all",
+   "label": "Claude all",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "claude",
+   "claudeOptions": {
+    "model": "haiku",
+    "legacyVersion": {
+     "enabled": false,
+     "version": ""
+    },
+    "agentIds": [
+     "agent-9"
+    ],
+    "effortLevel": "low",
+    "disableAutoMemory": false
+   }
+  },
+  {
+   "id": "tab-claude-started",
+   "configId": "c-claude-all",
+   "label": "Claude all",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "claude",
+   "resumeUuid": "11111111-2222-4333-8444-555555555555",
+   "resumeCwd": "C:\\work\\maps",
+   "claudeOptions": {
+    "model": "opus",
+    "legacyVersion": {
+     "enabled": true,
+     "version": "2.0.1"
+    },
+    "agentIds": [
+     "agent-1",
+     "agent-2"
+    ],
+    "effortLevel": "high",
+    "disableAutoMemory": true,
+    "enableCodexReview": true,
+    "permissionMode": "plan",
+    "extraArgs": "--verbose --add-dir=shared",
+    "loggingEnabled": false
+   },
+   "launchedCliVersion": "2.1.3"
+  },
+  {
+   "id": "tab-codex-started",
+   "configId": "c-codex-all",
+   "label": "Codex all",
+   "workingDirectory": "C:\\work\\maps",
+   "color": "#89B4FA",
+   "identityColorKey": "slate-blue",
+   "sessionType": "local",
+   "provider": "codex",
+   "resumeUuid": "11111111-2222-4333-8444-555555555555",
+   "resumeCwd": "C:\\work\\maps",
+   "codexOptions": {
+    "model": "gpt-5.5",
+    "reasoningEffort": "high",
+    "permissionsPreset": "unrestricted",
+    "extraArgs": "--search",
+    "loggingEnabled": false
+   },
+   "launchedCodexPreset": "auto",
+   "launchedCliVersion": "0.180.0",
+   "fullAccessGiven": true,
+   "providerAccountId": "acct-made-up"
+  }
+ ],
+ "activeSessionId": "tab-claude-all",
+ "savedAt": 1700000000000,
+ "detachedRemotes": []
+}

@@ -13,6 +13,9 @@
  * pty-manager, the configs file and the keychain mocked.
  */
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { standMainOptionsParts } from '../../helpers/main-options-parts'
+
+standMainOptionsParts()
 
 const handlers = new Map<string, (...a: unknown[]) => unknown>()
 vi.mock('electron', () => ({

@@ -1,7 +1,7 @@
 // The launch part of a harness (the harness definition, SpawnOptions split).
 // Provider-neutral and light on imports (zod and types), so a package takes it
-// without the registry; the two functions that read the registry are
-// core/spawn-part.ts.
+// without the registry; what reads the registry, and the types of a harness's
+// own options part, are core/spawn-part.ts.
 //
 // A launch is two things: what every harness shares (SpawnShared, the keys
 // below) and the one field the harness's own part rides in (SpawnOptions.
@@ -25,6 +25,7 @@
 // harness.
 import { z } from 'zod'
 import type { SpawnOptions, SpawnPartContract, SpawnPartOrigin, SpawnPartParsed, SpawnShared } from './types'
+import type { HarnessOptionsPart, SpawnPartWithOptions } from './core'
 
 /** Exactly the keys of the shared part of a launch (tests/unit/main/
  *  spawn-parts.test.ts holds the list). A key a harness alone reads is not one
@@ -50,6 +51,8 @@ export interface SpawnPartDefinition {
   readonly mainKeys: readonly string[]
   /** The window fields a launch of this harness cannot start without. */
   readonly requires?: readonly string[]
+  /** What main keeps of the harness's own options and holds them to. */
+  readonly options?: HarnessOptionsPart
 }
 
 const quoted = (names: readonly string[]): string => names.map((n) => `"${n}"`).join(', ')
@@ -63,7 +66,7 @@ const quoted = (names: readonly string[]): string => names.map((n) => `"${n}"`).
  *    held to the strict check, so a caller that leaves it out is never given
  *    the unchecked one;
  *  - from main, the fields are the app's own and are taken as they are. */
-export function defineSpawnPart<P extends object>(def: SpawnPartDefinition): SpawnPartContract<P> {
+export function defineSpawnPart<P extends object>(def: SpawnPartDefinition): SpawnPartWithOptions<P> {
   const windowKeys = Object.keys(def.window.shape)
   const keys = [...windowKeys, ...def.mainKeys]
   const refuse = (refused: string[], message: string): SpawnPartParsed<P> => ({ ok: false, refused, message })
@@ -72,6 +75,7 @@ export function defineSpawnPart<P extends object>(def: SpawnPartDefinition): Spa
     keys,
     windowKeys,
     requires: def.requires ?? [],
+    ...(def.options ? { options: def.options } : {}),
     parse(raw: unknown, origin: SpawnPartOrigin): SpawnPartParsed<P> {
       if (raw === undefined || raw === null) return { ok: true, part: {} as P }
       if (typeof raw !== 'object' || Array.isArray(raw)) return refuse([], `the ${def.owner} launch part must be an object`)

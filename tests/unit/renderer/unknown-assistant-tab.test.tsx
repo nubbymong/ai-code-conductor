@@ -111,6 +111,14 @@ describe('a saved tab of an assistant this version does not have', () => {
     expect(written(REMOTE)).toEqual(remoteTab())
   })
 
+  // Mutant: write the option fields this version's assistants have no value for, so that they go over what was read.
+  it('keeps the options on a Terminal only one, which this version writes over', async () => {
+    const options = { claudeOptions: { model: 'future-large', depth: 3 }, codexOptions: { reasoningEffort: 'next' } }
+    await restore({ ...localTab(), shellOnly: true, ...options })
+    const out = written(LOCAL)
+    expect({ claudeOptions: out.claudeOptions, codexOptions: out.codexOptions }).toEqual(options)
+  })
+
   it('stays so after another tab is closed, and after the order changes', async () => {
     await restore(localTab(), remoteTab(), claudeTab())
     useSessionStore.getState().removeSession(CLAUDE)

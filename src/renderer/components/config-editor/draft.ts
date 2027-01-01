@@ -8,13 +8,14 @@
 // Every rule here is the old session dialog's, carried as it was: the
 // spread-preserve of stored fields, the credential drops, the effort clamp,
 // the tri-state Multi Spawn and the container entry's save door. A harness is
-// never named: its own options go through its descriptor's `configForm`
+// never named: the rows of its own options are its descriptor's `configForm`
 // member (providers/core/config-form.ts), looked up by id.
 import type { TerminalConfig } from '../../stores/configStore'
 import type { ProviderId, SshRuntime } from '../../../shared/types'
 import type { ModelRegistry } from '../../../shared/model-registry'
 import { PROVIDER_IDS, DEFAULT_PROVIDER_ID } from '../../../shared/providers'
-import { getRendererProvider, tryGetRendererProvider, type FormValues } from '../../providers/core'
+import { getRendererProvider, readFormValues, takesAccount, tryGetRendererProvider, writtenOptions, type FormValues } from '../../providers/core'
+import { readOptions, writeOptions } from '../../../shared/providers/options'
 import { bucketLegacyColorToKey, resolveIdentityColor, type IdentityColorKey } from '../../../shared/identity-colors'
 import { resolveAllowMultiSpawnOnSave, resolveMultiSpawnCount, MULTI_SPAWN_DEFAULT_COUNT } from '../../utils/multiSpawn'
 import { secretValueProblem, secretPlacementProblem } from '../../../shared/command-secret'
@@ -122,8 +123,9 @@ export function openDraft(initial: Partial<TerminalConfig> | undefined, o: OpenI
   const rt = ssh?.runtime
   const values: Record<string, FormValues> = {}
   for (const id of PROVIDER_IDS) {
-    const form = tryGetRendererProvider(id)?.configForm
-    if (form) values[id] = form.read(initial, o.registryOf?.(id) ?? o.registry)
+    const harness = tryGetRendererProvider(id)
+    const configForm = harness?.configForm
+    if (configForm) values[id] = readFormValues({ id, options: harness.options, configForm }, initial, o.registryOf?.(id) ?? o.registry)
   }
   return {
     harness: initial ? harnessOfConfig(initial) : o.firstChoosable,
@@ -474,15 +476,26 @@ export function toConfig(d: Draft, c: SaveCtx): SaveOut {
         : undefined)
     : withoutSecretFlag(initial?.terminalOptions)
 
-  // Each harness writes its own options; the one that is not the tab keeps (or drops) what it had.
-  let options: Partial<TerminalConfig> = {}
+  // Each harness's options are written where it keeps them; the one that is not the tab keeps (or drops) what it had.
+  const options: Record<string, unknown> = {}
+  let slot: Pick<TerminalConfig, 'harnessOptions'> = { harnessOptions: initial?.harnessOptions }
+  let slotWritten = false
   for (const id of PROVIDER_IDS) {
-    const form = tryGetRendererProvider(id)?.configForm
+    const harness = tryGetRendererProvider(id)
+    const form = harness?.configForm
     if (!form) continue
-    const v = d.values[id]
+    const field = harness.options?.field
+    const active = d.harness === id
+    const v = d.values[id] ?? readFormValues({ id, options: harness.options, configForm: form }, undefined, c.registry)
     // The last clamp before a value is persisted: the load-time one may run before the registry hydrated.
-    const clamped = v && !form.effortRuns(c.registry, v.model, v.effort) ? { ...v, effort: '' } : v
-    options = { ...options, ...form.write(d.harness === id, clamped ?? form.read(undefined, c.registry), initial) }
+    const clamped = form.effortRuns(c.registry, v.model, v.effort) ? v : { ...v, effort: '' }
+    const held = readOptions<unknown>(initial, id, field)
+    const next = active ? writtenOptions(form, clamped, held) : form.notSaved === 'keep' ? held : undefined
+    if (field) options[field] = next
+    else if (active || form.notSaved === 'drop') {
+      const change = writeOptions(slot, id, undefined, next)
+      if ('harnessOptions' in change) { slot = change; slotWritten = true }
+    }
   }
 
   // A stored secret is endpoint-specific: a changed host, port or user does not carry it.
@@ -493,7 +506,7 @@ export function toConfig(d: Draft, c: SaveCtx): SaveOut {
   const sudoSaved = savesSudo(d, c)
 
   const form = tryGetRendererProvider(provider)?.configForm
-  const hasAccount = !terminal && !!form?.hasAccount
+  const hasAccount = !terminal && takesAccount(form)
   // An edit not re-pointed keeps what is stored; on a machine the account there.
   const providerAccountId = hasAccount
     ? (!isSsh
@@ -535,6 +548,7 @@ export function toConfig(d: Draft, c: SaveCtx): SaveOut {
       detachable: persistent(d).on ? undefined : false,
     } : undefined,
     ...options,
+    ...(slotWritten ? slot : {}),
     providerAccountId,
     // Tri-state: turning it off on a config that had it on stores an explicit false.
     allowMultiSpawn: resolveAllowMultiSpawnOnSave(d.multi, initial?.allowMultiSpawn),

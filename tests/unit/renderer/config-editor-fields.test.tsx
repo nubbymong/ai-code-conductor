@@ -16,13 +16,13 @@
  */
 import { describe, it, expect, beforeEach } from 'vitest'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
-import { listRendererProviders, tryGetRendererProvider } from '../../../src/renderer/providers/core'
+import { listRendererProviders, optionPlacesOf, permissionRow, takesAccount, tryGetRendererProvider } from '../../../src/renderer/providers/core'
 import { composeRendererProviders } from '../../../src/renderer/providers'
 import {
   FIELDS, NEW_ROWS, ROWS, GROUP_IDS, groupsFor, groupOf, placeTable, rowsFor, type Harness, type Where,
 } from '../../../src/renderer/components/config-editor/places'
 import { openDraft, type Draft } from '../../../src/renderer/components/config-editor/draft'
-import { summaries } from '../../../src/renderer/components/config-editor/summaries'
+import { summaries, holdsValue } from '../../../src/renderer/components/config-editor/summaries'
 import { firstChoosable, harnessTabs } from '../../../src/renderer/components/config-editor/harness'
 import { mountEditor, stubBridge, resetStores, savedConfig, buildBox, gateSettings } from '../../helpers/config-editor'
 
@@ -55,8 +55,21 @@ describe('FIELDS (a): every field of a saved config has a place', () => {
     for (const id of PROVIDER_IDS) {
       const form = tryGetRendererProvider(id)?.configForm
       expect(form, `${id} has an editor part`).toBeDefined()
-      for (const k of Object.keys(form!.optionPlaces)) expect(t.has(`${id}Options.${k}`), `${id}Options.${k}`).toBe(true)
+      for (const k of Object.keys(optionPlacesOf(form!))) expect(t.has(`${id}Options.${k}`), `${id}Options.${k}`).toBe(true)
     }
+  })
+
+  // Mutant: optionPlacesOf leaves out the fields a harness carries.
+  it('each field a harness carries, set by no row, is in the table as carried, with why', () => {
+    const t = placeTable()
+    let seen = 0
+    for (const id of PROVIDER_IDS) {
+      for (const [k, why] of Object.entries(tryGetRendererProvider(id)!.configForm!.carried)) {
+        expect(t.get(`${id}Options.${k}`), `${id}Options.${k}`).toEqual({ carried: why })
+        seen++
+      }
+    }
+    expect(seen).toBeGreaterThan(0)
   })
 
   it('every place is a row the editor has, or a carried field that says where it is written', () => {
@@ -74,7 +87,7 @@ describe('FIELDS (a): every field of a saved config has a place', () => {
 
 describe('FIELDS (c): the rows and groups each harness draws on each place', () => {
   it('there are 41 fields in the keep-list, each with a row the editor has', () => {
-    const withAccount = PROVIDER_IDS.filter((id) => tryGetRendererProvider(id)?.configForm?.hasAccount).length
+    const withAccount = PROVIDER_IDS.filter((id) => takesAccount(tryGetRendererProvider(id)?.configForm)).length
     const total = FIELDS.reduce((n, f) => n + (f.each ? PROVIDER_IDS.length : f.account ? withAccount : 1), 0)
     expect(total).toBe(41)
     for (const f of FIELDS) expect(Object.keys(ROWS), f.name).toContain(f.row)
@@ -124,7 +137,7 @@ describe('FIELDS (c): the rows and groups each harness draws on each place', () 
     for (const id of PROVIDER_IDS) {
       const form = tryGetRendererProvider(id)!.configForm!
       expect(rowsFor(id, 'local').has('session-logs')).toBe(true)
-      expect(rowsFor(id, 'local').has('session-auto-memory')).toBe(form.rows['session-auto-memory'] !== undefined)
+      expect(rowsFor(id, 'local').has('session-auto-memory')).toBe(form.rows.some((r) => r.row === 'session-auto-memory'))
     }
   })
 
@@ -140,7 +153,7 @@ describe('FIELDS (d): the one line of each group', () => {
   it('is the mockup\'s own words for the example config', () => {
     const d = draftOf({ multi: true, copies: 2, pinned: true, groupId: 'maps', termArgs: '' })
     const s = summaries(d, names)
-    expect(s.permissions).toBe(tryGetRendererProvider(PROVIDER_IDS[0])!.configForm!.permissions.find((p) => p.value === d.values[PROVIDER_IDS[0]].permission)!.label)
+    expect(s.permissions).toBe(permissionRow(tryGetRendererProvider(PROVIDER_IDS[0])!.configForm)!.choices.find((p) => p.value === d.values[PROVIDER_IDS[0]].permission)!.label)
     expect(s.session).toBe('Multi spawn ×2 · transcripts indexed · Quick Start pin')
     expect(s.organise).toBe('Group: Maps')
   })
@@ -271,5 +284,21 @@ describe('the config editor checks the host and user name when you save', () => 
     await m.save()
     expect(m.onConfirm).toHaveBeenCalledTimes(1)
     m.unmount()
+  })
+})
+
+describe('FIELDS (e): the More line, shut, names the groups that hold a set value', () => {
+  beforeEach(() => { composeRendererProviders() })
+
+  // Mutant: the permissions group never holds a value.
+  it('the permissions group holds a value when the mode is not the one a config with none starts on', () => {
+    for (const id of PROVIDER_IDS) {
+      const list = permissionRow(tryGetRendererProvider(id)!.configForm!)!
+      const other = list.choices.find((c) => c.value !== list.absent)!
+      const fresh = draftOf({}, id)
+      const on = (permission: string): Draft => ({ ...fresh, values: { ...fresh.values, [id]: { ...fresh.values[id], permission } } })
+      expect(holdsValue(on(list.absent), 'permissions'), id).toBe(false)
+      expect(holdsValue(on(other.value), 'permissions'), `${id} ${other.value}`).toBe(true)
+    }
   })
 })

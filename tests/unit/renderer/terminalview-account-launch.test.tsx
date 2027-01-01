@@ -336,7 +336,7 @@ describe("a Codex session's account reaches pty:spawn", () => {
     // Round 2 (PM1): the note says Plan mode is not on and the session is read-only.
     await act(async () => { planNotes.get('s-1')!('interrupted') })
     await settle()
-    const { planModeNote } = await import('../../../src/renderer/lib/codexComposer')
+    const { planModeNote } = await import('../../../src/renderer/providers/codex/composer')
     expect(switchNote()).toBe(planModeNote('interrupted'))
     expect(switchNote()).toMatch(/Plan mode is not on.*read-only/)
     // Lane L19 recheck MINOR 2: the tab's toast says it as a state and a few
@@ -591,7 +591,7 @@ describe('a Codex session on another machine', () => {
     expect(switchNote()).toBeNull()
     await act(async () => { planNotes.get('s-1')!('interrupted') })
     await settle()
-    const { planModeNote } = await import('../../../src/renderer/lib/codexComposer')
+    const { planModeNote } = await import('../../../src/renderer/providers/codex/composer')
     expect(switchNote()).toBe(planModeNote('interrupted'))
     act(() => { root.render(React.createElement('div')) })
     expect(planNotes.has('s-1')).toBe(false)

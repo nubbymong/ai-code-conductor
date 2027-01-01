@@ -25,6 +25,9 @@ vi.mock('../../src/main/debug-logger', () => ({
 // would resolve to the first dir created, leaking state across cases.
 async function importFresh() {
   vi.resetModules()
+  // The saved fields an earlier version wrote move into the options of the package that owns them.
+  const { standMainOptionsParts } = await import('../helpers/main-options-parts')
+  standMainOptionsParts()
   const sessionStateMod = await import('../../src/main/session-state')
   return sessionStateMod
 }
@@ -86,7 +89,8 @@ describe('session-state -- githubIntegration round trip (regression #280)', () =
     // Simulates a legacy save written before the v1.5 migration -- the
     // session has top-level Claude fields AND githubIntegration. The
     // migration moves Claude fields into claudeOptions; githubIntegration
-    // must pass through unchanged because it is not in CLAUDE_FIELDS.
+    // must pass through unchanged because it is not one of the earlier fields
+    // its package names (earlierOptionFields).
     const { saveSessionState, loadSessionState } = await importFresh()
 
     const state = {

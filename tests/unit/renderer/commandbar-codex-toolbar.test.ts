@@ -348,7 +348,7 @@ describe('the pills are on the status strip, not the command row (#538 change 8)
   })
 
   // P3.8 (row 39): the Model menu's rows are the registry's Codex catalogue,
-  // as the session dialog's are (src/renderer/codex-models.ts); with no live
+  // as the session dialog's are (src/renderer/providers/codex/models.ts); with no live
   // run, Default first and a pick saved for the next start.
   it("Codex sessions: the Model menu offers Default, the newest of each line, then the older under More versions; the session's ticked", () => {
     mockSessions = [mkStopped()]
@@ -427,7 +427,7 @@ describe('the pills are on the status strip, not the command row (#538 change 8)
 // command for a model or an effort (the VM probe: `/model <slug>` is sent as
 // a message, there is no /effort), so on a live session of an older or
 // unknown version either control opens Codex's own picker (a bare /model,
-// typed only at its ready prompt, lib/codexComposer.ts), and the strip then
+// typed only at its ready prompt, providers/codex/composer.ts), and the strip then
 // follows what Codex reports. From 0.164.0 a pick types a /model line
 // (2.1.3-beta.38, lane PICKM38). (J4) A "Restart session to apply" goes with
 // the Restart.
@@ -642,16 +642,16 @@ describe('the Codex Model and Effort controls on a live session (P3.8 round 1)',
   })
 
   it("the hints say what Default is, and recommend no choice over the one a new config starts on", async () => {
-    const { getRendererProvider } = await import('../../../src/renderer/providers/core')
-    const hint = (value: string) => getRendererProvider('codex').configForm!.permissions.find((p) => p.value === value)!.hint
+    const { getRendererProvider, permissionRow } = await import('../../../src/renderer/providers/core')
+    const hint = (value: string) => permissionRow(getRendererProvider('codex').configForm)!.choices.find((p) => p.value === value)!.hint
     expect(hint('default')).toBe("Codex's own settings (config.toml)")
     expect(hint('standard')).toBe('Workspace writes, prompts on tool use')
   })
 
   // #856: Auto never asks, so Codex refuses a tool it would have to ask for: the hint says so where the choice is made.
   it("Auto's hint says most of the app's own tools are refused, and no other choice's does", async () => {
-    const { getRendererProvider } = await import('../../../src/renderer/providers/core')
-    const rows = getRendererProvider('codex').configForm!.permissions
+    const { getRendererProvider, permissionRow } = await import('../../../src/renderer/providers/core')
+    const rows = permissionRow(getRendererProvider('codex').configForm)!.choices
     expect(rows.find((p) => p.value === 'auto')!.hint).toBe("Workspace writes, no prompts. Most of the app's own tools are refused")
     expect(rows.filter((p) => /tools are refused/.test(p.hint ?? '')).map((p) => p.value)).toEqual(['auto'])
   })

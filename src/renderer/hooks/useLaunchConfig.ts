@@ -12,7 +12,8 @@ import { unavailableAssistantMessage, unavailableAssistantOf, UNAVAILABLE_ASSIST
 import { isOneAtATimeBlocked, alreadyRunningCopy } from '../../shared/multi-spawn-rule'
 import { useShallow } from 'zustand/react/shallow'
 import { assistantPreference } from '../onboarding/provider-choice'
-import { listRendererProviders, tryGetRendererProvider } from '../providers/core'
+import { carriedOptions, listRendererProviders, loggingOption, recordOptions, takesAccount, tryGetRendererProvider } from '../providers/core'
+import { readOptions } from '../../shared/providers/options'
 import { assistantName } from '../provider-names'
 import { lastAccountFieldsNow } from '../stores/configAccountsStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
@@ -261,12 +262,14 @@ export function buildLaunchSession(config: TerminalConfig, opts?: LaunchSessionO
   // while that account can still start a session; else the config's own, as
   // before. A reattach (a reused id) keeps the account its session has.
   const recorded = opts?.sessionId ? {} : lastAccountFieldsNow(config)
+  // What the config's options give the record (each assistant's window part).
+  const held = recordOptions(config.provider, config) as Partial<Session>
   const session: Session = {
     id: opts?.sessionId ?? generateId(),
     configId: config.id,
     label: config.label,
     workingDirectory: config.workingDirectory,
-    model: config.claudeOptions?.model ?? '',
+    model: held.model ?? '',
     color: config.color,
     status: 'idle',
     createdAt: Date.now(),
@@ -295,26 +298,27 @@ export function buildLaunchSession(config: TerminalConfig, opts?: LaunchSessionO
       detachable: config.sshConfig.detachable,
       remoteOs: config.sshConfig.remoteOs,
     } : undefined,
-    legacyVersion: config.claudeOptions?.legacyVersion,
-    agentIds: config.claudeOptions?.agentIds,
+    legacyVersion: held.legacyVersion,
+    agentIds: held.agentIds,
     machineName: config.machineName,
-    effortLevel: config.claudeOptions?.effortLevel,
-    permissionMode: config.claudeOptions?.permissionMode,
-    extraArgs: config.claudeOptions?.extraArgs,
-    disableAutoMemory: config.claudeOptions?.disableAutoMemory,
+    effortLevel: held.effortLevel,
+    permissionMode: held.permissionMode,
+    extraArgs: held.extraArgs,
+    disableAutoMemory: held.disableAutoMemory,
     // Launch must carry the indexing opt-out or the spawn never sees it
     // (pre-2.1.0-beta.5 bug: this path dropped it, so the toggle was inert
     // for sidebar launches). enableCodexReview is retired: there is no
     // per-config opt-in (see ClaudeOptions.enableCodexReview).
-    // P3.12: a Codex config carries its own opt-out (codexOptions).
-    loggingEnabled: config.provider === 'codex' ? config.codexOptions?.loggingEnabled : config.claudeOptions?.loggingEnabled,
+    // P3.12: the opt-out in the options of the config's own assistant.
+    loggingEnabled: loggingOption(config.provider, config),
     provider: config.provider,
     profileId: recorded.profileId ?? config.profileId,
-    codexOptions: config.codexOptions,
-    // WP2: the account a Codex session runs under rides from the config to
-    // the spawn (TerminalView sends it as `providerAccountId`). Codex only:
-    // main refuses the field on any other provider's spawn.
-    providerAccountId: config.provider === 'codex' ? (recorded.providerAccountId ?? config.providerAccountId) : undefined,
+    codexOptions: held.codexOptions,
+    ...carriedOptions(config.provider, config),
+    // WP2: the account a session runs under rides from the config to the
+    // spawn (TerminalView sends it as `providerAccountId`), for an assistant
+    // that takes one: main refuses the field on any other's spawn.
+    providerAccountId: takesAccount(tryGetRendererProvider(config.provider)?.configForm) ? (recorded.providerAccountId ?? config.providerAccountId) : undefined,
     githubIntegration: config.githubIntegration,
     ...(config.alwaysNewConversation === true && !config.shellOnly ? { alwaysNewConversation: true } : {}),
   }
@@ -324,8 +328,9 @@ export function buildLaunchSession(config: TerminalConfig, opts?: LaunchSessionO
   // and if the remote session is gone the fresh-create branch adds `--continue`.
   if (opts?.reconnect) session.sshReachedClaudeRunning = true
   // #852: a tab made from a card or by Re-attach (a reconnect) with no saved yes or no starts with a yes: on Default its
-  // starts then ask for Standard. Only a tab whose harness holds options for the conversation keeps one.
-  const given = opts?.fullAccessGiven ?? (opts?.reconnect && session.codexOptions ? true : undefined)
+  // starts then ask for Standard. Only a config that holds options of a harness whose conversations keep rights has one.
+  const holdsRights = listRendererProviders().some((d) => d.conversationRights && d.options && readOptions<unknown>(config, d.id, d.options.field))
+  const given = opts?.fullAccessGiven ?? (opts?.reconnect && holdsRights ? true : undefined)
   if (given !== undefined) session.fullAccessGiven = given
   if (opts?.keptOn && session.sessionType === 'ssh') {
     session.remoteVia = 'helper'

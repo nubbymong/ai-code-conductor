@@ -36,7 +36,7 @@ import { IDENTITY_COLOR_KEYS, resolveIdentityColor, type IdentityColorKey } from
 import { machineSystemsOfCards } from '../../shared/remote-os'
 import { PROVIDER_IDS } from '../../shared/providers'
 import type { ProviderId } from '../../shared/types'
-import { getRendererProvider } from '../providers/core'
+import { getRendererProvider, takesAccount } from '../providers/core'
 import { HarnessPill } from './sidebar/Badges'
 import { NdButton, NdFooter, NdTitle } from './ui/NoticeDialogParts'
 import { DialogOverlay } from './ui/Dialog'
@@ -128,7 +128,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   const rows = useMemo(() => rowsFor(d.harness, d.where), [d.harness, d.where])
   const groupIds = useMemo(() => groupsFor(d.harness, d.where), [d.harness, d.where])
   const form = d.harness === 'terminal' ? undefined : getRendererProvider(d.harness).configForm
-  const accountProvider: ProviderId | null = d.harness !== 'terminal' && form?.hasAccount ? d.harness : null
+  const accountProvider: ProviderId | null = d.harness !== 'terminal' && takesAccount(form) ? d.harness : null
   const account = useAccountView(d, accountProvider, isEdit, initial)
 
   // The entry the config's machine keeps for the container named: where there is one the four settings follow it
@@ -264,7 +264,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
   const sudoSaved = savesSudo(d, saveCtx)
   const lines = summaryParts(d, { ...summaryNames(), sudoSaved })
   const heldNames = groupIds.filter((g) => holdsValue(d, g, sudoSaved)).map((g) => GROUP_NAMES[g])
-  const inGroups = said.find((p) => groupOf(p.row) !== null) ?? notes.find((p) => groupOf(p.row) !== null)
+  const inGroups = said.find((p) => groupOf(p.row, d.harness) !== null) ?? notes.find((p) => groupOf(p.row, d.harness) !== null)
 
   const matched = onMachine ? machines.find((m) => { const t = editorTargetParts(m.target); return !!t && sameTarget(d, t) }) : undefined
   const folderValue = onMachine ? d.remotePath : d.folder
@@ -399,7 +399,7 @@ export default function ConfigEditor({ onConfirm, onCancel, initial, liveSession
                 onAction={openAccounts}
               />
 
-              {rows.has('field-model') && <ModelEffortFields d={d} update={update} registry={registryForAccount(registry, served)} record={record} />}
+              {rows.has('field-model') && <ModelEffortFields d={d} update={update} registry={registryForAccount(registry, served)} record={record} effort={rows.has('field-effort')} />}
 
               <MoreSection
                 id="config-editor-groups"

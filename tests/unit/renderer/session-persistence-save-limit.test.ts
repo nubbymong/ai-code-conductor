@@ -9,6 +9,8 @@
  * conversation is not lost. Time is a fake clock: nothing here waits for real.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+// The window's providers, composed as the app composes them at load: each one's options are its own part's.
+import '../../../src/renderer/providers/compose-at-load'
 import { useSessionStore, type Session } from '../../../src/renderer/stores/sessionStore'
 import { SAVE_RESUME_LIMIT_MS, buildSessionStateWithResumeTargets } from '../../../src/renderer/session-persistence'
 import { preferNewerConversationRecords } from '../../../src/main/session-restore-newest'

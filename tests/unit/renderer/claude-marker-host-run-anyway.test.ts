@@ -8,7 +8,7 @@ import { plain, type Row } from '../shared/claude-screens'
 const view: { rows: Row[] | null } = { rows: null }
 vi.mock('../../../src/renderer/components/terminal/screenRegistry', () => ({ readSessionScreen: () => view.rows }))
 
-const { setupClaudeMarkerHost, answerClaudeMarkerAsk } = await import('../../../src/renderer/lib/claudePrompt')
+const { setupClaudeMarkerHost, answerClaudeMarkerAsk } = await import('../../../src/renderer/providers/claude/prompt')
 
 const answers: unknown[] = []
 let ask: (raw: unknown) => void = () => {}

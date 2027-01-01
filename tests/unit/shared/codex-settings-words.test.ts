@@ -10,6 +10,7 @@ import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { changelog } from '../../../src/renderer/changelog'
 import { codexDescriptor } from '../../../src/renderer/providers/codex'
+import { permissionRow } from '../../../src/renderer/providers/core'
 import { sandboxFor } from '../../../src/main/providers/codex/permissions'
 import type { CodexPermissionsPreset } from '../../../src/shared/types'
 
@@ -43,7 +44,7 @@ describe('the Feature Guide on your own Codex settings', () => {
 
 describe('the rights sentence names every choice that has the workspace-write sandbox', () => {
   // The choices and their sandbox are read from the code, so a new one of the same sandbox turns this red.
-  const names = codexDescriptor.configForm!.permissions
+  const names = permissionRow(codexDescriptor.configForm)!.choices
     .filter((row) => row.value !== 'default' && sandboxFor(row.value as CodexPermissionsPreset) === 'workspace-write')
     .map((row) => row.label)
   const sentence = (text: string): string => text.replace(/\s+/g, ' ').split(/(?<=\.) /).find((s) => s.includes('sandbox_workspace_write')) ?? ''

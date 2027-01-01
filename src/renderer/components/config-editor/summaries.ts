@@ -5,13 +5,14 @@
 // "2 arguments · after connecting: source env.sh · 1 variable", "Multi spawn
 // ×2 · logs indexed · Watchdog default · Quick Start pin", "Group: Maps"), the
 // parts of them this build has. A group says "Default" or "None" while
-// nothing in it is set.
+// nothing in it is set. A row that only an assistant has, which these words do
+// not know, is said by its own label or choice once it is changed.
 //
 // A line is parts, each part pieces: the app's words, and the user's own text
 // ({ user }: a command, a group's name), which the window marks as data for
 // the no-sentence rule. `summaries` is the line as one string.
 import type { FormValues } from '../../providers/core'
-import { getRendererProvider } from '../../providers/core'
+import { getRendererProvider, permissionRow } from '../../providers/core'
 import { useConfigStore } from '../../stores/configStore'
 import { GROUP_IDS, rowsFor, type GroupId } from './places'
 import { copiesShown, keepsPassword, keepsSudo, persistent, valuesOf, type Draft } from './draft'
@@ -41,11 +42,32 @@ export function summaryNames(): SummaryInput {
   }
 }
 
+/**
+ * What a group says of the assistant's rows the app has no words of its own
+ * for: each one drawn here whose value is not the one a new config starts on,
+ * a switch by its label and "off", a list by its choice's label. Their values
+ * are the draft's `more`, so a row with `holds` says nothing here.
+ */
+function ownRows(d: Draft, g: GroupId): LinePart[] {
+  if (d.harness === 'terminal') return []
+  const more = d.values[d.harness]?.more
+  const drawn = rowsFor(d.harness, d.where)
+  return (getRendererProvider(d.harness).configForm?.rows ?? []).flatMap((r): LinePart[] => {
+    if (!('group' in r) || r.group !== g || !drawn.has(r.row)) return []
+    const value = more?.[r.key]
+    if (r.control === 'switch') return value === false ? [[`${r.label} off`]] : []
+    return value === undefined || value === r.absent ? [] : [[r.choices.find((c) => c.value === value)?.label ?? String(value)]]
+  })
+}
+
 function permissions(d: Draft): LinePart[] {
   if (d.harness === 'terminal') return [[d.termElevated ? 'Elevated' : 'Not elevated']]
   const v = valuesOf(d) as FormValues
-  const choices = getRendererProvider(d.harness).configForm?.permissions ?? []
-  return [[choices.find((c) => c.value === v.permission)?.label ?? v.permission]]
+  const list = permissionRow(getRendererProvider(d.harness).configForm)
+  const own = ownRows(d, 'permissions')
+  // An assistant with no permission list says its own rows alone.
+  if (!list && own.length) return own
+  return [[list?.choices.find((c) => c.value === v.permission)?.label ?? v.permission], ...own]
 }
 
 function secrets(d: Draft, sudoSaved?: boolean): LinePart[] {
@@ -53,6 +75,7 @@ function secrets(d: Draft, sudoSaved?: boolean): LinePart[] {
   if (d.harness === 'terminal' && d.where === 'local' && (d.storedSecret || d.secretArg)) out.push(['Secret'])
   if (d.where === 'machine' && (keepsPassword(d) || d.sshPassword)) out.push(['SSH password'])
   if (d.where === 'machine' && (sudoSaved ?? (keepsSudo(d) || d.sudoPassword))) out.push(['Sudo password'])
+  out.push(...ownRows(d, 'secrets'))
   return out.length ? out : [['None']]
 }
 
@@ -63,6 +86,7 @@ function startup(d: Draft): LinePart[] {
   if (chips.length) out.push([count(chips.length, 'argument', 'arguments')])
   if (d.harness === 'terminal' && d.where === 'local' && d.termCommand.trim()) out.push(['command: ', { user: d.termCommand.trim() }])
   if (d.where === 'machine' && d.postCommand.trim()) out.push(['after connecting: ', { user: d.postCommand.trim() }])
+  out.push(...ownRows(d, 'startup'))
   return out.length ? out : [['Default']]
 }
 
@@ -76,13 +100,16 @@ function session(d: Draft): LinePart[] {
   if (d.multi) out.push([`Multi spawn ×${copiesShown(d)}`])
   if (rows.has('session-logs') && v) out.push([v.logging ? 'transcripts indexed' : 'transcripts off'])
   if (rows.has('session-auto-memory') && v && !v.autoMemory) out.push(['auto memory off'])
+  out.push(...ownRows(d, 'session'))
   if (d.pinned) out.push(['Quick Start pin'])
   return out.length ? out : [['Default']]
 }
 
 function organise(d: Draft, n: SummaryInput): LinePart[] {
-  if (d.groupId) return [['Group: ', n.groupName(d.groupId) !== undefined ? { user: n.groupName(d.groupId) as string } : 'removed']]
-  return [['None']]
+  const out: LinePart[] = []
+  if (d.groupId) out.push(['Group: ', n.groupName(d.groupId) !== undefined ? { user: n.groupName(d.groupId) as string } : 'removed'])
+  out.push(...ownRows(d, 'organise'))
+  return out.length ? out : [['None']]
 }
 
 const text = (parts: readonly LinePart[]): string => parts.map((p) => p.map((x) => (typeof x === 'string' ? x : x.user)).join('')).join(DOT)
@@ -106,9 +133,14 @@ export function summaries(d: Draft, n: SummaryInput = summaryNames()): Record<Gr
 
 /** Does the group hold a value that is not the default (the More line, shut, names it)? */
 export function holdsValue(d: Draft, g: GroupId, sudoSaved?: boolean): boolean {
+  if (ownRows(d, g).length) return true
   const v = valuesOf(d)
   switch (g) {
-    case 'permissions': return d.harness === 'terminal' ? d.termElevated : !!v && v.permission !== getRendererProvider(d.harness).configForm?.defaultPermission
+    case 'permissions': {
+      if (d.harness === 'terminal') return d.termElevated
+      const list = permissionRow(getRendererProvider(d.harness).configForm)
+      return !!v && !!list && v.permission !== list.absent
+    }
     case 'secrets': return text(secrets(d, sudoSaved)) !== 'None'
     case 'startup': return text(startup(d)) !== 'Default'
     case 'session': return d.multi || d.pinned || (!!v && (d.alwaysNew || !v.logging || !v.autoMemory)) || (d.where === 'machine' && !persistent(d).on)

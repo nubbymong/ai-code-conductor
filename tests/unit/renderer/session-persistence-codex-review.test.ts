@@ -9,6 +9,8 @@
  * refactor cannot silently break it.
  */
 import { describe, it, expect, beforeEach } from 'vitest'
+// The window's providers, composed as the app composes them at load: each one's options are its own part's.
+import '../../../src/renderer/providers/compose-at-load'
 import { useSessionStore, type Session } from '../../../src/renderer/stores/sessionStore'
 import { buildSessionState } from '../../../src/renderer/session-persistence'
 
