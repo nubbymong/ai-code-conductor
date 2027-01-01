@@ -79,6 +79,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - A prompt button sends its prompt, where it could leave the text in the input box.
 - A session that asks you something stays marked until the question is answered or gone, also after you open its tab.
 - The dialog that asks for an account when a session starts shows that session's own account from the moment it opens.
+- You can sign a Codex account in with an API key on Codex 0.164.0 and later too.
+- A session that runs on none of your Claude Code accounts can be moved to the only one you added: press Account in its status line.
 - A session card no longer flips between working and idle while its session works.
 - The context reading no longer jumps to 100% while you paste pictures or sub-agents run.
 - A right-click in a terminal pastes only on the input line. Anywhere else it opens the menu.
