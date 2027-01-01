@@ -299,6 +299,8 @@ export interface SavedSession {
   pendingResumeUuid?: string
   claudeOptions?: ClaudeOptions
   codexOptions?: CodexOptions
+  /** The options of an assistant with no field of its own, by assistant id (shared/providers/options.ts). */
+  harnessOptions?: import('./providers/options').HarnessOptions
   /** #852: the permissions preset the tab's run was started with, for a
    *  session that is kept across the restart. */
   launchedCodexPreset?: CodexPermissionsPreset

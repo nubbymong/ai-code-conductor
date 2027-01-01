@@ -21,7 +21,7 @@ import type { ModePick, ModeReading } from '../../../shared/providers/mode-contr
 import type { ModelSent } from '../../../shared/providers/model-control'
 import { NOT_OFFERED } from '../../../shared/providers/model-control'
 import { codexModeOf, liveRun, resumeKeepsFullAccess, takesLine, type CodexMode } from './run'
-import { sendCodexCommand, SENDING_ALREADY } from '../../lib/codexComposer'
+import { sendCodexCommand, SENDING_ALREADY } from './composer'
 import { RESTART_TO_APPLY } from '../../components/strip/stripParts'
 
 type Rows = Readonly<Record<CodexPermissionsPreset, Omit<PermissionChoice, 'value'>>>

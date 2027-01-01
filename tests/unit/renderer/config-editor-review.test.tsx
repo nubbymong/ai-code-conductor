@@ -14,7 +14,7 @@ import { act } from 'react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { composeRendererProviders } from '../../../src/renderer/providers'
-import { tryGetRendererProvider } from '../../../src/renderer/providers/core'
+import { permissionRow, takesAccount, tryGetRendererProvider } from '../../../src/renderer/providers/core'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
 import { PAGE_NAMES as PROVIDER_NAMES } from '../../helpers/page-names'
 import { useConfigStore } from '../../../src/renderer/stores/configStore'
@@ -31,7 +31,7 @@ import '../../helpers/window-providers'
 
 composeRendererProviders()
 const FIRST = PROVIDER_IDS[0]
-const ACC = PROVIDER_IDS.find((id) => tryGetRendererProvider(id)?.configForm?.hasAccount)!
+const ACC = PROVIDER_IDS.find((id) => takesAccount(tryGetRendererProvider(id)?.configForm))!
 let m: Mounted | null = null
 const mount = async (p: Parameters<typeof mountEditor>[0] = {}) => (m = await mountEditor(p))
 const remote = (over: Record<string, unknown> = {}, top: Record<string, unknown> = {}) => savedConfig({
@@ -167,9 +167,9 @@ describe('REVIEW PERMISSIONS: one row named Mode, a native select', () => {
       const sel = row.querySelector('select')!
       expect(sel.className).toContain('cb-select')
       expect(sel.parentElement!.className).toContain('cb-select-at')
-      expect([...sel.options].map((o) => o.textContent)).toEqual(form.permissions.map((c) => c.label))
-      expect([...sel.options].map((o) => o.title)).toEqual(form.permissions.map((c) => c.hint))
-      const other = form.permissions.find((c) => c.value !== form.defaultPermission)!
+      expect([...sel.options].map((o) => o.textContent)).toEqual(permissionRow(form)!.choices.map((c) => c.label))
+      expect([...sel.options].map((o) => o.title)).toEqual(permissionRow(form)!.choices.map((c) => c.hint))
+      const other = permissionRow(form)!.choices.find((c) => c.value !== permissionRow(form)!.absent)!
       n.type('permissions-mode', other.value)
       await n.save()
       expect(JSON.stringify(n.onConfirm.mock.calls[0][0])).toContain(other.value)
@@ -180,7 +180,7 @@ describe('REVIEW PERMISSIONS: one row named Mode, a native select', () => {
     const form = tryGetRendererProvider(FIRST)!.configForm!
     const n = await mount({ initial: savedConfig({ provider: FIRST }) })
     expect(n.ux('state-permissions-mode')).toBeNull()
-    const danger = form.permissions.find((c) => c.tone === 'danger')!
+    const danger = permissionRow(form)!.choices.find((c) => c.tone === 'danger')!
     n.type('permissions-mode', danger.value)
     const state = n.ux('state-permissions-mode')!
     expect(state.getAttribute('data-tone')).toBe('danger')

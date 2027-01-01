@@ -1,13 +1,12 @@
 // Claude Code's part of the config editor (2.1.3-beta.39; the member
-// providers/core/config-form.ts describes): its options' values, its
-// permission list, the rule its extra CLI arguments are held to and where each
-// of its option fields is set. The model and effort lists are the model
-// control's (./model-control.ts); this file reads and writes only the saved
-// values.
-import type { TerminalConfig } from '../../stores/configStore'
-import type { ArgWarning, ConfigForm, FormValues, PermissionChoice } from '../core'
+// providers/core/config-form.ts describes): the rows of its options, its
+// permission list and the rule its extra CLI arguments are held to. The model
+// and effort lists are the model control's (./model-control.ts); the core
+// reads and writes the saved values by these rows.
+import { rowsOfFields, type ArgWarning, type ConfigForm, type FieldRow, type PermissionChoice } from '../core'
+import { HINTS } from '../../components/config-editor/hints'
 import type { ModelRegistry } from '../../../shared/model-registry'
-import { effortsForModel, PERMISSION_MODES } from '../../lib/claude-cli-options'
+import { effortsForModel, PERMISSION_MODES } from './cli-options'
 import { claudeExtraArgsProblem } from '../../../shared/extra-args'
 import { BYPASS_IN_CYCLE_WARNING, CHANNEL_WARNING, DEVELOPMENT_CHANNEL_WARNING, claudeExtraArgsMarks, claudeLaunchHostOf } from '../../../shared/extra-args-marks'
 import { CLAUDE_OPTIONS_RETIRED, type ClaudeOptionRetired, type ClaudeOptions } from '../../../shared/types'
@@ -38,62 +37,33 @@ const effortRuns = (registry: ModelRegistry, model: string, effort: string): boo
   effort === '' || effortsForModel(registry, model).some((r) => r.value === effort && !r.disabled)
 
 type Opts = Omit<ClaudeOptions, ClaudeOptionRetired>
-const OPTION_PLACES: Record<keyof Opts, string> = {
-  model: 'field-model',
-  effortLevel: 'field-effort',
-  permissionMode: 'permissions-mode',
-  extraArgs: 'startup-arguments',
-  loggingEnabled: 'session-logs',
-  disableAutoMemory: 'session-auto-memory',
-  legacyVersion: 'carried: stored; ignored at launch',
-  agentIds: 'carried: stored; no screen sets it',
+
+/** The fields no row sets that a config still holds, each with why. */
+const CARRIED = {
+  legacyVersion: 'stored; ignored at launch',
+  agentIds: 'stored; no screen sets it',
+} as const satisfies Partial<Record<keyof Opts, string>>
+
+/** The row of each field the editor sets, in the order a save writes them; the compiler holds this list and the one above to the options' fields. */
+const FIELD_ROWS: Record<Exclude<keyof Opts, keyof typeof CARRIED>, FieldRow> = {
+  model: { control: 'model', row: 'field-model', where: 'both', newConfig: 'opus', earlier: 'model' },
+  effortLevel: { control: 'effort', row: 'field-effort', where: 'both' },
+  // 'default' is the no-op sentinel: only a real override is stored.
+  permissionMode: { control: 'list', row: 'permissions-mode', where: 'both', group: 'permissions', label: 'Mode', testId: 'permissions-mode-select', choices: PERMISSIONS, absent: 'default', omitsAbsent: true, holds: 'permission' },
+  extraArgs: { control: 'arguments', row: 'startup-arguments', where: 'both' },
+  loggingEnabled: { control: 'switch', row: 'session-logs', where: 'both', group: 'session', label: 'Index transcripts', hint: HINTS.logs, testId: 'logging-enabled', holds: 'logging' },
+  disableAutoMemory: { control: 'switch', row: 'session-auto-memory', where: 'both', group: 'session', label: 'Auto memory', hint: HINTS.autoMemory, testId: 'auto-memory', inverted: true, holds: 'autoMemory' },
 }
 
-export const claudeConfigForm: ConfigForm<TerminalConfig> = {
-  rows: { 'session-auto-memory': 'both', 'session-logs': 'both' },
-  optionPlaces: {
-    ...OPTION_PLACES,
-    ...Object.fromEntries(CLAUDE_OPTIONS_RETIRED.map((k) => [k, 'carried: retired; round-trips'])),
+export const claudeConfigForm: ConfigForm = {
+  rows: rowsOfFields(FIELD_ROWS),
+  carried: {
+    ...CARRIED,
+    ...Object.fromEntries(CLAUDE_OPTIONS_RETIRED.map((k) => [k, 'retired; round-trips'])),
   },
-  permissions: PERMISSIONS,
-  defaultPermission: 'default',
-  hasAccount: false,
-  read: (config, registry): FormValues => {
-    const o = config?.claudeOptions
-    // An edit reopens what is stored ('' is Default), never the new-config model.
-    const model = config ? (o?.model ?? config.model ?? '') : 'opus'
-    const saved = o?.effortLevel ?? ''
-    return {
-      model,
-      effort: effortRuns(registry, model, saved) ? saved : '',
-      permission: o?.permissionMode ?? 'default',
-      extraArgs: o?.extraArgs ?? '',
-      logging: o?.loggingEnabled !== false,
-      autoMemory: o?.disableAutoMemory !== true,
-    }
-  },
+  notSaved: 'keep',
+  keepsUnset: true,
   effortRuns,
-  write: (active, v, initial) => {
-    if (!active) return { claudeOptions: initial?.claudeOptions }
-    return {
-      claudeOptions: {
-        // Spread-then-set keeps the fields the editor does not set (legacyVersion, agentIds, the retired one).
-        ...initial?.claudeOptions,
-        model: v.model || undefined,
-        effortLevel: (v.effort || undefined) as ClaudeOptions['effortLevel'],
-        // 'default' is the no-op sentinel: only a real override is stored.
-        permissionMode: v.permission && v.permission !== 'default' ? v.permission : undefined,
-        extraArgs: v.extraArgs.trim() || undefined,
-        // Default-on: only false is stored.
-        loggingEnabled: v.logging ? undefined : false,
-        disableAutoMemory: v.autoMemory ? undefined : true,
-      },
-    }
-  },
-  fromRecord: (record) => {
-    const r = record as { model?: string; effortLevel?: string }
-    return { model: r.model ?? '', effort: r.effortLevel ?? '' }
-  },
   launchHost: ({ ssh, platform, systems }) => ssh ? claudeLaunchHostOf(ssh, null, systems as never) : claudeLaunchHostOf(null, platform, null),
   extraArgsProblem: (value, host) => claudeExtraArgsProblem(value, { host: host as never }),
   extraArgsWarnings: (value, host) => warningsOf(claudeExtraArgsMarks(value.trim(), { host: host as never }).warnings),

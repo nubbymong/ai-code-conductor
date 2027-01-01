@@ -710,7 +710,7 @@ export function isCodexModelId(v: unknown): v is string {
  * Defence in depth (the overlay is a local file, not remote input), and it costs
  * a regex. Legit values: 'opus', 'opus[1m]', 'claude-opus-4-8', 'xhigh'.
  * Here, beside the registry, so main holds a proposed entry to the same rule
- * (sentinel-apply.ts); `src/renderer/lib/claude-cli-options.ts` re-exports it.
+ * (sentinel-apply.ts); `src/renderer/providers/claude/cli-options.ts` re-exports it.
  */
 export const PICKER_VALUE_RE = /^[a-zA-Z0-9._[\]-]+$/
 

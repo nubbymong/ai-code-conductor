@@ -5,7 +5,10 @@ export type {
   AssistantTerminalSetting, AssistantEnablement, CardModelReading, PaletteAccent,
 } from './descriptor'
 export { defaultProviderActions, ASSISTANT_TERMINAL_SETTINGS, EVERY_TERMINAL_SETTINGS, terminalSettingReach, PALETTE_ACCENTS } from './descriptor'
-export type { ArgWarning, ConfigForm, FormHostInput, FormValues, PermissionChoice, RendererConfigForm, RowWhere } from './config-form'
+export type { ArgWarning, ConfigForm, FieldRow, FormGroup, FormHarness, FormHostInput, FormValues, OptionRow, PermissionChoice, RendererConfigForm, RowWhere } from './config-form'
+export { formValuesOfRecord, newConfigModel, optionPlacesOf, permissionRow, readFormValues, rowsOfFields, takesAccount, writtenOptions } from './config-form'
+export type { OptionsPart } from './options'
+export { carriedOptions, loggingOption, optionFields, recordOptions, savedOptions } from './options'
 export {
   registerRendererProvider, getRendererProvider, tryGetRendererProvider, listRendererProviders,
   _resetRendererProviderRegistryForTest,

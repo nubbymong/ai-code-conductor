@@ -41,7 +41,7 @@ vi.mock('../../../src/main/canvas/claude-marker-typing', async () => {
     queueClaudeMarkerLine: vi.fn((sessionId: string, _line: string, _live: unknown, _canvasId: unknown, _enter: unknown, reader: unknown) => {
       h.markers.push({ sessionId, reader })
     }),
-    // The renderer's 'read', as src/renderer/lib/claudePrompt.ts answers it
+    // The renderer's 'read', as src/renderer/providers/claude/prompt.ts answers it
     // from the tab's view (its why after its words: claudeWhyTag).
     askClaudePrompt: vi.fn(async (sessionId: string, mode: string) => {
       h.asks.push({ sessionId, mode })

@@ -7,7 +7,7 @@
 // one rule. The words come from the harness's own member (providers/core
 // config-form.ts), never from here.
 import type { ArgWarning } from '../../providers/core'
-import { getRendererProvider } from '../../providers/core'
+import { getRendererProvider, permissionRow } from '../../providers/core'
 import { valuesOf, type Draft, type Problem } from './draft'
 
 /** A state's id slug: its word, lower case, with dashes. */
@@ -18,8 +18,9 @@ export function notesOf(d: Draft, warnings: readonly ArgWarning[]): Problem[] {
   const out: Problem[] = []
   const values = valuesOf(d)
   if (d.harness !== 'terminal' && values) {
-    const mode = getRendererProvider(d.harness).configForm?.permissions.find((c) => c.value === values.permission)
-    if (mode?.tone === 'danger') out.push({ row: 'permissions-mode', word: 'Prompts off', title: mode.hint, tone: 'danger' })
+    const list = permissionRow(getRendererProvider(d.harness).configForm)
+    const mode = list?.choices.find((c) => c.value === values.permission)
+    if (list && mode?.tone === 'danger') out.push({ row: list.row, word: 'Prompts off', title: mode.hint, tone: 'danger' })
   }
   const seen = new Set<string>()
   for (const w of warnings) {

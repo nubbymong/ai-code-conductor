@@ -32,10 +32,8 @@ import { RestartControl } from './RestartControl'
 import { RowDot, RowTick } from './switch-account/SwitchRows'
 import { SIGNING_IN } from './accounts/words'
 import { useTabLinkStore } from '../stores/tabLinkStore'
-import { sendCodexCommand, codexCommandNoteTitle } from '../lib/codexComposer'
 import { readShownTab, readTabScreen, screenRules } from '../stores/activeStore'
 import { sessionViewKey } from '../utils/tabViewKeys'
-import { typeAtClaudePrompt } from '../lib/claudePrompt'
 import type { ProviderId, RemoteUsageNotShown } from '../../shared/types'
 import { remoteUsageNotShownText } from '../lib/remoteHelperAccountText'
 import { meterWidth } from '../lib/meterWidth'
@@ -309,9 +307,8 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const drawnAt = Date.now()
   useRenderEvery(limitAgeTick(limitsShown, drawnAt))
 
-  // Compact on a Codex session has main type Codex's own /compact, here and on
-  // another machine alike (lib/codexComposer.ts sendCodexCommand), and says
-  // what was in the way when it was not sent.
+  // Compact is the harness's own (its descriptor's compact), and what was in the
+  // way when it was not sent is said here.
   const [commandNote, setCommandNote] = useState<string | null>(null)
   // The tab the strip shows now, for main's answer to a press: App renders one
   // strip, re-pointed at whichever tab is shown. (An answer that comes after
@@ -330,21 +327,16 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
     const t = setTimeout(() => setCommandNote(null), CODEX_NOTE_MS)
     return () => clearTimeout(t)
   }, [commandNote])
-  // On a Claude session, Compact types its line into Claude Code only at its
-  // ready, empty prompt (lib/claudePrompt.ts, reading the live screen);
-  // otherwise nothing is typed and the strip says why, as for Codex. (A model
-  // and a level go through the harness's model control: ModelEffortControls.)
-  const typeForClaude = (line: string): void => {
-    const typing = typeAtClaudePrompt(sessionId, line)
-    setCommandNote(typing.typed ? null : (typing.reason ?? null))
-  }
+  // (A model and a level go through the harness's model control:
+  // ModelEffortControls.)
   const onCompact = () => {
-    if (isClaude) { typeForClaude('/compact'); return }
-    // Main's answer is said only while the strip still shows the tab it was
-    // pressed on.
+    const said = tryGetRendererProvider(providerId)?.compact?.(sessionId) ?? null
+    if (!(said instanceof Promise)) { setCommandNote(said); return }
+    // An answer that comes later is said only while the strip still shows the
+    // tab it was pressed on.
     const pressedOn = sessionId
     setCommandNote(null)
-    void sendCodexCommand(sessionId, '/compact').then((note) => {
+    void said.then((note) => {
       if (shownSession.current === pressedOn) setCommandNote(note)
     })
   }
@@ -839,7 +831,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
               moment, never typed. Cut short when long, so the whole note is
               its hover title too. */}
           {commandNote && (
-            <span role="status" className="text-xs truncate max-w-[22rem]" style={{ color: 'var(--text-muted)' }} data-testid="codex-command-note" title={codexCommandNoteTitle(commandNote)}>
+            <span role="status" className="text-xs truncate max-w-[22rem]" style={{ color: 'var(--text-muted)' }} data-testid="codex-command-note" title={tryGetRendererProvider(providerId)?.noteTitle?.(commandNote) ?? commandNote}>
               {commandNote}
             </span>
           )}

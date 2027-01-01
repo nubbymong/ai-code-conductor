@@ -14,6 +14,7 @@ import { localSessionShell, shFamilyLoginShell } from '../../login-shell'
 import type { LegacyVersion } from '../../../shared/types'
 import type { SpawnOptions } from '../types'
 import { defineSpawnPart } from '../spawn-part'
+import { CLAUDE_OPTIONS_PART } from './options'
 import { colorFgBgValue } from '../host-color-scheme'
 import { askModDirFor } from '../../ask-conductor/ask-sessions'
 import { CLAUDE_SYNC_OUTPUT_ON, CLAUDE_SYNC_OUTPUT_VAR } from './remote-launch'
@@ -87,6 +88,7 @@ export const CLAUDE_SPAWN_PART = defineSpawnPart<ClaudeSpawnPart>({
   owner: 'Claude Code',
   window: CLAUDE_WINDOW_PART,
   mainKeys: ['classicTerminalCopyPaste', 'clickableQuestions', 'disableBackgroundTasks'],
+  options: CLAUDE_OPTIONS_PART,
 })
 
 /** This launch's Claude Code part. A field that is not Claude Code's own is

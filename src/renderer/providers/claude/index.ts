@@ -4,10 +4,13 @@ import type { CardModelReading, RendererProviderDescriptor } from '../core'
 import { defaultProviderActions } from '../core'
 import type { Session } from '../../stores/sessionStore'
 import type { ModelRegistry } from '../../../shared/model-registry'
-import { shortModelName } from '../../lib/claude-cli-options'
+import { shortModelName } from './cli-options'
+import { setupClaudeMarkerHost, typeAtClaudePrompt } from './prompt'
 import { claudeRunningOnScreen, claudeTurnOnScreen, claudeUpdateInstalled } from '../../../shared/claude-screen'
 import { claudeModelControl } from './model-control'
 import { claudeConfigForm } from './config-form'
+import { claudeOptionsPart } from './options'
+import { CLAUDE_CODE_WRAP } from '../../lib/smartCopy'
 
 /** Review finding 23 (2.1.3-beta.33 lane SB): a session card names a Claude Code session's model from its first draw as
  *  the status strip names it (the registry's label, so the alias "fable" reads "Fable 5"), not the raw alias it was
@@ -81,6 +84,18 @@ export const claudeDescriptor: RendererProviderDescriptor = {
   // Claude Code's ready prompt, as the Model pill typed them.
   modelControl: claudeModelControl,
   // 2.1.3-beta.39 (the config editor): Claude Code's options, permissions and rows.
+  options: claudeOptionsPart,
+  boundByLogs: true,
+  copyWrap: CLAUDE_CODE_WRAP,
+  // A canvas marker into a Claude Code session is typed only at its ready, empty prompt, read from that session's
+  // terminal in the window: main asks, and this answers (./prompt.ts).
+  windowHost: setupClaudeMarkerHost,
+  // Compact types its line into Claude Code only at its ready, empty prompt; otherwise nothing is typed and the
+  // strip says why.
+  compact: (sessionId) => {
+    const typing = typeAtClaudePrompt(sessionId, '/compact')
+    return typing.typed ? null : (typing.reason ?? null)
+  },
   configForm: claudeConfigForm,
   actions: (ctx) => defaultProviderActions(claudeDescriptor, ctx),
 }

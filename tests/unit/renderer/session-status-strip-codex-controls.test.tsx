@@ -17,6 +17,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import { createElement } from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import '../../../src/renderer/providers/compose-at-load'
 import * as S from './codex-composer-screens'
 import { READY as CLAUDE_READY } from '../shared/claude-screens'
 
@@ -157,6 +158,19 @@ describe.each(PLACES)("Compact on a Codex tab %s runs Codex's own /compact throu
       expect(note()).toBeNull()
     }
     expect(writes()).toEqual([])
+  })
+
+  // Mutant: leave the last press's note up while main is on the next one.
+  it('a new press takes the last one\'s note down before its own answer comes', async () => {
+    render()
+    press()
+    await settle({ delivered: false, reason: 'busy-timeout', why: 'working' })
+    expect(note()).toBe('Codex is working')
+    press()
+    const beforeItsAnswer = note()
+    // Answered before the check, so no press is left on its way for the next.
+    await settle({ delivered: true })
+    expect(beforeItsAnswer).toBeNull()
   })
 
   it('a second press while main is on it asks nothing more, and says so', async () => {

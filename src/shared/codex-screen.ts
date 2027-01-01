@@ -4,7 +4,7 @@
  * screen in, what they show out. Main's typing into Codex
  * (src/main/providers/codex/composer-submit.ts), the Watchdog's send gate for a
  * Codex session (src/main/watchdog/codex-patterns.ts) and the window's footer
- * reading (src/renderer/lib/codexComposer.ts) all read the screen with these,
+ * reading (src/renderer/providers/codex/composer.ts) all read the screen with these,
  * so they never disagree about what Codex shows.
  *
  * Evidence (the P3.8 VM probe of the real 0.153.4 and 0.155.1 TUIs, and the

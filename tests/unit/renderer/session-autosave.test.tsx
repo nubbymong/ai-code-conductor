@@ -3,6 +3,8 @@
 // see use-effort-subscription.test.tsx for the same pattern).
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+// The window's providers, composed as the app composes them at load: each one's options are its own part's.
+import '../../../src/renderer/providers/compose-at-load'
 import { createRoot } from 'react-dom/client'
 import { act } from 'react'
 import { useSessionAutosave } from '../../../src/renderer/hooks/useSessionAutosave'

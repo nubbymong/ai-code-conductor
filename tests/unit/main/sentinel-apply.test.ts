@@ -12,7 +12,7 @@ import * as os from 'os'
 import { validateProposal } from '../../../src/main/sentinel/sentinel-apply'
 import { _initRegistryForTest, getRegistry } from '../../../src/main/model-registry-service'
 import { followsModelPickerRule, isWritablePickerValue, PICKER_VALUE_RE } from '../../../src/shared/model-registry'
-import * as rendererOptions from '../../../src/renderer/lib/claude-cli-options'
+import * as rendererOptions from '../../../src/renderer/providers/claude/cli-options'
 
 let dir: string
 beforeEach(() => { dir = fs.mkdtempSync(path.join(os.tmpdir(), 'ccc-names-')); _initRegistryForTest(dir) })

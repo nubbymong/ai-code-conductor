@@ -15,7 +15,7 @@
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { act } from 'react'
 import { composeRendererProviders } from '../../../src/renderer/providers'
-import { tryGetRendererProvider } from '../../../src/renderer/providers/core'
+import { takesAccount, tryGetRendererProvider } from '../../../src/renderer/providers/core'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
 import { useRegistryStore } from '../../../src/renderer/stores/registryStore'
@@ -25,7 +25,7 @@ import { mountEditor, stubBridge, resetStores, savedConfig, buildBox, BUILD_BOX,
 import { snapshot, work, personal, local, old, parked, gone } from './accounts-snapshot-harness'
 
 composeRendererProviders()
-const ACC = PROVIDER_IDS.find((id) => tryGetRendererProvider(id)?.configForm?.hasAccount)!
+const ACC = PROVIDER_IDS.find((id) => takesAccount(tryGetRendererProvider(id)?.configForm))!
 const OTHERS = PROVIDER_IDS.filter((id) => id !== ACC)
 const as = <T extends { providerId: string }>(a: T): T => ({ ...a, providerId: ACC })
 let m: Mounted | null = null
@@ -194,7 +194,7 @@ describe('ACCOUNT: on a machine', () => {
 describe('ACCOUNT: the models of the account', () => {
   const MARKED = servedJson.models[0]
   const only = { provider: 'claude' as const, ids: [MARKED.id], whole: false }
-  const HERE = PROVIDER_IDS.find((id) => tryGetRendererProvider(id)?.configForm?.hasAccount === false)!
+  const HERE = PROVIDER_IDS.find((id) => !takesAccount(tryGetRendererProvider(id)?.configForm))!
   const before = useRegistryStore.getState().registry
   beforeEach(() => { useRegistryStore.setState({ registry: withServedRows(before, servedJson as never) }) })
   afterEach(() => { act(() => { useRegistryStore.setState({ registry: before }) }) })

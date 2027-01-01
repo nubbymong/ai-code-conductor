@@ -9,16 +9,13 @@ import { readFileSync, existsSync, unlinkSync, renameSync, copyFileSync, lstatSy
 import { readFile } from 'fs/promises'
 import { getConfigDir, ensureConfigDir, migrateConfigToProviderShape } from './config-manager'
 import { unknownAssistantOf } from '../shared/providers/ids'
+import { earlierOptionFields } from './providers'
 import { logInfo, logError } from './debug-logger'
 import { atomicWriteFileSync, atomicWriteFileDurable } from './atomic-write'
 import { forgetHardenedDir } from './account-profiles'
 import type { DetachedRemote, SavedSession, SessionState } from '../shared/types'
 
 export type { SavedSession, SessionState }
-
-// Legacy top-level Claude fields that get migrated into claudeOptions.
-// Mirrors CLAUDE_FIELDS in config-manager.ts for the SavedSession case.
-const LEGACY_CLAUDE_FIELDS = ['model', 'effortLevel', 'legacyVersion', 'disableAutoMemory', 'agentIds'] as const
 
 // Lazy getter -- can't call getConfigDir() at module load time
 function getSessionStateFile(): string {
@@ -640,7 +637,7 @@ export function loadSessionState(): SessionState | null {
       try {
         const out = migrateConfigToProviderShape(s)
         // An assistant this version does not have: the migration leaves its entry as read, so it is no reason to write.
-        if (!unknownAssistantOf(s.provider) && (!s.provider || LEGACY_CLAUDE_FIELDS.some(f => f in s))) dirty = true
+        if (!unknownAssistantOf(s.provider) && (!s.provider || earlierOptionFields().some(f => f in s))) dirty = true
         migratedSessions.push(out)
       } catch (perEntryErr) {
         // Keep the raw entry rather than losing it or nuking the whole set.

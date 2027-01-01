@@ -216,7 +216,7 @@ describe('the route\'s code is gone from the source', () => {
   it('[host] the renderer defines no typed "sentence path" line and no plain terminal typed path', () => {
     // imageTransfer.ts held the typed lines; it is gone altogether (2.1.3-beta.40).
     expect(existsSync(resolve(ROOT, 'src/renderer/utils/imageTransfer.ts'))).toBe(false)
-    expect(read('src/renderer/lib/codexComposer.ts')).not.toMatch(/function sendImagePathToCodex\b/)
+    expect(read('src/renderer/providers/codex/composer.ts')).not.toMatch(/function sendImagePathToCodex\b/)
     expect(read('src/renderer/utils/imagePaste.ts')).not.toMatch(/'path-route'/)
   })
 

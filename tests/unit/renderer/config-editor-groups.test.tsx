@@ -12,7 +12,7 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { composeRendererProviders } from '../../../src/renderer/providers'
-import { tryGetRendererProvider } from '../../../src/renderer/providers/core'
+import { permissionRow, tryGetRendererProvider } from '../../../src/renderer/providers/core'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
 import { useConfigStore } from '../../../src/renderer/stores/configStore'
 import { groupsFor, GROUP_NAMES, rowsFor } from '../../../src/renderer/components/config-editor/places'
@@ -72,8 +72,8 @@ describe('GROUPS: Permissions', () => {
       const form = tryGetRendererProvider(id)!.configForm!
       const n = await mount({ initial: savedConfig({ provider: id }) })
       const options = [...n.ux('permissions-mode')!.querySelectorAll('option')].map((o) => o.value)
-      for (const c of form.permissions) expect(options, c.value).toContain(c.value)
-      const other = form.permissions.find((c) => c.value !== form.defaultPermission)!
+      for (const c of permissionRow(form)!.choices) expect(options, c.value).toContain(c.value)
+      const other = permissionRow(form)!.choices.find((c) => c.value !== permissionRow(form)!.absent)!
       n.type('permissions-mode', other.value)
       await n.save()
       expect(JSON.stringify(saved(n))).toContain(other.value)
@@ -82,7 +82,7 @@ describe('GROUPS: Permissions', () => {
 
   it('a choice that turns safety prompts off says the whole consequence on its hover and is red', async () => {
     const n = await mount({ initial: savedConfig({ provider: FIRST }) })
-    const danger = tryGetRendererProvider(FIRST)!.configForm!.permissions.find((c) => c.tone === 'danger')!
+    const danger = permissionRow(tryGetRendererProvider(FIRST)!.configForm)!.choices.find((c) => c.tone === 'danger')!
     n.type('permissions-mode', danger.value)
     const b = n.ux('state-permissions-mode')!
     expect(b.getAttribute('data-tone')).toBe('danger')
@@ -174,7 +174,7 @@ describe('GROUPS: Session behaviour', () => {
     await n.save()
     expect(JSON.stringify(saved(n))).toContain('"loggingEnabled":false')
     expect(saved(n).pinned).toBe(true)
-    for (const id of PROVIDER_IDS) expect(rowsFor(id, 'local').has('session-auto-memory')).toBe(tryGetRendererProvider(id)!.configForm!.rows['session-auto-memory'] !== undefined)
+    for (const id of PROVIDER_IDS) expect(rowsFor(id, 'local').has('session-auto-memory')).toBe(tryGetRendererProvider(id)!.configForm!.rows.some((r) => r.row === 'session-auto-memory'))
   })
 })
 

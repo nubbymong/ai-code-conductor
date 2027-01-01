@@ -26,6 +26,9 @@ export { providerCapability } from './core'
 // foldFlatSpawn, is ./spawn-part: it reads no registry, so its callers import it
 // directly.)
 export { requestPartProblems, terminalTabEnvOf } from './core'
+// What each registered provider gives main of its own options, for the
+// restored start's checks and the saved files' migration.
+export { harnessOptionsParts, earlierOptionFields } from './core'
 export {
   realmEnvForProvider, ambientAuthVariablesForProvider,
   settingsPartFor, authoritySettingsKeysFor, managedLaunchPreflightFor, minimumManagedCliVersionFor,

@@ -5,10 +5,13 @@
  * live binder via IPC — fail-safe when IPC is absent or throws.
  */
 import { describe, it, expect, beforeEach, vi } from 'vitest'
+// The window's providers, composed as the app composes them at load: each one's options are its own part's.
+import '../../../src/renderer/providers/compose-at-load'
 import { useSessionStore, type Session } from '../../../src/renderer/stores/sessionStore'
 import {
   buildSessionState,
   buildSessionStateWithResumeTargets,
+  setUnansweredRestore,
 } from '../../../src/renderer/session-persistence'
 
 const makeSession = (overrides: Partial<Session> = {}): Session => ({
@@ -127,6 +130,20 @@ describe('session-persistence — resumeUuid/resumeCwd (T8b)', () => {
     })
     await buildSessionStateWithResumeTargets()
     expect(spy).not.toHaveBeenCalled()
+  })
+
+  // Mutant: an entry with no provider is no assistant's, so its conversation is not bound. A saved set that is still
+  // offered for restore goes into the file as it was read, so such an entry can name none.
+  it('binds the conversation of an offered entry with no provider, which is Claude Code\'s', async () => {
+    setApi(async () => ({ uuid: 'live-uuid', cwd: 'F:/live/wt' }))
+    const { provider: _none, status: _status, createdAt: _at, model: _model, ...entry } = makeSession({ id: 'offered' })
+    setUnansweredRestore({ sessions: [entry], activeSessionId: entry.id, savedAt: 1 })
+    try {
+      const state = await buildSessionStateWithResumeTargets()
+      expect(state.sessions.map((s) => [s.provider, s.resumeUuid])).toEqual([[undefined, 'live-uuid']])
+    } finally {
+      setUnansweredRestore(null)
+    }
   })
 
   it('skips non-Claude (codex) sessions', async () => {

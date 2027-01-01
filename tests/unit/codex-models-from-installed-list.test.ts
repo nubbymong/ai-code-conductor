@@ -9,7 +9,7 @@ import {
   withInstalledCodexModels, buildModelPickerRows, buildEffortRows, codexEffortRuns, resolveModelInfo,
   evaluateCodexModelCoverage, type ModelRegistry, type InstalledCodexModels,
 } from '../../src/shared/model-registry'
-import { codexModelOptions, codexEffortOptions, codexNewConfigModel, CODEX_DEFAULT } from '../../src/renderer/codex-models'
+import { codexModelOptions, codexEffortOptions, codexNewConfigModel, CODEX_DEFAULT } from '../../src/renderer/providers/codex/models'
 import { evaluateCodexModels } from '../../scripts/release-gate.mjs'
 import baselineJson from '../../resources/model-registry.json'
 

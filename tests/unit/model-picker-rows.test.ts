@@ -11,7 +11,7 @@ import {
   type ModelRegistry,
   type OverlayModelEntry,
 } from '../../src/shared/model-registry'
-import { shortModelName, isModelActive, isWritablePickerValue } from '../../src/renderer/lib/claude-cli-options'
+import { shortModelName, isModelActive, isWritablePickerValue } from '../../src/renderer/providers/claude/cli-options'
 import baselineJson from '../../resources/model-registry.json'
 
 const reg = baselineJson as unknown as ModelRegistry

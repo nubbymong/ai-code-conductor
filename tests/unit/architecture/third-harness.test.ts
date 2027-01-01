@@ -149,6 +149,10 @@ const { spawnOptionsSchema, sessionIdSchema } = await import('../../../src/main/
 const { sanitizeRestoredSpawnOptions } = await import('../../../src/main/sanitize-restored-spawn-options')
 const { openDraft, setValues, toConfig } = await import('../../../src/renderer/components/config-editor/draft')
 const { harnessTabs } = await import('../../../src/renderer/components/config-editor/harness')
+const { Groups } = await import('../../../src/renderer/components/config-editor/groups')
+const { rowsFor, groupsFor, placeTable, GROUP_IDS } = await import('../../../src/renderer/components/config-editor/places')
+const { summaryParts, summaries, holdsValue } = await import('../../../src/renderer/components/config-editor/summaries')
+const { buildLaunchSession } = await import('../../../src/renderer/hooks/useLaunchConfig')
 const { migrateConfigToProviderShape } = await import('../../../src/main/config-manager')
 const { buildSessionState, restoreSavedSessions } = await import('../../../src/renderer/session-persistence')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
@@ -175,9 +179,13 @@ const { sessionCapabilities } = await import('../../../src/renderer/lib/session-
 interface Subject {
   id: string
   name: string
-  /** Where a config, a tab and a start keep this assistant's own options, and some of them. */
+  /** The field of a start request that carries this assistant's own options, and some of them. */
   optionsKey: string
+  /** The field of a config and of a tab that keeps them; absent: its entry of `harnessOptions`. */
+  field?: string
   options: Record<string, unknown>
+  /** The test id of a row of its own in the config window. */
+  rowTestId: string
   /** A word of those options, looked for wherever they are carried. */
   marker: string
   /** The setting that turns it on and off. */
@@ -190,11 +198,11 @@ interface Subject {
 }
 
 const KITE: Subject = {
-  id: KITE_ID, name: 'Kite', optionsKey: 'kiteOptions', options: { wind: 'kite-wind-marker' }, marker: 'kite-wind-marker',
+  id: KITE_ID, name: 'Kite', optionsKey: 'kiteOptions', options: { wind: 'kite-wind-marker' }, marker: 'kite-wind-marker', rowTestId: 'kite-gusts',
   enabledKey: 'kiteEnabled', approval: 'KiteApprovalRequested', reviewTool: 'kite_review', reviewRow: 'kiteReview',
 }
 const CODEX: Subject = {
-  id: 'codex', name: 'Codex', optionsKey: 'codexOptions', options: { model: 'codex-model-marker', permissionsPreset: 'standard' }, marker: 'codex-model-marker',
+  id: 'codex', name: 'Codex', optionsKey: 'codexOptions', field: 'codexOptions', options: { model: 'codex-model-marker', permissionsPreset: 'standard' }, marker: 'codex-model-marker', rowTestId: 'permissions-mode-select',
   enabledKey: 'codexEnabled', approval: 'PermissionRequest', reviewTool: 'codex_review', reviewRow: 'codexReview',
 }
 
@@ -202,6 +210,10 @@ const ACCOUNT = `acct-${'a'.repeat(32)}`
 const NO_MODELS = { models: [], families: [], schemaVersion: 1 } as never
 const holds = (value: unknown, marker: string): boolean => (JSON.stringify(value) ?? '').includes(marker)
 let project = ''
+/** A config or a tab of `s` holding its options, and what one keeps of them. */
+const keeping = (s: Subject): Record<string, unknown> => (s.field ? { [s.field]: s.options } : { harnessOptions: { [s.id]: s.options } })
+const keptIn = (record: Record<string, unknown>, s: Subject): unknown => (s.field ? record[s.field] : (record.harnessOptions as Record<string, unknown> | undefined)?.[s.id])
+const where = (s: Subject): string => s.field ?? `harnessOptions.${s.id}`
 
 /** A tab of `s` saved, then restored into an empty window: the tab saved, and the tab as it came back. */
 async function savedAndRestored(s: Subject): Promise<{ saved: Record<string, unknown>; restored: Record<string, unknown> }> {
@@ -213,7 +225,7 @@ async function savedAndRestored(s: Subject): Promise<{ saved: Record<string, unk
   })
   const tab = {
     id: `tab-${s.id}`, label: s.name, workingDirectory: 'C:/work', model: '', color: '#89B4FA', identityColorKey: 'blue',
-    sessionType: 'local', status: 'idle', createdAt: 1, provider: s.id, [s.optionsKey]: s.options, providerAccountId: ACCOUNT,
+    sessionType: 'local', status: 'idle', createdAt: 1, provider: s.id, ...keeping(s), providerAccountId: ACCOUNT,
   }
   useSessionStore.setState({ sessions: [tab as never], activeSessionId: tab.id })
   const state = buildSessionState()
@@ -266,10 +278,45 @@ const SURFACES: readonly Surface[] = [
       if (!tab || tab.held || tab.word !== s.name) return `the config editor does not offer ${s.name}: ${JSON.stringify(tab ?? null)}`
       const draft = setValues({ ...openDraft(undefined, open), label: 'Maps', folder: 'C:/work' }, NO_MODELS, { model: s.marker })
       const out = toConfig(draft, { registry: NO_MODELS, isEdit: false, platform: 'win32', systems: [], account: null, accountId: '', machineAccountId: '', entry: null, ackAccountId: undefined }).config as unknown as Record<string, unknown>
-      if (out.provider !== s.id || !holds(out[s.optionsKey], s.marker)) return `the editor's save writes no ${s.optionsKey}`
+      if (out.provider !== s.id || !holds(keptIn(out, s), s.marker)) return `the editor's save writes no ${where(s)}`
       const read = migrateConfigToProviderShape(out) as Record<string, unknown>
-      if (!holds(read[s.optionsKey], s.marker)) return `main drops ${s.optionsKey} reading the config`
+      if (!holds(keptIn(read, s), s.marker)) return `main drops ${where(s)} reading the config`
       return openDraft(read as never, open).values[s.id]?.model === s.marker ? null : 'the editor opened again does not show what was saved'
+    },
+  },
+  {
+    // The window's own groups, drawn from a new config's draft as the window draws them.
+    id: 'config-window-options', what: 'a row of its own options shown in the config window', control: true,
+    check: (s) => {
+      const draft = openDraft(undefined, { registry: NO_MODELS, firstChoosable: s.id as never })
+      const drawn = renderToStaticMarkup(createElement(Groups, {
+        d: draft, update: () => {}, rows: rowsFor(draft.harness, draft.where), groups: groupsFor(draft.harness, draft.where), lines: summaryParts(draft),
+        problems: [], machine: undefined, target: '', held: false, onOpenMachine: () => {}, notes: [], chipNote: () => undefined, isNew: true, persistentReason: undefined, sudoSaved: false,
+      }))
+      return drawn.includes(`data-testid="${s.rowTestId}"`) ? null : `the window draws no row ${s.rowTestId}`
+    },
+  },
+  {
+    // The tab record a start is made from, built as the sidebar's start builds it.
+    id: 'launched-tab-options', what: 'its own options on the tab a config starts', control: true,
+    check: (s) => {
+      const before = useSettingsStore.getState().settings
+      useSettingsStore.setState({ settings: { ...before, [s.enabledKey]: true } as never })
+      let tab: ReturnType<typeof buildLaunchSession>
+      try {
+        tab = buildLaunchSession({ id: 'cfg-maps', label: 'Maps', workingDirectory: 'C:/work', color: '#89B4FA', sessionType: 'local', provider: s.id, ...keeping(s) } as never)
+      } finally { useSettingsStore.setState({ settings: before }) }
+      if (!tab) return 'a config of it does not start'
+      return holds(keptIn(tab as never, s), s.marker) ? null : `the tab a config starts has no ${where(s)}`
+    },
+  },
+  {
+    // What main hands a package of a start request that carries what the tab keeps: the fields its part names.
+    id: 'start-tab-options', what: 'the options its tab keeps, handed to its package at a start', control: true,
+    check: (s) => {
+      const contract = mainCore.tryGetProvider(s.id as never)?.spawnPart
+      if (!contract) return 'it has no part of a start'
+      return holds(mainCore.windowPartOf(contract, { provider: s.id, cwd: 'C:/work', ...keeping(s) }), s.marker) ? null : `its package is not handed ${where(s)}`
     },
   },
   // The two saved-tab rows save a tab and restore it through the app's own two functions.
@@ -277,8 +324,8 @@ const SURFACES: readonly Surface[] = [
     id: 'saved-tab-options', what: 'its own options kept in a saved tab', control: true,
     check: async (s) => {
       const { saved, restored } = await savedAndRestored(s)
-      if (!holds(saved[s.optionsKey], s.marker)) return `the tab is saved without its ${s.optionsKey}`
-      return holds(restored[s.optionsKey], s.marker) ? null : `the tab comes back without its ${s.optionsKey}`
+      if (!holds(keptIn(saved, s), s.marker)) return `the tab is saved without its ${where(s)}`
+      return holds(keptIn(restored, s), s.marker) ? null : `the tab comes back without its ${where(s)}`
     },
   },
   {
@@ -532,5 +579,83 @@ describe('the surfaces Kite must pass', () => {
     expect(verdict(surface, 'no run', false)).toContain('Kite is not carried at "logs" (its sessions logged): no run.')
     expect(verdict(surface, null, false)).toBeNull()
     expect(verdict(surface, 'no run', true)).toBeNull()
+  })
+})
+
+// Kite's own rows, which no other assistant has: what a config holds of them, as
+// the window reads and saves it. Their drawing and their presses are
+// tests/unit/renderer/window-assistant-kite.test.tsx.
+describe('what a config holds of Kite\'s own rows', () => {
+  const open = { registry: NO_MODELS, firstChoosable: KITE_ID as never }
+  type Initial = Parameters<typeof openDraft>[0]
+  type Draft = ReturnType<typeof openDraft>
+  /** What a save of the draft writes, as the file keeps it. */
+  const saved = (draft: Draft, initial?: Initial): Record<string, unknown> => JSON.parse(JSON.stringify(toConfig(draft, {
+    registry: NO_MODELS, isEdit: !!initial, initial, platform: 'win32', systems: [], account: null, accountId: '', machineAccountId: '', entry: null, ackAccountId: undefined,
+  }).config))
+  const slot = (file: Record<string, unknown>): Record<string, Record<string, unknown>> => file.harnessOptions as never
+  const named = (draft: Draft): Draft => ({ ...draft, label: 'Maps', folder: 'C:/work' })
+  /** The draft with some of Kite's own rows set, the others as they were. */
+  const withRows = (draft: Draft, rows: Record<string, string | boolean>): Draft => setValues(draft, NO_MODELS, { more: { ...draft.values[KITE_ID].more, ...rows } })
+
+  // Mutant: leave the rows with no `holds` out of what is read, or out of what is written.
+  it('reads, saves and reads again a switch and a list of its own, and stores no switch that is on', () => {
+    const off = saved(withRows(named(openDraft(undefined, open)), { gusts: false, course: 'brisk' }))
+    expect(slot(off)[KITE_ID]).toMatchObject({ gusts: false, course: 'brisk', permission: 'ask' })
+    const again = openDraft(off as never, open)
+    expect(again.values[KITE_ID].more).toMatchObject({ gusts: false, course: 'brisk', tether: true, tail: true, shelf: true })
+    const on = saved(withRows(again, { gusts: true, course: 'calm' }), off as never)
+    expect(Object.keys(slot(on)[KITE_ID])).not.toContain('gusts')
+    expect(Object.keys(slot(on)[KITE_ID])).not.toContain('course')
+  })
+
+  // Mutants: a group's line or the More line says nothing of a row only the assistant has; a row the place does not draw is said.
+  it('says a changed value of a row of its own on its group\'s shut line, and the group holds a value', () => {
+    const names = { groupName: () => undefined }
+    const fresh = named(openDraft(undefined, open))
+    expect(summaries(fresh, names)).toEqual({ permissions: 'Ask', secrets: 'None', startup: 'Default', session: 'transcripts indexed', organise: 'None' })
+    for (const g of GROUP_IDS) expect(holdsValue(fresh, g), g).toBe(false)
+    const changed = withRows(fresh, { course: 'brisk', tether: false, tail: false, gusts: false, shelf: false })
+    expect(summaries(changed, names)).toEqual({
+      permissions: 'Ask · Brisk', secrets: 'Tether off', startup: 'Tail off', session: 'transcripts indexed · Gusts off', organise: 'Shelf off',
+    })
+    // One row changed holds its own group and no other.
+    for (const [row, value, group] of [['course', 'brisk', 'permissions'], ['tether', false, 'secrets'], ['tail', false, 'startup'], ['gusts', false, 'session'], ['shelf', false, 'organise']] as const) {
+      expect(GROUP_IDS.filter((g) => holdsValue(withRows(fresh, { [row]: value }), g)), row).toEqual([group])
+    }
+    // An assistant with no permission list says its own rows alone, with no empty word before them.
+    const form = kiteDescriptor.configForm as unknown as { rows: ReadonlyArray<{ row: string }> }
+    const rows = form.rows
+    form.rows = rows.filter((r) => r.row !== 'kite-mode')
+    try { expect(summaries(changed, names).permissions).toBe('Brisk') } finally { form.rows = rows }
+    // The row drawn on this computer alone is not said of a config on a machine.
+    const away: Draft = { ...changed, where: 'machine' }
+    expect(summaries(away, names).secrets).toBe('None')
+    expect(holdsValue(away, 'secrets')).toBe(false)
+  })
+
+  // Mutant: write Kite's entry over the whole slot, or keep it for a config saved as another assistant.
+  it('keeps another assistant\'s entry of harnessOptions, and drops its own from a config saved as Claude Code', () => {
+    const held = { id: 'c1', label: 'Maps', workingDirectory: 'C:/work', color: '#89B4FA', sessionType: 'local', provider: KITE_ID, harnessOptions: { other: { a: 1 }, [KITE_ID]: { gusts: false } } }
+    const asKite = saved(openDraft(held as never, open), held as never)
+    expect(slot(asKite).other).toEqual({ a: 1 })
+    expect(slot(asKite)[KITE_ID]).toMatchObject({ gusts: false })
+    const asClaude = saved({ ...openDraft(held as never, open), harness: 'claude' }, held as never)
+    expect(asClaude.provider).toBe('claude')
+    expect(asClaude.harnessOptions).toEqual({ other: { a: 1 } })
+  })
+
+  // Mutant: read nothing of a start record whose assistant names no field.
+  it('reads the model of a start record from its entry', () => {
+    const kite = { id: KITE_ID as never, configForm: kiteDescriptor.configForm! }
+    expect(windowCore.formValuesOfRecord(kite, { harnessOptions: { [KITE_ID]: { wind: 'gale' } } })).toEqual({ model: 'gale', effort: '' })
+  })
+
+  // Mutant: place an assistant with no field of its own anywhere but its entry of the slot.
+  it('has each row\'s place in the editor\'s table, under its entry of harnessOptions', () => {
+    const table = placeTable()
+    for (const [field, row] of [['wind', 'field-model'], ['course', 'kite-course'], ['permission', 'kite-mode'], ['gusts', 'kite-gusts'], ['tether', 'kite-tether'], ['tail', 'kite-tail'], ['shelf', 'kite-shelf']]) {
+      expect(table.get(`harnessOptions.${KITE_ID}.${field}`), field).toEqual({ row })
+    }
   })
 })

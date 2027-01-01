@@ -24,7 +24,7 @@ const { PASTE_START, PASTE_END } = await import('../../../src/main/providers/cod
 const { clampAnsiChunk } = await import('../../../src/main/watchdog/watchdog-manager')
 const { codexDoorMembers } = await import('../../../src/main/providers/codex/run-screen-doors')
 const { tallyBroadcast, broadcastNote, resendIdsOf } = await import('../../../src/renderer/lib/commandBroadcast')
-const { sendCodexCommand, SENDING_ALREADY } = await import('../../../src/renderer/lib/codexComposer')
+const { sendCodexCommand, SENDING_ALREADY } = await import('../../../src/renderer/providers/codex/composer')
 
 const P = '\u203a'
 const DOT = '\u00b7'

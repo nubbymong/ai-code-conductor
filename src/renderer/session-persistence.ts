@@ -11,9 +11,9 @@ import { shouldPredetermineRestoredAccount } from './utils/sessionLaunch'
 import { buildDetachedRemote } from './utils/detachedRemotes'
 import { isConfigLaunchBlocked } from './hooks/useLaunchConfig'
 import { keptOnMachine } from '../shared/ssh-persistent'
-import { unavailableAssistantOf, unknownAssistantOf } from '../shared/providers/ids'
+import { DEFAULT_PROVIDER_ID, unavailableAssistantOf, unknownAssistantOf } from '../shared/providers/ids'
 import { CODEX_PERMISSION_PRESETS } from '../shared/types'
-import { tryGetRendererProvider } from './providers/core'
+import { carriedOptions, loggingOption, optionFields, recordOptions, savedOptions, takesAccount, tryGetRendererProvider } from './providers/core'
 import { compareVersions, releaseLine } from '../shared/version-order'
 import { handoverOutcomesFrom, type HandoverTab } from '../shared/update-handover'
 
@@ -27,7 +27,9 @@ function asWritten(s: Session, own: SavedSession): SavedSession {
   if (unavailableAssistantOf(s) !== undefined) return { ...read, customName: s.customName, color: s.color, identityColorKey: s.identityColorKey, legacyColor: s.legacyColor }
   // The assistant's own fields are never written by a version that does not have it, and a tab's connection settings do not change after the
   // restore, so they stay as read.
-  const { claudeOptions: _options, providerAccountId: _account, sshConfig: _connection, ...rest } = own
+  const { providerAccountId: _account, sshConfig: _connection, ...rest } = own
+  const written = rest as Record<string, unknown>
+  for (const field of optionFields()) if (written[field] === undefined) delete written[field]
   return { ...read, ...rest }
 }
 
@@ -86,10 +88,7 @@ export function buildSessionState(): SessionState {
     ...(s.remoteConversations ? { remoteConversations: true as const } : {}),
     machineName: s.machineName,
     githubIntegration: s.githubIntegration,
-    // v1.5: provider-shape persistence. Codex sessions (P2.8+) carry
-    // provider='codex' + codexOptions; Claude sessions stay on the legacy
-    // top-level fields packed into claudeOptions below.
-    provider: s.provider ?? 'claude',
+    provider: s.provider ?? DEFAULT_PROVIDER_ID,
     profileId: s.profileId,
     // T8b (bug #5): persist the exact conversation so app-relaunch resumes it.
     // Sync pass-through of whatever is on the store record; enrichWithResumeTargets
@@ -102,30 +101,15 @@ export function buildSessionState(): SessionState {
     resumeUuid: s.resumeUuid,
     resumeCwd: s.resumeCwd,
     ...(s.alwaysNewConversation ? { alwaysNewConversation: true } : {}),
-    claudeOptions: (s.provider ?? 'claude') === 'claude' ? {
-      model: s.model || undefined,
-      legacyVersion: s.legacyVersion,
-      agentIds: s.agentIds,
-      effortLevel: s.effortLevel,
-      disableAutoMemory: s.disableAutoMemory,
-      enableCodexReview: s.enableCodexReview ? true : undefined,
-      // #397 Group 4: round-trip these so a restored session keeps its permission
-      // mode and extra CLI args (previously dropped on save, so relaunch lost them).
-      permissionMode: s.permissionMode,
-      extraArgs: s.extraArgs,
-      // rc.14 review F14: the per-session indexing opt-out. Restore reads it
-      // from here and the run-registration gate treats a missing value as
-      // enabled, so dropping it on save indexed a session the user excluded.
-      loggingEnabled: s.loggingEnabled,
-    } : undefined,
-    codexOptions: s.codexOptions,
+    // Each assistant's own options, as its window part keeps them.
+    ...savedOptions(s.provider, s),
     ...(s.launchedCodexPreset ? { launchedCodexPreset: s.launchedCodexPreset } : {}),
     ...(s.launchedCliVersion ? { launchedCliVersion: s.launchedCliVersion } : {}),
     ...(s.fullAccessGiven === undefined ? {} : { fullAccessGiven: s.fullAccessGiven }),
-    // WP2: a reopened Codex session keeps the account it ran under. The
-    // account id only: a launch acknowledgement is never saved, so the
-    // reopened session asks again if its account needs one.
-    providerAccountId: s.provider === 'codex' ? s.providerAccountId : undefined,
+    // WP2: a reopened session of an assistant that takes an account keeps the
+    // one it ran under. The account id only: a launch acknowledgement is never
+    // saved, so the reopened session asks again if its account needs one.
+    providerAccountId: s.provider && takesAccount(tryGetRendererProvider(s.provider)?.configForm) ? s.providerAccountId : undefined,
   }))
   // P3.5 (a C item): while the Resume sessions window is unanswered, the saved set it
   // offers stays in the file, before the tabs open now (each tab once, as it
@@ -219,8 +203,8 @@ export const SAVE_RESUME_LIMIT_MS = 2000
  * session:save then gives it the conversation of its last exact bind this run,
  * else, while session-log indexing and the hooks are on, the conversation it was
  * last saved with (session-resume-enrich.ts has the rules).
- * Non-Claude / shell-only sessions are skipped (the binder only tracks Claude
- * transcripts).
+ * Shell-only sessions are skipped, and those of an assistant whose
+ * conversations the logs do not bind (its `boundByLogs`).
  */
 export async function buildSessionStateWithResumeTargets(): Promise<SessionState> {
   const state = buildSessionState()
@@ -236,7 +220,7 @@ export async function buildSessionStateWithResumeTargets(): Promise<SessionState
   const answers = Promise.all(
     state.sessions.map(async (saved) => {
       if (saved.shellOnly) return
-      if ((saved.provider ?? 'claude') !== 'claude') return
+      if (!tryGetRendererProvider(saved.provider ?? DEFAULT_PROVIDER_ID)?.boundByLogs) return
       try {
         const target = await api.getResumeTarget(saved.id)
         if (open && target && target.uuid && target.cwd) {
@@ -785,9 +769,10 @@ export async function restoreSavedSessions(
     console.log('[colourMigration] sessions', sessionSummary)
 
     const restoredSessions: Session[] = migratedSaved.map((saved: SavedSession) => {
-      // v1.5 provider-shape: read Claude fields from claudeOptions, fall back to
-      // legacy top-level fields for un-migrated files (belt-and-braces).
-      const claude = saved.claudeOptions
+      // What the saved options give the record (each assistant's window part);
+      // the legacy top-level fields stand in for an un-migrated file
+      // (belt-and-braces).
+      const held = recordOptions(saved.provider, saved) as Partial<Session>
       return {
         id: saved.id,
         configId: saved.configId,
@@ -798,7 +783,7 @@ export async function restoreSavedSessions(
         label: saved.label,
         customName: saved.customName,
         workingDirectory: saved.workingDirectory,
-        model: claude?.model ?? saved.model ?? '',
+        model: held.model ?? saved.model ?? '',
         color: saved.color,
         identityColorKey: saved.identityColorKey,
         legacyColor: saved.legacyColor,
@@ -811,17 +796,17 @@ export async function restoreSavedSessions(
         // 2.1.3-beta.19: the mark comes back, so the tab attaches to its kept session.
         ...(saved.sessionType === 'ssh' && saved.remoteVia === 'helper' ? { remoteVia: 'helper' as const, ...(typeof saved.remoteDid === 'string' ? { remoteDid: saved.remoteDid } : {}) } : {}),
         ...(saved.remoteConversations === true ? { remoteConversations: true as const } : {}),
-        legacyVersion: claude?.legacyVersion ?? saved.legacyVersion,
-        agentIds: claude?.agentIds ?? saved.agentIds,
-        effortLevel: claude?.effortLevel ?? saved.effortLevel,
-        disableAutoMemory: claude?.disableAutoMemory ?? saved.disableAutoMemory,
-        enableCodexReview: claude?.enableCodexReview,
-        // P3.12: a Codex session's opt-out rides in its codexOptions.
-        loggingEnabled: saved.provider === 'codex' ? saved.codexOptions?.loggingEnabled : claude?.loggingEnabled,
+        legacyVersion: held.legacyVersion ?? saved.legacyVersion,
+        agentIds: held.agentIds ?? saved.agentIds,
+        effortLevel: held.effortLevel ?? saved.effortLevel,
+        disableAutoMemory: held.disableAutoMemory ?? saved.disableAutoMemory,
+        enableCodexReview: held.enableCodexReview,
+        // P3.12: the opt-out of the session's own assistant.
+        loggingEnabled: loggingOption(saved.provider, saved),
         // #397 Group 4: these were dropped on save+restore, so a restored session
         // came back with the wrong permission mode / without its extra CLI args.
-        permissionMode: claude?.permissionMode,
-        extraArgs: claude?.extraArgs,
+        permissionMode: held.permissionMode,
+        extraArgs: held.extraArgs,
         machineName: saved.machineName,
         githubIntegration: saved.githubIntegration,
         status: 'idle' as const,
@@ -833,21 +818,22 @@ export async function restoreSavedSessions(
         resumeUuid: saved.resumeUuid,
         resumeCwd: saved.resumeCwd,
         ...(saved.alwaysNewConversation === true ? { alwaysNewConversation: true } : {}),
-        codexOptions: saved.codexOptions,
+        codexOptions: held.codexOptions,
+        ...carriedOptions(saved.provider, saved),
         // #877: the status this tab's card showed when the app let go of it for an update.
         ...(saved.hadStatus === true ? { hadStatus: true } : {}),
         ...(saved.launchedCodexPreset && CODEX_PERMISSION_PRESETS.includes(saved.launchedCodexPreset) ? { launchedCodexPreset: saved.launchedCodexPreset } : {}),
         // #847: a version's own shape only; a start anew says its own over it.
         ...(typeof saved.launchedCliVersion === 'string' && /^\d{1,6}\.\d{1,6}\.\d{1,6}[0-9A-Za-z.+-]{0,32}$/.test(saved.launchedCliVersion) ? { launchedCliVersion: saved.launchedCliVersion } : {}),
         ...restoredRightsOf(saved),
-        providerAccountId: saved.provider === 'codex' && typeof saved.providerAccountId === 'string' ? saved.providerAccountId : undefined,
+        providerAccountId: takesAccount(tryGetRendererProvider(saved.provider)?.configForm) && typeof saved.providerAccountId === 'string' ? saved.providerAccountId : undefined,
         // Its provider cannot launch now (off, or Codex not set up: the launch
         // rule): main will start nothing for it, so it is Not started from
         // the restore on, and never counts as its config running before its
         // tab is first viewed (a tab starts on first view). Its view checks
         // the Multi Spawn rule before it tries (TerminalView), so a session
         // that CAN launch keeps counting from the restore as before.
-        ...(isConfigLaunchBlocked({ provider: saved.provider ?? 'claude', shellOnly: saved.shellOnly }) ? { neverStarted: true } : {}),
+        ...(isConfigLaunchBlocked({ provider: saved.provider ?? DEFAULT_PROVIDER_ID, shellOnly: saved.shellOnly }) ? { neverStarted: true } : {}),
         ...(unknownAssistantOf(saved.provider) !== undefined ? { savedAsRead: saved } : {}),
       }
     })

@@ -15,6 +15,8 @@ import { atomicWriteSecure, mkdirSecure, hardenCredentialDir, hardenCredentialDi
 import { configSaves } from './config-saves'
 import { GITHUB_CONFIG_FILE, ACCOUNT_DASHBOARD_FILE, SESSION_ACCOUNTS_FILE, CONFIG_ACCOUNTS_FILE, TAB_LAUNCH_ACCOUNTS_FILE, SETUP_TOKENS_FILE, SECRET_CONFIG_DIR_FILES } from './config-dir-files'
 import { unknownAssistantOf } from '../shared/providers/ids'
+import { DEFAULT_PROVIDER_ID, readOptions, writeOptions } from '../shared/providers'
+import { harnessOptionsParts, earlierOptionFields } from './providers'
 
 // All config file names
 const CONFIG_FILES = {
@@ -795,15 +797,14 @@ export function loadAllConfig(): LoadAllResult {
   return { data, needsMigration: hasData === false, readFailed: unlistable, failedKeys }
 }
 
-// v1.5: provider-shape migration constants
-const CLAUDE_FIELDS = ['model', 'effortLevel', 'legacyVersion', 'disableAutoMemory', 'agentIds'] as const
-
 /**
  * Migrate a single TerminalConfig from the legacy flat shape to the
  * provider-namespaced shape. Pure function -- no side effects.
  *
- * - Sets provider='claude' if missing.
- * - Copies the seven Claude-specific fields into claudeOptions (if not already there).
+ * - Sets the default provider if missing.
+ * - Copies the fields an earlier version saved beside the others into the
+ *   options of the record's own provider (its package says which), if not
+ *   already there.
  * - Strips those fields from the top level.
  * - Idempotent: running on a new-shape entry returns an equal-by-value object.
  */
@@ -811,25 +812,25 @@ export function migrateConfigToProviderShape(cfg: any): any {
   const out = { ...cfg }
   // An assistant this version does not have: its entry is left as it was read.
   if (unknownAssistantOf(out.provider)) return out
-  if (!out.provider) out.provider = 'claude'
-  if (out.provider === 'claude') {
-    const claudeOptions = { ...(out.claudeOptions ?? {}) }
-    for (const field of CLAUDE_FIELDS) {
-      if (field in out && out[field] !== undefined && claudeOptions[field] === undefined) {
-        claudeOptions[field] = out[field]
+  if (!out.provider) out.provider = DEFAULT_PROVIDER_ID
+  for (const [id, part] of harnessOptionsParts()) {
+    if (out.provider !== id || !part.earlierFields) continue
+    const options: Record<string, unknown> = { ...(readOptions<object>(out, id, part.field) ?? {}) }
+    for (const field of part.earlierFields) {
+      if (out[field] !== undefined && options[field] === undefined) {
+        options[field] = out[field]
       }
     }
-    out.claudeOptions = claudeOptions
+    Object.assign(out, writeOptions(out, id, part.field, options))
   }
-  // P7.7.19: strip legacy Claude fields regardless of provider so codex
-  // configs with stale Claude keys converge. On Claude configs they've
-  // been copied to claudeOptions above; on Codex configs they're orphan
-  // cruft (Codex reads codexOptions only). Either way, removing them now
-  // ensures migrateConfigsToProviderShape's dirty flag stops firing on
-  // subsequent boots; otherwise configs.json would be rewritten with the
-  // same shape every boot (CLAUDE_FIELDS.some(f => f in c) stays true
-  // even though no work needed doing).
-  for (const field of CLAUDE_FIELDS) {
+  // P7.7.19: strip the earlier fields regardless of provider so a config of
+  // another provider with stale ones converges. On a config of the provider
+  // they belong to they have been copied into its options above; on any other
+  // they are orphan cruft. Either way, removing them now ensures
+  // migrateConfigsToProviderShape's dirty flag stops firing on subsequent
+  // boots; otherwise configs.json would be rewritten with the same shape every
+  // boot even though no work needed doing.
+  for (const field of earlierOptionFields()) {
     delete out[field]
   }
   return out
@@ -856,7 +857,7 @@ function migrateConfigsToProviderShape(data: Record<string, unknown>): void {
     if (!c || typeof c !== 'object') { migrated.push(c); continue }
     const out = migrateConfigToProviderShape(c)
     // Dirty if provider was absent OR any legacy top-level field was present
-    if (!unknownAssistantOf(c.provider) && (!c.provider || CLAUDE_FIELDS.some(f => f in c))) dirty = true
+    if (!unknownAssistantOf(c.provider) && (!c.provider || earlierOptionFields().some(f => f in c))) dirty = true
     migrated.push(out)
   }
   if (dirty) {

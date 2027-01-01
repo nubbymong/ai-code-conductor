@@ -19,6 +19,7 @@ import { HOOK_MODE_ENV } from '../../session-helper/protocol'
 import { codexExtraArgsProblem, codexExtraArgWords, EXTRA_ARGS_MAX, EXTRA_ARGS_CHARSET_RE } from '../../../shared/extra-args'
 import { CODEX_MODEL_MAX, CODEX_MODEL_RE, CODEX_EFFORTS, CODEX_PRESETS } from '../../sanitize-restored-spawn-options'
 import { defineSpawnPart } from '../spawn-part'
+import { CODEX_OPTIONS_PART } from './options'
 import type { CodexOptions } from '../../../shared/types'
 // 2.1.3-beta.25: moved to session-flags.ts unchanged; named here as before.
 export { CONDUCTOR_TOOL_TIMEOUT_SEC, CODEX_DAEMON_AUTO_START_OFF, codexDaemonAutoStartOffArgs, CODEX_PREALLOWED_TOOLS, codexToolApprovalArg } from './session-flags'
@@ -815,6 +816,7 @@ export const CODEX_SPAWN_PART = defineSpawnPart<CodexSpawnPart>({
   window: CODEX_WINDOW_PART,
   mainKeys: ['realmLaunch', 'resume', 'codexHooks', 'codexOpenElsewhere', 'askProjectDocMaxBytes', 'codexSandbox'],
   requires: ['codexOptions'],
+  options: CODEX_OPTIONS_PART,
 })
 
 /** This launch's Codex part. A field that is not Codex's own is refused by

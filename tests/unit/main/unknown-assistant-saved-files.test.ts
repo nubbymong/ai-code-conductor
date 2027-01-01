@@ -18,6 +18,9 @@ import type { ProviderRegistryDoc, RegistryResult } from '../../../src/shared/pr
 import { initConfigAccounts, _resetConfigAccountsForTest, configAccountEntries, noteConfigLaunch, forgetConfigsNotIn, CONFIG_ACCOUNTS_FILE } from '../../../src/main/config-accounts'
 import { initSessionAccounts, _resetSessionAccountsForTest, noteSavedSessions, sessionAccountEntries, SESSION_ACCOUNTS_FILE } from '../../../src/main/session-accounts'
 import { PROVIDER_IDS } from '../../../src/shared/providers/ids'
+import { standMainOptionsParts } from '../../helpers/main-options-parts'
+
+standMainOptionsParts()
 
 const FUTURE = 'futureai'
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T

@@ -23,7 +23,7 @@ import { act } from 'react'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { composeRendererProviders } from '../../../src/renderer/providers'
-import { tryGetRendererProvider } from '../../../src/renderer/providers/core'
+import { permissionRow, tryGetRendererProvider } from '../../../src/renderer/providers/core'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
 import { BYPASS_IN_CYCLE_WARNING, CHANNEL_WARNING, DEVELOPMENT_CHANNEL_WARNING } from '../../../src/shared/extra-args-marks'
 import { IDENTITY_COLOR_KEYS } from '../../../src/shared/identity-colors'
@@ -108,7 +108,7 @@ describe('R2 PERMISSIONS: a preset that turns prompts off says so, in every harn
   for (const id of PROVIDER_IDS) {
     it(`${id}: every such choice draws a red state on its row and on the shut line, and the select carries the pick's hint`, async () => {
       const form = tryGetRendererProvider(id)!.configForm!
-      const dangers = form.permissions.filter((c) => c.tone === 'danger')
+      const dangers = permissionRow(form)!.choices.filter((c) => c.tone === 'danger')
       expect(dangers.length, 'the harness marks the choices that turn prompts off').toBeGreaterThan(0)
       for (const danger of dangers) {
         const n = await mount({ initial: savedConfig({ provider: id }) })

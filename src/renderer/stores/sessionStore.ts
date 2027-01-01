@@ -370,6 +370,8 @@ export interface Session {
    *  here. Renderer-only, not persisted. */
   sshRemoteAccount?: string
   codexOptions?: CodexOptions
+  /** The options of an assistant with no field of its own, by assistant id (shared/providers/options.ts). */
+  harnessOptions?: import('../../shared/providers/options').HarnessOptions
   /** P3.8 round 3 (PB1): the permissions preset this Codex run launched
    *  with, as main reported it at the spawn; per run, saved for a session an
    *  app update keeps (#852). The strip compares the choice for the next
@@ -715,7 +717,7 @@ export const STRUCTURAL_SESSION_FIELDS = [
   'id', 'createdAt', 'configId', 'kind', 'label', 'customName', 'workingDirectory', 'sessionType',
   'shellOnly', 'terminalOptions', 'sshConfig', 'partnerTerminalPath', 'partnerElevated',
   'legacyVersion', 'agentIds', 'effortLevel', 'permissionMode', 'extraArgs', 'disableAutoMemory',
-  'enableCodexReview', 'loggingEnabled', 'model', 'provider', 'codexOptions',
+  'enableCodexReview', 'loggingEnabled', 'model', 'provider', 'codexOptions', 'harnessOptions',
   'identityColorKey', 'color', 'githubIntegration',
   // profileId IS structural: the header's account pill resolves through it, and
   // it changes exactly at the low-frequency moments a re-render is wanted (the

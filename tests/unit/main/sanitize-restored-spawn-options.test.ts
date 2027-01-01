@@ -1,5 +1,8 @@
 import { describe, it, expect, vi } from 'vitest'
 import { sanitizeRestoredSpawnOptions } from '../../../src/main/sanitize-restored-spawn-options'
+import { standMainOptionsParts } from '../../helpers/main-options-parts'
+
+standMainOptionsParts()
 
 // #397 Group 5: a corrupt persisted resume/codex field must not abort the spawn.
 // The sanitizer repairs fail-open (drop resume / floor codex preset) BEFORE the

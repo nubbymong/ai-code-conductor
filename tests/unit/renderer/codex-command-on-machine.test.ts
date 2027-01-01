@@ -1,7 +1,7 @@
 // 2.1.3-beta.25 plan phase 3, 2.1.3-beta.42 (#847, #853): the control lines
 // main types for a Codex session (pty:submitCommand): Compact, the Model and
 // Effort picks, the picker and the mode, on this computer and on another alike
-// (src/renderer/lib/codexComposer.ts):
+// (src/renderer/providers/codex/composer.ts):
 //  - main's answer in words: null when sent, what was in the way otherwise;
 //  - the same line is on its way once per session; a later pick goes to main,
 //    which puts it in the place of one still waiting; a door that fails or
@@ -11,7 +11,7 @@ import { describe, it, expect, vi } from 'vitest'
 import {
   codexCommandNote, sendCodexCommand,
   CODEX_COMMAND_WORDS, SENDING_ALREADY,
-} from '../../../src/renderer/lib/codexComposer'
+} from '../../../src/renderer/providers/codex/composer'
 import type { SubmitNotDeliveredReason, SubmitNotSentWhy } from '../../../src/shared/types'
 
 describe("main's answer in words", () => {

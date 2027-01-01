@@ -38,3 +38,8 @@ docs/wp1/evidence/** text eol=lf
 # Probe shell scripts are copied from a checkout to Linux and macOS hosts and run
 # there by sh or zsh, which read a CRLF line end as part of the command.
 helper/probes/*.sh text eol=lf
+
+# The record of a config's and a tab's options (tests/unit/config-options-files-record.test.ts
+# and tests/unit/renderer/config-options-window-record.test.tsx) is compared byte for byte
+# with what the app writes, which ends its lines with LF on every platform.
+tests/fixtures/config-options/** text eol=lf

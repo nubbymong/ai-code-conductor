@@ -6,6 +6,7 @@
 export * from './ids'
 export * from './capabilities'
 export * from './model'
+export * from './options'
 export * from './binding'
 export * from './realm-env'
 export * from './managed-launch'

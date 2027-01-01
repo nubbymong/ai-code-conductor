@@ -26,7 +26,7 @@ import { setupCodexMarkerNoticeListener } from './stores/codexMarkerNoticeStore'
 import { setupCanvasDecisionNoticeListener } from './stores/canvasDecisionNoticeStore'
 import { setupCanvasReviewListener } from './stores/canvasReviewStore'
 import { setupCanvasSnapshotHost } from './canvas/canvas-snapshot-host'
-import { setupClaudeMarkerHost } from './lib/claudePrompt'
+import { listRendererProviders } from './providers/core'
 import './lib/windowMotion' // #555: marks the page hidden or unfocused, so styles.css stills its loops
 import { useLogsStore } from './stores/useLogsStore'
 import BottomBar from './components/BottomBar'
@@ -686,9 +686,9 @@ export default function App() {
       setupCanvasDecisionNoticeListener()
       setupCanvasReviewListener()
       setupCanvasSnapshotHost()
-      // A canvas marker into a Claude Code session is typed
-      // only at its ready, empty prompt, read from that session's terminal here.
-      setupClaudeMarkerHost()
+      // What each assistant listens for in the window (Claude Code's canvas
+      // markers, typed only at its ready, empty prompt).
+      for (const p of listRendererProviders()) p.windowHost?.()
       useGitHubStore.getState().loadConfig()
       useConductorMcpStore.getState().loadConfig()
       useConductorMcpStore.getState().fetchStatus()

@@ -1,0 +1,579 @@
+== tab-c-claude-all
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "claude",
+ "legacyVersion": {
+  "enabled": true,
+  "version": "2.0.1"
+ },
+ "effortLevel": "high",
+ "permissionMode": "plan",
+ "extraArgs": "--verbose --add-dir=shared",
+ "disableAutoMemory": true,
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": false,
+ "model": "opus",
+ "codexOptions": "<undefined>"
+}
+
+== tab-c-claude-none
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "claude",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": "<undefined>",
+ "model": "",
+ "codexOptions": "<undefined>"
+}
+
+== tab-c-claude-absent
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "claude",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": "<undefined>",
+ "model": "",
+ "codexOptions": "<undefined>"
+}
+
+== tab-c-claude-default
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "claude",
+ "legacyVersion": {
+  "enabled": false,
+  "version": ""
+ },
+ "effortLevel": "<undefined>",
+ "permissionMode": "default",
+ "extraArgs": "",
+ "disableAutoMemory": false,
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": true,
+ "model": "",
+ "codexOptions": "<undefined>"
+}
+
+== tab-c-claude-wrong
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "claude",
+ "legacyVersion": "latest",
+ "effortLevel": "turbo",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "yes",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": "no",
+ "model": "no-such-model",
+ "codexOptions": "<undefined>"
+}
+[pty] #397: dropping an invalid persisted permissionMode; the session launches with the default
+[pty] #397: dropping invalid persisted extraArgs; the session launches without them: they hold a character other than letters, digits, spaces and _ - = . / \ : @ , +
+left out: they hold a character other than letters, digits, spaces and _ - = . / \ : @ , +
+== tab-c-claude-wrong-kinds
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "claude",
+ "legacyVersion": "<undefined>",
+ "effortLevel": 3,
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": 1,
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": 0,
+ "model": 7,
+ "codexOptions": "<undefined>"
+}
+[pty] #397: dropping an invalid persisted permissionMode; the session launches with the default
+[pty] #397: dropping invalid persisted extraArgs; the session launches without them: they are not text
+left out: they are not text
+== tab-c-claude-null
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "claude",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": "<undefined>",
+ "model": "",
+ "codexOptions": "<undefined>"
+}
+[pty] #397: dropping unusable Codex options left on a non-Codex session
+== tab-c-claude-not-object
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "claude",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": "<undefined>",
+ "model": "",
+ "codexOptions": "<undefined>"
+}
+
+== tab-c-claude-both
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "claude",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": "<undefined>",
+ "model": "sonnet",
+ "codexOptions": {
+  "model": "gpt-5.5",
+  "reasoningEffort": "high",
+  "permissionsPreset": "unrestricted",
+  "extraArgs": "--search",
+  "loggingEnabled": false
+ }
+}
+
+== tab-c-claude-both-wrong
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "claude",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": "<undefined>",
+ "model": "sonnet",
+ "codexOptions": "<undefined>"
+}
+[pty] #397: dropping unusable Codex options left on a non-Codex session
+== tab-c-claude-remote
+{
+ "cwd": "~",
+ "shellOnly": "<undefined>",
+ "provider": "claude",
+ "legacyVersion": {
+  "enabled": true,
+  "version": "2.0.1"
+ },
+ "effortLevel": "high",
+ "permissionMode": "plan",
+ "extraArgs": "--verbose --add-dir=shared",
+ "disableAutoMemory": true,
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": false,
+ "model": "opus",
+ "codexOptions": "<undefined>"
+}
+
+== tab-c-claude-container
+{
+ "cwd": "~",
+ "shellOnly": "<undefined>",
+ "provider": "claude",
+ "legacyVersion": {
+  "enabled": true,
+  "version": "2.0.1"
+ },
+ "effortLevel": "high",
+ "permissionMode": "plan",
+ "extraArgs": "--verbose --add-dir=shared",
+ "disableAutoMemory": true,
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": false,
+ "model": "opus",
+ "codexOptions": "<undefined>"
+}
+
+== tab-c-codex-all
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "codex",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": false,
+ "model": "",
+ "codexOptions": {
+  "model": "gpt-5.5",
+  "reasoningEffort": "high",
+  "permissionsPreset": "unrestricted",
+  "extraArgs": "--search",
+  "loggingEnabled": false
+ }
+}
+
+== tab-c-codex-none
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "codex",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": "<undefined>",
+ "model": "",
+ "codexOptions": {
+  "permissionsPreset": "read-only"
+ }
+}
+[pty] #397: restored codex session had an invalid permissionsPreset; defaulting to read-only
+== tab-c-codex-absent
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "codex",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": "<undefined>",
+ "model": "",
+ "codexOptions": {
+  "permissionsPreset": "read-only"
+ }
+}
+[pty] #397: restored codex session had no codexOptions; defaulting to read-only
+== tab-c-codex-default
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "codex",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": true,
+ "model": "",
+ "codexOptions": {
+  "model": "",
+  "reasoningEffort": "none",
+  "permissionsPreset": "default",
+  "extraArgs": "",
+  "loggingEnabled": true
+ }
+}
+
+== tab-c-codex-wrong
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "codex",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": "no",
+ "model": "",
+ "codexOptions": {
+  "model": "<undefined>",
+  "reasoningEffort": "<undefined>",
+  "permissionsPreset": "read-only",
+  "extraArgs": "<undefined>",
+  "resumePermissions": "<undefined>",
+  "loggingEnabled": "no"
+ }
+}
+[pty] #397: restored codex session had an invalid permissionsPreset; defaulting to read-only
+[pty] #397: dropping an invalid persisted Codex model; the session launches with the default model
+[pty] dropping an invalid persisted Codex reasoning effort; the session launches with the model default
+[pty] dropping invalid persisted Codex extra CLI arguments; the session launches without them
+[pty] dropping an invalid Codex resume permissions request
+== tab-c-codex-wrong-kinds
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "codex",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": 0,
+ "model": "",
+ "codexOptions": {
+  "model": "<undefined>",
+  "reasoningEffort": "<undefined>",
+  "permissionsPreset": "read-only",
+  "extraArgs": "<undefined>",
+  "loggingEnabled": 0
+ }
+}
+[pty] #397: restored codex session had an invalid permissionsPreset; defaulting to read-only
+[pty] #397: dropping an invalid persisted Codex model; the session launches with the default model
+[pty] dropping an invalid persisted Codex reasoning effort; the session launches with the model default
+[pty] dropping invalid persisted Codex extra CLI arguments; the session launches without them
+== tab-c-codex-null
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "codex",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": "<undefined>",
+ "model": "",
+ "codexOptions": {
+  "permissionsPreset": "read-only"
+ }
+}
+[pty] #397: restored codex session had no codexOptions; defaulting to read-only
+== tab-c-codex-not-object
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "codex",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": "<undefined>",
+ "model": "",
+ "codexOptions": {
+  "permissionsPreset": "read-only"
+ }
+}
+[pty] #397: restored codex session had no codexOptions; defaulting to read-only
+== tab-c-codex-both
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "codex",
+ "legacyVersion": {
+  "enabled": true,
+  "version": "2.0.1"
+ },
+ "effortLevel": "high",
+ "permissionMode": "plan",
+ "extraArgs": "--verbose --add-dir=shared",
+ "disableAutoMemory": true,
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": "<undefined>",
+ "model": "opus",
+ "codexOptions": {
+  "permissionsPreset": "plan"
+ }
+}
+
+== tab-c-codex-remote
+{
+ "cwd": "~",
+ "shellOnly": "<undefined>",
+ "provider": "codex",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": false,
+ "model": "",
+ "codexOptions": {
+  "model": "gpt-5.5",
+  "reasoningEffort": "high",
+  "permissionsPreset": "unrestricted",
+  "extraArgs": "--search",
+  "loggingEnabled": false
+ }
+}
+
+== tab-c-codex-container
+{
+ "cwd": "~",
+ "shellOnly": "<undefined>",
+ "provider": "codex",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": false,
+ "model": "",
+ "codexOptions": {
+  "model": "gpt-5.5",
+  "reasoningEffort": "high",
+  "permissionsPreset": "unrestricted",
+  "extraArgs": "--search",
+  "loggingEnabled": false
+ }
+}
+
+== tab-c-terminal
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": true,
+ "provider": "claude",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": "<undefined>",
+ "model": "",
+ "codexOptions": "<undefined>"
+}
+
+== tab-c-terminal-options
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": true,
+ "provider": "claude",
+ "legacyVersion": {
+  "enabled": true,
+  "version": "2.0.1"
+ },
+ "effortLevel": "high",
+ "permissionMode": "plan",
+ "extraArgs": "--verbose --add-dir=shared",
+ "disableAutoMemory": true,
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": false,
+ "model": "opus",
+ "codexOptions": "<undefined>"
+}
+
+== tab-c-terminal-codex
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": true,
+ "provider": "codex",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": false,
+ "model": "",
+ "codexOptions": {
+  "model": "gpt-5.5",
+  "reasoningEffort": "high",
+  "permissionsPreset": "unrestricted",
+  "extraArgs": "--search",
+  "loggingEnabled": false
+ }
+}
+
+== tab-c-claude-later
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "claude",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": "<undefined>",
+ "model": "opus",
+ "codexOptions": "<undefined>"
+}
+
+== tab-c-codex-later
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "codex",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": "<undefined>",
+ "model": "",
+ "codexOptions": {
+  "permissionsPreset": "standard",
+  "laterOption": "x"
+ }
+}
+
+== tab-c-flat
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "claude",
+ "legacyVersion": {
+  "enabled": true,
+  "version": "2.0.0"
+ },
+ "effortLevel": "medium",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": true,
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": "<undefined>",
+ "model": "sonnet",
+ "codexOptions": "<undefined>"
+}
+
+== tab-c-flat-codex
+{
+ "cwd": "C:\\work\\maps",
+ "shellOnly": "<undefined>",
+ "provider": "codex",
+ "legacyVersion": "<undefined>",
+ "effortLevel": "<undefined>",
+ "permissionMode": "<undefined>",
+ "extraArgs": "<undefined>",
+ "disableAutoMemory": "<undefined>",
+ "enableCodexReview": "<undefined>",
+ "loggingEnabled": true,
+ "model": "",
+ "codexOptions": {
+  "model": "",
+  "reasoningEffort": "none",
+  "permissionsPreset": "default",
+  "extraArgs": "",
+  "loggingEnabled": true
+ }
+}

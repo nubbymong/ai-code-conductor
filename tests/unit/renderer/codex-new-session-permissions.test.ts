@@ -4,34 +4,40 @@
 // still reads Standard.
 import { describe, it, expect } from 'vitest'
 import { composeRendererProviders } from '../../../src/renderer/providers'
-import { getRendererProvider } from '../../../src/renderer/providers/core'
+import { getRendererProvider, permissionRow, readFormValues, writtenOptions } from '../../../src/renderer/providers/core'
 import { sanitizeRestoredSpawnOptions } from '../../../src/main/sanitize-restored-spawn-options'
 import { CODEX_PERMISSION_PRESETS } from '../../../src/shared/types'
 import type { ModelRegistry } from '../../../src/shared/model-registry'
 import baselineJson from '../../../resources/model-registry.json'
+import { standMainOptionsParts } from '../../helpers/main-options-parts'
+
+standMainOptionsParts()
 
 composeRendererProviders()
-const form = getRendererProvider('codex').configForm!
+const codex = getRendererProvider('codex')
+const form = codex.configForm!
+const list = permissionRow(form)!
+const values = (config: object | undefined) => readFormValues({ id: 'codex', options: codex.options, configForm: form }, config, registry)
 const registry = baselineJson as unknown as ModelRegistry
 const saved = (codexOptions?: Record<string, unknown>) => ({ provider: 'codex' as const, ...(codexOptions ? { codexOptions } : {}) })
 
 describe('the permissions a Codex config starts on', () => {
   it('a new config starts on Default, which heads the list', () => {
-    expect(form.defaultPermission).toBe('default')
-    expect(form.permissions[0]).toMatchObject({ value: 'default', label: 'Default' })
-    expect(form.read(undefined, registry).permission).toBe('default')
-    expect(form.write(true, form.read(undefined, registry), undefined)).toMatchObject({ codexOptions: { permissionsPreset: 'default' } })
+    expect(list.absent).toBe('default')
+    expect(list.choices[0]).toMatchObject({ value: 'default', label: 'Default' })
+    expect(values(undefined).permission).toBe('default')
+    expect(writtenOptions(form, values(undefined), undefined)).toMatchObject({ permissionsPreset: 'default' })
   })
 
   it('a saved Standard stays Standard, and so does every other saved choice', () => {
     for (const preset of CODEX_PERMISSION_PRESETS) {
-      expect(form.read(saved({ permissionsPreset: preset }) as never, registry).permission, preset).toBe(preset)
+      expect(values(saved({ permissionsPreset: preset })).permission, preset).toBe(preset)
     }
   })
 
   it('a config saved without the field still reads Standard', () => {
-    expect(form.read(saved({ model: 'gpt-5.5' }) as never, registry).permission).toBe('standard')
-    expect(form.read(saved() as never, registry).permission).toBe('standard')
+    expect(values(saved({ model: 'gpt-5.5' })).permission).toBe('standard')
+    expect(values(saved()).permission).toBe('standard')
   })
 })
 

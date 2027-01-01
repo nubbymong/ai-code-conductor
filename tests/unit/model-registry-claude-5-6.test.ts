@@ -14,7 +14,7 @@ import snapshotJson from '../../resources/claude-code-model-configuration.json'
 import {
   buildModelPickerRows, evaluateModelCoverage, resolveModelInfo, resolvePickedModelId, type ModelRegistry,
 } from '../../src/shared/model-registry'
-import { shortModelName } from '../../src/renderer/lib/claude-cli-options'
+import { shortModelName } from '../../src/renderer/providers/claude/cli-options'
 import { getAllPricing, normalizeModelForPricing } from '../../src/main/tokenomics/tk-pricing'
 import { parseClaudeUsageLine } from '../../src/main/tokenomics/tk-parse'
 import { registerProviderPackage } from '../../src/main/providers/core'

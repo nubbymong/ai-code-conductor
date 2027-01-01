@@ -25,7 +25,7 @@
 //
 // THE RULE. The same reading the status strip's Compact, model and effort
 // controls type through (src/shared/claude-screen.ts, read by
-// src/renderer/lib/claudePrompt.ts on the session's own terminal). For each
+// src/renderer/providers/claude/prompt.ts on the session's own terminal). For each
 // marker, in order, one at a time per session:
 //  1. ask the renderer to READ the screen (a probe, nothing typed);
 //  2. only when it reads Claude Code's ready, empty prompt, wait

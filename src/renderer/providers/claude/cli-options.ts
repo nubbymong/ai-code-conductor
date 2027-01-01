@@ -18,7 +18,7 @@ import {
   type ModelRegistry,
   type ModelPickerRow,
   type ModelProvider,
-} from '../../shared/model-registry'
+} from '../../../shared/model-registry'
 
 export interface OptionItem {
   label: string
@@ -66,7 +66,7 @@ export function effortsForModel(
 // The picker's value rule (what may be written into a live PTY as `/model <v>`)
 // lives beside the registry so main holds a proposed registry entry to it too;
 // re-exported here for the renderer's existing imports.
-export { PICKER_VALUE_RE, isWritablePickerValue } from '../../shared/model-registry'
+export { PICKER_VALUE_RE, isWritablePickerValue } from '../../../shared/model-registry'
 
 export const PERMISSION_MODES: OptionItem[] = [
   { label: 'Ask each time', value: 'default', hint: 'Claude asks before most actions' },

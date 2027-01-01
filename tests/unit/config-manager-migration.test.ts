@@ -1,6 +1,30 @@
-import { describe, it, expect } from 'vitest'
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'fs'
+import { tmpdir } from 'os'
+import { join } from 'path'
 import type { TerminalConfig } from '../../src/renderer/stores/configStore'
-import { migrateConfigToProviderShape } from '../../src/main/config-manager'
+import { migrateConfigToProviderShape, loadAllConfig } from '../../src/main/config-manager'
+import { loadSessionState } from '../../src/main/session-state'
+import { standMainOptionsParts } from '../helpers/main-options-parts'
+
+const h = vi.hoisted(() => ({ resources: '' }))
+vi.mock('../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: () => h.resources, getDataDirectory: () => h.resources, registerSetupHandlers: () => {} }))
+// Writes only: nothing here changes who can read a folder.
+vi.mock('../../src/main/account-profiles', async (importOriginal) => {
+  const disk = await import('fs')
+  return {
+    ...(await importOriginal<typeof import('../../src/main/account-profiles')>()),
+    atomicWriteSecure: (file: string, data: string) => { disk.writeFileSync(file, data) },
+    mkdirSecure: (dir: string) => { disk.mkdirSync(dir, { recursive: true }) },
+    hardenCredentialDir: () => true,
+    hardenCredentialDirForWrite: () => true,
+    hardenCredentialDirOffThread: async () => true,
+    hardenCredentialFile: () => undefined,
+    forgetHardenedDir: () => undefined,
+  }
+})
+
+standMainOptionsParts()
 
 describe('TerminalConfig schema', () => {
   it('requires provider field', () => {
@@ -109,5 +133,46 @@ describe('migrateConfigToProviderShape', () => {
     expect(pass2).toEqual(pass1)
     // And the legacy field really is gone after pass1 (so dirty check stops firing)
     expect((pass1 as any).model).toBeUndefined()
+  })
+})
+
+describe('a field an earlier version saved beside the others', () => {
+  // Mutant: copy the fields a record does not have into its options too.
+  it('is the only kind moved into the options: none is added for a field the record does not have', () => {
+    const out = migrateConfigToProviderShape({ id: 'c8', provider: 'claude', model: 'sonnet' })
+    expect(Object.keys(out.claudeOptions)).toEqual(['model'])
+  })
+})
+
+// The files are written back once for an entry that names its assistant and
+// still has such a field, and main then reads it moved.
+describe('an entry that names its assistant and has an earlier field', () => {
+  let file = (_name: string): string => ''
+  beforeEach(() => {
+    h.resources = mkdtempSync(join(tmpdir(), 'config-moved-'))
+    mkdirSync(join(h.resources, 'CONFIG'), { recursive: true })
+    file = (name) => join(h.resources, 'CONFIG', name)
+  })
+  afterEach(() => { rmSync(h.resources, { recursive: true, force: true }) })
+
+  const entry = { id: 'c9', label: 'X', color: '#89B4FA', workingDirectory: 'C:/work', sessionType: 'local', provider: 'claude', model: 'sonnet' }
+  const moved = { provider: 'claude', claudeOptions: { model: 'sonnet' } }
+
+  // Mutant: write back only an entry that names no assistant.
+  it('is moved and written back in configs.json', () => {
+    writeFileSync(file('configs.json'), JSON.stringify([entry]))
+    loadAllConfig()
+    const [stored] = JSON.parse(readFileSync(file('configs.json'), 'utf8'))
+    expect(stored).toMatchObject(moved)
+    expect(Object.keys(stored)).not.toContain('model')
+  })
+
+  // Mutant: the same, for a saved tab.
+  it('is moved and written back in session-state.json', () => {
+    writeFileSync(file('session-state.json'), JSON.stringify({ sessions: [entry], activeSessionId: entry.id, savedAt: 1 }))
+    loadSessionState()
+    const [stored] = JSON.parse(readFileSync(file('session-state.json'), 'utf8')).sessions
+    expect(stored).toMatchObject(moved)
+    expect(Object.keys(stored)).not.toContain('model')
   })
 })

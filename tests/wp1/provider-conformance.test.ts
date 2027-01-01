@@ -565,9 +565,10 @@ describe('the harness contract: each registered package claims a level, and is h
    *  a stale row, and a gap added to a claim without a row here is an unlisted
    *  one. The ceiling is the count on the base of the harness-definition lane
    *  and must equal it, as BUILT_IN's does.
-   *  - options, both harnesses: the config editor's rows and the launch's
-   *    fields live in the app (until the options move into each harness's
-   *    window descriptor).
+   *  - options, both harnesses: the config editor's rows are the harness's
+   *    own (its window descriptor), and a config's and a tab's options its
+   *    own too; the option fields of a start are still built in the window by
+   *    each harness's name (components/TerminalView.tsx).
    *  - agentTools, Claude Code at the held place: the tool relay a held tab gets
    *    is the app's (session-helper/app-wiring.ts useRelayConfig; this package
    *    has no heldToolLaunch, which only Codex gives). At the local place its

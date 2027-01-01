@@ -128,6 +128,13 @@ export function withProviderPackageParts<M extends object>(mod: M): M {
       return provider
     }
   }
+  // What each package gives main of its own options rides on its launch part (harnessOptionsParts, earlierOptionFields).
+  const optionsParts = () => ['claude', 'codex'].flatMap((id) => {
+    const part = (loaded.spawnPart[id] as { options?: { earlierFields?: readonly string[] } } | undefined)?.options
+    return part ? [[id, part] as const] : []
+  })
+  if (typeof out.harnessOptionsParts !== 'function') out.harnessOptionsParts = optionsParts
+  if (typeof out.earlierOptionFields !== 'function') out.earlierOptionFields = () => optionsParts().flatMap(([, part]) => part.earlierFields ?? [])
   // What a terminal tab carries (terminalTabEnvOf): a mock that names none gets the Claude Code package's.
   if (typeof out.terminalTabEnvOf !== 'function') {
     out.terminalTabEnvOf = (settings: Readonly<Record<string, unknown>> | null) => loaded.terminalTabEnv?.(settings) ?? {}

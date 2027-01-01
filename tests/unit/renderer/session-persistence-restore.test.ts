@@ -232,6 +232,12 @@ describe('restoreSavedSessions -- the restore lands', () => {
     expect(s.status).toBe('idle')
   })
 
+  // Mutant: read the model from the assistant's options alone.
+  it('gives back the model of a tab saved with only the earlier top-level field', async () => {
+    await restoreSavedSessions(state([saved({ id: 'a', model: 'sonnet' } as never)]), ref(), deps())
+    expect(useSessionStore.getState().getSession('a')!.model).toBe('sonnet')
+  })
+
   it('raises the colour-migration notice once when a record had to be keyed, never when it is dismissed', async () => {
     await restoreSavedSessions(state([saved({ id: 'a', identityColorKey: undefined, color: '#89B4FA' })]), ref(), deps())
     expect(updateSettings).toHaveBeenCalledWith({ colourMigrationNoticePending: true })
@@ -319,6 +325,9 @@ describe('restoreSavedSessions -- the Codex account binding (WP2 commit 6)', () 
     const again = buildSessionState().sessions
     expect(again.find((x) => x.id === 'cx')!.providerAccountId).toBe('acc-work')
     expect(again.find((x) => x.id === 'cl')!.providerAccountId).toBeUndefined()
+    // Mutant: save the account of every tab. One left on the record of a tab whose assistant takes none is not saved.
+    s.updateSession('cl', { providerAccountId: 'acc-stray' })
+    expect(buildSessionState().sessions.find((x) => x.id === 'cl')!.providerAccountId).toBeUndefined()
   })
 })
 

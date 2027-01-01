@@ -36,7 +36,7 @@ import {
   codexFooterReading, CODEX_FOOTER_NAME_MAX, type CodexFooterModels, type ScreenLine,
 } from '../../../src/shared/codex-screen'
 import { pasteShown } from '../../helpers/codex-paste-shown'
-import { codexFooterShown, defaultCodexFooterDeps, type CodexFooterDeps } from '../../../src/renderer/lib/codexComposer'
+import { codexFooterShown, defaultCodexFooterDeps, type CodexFooterDeps } from '../../../src/renderer/providers/codex/composer'
 import { submitToCodexComposer, type ComposerSubmitDeps } from '../../../src/main/providers/codex/composer-submit'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useRegistryStore } from '../../../src/renderer/stores/registryStore'

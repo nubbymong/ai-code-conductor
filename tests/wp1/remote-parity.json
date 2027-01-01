@@ -2571,13 +2571,6 @@
    "why": "The chatgpt.com sign-in and page is offered for a local second-assistant session only; a remote one has none (D55, missing)."
   },
   {
-   "file": "src/renderer/lib/codexComposer.ts",
-   "in": "sessionFooterModels",
-   "asks": "tabRunsOnAMachine(sessionId)",
-   "entry": "S4",
-   "why": "The footer model names of a tab on a machine are taken as main’s stricter check of a machine’s screen takes them: any model in the shape only until Codex there has reported one."
-  },
-  {
    "file": "src/renderer/lib/command-place.ts",
    "in": "tabIsFar",
    "asks": "caps.partnerRunsOn === 'remote'",
@@ -2752,6 +2745,13 @@
    "nth": 2,
    "entry": "D73",
    "why": "A remote tab through the helper is marked, so the handover knows it is kept by the machine."
+  },
+  {
+   "file": "src/renderer/providers/codex/composer.ts",
+   "in": "sessionFooterModels",
+   "asks": "tabRunsOnAMachine(sessionId)",
+   "entry": "S4",
+   "why": "The footer model names of a tab on a machine are taken as main’s stricter check of a machine’s screen takes them: any model in the shape only until Codex there has reported one."
   },
   {
    "file": "src/renderer/providers/codex/index.ts",

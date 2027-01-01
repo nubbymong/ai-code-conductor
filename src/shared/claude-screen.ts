@@ -2,7 +2,7 @@
  * Reading Claude Code's TUI from its screen. Pure: the rows of a terminal's
  * live screen in, what they show out. The status strip's Compact, model and
  * effort controls type into Claude Code only when this reads its ready, empty
- * prompt (src/renderer/lib/claudePrompt.ts), the rule the strip keeps for the
+ * prompt (src/renderer/providers/claude/prompt.ts), the rule the strip keeps for the
  * other agent CLI it types into.
  *
  * Evidence (the strings of the Claude Code 2.1.294 to 2.1.296 builds, the

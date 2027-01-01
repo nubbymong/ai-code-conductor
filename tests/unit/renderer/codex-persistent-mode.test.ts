@@ -12,7 +12,7 @@
 import { describe, it, expect } from 'vitest'
 import registryJson from '../../../resources/model-registry.json'
 import { codexDescriptor } from '../../../src/renderer/providers/codex'
-import { codexFooterAfter } from '../../../src/renderer/lib/codexComposer'
+import { codexFooterAfter } from '../../../src/renderer/providers/codex/composer'
 import { codexControlLine } from '../../../src/main/providers/codex/run-screen-doors'
 import { withInstalledCodexModels, type ModelRegistry } from '../../../src/shared/model-registry'
 import { applyRolloutLine, mapTokenCountToStatusline, newRolloutReadState } from '../../../src/main/providers/codex/telemetry'

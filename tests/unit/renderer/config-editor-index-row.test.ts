@@ -24,7 +24,7 @@ const SETTINGS = { loggingConsentSeen: true, loggingConsentVersion: LOGGING_CONS
 
 describe('the Index transcripts row is drawn wherever a transcript is indexed', () => {
   it.each([...PROVIDER_IDS])('%s: drawn on this computer and on a machine', (id) => {
-    expect(tryGetRendererProvider(id)?.configForm?.rows['session-logs']).toBe('both')
+    expect(tryGetRendererProvider(id)?.configForm?.rows.find((r) => r.row === 'session-logs')?.where).toBe('both')
     expect(rowsFor(id, 'local').has('session-logs'), `${id} on this computer`).toBe(true)
     expect(rowsFor(id, 'machine').has('session-logs'), `${id} on a machine`).toBe(true)
   })

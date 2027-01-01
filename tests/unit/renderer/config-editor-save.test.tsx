@@ -8,10 +8,12 @@
  */
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { composeRendererProviders } from '../../../src/renderer/providers'
-import { tryGetRendererProvider } from '../../../src/renderer/providers/core'
+import { permissionRow, tryGetRendererProvider } from '../../../src/renderer/providers/core'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
 import { CLAUDE_OPTIONS_RETIRED } from '../../../src/shared/types'
 import { mountEditor, stubBridge, resetStores, savedConfig, buildBox, BUILD_BOX, type Mounted } from '../../helpers/config-editor'
+import { openDraft } from '../../../src/renderer/components/config-editor/draft'
+import { useRegistryStore } from '../../../src/renderer/stores/registryStore'
 
 composeRendererProviders()
 const FIRST = PROVIDER_IDS[0]
@@ -86,8 +88,8 @@ describe('SAVE: harness switches', () => {
     n.unmount()
     const b = await mount({ initial: savedConfig({ provider: FIRST, claudeOptions: { model: 'sonnet' } } as never) })
     b.press(`tab-${SECOND}`)
-    expect(first.hasAccount).toBeDefined()
-    expect(second.permissions.length).toBeGreaterThan(0)
+    expect(first.rows.length).toBeGreaterThan(0)
+    expect(permissionRow(second)!.choices.length).toBeGreaterThan(0)
   })
 
   it('an edit reopens a config saved with no model override as Default, and a save does not rewrite it to the new-config model', async () => {
@@ -96,7 +98,32 @@ describe('SAVE: harness switches', () => {
     expect(out(n).claudeOptions.model).toBeUndefined()
   })
 
+  // Mutant: read the model from the assistant's options alone, so the earlier field opens as Default.
+  it('a config with only the earlier top-level model opens on it and saves it', async () => {
+    const initial = savedConfig({ provider: FIRST, model: 'sonnet' } as never)
+    const { registry } = useRegistryStore.getState()
+    expect(openDraft(initial, { registry, firstChoosable: FIRST }).values[FIRST].model).toBe('sonnet')
+    const n = await mount({ initial })
+    await n.save()
+    expect(out(n).claudeOptions.model).toBe('sonnet')
+  })
+
+  // Mutants: save the extra arguments as typed, or empty ones as a value.
+  it('the extra arguments are saved without the space around them, and blank ones as nothing', async () => {
+    for (const [held, saved] of [['  --verbose  ', '--verbose'], ['   ', undefined]]) {
+      const n = await mount({ initial: savedConfig({ provider: FIRST, claudeOptions: { extraArgs: held } } as never) })
+      await n.save()
+      expect(out(n).claudeOptions.extraArgs, JSON.stringify(held)).toBe(saved)
+      n.unmount()
+      m = null
+    }
+  })
+
   it('an effort the saved model cannot run is dropped on open and on save', async () => {
+    const { registry } = useRegistryStore.getState()
+    const opened = openDraft(savedConfig({ provider: FIRST, claudeOptions: { model: 'claude-opus-4-6', effortLevel: 'xhigh' } } as never), { registry, firstChoosable: FIRST })
+    // Mutant: keep the saved level in the draft, and leave it to the save to drop.
+    expect(opened.values[FIRST].effort).toBe('')
     const n = await mount({ initial: savedConfig({ provider: FIRST, claudeOptions: { model: 'claude-opus-4-6', effortLevel: 'xhigh' } } as never) })
     await n.save()
     expect(out(n).claudeOptions.effortLevel).toBeUndefined()

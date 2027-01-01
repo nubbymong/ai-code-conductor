@@ -2,9 +2,9 @@
 // approved mockup's pair, menus 15 and 42, ADR-053): the same two menus the
 // status strip draws, fed by the same member of the harness's descriptor
 // (modelControl), over a start record built from the draft. A pick is saved
-// for the next start (the member's own `nextStart` answer), read back through
-// the harness's configForm and written to the draft; nothing is typed into
-// any terminal. A harness that is off, so with no record, shows a held field.
+// for the next start (the member's own `nextStart` answer), read back by the
+// rows of the harness's configForm and written to the draft; nothing is typed
+// into any terminal. A harness that is off, so with no record, shows a held field.
 // Each trigger sits in the select wrapper with its caret and is named by its
 // label and its value; Effort takes its colour from its level, Default none.
 import React, { useState } from 'react'
@@ -12,18 +12,20 @@ import { ItemMenu } from '../ui/ItemMenu'
 import { MENU_WORDS } from '../ui/menuWords'
 import { effortMenu, modelMenu, NOT_ON_THIS_MODEL } from '../strip/ModelEffortControls'
 import { Caret } from '../ui/DialogFormParts'
-import { getRendererProvider } from '../../providers/core'
+import { formValuesOfRecord, getRendererProvider } from '../../providers/core'
 import type { Session, SessionModelControl } from '../../stores/sessionStore'
 import type { ModelRegistry } from '../../../shared/model-registry'
 import { setValues, type Draft } from './draft'
 import { HINTS } from './hints'
 
-export function ModelEffortFields({ d, update, registry, record }: {
+export function ModelEffortFields({ d, update, registry, record, effort = true }: {
   d: Draft
   update: (f: (d: Draft) => Draft) => void
   registry: ModelRegistry
   /** The draft as a record that has not started; null while its harness is off. */
   record: Session | null
+  /** The harness has an effort row. */
+  effort?: boolean
 }) {
   const [menu, setMenu] = useState<{ which: 'model' | 'effort'; at: HTMLElement } | null>(null)
   if (d.harness === 'terminal') return null
@@ -38,7 +40,7 @@ export function ModelEffortFields({ d, update, registry, record }: {
 
   const apply = (a: ReturnType<SessionModelControl['applyModel']>) => {
     if (!record || a.kind !== 'nextStart') return
-    const read = form.fromRecord({ ...record, ...a.save })
+    const read = formValuesOfRecord({ id: provider.id, options: provider.options, configForm: form }, { ...record, ...a.save })
     update((x) => setValues(x, registry, { model: read.model, effort: read.effort }))
   }
   const pickModel = (id: string) => { if (record) apply(member.applyModel(registry, record, id)); setMenu(null) }
@@ -71,7 +73,7 @@ export function ModelEffortFields({ d, update, registry, record }: {
         </span>
         {record && now && menu?.which === 'model' && <ItemMenu label="Model" items={modelMenu(rows, now, pickModel)} at={menu.at} onClose={() => setMenu(null)} testId="model-menu" />}
       </div>
-      <div className="cb-field" data-ux-id="field-effort" title={HINTS.effort}>
+      {effort && <div className="cb-field" data-ux-id="field-effort" title={HINTS.effort}>
         <div className="ce-labrow"><span className="cb-lab" id="ce-lab-effort">Effort</span></div>
         <span className="ce-selwrap">
           <button
@@ -93,7 +95,7 @@ export function ModelEffortFields({ d, update, registry, record }: {
           <Caret />
         </span>
         {record && now && menu?.which === 'effort' && <ItemMenu label="Effort" items={effortMenu(levels, now, pickLevel)} at={menu.at} onClose={() => setMenu(null)} testId="effort-menu" />}
-      </div>
+      </div>}
     </div>
   )
 }

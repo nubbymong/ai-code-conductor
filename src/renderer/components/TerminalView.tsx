@@ -88,7 +88,6 @@ import { installTerminalKeybindings } from './terminal/terminalKeybindings'
 import { registerRepainter, requestResync } from './terminal/repaintRegistry'
 import { registerScreenReader, readXtermScreen, keepTerminalTitle } from './terminal/screenRegistry'
 import { readContextPercent, stripTerminalControls, terminalTextIsStatusSource } from './terminal/contextPercent'
-import { planModeNote } from '../lib/codexComposer'
 import { createGeometryResync, type GeometryResync } from './terminal/geometryResync'
 import { createTmuxWheelScroll, registerTmuxWheelScroll, type TmuxWheelScroll } from './terminal/tmuxWheelScroll'
 import { createWheelReports } from './terminal/wheelReports'
@@ -107,7 +106,7 @@ import { useActiveTabEffect } from '../hooks/useActiveTabEffect'
 import { noteActivityGrace, noteUserInput } from '../stores/activeStore'
 import type { ProviderId, CodexOptions, TerminalOptions } from '../../shared/types'
 import { spawnRefusalOf, refusedTabText, DEFAULT_PROVIDER_ID } from '../../shared/providers'
-import { copySelection, copySelectionOneLine, copySelectionAsShown, CLAUDE_CODE_WRAP, SECOND_CLI_WRAP, type TuiWrap } from '../lib/smartCopy'
+import { copySelection, copySelectionOneLine, copySelectionAsShown, type TuiWrap } from '../lib/smartCopy'
 import { parentOfPartnerPtyId, partnerPlaceOfPtyId } from '../../shared/multi-spawn-rule'
 import { SSH_THROUGH_HELPER, routeNoteFrom, routeNoteOfStartedTab } from '../../shared/remote-machines'
 import { reportImagePaste, terminalTakesImagePaste } from '../utils/imagePaste'
@@ -135,13 +134,12 @@ const FIT_WAIT_FOR_RENDERER_FRAMES = 30
 /** How long the earlier lines wait for a frame to be drawn before looking again (a window not drawn gets none). */
 const EARLIER_FRAME_WAIT_MS = 250
 
-/** Plan 2.1.3-beta.32 D53: how each provider's CLI breaks a
- *  long line itself (fact F15; lib/smartCopy.ts), the one table every copy
- *  path reads. A tab that runs no CLI (Terminal only), or a provider with no
- *  row, copies as xterm does. */
-const COPY_WRAP: Readonly<Partial<Record<ProviderId, TuiWrap>>> = { claude: CLAUDE_CODE_WRAP, codex: SECOND_CLI_WRAP }
+/** Plan 2.1.3-beta.32 D53: how the tab's program breaks a long line itself
+ *  (fact F15; lib/smartCopy.ts), as its assistant says it, read by every copy
+ *  path. A tab that runs no CLI (Terminal only), or an assistant that says
+ *  none, copies as xterm does. */
 const copyWrapOf = (shellOnly: boolean | undefined, provider: ProviderId | undefined): TuiWrap | undefined =>
-  shellOnly ? undefined : COPY_WRAP[provider ?? DEFAULT_PROVIDER_ID]
+  shellOnly ? undefined : tryGetRendererProvider(provider ?? DEFAULT_PROVIDER_ID)?.copyWrap
 
 // Main-process clipboard read first (focus-independent, retried for Windows
 // delayed-render), renderer API as a fallback if IPC is unavailable. Shared by
@@ -1071,9 +1069,9 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // #848: after a change of width the lines are held at that width, every
       // kind of tab's alike (terminal/lineStorage.ts).
       keepLinesAtWidth(term)
-      // A local Codex session runs on the console host the
+      // A local session of some assistants runs on the console host the
       // app ships (main's bundled-conpty.ts), not the one built into Windows.
-      consoleRepaint = consoleRepaintApplies({ platform: window.electronPlatform, shipsOwnConsole: provider === 'codex' && !shellOnly })
+      consoleRepaint = consoleRepaintApplies({ platform: window.electronPlatform, shipsOwnConsole: !shellOnly && tryGetRendererProvider(provider ?? DEFAULT_PROVIDER_ID)?.shipsOwnConsole === true })
         ? createConsoleRepaintAligner(term, { now: () => performance.now() })
         : null
 
@@ -1228,7 +1226,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
         resync: () => { geometryResync?.fire() },
       })
       // P3.8 round 1: the live screen, read by Codex's footer reading
-      // (lib/codexComposer.ts) and by the other readers of the window.
+      // (providers/codex/composer.ts) and by the other readers of the window.
       // A hidden terminal's output may be queued, or
       // written as a batch xterm has not parsed yet (it parses on a later
       // task). A read writes the queue, and answers no screen while a batch is
@@ -2351,9 +2349,10 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
       // says here when it could not; the note above the terminal says so, and
       // that the session started read-only. Listened to from the view's start,
       // so a note never comes before it; main sends it only for such a launch.
-      if (!shellOnly && typeof window.electronAPI.pty.onPlanModeNote === 'function') {
+      const planNoteOf = provider ? tryGetRendererProvider(provider)?.planModeNote : undefined
+      if (!shellOnly && planNoteOf && typeof window.electronAPI.pty.onPlanModeNote === 'function') {
         unsubPlanNote = window.electronAPI.pty.onPlanModeNote(sessionId, (why) => {
-          if (!disposed) sayStartNote(sessionId, planModeNote(why))
+          if (!disposed) sayStartNote(sessionId, planNoteOf(why))
         })
       }
       // 2.1.3-beta.30: an SSH tab whose start started nothing says why in

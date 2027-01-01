@@ -1,0 +1,9 @@
+## 2027-01-01 -- The options of a config belong to the assistant (#1002)
+
+- Why: the app chose between two option fields by an assistant's name, and drew each assistant's rows of the config window itself, so a package added to the registry could keep no options of its own.
+- One pair reads and writes an assistant's options (`readOptions` and `writeOptions`, `src/shared/providers/options.ts`). A package says where its own are kept: Claude Code `claudeOptions`, Codex `codexOptions`, as before. An assistant that names no field keeps them in `harnessOptions.<id>`, and an entry of an assistant that is not registered is written back as read. No migration, and a config or a saved tab of the two assistants gets no new field.
+- What main checks and cleans of them in a saved config and a restored tab is in each assistant's main package (`providers/<id>/options.ts`); the window's halves say what a tab record takes of them and what a saved tab keeps.
+- The config window's option rows are data in each window package (row, label, control, choices, the field each reads and writes). The editor draws what it is given.
+- The Codex picker rows, Claude Code's option lists and typing at its prompt, and the Codex command and footer module moved into the window packages. The app takes what it used of them from the session's descriptor: what to listen for in the window, Compact, the hover of a short note, the Plan mode note.
+- No screen or saved file changes: `tests/unit/config-options-files-record.test.ts` and `tests/unit/renderer/config-options-window-record.test.tsx` hold the files byte for byte and every row of the config window, from fixtures made by the code before the change.
+- Not yet open to another assistant: a start still carries the option fields of the two by name, so options in `harnessOptions` reach no start (`tests/wp1/third-harness-missing.json`).

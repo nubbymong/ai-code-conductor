@@ -21,6 +21,8 @@
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+// The window's providers, composed as the app composes them at load: each one's options are its own part's.
+import '../../../src/renderer/providers/compose-at-load'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { PROVIDER_IDS, DEFAULT_PROVIDER_ID } from '../../../src/shared/providers'

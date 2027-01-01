@@ -6,7 +6,7 @@ import { evalIf, evalValue } from '../helpers/gha-expr'
 import { CLAUDE_REVIEW_ARGS, claudeReviewArgs } from '../../src/main/providers/claude/review'
 import { CLAUDE_MIN_MANAGED_CLI_VERSION } from '../../src/main/providers/claude/managed-launch'
 import { CLI_AUTH_METHODS } from '../../src/shared/account-web-session'
-import { PERMISSION_MODES } from '../../src/renderer/lib/claude-cli-options'
+import { PERMISSION_MODES } from '../../src/renderer/providers/claude/cli-options'
 import {
   isPlainSemver, platformPackage, packageBinPath, expectedVersion, flagListed, optionBlock, choicesOf, commandsOf, declaredSwitches, linesNaming,
   reviewerFlagProblems, choiceProblems, authProblems, flagsOfArgs, withProveRed, PROVE_RED_FLAG, PROVE_RED_WORD, CLAUDE_SIGN_IN_BROWSER_PROVEN,
