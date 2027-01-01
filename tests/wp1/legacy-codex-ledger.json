@@ -7226,6 +7226,19 @@
       "note": ""
     },
     {
+      "path": "tests/e2e/codex-setup-rows.spec.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0 (issue 976): Codex without Claude Code and rows 1, 23 and 48 with the real Codex CLI at the minimum and the pinned version, made-up keys and the loopback stand-in model, on hosted runners only (WP1.2); tests/unit/e2e-codex-setup-judges.test.ts, tests/unit/scripts/screen-tests-job.test.ts",
+      "note": "P04: the check reads which folder each running Codex was given; it resolves no home. P05: the sign-in of this computer it reads is a made-up one in the run's own home"
+    },
+    {
       "path": "tests/e2e/codex-sign-in-panel.spec.ts",
       "predicates": [
         "P01",
@@ -7349,6 +7362,42 @@
       "disposition": "added",
       "evidence": "2.2.0 (issue 972): the second made-up account, the throwaway Codex homes and the process readings of the rows check (WP1.2); tests/unit/e2e-codex-row-judges.test.ts",
       "note": "P04: CODEX_HOME is a folder of the run's own data, set for the made-up-key sign-in and one run outside the app (isolation, not a resolver)"
+    },
+    {
+      "path": "tests/e2e/helpers/codex-setup-judges.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0 (issue 976): the pure judges of those cases (WP1.2); tests/unit/e2e-codex-setup-judges.test.ts",
+      "note": "P04: the folder a process was given, compared with its account's or this computer's own in the run's home"
+    },
+    {
+      "path": "tests/e2e/helpers/codex-setup-words.ts",
+      "predicates": [
+        "P01",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0 (issue 976): reads the words those cases look for out of the app's source (WP1.2); tests/unit/e2e-codex-setup-judges.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/e2e/helpers/codex-setup.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0 (issue 976): the made-up sign-in of this computer in the run's home, the recording wrapper in front of Codex and the readings of processes and folders (WP1.2); tests/unit/e2e-codex-setup-judges.test.ts",
+      "note": "P04: CODEX_HOME is read of a running process, not resolved. P05: the made-up sign-in lies in the run's own home, never in a person's"
     },
     {
       "path": "tests/e2e/helpers/config-editor.ts",
@@ -9471,6 +9520,18 @@
       "disposition": "added",
       "evidence": "2.2.0 (issue 972): each judge of the rows check passes the right reading and names a fault for each wrong one (WP1.2); tests/unit/scripts/screen-tests-job.test.ts",
       "note": ""
+    },
+    {
+      "path": "tests/unit/e2e-codex-setup-judges.test.ts",
+      "predicates": [
+        "P01",
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "2.2.0 (issue 976): each judge of those cases passes the right reading and names a fault for each wrong one (WP1.2); tests/unit/scripts/screen-tests-job.test.ts",
+      "note": "P04: made-up readings"
     },
     {
       "path": "tests/unit/e2e-config-editor-presses.test.ts",
