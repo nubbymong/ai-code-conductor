@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - You can sign your accounts in on each machine, and move a session there to another account.
 - A Codex session can run on your other machines too, with its status line, the app's tools and pasted pictures. This is a preview.
 - A Codex session shows the permission mode it is really in. Press it to change the mode while the session runs.
-- After an update your sessions open again by themselves, each with its own conversation and account. Coming from 2.1.2, a remote session that did not keep running on its machine starts a new conversation this once.
+- After an update your sessions open again by themselves, each with its own conversation and account. Coming from 2.1.2, a remote session that did not keep running on its machine starts a new conversation.
 - On Windows, the Claude Code and Codex sessions on this computer keep running when the app crashes, if you open it again within 30 minutes. From the next update on, they also keep running while the app updates, if you choose Keep running.
 - When you close or update the app, it lists the sessions that are still working. Tell session asks one of them to stop its background work and write down where to go on.
 - A session card shows how many agents, shells or watchers its session is running.

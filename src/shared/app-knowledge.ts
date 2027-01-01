@@ -56,7 +56,7 @@ Each choice can be changed later: assistants in Settings, Accounts; the status l
 
 On Windows, with Keep running, the Claude Code and Codex sessions the session helper holds keep running: each waits 30 minutes for the new version, and a Terminal only or partner terminal two minutes. The other Claude Code and Codex tabs on this computer restart and pick up their conversations. On macOS and Linux the button says Save sessions when a session of this computer is open, as an update ends those; each tab restarts and picks up its conversation, and a Terminal only tab opens again as a new terminal. On Windows it says so when the session helper holds none of them.
 
-A session on another machine that is kept there (SSH Persistent) keeps running and reconnects; one its machine does not keep, and any other SSH session, restarts, and picks up its conversation where it has one.
+A session on another machine that is kept there (SSH Persistent) keeps running and reconnects; one its machine does not keep, and any other SSH session, restarts, and picks up its conversation where it has one; with Persistent off, a Claude Code tab begins a new conversation instead.
 
 After an update the new version reopens your tabs by itself, with nothing asked. The pages after an update stand in front of them while you read, and hold no session back. There is no Resume sessions window and no account picker, and each session carries on as it was, on the account it was on. Every session comes back behind one Restoring cover that counts them (Resume, the tabs after an update and the tabs after a crash do the same): the tab you were in first and alone, then the rest, three at a time.
 
