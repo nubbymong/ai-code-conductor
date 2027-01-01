@@ -4,7 +4,8 @@
  * made-up assistant of tests/fixtures/third-harness, registered beside Claude
  * Code: a Kite tab is held while Kite's one wait is pending and starts once it
  * has ended, and Claude Code's look at the app's start, pending all along, is
- * never asked for it.
+ * never asked for it. A restored Kite tab is asked about the shell profile's
+ * first reading too, by its own package (SessionProvider.startsWithoutShell).
  *
  * Driven through the REAL pty:spawn handler on a fake ipcMain; pty-manager is
  * faked, so nothing spawns. The one thing changed for Kite is the app's list of
@@ -71,6 +72,14 @@ vi.mock('../../../src/main/script-folders', async (importOriginal) => ({
   scriptFoldersPending: () => false,
   awaitScriptFolders: () => Promise.resolve(),
 }))
+// The first reading of the shell profile: under way while `pending`, ended
+// when the test opens it. Nothing is read.
+const profile = vi.hoisted(() => ({ pending: false, read: Promise.resolve() as Promise<void>, open: () => {} }))
+vi.mock('../../../src/main/login-env', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/login-env')>()),
+  profileReadPending: () => profile.pending,
+  awaitProfileRead: () => profile.read,
+}))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled: () => true, installVersion: vi.fn(async () => ({ ok: true })) }))
 vi.mock('../../../src/main/services/pty-integrity-monitor', () => ({ getPtyIntegrityMonitor: () => ({ record: vi.fn(), report: vi.fn() }) }))
@@ -95,8 +104,9 @@ const { KITE_ID, kitePackage } = await import('../../fixtures/third-harness/main
 h.opened.push(KITE_ID)
 h.ids.push(KITE_ID)
 
-/** Kite's one wait, ended when the test opens it. */
-const kite = { pending: false, open: () => {}, settled: Promise.resolve() as Promise<void> }
+/** Kite's one wait, ended when the test opens it; `direct`, what its package
+ *  answers about a start with no shell. */
+const kite = { pending: false, open: () => {}, settled: Promise.resolve() as Promise<void>, direct: false }
 function holdKite(): void {
   kite.pending = true
   kite.settled = new Promise<void>((resolve) => { kite.open = () => { kite.pending = false; resolve() } })
@@ -105,9 +115,18 @@ function holdKite(): void {
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 const { registerProvider } = await import('../../../src/main/providers/core')
 ;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers()
-registerProvider({ ...kitePackage.session, startWaits: () => [{ hold: "Kite's own look", pending: () => kite.pending, wait: () => kite.settled }] })
-registerPtyHandlers(() => ({} as never))
+registerProvider({
+  ...kitePackage.session,
+  startWaits: () => [{ hold: "Kite's own look", pending: () => kite.pending, wait: () => kite.settled }],
+  startsWithoutShell: () => kite.direct,
+})
+/** The app's window as trusted-sender.ts reads it, so pty:tabsRestored is heard. */
+const mainFrame = { name: 'the app window main frame' }
+const webContents = { mainFrame, send: vi.fn() }
+registerPtyHandlers(() => ({ isDestroyed: () => false, webContents }) as never)
 const spawn = handlers.get('pty:spawn')!
+/** Resume restored this tab (the renderer's pty:tabsRestored, from the app's window). */
+const restore = (id: string): void => { handlers.get('pty:tabsRestored')!({ sender: webContents, senderFrame: mainFrame }, [{ id, cwd: 'C:/w' }]) }
 
 const S = 'c1d2e3f4a5b6c1d2e3f4a5b6'
 const outcome = async (p: unknown): Promise<string> => {
@@ -128,6 +147,10 @@ beforeEach(() => {
   kite.pending = false
   kite.settled = Promise.resolve()
   kite.open = () => {}
+  kite.direct = false
+  profile.pending = false
+  profile.read = Promise.resolve()
+  profile.open = () => {}
 })
 afterEach(() => { kite.open() })
 
@@ -150,5 +173,34 @@ describe('a Kite tab, with Claude Code\'s look at the app\'s start still running
     expect(await unheld(spawn({}, S, { cwd: 'C:/w', provider: KITE_ID }))).toBe('started')
     expect(beginSpawnPreparation).not.toHaveBeenCalled()
     expect(claude.asked).toBe(0)
+  })
+})
+
+describe('a restored Kite tab, while the shell profile\'s first reading runs', () => {
+  const beginTheReading = (): void => {
+    profile.pending = true
+    profile.read = new Promise<void>((resolve) => { profile.open = () => { profile.pending = false; resolve() } })
+  }
+
+  // Mutation to prove this can fail: ask only about a Claude Code session's start.
+  it('whose package says it starts with no shell is held for that reading, and starts once it has ended', async () => {
+    kite.direct = true
+    beginTheReading()
+    restore(S)
+    const started = outcome(spawn({}, S, { cwd: 'C:/w', provider: KITE_ID }))
+    await settleAllButTheGate()
+    expect(spawnPty, 'held while the reading runs').not.toHaveBeenCalled()
+    expect(beginSpawnPreparation).toHaveBeenCalledTimes(1)
+    profile.open()
+    expect(await started).toBe('started')
+    expect(spawnPty).toHaveBeenCalledTimes(1)
+  })
+
+  // Mutation to prove this can fail: hold every restored start while the reading runs.
+  it('whose package says it goes through a shell starts at once', async () => {
+    beginTheReading()
+    restore(S)
+    expect(await unheld(spawn({}, S, { cwd: 'C:/w', provider: KITE_ID }))).toBe('started')
+    expect(beginSpawnPreparation).not.toHaveBeenCalled()
   })
 })

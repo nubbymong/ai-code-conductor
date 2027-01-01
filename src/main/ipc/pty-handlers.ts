@@ -1393,20 +1393,21 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // life (PROFILE_NOT_READ_YET). It waits for that reading instead, bounded
     // (PROFILE_FIRST_READ_WAIT_MS), as a prepared spawn, and starts directly
     // with it; past the bound it goes through PowerShell (D27). Only a start
-    // that would go direct (claudeStartWouldGoDirect): with the switch "Start
-    // in PowerShell" on, or an npm claude.cmd, a start goes through PowerShell
-    // whatever the reading says, and is not held for it. A start whose Claude
-    // Code is not known yet is held for the start's look for it (above), and
-    // asked again once that has answered (the hold below). A new tab, a
+    // the tab's package says would go direct (startWouldGoDirect above). Claude
+    // Code's: with the switch "Start in PowerShell" on, or an npm claude.cmd, a
+    // start goes through PowerShell whatever the reading says, and is not held
+    // for it. A package with no such answer is never held. A start whose
+    // program is not known yet is held for what its package waits for (above),
+    // and asked again once that has answered (the hold below). A new tab, a
     // Restart and any later start are never held for the reading
     // (restoredTabsNotStarted); nor are a sign-in tab and a terminal-only tab,
-    // which start no Claude Code session; nor is a tab a session the update
+    // which start no session of an assistant; nor is a tab a session the update
     // kept waits for (keptForItsTab): that start takes the running session
     // over and makes no PowerShell decision, so the reading is never used. An
-    // answer not known yet with no look for it under way is not held either:
+    // answer not known yet with no wait for it under way is not held either:
     // there is nothing to wait for before the rule can be asked.
     const restoredStart = restoredTabsNotStarted.delete(sessionId)
-    const profileReadCouldMatter = startWritesSpawnFolders && restoredStart && profileReadPending() && !keptForItsTab(sessionId)
+    const profileReadCouldMatter = startProvider !== null && !options?.shellOnly && restoredStart && profileReadPending() && !keptForItsTab(sessionId)
     const wouldGoDirect = profileReadCouldMatter ? startWouldGoDirect(startProvider) : false
     const holdForProfileRead = wouldGoDirect === true || (wouldGoDirect === undefined && holdForStartWaits)
     // On a Mac, the notice comes after the connection is checked against the saved config.
@@ -1591,10 +1592,11 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       if (startWaitsHold) holds.push(startWaitsHold)
       if (holdForSpawnFolders) holds.push(waitForSpawnFolders(tokenStart))
       // The first reading of the PowerShell profile (holdForProfileRead
-      // above), once the Claude Code this start runs is known: the rule is
-      // asked again after the look for it (and the switch read again), so a
-      // claude.cmd it names, a switch turned on meanwhile, or a session kept
-      // for the tab meanwhile, waits for no reading. Bounded from here
+      // above), once the program this start runs is known: the package is
+      // asked again after what it waits for (Claude Code's: the look for it,
+      // and the switch read again), so a claude.cmd it names, a switch turned
+      // on meanwhile, or a session kept for the tab meanwhile, waits for no
+      // reading. Bounded from here
       // (PROFILE_FIRST_READ_WAIT_MS); the reading itself began at the app's
       // start and has its own bound.
       if (holdForProfileRead) {
