@@ -6,6 +6,10 @@
 // take another provider's path, and each id defaulted to a name in place is
 // one more place that decides the default provider on its own.
 //
+// The reader (which files count, what is a comment and what is a string) is
+// tests/helpers/source-reader.ts, which closed-harness-lists.test.ts reads
+// through too.
+//
 // WHERE, per file: every TypeScript file (.ts, .tsx) under src/main,
 // src/renderer, src/shared and src/preload, leaving out src/main/providers and
 // each provider's own folder under src/renderer/providers (one per id in
@@ -131,7 +135,10 @@
 // provider registry instead), and so does a file that had none and now has
 // one, so a check added in one file is never hidden by one removed in another.
 // A file below a number fails too, asking for that number to be lowered, so
-// the numbers only ever go down.
+// the numbers only ever go down. A failure names every line of a count that is
+// over its number. No total of the files' numbers is kept anywhere: a failure
+// works it out and prints it, so two changes that lower two different files do
+// not meet on one number.
 //
 // The names are read from the app's own list of provider ids, so a provider
 // added later is counted, and its renderer package left out, from the day it
@@ -139,21 +146,11 @@
 //
 // Reads source files only; nothing is started.
 import { describe, it, expect } from 'vitest'
-import { readdirSync, readFileSync } from 'node:fs'
-import { join, relative, resolve, sep } from 'node:path'
 import { PROVIDER_IDS } from '../../../src/shared/providers/ids'
+import { codeOf, isCounted, isProviderName, LEFT_OUT, lineAt, readSource, readSources, select, type Source } from '../../helpers/source-reader'
 
-const ROOT = resolve(__dirname, '..', '..', '..')
-const readSource = (file: string): string => readFileSync(resolve(ROOT, ...file.split('/')), 'utf8')
-
-/** The folders whose code is counted. */
-const SCOPES = ['src/main', 'src/renderer', 'src/shared', 'src/preload'] as const
-/** Each provider's own package: read for the constants it exports, and never counted. */
-const LEFT_OUT: readonly string[] = ['src/main/providers/', ...PROVIDER_IDS.map((id) => `src/renderer/providers/${id}/`)]
 /** The folder whose CLI flags, variables and paths are counted. */
 const REMOTE_HELPER = 'src/main/remote-helper/'
-const inScope = (file: string): boolean => SCOPES.some((s) => file.startsWith(`${s}/`))
-const isCounted = (file: string): boolean => inScope(file) && !LEFT_OUT.some((l) => file.startsWith(l))
 
 const KINDS = ['comparisons', 'rederivations', 'lookups', 'launchStyleTests', 'remoteCliTerms'] as const
 type Kind = typeof KINDS[number]
@@ -168,7 +165,6 @@ const KIND_TEXT: Readonly<Record<Kind, { what: string; instead: string }>> = {
   remoteCliTerms: { what: 'CLI flags, variables and paths named in the remote helper', instead: 'let the provider\'s package build its CLI\'s launch instead' },
 }
 
-interface Source { file: string; text: string }
 /** A constant a file knows: a name for a word, or for a list that holds one. */
 interface Known { name: string; kind: 'name' | 'list' }
 
@@ -176,11 +172,8 @@ interface Known { name: string; kind: 'name' | 'list' }
  *  count drops and take it out at none (a file, when it holds none); never
  *  raise one and never add a file. */
 const CEILINGS_FILE = 'tests/wp1/provider-name-ceilings.json'
-const ceilings = JSON.parse(readSource(CEILINGS_FILE)) as { schema: string; total: Counts; files: Record<string, Partial<Counts>> }
+const ceilings = JSON.parse(readSource(CEILINGS_FILE)) as { schema: string; files: Record<string, Partial<Counts>> }
 const CEILING: Readonly<Record<string, Partial<Counts>>> = ceilings.files
-/** The sums as they stand, stated here as well so that a change to the
- *  ceilings file is a change to this test too. */
-const TOTAL: Counts = { comparisons: 188, rederivations: 73, lookups: 16, launchStyleTests: 2, remoteCliTerms: 0 }
 
 const escapeRe = (s: string): string => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
 const IDS = PROVIDER_IDS.map(escapeRe).join('|')
@@ -220,152 +213,7 @@ const CLI_VARIABLE = new RegExp(`^(?:${CLI_VARIABLE_HEADS})_[A-Z0-9_]*[A-Z0-9]$`
 const CLI_PATH = new RegExp(`[/\\\\](?:${IDS})(?:\\.exe)?$`)
 const isCliWord = (s: string): boolean => CLI_FLAG.test(s) || CLI_VARIABLE.test(s) || CLI_PATH.test(s)
 
-const isProviderName = (s: string): boolean => (PROVIDER_IDS as readonly string[]).includes(s)
 const isNameOrStyle = (s: string): boolean => isProviderName(s) || STYLE_WORDS.includes(s)
-
-/** The words a regular expression may follow (after any other word, `/` divides). */
-const BEFORE_A_REGEX = new Set(['return', 'typeof', 'instanceof', 'in', 'of', 'new', 'delete', 'void', 'throw', 'case', 'do', 'else', 'yield', 'await'])
-
-/**
- * `text` as code alone: every comment blanked, and the text of every string
- * and template literal that is not exactly a word `keep` keeps (a provider
- * name, when not told otherwise). A blanked character becomes a space and line
- * breaks stay, so every line keeps its place. Strings, template literals
- * (with what their `${}` hold, which is code) and regular expressions are
- * stepped over whole: a `//` inside one starts no comment, and a quote inside
- * a comment or a regular expression opens no string.
- */
-function codeOf(text: string, keep: (s: string) => boolean = isProviderName): string {
-  const out = text.split('')
-  const n = text.length
-  const blank = (from: number, to: number): void => {
-    for (let k = from; k < to && k < n; k++) if (out[k] !== '\n' && out[k] !== '\r') out[k] = ' '
-  }
-  /** How far a backslash at `at` reaches: over the one character it escapes,
-   *  or over a whole line break, so a checkout with either kind reads alike. */
-  const escaped = (at: number): number => (text[at + 1] === '\r' && text[at + 2] === '\n' ? 3 : 2)
-  /** One entry for each `${` that is open: how many `{` are open inside it. */
-  const braces: number[] = []
-  /** The last piece of code passed: a word, a punctuation mark, or `value`
-   *  for the end of a string, a template literal or a regular expression. */
-  let last = ''
-  let lastAt = -1
-  let i = 0
-  /** From inside a template literal (`opened`: just past its backtick) to its
-   *  closing backtick, or to the next `${`, where code starts again. */
-  const templateText = (opened: boolean): void => {
-    const from = i
-    while (i < n) {
-      const c = text[i]
-      if (c === '\\') { i += escaped(i); continue }
-      if (c === '`') {
-        if (!(opened && keep(text.slice(from, i)))) blank(from, i)
-        i++
-        last = 'value'
-        return
-      }
-      if (c === '$' && text[i + 1] === '{') {
-        blank(from, i)
-        i += 2
-        braces.push(0)
-        last = '{'
-        lastAt = i - 1
-        return
-      }
-      i++
-    }
-    blank(from, n)
-  }
-  /** Whether a `/` here starts a regular expression (and does not divide). */
-  const regexMayStart = (): boolean => {
-    if (last === '') return true
-    if (last === 'value') return false
-    if (/^[\w$]/.test(last)) return BEFORE_A_REGEX.has(last)
-    if (last === ')' || last === ']') return false
-    if ((last === '+' || last === '-') && text[lastAt - 1] === last) return false
-    if (last === '!' && /[\w$)\]]/.test(text[lastAt - 1] ?? '')) return false
-    return true
-  }
-  while (i < n) {
-    const c = text[i]
-    const next = text[i + 1]
-    if (c === '/' && next === '/') {
-      const end = text.indexOf('\n', i)
-      const to = end < 0 ? n : end
-      blank(i, to)
-      i = to
-      continue
-    }
-    if (c === '/' && next === '*') {
-      const end = text.indexOf('*/', i + 2)
-      const to = end < 0 ? n : end + 2
-      blank(i, to)
-      i = to
-      continue
-    }
-    if (c === '\'' || c === '"') {
-      const from = ++i
-      while (i < n && text[i] !== c && text[i] !== '\n') i += text[i] === '\\' ? escaped(i) : 1
-      if (!keep(text.slice(from, i))) blank(from, i)
-      if (text[i] === c) i++
-      last = 'value'
-      continue
-    }
-    if (c === '`') { i++; templateText(true); continue }
-    if (c === '/') {
-      if (regexMayStart()) {
-        let j = i + 1
-        let inClass = false
-        let closed = false
-        for (; j < n && text[j] !== '\n'; j++) {
-          const r = text[j]
-          if (r === '\\') { j++; continue }
-          if (inClass) { if (r === ']') inClass = false; continue }
-          if (r === '[') { inClass = true; continue }
-          if (r === '/') { closed = true; break }
-        }
-        if (closed) {
-          i = j + 1
-          while (i < n && /[A-Za-z]/.test(text[i])) i++
-          last = 'value'
-          continue
-        }
-      }
-      last = c
-      lastAt = i
-      i++
-      continue
-    }
-    if (c === '{') {
-      if (braces.length) braces[braces.length - 1]++
-      last = c
-      lastAt = i
-      i++
-      continue
-    }
-    if (c === '}') {
-      if (braces.length && braces[braces.length - 1] === 0) { braces.pop(); i++; templateText(false); continue }
-      if (braces.length) braces[braces.length - 1]--
-      last = c
-      lastAt = i
-      i++
-      continue
-    }
-    if (/[\w$]/.test(c)) {
-      let j = i + 1
-      while (j < n && /[\w$]/.test(text[j])) j++
-      last = text.slice(i, j)
-      lastAt = j - 1
-      i = j
-      continue
-    }
-    if (/\s/.test(c)) { i++; continue }
-    last = c
-    lastAt = i
-    i++
-  }
-  return out.join('')
-}
 
 /** The constants `code` declares for one of `words` or for a list that holds
  *  one: a `const` at the start of a line, set to a word and nothing else, or
@@ -411,15 +259,19 @@ function patterns(words: Words, known: ReadonlyArray<Known>, lookups: readonly s
   return { comparison, rederivation, lookup }
 }
 
-const matches = (code: string, re: RegExp | null): number => (re ? (code.match(re) ?? []).length : 0)
+/** The line each match of `re` ends on, one for each match. */
+const linesOf = (code: string, re: RegExp | null): number[] => (re ? [...code.matchAll(re)].map((m) => lineAt(code, m.index + m[0].length - 1)) : [])
+
+/** Where each check of one file stands: the lines, by kind. Its counts are how many there are. */
+type Places = Record<Kind, number[]>
 
 /** The CLI flags, variables and paths in `text`, a file of the remote helper. */
-function remoteCliTermsIn(text: string): number {
+function remoteCliTermsIn(text: string): number[] {
   const code = codeOf(text, isCliWord)
   const flags = /['"`]--[A-Za-z][\w-]*(?:=[^'"`\n]*)?['"`]/g
   const variables = new RegExp(`(?<![\\w$])(?:${CLI_VARIABLE_HEADS})_[A-Z0-9_]*[A-Z0-9](?![\\w$])`, 'g')
   const paths = new RegExp(`['"\`][^'"\`\\n]*[/\\\\](?:${IDS})(?:\\.exe)?['"\`]`, 'g')
-  return matches(code, flags) + matches(code, variables) + matches(code, paths)
+  return [...linesOf(code, flags), ...linesOf(code, variables), ...linesOf(code, paths)].sort((a, b) => a - b)
 }
 
 /** The names `code` knows `name` by: `name` itself where it is imported as it
@@ -438,9 +290,9 @@ function importedAs(code: string, name: string): string[] {
 /** A constant some file exports, and which words it holds. */
 interface Exported extends Known { file: string; words: 'names' | 'styles' }
 
-/** All of one file's counts. `exported` are the constants files export; the
+/** All of one file's checks. `exported` are the constants files export; the
  *  ones it declares itself are found here. */
-function countFile({ file, text }: Source, code: string, exported: readonly Exported[]): Counts {
+function placesIn({ file, text }: Source, code: string, exported: readonly Exported[]): Places {
   const imported = (words: Exported['words']): Known[] => exported
     .filter((e) => e.words === words && e.file !== file)
     .flatMap((e) => importedAs(code, e.name).map((name) => ({ name, kind: e.kind })))
@@ -448,24 +300,29 @@ function countFile({ file, text }: Source, code: string, exported: readonly Expo
   const names = patterns(PROVIDER_NAMES, [...declaredIn(code), ...imported('names')], lookups)
   const styles = STYLES ? patterns(STYLES, [...declaredIn(code, STYLES), ...imported('styles')]) : null
   return {
-    comparisons: matches(code, names.comparison),
-    rederivations: matches(code, names.rederivation),
-    lookups: matches(code, names.lookup),
-    launchStyleTests: styles ? matches(code, styles.comparison) : 0,
-    remoteCliTerms: file.startsWith(REMOTE_HELPER) ? remoteCliTermsIn(text) : 0,
+    comparisons: linesOf(code, names.comparison),
+    rederivations: linesOf(code, names.rederivation),
+    lookups: linesOf(code, names.lookup),
+    launchStyleTests: styles ? linesOf(code, styles.comparison) : [],
+    remoteCliTerms: file.startsWith(REMOTE_HELPER) ? remoteCliTermsIn(text) : [],
   }
 }
 
-/** Every file of `counted` with its counts, whatever they are. `elsewhere`
- *  are files read for the constants they export and never counted. Pure. */
-function countAll(counted: ReadonlyArray<Source>, elsewhere: ReadonlyArray<Source> = []): Array<{ file: string } & Counts> {
+/** Every file of `counted` with where its checks stand. `elsewhere` are
+ *  files read for the constants they export and never counted. Pure. */
+function placesOfAll(counted: ReadonlyArray<Source>, elsewhere: ReadonlyArray<Source> = []): Array<{ file: string; places: Places }> {
   const read = (s: Source): Source & { code: string } => ({ ...s, code: codeOf(s.text, isNameOrStyle) })
   const mine = counted.map(read)
   const exported: Exported[] = [...mine, ...elsewhere.map(read)].flatMap(({ file, code }) => [
     ...declaredIn(code).filter((d) => d.exported).map((d) => ({ file, name: d.name, kind: d.kind, words: 'names' as const })),
     ...(STYLES ? declaredIn(code, STYLES).filter((d) => d.exported).map((d) => ({ file, name: d.name, kind: d.kind, words: 'styles' as const })) : []),
   ])
-  return mine.map((s) => ({ file: s.file, ...countFile(s, s.code, exported) }))
+  return mine.map((s) => ({ file: s.file, places: placesIn(s, s.code, exported) }))
+}
+
+/** Every file of `counted` with its counts, whatever they are (see placesOfAll). */
+function countAll(counted: ReadonlyArray<Source>, elsewhere: ReadonlyArray<Source> = []): Array<{ file: string } & Counts> {
+  return placesOfAll(counted, elsewhere).map(({ file, places }) => ({ file, ...(Object.fromEntries(KINDS.map((k) => [k, places[k].length])) as Counts) }))
 }
 
 const holdsAny = (c: Counts): boolean => KINDS.some((k) => c[k] > 0)
@@ -485,26 +342,19 @@ const countIn = (text: string, file = 'src/main/a.ts'): Counts => {
   return counts
 }
 
-/** `sources` split into the files counted and the ones only read. */
-function select(sources: ReadonlyArray<Source>): { counted: Source[]; elsewhere: Source[] } {
-  return { counted: sources.filter((s) => isCounted(s.file)), elsewhere: sources.filter((s) => !isCounted(s.file)) }
-}
-
-function sourceFiles(dir: string, out: string[] = []): string[] {
-  for (const entry of readdirSync(dir, { withFileTypes: true })) {
-    const full = join(dir, entry.name)
-    if (entry.isDirectory()) sourceFiles(full, out)
-    else if (/\.tsx?$/.test(entry.name)) out.push(full)
-  }
-  return out
-}
-
 /** Every file in scope that holds a check, with its counts. */
 function scan(): Array<{ file: string } & Counts> {
-  const sources = SCOPES.flatMap((dir) => sourceFiles(join(ROOT, ...dir.split('/'))))
-    .map((full) => ({ file: relative(ROOT, full).split(sep).join('/'), text: readFileSync(full, 'utf8') }))
-  const { counted, elsewhere } = select(sources)
+  const { counted, elsewhere } = select(readSources())
   return scanTexts(counted, elsewhere)
+}
+
+/** `file:line` for every check of a count that is over its ceiling, so a failure says where to look. */
+function linesOver(read: ReadonlyArray<{ file: string; places: Places }>, ceiling: Readonly<Record<string, Partial<Counts>>>): string[] {
+  return read.flatMap(({ file, places }) => {
+    const allowed = Object.hasOwn(ceiling, file) ? ceiling[file] : undefined
+    return KINDS.filter((k) => places[k].length > (allowed?.[k] ?? 0))
+      .flatMap((k) => places[k].map((line) => `  ${file}:${line} (${KIND_TEXT[k].what})`))
+  })
 }
 
 /** Everything that is off its ceiling, one line each; none when every file is on its own. */
@@ -560,19 +410,21 @@ describe('provider-name checks in src outside the provider packages, file by fil
   it('no file is above any of its ceilings, no file has gained its first check, and each ceiling follows its count down', () => {
     const off = problems(found, CEILING)
     const asTheyStand = JSON.stringify(Object.fromEntries(found.map(({ file, ...c }) => [file, heldOf(c)])), null, 2)
-    expect(off, `${off.join('\n')}\n\nThe counts as they stand (${CEILINGS_FILE}, "files"):\n${asTheyStand}\n\nand their sums: ${JSON.stringify(sum(found))}`).toEqual([])
+    // Read a second time only to name the lines: a run that passes reads once.
+    const { counted, elsewhere } = off.length ? select(readSources()) : { counted: [], elsewhere: [] }
+    const over = linesOver(placesOfAll(counted, elsewhere), CEILING)
+    const where = over.length ? `\n\nThe lines of each count that is over its ceiling:\n${over.join('\n')}` : ''
+    expect(off, `${off.join('\n')}${where}\n\nThe counts as they stand (${CEILINGS_FILE}, "files"):\n${asTheyStand}\n\nand their sums: ${JSON.stringify(sum(found))}`).toEqual([])
   })
 
-  it('the ceilings file is well formed, and its numbers add up to the totals stated in it and here', () => {
-    expect(ceilings.schema).toBe('provider-name-ceilings/2')
+  it('the ceilings file is well formed, and holds the files\' own numbers and no total of them', () => {
+    expect(ceilings.schema).toBe('provider-name-ceilings/3')
+    expect(Object.keys(ceilings).sort()).toEqual(['files', 'note', 'schema'])
     for (const [file, counts] of Object.entries(CEILING)) {
       expect(Object.keys(counts).every((k) => (KINDS as readonly string[]).includes(k)), file).toBe(true)
       for (const n of Object.values(counts)) expect(Number.isInteger(n) && (n as number) > 0, `${file}: a count it holds is 1 or more; one it does not hold is left out`).toBe(true)
       expect(Object.keys(counts).length, `${file} holds no check: take it out`).toBeGreaterThan(0)
     }
-    expect(sum(Object.values(CEILING))).toEqual(TOTAL)
-    expect(ceilings.total).toEqual(TOTAL)
-    expect(sum(found)).toEqual(TOTAL)
   })
 })
 
