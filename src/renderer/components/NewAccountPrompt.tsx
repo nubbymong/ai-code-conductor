@@ -21,7 +21,13 @@ interface Props {
 
 const CLOSE_ANIMATION_MS = 200
 
-export default function NewAccountPrompt({ email, onAdd, onDismiss }: Props) {
+/** One prompt per account (#979): a second account found while this is open
+ *  gets a prompt of its own, with nothing typed for the first one in it. */
+export default function NewAccountPrompt(props: Props) {
+  return <Prompt key={props.email} {...props} />
+}
+
+function Prompt({ email, onAdd, onDismiss }: Props) {
   const [entering, setEntering] = useState(false)
   const [closing, setClosing] = useState(false)
   const [name, setName] = useState('')
