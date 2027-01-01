@@ -19,6 +19,10 @@ export const MACHINES_FEATURES = [
       { section: 'machines', starts: 'What a machine needs', covers: 'has one button, Open Machines, which shows the Machines page' },
     ],
     guide: [],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Setup counts what a machine needs for its tabs, with status line and hooks working once a Check finds Claude Code.' },
+      { assistant: 'codex', kind: 'gap', what: 'On a Mac or Windows machine with Codex but no Claude Code, setup does not count Status line and hooks as working.', issue: 0 },
+    ],
     elements: [
       {
         id: 'machines.setup.name', name: 'Setup label', anchor: { testid: 'machines-bar-setup-name' }, kinds: ['hover'],
@@ -44,6 +48,10 @@ export const MACHINES_FEATURES = [
       { section: 'machines', starts: 'Transcripts and Tokenomics of a machine', covers: 'turn off Transcripts and usage in its bar, or untick Read transcripts and usage in the menu at the head of the bar' },
     ],
     guide: ['machines'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: "A machine's conversations are listed and read into Transcripts unless Index Claude Code is off." },
+      { assistant: 'codex', kind: 'same', what: "A machine's conversations are listed and read into Transcripts unless Index Codex is off." },
+    ],
     elements: [
       {
         id: 'machines.transcripts.read', name: 'Transcripts and usage', anchor: { testid: 'machines-bar-transcripts' }, kinds: ['choice'],
@@ -71,6 +79,10 @@ export const MACHINES_FEATURES = [
     files: [R + 'components/MachinesPage.tsx', R + 'components/RemoteMachinesSection.tsx', R + 'components/machines/AddMachinePanel.tsx', R + 'components/machines/Bars.tsx', R + 'components/machines/BarParts.tsx', R + 'components/machines/Cards.tsx', R + 'components/MachineOutPart.tsx'],
     knowledge: [],
     guide: ['machines', 'remote-sessions'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: "Each machine's row shows the Claude Code version a Check found, its accounts there and its sessions." },
+      { assistant: 'codex', kind: 'same', what: "Each machine's row shows the Codex version a Check found, its accounts there and its sessions." },
+    ],
     elements: [
       { id: 'machines.page.page', name: 'Machines', anchor: { page: 'machines' }, kinds: ['status'], states: ['shown'] },
       { id: 'machines.page.list', name: 'Machine list', anchor: { testid: 'machines-list' }, kinds: ['status'], states: ['shown'] },
@@ -99,6 +111,10 @@ export const MACHINES_FEATURES = [
     files: [R + 'components/sidebar/Badges.tsx', R + 'components/sidebar/SessionRow.tsx', R + 'components/SessionHeader.tsx', R + 'components/SessionStatusStrip.tsx', R + 'components/sidebar/LeftRunningSection.tsx'],
     knowledge: [{ section: 'remote-sessions', starts: 'A remote session runs Claude on another machine over SSH', covers: 'while the terminal, the status line and every button stay here' }],
     guide: ['remote-sessions'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Runs through the session helper there, returns after a dropped link, can be kept with Persistent, and its header says which kind.' },
+      { assistant: 'codex', kind: 'gap', what: 'A Codex session on another machine can show a warning that -c is deprecated, which the setting on this computer can avoid.', issue: 889 },
+    ],
     elements: [
       { id: 'machines.sessions.ssh', name: 'SSH', anchor: { testid: 'ssh-badge' }, kinds: ['hover'], when: { place: ['machine'] }, hover: 'That it is a session over SSH' },
       { id: 'machines.sessions.persistent', name: 'Persistent', anchor: { testid: 'ssh-persistent-badge' }, kinds: ['hover'], when: { place: ['machine'] }, hover: 'What keeps the session there' },

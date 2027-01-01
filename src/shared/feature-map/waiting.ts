@@ -13,6 +13,7 @@ export const WAITING_FEATURES = [
     files: [R + 'components/ui/Waiting.tsx'],
     knowledge: [],
     guide: [],
+    assistants: { none: "The loading line is a part of the app's screens and says nothing of an assistant." },
     elements: [
       { id: 'waiting.part.action', name: '[data]', anchor: { testid: 'wait-action' }, kinds: ['action'], does: 'Asks what does not answer to start again' },
     ],
