@@ -9,12 +9,13 @@
 // (diag run 45140445533: 3 to 21 s, to node.exe, conhost.exe, powershell.exe),
 // and an ended vitest worker is "Worker exited unexpectedly" (Windows part 2,
 // runs 45046712982 and 45123495761).
-import { readdirSync, readFileSync } from 'node:fs'
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
+import { tmpdir } from 'node:os'
 import { join, relative, sep } from 'node:path'
 import { runInNewContext } from 'node:vm'
-import { describe, expect, it } from 'vitest'
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest'
 import {
-  askToStop, endIfImage, endSpawned, imageOf, parseTasklistImage, runs, runsImage, stopWhen,
+  askToStop, endIfImage, endSpawned, groupAnswers, imageOf, parseTasklistImage, pidAnswers, pidIn, runs, runsImage, stopWhen, writtenPid,
   type EndDeps, type ProgramRun, type RunProgram, type SpawnedProcess,
 } from '../../helpers/started-processes'
 
@@ -51,6 +52,64 @@ function system(table: Record<number, string>) {
   }
   return { ended, touched, deps, table }
 }
+
+describe('the process number a program wrote to a file', () => {
+  let folder = ''
+  beforeAll(() => { folder = mkdtempSync(join(tmpdir(), 'written-pid-')) })
+  afterAll(() => { rmSync(folder, { recursive: true, force: true }) })
+  const later = () => new Promise<void>((r) => setTimeout(r, 150))
+
+  it('is taken only with the line end after it', () => {
+    expect(pidIn('1234\n')).toBe(1234)
+    expect(pidIn('1234\r\n')).toBe(1234)
+    for (const text of ['', '1', '1234', '1234\r', '0\n', '-1\n', ' 12\n', '12 \n', '12\n13\n', 'x\n']) expect(pidIn(text), JSON.stringify(text)).toBeUndefined()
+  })
+
+  it('is waited for from a slow writer: the file there and empty, then half a number, then all of it', async () => {
+    const file = join(folder, 'slow.pid')
+    writeFileSync(file, '')
+    let got: number | undefined
+    const read = writtenPid(file).then((pid) => { got = pid })
+    await later()
+    writeFileSync(file, '43')
+    await later()
+    expect(got, 'nothing is taken before the line end').toBeUndefined()
+    writeFileSync(file, '4321\n')
+    await read
+    expect(got).toBe(4321)
+  })
+
+  it('throws when the time is over, saying what the file held', async () => {
+    const file = join(folder, 'half.pid')
+    writeFileSync(file, '43')
+    await expect(writtenPid(file, { ms: 100 })).rejects.toThrow('after 100 ms: the file holds "43"')
+    await expect(writtenPid(join(folder, 'none.pid'), { ms: 100 })).rejects.toThrow('the file is not there')
+  })
+
+  it('does not wait for a writer that has ended, and takes what it wrote before it ended', async () => {
+    const file = join(folder, 'ended.pid')
+    writeFileSync(file, '')
+    await expect(writtenPid(file, { ms: 60_000, ended: () => true })).rejects.toThrow('its writer has ended: the file holds ""')
+    writeFileSync(file, '77\n')
+    await expect(writtenPid(file, { ended: () => true })).resolves.toBe(77)
+  })
+})
+
+describe('asking whether a process number answers (process.kill is stubbed: nothing is ever signalled)', () => {
+  it('asks nothing for a number that names no one process: it throws, and never answers "there"', () => {
+    const kill = vi.spyOn(process, 'kill').mockImplementation(() => true)
+    try {
+      for (const pid of [0, -1, -4242, 1.5, Number.NaN]) expect(() => pidAnswers(pid), String(pid)).toThrow('no process has the number')
+      for (const leader of [1, 0, -4242, Number.NaN]) expect(() => groupAnswers(leader), String(leader)).toThrow('no process group')
+      expect(kill).not.toHaveBeenCalled()
+      expect(pidAnswers(4242)).toBe(true)
+      expect(groupAnswers(4242)).toBe(true)
+      expect(kill.mock.calls).toEqual([[4242, 0], [-4242, 0]])
+    } finally {
+      kill.mockRestore()
+    }
+  })
+})
 
 describe('a process the test spawned', () => {
   it('is ended through its own handle while it runs', async () => {
