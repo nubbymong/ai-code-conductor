@@ -45,6 +45,7 @@ import { UUID_RE, claudeProjectDirName, type ClaudeLaunchFolderOptions } from '.
 import { CMD_EXE_LINE_LIMIT, PS_LEGACY_ARGUMENT_PASSING, PS_SET_LOCATION, agentsRef, askPromptRef, leftOutStatement, startsAsExe, windowsCommandLineLimit } from '../../terminal-launch-line'
 import { escapeForCwdQuote, quoteArgForShell } from '../../../shared/shell-quote'
 import { sessionNameRef } from '../../session-name-launch'
+import { expandResumeTargetCwd } from '../../path-utils'
 import { findOnWindowsPath, findOnWindowsPathAsync, folderFileTest, pathWalkDeadline, windowsEnvValue, withPathWalkDeadline, type PathWalkInFlight } from '../../windows-programs'
 import { logInfo } from '../../debug-logger'
 import { launchLookupsArmed } from '../../launch-lookups-armed'
@@ -200,36 +201,6 @@ export interface ResolveResumeLaunchDeps {
 }
 
 /**
- * A resume target's cwd as the launch would use it: a leading `~` expanded
- * against `home` (the OS does not expand it on Windows), anything else made
- * absolute. NOT `resolveCwd()`, which collapses a missing path to the home
- * directory -- the exact retargeting the resume gate exists to prevent.
- *
- * One function, three callers: `resolveResumeLaunch`, `recoverOrphanResumeLaunch`
- * and the project-settings gate in pty-manager, which must gate the directory
- * an exact resume will actually run in and so has to spell it the same way.
- */
-/**
- * The worktree paths in `git worktree list --porcelain` output, in order.
- * Mirrors the parser in scripts/resume-picker.js, which builds the picker's
- * candidate list from the same command: the directories the picker may
- * relaunch the CLI in are exactly these, and the project-settings gate must
- * gate every one of them before a managed picker launch (adversarial final
- * pass, MAJOR). Tolerant of CRLF and of a missing trailing blank line.
- */
-export function parseWorktreePaths(porcelainText: string): string[] {
-  const out: string[] = []
-  for (const rawLine of String(porcelainText ?? '').split('\n')) {
-    const line = rawLine.replace(/\r$/, '')
-    if (line.startsWith('worktree ')) {
-      const p = line.slice('worktree '.length).trim()
-      if (p) out.push(p)
-    }
-  }
-  return out
-}
-
-/**
  * The file reads the exact check and the check under the tab's own folder make, each in
  * one place, so neither names a synchronous call of its own: the main thread's ratchet
  * counts them by name, and this file's number is held
@@ -241,12 +212,6 @@ function present(deps: Pick<ResolveResumeLaunchDeps, 'existsSync'>, p: string): 
 }
 function isFolder(deps: Pick<ResolveResumeLaunchDeps, 'existsSync' | 'statSync'>, p: string): boolean {
   return deps.existsSync(p) && deps.statSync(p).isDirectory()
-}
-
-export function expandResumeTargetCwd(cwd: string, home: string): string {
-  if (cwd === '~') return home
-  if (cwd.startsWith('~/') || cwd.startsWith('~\\')) return nodePath.join(home, cwd.slice(2))
-  return nodePath.resolve(cwd)
 }
 
 /**
