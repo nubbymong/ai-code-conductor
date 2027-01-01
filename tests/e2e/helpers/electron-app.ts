@@ -521,7 +521,7 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
       const endTree = taskkillTree(listed.leftMs)
       endLeftoverVisionBrowser(a.app, listed, endTree)
       if (process.platform === 'win32' && pid !== undefined) {
-        endToolsLeftovers(survivors(listed.rows, { appPid: pid, ended, since, self: process.pid }), (line) => console.warn(line), endTree)
+        endToolsLeftovers(survivors(listed.rows, { appPid: pid, ended, since, self: process.pid }), listed.rows, (line) => console.warn(line), endTree)
       }
     }
   }
