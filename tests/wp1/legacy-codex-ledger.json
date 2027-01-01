@@ -9687,6 +9687,16 @@
       "note": "created by 2.1.3-beta.14 (plan section C4)"
     },
     {
+      "path": "tests/unit/insights-first-start.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "replace",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.2.1 added a case: an Insights run of Claude Code waits for nothing of another assistant, shown with a wait of the Codex package's that has not ended; the existing cases are kept; tests/unit/insights-first-start.test.ts",
+      "note": "a stand-in list on the registered Codex package; no Codex code path is added"
+    },
+    {
       "path": "tests/unit/internal-emit-sites.test.ts",
       "predicates": [
         "P13"
@@ -10236,6 +10246,17 @@
       "disposition": "added",
       "evidence": "2.1.3-beta.25 plan phase 4: Codex accounts sign in on a remote machine and reviews run there both ways; new code that names Codex for those, with no legacy Codex code path (WP1.68); tests/unit/main/claude-review-remote.test.ts",
       "note": "Codex accounts on a machine (registry account ids as folders, CODEX_HOME), and reviews on the machine"
+    },
+    {
+      "path": "tests/unit/main/cli-check-waits-for-start-lookup.test.ts",
+      "predicates": [
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "replace",
+      "evidence": "WP1.33 mapping, not a WP1 change: 2.2.1 added a case: the CLI check and path ask Claude Code's package alone, shown with a stand-in provider under Codex's id whose wait never ends; the bound case now reads the whole log line; the existing cases are kept; tests/unit/main/cli-check-waits-for-start-lookup.test.ts",
+      "note": "P10: the stand-in is registered under the id codex; no onboarding step is involved"
     },
     {
       "path": "tests/unit/main/cli-command-ipc.test.ts",
@@ -11846,7 +11867,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new test: a start waits for what the tab's own package lists (SessionProvider.startWaits), shown with the made-up third assistant registered beside Claude Code (WP1.68); tests/unit/main/pty-spawn-waits-for-what-the-package-lists.test.ts",
+      "evidence": "new test: a start waits for what the tab's own package lists (SessionProvider.startWaits), and a restored tab's package is asked about the shell profile's first reading, shown with the made-up third assistant registered beside Claude Code (WP1.68); tests/unit/main/pty-spawn-waits-for-what-the-package-lists.test.ts",
       "note": "drives the real pty:spawn handler; no Codex behaviour is involved"
     },
     {
@@ -13875,6 +13896,16 @@
       "disposition": "added",
       "evidence": "new WP2 P3 usage track MP3 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md) test (tests/unit/providers/codex/usage-last-seen.test.ts): ordering, tail bounds, the file cap, links at every level, only rollout files under sessions/YYYY/MM/DD opened (never auth.json), the live figure per realm (WP1.68); WP2 P3 usage track MP3 round-1 review fixes: cases for the asynchronous port, the walk budget and day cap, folder and file identity re-checks, the rollout reported last, the cache and single read, live-figure expiry, and the real port through an injected fs api (WP1.68); tests/unit/providers/codex/usage-last-seen.test.ts; WP2 P3 usage track MP3 round-2 review fixes: cases for the crowded day folder and its entry bound, a rollout that could not be read, a failure inside the read, inode 0, the timeout and the single hung read, and the port handing names to a visitor (WP1.68); tests/unit/providers/codex/usage-last-seen.test.ts",
       "note": "host-safe: in-memory filesystem port"
+    },
+    {
+      "path": "tests/unit/providers/core/start-members.test.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: the members each package gives around a start, on the real packages (a Codex start waits for nothing), the start at boot with a package that throws beside a good one, and the registry's rule for a sign-in tab's line (WP1.68); tests/unit/providers/core/start-members.test.ts",
+      "note": "builds the two packages and starts nothing"
     },
     {
       "path": "tests/unit/providers/effort-word-bound.test.ts",
