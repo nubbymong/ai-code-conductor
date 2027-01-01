@@ -39,7 +39,7 @@ import { createRequire } from 'node:module'
 import { Terminal } from '@xterm/headless'
 import { spawn as spawnPty, type IPty } from 'node-pty'
 import { howItStands, startTerminal } from './codex-conformance-terminal'
-import { readXtermScreen, readCodexScreen, codexComposerDraft, type ScreenLine } from '../../src/shared/codex-screen'
+import { readXtermScreen, readCodexScreen, codexComposerDraft, codexComposerWithoutFooter, type ScreenLine } from '../../src/shared/codex-screen'
 import { isClipboardWrite, hasHighlight, pressCopied, PROGRAM_COPY_WAIT_MS, type PressScreen } from '../../src/renderer/utils/terminalInput'
 import { codexOverSshEnv } from '../../src/main/providers/codex/over-ssh-env'
 import { createWheelSum } from '../../src/renderer/components/terminal/wheelReports'
@@ -178,10 +178,13 @@ async function startCodex(label: string, extraEnv: Record<string, string>): Prom
     if (/Use existing model/i.test(text)) { if (answer('offer', /^\s*[›>❯]\s*\d[.)]\s*Use existing model/im.test(text) ? '\r' : '\u001b[B')) { await sleep(1200); continue } }
     if (/trust the contents|allow Codex to work in this folder|Do you trust|Trust this folder/i.test(text)) { if (answer('trust', '\r')) { await sleep(1200); continue } }
     if (/[Pp]ress [Ee]nter to continue/.test(text)) { if (answer('enter', '\r')) { await sleep(1200); continue } }
-    const read = readCodexScreen(await screen(), null)
-    if (read.screen === 'ready' && read.text === '') {
+    // Codex draws its composer first and the footer a moment later, and on macOS and Linux the composer moves up for
+    // it: a word whose place was read before that is not there any more when it is selected (#1031).
+    const atRest = (rows: ScreenLine[]): boolean => readCodexScreen(rows, null).screen === 'ready' && !codexComposerWithoutFooter(rows, null)
+    const rows = await screen()
+    if (atRest(rows) && readCodexScreen(rows, null).text === '') {
       await settled(tui, 1_000, 5_000)
-      ready = readCodexScreen(await screen(), null).screen === 'ready'
+      ready = atRest(await screen())
     }
   }
   const shown = (await screen()).map((l) => l.text).filter((t) => t.trim() !== '').slice(-14)
