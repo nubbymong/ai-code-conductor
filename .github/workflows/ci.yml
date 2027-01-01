@@ -1871,6 +1871,7 @@ jobs:
       # runs against it. On this job that suite fails, never skips, when it
       # finds no codex on PATH (CCC_CODEX_CONFORMANCE_KIND is set).
       - name: The installed CLI is the one on PATH
+        id: onpath
         shell: bash
         env:
           CODEX_VERSION: ${{ steps.ver.outputs.version }}
@@ -1899,6 +1900,7 @@ jobs:
         run: npx vitest run tests/integration/codex-ask-in-place.test.ts
 
       - name: Flag-drift suite against this install
+        if: ${{ !cancelled() && steps.onpath.outcome == 'success' }}
         env:
           CODEX_HOME: ${{ steps.homes.outputs.compat }}
         run: npx vitest run tests/integration/codex-cli-compat.test.ts
@@ -7993,13 +7995,14 @@ jobs:
       # its transport is a local socket or pipe, and src/hook_http.rs, the
       # loopback listener for a session's tool events, with its test. The
       # second and third checks hold that file to 127.0.0.1: no other address,
-      # no name looked up, no connection made, no datagram socket.
+      # no name looked up, no connection made, no datagram socket. The fourth
+      # holds it to one call of WinSock: the wait for a connection's bytes.
       - name: No networking in the helper source
         if: steps.scope.outputs.helper != 'false' && steps.lock.outputs.present == 'true'
         shell: bash
         working-directory: helper
         run: |
-          if grep -rnE 'std::net|TcpStream|TcpListener|UdpSocket|ToSocketAddrs' src tests | grep -vE '^(src|tests)/hook_http\.rs:'; then
+          if grep -rnE 'std::net|TcpStream|TcpListener|UdpSocket|ToSocketAddrs|WinSock|[Ww][Ss]2_32' src tests | grep -vE '^(src|tests)/hook_http\.rs:'; then
             echo "::error::networking types found in the helper source"
             exit 1
           fi
@@ -8009,6 +8012,10 @@ jobs:
           fi
           if grep -nE '(^|[^A-Za-z_])bind[[:space:]]*\(' src/hook_http.rs | grep -vF 'bind((Ipv4Addr::LOCALHOST, 0))'; then
             echo "::error::src/hook_http.rs may listen on 127.0.0.1 only, on a port the system picks"
+            exit 1
+          fi
+          if grep -nE 'WinSock|[Ww][Ss]2_32' src/hook_http.rs | grep -vE '^[0-9]+:[[:space:]]*use windows_sys::Win32::Networking::WinSock::\{WSAPoll, POLLRDNORM, SOCKET, WSAPOLLFD\};[[:space:]]*$'; then
+            echo "::error::src/hook_http.rs may take only the wait for a connection's bytes from WinSock"
             exit 1
           fi
           echo "no networking in src/ or tests/ but the loopback listener in src/hook_http.rs"

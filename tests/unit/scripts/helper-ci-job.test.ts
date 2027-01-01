@@ -387,7 +387,7 @@ describe('ci.yml: the static Linux helper, on the Linux leg only', () => {
   it('the helper source is checked for networking types on every leg, once Cargo.lock is committed', () => {
     const check = named('No networking in the helper source')
     expect(check['working-directory']).toBe('helper')
-    expect(check.run).toContain("grep -rnE 'std::net|TcpStream|TcpListener|UdpSocket|ToSocketAddrs' src tests")
+    expect(check.run).toContain("grep -rnE 'std::net|TcpStream|TcpListener|UdpSocket|ToSocketAddrs|WinSock|[Ww][Ss]2_32' src tests")
     expect(check.run).toMatch(/exit 1/)
     for (const os of OSES) expect(runs(check.name!, 'true', os), os).toBe(true)
   })
@@ -436,6 +436,9 @@ describe('ci.yml: the No networking step, run on the helper source with lines pl
       ['src/lib.rs', 'fn f() { let _ = std::net::TcpListener::bind("127.0.0.1:0"); }'],
       ['tests/hooks.rs', 'use std::net::UdpSocket;'],
       ['src/more/hook_http.rs', 'use std::net::TcpStream;'],
+      ['src/serve.rs', 'use windows_sys::Win32::Networking::WinSock::WSAPoll;'],
+      ['src/serve.rs', '#[link(name = "ws2_32")]'],
+      ['src/serve.rs', '#[link(name = "WS2_32")]'],
     ]) {
       const r = run({ [path]: `${tree.get(path) ?? ''}\n${line}\n` })
       expect(r.status, `${path}: ${line}\n${r.said}`).toBe(1)
@@ -459,6 +462,11 @@ describe('ci.yml: the No networking step, run on the helper source with lines pl
       'fn f() { let _ = TcpStream::connect(addr()); }',
       'fn f() { let _ = TcpStream::connect_timeout(&addr(), WAIT); }',
       'use std::net::UdpSocket;',
+      'use windows_sys::Win32::Networking::WinSock::*;',
+      'use windows_sys::Win32::Networking::WinSock::{WSAPoll, WSASocketW};',
+      'use windows_sys::Win32::Networking::WinSock::{WSAPoll, POLLRDNORM, SOCKET, WSAPOLLFD}; use windows_sys::Win32::Networking::WinSock::sendto;',
+      '#[link(name = "ws2_32")]',
+      '#[link(name = "WS2_32")]',
     ]) {
       const r = run({ 'src/hook_http.rs': `${listener}\n${line}\n` })
       expect(r.status, `${line}\n${r.said}`).toBe(1)
