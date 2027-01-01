@@ -49,7 +49,7 @@ const WINDOW = {
   id: 'third',
   displayName: 'Third',
   shortName: 'Third',
-  accentToken: '--provider-accent-third',
+  accentToken: 'teal',
   icon: { viewBox: '0 0 24 24', strokeWidth: 2, paths: ['M12 2v20M2 12h20'] },
   options: [{ id: 'agent', kind: 'text' }],
   authMethods: [{ method: 'apiKey', label: 'Use a key', capability: 'auth.apiKey' }],

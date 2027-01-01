@@ -248,7 +248,7 @@ const door = vi.fn()
 let fake: FakeState = { model: 'kite-2', level: 'calm' }
 function fakeDescriptor(id: string = DEFAULT_PROVIDER_ID): any {
   return {
-    id, displayName: 'Kite', shortName: 'Kite', maturity: 'beta', accentToken: '--kite',
+    id, displayName: 'Kite', shortName: 'Kite', maturity: 'beta', accentToken: 'teal', enablement: { settingsKey: 'kiteEnabled', absent: 'undecided' },
     copy: { enabledSubtitle: '', cliMissing: '', cliMissingHint: '', notSignedIn: '', signedInHint: '' },
     setupSteps: [{ id: 'detect', kind: 'detect', title: 'Find it' }], authMethods: [], actions: () => [],
     modelControl: {
