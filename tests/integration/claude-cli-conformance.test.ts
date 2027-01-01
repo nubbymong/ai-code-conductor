@@ -541,7 +541,7 @@ maybe('integration: the real Claude Code CLI, with no sign-in', () => {
       const t = inTerminal([...CLAUDE_SETUP_TOKEN.args], { ...probeEnv(), CLAUDE_CONFIG_DIR: home, BROWSER: browser as string }, home)
       try {
         await screenSays({ text: () => (fs.existsSync(recordFile) ? 'recorded' : t.text()) }, /recorded|paste\s*code/i)
-        const v = browserLaunchVerdict(fs.existsSync(recordFile) ? await wholeText(recordFile, 10_000) : null)
+        const v = browserLaunchVerdict(fs.existsSync(recordFile) ? await wholeText(recordFile, 10_000).catch(() => '') : null)
         console.log(`[claude-conformance] setup-token browser (${process.platform}): recorder called ${v.called}, ${v.args} argument(s), an https link ${v.https}; the CLI printed an https link ${printedHttpsLink(t.text())}`)
         expect(t.text().length).toBeGreaterThan(0)
         expect(PROVE_RED ? 'prove red' : '', 'the setup token browser reading (prove red)').toBe('')

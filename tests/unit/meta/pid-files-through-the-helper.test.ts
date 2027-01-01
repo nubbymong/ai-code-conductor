@@ -9,10 +9,12 @@
 // read gives; and the same with the file's text put into a variable first. It has
 // no list of files it passes. It does not see a read under other names: a small
 // reader function, an import given another name, a path and a variable that do not
-// say pid. Nor a number made of the text in another way (String(), JSON.parse,
-// Math.trunc, .then(Number)), made more than ten lines after the read or set
-// without a name (an entry of a list), nor one that arrives another way (a
-// program's output, a field of a record, a command run on another machine).
+// say pid, a type that is more than words (number[]). Nor a number made of the text
+// in another way (String(), JSON.parse, Math.trunc, .then(Number)), made more than
+// ten lines after the read, set without a name (an entry of a list) or behind a
+// condition other than `there ? number : 0` on one line (the question turned round,
+// &&, a comma in it). Nor one that arrives another way (a program's output, a field
+// of a record, a command run on another machine).
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -25,10 +27,12 @@ const NAMES_PID = /(?<![A-Za-z])pid|Pid|PID/
 /** A type: one word, or several with | between them. */
 const TYPE = '\\w+(?:\\s*\\|\\s*\\w+)*'
 /**
- * A variable (with its type or without) or a property (in quotes or without), up to the value it is set to; its name is
- * the first group. Where the value hangs on a question (`there ? value : 0`), up to the value after the question mark.
+ * The name of a variable (with its type or without) or of a property (in quotes or without) that is set to `value`, or to
+ * it behind a question (`there ? value : 0`). The name is the match and the first group; what follows it, up to the end of
+ * `value`, is the second, only looked at, so that a nearer name on the same line is tried too.
  */
-const NAMED = `([\\w$]+)['"]?\\s*(?::\\s*${TYPE}\\s*=|[=:])\\s*(?:[^\\n;,]{1,160}?\\?\\s*)?`
+const setTo = (value: string): RegExp =>
+  new RegExp(`(?<![\\w$])([\\w$]+)(?=(['"]?\\s*(?::\\s*${TYPE}\\s*=(?![=>])|=(?![=>])|:)\\s*(?:[^\\n;,]{1,160}?\\?\\s*)?${value}))`, 'g')
 /** What makes a number of a text, up to the text. */
 const TO_NUMBER = '(?:Number\\.parseInt|Number|parseInt|\\+)\\s*(?:\\(\\s*)*'
 
@@ -56,21 +60,23 @@ function byHand(text: string): string[] {
     const src = lines[line - 1].trim()
     if (!/^(\/\/|\/?\*)/.test(src)) found.set(line, `${line}: ${src}`)
   }
-  // A process's own files under /proc are not a number a program wrote. `read` ends with the read's own parenthesis.
-  const ofProc = (read: RegExpExecArray): boolean => firstArgument(text, read.index + read[0].length - 1).includes('/proc/')
+  // The path of a read whose own parenthesis is the last character of the match (or of what the match looked at).
+  const pathOf = (read: RegExpExecArray): string => firstArgument(text, read.index + read[0].length + (read[2]?.length ?? 0) - 1)
+  // A process's own files under /proc are not a number a program wrote.
+  const ofProc = (read: RegExpExecArray): boolean => pathOf(read).includes('/proc/')
   // A file read whose path names a pid.
   for (const m of text.matchAll(/\breadFile(?:Sync)?\(/g)) {
-    if (NAMES_PID.test(firstArgument(text, m.index + m[0].length - 1)) && !ofProc(m)) note(m.index)
+    if (NAMES_PID.test(pathOf(m)) && !ofProc(m)) note(m.index)
   }
   // A name that says pid, set to the number a file read gives, whatever the file is called.
-  for (const m of text.matchAll(new RegExp(`${NAMED}${TO_NUMBER}(?:await\\s+)?(?:\\(\\s*)*(?:await\\s+)?(?:[\\w$]+\\.)*readFile(?:Sync)?\\(`, 'g'))) {
+  for (const m of text.matchAll(setTo(`${TO_NUMBER}(?:await\\s+)?(?:\\(\\s*)*(?:await\\s+)?(?:[\\w$]+\\.)*readFile(?:Sync)?\\(`))) {
     if (NAMES_PID.test(m[1]) && !ofProc(m)) note(m.index)
   }
   // The same, with the file's text in a variable first: looked for in the ten lines after the read.
-  for (const m of text.matchAll(new RegExp(`([\\w$]+)(?:\\s*:\\s*${TYPE})?\\s*=\\s*(?:await\\s+)?(?:\\(\\s*)*(?:await\\s+)?(?:[\\w$]+\\.)*readFile(?:Sync)?\\(`, 'g'))) {
+  for (const m of text.matchAll(new RegExp(`(?<![\\w$])([\\w$]+)(?:\\s*:\\s*${TYPE})?\\s*=\\s*(?:await\\s+)?(?:\\(\\s*)*(?:await\\s+)?(?:[\\w$]+\\.)*readFile(?:Sync)?\\(`, 'g'))) {
     if (ofProc(m)) continue
     const after = text.slice(m.index).split('\n').slice(0, 11).join('\n')
-    for (const n of after.matchAll(new RegExp(`${NAMED}${TO_NUMBER}${m[1].replace(/\$/g, '\\$&')}\\b`, 'g'))) {
+    for (const n of after.matchAll(setTo(`${TO_NUMBER}${m[1].replace(/\$/g, '\\$&')}\\b`))) {
       if (NAMES_PID.test(n[1])) note(m.index + n.index)
     }
   }
@@ -97,6 +103,9 @@ describe('a process number a program wrote is read through writtenPid', () => {
     'let pid: number | undefined = Number(SYNC(file, \'utf8\'))',
     'let pid: number | null = Number(SYNC(file, \'utf8\'))',
     'const pid = fs.existsSync(file) ? Number(fs.SYNC(file, \'utf8\')) : 0',
+    'const rec = { pid: there ? Number(SYNC(file, \'utf8\')) : 0 }',
+    'const read = (f) => { const pid = existsSync(f) ? Number(SYNC(f, \'utf8\')) : 0 }',
+    'if (mode === 1) pid = existsSync(file) ? Number(SYNC(file, \'utf8\')) : 0',
     'return { pid: Number(SYNC(file, \'utf8\')), name }',
     'return { \'pid\': Number(SYNC(file, \'utf8\')), name }',
     'const pid = Number((await ASYNC(file, \'utf8\')).trim())',
@@ -116,15 +125,18 @@ describe('a process number a program wrote is read through writtenPid', () => {
       'const stat = fs.SYNC(\'/proc/\' + child + \'/stat\', \'utf8\')\nconst parentPid = Number(stat.split(\' \')[3])',
       'const groupPid = Number(fs.SYNC(`/proc/${child}/stat`, \'utf8\').split(\' \')[4])',
       'return { pid: child.pid, lines: there ? Number(SYNC(count, \'utf8\')) : 0 }',
+      'return child.pid === want ? Number(SYNC(count, \'utf8\')) : 0',
+      'const count = SYNC(file, \'utf8\')\nreturn pids.map(pid => pid > 1 ? Number(count) : 0)',
       'const rapidly = Number(fs.SYNC(count, \'utf8\'))',
       'const text = fs.SYNC(count, \'utf8\')\nconst lines = Number(text)',
       '// const pid = Number(fs.SYNC(pidFile, \'utf8\'))',
     ].join('\n')))).toEqual([])
   })
 
-  it('looks through a long run of spaces at once', () => {
+  it('looks through a long run of spaces or of letters at once', () => {
     const from = performance.now()
     for (const start of ['a:', 'a', 'pid: number', 'pid = x']) expect(byHand(`${start}${' '.repeat(4000)}`)).toEqual([])
+    expect(byHand('a'.repeat(400_000))).toEqual([])
     expect(performance.now() - from).toBeLessThan(5_000)
   })
 
