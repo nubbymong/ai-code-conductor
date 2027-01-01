@@ -16,7 +16,7 @@ import { resolve } from 'node:path'
 import { composeRendererProviders } from '../../../src/renderer/providers'
 import { tryGetRendererProvider } from '../../../src/renderer/providers/core'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
-import { PROVIDER_NAMES } from '../../../src/renderer/provider-names'
+import { PAGE_NAMES as PROVIDER_NAMES } from '../../helpers/page-names'
 import { useConfigStore } from '../../../src/renderer/stores/configStore'
 import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
@@ -27,6 +27,7 @@ import { openDraft, toConfig, type Draft, type SaveCtx } from '../../../src/rend
 import { mountEditor, stubBridge, resetStores, savedConfig, buildBox, makeMachine, BUILD_BOX, gateSettings, type Mounted } from '../../helpers/config-editor'
 import { sentenceProblems } from '../../helpers/no-sentence'
 import { snapshot, work, personal } from './accounts-snapshot-harness'
+import '../../helpers/window-providers'
 
 composeRendererProviders()
 const FIRST = PROVIDER_IDS[0]

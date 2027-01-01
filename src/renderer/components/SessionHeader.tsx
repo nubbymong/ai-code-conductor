@@ -1,7 +1,9 @@
 import React from 'react'
 import { Session, useSessionStore } from '../stores/sessionStore'
 import { resolveIdentityColor, bucketLegacyColorToKey } from '../../shared/identity-colors'
-import { unavailableAssistantOf } from '../../shared/providers/ids'
+import { DEFAULT_PROVIDER_ID, unavailableAssistantOf, type ProviderId } from '../../shared/providers/ids'
+import { tryGetRendererProvider } from '../providers/core'
+import { assistantName } from '../provider-names'
 import { useResolvedTheme } from '../hooks/useThemeController'
 import { useRegionTypography } from '../hooks/useTypography'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
@@ -52,6 +54,14 @@ interface Props {
  *  hover. */
 const ASK_PAST_PILL_CLASS = 'inline-flex items-center gap-[5px] h-[18px] pl-[7px] pr-2 rounded-full border-0 text-[10px] leading-[18px] font-semibold whitespace-nowrap shrink-0 focus-ring transition-colors text-[var(--text-secondary)] bg-[color-mix(in_srgb,var(--text-primary)_8%,transparent)] hover:text-[var(--text-primary)] hover:bg-[color-mix(in_srgb,var(--text-primary)_14%,transparent)]'
 
+/** An assistant's mark before a session's name: every assistant wears one but one whose package says it does not
+ *  (Claude Code: its headers stay unmarked, the approved Ask Conductor provider mockup). */
+function HeaderMark({ provider }: { provider: ProviderId | undefined }) {
+  const own = tryGetRendererProvider(provider ?? DEFAULT_PROVIDER_ID)
+  if (!own || own.headerMark === false) return null
+  return <ProviderMark providerId={own.id} size={16} title={assistantName(own.id)} />
+}
+
 /**
  * The left half of the header for the Ask Conductor session: the app monogram
  * and a fixed title. 2.1.3-beta.34 (the approved "Ask Conductor with mods"
@@ -64,10 +74,9 @@ function AskHeaderLead({ session }: { session: Session }) {
   return (
     <>
       <BrandMark className="w-6 h-6 shrink-0" />
-      {/* P4.3: an Ask session on Codex wears the Codex mark, as every Codex
-          session header does; a Claude one stays unmarked, like every Claude
-          header (the approved Ask Conductor provider mockup). */}
-      {session.provider === 'codex' && <ProviderMark providerId="codex" size={16} title="Codex" />}
+      {/* P4.3: an Ask session wears its assistant's mark as that assistant's
+          session headers do. */}
+      <HeaderMark provider={session.provider} />
       <span className="min-w-0 flex-1 leading-tight">
         <span className="block text-xs font-semibold truncate" style={{ color: 'var(--text-primary)' }}>
           {ASK_LABEL}
@@ -1019,9 +1028,9 @@ export default function SessionHeader({ session }: Props) {
             data-link={link}
           />
 
-          {/* The provider's own mark before the name of a Codex session (canvas
+          {/* The assistant's own mark before the name of its session (canvas
               F7), the same mark Accounts and the session type badges draw. */}
-          {session.provider === 'codex' && !session.shellOnly && <ProviderMark providerId="codex" size={16} title="Codex" />}
+          {!session.shellOnly && <HeaderMark provider={session.provider} />}
 
           {/* Editable work name for this session (F2 / double-click tab / here). */}
           <SessionNameField session={session} />

@@ -50,7 +50,8 @@ export function setupWords(): SetupWords {
   return {
     lastAssistant: said('renderer/components/settings/accounts/ProvidersCard.tsx', /r\.code === 'last-provider'\) setError\('([^']+)'\)/),
     notSetUp: said('renderer/components/settings/accounts/ProvidersCard.tsx', /\{unset \? '([^']+)' : on \? 'On' : 'Off'\}/),
-    offTag: said(gate, /codexPreference\(settings\) === 'off' \? '([^']+)'/),
+    // The tag is built from the assistant's name: "<name> off".
+    offTag: `Codex ${said(gate, /preference === 'off' \|\| absent === 'on' \? `\$\{name\} ([^`$]+)`/)}`,
     offTitle: providerOffMessage('Codex', said(gate, /CODEX_OFF_LAUNCH_REASON = providerOffMessage\('Codex', '([^']+)'\)/)),
     offTab: refusedTabText({ message: providerOffMessage('Codex') }),
     confirmState: said('renderer/components/config-editor/AccountField.tsx', /askAck && !acked\) \{ shown = \{ row: 'field-account', word: '([^']+)'/),

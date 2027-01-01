@@ -32,7 +32,7 @@
  *  - In SessionRow: Claude sessions only, and ATTENTION and SLEEP both suppress
  *    the pill (precedence ATTENTION > ACTIVE > SLEEP > idle).
  */
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { describe, it, expect, vi, beforeAll, beforeEach, afterEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { createElement } from 'react'
@@ -1101,6 +1101,9 @@ describe('activeStore — where the user\'s own keys are sent', () => {
 })
 
 describe('SessionRow — the sweep, precedence and Claude-only gate', () => {
+  // The card names its assistant from its package. Composed for these cases alone: the suites above watch the count with
+  // no package reading a screen.
+  beforeAll(async () => { (await import('../../../src/renderer/providers')).composeRendererProviders() })
   let container: HTMLDivElement
   let root: Root
 

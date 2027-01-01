@@ -24,6 +24,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { CLAUDE_ENABLEMENT } from '../../../src/main/providers/claude/enablement'
 import { CODEX_ENABLEMENT } from '../../../src/main/providers/codex/enablement'
+import '../../helpers/window-providers'
 
 const FAKE_PACKAGES = [
   { id: 'claude', displayName: 'Claude Code', enablement: CLAUDE_ENABLEMENT, capabilities: {} },

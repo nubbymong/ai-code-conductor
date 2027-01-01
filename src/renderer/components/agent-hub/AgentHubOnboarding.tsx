@@ -2,6 +2,8 @@ import React from 'react'
 import { AGENT_EXAMPLES, type AgentExample, type ExampleIcon } from './example-templates'
 import { useSettingsStore } from '../../stores/settingsStore'
 import { onlyAssistantInUse } from '../../onboarding/provider-choice'
+import { listRendererProviders } from '../../providers/core'
+import { assistantName } from '../../provider-names'
 
 // --- icons -------------------------------------------------------------
 
@@ -39,11 +41,15 @@ function Step({ n, label }: { n: string; label: string }) {
   )
 }
 
+/** Names as one choice: "Claude Code or Codex". */
+const anyOf = (names: readonly string[]): string =>
+  names.length > 1 ? `${names.slice(0, -1).join(', ')} or ${names[names.length - 1]}` : names.join('')
+
 export function AgentHubExplainer({ onDismiss }: { onDismiss: () => void }) {
   // The assistant that runs an agent: Codex since P4.5 as well as Claude Code
   // (P4.11, review C), named by the ones in use (onlyAssistantInUse).
   const only = useSettingsStore((s) => onlyAssistantInUse(s.settings))
-  const runner = only === 'codex' ? 'Codex' : only === 'claude' ? 'Claude Code' : 'Claude Code or Codex'
+  const runner = only ? assistantName(only) : anyOf(listRendererProviders().map((d) => assistantName(d.id)))
   return (
     <div
       className="mx-4 mt-3 mb-1 rounded-xl px-4 py-3 relative shrink-0"

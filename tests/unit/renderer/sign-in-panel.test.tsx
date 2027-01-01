@@ -17,6 +17,7 @@ import { useAccountsPanelStore } from '../../../src/renderer/stores/accountsPane
 import { notCarriedOverText } from '../../../src/renderer/stores/providerAccountsStore'
 import { SignInWindow } from '../../../src/renderer/components/accounts/sign-in/SignInWindow'
 import { sentencesIn } from './no-sentence-harness'
+import '../../helpers/window-providers'
 
 beforeEach(() => mountPage())
 afterEach(() => unmountAll())

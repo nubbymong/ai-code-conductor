@@ -31,6 +31,7 @@ import { act } from 'react'
 import type { AccountUsage } from '../../../src/shared/usage-types'
 import type { AccountProfile } from '../../../src/shared/account-types'
 import type { AccountsSnapshot, AccountView, ProviderAccountUsageView, ProviderUsageStreamResult } from '../../../src/shared/providers'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 

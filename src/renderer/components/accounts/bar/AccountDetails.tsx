@@ -32,7 +32,7 @@ import { swatchWords } from '../../../../shared/identity-hue-names'
 import {
   canOfferArchive, canOfferMakeActive, canOfferMakeInactive, canOfferMakeReviewer, identityOf, providerView,
 } from '../../../stores/providerAccountsStore'
-import { PROVIDER_NAMES } from '../../../provider-names'
+import { assistantName } from '../../../provider-names'
 import { DateField } from '../../DateField'
 import { RightBarSection } from '../../RightBar'
 import { AccountIsolationNotice } from '../../settings/AccountIsolationNotice'
@@ -176,7 +176,7 @@ export function AccountDetails({ item, data, now, theme, actions, nameOf, onMenu
   const state = item.entry.state
   const parked = state === 'parked'
   const blocked = state === 'sign-in'
-  const providerName = providerView(snapshot, item.providerId)?.displayName ?? PROVIDER_NAMES[item.providerId]
+  const providerName = providerView(snapshot, item.providerId)?.displayName ?? assistantName(item.providerId)
   const [name, setName] = useState(item.name)
   const committed = useRef(item.name)
   const nameRef = useRef<HTMLInputElement>(null)

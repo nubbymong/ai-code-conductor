@@ -24,6 +24,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { createInitialHealth, type DiagnosticsSnapshot, type HelperHealthSnapshot } from '../../../src/shared/service-health'
 import { emptyHarnessRecord, SENTINEL_LEGACY_PROVIDER, type SentinelStateSnapshot } from '../../../src/shared/sentinel-types'
 import type { MachineStatus } from '../../../src/shared/machines'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 

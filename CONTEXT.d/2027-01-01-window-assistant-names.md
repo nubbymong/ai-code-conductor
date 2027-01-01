@@ -1,0 +1,8 @@
+## 2027-01-01 -- The window asks the registered assistant for its name, colour and switch
+
+- Why: the window held the two names, colours and on/off rules in tables and name checks of its own, so a package added to the registry would not have been named, coloured or switched.
+- `assistantName(id)` and `assistantShortName(id)` (`src/renderer/provider-names.ts`) read the window registry and fall back to the unknown-assistant name. A package may give `pageName` where its long name is not what pages say: Codex gives "Codex" and keeps "Codex CLI" where that is shown today (the "no window reported" tooltips of the status strip and the hover of the config editor's launch confirmation row).
+- A descriptor names its colour from the app palette (`PALETTE_ACCENTS`), so light and dark both follow, and says which setting switches it, which one holds the answer and what no value means. `assistantPreference(id, settings)` (`onboarding/provider-choice.ts`) is the one read; `usesClaude`, `usesCodex`, `codexPreference` and `claudeOff.ts` are thin callers of it.
+- What else differed by name is now a field of the package: whether an off switch also holds terminal-only configs, whether the Status line page says its settings reach this assistant, whether a session header draws its mark, and how its card reads the model.
+- A test of a window module that reads these composes the packages as the app does at start: `import '<path>/helpers/window-providers'`.
+- No screen changes: `tests/unit/renderer/window-assistant-words.test.tsx` holds every sentence, name, mark and colour of the touched places for every switch setting, written out by hand, green before the change and after.

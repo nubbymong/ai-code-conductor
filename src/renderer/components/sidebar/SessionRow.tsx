@@ -19,11 +19,8 @@ import { useHostAccountsStore } from '../../stores/hostAccountsStore'
 import { machineLabel, sessionMachine } from '../../utils/hostAccounts'
 import { useTabLinkStore } from '../../stores/tabLinkStore'
 import { useRegistryStore } from '../../stores/registryStore'
-import { shortModelName } from '../../lib/claude-cli-options'
-import { codexModelShown } from '../../../shared/model-registry'
-import { codexModelSources } from '../../lib/codexComposer'
 import { meterWidth } from '../../lib/meterWidth'
-import { unavailableAssistantMessage, unavailableAssistantOf } from '../../../shared/providers/ids'
+import { DEFAULT_PROVIDER_ID, isProviderId, unavailableAssistantMessage, unavailableAssistantOf } from '../../../shared/providers/ids'
 
 interface SessionRowProps {
   session: Session
@@ -106,10 +103,9 @@ export function useCardReadings(session: Session, needsAttention: boolean) {
   // now that the Watchdog watches it). Attention outranks the moon inside
   // isAsleep; the graceTick subscription re-derives when a dismiss grace
   // window expires without any other store change.
-  const provider = session.provider ?? 'claude'
-  const isClaude = provider === 'claude'
-  const isCodex = provider === 'codex'
-  const isAgentSession = !session.shellOnly && (isClaude || isCodex)
+  const provider = session.provider ?? DEFAULT_PROVIDER_ID
+  // A session of an assistant this version has; one of an assistant that is gone reads as no agent session.
+  const isAgentSession = !session.shellOnly && isProviderId(provider)
   const silentSince = useSleepStore((s) => s.silentSince[session.id])
   const dismissedAt = useSleepStore((s) => s.attentionDismissedAt[session.id])
   useSleepStore((s) => s.graceTick)
@@ -172,22 +168,13 @@ export function useCardReadings(session: Session, needsAttention: boolean) {
   // confirmed it (a spawn-time or persisted guess never shows), and the main
   // session's effort only (#561, lane L12 decides it; this only draws it).
   // Fast Mode's bolt only on a LIVE statusline fast_mode:true.
-  // Review finding 23 (2.1.3-beta.33 lane SB): a Claude Code session's model
-  // is named from its first draw as the status strip names it (the registry's
-  // label, so the alias "fable" reads "Fable 5"), not the raw alias it was
-  // started with; "default" names no model, and the pill is its logo alone.
+  // An assistant that names its models its own way says them itself (its package's cardModel); a terminal only tab is
+  // not asked, and "default" names no model.
   const registry = useRegistryStore((s) => s.registry)
+  const own = session.shellOnly ? undefined : tryGetRendererProvider(provider)?.cardModel?.(registry, session)
   const reading = session.modelName ?? session.model ?? undefined
-  const named = reading && isClaude && !session.shellOnly ? shortModelName(reading, registry) : reading
-  // CXF38 (2.1.3-beta.38): a Codex session's model is named by its registry name
-  // (codexModelShown, the rule the strip's Model pill reads: the footer's, the
-  // reported, the config's), and its level shows only from a live reading
-  // (the footer's or the reported one), never from its config alone.
-  const codexCard = isCodex && !session.shellOnly
-    ? codexModelShown(registry, codexModelSources(session), { configuredLevel: false })
-    : null
-  const model = codexCard ? (codexCard.name ?? undefined) : (named && named !== 'default' ? named : undefined)
-  const effort = codexCard ? (codexCard.level ?? undefined) : (session.effortLive && session.effortLevel ? session.effortLevel : undefined)
+  const model = own ? (own.name ?? undefined) : (reading && reading !== 'default' ? reading : undefined)
+  const effort = own?.level !== undefined ? (own.level ?? undefined) : (session.effortLive && session.effortLevel ? session.effortLevel : undefined)
   const fast = session.fastMode === true
   const account = accountName && accountDot ? { name: accountName, color: accountDot } : undefined
   return { contextPercent, provider, silentSince, running, state, link, account, accountName, accountDot, accountTitle, model, effort, fast }

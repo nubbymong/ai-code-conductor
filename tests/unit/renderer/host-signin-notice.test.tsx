@@ -31,6 +31,7 @@ import { act } from 'react'
 import type { HostAccountNotice, HostMachineAccounts } from '../../../src/shared/host-accounts'
 import type { RemoteMachinesState } from '../../../src/shared/remote-machines'
 import type { Session } from '../../../src/renderer/stores/sessionStore'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 

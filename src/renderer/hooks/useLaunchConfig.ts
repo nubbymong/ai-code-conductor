@@ -1,4 +1,4 @@
-import { useCallback, useMemo } from 'react'
+import { useCallback } from 'react'
 import { Session, useSessionStore } from '../stores/sessionStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { TerminalConfig } from '../stores/configStore'
@@ -6,11 +6,14 @@ import { generateId } from '../utils/id'
 import { markSessionForResumePicker } from '../utils/resumePicker'
 import { markAttachOnly } from '../utils/attachOnly'
 import { markFreshConversation, startsNewConversation } from '../utils/freshConversation'
-import { isClaudeOff, useClaudeOff, CLAUDE_OFF_LAUNCH_REASON, CLAUDE_OFF_WORDS, PERSISTENT_CLAUDE_OFF } from '../lib/claudeOff'
-import { providerOffMessage, providerNotSetUpMessage, refusedTabText } from '../../shared/providers'
+import { useClaudeOff, CLAUDE_OFF_LAUNCH_REASON, PERSISTENT_CLAUDE_OFF } from '../lib/claudeOff'
+import { DEFAULT_PROVIDER_ID, providerOffMessage, providerNotSetUpMessage, refusedTabText } from '../../shared/providers'
 import { unavailableAssistantMessage, unavailableAssistantOf, UNAVAILABLE_ASSISTANT_TAG } from '../../shared/providers/ids'
 import { isOneAtATimeBlocked, alreadyRunningCopy } from '../../shared/multi-spawn-rule'
-import { codexPreference } from '../onboarding/provider-choice'
+import { useShallow } from 'zustand/react/shallow'
+import { assistantPreference } from '../onboarding/provider-choice'
+import { listRendererProviders, tryGetRendererProvider } from '../providers/core'
+import { assistantName } from '../provider-names'
 import { lastAccountFieldsNow } from '../stores/configAccountsStore'
 import { useHostAccountsStore } from '../stores/hostAccountsStore'
 import { useMachineSetupStore } from '../stores/machineSetupStore'
@@ -29,17 +32,16 @@ export interface LaunchGateSettings {
 
 /**
  * True when this config cannot launch because its provider is switched off
- * (or, for Codex, not set up yet). Single source of truth for every launch
- * surface (rows, pinned panel, empty-state cards) AND the launch action
- * itself.
+ * (or not set up yet). Single source of truth for every launch surface (rows,
+ * pinned panel, empty-state cards) AND the launch action itself.
  *
- *   - A Codex config, while Codex is off, or not set up (the user has not
+ *   - A config of an assistant that is off, or not set up (the user has not
  *     said they use it: owner decision 2026-09-26; main refuses its launch
- *     then too).
- *   - A Claude config (no provider means Claude), while Claude Code is off
- *     (a Codex-only install, WP2), EXCEPT a terminal-only config: it runs a
- *     plain shell and no Claude; the Claude provider is only its stored
- *     shape (see the config editor, config-editor/draft.ts).
+ *     then too). A config that names none is a Claude Code one.
+ *   - EXCEPT a terminal-only config: it runs a plain shell and nothing of the
+ *     assistant, which is only its stored shape (see the config editor,
+ *     config-editor/draft.ts), unless the assistant's package holds those too
+ *     (offHoldsTerminalConfigs: Codex).
  *
  * `settings` defaults to the live store; a component passes the values it
  * subscribed to, so its render and this rule read the same thing.
@@ -49,11 +51,11 @@ export function isConfigLaunchBlocked(
   settings: LaunchGateSettings = useSettingsStore.getState().settings,
 ): boolean {
   if (unavailableAssistantOf(config) !== undefined) return true
-  const provider = config.provider ?? 'claude'
-  if (provider === 'codex') return codexPreference(settings) !== 'on'
-  // Claude Code's on/off is decided in one place (claudeOff.ts), which every
-  // other surface that would start Claude asks too.
-  return !config.shellOnly && isClaudeOff(settings)
+  const provider = config.provider ?? DEFAULT_PROVIDER_ID
+  if (config.shellOnly && !tryGetRendererProvider(provider)?.offHoldsTerminalConfigs) return false
+  // An assistant's on/off is read in one place (provider-choice), which every
+  // other surface that would start it asks too.
+  return assistantPreference(provider, settings) !== 'on'
 }
 
 /** The reason shown for a Claude config blocked because Claude Code is off
@@ -77,8 +79,9 @@ export function launchBlockedReason(
   if (!isConfigLaunchBlocked(config, settings)) return undefined
   const missing = unavailableAssistantOf(config)
   if (missing !== undefined) return unavailableAssistantMessage(missing)
-  if ((config.provider ?? 'claude') !== 'codex') return CLAUDE_OFF_LAUNCH_REASON
-  return codexPreference(settings) === 'off' ? CODEX_OFF_LAUNCH_REASON : CODEX_NOT_SET_UP_LAUNCH_REASON
+  const provider = config.provider ?? DEFAULT_PROVIDER_ID
+  const say = assistantPreference(provider, settings) === 'off' ? providerOffMessage : providerNotSetUpMessage
+  return say(assistantName(provider), 'to launch this config')
 }
 
 /** The short tag a blocked config wears beside its name. */
@@ -87,16 +90,21 @@ export function launchBlockedTag(
   settings: LaunchGateSettings = useSettingsStore.getState().settings,
 ): string {
   if (unavailableAssistantOf(config) !== undefined) return UNAVAILABLE_ASSISTANT_TAG
-  if ((config.provider ?? 'claude') !== 'codex') return CLAUDE_OFF_WORDS
-  return codexPreference(settings) === 'off' ? 'Codex off' : 'Codex not set up'
+  const provider = config.provider ?? DEFAULT_PROVIDER_ID
+  const name = assistantName(provider)
+  const preference = assistantPreference(provider, settings)
+  // "Not set up" is only of an assistant that no value leaves unasked.
+  const absent = tryGetRendererProvider(provider)?.enablement.absent
+  return preference === 'off' || absent === 'on' ? `${name} off` : `${name} not set up`
 }
 
-/** Both providers' saved on/off, subscribed: a launch surface re-renders the
- *  moment either switch flips in Settings. */
+/** Every registered assistant's saved on/off, subscribed: a launch surface
+ *  re-renders the moment a switch flips in Settings. */
 export function useLaunchGateSettings(): LaunchGateSettings {
-  const claudeEnabled = useSettingsStore((s) => s.settings.claudeEnabled)
-  const codexEnabled = useSettingsStore((s) => s.settings.codexEnabled)
-  return useMemo(() => ({ claudeEnabled, codexEnabled }), [claudeEnabled, codexEnabled])
+  return useSettingsStore(useShallow((s) => {
+    const saved = s.settings as unknown as Record<string, unknown>
+    return Object.fromEntries(listRendererProviders().map((d) => [d.enablement.settingsKey, saved[d.enablement.settingsKey]])) as LaunchGateSettings
+  }))
 }
 
 /** What a tab of this config reads when it opens while its provider cannot
@@ -111,8 +119,9 @@ export function launchBlockedTabText(
   const missing = unavailableAssistantOf(config)
   // Its sentence says what to do; a Restart would not start it.
   if (missing !== undefined) return `Not started. ${unavailableAssistantMessage(missing)}`
-  if ((config.provider ?? 'claude') !== 'codex') return refusedTabText({ message: providerOffMessage('Claude Code') })
-  return refusedTabText({ message: codexPreference(settings) === 'off' ? providerOffMessage('Codex') : providerNotSetUpMessage('Codex') })
+  const provider = config.provider ?? DEFAULT_PROVIDER_ID
+  const say = assistantPreference(provider, settings) === 'off' ? providerOffMessage : providerNotSetUpMessage
+  return refusedTabText({ message: say(assistantName(provider)) })
 }
 
 /** The reason shown for a Codex config blocked because Codex is off. */

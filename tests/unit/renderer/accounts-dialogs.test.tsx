@@ -28,6 +28,7 @@ import { useAccountProfilesStore } from '../../../src/renderer/stores/accountPro
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 import { useSignInRunStore, _resetSignInRunStoreForTest } from '../../../src/renderer/stores/signInRunStore'
 import { _resetSignInDetailsForTest } from '../../../src/renderer/components/accounts/sign-in/DetailsBlock'
+import '../../helpers/window-providers'
 
 // The saved on/off the Providers switch writes after main agrees.
 const updateSettings = vi.fn(() => Promise.resolve())

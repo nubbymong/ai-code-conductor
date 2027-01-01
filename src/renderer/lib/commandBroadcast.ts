@@ -79,7 +79,7 @@ import {
   RESENDABLE_CAUSES, TOAST_WORDS, alreadySent, missHint, notDeliveredTo, notDeliveredToName, sessionsWord, sentAndTyped, sentTo, someSentWithout, typedInto, waitingFor, waitingForMany,
   type MissCause, type ToastTone,
 } from './tab-toast-words'
-import { PROVIDER_NAMES } from '../provider-names'
+import { assistantName } from '../provider-names'
 import { SHOWS_IN_WORDS } from './shows-in-words'
 import { tabMachine, type WhereTab } from '../utils/tabWhere'
 import type { HostMachineRef } from '../utils/hostAccounts'
@@ -215,7 +215,7 @@ export function broadcastChoices(sessions: readonly BroadcastChoiceSession[], li
     choices.push({
       id,
       name: s.customName?.trim() || s.label || id,
-      agent: caps.agent ? PROVIDER_NAMES[caps.agent] : '',
+      agent: caps.agent ? assistantName(caps.agent) : '',
       machine: caps.mainRunsOn === 'remote' ? (stripSpoofableText(tabMachine(s as unknown as WhereTab, machines), 120) || 'SSH') : null,
       side: caps.mainRunsOn,
     })
@@ -512,7 +512,7 @@ export function waitingName(sessions: readonly BroadcastSession[], ids: readonly
   const names = new Set<string>()
   for (const s of sessions) {
     const agent = s && ids.includes(s.id) ? sessionCapabilities(s).agent : null
-    if (agent) names.add(PROVIDER_NAMES[agent])
+    if (agent) names.add(assistantName(agent))
   }
   return names.size === 1 ? [...names][0]! : ANY_AGENTS
 }

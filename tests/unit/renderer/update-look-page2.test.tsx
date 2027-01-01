@@ -21,9 +21,10 @@ const { FinishLook, isMany } = await import('../../../src/renderer/setup/look/Fi
 const W = await import('../../../src/renderer/setup/update-words')
 const U = await import('../../../src/shared/unsupported-machine')
 const { MAIN, OTHER } = await import('../../../src/renderer/setup/look/demo')
-const { PROVIDER_NAMES } = await import('../../../src/renderer/provider-names')
+import { PAGE_NAMES as PROVIDER_NAMES } from '../../helpers/page-names'
 const { MAC_FILE_NAME } = await import('../../../src/shared/app-name')
 import type { AssistantLook, Blue, MachineLook, MachineState, SessionLook, SubLook } from '../../../src/renderer/setup/look/types'
+import '../../helpers/window-providers'
 
 type Props = React.ComponentProps<typeof FinishLook>
 const ses = (id: string, name: string, state?: SessionLook['state']): SessionLook => ({ id, name, color: '#9a8cf0', harness: MAIN, machine: '', contextPercent: 40, state })

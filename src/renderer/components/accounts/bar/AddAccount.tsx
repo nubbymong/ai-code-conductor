@@ -14,7 +14,7 @@ import React, { useLayoutEffect, useRef, useState } from 'react'
 import { useOnChange, useOnChangeLayout, usePageKeep } from '../../../stores/paneOcclusionStore'
 import { type IdentityColorKey } from '../../../../shared/identity-colors'
 import { SIGN_IN_METHODS, type AccountsSnapshot, type ProviderId, type SignInMethod } from '../../../../shared/providers'
-import { PROVIDER_NAMES } from '../../../provider-names'
+import { assistantName } from '../../../provider-names'
 import { providerView } from '../../../stores/providerAccountsStore'
 import { useSignInRunStore } from '../../../stores/signInRunStore'
 import { DateField } from '../../DateField'
@@ -72,7 +72,7 @@ export interface AddAccountProps {
 export function AddAccount({ providers, initialProvider, items, now, theme, onAdd, onAccent, snapshot, taken = [], draft, comeback, onShow }: AddAccountProps) {
   const first = draft?.providerId ?? initialProvider
   const [providerId, setProviderId] = useState<ProviderId | undefined>(first && providers.includes(first) ? first : providers[0])
-  const providerName = providerId ? (PROVIDER_NAMES[providerId] ?? providerId) : ''
+  const providerName = providerId ? assistantName(providerId) : ''
   const offered = suggestNaming(providerId, providerName, [...items, ...taken])
   const suggested = providerId ? offered.name : ''
   const usedBy = offered.usedBy
@@ -172,7 +172,7 @@ export function AddAccount({ providers, initialProvider, items, now, theme, onAd
                     data-testid={`accounts-add-provider-${p}`}
                   >
                     <span className="inline-flex" style={{ opacity: on ? 1 : 0.6 }} data-testid="accounts-add-provider-pill"><AccountsHarnessMark providerId={p} decorative /></span>
-                    {PROVIDER_NAMES[p] ?? p}
+                    {assistantName(p)}
                   </button>
                 )
               })}

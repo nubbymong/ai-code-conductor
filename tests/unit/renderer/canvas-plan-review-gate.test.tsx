@@ -22,6 +22,7 @@ import type { Annotation, CanvasReviewState, CanvasVersion, Review } from '../..
 vi.mock('@excalidraw/excalidraw', () => ({ exportToBlob: vi.fn() }))
 
 import { paneSketchProps } from './canvas-panel-harness'
+import '../../helpers/window-providers'
 const CanvasNotesPanel = (await import('../../../src/renderer/components/CanvasNotesPanel')).default
 const { planApproveBlock, decisionLabels, deliverAgentMarker } = await import('../../../src/renderer/components/CanvasNotesPanel')
 const { useCanvasReviewStore } = await import('../../../src/renderer/stores/canvasReviewStore')

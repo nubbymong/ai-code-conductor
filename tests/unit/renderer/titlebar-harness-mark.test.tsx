@@ -20,6 +20,7 @@ import {
   SENTINEL_HARNESS_NAME, SENTINEL_PROVIDERS,
   type SentinelFinding, type SentinelHarnessRecord, type SentinelProvider, type SentinelStateSnapshot,
 } from '../../../src/shared/sentinel-types'
+import '../../helpers/window-providers'
 /** The two switches of Settings for the assistants in use. */
 const choiceSettings = (choice: 'claude' | 'codex' | 'both') => ({ claudeEnabled: choice !== 'codex', codexEnabled: choice !== 'claude' })
 

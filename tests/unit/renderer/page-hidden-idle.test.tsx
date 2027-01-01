@@ -30,6 +30,7 @@ import { PAGE_TAB_META } from '../../../src/renderer/page-tab-meta'
 import type { ViewType } from '../../../src/renderer/types/views'
 import { PageHost, PageBody, type PageActions, type PageBodyProps } from '../../../src/renderer/components/PageHost'
 import type { SettingsTab, SettingsTabRequest } from '../../../src/renderer/components/SettingsPage'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 

@@ -5347,12 +5347,11 @@
     {
       "path": "src/renderer/components/SettingsPage.tsx",
       "predicates": [
-        "P05",
         "P11"
       ],
       "category": "SETUP",
       "disposition": "replace",
-      "evidence": "WP2 commit 6g: the Codex tab is retired; its on/off switch, status, install commands and sign-in live in Settings, Accounts (tests/unit/renderer/accounts-surface.test.tsx, tests/unit/renderer/providers-card-install-commands.test.tsx), and a deep link naming the retired tab opens Accounts (tests/unit/renderer/settings-codex-tab-retired.test.tsx) (WP1.6, WP1.7); WP2 commit 6g round 1: openSettingsHandler, the app:openSettings listener, tested with real events (WP1.6); tests/unit/renderer/settings-codex-tab-retired.test.tsx; WP2 final fixes (VM capture at 38cbc9d7): every select and text field draws the strong keyboard focus ring, not Codex code (WP1.33); tests/unit/renderer/settings-select-focus.test.ts; WP2 final fixes (VM capture at 7a3245ba): the small grey helper text uses --text-muted and the selected tab's wash is 8%, so both clear 4.5:1, which is not Codex code (WP1.33); tests/unit/renderer/token-contrast.test.ts; the two text fields' placeholders are --text-muted, which is not Codex code (WP1.33); tests/unit/renderer/token-contrast.test.ts; the shortcut capture boxes draw the strong focus ring and the tabs rail its inset form, which is not Codex code (WP1.33); tests/unit/renderer/settings-select-focus.test.ts, tests/unit/renderer/token-contrast.test.ts; WP2 P3 usage track MP6 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, usage footer settings, D2, Q1.5): the bar toggles read Claude Code's labels from cached figures (no network fetch), Codex's from its windows and live sessions; a footer card per provider led by its mark with Codex in use, writing <provider>:<label>; the Codex note shows while Codex is in use and no longer says its account is not reported (WP1.60 enable/disable); tests/unit/renderer/settings-footer-bars.test.tsx; tests/unit/renderer/statusline-banner-codex.test.ts; WP2 P3 usage track MP6 review fixes: beside Codex, Claude Code's footer card always offers 5h and Weekly (a fresh install has it too); the hidden list is read with the shared reader; live labels are selected as labels (WP1.60 enable/disable); tests/unit/renderer/settings-footer-bars.test.tsx; WP2 PR 3 P3.9 (rows 39, 42): the Sentinel section says what it watches and what its analysis spends for the assistants in use, and its Analysis account select lists the Codex accounts when the analysis runs on Codex (saved as sentinelCodexAccountId), Claude Code alone as before (WP1.60); tests/unit/renderer/settings-sentinel-codex.test.tsx; WP2 PR 3 P3.10: the Watchdog safeguard hint says it is for Claude Code sessions only (WP1.35); copy only, no rendering test: what it says is what tests/unit/main/watchdog/codex-watchdog.test.ts proves (no safeguard check for Codex); WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): the indexing texts name Codex's transcripts; tests/unit/renderer/logs-disabled-states.test.tsx; WP2 PR 4 P4.4 (row 56): the Codex log folders panel under Open log folder (WP1.68); tests/unit/renderer/account-log-folders-panel.test.tsx",
+      "evidence": "WP2 commit 6g: the Codex tab is retired; its on/off switch, status, install commands and sign-in live in Settings, Accounts (tests/unit/renderer/accounts-surface.test.tsx, tests/unit/renderer/providers-card-install-commands.test.tsx), and a deep link naming the retired tab opens Accounts (tests/unit/renderer/settings-codex-tab-retired.test.tsx) (WP1.6, WP1.7); WP2 commit 6g round 1: openSettingsHandler, the app:openSettings listener, tested with real events (WP1.6); tests/unit/renderer/settings-codex-tab-retired.test.tsx; WP2 final fixes (VM capture at 38cbc9d7): every select and text field draws the strong keyboard focus ring, not Codex code (WP1.33); tests/unit/renderer/settings-select-focus.test.ts; WP2 final fixes (VM capture at 7a3245ba): the small grey helper text uses --text-muted and the selected tab's wash is 8%, so both clear 4.5:1, which is not Codex code (WP1.33); tests/unit/renderer/token-contrast.test.ts; the two text fields' placeholders are --text-muted, which is not Codex code (WP1.33); tests/unit/renderer/token-contrast.test.ts; the shortcut capture boxes draw the strong focus ring and the tabs rail its inset form, which is not Codex code (WP1.33); tests/unit/renderer/settings-select-focus.test.ts, tests/unit/renderer/token-contrast.test.ts; WP2 P3 usage track MP6 (owner decision 2026-09-27, docs/wp1/owner-decisions-2026-09-27.md; the approved canvas, usage footer settings, D2, Q1.5): the bar toggles read Claude Code's labels from cached figures (no network fetch), Codex's from its windows and live sessions; a footer card per provider led by its mark with Codex in use, writing <provider>:<label>; the Codex note shows while Codex is in use and no longer says its account is not reported (WP1.60 enable/disable); tests/unit/renderer/settings-footer-bars.test.tsx; tests/unit/renderer/statusline-banner-codex.test.ts; WP2 P3 usage track MP6 review fixes: beside Codex, Claude Code's footer card always offers 5h and Weekly (a fresh install has it too); the hidden list is read with the shared reader; live labels are selected as labels (WP1.60 enable/disable); tests/unit/renderer/settings-footer-bars.test.tsx; WP2 PR 3 P3.9 (rows 39, 42): the Sentinel section says what it watches and what its analysis spends for the assistants in use, and its Analysis account select lists the Codex accounts when the analysis runs on Codex (saved as sentinelCodexAccountId), Claude Code alone as before (WP1.60); tests/unit/renderer/settings-sentinel-codex.test.tsx; WP2 PR 3 P3.10: the Watchdog safeguard hint says it is for Claude Code sessions only (WP1.35); copy only, no rendering test: what it says is what tests/unit/main/watchdog/codex-watchdog.test.ts proves (no safeguard check for Codex); WP2 PR 3 P3.12 (rows 31, 32, 65; logs and GitHub context; parity) (WP1.68): the indexing texts name Codex's transcripts; tests/unit/renderer/logs-disabled-states.test.tsx; WP2 PR 4 P4.4 (row 56): the Codex log folders panel under Open log folder (WP1.68); tests/unit/renderer/account-log-folders-panel.test.tsx; the Status line page's note for an assistant and the terminal settings' names come from the packages: no check of a provider's name or switch is written here (tests/unit/renderer/window-assistant-words.test.tsx) (WP1.68)",
       "note": "the Codex tab is replaced by the Providers card in Settings, Accounts, driven by the Accounts snapshot (the renderer provider descriptors are consumed by no surface); WP1.6, WP1.7 and WP1.60 stay planned in traceability"
     },
     {
@@ -5610,16 +5609,6 @@
       "note": "copy only"
     },
     {
-      "path": "src/renderer/components/github/sections/recent-files-heading.ts",
-      "predicates": [
-        "P11"
-      ],
-      "category": "UI-ONLY",
-      "disposition": "added",
-      "evidence": "new WP2 PR 3 P3.12 round 1 (rows 31, 32, 65; ADR-009 pass 1, spec, quality and VM findings) module (src/renderer/components/github/sections/recent-files-heading.ts): the GitHub Session Context's recent-files heading names the session's own assistant (WP1.68); tests/unit/renderer/session-context-heading.test.ts",
-      "note": "created by WP2 PR 3 P3.12 round 1; pure"
-    },
-    {
       "path": "src/renderer/components/insights/CodexRunConfirm.tsx",
       "predicates": [
         "P01",
@@ -5792,12 +5781,11 @@
     {
       "path": "src/renderer/components/sidebar/Badges.tsx",
       "predicates": [
-        "P05",
         "P11"
       ],
       "category": "UI-ONLY",
       "disposition": "replace",
-      "evidence": "unchanged observable behaviour: the session type badges render as before; WP2 (37876e4f) drew their glyphs as CodexGlyph and ClaudeGlyph and added ProviderMark, the same mark sized for Settings, Accounts; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); WP2 PR 3 P3.10: (row 46) the working pill names the session's assistant (Codex on a Codex card); Claude's reads as before (WP1.68); tests/unit/renderer/active-indicator.test.tsx",
+      "evidence": "unchanged observable behaviour: the session type badges render as before; WP2 (37876e4f) drew their glyphs as CodexGlyph and ClaudeGlyph and added ProviderMark, the same mark sized for Settings, Accounts; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md); runs unchanged in the merge-candidate suite (WP1.33); WP2 PR 3 P3.10: (row 46) the working pill names the session's assistant (Codex on a Codex card); Claude's reads as before (WP1.68); tests/unit/renderer/active-indicator.test.tsx; a mark's and a pill's colour and name come from the assistant's package: no check of a provider's name is written here (tests/unit/renderer/window-assistant-words.test.tsx) (WP1.68)",
       "note": "session/logs/sidebar surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope"
     },
     {
@@ -5847,12 +5835,11 @@
     {
       "path": "src/renderer/components/sidebar/SessionRow.tsx",
       "predicates": [
-        "P05",
         "P11"
       ],
       "category": "UI-ONLY",
       "disposition": "replace",
-      "evidence": "WP2 PR 3 P3.6 (rows 7 and 20; completion plan section 8): the card's account line reads the identity (utils/accountChip), and a Codex session's card names its registry account and wears its identity colour, as the strip does (WP1.40, WP1.68); tests/unit/renderer/account-chip-identity.test.tsx, tests/unit/renderer/codex-account-chip.test.ts; before that unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md) (WP1.33); reads settings.codexEnabled (the saved Codex switch, which main also reads as the Codex package's enablement key) and the provider labels; WP2 PR 3 P3.10: the busy sweep and the sleep moon for Codex sessions as for Claude's (agent sessions; a shell none), the pill naming Codex (WP1.68); tests/unit/renderer/active-indicator.test.tsx, tests/unit/renderer/sleep-indicator.test.tsx",
+      "evidence": "WP2 PR 3 P3.6 (rows 7 and 20; completion plan section 8): the card's account line reads the identity (utils/accountChip), and a Codex session's card names its registry account and wears its identity colour, as the strip does (WP1.40, WP1.68); tests/unit/renderer/account-chip-identity.test.tsx, tests/unit/renderer/codex-account-chip.test.ts; before that unchanged observable behaviour; baseline suite green at 6bafcc33 (docs/wp1/baseline-2026-09-19.md) (WP1.33); reads settings.codexEnabled (the saved Codex switch, which main also reads as the Codex package's enablement key) and the provider labels; WP2 PR 3 P3.10: the busy sweep and the sleep moon for Codex sessions as for Claude's (agent sessions; a shell none), the pill naming Codex (WP1.68); tests/unit/renderer/active-indicator.test.tsx, tests/unit/renderer/sleep-indicator.test.tsx; the card reads the model and effort by its assistant's package and reads no switch: no check of a provider's name is written here (tests/unit/renderer/window-assistant-words.test.tsx, tests/unit/renderer/active-indicator.test.tsx) (WP1.68)",
       "note": "session/logs/sidebar surface (runtime work package); provider conditionals here are outside the WP1 core/shared AST rule scope"
     },
     {
@@ -6279,13 +6266,14 @@
       "predicates": [
         "P01",
         "P04",
+        "P05",
         "P07",
         "P10",
         "P11"
       ],
       "category": "SETUP",
       "disposition": "added",
-      "evidence": "Codex renderer descriptor entry point; tests/wp1/provider-conformance.test.ts (WP1.56, WP1.66); WP2 PR 4 P4.11 (4bf3d0ac): the Codex descriptor is stable: the Beta label comes off in the release where parity lands (row 54); the maturity field stays (WP1.21); tests/wp1/provider-conformance.test.ts",
+      "evidence": "Codex renderer descriptor entry point; tests/wp1/provider-conformance.test.ts (WP1.56, WP1.66); WP2 PR 4 P4.11 (4bf3d0ac): the Codex descriptor is stable: the Beta label comes off in the release where parity lands (row 54); the maturity field stays (WP1.21); tests/wp1/provider-conformance.test.ts; the descriptor names the setting that switches Codex, the one that holds the answer, its page name and its colour (tests/wp1/provider-conformance.test.ts) (WP1.66)",
       "note": "2.1.3-beta.39: also matches P07 from its own options block, the second harness's config-form member for the config editor (ADR-056)"
     },
     {
@@ -8769,6 +8757,16 @@
       "disposition": "added",
       "evidence": "new WP2 PR 4 lane ISO (2026-10-04) test helper (3c50f66f): the home guard every vitest run loads first; it names CODEX_HOME and .codex only to capture the real ones as protected roots and to point the variable at an isolated folder; tests never act on a real home (WP1.33); tests/unit/test-isolation/home-guard.test.ts",
       "note": "created by WP2 PR 4 (lane ISO): enforced test isolation"
+    },
+    {
+      "path": "tests/helpers/page-names.ts",
+      "predicates": [
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test helper: the names the pages give the two assistants, written out, for the suites that read a name off a page (tests/unit/renderer/menu-pins.test.tsx; WP1.68)",
+      "note": ""
     },
     {
       "path": "tests/helpers/provider-package-parts.ts",
@@ -17216,6 +17214,29 @@
       "category": "TEST",
       "disposition": "added",
       "evidence": "new 2.1.3-beta.43 lane WHEL43 (#874, the wheel over a program that tracks the mouse): the reports one wheel event is worth; no legacy Codex code path (WP1.68); tests/unit/renderer/wheel-reports.test.ts",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/window-assistant-kite.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: a made-up third assistant's name, mark, colour and switch in the window come from its descriptor alone; the other switches stay their own (WP1.66); tests/unit/renderer/window-assistant-kite.test.tsx",
+      "note": ""
+    },
+    {
+      "path": "tests/unit/renderer/window-assistant-words.test.tsx",
+      "predicates": [
+        "P04",
+        "P05",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new test: every sentence, name, mark and colour the window gives of the two assistants, for every saved setting of their switches, written out; the P04 hits are reads of a codex member, no Codex home is resolved (WP1.68); tests/unit/renderer/window-assistant-words.test.tsx",
       "note": ""
     },
     {

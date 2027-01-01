@@ -22,6 +22,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { DetachedRemote } from '../../../src/shared/types'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 

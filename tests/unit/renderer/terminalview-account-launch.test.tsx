@@ -273,6 +273,9 @@ const answer = async (yes: boolean) => {
 const refused = (why: string) => new Error(`Error invoking remote method 'pty:spawn': Error: Codex session refused: ${why}`)
 
 beforeEach(() => {
+  // The view reads each assistant's switch and name from its package, composed as at start (some suites below empty the
+  // registry after their cases).
+  composeRendererProviders()
   rafQueue = []
   installRaf()
   spawn.mockClear()
@@ -552,6 +555,9 @@ describe('a Codex session on another machine', () => {
   }
 
   it('starts at once with its Codex options: no account named, nothing asked, even on a session bound to the sign-in already here', async () => {
+    // With no package registered, as this case was written: a registered Codex package says its accounts sign in on
+    // machines, and the tab then names its saved one (the suite on registry accounts below).
+    _resetRendererProviderRegistryForTest()
     mountCodexSsh(codexSession({ sessionType: 'ssh', providerAccountId: 'acc-local' }))
     await settle()
     expect(useLaunchAckStore.getState().queue).toHaveLength(0)

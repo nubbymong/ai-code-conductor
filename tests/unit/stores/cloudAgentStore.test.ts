@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import { useCloudAgentStore } from '../../../src/renderer/stores/cloudAgentStore'
 import type { CloudAgent } from '../../../src/renderer/types/electron'
+import '../../helpers/window-providers'
 
 function makeAgent(overrides: Partial<CloudAgent> = {}): CloudAgent {
   return {

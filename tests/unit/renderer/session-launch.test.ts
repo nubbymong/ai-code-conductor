@@ -4,6 +4,7 @@ import { shouldGateAccountChoice, canSwitchAccountForSession, isHelperTab, sshMa
 import { PROVIDER_IDS } from '../../../src/shared/providers/ids'
 import fs from 'node:fs'
 import path from 'node:path'
+import '../../helpers/window-providers'
 
 describe('the partner header names the tab\'s own assistant (walk fix N4)', () => {
   it('Codex for a Codex tab; Claude for a Claude tab or one with no provider, as before', () => {

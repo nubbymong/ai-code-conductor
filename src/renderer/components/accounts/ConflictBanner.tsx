@@ -8,7 +8,7 @@ import React, { useState } from 'react'
 import type { AccountsSnapshot, IdentityConflictView } from '../../../shared/providers'
 import { resolveIdentityColor, type IdentityColorKey } from '../../../shared/identity-colors'
 import { providerView } from '../../stores/providerAccountsStore'
-import { PROVIDER_NAMES } from '../../provider-names'
+import { assistantName } from '../../provider-names'
 import { ColourChip, LineButton } from '../rows/RowParts'
 import { TONE_COLOUR } from './SignInLayers'
 import type { ActionResult } from './model'
@@ -23,7 +23,7 @@ export function ConflictBanner({ conflict, snapshot, theme, onResolve }: {
 }) {
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const provider = providerView(snapshot, conflict.providerId)?.displayName ?? PROVIDER_NAMES[conflict.providerId]
+  const provider = providerView(snapshot, conflict.providerId)?.displayName ?? assistantName(conflict.providerId)
   const resolve = async (keep: 'registry' | 'legacy') => {
     setBusy(true)
     setError(null)

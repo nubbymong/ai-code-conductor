@@ -40,6 +40,7 @@ import { useConfigAccountsStore, _resetConfigAccountsStoreForTest } from '../../
 import { useProviderAccountsStore } from '../../../src/renderer/stores/providerAccountsStore'
 import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
 import { composeRendererProviders } from '../../../src/renderer/providers'
+import '../../helpers/window-providers'
 
 function launchWith(config: any): any {
   let captured: any = null

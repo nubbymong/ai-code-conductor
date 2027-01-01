@@ -23,6 +23,7 @@ import CodexCanvasNotices from '../../../src/renderer/components/CodexCanvasNoti
 import { useCodexMarkerNoticeStore, setupCodexMarkerNoticeListener, parseMarkerUndelivered, _resetCodexMarkerNoticesForTest, MARKER_NOTICES_PER_CANVAS, MARKER_NOTICE_CANVASES } from '../../../src/renderer/stores/codexMarkerNoticeStore'
 import type { CanvasMarkerUndelivered, CanvasSessionGuidance } from '../../../src/shared/types'
 import type { HookEventSignal } from '../../../src/shared/hook-types'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 

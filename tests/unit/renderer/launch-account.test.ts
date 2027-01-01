@@ -29,6 +29,7 @@ import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores
 import type { TerminalConfig } from '../../../src/renderer/stores/configStore'
 import { resolveLaunchBinding, chooseSessionAccount, emptyRegistry, makeOpaqueId, type ProviderRegistryDoc } from '../../../src/shared/providers'
 import { snapshot, provider, work, local, old, parked, gone } from './accounts-snapshot-harness'
+import '../../helpers/window-providers'
 
 // Electron wraps a handler's throw like this on the way to the renderer; main
 // throws `Codex session refused: <reason>` (src/main/ipc/pty-handlers.ts).

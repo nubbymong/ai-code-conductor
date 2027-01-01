@@ -23,6 +23,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
 
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
+import '../../helpers/window-providers'
 
 function makeSession(over: Partial<Session> = {}): Session {
   return {

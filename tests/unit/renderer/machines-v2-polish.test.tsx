@@ -24,6 +24,7 @@
 import React, { act } from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { $, $$, click, flush, heldSession, install, key, machine, mount, pick, remoteState, rerender, thisStatus, unmount, visible } from './machines-harness'
+import '../../helpers/window-providers'
 
 // The tab's own close (sshCloseStore) is watched: a plain tab closes at once
 // (the spy drops it, as the store does); an SSH tab that can be left running

@@ -6,7 +6,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useAppMetaStore } from '../stores/appMetaStore'
 import { useConfigStore } from '../stores/configStore'
 import { useSettingsStore } from '../stores/settingsStore'
-import { PROVIDER_ANSWERED_SETTING, selectProviderAccounts, useProviderAccountsStore } from '../stores/providerAccountsStore'
+import { answeredSettingOf, selectProviderAccounts, useProviderAccountsStore } from '../stores/providerAccountsStore'
 import { switchAssistant } from '../onboarding/save-provider-choice'
 import { useMachineSetupStore } from '../stores/machineSetupStore'
 import { LOGGING_CONSENT_VERSION, loggingConsentDue } from '../utils/logging-consent'
@@ -55,7 +55,7 @@ export function UpdateFlow({ due, current, sessions, onDone, shown = true }: Upd
   // An assistant that was never answered for, and that this computer uses, is on: what was working goes on working,
   // and the question of an earlier build is not asked. Switched on first, looked at after.
   const switchOnIfUsed = useCallback(async (id: ProviderId) => {
-    const answered = PROVIDER_ANSWERED_SETTING[id]
+    const answered = answeredSettingOf(id)
     if (!answered || useSettingsStore.getState().settings[answered] === true) return
     const snapshot = useProviderAccountsStore.getState().snapshot
     const used = firstUserOf(id, useConfigStore.getState().configs) !== null || selectProviderAccounts(snapshot, id).some((a) => a.lifecycle === 'active')

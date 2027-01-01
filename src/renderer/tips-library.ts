@@ -16,6 +16,7 @@
  */
 
 import { APP_NAME } from '../shared/app-name'
+import type { ProviderId } from '../shared/providers'
 
 export type TipCategory =
   | 'sessions'
@@ -32,13 +33,6 @@ export type TipCategory =
   | 'github'
 
 export type TipComplexity = 'simple' | 'intermediate' | 'advanced'
-
-/** An assistant a tip can be about on its own. */
-export type TipProvider = 'claude' | 'codex'
-
-/** How the tip card names each assistant beside its mark (the app's own
- *  provider names, as Settings, Accounts shows them). */
-export const TIP_PROVIDER_NAMES: Readonly<Record<TipProvider, string>> = { claude: 'Claude Code', codex: 'Codex' }
 
 /** An operating system, as Electron names it. */
 export type TipPlatform = 'win32' | 'darwin' | 'linux'
@@ -79,7 +73,7 @@ export interface Tip {
    *  it describes (as the code has it): the card shows that assistant's mark.
    *  A mark, not a filter (the owner's 2026-10-04 answer): the tip is offered
    *  whichever assistants are on. None: a tip about both, or about the app. */
-  provider?: TipProvider
+  provider?: ProviderId
   /** The operating systems the tip is about; offered only there (none: everywhere) */
   platforms?: TipPlatform[]
   variants: {

@@ -7,6 +7,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).window = (globalThis as any).window ?? {}
 ;(globalThis as any).window.electronAPI = {

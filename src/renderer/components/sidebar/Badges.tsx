@@ -3,8 +3,9 @@ import { createPortal } from 'react-dom'
 import type { CardRun } from './cardState'
 import type { PersistentKeeper, TransportBadgeKind } from './transportBadge'
 import { linkSay, type TabLinkState } from '../../stores/tabLinkStore'
-import { DEFAULT_PROVIDER_ID, isProviderId, unknownAssistantName } from '../../../shared/providers'
-import { tryGetRendererProvider } from '../../providers/core'
+import { DEFAULT_PROVIDER_ID, isProviderId, type ProviderId } from '../../../shared/providers'
+import { tryGetRendererProvider, type PaletteAccent } from '../../providers/core'
+import { assistantShortName } from '../../provider-names'
 import { PortalOnScreen, useOnChange } from '../../stores/paneOcclusionStore'
 
 /** How long an exiting chip stays mounted for its fade-out. Slightly over the
@@ -217,18 +218,28 @@ export function ClaudeGlyph({ size = 10 }: { size?: number }) {
   return <HarnessGlyph harness="claude" size={size} />
 }
 
+/** The tile of a mark in each colour of the palette, written out whole so the style build sees every class. */
+const MARK_TONE: Readonly<Record<PaletteAccent, string>> = {
+  lavender: 'bg-lavender/20 text-lavender', blue: 'bg-blue/20 text-blue', sapphire: 'bg-sapphire/20 text-sapphire',
+  sky: 'bg-sky/20 text-sky', teal: 'bg-teal/20 text-teal', green: 'bg-green/20 text-green',
+  yellow: 'bg-yellow/20 text-yellow', peach: 'bg-peach/20 text-peach', maroon: 'bg-maroon/20 text-maroon',
+  red: 'bg-red/20 text-red', mauve: 'bg-mauve/20 text-mauve', pink: 'bg-pink/20 text-pink',
+  flamingo: 'bg-flamingo/20 text-flamingo', rosewater: 'bg-rosewater/20 text-rosewater',
+}
+
 /**
  * A provider's mark at the size a surface needs: a tinted tile with the
- * harness's glyph (peach Claude, mauve Codex). Settings,
+ * harness's glyph, in its package's colour (peach Claude, mauve Codex). Settings,
  * Accounts and anything else that names a provider use this, so a provider
  * looks the same wherever it appears. `mono` draws the glyph alone, larger,
  * in the muted text colour and with no tinted tile: the Accounts page's
  * small, calm mark beside an account's name.
  */
-export function ProviderMark({ providerId, size = 16, title, mono = false }: { providerId: 'claude' | 'codex'; size?: number; title?: string; mono?: boolean }) {
+export function ProviderMark({ providerId, size = 16, title, mono = false }: { providerId: ProviderId; size?: number; title?: string; mono?: boolean }) {
   const glyph = Math.round(size * (mono ? 0.85 : 0.625))
   const radius = Math.max(4, Math.round(size * 0.25))
-  const tone = mono ? '' : providerId === 'codex' ? 'bg-mauve/20 text-mauve' : 'bg-peach/20 text-peach'
+  // An assistant with no package registered has no colour of its own: the peach tile.
+  const tone = mono ? '' : MARK_TONE[tryGetRendererProvider(providerId)?.accentToken ?? 'peach'] ?? MARK_TONE.peach
   return (
     <span
       className={`inline-flex items-center justify-center shrink-0 ${tone}`}
@@ -506,8 +517,7 @@ export function GroupFlagMarks({ need, alert, worst }: GroupFlags) {
 
 /** A session's harness, for its pill's colour and logo. */
 export type Harness = string
-const HARNESS_NAME: Readonly<Record<string, string>> = { claude: 'Claude', codex: 'Codex', shell: 'Terminal' }
-export function harnessName(harness: Harness): string { return Object.hasOwn(HARNESS_NAME, harness) ? HARNESS_NAME[harness] : unknownAssistantName(harness) }
+export function harnessName(harness: Harness): string { return harness === 'shell' ? 'Terminal' : assistantShortName(harness) }
 /** The harness an entry's mark is drawn for: a terminal's, else the assistant it names (a Claude one when it names none). One this version does
  *  not have keeps its own id, so it is drawn with the neutral mark and never as another assistant. */
 export function entryHarness(entry: { provider?: string; shellOnly?: boolean }): Harness { return entry.shellOnly ? 'shell' : entry.provider || DEFAULT_PROVIDER_ID }
@@ -545,11 +555,14 @@ export interface HarnessPillProps extends Omit<React.HTMLAttributes<HTMLSpanElem
  *   (`CardHarnessPill`): its class, its logo's class and the parts after the
  *   logo come in as props, and it keeps its own fit steps.
  *
- * A harness's colour is decided in one place, the stylesheet's `[data-harness]`
- * rules: this sets the attribute and `.hpill` does the rest.
+ * A registered assistant's logo takes its package's colour (one of the app
+ * palette's), set here as the logo's `--h`; a terminal's, and one with no
+ * package, takes the stylesheet's `[data-harness]` rules and `.hpill`.
  */
 export function HarnessPill({ harness, label, decorative = false, mark = false, className, logoClassName, logoTestId, pillRef, children, ...rest }: HarnessPillProps) {
   const named = decorative || !label ? { 'aria-hidden': true as const } : { role: 'img', 'aria-label': label, title: label }
+  const accent = tryGetRendererProvider(harness as ProviderId)?.accentToken
+  const tint = accent ? ({ '--h': `var(--color-${accent})` } as React.CSSProperties) : undefined
   return (
     <span
       ref={pillRef}
@@ -558,7 +571,7 @@ export function HarnessPill({ harness, label, decorative = false, mark = false, 
       className={['hpill', mark ? 'hpill--mark' : '', className ?? ''].filter(Boolean).join(' ')}
       data-harness={harness}
     >
-      <span className={logoClassName ?? 'hpill-logo'} data-testid={logoTestId}><HarnessGlyph harness={harness} /></span>
+      <span className={logoClassName ?? 'hpill-logo'} style={tint} data-testid={logoTestId}><HarnessGlyph harness={harness} /></span>
       {children}
     </span>
   )

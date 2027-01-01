@@ -16,6 +16,7 @@ import { act } from 'react'
 
 import ChatTranscriptView from '../../../../src/renderer/components/logs/ChatTranscriptView'
 import type { Logs2Message } from '../../../../src/renderer/hooks/useWindowedTurns'
+import '../../../helpers/window-providers'
 
 const YOU = String.fromCodePoint(0x276f)
 const CLAUDE = String.fromCodePoint(0x2733)

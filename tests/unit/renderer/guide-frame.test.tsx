@@ -16,6 +16,7 @@ import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores
 import { ASK_NOT_FOUND } from '../../../src/shared/ask-answer'
 import { guideFind } from '../../../src/shared/guide/search'
 import { GUIDE_TOPICS, GUIDE_WALKS, guideRowName } from '../../../src/shared/guide'
+import '../../helpers/window-providers'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

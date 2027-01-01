@@ -21,6 +21,7 @@ import React from 'react'
 import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest'
 import type { RemoteSessionsState } from '../../../src/shared/remote-machines'
 import { $, $$, click, install, machine, mount, pick, remoteState, unmount, visible } from './machines-harness'
+import '../../helpers/window-providers'
 
 const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
 const { useDetachedRemotesStore } = await import('../../../src/renderer/stores/detachedRemotesStore')

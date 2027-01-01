@@ -81,7 +81,7 @@ import { DAY, NOW as SEED_NOW, ownerSeed, pid, profileKey, registryKey, rid, REG
 import type { AccountView } from '../../../src/shared/providers'
 import * as M from './machines-harness'
 import * as Start from './start-session-harness'
-import { PROVIDER_NAMES } from '../../../src/renderer/provider-names'
+import { PAGE_NAMES as PROVIDER_NAMES } from '../../helpers/page-names'
 
 // PR 2's surfaces: the sidebar's menus, a tab's, the terminal's and the Model pill's.
 const { default: Sidebar } = await import('../../../src/renderer/components/Sidebar')
@@ -101,6 +101,7 @@ const { switchAccountItems } = await import('../../../src/renderer/utils/switchA
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')
 const { chatgptSignIn } = await import('./accounts-snapshot-harness')
 import type { ModelRegistry } from '../../../src/shared/model-registry'
+import '../../helpers/window-providers'
 
 // PR 3's surfaces: the command bar's menus (16-22) and Snap's (23).
 const { default: CommandBar } = await import('../../../src/renderer/components/CommandBar')

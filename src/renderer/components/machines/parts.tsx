@@ -15,7 +15,7 @@ import type { MachineReasonCode } from '../../../shared/machine-reason-words'
 import { MACHINE_REASON_WORDS, machineReasonText, reasonDataText } from '../../../shared/machine-reason-words'
 import type { MachineToolStamp } from '../../../shared/machine-tools'
 import type { ProviderId } from '../../../shared/providers'
-import { PROVIDER_NAMES } from '../../provider-names'
+import { assistantName } from '../../provider-names'
 import { HarnessPill } from '../sidebar/Badges'
 import type { DotTone, RunningRow } from './model'
 import { toolName, toolOff, toolPips, toolRowWord } from './model'
@@ -290,7 +290,7 @@ export function Chip({ colour, off, label, title, testId }: { colour?: string; o
  *  logo alone in a flat dark round pill named for a screen reader and the
  *  hover. */
 export function HarnessMark({ provider }: { provider: ProviderId }) {
-  return <HarnessPill harness={provider} label={PROVIDER_NAMES[provider] ?? String(provider)} mark data-testid="machines-harness" data-provider={provider} />
+  return <HarnessPill harness={provider} label={assistantName(provider)} mark data-testid="machines-harness" data-provider={provider} />
 }
 
 /** The in-use pill: how many sessions run on an account there. */

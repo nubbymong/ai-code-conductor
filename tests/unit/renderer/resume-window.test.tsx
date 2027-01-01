@@ -21,6 +21,7 @@ import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores
 import { useHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
 import type { OfferStandingView } from '../../../src/renderer/hooks/useOfferStanding'
 import type { SavedSession } from '../../../src/shared/types'
+import '../../helpers/window-providers'
 
 const DID = 'a'.repeat(32)
 const local = (id: string, label: string, over: Partial<SavedSession> = {}): SavedSession => ({

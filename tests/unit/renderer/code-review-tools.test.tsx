@@ -18,6 +18,7 @@ import { describe, it, expect } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import type { AccountsSnapshot, AccountView, ProviderInstallationView } from '../../../src/shared/providers'
+import '../../helpers/window-providers'
 
 const { reviewToolView, REVIEW_TOOL_ROWS, REVIEW_REASONS } = await import('../../../src/renderer/components/settings/CodeReviewTools')
 type ReviewToolKey = 'codexReview' | 'claudeReview'

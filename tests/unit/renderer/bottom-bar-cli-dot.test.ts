@@ -48,6 +48,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import fs from 'fs'
 import path from 'path'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 ;(globalThis as any).__APP_VERSION__ = '9.9.9-test'

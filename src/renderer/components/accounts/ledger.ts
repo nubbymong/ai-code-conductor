@@ -22,7 +22,7 @@ import {
   accountDisplayName, accountForLegacyId, accountState, confirmEachLaunchWhy, identityOf, linkedAccountLabel, linkedAccounts, managedListProviders,
   providerView, selectProviderAccounts, showsReviewerBadge,
 } from '../../stores/providerAccountsStore'
-import { PROVIDER_NAMES } from '../../provider-names'
+import { assistantName } from '../../provider-names'
 import type { AccountKey, AccountsPageData } from './model'
 import { hasPendingCard } from './pending'
 import { CANNOT_CHECK_HERE, NEEDS_ATTENTION } from './words'
@@ -177,7 +177,7 @@ function linkedOf(snapshot: AccountsSnapshot | null, account: AccountView | unde
   if (!account) return []
   return linkedAccounts(snapshot, account).map((a) => ({
     providerId: a.providerId,
-    providerName: providerView(snapshot, a.providerId)?.displayName ?? PROVIDER_NAMES[a.providerId],
+    providerName: providerView(snapshot, a.providerId)?.displayName ?? assistantName(a.providerId),
     label: linkedAccountLabel(snapshot, a),
   }))
 }

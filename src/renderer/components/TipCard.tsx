@@ -1,7 +1,8 @@
 import React from 'react'
 import { useTipsStore, countUnseenTips } from '../stores/tipsStore'
 import type { ViewType } from '../types/views'
-import { resolveBody, resolveFocusHint, TIP_PROVIDER_NAMES } from '../tips-library'
+import { resolveBody, resolveFocusHint } from '../tips-library'
+import { assistantName } from '../provider-names'
 import { BrandMark } from './BrandMark'
 import { ProviderMark } from './sidebar/Badges'
 import { LightbulbMark } from './ui/LightbulbMark'
@@ -348,7 +349,7 @@ export default function TipCard({ onClose, onNavigate, sidebarCollapsed }: Props
                 (the owner's 2026-10-04 answer: a mark, not a filter). */}
             {tip.provider && (
               <span className="inline-block align-[-2px] mr-1.5">
-                <ProviderMark providerId={tip.provider} size={15} title={TIP_PROVIDER_NAMES[tip.provider]} />
+                <ProviderMark providerId={tip.provider} size={15} title={assistantName(tip.provider)} />
               </span>
             )}
             {content.title}

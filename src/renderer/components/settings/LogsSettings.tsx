@@ -41,7 +41,7 @@ import { WaitEdge } from '../ui/Waiting'
 import { DeleteDialog, type DeleteRefusal } from '../logs/DeleteDialog'
 import { exportNames, isBadWord, runExport } from '../logs/useConversationActions'
 import { countOf, numOf } from '../logs/list-words'
-import { PROVIDER_NAMES } from '../../provider-names'
+import { assistantName } from '../../provider-names'
 import { useFocusTrap } from '../../hooks/useFocusTrap'
 import { useOnChange, useOnChangeLayout } from '../../stores/paneOcclusionStore'
 import { restartLogging, useLoggingNow, useOnLoggingBack } from '../../lib/logging-service'
@@ -227,13 +227,13 @@ export function LogsSettings({ settings, inUse, save, reveal, onRevealed }: Logs
             <div key={id} className="flex items-center justify-between gap-4" data-testid={`settings-logs-row-${id}`}>
               <span className="text-sm text-text shrink-0 inline-flex items-center gap-2">
                 <ProviderMark providerId={id} size={14} />
-                {`Index ${PROVIDER_NAMES[id]}`}
+                {`Index ${assistantName(id)}`}
               </span>
               <div className="flex-1 max-w-xs">
                 <Toggle
                   on={on}
                   onClick={() => save({ loggingOffProviders: on ? [...off, id] : off.filter((x) => x !== id) })}
-                  label={`Index ${PROVIDER_NAMES[id]}`}
+                  label={`Index ${assistantName(id)}`}
                   asSwitch
                   testId={`settings-logs-switch-${id}`}
                 />

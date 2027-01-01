@@ -15,6 +15,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { Session } from '../../../src/renderer/stores/sessionStore'
 import type { SwitchList } from '../../../src/renderer/components/switch-account/useSwitchList'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 

@@ -10,6 +10,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import fs from 'node:fs'
 import path from 'node:path'
+import '../../helpers/window-providers'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const updateSettings = vi.fn()

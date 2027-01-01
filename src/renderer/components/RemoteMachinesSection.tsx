@@ -15,7 +15,7 @@ import { refusalPlaceOf } from '../../shared/machine-setup-rows'
 import type { RemoteMachineSessions, RemoteMachineView, RemoteMachinesState } from '../../shared/remote-machines'
 import type { ProviderId } from '../../shared/providers'
 import { REACH_FINAL_WORDS } from '../../shared/machine-reach'
-import { PROVIDER_NAMES } from '../provider-names'
+import { assistantName } from '../provider-names'
 import { LineButton } from './rows/RowParts'
 import { RemoteCard } from './machines/Cards'
 import { DotsButton, ItemMenu } from './ui/ItemMenu'
@@ -38,7 +38,7 @@ export function harnessesOf(m: Pick<RemoteMachineView, 'claudeVersion' | 'codexV
   ]
   return rows
     .filter((r) => !!r.version || !!r.code)
-    .map((r) => ({ provider: r.provider, name: PROVIDER_NAMES[r.provider], ...(r.version ? { version: r.version } : { code: r.code }) }))
+    .map((r) => ({ provider: r.provider, name: assistantName(r.provider), ...(r.version ? { version: r.version } : { code: r.code }) }))
 }
 
 /** A machine's Connection rows: SSH Persistent (kept, off, the usual path),

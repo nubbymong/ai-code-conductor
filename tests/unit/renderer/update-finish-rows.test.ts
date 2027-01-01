@@ -4,6 +4,7 @@ import { assistantDue, assistantsSettled, firstUserOf, machineRows, offOnPurpose
 import { composeRendererProviders } from '../../../src/renderer/providers'
 import { failedState } from '../../../src/renderer/setup/machine-setup'
 import { unsupportedIssueUrl, unsupportedLine, unsupportedSystemOf } from '../../../src/shared/unsupported-machine'
+import '../../helpers/window-providers'
 
 const ssh = (id: string, host: string, over: Record<string, unknown> = {}) => ({
   id, label: `label ${id}`, sessionType: 'ssh', sshConfig: { host, port: 22, username: 'dev' }, ...over,

@@ -5,8 +5,8 @@ import React, { useLayoutEffect, useRef, useState } from 'react'
 import { thisComputerKind } from '../../../shared/machine-kinds'
 import { MAC_FILE_NAME } from '../../../shared/app-name'
 import { MachineGlyph } from '../../components/MachineMark'
-import { HarnessGlyph, harnessName } from '../../components/sidebar/Badges'
-import { PROVIDER_NAMES } from '../../provider-names'
+import { HarnessGlyph } from '../../components/sidebar/Badges'
+import { assistantName } from '../../provider-names'
 import SavedRowPart from '../../parts/SavedRowPart'
 import SessionHeadPart from '../../parts/SessionHeadPart'
 import { WaitEdge } from '../../components/ui/Waiting'
@@ -67,7 +67,7 @@ function AssistantCardLook({ a, lead, blue, onPress, onStop, onWay }: { a: Assis
   const printed = !!a.command || !!a.lines?.length
   const busy = !!a.action?.busy
   const lineId = `look-${a.id}-line`
-  const name = (PROVIDER_NAMES as Readonly<Record<string, string | undefined>>)[a.id] ?? harnessName(a.id)
+  const name = assistantName(a.id)
   return (
     <div className="lk-tcard lk-ac lk-nrow" role="listitem" data-row={a.id} data-kind="assistant" data-state={a.done ? 'done' : busy ? 'running' : 'open'} data-lead={lead ? '' : undefined} data-testid={`look-assistant-${a.id}`}>
       <div className="lk-tc-head">

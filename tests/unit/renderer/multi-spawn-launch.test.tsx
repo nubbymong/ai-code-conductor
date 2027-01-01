@@ -31,6 +31,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => ({
 vi.mock('../../../src/renderer/utils/resumePicker', () => ({ markSessionForResumePicker: vi.fn() }))
 
 import { useLaunchConfig } from '../../../src/renderer/hooks/useLaunchConfig'
+import '../../helpers/window-providers'
 
 const config = (over: Record<string, unknown> = {}) => ({
   id: 'cfg-1',

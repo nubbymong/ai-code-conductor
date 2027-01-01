@@ -1,5 +1,6 @@
 import { useSettingsStore } from '../stores/settingsStore'
-import { usesClaude, usesCodex, type ProviderChoiceView } from '../onboarding/provider-choice'
+import { usesClaude, usesCodex, assistantPreference, type ProviderChoiceView } from '../onboarding/provider-choice'
+import { assistantName } from '../provider-names'
 import { askConductorProviderFor, type AskConductorProvider } from '../../shared/ask-conductor-provider'
 
 /**
@@ -39,7 +40,7 @@ export function askConductorChoiceShown(settings: ProviderChoiceView = useSettin
 
 /** True while `provider` is switched on. */
 export function askProviderIsOn(provider: AskConductorProvider, settings: ProviderChoiceView = useSettingsStore.getState().settings): boolean {
-  return provider === 'codex' ? usesCodex(settings) : usesClaude(settings)
+  return assistantPreference(provider, settings) === 'on'
 }
 
 /** True when Ask Conductor cannot launch now. */
@@ -75,6 +76,5 @@ export function useAskConductorChoiceShown(): boolean {
  *  assistant until it is closed (the choice applies the next time Ask
  *  starts), and nothing is typed into an assistant that is off. */
 export function askTabProviderOff(provider: AskConductorProvider): string {
-  const name = provider === 'codex' ? 'Codex' : 'Claude Code'
-  return `The open Ask Conductor tab runs on ${name}, which is off. Turn it on in Settings, Accounts, or close the tab and ask again.`
+  return `The open Ask Conductor tab runs on ${assistantName(provider)}, which is off. Turn it on in Settings, Accounts, or close the tab and ask again.`
 }

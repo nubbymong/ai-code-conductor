@@ -14,7 +14,8 @@ import type {
   SetReviewerDefaultRequest, SetSettingsChoiceRequest, KnownAuthState, SignInMethod, InstallRecipeView, PathHintView, UpdateIdentityRequest, IdentityView, SignInPhase,
 } from '../../shared/providers'
 import { SIGN_IN_METHODS, sentinelCodexAccountOffered } from '../../shared/providers'
-import { useSettingsStore } from './settingsStore'
+import { useSettingsStore, type AppSettings } from './settingsStore'
+import { tryGetRendererProvider } from '../providers/core'
 import { usesClaude, type ProviderChoiceView } from '../onboarding/provider-choice'
 
 interface ProviderAccountsState {
@@ -73,41 +74,40 @@ async function call<T extends object>(run: () => Promise<AccountsResult<T>> | un
 
 const api = () => window.electronAPI.providerAccounts
 
-/** Where each provider's on/off is saved: the same keys main reads (each
- *  package's `enablement.settingsKey`). Main's own switch is held only until
- *  the saved setting says otherwise, so a choice made here is saved too. */
-export const PROVIDER_ENABLED_SETTING: Readonly<Record<ProviderId, 'claudeEnabled' | 'codexEnabled'>> = Object.freeze({
-  claude: 'claudeEnabled',
-  codex: 'codexEnabled',
-})
+/** The setting that holds a provider's on/off, as its package names it: the same key main reads (main's package's
+ *  `enablement.settingsKey`). Main's own switch is held only until the saved setting says otherwise, so a choice made
+ *  here is saved too. Undefined for an id with no package registered. */
+export function enabledSettingOf(providerId: ProviderId): keyof AppSettings | undefined {
+  return tryGetRendererProvider(providerId)?.enablement.settingsKey as keyof AppSettings | undefined
+}
 
-/** Where the user's ANSWER about a provider is saved, for a provider whose
- *  on/off counts only once it was given in this model: the same key main
- *  reads (the package's `enablement.answeredKey`). Codex only: every user
- *  who updates chooses again, and an earlier build's Codex setting does not
- *  carry over (owner decision 2026-09-26). Claude Code has none: its absent
- *  value is on. */
-export const PROVIDER_ANSWERED_SETTING: Readonly<Partial<Record<ProviderId, 'codexAnswered'>>> = Object.freeze({
-  codex: 'codexAnswered',
-})
+/** The setting that records the user's ANSWER about a provider whose on/off counts only once it was given in this
+ *  model, as its package names it (the `enablement.answeredKey` main reads). Codex only: every user who updates chooses
+ *  again, and an earlier build's Codex setting does not carry over (owner decision 2026-09-26). Claude Code has none:
+ *  its absent value is on. */
+export function answeredSettingOf(providerId: ProviderId): keyof AppSettings | undefined {
+  return tryGetRendererProvider(providerId)?.enablement.answeredKey as keyof AppSettings | undefined
+}
 
 /** The saved setting says the provider is off. */
-export function savedOff(settings: { claudeEnabled?: boolean; codexEnabled?: boolean }, providerId: ProviderId): boolean {
-  return settings[PROVIDER_ENABLED_SETTING[providerId]] === false
+export function savedOff(settings: object, providerId: ProviderId): boolean {
+  const key = enabledSettingOf(providerId)
+  return key !== undefined && (settings as Record<string, unknown>)[key] === false
 }
 
 /** A save that did not land: said as such, never as a success. */
 export const PERSIST_FAILED: AccountsResult = { ok: false, code: 'persist-failed', message: 'The change could not be saved.' }
 
 /** Write a provider's saved on/off, and with it the answer (a switch made by
- *  the user is always an answer: PROVIDER_ANSWERED_SETTING). True only once
+ *  the user is always an answer: answeredSettingOf). True only once
  *  the save has landed: updateSettings RESOLVES false when the config save
  *  fails (config-saver), and may also throw. */
 export async function saveProviderSwitch(providerId: ProviderId, enabled: boolean): Promise<boolean> {
-  const answered = PROVIDER_ANSWERED_SETTING[providerId]
+  const key = enabledSettingOf(providerId)
+  const answered = answeredSettingOf(providerId)
   try {
     return (await useSettingsStore.getState().updateSettings({
-      [PROVIDER_ENABLED_SETTING[providerId]]: enabled,
+      ...(key ? { [key]: enabled } : {}),
       ...(answered ? { [answered]: true } : {}),
     })) !== false
   } catch {
@@ -119,11 +119,11 @@ export async function saveProviderSwitch(providerId: ProviderId, enabled: boolea
  *  Main reads its saved on/off as "not answered yet" (the view's
  *  preference) and refuses its launches until they do (the launch rule's
  *  "not set up"). Only a provider whose on/off counts once answered
- *  (PROVIDER_ANSWERED_SETTING: Codex) can be unanswered: Claude Code's
+ *  (answeredSettingOf: Codex) can be unanswered: Claude Code's
  *  absent value is on, so a Claude preference main could not read is the
  *  settings file's fault, never "not set up". */
 export function providerNotSetUp(p: Pick<ProviderInstallationView, 'providerId' | 'preference'> | undefined): boolean {
-  return p?.preference === 'undecided' && PROVIDER_ANSWERED_SETTING[p.providerId] !== undefined
+  return p?.preference === 'undecided' && answeredSettingOf(p.providerId) !== undefined
 }
 
 /** providerNotSetUp, for a provider of the snapshot. */

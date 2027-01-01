@@ -7,8 +7,8 @@
 import { machineLabel, sessionMachine, type HostMachineRef } from './hostAccounts'
 import type { CloseDialogTab } from './closeDialogText'
 import type { IdentityColorKey } from '../../shared/identity-colors'
-import { PROVIDER_NAMES } from '../provider-names'
-import { DEFAULT_PROVIDER_ID, unknownAssistantName, unknownAssistantOf, type ProviderId } from '../../shared/providers/ids'
+import { assistantName } from '../provider-names'
+import { DEFAULT_PROVIDER_ID, isProviderId, unknownAssistantName, unknownAssistantOf, type ProviderId } from '../../shared/providers/ids'
 
 /** The words these helpers give: this computer, and a plain terminal. */
 export const TAB_WHERE_WORDS = Object.freeze({
@@ -39,7 +39,7 @@ export function tabHarness(t: WhereTab): ChipHarness {
 export function harnessName(h: ChipHarness): string {
   if (h.kind === 'terminal') return TAB_WHERE_WORDS.terminal
   const unknown = unknownAssistantOf(h.provider)
-  return unknown !== undefined ? unknownAssistantName(unknown) : PROVIDER_NAMES[h.provider] ?? PROVIDER_NAMES[DEFAULT_PROVIDER_ID]
+  return unknown !== undefined ? unknownAssistantName(unknown) : assistantName(isProviderId(h.provider) ? h.provider : DEFAULT_PROVIDER_ID)
 }
 
 /** The machine a tab runs on, by the machine's own name (carry-notes: never

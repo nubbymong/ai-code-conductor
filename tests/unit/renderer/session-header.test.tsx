@@ -27,6 +27,7 @@ import { useAccountAuthStore, _resetAccountAuthForTest } from '../../../src/rend
 import { useAccountProfilesStore } from '../../../src/renderer/stores/accountProfilesStore'
 import { useHostAccountsStore, resetHostAccountsStore } from '../../../src/renderer/stores/hostAccountsStore'
 import { APP_NAME } from '../../../src/shared/app-name'
+import '../../helpers/window-providers'
 
 function makeSession(over: Partial<Session> = {}): Session {
   return {

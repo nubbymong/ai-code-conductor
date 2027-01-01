@@ -1785,6 +1785,7 @@ describe('GlobalLogsView: the open conversation (head, view, panes)', () => {
 import { useTitleStatusStore } from '../../../src/renderer/stores/titleStatusStore'
 import type { ServiceHealth } from '../../../src/shared/service-health'
 import { createInitialHealth } from '../../../src/shared/service-health'
+import '../../helpers/window-providers'
 
 describe('GlobalLogsView: how far the build is (WAIT42 PR 4)', () => {
   const buildingAnswer = (done: number, total: number) => ({ ...recentGroups(), building: true, done, total })

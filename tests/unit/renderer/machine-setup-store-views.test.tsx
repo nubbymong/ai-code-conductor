@@ -18,6 +18,7 @@ import { useConfigStore } from '../../../src/renderer/stores/configStore'
 import { failedState } from '../../../src/renderer/setup/machine-setup'
 import { useActiveStore } from '../../../src/renderer/stores/activeStore'
 import { useAccountProfilesStore } from '../../../src/renderer/stores/accountProfilesStore'
+import '../../helpers/window-providers'
 
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
 const restart = vi.hoisted(() => vi.fn())

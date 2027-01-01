@@ -5,6 +5,7 @@
  * one this version does not have goes by the same rule.
  */
 import { describe, it, expect, vi, beforeEach } from 'vitest'
+import '../../helpers/window-providers'
 
 type Answer = { ok: true } | { ok: false; code: string; message: string }
 const setEnabled = vi.fn<(providerId: string, enabled: boolean) => Promise<Answer>>()

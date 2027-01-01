@@ -40,6 +40,7 @@ import { useSessionStore } from '../../../../src/renderer/stores/sessionStore'
 import { PROVIDER_IDS } from '../../../../src/shared/providers'
 import { useSettingsStore } from '../../../../src/renderer/stores/settingsStore'
 import { CLAUDE_OFF_LAUNCH_REASON, CLAUDE_OFF_WORDS } from '../../../../src/renderer/lib/claudeOff'
+import '../../../helpers/window-providers'
 
 const UUID_NEW = '22222222-2222-4222-8222-222222222222'
 const UUID_OLD = '11111111-1111-4111-8111-111111111111'

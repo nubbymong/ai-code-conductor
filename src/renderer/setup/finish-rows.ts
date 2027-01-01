@@ -8,7 +8,7 @@ import type { TerminalConfig } from '../stores/configStore'
 import { harnessOfConfig } from '../components/config-editor/draft'
 import type { ProviderId } from '../../shared/providers'
 import type { IdentityColorKey } from '../../shared/identity-colors'
-import { PROVIDER_ANSWERED_SETTING, PROVIDER_ENABLED_SETTING, savedOff } from '../stores/providerAccountsStore'
+import { answeredSettingOf, enabledSettingOf, savedOff } from '../stores/providerAccountsStore'
 import { tryGetRendererProvider } from '../providers/core'
 import type { AppSettings } from '../stores/settingsStore'
 import type { RowState } from './assistant-row'
@@ -85,8 +85,9 @@ export const firstUserOf = (id: string, configs: readonly TerminalConfig[]): str
 
 /** The person was asked about this assistant and left it off. */
 export function offOnPurpose(id: ProviderId, settings: Partial<AppSettings>): boolean {
-  const answered = PROVIDER_ANSWERED_SETTING[id]
-  return answered ? settings[answered] === true && settings[PROVIDER_ENABLED_SETTING[id]] !== true : savedOff(settings, id)
+  const answered = answeredSettingOf(id)
+  const enabled = enabledSettingOf(id)
+  return answered && enabled ? settings[answered] === true && settings[enabled] !== true : savedOff(settings, id)
 }
 
 /** Whether the floor of its program matters for this many accounts: its package says from how many. */

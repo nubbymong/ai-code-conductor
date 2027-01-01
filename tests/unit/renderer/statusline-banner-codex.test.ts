@@ -60,6 +60,7 @@ if (typeof window !== 'undefined') {
 }
 
 import SettingsPage from '../../../src/renderer/components/SettingsPage'
+import '../../helpers/window-providers'
 
 describe('Statusline tab provider-aware banner', () => {
   let container: HTMLDivElement

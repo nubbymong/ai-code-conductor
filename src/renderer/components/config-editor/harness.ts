@@ -5,7 +5,7 @@
 import { PROVIDER_IDS } from '../../../shared/providers'
 import { listRendererProviders } from '../../providers/core'
 import { launchBlockedReason, type LaunchGateSettings } from '../../hooks/useLaunchConfig'
-import { PROVIDER_NAMES } from '../../provider-names'
+import { assistantName } from '../../provider-names'
 import type { Harness } from './places'
 
 export interface HarnessTab {
@@ -26,7 +26,7 @@ export function harnessTabs(settings: LaunchGateSettings): HarnessTab[] {
   return [
     ...providers.map((d): HarnessTab => ({
       key: d.id as Harness,
-      word: PROVIDER_NAMES[d.id] ?? d.shortName,
+      word: assistantName(d.id),
       glyph: d.id,
       held: launchBlockedReason({ provider: d.id as never, shellOnly: false }, settings),
     })),

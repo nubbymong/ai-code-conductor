@@ -3,7 +3,7 @@
 // main, the folders in use.
 import type { ProviderId } from '../../shared/providers'
 import { useAppMetaStore } from '../stores/appMetaStore'
-import { PROVIDER_ANSWERED_SETTING } from '../stores/providerAccountsStore'
+import { answeredSettingOf } from '../stores/providerAccountsStore'
 import { useSettingsStore } from '../stores/settingsStore'
 import { LOGGING_CONSENT_VERSION } from '../utils/logging-consent'
 
@@ -16,7 +16,7 @@ export const EARLIER_SETUP_STEPS = [
 export async function finishShortSetup(version: string, unanswered: ReadonlySet<ProviderId> = new Set()): Promise<void> {
   const { settings, updateSettings } = useSettingsStore.getState()
   // The one assistant a later start would ask about, where its look has not answered: no answer is made up for it.
-  const heldBack = [...unanswered].some((id) => PROVIDER_ANSWERED_SETTING[id] === 'codexAnswered')
+  const heldBack = [...unanswered].some((id) => answeredSettingOf(id) === 'codexAnswered')
   await updateSettings({
     loggingConsentSeen: true,
     loggingConsentVersion: LOGGING_CONSENT_VERSION,
