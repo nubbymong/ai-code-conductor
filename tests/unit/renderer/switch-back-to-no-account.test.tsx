@@ -18,7 +18,7 @@ const ADDED = { id: 'profile-added', name: 'Second', accountEmail: 'second@examp
 const OTHER = { id: 'profile-other', name: 'Other', accountEmail: 'other@example.com', createdAt: 1 }
 const FIRST = { id: 'profile-first', name: 'First', accountEmail: 'first@example.com', createdAt: 1, isPrimary: true }
 const DID = '0123456789abcdef0123456789abcdef'
-const CODEX_ACCOUNT = 'acct-0123456789abcdef'
+const OTHER_ASSISTANT_ACCOUNT = 'acct-0123456789abcdef'
 const A = { uuid: '0f8fad5b-d9cb-469f-a165-70867728950e', cwd: 'C:/work' }
 const B = { uuid: '7c9e6679-7425-40de-944b-e07fc1f90ae7', cwd: 'C:/work' }
 type Profile = { id: string; name: string; accountEmail: string; createdAt: number; isPrimary?: boolean }
@@ -69,12 +69,15 @@ const { resetHostAccountsStore } = await import('../../../src/renderer/stores/ho
 const { default: HostSignInNotice } = await import('../../../src/renderer/components/HostSignInNotice')
 const { buildLaunchSession } = await import('../../../src/renderer/hooks/useLaunchConfig')
 const { registerScreenReader } = await import('../../../src/renderer/components/terminal/screenRegistry')
+const { PROVIDER_IDS } = await import('../../../src/shared/providers/ids')
 const { markSpawned, clearSpawned } = await import('../../../src/renderer/ptyTracker')
 const { takeFreshConversation } = await import('../../../src/renderer/utils/freshConversation')
 const { shouldUseResumePicker } = await import('../../../src/renderer/utils/resumePicker')
 const { initConfigAccounts, noteConfigLaunch, configAccountEntries, forgetConfigAccounts, _resetConfigAccountsForTest } = await import('../../../src/main/config-accounts')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
 
+/** The assistant whose accounts are not the app's profiles. */
+const OTHER_ASSISTANT = PROVIDER_IDS[1]
 const CONFIG = { id: 'cfg1', label: 'web-app', workingDirectory: 'C:/work', color: '#89b4fa', sessionType: 'local', provider: 'claude' }
 const tab = (over: Partial<Session> = {}): Session => ({
   id: 'sess-1', configId: CONFIG.id, label: 'web-app', workingDirectory: 'C:/work', model: '', color: '#89b4fa',
@@ -490,13 +493,13 @@ describe('the config\'s record after Switch back', () => {
   it('only this computer\'s Claude Code entry goes: the other assistant\'s and a machine\'s stay', async () => {
     await strip(tab())
     await switchTo(ADDED.id)
-    started({ providerId: 'codex', providerAccountId: CODEX_ACCOUNT })
+    started({ providerId: OTHER_ASSISTANT, providerAccountId: OTHER_ASSISTANT_ACCOUNT })
     started({ machineId: DID, accountId: ADDED.id })
     started()
     await ends()
     await switchBack()
     expect(forgets).toEqual([{ configId: CONFIG.id, providerId: 'claude', thisComputer: true }])
-    const left = [{ configId: CONFIG.id, providerId: 'codex', accountId: CODEX_ACCOUNT }, { configId: CONFIG.id, providerId: 'claude', accountId: ADDED.id, machineId: DID }]
+    const left = [{ configId: CONFIG.id, providerId: OTHER_ASSISTANT, accountId: OTHER_ASSISTANT_ACCOUNT }, { configId: CONFIG.id, providerId: 'claude', accountId: ADDED.id, machineId: DID }]
     expect(configAccountEntries()).toEqual(left)
     expect(useConfigAccountsStore.getState().entries).toEqual(left)
   })
