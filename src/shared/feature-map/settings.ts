@@ -14,7 +14,7 @@ export const SETTINGS_FEATURES = [
     guide: ['kept-and-sent'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'An Index Claude Code switch says whether its conversations are read into Transcripts; its own files stay.' },
-      { assistant: 'codex', kind: 'differs', what: 'An Index Codex switch does the same, and Codex conversations are read in only once the notice about it was seen.', says: null },
+      { assistant: 'codex', kind: 'differs', what: 'An Index Codex switch does the same, and Codex conversations are read in only once the notice about it was seen. Index subagents does not reach Codex.', says: null },
     ],
     elements: [
       { id: 'settings.transcripts-group.heading', name: 'Transcripts', anchor: { testid: 'settings-section-hover' }, kinds: ['hover'], hover: 'Logs before 2.2.0' },

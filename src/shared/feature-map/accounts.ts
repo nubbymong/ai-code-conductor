@@ -51,7 +51,7 @@ export const ACCOUNTS_FEATURES = [
     knowledge: [],
     guide: ['first-config', 'transcripts'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: 'With two or more accounts, a start asks which one; on a Mac only the primary account can start a session.' },
+      { assistant: 'claude', kind: 'same', what: "With two or more accounts (on a machine, signed in or ticked there), a start asks which; a Mac's local sessions take only the primary." },
       { assistant: 'claude', kind: 'gap', what: 'With only one Claude Code account added, a start asks nothing, so it cannot be told to use another sign-in.', issue: 995 },
       { assistant: 'codex', kind: 'differs', what: 'A start asks no account question: each Codex config names its account, and only an account marked Confirm each launch asks.', says: { words: 'Confirm each launch', file: 'src/renderer/components/accounts/ledger.ts' } },
     ],
@@ -83,7 +83,7 @@ export const ACCOUNTS_FEATURES = [
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'Add an account by signing in, sign in again, set the reviewer, remove it, and see usage and machines.' },
       { assistant: 'claude', kind: 'gap', what: 'An added Claude Code account has no sign-out in its menu.', issue: 993 },
-      { assistant: 'codex', kind: 'differs', what: 'Has Make default, which Claude Code accounts lack; adds by ChatGPT, device code or API key; brings your AGENTS.md and config.toml into added accounts.', says: { words: 'Make default', file: 'src/renderer/components/accounts/bar/AccountDetails.tsx' } },
+      { assistant: 'codex', kind: 'differs', what: 'Has Make default, Sign out of Codex and Archive, where Claude Code has Remove; adds by ChatGPT, device code or API key; brings your AGENTS.md and config.toml into added accounts.', says: { words: 'Make default', file: 'src/renderer/components/accounts/bar/AccountDetails.tsx' } },
     ],
     elements: [
       { id: 'accounts.page.page', name: 'Accounts', anchor: { page: 'accounts', testid: 'accounts-page' }, kinds: ['status'], states: ['shown'] },
@@ -133,7 +133,7 @@ export const ACCOUNTS_FEATURES = [
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'Settings choose where claude.ai sign-ins and artifacts open, and which account a resumed session uses.' },
       { assistant: 'claude', kind: 'gap', what: 'An empty .claude folder is made at each start with Claude Code switched off.', issue: 983 },
-      { assistant: 'codex', kind: 'differs', what: 'No place setting for chatgpt.com: its sign-in opens in a window of the app. Claude Code has one for claude.ai and artifacts.', says: { words: 'claude.ai sign-in and artifacts', file: 'src/renderer/components/settings/accounts/AccountsSurface.tsx' } },
+      { assistant: 'codex', kind: 'differs', what: 'No place setting for chatgpt.com: its sign-in opens in a window of the app. Claude Code has one for claude.ai and artifacts. Archived accounts and unfinished setups are listed here, for Codex only.', says: { words: 'claude.ai sign-in and artifacts', file: 'src/renderer/components/settings/accounts/AccountsSurface.tsx' } },
     ],
     elements: [
       { id: 'accounts.settings.providers', name: 'Assistants', anchor: { testid: 'providers-card' }, kinds: ['status'], states: ['shown'] },

@@ -42,7 +42,7 @@ export const CONFIG_WINDOW_FEATURES = [
     guide: ['first-config'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: "Permissions with Claude Code's own modes, Startup, Session behaviour with an Auto memory row, Organise and, on a machine, Secrets." },
-      { assistant: 'codex', kind: 'differs', what: "Permissions are Codex's own presets, Default leaving config.toml to decide; Plan mode starts read-only and types /plan. There is no Auto memory row.", says: { words: 'Approve for me', file: 'src/renderer/providers/codex/index.ts' } },
+      { assistant: 'codex', kind: 'differs', what: "Codex's own presets; Default leaves config.toml to decide, Plan mode types /plan. On Windows the app picks the sandbox: on the non-admin one Standard asks before every edit and Auto's edits fail. No Auto memory row.", says: { words: 'Approve for me', file: 'src/renderer/providers/codex/index.ts' } },
     ],
     elements: [
       { id: 'config-window.groups.group', name: '[data]', anchor: { testid: 'config-group-*' }, kinds: ['action'], does: 'Opens or shuts Permissions, Startup, Session or Organise' },

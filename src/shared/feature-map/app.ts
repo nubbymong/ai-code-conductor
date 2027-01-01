@@ -74,7 +74,7 @@ export const APP_FEATURES = [
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'Sessions reopen on their conversations, under the account each last used, unless you choose Ask each time.' },
       { assistant: 'claude', kind: 'gap', what: 'With Ask each time, resuming asks for the account session by session instead of once in the Resume window.', issue: 912 },
-      { assistant: 'codex', kind: 'differs', what: 'Codex sessions reopen in the same conversation under their own Codex account and are never asked which account.', says: { words: 'Codex sessions keep their own Codex account', file: 'src/renderer/components/SettingsPage.tsx' } },
+      { assistant: 'codex', kind: 'differs', what: 'Codex sessions reopen in the same conversation under their own Codex account and are never asked which account. On this computer no notice says that a conversation was not found.', says: { words: 'Codex sessions keep their own Codex account', file: 'src/renderer/components/SettingsPage.tsx' } },
     ],
     elements: [
       { id: 'app.resume.chip', name: '[data]', anchor: { testid: 'resume-chip' }, kinds: ['choice', 'hover'], states: ['ticked', 'unticked'], hover: 'Whether it attaches or opens its conversation, or stays running or in history' },

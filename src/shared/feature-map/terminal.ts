@@ -12,7 +12,7 @@ export const TERMINAL_FEATURES = [
     knowledge: [],
     guide: [],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: "Lines the terminal no longer keeps are drawn again from the app's own copy, held in memory only; the row above them opens Transcripts." },
+      { assistant: 'claude', kind: 'same', what: "Lines the terminal no longer keeps are drawn again from memory, while Select and right-click to copy is on; Claude Code's full screen has none." },
       { assistant: 'codex', kind: 'differs', what: 'From 0.157.1 Codex draws its own whole screen and takes the wheel itself, so no earlier lines stand over it, unless its /tui is set to Scrollback.', says: { words: 'Codex draws its own screen and takes the wheel itself', file: 'src/shared/app-knowledge.ts' } },
     ],
     elements: [
@@ -48,8 +48,8 @@ export const TERMINAL_FEATURES = [
     ],
     guide: ['excalidraw'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: "Right-click or the menu copies a selection; Alt+V presses Claude Code's paste key, after putting a copied picture file's picture on the clipboard." },
-      { assistant: 'codex', kind: 'differs', what: 'Takes the mouse unless /tui is Scrollback, so Select and right-click to copy does not reach it; its right press copies and may paste. It reads a copied picture file itself.', says: { words: 'takes the mouse itself, unless its own /tui is set to Scrollback', file: 'src/renderer/providers/codex/index.ts' } },
+      { assistant: 'claude', kind: 'same', what: "By default right-click copies; Alt+V presses Claude Code's paste key, first putting a copied picture file's picture on the clipboard in local tabs (not Linux)." },
+      { assistant: 'codex', kind: 'differs', what: 'Takes the mouse unless /tui is Scrollback, so Select and right-click to copy does not reach it; its right press copies and may paste. In local tabs on Windows and macOS it reads a copied picture file itself.', says: { words: 'takes the mouse itself, unless its own /tui is set to Scrollback', file: 'src/renderer/providers/codex/index.ts' } },
     ],
     elements: [
       {

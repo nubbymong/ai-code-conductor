@@ -26,7 +26,7 @@ export const TAB_STRIP_FEATURES = [
     guide: ['session-marks'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'The tab shows state, name and extra-argument marks. Claude Code takes the name at each start; /rename renames the tab, on machines too.' },
-      { assistant: 'codex', kind: 'differs', what: 'Codex takes no name at its start, so its sessions keep the name the app gave the tab, on every machine.', says: { words: 'Codex takes no name at its start', file: 'src/shared/app-knowledge.ts' } },
+      { assistant: 'codex', kind: 'differs', what: 'Codex takes no name at its start, so its sessions keep the name the app gave the tab, on every machine; its tabs carry no extra-argument marks.', says: { words: 'Codex takes no name at its start', file: 'src/shared/app-knowledge.ts' } },
     ],
     elements: [
       {

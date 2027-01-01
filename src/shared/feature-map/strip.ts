@@ -180,7 +180,7 @@ export const STRIP_FEATURES = [
     guide: ['restart'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'Asks first, then restarts the same conversation; on another machine it can install a waiting update, while here Claude Code updates itself.' },
-      { assistant: 'codex', kind: 'differs', what: 'On this computer it also offers Pick a conversation, and the app installs a waiting Codex update here as well as on another machine.', says: { words: 'Pick a conversation', file: 'src/renderer/lib/restartControl.ts' } },
+      { assistant: 'codex', kind: 'differs', what: "On this computer it also offers Pick a conversation, and the app installs a waiting Codex update here and on a Linux or Mac machine; never for a Codex from OpenAI's own installer, nor on a Windows machine.", says: { words: 'Pick a conversation', file: 'src/renderer/lib/restartControl.ts' } },
       { assistant: 'codex', kind: 'gap', what: 'Restart gives no warning while a sub-agent that Codex started is still working.', issue: 901 },
       { assistant: 'codex', kind: 'gap', what: 'Restart offers a Codex update that cannot install where Codex has an npm folder of its own, on macOS and Linux.', issue: 982 },
       { assistant: 'codex', kind: 'gap', what: 'A Codex update shows on Restart hours later than a Claude Code one.', issue: 883 },

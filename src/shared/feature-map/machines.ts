@@ -50,8 +50,8 @@ export const MACHINES_FEATURES = [
     ],
     guide: ['machines'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: "The app's Claude Code tabs on a machine have their conversations copied here as each turn ends, unless Index Claude Code is off." },
-      { assistant: 'codex', kind: 'same', what: "The app's Codex tabs on a machine have their conversations copied here the same way, unless Index Codex is off." },
+      { assistant: 'claude', kind: 'same', what: "As each turn ends, the app's Claude Code tabs on a machine are copied here; with Index Claude Code off, only their usage figures." },
+      { assistant: 'codex', kind: 'differs', what: "Copied the same way once Codex's hooks are trusted on that machine; until then only when the tab starts or reconnects. With Index Codex off, only the usage figures.", says: null },
     ],
     elements: [
       {
