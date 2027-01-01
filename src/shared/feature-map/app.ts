@@ -53,7 +53,7 @@ export const APP_FEATURES = [
       { id: 'app.close.session-row', name: '[data]', anchor: { testid: 'keep-running-row' }, kinds: ['hover'], hover: '[data]' },
       { id: 'app.close.tell', name: 'Tell session', anchor: { testid: 'keep-running-row-tell' }, kinds: ['action'], does: 'Types the closing heads-up into the session' },
       { id: 'app.close.go-to-tab', name: 'Go to tab', anchor: { testid: 'keep-running-row-goto' }, kinds: ['action'], does: 'Puts the dialog away and shows the tab' },
-      { id: 'app.close.keep', name: 'Keep running', anchor: { testid: 'close-dialog-save' }, kinds: ['action'], does: 'Closes the app and keeps the sessions for the next start; it says Save sessions where an update keeps none running' },
+      { id: 'app.close.keep', name: 'Keep running', anchor: { testid: 'close-dialog-save' }, kinds: ['action'], does: 'Closes the app and keeps the sessions for the next start; it says Save sessions where an update ends the sessions of this computer, or keeps none anywhere' },
       { id: 'app.close.window-close', name: 'Close window', anchor: { testid: 'window-close-button' }, kinds: ['action'], does: 'Closes the app; it asks first when sessions are open' },
     ],
   },

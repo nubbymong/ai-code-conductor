@@ -17,6 +17,7 @@
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { sentenceProblems } from '../../helpers/no-sentence'
@@ -571,6 +572,10 @@ describe('only sessions the close would end are rows', () => {
     try {
       for (const [platform, says, asked] of [['darwin', 'Save sessions', 0], ['linux', 'Save sessions', 0], ['win32', 'Keep running', 1]] as const) {
         w.electronPlatform = platform
+        // The first draw itself, before any effect has run.
+        const first = document.createElement('div')
+        first.innerHTML = renderToStaticMarkup(h(KeepRunningDialog, { mode: 'update', tabs: [A, B] as never, onKeepRunning: on.keep, onCloseAll: on.all, onCancel: on.cancel }))
+        expect(first.querySelector('[data-testid="close-dialog-save"]')!.textContent, platform).toBe(says)
         calls.sessionsKept.mockClear()
         act(() => { root.unmount() })
         root = createRoot(container)

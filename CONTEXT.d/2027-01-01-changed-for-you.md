@@ -7,3 +7,5 @@
   Elsewhere it says "Keep running" as before. On macOS and Linux it says so from the first draw.
 - SECURITY.md and docs/features.md say when the engine's own process sandbox is there on Linux.
 - The version is 2.2.0. Its changelog entry is written for people who come from 2.1.2, not from a release candidate.
+- docs/accounts-and-terms.md says what the app does with a person's sign-ins and how the project reads the providers'
+  terms. The features page and the user guide link it.

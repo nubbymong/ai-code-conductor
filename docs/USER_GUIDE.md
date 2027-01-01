@@ -883,6 +883,9 @@ Clear the name (blank + Enter) to revert to the config's label.
 
 ## Multiple accounts
 
+What the app does with your sign-ins, and how we read the providers' terms:
+[Your accounts and the providers' terms](./accounts-and-terms.md).
+
 The app isolates accounts per session so you can run different Claude logins
 side by side. With a second account for its assistant, switch a session's
 account from its sidebar right-click menu → *Switch account* (its accounts

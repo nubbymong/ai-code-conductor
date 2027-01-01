@@ -2330,7 +2330,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'After an update, stopped sessions are named',
         title: 'What came back after an update',
-        body: 'After you press Resume or Keep running, your sessions come back behind one **Restoring** cover that counts them. One that would ask you something is kept and starts when you open its tab. If one stopped while the app was closed, a notice at the top right names it, in amber, with why, until you press Dismiss.',
+        body: 'After you press Resume, or update with your sessions kept, they come back behind one **Restoring** cover that counts them. One that would ask you something is kept and starts when you open its tab. If one stopped while the app was closed, a notice at the top right names it, in amber, with why, until you press Dismiss.',
         actionLabel: 'Got it',
       },
     },

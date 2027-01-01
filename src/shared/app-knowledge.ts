@@ -54,7 +54,7 @@ Each choice can be changed later: assistants in Settings, Accounts; the status l
     title: 'Updates and your sessions',
     body: `An update asks first when sessions are open, under Update and restart: a chip for each (counts past eight), Keep running, Close all or Cancel. Before you choose, it says how many keep running through the update and come back in the same tabs.
 
-On Windows, with Keep running, the Claude Code and Codex sessions the session helper holds keep running: each waits 30 minutes for the new version, and a Terminal only or partner terminal two minutes. The other Claude Code and Codex tabs on this computer restart and pick up their conversations. On macOS and Linux the button says Save sessions when a session of this computer is open, as an update ends those; each tab restarts and picks up its conversation, and a Terminal only tab opens again as a new terminal.
+On Windows, with Keep running, the Claude Code and Codex sessions the session helper holds keep running: each waits 30 minutes for the new version, and a Terminal only or partner terminal two minutes. The other Claude Code and Codex tabs on this computer restart and pick up their conversations. On macOS and Linux the button says Save sessions when a session of this computer is open, as an update ends those; each tab restarts and picks up its conversation, and a Terminal only tab opens again as a new terminal. On Windows it says so when the session helper holds none of them.
 
 A session on another machine that is kept there (SSH Persistent) keeps running and reconnects; one its machine does not keep, and any other SSH session, restarts, and picks up its conversation where it has one.
 
