@@ -7,10 +7,8 @@
  *
  *   - Row 1: an app that was never asked about Codex, with a recording wrapper
  *     in front of the real Codex on its PATH, calls it not once, starts no
- *     process of it and writes to no Codex folder. Its processes are read about
- *     every second from its start. With the pinned Codex it is watched for
- *     45 s, past the app's later work; with the minimum, for the start's own
- *     steps only, which keeps the jobs shorter.
+ *     process of it and writes to no Codex folder. It is watched for 45 s from
+ *     its start, its processes read about every second.
  *   - Codex only: Claude Code switched off, no claude program on the PATH and
  *     no Claude account. A config made in the app starts the real Codex in its
  *     account's own folder and a prompt is answered; no claude process runs and
@@ -218,7 +216,6 @@ for (const { version, bin } of INSTALLS) {
     test('row 1: a Codex never asked about starts nothing and writes to no Codex folder', async () => {
       test.setTimeout(300_000)
       const words = setupWords()
-      const longWatch = version === CODEX_PINNED_CLI_VERSION
       let accountBefore: string[] = []
       let ownBefore: string[] | null = null
       const holdsOrNull = (dir: string): string[] | null => (fs.existsSync(dir) ? folderHolds(dir) : null)
@@ -263,7 +260,7 @@ for (const { version, bin } of INSTALLS) {
         await look(moments, UNASKED_MOMENTS[1], startedAt)
         // The app has later work of its own (its first reading of a release is 30 s after its start): read past it.
         const left = LONG_WATCH_MS - (Date.now() - startedAt)
-        if (longWatch && left > 0) await page.waitForTimeout(left + 200)
+        if (left > 0) await page.waitForTimeout(left + 200)
         await watch!.stop()
         const watchedMs = Date.now() - startedAt
         await look(moments, UNASKED_MOMENTS[2], startedAt)
@@ -280,13 +277,13 @@ for (const { version, bin } of INSTALLS) {
           own: { before: ownBefore, after: holdsOrNull(ownCodexHome(dataDir)) },
           keptVersion: keptVersionAnswer(dataDir),
           watchedMs,
-          watchAtLeastMs: longWatch ? LONG_WATCH_MS : 0,
+          watchAtLeastMs: LONG_WATCH_MS,
           wrapper: { path: wrapper!.program, found: codexFound(appHas), proven, calls: wrapper!.calls()?.slice(calledBefore) ?? null },
           sameFolder: (a, b) => sameFolder(a, b),
         }
         const ofCodex = moments.map((m) => m.processes.filter((p) => isCodexRun(p, reading.installs)).length)
         const read = moments.map((m) => m.processes.length)
-        record(`row 1, never asked, Codex ${version} on PATH on ${process.platform}: watched ${seconds(watchedMs)} from the app's start (${longWatch ? 'the long watch, past the release read; it is made' : "the start's own steps only; the long watch, past the release read, is made"} with Codex ${CODEX_PINNED_CLI_VERSION} only), `
+        record(`row 1, never asked, Codex ${version} on PATH on ${process.platform}: watched ${seconds(watchedMs)} from the app's start (the long watch, past the release read, made with both versions), `
           + `${moments.length} readings of the processes, the longest time without one ${seconds(longestUnread(moments, watchedMs))}; `
           + `the most processes of Codex in one reading ${Math.max(...ofCodex)}, of ${Math.min(...read)} to ${Math.max(...read)} processes read; `
           + `the recording wrapper in front of it (a look on the app's PATH finds ${sameFolder(reading.wrapper.found, wrapper!.program) ? 'the wrapper' : reading.wrapper.found || 'nothing'}; ${proven ? 'seen to record and run Codex before the start' : 'not proven before the start'}) `

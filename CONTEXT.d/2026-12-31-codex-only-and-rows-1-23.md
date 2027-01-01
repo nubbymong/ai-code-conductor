@@ -11,10 +11,9 @@
   Codex's newest release, and Restart then installs it first; that step fails
   where no npm stands beside Codex, and the toast's Restart without update is
   taken, as a user would. The log says which way was taken.
-- A Codex never asked about: the processes are read about every second from
-  the app's start, and a recording wrapper in front of the real Codex on the
-  app's PATH must not be called. With the pinned Codex the app is watched for
-  45 seconds; with the minimum, for the start's own steps only.
+- A Codex never asked about is watched for 45 seconds from the app's start:
+  the processes read about every second, and a recording wrapper in front of
+  the real Codex on the app's PATH that must not be called.
 - A Codex given any folder but its account's own is a fault, as is a new Codex
   after a cancelled start, whatever folder it has.
 - The tool search is asked twice in one turn (canvas tools, then browser ones),
