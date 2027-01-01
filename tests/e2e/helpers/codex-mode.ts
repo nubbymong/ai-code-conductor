@@ -23,6 +23,7 @@ import { isolatedLaunchEnv } from './isolated-env'
 import { FIRST_SCREENS, confirmable, type FirstScreen } from './codex-first-screens'
 import { editorSave, fillEditorFolder, fillEditorName, openNewConfigEditor, pickEditorHarness, saveEditor } from './config-editor'
 import { clickOrRead } from './launch-stall'
+import { pidAnswers } from '../../helpers/started-processes'
 
 const APP_PATH = path.resolve(__dirname, '../../../out/main/index.js')
 const IS_WIN = process.platform === 'win32'
@@ -145,9 +146,7 @@ export function sameFolder(a: string | null | undefined, b: string): boolean {
 }
 
 /** Whether a process is still running. */
-export function alive(pid: number): boolean {
-  try { process.kill(pid, 0); return true } catch { return false }
-}
+export const alive: (pid: number) => boolean = pidAnswers
 
 
 /**
