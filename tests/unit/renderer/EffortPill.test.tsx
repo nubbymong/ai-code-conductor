@@ -10,6 +10,7 @@ import fs from 'node:fs'
 import path from 'node:path'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { CardHarnessPill } from '../../../src/renderer/components/sidebar/Badges'
+import '../../helpers/window-providers'
 
 const CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
 

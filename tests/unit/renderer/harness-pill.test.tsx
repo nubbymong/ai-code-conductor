@@ -16,6 +16,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { HarnessPill, CardHarnessPill, harnessName } from '../../../src/renderer/components/sidebar/Badges'
 import { AccountHarnessPill } from '../../../src/renderer/components/accounts/AccountCard'
 import { PROVIDER_IDS } from '../../../src/shared/providers/ids'
+import '../../helpers/window-providers'
 
 const CSS = fs.readFileSync(path.resolve(__dirname, '../../../src/renderer/styles.css'), 'utf8').replace(/\r\n/g, '\n')
 const rule = (sel: string): string => {

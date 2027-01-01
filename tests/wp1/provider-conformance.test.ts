@@ -50,8 +50,8 @@ import { listProviderPackages, packageRegistrationProblem, tryGetProviderPackage
 import type { ProviderPackage } from '../../src/main/providers/core'
 import type { RendererProviderDescriptor } from '../../src/renderer/providers/core'
 import { composeRendererProviders, composedRendererProviderIds } from '../../src/renderer/providers'
-import { listRendererProviders, getRendererProvider, _resetRendererProviderRegistryForTest } from '../../src/renderer/providers/core'
-import { PROVIDER_NAMES } from '../../src/renderer/provider-names'
+import { listRendererProviders, getRendererProvider, _resetRendererProviderRegistryForTest, PALETTE_ACCENTS } from '../../src/renderer/providers/core'
+import { assistantName, assistantShortName } from '../../src/renderer/provider-names'
 import { resolvePhase } from './phase'
 import { harness, addCodexAccount } from './accounts-harness'
 import { readTomlStatements } from '../../src/main/toml-statements'
@@ -153,7 +153,9 @@ describe.each(cases)('provider conformance: $id', ({ id, create, descriptor, amb
   it('renderer descriptor: identity, copy, steps and auth methods are complete and agree with the main declaration', () => {
     expect(descriptor.id).toBe(pkg.id)
     expect(descriptor.shortName.length).toBeGreaterThan(0)
-    expect(descriptor.accentToken).toMatch(/^--provider-accent-/)
+    expect(PALETTE_ACCENTS as readonly string[]).toContain(descriptor.accentToken)
+    // The switch the window reads is the one main reads: the same setting, the same answer, the same meaning of no value.
+    expect(descriptor.enablement).toEqual(pkg.enablement)
     for (const v of Object.values(descriptor.copy)) expect(v.length).toBeGreaterThan(0)
     expect(descriptor.setupSteps.map((s) => s.kind)).toEqual(['detect', 'install', 'auth', 'verify'])
     for (const s of descriptor.setupSteps) if (s.capability) expect(CAPABILITY_KEYS).toContain(s.capability)
@@ -271,9 +273,16 @@ describe('composition roots (WP1.66)', () => {
     expect(composedRendererProviderIds()).toEqual([...PROVIDER_IDS])
   })
 
-  it('renderer: the one provider-name map pages fall back on names every provider as its package does, the name the provider view gives once read (2.1.3-beta.7)', () => {
-    expect(Object.keys(PROVIDER_NAMES).sort()).toEqual([...PROVIDER_IDS].sort())
-    for (const c of cases) expect(PROVIDER_NAMES[c.id], c.id).toBe(c.create().displayName)
+  it('renderer: the name pages give each assistant from its window package is the one its main package gives the provider view (2.1.3-beta.7)', () => {
+    composeRendererProviders()
+    for (const c of cases) expect(assistantName(c.id), c.id).toBe(c.create().displayName)
+    expect(cases.map((c) => assistantShortName(c.id))).toEqual(['Claude', 'Codex'])
+  })
+
+  it('renderer: each assistant\'s colour is one of the app palette\'s, defined in the dark and the light theme, peach and mauve', () => {
+    const styles = readFileSync(join(__dirname, '../../src/renderer/styles.css'), 'utf8')
+    for (const accent of PALETTE_ACCENTS) expect(styles.match(new RegExp(`^\\s*--color-${accent}:`, 'gm'))?.length, accent).toBe(2)
+    expect([claudeDescriptor.accentToken, codexDescriptor.accentToken]).toEqual(['peach', 'mauve'])
   })
 })
 

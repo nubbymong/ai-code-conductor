@@ -341,7 +341,7 @@ export default function TerminalView({ sessionId, configId, cwd, shellOnly, elev
    *  tab for it never shows the "Connecting..." card at all (main refuses
    *  its launch, and the terminal says why), not even until main answers. */
   const launchGateSettings = useLaunchGateSettings()
-  const providerOffHere = !shellOnly && isConfigLaunchBlocked({ provider: provider ?? 'claude', shellOnly }, launchGateSettings)
+  const providerOffHere = !shellOnly && isConfigLaunchBlocked({ provider: provider ?? DEFAULT_PROVIDER_ID, shellOnly }, launchGateSettings)
   /** The live repainter, so effects outside the init effect can ask for a
    *  repaint — see the tab-activation repaint below. */
   const repainterRef = useRef<StaleGlyphRepainter | null>(null)

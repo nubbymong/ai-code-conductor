@@ -17,7 +17,7 @@ import {
 } from '../../../../shared/account-views'
 import type { ProviderId } from '../../../../shared/providers'
 import { DEFAULT_PROVIDER_ID } from '../../../../shared/providers/ids'
-import { PROVIDER_NAMES } from '../../../provider-names'
+import { assistantName } from '../../../provider-names'
 import { RightBarSection } from '../../RightBar'
 import { FORM_LABEL_TRACK } from '../layout'
 import { MUTED } from '../usage-parts'
@@ -98,7 +98,7 @@ function RuleRow({ rule, index, providers, onChange, onRemove }: {
   } else if (rule.kind === 'provider') {
     params = (
       <select value={rule.providerId} onChange={(e) => onChange({ ...rule, providerId: e.target.value as ProviderId })} className={SELECT} style={SELECT_STYLE} aria-label="Provider" data-testid={`${t}-provider`}>
-        {providers.map((p) => <option key={p} value={p}>{PROVIDER_NAMES[p] ?? p}</option>)}
+        {providers.map((p) => <option key={p} value={p}>{assistantName(p)}</option>)}
       </select>
     )
   } else {

@@ -12,7 +12,7 @@ import {
   selectProviderAccounts, accountDisplayName, reviewerLine, canOfferMakeReviewer, reviewerNotice, showsReviewerBadge,
   accountState, providerStatus, accountFailureText, signInAgainFailureText, accountForLegacyId, ACCOUNT_NAME_FALLBACK,
   signInAgainMethods, canOfferMakeInactive, canOfferMakeActive, canOfferArchive,
-  PROVIDER_ENABLED_SETTING, PROVIDER_ANSWERED_SETTING, savedOff, canOfferCheckSignIn, signInCheckText, externalSignInHint,
+  enabledSettingOf, answeredSettingOf, savedOff, canOfferCheckSignIn, signInCheckText, externalSignInHint,
   providerNotSetUp, providerUnanswered, providerAnsweredOn, externalHomeFolder, externalHomeWhere,
   reviewerBlockKind, confirmEachLaunchWhy,
 } from '../../../src/renderer/stores/providerAccountsStore'
@@ -20,17 +20,18 @@ import {
 // main-process code runs here).
 import { CODEX_ENABLEMENT } from '../../../src/main/providers/codex/enablement'
 import { CLAUDE_ENABLEMENT } from '../../../src/main/providers/claude/enablement'
+import '../../helpers/window-providers'
 
 describe('saved on/off keys', () => {
   it("writes each provider's on/off where main reads it", () => {
     // Both keys come from main's own type-only modules.
-    expect(PROVIDER_ENABLED_SETTING.codex).toBe(CODEX_ENABLEMENT.settingsKey)
-    expect(PROVIDER_ENABLED_SETTING.claude).toBe(CLAUDE_ENABLEMENT.settingsKey)
+    expect(enabledSettingOf('codex')).toBe(CODEX_ENABLEMENT.settingsKey)
+    expect(enabledSettingOf('claude')).toBe(CLAUDE_ENABLEMENT.settingsKey)
   })
   it('records the answer where main reads it: Codex only (Claude Code has no answer key)', () => {
-    expect(PROVIDER_ANSWERED_SETTING.codex).toBe(CODEX_ENABLEMENT.answeredKey)
+    expect(answeredSettingOf('codex')).toBe(CODEX_ENABLEMENT.answeredKey)
     expect(CODEX_ENABLEMENT.answeredKey).toBe('codexAnswered')
-    expect(PROVIDER_ANSWERED_SETTING.claude).toBeUndefined()
+    expect(answeredSettingOf('claude')).toBeUndefined()
     expect(CLAUDE_ENABLEMENT.answeredKey).toBeUndefined()
   })
   it('reads a provider as saved off only on an explicit false', () => {

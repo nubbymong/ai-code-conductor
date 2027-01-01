@@ -22,9 +22,10 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { resolveSettingsTab, openSettingsHandler, SETTINGS_TAB_IDS, TabsRail } from '../../../src/renderer/components/SettingsPage'
 import { CODEX_OFF_LAUNCH_REASON } from '../../../src/renderer/hooks/useLaunchConfig'
 import { reviewToolView } from '../../../src/renderer/components/settings/CodeReviewTools'
-import { PROVIDER_ENABLED_SETTING } from '../../../src/renderer/stores/providerAccountsStore'
+import { enabledSettingOf } from '../../../src/renderer/stores/providerAccountsStore'
 import { TIPS_LIBRARY } from '../../../src/renderer/tips-library'
 import { APP_KNOWLEDGE_SECTIONS } from '../../../src/shared/app-knowledge'
+import '../../helpers/window-providers'
 
 const ROOT = resolve(__dirname, '..', '..', '..')
 /** Every old spelling of the pointer: arrows, ">", a comma, "Codex tab". */
@@ -100,7 +101,7 @@ describe('every pointer to the retired tab now names Settings, Accounts', () => 
   // title, the reason reviewToolView gives (code-review-tools.test.tsx pins
   // that the title is that reason).
   it('the Agent tools page\'s Codex review switch, with Codex off', () => {
-    const view = reviewToolView(null, 'codexReview', { platform: 'win32', loaded: true, settings: { [PROVIDER_ENABLED_SETTING.codex]: false } })
+    const view = reviewToolView(null, 'codexReview', { platform: 'win32', loaded: true, settings: { [enabledSettingOf('codex')!]: false } })
     expect(view.message).toBe('Codex is off. Turn it on in Settings, Accounts.')
     expect(view.message).not.toMatch(OLD_POINTER)
   })

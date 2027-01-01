@@ -1,6 +1,7 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { useInsightsStore } from '../../../src/renderer/stores/insightsStore'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
+import '../../helpers/window-providers'
 
 describe('insightsStore', () => {
   beforeEach(() => {

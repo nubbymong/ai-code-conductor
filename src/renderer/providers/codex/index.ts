@@ -297,11 +297,26 @@ const codexConversationRights: ConversationRights = (record, list) => {
 export const codexDescriptor: RendererProviderDescriptor = {
   id: 'codex',
   displayName: 'Codex CLI',
+  // The app's pages say "Codex", as main's package does; the window's longer displayName is read where a sentence is
+  // about the CLI (the status strip's usage notes, the config editor's account row).
+  pageName: 'Codex',
   shortName: 'Codex',
   // P4.11 (row 54): stable from the release where parity lands; the field
   // stays and the Providers card reads it (WP1.21).
   maturity: 'stable',
-  accentToken: '--provider-accent-codex',
+  accentToken: 'mauve',
+  // Main's package says the same (providers/codex/enablement.ts): not set up until the person has said.
+  enablement: { settingsKey: 'codexEnabled', absent: 'undecided', answeredKey: 'codexAnswered' },
+  // Off or not set up holds a terminal only config of it too.
+  offHoldsTerminalConfigs: true,
+  // P5.4: the status line's settings are said to apply to its sessions too.
+  statusLineNote: true,
+  // CXF38 (2.1.3-beta.38): a card names the model by its registry name (the rule the strip's Model pill reads: the
+  // footer's, the reported, the config's), and shows its level only from a live reading, never from its config alone.
+  cardModel: (registry, record) => {
+    const shown = codexModelShown(registry, codexModelSources(record as Session), { configuredLevel: false })
+    return { name: shown.name, level: shown.level }
+  },
   // The harness's mark as data (HarnessIcon): every mark the window draws for this harness is drawn from it.
   icon: {
     viewBox: '0 0 24 24',

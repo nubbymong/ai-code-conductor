@@ -24,6 +24,7 @@ import type { MachineStatus } from '../../../src/shared/machines'
 import {
   failedKey, nextSentinelSeen, sentinelCountingKeys, sentinelNewsKeys, sentinelSeenOf, SENTINEL_SEEN_MAX,
 } from '../../../src/renderer/lib/sentinel-news'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 

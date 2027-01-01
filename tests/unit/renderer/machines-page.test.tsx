@@ -13,6 +13,7 @@ import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import React, { act } from 'react'
 import type { MachineStatus, SelfTestResult } from '../../../src/shared/machines'
 import { $, $$, click, flush, heldSession, install, key, mount, pick, rerender, thisStatus, tool, unmount, visible } from './machines-harness'
+import '../../helpers/window-providers'
 
 // Re-attach hands the helper's tab answer to the tab helper (its own test is
 // held-terminal-tab.test.ts); here it is watched, and answers as asked.

@@ -38,6 +38,7 @@ const { usePasteHintStore } = await import('../../../src/renderer/stores/pasteHi
 const { default: SessionHeader } = await import('../../../src/renderer/components/SessionHeader')
 const { shouldUseResumePicker } = await import('../../../src/renderer/utils/resumePicker')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
+import '../../helpers/window-providers'
 
 function makeSession(over: Partial<Session> = {}): Session {
   return {

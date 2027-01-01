@@ -25,6 +25,7 @@ import { ragFor } from '../../../../src/renderer/components/usage-dots'
 import { harnessName } from '../../../../src/renderer/components/sidebar/Badges'
 import { INACTIVE_WIRE } from '../../../../src/renderer/components/orchestration-preview/layout'
 import { accounts, hosts, models, roles, sessions, states, project, rulePin, resetLabel, ui } from '../../../../src/renderer/components/orchestration-preview/scenario'
+import '../../../helpers/window-providers'
 
 const { OrchestrationPreview } = await import('../../../../src/renderer/components/orchestration-preview/OrchestrationPreview')
 

@@ -273,6 +273,9 @@ const answer = async (yes: boolean) => {
 const refused = (why: string) => new Error(`Error invoking remote method 'pty:spawn': Error: Codex session refused: ${why}`)
 
 beforeEach(() => {
+  // The view reads each assistant's switch and name from its package, composed as at start (some suites below empty the
+  // registry after their cases).
+  composeRendererProviders()
   rafQueue = []
   installRaf()
   spawn.mockClear()
@@ -539,9 +542,9 @@ describe("a Codex session's account reaches pty:spawn", () => {
   })
 })
 
-// 2.1.3-beta.25 plan phase 2: a Codex tab on another
-// machine runs on that machine's own Codex sign-in, so no account of this
-// computer is resolved or confirmed for it, whatever its saved one asks here.
+// 2.1.3-beta.25 plan phases 2 and 4: a Codex tab on another machine names its
+// saved account to main, which decides the start there. The tab asks nothing,
+// whatever that account would ask of a launch on this computer.
 describe('a Codex session on another machine', () => {
   const SSH = { host: 'linux-box.lan', port: 22, username: 'dev', remotePath: '~' }
   const mountCodexSsh = (session: Record<string, unknown>) => {
@@ -551,7 +554,7 @@ describe('a Codex session on another machine', () => {
     })
   }
 
-  it('starts at once with its Codex options: no account named, nothing asked, even on a session bound to the sign-in already here', async () => {
+  it('starts at once with its Codex options, naming its saved account to main and asking nothing, even on a session bound to the sign-in already here', async () => {
     mountCodexSsh(codexSession({ sessionType: 'ssh', providerAccountId: 'acc-local' }))
     await settle()
     expect(useLaunchAckStore.getState().queue).toHaveLength(0)
@@ -560,7 +563,7 @@ describe('a Codex session on another machine', () => {
     expect(opts.provider).toBe('codex')
     expect(opts.ssh).toMatchObject({ host: 'linux-box.lan' })
     expect(opts.codexOptions).toEqual({ permissionsPreset: 'standard' })
-    expect(opts.providerAccountId).toBeUndefined()
+    expect(opts.providerAccountId).toBe('acc-local')
     expect(opts.acknowledgeRealmOnly).toBeUndefined()
   })
 

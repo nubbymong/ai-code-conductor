@@ -39,6 +39,7 @@ import {
   type BroadcastSession, type BroadcastChoiceSession, type BroadcastTally,
 } from '../../../src/renderer/lib/commandBroadcast'
 import type { PromptButtonResult } from '../../../src/shared/types'
+import '../../helpers/window-providers'
 
 const agent = (id: string, over: Partial<BroadcastSession> = {}): BroadcastSession => ({ id, sessionType: 'local', ...over } as BroadcastSession)
 

@@ -8,6 +8,7 @@ import { describe, it, expect } from 'vitest'
 import { recentFilesHeading } from '../../../src/renderer/components/github/sections/recent-files-heading'
 import sectionSource from '../../../src/renderer/components/github/sections/SessionContextSection.tsx?raw'
 import handlersSource from '../../../src/main/ipc/github-handlers.ts?raw'
+import '../../helpers/window-providers'
 
 describe('the recent-files heading (P3.12 round 1, A4)', () => {
   it('names the session\'s assistant', () => {

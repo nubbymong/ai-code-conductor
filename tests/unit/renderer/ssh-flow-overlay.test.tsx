@@ -21,6 +21,7 @@ import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { SSH_ENTRY } from '../../../src/shared/ssh-entry'
 import { SSH_THROUGH_HELPER } from '../../../src/shared/remote-machines'
 import type { Session } from '../../../src/renderer/stores/sessionStore'
+import '../../helpers/window-providers'
 
 const WARNING = 'persistent session unavailable'
 

@@ -18,6 +18,7 @@ import { buildSessionState } from '../../../src/renderer/session-persistence'
 import { launchAskConductor, useAskErrorStore, _resetAskLaunchForTest, ASK_CODEX_PRESET } from '../../../src/renderer/lib/askConductor'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 import { useAccountGateStore } from '../../../src/renderer/stores/accountGateStore'
+import '../../helpers/window-providers'
 
 const askSession = (overrides: Partial<Session> = {}): Session => ({
   id: 'sess-ask-1',

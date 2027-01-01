@@ -10,6 +10,7 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
+import '../../helpers/window-providers'
 
 const kill = vi.fn()
 ;(window as unknown as { electronAPI: unknown }).electronAPI = { pty: { kill, write: vi.fn() } }

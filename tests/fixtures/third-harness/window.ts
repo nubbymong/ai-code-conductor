@@ -41,6 +41,8 @@ export const kiteDescriptor: RendererProviderDescriptor = {
   shortName: 'Kite',
   maturity: 'beta',
   accentToken: 'teal',
+  // Its package (main.ts) says the same switch.
+  enablement: { settingsKey: 'kiteEnabled', absent: 'undecided', answeredKey: 'kiteAnswered' },
   icon: { viewBox: '0 0 16 16', strokeWidth: 1.5, paths: ['M8 1 14 8 8 15 2 8Z'] },
   copy: {
     enabledSubtitle: 'Kite sessions',

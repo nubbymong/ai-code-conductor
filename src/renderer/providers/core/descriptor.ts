@@ -35,6 +35,31 @@ export type RendererModelControl = ModelControl<ModelRegistry, never, unknown>
  *  stores/sessionStore.ts), and its readers (the strip's pill, the status subscription) hand it that record. */
 export type RendererModeControl = ModeControl<never, unknown>
 
+/** The colours of the app's own palette an assistant's mark and pill can wear: each is `--color-<name>` in styles.css,
+ *  defined for light and for dark. */
+export const PALETTE_ACCENTS = ['lavender', 'blue', 'sapphire', 'sky', 'teal', 'green', 'yellow', 'peach', 'maroon', 'red', 'mauve', 'pink', 'flamingo', 'rosewater'] as const
+export type PaletteAccent = (typeof PALETTE_ACCENTS)[number]
+
+/** The saved setting that switches an assistant on or off, as main's package says the same (ProviderEnablementSpec;
+ *  tests/wp1/provider-conformance.test.ts holds both). */
+export interface AssistantEnablement {
+  /** The setting that holds it: true is on, false is off. */
+  readonly settingsKey: string
+  /** What no value means: on, or not set up (the person has not said yet whether they use it). */
+  readonly absent: 'on' | 'undecided'
+  /** The setting that records that they have said, where one does. */
+  readonly answeredKey?: string
+}
+
+/** What a session card says of a session's model, where the assistant reads it its own way. */
+export interface CardModelReading {
+  /** The model's name, or null: the pill shows none. */
+  readonly name: string | null
+  /** The level, or null for none. Absent: the session record's own, once a live reading has confirmed it. The card draws
+   *  the levels it has a colour for (components/sidebar/Badges.tsx EFFORT_LEVELS); any other word is not shown. */
+  readonly level?: string | null
+}
+
 /** One row of a tab's live screen, as the app's one screen reader reports it
  *  (the shape of shared/claude-screen.ts ScreenRow, written here so the core
  *  reaches no provider's own module): its text, and the same text with every
@@ -168,10 +193,13 @@ export type ConversationRights = (record: object, list: boolean) => {
 export interface RendererProviderDescriptor {
   readonly id: ProviderId
   readonly displayName: string
+  /** The name the app's pages write it by, where that is not displayName: the name main's package gives it. Absent:
+   *  displayName. (provider-names.ts assistantName reads the two.) */
+  readonly pageName?: string
   readonly shortName: string
   readonly maturity: 'stable' | 'beta'
-  /** CSS custom property that carries the provider's accent colour. */
-  readonly accentToken: string
+  /** The colour of its mark and its pill, one of the app's palette, so light and dark both hold it. */
+  readonly accentToken: PaletteAccent
   /** The harness's mark as data: a viewBox and a list of SVG paths
    *  (HarnessIcon). Every mark the window draws for the harness (the pill, the
    *  account's mark, the glyph beside a name) is drawn from it, and a harness
@@ -181,6 +209,20 @@ export interface RendererProviderDescriptor {
   readonly icon?: HarnessIcon
   readonly copy: ProviderCopy
   readonly setupSteps: readonly SetupStepDescriptor[]
+  /** Its switch: whether the window takes it as on, off or not set up. */
+  readonly enablement: AssistantEnablement
+  /** While it is off or not set up, a terminal only config of it is held too. Absent: such a config still starts (it
+   *  runs a plain shell and nothing of the assistant). */
+  readonly offHoldsTerminalConfigs?: true
+  /** The session header wears its mark before a session's name. Absent: it does. */
+  readonly headerMark?: false
+  /** The Status line tab says that its settings apply to this assistant's sessions too, while it is in use or one of
+   *  its sessions is in front. */
+  readonly statusLineNote?: true
+  /** How a session card names the model and level of a session of it: from the registry main hands the window and the
+   *  session's record (left open, as for RendererModelControl). A terminal only tab is not asked. Absent: the model as
+   *  the record holds it, and the level once a live reading has confirmed it. */
+  readonly cardModel?: (registry: ModelRegistry, record: object) => CardModelReading
   readonly authMethods: readonly AuthMethodDescriptor[]
   /** An account signs in on this computer in a
    *  tab main starts the CLI in, so the add-account and re-auth tabs ask main

@@ -4,7 +4,7 @@ import { useSettingsStore } from '../../stores/settingsStore'
 import { useTipsStore, countUnseenTips } from '../../stores/tipsStore'
 import { usePasteHintStore } from '../../stores/pasteHintStore'
 import { TOAST_WORDS } from '../../lib/tab-toast-words'
-import { TIP_PROVIDER_NAMES } from '../../tips-library'
+import { assistantName } from '../../provider-names'
 import { launchAskConductor, useAskErrorStore, ASK_LABEL, askSessionIsLive, findAskSession, useAskNoticeStore, shownAsk, cancelAsk, askNoticeText, askNoticeShort, listenForAskNotices } from '../../lib/askConductor'
 import { waitingName } from '../../lib/commandBroadcast'
 import { ASK_CLAUDE_OFF, useAskConductorBlocked, useAskConductorChoiceShown, useAskConductorProvider } from '../../lib/askConductorGate'
@@ -419,7 +419,7 @@ export default function AskConductorDock({ collapsed, onOpened, isActive, onShow
           {/* The tip card's mark for a tip about one assistant alone (the
               owner's 2026-10-04 answer), so the row says it too. */}
           {currentTip!.tip.provider && (
-            <ProviderMark providerId={currentTip!.tip.provider} size={14} title={TIP_PROVIDER_NAMES[currentTip!.tip.provider]} />
+            <ProviderMark providerId={currentTip!.tip.provider} size={14} title={assistantName(currentTip!.tip.provider)} />
           )}
           {unseen > 0 && (
             <span className="tip-pill">

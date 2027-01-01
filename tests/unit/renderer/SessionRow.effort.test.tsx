@@ -23,6 +23,7 @@ vi.mock('../../../src/renderer/stores/settingsStore', () => {
 
 const { default: SessionRow } = await import('../../../src/renderer/components/sidebar/SessionRow')
 import type { Session } from '../../../src/renderer/stores/sessionStore'
+import '../../helpers/window-providers'
 
 function makeSession(over: Partial<Session> = {}): Session {
   return {
@@ -191,5 +192,9 @@ describe('SessionRow: a Codex tab', () => {
   it('with no footer read, the reported model and level', () => {
     act(() => { root.render(createElement(SessionRow, { session: codex({ modelName: 'gpt-6-astra', reasoningEffort: 'low' }), ...baseProps })) })
     expect(shown()).toEqual({ model: 'GPT-6-Astra', level: 'low' })
+  })
+  it('shows no level from its config alone: only a live reading gives one', () => {
+    act(() => { root.render(createElement(SessionRow, { session: codex({ codexOptions: { permissionsPreset: 'standard', model: 'gpt-6-astra', reasoningEffort: 'high' } }), ...baseProps })) })
+    expect(shown()).toEqual({ model: 'GPT-6-Astra', level: null })
   })
 })

@@ -3,14 +3,14 @@
 // approved mockup "machines-uniform" v4, sections 4 and 5). Pure: no store,
 // no bridge.
 import type { HeldSession } from '../../shared/machines'
-import type { ProviderId } from '../../shared/providers'
-import { PROVIDER_NAMES } from '../provider-names'
+import { isProviderId } from '../../shared/providers'
+import { assistantName } from '../provider-names'
 import type { RowTone } from './machineList'
 
 /** The CLI an agent session's row names (2.1.3-beta.7); null for a plain or
  *  partner terminal, and for a kind this version does not know. */
 export function agentName(kind: HeldSession['kind']): string | null {
-  return Object.prototype.hasOwnProperty.call(PROVIDER_NAMES, kind) ? PROVIDER_NAMES[kind as ProviderId] : null
+  return isProviderId(kind) ? assistantName(kind) : null
 }
 
 /** Does a tab of the app show this held terminal? `tabOpen` says so for a

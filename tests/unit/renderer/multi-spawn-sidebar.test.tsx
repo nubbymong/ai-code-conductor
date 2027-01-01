@@ -18,6 +18,7 @@ import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import '../../helpers/window-providers'
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
 const settings: any = { configPanelPinned: false, theme: 'dark', keyboardShortcuts: undefined, sessionsPanelDefaultTab: 'saved', quickStartCollapsed: false, codexEnabled: true }

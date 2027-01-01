@@ -3,13 +3,15 @@
 // Small pure helpers for the session-launch path in TerminalView, extracted so
 // the launch decisions are unit-testable (TerminalView itself is xterm-bound).
 import type { ProviderId, RemoteAccountNotShown } from '../../shared/types'
+import { DEFAULT_PROVIDER_ID, isProviderId } from '../../shared/providers'
+import { assistantShortName } from '../provider-names'
 
 /** How the partner terminal's strip names the assistant of the session it
  *  sits beside: beside a Codex session it reads "not Codex", with the way
  *  "Back to Codex". A session with no provider is Claude, and a Claude
  *  session reads as it always has. */
 export function sessionAgentName(provider?: ProviderId): string {
-  return provider === 'codex' ? 'Codex' : 'Claude'
+  return assistantShortName(isProviderId(provider) ? provider : DEFAULT_PROVIDER_ID)
 }
 
 /**

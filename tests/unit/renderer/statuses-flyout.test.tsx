@@ -24,6 +24,7 @@ import { createInitialHealth, type DiagnosticsSnapshot, type HelperHealthSnapsho
 import type { MachineStatus } from '../../../src/shared/machines'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import { readFileSync } from 'node:fs'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 

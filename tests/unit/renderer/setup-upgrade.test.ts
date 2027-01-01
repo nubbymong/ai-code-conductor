@@ -5,6 +5,7 @@
 import { describe, it, expect, beforeEach, vi } from 'vitest'
 import * as fs from 'fs'
 import * as path from 'path'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).__APP_VERSION__ = '2.2.0-beta.1'
 ;(globalThis as any).window.electronPlatform = 'win32'

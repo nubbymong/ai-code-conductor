@@ -14,6 +14,7 @@ import { GuideView, type GuideViewProps } from '../../../src/renderer/guide/Guid
 import { NOTHING_FITS, PRESS_ENTER } from '../../../src/renderer/guide/Names'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 import { GUIDE_NAMES, GUIDE_TOPICS, GUIDE_WALKS, guideRowName, type GuideName, type GuideTopicId } from '../../../src/shared/guide'
+import '../../helpers/window-providers'
 
 ;(globalThis as unknown as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

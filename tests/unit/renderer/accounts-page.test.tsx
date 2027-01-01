@@ -36,6 +36,7 @@ import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores
 import { WAITING_FIRST_LINE } from '../../../src/renderer/components/accounts/usage-parts'
 import { changelog } from '../../../src/renderer/changelog'
 import { DAY, NOW, emptySeed, firstSeed, loadErrorSeed, ownerSeed, pid, profileKey, registryKey, rid, type Seed } from './fixtures/accounts-page-seeds'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 

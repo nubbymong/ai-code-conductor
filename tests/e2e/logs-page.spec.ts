@@ -64,7 +64,7 @@ import path from 'node:path'
 import { test, expect, type Locator, type Page } from '@playwright/test'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { PROVIDER_IDS } from '../../src/shared/providers'
-import { PROVIDER_NAMES } from '../../src/renderer/provider-names'
+import { PAGE_NAMES } from '../helpers/page-names'
 import { formatPictureBytes } from '../../src/shared/pictures'
 
 /** The config the open conversation last ran on: a saved config of the app, so Resume is on. */
@@ -615,7 +615,7 @@ test.describe('The Logs page: the list, the search and the outline (beta.40 lane
     await expect(section.locator('[data-testid="settings-logs-row-logging"]')).toHaveText('Indexing')
     // An Index row for each assistant in use: this app's one config is for the first assistant, so the others have none.
     const [first, ...others] = PROVIDER_IDS
-    await expect(section.locator(`[data-testid="settings-logs-row-${first}"]`)).toHaveText(`Index ${PROVIDER_NAMES[first]}`)
+    await expect(section.locator(`[data-testid="settings-logs-row-${first}"]`)).toHaveText(`Index ${PAGE_NAMES[first as keyof typeof PAGE_NAMES]}`)
     await expect(section.locator(`[data-testid="settings-logs-switch-${first}"]`)).toHaveAttribute('aria-checked', 'true')
     for (const id of others) await expect(section.locator(`[data-testid="settings-logs-row-${id}"]`)).toHaveCount(0)
     await expect(section.locator('[data-testid="settings-logs-row-subagents"]')).toHaveText('Index subagents')

@@ -1,6 +1,7 @@
 // 2.1.3-beta.40 (lane STAT40): how the title bar's status pins read as one choice, and what a choice writes. The setup page
 // that asked it once went in 2.1.3-beta.45; the Settings row is where it is asked now.
 import { describe, it, expect } from 'vitest'
+import '../../helpers/window-providers'
 
 const { choiceOfPins, pinsOfChoice, statusGroupIdsOn } = await import('../../../src/renderer/lib/titleStatus')
 

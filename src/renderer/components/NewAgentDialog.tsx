@@ -7,7 +7,7 @@ import { useProviderAccountsStore, externalSignInRetiring } from '../stores/prov
 import { resolveAccountName } from '../../shared/account-chip-color'
 import { useLaunchGateSettings } from '../hooks/useLaunchConfig'
 import { codexPreference, usesClaude } from '../onboarding/provider-choice'
-import { PROVIDER_NAMES } from '../provider-names'
+import { assistantName } from '../provider-names'
 import { accountEmail, accountFieldState, defaultAccountId, noticeText, openNotice, providerTooOldText, NO_ACCOUNT } from '../utils/launchAccount'
 import type { CloudAgentCodexOptions, ProviderId } from '../../shared/types'
 import {
@@ -188,7 +188,7 @@ export default function NewAgentDialog({ onClose, initialName, initialDescriptio
                     className={DIALOG_SEG_CHIP}
                     style={dialogSegStyle(provider === id)}
                   >
-                    {PROVIDER_NAMES[id]}
+                    {assistantName(id)}
                   </button>
                 ))}
               </div>

@@ -10,15 +10,14 @@
  * when the group is on screen (a Settings page shown, General open), never on a timer.
  * app:openSettings takes the section 'logs' and scrolls the group into view.
  *
- * The assistants are those of PROVIDER_IDS, by position, named by PROVIDER_NAMES.
+ * The assistants are those of PROVIDER_IDS, by position, each by the name the pages give it.
  */
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { PROVIDER_IDS } from '../../../src/shared/providers'
-import { PROVIDER_NAMES } from '../../../src/renderer/provider-names'
-import { PROVIDER_ENABLED_SETTING } from '../../../src/renderer/stores/providerAccountsStore'
+import { PAGE_NAMES as PROVIDER_NAMES } from '../../helpers/page-names'
 import { formatPictureBytes } from '../../../src/shared/pictures'
 import { formatLogBytes } from '../../../src/shared/logs-retention'
 import { readFileSync } from 'node:fs'
@@ -74,7 +73,7 @@ type PageProps = { initialTab?: string; initialSection?: string; tabRequest?: nu
 
 const [A, B] = PROVIDER_IDS
 /** The second assistant in use (the first is, unless turned off): the Index rows are those in use, by the settings' own rule. */
-const BOTH = { [PROVIDER_ENABLED_SETTING[B]]: true }
+const BOTH = { [`${B}Enabled`]: true }
 const STORAGE = { bytes: 3_500_000, conversations: 600, ready: true, older: { 365: 12, 90: 412, 30: 530 } }
 /** LOGSDEL40: what main answers when the app was started with Logging off (no log service): the size of the index files, no count, and closed. */
 const CLOSED = { bytes: 1_300_000, conversations: 0, ready: false, closed: true, older: { 365: 0, 90: 0, 30: 0 } }
@@ -221,7 +220,7 @@ describe('Settings, General: the Logs group', () => {
     const logsSettingsSource = readFileSync(resolve(__dirname, '../../../src/renderer/components/settings/LogsSettings.tsx'), 'utf8')
     for (const id of PROVIDER_IDS) expect(logsSettingsSource).not.toContain(PROVIDER_NAMES[id])
     expect(logsSettingsSource).toMatch(/PROVIDER_IDS/)
-    expect(logsSettingsSource).toMatch(/PROVIDER_NAMES/)
+    expect(logsSettingsSource).toMatch(/assistantName\(id\)/)
     expect(logsSettingsSource).toMatch(/ProviderMark/)
   })
 
@@ -1038,6 +1037,7 @@ describe('Settings: a link to the Logs group', () => {
 import { useTitleStatusStore } from '../../../src/renderer/stores/titleStatusStore'
 import { createInitialHealth } from '../../../src/shared/service-health'
 import type { ServiceHealth } from '../../../src/shared/service-health'
+import '../../helpers/window-providers'
 
 describe('Settings, General, Transcripts: not answering (WAIT42 PR 4)', () => {
   let container: HTMLDivElement

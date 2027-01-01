@@ -28,7 +28,7 @@ import { TokenomicsSettings } from './settings/TokenomicsSettings'
 import { LogsSettings } from './settings/LogsSettings'
 import { BuildIdentityLine } from './BuildIdentityLine'
 import { shortSha } from '../../shared/build-identity'
-import { usesClaude, usesCodex, harnessesInUse } from '../onboarding/provider-choice'
+import { usesClaude, usesCodex, harnessesInUse, assistantPreference } from '../onboarding/provider-choice'
 import { ProviderMark } from './sidebar/Badges'
 import { askConductorProviderChoice } from '../../shared/ask-conductor-provider'
 import { askConductorChoiceShown } from '../lib/askConductorGate'
@@ -42,7 +42,7 @@ import { useRegistryStore } from '../stores/registryStore'
 import { SettingsRange } from './SettingsRange'
 import { WaitColumn } from './ui/Waiting'
 import { listRendererProviders, terminalSettingReach, type AssistantTerminalSetting } from '../providers/core'
-import { PROVIDER_NAMES } from '../provider-names'
+import { assistantName } from '../provider-names'
 declare const __BUILD_TIME__: string
 declare const __BUILD_SHA__: string
 declare const __APP_VERSION__: string
@@ -125,28 +125,29 @@ function TerminalReach({ setting }: { setting: AssistantTerminalSetting }) {
   const inUse = useSettingsStore((s) => harnessesInUse(s.settings).join(' ')).split(' ')
   const assistants = listRendererProviders()
   if (!assistants.some((d) => inUse.includes(d.id) && d.terminalSettings[setting] !== true)) return null
-  const line = terminalSettingReach(assistants.map((d) => ({ name: PROVIDER_NAMES[d.id] ?? d.shortName, answer: d.terminalSettings[setting] })))
+  const line = terminalSettingReach(assistants.map((d) => ({ name: assistantName(d.id), answer: d.terminalSettings[setting] })))
   return <span className="block text-[10px] text-[var(--text-muted)]" data-testid={`terminal-reach-${setting}`}>{line}</span>
 }
 
-/** With Codex in use, or a Codex session in front: these settings apply to it
- *  too (one status strip for every session). Usage track MP6: a Codex
- *  session's account now shows (the footer names it through the registry),
- *  so the note no longer says it does not. P3.7 (rows 36, 37): nor its lines
- *  changed (counted from the edits its rollout records) or its Duration (the
- *  conversation's running time), so it names no item a Codex session cannot
- *  fill. */
-function StatuslineCodexBanner() {
-  // The provider alone, as that is all this note reads: a tick of figures draws nothing here.
-  const activeProvider = useSessionStore((s) => s.sessions.find((sess) => sess.id === s.activeSessionId)?.provider)
-  const codexOn = useSettingsStore((s) => usesCodex(s.settings))
-  const isCodex = (activeProvider ?? 'claude') === 'codex'
-  if (!isCodex && !codexOn) return null
+/** For an assistant whose package asks for it (Codex), while it is in use or one of its sessions is in front: these
+ *  settings apply to it too (one status strip for every session). Usage track MP6: a Codex session's account now shows
+ *  (the footer names it through the registry), so the note no longer says it does not. P3.7 (rows 36, 37): nor its
+ *  lines changed (counted from the edits its rollout records) or its Duration (the conversation's running time), so it
+ *  names no item a Codex session cannot fill. */
+function StatuslineAssistantNote({ id }: { id: ProviderId }) {
+  // A yes or no, as that is all this note reads: a tick of figures draws nothing here.
+  const inFront = useSessionStore((s) => s.sessions.find((sess) => sess.id === s.activeSessionId)?.provider === id)
+  const inUse = useSettingsStore((s) => assistantPreference(id, s.settings) === 'on')
+  if (!inFront && !inUse) return null
   return (
-    <div className="rounded-md bg-blue/10 border border-blue/30 p-3 mb-3 text-sm text-blue" data-testid="statusline-codex-note">
-      These settings apply to Codex sessions too.
+    <div className="rounded-md bg-blue/10 border border-blue/30 p-3 mb-3 text-sm text-blue" data-testid={`statusline-${id}-note`}>
+      {`These settings apply to ${assistantName(id)} sessions too.`}
     </div>
   )
+}
+
+function StatuslineAssistantNotes() {
+  return <>{listRendererProviders().filter((d) => d.statusLineNote).map((d) => <StatuslineAssistantNote key={d.id} id={d.id} />)}</>
 }
 
 function formatBuildTime(iso: string): string {
@@ -660,7 +661,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
 
           {activeTab === 'statusline' && (
             <>
-              <StatuslineCodexBanner />
+              <StatuslineAssistantNotes />
               <StatusLineTab sl={sl} onToggle={toggleStatusLine} />
             </>
           )}

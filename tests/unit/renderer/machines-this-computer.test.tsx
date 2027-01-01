@@ -13,6 +13,7 @@
 import React from 'react'
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
 import { $, click, heldSession, install, mount, thisStatus, unmount, visible } from './machines-harness'
+import '../../helpers/window-providers'
 
 const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
 const { useAccountProfilesStore } = await import('../../../src/renderer/stores/accountProfilesStore')

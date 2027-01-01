@@ -39,6 +39,7 @@ vi.mock('../../../src/renderer/utils/resumePicker', () => ({
 
 import { useLaunchConfig, useLaunchSessionAction, buildLaunchSession } from '../../../src/renderer/hooks/useLaunchConfig'
 import { useDetachedRemotesStore } from '../../../src/renderer/stores/detachedRemotesStore'
+import '../../helpers/window-providers'
 
 const sshCfg: any = {
   id: 'cfg-1',

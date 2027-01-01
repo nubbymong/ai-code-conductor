@@ -50,6 +50,7 @@ const { default: LoggingConsentPrompt } = await import('../../../src/renderer/co
 const { loggingConsentDue, LOGGING_CONSENT_VERSION } = await import('../../../src/renderer/utils/logging-consent')
 import appSource from '../../../src/renderer/App.tsx?raw'
 import finishSource from '../../../src/renderer/setup/finish.ts?raw'
+import '../../helpers/window-providers'
 
 // ---------------------------------------------------------------------------
 // Helpers

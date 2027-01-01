@@ -11,6 +11,7 @@ import { useConfigStore } from '../../../src/renderer/stores/configStore'
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { useRemoteSignInStore } from '../../../src/renderer/stores/remoteSignInStore'
 import { useLaunchConfig } from '../../../src/renderer/hooks/useLaunchConfig'
+import '../../helpers/window-providers'
 
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
 

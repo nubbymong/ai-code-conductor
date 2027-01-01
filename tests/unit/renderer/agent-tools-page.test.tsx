@@ -30,6 +30,7 @@ import { act } from 'react'
 import { computeAccessibleDescription, computeAccessibleName } from 'dom-accessibility-api'
 import type { AccountsSnapshot, ProviderInstallationView, AccountView } from '../../../src/shared/providers'
 import { PROVIDER_IDS, DEFAULT_PROVIDER_ID } from '../../../src/shared/providers'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -41,7 +42,7 @@ const { default: SidebarNav } = await import('../../../src/renderer/components/s
 const { useSettingsStore, DEFAULT_SETTINGS, DEFAULT_CONDUCTOR_TOOLS } = await import('../../../src/renderer/stores/settingsStore')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 const { useHostAccountsStore } = await import('../../../src/renderer/stores/hostAccountsStore')
-const { useProviderAccountsStore, PROVIDER_ENABLED_SETTING } = await import('../../../src/renderer/stores/providerAccountsStore')
+const { useProviderAccountsStore, enabledSettingOf } = await import('../../../src/renderer/stores/providerAccountsStore')
 const { useConductorMcpStore } = await import('../../../src/renderer/stores/conductorMcpStore')
 const { useSentinelStore } = await import('../../../src/renderer/stores/sentinelStore')
 
@@ -328,7 +329,7 @@ describe('a review that cannot run', () => {
   const reasonOf = (id: string) => t(`tool-${id}-switch`).getAttribute('title')
 
   it('its switch is disabled and reads off, its state word is a short reason, and the full reason is the switch\'s hover title and description only', async () => {
-    setup({ [PROVIDER_ENABLED_SETTING[DEFAULT_PROVIDER_ID]]: false })
+    setup({ [enabledSettingOf(DEFAULT_PROVIDER_ID)!]: false })
     await render()
     const s = sw(FIRST_ID)
     expect(s.disabled).toBe(true)
@@ -349,7 +350,7 @@ describe('a review that cannot run', () => {
   // A disabled switch is 34 by 19 px and half faded: pointing at the word (the
   // thing a user reads) must say the reason too, not only the switch.
   it('pointing at the state word says the whole reason too: the word and its switch share one hover title, the row\'s end', async () => {
-    setup({ [PROVIDER_ENABLED_SETTING[DEFAULT_PROVIDER_ID]]: false })
+    setup({ [enabledSettingOf(DEFAULT_PROVIDER_ID)!]: false })
     await render()
     const reason = 'Claude Code is off. Turn it on in Settings, Accounts.'
     const word = t(`tool-${FIRST_ID}-state`)
@@ -364,7 +365,7 @@ describe('a review that cannot run', () => {
   })
 
   it('the second provider off, by its saved setting: its own row says so', async () => {
-    setup({ [PROVIDER_ENABLED_SETTING[SECOND]]: false })
+    setup({ [enabledSettingOf(SECOND)!]: false })
     await render()
     expect(sw(SECOND_ID).disabled).toBe(true)
     expect(state(SECOND_ID)).toBe(`${cap(SECOND)} off`)
@@ -403,7 +404,7 @@ describe('a review that cannot run', () => {
   it('with the master off a blocked review moves nothing: its position, its word, its reason and its disabled switch stay', async () => {
     const reading = (id: string) => ({ checked: sw(id).getAttribute('aria-checked'), word: state(id), title: reasonOf(id), disabled: sw(id).disabled })
     // The first provider off (a saved setting), the second not answered for.
-    const blocked = { [PROVIDER_ENABLED_SETTING[DEFAULT_PROVIDER_ID]]: false }
+    const blocked = { [enabledSettingOf(DEFAULT_PROVIDER_ID)!]: false }
     const unanswered = withProviders([claudeProvider, secondProvider({ preference: 'undecided' })])
     setup(blocked, unanswered)
     await render()
@@ -696,10 +697,10 @@ describe('no sentences', () => {
     // Every row's name and state is among them, drawn as text.
     expect(texts.filter((s) => s === 'Always on')).toHaveLength(1)
     // With the master off, and with a review that cannot run, nothing is added.
-    setup({ conductorToolsEnabled: false, [PROVIDER_ENABLED_SETTING[DEFAULT_PROVIDER_ID]]: false })
+    setup({ conductorToolsEnabled: false, [enabledSettingOf(DEFAULT_PROVIDER_ID)!]: false })
     await render()
     expect(leafTexts(container).filter((s) => !WORDS.has(s))).toEqual([])
-    setup({ [PROVIDER_ENABLED_SETTING[DEFAULT_PROVIDER_ID]]: false })
+    setup({ [enabledSettingOf(DEFAULT_PROVIDER_ID)!]: false })
     await render()
     expect(leafTexts(container).filter((s) => !WORDS.has(s))).toEqual([])
   })

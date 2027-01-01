@@ -2,9 +2,10 @@
 // it), the setup as done, the marks an earlier version reads, so that going back to one opens no setup there, and, in
 // main, the folders in use.
 import type { ProviderId } from '../../shared/providers'
+import { listRendererProviders } from '../providers/core'
 import { useAppMetaStore } from '../stores/appMetaStore'
-import { PROVIDER_ANSWERED_SETTING } from '../stores/providerAccountsStore'
-import { useSettingsStore } from '../stores/settingsStore'
+import { answeredSettingOf, enabledSettingOf } from '../stores/providerAccountsStore'
+import { useSettingsStore, type AppSettings } from '../stores/settingsStore'
 import { LOGGING_CONSENT_VERSION } from '../utils/logging-consent'
 
 /** The pages of the setup before this one, as it marked them walked (completedSteps). An earlier version reads them. */
@@ -15,14 +16,19 @@ export const EARLIER_SETUP_STEPS = [
 
 export async function finishShortSetup(version: string, unanswered: ReadonlySet<ProviderId> = new Set()): Promise<void> {
   const { settings, updateSettings } = useSettingsStore.getState()
-  // The one assistant a later start would ask about, where its look has not answered: no answer is made up for it.
-  const heldBack = [...unanswered].some((id) => PROVIDER_ANSWERED_SETTING[id] === 'codexAnswered')
+  // No assistant was switched on or off on the way (the page was passed with none ready): an earlier version would ask
+  // about one whose switch counts only once answered, so the answer is no. Not one whose look has not answered: a later
+  // start asks about it, and no answer is made up for it.
+  const declined: Partial<AppSettings> = {}
+  for (const { id } of listRendererProviders()) {
+    const enabled = enabledSettingOf(id)
+    const answered = answeredSettingOf(id)
+    if (enabled && answered && settings[answered] !== true && !unanswered.has(id)) Object.assign(declined, { [enabled]: false, [answered]: true })
+  }
   await updateSettings({
     loggingConsentSeen: true,
     loggingConsentVersion: LOGGING_CONSENT_VERSION,
-    // No assistant was switched on or off on the way (the page was passed with none ready): an earlier version would
-    // ask about it, so the answer is no.
-    ...(settings.codexAnswered === true || heldBack ? {} : { codexEnabled: false, codexAnswered: true }),
+    ...declined,
   })
   useAppMetaStore.getState().update({
     setupDone: version,

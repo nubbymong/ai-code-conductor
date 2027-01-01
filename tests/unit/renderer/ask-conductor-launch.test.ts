@@ -49,6 +49,7 @@ import {
 } from '../../../src/renderer/lib/askConductor'
 import { ASK_CLAUDE_OFF, isAskConductorBlocked, askConductorProviderNow, askConductorChoiceShown } from '../../../src/renderer/lib/askConductorGate'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
+import '../../helpers/window-providers'
 
 const ptyWrite = vi.fn()
 const handOff = vi.fn(async (_args: unknown) => ({ delivered: true }))

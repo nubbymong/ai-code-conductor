@@ -16,6 +16,7 @@
 import React, { act } from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import { $, $$, click, fakeWidth, flush, install, key, machine, mount, pick, remoteState, rerender, tool, type, unmount, visible } from './machines-harness'
+import '../../helpers/window-providers'
 
 const { default: MachinesPage } = await import('../../../src/renderer/components/MachinesPage')
 const { harnessesOf, connectionRowsOf, needsCheckOf } = await import('../../../src/renderer/components/RemoteMachinesSection')

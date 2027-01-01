@@ -16,6 +16,7 @@ vi.mock('../../../src/renderer/stores/configStore', () => ({
 import { useSessionStore } from '../../../src/renderer/stores/sessionStore'
 import { launchAskConductor, useAskErrorStore, useAskNoticeStore, askNoticeText, _resetAskLaunchForTest, _resetAskNoticesForTest } from '../../../src/renderer/lib/askConductor'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
+import '../../helpers/window-providers'
 
 const ptyWrite = vi.fn()
 const handOff = vi.fn()

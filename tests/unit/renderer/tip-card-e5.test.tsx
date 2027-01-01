@@ -30,6 +30,7 @@ import * as path from 'node:path'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { Tip, TipContent } from '../../../src/renderer/tips-library'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 

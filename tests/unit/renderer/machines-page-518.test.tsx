@@ -14,6 +14,7 @@ import React from 'react'
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
 import type { MachineReasonCode } from '../../../src/shared/machine-reason-words'
 import { $, $$, click, flush, heldSession, install, machine, mount, pick, remoteState, thisStatus, tool, unmount, visible } from './machines-harness'
+import '../../helpers/window-providers'
 
 const showTab = vi.hoisted(() => vi.fn((_tab: unknown) => true))
 vi.mock('../../../src/renderer/utils/heldTerminalTab', () => ({ showHeldTerminalTab: showTab }))

@@ -20,6 +20,7 @@ import type { AccountProfile } from '../../../src/shared/account-types'
 import type { UsageBucket } from '../../../src/shared/usage-types'
 import type { AccountsSnapshot, AccountView, IdentityView } from '../../../src/shared/providers'
 import type { Session } from '../../../src/renderer/stores/sessionStore'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 

@@ -9,6 +9,7 @@
  * restore-run.test.ts.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import '../../helpers/window-providers'
 
 // The output channel of each tab: who listens, and a way to say something on it.
 const dataListeners = new Map<string, Set<(data: string) => void>>()

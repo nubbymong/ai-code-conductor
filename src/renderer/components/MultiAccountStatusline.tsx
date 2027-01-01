@@ -23,7 +23,7 @@ import {
   useProviderAccountsStore, accountForLegacyId, accountDisplayName, providerView, signInMethodLabel, ACCOUNT_NAME_FALLBACK,
 } from '../stores/providerAccountsStore'
 import { usesCodex } from '../onboarding/provider-choice'
-import { PROVIDER_NAMES } from '../provider-names'
+import { assistantName } from '../provider-names'
 import { sessionCountedAccount } from '../utils/accountChip'
 import { useRenderAtNextReset } from '../hooks/useRenderAtNextReset'
 import { useRenderEvery } from '../hooks/useRenderEvery'
@@ -363,7 +363,7 @@ export function liveIdentityUsage(
     const accountKey = !how.byEmail && account ? account.id : ''
     let ga = g.accounts.get(accountKey)
     if (!ga) {
-      const provider = providerView(snapshot, providerId) ?? { providerId, displayName: PROVIDER_NAMES[providerId] }
+      const provider = providerView(snapshot, providerId) ?? { providerId, displayName: assistantName(providerId) }
       const method = !how.byEmail && account && !account.external ? signInMethodLabel(account, provider) : null
       ga = { id: accountKey, ...(method ? { method } : {}), perToken: account?.authMethod === 'apiKey', sessions: 0, unavailable: 0, reported: false }
       g.accounts.set(accountKey, ga)
@@ -667,7 +667,7 @@ function useMeasuredFooterRows(
 }
 
 function providerNameOf(providerId: ProviderId, snapshot: AccountsSnapshot | null): string {
-  return providerView(snapshot, providerId)?.displayName ?? PROVIDER_NAMES[providerId]
+  return providerView(snapshot, providerId)?.displayName ?? assistantName(providerId)
 }
 
 /** How old a window's figure is, as the strip says it ("3h old"); none when it was read lately or its time is not known. */
@@ -839,7 +839,7 @@ function groupContent(
     if (g.reported) {
       if (credits) return credits
       if (!opts.showPending || (hidden.includes('5h') && hidden.includes('Weekly'))) return null
-      const title = notReportedTitle(PROVIDER_NAMES[g.providerId])
+      const title = notReportedTitle(assistantName(g.providerId))
       return dots ? <NoReadingDot title={title} label="no 5-hour or weekly window reported" /> : <RateLimitNotReported label="Limits" title={title} />
     }
     // The account is live but its status line has not reported yet. An

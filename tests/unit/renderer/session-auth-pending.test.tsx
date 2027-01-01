@@ -29,6 +29,7 @@ import { useSessionStore, type Session } from '../../../src/renderer/stores/sess
 import { useAccountAuthStore, _resetAccountAuthForTest } from '../../../src/renderer/stores/accountAuthStore'
 import { useAccountProfilesStore } from '../../../src/renderer/stores/accountProfilesStore'
 import { sshAuthGiveUpMemory, _resetSshAuthGiveUpForTest } from '../../../src/renderer/stores/sshAuthGiveUp'
+import '../../helpers/window-providers'
 
 const SSH_CFG = { host: 'h', port: 22, username: 'u', remotePath: '~' } as any
 

@@ -25,6 +25,7 @@ import { LOGGING_CONSENT_VERSION } from '../../../src/shared/logging-consent-ver
 import type { UpdateDue } from '../../../src/renderer/setup/update-due'
 import * as W from '../../../src/renderer/setup/update-words'
 import { ASK_ON_GITHUB } from '../../../src/shared/unsupported-machine'
+import '../../helpers/window-providers'
 
 vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.fn(), saveConfigDebounced: vi.fn() }))
 const restart = vi.hoisted(() => vi.fn())

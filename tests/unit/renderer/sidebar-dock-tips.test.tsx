@@ -19,6 +19,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -162,7 +163,7 @@ describe('sidebar dock -- the tip row', () => {
 // one assistant alone carries that assistant's mark in the sidebar's tip row
 // too, as on the tip card; a tip about both, or about the app, carries none.
 describe("sidebar dock -- the tip row's assistant mark", () => {
-  const { TIP_PROVIDER_NAMES } = TIPS
+  const TIP_PROVIDER_NAMES = { claude: 'Claude Code', codex: 'Codex' } as const // as the pages call them
   /** Put this tip on screen and render the dock. */
   function show(id: string) {
     useTipsStore.setState({ currentTipId: id, tracking: { ...EMPTY, tipsShown: { [id]: 1 } } })

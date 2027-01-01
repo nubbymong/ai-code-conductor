@@ -18,6 +18,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
 import React from 'react'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
@@ -25,7 +26,8 @@ vi.mock('../../../src/renderer/utils/config-saver', () => ({ saveConfigNow: vi.f
 
 const { default: TipCard } = await import('../../../src/renderer/components/TipCard')
 const { useTipsStore, countUnseenTips } = await import('../../../src/renderer/stores/tipsStore')
-const { TIPS_LIBRARY, TIP_PROVIDER_NAMES } = await import('../../../src/renderer/tips-library')
+const { TIPS_LIBRARY } = await import('../../../src/renderer/tips-library')
+const { assistantName } = await import('../../../src/renderer/provider-names')
 
 const CLAUDE_ONLY = [
   'tip.ssh-account-tools', 'tip.artifacts-button',
@@ -80,7 +82,7 @@ describe('which tips carry a mark', () => {
   })
 
   it('[host] the marks name the assistants as the rest of the app does', () => {
-    expect(TIP_PROVIDER_NAMES).toEqual({ claude: 'Claude Code', codex: 'Codex' })
+    expect([assistantName('claude'), assistantName('codex')]).toEqual(['Claude Code', 'Codex'])
   })
 })
 

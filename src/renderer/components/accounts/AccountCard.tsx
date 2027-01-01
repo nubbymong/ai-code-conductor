@@ -33,7 +33,7 @@ import { DOT_SIZE } from '../usage-dots'
 import { HarnessPill, harnessName } from '../sidebar/Badges'
 import { CARD_HOVER_CLASS, machineCardStyle, stepBackClass } from '../MachineRows'
 import { ColourChip, titleWhenCut } from '../rows/RowParts'
-import { PROVIDER_NAMES } from '../../provider-names'
+import { assistantName } from '../../provider-names'
 import type { ProviderId } from '../../../shared/providers'
 import { useSignInRunStore } from '../../stores/signInRunStore'
 import { usageSignInProblem, type UsageSignInProblem } from '../../../shared/usage-types'
@@ -76,7 +76,7 @@ export function SignInDot({ cell, testId = 'accounts-signin-dot' }: { cell: Cell
  *  (sidebar/Badges.tsx HarnessPill), as the logo alone in a flat dark round
  *  pill. Beside its own name (`decorative`) it is a picture only. */
 export function AccountsHarnessMark({ providerId, decorative = false }: { providerId: ProviderId; decorative?: boolean }) {
-  return <HarnessPill harness={providerId} label={PROVIDER_NAMES[providerId]} decorative={decorative} mark data-testid="accounts-harness" data-provider={providerId} />
+  return <HarnessPill harness={providerId} label={assistantName(providerId)} decorative={decorative} mark data-testid="accounts-harness" data-provider={providerId} />
 }
 
 /** An Accounts card's harness pill: the same one component, the assistant's

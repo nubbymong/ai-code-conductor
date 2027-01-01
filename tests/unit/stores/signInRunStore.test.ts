@@ -12,6 +12,7 @@ import {
   ADOPTED_STOP_MS, _resetSignInRunStoreForTest, busySignIn, useSignInRunStore,
   type SignInChoice, type SignInRun, type StartSignIn,
 } from '../../../src/renderer/stores/signInRunStore'
+import '../../helpers/window-providers'
 
 const KEY = 'sk-proj-' + 'Q'.repeat(40) + '7788'
 const HANDLE = 'h'.repeat(43)

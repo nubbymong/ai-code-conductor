@@ -45,12 +45,13 @@ import type { AccountRunningSession, AccountView as SavedView } from '../../../s
 import type { HostAccountSignIn, HostMachineAccounts } from '../../../src/shared/host-accounts'
 import type { RemoteMachineView } from '../../../src/shared/remote-machines'
 import type { AccountView as RegistryAccount } from '../../../src/shared/providers'
-import { PROVIDER_NAMES } from '../../../src/renderer/provider-names'
+import { PAGE_NAMES as PROVIDER_NAMES } from '../../helpers/page-names'
 import { harnessName } from '../../../src/renderer/components/sidebar/Badges'
 import { TabOnScreen } from '../../../src/renderer/stores/paneOcclusionStore'
 import { useSettingsStore, DEFAULT_SETTINGS } from '../../../src/renderer/stores/settingsStore'
 import { DAY, DEC, HOUR, MIN, NOW, PROFILES, REGISTRY, emptySeed, on, ownerSeed, pid, profileKey, registryKey, rid, session, troubleSeed, weekly, type Seed } from './fixtures/accounts-page-seeds'
 import { sentencesIn, wordsOf } from './no-sentence-harness'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 

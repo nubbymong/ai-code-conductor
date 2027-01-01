@@ -1,17 +1,34 @@
 // Claude renderer provider package: public entry point (WP1, design 7.1).
 // Descriptor and copy only; every action is a provider-neutral request.
-import type { RendererProviderDescriptor } from '../core'
+import type { CardModelReading, RendererProviderDescriptor } from '../core'
 import { defaultProviderActions } from '../core'
+import type { Session } from '../../stores/sessionStore'
+import type { ModelRegistry } from '../../../shared/model-registry'
+import { shortModelName } from '../../lib/claude-cli-options'
 import { claudeRunningOnScreen, claudeTurnOnScreen, claudeUpdateInstalled } from '../../../shared/claude-screen'
 import { claudeModelControl } from './model-control'
 import { claudeConfigForm } from './config-form'
+
+/** Review finding 23 (2.1.3-beta.33 lane SB): a session card names a Claude Code session's model from its first draw as
+ *  the status strip names it (the registry's label, so the alias "fable" reads "Fable 5"), not the raw alias it was
+ *  started with; "default" names no model, and the pill is its logo alone. The level is the record's own. */
+function cardModelOf(registry: ModelRegistry, session: Session): CardModelReading {
+  const reading = session.modelName ?? session.model ?? undefined
+  const name = reading ? shortModelName(reading, registry) : reading
+  return { name: name && name !== 'default' ? name : null }
+}
 
 export const claudeDescriptor: RendererProviderDescriptor = {
   id: 'claude',
   displayName: 'Claude Code',
   shortName: 'Claude',
   maturity: 'stable',
-  accentToken: '--provider-accent-claude',
+  accentToken: 'peach',
+  // Main's package says the same (providers/claude/enablement.ts): on unless it is switched off.
+  enablement: { settingsKey: 'claudeEnabled', absent: 'on' },
+  // Its session headers stay unmarked (the approved Ask Conductor provider mockup).
+  headerMark: false,
+  cardModel: (registry, record) => cardModelOf(registry, record as Session),
   // The harness's mark as data (HarnessIcon): every mark the window draws for Claude Code is drawn from it.
   icon: {
     viewBox: '0 0 24 24',

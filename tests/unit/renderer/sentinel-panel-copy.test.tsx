@@ -15,6 +15,7 @@ import { useSettingsStore } from '../../../src/renderer/stores/settingsStore'
 import { formatSentinelReportText, formatFindingText } from '../../../src/renderer/components/sentinel/sentinel-report-text'
 import type { SentinelFinding, SentinelHarnessRecord, SentinelProvider, SentinelStateSnapshot } from '../../../src/shared/sentinel-types'
 import { usesCodex } from '../../../src/renderer/onboarding/provider-choice'
+import '../../helpers/window-providers'
 
 ;(globalThis as never as { IS_REACT_ACT_ENVIRONMENT: boolean }).IS_REACT_ACT_ENVIRONMENT = true
 

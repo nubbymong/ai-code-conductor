@@ -14,6 +14,7 @@ import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import type { AccountsSnapshot, AccountView, IdentityView } from '../../../src/shared/providers'
 import type { IdentityColorKey } from '../../../src/shared/identity-colors'
+import '../../helpers/window-providers'
 
 ;(globalThis as any).IS_REACT_ACT_ENVIRONMENT = true
 
