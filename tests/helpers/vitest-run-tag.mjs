@@ -170,6 +170,8 @@ export function removeRunOwner(tmp, tag, onError) {
  * @returns {boolean}
  */
 export function isOwnerAlive(owner) {
+  // 0 and the negative numbers ask about a group of processes, this one's among them, and answer "there" whatever runs.
+  if (!Number.isInteger(owner.pid) || owner.pid <= 0) throw new Error(`no process has the number ${owner.pid}, so nothing is asked about it`)
   try {
     process.kill(owner.pid, 0)
     return true

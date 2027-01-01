@@ -11,11 +11,11 @@
 // here write nothing and start nothing (browser-recorder-lib.test.ts).
 
 /** The recorder's script: writes the arguments it was started with, as a
- *  JSON array, to `outFile`, and exits. Opens nothing. */
+ *  JSON array with a line end after it, to `outFile`, and exits. Opens nothing. */
 export function recorderSource(outFile: string): string {
   return [
     "'use strict'",
-    `require('fs').writeFileSync(${JSON.stringify(outFile)}, JSON.stringify(process.argv.slice(2)))`,
+    `require('fs').writeFileSync(${JSON.stringify(outFile)}, JSON.stringify(process.argv.slice(2)) + '\\n')`,
     '',
   ].join('\n')
 }

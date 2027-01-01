@@ -16,6 +16,7 @@ import { execFileSync } from 'node:child_process'
 import * as fs from 'node:fs'
 import * as os from 'node:os'
 import * as path from 'node:path'
+import { writtenPid } from '../helpers/started-processes'
 
 // The headless run's neighbours that need the app: the run's environment is this
 // process's own, which the cases below build from nothing.
@@ -95,8 +96,10 @@ function rcHome(name: string, lines: string[]): { home: string; shell: string; e
   return { home, shell, env: { HOME: home, SHELL: shell, PATH: BARE, USER: savedEnv.USER ?? 'runner' } }
 }
 
-/** No process of this id (negative: no process left in that group). */
+/** No process of this id (negative: no process left in that group). 0, -1 and
+ *  a number that is not whole throw: signal 0 answers for them whatever runs. */
 const gone = (pid: number): boolean => {
+  if (!Number.isInteger(pid) || (pid <= 0 && pid >= -1)) throw new Error(`no process and no group has the number ${pid}`)
   try {
     process.kill(pid, 0)
     return false
@@ -259,8 +262,9 @@ describe.skipIf(process.platform === 'win32')('a login shell on this machine', (
     expect(asked).toMatchObject({ status: 'miss', interactive: false, askedInteractive: true, said: { found: '' } })
     expect(took).toBeGreaterThanOrEqual(7_500)
     expect(took).toBeLessThan(12_000)
-    const shellPid = Number(fs.readFileSync(path.join(home, 'shell-pid'), 'utf8'))
-    const inputPid = Number(fs.readFileSync(path.join(home, 'input-pid'), 'utf8'))
+    // `echo $$ >` ends the line, which writtenPid waits for.
+    const shellPid = await writtenPid(path.join(home, 'shell-pid'))
+    const inputPid = await writtenPid(path.join(home, 'input-pid'))
     expect(shellPid).toBeGreaterThan(1)
     expect(inputPid).toBeGreaterThan(1)
     await vi.waitFor(() => expect([gone(-shellPid), gone(inputPid)]).toEqual([true, true]), { timeout: 5_000 })

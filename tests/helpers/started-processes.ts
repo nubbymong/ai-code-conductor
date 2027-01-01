@@ -25,9 +25,14 @@
  *    a node.exe.
  * It tells whether one still runs the same way: a spawned one through its
  * ChildProcess (runs), one known only by number through its program (runsImage).
+ *
+ * A number a program wrote to a file is read through writtenPid, which takes it
+ * only once all of it is there (tests/unit/meta/pid-files-through-the-helper
+ * fails on the usual forms of a read by hand). Whether a number answers at all is asked through
+ * pidAnswers, which refuses a number that names no one process.
  */
 import { spawnSync } from 'node:child_process'
-import { writeFileSync } from 'node:fs'
+import { readFileSync, writeFileSync } from 'node:fs'
 import { basename, win32 } from 'node:path'
 
 /** What a test keeps of a process it spawned: a ChildProcess fits. */
@@ -108,15 +113,110 @@ export function parseTasklistImage(stdout: string, pid: number): string | undefi
   return m && Number(m[2]) === pid ? m[1] : undefined
 }
 
-const realDeps: EndDeps = {
-  pidAnswers: (pid) => {
+const signalZero = (target: number): boolean => {
+  try {
+    process.kill(target, 0)
+    return true
+  } catch {
+    return false
+  }
+}
+
+/**
+ * Whether a process with this number is there (signal 0 only asks; it sends
+ * nothing). A number that is not a whole number above 0, or is larger than any
+ * system gives, throws: 0 and the
+ * negative numbers name groups of processes, this one's among them, and answer
+ * "there" whatever runs, so a number read before it was written would pass for a
+ * program still running.
+ */
+export function pidAnswers(pid: number): boolean {
+  if (!Number.isInteger(pid) || pid <= 0 || pid > 0xffffffff) throw new Error(`no process has the number ${pid}, so nothing is asked about it`)
+  return signalZero(pid)
+}
+
+/**
+ * Whether any process of the group that `leader` leads is there (Linux and
+ * macOS). Refuses a number that is not a whole number above 1: signal 0 to -1 asks
+ * about every process.
+ */
+export function groupAnswers(leader: number): boolean {
+  if (!Number.isInteger(leader) || leader <= 1) throw new Error(`no process group has the leader ${leader}, so nothing is asked about it`)
+  return signalZero(-leader)
+}
+
+/**
+ * The process number `text` holds, or undefined while the text is not all of it.
+ *
+ * A writer creates its file and then writes into it. In between, the file is
+ * there and empty (Number('') is 0), and a number half written reads as a smaller
+ * number. So the writer ends the number with a line end, which is the last thing
+ * it writes, and the reader takes the number only with that line end there. A
+ * Node program writes `String(pid) + '\n'`; `echo $$ >`, `echo $!` and
+ * PowerShell's Set-Content end the line themselves.
+ */
+export function pidIn(text: string): number | undefined {
+  const m = /^([1-9][0-9]*)\r?\n$/.exec(text)
+  return m ? Number(m[1]) : undefined
+}
+
+/**
+ * The process number `file` holds, once its writer is done with it (pidIn):
+ * waited for up to `ms`. Throws, saying what the file held, when that time is over
+ * or when `ended` says the writer is gone without having written it. The file must
+ * not be there before its writer starts (a new folder, or removed first): an
+ * earlier writer's number is a whole one too, and is taken.
+ */
+export async function writtenPid(file: string, o: { ms?: number; ended?: () => boolean } = {}): Promise<number> {
+  const ms = o.ms ?? 10_000
+  const end = Date.now() + ms
+  for (;;) {
+    // Asked before the read: a writer that ends in between has its number read.
+    const gone = o.ended?.() ?? false
+    const over = gone || Date.now() >= end
+    let held: string
     try {
-      process.kill(pid, 0)
-      return true
-    } catch {
-      return false
+      const text = readFileSync(file, 'utf8')
+      const pid = pidIn(text)
+      if (pid !== undefined) return pid
+      held = `the file holds ${JSON.stringify(text.slice(0, 80))}`
+    } catch (err) {
+      const code = (err as NodeJS.ErrnoException).code
+      held = code === 'ENOENT' ? 'the file is not there' : `the file was not read (${code ?? (err as Error).message})`
     }
-  },
+    if (over) throw new Error(`no process number in ${file} ${gone ? 'and its writer has ended' : `after ${ms} ms`}: ${held}`)
+    await new Promise<void>((r) => setTimeout(r, 50))
+  }
+}
+
+/**
+ * The text of `file` once its writer is done with it, waited for up to `ms`: the
+ * writer ends it with a line end, the last thing it writes (as for a number, above).
+ * For a text written at once: one written line by line is taken at the end of any line.
+ * Null when the file is still not there after that time. Throws, saying what it held,
+ * when it is there without its line end, and when it still cannot be read.
+ */
+export async function wholeText(file: string, ms: number): Promise<string | null> {
+  const end = Date.now() + ms
+  for (;;) {
+    const over = Date.now() >= end
+    let text: string | null = null
+    try {
+      text = readFileSync(file, 'utf8')
+    } catch (err) {
+      if ((err as NodeJS.ErrnoException).code !== 'ENOENT' && over) throw err
+    }
+    if (text?.endsWith('\n')) return text
+    if (over) {
+      if (text === null) return null
+      throw new Error(`${file} was not written to its end after ${ms} ms: it holds ${JSON.stringify(text.slice(0, 80))}`)
+    }
+    await new Promise<void>((r) => setTimeout(r, 50))
+  }
+}
+
+const realDeps: EndDeps = {
+  pidAnswers,
   imageOf,
   killPid: (pid) => process.kill(pid),
   touch: (file) => writeFileSync(file, ''),

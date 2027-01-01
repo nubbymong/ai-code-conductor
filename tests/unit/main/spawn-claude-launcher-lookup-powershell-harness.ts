@@ -41,6 +41,7 @@ import * as path from 'node:path'
 import { buildClaudeLaunchCommand, LAUNCHER_PROGRAM_LOOKUP, _resetPickerNodeFoundForTest } from '../../../src/main/providers/claude/launch-command'
 import { isolatedProbeEnv } from '../../helpers/home-guard-core.mjs'
 import { itemsOfPart } from '../../helpers/items-of-part'
+import { wholeText } from '../../helpers/started-processes'
 
 const BS = String.fromCharCode(92)
 const SYSROOT = process.env.SystemRoot || process.env.SYSTEMROOT || `C:${BS}Windows`
@@ -89,8 +90,8 @@ async function runLine(shell: string, cwd: string, env: Record<string, string>, 
   const r = spawnSync(shell, ['-NoLogo', '-NoProfile', '-NonInteractive', '-ExecutionPolicy', 'Bypass', '-EncodedCommand', Buffer.from(`${profile}${line}`, 'utf16le').toString('base64')],
     { cwd, env, encoding: 'utf8', timeout: 120_000, windowsHide: true })
   const mark = env.CCC_TEST_MARK
-  for (let i = 0; i < 30 && !fs.existsSync(mark); i++) await new Promise((res) => setTimeout(res, 100))
-  return { out: `${r.stdout ?? ''}${r.stderr ?? ''}`, mark: fs.existsSync(mark) ? fs.readFileSync(mark, 'utf8').trim() : null }
+  // echo ends the mark with a line end.
+  return { out: `${r.stdout ?? ''}${r.stderr ?? ''}`, mark: (await wholeText(mark, 3_000))?.trim() ?? null }
 }
 
 /** What a profile may run before the line, and whether its control (the

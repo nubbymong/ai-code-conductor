@@ -19,6 +19,7 @@ import { createRequire } from 'node:module'
 import { tmpdir } from 'node:os'
 import { join, resolve } from 'node:path'
 import { EventEmitter } from 'node:events'
+import { pidAnswers, writtenPid } from '../../helpers/started-processes'
 import { FIRST_START_WORKER_SOURCE, startFirstStartWorker } from '../../../src/main/first-start-warmup'
 import type { FirstStartRequest, FirstStartRun } from '../../../src/main/first-start-warmup'
 
@@ -62,9 +63,9 @@ const request = (script: string, over: Partial<FirstStartRequest> = {}): FirstSt
   maxOutput: 4_096,
   ...over,
 })
-const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
 const pidFile = () => join(dir, 'pid')
-const HANG = "require('fs').writeFileSync('pid', String(process.pid)); setInterval(() => {}, 1000)"
+// The line end says the number is all there (writtenPid waits for it).
+const HANG = "require('fs').writeFileSync('pid', String(process.pid) + '\\n'); setInterval(() => {}, 1000)"
 
 describe('the first-start worker (ADR-025)', () => {
   it('is the text of src/main/first-start-worker.cjs', () => {
@@ -123,9 +124,8 @@ describe('the first-start worker (ADR-025)', () => {
   it('ends a program that runs past its time limit and answers timedOut', async () => {
     const r = await runBody(request(HANG, { timeoutMs: 1_500 })).answer
     expect(r).toMatchObject({ exitCode: null, timedOut: true })
-    const pid = Number(readFileSync(pidFile(), 'utf8'))
-    expect(pid).toBeGreaterThan(0)
-    await expect.poll(() => alive(pid), { timeout: 5_000 }).toBe(false)
+    const pid = await writtenPid(pidFile())
+    await expect.poll(() => pidAnswers(pid), { timeout: 5_000 }).toBe(false)
   })
 
   it('answers a program that cannot be started with its error code, never throwing', async () => {
@@ -144,11 +144,10 @@ describe('the first-start worker (ADR-025)', () => {
     const state = new Int32Array(new SharedArrayBuffer(4))
     const run = runBody(request(HANG), state)
     expect(Atomics.load(state, 0)).toBe(1)
-    await expect.poll(() => existsSync(pidFile()), { timeout: 10_000 }).toBe(true)
-    const pid = Number(readFileSync(pidFile(), 'utf8'))
+    const pid = await writtenPid(pidFile())
     run.send('stop')
     expect(Atomics.load(state, 0)).toBe(2)
-    await expect.poll(() => alive(pid), { timeout: 5_000 }).toBe(false)
+    await expect.poll(() => pidAnswers(pid), { timeout: 5_000 }).toBe(false)
     expect((await run.answer).exitCode).toBeNull()
 
     rmSync(pidFile(), { force: true })
@@ -162,10 +161,7 @@ describe('the first-start worker (ADR-025)', () => {
 
 describe('the real worker thread, started as main starts it (ADR-025)', () => {
   /** The id the hanging program wrote, once it has. */
-  const started = async (): Promise<number> => {
-    await vi.waitFor(() => expect(existsSync(pidFile()) && readFileSync(pidFile(), 'utf8')).toBeTruthy(), { timeout: 10_000 })
-    return Number(readFileSync(pidFile(), 'utf8'))
-  }
+  const started = (): Promise<number> => writtenPid(pidFile())
 
   it('runs the program from its own thread, with only the variables given, and answers with its exit code and output', async () => {
     process.env.FIRST_START_TEST_LEAK = 'this process only'
@@ -180,9 +176,9 @@ describe('the real worker thread, started as main starts it (ADR-025)', () => {
   it('the quit\'s stop ends a program that is still running', async () => {
     const run = startFirstStartWorker(request(HANG))
     const pid = await started()
-    expect(alive(pid)).toBe(true)
+    expect(pidAnswers(pid)).toBe(true)
     run.stop()
-    await vi.waitFor(() => expect(alive(pid)).toBe(false), { timeout: 10_000 })
+    await vi.waitFor(() => expect(pidAnswers(pid)).toBe(false), { timeout: 10_000 })
     expect((await run.result).spawnError).toBeUndefined()
   })
 

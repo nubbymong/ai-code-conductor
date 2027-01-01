@@ -70,6 +70,7 @@ import * as path from 'path'
 import { RemoteMachines, logoutCleanUp, persistentNote, type MachineStore, type RemoteMachineRecord } from '../../src/main/remote-helper/machines'
 import { afterHashLine, execArgv, newNonce, nodeSshRunner, readHashLine, runScript, sshEnv, type SshRunner, type SshTarget } from '../../src/main/remote-helper/ssh-exec'
 import { createRequire } from 'module'
+import { pidAnswers as runsHere } from '../helpers/started-processes'
 import { RemoteHelperPty, remoteSessionId } from '../../src/main/remote-helper/session'
 import { plainTerminalLaunchOf, remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
 import { claudeRemoteConversation, claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
@@ -165,11 +166,6 @@ async function holders(): Promise<HolderRecord[]> {
   const listing = line ? readListing(line, 'unix') : null
   if (!listing) throw new Error(`list mode did not answer (exit ${r.code})`)
   return listing.sessions
-}
-
-/** Whether a process of this computer runs (the anchor's ssh). */
-function runsHere(pid: number): boolean {
-  try { process.kill(pid, 0); return true } catch { return false }
 }
 
 /** A Terminal only tab through the helper, made by the app's own function
