@@ -10,6 +10,7 @@ import { join } from 'node:path'
 
 import { startAssistantRun, stopAssistantRun, assistantRunUnderWay, _resetAssistantRunForTest, type AssistantRunPorts, type AssistantRunListener } from '../../../src/main/assistant-run'
 import type { InstallRecipe } from '../../../src/main/providers/core'
+import { pidAnswers } from '../../helpers/started-processes'
 
 const ID = 'stand-in' as never
 const platform = process.platform as 'win32' | 'darwin' | 'linux'
@@ -52,7 +53,6 @@ function heard(): { listener: AssistantRunListener; lines: string[]; ends: strin
     },
   }
 }
-const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
 
 beforeAll(async () => {
   root = mkdtempSync(join(tmpdir(), 'ccc-run-real-'))
@@ -86,16 +86,17 @@ describe('a real terminal and a real child', () => {
     const p = ports('tree', `
       const { spawn } = require('node:child_process')
       const child = spawn(process.execPath, ['-e', 'setInterval(() => {}, 1000)'], { stdio: 'ignore' })
-      process.stdout.write('pids ' + process.pid + ' ' + child.pid + '\\n')
+      process.stdout.write('pids ' + process.pid + ' ' + child.pid + ' end\\n')
       setInterval(() => {}, 1000)
     `)
     startAssistantRun(REQUEST, h.listener, p)
     expect(startAssistantRun(REQUEST, h.listener, p)).toEqual({ started: false, reason: 'busy' })
-    const [, parent, child] = await h.until(/pids (\d+) (\d+)/)
-    expect([alive(Number(parent)), alive(Number(child))]).toEqual([true, true])
+    // "end" after them: an unfinished line is shown too, and a number cut short reads as a smaller one.
+    const [, parent, child] = await h.until(/pids (\d+) (\d+) end/)
+    expect([pidAnswers(Number(parent)), pidAnswers(Number(child))]).toEqual([true, true])
     stopAssistantRun()
     expect(await h.ended).toBe('stopped')
-    await vi.waitFor(() => { expect([alive(Number(parent)), alive(Number(child))]).toEqual([false, false]) }, { timeout: 30_000, interval: 100 })
+    await vi.waitFor(() => { expect([pidAnswers(Number(parent)), pidAnswers(Number(child))]).toEqual([false, false]) }, { timeout: 30_000, interval: 100 })
     expect(h.ends).toEqual(['stopped'])
     expect(assistantRunUnderWay()).toBe(false)
   }, 120_000)
@@ -107,15 +108,15 @@ describe('a real terminal and a real child', () => {
       const { spawn } = require('node:child_process')
       const deaf = "process.on('SIGTERM', () => {}); process.on('SIGHUP', () => {}); process.stdout.write('ready'); setInterval(() => {}, 1000)"
       const child = spawn(process.execPath, ['-e', deaf], { stdio: ['ignore', 'pipe', 'ignore'] })
-      child.stdout.once('data', () => { process.stdout.write('pids ' + process.pid + ' ' + child.pid + '\\n') })
+      child.stdout.once('data', () => { process.stdout.write('pids ' + process.pid + ' ' + child.pid + ' end\\n') })
       setInterval(() => {}, 1000)
     `)
     startAssistantRun(REQUEST, h.listener, p)
-    const [, , child] = await h.until(/pids (\d+) (\d+)/)
-    expect(alive(Number(child))).toBe(true)
+    const [, , child] = await h.until(/pids (\d+) (\d+) end/)
+    expect(pidAnswers(Number(child))).toBe(true)
     stopAssistantRun()
     expect(await h.ended).toBe('stopped')
     // Ended by then: only the system's own tidying of it is left.
-    await vi.waitFor(() => { expect(alive(Number(child))).toBe(false) }, { timeout: 1_000, interval: 20 })
+    await vi.waitFor(() => { expect(pidAnswers(Number(child))).toBe(false) }, { timeout: 1_000, interval: 20 })
   }, 120_000)
 })

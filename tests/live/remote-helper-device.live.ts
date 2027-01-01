@@ -138,6 +138,7 @@ import { PASTE_CHANNEL, PASTE_CHUNK_WAIT_MS, PASTE_PICTURE_MAX, PASTE_SESSION_MA
 import { askHookListen } from './hook-port'
 import { checkConversationFiles } from './conversation-files'
 import { plainTerminalOf, remoteLaunchOf, type RemoteSignalDeps } from '../../src/main/remote-helper'
+import { pidIn } from '../helpers/started-processes'
 import { CLAUDE_REMOTE_ACCOUNTS, claudeRemoteLaunch } from '../../src/main/providers/claude/remote-launch'
 import { PLUGIN_FLAT_NAMES, PLUGIN_SKILLS, PLUGIN_TREE, STAGED_SKILL_MARK } from '../../src/main/canvas/canvas-plugin-text'
 import { codexRemoteLaunch, CODEX_REMOTE_ACCOUNTS } from '../../src/main/providers/codex/remote-launch'
@@ -2307,7 +2308,7 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       `  if [ -f "$d/keychain" ]; then tok=$(security find-generic-password -s ${service} -w "$(cat "$d/keychain")" 2>/dev/null) || tok=locked`,
       '  else tok=$(cat "$d/signin"); fi',
       '  printf \'%s\\n\' "$tok" >> "$d/runs"',
-      '  if [ -f "$d/hang" ]; then sleep 300 & printf \'%s\' "$!" > "$d/child"; wait; fi',
+      '  if [ -f "$d/hang" ]; then sleep 300 & printf \'%s\\n\' "$!" > "$d/child"; wait; fi',
       '  [ "$tok" = locked ] && exit 1',
       '  sleep 2',
       `  printf '${copyText('%s', 5, '2030-03-17T17:46:40Z')}' "$(($(date +%s) * 1000))" > "$HOME/${file}.new" && mv "$HOME/${file}.new" "$HOME/${file}"`,
@@ -2320,7 +2321,8 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
     expect(made.out.trim(), made.err).toBe('made')
     /** The copy as it stands before a run: read an hour ago, its window reset half an hour ago. */
     const seed = () => expect(sshRun(`umask 077 && printf '%s' '${copyText(Date.now() - 3_600_000, 80, new Date(Date.now() - 1_800_000).toISOString())}' > "$HOME/${file}" && echo made`).out.trim()).toBe('made')
-    const lines = (name: string) => sshRun(`cat '${d}/${name}' 2>/dev/null; true`).out.split('\n').filter(Boolean)
+    // Whole lines only: what stands after the last line end may be half written.
+    const lines = (name: string) => sshRun(`cat '${d}/${name}' 2>/dev/null; true`).out.split('\n').slice(0, -1).filter(Boolean)
     const m: RemoteMachineRecord = { ...machine, claudePath: `${d}/claude`, check: { at: Date.now(), ok: true } }
     const via: typeof claudeRemoteLaunch = { ...claudeRemoteLaunch, limitsCopyFile: () => file }
     const runArgs = claudeRemoteLaunch.limitsReading!({ reconnect: false, cwd: d, settings: null, tools: true }, m, remoteHelperCommands(m, remoteSessionId('e2e-reading')))!.args
@@ -2372,9 +2374,9 @@ describe('remote helper on a real host (Linux, or a Mac from 2.1.3-beta.29)', ()
       // A run that hangs is ended with the session, with what it started.
       expect(sshRun(`touch '${d}/hang' && echo ok`).out.trim()).toBe('ok')
       const hung = await open('e2e-reading-hang')
-      await until('the hanging run and its child', () => lines('child').length === 1, 150_000)
-      const child = Number(lines('child')[0])
-      expect(Number.isInteger(child) && child > 1).toBe(true)
+      let child = 0
+      await until('the hanging run and its child', () => (child = pidIn(sshRun(`cat '${d}/child' 2>/dev/null; true`).out) ?? 0) > 0, 150_000)
+      expect(child).toBeGreaterThan(1)
       expect(sshRun(`kill -0 ${child} && echo alive`).out.trim()).toBe('alive')
       await close(hung)
       await untilHost('the run\'s child to end with the session', `kill -0 ${child} 2>/dev/null && echo alive || echo gone`, 'gone')

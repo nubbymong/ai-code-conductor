@@ -9,6 +9,7 @@
 // covered below.
 vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest'
+import { pidAnswers, writtenPid } from '../../helpers/started-processes'
 
 type ExecCb = (err: Error | null, stdout?: string) => void
 let execFileImpl: (bin: string, args: string[], opts: unknown, cb: ExecCb) => unknown
@@ -468,7 +469,7 @@ describe.runIf(process.platform === 'win32')('probeClaudeCliVersion on Windows',
     // its pid, which may be another process's by now, a vitest worker say
     // (tests/helpers/started-processes.ts).
     const stopFile = pathMod.join(root, 'grandchild.stop')
-    fsMod.writeFileSync(pathMod.join(cliDir, 'cli.js'), `const fs = require('fs'); fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); setInterval(() => { if (fs.existsSync(${JSON.stringify(stopFile)})) process.exit(0) }, 100); setTimeout(() => process.exit(0), 120000)\n`)
+    fsMod.writeFileSync(pathMod.join(cliDir, 'cli.js'), `const fs = require('fs'); fs.writeFileSync(${JSON.stringify(pidFile)}, String(process.pid) + '\\n'); setInterval(() => { if (fs.existsSync(${JSON.stringify(stopFile)})) process.exit(0) }, 100); setTimeout(() => process.exit(0), 120000)\n`)
     fsMod.writeFileSync(pathMod.join(dir, 'claude.cmd'), NODE_SHIM)
     process.env.PATH = `${dir};${nodeDir}`
 
@@ -479,18 +480,14 @@ describe.runIf(process.platform === 'win32')('probeClaudeCliVersion on Windows',
     _setProbeTimeoutForTest(TIMEOUT)
     const t0 = Date.now()
     const answer = probeClaudeCliVersion()
-    let pid = 0
-    let alive = true
     try {
-      for (const end = Date.now() + TIMEOUT; !(pid > 0) && Date.now() < end;) {
-        try { pid = Number(fsMod.readFileSync(pidFile, 'utf8')) } catch { /* not written yet */ }
-        if (!(pid > 0)) await new Promise((r) => setTimeout(r, 100))
-      }
-      expect(pid, 'the hung CLI never started, so this case proved nothing').toBeGreaterThan(0)
+      // With no number the hung CLI never started, and this case proves nothing.
+      const pid = await writtenPid(pidFile, { ms: TIMEOUT })
       expect(await answer).toBeNull()
       expect(Date.now() - t0).toBeLessThan(TIMEOUT + 10_000)
+      let alive = true
       for (const end = Date.now() + 8000; Date.now() < end;) {
-        try { process.kill(pid, 0) } catch { alive = false; break }
+        if (!pidAnswers(pid)) { alive = false; break }
         await new Promise((r) => setTimeout(r, 200))
       }
       expect(alive, `the CLI (pid ${pid}) outlived its timed-out probe`).toBe(false)

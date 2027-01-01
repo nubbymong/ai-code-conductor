@@ -17,7 +17,7 @@ import { createAskAnswers } from '../../../src/main/ask-conductor/answer'
 import { createClaudeReviewOperations } from '../../../src/main/providers/claude'
 import { cliCommandLine, codexShellEnv, runCodexCli, defaultCodexRunDeps, flushPendingCodexKills } from '../../../src/main/providers/codex'
 import { askMaterial } from '../../../src/shared/ask-material'
-import { askToStop, stopWhen } from '../../helpers/started-processes'
+import { askToStop, pidAnswers, stopWhen, writtenPid } from '../../helpers/started-processes'
 
 const QUESTION = 'How do I start another session?'
 const WIN = process.platform === 'win32'
@@ -40,7 +40,8 @@ process.stdin.on('end', () => {
   // makes the stop file, and after two minutes whatever happens.
   const stop = at('stop')
   const child = spawn(process.execPath, ['-e', ${JSON.stringify(`${stopWhen(1)}; setTimeout(() => process.exit(0), 120000)`)}, stop], { stdio: 'ignore' })
-  fs.writeFileSync(at('child.pid'), String(child.pid))
+  // The line end says the number is all there (writtenPid waits for it).
+  fs.writeFileSync(at('child.pid'), String(child.pid) + '\\n')
   setInterval(() => { if (fs.existsSync(stop)) process.exit(0) }, 100)
   setTimeout(() => process.exit(0), 120000)
 })
@@ -64,12 +65,11 @@ beforeEach(() => { for (const name of ['seen.json', 'child.pid', 'stop']) fs.rmS
 afterAll(async () => {
   // Nothing is ended by number (a freed pid may be another program's by now): each is asked through its stop file.
   const stopFile = path.join(dir, 'stop')
-  for (const pid of started.filter(alive)) await askToStop({ pid, stopFile, image: path.basename(process.execPath) })
+  for (const pid of started.filter(pidAnswers)) await askToStop({ pid, stopFile, image: path.basename(process.execPath) })
   await flushPendingCodexKills()
   fs.rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 })
 }, 30_000)
 
-const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
 const seen = () => JSON.parse(fs.readFileSync(path.join(dir, 'seen.json'), 'utf8')) as { argv: string[]; stdin: string; cwd: string; files: string[]; pid: number }
 const env = () => Object.fromEntries((['PATH', 'Path', 'SystemRoot', 'ComSpec', 'PATHEXT', 'TEMP', 'TMP'] as const).flatMap((k) => (process.env[k] ? [[k, process.env[k]!]] : [])))
 
@@ -101,8 +101,9 @@ function setup(mode: 'answer' | 'hold', timeoutMs?: number) {
 
 /** The program and the one it started, once both have said so. */
 async function running(): Promise<number[]> {
-  await vi.waitFor(() => expect(fs.existsSync(path.join(dir, 'child.pid'))).toBe(true), { timeout: 30_000, interval: 100 })
-  const pids = [seen().pid, Number(fs.readFileSync(path.join(dir, 'child.pid'), 'utf8'))]
+  const child = await writtenPid(path.join(dir, 'child.pid'), { ms: 30_000 })
+  // seen.json is whole by now: the same program wrote it before it started the child.
+  const pids = [seen().pid, child]
   started.push(...pids)
   return pids
 }
@@ -128,7 +129,7 @@ describe('a question answered in place, through a real program', () => {
     const pids = await running()
     h.ask.cancel()
     expect(await out).toEqual({ ok: false, reason: 'cancelled' })
-    await vi.waitFor(() => expect(pids.filter(alive)).toEqual([]), { timeout: 30_000, interval: 200 })
+    await vi.waitFor(() => expect(pids.filter(pidAnswers)).toEqual([]), { timeout: 30_000, interval: 200 })
     await vi.waitFor(() => expect(h.release).toHaveBeenCalledTimes(1), { timeout: 30_000 })
     await vi.waitFor(() => expect(fs.readdirSync(tmp)).toEqual([]), { timeout: 30_000 })
   }, 90_000)
@@ -138,7 +139,7 @@ describe('a question answered in place, through a real program', () => {
     const out = h.ask.answer(QUESTION)
     const pids = await running()
     expect(await out).toEqual({ ok: false, reason: 'no-answer' })
-    await vi.waitFor(() => expect(pids.filter(alive)).toEqual([]), { timeout: 30_000, interval: 200 })
+    await vi.waitFor(() => expect(pids.filter(pidAnswers)).toEqual([]), { timeout: 30_000, interval: 200 })
     await vi.waitFor(() => expect(h.release).toHaveBeenCalledTimes(1), { timeout: 30_000 })
   }, 90_000)
 })

@@ -30,6 +30,7 @@ vi.mock('../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () =
 import { SessionHelperManager } from '../../src/main/session-helper/manager'
 import type { HelperPty } from '../../src/main/session-helper/helper-pty'
 import { runChunkedWrite, WRITE_CHUNK_DELAY, WRITE_CHUNK_SIZE } from '../../src/main/pty-chunked-write'
+import { pidAnswers, writtenPid } from '../helpers/started-processes'
 
 const IS_WIN = process.platform === 'win32'
 const WAYS = ['usual', 'helper'] as const
@@ -306,7 +307,7 @@ else require('child_process').spawn(process.execPath, [__filename, 'worker'], { 
     const shellArgs = IS_WIN ? ['-NoLogo', '-NoProfile'] : ['--norc', '--noprofile', '-i']
     // Windows: one with no console of this terminal's, as one with a window of its own. Elsewhere: one kept from a hangup (nohup).
     const leave = script('leave.js', `const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { detached: true, stdio: 'ignore' });
-require('fs').writeFileSync(process.argv[2], String(c.pid)); c.unref()`)
+require('fs').writeFileSync(process.argv[2], String(c.pid) + '\\n'); c.unref()`)
     const wait = script('wait.js', 'setTimeout(() => {}, 60000)')
     const starts = {
       // One that left the terminal.
@@ -316,7 +317,6 @@ require('fs').writeFileSync(process.argv[2], String(c.pid)); c.unref()`)
         ? `(Start-Process -NoNewWindow -PassThru -FilePath '${process.execPath}' -ArgumentList '"${wait}"').Id | Set-Content -LiteralPath '${pidFile}'`
         : `sleep 60 >/dev/null 2>&1 & echo $! > '${pidFile}'`),
     }
-    const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
     for (const kind of ['left running', 'on the terminal'] as const) {
       for (const how of ['closed', 'shell ended'] as const) {
         const after: Partial<Record<Way, boolean>> = {}
@@ -327,10 +327,9 @@ require('fs').writeFileSync(process.argv[2], String(c.pid)); c.unref()`)
           assertWay(t, way)
           await settled(t, 700, 'the shell at its prompt')
           t.proc.write(`${starts[kind](pidFile)}\r`)
-          const end = performance.now() + 30_000
-          while (!(fs.existsSync(pidFile) && /^\d+\s*$/.test(fs.readFileSync(pidFile, 'utf8'))) && performance.now() < end) await sleep(100)
-          const pid = Number(fs.readFileSync(pidFile, 'utf8').trim())
-          expect(alive(pid), `${way}: the program ${kind} never started`).toBe(true)
+          // The number with its line end: each of the four writers ends the line.
+          const pid = await writtenPid(pidFile, { ms: 30_000 })
+          expect(pidAnswers(pid), `${way}: the program ${kind} never started`).toBe(true)
           await settled(t, 700, 'the shell after it')
           const at = performance.now()
           if (how === 'closed') await t.end()
@@ -341,7 +340,7 @@ require('fs').writeFileSync(process.argv[2], String(c.pid)); c.unref()`)
           }
           // Longer than the helper's own grace after a hangup.
           await sleep(8_000)
-          const lives = alive(pid)
+          const lives = pidAnswers(pid)
           if (lives) { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
           after[way] = lives
           readings.push({ item: `${kind}, the terminal ${how}`, way, ms: [performance.now() - at], note: `still running afterwards: ${lives ? 'yes' : 'no'}` })
@@ -357,9 +356,8 @@ require('fs').writeFileSync(process.argv[2], String(c.pid)); c.unref()`)
 
   it('a program beside one that is no shell, on the same terminal: as the usual way', async () => {
     const beside = script('beside.js', `const c = require('child_process').spawn(process.execPath, ['-e', 'setTimeout(() => {}, 60000)'], { stdio: 'ignore' }); c.unref();
-require('fs').writeFileSync(process.argv[2], String(c.pid)); process.stdin.setRawMode(true); process.stdout.write('READY\\r\\n');
+require('fs').writeFileSync(process.argv[2], String(c.pid) + '\\n'); process.stdin.setRawMode(true); process.stdout.write('READY\\r\\n');
 process.stdin.on('data', () => process.exit(0))`)
-    const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
     for (const how of ['closed', 'program ended'] as const) {
       const after: Partial<Record<Way, boolean>> = {}
       for (const way of WAYS) {
@@ -367,8 +365,8 @@ process.stdin.on('data', () => process.exit(0))`)
         const t = open(way, process.execPath, [beside, pidFile])
         await until(t, has(t, 'READY'), 'the program')
         assertWay(t, way)
-        const pid = Number(fs.readFileSync(pidFile, 'utf8').trim())
-        expect(alive(pid), `${way}: the program beside never started`).toBe(true)
+        const pid = await writtenPid(pidFile)
+        expect(pidAnswers(pid), `${way}: the program beside never started`).toBe(true)
         const at = performance.now()
         if (how === 'closed') await t.end()
         else {
@@ -377,7 +375,7 @@ process.stdin.on('data', () => process.exit(0))`)
           await t.end()
         }
         await sleep(8_000)
-        const lives = alive(pid)
+        const lives = pidAnswers(pid)
         if (lives) { try { process.kill(pid, 'SIGKILL') } catch { /* gone */ } }
         after[way] = lives
         readings.push({ item: `beside a program, the terminal ${how}`, way, ms: [performance.now() - at], note: `still running afterwards: ${lives ? 'yes' : 'no'}` })

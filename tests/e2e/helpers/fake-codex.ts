@@ -254,6 +254,11 @@ export function installFakeCodex(dir: string, version: string = FAKE_CODEX_VERSI
   return dir
 }
 
+/** A record the fake wrote, or none while it is still writing it (an object cut short never parses): a spec that polls looks again. */
+function wholeRecord<T>(file: string): T[] {
+  try { return [JSON.parse(fs.readFileSync(file, 'utf8')) as T] } catch { return [] }
+}
+
 /** One text-only analysis the fake ran (`answer`), oldest first. */
 export interface FakeAskRecord { pid: number; cwd: string; held: boolean; question: string }
 
@@ -261,7 +266,7 @@ export function readFakeAskRecords(dir: string): FakeAskRecord[] {
   let names: string[] = []
   try { names = fs.readdirSync(dir).filter((n) => /^ask-\d+-\d+\.json$/.test(n)) } catch { return [] }
   const stamp = (n: string) => Number(n.split('-')[1])
-  return names.sort((x, y) => stamp(x) - stamp(y)).map((n) => JSON.parse(fs.readFileSync(path.join(dir, n), 'utf8')) as FakeAskRecord)
+  return names.sort((x, y) => stamp(x) - stamp(y)).flatMap((n) => wholeRecord<FakeAskRecord>(path.join(dir, n)))
 }
 
 /** Sign an account folder in, as far as the fake can tell (`login status`). */
@@ -284,7 +289,7 @@ export function readFakeExecRecords(realmDir: string): FakeExecRecord[] {
   let names: string[] = []
   try { names = fs.readdirSync(realmDir).filter((n) => /^fake-exec-\d+-\d+\.json$/.test(n)) } catch { return [] }
   const stamp = (n: string) => Number(n.split('-')[2])
-  return names.sort((x, y) => stamp(x) - stamp(y)).map((n) => JSON.parse(fs.readFileSync(path.join(realmDir, n), 'utf8')) as FakeExecRecord)
+  return names.sort((x, y) => stamp(x) - stamp(y)).flatMap((n) => wholeRecord<FakeExecRecord>(path.join(realmDir, n)))
 }
 
 /** The folders on `pathValue` minus every one that holds a Codex. */

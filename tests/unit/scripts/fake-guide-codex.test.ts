@@ -21,6 +21,7 @@ import { parseCodexModelCatalogue } from '../../../src/main/providers/codex/mode
 import { normaliseCodexRateLimits } from '../../../src/main/providers/codex/rate-limits'
 import { parseCodexExecEvents } from '../../../src/main/providers/codex/review'
 import { CODEX_MAX_TESTED_VERSION, CODEX_MIN_SUPPORTED_VERSION } from '../../../src/main/providers/codex/cli-contract'
+import { wholeJsonLines } from '../../helpers/whole-json-lines'
 
 const STAGE_DIR = resolve(__dirname, '..', '..', '..', 'scripts', 'readme-shots', 'stage')
 const SESSION = 'd1b3f5a62e0c4b79d5f3a7b8'
@@ -114,7 +115,8 @@ function session(args: string[] = []) {
   return { child, read, text, title: () => title, until, type: (s: string) => child.stdin.write(s) }
 }
 
-const hooks = () => (existsSync(hookLog) ? readFileSync(hookLog, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l)) : [])
+// Whole lines only: a hook may be writing its own while this looks.
+const hooks = () => (existsSync(hookLog) ? wholeJsonLines(readFileSync(hookLog, 'utf8')) as Array<Record<string, any>> : [])
 const hookArgs = () => {
   // As the app writes a command that ends in a quote: a TOML basic string.
   const toml = JSON.stringify(`node '${hookScript}'`)
@@ -283,7 +285,8 @@ describe('a redraw is one write, in both stand-ins', () => {
     await until('esc to interrupt')
     await new Promise((r) => setTimeout(r, 1200))
     child.kill()
-    return readFileSync(log, 'utf8').split('\n').filter(Boolean).map((l) => JSON.parse(l) as string)
+    // Whole lines only: the stand-in was just ended, maybe part way through one.
+    return readFileSync(log, 'utf8').split('\n').slice(0, -1).filter(Boolean).map((l) => JSON.parse(l) as string)
   }
 
   const holds = (writes: string[]) => {
