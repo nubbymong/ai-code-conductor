@@ -18,7 +18,7 @@ import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../shared/c
 import type { UpdateKeepTabs } from '../shared/update-keep'
 import { appStepFrom, type AppStep } from '../shared/app-steps'
 import type { HandoverOutcome, HandoverTab } from '../shared/update-handover'
-import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../shared/account-web-session'
+import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState, WebSessionView } from '../shared/account-web-session'
 import type { KeptPage, KeyStoreState } from '../shared/browser-store'
 import type { ModelRegistry } from '../shared/model-registry'
 import type { SentinelProvider, SentinelStateSnapshot } from '../shared/sentinel-types'
@@ -572,7 +572,7 @@ export interface ElectronAPI {
     status: (profileId: string) => Promise<
       | {
           ok: true
-          web: any
+          web: WebSessionView
           cli: any
           authCommand: string
           authMethod: 'claudeai' | 'sso' | 'console'
@@ -584,7 +584,7 @@ export interface ElectronAPI {
     >
     /** Web-session status only — a local read, no CLI subprocess. With it the
      *  account's saved sign-in flow and SSO browser, read from the same store. */
-    webStatus: (profileId: string) => Promise<{ ok: true; web: any; authMethod?: 'claudeai' | 'sso' | 'console'; authBrowser?: 'chrome' | 'edge'; webSignInMode?: 'auto' | 'internal-pane' } | { ok: false; error: string }>
+    webStatus: (profileId: string) => Promise<{ ok: true; web: WebSessionView; authMethod?: 'claudeai' | 'sso' | 'console'; authBrowser?: 'chrome' | 'edge'; webSignInMode?: 'auto' | 'internal-pane' } | { ok: false; error: string }>
     signIn: (profileId: string) => Promise<{ ok: true; state: any } | { ok: false; error: string }>
     signInState: () => Promise<{ ok: true; state: any } | { ok: false; error: string }>
     cancel: (profileId: string) => Promise<{ ok: true } | { ok: false; error: string }>

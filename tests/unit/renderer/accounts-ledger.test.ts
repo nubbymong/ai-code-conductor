@@ -172,6 +172,12 @@ describe('the Web session cell: never coloured (it never stops a session startin
     expect(claudeWebState(endless, false, NOW)).toBe('active')
   })
 
+  it('claude.ai: a record a newer version of the app wrote is not available, as the chatgpt.com line says it (#991)', () => {
+    const newer = { profileId: 'p', status: 'none' as const, unavailable: 'x' }
+    expect(claudeWebCell(newer, false, NOW)).toEqual({ text: 'Not available', tone: 'muted' })
+    expect(claudeWebState(newer, false, NOW)).toBe('unavailable')
+  })
+
   it('chatgpt.com: the same grammar; expired and unavailable are quiet', () => {
     expect(codexWebCell({ accountId: 'a', status: 'expired', expiresAt: on(NOV, 30) }, NOW)).toEqual({ text: `Expired ${shortDate(on(NOV, 30), NOW)}`, tone: 'muted' })
     expect(codexWebCell({ accountId: 'a', status: 'none', unavailable: 'x' }, NOW)).toEqual({ text: 'Not available', tone: 'muted' })

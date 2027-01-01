@@ -440,6 +440,22 @@ describe('a Claude Code line with no claude.ai session (#991)', () => {
     await click(signIn)
     expect(actions.webSignIn).toHaveBeenCalledWith(expect.objectContaining({ id }))
   })
+
+  it('records a newer app wrote: Not available with the reason, Sign out, and no sign-in', async () => {
+    const s = ownerSeed()
+    const id = pid('w0rk')
+    const reason = 'Saved by a newer version of the app.'
+    const seed: Seed = { ...s, profiles: { ...s.profiles, web: { ...s.profiles.web, [id]: { profileId: id, status: 'none', unavailable: reason } } }, initialOpen: profileKey('w0rk') }
+    const actions = await draw(seed)
+    const row = rowOf(profileKey('w0rk'))
+    expect(row.textContent).toContain('Web: Not available')
+    expect(one('accounts-web-unavailable', row)!.textContent).toBe(reason)
+    expect(one('accounts-web-unavailable', row)!.title).toBe(reason)
+    expect(one('accounts-web-sign-in', row)).toBeNull()
+    expect(one('accounts-open-artifacts', row)).toBeNull()
+    await click(one('accounts-web-sign-out', row))
+    expect(actions.webSignOut).toHaveBeenCalledWith(expect.objectContaining({ id }))
+  })
 })
 
 describe('chatgpt.com on a Codex line, as its Settings row offered it', () => {

@@ -317,7 +317,7 @@ export function WebLayer({ item, data, actions, busy, run }: SignInLayersProps) 
           // and Sign out still clears it.
           <>
             {/* Main's reason: data (D57), one cut line, whole in its hover. */}
-            <span className="min-w-0 truncate" style={{ color: MUTED }} title={view?.unavailable} data-reason="" data-testid="accounts-web-unavailable">{view?.unavailable}</span>
+            <span className="min-w-0 truncate" style={{ color: MUTED }} title={session?.unavailable} data-reason="" data-testid="accounts-web-unavailable">{session?.unavailable}</span>
             {signOut}
           </>
         )

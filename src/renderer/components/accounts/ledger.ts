@@ -395,6 +395,7 @@ function webEnd(expiresAt: number | null | undefined, now: number): CellText {
  *  so it never reads like the Sign-in cell beside it. */
 export function claudeWebCell(web: WebSessionView | null | undefined, unread: boolean, now: number): CellText {
   if (unread) return { text: 'Couldn’t check', tone: 'muted' }
+  if (web?.unavailable) return { text: 'Not available', tone: 'muted' }
   if (!web || web.status === 'none') return { text: 'None', tone: 'muted' }
   return webEnd(web.expiresAt, now)
 }
@@ -413,6 +414,7 @@ export type WebState = 'none' | 'active' | 'expired' | 'unread' | 'unavailable'
 
 export function claudeWebState(web: WebSessionView | null | undefined, unread: boolean, now: number): WebState {
   if (unread) return 'unread'
+  if (web?.unavailable) return 'unavailable'
   if (!web || web.status === 'none') return 'none'
   return typeof web.expiresAt === 'number' && web.expiresAt <= now ? 'expired' : 'active'
 }
