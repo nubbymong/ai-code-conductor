@@ -49,7 +49,7 @@ import type {
 import type { HookEventSignal, HooksGatewayStatus } from '../../shared/hook-types'
 // The renderer is told the small signal (about 100 bytes), never the whole event: the whole event and its kinds are not renderer types.
 export type { HookEventSignal, HooksGatewayStatus } from '../../shared/hook-types'
-import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState } from '../../shared/account-web-session'
+import type { AccountPaneStateView, CodexWebSessionView, CodexWebSignInState, WebSessionView } from '../../shared/account-web-session'
 import type { ModelRegistry } from '../../shared/model-registry'
 import type { PasteKeyPress, PasteKeyResult, SnapPasteAnswer } from '../../shared/clipboard-paste'
 import type { UpdateKeepTabs } from '../../shared/update-keep'
@@ -605,7 +605,7 @@ export interface ElectronAPI {
     status: (profileId: string) => Promise<
       | {
           ok: true
-          web: any
+          web: WebSessionView
           cli: any
           authCommand: string
           authMethod: 'claudeai' | 'sso' | 'console'
@@ -617,7 +617,7 @@ export interface ElectronAPI {
     >
     /** Web-session status only — a local read, no CLI subprocess. With it the
      *  account's saved sign-in flow and SSO browser, read from the same store. */
-    webStatus: (profileId: string) => Promise<{ ok: true; web: any; authMethod?: 'claudeai' | 'sso' | 'console'; authBrowser?: 'chrome' | 'edge'; webSignInMode?: 'auto' | 'internal-pane' } | { ok: false; error: string }>
+    webStatus: (profileId: string) => Promise<{ ok: true; web: WebSessionView; authMethod?: 'claudeai' | 'sso' | 'console'; authBrowser?: 'chrome' | 'edge'; webSignInMode?: 'auto' | 'internal-pane' } | { ok: false; error: string }>
     signIn: (profileId: string) => Promise<{ ok: true; state: any } | { ok: false; error: string }>
     signInState: () => Promise<{ ok: true; state: any } | { ok: false; error: string }>
     cancel: (profileId: string) => Promise<{ ok: true } | { ok: false; error: string }>

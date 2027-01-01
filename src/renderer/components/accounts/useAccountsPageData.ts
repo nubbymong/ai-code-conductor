@@ -29,7 +29,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import type { ProfileAuthInfo } from '../../../shared/account-auth'
 import type { AccountProfile } from '../../../shared/account-types'
-import { isWebSessionAccountId, isWebSignInMode, type AccountWebSession, type AuthBrowser, type CliAuthMethod, type WebSignInMode } from '../../../shared/account-web-session'
+import { isWebSessionAccountId, isWebSignInMode, type AuthBrowser, type CliAuthMethod, type WebSessionView, type WebSignInMode } from '../../../shared/account-web-session'
 import type { AccountsSnapshot, ProviderAccountUsageView, ProviderId } from '../../../shared/providers'
 import type { AccountUsage, UsageRefreshResult } from '../../../shared/usage-types'
 import { useClaudeOff } from '../../lib/claudeOff'
@@ -85,7 +85,7 @@ interface PageMemory {
   usage: Record<string, AccountUsage>
   lastOkAt: Record<string, number>
   views: Record<string, ProviderAccountUsageView>
-  web: Record<string, AccountWebSession | null>
+  web: Record<string, WebSessionView | null>
   cliAuthMethod: Record<string, CliAuthMethod>
   authBrowser: Record<string, AuthBrowser>
   webSignInMode: Record<string, WebSignInMode>
@@ -191,7 +191,7 @@ export function useAccountsPageData(): AccountsPageSource {
   const [usage, setUsage] = useState<Record<string, AccountUsage>>(() => (claudeOff ? {} : memory.usage))
   const [auth, setAuth] = useState<Record<string, ProfileAuthInfo>>(() => (claudeOff ? {} : memory.auth))
   const [lastOkAt, setLastOkAt] = useState<Record<string, number>>(() => (claudeOff ? {} : memory.lastOkAt))
-  const [web, setWeb] = useState<Record<string, AccountWebSession | null>>(() => (claudeOff ? {} : memory.web))
+  const [web, setWeb] = useState<Record<string, WebSessionView | null>>(() => (claudeOff ? {} : memory.web))
   const [webUnread, setWebUnread] = useState<ReadonlySet<string>>(() => new Set())
   const [cliAuthMethod, setCliAuthMethod] = useState<Record<string, CliAuthMethod>>(() => (claudeOff ? {} : memory.cliAuthMethod))
   const [authBrowser, setAuthBrowser] = useState<Record<string, AuthBrowser>>(() => (claudeOff ? {} : memory.authBrowser))
@@ -399,7 +399,7 @@ export function useAccountsPageData(): AccountsPageSource {
     try {
       const r = await window.electronAPI.accountWeb.webStatus(profileId)
       if (r && r.ok) {
-        setWeb((prev) => ({ ...prev, [profileId]: (r.web ?? null) as AccountWebSession | null }))
+        setWeb((prev) => ({ ...prev, [profileId]: r.web ?? null }))
         const method = r.authMethod
         if (method) setCliAuthMethod((prev) => ({ ...prev, [profileId]: method }))
         const browser = r.authBrowser

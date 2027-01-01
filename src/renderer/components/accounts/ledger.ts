@@ -11,7 +11,7 @@ import { isAccountActive, type AccountDashboardFields, type AccountProfile } fro
 import type { AccountRunningSession, AccountViewSubject } from '../../../shared/account-views'
 import { resolveAccountColourKey } from '../../../shared/account-chip-color'
 import type { IdentityColorKey } from '../../../shared/identity-colors'
-import type { AccountWebSession, CodexWebSessionView } from '../../../shared/account-web-session'
+import type { CodexWebSessionView, WebSessionView } from '../../../shared/account-web-session'
 import type { AccountView, AccountsSnapshot, ProviderAccountUsageView, ProviderId } from '../../../shared/providers'
 import type { AccountUsage } from '../../../shared/usage-types'
 import { USAGE_DETAIL_DUPLICATE, USAGE_DETAIL_WRONG_ACCOUNT } from '../../../shared/usage-types'
@@ -393,9 +393,9 @@ function webEnd(expiresAt: number | null | undefined, now: number): CellText {
 
 /** The claude.ai web session (artifacts). Optional: none is a quiet "None",
  *  so it never reads like the Sign-in cell beside it. */
-export function claudeWebCell(web: AccountWebSession | null | undefined, unread: boolean, now: number): CellText {
+export function claudeWebCell(web: WebSessionView | null | undefined, unread: boolean, now: number): CellText {
   if (unread) return { text: 'Couldn’t check', tone: 'muted' }
-  if (!web) return { text: 'None', tone: 'muted' }
+  if (!web || web.status === 'none') return { text: 'None', tone: 'muted' }
   return webEnd(web.expiresAt, now)
 }
 
@@ -411,9 +411,9 @@ export function codexWebCell(view: CodexWebSessionView | undefined, now: number)
 /** The claude.ai or chatgpt.com web session's state for the details bar. */
 export type WebState = 'none' | 'active' | 'expired' | 'unread' | 'unavailable'
 
-export function claudeWebState(web: AccountWebSession | null | undefined, unread: boolean, now: number): WebState {
+export function claudeWebState(web: WebSessionView | null | undefined, unread: boolean, now: number): WebState {
   if (unread) return 'unread'
-  if (!web) return 'none'
+  if (!web || web.status === 'none') return 'none'
   return typeof web.expiresAt === 'number' && web.expiresAt <= now ? 'expired' : 'active'
 }
 

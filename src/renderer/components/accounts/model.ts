@@ -16,7 +16,7 @@
 // The setup token (#500) and Lend (#443) add their facts here later.
 import type { AccountProfile } from '../../../shared/account-types'
 import type { ProfileAuthInfo } from '../../../shared/account-auth'
-import type { AccountWebSession, AuthBrowser, CliAuthMethod, CodexWebSessionView, WebSignInMode } from '../../../shared/account-web-session'
+import type { AuthBrowser, CliAuthMethod, CodexWebSessionView, WebSessionView, WebSignInMode } from '../../../shared/account-web-session'
 import type { AccountsSnapshot, IdentityConflictView, KnownAuthState, ProviderAccountUsageView, ProviderId, SignInMethod } from '../../../shared/providers'
 import type { AccountUsage, UsageSignInProblem } from '../../../shared/usage-types'
 import type { AccountContext, AccountRunningSession, AccountView as SavedView } from '../../../shared/account-views'
@@ -50,8 +50,9 @@ export interface ProfilesData {
   usage: Readonly<Record<string, AccountUsage>>
   /** When each account last had a reading with figures. */
   lastOkAt: Readonly<Record<string, number>>
-  /** Each account's claude.ai web session; null for none. */
-  web: Readonly<Record<string, AccountWebSession | null>>
+  /** Each account's claude.ai web session, as main answered it: null, or a
+   *  view whose status is none, is no session. */
+  web: Readonly<Record<string, WebSessionView | null>>
   /** Accounts whose web session could not be read. */
   webUnread?: readonly string[]
   /** Each account's saved sign-in flow; absent until read. */
