@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2027-01-01T02:34:28.763Z",
-  "head": "48923dd3ee47cdc489667ba11862967110a3aef3",
-  "tree": "622e92539574de1c53adec7fc0f08dcaeca6b4e5",
+  "generatedAt": "2027-01-01T04:08:52.019Z",
+  "head": "43b13bbb7417869df59e13cf3e9d27f7f2cb57ab",
+  "tree": "3628ce378f2a1b6936ab9f3e20fbfe9160f9b1da",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 7052,
-  "excludedFileCount": 1279,
+  "trackedFileCount": 7053,
+  "excludedFileCount": 1280,
   "scannedFileCount": 5773,
   "unscopedFileCount": 16,
   "unscoped": [
@@ -6110,7 +6110,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 92
+      "lineCount": 93
     },
     {
       "path": "tests/unit/e2e-config-editor-presses.test.ts",
