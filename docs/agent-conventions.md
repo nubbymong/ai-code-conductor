@@ -113,6 +113,18 @@ npm run test:e2e     # Playwright
   never compares a provider name (ADR-056). A machine is picked from the Machine
   tray, never typed; secrets leave through `utils/configSecrets.ts` and their
   results are checked.
+- **An assistant is added by its package, not by editing the app.** Three tests under
+  `tests/unit/architecture/` say how far that is true and refuse a step back.
+  `provider-name-ratchet.test.ts` counts checks against an assistant's name;
+  `closed-harness-lists.test.ts` counts the places that have to name every assistant (a
+  `Record` over an id type, a union of two ids, an id written as a key) and, apart, the
+  pairs of names that differ only by an assistant's id inside them: each keeps an exact
+  number per file, lowered with the change that takes one out and never raised.
+  `third-harness.test.ts` registers a made-up assistant, Kite
+  (`tests/fixtures/third-harness/`), and asks at the surfaces of its table whether it
+  is carried there; `tests/wp1/third-harness-missing.json` names those of them that do
+  not yet, and a change that mends one takes it out. New code asks the registry and lets
+  the package say its own value.
 - **dev/prod isolation:** new dev-only behavior gates on `!app.isPackaged` and
   must be a no-op when packaged. New long-lived ports must be split dev/prod (see
   `resolveHooksPort` / `resolveConductorMcpPort`). The vision browser's port is the

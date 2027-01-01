@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-ledger/2",
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
-  "manifestPathDigest": "8f63cc4c7fc1bb9a7df78ed5ffc94d459c03b8066e1fc0729785793ed2e6728f",
-  "manifestHead": "6b7956f7c0771cc807db77c00db5e1de9c2855a7",
+  "manifestPathDigest": "7f5043ed89ba305b7710d502174e5ec300274eff0439bd47761899ed33599e34",
+  "manifestHead": "2fe78d372db38afa0532083c0940f87b82e2f0a1",
   "dispositions": {
     "retain": "unchanged observable behaviour, characterization proof",
     "move": "moved behind a package boundary and/or adapted at the call site, regression proof (newPath when relocated)",
@@ -9190,6 +9190,17 @@
       "note": ""
     },
     {
+      "path": "tests/unit/architecture/closed-harness-lists.test.ts",
+      "predicates": [
+        "P04",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.1 test (tests/unit/architecture/closed-harness-lists.test.ts): counts the places in the app that have to name every assistant, file by file, each number only going down; its own cases write such places as text, and it reads source files only (WP1.33); tests/unit/architecture/closed-harness-lists.test.ts",
+      "note": "P04: a member read as caps.codex is named in a comment; it resolves no home and starts no program"
+    },
+    {
       "path": "tests/unit/architecture/codex-one-typing-door.test.ts",
       "predicates": [
         "P01",
@@ -9281,6 +9292,19 @@
       "disposition": "added",
       "evidence": "new 2.1.3-beta.43 lane WHEL43 (#874, the wheel over a program that tracks the mouse): holds every registered assistant to an answer for the wheel, the right press and the copy keys (ADR-045); no legacy Codex code path (WP1.68); tests/unit/architecture/terminal-feel.test.ts",
       "note": "P08: its table has a member named for the second provider"
+    },
+    {
+      "path": "tests/unit/architecture/third-harness.test.ts",
+      "predicates": [
+        "P05",
+        "P07",
+        "P10",
+        "P13"
+      ],
+      "category": "TEST",
+      "disposition": "added",
+      "evidence": "new 2.2.1 test (tests/unit/architecture/third-harness.test.ts): a made-up third assistant, registered as the app registers its own and asked at the surfaces of its table, with Codex put to the same checks as the control; node-pty records and no program is started (WP1.33); tests/unit/architecture/third-harness.test.ts",
+      "note": "P05, P07, P10: the control names Codex, its switch and its options to the checks; no Codex code path is added"
     },
     {
       "path": "tests/unit/architecture/tips-words.test.ts",
