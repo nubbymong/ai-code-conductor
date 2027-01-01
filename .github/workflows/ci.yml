@@ -1899,6 +1899,7 @@ jobs:
         run: npx vitest run tests/integration/codex-ask-in-place.test.ts
 
       - name: Flag-drift suite against this install
+        if: ${{ !cancelled() && steps.homes.outcome == 'success' }}
         env:
           CODEX_HOME: ${{ steps.homes.outputs.compat }}
         run: npx vitest run tests/integration/codex-cli-compat.test.ts

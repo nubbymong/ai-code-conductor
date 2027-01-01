@@ -2046,6 +2046,28 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
   /** The last rows drawn, for a reading. */
   const lastRows = (t: Tui): string[] => t.shown().split('\n').filter((l) => l.trim() !== '').slice(-12)
 
+  /** What there is to read when Codex does not show what a case waits for: the
+   *  whole window, whether Codex still runs, the files it keeps in its home and
+   *  the last lines of its own logs (a fresh home, and nothing signed in). */
+  function whatIsThere(t: Tui): Record<string, unknown> {
+    const files = (dir: string, depth = 0): string[] => depth > 5 || !fs.existsSync(dir) ? [] : fs.readdirSync(dir, { withFileTypes: true })
+      .flatMap((e) => e.isDirectory() ? files(path.join(dir, e.name), depth + 1) : [path.join(dir, e.name)])
+    const now = Date.now()
+    const home = files(dirs.codex).flatMap((f) => { try { const s = fs.statSync(f); return [{ f, size: s.size, age: Math.round((now - s.mtimeMs) / 1_000) }] } catch { return [] } })
+    return {
+      running: t.alive(), title: t.title(), cols: t.cols,
+      window: t.shown().split('\n').map((l) => l.trimEnd()).filter((l) => l !== ''),
+      files: home.filter(({ f }) => !f.includes(`${path.sep}.tmp${path.sep}`)).slice(0, 60).map(({ f, size, age }) => `${path.relative(dirs.codex, f)} ${size} bytes, ${age} s old`),
+      logs: home.filter(({ f }) => f.endsWith('.log')).slice(0, 4).map(({ f }) => ({ log: path.relative(dirs.codex, f), last: fs.readFileSync(f, 'utf8').split(/\r?\n/).filter(Boolean).slice(-40).map((l) => l.slice(0, 300)) })),
+    }
+  }
+  /** Waits for what Codex is to show or do; when it does not come, what is there is recorded before the case fails. */
+  async function comes(t: Tui, name: string, wait: Promise<boolean>): Promise<void> {
+    const came = await wait
+    if (!came) record({ case: `${name}: did not come`, ...whatIsThere(t) })
+    expect(came, name).toBe(true)
+  }
+
   /** One Codex at its ready prompt (the screens before it answered as F6 answers them), or at the screen `stopAt` names. */
   async function launch(work = dirs.work, extra: string[] = [], cols = F6_COLS, stopAt?: (t: Tui) => boolean): Promise<Tui> {
     for (const f of ['p11-ran.txt', 'p11-tool-ran.txt', 'p11-tool-ran.txt.started', 'p11-tool-ran.txt.listed']) fs.rmSync(path.join(dirs.work, f), { force: true })
@@ -2956,21 +2978,21 @@ describe.skipIf(!LIVE)(`typing into a working Codex (${OS_TAG}, ${KIND || '?'} $
     const kept = 'p11 probe say-resume-1 keep this one'
     await withTui(async (tui) => {
       expect(await submitToCodexComposer(kept, depsOf(tui), { readyWaitMs: 30_000 })).toEqual({ delivered: true })
-      expect(await until(() => carrying(kept).length > 0, 30_000)).toBe(true)
-      expect(await tui.ready(30_000)).toBe(true)
+      await comes(tui, '(l) the turn reaches the model', until(() => carrying(kept).length > 0, 30_000))
+      await comes(tui, '(l) the turn ends', tui.ready(30_000))
     })
     for (const [name, cols, level] of [['wide', 245, 'high'], ['narrow', 64, 'low']] as const) {
       const tui = await launch(dirs.work, BROKEN_SERVER, cols)
       try {
         expect(await submitToCodexComposer('/resume', depsOf(tui), { readyWaitMs: 30_000, command: true })).toEqual({ delivered: true })
-        expect(await until(() => tui.shown().includes('say-resume-1'), 30_000), 'the list of conversations').toBe(true)
+        await comes(tui, `(l) ${name}: the conversation in the list`, until(() => tui.shown().includes('say-resume-1'), 30_000))
         let writes = 0
         const since = Date.now()
         const held = await take(tui, 'carry on please', { stillWanted: () => Date.now() - since < 6_000 }, { write: (d) => { writes++; tui.write(d) } })
         record({ case: `(l) ${name}: the list open`, held, writes, rows: lastRows(tui) })
         expect({ delivered: held.delivered, writes }).toEqual(PROVE_RED ? { delivered: true, writes: -1 } : { delivered: false, writes: 0 })
         tui.write('\r')
-        expect(await tui.ready(60_000), 'the conversation opened').toBe(true)
+        await comes(tui, `(l) ${name}: the conversation opened`, tui.ready(60_000))
         record({ case: `(l) ${name}: opened`, footer: footerOf(tui), warning: WARNING_SHOWN_RE.test(tui.shown()), rows: lastRows(tui) })
         await pickLevel(tui, `(l) ${name}`, level, footerOf)
         await says(tui, `(l) ${name}`, `carry on after the resume in a ${name} window`)
