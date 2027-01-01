@@ -800,8 +800,9 @@ input[type="radio"] { color-scheme: dark; }
 @media (prefers-reduced-motion: reduce) { .st-v-in { animation: none; } }
 
 /* ---------- the harness pill, on every page (sidebar/Badges.tsx HarnessPill) ---------- */
-/* One flat dark capsule, the harness's logo itself in its colour (the
-   [data-harness] rules below decide it): no gradient and no ring (a ring only
+/* One flat dark capsule, the harness's logo itself in its colour (its
+   package's, set on the logo; the [data-harness] rules below for a terminal):
+   no gradient and no ring (a ring only
    for more contrast). The Add panel, the Accounts page's harness chips and the
    Machines bar draw it as the mark, the logo alone in an 18px round pill; the
    Accounts cards draw it named (.hpill--named: the same 18px, a 12px logo and

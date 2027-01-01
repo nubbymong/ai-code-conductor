@@ -55,7 +55,8 @@ export interface AssistantEnablement {
 export interface CardModelReading {
   /** The model's name, or null: the pill shows none. */
   readonly name: string | null
-  /** The level, or null for none. Absent: the session record's own, once a live reading has confirmed it. */
+  /** The level, or null for none. Absent: the session record's own, once a live reading has confirmed it. The card draws
+   *  the levels it has a colour for (components/sidebar/Badges.tsx EFFORT_LEVELS); any other word is not shown. */
   readonly level?: string | null
 }
 
