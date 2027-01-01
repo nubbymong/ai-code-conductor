@@ -119,6 +119,8 @@ vi.mock('../../../src/main/providers/core', async (importOriginal) => ({
 
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 registerPtyHandlers(() => ({} as never))
+// pty:spawn asks the session's own package what its start takes: the app's packages, registered.
+await (await import('../../helpers/app-packages')).registerAppPackages()
 const spawn = handlers.get('pty:spawn')!
 
 const S = 'c1d2e3f4a5b6c1d2e3f4a5b6'

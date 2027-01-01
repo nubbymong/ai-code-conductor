@@ -279,7 +279,8 @@ vi.mock('../../../src/main/legacy-version-manager', () => ({ isVersionInstalled:
 vi.mock('../../../src/main/credential-store', () => ({ loadCredential: () => null }))
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => null }))
 
-const { spawnPty, killPty, writePty, holdsCodexLaunchLease, getKeptCodexConversation, REMOVED_ACCOUNT_REFUSAL, isCodexPtySession, routeHookTranscriptPath } = await import('../../../src/main/pty-manager')
+const { spawnPty, killPty, writePty, holdsCodexLaunchLease, getKeptCodexConversation, isCodexPtySession, routeHookTranscriptPath } = await import('../../../src/main/pty-manager')
+const { REMOVED_ACCOUNT_REFUSAL } = await import('../../../src/main/providers/claude/prepare')
 const { setKeptTakeOver, holdKeptLaunch, setKeptTabSignals } = await import('../../../src/main/sessions/kept-launches')
 const { setKeptScreenDoor } = await import('../../../src/main/question-watch')
 // B1d: read off the module, as a plain copy of what it exports (the mock

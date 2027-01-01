@@ -93,6 +93,10 @@ const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers
 const { startCodexHookFolders, stopCodexHookFolders } = await import('../../../src/main/codex-hook-folders')
 const { registerProvider, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 registerPtyHandlers(() => ({} as never))
+// pty:spawn asks the session's own package what its start takes. Registered before each test: a block below
+// empties the registry for the stand-ins of its own.
+const { registerAppPackages } = await import('../../helpers/app-packages')
+beforeEach(async () => { await registerAppPackages() })
 const spawn = handlers.get('pty:spawn')!
 const SID = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 const CLAUDE_OFF = { started: false, refused: { code: 'provider-off', providerId: 'claude', message: 'Claude Code is off. Turn it on in Settings, Accounts.' } }

@@ -26,7 +26,7 @@
     "src/main/logging/transcripts-worker.ts": 1,
     "src/main/model-registry-data.ts": 6,
     "src/main/provider-in-use.ts": 2,
-    "src/main/pty-manager.ts": 6,
+    "src/main/pty-manager.ts": 5,
     "src/main/remote-helper/machines.ts": 5,
     "src/main/sentinel/index.ts": 10,
     "src/main/sentinel/sentinel-machines.ts": 1,

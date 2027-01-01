@@ -6,7 +6,7 @@
  *
  * SECURITY CONTRACT: `{secret}` is replaced with a REFERENCE to the
  * CCC_ARG_SECRET environment variable (set from the OS keychain in
- * buildClaudeLocalSpawn) — never with the secret value. CCC writes this line
+ * buildTerminalShell) — never with the secret value. CCC writes this line
  * into the PTY exactly as if the user had typed it, and shells persist
  * submitted lines to disk (PSReadLine's ConsoleHost_history.txt on Windows),
  * so a substituted plaintext secret would be written to disk forever.
@@ -137,7 +137,7 @@ export function askPromptEnvValue(question: string, isWindows: boolean, program?
  *  launch line carries only {@link agentsRef} after `--agents`, never the
  *  templates; the value is {@link agentsEnvValue}'s. App-owned: one inherited
  *  from the app's own environment is removed before every local session
- *  starts (buildClaudeLocalSpawn). */
+ *  starts (terminal-tab.ts localShellEnv). */
 export const AGENTS_ENV = 'CCC_AGENTS'
 
 /** The reference to {@link AGENTS_ENV} a Windows launch line carries after
@@ -155,7 +155,7 @@ export function agentsRef(): string {
  * takes out what a profile set. Set only for a session on an added account
  * and for a sign-in tab ({@link leftOutValue}). App-owned: one inherited from
  * the app's own environment is removed before every local session starts
- * (buildClaudeLocalSpawn).
+ * (terminal-tab.ts localShellEnv).
  */
 export const LEFT_OUT_ENV = 'CCC_LEFT_OUT'
 

@@ -25,7 +25,7 @@ export { providerCapability } from './core'
 // variables a terminal tab carries. (The one adapter from today's flat fields,
 // foldFlatSpawn, is ./spawn-part: it reads no registry, so its callers import it
 // directly.)
-export { requestPartProblems, terminalTabEnvOf } from './core'
+export { requestPartProblems, terminalTabEnvOf, terminalTabKeepsOf } from './core'
 // What each registered provider gives main of its own options, for the
 // restored start's checks and the saved files' migration.
 export { harnessOptionsParts, earlierOptionFields } from './core'

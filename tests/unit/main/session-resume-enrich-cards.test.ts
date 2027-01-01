@@ -29,6 +29,7 @@ const NO_BIND: ResumeEnrichDeps = {
   getExactResumeTarget: () => null,
   getLatestTranscriptPath: () => null,
   isExactBindSourceActive: () => true,
+  recordsConversationsOf: (p: string) => p === 'claude',
   resolveResumeTargetFromTranscript: () => null,
 }
 

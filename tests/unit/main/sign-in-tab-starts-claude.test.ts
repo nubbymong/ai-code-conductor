@@ -32,8 +32,9 @@ import type { AccountProfile } from '../../../src/shared/account-types'
 type Refusal = { code: string; providerId: string; message: string }
 const h = vi.hoisted(() => ({
   root: '',
+  /** What each shell build was asked: a session's builder and a terminal tab's (terminal-tab.ts). */
   built: [] as Array<Record<string, unknown>>,
-  /** What each build was handed as the variables a terminal tab carries (its second argument). */
+  /** What each terminal tab's shell was handed as the variables every tab carries. */
   tabEnv: [] as unknown[],
   writes: [] as string[],
   spawned: 0,
@@ -64,6 +65,15 @@ vi.mock('node-pty', () => ({ spawn: (file: string) => {
 vi.mock('../../../src/main/login-shell', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/login-shell')>()),
   localSessionShell: () => '/bin/bash',
+}))
+// A terminal or sign-in tab's shell: what the start asks of it is recorded and a fixed shell answered.
+vi.mock('../../../src/main/terminal-tab', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/terminal-tab')>()),
+  buildTerminalShell: (opts: Record<string, unknown>, parts: { env: unknown }) => {
+    h.built.push(opts)
+    h.tabEnv.push(parts.env)
+    return process.platform === 'win32' ? { cmd: 'powershell.exe', args: [], env: {} } : { cmd: '/bin/bash', args: ['-l'], env: {} }
+  },
 }))
 vi.mock('../../../src/main/config-manager', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/config-manager')>()),
@@ -105,7 +115,8 @@ vi.mock('../../../src/main/provider-launch-gate', async (importOriginal) => ({
 }))
 
 const consumers = await import('../../../src/main/profile-consumers')
-const { spawnPty, killPty, REMOVED_ACCOUNT_REFUSAL } = await import('../../../src/main/pty-manager')
+const { spawnPty, killPty } = await import('../../../src/main/pty-manager')
+const { REMOVED_ACCOUNT_REFUSAL } = await import('../../../src/main/providers/claude/prepare')
 const { SIGN_IN_NO_ACCOUNT_REFUSAL, SIGN_IN_REMOVED_ACCOUNT_REFUSAL, localSignInProvider, signInTabInactiveRefusal } = await import('../../../src/main/local-sign-in-tab')
 const { _setRootsForTest, upsertProfile, inactiveAccountRefusal } = await import('../../../src/main/account-profiles')
 const { APP_KNOWLEDGE_SECTIONS } = await import('../../../src/shared/app-knowledge')
@@ -169,7 +180,7 @@ beforeEach(() => {
       if (h.notFound) throw new Error(NOT_FOUND)
       return WIN ? resolveClaudeBinary(undefined, { PATH: h.bin }) : { cmd: 'claude', args: [] }
     },
-    buildSpawnCommand: (opts: Record<string, unknown>, tabEnv?: unknown) => { h.built.push(opts); h.tabEnv.push(tabEnv); return { cmd: WIN ? 'powershell.exe' : '/bin/bash', args: WIN ? [] : ['-l'], env: {} } },
+    buildSpawnCommand: (opts: Record<string, unknown>) => { h.built.push(opts); return { cmd: WIN ? 'powershell.exe' : '/bin/bash', args: WIN ? [] : ['-l'], env: {} } },
     detectUiRunning: () => false,
     ingestSessionTelemetry: () => ({ stop() {} }), listHistorySessions: async () => [],
     resumeCommand: () => ({ cmd: '', args: [] }), configureMcpServer: async () => {},
@@ -220,12 +231,12 @@ describe('a sign-in tab starts the Claude Code a Claude tab would start, so the 
     }
   })
 
-  it('its shell is the one a Claude session runs under (the builder is told it is a sign-in tab)', async () => {
+  it('its shell is built as a sign-in tab\'s (the shell is told it is one)', async () => {
     spawn(signIn(account()))
     await until(() => h.writes.length > 0, 'the sign-in tab to start')
     // Built on the first pass and again when the held launch starts.
     expect(h.built.length).toBeGreaterThan(0)
-    for (const b of h.built) expect(b).toMatchObject({ shellOnly: true, signIn: true })
+    for (const b of h.built) expect(b).toMatchObject({ signIn: true })
   })
 
   it('a terminal tab is as it was: its own folder line only, and Claude Code is not looked for', async () => {
@@ -284,8 +295,8 @@ describe('a shell tab is handed the variables a terminal tab carries', () => {
     ...(WIN ? {} : { CLAUDE_CODE_FORCE_SYNC_OUTPUT: '1' }),
   }
 
-  // Mutation to prove this can fail: drop the second argument of the shell
-  // build in pty-manager (the call that hands terminalTabEnvOf's answer on).
+  // Mutation to prove this can fail: hand the tab's shell an empty env in
+  // pty-manager in place of terminalTabEnvOf's answer.
   it('a sign-in tab: every build of it is handed them all', async () => {
     spawn(signIn(account()))
     await until(() => h.writes.length > 0, 'the sign-in tab to start')
@@ -309,7 +320,7 @@ describe('a shell tab is handed the variables a terminal tab carries', () => {
     spawn({ provider: 'claude' })
     await launchWrite()
     expect(h.built.length).toBeGreaterThan(0)
-    for (const env of h.tabEnv) expect(env).toBeUndefined()
+    expect(h.tabEnv).toEqual([])
   })
 })
 

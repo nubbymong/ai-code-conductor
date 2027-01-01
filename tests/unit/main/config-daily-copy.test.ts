@@ -153,9 +153,9 @@ const TAKES_CONFIG: Readonly<Record<string, { uses: number; elsewhere?: readonly
   'src/main/providers/codex/index.ts': { uses: 0 },
   'src/main/providers/codex/spawn.ts': { uses: 2, elsewhere: ['pick.json'] },
   'src/main/providers/compose.ts': { uses: 3 },
-  'src/main/pty-manager.ts': { uses: 2 },
   'src/main/session-state.ts': { uses: 4 },
   'src/main/setup-token-app.ts': { uses: 2 },
+  'src/main/start-preparation.ts': { uses: 2 },
   'src/main/tokenomics/tk-pricing.ts': { uses: 4 },
   'src/main/usage/usage-history.ts': { uses: 2 },
 }

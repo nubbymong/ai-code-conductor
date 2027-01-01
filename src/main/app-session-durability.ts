@@ -34,6 +34,7 @@ import { seedRestoredSessions } from './launch-one-at-a-time'
 import { logInfo } from './debug-logger'
 import { preferNewerConversationRecords, type ConversationRecord } from './session-restore-newest'
 import { tryGetProvider } from './providers'
+import type { ProviderId } from '../shared/providers'
 
 /**
  * A tab's durable conversation record (the transcripts
@@ -52,6 +53,9 @@ export async function readConversationRecord(sessionId: string): Promise<Convers
     : null
 }
 
+/** Whether the transcript binder records the conversations of `provider`'s sessions. */
+const recordsConversationsOf = (provider: ProviderId): boolean => tryGetProvider(provider)?.recordedByTranscriptBinder === true
+
 export function createAppSessionDurability(): SessionDurability {
   return createSessionDurability({
     enrichDeps: {
@@ -68,6 +72,8 @@ export function createAppSessionDurability(): SessionDurability {
       // A run that was given nothing that reports a move, with no report since.
       isConversationUnknown: (id) => getTranscriptBinder()?.conversationUnknown(id) === true,
       resolveResumeTargetFromTranscript,
+      // Which tabs a bind stamps: asked of the tab's own provider.
+      recordsConversationsOf,
       // P3.5: the conversation a Codex session is on, as main keeps it
       // (pty-manager); 2.1.3-beta.25 phase 2: for a tab on another machine,
       // the one its hook events named (remote-helper), so a restored tab
@@ -115,7 +121,7 @@ export function createAppSessionDurability(): SessionDurability {
     // registry's answer, asked by each tab's own provider id: a provider
     // whose conversations the transcript binder records.
     preferNewer: (state) => preferNewerConversationRecords(state, {
-      recordsConversationsOf: (provider) => tryGetProvider(provider)?.recordedByTranscriptBinder === true,
+      recordsConversationsOf,
       readRecord: readConversationRecord,
       resolveResumeTargetFromTranscript,
       log: logInfo,

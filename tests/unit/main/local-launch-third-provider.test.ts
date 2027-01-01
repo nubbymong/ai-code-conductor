@@ -3,8 +3,8 @@
 // provider's in name and Codex's in body (it asked for a Codex account,
 // stamped the session Codex's and bound it as Codex's), and a provider was
 // direct only by a row in the PTY manager. Now a provider whose package has a
-// local launch group (SessionProvider.localLaunch) is direct, and the branch
-// runs that group, naming no provider.
+// local launch group (SessionProvider.localLaunch) with no `prepare` is started
+// by that group alone, and the branch that runs it names no provider.
 //
 // Its lifecycle object (SessionProvider.lifecycle) is asked for its kept
 // session's take-over, its serving while its tab is not shown and the first
@@ -12,8 +12,7 @@
 // take-over and the serving read "not direct" as Claude Code's).
 //
 // The stand-in third provider is registered as a package and nothing else: no
-// row, no test hook of the PTY manager (_setLocalLaunchStylesForTest is never
-// called here), no file under src/main changed for it. The one thing mocked
+// test hook of the PTY manager and no file under src/main changed for it. The one thing mocked
 // beside the stand-ins below is the app's list of provider ids, which a real
 // third provider adds its id to (src/shared/providers/ids.ts, outside
 // src/main). The REAL spawnPty, the REAL registry and the REAL Claude Code and
@@ -85,7 +84,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
 }))
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => ({ localLaunchRefusal: () => null, launchRefusal: () => null }) }))
 
-const { spawnPty, killPty, launchStyleOf, LOCAL_LAUNCH_STYLE } = await import('../../../src/main/pty-manager')
+const { spawnPty, killPty } = await import('../../../src/main/pty-manager')
 const { registerProviderPackage, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 const { CAPABILITY_KEYS } = await import('../../../src/shared/providers')
 const { setKeptTakeOver, serveKeptLaunch, unserveKeptLaunch } = await import('../../../src/main/sessions/kept-launches')
@@ -193,9 +192,8 @@ afterAll(() => {
 })
 
 describe('a third provider registered as a package with a local launch group starts as itself', () => {
-  // Mutation to prove this can fail (red at cc36c7f3, where the id had no row
-  // and was refused, and a row would have started Codex's launch for it):
-  // run the direct branch's Codex body, or look the style up in rows only.
+  // Mutation to prove this can fail (red at cc36c7f3, where the id was
+  // refused): run the direct branch's Codex body for it.
   it('its own program starts, from its own group, and nothing of Codex\'s is asked for', () => {
     register(thirdGroup)
     expect(() => spawnPty(win, SID, { provider: THIRD, cwd: project } as never)).not.toThrow()
@@ -215,17 +213,10 @@ describe('a third provider registered as a package with a local launch group sta
     expect(start.resolvedCwd).toBe(project)
   })
 
-  it('it is direct by its package alone: no row names it, and the app\'s own rows are the ones asked', () => {
-    register(thirdGroup)
-    expect(Object.hasOwn(LOCAL_LAUNCH_STYLE, THIRD)).toBe(false)
-    expect(launchStyleOf(THIRD)).toBe('direct')
-  })
-
-  // Mutation to prove this can fail: start a direct provider with no group by
-  // any other branch (Codex's body, or Claude Code's shell).
+  // Mutation to prove this can fail: start a provider with no group by any
+  // other branch (Codex's body, or the app's shell).
   it('registered with no local launch group: refused, nothing starts', () => {
     register(undefined)
-    expect(launchStyleOf(THIRD)).toBeUndefined()
     expect(() => spawnPty(win, SID, { provider: THIRD, cwd: project } as never)).toThrow(/is not one this app can start/)
     expect(h.spawns).toEqual([])
     expect(h.starts).toEqual([])

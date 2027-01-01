@@ -9,7 +9,7 @@ import * as path from 'path'
  * directory -- the exact retargeting the resume gate exists to prevent.
  *
  * One function, three callers: `resolveResumeLaunch`, `recoverOrphanResumeLaunch`
- * and the project-settings gate in pty-manager, which must gate the directory
+ * and the project-settings gate (providers/claude/prepare.ts), which must gate the directory
  * an exact resume will actually run in and so has to spell it the same way.
  */
 export function expandResumeTargetCwd(cwd: string, home: string): string {

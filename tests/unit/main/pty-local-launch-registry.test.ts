@@ -8,10 +8,10 @@
 // registered for the log under the provider the lookup found. A terminal tab
 // starts no assistant, so it is not asked and still opens.
 //
-// Claude Code is started by its own row of a table, and that row is Claude
-// Code's alone: any other id that carried a copy of it is refused, not started
-// the way Claude Code is. Any other assistant has no row and is started by its
-// package's local launch group (2.1.3-beta.19 section 2). Whether an assistant's sessions
+// Each assistant is started by its own package's local launch group
+// (2.1.3-beta.19 section 2), which says by its `prepare` whether the app opens
+// a shell for it; one whose package has no group is refused, never started the
+// way another assistant is. Whether an assistant's sessions
 // start on this computer is the accounts service's answer (its `session.launch`
 // declaration on this platform, with the experimental ones the owner enabled),
 // so the PTY manager and the service cannot disagree; with no service to ask,
@@ -140,9 +140,10 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
 // Main's accounts service: none, unless a case builds the real one.
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => h.service }))
 
-const { spawnPty, killPty, isSessionWritable, launchStyleOf, LOCAL_LAUNCH_STYLE } = await import('../../../src/main/pty-manager')
+const { spawnPty, killPty, isSessionWritable } = await import('../../../src/main/pty-manager')
 const { PROVIDER_IDS, CAPABILITY_PLATFORMS, isCapabilityPlatform } = await import('../../../src/shared/providers')
 const { registerProviderPackage, listProviderPackages, _resetProviderRegistryForTest, AccountsService, ConsumerLeaseRegistry, SecretHandleStore } = await import('../../../src/main/providers/core')
+const { registerFakeClaudePackage } = await import('../../helpers/claude-package')
 const { createClaudePackage } = await import('../../../src/main/providers/claude')
 type CapabilityPlatform = (typeof CAPABILITY_PLATFORMS)[number]
 
@@ -160,15 +161,17 @@ let project = ''
 type Declared = 'supported' | 'unsupported' | 'unknown' | 'experimental'
 
 /** Register the Claude Code package as the app ships it, with a stand-in
- *  session, `launch` as what it declares about starting sessions, and
- *  `shownName` as the name its session is shown by (its own when absent). */
-function registerClaude(launch: Declared = 'supported', shownName?: string): void {
+ *  session, `launch` as what it declares about starting sessions, `shownName`
+ *  as the name its session is shown by (its own when absent) and `members` over
+ *  the session's. */
+function registerClaude(launch: Declared = 'supported', shownName?: string, members: Record<string, unknown> = {}): void {
   const real = createClaudePackage()
   const session = Object.assign(Object.create(Object.getPrototypeOf(real.session) as object), real.session, {
     resolveBinary: () => ({ cmd: 'claude', args: [] }),
     buildSpawnCommand: () => ({ cmd: SHELL, args: [], env: {} }),
     ingestSessionTelemetry: () => ({ stop() {} }),
     ...(shownName === undefined ? {} : { displayName: shownName }),
+    ...members,
   })
   _resetProviderRegistryForTest()
   registerProviderPackage({ ...real, session, capabilities: { ...real.capabilities, 'session.launch': { state: launch } } })
@@ -314,28 +317,20 @@ describe('a declaration marked experimental starts sessions only once the owner 
   })
 })
 
-describe('how an assistant is started: Claude Code by its own row, any other by its package\'s local launch group', () => {
-  // 2.1.3-beta.19 section 2: the rows hold Claude Code's
-  // shell launch alone; every other assistant has no row and is direct when
-  // its registered package has a local launch group (the other assistant is
-  // not registered here: tests/unit/main/local-launch-third-provider.test.ts).
-  it('Claude Code has the one row, its shell launch; the other assistant has none, and with no package registered no way to start', () => {
-    expect(Object.keys(LOCAL_LAUNCH_STYLE)).toEqual([CLAUDE])
-    expect(launchStyleOf(CLAUDE)).toBe('claude-shell')
-    expect(launchStyleOf(OTHER)).toBeUndefined()
-    expect(PROVIDER_IDS.filter((id) => launchStyleOf(id) === 'claude-shell')).toEqual([CLAUDE])
+describe('how an assistant is started: by its own package\'s local launch group, and by nothing else', () => {
+  // Mutation to prove this can fail: open the app's shell for an assistant
+  // whose package has no group, as for a terminal tab.
+  it('an assistant whose package has no local launch group is refused, and nothing is started', () => {
+    registerClaude('supported', undefined, { localLaunch: undefined })
+    expect(() => spawnPty(win, 'no-launch', { provider: CLAUDE, cwd: project } as never)).toThrow(NOT_KNOWN)
+    expect(h.spawns).toEqual([])
   })
 
-  it('an id with no row and no package has no way to start', () => {
-    for (const id of ['elsewhere', '', 'toString', '__proto__', undefined, null, 7]) expect(launchStyleOf(id), String(id)).toBeUndefined()
-  })
-
-  // Mutation to prove this can fail: take the row as it stands, whatever id it is under.
-  it('a third id given a copy of the Claude Code row has no way to start; Claude Code keeps its row, and the other assistant, with no row and no package registered here, still has none', () => {
-    const widened = { ...LOCAL_LAUNCH_STYLE, third: LOCAL_LAUNCH_STYLE[CLAUDE] }
-    expect(launchStyleOf('third', widened)).toBeUndefined()
-    expect(launchStyleOf(CLAUDE, widened)).toBe(LOCAL_LAUNCH_STYLE[CLAUDE])
-    expect(launchStyleOf(OTHER, widened), 'no row, and no package registered for it here').toBeUndefined()
+  it('a value that is no assistant of the app has no way to start', () => {
+    for (const id of ['elsewhere', '', 'toString', '__proto__', 7]) {
+      expect(() => spawnPty(win, 'not-known', { provider: id, cwd: project } as never), String(id)).toThrow(NOT_KNOWN)
+    }
+    expect(h.spawns).toEqual([])
   })
 })
 
@@ -409,5 +404,60 @@ describe('what is unchanged', () => {
     registerClaude('unsupported')
     expect(() => spawnPty(win, 'tab-no-launch', { shellOnly: true, provider: CLAUDE, cwd: project } as never)).not.toThrow()
     expect(h.spawns).toHaveLength(1)
+  })
+})
+
+describe('a start its package prepares (SessionProvider.localLaunch.prepare)', () => {
+  /** What a stand-in preparation answers when the start may go on. */
+  const ready = {
+    kind: 'ready', account: undefined, designatedWorktree: null,
+    prepared: {
+      spawnCmd: SHELL, spawnArgs: [], finalSpawnEnv: {}, resolvedProfileId: undefined, designatedWorktree: null, askCeiling: undefined,
+      recordUnverifiedDirectory: () => {}, resolveProgram: () => ({ cmd: 'claude', args: [] }), getResumePickerPath: () => null,
+      assertGatedDirectory: () => {}, askGitEnvironment: (env: unknown) => env,
+    },
+  }
+  /** The Claude Code package with a stand-in local launch group: `prepare` as the case gives it, and a start that
+   *  starts the shell it was handed. Returns what each was asked with. */
+  async function registerPreparing(prepare: (options: Record<string, unknown>) => unknown): Promise<{ prepared: Array<Record<string, unknown>>; started: number[] }> {
+    const { spawn } = await import('node-pty')
+    const asked = { prepared: [] as Array<Record<string, unknown>>, started: [] as number[] }
+    registerFakeClaudePackage({
+      ingestSessionTelemetry: () => ({ stop() {} }),
+      localLaunch: {
+        prepare: (request: { options: Record<string, unknown> }) => { asked.prepared.push(request.options); return prepare(request.options) },
+        start: (request: { resolvedCwd: string; prepared: { spawnCmd: string } }) => {
+          asked.started.push(asked.prepared.length)
+          return { ptyProcess: spawn(request.prepared.spawnCmd, [], { cwd: request.resolvedCwd } as never), launchedAt: 1 }
+        },
+      },
+    })
+    return asked
+  }
+
+  // Mutation to prove this can fail: catch the preparation's throw in the manager and start anyway.
+  it('a preparation that refuses: the start throws its words, and nothing is started', async () => {
+    const asked = await registerPreparing(() => { throw new Error('this account is not here') })
+    expect(() => spawnPty(win, 'named', { provider: CLAUDE, cwd: project } as never)).toThrow('this account is not here')
+    expect(asked.started).toEqual([])
+    expect(h.spawns).toEqual([])
+  })
+
+  // Mutation to prove this can fail: start without waiting for the hold's promise.
+  it('a held start waits for the hold, then is prepared again with the hold\'s options over its own, and starts once', async () => {
+    let settle: (options: Record<string, unknown>) => void = () => {}
+    const until = new Promise<Record<string, unknown>>((resolve) => { settle = resolve })
+    const asked = await registerPreparing((options) => options.refreshAwaited ? ready : { kind: 'hold', account: 'profile-held0001-aaaaaa', why: 'held by the test', until })
+    // The launch rule is asked again when a wait ends: a service that says yes (with none to ask, it refuses).
+    h.service = { localLaunchRefusal: () => null, launchRefusal: () => null }
+    spawnPty(win, 'named', { provider: CLAUDE, cwd: project, configLabel: 'kept' } as never)
+    await new Promise((r) => setTimeout(r, 0))
+    expect(asked.prepared).toHaveLength(1)
+    expect(h.spawns).toEqual([])
+    settle({ refreshAwaited: true })
+    await new Promise((r) => setTimeout(r, 0))
+    expect(asked.prepared[1]).toMatchObject({ refreshAwaited: true, configLabel: 'kept', cwd: project, provider: CLAUDE })
+    expect(asked.started).toEqual([2])
+    expect(h.spawns).toEqual([{ file: SHELL, cwd: project }])
   })
 })

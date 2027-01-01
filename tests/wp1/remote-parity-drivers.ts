@@ -367,6 +367,9 @@ export const BUTTON_SECRET_FAMILY = `${(commandSecretEnvName('id') ?? '<no famil
 
 /** The files of the functions a start passes its environment through that the holds and the call lists name. */
 const CLAUDE_SPAWN = 'src/main/providers/claude/spawn.ts'
+const TERMINAL_TAB = 'src/main/terminal-tab.ts'
+const START_PREPARATION = 'src/main/start-preparation.ts'
+const CLAUDE_PREPARE = 'src/main/providers/claude/prepare.ts'
 const WINDOWS_PROGRAMS = 'src/main/windows-programs.ts'
 const ACCOUNT_PROFILES = 'src/main/account-profiles.ts'
 const PTY_MANAGER = 'src/main/pty-manager.ts'
@@ -399,7 +402,7 @@ export type Held =
  *  as unreadable. */
 export const KEYS_HELD: Readonly<Record<string, Held>> = {
   'profileHomeLaunchBase:pathKey': { name: 'PATH', boundTo: "Object.keys(next).find((k) => k.toLowerCase() === 'path') ?? 'PATH'", why: 'the spelling the environment already has for PATH (Path or PATH), under which the account\'s launch adds the redirected home\'s bin folder; both sides have PATH' },
-  'buildClaudeLocalSpawn:name': { family: BUTTON_SECRET_FAMILY, madeBy: 'commandSecretEnvName', from: 'src/shared/command-secret.ts', why: 'one variable for each Button secret of a terminal tab, named from the button\'s id by commandSecretEnvName' },
+  'buildTerminalShell:name': { family: BUTTON_SECRET_FAMILY, madeBy: 'commandSecretEnvName', from: 'src/shared/command-secret.ts', why: 'one variable for each Button secret of a terminal tab, named from the button\'s id by commandSecretEnvName' },
   'spellCodexTmpdir:name': { name: 'TMPDIR', boundTo: "Object.keys(env).find((k) => k.toUpperCase() === 'TMPDIR') ?? 'TMPDIR'", why: 'the spelling the environment already has for TMPDIR, under which the local start gives the temp folder in the disk\'s spelling on Windows' },
   'withFullyQualifiedProgramLookup:key': { copies: 'out', from: { fn: 'withoutCurrentFolderLookup', file: WINDOWS_PROGRAMS }, why: 'it rewrites the folders of the one name among its own whose upper case is PATH, in the spelling that name has' },
   'withoutCurrentFolderLookup:k': { copies: 'env', from: 'parameter', why: 'it copies the environment it is handed, but for the lookup setting in another spelling, and then sets that setting in one' },
@@ -413,10 +416,10 @@ export const KEYS_HELD: Readonly<Record<string, Held>> = {
  *  why not), and is held only where the callee's root has ONE binding in the function, a const or a parameter of the function
  *  itself, never set again. An environment handed to any other call the reader cannot prove is a finding by name and line. */
 export const CALLS_HELD: Readonly<Record<string, { readonly is: string; readonly why: string }>> = {
-  'spawnPtyResolved:provider.buildSpawnCommand': { is: 'buildSpawnCommand', why: 'the builder of the package the launch starts (const provider: the local launch\'s, or Claude Code\'s for a terminal tab), which gives the environment pty-manager finishes; for the start that keeps its row, Claude Code\'s buildSpawnCommand' },
-  'spawnPtyResolved:provider.localLaunch.start': { is: 'startClaudeLocalLaunch', why: 'the start of the package\'s local launch group, which pty-manager hands the finished environment in its prepared request; for the start that keeps its row, Claude Code\'s startClaudeLocalLaunch' },
+  'prepareClaudeStart:provider.buildSpawnCommand': { is: 'buildSpawnCommand', why: 'the builder of the package whose start is prepared, which gives the environment prepareClaudeStart finishes: Claude Code\'s buildSpawnCommand' },
+  'buildTerminalShell:parts.keeps': { is: 'terminalTabKeepsOf', why: 'the words an elevated tab keeps through sudo, asked of the registered packages; start-preparation hands terminalTabKeepsOf in, and it reads the tab\'s environment and writes none' },
   'startClaudeLocalLaunch:spawnAgentPty': { is: 'spawnAgentPty', why: 'the manager\'s spawn, handed in through the launch core pty-manager builds (localLaunchCore)' },
-  'startClaudeLocalLaunch:askGitEnvironment': { is: 'askGitEnvironment', why: 'pty-manager\'s Ask git rule, handed in through the prepared request; the arrow that calls it is the askGit a direct start is handed' },
+  'startClaudeLocalLaunch:askGitEnvironment': { is: 'askGitEnvironment', why: 'the Ask git rule, handed in through the prepared request; the arrow that calls it is the askGit a direct start is handed' },
   'claudeDirectStart:i.askGit': { is: 'askGitEnvironment', why: 'the Ask git rule its one caller on this list (startClaudeLocalLaunch) hands in: an arrow that calls askGitEnvironment' },
   'startCodexLocalLaunch:spawnAgentPty': { is: 'spawnAgentPty', why: 'the manager\'s spawn, handed in through the launch core pty-manager builds (localLaunchCore)' },
 }
@@ -1209,15 +1212,21 @@ const SPAWN_ROWS: readonly CallRow[] = [
   { file: SESSION_HELPER, fn: 'spawnAgentPty', read: 'no', why: 'it spawns with node-pty or through the local session helper\'s holder, which copies the environment it is handed and, on a Unix computer, sets PWD and TERM as node-pty does' },
 ]
 
-/** Claude Code's local start, in its order: pty-manager keeps its row (`claude-shell`), so the package builds the environment, the
- *  account's launch and pty-manager's finish come next, and the package's own start function is called last. */
+/** Claude Code's local start, in its order: its package prepares it (the builder's environment, the account's launch, the finish),
+ *  the manager hands what was prepared to the package's own start function, which is called last. A terminal tab's rows are on the
+ *  list too: its environment is prepared by the same shared steps. */
 export const CLAUDE_LOCAL_START: readonly CallRow[] = [
   { file: 'src/main/providers/claude/index.ts', fn: 'buildSpawnCommand', read: 'no', why: 'the package\'s method: it refuses a remote tab and hands the options to buildClaudeLocalSpawn, which is read; it writes nothing' },
   { file: CLAUDE_SPAWN, fn: 'buildClaudeLocalSpawn', read: 'all' },
+  { file: TERMINAL_TAB, fn: 'buildTerminalShell', read: 'all' },
+  { file: TERMINAL_TAB, fn: 'localShellEnv', read: 'all' },
+  { file: TERMINAL_TAB, fn: 'localShellArgs', read: 'no', why: 'it gives the shell\'s login flag; it writes nothing' },
   { file: CLAUDE_SPAWN, fn: 'claudeProtectiveEnv', read: 'all' },
   { file: CLAUDE_SPAWN, fn: 'claudeTerminalTabEnv', read: 'no', why: 'it hands back what claudeProtectiveEnv (read) gives for the settings; it writes nothing itself' },
-  { file: 'src/main/providers/core/spawn-part.ts', fn: 'terminalTabEnvOf', read: 'no', why: 'pty-manager hands it to the builder for a terminal tab: it merges the terminalTabEnv of each registered package (today only Claude Code\'s, the next row) and writes no name of its own; a package that adds terminalTabEnv adds its row here' },
+  { file: 'src/main/providers/core/spawn-part.ts', fn: 'terminalTabEnvOf', read: 'no', why: 'start-preparation hands it to the shell of a terminal tab: it merges the terminalTabEnv of each registered package (today only Claude Code\'s, the next row) and writes no name of its own; a package that adds terminalTabEnv adds its row here' },
   { file: 'src/main/providers/claude/index.ts', fn: 'terminalTabEnv', read: 'no', why: 'Claude Code\'s package method: it hands back claudeTerminalTabEnv, which gives claudeProtectiveEnv\'s names (read); it writes nothing' },
+  { file: 'src/main/providers/core/spawn-part.ts', fn: 'terminalTabKeepsOf', read: 'no', why: 'it asks each registered package for the words an elevated tab keeps through sudo (the next row); it writes no environment' },
+  { file: 'src/main/providers/claude/index.ts', fn: 'terminalTabKeeps', read: 'no', why: 'Claude Code\'s package method: it hands back elevatedKeptVariables (read as words); it writes no environment' },
   { file: CLAUDE_SPAWN, fn: 'withAskModPluginDir', read: 'all' },
   { file: WINDOWS_PROGRAMS, fn: 'withFullyQualifiedProgramLookup', read: 'all' },
   { file: WINDOWS_PROGRAMS, fn: 'withoutCurrentFolderLookup', read: 'all' },
@@ -1234,7 +1243,11 @@ export const CLAUDE_LOCAL_START: readonly CallRow[] = [
       'failed.sessionEnded': 'the caller\'s mark (a parameter) that the start failed and its session ended',
     },
   },
-  { file: PTY_MANAGER, fn: 'askGitEnvironment', read: 'all' },
+  { file: CLAUDE_PREPARE, fn: 'prepareClaudeStart', read: 'all' },
+  { file: START_PREPARATION, fn: 'prepareTerminalTab', read: 'all' },
+  { file: START_PREPARATION, fn: 'accountHomeEnv', read: 'all' },
+  { file: START_PREPARATION, fn: 'setStartFolders', read: 'all' },
+  { file: CLAUDE_PREPARE, fn: 'askGitEnvironment', read: 'all' },
   { file: 'src/main/managed-launch-diagnostics.ts', fn: 'recordManagedLaunchPreflight', read: 'no', why: 'it records the launch\'s preflight for the managed-launch panel: it is handed the environment read-only (Readonly) and writes none' },
   { file: 'src/main/resume-picker-worktrees.ts', fn: 'pickerCandidateDirs', read: 'no', why: 'it lists the worktrees for the resume list with git, run with a copy of the environment it is handed (pickerGitEnv); the launch\'s own environment is not changed' },
   { file: 'src/main/providers/claude/local-launch.ts', fn: 'startClaudeLocalLaunch', read: 'all' },
@@ -1244,7 +1257,7 @@ export const CLAUDE_LOCAL_START: readonly CallRow[] = [
   { file: CLAUDE_DIRECT, fn: 'claudeShellLine', read: 'no', why: 'it builds the line typed into the shell from the environment, which it reads, and writes no environment; the line names variables, and for the resume list sets CCC_CLAUDE_BIN in the shell on every system where the list runs; scan B finds that name where a direct start on Windows sets it (buildClaudeDirectLaunch, read)' },
   { file: CLAUDE_DIRECT, fn: 'claudeShellLineTextRoom', read: 'no', why: 'it measures the opening text\'s room on the same line, reading the environment; it writes none' },
   ...SPAWN_ROWS,
-  { file: SESSION_HELPER, fn: 'spawnPlainPty', read: 'no', why: 'a terminal or sign-in tab\'s spawn, which starts no provider: node-pty or the holder, as spawnAgentPty, with the environment buildClaudeLocalSpawn (read) gave' },
+  { file: SESSION_HELPER, fn: 'spawnPlainPty', read: 'no', why: 'a terminal or sign-in tab\'s spawn, which starts no provider: node-pty or the holder, as spawnAgentPty, with the environment buildTerminalShell (read) gave' },
   { file: 'src/main/sessions/launch-bindings.ts', fn: 'takeOverKeptLaunch', read: 'no', why: 'it hands back a session that is held already, with the launch it was started with; it builds no environment' },
 ]
 
@@ -1265,14 +1278,17 @@ export function callRowsMissing(rows: readonly CallRow[], load: (file: string) =
   return rows.flatMap((row) => { try { functionNamed(load(row.file), row.fn); return [] } catch { return [`${row.file} ${row.fn}`] } })
 }
 
-/** The variables pty-manager finishes Claude Code's local start with: spawnPtyResolved finishes the environment that start's builder
- *  returned (the config folder for the resume list, the project gate's folders, the worktree the session designates, the git ceiling
- *  of an Ask session). That finish is the last branch of the function and belongs to the row Claude Code keeps (`claude-shell`): a
- *  start with no row leaves through `localLaunch.local.start` before it and is not finished there. So scan B counts these on Claude
- *  Code's local side ONLY. A remote start is finished by the session helper's launch instead. */
+/** The functions that finish the environment Claude Code's builder returned, after it: the package's preparation and the two shared
+ *  steps it takes (the account's home, the two folder variables). */
+const FINISHING = ['prepareClaudeStart', 'accountHomeEnv', 'setStartFolders']
+
+/** The variables Claude Code's local start is finished with, after its builder: the config folder for the resume list, the project
+ *  gate's folders, the worktree the session designates, the git ceiling of an Ask session. A package with no preparation (Codex's)
+ *  is not finished so. So scan B counts these on Claude Code's local side ONLY. A remote start is finished by the session helper's
+ *  launch instead. */
 export function localLaunchFinishNames(): string[] {
-  const names = namesSetAlong(CLAUDE_LOCAL_START.filter((row) => row.fn === 'spawnPtyResolved'), programOf, CLAUDE_LOCAL_START)
-  if (names.length < 2) throw new Error('the local launch\'s finishing of the environment was not found in pty-manager.ts')
+  const names = namesSetAlong(CLAUDE_LOCAL_START.filter((row) => FINISHING.includes(row.fn)), programOf, CLAUDE_LOCAL_START)
+  if (names.length < 2) throw new Error('the local launch\'s finishing of the environment was not found')
   return names
 }
 
@@ -1355,8 +1371,8 @@ export function claudeRemoteStartNames(launch: ReturnType<typeof claudeRemoteSta
 // provider's the variables are read from the functions on its call list by the one reader (its setter `setOwned` is read at each
 // call), and the `-c` keys and long flags from its builders' own literals. What its flags get from the shared builders
 // (session-flags.ts, hooks.ts: the model, the sandbox, the tool server's entries, the hooks) both launches call, so nothing there is
-// read here. This provider has no row in pty-manager (Claude Code keeps `claude-shell`), so pty-manager calls its package's own local
-// launch group first and does not finish the environment for it. The remote side is the real launch on a fixture machine.
+// read here. This provider has no row in pty-manager (Claude Code keeps `claude-shell`) and no preparation, so pty-manager calls its
+// package's start and nothing finishes the environment for it. The remote side is the real launch on a fixture machine.
 // ---------------------------------------------------------------------------------------------------------------------------
 
 /** The `-c key` of every `'-c', 'key=value'` pair a function writes into a list or a call (the value a string or a template). */

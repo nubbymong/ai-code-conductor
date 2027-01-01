@@ -61,6 +61,12 @@ vi.mock('../../src/main/claude-cli-version', async (importOriginal) => ({
   probeClaudeCliVersion: async () => null,
 }))
 vi.mock('../../src/main/usage/usage-snapshots', () => ({ loadSnapshots: () => new Map(), saveSnapshots() {} }))
+// A terminal tab starts no provider: its shell (terminal-tab.ts) is stood in
+// with the same program and environment the fake provider gives a session.
+vi.mock('../../src/main/terminal-tab', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../src/main/terminal-tab')>()),
+  buildTerminalShell: () => ({ cmd: 'fake-shell', args: [], env: { ...providerEnv } }),
+}))
 vi.mock('../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn(), logVerbose: vi.fn() }))
 
 // Main's launch rule says the provider may start: a launch that was held
@@ -72,7 +78,8 @@ vi.mock('../../src/main/provider-launch-gate', async (importOriginal) => ({
 }))
 
 const profiles = await import('../../src/main/account-profiles')
-const { spawnPty, killPty, REMOVED_ACCOUNT_REFUSAL } = await import('../../src/main/pty-manager')
+const { spawnPty, killPty } = await import('../../src/main/pty-manager')
+const { REMOVED_ACCOUNT_REFUSAL } = await import('../../src/main/providers/claude/prepare')
 const { registerProviderPackage, _resetProviderRegistryForTest } = await import('../../src/main/providers/core')
 const { createClaudePackage } = await import('../../src/main/providers/claude')
 const { getConfigDir } = await import('../../src/main/config-manager')

@@ -1256,7 +1256,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // before it starts Claude Code in the tab: never in an elevated one.
     const signInProvider = localSignInProvider(options)
     const localSignIn = signInProvider !== null
-    const launchProvider = options?.shellOnly ? signInProvider : (options?.provider ?? 'claude')
+    const launchProvider = options?.shellOnly ? signInProvider : (options?.provider ?? DEFAULT_PROVIDER_ID)
     if (launchProvider) {
       const refused = providerLaunchRefusal(launchProvider)
       if (refused) return { started: false as const, refused }
@@ -1286,7 +1286,12 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // spawn: no account lease, realm or executable here. It runs on its Codex
     // account signed in on the machine (its providerAccountId, bound there by
     // remote-helper/index.ts, plan phase 4), or on the machine's own sign-in.
-    const codexSession = options?.provider === 'codex' && !options.shellOnly && !options.ssh
+    // A session on this computer whose account the accounts service prepares
+    // before it starts: its package's launch kinds say so (Codex's does; Claude
+    // Code keeps its own launch path). A terminal tab and a sign-in tab start
+    // no session of an assistant.
+    const accountSession = !options?.shellOnly && !options?.ssh && launchProvider !== null
+      && tryGetProviderPackage(launchProvider)?.launch?.kinds.includes('session') === true
     const remoteProvider = options?.ssh ? (options.provider ?? launchProvider) : null
     if (remoteProvider) {
       const service = getAccountsService()
@@ -1310,12 +1315,16 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // the tab's own previous run is this spawn's to supersede, as a prepared
     // Codex spawn's is.
     const askSpawn = options?.isAsk === true && !options.shellOnly
-    // A local Claude session that names no account runs on the primary
-    // account (pty-manager). While the start's profile steps, which make the
-    // first one from the user's own sign-in, are still to run, it waits for
-    // them as a prepared spawn (a close or a newer spawn of the tab
-    // supersedes it meanwhile), so it starts on that account.
-    const holdForStartSteps = launchProvider === 'claude' && !options?.ssh && !options?.profileId && startProfileStepsPending()
+    // The tab's own package, for what it says of a start on this computer; none
+    // for a start on another machine.
+    const startProvider = launchProvider && !options?.ssh ? tryGetProvider(launchProvider) : null
+    // A local session that names no account runs on the primary account where
+    // its package says so (SessionProvider.primaryAccountByDefault:
+    // Claude Code's). While the start's profile steps, which make the first
+    // one from the user's own sign-in, are still to run, it waits for them as
+    // a prepared spawn (a close or a newer spawn of the tab supersedes it
+    // meanwhile), so it starts on that account.
+    const holdForStartSteps = startProvider?.primaryAccountByDefault === true && !options?.profileId && startProfileStepsPending()
     // A local Claude Code or Codex launch while the start's check of the
     // resources folder's scripts folders, and the deploys into them, still
     // run (script-folders.ts) waits for them, bounded, as a prepared spawn,
@@ -1351,9 +1360,6 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // to resume is named too: a named one whose transcript or folder is
     // gone is dropped by the PTY manager, and the launch then opens the
     // list after all (a restored tab asks for both).
-    const localStart = !options?.ssh
-    const startProvider = launchProvider && localStart ? tryGetProvider(launchProvider) : null
-    const localClaudeLaunch = launchProvider === 'claude' && localStart
     const opensResumeList = options?.useResumePicker === true
     const startWaits = startProvider?.startWaits?.({ resumeList: opensResumeList }) ?? []
     const holdForStartWaits = startWaits.some((w) => w.pending())
@@ -1375,7 +1381,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // not ready is left out of that launch. Only a session start writes
     // them: a sign-in tab counts as a Claude Code launch above, but it is
     // terminal-only and writes none of them, so it never waits for them.
-    const startWritesSpawnFolders = localClaudeLaunch && !options?.shellOnly
+    const startWritesSpawnFolders = startProvider?.writesTokenFiles === true && !options?.shellOnly
     // Review round 2: the start sets aside every owner-only
     // file its spawn and its holder's launch will write a token into, now
     // when they are to hand; otherwise it is held for them below, and starts
@@ -1421,7 +1427,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // On a Mac, a start waits, as a prepared spawn, for the notice said once before macOS asks
     // about its guarded folder, or about the local network its machine is on.
     const macNotice = options?.ssh ? beforeLocalNetwork(options.ssh.host, win) : beforeFolder(options?.cwd, win)
-    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForStartWaits || holdForGsudo || holdForSpawnFolders || holdForProfileRead || macNotice ? beginSpawnPreparation(win, sessionId, launchProvider, options?.startMark) : null
+    const preparation = accountSession || askSpawn || holdForStartSteps || holdForScripts || holdForStartWaits || holdForGsudo || holdForSpawnFolders || holdForProfileRead || macNotice ? beginSpawnPreparation(win, sessionId, launchProvider, options?.startMark) : null
     // PR-level ADR-009 round 1 (B1): once that preparation is cancelled or
     // superseded, this spawn's ticket stops counting as one under way.
     if (preparation) noteConfigLaunchPreparation(configClaim.ticket, () => preparation.current)
@@ -1608,7 +1614,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       }
       // The elevated terminal's look for gsudo.exe (holdForGsudo above),
       // bounded by its own deadline; past it the launch is refused by
-      // buildClaudeLocalSpawn, never by a walk in place.
+      // buildTerminalShell, never by a walk in place.
       if (holdForGsudo) holds.push(heldFor(sessionId, 'the look for gsudo.exe', gsudoLookAnswered(), () => !gsudoAnswerKept()))
       if (macNotice) holds.push(heldFor(sessionId, 'the notice before macOS asks', macNotice, () => false))
       // Only when something holds: a launch held for nothing goes on in the
@@ -1622,14 +1628,14 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // rather than fall back to another account or the ambient home. The
       // lease passes to pty-manager with the spawn; until pty-manager takes it,
       // a failure here releases it. A Codex session here is one on this
-      // computer only (codexSession: an SSH spawn of Codex runs on its
+      // computer only (accountSession: an SSH spawn of Codex runs on its
       // machine's own sign-in, 2.1.3-beta.25 phase 2), so none below is remote.
-      if (codexSession) {
+      if (accountSession) {
         const service = getAccountsService()
         if (!service) throw new Error('Codex session refused: accounts are not ready yet.')
         const prepared = await service.prepareLaunch({
           kind: 'session',
-          providerId: 'codex',
+          providerId: launchProvider,
           ownerId: `${sessionId}:${++codexLaunchSeq}`,
           sessionId,
           ...(options?.providerAccountId !== undefined ? { providerAccountId: options.providerAccountId } : {}),
@@ -1677,7 +1683,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // the shell in place and hold the main process for as long as its
         // start-up files took. Asked through the provider, nothing on Windows.
         if (options?.useResumePicker === true && process.platform !== 'win32') {
-          await tryGetProvider('codex')?.warmResumeListNode?.()
+          await startProvider?.warmResumeListNode?.()
         }
         // 2.1.3-beta.6: a launch that resumes a conversation compares the
         // folder it ran in with the tab's folder by real path too (a
@@ -1696,7 +1702,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         if (options?.isAsk !== true) {
           try {
             const resumeTarget = options?.resume ?? (options?.useResumePicker || carry?.fresh === true ? undefined : getKeptCodexConversation(sessionId))
-            if (resumeTarget) await tryGetProvider('codex')?.warmResumeLookup?.(resumeTarget, prepared.sessionsDir, sessionId, options?.cwd)
+            if (resumeTarget) await startProvider?.warmResumeLookup?.(resumeTarget, prepared.sessionsDir, sessionId, options?.cwd)
           } catch { /* the exact spelling then */ }
         }
       }
@@ -1834,7 +1840,8 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // that already takes the mod, else read afresh; the mod's folder
         // hardened off the main thread), bounded, beside the wait below and
         // settled with it (ask-mod.ts askModAhead).
-        const askAhead = localClaudeLaunch ? askModAhead(resourcesDir) : null
+        const takesAskMod = startProvider?.takesAskMod === true
+        const askAhead = takesAskMod ? askModAhead(resourcesDir) : null
         // ADR-009 round 1 (PR 4): first every run still working in the help
         // folder (either assistant, the tab's own previous run included) is
         // ended and its end waited for, bounded, so nothing writes there once
@@ -1886,7 +1893,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         // The version is main's last reading when that takes the mod, else the
         // one read afresh ahead (askAhead), or main's past its wait; the
         // folder carries the app's version for the welcome.
-        if (localClaudeLaunch) {
+        if (takesAskMod) {
           markAskLaunch(sessionId, askModForLaunch({ claudeVersion: askClaudeVersion, resourcesDir, appVersion: app.getVersion() }))
         } else forgetAskLaunch(sessionId)
       } else forgetAskLaunch(sessionId)

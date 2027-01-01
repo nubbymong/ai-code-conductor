@@ -24,6 +24,7 @@ function mkDeps(over: Partial<ResumeEnrichDeps> = {}): ResumeEnrichDeps {
     getExactResumeTarget: () => EXACT,
     getLatestTranscriptPath: () => HEUR,
     isExactBindSourceActive: () => true,
+    recordsConversationsOf: (p: string) => p === 'claude',
     resolveResumeTargetFromTranscript: () => okTarget,
     ...over,
   }
@@ -44,6 +45,13 @@ describe('enrichSessionStateWithResumeTargets', () => {
     const s = state([{ id: 's1', provider: 'claude' }])
     enrichSessionStateWithResumeTargets(s, mkDeps())
     expect(s.sessions[0]).toMatchObject({ resumeUuid: okTarget.uuid, resumeCwd: okTarget.cwd })
+  })
+
+  // Mutation to prove this can fail: tell a recorded assistant by its name instead of asking recordsConversationsOf.
+  it('which tabs take a recorded conversation is what their own assistant says, whatever its name', () => {
+    const s = state([{ id: 'a', provider: 'claude' }, { id: 'b', provider: 'codex' }])
+    enrichSessionStateWithResumeTargets(s, mkDeps({ recordsConversationsOf: (p) => p === 'codex' }))
+    expect(s.sessions.map((t) => t.resumeUuid)).toEqual([undefined, okTarget.uuid])
   })
 
   it('treats an absent provider as claude (default) and enriches it', () => {

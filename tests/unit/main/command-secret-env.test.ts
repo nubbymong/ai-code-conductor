@@ -4,13 +4,17 @@
  * (terminal-secret-env.test.ts), extended to buttons.
  */
 import { describe, it, expect } from 'vitest'
-import { buildClaudeLocalSpawn } from '../../../src/main/providers/claude/spawn'
+import { buildClaudeLocalSpawn, claudeTerminalTabEnv, elevatedKeptVariables } from '../../../src/main/providers/claude/spawn'
+import { flatTerminalTab } from '../../helpers/flat-launch'
+
+/** A terminal tab's shell, as pty-manager builds it, with Claude Code's tab members. */
+const tabShell = (flat: object, source?: NodeJS.ProcessEnv) => flatTerminalTab({ terminalTabEnv: claudeTerminalTabEnv, terminalTabKeeps: elevatedKeptVariables }, flat, source)
 
 const base = { sessionId: 's1', cols: 80, rows: 24 } as any
 
 describe('command secrets -> spawn env', () => {
   it('sets CCC_CMD_SECRET_<id> for each command, on a shell-only spawn', () => {
-    const { env } = buildClaudeLocalSpawn({
+    const { env } = tabShell({
       ...base, shellOnly: true,
       commandSecrets: { aaa111: 'tok-a', bbb222: 'tok-b' },
     })
@@ -27,7 +31,7 @@ describe('command secrets -> spawn env', () => {
   })
 
   it('refuses an id that cannot be a variable name, even if main let one through', () => {
-    const { env } = buildClaudeLocalSpawn({
+    const { env } = tabShell({
       ...base, shellOnly: true,
       commandSecrets: { 'a b': 'x', 'ok1': 'y' } as Record<string, string>,
     })
@@ -35,7 +39,7 @@ describe('command secrets -> spawn env', () => {
   })
 
   it('skips an empty or non-string value', () => {
-    const { env } = buildClaudeLocalSpawn({
+    const { env } = tabShell({
       ...base, shellOnly: true,
       commandSecrets: { aaa111: '', bbb222: 7 as unknown as string },
     })
@@ -43,7 +47,7 @@ describe('command secrets -> spawn env', () => {
   })
 
   it('keeps every value out of the spawn command and argv', () => {
-    const { cmd, args } = buildClaudeLocalSpawn({
+    const { cmd, args } = tabShell({
       ...base, shellOnly: true,
       commandSecrets: { aaa111: 'tok-a-very-unique' },
     })

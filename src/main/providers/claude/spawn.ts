@@ -1,21 +1,18 @@
 import * as os from 'os'
 import { z } from 'zod'
-import { commandSecretEnvName } from '../../../shared/command-secret'
-import { AGENTS_ENV, LEFT_OUT_ENV, askPromptEnvValue } from '../../terminal-launch-line'
-import { SESSION_NAME_ENV } from '../../session-name-launch'
+import { askPromptEnvValue } from '../../terminal-launch-line'
 import { findOnWindowsPath, windowsEnvValue, withFullyQualifiedProgramLookup } from '../../windows-programs'
 import { CLAUDE_LOOKUP_UNDER_WAY, CLAUDE_NOT_ON_PATH, CLAUDE_PATH_NOT_ANSWERING, CLAUDE_WINDOWS_NAMES, claudeFromPowerShellProfileForLaunch, claudeInLoginShellPathForLaunch, claudeOnWindowsPathAnswered, claudeOnWindowsPathUnanswered, claudeOnWindowsPathWalkedRecently, recentClaudeInLoginShellPath, recentClaudeOnWindows, recordClaudeOnWindows } from '../../claude-cli-probe'
 import { programToRun } from '../../assistant-install-folder'
 import { launchLookupsArmed } from '../../launch-lookups-armed'
-import { GSUDO_NOT_FOUND, GSUDO_LOOKUP_UNDER_WAY, recentGsudo, warmGsudo } from '../../gsudo-lookup'
 import { LEGACY_PIN_NOT_USED, isValidLegacyVersion } from '../../../shared/legacy-version'
 import { logInfo } from '../../debug-logger'
 import { localSessionShell, shFamilyLoginShell } from '../../login-shell'
+import { localShellArgs, localShellEnv } from '../../terminal-tab'
 import type { LegacyVersion } from '../../../shared/types'
 import type { SpawnOptions } from '../types'
 import { defineSpawnPart } from '../spawn-part'
 import { CLAUDE_OPTIONS_PART } from './options'
-import { colorFgBgValue } from '../host-color-scheme'
 import { askModDirFor } from '../../ask-conductor/ask-sessions'
 import { CLAUDE_SYNC_OUTPUT_ON, CLAUDE_SYNC_OUTPUT_VAR } from './remote-launch'
 
@@ -136,10 +133,20 @@ export function claudeProtectiveEnv(flags: { readonly [K in 'classicTerminalCopy
 /** What a terminal tab carries for Claude Code (SessionProvider.terminalTabEnv):
  *  the same variables a Claude Code session carries, read from the app's
  *  settings, so a `claude` the user starts by hand in any tab, or the app starts
- *  in a sign-in tab, is held to the same protective settings. */
-export function claudeTerminalTabEnv(settings: Readonly<Record<string, unknown>> | null): Record<string, string> {
+ *  in a sign-in tab, is held to the same protective settings; and, for a tab of
+ *  a config that switches its auto-memory off, that variable too. */
+export function claudeTerminalTabEnv(settings: Readonly<Record<string, unknown>> | null, tab?: { readonly disableAutoMemory?: boolean }): Record<string, string> {
   // The settings go straight in: claudeProtectiveEnv holds the one copy of each default.
-  return claudeProtectiveEnv(settings ?? {})
+  const env = claudeProtectiveEnv(settings ?? {})
+  return tab?.disableAutoMemory ? { CLAUDE_CODE_DISABLE_AUTO_MEMORY: '1', ...env } : env
+}
+
+/** SessionProvider.signInTabPath: off Windows, the PATH the user's login shell
+ *  builds when Claude Code is on it and that shell cannot run a sh line
+ *  (claude-cli-probe.ts); else null. */
+export function claudeSignInTabPath(source: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | null {
+  const own = claudeInLoginShellPathForLaunch(source, platform)
+  return own?.claude ? own.path : null
 }
 
 /** Claude Code's list of plugin folders to load for one session, read from
@@ -270,11 +277,11 @@ export function resolveClaudeBinary(legacyVersion?: LegacyVersion, env: NodeJS.P
 
 /** The protective CLAUDE_CODE_* variables an elevated shell keeps (the launch
  *  stamps them for every local session kind). sudo resets the environment, so
- *  they would be dropped; they are handed on through `env NAME=value`, which
+ *  they would be dropped; the tab hands them on through `env NAME=value`, which
  *  sudo runs as the command. Only these five, only when set, and only a plain
  *  value: they are not secrets, and everything else the launch carries
  *  (command and terminal secrets included) stays OFF the command line, where
- *  `ps` shows it to every user. Empty when none is set (the user opted out of
+ *  `ps` shows it to every user. None when none is set (the user opted out of
  *  the three settings that set the other four), so the shell then starts as
  *  `sudo <shell> -l`; the whole redraws, which no setting turns off, go along
  *  with one of those four and never alone. */
@@ -290,58 +297,29 @@ export function elevatedKeptVariables(env: Readonly<Record<string, string | unde
     const value = env[name]
     return typeof value === 'string' && /^[A-Za-z0-9_.-]{1,32}$/.test(value) ? [`${name}=${value}`] : []
   })
-  return pairs.some((pair) => !pair.startsWith(`${CLAUDE_SYNC_OUTPUT_VAR}=`)) ? ['env', ...pairs] : []
+  return pairs.some((pair) => !pair.startsWith(`${CLAUDE_SYNC_OUTPUT_VAR}=`)) ? pairs : []
 }
 
 /**
- * Build the bare shell + env for a local Claude (or shell-only) PTY spawn.
+ * Build the bare shell + env for a local Claude Code session's PTY spawn.
  *
  * Returns ONLY the shell binary, args, and env. The post-spawn shell-write
- * (cd + claude command + flags) is constructed and dispatched by pty-manager
- * because it depends on additional state (resume picker path, agents flag,
- * extra CLI flags) that is pty-manager's responsibility.
+ * (cd + claude command + flags) is built by the session's start
+ * (local-launch.ts) because it depends on additional state (resume picker
+ * path, agents flag, extra CLI flags). A terminal tab is no session of Claude
+ * Code: its shell is built by terminal-tab.ts.
  *
- * The environment, the session shell, the elevated helper (gsudo) and, off
- * Windows, the login shell asked for its PATH all come from `source` (the env
- * the session inherits; this process's own by default); `source` itself is
- * never changed. The Claude Code the launch line names is resolveClaudeBinary's,
- * which takes its own env.
+ * The environment, the session shell and, off Windows, the login shell asked
+ * for its PATH all come from `source` (the env the session inherits; this
+ * process's own by default); `source` itself is never changed. The Claude Code
+ * the launch line names is resolveClaudeBinary's, which takes its own env.
  */
 export function buildClaudeLocalSpawn(
   opts: SpawnOptions,
   source: NodeJS.ProcessEnv = process.env,
-  terminalEnv?: Readonly<Record<string, string>>,
 ): { cmd: string; args: string[]; env: Record<string, string> } {
   const part = claudePartOf(opts)
-  const env: Record<string, string> = { ...source, CLAUDE_MULTI_SESSION_ID: opts.sessionId } as Record<string, string>
-  // The agent templates' variable is the app's own, set for one launch only
-  // (pty-manager, from this session's templates): a value inherited from the
-  // app's environment, in any spelling, reaches no session.
-  for (const k of Object.keys(env)) if (k.toUpperCase() === AGENTS_ENV) delete env[k]
-  // 2.1.3-beta.34 (lane NS): the tab name's variable is the app's own too,
-  // set for one launch only (pty-manager, session-name-launch.ts): a value
-  // inherited from the app's environment, in any spelling, reaches no session.
-  for (const k of Object.keys(env)) if (k.toUpperCase() === SESSION_NAME_ENV) delete env[k]
-  // The opening text's variable is the app's own too, set for one launch only
-  // (askPrompt, below): a value inherited from the app's environment, in any
-  // spelling, reaches no session.
-  for (const k of Object.keys(env)) if (k.toUpperCase() === 'CCC_ASK_PROMPT') delete env[k]
-  // The names a launch line clears are the app's own too, set only for a session on an added account and for a
-  // sign-in tab (terminal-launch-line.ts leftOutValue): an inherited value, in any spelling, reaches no session.
-  for (const k of Object.keys(env)) if (k.toUpperCase() === LEFT_OUT_ENV) delete env[k]
-
-  // Tell Claude Code (and any TUI) the host terminal's light/dark scheme via
-  // COLORFGBG, which Claude reads FIRST when auto-detecting its theme. Without
-  // this, a session launched while CCC is in light mode keeps Claude's dark
-  // theme, so its user-message blocks render with dark/black backgrounds on the
-  // light terminal. Format is "foreground;background" by ANSI index; Claude reads
-  // the background field (7 / 9-15 = light, 0-6 / 8 = dark). Set for ALL session
-  // kinds (the terminal IS this theme). dark -> "15;0" matches the prior implicit
-  // behavior, so dark mode is unchanged; only theme detection runs at startup, so
-  // this affects newly launched sessions, not ones already running.
-  if (opts.hostColorScheme) {
-    env.COLORFGBG = colorFgBgValue(opts.hostColorScheme)
-  }
+  const env = localShellEnv(source, opts.sessionId, opts.hostColorScheme)
 
   // Ask Conductor's opening question. The launch line references this variable
   // (askPromptRef) rather than carrying the text, so the shell never parses the
@@ -363,108 +341,21 @@ export function buildClaudeLocalSpawn(
 
   if (part.disableAutoMemory) env.CLAUDE_CODE_DISABLE_AUTO_MEMORY = '1'
 
-  // Terminal-only secret argument. The secret goes in the ENV, and the launch
-  // line references the variable rather than the value, so the plaintext never
-  // reaches the shell's persistent history (PSReadLine writes every submitted
-  // line to disk) or the config file. Same-user processes can still read the
-  // env — that is the existing local-trust boundary, and it is strictly better
-  // than a secret sitting in ConsoleHost_history.txt forever.
-  if (opts.shellOnly && opts.signIn !== true && opts.terminalSecret) env.CCC_ARG_SECRET = opts.terminalSecret
-  // Command-button secrets, same contract, one variable per command: the
-  // button types `${env:CCC_CMD_SECRET_<id>}` and the shell expands it. Only a
-  // SHELL spawn gets them -- typed into Claude's TUI the reference is just
-  // text. The id was validated in main before it got here, and is checked
-  // again on the way into a variable name because this is the last line of
-  // defence before the environment. A sign-in tab runs Claude Code, so it
-  // gets none either (pty:spawn sends none for one).
-  if (opts.shellOnly && opts.signIn !== true && opts.commandSecrets) {
-    for (const [id, value] of Object.entries(opts.commandSecrets)) {
-      const name = commandSecretEnvName(id)
-      if (name && typeof value === 'string' && value) env[name] = value
-    }
-  }
-
-  // Protective CLAUDE_* env, stamped for EVERY local session kind — including
-  // shell-only and elevated shells, which used to be exempt. The vars are inert
-  // for the shell itself; they only matter if a `claude` starts inside the
-  // session. And a shell-only session is exactly where one DOES start: by
-  // hand in any terminal tab, and by the app in a sign-in tab (signIn, where
-  // the user then signs in, when it asks or with /login). The old exemption meant that claude kept mouse tracking:
-  // xterm's selection service was disabled, so right-click (which assumes "no
-  // selection ⇒ paste") pasted the clipboard into the PTY — at a PowerShell
-  // prompt that EXECUTES whatever was on the clipboard — and the forwarded
-  // right-button report hit CC's login screen as a click.
-
-  // A Claude session stamps them from its own part (claudeProtectiveEnv). A
-  // terminal tab starts no harness, so it carries what the registered harnesses
-  // say a terminal tab carries (SessionProvider.terminalTabEnv, merged by the
-  // caller as `terminalEnv`), Claude Code's among them. It fails closed: a
-  // shell the caller handed no answer for (the argument left out) carries
-  // Claude Code's own defaults, the same as a session with no setting, so a
-  // caller that forgets the argument never starts a tab with the mouse and
-  // the alternate screen left to a hand-run `claude`. Only an answer given,
-  // an empty one included (every setting opted out), is taken as it is.
-  Object.assign(env, opts.shellOnly ? (terminalEnv ?? claudeTerminalTabEnv(null)) : claudeProtectiveEnv(part))
-
-  // POSIX: the same shell the CLI probes use (login-shell.ts), so a box the
-  // probe passes is a box the launch can spawn on. This used to hard-code
-  // /bin/bash while the probes hard-coded /bin/zsh (final adversarial pass,
-  // 2.1.1). A Claude session's launcher differs only when that shell is not
-  // of the sh family (below).
-  const shell = localSessionShell(source, os.platform())
-  // POSIX: spawn a LOGIN shell (-l) so PATH picks up Homebrew/nvm/npm-global
-  // entries from ~/.zprofile. A Finder/Dock-launched app inherits launchd's
-  // minimal PATH, and a non-login zsh never sources ~/.zprofile, so without
-  // this every session hits "command not found: claude" while the onboarding
-  // check (which already uses -l, see index.ts cli:check) passes.
-  const shellArgs = os.platform() === 'win32' ? [] : ['-l']
-
-  // The install or update tab the app opens to run its own line
-  // (opts.fullyQualifiedLookup): on Windows that line's program, and what it
-  // starts by a bare name (npm.cmd's node), is found only in the folders PATH
-  // names in full, never in the tab's working folder nor in one named relative
-  // to it (withFullyQualifiedProgramLookup), as in a Claude session. Any other
-  // terminal tab keeps the user's own lookup rules.
-  const tabEnv = opts.shellOnly && opts.fullyQualifiedLookup && os.platform() === 'win32' ? withFullyQualifiedProgramLookup(env) : env
-  // A sign-in tab (opts.signIn) is shell-only, but
-  // the app types Claude Code's launch line into it (buildClaudeSignInLine):
-  // it takes the Claude session's launcher below, never the user's own
-  // terminal shell (off Windows that line is sh syntax) and never an
-  // elevated one.
-  const terminalTab = opts.shellOnly === true && opts.signIn !== true
-
-  if (terminalTab && opts.elevated) {
-    // Windows: gsudo by the full path found in PATH's folders, never by name;
-    // without it no elevated terminal starts.
-    if (os.platform() === 'win32') {
-      // 2.1.3-beta.5: the answer of the look made once, off the event loop,
-      // before the launch (gsudo-lookup.ts; ipc/pty-handlers.ts holds the
-      // launch for it). With none kept, PATH is not walked here from the
-      // start of main on: the look is started for the next try.
-      const kept = recentGsudo(source)
-      if (kept === undefined && launchLookupsArmed()) {
-        warmGsudo(source)
-        throw new Error(GSUDO_LOOKUP_UNDER_WAY)
-      }
-      const gsudo = kept !== undefined ? kept : findOnWindowsPath(['gsudo.exe'], source)
-      if (!gsudo) throw new Error(GSUDO_NOT_FOUND)
-      return { cmd: gsudo, args: [shell, ...shellArgs], env: tabEnv }
-    }
-    return { cmd: 'sudo', args: [...elevatedKeptVariables(tabEnv), shell, ...shellArgs], env: tabEnv }
-  }
-
-  if (terminalTab) {
-    return { cmd: shell, args: shellArgs, env: tabEnv }
-  }
+  // The protective CLAUDE_CODE_* variables of the session's own part, stamped
+  // on every session (claudeProtectiveEnv). Without them a Claude Code kept
+  // mouse tracking: xterm's selection service was disabled, so right-click
+  // (which assumes "no selection => paste") pasted the clipboard into the PTY
+  // and the forwarded right-button report hit the login screen as a click.
+  Object.assign(env, claudeProtectiveEnv(part))
 
   // 2.1.3-beta.34: an Ask Conductor launch on Claude Code gets its mod's
   // folder in this session's environment alone (withAskModPluginDir).
   const claudeEnv = withAskModPluginDir(env, opts.sessionId)
 
-  // Claude session: spawn shell only; pty-manager writes the cd+claude command
-  // into the shell post-spawn. Off Windows that line is written for the sh
-  // family, so the launcher is a sh-family login shell whatever the user's
-  // own shell is (shFamilyLoginShell); a terminal tab above keeps theirs.
+  // Claude session: spawn shell only; the cd+claude command is written into
+  // the shell post-spawn. Off Windows that line is written for the sh family,
+  // so the launcher is a sh-family login shell whatever the user's own shell
+  // is (shFamilyLoginShell); a terminal tab keeps theirs.
   // When the user's login shell is outside the sh family, the PATH it builds
   // is where their Claude Code (and an npm install's node) lives: the launcher
   // carries that PATH and starts without -l (no login profile rebuilds it),
@@ -472,6 +363,7 @@ export function buildClaudeLocalSpawn(
   // (resolveClaudeBinary). Without an answer from
   // that shell, or with no Claude Code in its PATH, the launcher is a login
   // shell that builds its own PATH, as for a sh-family user.
+  const shellArgs = localShellArgs(os.platform())
   if (os.platform() !== 'win32') {
     const launcher = shFamilyLoginShell(source, os.platform())
     const own = claudeInLoginShellPathForLaunch(source, os.platform())
@@ -484,10 +376,9 @@ export function buildClaudeLocalSpawn(
   // never in the project folder or one named relative to it
   // (withFullyQualifiedProgramLookup: the lookup setting in one spelling, so
   // the session's environment reads the same however it was inherited, and
-  // only fully qualified PATH folders). A terminal tab above keeps the user's
-  // own lookup rules, except the install or update tab. For a native
-  // claude.exe, pty-manager starts Claude Code itself instead of this shell
-  // (direct-launch.ts), with this environment plus what
-  // the user's PowerShell profile changes (login-env.ts withProfileDifference).
-  return { cmd: shell, args: shellArgs, env: withFullyQualifiedProgramLookup(claudeEnv) }
+  // only fully qualified PATH folders). For a native claude.exe, the start
+  // runs Claude Code itself instead of this shell (direct-launch.ts), with this
+  // environment plus what the user's PowerShell profile changes (login-env.ts
+  // withProfileDifference).
+  return { cmd: localSessionShell(source, os.platform()), args: shellArgs, env: withFullyQualifiedProgramLookup(claudeEnv) }
 }

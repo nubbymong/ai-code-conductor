@@ -97,6 +97,7 @@ const { pickerNodeFound, pickerNodeAnswerKept, _resetPickerNodeFoundForTest } = 
 const gsudo = await import('../../../src/main/gsudo-lookup')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
 const { findClaudeOnWindows } = await import('../../../src/main/providers/claude/spawn')
+const { flatBuild } = await import('../../helpers/flat-launch')
 
 const SLOW = 'S:\\slow'
 const GOOD = 'C:\\Tools'
@@ -120,7 +121,7 @@ const reset = (): void => {
 }
 const launch = (): { cmd: string; args: string[] } | null => new ClaudeProvider().resolveBinary()
 /** An elevated terminal tab, as pty-manager asks for it. */
-const elevatedTab = (): { cmd: string; args: string[] } => new ClaudeProvider().buildSpawnCommand({ sessionId: 'sid', shellOnly: true, elevated: true })
+const elevatedTab = (): { cmd: string; args: string[] } => flatBuild(new ClaudeProvider(), { sessionId: 'sid', shellOnly: true, elevated: true })
 
 beforeEach(() => {
   h.platform = 'win32'

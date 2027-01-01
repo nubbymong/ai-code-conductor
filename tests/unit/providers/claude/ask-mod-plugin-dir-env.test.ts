@@ -4,7 +4,8 @@
 // pty:spawn marks the launch (ask-conductor/ask-sessions.ts); the spawn
 // reads the mark.
 import { describe, it, expect, beforeEach, afterEach } from 'vitest'
-import { buildClaudeLocalSpawn, PLUGIN_DIRS_ENV, withAskModPluginDir } from '../../../../src/main/providers/claude/spawn'
+import { buildClaudeLocalSpawn, claudeTerminalTabEnv, PLUGIN_DIRS_ENV, withAskModPluginDir } from '../../../../src/main/providers/claude/spawn'
+import { flatTerminalTab } from '../../../helpers/flat-launch'
 import { _resetAskLaunchesForTest, forgetAskLaunch, markAskLaunch } from '../../../../src/main/ask-conductor/ask-sessions'
 
 const MOD = '/resources/ask-mod'
@@ -39,7 +40,7 @@ describe('the mod is handed to the Ask Conductor session alone', () => {
 
   it('a terminal tab of the same id gets none (its shell is not Claude Code)', () => {
     markAskLaunch('ask-3', MOD)
-    expect(buildClaudeLocalSpawn({ ...BASE, sessionId: 'ask-3', shellOnly: true }).env[PLUGIN_DIRS_ENV]).toBeUndefined()
+    expect(flatTerminalTab({ terminalTabEnv: claudeTerminalTabEnv }, { ...BASE, sessionId: 'ask-3', shellOnly: true }).env[PLUGIN_DIRS_ENV]).toBeUndefined()
   })
 
   it('the user\'s own list is kept, the mod\'s folder after it, in one spelling', () => {

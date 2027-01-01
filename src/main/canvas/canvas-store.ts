@@ -129,8 +129,8 @@ const uatRootsBySession = new Map<string, Set<string>>()
  * `.git/worktrees/*`, a worktree's `.git` file). That is the exact class the
  * three earlier canvas reviews closed (transcript cwd, resume cwd, plugin dir):
  * a model that names its own allowlist entry. So instead CCC DESIGNATES the
- * location — `<worktree base>/<ccc-session-short>`, computed in pty-manager
- * from the CONFIGURED project directory and CCC's own session id, nothing the
+ * location — `<worktree base>/<ccc-session-short>`, computed by
+ * designatedWorktreeDir when the session starts from the CONFIGURED project directory and CCC's own session id, nothing the
  * agent supplies — tells the guard where via CCC_SESSION_WORKTREE, and records
  * it here. The guard creates the worktree there; if the agent claims anywhere
  * else, its worktree is simply not served (fail closed, today's behaviour).

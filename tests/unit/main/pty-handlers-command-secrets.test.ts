@@ -52,6 +52,8 @@ vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal
 const { registerPtyHandlers, MAIN_INTERNAL_SPAWN_FIELDS } = await import('../../../src/main/ipc/pty-handlers')
 const { registerProvider, _resetProviderRegistryForTest } = await import('../../../src/main/providers/core')
 registerPtyHandlers(() => ({} as never))
+// pty:spawn asks the session's own package what its start takes: the app's packages, registered.
+await (await import('../../helpers/app-packages')).registerAppPackages()
 const spawn = handlers.get('pty:spawn')!
 const SID = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 

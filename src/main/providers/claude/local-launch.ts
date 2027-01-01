@@ -26,6 +26,7 @@ import { claudeAgentsObject, claudeLaunchProgram, modelFlag, pickerNodeFor, quot
 import { claudeDirectStart, claudeShellLine, claudeShellLineTextRoom, claudeStartWay } from './direct-launch'
 import { CLAUDE_SETTINGS, claudeAuthorityEnvVariables } from './managed-launch'
 import { carryServersAtStart } from './carried-servers'
+import { prepareClaudeStart } from './prepare'
 import { getPrimaryProfileId } from '../../account-profiles'
 
 /** The id of the harness this start belongs to: a launch that names another provider is not resumed here. */
@@ -487,4 +488,4 @@ export function startClaudeLocalLaunch(localLaunch: LocalLaunchRequest, core: Lo
 }
 
 /** Claude Code's local launch group (SessionProvider.localLaunch). */
-export const CLAUDE_LOCAL_LAUNCH: ProviderLocalLaunch = Object.freeze({ start: startClaudeLocalLaunch, carriesStartFrom: true })
+export const CLAUDE_LOCAL_LAUNCH: ProviderLocalLaunch = Object.freeze({ prepare: prepareClaudeStart, start: startClaudeLocalLaunch, carriesStartFrom: true })

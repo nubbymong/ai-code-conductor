@@ -89,6 +89,8 @@ const { spawnRefusalOf, refusedTabText } = await import('../../../src/shared/pro
 const { _resetConfigLaunchClaimsForTest } = await import('../../../src/main/launch-one-at-a-time')
 const { alreadyRunningRefusalMessage } = await import('../../../src/shared/multi-spawn-rule')
 registerPtyHandlers(() => ({} as never))
+// pty:spawn asks the session's own package what its start takes: the app's packages, registered.
+await (await import('../../helpers/app-packages')).registerAppPackages()
 const spawn = handlers.get('pty:spawn')!
 const kill = handlers.get('pty:kill')!
 

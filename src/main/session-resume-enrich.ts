@@ -20,6 +20,8 @@
  * live binder (the repo's providers/claude/launch-command / resume-picker convention).
  */
 import type { SavedSession, SessionState } from './session-state'
+import type { ProviderId } from '../shared/providers'
+import { DEFAULT_PROVIDER_ID } from '../shared/providers/ids'
 
 export interface ResumeEnrichDeps {
   /**
@@ -54,6 +56,13 @@ export interface ResumeEnrichDeps {
   isConversationUnknown?: (sessionId: string) => boolean
   /** Derive {uuid, cwd} from a transcript path, or null on any failure. */
   resolveResumeTargetFromTranscript: (transcriptPath: string) => { uuid: string; cwd: string } | null
+  /**
+   * Whether the transcript binder records this provider's conversations
+   * (SessionProvider.recordedByTranscriptBinder, asked by the tab's own
+   * provider id). Only such a tab is stamped from a bind; any other is stamped
+   * from getProviderResumeTarget.
+   */
+  recordsConversationsOf: (provider: ProviderId) => boolean
   /**
    * P3.5: the conversation a non-Claude (Codex) tab is on, as its provider
    * keeps it in main (pty-manager's kept conversation: the one its status
@@ -224,12 +233,12 @@ function carryTargetsToCards(state: SessionState, earlier: Map<string, ResumeTar
 }
 
 /** Each Claude session's target in the state saved before this one, by id. */
-function previousClaudeTargets(previous: SessionState | null | undefined): Map<string, ResumeTarget> {
+function previousClaudeTargets(previous: SessionState | null | undefined, recordsConversationsOf: ResumeEnrichDeps['recordsConversationsOf']): Map<string, ResumeTarget> {
   const out = new Map<string, ResumeTarget>()
   try {
     if (!previous || !Array.isArray(previous.sessions)) return out
     for (const p of previous.sessions) {
-      if (!p || p.shellOnly || (p.provider ?? 'claude') !== 'claude' || typeof p.id !== 'string') continue
+      if (!p || p.shellOnly || !recordsConversationsOf(p.provider ?? DEFAULT_PROVIDER_ID) || typeof p.id !== 'string') continue
       const t = carriableTarget(p.resumeUuid, p.resumeCwd)
       if (t) out.set(p.id, t)
     }
@@ -319,14 +328,14 @@ export function enrichSessionStateWithResumeTargets(
 ): SessionState {
   if (!state || !Array.isArray(state.sessions)) return state
   // Read before the loop: on an exit flush `previous` is this same state.
-  const previousTargets = previousClaudeTargets(previous)
+  const previousTargets = previousClaudeTargets(previous, deps.recordsConversationsOf)
   const earlierTabs = previousTabTargets(previous)
   /** Each Claude tab stamped, in list order, with how its conversation was decided. */
   const held = new Map<SavedSession, number>()
   for (const s of state.sessions) {
     try {
       if (!s || s.shellOnly) continue
-      if ((s.provider ?? 'claude') !== 'claude') {
+      if (!deps.recordsConversationsOf(s.provider ?? DEFAULT_PROVIDER_ID)) {
         const kept = deps.getProviderResumeTarget?.(s.id)
         if (kept && typeof kept.uuid === 'string' && CONVERSATION_ID_RE.test(kept.uuid) && typeof kept.cwd === 'string' && kept.cwd) {
           s.resumeUuid = kept.uuid

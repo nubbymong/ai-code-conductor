@@ -79,6 +79,8 @@ vi.mock('../../../src/main/provider-accounts', () => ({
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 const { _resetConfigLaunchClaimsForTest, _claimedSessionCountForTest } = await import('../../../src/main/launch-one-at-a-time')
 registerPtyHandlers(() => ({} as never))
+// pty:spawn asks the session's own package what its start takes: the app's packages, registered.
+await (await import('../../helpers/app-packages')).registerAppPackages()
 const spawn = handlers.get('pty:spawn')!
 const kill = handlers.get('pty:kill')!
 

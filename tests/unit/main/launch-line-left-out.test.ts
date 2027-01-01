@@ -13,9 +13,9 @@ const { LEFT_OUT_ENV, leftOutStatement, leftOutValue } = await import('../../../
 const { buildClaudeLaunchCommand, buildClaudeSignInLine } = await import('../../../src/main/providers/claude/launch-command')
 const { claudeShellLine } = await import('../../../src/main/providers/claude/direct-launch')
 const { claudeAuthorityEnvVariables } = await import('../../../src/main/providers/claude/managed-launch')
-const { buildClaudeLocalSpawn: buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv } = await import('../../../src/main/providers/claude/spawn')
+const { buildClaudeLocalSpawn: buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv, claudeSignInTabPath, elevatedKeptVariables } = await import('../../../src/main/providers/claude/spawn')
 const { flatLaunch } = await import('../../helpers/flat-launch')
-const buildClaudeLocalSpawn = flatLaunch(CLAUDE_SPAWN_PART, buildClaudeParts, claudeTerminalTabEnv)
+const buildClaudeLocalSpawn = flatLaunch(CLAUDE_SPAWN_PART, buildClaudeParts, { terminalTabEnv: claudeTerminalTabEnv, terminalTabKeeps: elevatedKeptVariables, signInTabPath: claudeSignInTabPath })
 type Options = Parameters<typeof buildClaudeLaunchCommand>[0]
 
 const UUID = '0123abcd-4567-89ab-cdef-0123456789ab'

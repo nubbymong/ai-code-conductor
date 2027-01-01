@@ -245,7 +245,7 @@ export function askConductorProjectDocMaxBytes(platform: NodeJS.Platform = proce
  *  reads it first and stops there with an error, so it finds no repository
  *  above the help folder, whatever repository holds the resources folder and
  *  whatever spelling of the folder git was handed, on every platform. The
- *  ceiling an Ask launch carries (askGitCeiling, pty-manager.ts and the Codex
+ *  ceiling an Ask launch carries (askGitCeiling, providers/claude/prepare.ts and the Codex
  *  package) is a second layer. Like every file here it is the app's: what a
  *  session writes into it, or puts in its place, is gone before the next Ask
  *  launch reads the folder. */

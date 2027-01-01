@@ -19,8 +19,8 @@ vi.mock('fs', async (importOriginal) => {
   return { ...real, existsSync: (p: string) => (String(p).startsWith('/bin/') ? p === '/bin/bash' : real.existsSync(p)) }
 })
 
-const { buildClaudeLocalSpawn: buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv, elevatedKeptVariables } = await import('../../../../src/main/providers/claude/spawn')
-const buildClaudeLocalSpawn = flatLaunch(CLAUDE_SPAWN_PART, buildClaudeParts, claudeTerminalTabEnv)
+const { buildClaudeLocalSpawn: buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv, claudeSignInTabPath, elevatedKeptVariables } = await import('../../../../src/main/providers/claude/spawn')
+const buildClaudeLocalSpawn = flatLaunch(CLAUDE_SPAWN_PART, buildClaudeParts, { terminalTabEnv: claudeTerminalTabEnv, terminalTabKeeps: elevatedKeptVariables, signInTabPath: claudeSignInTabPath })
 
 const BASE = { sessionId: 'ses-1', cwd: '/work', cols: 80, rows: 24, shellOnly: true, elevated: true }
 const SOURCE = { SHELL: '/bin/bash', PATH: '/usr/bin' }
@@ -71,9 +71,9 @@ describe('an elevated terminal tab keeps the protective variables through sudo',
 
 describe('elevatedKeptVariables', () => {
   it('names only the five protective variables, and only with a plain value', () => {
-    expect(elevatedKeptVariables({ CLAUDE_CODE_FORCE_SYNC_OUTPUT: '1', CLAUDE_CODE_DISABLE_MOUSE: '1', CLAUDE_CODE_SOMETHING_ELSE: '1' })).toEqual(['env', 'CLAUDE_CODE_DISABLE_MOUSE=1', SYNC])
+    expect(elevatedKeptVariables({ CLAUDE_CODE_FORCE_SYNC_OUTPUT: '1', CLAUDE_CODE_DISABLE_MOUSE: '1', CLAUDE_CODE_SOMETHING_ELSE: '1' })).toEqual(['CLAUDE_CODE_DISABLE_MOUSE=1', SYNC])
     expect(elevatedKeptVariables({ CLAUDE_CODE_FORCE_SYNC_OUTPUT: '1' })).toEqual([])
-    expect(elevatedKeptVariables({ CLAUDE_CODE_DISABLE_MOUSE: '1', PATH: '/usr/bin', SECRET: 'x' })).toEqual(['env', 'CLAUDE_CODE_DISABLE_MOUSE=1'])
+    expect(elevatedKeptVariables({ CLAUDE_CODE_DISABLE_MOUSE: '1', PATH: '/usr/bin', SECRET: 'x' })).toEqual(['CLAUDE_CODE_DISABLE_MOUSE=1'])
     expect(elevatedKeptVariables({ CLAUDE_CODE_DISABLE_MOUSE: '1 2' })).toEqual([])
     expect(elevatedKeptVariables({ CLAUDE_CODE_DISABLE_MOUSE: '' })).toEqual([])
     expect(elevatedKeptVariables({})).toEqual([])

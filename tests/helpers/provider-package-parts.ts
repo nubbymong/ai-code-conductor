@@ -33,7 +33,8 @@ const loaded: {
   claudeLocalLaunch?: ProviderLocalLaunch
   lifecycle: Record<string, ProviderLifecycle | undefined>
   spawnPart: Record<string, SpawnPartContract | undefined>
-  terminalTabEnv?: (settings: Readonly<Record<string, unknown>> | null) => Record<string, string>
+  terminalTabEnv?: (settings: Readonly<Record<string, unknown>> | null, tab?: { readonly disableAutoMemory?: boolean }) => Record<string, string>
+  terminalTabKeeps?: (env: Readonly<Record<string, string | undefined>>) => string[]
   claudeStart?: typeof import('../../src/main/providers/claude/start')
 } = { lifecycle: {}, spawnPart: {} }
 
@@ -53,6 +54,7 @@ export async function loadProviderPackageParts(): Promise<void> {
   loaded.spawnPart.claude = claudeSpawn.CLAUDE_SPAWN_PART
   loaded.spawnPart.codex = codexSpawn.CODEX_SPAWN_PART
   loaded.terminalTabEnv = claudeSpawn.claudeTerminalTabEnv
+  loaded.terminalTabKeeps = claudeSpawn.elevatedKeptVariables
   loaded.claudeStart = await import('../../src/main/providers/claude/start')
 }
 
@@ -62,7 +64,10 @@ function need<T>(part: T | undefined): T {
 }
 
 const localLaunch: ProviderLocalLaunch = Object.freeze({ start: (request, core) => need(loaded.localLaunch).start(request, core) })
-const claudeLocalLaunch: ProviderLocalLaunch = Object.freeze({ start: (request, core) => need(loaded.claudeLocalLaunch).start(request, core) })
+const claudeLocalLaunch: ProviderLocalLaunch = Object.freeze({
+  prepare: (request, core) => need(loaded.claudeLocalLaunch?.prepare)(request, core),
+  start: (request, core) => need(loaded.claudeLocalLaunch).start(request, core),
+})
 
 /** S2.7: the lifecycle object's optional members (its run part, tab facts and records), each handed on when the package has it. */
 const OPTIONAL_MEMBERS = [
@@ -105,8 +110,8 @@ const claudeStart = {
   startsWithoutShell: (settings: () => Readonly<Record<string, unknown>> | null) => need(loaded.claudeStart).claudeStartsWithoutShell(settings),
 }
 const PARTS: Record<string, Record<string, unknown>> = {
-  codex: { localLaunch, lifecycle: lifecycleOf('codex'), spawnPart: spawnPartOf('codex') },
-  claude: { localLaunch: claudeLocalLaunch, lifecycle: lifecycleOf('claude'), spawnPart: spawnPartOf('claude'), recordedByTranscriptBinder: true, ...claudeStart },
+  codex: { localLaunch, lifecycle: lifecycleOf('codex'), spawnPart: spawnPartOf('codex'), recordedByRolloutBinder: true },
+  claude: { localLaunch: claudeLocalLaunch, lifecycle: lifecycleOf('claude'), spawnPart: spawnPartOf('claude'), recordedByTranscriptBinder: true, primaryAccountByDefault: true, writesTokenFiles: true, takesAskMod: true, ...claudeStart },
 }
 
 /** The registry mock `mod`, with each package's parts on the provider it
@@ -135,9 +140,13 @@ export function withProviderPackageParts<M extends object>(mod: M): M {
   })
   if (typeof out.harnessOptionsParts !== 'function') out.harnessOptionsParts = optionsParts
   if (typeof out.earlierOptionFields !== 'function') out.earlierOptionFields = () => optionsParts().flatMap(([, part]) => part.earlierFields ?? [])
-  // What a terminal tab carries (terminalTabEnvOf): a mock that names none gets the Claude Code package's.
+  // What a terminal tab carries and keeps through sudo (terminalTabEnvOf, terminalTabKeepsOf): a mock that names none
+  // gets the Claude Code package's.
   if (typeof out.terminalTabEnvOf !== 'function') {
-    out.terminalTabEnvOf = (settings: Readonly<Record<string, unknown>> | null) => loaded.terminalTabEnv?.(settings) ?? {}
+    out.terminalTabEnvOf = (settings: Readonly<Record<string, unknown>> | null, tab?: { readonly disableAutoMemory?: boolean }) => loaded.terminalTabEnv?.(settings, tab) ?? {}
+  }
+  if (typeof out.terminalTabKeepsOf !== 'function') {
+    out.terminalTabKeepsOf = (env: Readonly<Record<string, string | undefined>>) => loaded.terminalTabKeeps?.(env) ?? []
   }
   for (const name of ['getProvider', 'tryGetProvider']) {
     const lookup = out[name]

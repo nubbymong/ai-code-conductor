@@ -37,7 +37,8 @@ vi.mock('../../../src/main/credential-store', () => ({ loadCredential: (k: strin
 vi.mock('../../../src/main/provider-accounts', () => ({ getAccountsService: () => ({ launchRefusal: () => null }) }))
 
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
-const { buildClaudeLocalSpawn } = await import('../../../src/main/providers/claude/spawn')
+const { claudeTerminalTabEnv } = await import('../../../src/main/providers/claude/spawn')
+const { flatTerminalTab } = await import('../../helpers/flat-launch')
 const { openCommandTerminal, spentCommand } = await import('../../../src/renderer/utils/commandTerminal')
 const { useSessionStore } = await import('../../../src/renderer/stores/sessionStore')
 registerPtyHandlers(() => ({} as never))
@@ -47,7 +48,8 @@ const SID = 'a1b2c3d4e5f6a1b2c3d4e5f6'
 /** The environment the shell of the last spawn would start with. */
 function spawnedEnv(): Record<string, string> {
   const opts = spawnPty.mock.calls.at(-1)![2] as { shellOnly?: boolean; commandSecrets?: Record<string, string> }
-  return buildClaudeLocalSpawn({ sessionId: SID, shellOnly: opts.shellOnly, commandSecrets: opts.commandSecrets } as never).env
+  expect(opts.shellOnly).toBe(true)
+  return flatTerminalTab({ terminalTabEnv: claudeTerminalTabEnv }, { sessionId: SID, commandSecrets: opts.commandSecrets }).env
 }
 const secretVars = (env: Record<string, string>) => Object.keys(env).filter((k) => k.startsWith('CCC_CMD_SECRET_'))
 

@@ -31,8 +31,8 @@ vi.mock('../../../../src/main/windows-programs', async (importOriginal) => {
   }
 })
 
-const { buildClaudeLocalSpawn: buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv } = await import('../../../../src/main/providers/claude/spawn')
-const buildClaudeLocalSpawn = flatLaunch(CLAUDE_SPAWN_PART, buildClaudeParts, claudeTerminalTabEnv)
+const { buildClaudeLocalSpawn: buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv, claudeSignInTabPath, elevatedKeptVariables } = await import('../../../../src/main/providers/claude/spawn')
+const buildClaudeLocalSpawn = flatLaunch(CLAUDE_SPAWN_PART, buildClaudeParts, { terminalTabEnv: claudeTerminalTabEnv, terminalTabKeeps: elevatedKeptVariables, signInTabPath: claudeSignInTabPath })
 
 const BASE_OPTS = { sessionId: 'ses-1', cwd: 'C:\\work\\project', cols: 80, rows: 24 }
 

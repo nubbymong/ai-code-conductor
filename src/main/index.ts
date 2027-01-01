@@ -53,7 +53,7 @@ import { throwawayExpiryTurn, type ThrowawayExpiryDeps, type ThrowawayRegistryAc
 import { localDay } from '../shared/account-types'
 import { readClaudeSignInProblem, readClaudeSignInProblems } from './account-auth-info'
 import { sessionLaunchedWithoutAppStatusLine } from './hooks/per-session-settings'
-import { getProvider, providerMembers, tryGetProvider, startHarnessesAtBoot, discoverAfterStarts } from './providers'
+import { providerMembers, tryGetProvider, startHarnessesAtBoot, discoverAfterStarts } from './providers'
 import { composeProviders, flushPendingProviderCliKills } from './providers/compose'
 import { initAccountRegistry, reconcileLegacyAccountStores, getConsumerLeases } from './provider-account-registry'
 import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId, markRegistryThrowawayExpired, makeRegistryInactiveForItsDay } from './provider-accounts'
@@ -112,7 +112,7 @@ import { initTabLaunchAccounts, TAB_LAUNCH_ACCOUNTS_FILE } from './remote-helper
 import { lookWhenFront, noteCardsOnLoad } from './remote-helper/cards-note'
 import { secureOwnerOnlyFolders, secureScriptFoldersRule } from './owner-only-folders'
 import { secureScriptFolders, scriptFoldersDeployed } from './script-folders'
-import { startCodexHookFolders, codexHookFoldersSettingsChanged } from './codex-hook-folders'
+import { startCodexHookFolders, codexHookFoldersSettingsChanged, hookFolderPreparation } from './codex-hook-folders'
 import { startCodexUserSkills, codexUserSkillsSettingsChanged } from './canvas/codex-user-skills'
 import { runFirstRunCapture } from './first-run-accounts'
 import { backupRealClaudeOnce, removeSnapshotSignIns } from './claude-backup'
@@ -948,8 +948,9 @@ if (!gotTheLock) {
       // local Codex launch (codex-hook-folders.ts).
       .then(() => {
         startCodexHookFolders({
-          providerOn: () => providerOnNow('codex'),
-          prepare: () => getProvider('codex').prepareHookFolders?.(getResourcesDirectory(), secureOwnerOnlyFolders, sessionHelperKeptHookFolders) ?? Promise.resolve(false),
+          // Each assistant whose hooks want folders of their own says so by its package (Codex's alone today).
+          ...hookFolderPreparation(() => providerMembers(['prepareHookFolders']), providerOnNow,
+            ({ call }) => call(getResourcesDirectory(), secureOwnerOnlyFolders, sessionHelperKeptHookFolders)),
           subscribe: (listener) => getAccountsService()?.subscribe(listener) ?? (() => {}),
           log: (level, message) => (level === 'warn' ? logWarn(message) : logInfo(message)),
         })

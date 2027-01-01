@@ -22,7 +22,9 @@ describe('pty-manager: where the session helper can start a terminal', () => {
     const calls = [...src.matchAll(/spawnPlainPty\(/g)].map((m) => m.index!)
     expect(calls).toHaveLength(1)
     const at = calls[0]
-    const branch = src.lastIndexOf('if (shellOnly) {', at)
+    // A terminal tab's start is the one with no assistant's request whose preparation answers a shell
+    // (start-preparation.ts prepareTerminalTab).
+    const branch = src.lastIndexOf("if (!request && 'shell' in ready) {", at)
     expect(branch).toBeGreaterThan(0)
     // No other branch opens between the shell-only test and the call.
     expect(src.slice(branch, at)).not.toMatch(/\} else/)

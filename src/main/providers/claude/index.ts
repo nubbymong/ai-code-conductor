@@ -8,7 +8,7 @@ import type { ProviderInstallFolder, ProviderPackage } from '../core'
 import type { HarnessCell, HarnessClaim } from '../../../shared/providers/harness'
 import { HARNESS_SEAM_GAP } from '../../../shared/providers/harness'
 import { HELPER_HOOK_KINDS } from '../../session-helper/protocol'
-import { resolveClaudeBinary, buildClaudeLocalSpawn, CLAUDE_SPAWN_PART, claudeTerminalTabEnv } from './spawn'
+import { resolveClaudeBinary, buildClaudeLocalSpawn, CLAUDE_SPAWN_PART, claudeTerminalTabEnv, elevatedKeptVariables, claudeSignInTabPath } from './spawn'
 import { CLAUDE_LIFECYCLE } from './lifecycle'
 import { CLAUDE_LOCAL_LAUNCH } from './local-launch'
 import { detectClaudeUi } from './ui-detection'
@@ -29,7 +29,7 @@ import { claudeFirstSignIn } from './first-sign-in'
 import type { ClaudeFirstSignInPorts } from './first-sign-in'
 import { CLAUDE_ENABLEMENT } from './enablement'
 import { claudeRemoteLaunch } from './remote-launch'
-import { claudeSignInTabLine, claudeStartAtBoot, claudeStartWaits, claudeStartsWithoutShell } from './start'
+import { CLAUDE_START_NEEDS, claudeSignInTabLine, claudeStartAtBoot, claudeStartWaits, claudeStartsWithoutShell } from './start'
 import { CLAUDE_HELD_TOOL_POST } from './tool-post'
 import { CLAUDE_RUN_SCREEN } from './run-screen'
 import { CLAUDE_EVENTS } from './events'
@@ -134,6 +134,9 @@ export class ClaudeProvider implements SessionProvider {
   readonly startAtBoot = claudeStartAtBoot
   readonly startWaits = claudeStartWaits
   readonly startsWithoutShell = claudeStartsWithoutShell
+  readonly primaryAccountByDefault = CLAUDE_START_NEEDS.primaryAccountByDefault
+  readonly writesTokenFiles = CLAUDE_START_NEEDS.writesTokenFiles
+  readonly takesAskMod = CLAUDE_START_NEEDS.takesAskMod
   /** The app's transcript binder binds Claude Code's
    *  transcripts and keeps each session's conversation record, which a
    *  restored tab resumes when the saved tab state is behind it
@@ -149,16 +152,26 @@ export class ClaudeProvider implements SessionProvider {
    *  not built with each instance. */
   get spawnPart(): SpawnPartContract { return CLAUDE_SPAWN_PART }
 
-  /** The protective variables a terminal tab carries for Claude Code, read
-   *  from the app's settings (spawn.ts claudeProtectiveEnv). */
-  terminalTabEnv(settings: Readonly<Record<string, unknown>> | null): Record<string, string> {
-    return claudeTerminalTabEnv(settings)
+  /** The variables a terminal tab carries for Claude Code, read from the app's
+   *  settings and the tab's auto-memory switch (spawn.ts claudeTerminalTabEnv). */
+  terminalTabEnv(settings: Readonly<Record<string, unknown>> | null, tab?: { readonly disableAutoMemory?: boolean }): Record<string, string> {
+    return claudeTerminalTabEnv(settings, tab)
+  }
+
+  /** The protective variables an elevated tab keeps through sudo (spawn.ts elevatedKeptVariables). */
+  terminalTabKeeps(env: Readonly<Record<string, string | undefined>>): string[] {
+    return elevatedKeptVariables(env)
+  }
+
+  /** The PATH a sign-in tab's shell is given where the login shell cannot run its line (spawn.ts claudeSignInTabPath). */
+  signInTabPath(source: NodeJS.ProcessEnv, platform: NodeJS.Platform): string | null {
+    return claudeSignInTabPath(source, platform)
   }
 
   // Filled in subsequent tasks (P0.5, P0.6, P0.8)
-  buildSpawnCommand(opts: SpawnOptions, tabEnv?: Readonly<Record<string, string>>): { cmd: string; args: string[]; env: Record<string, string> } {
+  buildSpawnCommand(opts: SpawnOptions): { cmd: string; args: string[]; env: Record<string, string> } {
     if (opts.ssh) throw new Error('a remote tab starts through the session helper, not here')
-    return buildClaudeLocalSpawn(opts, process.env, tabEnv)
+    return buildClaudeLocalSpawn(opts, process.env)
   }
   detectUiRunning(data: string, commandSent = true): boolean {
     return detectClaudeUi(data, commandSent)  // post-spawn convenience: assume claudeSent
@@ -348,15 +361,12 @@ export const claudeOwnedLaunchVariables: readonly string[] = [
  *  (the conformance test pins the list, and it only shrinks). Held to it by
  *  tests/wp1/provider-conformance.test.ts. */
 const claudeBuiltIn = (file: string, name: string): HarnessCell => ({ builtIn: { file, export: name } })
-/** The tab on this computer, and the tab this computer's session helper holds: both are started by spawnPty. The start
- *  itself is this package's (local-launch.ts, the group's start, which agentTools at the local place names). What a tab
- *  shares with it is still the manager's: the account the session runs under, the deferrals for a profile refresh and
- *  the project settings check, the profile home's variables, the shell it builds and the line typed into it after its
- *  wait (the claude-shell row of LOCAL_LAUNCH_STYLE). The package has members for a held session (heldHookKinds,
- *  lifecycle.takeOver and serveUnseen), but they adopt and serve a session already held, and the tool relay a held
- *  session gets is the app's (session-helper/app-wiring.ts useRelayConfig: the package has no heldToolLaunch, which
- *  only Codex gives), so the cell is a built-in row, not those members, until that prologue moves. */
-const CLAUDE_LAUNCH_CORE = claudeBuiltIn('src/main/pty-manager.ts', 'spawnPty')
+/** The tab on this computer, and the tab this computer's session helper holds: what comes before it (the account it
+ *  runs under, what it waits for, the project settings check, its variables) and the start itself are this package's
+ *  (prepare.ts, local-launch.ts). */
+const CLAUDE_TAB: HarnessCell = { members: ['session.localLaunch.prepare', 'session.localLaunch.start'] }
+/** The same, and for a held tab the hooks it is told of and how a later run takes it over and serves it. */
+const CLAUDE_HELD_TAB: HarnessCell = { members: ['session.localLaunch.prepare', 'session.localLaunch.start', 'session.heldHookKinds', 'session.lifecycle.takeOver', 'session.lifecycle.serveUnseen'] }
 const CLAUDE_PROFILE_HOME = claudeBuiltIn('src/main/account-profiles.ts', 'withProfileHome')
 // What an account's usage is without a request: the figure an open session delivered, and the newest reading (usage.ts).
 const CLAUDE_USAGE: HarnessCell = { members: ['usage.live', 'usage.lastSeen'] }
@@ -403,7 +413,7 @@ export const CLAUDE_HARNESS: HarnessClaim = {
     // The line, and what is waited for before it, asked of this package (local-launch.ts, start.ts).
     launchLine: { members: ['session.localLaunch.start', 'session.buildSpawnCommand', 'session.startWaits'] },
     options: CLAUDE_IN_APP_CODE,
-    tab: { local: CLAUDE_LAUNCH_CORE, helperHere: CLAUDE_LAUNCH_CORE, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.hostReads'] } },
+    tab: { local: CLAUDE_TAB, helperHere: CLAUDE_HELD_TAB, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.hostReads'] } },
     restartClose: { local: CLAUDE_QUIT, helperHere: CLAUDE_QUIT, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.updateArgv'] } },
     status: CLAUDE_EVENTS.claim.status,
     events: CLAUDE_EVENTS.claim.events,

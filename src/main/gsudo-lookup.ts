@@ -1,5 +1,5 @@
 // Windows: where gsudo.exe is, which an elevated terminal starts by its full
-// path (providers/claude/spawn.ts buildClaudeLocalSpawn).
+// path (terminal-tab.ts buildTerminalShell).
 //
 // The launch looked for it in place, on the main process's own thread, in
 // every folder PATH names: a folder on a share that does not answer held one

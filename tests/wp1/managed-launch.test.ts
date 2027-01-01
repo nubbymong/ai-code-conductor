@@ -2999,7 +2999,7 @@ describe('the launch paths', () => {
       }
       // ...and the paths the user DOES start are not marked probes, or the
       // panel would answer with a stale session.
-      for (const p of ['src/main/pty-manager.ts', 'src/main/insights-runner.ts', 'src/main/cloud-agent-manager.ts']) {
+      for (const p of ['src/main/start-preparation.ts', 'src/main/insights-runner.ts', 'src/main/cloud-agent-manager.ts']) {
         const call = /withProfileHome\([^;]*?\)/s.exec(byFile(p))?.[0] ?? ''
         expect(call, `${p} should be a user-started launch`).not.toMatch(/probe:\s*true/)
       }

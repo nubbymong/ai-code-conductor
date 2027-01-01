@@ -111,6 +111,11 @@ vi.mock('electron', () => ({
   screen: { getAllDisplays: () => [] },
 }))
 vi.mock('node-pty', () => ({ spawn: (file: string, args: string[]) => h.make(file, args).handle }))
+// A terminal tab's shell is the same stand-in a stand-in provider hands a session, and fails with it.
+vi.mock('../../../src/main/terminal-tab', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/terminal-tab')>()),
+  buildTerminalShell: () => (h.failLaunch ? cannotBuild() : { cmd: standIn('shell'), args: [], env: {} }),
+}))
 vi.mock('child_process', async (importOriginal) => {
   const real = await importOriginal<typeof import('child_process')>()
   const refuse = (file: unknown): never => { h.otherChildren.push(String(file)); throw new Error('no program is started in this test') }

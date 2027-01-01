@@ -320,7 +320,7 @@ export function claimConfigLaunch(sessionId: string, request: ConfigLaunchReques
   // copy at all, and nothing is recorded for it.
   if (isPartnerShaped(sessionId, request) && request.ssh !== undefined) {
     logWarn(`[launch] partner shell ${sessionId} refused: no session of config ${stripSpoofableText(configId, 64)} accepted in this run with this connection`)
-    return { refused: { code: 'partner-needs-session', providerId: request.provider ?? 'claude', message: PARTNER_NEEDS_SESSION_MESSAGE } }
+    return { refused: { code: 'partner-needs-session', providerId: request.provider ?? DEFAULT_PROVIDER_ID, message: PARTNER_NEEDS_SESSION_MESSAGE } }
   }
   const saved = findSavedConfig(deps.savedConfigs(), configId)
   if (!saved) return notACopy(sessionId, deps)
@@ -336,7 +336,7 @@ export function claimConfigLaunch(sessionId: string, request: ConfigLaunchReques
 
   if (!holds(sessionId, saved.id) && isOneAtATimeBlocked((saved as { allowMultiSpawn?: unknown }).allowMultiSpawn, others)) {
     logWarn(`[launch] session ${sessionId} refused: config ${stripSpoofableText(saved.id, 64)} is not Multi Spawn and is already running`)
-    return { refused: { code: 'already-running', providerId: request.provider ?? 'claude', message: alreadyRunningRefusalMessage(labelOf(saved)) } }
+    return { refused: { code: 'already-running', providerId: request.provider ?? DEFAULT_PROVIDER_ID, message: alreadyRunningRefusalMessage(labelOf(saved)) } }
   }
   // A session that already has this many spawns under way (only something that
   // spawns one id again and again) is refused the NEW one: what is pending stays.
@@ -344,7 +344,7 @@ export function claimConfigLaunch(sessionId: string, request: ConfigLaunchReques
   // pressed again and again while a preparation is slow supersedes the earlier).
   if (pendingOf(sessionId).length >= INFLIGHT_PER_ID) {
     logWarn(`[launch] session ${sessionId} refused: ${INFLIGHT_PER_ID} spawns of it are already under way`)
-    return { refused: { code: 'already-running', providerId: request.provider ?? 'claude', message: alreadyRunningRefusalMessage(labelOf(saved)) } }
+    return { refused: { code: 'already-running', providerId: request.provider ?? DEFAULT_PROVIDER_ID, message: alreadyRunningRefusalMessage(labelOf(saved)) } }
   }
   return { ticket: newTicket({ sessionId, config: saved.id, isLive: deps.isLive, ssh: recordSsh(request.ssh) }) }
 }

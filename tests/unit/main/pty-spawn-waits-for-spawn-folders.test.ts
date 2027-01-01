@@ -137,6 +137,8 @@ const kill = handlers.get('pty:kill')!
 // Claude Code launch, as it is in the app.
 // Its start waits are the real package's too (tests/helpers/claude-start-members.ts).
 ;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers({ localSignInTab: true })
+// pty:spawn asks the session's own package what its start takes: the app's packages, registered.
+await (await import('../../helpers/app-packages')).registerAppPackages()
 
 const S = 'c1d2e3f4a5b6c1d2e3f4a5b6'
 const outcome = async (p: unknown): Promise<string> => {
@@ -415,7 +417,7 @@ describe('a local Claude Code start\'s token files', () => {
 })
 
 describe('what the folders ahead do not hold', () => {
-  // Mutations to prove this can fail: hold every launch (drop localClaudeLaunch);
+  // Mutations to prove this can fail: hold every launch (drop startProvider?.writesTokenFiles);
   // drop the shellOnly check (the sign-in tab is the one launch it decides:
   // the plain terminal tab names no provider, so it is no Claude Code launch).
   it('a launch over SSH, a terminal-only one, a Codex one and a sign-in tab start without waiting for them', async () => {
@@ -446,6 +448,20 @@ describe('what the folders ahead do not hold', () => {
     }
   })
 
+  // Mutation to prove this can fail: decide it by the assistant's name (`launchProvider === 'claude'`).
+  it('an assistant that does not say its start writes those files is not held for them', async () => {
+    const { registerClaudeStartMembers } = await import('../../helpers/claude-start-members')
+    registerClaudeStartMembers({ localSignInTab: true, writesTokenFiles: undefined })
+    holdTheFolders()
+    try {
+      expect(await outcome(spawn({}, S, { cwd: 'C:/w' }))).toBe('started')
+      expect([ahead.runs, tokens.asked.length]).toEqual([0, 0])
+    } finally {
+      ahead.open()
+      registerClaudeStartMembers({ localSignInTab: true })
+    }
+  })
+
   it('the first start over SSH to a local machine on a Mac waits for the notice and for nothing else', async () => {
     const real = process.platform
     Object.defineProperty(process, 'platform', { value: 'darwin', configurable: true })
@@ -465,7 +481,7 @@ describe('what the folders ahead do not hold', () => {
   })
 
   // Mutation to prove this can fail: wait at the folders' wait for every held
-  // Claude Code launch (`if (preparation && localClaudeLaunch)`).
+  // Claude Code launch (`if (preparation && startProvider?.writesTokenFiles === true)`).
   it('a sign-in tab held for another wait does not wait for them when that wait is over', async () => {
     holdTheFolders()
     // Held for the launch's walk of PATH (a sign-in tab waits for it as a

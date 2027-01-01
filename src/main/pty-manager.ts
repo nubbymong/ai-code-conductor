@@ -1,9 +1,10 @@
-import { BrowserWindow, nativeTheme } from 'electron'
+import { BrowserWindow } from 'electron'
 import * as pty from 'node-pty'
 import { runChunkedWrite, WRITE_CHUNK_SIZE } from './pty-chunked-write'
 import { stripAnsiForSentinel } from './ansi-strip'
 import type { AccountLease } from './providers/core'
 import { isProviderId, type RealmOwnership, type ProviderId, type ProjectGateResult } from '../shared/providers'
+import { DEFAULT_PROVIDER_ID } from '../shared/providers/ids'
 import { spawnAgentPty, spawnPlainPty, whenHeldKnown } from './session-helper/manager'
 import { sayStartFailure } from './pty-start-failure'
 import { errorKind } from './log-marks'
@@ -21,30 +22,26 @@ import { getCodexLogBinder } from './logging/codex-log-binder'
 import { providerIndexingOff } from './logging/should-register-run'
 import { UUID_RE } from './logging/transcript-discovery'
 import { captureResumeTarget, noteKillForResume } from './restart-resume-target'
-import { resumeUnlessFresh, onFreshStart, dropResumeAtFreshStart } from './fresh-conversation'
+import { onFreshStart, dropResumeAtFreshStart } from './fresh-conversation'
 import { quoteArgForShell } from '../shared/shell-quote'
 import { forgetSessionName } from './logging/session-name-sidecar'
 import { logInfo, logError, logWarn } from './debug-logger'
 import { forRun } from './log-scope'
-import { checkDeployedScript } from './script-folders'
 import { bundledConptyFailed, BUNDLED_EARLY_EXIT_MS } from './bundled-conpty'
 import { guardPtyIo, PTY_IO_FAILED_GRACE_MS, PTY_IO_FAILED_TEXT } from './pty-input-guard'
 import { processGone } from './process-alive'
 import { getResourcesDirectory } from './ipc/setup-handlers'
 import { teardownVisionSession } from './vision-manager'
 
-import { resolveHostColorScheme } from './providers/host-color-scheme'
-import { getProvider, providerCapability, terminalTabEnvOf } from './providers'
-import { foldFlatSpawn } from './providers/spawn-part'
+import { getProvider, providerCapability, tryGetProvider } from './providers'
+import { heldOptions, preparationAnswer, prepareTerminalTab } from './start-preparation'
 import { KEPT_CODEX_CONVERSATIONS_MAX, CODEX_CONTEXT_ROLLOUTS_MAX, CLAUDE_TRANSCRIPTS_MAX } from './providers/types'
 import type { SessionProvider, ProviderLocalLaunch, LocalLaunchCore } from './providers/types'
-import { resolveCwd, isHomeOrAncestor, expandResumeTargetCwd } from './path-utils'
+import { resolveCwd, isHomeOrAncestor } from './path-utils'
 import { PS_SET_LOCATION, buildTerminalLaunchLine } from './terminal-launch-line'
 
-import { pickerCandidateDirs } from './resume-picker-worktrees'
 export { pickerGitPath, _setPickerGitLookupForTest } from './resume-picker-worktrees'
 
-import { windowsPathFolderIsFullyQualified } from './providers/windows-path-names'
 import { isShFamilyShell, localSessionShell } from './login-shell'
 import { cleanupStatusFile } from './session-signals/status-file'
 import { forgetCaptureSlot } from './canvas/canvas-evidence'
@@ -54,17 +51,16 @@ import { designatedWorktreeDir } from './canvas/canvas-worktree'
 import { CANVAS_CONFIG_ID_RE } from '../shared/canvas'
 import { forgetSessionForCanvas, setCanvasCodexConversationLookup } from './canvas/canvas-session-link'
 import { disposeSession as disposeCodexReviewUsage } from './codex-review-usage'
-import { getProfileConfigDir, setupProfileLinks, getPrimaryProfileId, isValidProfileId, backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal, withProfileHome, checkProfileCredentialFolders, assertAccountActive, MANAGED_LAUNCH_REFUSAL } from './account-profiles'
+import { backupProfileHomeToCanonical, syncPrimaryCredentialsWithGlobal, getProfileConfigDir, getPrimaryProfileId, isValidProfileId } from './account-profiles'
 export { withProfileHome } from './account-profiles'
-import { gateManagedLaunchDirs, gatePickerSiblingDirs, recordManagedLaunchPreflight, displayPath } from './managed-launch-diagnostics'
 import { stripSpoofableText, describePathForLog } from '../shared/safe-text'
 import { clearClaudeAccount, stopWatchingAccountIdentity, getWatchedProfileId } from './claude-account-identity'
-import { acquireProfileConsumer, pendingProfileRefresh } from './profile-consumers'
+import { acquireProfileConsumer } from './profile-consumers'
 import { providerLaunchRefusal } from './provider-launch-gate'
-import { localSignInProvider, localSignInLine, signInTabAccountRefusal, assertSignInTabAccountActive } from './local-sign-in-tab'
+import { localSignInProvider, localSignInLine } from './local-sign-in-tab'
 import { getAccountsService } from './provider-accounts'
 import { updateSessionMeta, clearSessionMeta, markPtySessionAlive, markPtySessionGone, isPtySessionLive } from './session-registry'
-import { readConfig, getConfigDir } from './config-manager'
+import { readConfig } from './config-manager'
 import { getPtyIntegrityMonitor } from './services/pty-integrity-monitor'
 import { getWatchdogManager } from './watchdog/watchdog-manager'
 import { emitRunOutput, emitSessionOutput, MAIN_LINE, setSessionOutputWatchdog, type RunOutputRoute } from './session-output'
@@ -385,7 +381,7 @@ function codexRunWriters(codexRun: pty.IPty): { write: (data: string) => void; w
 /** P3.10 round 1 (B1): the session's gateway token was just minted, by a
  *  Codex launch or not. */
 function noteGatewayToken(sessionId: string, codex: boolean): void {
-  noteTokenMinted(sessionId, codex ? 'codex' : CLAUDE_SHELL_PROVIDER)
+  noteTokenMinted(sessionId, codex ? 'codex' : 'claude')
 }
 
 /** P3.10 round 1 (B1, B2): the session's gateway token goes -- its process
@@ -684,28 +680,6 @@ export function resolveClaudeForPty(legacyVersion?: { enabled: boolean; version:
   return resolved
 }
 
-/**
- * Resolve path to the resume-picker.js script, deployed to
- * ResourcesDirectory/scripts/ by deployClaudeResumePickerScript(). Taken only
- * when a launch may run it (script-folders.ts checkDeployedScript): a plain
- * file with one name (isPlainScriptFile), in a scripts folder made this
- * user's alone in this run. Anything else there (a directory, a link or a
- * hard link, whatever left it there, a deploy that failed included; or a
- * folder that is not this user's alone) is refused, and Claude Code starts
- * directly, as when the picker is not deployed, never running that object.
- * Asked on every local launch; the refusal is said, in one warning, only for
- * a launch that asked for the resume list (`forResumeList`).
- */
-function getResumePickerPath(forResumeList: boolean): string | null {
-  try {
-    const scriptPath = path.join(getResourcesDirectory(), 'scripts', 'resume-picker.js')
-    const check = checkDeployedScript(scriptPath)
-    if (check.ok) return scriptPath
-    if (forResumeList && !check.absent) logWarn(`[pty-manager] ${check.why}; the resume list is skipped and Claude Code starts directly`)
-  } catch { /* resources dir may not be configured yet */ }
-  return null
-}
-
 /** The spawn options `pty:spawn` builds field by field (see pty-handlers). */
 type SpawnPtyOptions = NonNullable<Parameters<typeof spawnPtyResolved>[2]>
 
@@ -727,182 +701,6 @@ type SpawnPtyOptions = NonNullable<Parameters<typeof spawnPtyResolved>[2]>
  * else would end the session the carried teardown was for, so it runs here,
  * once, before the error goes on to the caller.
  */
-/** What a Claude session naming an account that is no longer set up here is
- *  told (no id, no path): it starts nothing rather than run on another one. */
-export const REMOVED_ACCOUNT_REFUSAL = 'This session\'s Claude account is no longer set up here. Choose an account for it and start it again.'
-
-/**
- * The directories a managed spawn of `sessionId` may end up running in, for
- * the project gate: the configured one, plus -- for an interactive Claude
- * session with a resume target -- the target's own directory, which the exact
- * resume in the Claude branch relaunches the CLI in. The target is only PEEKED
- * here (the branch consumes it later, once), and its cwd is expanded exactly
- * as `resolveResumeLaunch` will expand it, so the gate and the launch spell
- * the same directory. Mirrors the branch's own conditions: a Claude provider,
- * not a plain shell, and a target.
- */
-function managedLaunchGateDirs(sessionId: string, resolvedCwd: string, options: SpawnPtyOptions | undefined): string[] {
-  const dirs = [resolvedCwd]
-  if (options?.shellOnly || options?.ssh || (options?.provider ?? 'claude') !== 'claude') return dirs
-  const target = resumeUnlessFresh(options, options?.resume ?? resumeTargetOf(sessionId)) // a new conversation gates no target folder
-  if (!target?.cwd) return dirs
-  const resumeCwd = expandResumeTargetCwd(target.cwd, os.homedir())
-  if (resumeCwd !== resolvedCwd) dirs.push(resumeCwd)
-  return dirs
-}
-
-/** A managed launch that will run the resume PICKER in the terminal. */
-function managedPickerLaunch(options: SpawnPtyOptions | undefined): boolean {
-  return !!options?.useResumePicker && !options.shellOnly && !options.ssh && (options.provider ?? 'claude') === 'claude'
-}
-
-/**
- * Where git stops for an Ask Conductor launch: the help folder's parent, so
- * git looks for a repository in the help folder itself and in no folder above
- * it, wherever the resources folder sits (GIT_CEILING_DIRECTORIES). The
- * session and the resume picker it runs inherit it, and so does the picker
- * list the launch is checked for. GIT_CEILING_DIRECTORIES is a list (`;` on
- * Windows, `:` elsewhere), so a help folder that is not absolute, or whose
- * parent (the resources folder) holds that separator or a control character,
- * cannot be bounded: the launch is refused, saying what to change, in the
- * same sentences an Ask launch on the other provider gives.
- */
-export function askGitCeiling(helpFolder: string, platform: NodeJS.Platform): string {
-  const win32 = platform === 'win32'
-  if (!(win32 ? windowsPathFolderIsFullyQualified(helpFolder) : helpFolder.startsWith('/'))) {
-    throw new Error('Cannot start Ask Conductor on Claude Code: its help folder is not an absolute path.')
-  }
-  const parent = (win32 ? path.win32 : path.posix).dirname(helpFolder)
-  const separator = win32 ? ';' : ':'
-  if (parent.includes(separator)) {
-    throw new Error(`Cannot start Ask Conductor on Claude Code: the resources folder's path holds a '${separator}', which git reads as a list of folders: choose a resources folder whose path has none.`)
-  }
-  // eslint-disable-next-line no-control-regex
-  if (/[\x00-\x1f\x7f]/.test(parent)) {
-    throw new Error('Cannot start Ask Conductor on Claude Code: the resources folder\'s path holds a control character: choose a resources folder whose path has none.')
-  }
-  return parent
-}
-
-/** What an Ask Conductor launch's git must not inherit: the variables that
- *  name a repository whatever folder git starts in, and any other spelling of
- *  the ceiling. */
-const ASK_GIT_DROPPED: readonly string[] = ['GIT_CEILING_DIRECTORIES', 'GIT_DIR', 'GIT_WORK_TREE', 'GIT_COMMON_DIR']
-
-/** `env` as an Ask Conductor launch's git sees it: none of the variables that
- *  name a repository (every spelling on Windows, where names are
- *  case-insensitive; the exact name elsewhere), so git finds a repository
- *  only from where it starts, and GIT_CEILING_DIRECTORIES = `ceiling` in one
- *  spelling. `env` itself is not changed. */
-export function askGitEnvironment(env: NodeJS.ProcessEnv, ceiling: string, platform: NodeJS.Platform): NodeJS.ProcessEnv {
-  const win32 = platform === 'win32'
-  const out: NodeJS.ProcessEnv = {}
-  for (const k of Object.keys(env)) if (!ASK_GIT_DROPPED.some((n) => (win32 ? k.toUpperCase() === n : k === n))) out[k] = env[k]
-  out.GIT_CEILING_DIRECTORIES = ceiling
-  return out
-}
-
-/**
- * The verdict a managed spawn carries is a verdict FOR the directories the
- * gate scanned -- and nothing else. The deferred re-entry recomputes its
- * working directory from disk (`resolveCwd` collapses a missing path to the
- * home directory), and the Claude branch may relaunch in the resume target's
- * directory; a directory that appeared or vanished between the gate and the
- * spawn therefore ran under a verdict formed for a different one, with the
- * choke point's own "named a directory but no verdict" guard satisfied
- * because a verdict WAS present (adversarial re-attack, MAJOR). So the
- * directory actually used, at both points, must be one of the gated set, or
- * the launch is refused in the same words as any other refusal.
- */
-function assertGatedDirectory(
-  options: SpawnPtyOptions | undefined,
-  actual: string,
-  what: string,
-  /** Records the refusal as a preflight finding before it is thrown, so the
-   *  Accounts panel shows it as it shows every other refusal (spec review). */
-  record: (directory: string) => void,
-): void {
-  if (options?.projectGate === undefined) return
-  const gated = options.projectGateDirs ?? []
-  const same = (a: string, b: string): boolean => path.resolve(a) === path.resolve(b)
-  if (gated.some((d) => same(d, actual))) return
-  const shown = displayPath(actual)
-  try { record(shown) } catch { /* a diagnostic never decides a launch */ }
-  throw new Error(`${MANAGED_LAUNCH_REFUSAL}: the ${what} (${shown}) is not a directory the project-settings gate checked for this launch -- it changed while the launch was being checked; start the session again`)
-}
-
-/**
- * How spawnPty starts a provider's local session.
- *
- * `direct` runs the provider's CLI as the PTY's own program (it owns its
- * screen), from the launch pty:spawn prepared for it, by the provider's own
- * package: its local launch group (SessionProvider.localLaunch, 2.1.3-beta.19
- * section 2). A provider whose registered package has that group and no row
- * here is direct.
- *
- * `claude-shell` is Claude Code's own launch and no other provider's: a shell
- * is opened and Claude Code's launch line is typed into it. Claude Code's
- * package has the local launch group too (its start, providers/claude/
- * local-launch.ts, which the branch below calls), and it keeps its row: the
- * prologue is still the manager's (the account the session runs under, the
- * deferrals, the profile home's variables, the shell it builds), so the
- * conformance table names that as its tab row until the prologue moves. A row
- * of this style under any other id is not a way to start that id
- * (launchStyleOf).
- */
-export type LocalLaunchStyle = 'direct' | 'claude-shell'
-
-/** The one provider `claude-shell` starts. */
-const CLAUDE_SHELL_PROVIDER: ProviderId = 'claude'
-
-/**
- * The rows: Claude Code's shell launch, until the local cutover. Every other
- * provider has no row and is started by its package's local launch group, or
- * refused when its package has none (localLaunchOf), never started the way
- * another provider is.
- */
-export const LOCAL_LAUNCH_STYLE: Readonly<Partial<Record<ProviderId, LocalLaunchStyle>>> = Object.freeze({ claude: 'claude-shell' })
-
-let localLaunchStyles: Readonly<Record<string, LocalLaunchStyle>> = LOCAL_LAUNCH_STYLE
-/** Test-only, never set by the app: the lookup takes a row as the rows hold
- *  it, in place of launchStyleOf's answer (an id with no row is looked up as
- *  the app looks it up). */
-let lookupTakesRowsAsHeld = false
-/**
- * Test-only: the rows launches are looked up in (null restores the app's own).
- *
- * `asHeld` makes the lookup take each row as the rows hold it, without
- * launchStyleOf's check of whose row it is. Two lines keep Claude Code's
- * launch to Claude Code, the lookup and the branch that runs it, and the
- * lookup always answers first: this is the one way a test can hand that
- * branch a row the lookup would have refused, and see the branch refuse it by
- * itself. Restored with the rows (null).
- */
-export function _setLocalLaunchStylesForTest(rows: Readonly<Record<string, LocalLaunchStyle>> | null, asHeld = false): void {
-  localLaunchStyles = rows ?? LOCAL_LAUNCH_STYLE
-  lookupTakesRowsAsHeld = rows !== null && asHeld
-}
-
-/**
- * How `id` is started on this computer by the rows in `rows` (the app's own
- * when absent), or undefined when there is no way to start it. A row names
- * Claude Code's shell launch, under Claude Code's id alone: any other row is
- * no way to start its id (a row never hands over a package's group). With no
- * row of its own, `direct` when its registered package has a local launch
- * group, else none. Reads the rows and the registry only.
- */
-export function launchStyleOf(id: unknown, rows: Readonly<Record<string, LocalLaunchStyle>> = localLaunchStyles): LocalLaunchStyle | undefined {
-  if (typeof id !== 'string') return undefined
-  if (!Object.hasOwn(rows, id)) return isProviderId(id) && hasLocalLaunchGroup(id) ? 'direct' : undefined
-  const style: unknown = rows[id]
-  return style === 'claude-shell' && id === CLAUDE_SHELL_PROVIDER ? style : undefined
-}
-
-/** Whether `id`'s registered package has a local launch group (SessionProvider.localLaunch). */
-function hasLocalLaunchGroup(id: ProviderId): boolean {
-  try { return getProvider(id).localLaunch !== undefined } catch { return false }
-}
-
 /**
  * Whether `id`'s sessions start on this computer: its `session.launch`
  * capability as the accounts service resolves it (localLaunchRefusal: this
@@ -921,13 +719,12 @@ function notStartable(requested: unknown): Error {
   return new Error(`This session's assistant ("${stripSpoofableText(String(requested), 60)}") is not one this app can start. Nothing was started.`)
 }
 
-/** The provider a local launch starts, and how spawnPty starts it: `local`,
- *  its package's local launch group when no row names its launch. */
+/** The provider a local launch starts, and `local`, its package's local
+ *  launch group: how spawnPty starts it. */
 interface LocalLaunch {
   id: ProviderId
   provider: SessionProvider
-  style: LocalLaunchStyle
-  local?: ProviderLocalLaunch
+  local: ProviderLocalLaunch
 }
 
 /**
@@ -936,8 +733,8 @@ interface LocalLaunch {
  * or a terminal tab, which start no provider here.
  *
  * Throws when the id is not one this app knows, when no provider is
- * registered for it, when spawnPty has no way to start it (launchStyleOf), or
- * when its sessions do not start on this computer (startsSessionsHere: its
+ * registered for it, when its package has no local launch group, or when its
+ * sessions do not start on this computer (startsSessionsHere: its
  * `session.launch` capability). The throw is the spawn's own failure path:
  * pty:spawn rejects with the sentence, and a launch that was held writes it
  * to the terminal. Nothing starts for a refused launch, and never another
@@ -947,13 +744,12 @@ function localLaunchOf(requested: unknown): LocalLaunch {
   if (!isProviderId(requested)) throw notStartable(requested)
   let provider: SessionProvider
   try { provider = getProvider(requested) } catch { throw notStartable(requested) }
-  const rowed = Object.hasOwn(localLaunchStyles, requested)
-  const style = lookupTakesRowsAsHeld && rowed ? localLaunchStyles[requested] : launchStyleOf(requested)
-  if (!style) throw notStartable(requested)
+  const local = provider.localLaunch
+  if (!local) throw notStartable(requested)
   if (!startsSessionsHere(requested)) {
     throw new Error(`${stripSpoofableText(String(provider.displayName || requested), 60)} cannot start sessions on this computer. Nothing was started.`)
   }
-  return { id: requested, provider, style, ...(rowed || !provider.localLaunch ? {} : { local: provider.localLaunch }) }
+  return { id: requested, provider, local }
 }
 
 /**
@@ -967,7 +763,7 @@ function localLaunchOf(requested: unknown): LocalLaunch {
  * and read or changed no conversation to resume.
  */
 function localLaunchFor(options: SpawnPtyOptions | undefined): LocalLaunch | null {
-  return options?.ssh || options?.shellOnly ? null : localLaunchOf(options?.provider ?? 'claude')
+  return options?.ssh || options?.shellOnly ? null : localLaunchOf(options?.provider ?? DEFAULT_PROVIDER_ID)
 }
 
 /**
@@ -1013,13 +809,13 @@ function localLaunchForSpawn(sessionId: string, options: SpawnPtyOptions | undef
  * Hold a managed spawn until `pending` settles, then re-enter `spawnPty` with
  * the options `next` builds from the settled value.
  *
- * Two waits use this: the profile-refresh wait (rc.15 review R3) and the
- * project-settings gate (2026-09-22). Both hold the profile first, so no token
- * rotation can begin while the spawn is deferred; both carry the teardown of
- * the PTY this spawn replaced; both surface a failed re-entry in the terminal
- * rather than as a bare exit code (adversarial review, MAJOR 7). When two waits
- * chain, the second takes its hold synchronously inside the first's re-entry,
- * before the first's `finally` releases -- so the profile is held across both.
+ * Used for every hold a start's preparation answers (LocalLaunchHold). The
+ * account is held first, so no token rotation begins while the start waits; the
+ * wait carries the teardown of the PTY this spawn replaced, and a failed re-entry
+ * is said in the terminal rather than as a bare exit code (adversarial review,
+ * MAJOR 7). When two waits chain, the second takes its hold synchronously inside
+ * the first's re-entry, before the first's `finally` releases, so the account is
+ * held across both.
  */
 function deferSpawnUntil<T>(
   win: BrowserWindow,
@@ -1098,7 +894,7 @@ function deferSpawnUntil<T>(
       emitDeferredSpawnFailure(win, sessionId, err, startMark)
     }
   }
-  void pending.then((settled) => {
+  void Promise.resolve(pending).then((settled) => {
     if (cancelled) return
     const wait = pendingStart(sessionId)
     clearPendingStart(sessionId)
@@ -1404,15 +1200,18 @@ function spawnPtyResolved(
   // Here, so every way a spawn starts clears it (spawnPty, a prepared spawn,
   // the re-entry after a refresh wait; fixer 3, F2).
   takeRestart(sessionId)
+  // The assistant this session is of: its own, else the default. Read from here on; a terminal tab starts none.
+  const assistantId: ProviderId = options?.provider ?? DEFAULT_PROVIDER_ID
   logInfo(`[pty] Spawning PTY for session ${sessionId} (ssh=${!!options?.ssh}, shellOnly=${!!options?.shellOnly}, cwd=${options?.cwd ? describePathForLog(options.cwd) : 'default'})`)
 
   // T8b (bug #5): a Restart / Switch account reuses this id. The live
   // conversation's resume target is read HERE, before killPty, while the binder
   // still holds it, else the one the Restart's kill read (a held session's exit
-  // clears the bind before this spawn): restart-resume-target.ts. Only for
-  // Claude non-shell, non-SSH sessions. Kept (the Claude Code tab slot) AFTER
+  // clears the bind before this spawn): restart-resume-target.ts. Only for a
+  // session on this computer, not a terminal tab, of an assistant whose
+  // conversations the binder records. Kept (the Claude Code tab slot) AFTER
   // killPty (whose cleanup row lets go of it), so a fresh capture survives its own kill.
-  const capturedResumeTarget = captureResumeTarget(sessionId, !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'claude')
+  const capturedResumeTarget = captureResumeTarget(sessionId, !options?.ssh && !options?.shellOnly && tryGetProvider(assistantId)?.recordedByTranscriptBinder === true)
   killPty(sessionId, goesOn(keptForItsTab(sessionId), options) ? { leaves: 'idleMarks' } : {}) // a session that goes on keeps what it waits on
   openSession(sessionId) // S2.6 H1: before this spawn acquires anything; its keys are claimed in the record's key table
 
@@ -1497,278 +1296,42 @@ function spawnPtyResolved(
   } else if (takenOver) {
     ({ ptyProcess, launchCwd: effectiveLaunchCwd, conversation: resumeUuidForBind, reportsMoves, profileId: resolvedProfileId, since: claudeLaunchedAt } = takenOver); codexLaunchedAt = claudeLaunchedAt
     sayLaunch(sessionId, { route: 'local-helper', designatedWorktree: launchWorktree(resolvedCwd, sessionId) }) // S2.8: the helper hands its kept session back
-    if (localLaunch && options?.provider === undefined) options = { ...options, provider: localLaunch.id } // as the Claude Code branch does: its options name the provider looked up
-  } else if (localLaunch?.local) {
+    if (localLaunch && options?.provider === undefined) options = { ...options, provider: localLaunch.id } // as a start below does: its options name the provider looked up
+  } else if (localLaunch && !localLaunch.local.prepare) {
     // 2.1.3-beta.19 section 2: a provider whose CLI is the
     // terminal's own program starts by its package's local launch group
-    // (SessionProvider.localLaunch; localLaunchOf gives it to an id no row
-    // names, whose package has one). This branch names no provider: the
-    // group is the session's own provider's, given the provider the lookup
-    // found, and this run's records and doors (localLaunchCore).
+    // (SessionProvider.localLaunch) alone, which prepares nothing here. This
+    // branch names no provider: the group is the session's own provider's,
+    // given the provider the lookup found, and this run's records and doors
+    // (localLaunchCore).
     sayLaunch(sessionId, { designatedWorktree: launchWorktree(resolvedCwd, sessionId) }) // S2.8: said before the spawn (its route: its spawnAgentPty's)
     ;({ ptyProcess, launchedAt: codexLaunchedAt } = localLaunch.local.start({ win, sessionId, id: localLaunch.id, provider: localLaunch.provider, options, resolvedCwd, cols, rows }, localLaunchCore))
   } else {
-    // Local session — delegate binary + env construction to the provider.
-    // The post-spawn shell-write (cd + claude command) stays here; only the
-    // bare shell + env comes from the provider.
-    // Reached by a session whose row is `claude-shell`, which is Claude Code
-    // and no other provider (launchStyleOf), with the provider the registry
-    // holds for it, and by a terminal tab, which starts no provider: its shell
-    // is the one the Claude Code package builds, as before. Every other id took
-    // its package's local launch group above, or was refused by the lookup
-    // before anything of the session was touched (localLaunchOf). The branch
-    // says the same of itself: what follows is Claude Code's launch, so a
-    // launch of any other style or id stops here.
-    if (localLaunch && (localLaunch.style !== 'claude-shell' || localLaunch.id !== CLAUDE_SHELL_PROVIDER)) throw notStartable(localLaunch.id)
-    // A session that names no provider starts Claude Code (the lookup's
-    // answer for it). From here on its options name the provider that was
-    // looked up, so everything after reads one answer: the run this launch is
-    // registered as, for the log, is that provider's, as it is for a session
-    // that names it. On this local branch only, and only for a launch that
-    // starts a provider: a terminal tab's options, and an SSH launch's, are
-    // never changed.
+    // A start in a shell the app opens: a session whose package prepares it (SessionProvider.localLaunch.prepare), and
+    // a terminal tab, which starts no provider (terminal-tab.ts, start-preparation.ts). Every other provider took its
+    // package's start above, or was refused by the lookup before anything of the session was touched (localLaunchOf).
+    // Each answers what to start with, or a wait this manager holds without knowing why, or refuses with its words. A
+    // start that is refused starts nothing, and neither does an answer the app does not know (preparationAnswer).
+    const group = localLaunch?.local
+    // A session that names no provider starts the default (the lookup's answer for it). From here on its options name
+    // the provider that was looked up, so everything after reads one answer. On this local branch only, and only for a
+    // start of a provider: a terminal tab's options, and an SSH launch's, are never changed.
     if (localLaunch && options?.provider === undefined) options = { ...options, provider: localLaunch.id }
-    const shellOnly = options?.shellOnly
-    // A sign-in tab on this computer: the
-    // provider it starts, or null. local-sign-in-tab.ts says which spawn is
-    // one, why the app starts Claude Code in it, and on which account.
+    // A sign-in tab on this computer: the provider it starts, or null. local-sign-in-tab.ts
+    // says which spawn is one, why the app starts that provider in it, and on which account.
     const signInProvider = localSignInProvider(options)
-    const signInTab = signInProvider !== null
-    const provider = localLaunch ? localLaunch.provider : getProvider('claude')
-    // Read classicTerminalCopyPaste + theme fresh on every spawn (default true /
-    // dark when absent). The theme drives COLORFGBG so Claude's startup theme
-    // auto-detection matches CCC; 'system' follows the OS via nativeTheme.
-    const claudeSpawnSettings = readConfig<{ classicTerminalCopyPaste?: boolean; theme?: string; clickableQuestions?: boolean; disableBackgroundTasks?: boolean }>('settings')
-    const classicTerminalCopyPaste = claudeSpawnSettings?.classicTerminalCopyPaste !== false
-    // Clickable question options (CC >= 2.1.195) default OFF in CCC.
-    const clickableQuestions = claudeSpawnSettings?.clickableQuestions === true
-    // Background tasks/agents disabled by default so a stray Ctrl+B / bg can't strand a session.
-    const disableBackgroundTasks = claudeSpawnSettings?.disableBackgroundTasks !== false
-    const hostColorScheme = resolveHostColorScheme(
-      claudeSpawnSettings?.theme,
-      nativeTheme.shouldUseDarkColors,
-    )
-    // Review R-3: as Codex's local launch, an opening question is honoured only on a launch made as Ask Conductor or as the Logs
-    // page's Start from this (startFrom); pty:spawn drops it first from any other, and on any other it is ignored, with a fixed sentence.
-    const claudeAskPrompt = options?.isAsk === true || options?.startFrom === true ? options?.askPrompt : undefined
-    if (options?.askPrompt && options?.isAsk !== true && options?.startFrom !== true) logWarn(`[pty-manager] Claude ${sessionId}: an opening question on a launch that is not Ask Conductor's is ignored`)
-    // The flat fields folded into the shared part and the session's own part (foldFlatSpawn); a shell also carries the tab variables.
-    const { cmd: spawnCmd, args: spawnArgs, env: spawnEnv } = provider.buildSpawnCommand(foldFlatSpawn(provider.spawnPart, {
-      sessionId, cwd: options?.cwd, cols, rows,
-      shellOnly: options?.shellOnly,
-      elevated: options?.elevated ?? options?.terminalOptions?.elevated,
-      // The install or update tab finds what its line starts only in the
-      // folders PATH names in full on Windows (buildClaudeLocalSpawn).
-      fullyQualifiedLookup: options?.shellOnly === true && options?.terminalOptions?.noCommandSecrets === true,
-      // A sign-in tab's shell is the Claude session's launcher (buildClaudeLocalSpawn).
-      signIn: signInTab,
-      terminalSecret: options?.terminalSecret, commandSecrets: options?.commandSecrets,
-      legacyVersion: options?.legacyVersion, effortLevel: options?.effortLevel, disableAutoMemory: options?.disableAutoMemory,
-      model: options?.model, useResumePicker: options?.useResumePicker, agentsConfig: options?.agentsConfig,
-      classicTerminalCopyPaste, clickableQuestions, disableBackgroundTasks,
-      hostColorScheme, askPrompt: claudeAskPrompt,
-    }), shellOnly ? terminalTabEnvOf(claudeSpawnSettings) : undefined)
-    const wantProfileId = options?.profileId
-    // Validate before the join. This is the FOURTH site with the resolver shape,
-    // and the only one that is inline rather than a named function, which is why
-    // it was missed when the other three were guarded. `pty:spawn` types
-    // profileId as `z.string().optional()` — a type check, not a charset one — so
-    // a renderer-supplied `../x` reaches here. Without this, getProfileConfigDir
-    // throws and the spawn hard-fails; with it, a crafted id is treated as an
-    // account that is not set up here, below, and getProfileConfigDir's throw
-    // stays genuinely unreachable.
-    if (wantProfileId && isValidProfileId(wantProfileId) && fs.existsSync(getProfileConfigDir(wantProfileId))) {
-      if (signInTab) assertSignInTabAccountActive(wantProfileId, sessionId); else if (!shellOnly) assertAccountActive(wantProfileId, sessionId)
-      resolvedProfileId = wantProfileId
-    } else if (signInTab) {
-      // A sign-in tab whose account is not set up here, or that names none,
-      // starts nothing: never on another account, nor on this computer's own
-      // Claude sign-in (local-sign-in-tab.ts signInTabAccountRefusal).
-      throw new Error(signInTabAccountRefusal(sessionId, wantProfileId))
-    } else if (wantProfileId && !shellOnly) {
-      // A Claude session runs on the account it names or not at all: never on
-      // another account in its place. A deferred start writes this sentence to
-      // the terminal (emitDeferredSpawnFailure); a direct one refuses pty:spawn.
-      logWarn(`[profiles] session ${sessionId}: the account it names is not set up here (folder missing, or not an account id); the session is not started`)
-      throw new Error(REMOVED_ACCOUNT_REFUSAL)
-    } else if (wantProfileId) {
-      logWarn(`[profiles] session ${sessionId}: profile dir missing or invalid for profileId=${wantProfileId}; the terminal opens without an account`)
-    }
-    // Clobber-proofing: a non-shell Claude session never runs on the bare global
-    // home -- fall back to the captured primary profile.
-    if (!shellOnly && !resolvedProfileId) {
-      const primary = getPrimaryProfileId()
-      if (primary && fs.existsSync(getProfileConfigDir(primary))) resolvedProfileId = primary
-    }
-    // rc.15 review R3: if the usage page is rotating this
-    // profile's token right now, a PTY that starts would read the credential
-    // generation being replaced -- and registering it afterwards cannot retract
-    // the in-flight POST. Both local paths, the profile-pinned shell and the
-    // interactive session, wait it out exactly as the background consumers do:
-    // hold first (no further rotation can begin), wait, then re-enter with the
-    // flag set; the pre-wait hold is released once the real spawn has taken its
-    // own (shell-only) or is watched (interactive). No pending refresh: the
-    // synchronous spawn below, exactly as before.
-    //
-    // The provider a held launch starts, for deferSpawnUntil: asked the launch
-    // rule again when its wait ends, and counted as a session about to start
-    // meanwhile. A sign-in tab starts Claude Code (signInProvider above), so
-    // it is held as that provider's launch; any other terminal tab starts none.
-    const heldAgent = localLaunch ? localLaunch.id : signInProvider
-    if (resolvedProfileId && !options?.refreshAwaited) {
-      const pending = pendingProfileRefresh(resolvedProfileId)
-      if (pending) {
-        deferSpawnUntil(win, sessionId, resolvedProfileId, parkedEnd, pending,
-          `profile ${resolvedProfileId} is mid-refresh -- holding the spawn until it settles`,
-          () => ({ ...options, refreshAwaited: true }),
-          heldAgent, options?.startMark)
-        return
-      }
-    }
-    // THE PROJECT GATE (managed launches, layer 3). Before a session runs in a
-    // managed account's realm, its working directory's own settings files are
-    // checked for a credential helper, an account pin, a provider switch or an
-    // endpoint redirect. The check is asynchronous and bounded (it must never
-    // block the main thread on a dead share -- see managed-launch-diagnostics),
-    // so the spawn is DEFERRED exactly as it is for a refresh wait, and re-enters
-    // with the verdict. withProfileHome then enforces it: a refusal throws, and
-    // on this deferred path the throw is what emitDeferredSpawnFailure prints
-    // in red in the terminal, file and key named, before the exit code. The
-    // verdict is main-internal: pty:spawn never copies it from the renderer.
-    //
-    // EVERY directory the spawn can land in is gated, not just the configured
-    // one. The Claude branch below relaunches an exact resume in the
-    // conversation's OWN directory -- the persisted `options.resume.cwd` or the
-    // self-captured transcript target -- which for a session that ran in its
-    // designated worktree differs from `resolvedCwd` every time. Gating only
-    // `resolvedCwd` therefore checked a directory the resumed CLI did not run
-    // in and left the one it did unchecked (adversarial review, BLOCKER). The
-    // resume decision itself stays where it is: it consumes the captured
-    // target and may relocate a transcript, so it cannot run twice across a
-    // deferral. The candidate is PEEKED here, not consumed, and spelled the way
-    // the launch will spell it; the two verdicts merge into one.
-    // Ask Conductor: git stops at the help folder's parent, for the session,
-    // the picker it may run, and the picker list its launch is checked for
-    // (askGitCeiling). A session that is not Ask's is unchanged.
-    const askCeiling = options?.isAsk === true ? askGitCeiling(resolvedCwd, os.platform()) : undefined
-    if (resolvedProfileId && options?.projectGate === undefined) {
-      const gateDirs = managedLaunchGateDirs(sessionId, resolvedCwd, options)
-      const gateProfileId = resolvedProfileId
-      // The picker's candidates join the set (see pickerCandidateDirs); the
-      // verdict and the FULL set the picker may relaunch in travel together.
-      // The launch's own folders decide the launch; each OTHER worktree is
-      // gated on its own, and only a clean one joins the set: a sibling that
-      // refuses (another agent's worktree, say) is left out of the set and
-      // does not refuse the launch (gatePickerSiblingDirs, which logs each
-      // folder left out).
-      const pickerEnv = askCeiling ? askGitEnvironment(process.env, askCeiling, os.platform()) : process.env
-      const pending = (managedPickerLaunch(options) ? pickerCandidateDirs(resolvedCwd, pickerEnv) : Promise.resolve<string[]>([]))
-        .then(async (candidates) => {
-          // Windows: the account's sign-in folders are checked owner-only (once a
-          // run, asynchronously) while the launch is held here, so the launch
-          // below reads their verdict instead of finding none (account-profiles).
-          // The project scans run alongside that check, as they did before the
-          // siblings were split out: the launch's own folders first, then each
-          // sibling, one scan slot throughout. A refused launch starts nothing,
-          // so its siblings are not worth a scan. The launch's own folders go
-          // into the set as gatePickerSiblingDirs hands them back (`launch`):
-          // the configured folder always, the resume target's only when a
-          // folder is there once the gate has answered, so a folder made at an
-          // absent target later is outside the set and a launch into it is
-          // refused (assertGatedDirectory).
-          const [{ verdict, handed }] = await Promise.all([
-            gateManagedLaunchDirs(gateDirs).then(async (v) => ({
-              verdict: v,
-              handed: v.status === 'refused' ? { launch: gateDirs, clean: [] as string[] } : await gatePickerSiblingDirs(gateDirs, candidates),
-            })),
-            checkProfileCredentialFolders(gateProfileId),
-          ])
-          const dirs = [...new Set([...handed.launch, ...handed.clean])]
-          return { verdict, dirs }
-        })
-      deferSpawnUntil(win, sessionId, resolvedProfileId, parkedEnd, pending,
-        `checking the project settings in ${gateDirs.map(describePathForLog).join(' and ')}${managedPickerLaunch(options) ? ' and every worktree the resume picker may open' : ''} before the managed launch`,
-        ({ verdict, dirs }) => ({ ...options, refreshAwaited: true, projectGate: verdict, projectGateDirs: dirs }),
-        heldAgent, options?.startMark)
+    const request = localLaunch ? { win, sessionId, id: localLaunch.id, provider: localLaunch.provider, options, resolvedCwd, cols, rows } : null
+    const ready = request && group?.prepare ? preparationAnswer(group.prepare(request, localLaunchCore), options?.profileId) : prepareTerminalTab({ sessionId, options, resolvedCwd, signInProvider }, localLaunchCore)
+    if (ready.kind === 'hold') {
+      // The provider a held start starts is asked the launch rule again when its wait ends, and counts as a session
+      // about to start meanwhile: a sign-in tab as that of the provider it starts, any other terminal tab as none.
+      deferSpawnUntil(win, sessionId, ready.account, parkedEnd, ready.until, ready.why,
+        (held) => ({ ...options, ...heldOptions(held, options) }),
+        localLaunch ? localLaunch.id : signInProvider, options?.startMark)
       return
     }
-    // Home selection (Bug 2): EVERY session of an account -- shell-only (plain
-    // shells + the add-account login flow) AND interactive Claude -- runs in the
-    // account's shared PROFILE home. That way concurrent sessions of one account
-    // share ONE rotating-OAuth credential store and coordinate token refreshes the
-    // way a normal single-account install does. The old per-session-home model gave
-    // each session a private COPY of the credential; the first refresh rotated the
-    // token and invalidated every other copy, forcing a re-auth on resume.
-    // Auth-outside-CCC fix: before a session reads the primary account's profile
-    // home, pull a fresher global token (e.g. a /login the user ran OUTSIDE CCC)
-    // into it so this session starts on the live token. Primary-only + email-guarded;
-    // no-op otherwise.
-    try { syncPrimaryCredentialsWithGlobal() } catch { /* best-effort */ }
-    let home: string | null = null
-    if (resolvedProfileId) {
-      try { setupProfileLinks(resolvedProfileId) } catch (e) { logWarn(`[profiles] session ${sessionId}: home refresh failed: ${e}`) }
-      home = getProfileConfigDir(resolvedProfileId)
-    }
-    // Layer 4 (the preflight report on this launch) is recorded by
-    // withProfileHome itself, from the launch CONTEXT passed here. It used to be
-    // a separate call on this line -- which reported the PTY path and none of
-    // the other four (adversarial review, MAJOR 9). `cwd` is passed so the
-    // report can name project-owned settings the host control is suppressing;
-    // the files themselves are never read for anything else and never modified.
-    // Every session runs the installed Claude Code (resolveClaudeForPty below):
-    // a version pinned in an older release is not used (2.1.1-beta.3), so the
-    // preflight checks the floor against the installed CLI, as for any launch.
-    const recordUnverifiedDirectory = (directory: string): void => {
-      if (home && resolvedProfileId) recordManagedLaunchPreflight(sessionId, resolvedProfileId, home, spawnEnv, options?.projectGate ?? null, 'launch', { launchDirectoryUnverified: directory })
-    }
-    assertGatedDirectory(options, resolvedCwd, 'working directory', recordUnverifiedDirectory)
-    const finalSpawnEnv = withProfileHome(spawnEnv, home, { launchId: sessionId, cwd: resolvedCwd, probe: false, projectGate: options?.projectGate ?? null })
-    // Give the resume-picker (run inside this PTY) the CONFIG dir so it can read
-    // session-state.json and label conversations with their CCC work name
-    // (customName). Read-only, best-effort — never block the spawn (#130).
-    try { finalSpawnEnv.CCC_CONFIG_DIR = getConfigDir() } catch { /* best-effort */ }
-    // Ask Conductor's git environment (askGitEnvironment): its ceiling, in
-    // one spelling, and none of the variables that name a repository.
-    if (askCeiling) {
-      const askEnv = askGitEnvironment(finalSpawnEnv, askCeiling, os.platform())
-      for (const k of Object.keys(finalSpawnEnv)) if (!(k in askEnv)) delete finalSpawnEnv[k]
-      finalSpawnEnv.GIT_CEILING_DIRECTORIES = askCeiling
-    }
-    // The directories this launch's verdict covers, for the resume picker: it
-    // relaunches the CLI in the chosen conversation's worktree and must not
-    // step outside the gated set (see pickerCandidateDirs). Only a managed
-    // launch carries one; an unmanaged picker is not gated and gets nothing --
-    // not even a value inherited from CCC's own environment (a dev CCC started
-    // inside a managed tile), which would make its picker refuse retargets for
-    // a gate that never ran (the same rule as CCC_SESSION_WORKTREE below).
-    if (options?.projectGateDirs) finalSpawnEnv.CCC_GATED_DIRS = JSON.stringify(options.projectGateDirs)
-    else delete finalSpawnEnv.CCC_GATED_DIRS
-    // Session isolation + Agent Canvas (ADR-016): CCC DESIGNATES where this
-    // session's guard worktree lives — `<worktree base>/<ccc-session-short>`,
-    // derived from the CONFIGURED project directory and CCC's own session id,
-    // never from anything the agent writes — tells the guard through
-    // CCC_SESSION_WORKTREE, and (below, once the project itself is registered
-    // as a served root) designates the same path as a pending canvas root, so
-    // a mockup the agent writes into its own worktree is renderable by
-    // htmlPath. Interactive Claude sessions only: the canvas is bound to those.
-    // Null when the project is not a primary git checkout (the guard has
-    // nothing to anchor to there either).
-    const designatedWorktree = !shellOnly && !isHomeOrAncestor(resolvedCwd)
-      ? designatedWorktreeDir(resolvedCwd, sessionId)
-      : null
-    sayLaunch(sessionId, { designatedWorktree }) // S2.8: this launch's facts (its route: its spawn's)
-    // Set only when THIS session designates; otherwise DELETE any value inherited
-    // from CCC's own environment (a dev CCC launched from inside a guarded tile
-    // inherits the outer tile's CCC_SESSION_WORKTREE — it must not leak into a
-    // shell-only / home-project / non-designated session and misdirect its guard).
-    if (designatedWorktree) finalSpawnEnv.CCC_SESSION_WORKTREE = designatedWorktree
-    else delete finalSpawnEnv.CCC_SESSION_WORKTREE
-    logInfo(`[profiles] session ${sessionId} account spawn: requestedProfileId=${wantProfileId ?? '(none)'} resolvedProfileId=${resolvedProfileId ?? '(none/bare-global)'} shellOnly=${shellOnly} USERPROFILE=${home ?? '(real home)'}`)
-    // Reliable, drift-immune account identity: capture once at spawn from the
-    // session's profile (or the default ~/.claude.json), never re-read.
-    // B3: capture is deferred until AFTER the interactive Claude pty.spawn
-    // succeeds (see below) so a spawn throw can't leak the per-session map entry,
-    // and shell-only sessions (no Claude) never capture.
+    resolvedProfileId = ready.account
+    sayLaunch(sessionId, { designatedWorktree: ready.designatedWorktree }) // S2.8: this launch's facts (its route: its spawn's)
 
     // C item (completion plan, section 7; fixed in P3.10): everything from the
     // spawn to the data hook can throw (a quoting refusal, a store refusing a
@@ -1778,13 +1341,14 @@ function spawnPtyResolved(
     // goes on to the caller as before (Codex's local launch does the same).
     let localStarted: pty.IPty | undefined
     try {
-    if (shellOnly) {
+    if (!request && 'shell' in ready) {
+      const { cmd: spawnCmd, args: spawnArgs, env: finalSpawnEnv } = ready.shell
       logInfo(`[pty-manager] Launching shell-only PTY: ${spawnCmd} (${spawnArgs.length} arguments) cwd=${describePathForLog(resolvedCwd)}${options?.elevated ? ' (elevated)' : ''}`)
 
-      // A sign-in tab's line (signInTab above), built BEFORE the shell starts
+      // A sign-in tab's line (signInProvider above), built BEFORE the shell starts
       // and only under the account's own home (local-sign-in-tab.ts
       // localSignInLine), so a line that cannot be built starts nothing.
-      const signIn = signInTab ? localSignInLine({ sessionId, home, platform: os.platform(), cwd: resolvedCwd, held: Object.keys(finalSpawnEnv), provider: signInProvider }) : null
+      const signIn = signInProvider !== null ? localSignInLine({ sessionId, home: ready.home, platform: os.platform(), cwd: resolvedCwd, held: Object.keys(finalSpawnEnv), provider: signInProvider }) : null
       const signInLine = signIn?.line ?? null
       signInPtyProvider = signInLine !== null ? signInProvider : null
 
@@ -1820,7 +1384,7 @@ function spawnPtyResolved(
       const typeCdLine = isWin || isShFamilyShell(localSessionShell(process.env, os.platform()))
 
       // Terminal-only first-run command. `{secret}` becomes a REFERENCE to the
-      // CCC_ARG_SECRET env var (set from the keychain in buildClaudeLocalSpawn),
+      // CCC_ARG_SECRET env var (set from the keychain in buildTerminalShell),
       // never the secret itself — see terminal-launch-line.ts for the contract.
       const launchLine = buildTerminalLaunchLine(options?.terminalOptions, isWin)
 
@@ -1851,18 +1415,10 @@ function spawnPtyResolved(
         } catch { abandonLaunchHold() /* session died mid-launch */ }
       }), 300)
     } else {
-      // Claude Code's start: its package's local launch group (providers/claude/local-launch.ts), given the shell and
-      // the variables this branch prepared above; it answers what it launched and the line to type after its wait.
-      // A package that has no such group is no way to start it: refused, nothing started.
-      if (!provider.localLaunch) throw notStartable(provider.id)
-      const started = provider.localLaunch.start({
-        win, sessionId, id: provider.id, provider, options, resolvedCwd, cols, rows,
-        prepared: {
-          spawnCmd, spawnArgs, finalSpawnEnv, resolvedProfileId, designatedWorktree, askCeiling, recordUnverifiedDirectory,
-          started: (proc) => { localStarted = proc },
-          resolveProgram: resolveClaudeForPty, getResumePickerPath, assertGatedDirectory, askGitEnvironment,
-        },
-      }, localLaunchCore)
+      // The package's start, handed what its prepare answered; it answers what it launched and the line to type
+      // after its wait.
+      if (!request || !group || 'shell' in ready) throw notStartable(assistantId)
+      const started = group.start({ ...request, prepared: { ...ready.prepared, started: (proc) => { localStarted = proc } } }, localLaunchCore)
       ptyProcess = started.ptyProcess
       claudeLaunchedAt = started.launchedAt
       effectiveLaunchCwd = started.launchCwd ?? effectiveLaunchCwd
@@ -1910,8 +1466,7 @@ function spawnPtyResolved(
   // terminal here (agent null, appStartedCli false), and `signInProvider`
   // makes it count as the provider it starts in use while it is open
   // (Run.signInProvider).
-  const launchAgent = options?.provider ?? 'claude'
-  run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : launchAgent, appStartedCli: localLaunch !== null, startMark: options?.startMark, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) }, launchWriteScheduled)
+  run = adoptRun(sessionId, { ptyProcess, window: win, agent: options?.shellOnly ? null : assistantId, appStartedCli: localLaunch !== null, startMark: options?.startMark, ...(signInPtyProvider !== null ? { signInProvider: signInPtyProvider } : {}) }, launchWriteScheduled)
   if (!takenOver) dropResumeAtFreshStart(sessionId, options) // a new conversation: the old one is let go of now a process runs, not while the start was held
   const exiting = run // S2.6 H3: its exit point armed first; a throw before the live mark ends it as `failed`, then the session
   try {
@@ -1921,7 +1476,7 @@ function spawnPtyResolved(
     if (localLaunch) noteLaunchProvider(sessionId, localLaunch.id)
     // S2.7.4: a plain shell runs on the profile it was started under, under
     // its tab's provider; with none, no account is known.
-    if (options?.shellOnly) setAccount(sessionId, resolvedProfileId ? { provider: launchAgent, id: resolvedProfileId } : null)
+    if (options?.shellOnly) setAccount(sessionId, resolvedProfileId ? { provider: assistantId, id: resolvedProfileId } : null)
     // #48: a shell-only session pinned to a profile (a plain shell, or the
     // add-account /login shell) runs in that profile's credential home for its
     // whole life, but by design never captures an identity (B3), so it was
@@ -1938,20 +1493,18 @@ function spawnPtyResolved(
     // P3.15 rounds 3 and 4 (K1, P4): every session's PTY, of every kind: an
     // error on its input or its output never quits the app.
     guardSessionPty(win, sessionId, run)
-    updateSessionMeta({ id: sessionId, label: options?.configLabel ?? sessionId, cwd: options?.cwd, provider: options?.provider ?? 'claude' })
+    updateSessionMeta({ id: sessionId, label: options?.configLabel ?? sessionId, cwd: options?.cwd, provider: assistantId })
     // Watchdog (#235): any interactive Claude session on this computer arms here at spawn (the PTY runs claude directly).
     // A tab on another machine arms later, from the helper's own tab (remote-helper/): at spawn its PTY carries the
     // handshake (auth prompts, remote-controlled MOTD), which the watchdog must never be in a position to type into.
     // Never a bare shell (shellOnly), or an Ask Conductor one-shot (#266
     // MAJOR-5: an ephemeral ask surface must not grow a retry badge). No-op when
     // the feature is off (default). feedData already flows for every session.
-    // P3.10 (row 43): a LOCAL Codex session too, with Codex's own patterns
-    // (watchdog/codex-patterns.ts); a Codex session on another machine is the
-    // session helper's (remote-helper/index.ts), and is not watched yet.
-    const watchdogProvider = options?.provider ?? 'claude'
-    if (!options?.shellOnly && !options?.ssh && (watchdogProvider === 'claude' || watchdogProvider === 'codex')) {
+    // Which assistants are watched, each with its own patterns, is the
+    // watchdog's own answer (P3.10, row 43; watchdog-manager.ts).
+    if (!options?.shellOnly && !options?.ssh) {
       getWatchdogManager()?.startWatchdog(sessionId, {
-        provider: watchdogProvider,
+        provider: assistantId,
         ssh: false,
         shellOnly: false,
         // Explicit kind flag (#266 MAJOR-5), never the askPrompt heuristic: that
@@ -1964,10 +1517,10 @@ function spawnPtyResolved(
 
     const { logSup } = bindLoggingRun({
       sessionId, options, localLaunch, effectiveLaunchCwd, resumeUuidForBind, resolvedProfileId, codexLaunchedAt, claudeLaunchedAt,
-      runProvider: (options?.provider ?? 'claude') === 'codex' ? 'codex' : 'claude',
-      codexRunProvider: !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'codex',
-      claudeRunProvider: !options?.ssh && !options?.shellOnly && (options?.provider ?? 'claude') === 'claude',
-      provider: options?.provider ?? 'claude',
+      runProvider: assistantId,
+      codexRunProvider: localLaunch?.provider.recordedByRolloutBinder === true,
+      claudeRunProvider: localLaunch?.provider.recordedByTranscriptBinder === true,
+      provider: assistantId,
     })
     // The session's end ends its logging run (finishSession's loggingRun row).
     run.logSup = logSup
@@ -2102,10 +1655,15 @@ setLaunchBindingPorts({
 const localLaunchCore: LocalLaunchCore = {
   ...lifecycleCore(), bindCodexLease, bindCodexPane, mintCodexHooks, keepCodexHooks, takenCodexLeases, releaseCodexLeaseOnExit: releaseLeaseWhenGone,
   closeRunScreens, typeAskQuestion, typeFirstCommand: (...a) => typeFirstCommand(...a), askLaunchFolderHolds, spawnAgentPty, noteAgentRunFolder: holdRunFolder, watchBundledConptyEarlyExit,
-  // What Claude Code's start takes back and reads (providers/claude/local-launch.ts). Each is read when it is called, so
+  // What Claude Code's start takes back and reads (providers/claude/prepare.ts, local-launch.ts). Each is read when it is called, so
   // a test that stands in for one of these modules is touched only by a launch that asks.
   releaseRunFiles: (id) => releaseRunFiles(id), releaseRunToken: (id) => releaseRunToken(id), removeFailedLaunchFiles: (id) => removeFailedLaunchFiles(id),
-  resumeTargetTaken: (id) => resumeTargetTaken(id), resourcesDirectory: () => getResourcesDirectory(),
+  resumeTargetTaken: (id) => resumeTargetTaken(id), resumeTargetOf: (id) => resumeTargetOf(id), resourcesDirectory: () => getResourcesDirectory(),
+  accountSetUpHere: (id) => isValidProfileId(id) && fs.existsSync(getProfileConfigDir(id)),
+  primaryAccountSetUpHere: () => {
+    const primary = getPrimaryProfileId()
+    return primary && fs.existsSync(getProfileConfigDir(primary)) ? primary : undefined
+  },
 }
 
 export function writePty(sessionId: string, data: string): void {

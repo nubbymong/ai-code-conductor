@@ -115,6 +115,8 @@ const mainFrame = { id: 'top' }
 const webContents = { mainFrame }
 const win = { isDestroyed: () => false, webContents }
 registerPtyHandlers(() => win as never)
+// pty:spawn asks the session's own package what its start takes: the app's packages, registered.
+await (await import('../../helpers/app-packages')).registerAppPackages()
 const spawn = h.handlers.get('pty:spawn')!
 const publish = h.handlers.get(IPC.ASK_CONDUCTOR_STATE)!
 const kill = h.listeners.get('pty:kill')!
@@ -185,6 +187,22 @@ describe('pty:spawn marks an Ask Conductor launch on Claude Code', () => {
     expect(h.freshProbes).toBe(1)
     expect(h.built).toEqual([])
     expect(h.spawned).toEqual([{ id: SID, markAtSpawn: null, askAtSpawn: true }])
+  })
+
+  // Mutation to prove this can fail: mark it by the assistant's name (`launchProvider === 'claude'`).
+  it('[host] an assistant that does not say it takes the mod is not marked, and nothing is made ready for it', async () => {
+    const core = await import('../../../src/main/providers/core')
+    core._resetProviderRegistryForTest()
+    core.registerProvider({ id: 'claude' } as never)
+    h.version = '2.1.341'
+    try {
+      await spawn({}, SID, { cwd: 'C:/res/help', isAsk: true })
+      expect([h.built, h.aheads]).toEqual([[], []])
+      expect(h.spawned).toEqual([{ id: SID, markAtSpawn: null, askAtSpawn: false }])
+    } finally {
+      core._resetProviderRegistryForTest()
+      await (await import('../../helpers/app-packages')).registerAppPackages()
+    }
   })
 
   it('[host] Ask on the other assistant is not marked: it keeps working as it did, unmodded', async () => {

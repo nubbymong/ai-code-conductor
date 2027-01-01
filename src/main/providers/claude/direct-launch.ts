@@ -256,7 +256,7 @@ export interface ClaudeDirectStartInputs extends ClaudeDirectLaunchOptions {
   way: ClaudeStartWay
   sessionId: string
   env: Record<string, string>
-  /** Ask Conductor's git rule (pty-manager askGitEnvironment), applied again
+  /** Ask Conductor's git rule (prepare.ts askGitEnvironment), applied again
    *  after the profile's difference; null for any other launch. */
   askGit: ((env: Record<string, string>) => NodeJS.ProcessEnv) | null
   /** Names the profile is never taken from (a session on an added account:

@@ -31,7 +31,8 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
 import { SESSION_NAME_ENV, launchSessionName, remoteSessionNameArgs, sessionNameEnvValue, sessionNameRef } from '../../../src/main/session-name-launch'
 import { buildClaudeLaunchCommand, quoteArgForShell } from '../../../src/main/providers/claude/launch-command'
 import { buildClaudeDirectLaunch } from '../../../src/main/providers/claude/direct-launch'
-import { buildClaudeLocalSpawn } from '../../../src/main/providers/claude/spawn'
+import { buildClaudeLocalSpawn, claudeTerminalTabEnv } from '../../../src/main/providers/claude/spawn'
+import { flatTerminalTab } from '../../helpers/flat-launch'
 import { cleanSessionName, sessionNameForWindowsShell } from '../../../src/shared/session-name'
 
 const BS = String.fromCharCode(92)
@@ -307,7 +308,7 @@ describe('buildClaudeLocalSpawn: an inherited value reaches no session', () => {
   const source = { SystemRoot: `C:${BS}Windows`, PATH: `C:${BS}Windows${BS}System32`, SHELL: '/bin/bash', CCC_SESSION_NAME: 'inherited', ccc_session_name: 'x', Ccc_Session_Name: 'y', KEEP: '1' }
   // Mutation to prove this can fail: drop the strip.
   it('a terminal tab', () => {
-    const { env } = buildClaudeLocalSpawn({ sessionId: 's1', shellOnly: true, cols: 80, rows: 24 }, source)
+    const { env } = flatTerminalTab({ terminalTabEnv: claudeTerminalTabEnv }, { sessionId: 's1', shellOnly: true, cols: 80, rows: 24 }, source)
     expect(Object.keys(env).filter((k) => k.toUpperCase() === SESSION_NAME_ENV)).toEqual([])
     expect(env.KEEP).toBe('1')
   })

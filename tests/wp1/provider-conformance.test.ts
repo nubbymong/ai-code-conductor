@@ -46,7 +46,7 @@ import { claudeDescriptor } from '../../src/renderer/providers/claude'
 import { codexDescriptor } from '../../src/renderer/providers/codex'
 import { composeProviders, composedProviderIds } from '../../src/main/providers/compose'
 import { _setRootsForTest, getProfileConfigDir, setupProfileLinks } from '../../src/main/account-profiles'
-import { listProviderPackages, packageRegistrationProblem, tryGetProviderPackage, _resetProviderRegistryForTest, AccountsService, ConsumerLeaseRegistry, SecretHandleStore } from '../../src/main/providers/core'
+import { listProviderPackages, packageRegistrationProblem, providerMembers, tryGetProviderPackage, _resetProviderRegistryForTest, AccountsService, ConsumerLeaseRegistry, SecretHandleStore } from '../../src/main/providers/core'
 import type { ProviderPackage } from '../../src/main/providers/core'
 import type { RendererProviderDescriptor } from '../../src/renderer/providers/core'
 import { composeRendererProviders, composedRendererProviderIds } from '../../src/renderer/providers'
@@ -286,6 +286,37 @@ describe('composition roots (WP1.66)', () => {
   })
 })
 
+// What pty:spawn and the saved tabs read of a tab's own package (no name is compared there). The values are written out:
+// a package that loses one starts without its wait for the first profile steps, its token folders or Ask Conductor's mod.
+describe('what a start on this computer is told by the packages the composition root registers', () => {
+  beforeEach(() => { _resetProviderRegistryForTest() })
+
+  it('Claude Code: the primary account with none named, token files, Ask Conductor\'s mod, its conversations bound from its transcripts, and no session launch of the accounts service', () => {
+    composeProviders()
+    const claude = tryGetProviderPackage('claude')!
+    expect({ ...claude.session }).toMatchObject({ primaryAccountByDefault: true, writesTokenFiles: true, takesAskMod: true, recordedByTranscriptBinder: true })
+    expect(claude.session.recordedByRolloutBinder).toBeUndefined()
+    expect(claude.launch?.kinds).toEqual(['review'])
+  })
+
+  // So the hook folders are prepared for Codex exactly while it is on (codex-hook-folders.ts hookFolderPreparation).
+  it('Codex\'s package alone wants folders for its hooks', () => {
+    composeProviders()
+    expect(providerMembers(['prepareHookFolders']).map(({ id }) => id)).toEqual(['codex'])
+  })
+
+  it('Codex: its session launches are the accounts service\'s to prepare, its conversations bound from its session files, and none of those three facts', () => {
+    composeProviders()
+    const codex = tryGetProviderPackage('codex')!
+    expect(codex.launch?.kinds).toEqual(['session', 'review', 'background'])
+    expect(codex.session.recordedByRolloutBinder).toBe(true)
+    expect(codex.session.primaryAccountByDefault).toBeUndefined()
+    expect(codex.session.writesTokenFiles).toBeUndefined()
+    expect(codex.session.takesAskMod).toBeUndefined()
+    expect(codex.session.recordedByTranscriptBinder).toBeUndefined()
+  })
+})
+
 // Every package that claims reviews answers a text-only analysis
 // (ProviderReviewOperations.run, purpose 'analysis'), with its own form, or says
 // it cannot: Ask Conductor's answer in place runs through it, for any assistant.
@@ -506,16 +537,11 @@ describe('the harness contract: each registered package claims a level, and is h
    *  needs an owner decision. The ceiling below is the count today and must
    *  equal it, as the provider-name ceilings do: a row taken out lowers it in
    *  the same change, so a freed row can never be added back without a changed
-   *  number in review. The launch move's first part moved Claude Code's start
-   *  into its package (providers/claude/local-launch.ts) and took no row: the
-   *  tab rows stay while the prologue a tab shares with it (the account, the
-   *  deferrals, the profile home's variables, the shell) is still the
-   *  manager's. The launch line has no row: the line and what is waited for
-   *  before it are asked of the package. */
-  const BUILT_IN_CEILING = 9
+   *  number in review. The tab and the launch line have no row: Claude Code's
+   *  start, what comes before it and what is waited for are asked of its
+   *  package (providers/claude/prepare.ts, local-launch.ts, start.ts). */
+  const BUILT_IN_CEILING = 7
   const BUILT_IN: ReadonlyArray<readonly [string, string, Place, string, string]> = [
-    ['claude', 'tab', 'local', 'src/main/pty-manager.ts', 'spawnPty'],
-    ['claude', 'tab', 'helperHere', 'src/main/pty-manager.ts', 'spawnPty'],
     ['claude', 'status', 'local', 'src/main/attention-source.ts', 'attentionForEvent'],
     ['claude', 'status', 'helperHere', 'src/main/attention-source.ts', 'attentionForEvent'],
     ['claude', 'status', 'helperThere', 'src/main/attention-source.ts', 'attentionForEvent'],

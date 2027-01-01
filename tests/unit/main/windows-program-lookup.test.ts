@@ -89,7 +89,8 @@ vi.mock('../../../src/main/ipc/setup-handlers', () => ({ getResourcesDirectory: 
 vi.mock('../../../src/main/help-workspace', () => ({ ensureHelpWorkspace: () => null }))
 vi.mock('../../../src/main/provider-launch-gate', () => ({ providerProbeRefusal: () => null, providerLaunchRefusal: () => null }))
 
-const { resolveClaudeBinary, buildClaudeLocalSpawn, CLAUDE_NOT_ON_PATH } = await import('../../../src/main/providers/claude/spawn')
+const { resolveClaudeBinary, claudeTerminalTabEnv, CLAUDE_NOT_ON_PATH } = await import('../../../src/main/providers/claude/spawn')
+const { flatTerminalTab } = await import('../../helpers/flat-launch')
 const { registerCliHandlers } = await import('../../../src/main/ipc/cli-handlers')
 // The app asks the session's own package what a start waits for: Claude Code's real one is registered.
 ;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers()
@@ -163,12 +164,12 @@ describe('programs are found only in PATH\'s absolute folders', () => {
 
   it('an elevated terminal: gsudo by its full path around PowerShell by its full path; none -> nothing starts', () => {
     have('C:\\Tools\\gsudo.exe')
-    const r = buildClaudeLocalSpawn({ sessionId: 's', cols: 80, rows: 24, shellOnly: true, elevated: true } as never, ENV)
+    const r = flatTerminalTab({ terminalTabEnv: claudeTerminalTabEnv }, { sessionId: 's', cols: 80, rows: 24, shellOnly: true, elevated: true }, ENV)
     expect(r.cmd).toBe('C:\\Tools\\gsudo.exe')
     expect(r.args).toEqual(['C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe'])
     onlyAbsoluteAsked()
     have()
-    expect(() => buildClaudeLocalSpawn({ sessionId: 's', cols: 80, rows: 24, shellOnly: true, elevated: true } as never, ENV)).toThrow(/gsudo/)
+    expect(() => flatTerminalTab({ terminalTabEnv: claudeTerminalTabEnv }, { sessionId: 's', cols: 80, rows: 24, shellOnly: true, elevated: true }, ENV)).toThrow(/gsudo/)
   })
 
   it('the CLI check walks PATH\'s folders and starts no process', async () => {

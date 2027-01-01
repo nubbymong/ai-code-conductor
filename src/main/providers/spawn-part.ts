@@ -31,8 +31,8 @@ import type { HarnessOptionsPart, SpawnPartWithOptions } from './core'
  *  spawn-parts.test.ts holds the list). A key a harness alone reads is not one
  *  of these: it is in that harness's part. */
 export const SPAWN_SHARED_KEYS = [
-  'sessionId', 'provider', 'cwd', 'cols', 'rows', 'ssh', 'shellOnly', 'elevated', 'fullyQualifiedLookup', 'signIn',
-  'terminalSecret', 'commandSecrets', 'configLabel', 'useResumePicker', 'model', 'effortLevel', 'hostColorScheme', 'askPrompt',
+  'sessionId', 'provider', 'cwd', 'cols', 'rows', 'ssh', 'configLabel', 'useResumePicker', 'model', 'effortLevel',
+  'hostColorScheme', 'askPrompt',
 ] as const satisfies readonly (keyof SpawnShared)[]
 
 type AssertTrue<T extends true> = T

@@ -82,6 +82,10 @@ beforeEach(() => {
   h.supervisor = null
   h.heads.clear()
   h.remote.clear()
+  // Which tabs a save may give a conversation is each session's own provider's answer (recordedByTranscriptBinder).
+  _resetProviderRegistryForTest()
+  registerProvider({ id: 'claude', recordedByTranscriptBinder: true } as never)
+  registerProvider({ id: 'codex' } as never)
 })
 
 describe('the app\'s session durability core, as main composes it', () => {

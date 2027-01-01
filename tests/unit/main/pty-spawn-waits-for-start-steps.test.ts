@@ -72,6 +72,8 @@ vi.mock('../../../src/main/provider-accounts', () => ({
 
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
 registerPtyHandlers(() => ({} as never))
+// pty:spawn asks the session's own package what its start takes: the app's packages, registered.
+await (await import('../../helpers/app-packages')).registerAppPackages()
 const spawn = handlers.get('pty:spawn')!
 const kill = handlers.get('pty:kill')!
 
@@ -117,6 +119,21 @@ describe('a local Claude launch that names no account, while the start\'s profil
     expect(await started).toBe('started')
     expect(spawnPty).toHaveBeenCalledTimes(1)
     expect(live.has(S)).toBe(true)
+  })
+
+  // Mutation to prove this can fail: hold it by the assistant's name (`launchProvider === 'claude'`).
+  it('is not held for an assistant that does not run such a start on the primary account', async () => {
+    const core = await import('../../../src/main/providers/core')
+    core._resetProviderRegistryForTest()
+    core.registerProvider({ id: 'claude' } as never)
+    holdTheSteps()
+    try {
+      expect(await outcome(spawn({}, S, { cwd: 'C:/w' }))).toBe('started')
+    } finally {
+      steps.open()
+      core._resetProviderRegistryForTest()
+      await (await import('../../helpers/app-packages')).registerAppPackages()
+    }
   })
 
   // Mutation to prove this can fail: start the launch without holding it as a prepared spawn.
