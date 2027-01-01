@@ -1,7 +1,7 @@
 /**
  * The hold pty:spawn puts on a local Claude Code launch while the start still
  * looks for Claude Code on Windows, with the REAL start module
- * (src/main/claude-start-lookup.ts) behind the REAL pty:spawn handler: its
+ * (src/main/providers/claude/start-lookup.ts) behind the REAL pty:spawn handler: its
  * own bound ends the hold and the launch starts; a newer spawn of the same
  * session id supersedes the one held; the start answering ends the hold
  * before the bound; and once the start's deadline has passed nothing is held.
@@ -248,7 +248,7 @@ describe('a local Claude Code launch held by the real start module, through the 
 
 // The same handler, at any later time: a launch with no recent answer about
 // Claude Code to read. The real launch-walk module
-// (src/main/claude-launch-walk.ts), the real walk and the real look for
+// (src/main/providers/claude/launch-walk.ts), the real walk and the real look for
 // node.exe are behind it; only the file test under them is a stand-in.
 // Nothing is ever held for this off Windows (the last case, which runs on
 // every platform); the cases that hold a launch run on Windows only.

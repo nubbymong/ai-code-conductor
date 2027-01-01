@@ -2,7 +2,7 @@
 // for brings this process's PATH up to date first (windows-path-refresh.ts
 // refreshWindowsPath), and each such call is counted
 // (windows-programs.ts noteWindowsPathRefresh), as is the one at start
-// (claude-start-lookup.ts), and a refresh that ends having added folders is
+// (providers/claude/start-lookup.ts), and a refresh that ends having added folders is
 // counted once more. That count is the only signal
 // that makes the PowerShell profile's kept answer (claude-cli-probe.ts) be
 // asked again, so Check again after a profile edit finds the change without
@@ -110,7 +110,7 @@ describe('each PATH refresh is counted (the one at start, a check the user asks 
   })
 
   // The refresh also runs at start now, when Claude Code is in no folder
-  // PATH names (claude-start-lookup.ts, regression since #638), and a check
+  // PATH names (providers/claude/start-lookup.ts, regression since #638), and a check
   // the user asks for runs while other lookups run. A profile question asked while the
   // registry is read starts PowerShell on the PATH from before, so its miss
   // says nothing about the PATH the refresh then builds.

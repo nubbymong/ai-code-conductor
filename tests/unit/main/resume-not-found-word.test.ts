@@ -1,5 +1,5 @@
 // What a tab whose conversation is nowhere is told, from the ONE answer its launch asked of this computer about the
-// resume list's node (spawn-claude-command.ts resumeNotFoundWord, asked once in providers/claude/local-launch.ts):
+// resume list's node (providers/claude/launch-command.ts resumeNotFoundWord, asked once in providers/claude/local-launch.ts):
 //  - the list is what starts (asked for, and its node found): nothing, the list is the answer;
 //  - it can start but this launch does not open it, or a slow check has not answered yet: the first word (Pick one);
 //  - it cannot (no script, no node.exe, node at a path the line does not start, a PATH folder that did not answer): the second.

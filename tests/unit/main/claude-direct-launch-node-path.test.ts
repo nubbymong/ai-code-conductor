@@ -1,6 +1,6 @@
 // beta.32 lane L3, review round 1: the resume list on a direct
 // start runs on a node.exe in a folder holding [ or ]. The PowerShell line
-// refuses such a path (spawn-claude-command.ts PICKER_NODE_UNSTARTABLE_RE): its
+// refuses such a path (providers/claude/launch-command.ts PICKER_NODE_UNSTARTABLE_RE): its
 // `&` reads [ and ] as a wildcard pattern. A direct start names the program
 // to the PTY by its path, no PowerShell reads it, so there is nothing to
 // refuse and the resume list stays. This file runs the REAL pickerNodeFor and

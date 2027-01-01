@@ -719,7 +719,7 @@ const CODEX_IMAGE_PASTE: HarnessCell = { members: ['session.clipboardPaste'] }
 const CODEX_IMAGE_PASTE_ON_MACHINE: HarnessCell = { members: ['session.remoteLaunch.launch', 'session.runScreen.clipboard'] }
 /** Sign in: the account's sign-in status, sign-in and sign-out in its realm, and the window's methods. */
 const CODEX_SIGN_IN: HarnessCell = { members: ['auth', 'descriptor.authMethods'] }
-// The empty parts of the groups a later piece fills (../parts).
+// The groups that have no members yet (../parts).
 export { CODEX_FIGURES } from './figures'
 export { CODEX_WATCH } from './watch'
 export { CODEX_CONVERSATIONS } from './conversations'

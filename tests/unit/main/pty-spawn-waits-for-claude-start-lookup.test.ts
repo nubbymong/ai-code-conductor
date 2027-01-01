@@ -1,6 +1,6 @@
 /**
  * On Windows, while the start still looks for Claude Code
- * (claude-start-lookup.ts: its walk of PATH and, when that finds none, the
+ * (providers/claude/start-lookup.ts: its walk of PATH and, when that finds none, the
  * PATH refresh, the first Claude Code lookup and the version probe),
  * pty:spawn holds a local Claude Code launch as a prepared spawn and starts
  * it only once they have answered (or the wait's bound passed), so a tab

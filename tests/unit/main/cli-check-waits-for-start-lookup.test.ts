@@ -5,7 +5,7 @@
 // were coming back; the bar took it as final and asked again 30 s later.
 //
 // The check (ipc/cli-handlers.ts IPC.CLI_CHECK) now waits for the start's own
-// look for Claude Code (claude-start-lookup.ts claudeStartLookupSettled: its
+// look for Claude Code (providers/claude/start-lookup.ts claudeStartLookupSettled: its
 // walk and, when that finds none, the PATH refresh and the first lookup), at
 // most that wait's own bound, and walks PATH after it. After the first
 // refresh it never waits; a refresh that fails or never ends never holds the

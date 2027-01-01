@@ -21,7 +21,7 @@
 //     their cmdlets bare, and import every module those cmdlets live in by
 //     name first, so no bare name makes the look either.
 // Mutations to prove each can fail: name Set-Location bare in windowsLine
-// (spawn-claude-command.ts) or in pty-manager's cd line; drop the module from
+// (providers/claude/launch-command.ts) or in pty-manager's cd line; drop the module from
 // any one cmdlet in any script above, or write one bare in lower case
 // (`new-object`); name one with another module; drop the profile lookup's
 // ModuleQualified line or move it after its first cmdlet; drop a module from

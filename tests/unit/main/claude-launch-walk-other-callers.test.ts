@@ -5,7 +5,7 @@
 // answer, found or not, and PATH is not walked again in place.
 //
 // So both wait first for the walk a session's launch waits for
-// (claude-launch-walk.ts): off the event loop, for at most the walk's one
+// (providers/claude/launch-walk.ts): off the event loop, for at most the walk's one
 // deadline. Without that wait a Claude Code installed in the last minute,
 // into a folder PATH already names, was seen by neither for up to a minute,
 // while the check beside the path (IPC.CLI_CHECK, which walks every time)

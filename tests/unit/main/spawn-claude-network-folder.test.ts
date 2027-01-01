@@ -1,4 +1,4 @@
-// A Claude Code session in a network folder (src/main/spawn-claude-command.ts
+// A Claude Code session in a network folder (src/main/providers/claude/launch-command.ts
 // buildClaudeLaunchCommand): cmd.exe cannot start in a share or a device path
 // (two leading slashes of either kind), so a launch line that would start
 // Claude Code's npm launcher (claude.cmd) in such a folder is refused with the

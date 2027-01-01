@@ -145,7 +145,7 @@ describe('the refresh is process-wide, and a lookup by name can then find anothe
   })
 
   // The same read also runs once at start, with no check asked for
-  // (claude-start-lookup.ts, the Windows start-up fix): the decision record
+  // (providers/claude/start-lookup.ts, the Windows start-up fix): the decision record
   // names that trigger, that its rules are the ones already decided, and
   // that a program is then run with no check asked for either (the version
   // probe runs the Claude Code found in a folder the read appended).

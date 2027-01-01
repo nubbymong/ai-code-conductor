@@ -391,7 +391,7 @@ describe('an npm install keeps today\'s PowerShell line', () => {
     // Brackets in an npm install's path are refused on that line, as before (D24 keeps it).
     const npm = 'C:\\Users\\Zo\u00eb O Neil (x)\\AppData\\Roaming\\npm\\claude.cmd'
     expect(claudeStartWay({ platform: 'win32', claudeBin: npm, startInPowerShell: false, profile: () => ({ ok: true, reading: null }) })).toEqual({ direct: false, why: CLAUDE_NOT_NATIVE })
-    // The golden lines themselves are spawn-claude-command's own tests, untouched by this lane.
+    // The golden lines themselves are the launch command builder's own tests, untouched by this lane.
     expect(buildClaudeLaunchCommand({ platform: 'win32', cwd: 'C:\\p', claudeBin: npm, extraFlags: ' --effort high', agentsFlag: '' })).toContain(`& '${npm}' --effort high; exit`)
   })
 })

@@ -5,7 +5,7 @@
 //
 //  - Claude Code, the last resort of the launch's resolution (providers/claude/
 //    spawn.ts findClaudeOnWindows);
-//  - node.exe for the resume list (spawn-claude-command.ts pickerNodeOnWindows);
+//  - node.exe for the resume list (providers/claude/launch-command.ts pickerNodeOnWindows);
 //  - gsudo.exe for an elevated terminal (gsudo-lookup.ts, providers/claude/spawn.ts);
 //  - macOS and Linux: the login shell asked for its PATH
 //    (claude-cli-probe.ts claudeInLoginShellPathForLaunch).

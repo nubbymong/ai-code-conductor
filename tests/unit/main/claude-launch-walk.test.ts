@@ -6,7 +6,7 @@
 // start's own walk was moved off that thread before).
 //
 // Now a launch with no answer to read waits (pty:spawn holds it as a prepared
-// spawn) for a walk made off the event loop (claude-launch-walk.ts), the one
+// spawn) for a walk made off the event loop (providers/claude/launch-walk.ts), the one
 // walk every caller shares. PATH's order holds: the walk waits for every
 // folder in turn and never passes one that has not answered, so it names what
 // a walk in place would name. The launch waits for it until the walk's one
@@ -866,7 +866,7 @@ describe('a launch that opens the resume list (it starts node.exe, found the sam
   // look 30 s after it, and that look is past its deadline 20 s later, with
   // the older answer still kept. The newer look not having said does not take
   // back an answer that is kept. Mutation to prove this can fail: call a look
-  // past its deadline unanswered whatever is kept (spawn-claude-command.ts
+  // past its deadline unanswered whatever is kept (providers/claude/launch-command.ts
   // pickerNodeLookUnanswered, without its recentPickerNodeAnswer clause).
   it('a newer look for node.exe past its deadline does not discard the answer still kept: the resume list opens with the kept node.exe, and nothing is walked in place', async () => {
     process.env.PATH = `${GONE};${NODEJS}`

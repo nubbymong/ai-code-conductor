@@ -117,7 +117,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
   startProfileStepsPending: () => steps.pending,
   startProfileStepsSettled: () => steps.settled,
 }))
-// The start's look for Claude Code (claude-start-lookup.ts): pending while
+// The start's look for Claude Code (providers/claude/start-lookup.ts): pending while
 // `pending`, answered when the test opens its gate.
 const lookup = vi.hoisted(() => ({ pending: false, settled: Promise.resolve() as Promise<void>, open: () => {} }))
 vi.mock('../../../src/main/providers/claude/start-lookup', async (importOriginal) => ({

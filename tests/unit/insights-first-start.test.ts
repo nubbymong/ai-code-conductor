@@ -7,7 +7,7 @@
 // warm-up; nothing is started.
 //
 // Before it resolves Claude Code, the run waits for the walk of PATH a
-// session's launch waits for (claude-launch-walk.ts; the last two cases). On
+// session's launch waits for (providers/claude/launch-walk.ts; the last two cases). On
 // Windows the resolution takes a walk under a minute old as the answer, found
 // or not, and that walk is made off the event loop and waited for no longer
 // than its deadline: so a Claude Code installed a moment ago is found, and

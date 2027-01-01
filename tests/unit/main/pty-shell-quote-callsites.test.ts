@@ -1,6 +1,6 @@
 /**
  * The two launch-line values in pty-manager that are NOT built by
- * spawn-claude-command, and therefore did not inherit its quoting fix.
+ * providers/claude/launch-command.ts, and therefore did not inherit its quoting fix.
  *
  * Both were confirmed executing arbitrary PowerShell during an independent
  * review, from the same config JSON as the originally-reported working

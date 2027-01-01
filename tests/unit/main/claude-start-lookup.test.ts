@@ -5,7 +5,7 @@
 //
 // At start, with Claude Code switched on, main marks the start pending and
 // walks PATH for Claude Code once, in a launch's order but off its own thread
-// (claude-start-lookup.ts). Found: nothing more is held and nothing refreshed,
+// (providers/claude/start-lookup.ts). Found: nothing more is held and nothing refreshed,
 // and the version probe starts at once. Not found: main brings PATH up to
 // date from the registry, looks for Claude Code, then runs the version probe;
 // a launch asked for meanwhile waits for all three, bounded, then resolves as

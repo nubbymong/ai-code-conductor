@@ -176,7 +176,7 @@ describe('a Claude session of a user whose login shell is not of the sh family',
   // A launch never starts the login shell in place (it would hold the main
   // process for as long as the shell's start-up files take). pty:spawn holds
   // it while the question is asked off the event loop
-  // (claude-launch-walk.ts), so the launch is built with the answer kept; these
+  // (providers/claude/launch-walk.ts), so the launch is built with the answer kept; these
   // cases ask the question first, as that hold does.
   const loginQuestions = () => h.async.filter((c) => c.args[0] === '-l' && c.args[c.args.length - 1] === LOGIN_SHELL_PATH_COMMAND)
   const prepare = (source: NodeJS.ProcessEnv) => claudeInLoginShellPathAsync(source, h.platform)

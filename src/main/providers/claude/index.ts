@@ -389,7 +389,7 @@ const CLAUDE_SIGN_IN: HarnessCell = { members: ['auth', 'descriptor.authMethods'
 /** The user's own settings in an added account: one part serves every place, and on a machine it is the same object on
  *  the remote launch's accounts. */
 const CLAUDE_SETTINGS_HERE: HarnessCell = { members: ['settings.compose'] }
-// The empty parts of the groups a later piece fills (../parts).
+// The groups that have no members yet (../parts).
 export { CLAUDE_FIGURES } from './figures'
 export { CLAUDE_WATCH } from './watch'
 export { CLAUDE_CONVERSATIONS } from './conversations'
