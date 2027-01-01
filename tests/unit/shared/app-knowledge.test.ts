@@ -3915,9 +3915,14 @@ describe('what is said of Switch account on a Mac', () => {
     expect(all).toContain('Switching accounts applies to local sessions (on a Mac, not to a Claude Code one, which keeps its account)')
   })
 
+  // One added account is one to switch to for a session that runs on none: nothing here asks for a second one.
+  it('asks for another account, not a second one', () => {
+    expect(all.match(/with another account(?: of its assistant)?, press it for Switch account/g)).toHaveLength(2)
+  })
+
   it('stands in the user guide, beside the two ways to it', () => {
     const guide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
-    expect(guide).toContain("With a second account for its assistant, switch a session's account from its sidebar right-click menu")
+    expect(guide).toContain("With another account for its assistant, switch a session's account from its sidebar right-click menu")
     expect(guide).toContain('(On macOS a local Claude Code session keeps its account:')
   })
 })

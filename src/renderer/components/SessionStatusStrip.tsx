@@ -238,8 +238,8 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   const profiles = useAccountProfilesStore((s) => s.profiles)
   const accountAliases = useSettingsStore((s) => s.settings.accountAliases)
   const accountColourOverrides = useSettingsStore((s) => s.settings.accountColourOverrides)
-  // Mid-session account switch (respawn + resume): gated on having at least 2
-  // accounts of the session's provider (need a real choice). Selector form on
+  // Mid-session account switch (respawn + resume): gated on a real choice among
+  // the accounts of the session's provider (canSwitchAccountForSession). Selector form on
   // every read so the strip never re-renders on unrelated store churn.
   // P3.6 (row 22): one list for every provider (utils/switchAccountItems).
   // Only the list, the chip and its colour are read from the account list
@@ -252,7 +252,7 @@ function SessionStatusStripBand({ sessionId }: SessionStatusStripProps) {
   // that account's identity chip, by the footer's label rule.
   const providerChip = useProviderAccountChip(session)
   const emailColourKey = useEmailChipColourKey(session?.accountEmail, { profiles, overrides: accountColourOverrides }, session?.accountColour)
-  const canSwitchAccount = canSwitchAccountForSession({ provider: session?.provider, isSsh: !!session?.sshConfig, viaHelper: helperTab.viaHelper, shellOnly: !!session?.shellOnly, profileCount: profiles.length, providerAccountCount: switchItems.length })
+  const canSwitchAccount = canSwitchAccountForSession({ provider: session?.provider, isSsh: !!session?.sshConfig, viaHelper: helperTab.viaHelper, shellOnly: !!session?.shellOnly, profileCount: profiles.length, profiles, profileId: session?.profileId, isAsk: session?.kind === 'ask', providerAccountCount: switchItems.length })
   // 2.1.3-beta.44: what the account of this line says of a switch.
   const next = useSwitchNext(session, switchItems)
   const waitsFor = useSwitchWaitsFor(sessionId)

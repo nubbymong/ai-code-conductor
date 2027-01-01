@@ -883,7 +883,7 @@ Clear the name (blank + Enter) to revert to the config's label.
 ## Multiple accounts
 
 The app isolates accounts per session so you can run different Claude logins
-side by side. With a second account for its assistant, switch a session's
+side by side. With another account for its assistant, switch a session's
 account from its sidebar right-click menu → *Switch account* (its accounts
 open beside the menu), or from the account pill at the far left of its status
 line. Point at the account there, or in the tab's header, for the address it is

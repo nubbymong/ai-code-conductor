@@ -456,7 +456,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowTi
   collapsedRef.current = collapsed
 
   // Mid-session account switch (respawn + resume) for the session context menu.
-  // Gated on having 2+ profiles. The hook is bound to whichever
+  // Gated on a real choice (canSwitchAccountForSession). The hook is bound to whichever
   // session currently has its context menu open; it reads the live session and
   // no-ops when the chosen account equals the current one.
   const accountProfiles = useAccountProfilesStore((s) => s.profiles)
@@ -478,7 +478,7 @@ export default function Sidebar({ currentView, onViewChange, collapsed, onShowTi
   const menuHelper = useHelperTabHost(menuSession)
   const cliMachines = useCliSignInMachines()
   const menuSwitchItems = switchAccountItems(menuSession, { profiles: accountProfiles, aliases: accountAliases, snapshot: accountsSnapshot }, menuHelper.host)
-  const canSwitchAccount = canSwitchAccountForSession({ provider: menuSession?.provider, isSsh: !!menuSession?.sshConfig, viaHelper: menuHelper.viaHelper, shellOnly: !!menuSession?.shellOnly, profileCount: accountProfiles.length, providerAccountCount: menuSwitchItems.length })
+  const canSwitchAccount = canSwitchAccountForSession({ provider: menuSession?.provider, isSsh: !!menuSession?.sshConfig, viaHelper: menuHelper.viaHelper, shellOnly: !!menuSession?.shellOnly, profileCount: accountProfiles.length, profiles: accountProfiles, profileId: menuSession?.profileId, isAsk: menuSession?.kind === 'ask', providerAccountCount: menuSwitchItems.length })
 
   // Inject attention styles on mount
   useEffect(() => {

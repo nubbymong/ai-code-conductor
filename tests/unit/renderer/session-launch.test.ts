@@ -169,6 +169,48 @@ describe('canSwitchAccountForSession', () => {
   })
 })
 
+// #990: one account alone is one to go to for a session that is not on it.
+describe('canSwitchAccountForSession with one account on the list', () => {
+  const added = [{ id: 'profile-added' }]
+  const primary = [{ id: 'profile-first', isPrimary: true }]
+  const one = (profiles: Array<{ id: string; isPrimary?: boolean }>, more: Partial<Parameters<typeof canSwitchAccountForSession>[0]> = {}) =>
+    canSwitchAccountForSession({ profileCount: profiles.length, profiles, ...more })
+
+  it('is offered to a session that names none, where the account is an added one', () => {
+    expect(one(added)).toBe(true)
+  })
+  it('is not offered to a session on that account', () => {
+    expect(one(added, { profileId: 'profile-added' })).toBe(false)
+  })
+  it('is not offered where the one account is the primary, named or not', () => {
+    expect(one(primary)).toBe(false)
+    expect(one(primary, { profileId: 'profile-first' })).toBe(false)
+  })
+  it('is offered to a session that names an account the list no longer holds', () => {
+    expect(one(added, { profileId: 'profile-gone' })).toBe(true)
+  })
+  it('is not offered with no account at all', () => {
+    expect(one([])).toBe(false)
+  })
+  it('leaves Ask Conductor, terminal only tabs, tabs on a machine and other providers as they were', () => {
+    expect(one(added, { isAsk: true })).toBe(false)
+    expect(one(added, { shellOnly: true })).toBe(false)
+    expect(one(added, { isSsh: true })).toBe(false)
+    expect(one(added, { isSsh: true, viaHelper: true })).toBe(false)
+    const other = PROVIDER_IDS.find((p) => p !== 'claude')!
+    expect(one(added, { provider: other, providerAccountCount: 1 })).toBe(false)
+  })
+  it('is not offered on a Mac', () => {
+    const before = (globalThis as { window?: unknown }).window
+    ;(globalThis as { window?: unknown }).window = { electronPlatform: 'darwin' }
+    try {
+      expect(one(added)).toBe(false)
+    } finally {
+      ;(globalThis as { window?: unknown }).window = before
+    }
+  })
+})
+
 describe('isHelperTab (2.1.3-beta.20 section 5)', () => {
   it('an SSH tab kept by the helper, or one main says runs through it now', () => {
     expect(isHelperTab({ sessionType: 'ssh', remoteVia: 'helper' }, false)).toBe(true)
