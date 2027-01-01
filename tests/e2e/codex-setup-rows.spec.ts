@@ -60,7 +60,7 @@ import {
   folderHolds, claudeHeld, keptVersionAnswer, exitCodex, closeTab,
 } from './helpers/codex-setup'
 import {
-  unansweredFaults, lastAssistantFaults, codexOnlyFaults, ownSignInFaults, offFaults, unwrapped, isClaudeRun, isCodexRun, toolList, toolListFaults,
+  unansweredFaults, lastAssistantFaults, codexOnlyFaults, ownSignInFaults, offFaults, unwrapped, isAppCheck, isClaudeRun, isCodexRun, toolList, toolListFaults,
   longestUnread, BROWSER_TOOLS, CODEX_ONLY_MOMENTS, LONG_WATCH_MS, OFF_MOMENTS, OWN_STARTS, UNASKED_MOMENTS,
   type Given, type LastPress, type Moment, type StartRead, type UnansweredReading,
 } from './helpers/codex-setup-judges'
@@ -136,15 +136,25 @@ const textOf = async (page: Page, testId: string): Promise<string | null> => {
 const savedOn = (dataDir: string, providerId: 'claude' | 'codex'): boolean =>
   savedSettings(dataDir)[providerId === 'claude' ? 'claudeEnabled' : 'codexEnabled'] !== false
 
-/** The app's own checks of Codex after a start are over: it has looked for Codex, and no Codex program has run for a few seconds. */
-async function codexChecksOver(page: Page): Promise<void> {
-  await expect.poll(async () => (await installationsOf(page)).codex?.discoveryState ?? 'unchecked', { timeout: 90_000, message: 'the start never looked for Codex' }).not.toBe('unchecked')
-  const until = Date.now() + 60_000
-  let quietFrom = Date.now()
-  while (Date.now() - quietFrom < 3_000 && Date.now() < until) {
-    if ((await codexGiven()).length) quietFrom = Date.now()
+/**
+ * Read the Codex programs until the app's own checks after a start are over: it has looked for Codex, and none has run
+ * for a few seconds. Every one of them is kept for the judge, which takes none but those checks.
+ */
+async function readCodexChecks(page: Page): Promise<{ seen: Given[]; left: Given[]; reads: number }> {
+  const seen = new Map<number, Given>()
+  const until = Date.now() + 90_000
+  let [quietFrom, looked, reads] = [Date.now(), false, 0]
+  let left: Given[] = []
+  do {
+    looked ||= ((await installationsOf(page)).codex?.discoveryState ?? 'unchecked') !== 'unchecked'
+    left = await codexGiven()
+    reads++
+    for (const p of left) seen.set(p.pid, p)
+    if (left.length || !looked) quietFrom = Date.now()
     await page.waitForTimeout(200)
-  }
+  } while (Date.now() - quietFrom < 3_000 && Date.now() < until)
+  expect(looked, 'the start never looked for Codex').toBe(true)
+  return { seen: [...seen.values()], left, reads }
 }
 
 /** Press the switch of the only assistant that is on, and read what its row then says. */
@@ -277,7 +287,6 @@ for (const { version, bin } of INSTALLS) {
           own: { before: ownBefore, after: holdsOrNull(ownCodexHome(dataDir)) },
           keptVersion: keptVersionAnswer(dataDir),
           watchedMs,
-          watchAtLeastMs: LONG_WATCH_MS,
           wrapper: { path: wrapper!.program, found: codexFound(appHas), proven, calls: wrapper!.calls()?.slice(calledBefore) ?? null },
           sameFolder: (a, b) => sameFolder(a, b),
         }
@@ -453,7 +462,7 @@ for (const { version, bin } of INSTALLS) {
         read.screen = await terminalText(page)
         const fresh = (programs: readonly Given[]): Given[] => programs.filter((p) => !before.includes(p.pid))
         record(`row 23, ${how}: ${way ? `${way}; ` : ''}`
-          + (asked ? `asked ${JSON.stringify(read.title)}, account ${JSON.stringify(read.account)} (${String(read.state)}), with ${fresh(read.whileAsked ?? []).length} new Codex programs before the answer` : 'nothing was asked')
+          + (asked ? `asked ${JSON.stringify(read.title)}, account ${JSON.stringify(read.account)} (${String(read.state)}), with ${fresh(read.whileAsked ?? []).length} new Codex programs in one reading while the question was up` : 'nothing was asked')
           + `; answered ${answer}; `
           + (answer === 'Cancel'
             ? `new Codex programs in ${read.reads} readings over ${seconds(readFor)} after it: ${said(fresh(read.running), accountHome, ownHome)}; the tab ${unwrapped(read.screen).includes(unwrapped(words.notConfirmed)) ? 'says' : 'does not say'} "${words.notConfirmed}"`
@@ -517,7 +526,9 @@ for (const { version, bin } of INSTALLS) {
       const resume = page.getByRole('dialog', { name: /Resume sessions/i })
       await expect(resume).toBeVisible({ timeout: 30_000 })
       // So that a check the app makes as it starts is not taken for a Codex started by the restored tab.
-      await codexChecksOver(page)
+      const beforeResume = await readCodexChecks(page)
+      record(`row 23, with the Resume window up, in ${beforeResume.reads} readings before its press: Codex programs read: ${said(beforeResume.seen, accountHome, ownHome)}`
+        + `; checks of the app's own among them (version, sign-in state, allowance, model list): ${beforeResume.seen.filter(isAppCheck).length} of ${beforeResume.seen.length}; still running at the last: ${beforeResume.left.length}`)
       starts.push(await start(OWN_STARTS.restored, 'Cancel', {
         press: async () => {
           await resume.getByRole('button', { name: 'Resume', exact: true }).click()
@@ -550,7 +561,7 @@ for (const { version, bin } of INSTALLS) {
           moments, claudeFolder, claudeJson, claudeAccounts: claude.accounts, claudeProfiles: claude.profiles, sameFolder: (a, b) => sameFolder(a, b),
         }),
         ...ownSignInFaults({
-          label: labelOwn, menuRow, held, heldState, openAfterTick, created, starts, savedAtQuit, ownHome, said: ownSaid,
+          label: labelOwn, menuRow, held, heldState, openAfterTick, created, starts, savedAtQuit, beforeResume, ownHome, said: ownSaid,
           prompts: [rowPrompt('B1'), rowPrompt('B2'), rowPrompt('B3')], sameFolder: (a, b) => sameFolder(a, b),
         }, words),
       ]

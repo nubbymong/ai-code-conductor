@@ -7,10 +7,14 @@
   and a config on this computer's own Codex sign-in asking at each start.
 - The starts on that sign-in are presses of the saved config (set to New
   conversation each time), Restart on a cancelled tab, and the tab restored
-  after a quit and a start. From 30 seconds after its start the app has read
-  Codex's newest release, and Restart then installs it first; that step fails
-  where no npm stands beside Codex, and the toast's Restart without update is
-  taken, as a user would. The log says which way was taken.
+  after a quit and a start. The app reads Codex's newest release 30 seconds
+  after its start. Where the Restart warning then names an update, its install
+  step fails where no npm stands beside Codex, and the toast's Restart without
+  update is taken, as a user would; else the plain Restart. The log says which
+  way was taken.
+- Before the restored tab is resumed, every Codex program is read until the
+  app's own checks are over: one that is no such check is a fault, and so is
+  one still running at the press.
 - A Codex never asked about is watched for 45 seconds from the app's start:
   the processes read about every second, and a recording wrapper in front of
   the real Codex on the app's PATH that must not be called.

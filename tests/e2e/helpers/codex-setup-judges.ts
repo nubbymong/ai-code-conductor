@@ -36,10 +36,17 @@ export const BROWSER_TOOLS = ['open_in_app_browser'] as const
 
 /** How long an app never asked about Codex is watched from its start (past the release read it makes after 30 s), and the longest it may go unread in that time. */
 export const LONG_WATCH_MS = 45_000
-export const WATCH_GAP_MS = 10_000
+export const WATCH_GAP_MS = 5_000
 
 /** A running Codex and the CODEX_HOME it was given (null: none, or not read); its command line, for the sentence that names it. */
 export interface Given { pid: number; name: string; codexHome: string | null; unreadable?: string; args?: string }
+
+/**
+ * A Codex the app runs for a check of its own and not for a tab: the version, the sign-in state, the allowance and the
+ * model lists (ARGS in src/main/providers/codex/cli-runner.ts). Each is the whole of what the program was given.
+ */
+export const isAppCheck = (p: Given): boolean =>
+  /codex(\.exe)?"?\s+(--version|login\s+status|app-server|debug\s+models(\s+--bundled)?)\s*$/i.test(p.args ?? '')
 
 type SameFolder = (a: string, b: string) => boolean
 
@@ -104,9 +111,8 @@ export interface UnansweredReading {
   own: { before: readonly string[] | null; after: readonly string[] | null }
   /** Whether the app kept an answer of `codex --version` (it keeps each one it reads). */
   keptVersion: boolean
-  /** How long the app was watched from its start, and how long it had to be (0: the reading is of the start alone). */
+  /** How long the app was watched from its start: at least LONG_WATCH_MS. */
   watchedMs: number
-  watchAtLeastMs: number
   /**
    * The recording wrapper in front of Codex on the app's PATH: its own path, what a look for `codex` on that PATH
    * finds, whether a call of it before the start was recorded and ran Codex, and the calls it has recorded since
@@ -124,11 +130,9 @@ export function unansweredFaults(r: UnansweredReading, words: SetupWords): strin
   if (r.codexSwitch !== words.notSetUp) faults.push(`row 1: the Codex switch reads ${JSON.stringify(r.codexSwitch)}, not ${JSON.stringify(words.notSetUp)}`)
   faults.push(...seen(r.moments, 'row 1', 'a Codex never asked about', (p) => isCodexRun(p, r.installs)))
   faults.push(...notRead('row 1', r.moments, UNASKED_MOMENTS))
-  if (r.watchAtLeastMs) {
-    if (r.watchedMs < r.watchAtLeastMs) faults.push(`row 1: the app was watched ${secs(r.watchedMs)} from its start, not ${secs(r.watchAtLeastMs)}`)
-    const unread = longestUnread(r.moments, r.watchedMs)
-    if (unread > WATCH_GAP_MS) faults.push(`row 1: ${secs(unread)} of the watch passed with no reading of the processes`)
-  }
+  if (r.watchedMs < LONG_WATCH_MS) faults.push(`row 1: the app was watched ${secs(r.watchedMs)} from its start, not ${secs(LONG_WATCH_MS)}`)
+  const unread = longestUnread(r.moments, r.watchedMs)
+  if (unread > WATCH_GAP_MS) faults.push(`row 1: ${secs(unread)} of the watch passed with no reading of the processes`)
   const w = r.wrapper
   if (!w.found || !r.sameFolder(w.found, w.path)) faults.push(`row 1: a look for codex on the app's PATH finds ${w.found || 'nothing'}, not the recording wrapper in front of it, so no call of Codex is proven absent`)
   if (!w.proven) faults.push('row 1: the recording wrapper was not seen to record a call and run Codex before the start')
@@ -259,6 +263,8 @@ export interface OwnSignInReading {
   starts: readonly StartRead[]
   /** Whether the quit before the restored tab saved the tab. */
   savedAtQuit: boolean
+  /** The Codex programs read while the Resume window of the next start was up, before its press, and those of them still running at the last reading (null: not read). */
+  beforeResume: { seen: readonly Given[]; left: readonly Given[]; reads: number } | null
   ownHome: string
   /** What was said in the conversations of this computer's own folder, and the prompts typed into this config's tab. */
   said: readonly string[]
@@ -285,6 +291,11 @@ export function ownSignInFaults(r: OwnSignInReading, words: SetupWords): string[
 
   for (const how of Object.values(OWN_STARTS)) if (!r.starts.some((s) => s.how === how)) faults.push(`row 23: ${how}: this start was not read`)
   if (!r.savedAtQuit) faults.push('row 23: the quit did not save the tab, so no restored tab is proven')
+  if (!r.beforeResume?.reads) faults.push('row 23: the Codex programs were not read before the Resume, so one started without it is not ruled out')
+  else {
+    for (const p of r.beforeResume.seen.filter((x) => !isAppCheck(x))) faults.push(`row 23: before the Resume a Codex ran that is no check of the app's own: ${p.name} ${p.pid} given ${given(p)}`)
+    for (const p of r.beforeResume.left) faults.push(`row 23: a Codex was still running as the Resume was pressed: ${p.name} ${p.pid} given ${given(p)}`)
+  }
   const goneOn = r.starts.findIndex((s) => s.answer === 'Start')
   if (!r.starts.some((s) => s.answer === 'Cancel')) faults.push('row 23: no start was cancelled, so nothing is proven of Cancel')
   if (goneOn < 0) faults.push('row 23: no start was gone on with')

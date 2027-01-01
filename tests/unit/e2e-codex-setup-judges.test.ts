@@ -21,7 +21,7 @@ import { AGENT_TOOL_ROWS } from '../../src/main/conductor-tools-groups'
 import { createPlainStandIn } from '../integration/codex-plain-stand-in.mjs'
 import {
   unansweredFaults, lastAssistantFaults, codexOnlyFaults, ownSignInFaults, offFaults, toolList, toolListFaults, isClaudeRun, isCodexRun, unwrapped,
-  longestUnread, BROWSER_TOOLS, CODEX_ONLY_MOMENTS, LONG_WATCH_MS, OFF_MOMENTS, OWN_STARTS, UNASKED_MOMENTS,
+  longestUnread, BROWSER_TOOLS, CODEX_ONLY_MOMENTS, OFF_MOMENTS, OWN_STARTS, UNASKED_MOMENTS, isAppCheck,
   type CodexOnlyReading, type LastPress, type Moment, type OffReading, type OwnSignInReading, type ProcessRow, type StartRead, type UnansweredReading,
 } from '../e2e/helpers/codex-setup-judges'
 import { setupWords } from '../e2e/helpers/codex-setup-words'
@@ -78,15 +78,15 @@ describe('what counts as Claude Code and as Codex running', () => {
 })
 
 describe('row 1: a Codex never asked about', () => {
-  /** A watch of 45 s: the named readings, and one every 8 s between. */
+  /** A watch of 45 s: the named readings, and one every 4 s between. */
   const watched = (): Moment[] => [
-    ...[0, 8, 16, 24, 32, 40].map((s) => ({ when: `${s}.0 s after the start`, at: s * 1000, processes: electron() })),
+    ...[0, 4, 8, 12, 16, 20, 24, 28, 32, 36, 40, 44].map((s) => ({ when: `${s}.0 s after the start`, at: s * 1000, processes: electron() })),
     ...UNASKED_MOMENTS.map((when, i) => ({ when, at: [2_000, 3_000, 45_200][i], processes: electron() })),
   ]
   const passing = (): UnansweredReading => ({
     installs: ['/opt/a/codex', '/run/wrapper/codex'], claudeLook: 'missing', codexLook: 'unchecked', codexPreference: 'undecided', codexSwitch: words.notSetUp,
     moments: watched(), account: { before: ['config.toml (1 bytes, x)'], after: ['config.toml (1 bytes, x)'] },
-    own: { before: null, after: null }, keptVersion: false, watchedMs: 45_200, watchAtLeastMs: LONG_WATCH_MS,
+    own: { before: null, after: null }, keptVersion: false, watchedMs: 45_200,
     wrapper: { path: '/run/wrapper/codex', found: '/run/wrapper/codex', proven: true, calls: [] }, sameFolder: same,
   })
   const codexAt = (r: UnansweredReading, p: ProcessRow) => { r.moments = r.moments.map((m) => (m.at === 32_000 ? { ...m, processes: [...m.processes, p] } : m)) }
@@ -118,12 +118,7 @@ describe('row 1: a Codex never asked about', () => {
       ['a version kept', (r) => { r.keptVersion = true }, 'kept a version answer'],
     ])
   })
-  it('reads a run of the watch asked of one version only, names a process once, and measures the longest time unread', () => {
-    const short = passing()
-    short.watchedMs = 3_000
-    short.watchAtLeastMs = 0
-    short.moments = quietAt(UNASKED_MOMENTS)
-    expect(unansweredFaults(short, words)).toEqual([])
+  it('names a process once, and measures the longest time unread', () => {
     const twice = passing()
     twice.moments = twice.moments.map((m) => ({ ...m, processes: [...m.processes, row('codex')] }))
     expect(unansweredFaults(twice, words).filter((f) => f.includes('is running'))).toHaveLength(1)
@@ -187,11 +182,12 @@ describe("row 23: this computer's own sign-in", () => {
     before: [5], whileAsked: [{ ...realm }], running: answer === 'Start' ? [{ ...own }, { ...realm }] : [{ ...realm }], reads: answer === 'Start' ? 1 : 4,
     screen: answer === 'Cancel' ? words.notConfirmed.replace(' be asked', ' be\n  asked') : 'composer', answered: answer === 'Start',
   })
+  const check = (pid: number, asked: string, codexHome = '/realm') => ({ pid, name: 'codex', codexHome, args: `/opt/a/bin/codex ${asked}` })
   const passing = (): OwnSignInReading => ({
     label: 'Rows own', menuRow: `${words.ownName} (~/.codex) - ${words.confirmAtStart}`, held: true, heldState: words.confirmState, openAfterTick: true,
     created: { running: [{ ...own }], answered: true },
     starts: [start(OWN_STARTS.pressed, 'Cancel'), start(OWN_STARTS.afterCancel, 'Start'), start(OWN_STARTS.afterStart, 'Cancel'), start(OWN_STARTS.restart, 'Start'), start(OWN_STARTS.restored, 'Cancel')],
-    savedAtQuit: true, ownHome: '/own', said: ['ROWS-B1', 'ROWS-B2', 'ROWS-B3'], prompts: ['ROWS-B1', 'ROWS-B2', 'ROWS-B3'], sameFolder: same,
+    savedAtQuit: true, beforeResume: { seen: [check(30, '--version'), check(31, 'login status')], left: [], reads: 15 }, ownHome: '/own', said: ['ROWS-B1', 'ROWS-B2', 'ROWS-B3'], prompts: ['ROWS-B1', 'ROWS-B2', 'ROWS-B3'], sameFolder: same,
   })
   const at = (r: OwnSignInReading, i: number) => r.starts[i] as StartRead
   const added = (r: OwnSignInReading, i: number, pid: number, codexHome: string | null) => { at(r, i).running = [...at(r, i).running, { pid, name: 'codex', codexHome }] }
@@ -228,12 +224,33 @@ describe("row 23: this computer's own sign-in", () => {
       ['the restart not read', (r) => { r.starts = r.starts.filter((x) => x.how !== OWN_STARTS.restart) }, `${OWN_STARTS.restart}: this start was not read`],
       ['the restored tab not read', (r) => { r.starts = r.starts.slice(0, 4) }, `${OWN_STARTS.restored}: this start was not read`],
       ['the tab not saved at the quit', (r) => { r.savedAtQuit = false }, 'the quit did not save the tab'],
+      ['nothing read before the Resume', (r) => { r.beforeResume = null }, 'were not read before the Resume'],
+      ['no reading before the Resume', (r) => { r.beforeResume = { seen: [], left: [], reads: 0 } }, 'were not read before the Resume'],
+      ['a Codex of a third folder before the Resume, running on', (r) => {
+        const p = check(33, '-c tui.theme=x', '/third')
+        r.beforeResume = { seen: [p], left: [p], reads: 400 }
+        at(r, 4).before = [5, 33]
+        added(r, 4, 33, '/third')
+      }, "before the Resume a Codex ran that is no check of the app's own: codex 33 given the folder /third"],
+      ['a Codex of the own folder before the Resume, gone after', (r) => {
+        r.beforeResume = { seen: [check(34, 'resume 0190', '/own')], left: [], reads: 15 }
+        at(r, 4).before = [5, 34]
+      }, "before the Resume a Codex ran that is no check of the app's own: codex 34 given this computer's own folder"],
+      ['a check that runs on', (r) => { r.beforeResume = { seen: [check(35, 'app-server')], left: [check(35, 'app-server')], reads: 400 } }, 'a Codex was still running as the Resume was pressed: codex 35'],
       ['no Cancel', (r) => { r.starts = [start('a', 'Start'), start('b', 'Start')] }, 'no start was cancelled'],
       ['no Start', (r) => { r.starts = [start('a', 'Cancel')] }, 'no start was gone on with'],
       ['asking again not read', (r) => { r.starts = [start('a', 'Cancel'), start('b', 'Start')] }, 'asking again is not proven'],
       ['no prompt', (r) => { r.prompts = [] }, 'no prompt was typed'],
       ['the conversation elsewhere', (r) => { r.said = ['ROWS-B1', 'ROWS-B3'] }, 'no conversation with ROWS-B2'],
     ])
+  })
+})
+
+describe('a Codex the app runs for a check of its own', () => {
+  it('is one given a check and nothing else', () => {
+    const ran = (args?: string) => isAppCheck({ pid: 1, name: 'codex', codexHome: null, args })
+    for (const args of ['/opt/bin/codex --version', '"D:\\a\\codex.exe"  app-server', 'D:\\a\\codex.exe login status', '/opt/bin/codex debug models --bundled', 'codex debug models ']) expect(ran(args), args).toBe(true)
+    for (const args of [undefined, '', '/opt/bin/codex', '/opt/bin/codex resume 0190', '/opt/bin/codex -c a=b', '/opt/bin/codex login', '/opt/bin/codex app-server --listen x', '/opt/bin/codex resume app-server', '/srv/codex --version/x']) expect(ran(args), String(args)).toBe(false)
   })
 })
 
