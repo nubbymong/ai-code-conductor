@@ -320,9 +320,12 @@ for (const { version, bin } of INSTALLS) {
           await expect.poll(async () => unwrapped(await terminalText(page)).includes(unwrapped(words.notConfirmed)), { timeout: 30_000 }).toBe(true).catch(() => {})
           await inOwnGone()
         } else {
+          // A session that does not come up is a fault of this start, not the end of the case: the judge reads
+          // `answered` and what runs, so the later starts are still read.
+          const failed = (error: unknown): boolean => { console.log(`row 23, ${how}: ${String(error)}`); return false }
           const at = await activeSessionId(page)
-          await readyComposer(page, at)
-          if (prompt) { await ask(page, at, prompt); read.answered = true }
+          const ready = await readyComposer(page, at).then(() => true, failed)
+          if (ready && prompt) read.answered = await ask(page, at, prompt).then(() => true, failed)
         }
         read.screen = await terminalText(page)
         read.running = await codexGiven()
