@@ -111,12 +111,12 @@ describe('a third assistant in the window', () => {
       const { loggingConsentSeen: _seen, loggingConsentVersion: _version, ...switches } = saves[0]
       return switches
     }
-    const codex = { codexEnabled: false, codexAnswered: true }
-    const kite = { kiteEnabled: false, kiteAnswered: true }
-    expect(await wrote({}, [])).toStrictEqual({ ...codex, ...kite })
-    expect(await wrote({}, [KITE])).toStrictEqual(codex)
-    expect(await wrote({}, ['codex'])).toStrictEqual(kite)
-    expect(await wrote({ kiteAnswered: true }, [])).toStrictEqual(codex)
+    const codexPair = { codexEnabled: false, codexAnswered: true }
+    const kitePair = { kiteEnabled: false, kiteAnswered: true }
+    expect(await wrote({}, [])).toStrictEqual({ ...codexPair, ...kitePair })
+    expect(await wrote({}, [KITE])).toStrictEqual(codexPair)
+    expect(await wrote({}, ['codex'])).toStrictEqual(kitePair)
+    expect(await wrote({ kiteAnswered: true }, [])).toStrictEqual(codexPair)
   })
 
   it('goes by its own switch: not set up until it has one saved, then off or on', () => {
