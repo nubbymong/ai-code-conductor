@@ -1612,8 +1612,9 @@ export interface SessionProvider {
    *  add-account and re-auth tabs ask for it (pty:spawn's
    *  localAccountSignIn), and local-sign-in-tab.ts asks here whether the
    *  tab's provider has it. Absent: such a tab is a plain terminal tab and
-   *  starts nothing. Claude Code's alone: the line the tab types is its
-   *  shell launch's. */
+   *  starts nothing. Claude Code's alone today. A package that has it gives
+   *  the line the tab types (signInTabLine): the registry refuses one
+   *  without. */
   readonly localSignInTab?: true
   /** Optional: what this harness does at the app's start, once, before any
    *  window exists, so that its waits (startWaits) are pending from the

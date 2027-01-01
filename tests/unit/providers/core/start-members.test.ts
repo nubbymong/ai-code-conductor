@@ -12,7 +12,7 @@ import { createClaudePackage } from '../../../../src/main/providers/claude'
 import { claudeSignInTabLine, claudeStartAtBoot, claudeStartWaits, claudeStartsWithoutShell } from '../../../../src/main/providers/claude/start'
 import { createCodexPackage } from '../../../../src/main/providers/codex'
 import {
-  discoverAfterStarts, getProvider, providerMembers, registerProvider, registerProviderPackage, startHarnessesAtBoot, _resetProviderRegistryForTest,
+  discoverAfterStarts, getProvider, packageRegistrationProblem, providerMembers, registerProvider, registerProviderPackage, startHarnessesAtBoot, _resetProviderRegistryForTest,
 } from '../../../../src/main/providers/core'
 import type { ProviderStartAtBoot, SessionProvider } from '../../../../src/main/providers/types'
 
@@ -109,5 +109,17 @@ describe('one package that throws at the app\'s start', () => {
     await settle()
     expect(discover).toHaveBeenCalledTimes(1)
     expect(warned).toHaveLength(1)
+  })
+})
+
+describe('a package that says its accounts sign in in a tab', () => {
+  // Mutation to prove this can fail: register it without asking for the line.
+  it('is refused without the line that tab types, and accepted with it', () => {
+    const claude = createClaudePackage()
+    expect(packageRegistrationProblem(claude)).toBeNull()
+    const without = { ...claude, session: Object.assign(Object.create(claude.session) as SessionProvider, { signInTabLine: undefined }) }
+    const why = 'session.signInTabLine() must be a function when localSignInTab is declared'
+    expect(packageRegistrationProblem(without)).toBe(why)
+    expect(() => registerProviderPackage(without)).toThrow(why)
   })
 })
