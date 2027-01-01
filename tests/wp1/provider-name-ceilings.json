@@ -132,35 +132,27 @@
       "rederivations": 1
     },
     "src/renderer/components/SessionHeader.tsx": {
-      "comparisons": 5,
+      "comparisons": 3,
       "rederivations": 3
     },
     "src/renderer/components/SessionStatusStrip.tsx": {
       "comparisons": 2
     },
     "src/renderer/components/SettingsPage.tsx": {
-      "comparisons": 5,
-      "rederivations": 1
+      "comparisons": 4
     },
     "src/renderer/components/Sidebar.tsx": {
       "comparisons": 1,
       "rederivations": 1
     },
     "src/renderer/components/TerminalView.tsx": {
-      "comparisons": 3,
-      "rederivations": 1
+      "comparisons": 3
     },
     "src/renderer/components/WebviewPane.tsx": {
       "comparisons": 4,
       "rederivations": 1
     },
-    "src/renderer/components/agent-hub/AgentHubOnboarding.tsx": {
-      "comparisons": 2
-    },
     "src/renderer/components/command-bar/layout.ts": {
-      "comparisons": 1
-    },
-    "src/renderer/components/github/sections/recent-files-heading.ts": {
       "comparisons": 1
     },
     "src/renderer/components/insights/CrossAccountReport.tsx": {
@@ -182,14 +174,7 @@
     "src/renderer/components/sidebar/AskConductorDock.tsx": {
       "comparisons": 1
     },
-    "src/renderer/components/sidebar/Badges.tsx": {
-      "comparisons": 1
-    },
     "src/renderer/components/sidebar/SessionContextMenu.tsx": {
-      "comparisons": 2,
-      "rederivations": 1
-    },
-    "src/renderer/components/sidebar/SessionRow.tsx": {
       "comparisons": 2,
       "rederivations": 1
     },
@@ -203,8 +188,7 @@
       "comparisons": 2
     },
     "src/renderer/hooks/useLaunchConfig.ts": {
-      "comparisons": 6,
-      "rederivations": 4
+      "comparisons": 2
     },
     "src/renderer/hooks/useSwitchAccount.ts": {
       "comparisons": 1,
@@ -212,9 +196,6 @@
     },
     "src/renderer/lib/askConductor.ts": {
       "comparisons": 4
-    },
-    "src/renderer/lib/askConductorGate.ts": {
-      "comparisons": 2
     },
     "src/renderer/lib/claude-cli-options.ts": {
       "rederivations": 2
@@ -254,7 +235,7 @@
       "rederivations": 1
     },
     "src/renderer/utils/sessionLaunch.ts": {
-      "comparisons": 4,
+      "comparisons": 3,
       "rederivations": 3
     },
     "src/renderer/utils/switchAccountItems.ts": {

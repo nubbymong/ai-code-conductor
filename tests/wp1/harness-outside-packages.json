@@ -130,7 +130,6 @@
     "src/renderer/components/insights/parseInsightsReport.ts",
     "src/renderer/components/sentinel/sentinelAccounts.ts",
     "src/renderer/components/settings/accounts/AccountsSurface.tsx",
-    "src/renderer/components/sidebar/SessionRow.tsx",
     "src/renderer/components/switch-account/useSwitchList.ts",
     "src/renderer/components/terminal/screenRegistry.ts",
     "src/renderer/hooks/useLaunchConfig.ts",
