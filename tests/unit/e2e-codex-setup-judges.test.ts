@@ -220,6 +220,7 @@ describe("row 23: this computer's own sign-in", () => {
       ['a new Codex in no folder read', (r) => { added(r, 2, 15, null) }, 'codex 15 given a folder not read'],
       ['no word after Cancel', (r) => { at(r, 2).screen = '' }, 'the cancelled tab does not say'],
       ['Start started nothing', (r) => { at(r, 1).running = [] }, 'gone on, yet no Codex runs'],
+      ['a folder not read after Start', (r) => { added(r, 1, 16, null) }, `${OWN_STARTS.afterCancel}: the folder of the Codex 16 was not read`],
       ['Start unanswered', (r) => { at(r, 3).answered = false }, `${OWN_STARTS.restart}: the session did not answer`],
       ['the restart not read', (r) => { r.starts = r.starts.filter((x) => x.how !== OWN_STARTS.restart) }, `${OWN_STARTS.restart}: this start was not read`],
       ['the restored tab not read', (r) => { r.starts = r.starts.slice(0, 4) }, `${OWN_STARTS.restored}: this start was not read`],

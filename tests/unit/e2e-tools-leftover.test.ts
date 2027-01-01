@@ -55,6 +55,11 @@ describe("the Hyper-V read an app's helper left", () => {
     expect(run([proc(290, 289, 'bash.exe', 'bash.exe', SINCE + 500), proc(300, 290, 'electron.exe', 'electron.exe .', SINCE + 1_000), ...helper(300, SINCE + 4_000)]).asked).toEqual([])
   })
 
+  it("is ended when its helper's id has gone to a program that started after it", () => {
+    const [read, later] = [proc(302, 301, 'powershell.exe', READ, SINCE + 4_000), proc(301, 1, 'notes.exe', 'notes.exe', SINCE + 8_000)]
+    expect(run([read, later]).ended).toEqual([302])
+  })
+
   it('is no other PowerShell, and no other program whose command line holds the words', () => {
     expect(run([proc(200, 199, 'powershell.exe', `${SHELL} -NoProfile -Command "Get-Service -Name vmms"`)]).asked).toEqual([])
     expect(isHyperVRead(proc(200, 199, 'cmd.exe', READ))).toBe(false)

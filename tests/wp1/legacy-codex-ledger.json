@@ -9518,7 +9518,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.2.0 (issue 972): each judge of the rows check passes the right reading and names a fault for each wrong one (WP1.2); tests/unit/scripts/screen-tests-job.test.ts",
+      "evidence": "2.2.0 (issue 972): each judge of the rows check passes the right reading and names a fault for each wrong one (WP1.2); tests/unit/e2e-codex-row-judges.test.ts, tests/unit/scripts/screen-tests-job.test.ts",
       "note": ""
     },
     {
@@ -9530,7 +9530,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "2.2.0 (issue 976): each judge of those cases passes the right reading and names a fault for each wrong one (WP1.2); tests/unit/scripts/screen-tests-job.test.ts",
+      "evidence": "2.2.0 (issue 976): each judge of those cases passes the right reading and names a fault for each wrong one (WP1.2); tests/unit/e2e-codex-setup-judges.test.ts, tests/unit/scripts/screen-tests-job.test.ts",
       "note": "P04: made-up readings"
     },
     {
