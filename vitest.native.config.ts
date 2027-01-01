@@ -29,6 +29,8 @@ export default defineConfig({
     // Native DB work (FTS over many rows, throughput tests) can exceed a
     // unit-test budget; give it more headroom than the default node run.
     testTimeout: 15_000,
+    // A hook has a test's limit, as in vitest.config.ts (#1021).
+    hookTimeout: 15_000,
     // Tolerate an empty run until the first native test lands.
     passWithNoTests: true,
     alias: {

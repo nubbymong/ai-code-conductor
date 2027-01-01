@@ -616,6 +616,8 @@ describe('ci.yml: Windows runs in parts side by side, and Test (windows-2025) pa
     // vitest.config.ts names the cases that lean on it there (over 30 s in run 47531909140): secret-ref-shell-parse,
     // spawn-claude-launcher-lookup-powershell-2 and -3. Re-read those before narrowing it.
     expect(read('vitest.config.ts')).toContain("testTimeout: process.platform === 'win32' && process.arch === 'arm64' ? 120_000 : 30_000,")
+    expect(read('vitest.config.ts')).toContain("hookTimeout: process.platform === 'win32' && process.arch === 'arm64' ? 120_000 : 30_000,")
+    for (const line of ['testTimeout: 15_000,', 'hookTimeout: 15_000,']) expect(read('vitest.native.config.ts')).toContain(line)
     // The parts run the same steps on both runners: nothing is added on Arm alone.
     expect(part.steps.filter((s) => /runner\.arch|matrix\.os/.test(String(s.if ?? '')))).toEqual([])
     const ctx = (p: number, os = 'windows-2025'): GhaContext => ({ matrix: { part: p, of: (part.strategy?.matrix.of as number[])[0], os }, strategy: { 'job-total': 2 * parts.length }, runner: { temp: 'D:\\a\\_temp' } })
