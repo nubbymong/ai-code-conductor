@@ -374,7 +374,7 @@ describe('the way back after a switch from no account', () => {
     expect(live().profileId).toBe(ADDED.id)
   })
 
-  it('an end at Claude Code\'s account question is the end note\'s alone, and its Switch back is as before', async () => {
+  it('while the end note of Claude Code\'s account question shows it is the only card, and its Switch back is as before', async () => {
     let screen = ACCOUNT_QUESTION
     offScreen = registerScreenReader('sess-1', () => screen)
     conversation = A
@@ -411,13 +411,17 @@ describe('the way back after a switch from no account', () => {
     expect(buildLaunchSession(CONFIG as never)!.profileId).toBeUndefined()
   })
 
-  it('the end note dismissed is not followed by the other card', async () => {
+  it('with the end note dismissed the way back is still there, alone', async () => {
     offScreen = registerScreenReader('sess-1', () => ACCOUNT_QUESTION)
     await strip(tab())
     await switchTo(ADDED.id)
     await ends()
+    expect(card()).toBeNull()
     await click(byTest('claude-account-prompt-end-dismiss'))
     expect(endNote()).toBeNull()
+    expect(card()).not.toBeNull()
+    await switchBack()
+    expect(live().profileId).toBeUndefined()
     expect(card()).toBeNull()
   })
 })

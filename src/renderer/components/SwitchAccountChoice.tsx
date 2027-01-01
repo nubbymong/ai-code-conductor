@@ -12,8 +12,8 @@
 //    never types into that prompt.
 //  - L5.4: when Claude Code ended at that prompt, the end note says why and
 //    offers Switch back (when the app switched the tab and knows from where)
-//    and Start a new conversation. A tab the app moved from no account that
-//    ends any other way says so, with Switch back.
+//    and Start a new conversation. An ended tab the app moved from no account
+//    says so, with Switch back, whenever that end note is not showing.
 //  - L5r: the screen reads for the prompt are quiet (quietScreenRead), so a
 //    hidden tab keeps writing its output in batches.
 // App mounts SwitchAccountTabHost once per tab, beside the terminal pane.
@@ -127,7 +127,8 @@ function useSwitchQuestionAtTab(sessionId: string): void {
  * One tab's Switch Account surfaces: its questions (the list's one panel, any
  * assistant's tab); and, on a Claude Code tab only, the note while Claude
  * Code's account prompt is on its screen, the end note when Claude Code ended
- * there, and else, on an ended tab moved from no account, the way back.
+ * there, and, on an ended tab moved from no account with no end note showing,
+ * the way back.
  */
 export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; shown: boolean }) {
   const session = useSessionBesidesFigures((list) => list.find((x) => x.id === sessionId))
@@ -210,12 +211,14 @@ export function SwitchAccountTabHost({ sessionId, shown }: { sessionId: string; 
 
   if (!session || !claude) return null
   const back = endedThere ? claudeSwitchBackTarget(session) : null
-  // One card at a time: an end at Claude Code's account question is the end note's.
-  const wayBack = hasEnded(session) && (exited ? endedThere === false : true) && offersSwitchBackToNone(session)
+  // One card at a time: while the end note shows, it is the only one, and the
+  // way back waits for the end of a run to have been read.
+  const endNote = endedThere === true && exited && !endHidden
+  const wayBack = hasEnded(session) && (!exited || endedThere !== undefined) && !endNote && offersSwitchBackToNone(session)
   return (
     <>
       {reading && !exited && !noteHidden && <AccountPromptNote reading={reading} onHide={() => setNoteHidden(true)} />}
-      {endedThere && exited && !endHidden && (
+      {endNote && (
         <div className={CARD} style={cardStyle('var(--status-warning)')} data-testid="claude-account-prompt-end" role="status">
           <div className="font-medium mb-1" style={{ color: 'var(--status-warning)' }}>Claude Code ended at its account question</div>
           <p className="text-[11px] leading-snug mb-2" style={{ color: 'var(--text-muted)' }}>{claudeAccountPromptEndNote(back ? claudeAccountName(back.from) : null)}</p>
