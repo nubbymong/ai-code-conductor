@@ -9,7 +9,7 @@ import { describe, it, expect, beforeEach } from 'vitest'
 import { mkdirSync, writeFileSync } from 'node:fs'
 import { dirname } from 'node:path'
 import { KINDS, PLACES, type MapLayer } from '../../src/shared/feature-map/types'
-import { renderFeatureMapPage, readPageInput, type PageInput } from './feature-map-page'
+import { renderFeatureMapPage, readPageInput, sidesText, type PageInput } from './feature-map-page'
 
 const FAKE_MAP = [
   {
@@ -23,6 +23,10 @@ const FAKE_MAP = [
         files: ['src/renderer/components/One.tsx'],
         knowledge: ['kn-a', { section: 'kn-b', starts: 'The second', covers: 'The second' }],
         guide: ['gd-a'],
+        assistants: [
+          { assistant: 'claude', kind: 'same', what: 'Does <b>it</b>.' },
+          { assistant: 'codex', kind: 'differs', what: 'Does it another way.', says: { words: 'Another <way>', file: 'src/renderer/components/One.tsx' } },
+        ],
         elements: [
           { id: 'demo.one.go', name: 'Go <b>now</b>', anchor: { testid: 'go' }, kinds: ['action', 'hover'], hover: '[data]', does: 'Goes <script>alert(1)</script>', opens: 'demo.one.menu', when: { harness: ['claude'], place: ['local'] }, states: ['open'] },
           { id: 'demo.one.menu', name: 'The menu', anchor: { menu: 1 }, kinds: [], items: [{ id: 'demo.one.menu.pick', name: 'Pick', anchor: { menu: 1, item: 'pick' }, kinds: ['action'] }] },
@@ -36,11 +40,15 @@ const FAKE_MAP = [
         files: ['src/renderer/components/Two.tsx'],
         knowledge: [],
         guide: [],
+        assistants: [
+          { assistant: 'claude', kind: 'gap', what: 'Misses <it>.', issue: 12 },
+          { assistant: 'codex', kind: 'differs', what: 'Goes without it.', says: null },
+        ],
         elements: [{ id: 'demo.two.lonely', name: 'Lonely', anchor: { testid: 'lonely' }, kinds: ['input'] }],
       },
     ],
   },
-  { id: 'other', name: 'Other', where: 'elsewhere', features: [{ id: 'other.f', name: 'F', files: ['src/x.ts'], knowledge: [], guide: [], elements: [{ id: 'other.f.e', name: 'E', anchor: { testid: 'e' }, kinds: ['drag', 'notice'] }] }] },
+  { id: 'other', name: 'Other', where: 'elsewhere', features: [{ id: 'other.f', name: 'F', files: ['src/x.ts'], knowledge: [], guide: [], assistants: { none: 'No <assistant> here.' }, elements: [{ id: 'other.f.e', name: 'E', anchor: { testid: 'e' }, kinds: ['drag', 'notice'] }] }] },
 ] as unknown as readonly MapLayer[]
 
 const input = (over: Partial<PageInput> = {}): PageInput => ({
@@ -50,6 +58,7 @@ const input = (over: Partial<PageInput> = {}): PageInput => ({
   knowledge: [{ id: 'kn-a', title: 'Knowledge A' }, { id: 'kn-b', title: 'Knowledge B' }],
   guide: [{ id: 'gd-a', title: 'Guide A' }],
   harnesses: ['claude', 'opencode', 'terminal'],
+  assistants: [{ id: 'claude', name: 'Claude Code' }, { id: 'codex', name: 'Codex' }],
   at: { 'demo.one.go': { file: 'src/renderer/components/One.tsx', line: 12 } },
   notYet: { lists: { menus: 4, tips: 9 }, sites: 30, files: 6, mappedSites: 5 },
   ...over,
@@ -161,6 +170,47 @@ describe('every explainer link resolves inside the page', () => {
   })
 })
 
+describe('what each assistant does', () => {
+  const doc = parse(renderFeatureMapPage(input()))
+  const cells = (d: Document, id: string): string[] => [...d.getElementById(id)!.querySelectorAll('table.sides td')].map((td) => td.textContent ?? '')
+
+  it('a feature shows its lines beside each other, one column for each assistant, with the screen words or the issue', () => {
+    expect([...doc.getElementById('demo.one')!.querySelectorAll('table.sides th')].map((th) => th.textContent)).toEqual(['Claude Code', 'Codex'])
+    expect(cells(doc, 'demo.one')[0]).toBe('sameDoes <b>it</b>.')
+    expect(cells(doc, 'demo.one')[1]).toContain('the screen says "Another <way>"')
+    expect(cells(doc, 'demo.two')).toEqual(['gapMisses <it>.#12', 'differsGoes without it.the screen says nothing of it'])
+    expect(doc.getElementById('other.f')!.textContent).toContain('No assistant matters: No <assistant> here.')
+    expect(doc.getElementById('other.f')!.querySelector('table.sides')).toBeNull()
+  })
+
+  it('a further assistant gets a column of its own, and a feature with no line for it says so', () => {
+    const three = parse(renderFeatureMapPage(input({ assistants: [{ id: 'claude', name: 'Claude Code' }, { id: 'codex', name: 'Codex' }, { id: 'further', name: 'Further' }] })))
+    expect([...three.getElementById('demo.one')!.querySelectorAll('table.sides th')].map((th) => th.textContent)).toEqual(['Claude Code', 'Codex', 'Further'])
+    expect(cells(three, 'demo.one')[2]).toBe('nothing is written')
+  })
+
+  it('the gaps are listed at the top, each with its feature, its assistant and its issue', () => {
+    expect(doc.querySelector('main')!.firstElementChild!.id).toBe('gaps')
+    const rows = [...doc.querySelectorAll('#gaps tr')].slice(1).map((tr) => [...tr.querySelectorAll('td')].map((td) => td.textContent))
+    expect(rows).toEqual([['Two', 'Claude Code', 'Misses <it>.', '#12']])
+    expect(doc.querySelector('#gaps a')!.getAttribute('href')).toBe('#demo.two')
+  })
+
+  it('sides: feature, assistant, kind and words, one line each, and the counts at the end', () => {
+    const text = sidesText(input()).split('\n')
+    expect(text.map((l) => l.split(/ {2,}/))).toEqual([
+      ['demo.one', 'Claude Code', 'same', 'Does <b>it</b>.'],
+      ['demo.one', 'Codex', 'differs', 'Does it another way.'],
+      ['demo.two', 'Claude Code', 'gap', 'Misses <it>. (#12)'],
+      ['demo.two', 'Codex', 'differs', 'Goes without it.'],
+      ['other.f', '-', 'none', 'No <assistant> here.'],
+      [''],
+      ['same 1, differs 2, gap 1, none 1'],
+      [''],
+    ])
+  })
+})
+
 describe('the filters', () => {
   beforeEach(() => { open(renderFeatureMapPage(input())) })
 
@@ -232,6 +282,26 @@ describe('the real map', () => {
     const doc = parse(html)
     expect(doc.getElementById('tab-strip.session-tab.tab')!.textContent).toMatch(/TabBar\.tsx:\d+/)
     expect(doc.getElementById('tab-strip.tab-keys.next-tab')!.textContent).toMatch(/shortcuts\.ts:\d+/)
+  })
+
+  it('every gap of the real map is in the list at the top, and every feature has its lines or its reason', () => {
+    const doc = parse(html)
+    const features = real.map.flatMap((l) => l.features)
+    const gaps = features.flatMap((f) => (f.assistants && !('none' in f.assistants) ? f.assistants.filter((x) => x.kind === 'gap') : []))
+    expect(doc.querySelectorAll('#gaps tr')).toHaveLength(gaps.length + 1)
+    for (const f of features) {
+      const section = doc.getElementById(f.id)!
+      expect(section.querySelectorAll('table.sides td').length === real.assistants.length || section.textContent!.includes('No assistant matters:'), f.id).toBe(true)
+    }
+    expect(sidesText(real)).not.toContain('nothing is written')
+  })
+
+  // `node scripts/feature-map.mjs sides` runs this file with FEATURE_MAP_SIDES set to
+  // a file of its own, which it then prints.
+  it.runIf(Boolean(process.env.FEATURE_MAP_SIDES))('writes the sides where FEATURE_MAP_SIDES says', () => {
+    const out = process.env.FEATURE_MAP_SIDES!
+    writeFileSync(out, sidesText(real))
+    expect(process.env.FEATURE_MAP_SIDES).toBeTruthy()
   })
 
   // `npm run feature-map:page` runs this file with FEATURE_MAP_PAGE set to the
