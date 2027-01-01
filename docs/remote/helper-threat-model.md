@@ -942,11 +942,12 @@ rollback returns to the earlier beta's rows, and every row has a negative test.
   and its own standard input and output.
 - **One file may use the network (from helper 0.6.0, ADR-061).** The source
   lint (the Helper job's "No networking in the helper source" step) fails for
-  any file that names the standard library's networking but
-  `helper/src/hook_http.rs` and its test, and fails when that file names an
-  address other than 127.0.0.1, looks a name up, makes a connection, sends
-  datagrams or binds anything but 127.0.0.1 on a port the system picks. It is
-  a lint of the source text, not an enforcement at run time.
+  any file that names the standard library's networking, or Windows' own
+  (`WinSock`), but `helper/src/hook_http.rs` and its test, and fails when that
+  file names an address other than 127.0.0.1, looks a name up, makes a
+  connection, sends datagrams, binds anything but 127.0.0.1 on a port the
+  system picks or takes more of `WinSock` than the wait for a connection's
+  bytes. It is a lint of the source text, not an enforcement at run time.
 - Reproducible builds: Linux built twice and compared; macOS compared before
   signing, with the post-signing hash in the manifest. Decoders are fuzzed on
   both sides. Rust gets a separate reviewer with a Rust brief.
