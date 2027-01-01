@@ -1781,27 +1781,10 @@
   },
   {
    "file": "src/renderer/components/MachinesPage.tsx",
-   "in": "MachinesPage",
+   "in": "didOf",
    "asks": "bar?.kind === 'remote'",
-   "nth": 1,
    "entry": "K13",
-   "why": "Not about a session: `bar.kind` says whether the bar shows a remote machine card, to find its row."
-  },
-  {
-   "file": "src/renderer/components/MachinesPage.tsx",
-   "in": "MachinesPage",
-   "asks": "bar?.kind === 'remote'",
-   "nth": 2,
-   "entry": "K13",
-   "why": "Closes the bar of a machine that was removed elsewhere; `bar.kind` is the page’s own state, not a session’s place."
-  },
-  {
-   "file": "src/renderer/components/MachinesPage.tsx",
-   "in": "MachinesPage",
-   "asks": "bar?.kind === 'remote'",
-   "nth": 3,
-   "entry": "K13",
-   "why": "Hands the machine card’s id to the list so the open card is lit; the page’s own state again."
+   "why": "Not about a session: `bar.kind` is the page’s own state, and says which machine’s bar is open: for its row, its questions, its lit card, and to close it when that machine was removed elsewhere."
   },
   {
    "file": "src/renderer/components/MemoryPage.tsx",

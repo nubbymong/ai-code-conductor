@@ -87,6 +87,10 @@ function openAccounts(account?: { provider: ProviderId; id: string }) {
 // 2.1.3-beta.38 (the remote cutover): the Add panel may open filled with a
 // saved config (a tab's Install: its `config`).
 type Bar = { kind: 'this' } | { kind: 'remote'; did: string } | { kind: 'add'; config?: string }
+/** The machine whose bar it is. */
+function didOf(bar: Bar | null): string | null {
+  return bar?.kind === 'remote' ? bar.did : null
+}
 
 /** A tab of this app that runs on no machine's helper list. Of the tabs that
  *  are never saved, only the sign-in tab on this computer (signInAgain) is one:
@@ -129,15 +133,18 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   const profiles = useAccountProfilesStore((s) => s.profiles)
   const signIns = useLocalSignIns(active, PROFILE_PROVIDER, snapshot)
   const [bar, setBar] = useState<Bar | null>({ kind: 'this' })
+  // The machine whose bar is open.
+  const openDid = didOf(bar)
   const [accountsOpen, setAccountsOpen] = useState(false)
   const [context, setContext] = useState<MachineContext>('all')
   const [toast, setToast] = useState<Toast | null>(null)
-  const [removing, setRemoving] = useState<'ask' | 'not-answering' | null>(null)
+  // A question belongs to the machine it was asked for (#979): the bar of another machine never shows it.
+  const [removing, setRemoving] = useState<{ did: string; step: 'ask' | 'not-answering' } | null>(null)
   // 2.1.3-beta.44: the machines left out of Transcripts and Tokenomics (Settings), and the question before leaving one out.
   const leftOut = useSettingsStore((s) => s.settings.transcriptsMachinesOff)
   // The name given to this computer (the setup, or Settings): its card carries it, as each session's header does.
   const computerName = useSettingsStore((s) => s.settings.localMachineName?.trim())
-  const [stoppingRead, setStoppingRead] = useState(false)
+  const [stoppingRead, setStoppingRead] = useState<string | null>(null)
   // The bar head's menu, open for the machine it opened on (the one menu part).
   const [barMenu, setBarMenu] = useState<{ did: string; at: HTMLElement } | null>(null)
   const [justPassed, setJustPassed] = useState(false)
@@ -160,16 +167,26 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
     if (active) return
     setToast(null)
     setRemoving(null)
-    setStoppingRead(false)
+    setStoppingRead(null)
     setArrival(null)
   }, [active])
-  useEffect(() => { setRemoving(null); setStoppingRead(false); setJustPassed(false) }, [bar])
+  useEffect(() => { setRemoving(null); setStoppingRead(null); setJustPassed(false) }, [bar])
+  // The bar on screen, for an answer that comes after a wait; 'left' while the page is left.
+  const barNow = useRef<Bar | null | 'left'>('left')
+  useEffect(() => {
+    barNow.current = active ? bar : 'left'
+    return () => { barNow.current = 'left' }
+  }, [active, bar])
+  const onScreen = (m: RemoteMachineView) => barNow.current !== 'left' && didOf(barNow.current) === m.did
+  // The machine's name for an answer said away from its bar. With no bar open only a refusal needs it.
+  const nameAway = (m: RemoteMachineView, ok: boolean) => (onScreen(m) || (ok && barNow.current === null) ? undefined : machineLabel(m))
 
-  const say = useCallback((r: LocalResult | RemoteResult, done: string, name?: string) => {
+  // `from`: the machine that answered (nameAway).
+  const say = useCallback((r: LocalResult | RemoteResult, done: string, name?: string, from?: string) => {
     toastSeq.current += 1
     setToast(r.ok
-      ? { id: toastSeq.current, ok: true, text: done, ...(name ? { name } : {}) }
-      : { id: toastSeq.current, ok: false, text: '', ...(r.code ? { code: r.code } : {}), ...(r.data ? { data: r.data } : {}), ...(!r.code && !r.data ? { code: 'no-answer' as const } : {}) })
+      ? { id: toastSeq.current, ok: true, text: done, ...(name ?? from ? { name: name ?? from } : {}) }
+      : { id: toastSeq.current, ok: false, text: '', ...(from ? { from } : {}), ...(r.code ? { code: r.code } : {}), ...(r.data ? { data: r.data } : {}), ...(!r.code && !r.data ? { code: 'no-answer' as const } : {}) })
   }, [])
   const gone = useCallback(() => setToast(null), [])
 
@@ -452,25 +469,30 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
     say(r, MACHINE_WORDS.done.rename)
     return r.ok
   }
-  async function onRemove(did: string) {
-    const forget = removing === 'not-answering'
-    const r = await remote.remove(did, forget)
-    if (!r.ok && r.notAnswering && !forget) { setRemoving('not-answering'); return }
-    setRemoving(null)
-    say(r, MACHINE_WORDS.done.remove)
-    if (r.ok) closeBar()
+  // Remove and Sign out wait for the machine. With another bar open by then, the answer is said and nothing is asked there.
+  async function onRemove(m: RemoteMachineView) {
+    const forget = removing?.did === m.did && removing.step === 'not-answering'
+    const r = await remote.remove(m.did, forget)
+    const stillOpen = onScreen(m)
+    if (stillOpen && !r.ok && r.notAnswering && !forget) { setRemoving({ did: m.did, step: 'not-answering' }); return }
+    if (stillOpen) setRemoving(null)
+    say(r, MACHINE_WORDS.done.remove, undefined, nameAway(m, r.ok))
+    if (stillOpen && r.ok) closeBar()
   }
-  async function onSignOut(did: string, row: AccountRow, confirmMachineOwn: boolean): Promise<'done' | 'confirm'> {
-    const r = await remote.signOut(did, row.id, confirmMachineOwn)
-    if (r.needsConfirm) return 'confirm'
-    say(r, MACHINE_WORDS.done.signOut)
+  async function onSignOut(m: RemoteMachineView, row: AccountRow, confirmMachineOwn: boolean): Promise<'done' | 'confirm'> {
+    // The bar asks its own question, so it must be the same opening of it: one opened again has a new list.
+    const asked = barNow.current
+    const r = await remote.signOut(m.did, row.id, confirmMachineOwn)
+    if (r.needsConfirm && barNow.current === asked) return 'confirm'
+    const said: RemoteResult = r.needsConfirm ? { ok: false, code: 'not-signed-out' } : r
+    say(said, MACHINE_WORDS.done.signOut, undefined, nameAway(m, said.ok))
     return 'done'
   }
 
   // Leaving a machine out asks first; ticking it again is taken at once. Main applies it as the settings are saved.
   function onRead(did: string, read: boolean, confirmed = false) {
-    if (!read && !confirmed) { setStoppingRead(true); return }
-    setStoppingRead(false)
+    if (!read && !confirmed) { setStoppingRead(did); return }
+    setStoppingRead(null)
     const others = (leftOut ?? []).filter((d) => d !== did)
     void useSettingsStore.getState().updateSettings({ transcriptsMachinesOff: read ? others : [...others, did] })
   }
@@ -485,13 +507,13 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
   )
 
   // ---- The bar ---------------------------------------------------------------
-  const shownRemote = bar?.kind === 'remote' ? others.find((o) => o.m.did === bar.did) : undefined
+  const shownRemote = others.find((o) => o.m.did === openDid)
   // A card is open: the others step back (the mockup's v7 rule).
   const lit = bar?.kind === 'this' || shownRemote !== undefined
   useEffect(() => {
     // A machine removed elsewhere (or not read yet again) closes its bar.
-    if (bar?.kind === 'remote' && state && !state.machines.some((m) => m.did === bar.did)) setBar(null)
-  }, [bar, state])
+    if (openDid !== null && state && !state.machines.some((m) => m.did === openDid)) setBar(null)
+  }, [openDid, state])
 
   let barNode: React.ReactNode = null
   if (bar?.kind === 'this') {
@@ -552,7 +574,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
             {barMenu?.did === m.did && barMenu.at.isConnected && (
               <ItemMenu
                 label={`${name}: ${W.actions}`}
-                items={machineBarMenu({ inUse: m.inUse, busy: working, read: !(leftOut ?? []).includes(m.did) }, { remove: () => setRemoving('ask'), setRead: (read) => onRead(m.did, read) })}
+                items={machineBarMenu({ inUse: m.inUse, busy: working, read: !(leftOut ?? []).includes(m.did) }, { remove: () => setRemoving({ did: m.did, step: 'ask' }), setRead: (read) => onRead(m.did, read) })}
                 at={barMenu.at}
                 onClose={() => setBarMenu(null)}
                 testId="machines-bar-menu-menu"
@@ -562,6 +584,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
         )}
       >
         <RemoteBar
+          key={m.did}
           name={name}
           address={addressText(m.target)}
           needsCheck={needsCheckOf(m, st, m.lastSeen !== undefined ? seenText(m.lastSeen, remote.now) : null, shownRemote.owner)}
@@ -584,7 +607,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
             onOpenAccounts: () => openAccounts(),
             onOpenAccount: (a) => openAccounts(a),
           }}
-          onSignOut={(a, confirm) => onSignOut(m.did, a, confirm)}
+          onSignOut={(a, confirm) => onSignOut(m, a, confirm)}
           connection={connectionRowsOf(m, listed)}
           helperVersion={m.helperVersion}
           harnesses={harnessesOf(m)}
@@ -593,16 +616,16 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
           stateWord={REMOTE_STATE_WORDS[st]}
           onCheck={() => { void onCheck(m.did) }}
           onRename={(n) => onRename(m.did, n)}
-          removing={removing}
+          removing={removing?.did === m.did ? removing.step : null}
           signedIn={accountRows.filter((a) => a.signOut).length}
           sameComputerListed={m.sameComputerListed}
-          onRemoveConfirm={() => { void onRemove(m.did) }}
+          onRemoveConfirm={() => { void onRemove(m) }}
           onRemoveKeep={() => setRemoving(null)}
           read={!(leftOut ?? []).includes(m.did)}
           onRead={(read) => onRead(m.did, read)}
-          stoppingRead={stoppingRead}
+          stoppingRead={stoppingRead === m.did}
           onStopReadConfirm={() => onRead(m.did, false, true)}
-          onStopReadKeep={() => setStoppingRead(false)}
+          onStopReadKeep={() => setStoppingRead(null)}
         />
       </RightBar>
     )
@@ -674,7 +697,7 @@ export default function MachinesPage({ active = true, focusMachine, onClose }: {
               context={context}
               onContext={setContext}
               oneColumn={oneColumn}
-              current={bar?.kind === 'remote' ? bar.did : null}
+              current={openDid}
               lit={lit}
               adding={bar?.kind === 'add'}
               now={remote.now}

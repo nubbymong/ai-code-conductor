@@ -19,11 +19,12 @@ import fs from 'fs'
 import os from 'os'
 import { execFileSync } from 'child_process'
 import { browserProcesses, endVisionLeftovers, lineKeeper, taskkillTree, visionLineKeeper, visionStarts } from './vision-leftover'
+import { endToolsLeftovers } from './tools-leftover'
 import { emptyGitHubConfig } from '../../../src/shared/github-constants'
 import { isolatedLaunchEnv } from './isolated-env'
 import { closeBootSurfaces } from './boot-surfaces'
 import { localEvidenceScrub, scrubEvidence } from './launch-evidence'
-import { listRunning, listRunningNow, noEndLines, quitApp, quitHoldLines, QUIT_LINE, readAppEnd, taskkillPids, treeKillMayEndRoot, visionBrowsersUnder, waitAppGone, watchClose, type EndedChild, type QuitReading, type Running } from './app-end'
+import { listRunning, listRunningNow, noEndLines, quitApp, quitHoldLines, QUIT_LINE, readAppEnd, survivors, taskkillPids, treeKillMayEndRoot, visionBrowsersUnder, waitAppGone, watchClose, type EndedChild, type QuitReading, type Running } from './app-end'
 import { alive } from './running-app'
 import { appLogFromQuit, quitOwnPart, quitOwnPartLine } from './quit-reading'
 import {
@@ -511,10 +512,18 @@ export async function closeIsolatedApp(a: (Pick<IsolatedApp, 'app' | 'dataDir'> 
   // (app-end.ts). Before the data dir goes, as a program holding it holds that too.
   if (child && watch) {
     // The one list the reading makes is kept: when the output stayed held, the app's own vision browser (a crashed
-    // app never ended it) is ended from that list, in what is left of the list's limit (vision-leftover.ts).
+    // app never ended it) is ended from that list, in what is left of the list's limit (vision-leftover.ts), and so is a
+    // read its helper left (tools-leftover.ts): one deadline for both.
     const listed = keepList()
-    const came = await readAppEnd({ child, watch, since: startedAbout(a.dataDir), ended, scrub: (s) => scrubEvidence(s, scrub), say: (line) => console.warn(line), list: listed.list })
-    if (!came) endLeftoverVisionBrowser(a.app, listed)
+    const since = startedAbout(a.dataDir)
+    const came = await readAppEnd({ child, watch, since, ended, scrub: (s) => scrubEvidence(s, scrub), say: (line) => console.warn(line), list: listed.list })
+    if (!came) {
+      const endTree = taskkillTree(listed.leftMs)
+      endLeftoverVisionBrowser(a.app, listed, endTree)
+      if (process.platform === 'win32' && pid !== undefined) {
+        endToolsLeftovers(survivors(listed.rows, { appPid: pid, ended, since, self: process.pid }), (line) => console.warn(line), endTree)
+      }
+    }
   }
   // The app's log from its quit on, while the data dir is there: 'App quitting...' and the teardown's lines after it say the quit ran.
   let log: AppClosed['log'] = { fromQuit: false, lines: [] }
@@ -614,7 +623,7 @@ export function keepAppLines(app: ElectronApplication): void {
   keepQuitLines(app)
 }
 
-/** The one process list the close reads (app-end.ts readAppEnd), kept for the end of the app's own vision browser. */
+/** The one process list the close reads (app-end.ts readAppEnd), kept for the end of what the app left: its own vision browser, its helper's Hyper-V read. */
 interface KeptList {
   /** What the list answered; none when it could not be read. */
   rows: readonly Running[]
@@ -650,7 +659,7 @@ function keepList(): KeptList {
 /** After the tree kill, for an app whose output stayed held (a crash: it never ended its vision browser, which was given
  *  that output): the browser its own output named, ended by that start, from the list the close read. Windows only; Linux
  *  and macOS end theirs before the group kill (killProcessTree). Never throws. */
-function endLeftoverVisionBrowser(app: ElectronApplication, listed: KeptList): void {
+function endLeftoverVisionBrowser(app: ElectronApplication, listed: KeptList, endTree: (pid: number) => void): void {
   try {
     const kept = visionLines.get(app)
     if (!kept) return
@@ -660,7 +669,7 @@ function endLeftoverVisionBrowser(app: ElectronApplication, listed: KeptList): v
         if (listed.error) throw listed.error
         return browserProcesses(listed.rows)
       },
-      endTree: taskkillTree(listed.leftMs),
+      endTree,
     })
   } catch {
     /* diagnostics and clean-up only */
