@@ -11,6 +11,7 @@ import { HARNESS_SEAM_GAP } from '../../../shared/providers/harness'
 import { CODEX_ENABLEMENT } from './enablement'
 import { CODEX_SETTINGS } from './settings'
 import { CODEX_LOCAL_LAUNCH } from './local-launch'
+import { CODEX_EVENTS } from './events'
 import { CODEX_LIFECYCLE } from './lifecycle'
 import { resolveCodexBinary, resolveCodexBinaryAsync, buildCodexSpawn, CODEX_SPAWN_PART, codexHookDataDir, sweepStaleCodexPickFolders, warmNodeExeOnPosix, CODEX_INSTALL_FOLDER } from './spawn'
 import { openCodexScreen, feedCodexScreen, resizeCodexScreen, closeCodexScreen, hasCodexScreen, submitCodexText, submitCodexClipboard, readCodexQuestion, onCodexRun } from './session-screen'
@@ -688,10 +689,6 @@ function inheritedCodexHome(env: NodeJS.ProcessEnv): Readonly<Record<string, str
  *  footer, read for every open tab (2.1.3-beta.44). Held to it by
  *  tests/wp1/provider-conformance.test.ts. */
 const CODEX_QUIT: HarnessCell = { members: ['session.exitKeys', 'session.detectUiRunning'] }
-/** Working, Needs you and done (2.1.3-beta.44). Needs you comes from its hook events (attentionHooks says which), the turn
- *  and what it keeps running from its screen's words, its events listing nothing of that. */
-const CODEX_STATE_SCREEN = ['descriptor.turnOnScreen', 'descriptor.backgroundTasksOnScreen', 'descriptor.runningFromScreenOnly'] as const
-const codexStatus = (...events: string[]): HarnessCell => ({ members: ['session.attentionHooks', ...events, ...CODEX_STATE_SCREEN] })
 /** The model, level and mode it runs: its footer, read for every open tab, and what a turn's record says. On a machine,
  *  the remote status line says the last turn's. */
 const CODEX_RUNNING_MODEL: HarnessCell = { members: ['descriptor.footerShown', 'session.ingestSessionTelemetry'] }
@@ -722,6 +719,11 @@ const CODEX_IMAGE_PASTE: HarnessCell = { members: ['session.clipboardPaste'] }
 const CODEX_IMAGE_PASTE_ON_MACHINE: HarnessCell = { members: ['session.remoteLaunch.launch', 'session.runScreen.clipboard'] }
 /** Sign in: the account's sign-in status, sign-in and sign-out in its realm, and the window's methods. */
 const CODEX_SIGN_IN: HarnessCell = { members: ['auth', 'descriptor.authMethods'] }
+// The empty parts of the groups a later piece fills (../parts).
+export { CODEX_FIGURES } from './figures'
+export { CODEX_WATCH } from './watch'
+export { CODEX_CONVERSATIONS } from './conversations'
+export { CODEX_TOOLS } from './tools'
 export const CODEX_HARNESS: HarnessClaim = {
   level: 'full',
   firstParty: true,
@@ -736,20 +738,12 @@ export const CODEX_HARNESS: HarnessClaim = {
       helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.hostReads'] },
     },
     restartClose: { local: CODEX_QUIT, helperHere: CODEX_QUIT, helperThere: { members: ['session.remoteLaunch.launch', 'session.remoteLaunch.updateArgv'] } },
-    status: { local: codexStatus('session.lifecycle.hookEvent'), helperHere: codexStatus('session.heldHookKinds'), helperThere: codexStatus('session.remoteLaunch.hookFields') },
-    events: {
-      local: { members: ['session.prepareSessionHooks', 'session.lifecycle.hookEvent'] },
-      helperHere: { members: ['session.heldHookKinds', 'session.rewriteSessionHooks'] },
-      helperThere: { members: ['session.remoteLaunch.hookFields', 'session.remoteLaunch.launch'] },
-    },
+    status: CODEX_EVENTS.claim.status,
+    events: CODEX_EVENTS.claim.events,
     statusLine: { local: CODEX_RUNNING_MODEL, helperHere: CODEX_RUNNING_MODEL, helperThere: CODEX_RUNNING_MODEL_THERE },
     modelEffort: { local: CODEX_MODEL_EFFORT, helperHere: CODEX_MODEL_EFFORT, helperThere: CODEX_MODEL_EFFORT },
     imagePaste: { local: CODEX_IMAGE_PASTE, helperHere: CODEX_IMAGE_PASTE, helperThere: CODEX_IMAGE_PASTE_ON_MACHINE },
-    agentTools: {
-      local: { members: ['session.localLaunch.start', 'session.buildSpawnCommand'] },
-      helperHere: { members: ['session.heldToolLaunch'] },
-      helperThere: { members: ['session.remoteLaunch.launch'] },
-    },
+    agentTools: CODEX_EVENTS.claim.agentTools,
     accountIsolation: { local: CODEX_REALM, helperHere: CODEX_REALM, helperThere: { members: ['session.remoteLaunch.accounts'] } },
     // An added account takes the user's own config.toml, on this computer and on a machine (#846); ADR-068.
     settings: { local: CODEX_SETTINGS_HERE, helperHere: CODEX_SETTINGS_HERE, helperThere: { members: ['settings.compose', 'session.remoteLaunch.accounts'] } },
