@@ -49,7 +49,9 @@ async function broughtAtStart(id: ProviderId, waits: () => readonly ProviderStar
  *  its own, for what is asked of them all. None of them names a conversation
  *  to resume. */
 export function everyStartWait(): ProviderStartWait[] {
-  return providerMembers(['startWaits']).flatMap(({ call }) => call({ resumeList: false }))
+  return providerMembers(['startWaits']).flatMap(({ id, call }) => {
+    try { return [...call({ resumeList: false })] } catch (err) { failedAtStart(id, 'The list of waits', err); return [] }
+  })
 }
 
 /** One harness's waits, in its own order, for work that runs or looks for its

@@ -12,7 +12,7 @@ import { createClaudePackage } from '../../../../src/main/providers/claude'
 import { claudeSignInTabLine, claudeStartAtBoot, claudeStartWaits, claudeStartsWithoutShell } from '../../../../src/main/providers/claude/start'
 import { createCodexPackage } from '../../../../src/main/providers/codex'
 import {
-  discoverAfterStarts, getProvider, packageRegistrationProblem, providerMembers, registerProvider, registerProviderPackage, startHarnessesAtBoot, _resetProviderRegistryForTest,
+  discoverAfterStarts, everyStartWait, getProvider, packageRegistrationProblem, providerMembers, registerProvider, registerProviderPackage, startHarnessesAtBoot, _resetProviderRegistryForTest,
 } from '../../../../src/main/providers/core'
 import type { ProviderStartAtBoot, SessionProvider } from '../../../../src/main/providers/types'
 
@@ -109,6 +109,19 @@ describe('one package that throws at the app\'s start', () => {
     await settle()
     expect(discover).toHaveBeenCalledTimes(1)
     expect(warned).toHaveLength(1)
+  })
+})
+
+describe('the waits asked of every package (everyStartWait)', () => {
+  beforeEach(() => { warned.length = 0 })
+
+  // Mutation to prove this can fail: gather every package's list in one step.
+  it('holds the other package\'s waits when one package\'s list throws, and says so by its id', () => {
+    const wait = { hold: 'its look', pending: () => true, wait: () => Promise.resolve() }
+    standIn('claude', { startWaits: () => { throw new Error('no list') } })
+    standIn('codex', { startWaits: () => [wait] })
+    expect(everyStartWait()).toEqual([wait])
+    expect(warned).toEqual(['[start] The list of waits of claude failed (no list); the app goes on without it'])
   })
 })
 

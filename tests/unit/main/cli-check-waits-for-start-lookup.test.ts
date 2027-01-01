@@ -28,6 +28,8 @@ const h = vi.hoisted(() => ({
   /** The walks of PATH the check made, by the names each was for. */
   walks: [] as string[],
   handlers: new Map<string, (...a: unknown[]) => unknown>(),
+  /** The looks for node.exe the check made, by the environment each was given. */
+  nodeLooks: [] as unknown[],
   /** What was logged. */
   log: [] as string[],
   /** What the PowerShell profile question answers when a case lets it be asked. */
@@ -54,10 +56,10 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
     findWithPowerShellProfile: () => Promise.resolve({ outcome: h.profile }),
   }
 })
-// The look for node.exe the check makes beside its own walk is not this file's subject.
+// The look for node.exe the check makes beside its own walk never ends here: the check does not wait for it.
 vi.mock('../../../src/main/providers/claude/launch-command', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../../../src/main/providers/claude/launch-command')>()),
-  warmPickerNodeOnWindows: () => Promise.resolve(),
+  warmPickerNodeOnWindows: (env: unknown) => { h.nodeLooks.push(env); return new Promise<void>(() => { /* never */ }) },
 }))
 vi.mock('../../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'unused' }) }))
 vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => null }))
@@ -110,6 +112,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   h.present = new Set()
   h.walks = []
+  h.nodeLooks = []
   h.log = []
   h.profile = 'none'
   _resetClaudeStartLookupForTest()
@@ -129,6 +132,17 @@ afterEach(() => {
 })
 
 describe('the CLI check at start, Windows (IPC.CLI_CHECK)', () => {
+  // Mutation to prove this can fail: take lookAhead out of Claude Code's package.
+  it('a check also looks for node.exe, once, for the next launch, and answers without waiting for it', async () => {
+    registryAddsClaude()
+    let answer: unknown = 'not answered yet'
+    void cliCheck().then((a) => { answer = a })
+    await vi.advanceTimersByTimeAsync(1)
+    expect(answer).toBe(true)
+    expect(h.nodeLooks).toHaveLength(1)
+    expect(h.nodeLooks[0]).toBe(process.env)
+  })
+
   it('while the start\'s PATH refresh runs the check does not walk; after it, the walk sees the new PATH and says found', async () => {
     let finishRefresh!: () => void
     startPending(() => new Promise<void>((resolve) => { finishRefresh = () => { registryAddsClaude(); resolve() } }))

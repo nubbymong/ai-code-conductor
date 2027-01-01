@@ -173,5 +173,7 @@ export function localSignInLine(opts: { sessionId: string; home: string | null; 
   if (!resolved) throw new Error(`the ${opts.provider.charAt(0).toUpperCase()}${opts.provider.slice(1)} provider resolved no executable`)
   // A provider with localSignInTab, which is how the tab got here, has the line.
   const line = assistant.signInTabLine!({ platform: opts.platform === 'win32' ? 'win32' : 'posix', cwd: opts.cwd, program: resolved.cmd, leftOutFromEnv: leftOut !== null })
+  // No line, no start: a shell that waits at its prompt is not a sign-in tab.
+  if (typeof line !== 'string' || !line.trim()) throw new Error(`the ${opts.provider.charAt(0).toUpperCase()}${opts.provider.slice(1)} provider gave no line for its sign-in tab`)
   return { line, env: leftOut === null ? {} : { [LEFT_OUT_ENV]: leftOut } }
 }

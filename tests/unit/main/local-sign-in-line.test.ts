@@ -142,4 +142,10 @@ describe('localSignInLine: the program is the tab\'s own assistant\'s', () => {
     expect(kiteTab).toThrow('the Kite provider resolved no executable')
     expect(kiteLine).not.toHaveBeenCalled()
   })
+
+  // Mutation to prove this can fail: hand on whatever the package answers.
+  it.each([[undefined], [null], [''], ['  '], [7]])('an assistant whose line is %j starts nothing, and the tab says so', (answer) => {
+    kiteLine.mockReturnValueOnce(answer as never)
+    expect(kiteTab).toThrow('the Kite provider gave no line for its sign-in tab')
+  })
 })

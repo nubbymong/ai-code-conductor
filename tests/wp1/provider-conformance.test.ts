@@ -501,9 +501,8 @@ describe('the harness contract: each registered package claims a level, and is h
    *  into its package (providers/claude/local-launch.ts) and took no row: the
    *  tab rows stay while the prologue a tab shares with it (the account, the
    *  deferrals, the profile home's variables, the shell) is still the
-   *  manager's. A later part of the move takes the rows. The second part took
-   *  the launch line's row: the line and what is waited for before it are asked
-   *  of the package. */
+   *  manager's. The launch line has no row: the line and what is waited for
+   *  before it are asked of the package. */
   const BUILT_IN_CEILING = 9
   const BUILT_IN: ReadonlyArray<readonly [string, string, Place, string, string]> = [
     ['claude', 'tab', 'local', 'src/main/pty-manager.ts', 'spawnPty'],
