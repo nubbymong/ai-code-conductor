@@ -46,21 +46,19 @@ export function usesCodex(s: ProviderChoiceView): boolean {
   return codexPreference(s) === 'on'
 }
 
+/** Each assistant in use, in the registry's order (Claude Code's first). The id
+ *  is also that of the assistant's group on the title bar (the pins are saved by
+ *  it, and the bar draws the groups in this order). */
+export function harnessesInUse(s: ProviderChoiceView): ProviderId[] {
+  return listRendererProviders().filter((d) => assistantPreference(d.id, s) === 'on').map((d) => d.id)
+}
+
 /** The one assistant in use when only one is, for copy that names the
  *  assistants (the Agent Hub). Null when more than one is, and when none is (a
  *  state setup never leaves), so that copy then reads as it does with all on. */
 export type OnlyAssistant = ProviderId | null
 
 export function onlyAssistantInUse(s: ProviderChoiceView): OnlyAssistant {
-  const inUse = listRendererProviders().filter((d) => assistantPreference(d.id, s) === 'on')
-  return inUse.length === 1 ? inUse[0].id : null
-}
-
-/** The harness id of each assistant in use, Claude Code's first: the id of the title bar's group for each (the pins are saved by
- *  it, and the bar draws the groups in this order). */
-export function harnessesInUse(s: ProviderChoiceView): string[] {
-  const out: string[] = []
-  if (usesClaude(s)) out.push('claude')
-  if (usesCodex(s)) out.push('codex')
-  return out
+  const inUse = harnessesInUse(s)
+  return inUse.length === 1 ? inUse[0] : null
 }

@@ -93,6 +93,7 @@ describe('a third assistant in the window', () => {
     expect(launch.isConfigLaunchBlocked({ provider: 'claude' }, { kiteEnabled: false } as never)).toBe(false)
     expect(choice.assistantPreference(KITE, {})).toBe('undecided')
     expect(choice.onlyAssistantInUse({ claudeEnabled: false, kiteEnabled: true } as never)).toBe('kite')
+    expect(choice.harnessesInUse({ claudeEnabled: false, kiteEnabled: true } as never)).toEqual(['kite'])
     expect(ask.askProviderIsOn(KITE, { kiteEnabled: true } as never)).toBe(true)
     expect([accounts.enabledSettingOf(KITE), accounts.answeredSettingOf(KITE)]).toEqual(['kiteEnabled', 'kiteAnswered'])
     expect(accounts.providerNotSetUp({ providerId: KITE, preference: 'undecided' })).toBe(true)
