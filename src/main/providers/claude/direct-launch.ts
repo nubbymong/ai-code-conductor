@@ -3,7 +3,7 @@
 // under the tab.
 //
 // Until now the tab's PTY started Windows PowerShell 5.1 and typed the launch
-// line into it (spawn-claude-command.ts buildClaudeLaunchCommand); PowerShell
+// line into it (launch-command.ts buildClaudeLaunchCommand); PowerShell
 // stayed as Claude Code's parent for the tab's whole life, about 80 MB a tab.
 // Now, for a native claude.exe named by its full path (and for the resume
 // list, which starts node.exe by the full path the app found), the PTY starts

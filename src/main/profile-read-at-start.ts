@@ -2,7 +2,7 @@
 // its start (index.ts hands login-env.ts startClaudeProfileRead this).
 //
 // The reading has one consumer, a direct start of a native claude.exe
-// (claude-direct-launch.ts claudeStartWay; ipc/pty-handlers.ts waits for it
+// (direct-launch.ts claudeStartWay; ipc/pty-handlers.ts waits for it
 // only for such a start). Where the Claude Code the app found is an npm
 // claude.cmd, or the switch "Start in PowerShell" is on, no start uses it,
 // and the Windows PowerShell that reads it only runs beside the tab's own: on

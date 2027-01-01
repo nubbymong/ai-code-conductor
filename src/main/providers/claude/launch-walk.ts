@@ -8,7 +8,7 @@
 // the main process's own thread. A PATH folder on a share that does not
 // answer can hold one file test there for tens of seconds: no window is
 // repainted and no terminal gets its output meanwhile. The start's own walk
-// was moved off that thread (claude-start-lookup.ts); this is the same for a
+// was moved off that thread (start-lookup.ts); this is the same for a
 // launch asked for at any later time (after the computer wakes, say, when no
 // recent answer is kept and the share is not back yet).
 //
@@ -46,7 +46,7 @@
 // itself.
 //
 // A launch that opens the resume list starts it with node.exe, which is found
-// the same way and kept the same way (spawn-claude-command.ts
+// the same way and kept the same way (launch-command.ts
 // warmPickerNodeOnWindows); it waits for that look too, under the same
 // deadline, when no answer is kept. With that look inconclusive the resume
 // list is left out and Claude Code starts directly.

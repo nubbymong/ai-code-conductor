@@ -1,5 +1,5 @@
 /**
- * spawn-claude-command.ts — pure builder for the Claude launch command string.
+ * launch-command.ts — pure builder for the Claude launch command string.
  *
  * Extracted verbatim from pty-manager.ts's Claude branch (the shell command
  * written into the PTY after spawn) so it can be unit-tested WITHOUT node-pty /
@@ -698,7 +698,7 @@ function recentPickerNodeAnswer(pathValue: string, now: number): string | null |
  * check calls it beside its own look for
  * Claude Code (ipc/cli-handlers.ts), so a launch normally reads a recent
  * answer and walks no PATH on the main process; a session's launch that has
- * none to read waits for this look first (claude-launch-walk.ts), a bounded
+ * none to read waits for this look first (launch-walk.ts), a bounded
  * time (pickerNodeLookAnswered). The look itself waits for every folder in
  * PATH's order, however long one takes, one file test at a time in a folder
  * (windows-programs.ts folderFileTest): it never goes past a folder that has
@@ -810,7 +810,7 @@ function pickerNodeOnWindows(): string | null | undefined {
   // 2.1.3-beta.5: from the start of main on, PATH is not walked here: the
   // look off the event loop (warmPickerNodeOnWindows) is started, and keeps
   // its answer for the next launch. A launch that opens the resume list is
-  // held for it first (claude-launch-walk.ts), so this is one asked for in
+  // held for it first (launch-walk.ts), so this is one asked for in
   // the moment between: no answer yet (undefined), and the resume list is
   // left out for this one. Before main has started no launch is asked for,
   // and a unit test that drives one walks in place, as before.
@@ -881,7 +881,7 @@ export interface PickerAnswer { node: string | null; skipped: string | null }
  *  line: the full path of the node.exe the app found (windowsPickerNode),
  *  the program it starts; when there is none it can start, `skipped` is
  *  what the log says. Elsewhere `node`, which the session's own shell looks
- *  up. A direct start (claude-direct-launch.ts, #556) asks the same, with
+ *  up. A direct start (direct-launch.ts, #556) asks the same, with
  *  `direct`: the PTY starts the program by its path and no PowerShell reads
  *  it, so a path holding [ or ] is started too. */
 export function pickerNodeFor(opts: PickerLaunchOptions & { direct?: boolean }): PickerAnswer {

@@ -323,7 +323,7 @@ export interface ClaudeStartAtBoot {
  *  CLI the refresh adds.
  *
  *  From here on a launch asked for with no recent answer about Claude Code
- *  to read walks PATH off the event loop first (claude-launch-walk.ts), on
+ *  to read walks PATH off the event loop first (launch-walk.ts), on
  *  Windows; armed here, on every platform, because this is what main runs
  *  once at every start. */
 export function startClaudeAtBoot(boot: ClaudeStartAtBoot, platform: string = process.platform): void {
