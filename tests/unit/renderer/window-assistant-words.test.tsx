@@ -313,6 +313,8 @@ describe('every setting of the two switches', () => {
           for (const [config, words] of [
             [{ provider: 'claude' as const }, claudeWords],
             [{}, claudeWords],
+            // An empty name is no name (shared/providers/ids.ts): a Claude Code entry.
+            [{ provider: '' as never }, claudeWords],
             [{ provider: 'claude' as const, shellOnly: true }, null],
             [{ shellOnly: true }, null],
             [{ provider: 'codex' as const }, codexWords],

@@ -51,7 +51,7 @@ export function isConfigLaunchBlocked(
   settings: LaunchGateSettings = useSettingsStore.getState().settings,
 ): boolean {
   if (unavailableAssistantOf(config) !== undefined) return true
-  const provider = config.provider ?? DEFAULT_PROVIDER_ID
+  const provider = config.provider || DEFAULT_PROVIDER_ID
   if (config.shellOnly && !tryGetRendererProvider(provider)?.offHoldsTerminalConfigs) return false
   // An assistant's on/off is read in one place (provider-choice), which every
   // other surface that would start it asks too.
@@ -79,7 +79,7 @@ export function launchBlockedReason(
   if (!isConfigLaunchBlocked(config, settings)) return undefined
   const missing = unavailableAssistantOf(config)
   if (missing !== undefined) return unavailableAssistantMessage(missing)
-  const provider = config.provider ?? DEFAULT_PROVIDER_ID
+  const provider = config.provider || DEFAULT_PROVIDER_ID
   const say = assistantPreference(provider, settings) === 'off' ? providerOffMessage : providerNotSetUpMessage
   return say(assistantName(provider), 'to launch this config')
 }
@@ -90,7 +90,7 @@ export function launchBlockedTag(
   settings: LaunchGateSettings = useSettingsStore.getState().settings,
 ): string {
   if (unavailableAssistantOf(config) !== undefined) return UNAVAILABLE_ASSISTANT_TAG
-  const provider = config.provider ?? DEFAULT_PROVIDER_ID
+  const provider = config.provider || DEFAULT_PROVIDER_ID
   const name = assistantName(provider)
   const preference = assistantPreference(provider, settings)
   // "Not set up" is only of an assistant that no value leaves unasked.
@@ -119,7 +119,7 @@ export function launchBlockedTabText(
   const missing = unavailableAssistantOf(config)
   // Its sentence says what to do; a Restart would not start it.
   if (missing !== undefined) return `Not started. ${unavailableAssistantMessage(missing)}`
-  const provider = config.provider ?? DEFAULT_PROVIDER_ID
+  const provider = config.provider || DEFAULT_PROVIDER_ID
   const say = assistantPreference(provider, settings) === 'off' ? providerOffMessage : providerNotSetUpMessage
   return refusedTabText({ message: say(assistantName(provider)) })
 }
