@@ -231,12 +231,13 @@ describe('tests/e2e/helpers/electron-app.ts: an app whose output stayed held has
 
   it('asks nothing when the app\'s output was let go: only a close that did not come ends anything', () => {
     expect(close).toMatch(/const came = await readAppEnd\(/)
-    expect(close).toMatch(/if \(!came\) endLeftoverVisionBrowser\(a\.app, listed\)/)
+    expect(close).toMatch(/if \(!came\) \{\n[^}]*endLeftoverVisionBrowser\(a\.app, listed, endTree\)/)
   })
 
   it('ends inside the list\'s own limit: the end has what the list left of END_LIST_LIMIT_MS, so the close keeps its 30 s hook (e2e-app-end.test.ts)', () => {
     expect(helper).toMatch(/leftMs = limitMs - \(Date\.now\(\) - began\)/)
-    expect(helper).toMatch(/endTree: taskkillTree\(listed\.leftMs\)/)
+    expect(close).toMatch(/const endTree = taskkillTree\(listed\.leftMs\)/)
+    expect(helper.match(/taskkillTree\(/g), 'one deadline for every end of a close').toHaveLength(1)
   })
 
   it('ends on Windows only, where the browser of Linux and macOS is the other end (killProcessTree reads it before the group kill): never both on one system', () => {
