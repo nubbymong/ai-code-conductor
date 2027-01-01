@@ -9,7 +9,8 @@ answers.
 What the tests do now:
 
 - A process number in a file is read with writtenPid
-  (tests/helpers/started-processes.ts). The writer ends the number with a line
+  (tests/helpers/started-processes.ts; a file on another machine through the
+  same rule, pidIn). The writer ends the number with a line
   end; the reader takes it only with that line end, and says what the file held
   when it gives up.
 - pidAnswers and groupAnswers ask whether a number answers. Both throw for a
@@ -18,5 +19,6 @@ What the tests do now:
   usual forms of a read by hand.
 - Other waits on a file another program writes now wait for all of it: the
   mirror of the saved sessions, a probe's output, the fake Codex's records, the
-  list of tool addresses, the hook logs, and the mark files of the stand-ins that
-  real Windows shells start (wholeText).
+  list of tool addresses, the hook logs, and, through wholeText, the mark files
+  of the stand-ins that real Windows shells start and two records of the checks
+  with the real Claude Code.

@@ -28,7 +28,7 @@
  *
  * A number a program wrote to a file is read through writtenPid, which takes it
  * only once all of it is there (tests/unit/meta/pid-files-through-the-helper
- * holds every test to it). Whether a number answers at all is asked through
+ * fails on the usual forms of a read by hand). Whether a number answers at all is asked through
  * pidAnswers, which refuses a number that names no one process.
  */
 import { spawnSync } from 'node:child_process'
@@ -192,8 +192,9 @@ export async function writtenPid(file: string, o: { ms?: number; ended?: () => b
 /**
  * The text of `file` once its writer is done with it, waited for up to `ms`: the
  * writer ends it with a line end, the last thing it writes (as for a number, above).
- * Null when the file is still not there after that time; throws, saying what it
- * held, when it is there without its line end.
+ * For a text written at once: one written line by line is taken at the end of any line.
+ * Null when the file is still not there after that time. Throws, saying what it held,
+ * when it is there without its line end, and when it still cannot be read.
  */
 export async function wholeText(file: string, ms: number): Promise<string | null> {
   const end = Date.now() + ms

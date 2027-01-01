@@ -115,6 +115,10 @@ describe('the process number a program wrote to a file', () => {
     writeFileSync(file, '{"a":')
     await expect(wholeText(file, 100)).rejects.toThrow('was not written to its end after 100 ms: it holds "{\\"a\\":"')
   })
+
+  it('a file that is there and cannot be read is an error, not a file that never came', async () => {
+    await expect(wholeText(folder, 100)).rejects.toThrow(/EISDIR|EPERM|EACCES/)
+  })
 })
 
 describe('asking whether a process number answers (process.kill is stubbed: nothing is ever signalled)', () => {
