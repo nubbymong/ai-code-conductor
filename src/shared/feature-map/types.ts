@@ -127,7 +127,7 @@ export interface MapFeature extends Explainers {
   /** HARNESS_ITEMS ids it draws. */
   harnessItems?: readonly string[]
   /** What each assistant does with it. */
-  assistants?: FeatureAssistants
+  assistants: FeatureAssistants
 }
 
 export interface MapLayer {
