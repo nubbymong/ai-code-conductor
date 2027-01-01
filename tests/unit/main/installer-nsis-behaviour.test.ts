@@ -1472,7 +1472,6 @@ async function waitFor(check: () => boolean, ms = 5000): Promise<boolean> {
  */
 const STAND_IN_CHILD_WAIT_MS = 30_000
 
-
 /**
  * The idle script a stand-in runs; with a child exe, a pid file and a stop
  * file, it first starts that child. Detached: Node otherwise puts a child in a

@@ -4,10 +4,13 @@
 // signal 0 to 0 answers "there" whatever runs), or hold the first digits only.
 //
 // This reads every script under tests/ and fails on a read by hand, which it
-// knows by two shapes: a file read whose path names a pid, and a name that says
-// pid set to the number a file read gives. It has no list of files it passes.
-// It does not see a number that arrives another way (a program's output, a
-// field of a record, a command run on another machine).
+// knows by three shapes: a file read whose path names a pid; a name that says pid
+// (a variable, with its type or without, or a property) set to the number a file
+// read gives; and the same with the file's text put into a variable first. It has
+// no list of files it passes. It does not see a read under other names: a small
+// reader function, an import given another name, a path and a variable that do not
+// say pid. Nor a number that arrives another way (a program's output, a field of a
+// record, a command run on another machine).
 import { readdirSync, readFileSync } from 'node:fs'
 import { join, relative, sep } from 'node:path'
 import { describe, expect, it } from 'vitest'
@@ -16,6 +19,11 @@ const TESTS = join(__dirname, '..', '..')
 
 /** `pid` as a word of a name or of a file name (`child.pid`, `pidFile`, `helperPid`), not as part of one (`rapid`). */
 const NAMES_PID = /(?<![A-Za-z])pid|Pid|PID/
+
+/** A variable (with its type or without) or a property, up to what it is set to; its name is the first group. */
+const NAMED = '([\\w$]+)\\s*(?::\\s*number(?:\\s*\\|\\s*undefined)?\\s*=|[=:])\\s*'
+/** What makes a number of a text, up to the text. */
+const TO_NUMBER = '(?:Number\\.parseInt|Number|parseInt|\\+)\\s*(?:\\(\\s*)*'
 
 /** The text of the first argument of the call whose `(` is at `open`. */
 function firstArgument(text: string, open: number): string {
@@ -47,8 +55,15 @@ function byHand(text: string): string[] {
     if (NAMES_PID.test(path) && !path.includes('/proc/')) note(m.index)
   }
   // A name that says pid, set to the number a file read gives, whatever the file is called.
-  for (const m of text.matchAll(/([\w$]+)\s*=\s*(?:Number\.parseInt|Number|parseInt|\+)\s*\(?\s*(?:await\s+)?(?:[\w$]+\.)*readFile(?:Sync)?\(/g)) {
+  for (const m of text.matchAll(new RegExp(`${NAMED}${TO_NUMBER}(?:await\\s+)?(?:\\(\\s*)*(?:await\\s+)?(?:[\\w$]+\\.)*readFile(?:Sync)?\\(`, 'g'))) {
     if (NAMES_PID.test(m[1])) note(m.index)
+  }
+  // The same, with the file's text in a variable first: looked for in the ten lines after the read.
+  for (const m of text.matchAll(/([\w$]+)(?:\s*:\s*[\w |]+)?\s*=\s*(?:await\s+)?(?:\(\s*)*(?:await\s+)?(?:[\w$]+\.)*readFile(?:Sync)?\(/g)) {
+    const after = text.slice(m.index).split('\n').slice(0, 11).join('\n')
+    for (const n of after.matchAll(new RegExp(`${NAMED}${TO_NUMBER}${m[1].replace(/\$/g, '\\$&')}\\b`, 'g'))) {
+      if (NAMES_PID.test(n[1])) note(m.index + n.index)
+    }
   }
   return [...found.values()]
 }
@@ -69,6 +84,12 @@ describe('a process number a program wrote is read through writtenPid', () => {
     'const shellPid = Number(fs.SYNC(path.join(home, \'shell-pid\'), \'utf8\'))',
     'const childPid = Number(fs.SYNC(out, \'utf8\').trim())',
     'const pid = parseInt(await fs.promises.ASYNC(file, \'utf8\'), 10)',
+    'const pid: number = Number(SYNC(file, \'utf8\'))',
+    'let pid: number | undefined = Number(SYNC(file, \'utf8\'))',
+    'return { pid: Number(SYNC(file, \'utf8\')), name }',
+    'const pid = Number((await ASYNC(file, \'utf8\')).trim())',
+    'const text = SYNC(file, \'utf8\')\nconst pid = Number(text)',
+    'const text: string = await ASYNC(file, \'utf8\')\nif (!text) return null\nreturn { childPid: parseInt(text.trim(), 10) }',
   ])('finds the read by hand in: %s', (sample) => {
     expect(byHand(code(sample))).toHaveLength(1)
   })
@@ -80,6 +101,7 @@ describe('a process number a program wrote is read through writtenPid', () => {
       'setTimeout(done, Number(fs.SYNC(path.join(home, \'HANG\'), \'utf8\')))',
       'fs.writeFileSync(path.join(dir, \'child.pid\'), String(child.pid) + \'\\n\')',
       'const rapidly = Number(fs.SYNC(count, \'utf8\'))',
+      'const text = fs.SYNC(count, \'utf8\')\nconst lines = Number(text)',
       '// const pid = Number(fs.SYNC(pidFile, \'utf8\'))',
     ].join('\n')))).toEqual([])
   })

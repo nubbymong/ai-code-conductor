@@ -25,7 +25,7 @@ import path from 'node:path'
 import { HolderConnection } from '../../src/main/session-helper/connection'
 import { HELPER_HOOK_KINDS, helperOs, readRecord, type HolderRecord, type HookEventFrame } from '../../src/main/session-helper/protocol'
 import { claudeHookKinds, helperHooksBlockFor } from '../../src/main/hooks/helper-hook-commands'
-import { endIfImage, endSpawned } from '../helpers/started-processes'
+import { endIfImage, endSpawned, pidAnswers } from '../helpers/started-processes'
 import { parseProcessList, processListCommand, processesUnder, type Proc } from '../helpers/processes-under'
 
 const BIN = process.env.CCC_CLAUDE_CONFORMANCE_BIN ?? ''
@@ -327,7 +327,7 @@ function under(root: number): Proc[] {
 
 /** Whether `pid` still runs (signal 0 only asks; on Unix an ended one not yet collected does not run). */
 function alive(pid: number): boolean {
-  try { process.kill(pid, 0) } catch { return false }
+  if (!pidAnswers(pid)) return false
   return WIN || !noted(`the state of process ${pid} (ps)`, () => spawnSync('ps', ['-o', 'stat=', '-p', String(pid)], { encoding: 'utf8', timeout: 30_000 })).stdout.trim().startsWith('Z')
 }
 

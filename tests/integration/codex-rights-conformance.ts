@@ -39,6 +39,7 @@ import { execFile, spawn as spawnProcess } from 'node:child_process'
 import { spawn as spawnPty, type IPty } from 'node-pty'
 import { howItStands, startTerminal } from './codex-conformance-terminal'
 import { parseProcessList, processListCommand, processesUnder, stillRunning, type Proc } from '../helpers/processes-under'
+import { pidAnswers } from '../helpers/started-processes'
 import { readXtermScreen, readCodexScreen, createCodexTitleWatch, type ScreenLine } from '../../src/shared/codex-screen'
 import { codexLeadingFlags, codexResumeRights, codexConductorToolFlags, codexDaemonAutoStartOffArgs, CODEX_DAEMON_AUTO_START_OFF } from '../../src/main/providers/codex/session-flags'
 import { codexVersionAtLeast, CODEX_C_WARNING_FROM } from '../../src/main/providers/codex/cli-contract'
@@ -251,10 +252,9 @@ export async function programsOfRun(launcher: number, startedAt: number, ended: 
 
 /** Waits until each of them is gone, at most GONE_MS from `asked`; those that still run past it. */
 export async function stillThere(run: readonly Proc[], asked: number): Promise<Proc[]> {
-  const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
   let listed = asked
   for (;;) {
-    if (!run.some((p) => alive(p.pid))) return []
+    if (!run.some((p) => pidAnswers(p.pid))) return []
     const late = Date.now() - asked >= GONE_MS
     // An id that answers may be another program's by now: the list says, every two seconds and at the end.
     if (late || Date.now() - listed >= 2_000) {

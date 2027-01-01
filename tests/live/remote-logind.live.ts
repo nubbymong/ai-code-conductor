@@ -168,7 +168,6 @@ async function holders(): Promise<HolderRecord[]> {
   return listing.sessions
 }
 
-
 /** A Terminal only tab through the helper, made by the app's own function
  *  (plainTerminalLaunchOf, which plainTerminalPty starts every such tab
  *  with), held as the route says for this machine. */

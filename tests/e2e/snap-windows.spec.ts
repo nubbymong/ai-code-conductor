@@ -2892,8 +2892,6 @@ async function holderOf(dataDir: string, sid: string, ms: number): Promise<Holde
   }
 }
 
-/** Whether process `pid` runs. */
-
 /** Every holder of this run's store ended with its tree (taskkill /T /F: its
  *  Claude Code and console too), as crash-keepers.spec.ts ends them: a held
  *  session waits 30 minutes for the app on Windows. Answers each pid, whether
