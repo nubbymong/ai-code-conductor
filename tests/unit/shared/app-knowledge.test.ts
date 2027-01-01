@@ -947,6 +947,17 @@ describe('app knowledge for the 2.1.1-beta.2 hardening', () => {
     expect(body('accounts')).toMatch(/starts nothing and says so: This session's Claude account is no longer set up here\. Choose an account for it and start it again\. It never runs on another account in its place\./)
   })
 
+  // #990: a switch from no account carries no MCP servers, and has a way back.
+  it('says which switch keeps the MCP servers, and how a session goes back to no account', () => {
+    const a = body('accounts')
+    expect(a).toContain('A switch from one account to another also keeps your MCP servers: ')
+    expect(a).not.toMatch(/A switch also keeps your MCP servers/)
+    expect(a).toContain('A session that was on no account takes none along: add them on the new account.')
+    expect(a).toContain('A session on this computer moved from no account to one can go back until the app closes: end it, then press Switch back.')
+    const guide = fs.readFileSync(path.resolve(__dirname, '..', '..', '..', 'docs', 'USER_GUIDE.md'), 'utf8').replace(/\s+/g, ' ')
+    expect(guide).toContain('A session on this computer that you moved from no account to one can go back until the app closes: end it, then press **Switch back**.')
+  })
+
   // A new account's Claude Code asks for the sign-in on its
   // own first start, and a sign-in that is still valid renews by itself, so
   // the sign-in tab is not "you only type /login" (signInBanner.ts says the same).
