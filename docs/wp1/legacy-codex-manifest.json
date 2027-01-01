@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2027-01-01T13:36:11.713Z",
-  "head": "ac4060a3a3be240ef1789e67ac2ef3baea2b4c0b",
-  "tree": "a497386107872e877b726d1203a68152f0e8fccd",
+  "generatedAt": "2027-01-01T14:56:15.778Z",
+  "head": "2962f7525e1dd23c3d49b97f5835f699130c3028",
+  "tree": "b33600d3bbaee57c9e83f91dd6f70d2963b886f4",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 7087,
-  "excludedFileCount": 1285,
-  "scannedFileCount": 5802,
+  "trackedFileCount": 7092,
+  "excludedFileCount": 1286,
+  "scannedFileCount": 5806,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1533,
-  "pathDigest": "20715b37b5d39495f852bcb943dd9ae0bde287897c10d1fed0932f9441523f01",
+  "matchedPathCount": 1535,
+  "pathDigest": "33aee1cc9ed81f5596b8890a8504e4aad201a546e3bc92b1c6a6f8c321d45d75",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -3323,7 +3323,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 45
+      "lineCount": 39
     },
     {
       "path": "src/renderer/components/SessionStatusStrip.tsx",
@@ -3336,10 +3336,9 @@
     {
       "path": "src/renderer/components/SettingsPage.tsx",
       "predicates": [
-        "P05",
         "P11"
       ],
-      "lineCount": 45
+      "lineCount": 36
     },
     {
       "path": "src/renderer/components/Sidebar.tsx",
@@ -3459,13 +3458,6 @@
       "lineCount": 3
     },
     {
-      "path": "src/renderer/components/github/sections/recent-files-heading.ts",
-      "predicates": [
-        "P11"
-      ],
-      "lineCount": 2
-    },
-    {
       "path": "src/renderer/components/insights/CodexRunConfirm.tsx",
       "predicates": [
         "P01",
@@ -3580,10 +3572,9 @@
     {
       "path": "src/renderer/components/sidebar/Badges.tsx",
       "predicates": [
-        "P05",
         "P11"
       ],
-      "lineCount": 9
+      "lineCount": 5
     },
     {
       "path": "src/renderer/components/sidebar/ConfigRow.tsx",
@@ -3610,10 +3601,9 @@
     {
       "path": "src/renderer/components/sidebar/SessionRow.tsx",
       "predicates": [
-        "P05",
         "P11"
       ],
-      "lineCount": 15
+      "lineCount": 1
     },
     {
       "path": "src/renderer/components/sidebar/sessionsPanelState.ts",
@@ -3696,7 +3686,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 41
+      "lineCount": 23
     },
     {
       "path": "src/renderer/hooks/useRestartSession.ts",
@@ -3735,7 +3725,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 22
+      "lineCount": 18
     },
     {
       "path": "src/renderer/lib/claude-web-targets.ts",
@@ -3803,25 +3793,26 @@
         "P05",
         "P11"
       ],
-      "lineCount": 19
+      "lineCount": 11
     },
     {
       "path": "src/renderer/provider-names.ts",
       "predicates": [
         "P11"
       ],
-      "lineCount": 1
+      "lineCount": 2
     },
     {
       "path": "src/renderer/providers/codex/index.ts",
       "predicates": [
         "P01",
         "P04",
+        "P05",
         "P07",
         "P10",
         "P11"
       ],
-      "lineCount": 119
+      "lineCount": 124
     },
     {
       "path": "src/renderer/providers/codex/mode.ts",
@@ -3866,10 +3857,9 @@
     {
       "path": "src/renderer/setup/finish.ts",
       "predicates": [
-        "P05",
         "P11"
       ],
-      "lineCount": 4
+      "lineCount": 1
     },
     {
       "path": "src/renderer/setup/release-summary.ts",
@@ -3946,7 +3936,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 33
+      "lineCount": 25
     },
     {
       "path": "src/renderer/stores/sessionStore.ts",
@@ -3993,7 +3983,7 @@
         "P11",
         "P12"
       ],
-      "lineCount": 282
+      "lineCount": 278
     },
     {
       "path": "src/renderer/types/electron.d.ts",
@@ -4084,7 +4074,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 16
+      "lineCount": 14
     },
     {
       "path": "src/renderer/utils/switchAccountItems.ts",
@@ -5554,6 +5544,13 @@
         "P13"
       ],
       "lineCount": 16
+    },
+    {
+      "path": "tests/helpers/page-names.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 1
     },
     {
       "path": "tests/helpers/provider-package-parts.ts",
@@ -9653,9 +9650,10 @@
     {
       "path": "tests/unit/renderer/SessionRow.effort.test.tsx",
       "predicates": [
+        "P07",
         "P13"
       ],
-      "lineCount": 11
+      "lineCount": 13
     },
     {
       "path": "tests/unit/renderer/account-address-hover.test.ts",
@@ -10627,7 +10625,7 @@
         "P05",
         "P13"
       ],
-      "lineCount": 84
+      "lineCount": 82
     },
     {
       "path": "tests/unit/renderer/providers-card-check-again.test.tsx",
@@ -10914,7 +10912,7 @@
         "P04",
         "P13"
       ],
-      "lineCount": 38
+      "lineCount": 37
     },
     {
       "path": "tests/unit/renderer/settings-footer-bars.test.tsx",
@@ -11049,7 +11047,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 3
+      "lineCount": 4
     },
     {
       "path": "tests/unit/renderer/sidebar-nav-usage-rule.test.tsx",
@@ -11228,7 +11226,7 @@
         "P07",
         "P13"
       ],
-      "lineCount": 216
+      "lineCount": 215
     },
     {
       "path": "tests/unit/renderer/terminalview-console-repaint.test.tsx",
@@ -11446,6 +11444,23 @@
         "P13"
       ],
       "lineCount": 22
+    },
+    {
+      "path": "tests/unit/renderer/window-assistant-kite.test.tsx",
+      "predicates": [
+        "P05",
+        "P13"
+      ],
+      "lineCount": 13
+    },
+    {
+      "path": "tests/unit/renderer/window-assistant-words.test.tsx",
+      "predicates": [
+        "P04",
+        "P05",
+        "P13"
+      ],
+      "lineCount": 91
     },
     {
       "path": "tests/unit/renderer/window-close-dialogs.test.tsx",
