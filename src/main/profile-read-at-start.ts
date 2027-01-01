@@ -23,7 +23,7 @@
 // question says so in its own [login-env] line (profileQuestionBoundLine), not
 // in the line of the look for each provider's CLI, which waits beside it and
 // says its own.
-import { claudeStartLookupSettled } from './providers/claude/start-lookup'
+import { everyStartWait } from './providers/core'
 import { claudeOnWindowsKnown, recentClaudeOnWindows } from './claude-cli-probe'
 import { profileReadWantedAtStart } from './providers/claude/direct-launch'
 import { readConfig } from './config-manager'
@@ -37,7 +37,7 @@ export function profileQuestionBoundLine(waitMs: number): string {
 /** Whether the profile is worth a Windows PowerShell at the app's start. Asked once, after the start's look for Claude Code. Never rejects. */
 export async function profileReadWantedAfterStartLookup(): Promise<boolean> {
   try {
-    await claudeStartLookupSettled(undefined, (waitMs) => { logInfo(profileQuestionBoundLine(waitMs)) })
+    for (const w of everyStartWait()) if (w.settled) await w.settled((waitMs) => { logInfo(profileQuestionBoundLine(waitMs)) })
     const env = process.env
     // Known first, as the launch's own check does (pty-handlers.ts claudeStartWouldGoDirect): asking for the answer starts nothing.
     const claudeBin = claudeOnWindowsKnown(env) ? recentClaudeOnWindows(env) : null

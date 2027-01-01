@@ -12,9 +12,7 @@ import { startWorkOffThreadOnly } from '../start-off-thread'
 import { getResourcesDirectory } from './setup-handlers'
 import { findInLoginShell, findOnPosixPathAsync, keptLoginShellPath, loginShellNamesProgram, loginShellWithOwnPath, shFamilyLoginShell, LOGIN_SHELL_MISS_KEPT_MS } from '../login-shell'
 import { checkClaudeOnWindowsAsync, claudeInLoginShellPathAsync } from '../claude-cli-probe'
-import { warmPickerNodeOnWindows } from '../providers/claude/launch-command'
-import { awaitClaudeLaunchWalk } from '../providers/claude/launch-walk'
-import { claudeStartLookupSettled, CLAUDE_START_LOOKUP_WAIT_MS } from '../providers/claude/start-lookup'
+import { everyStartWait, awaitWaitsBeforeLaunch } from '../providers/core'
 import { findInInstallFolder, installFolderOf, keepInstallFolderAnswer } from '../assistant-install-folder'
 import { logInfo } from '../debug-logger'
 import { IPC } from '../../shared/ipc-channels'
@@ -57,19 +55,25 @@ export function registerCliHandlers(): void {
         // PATH main was started with answered "not found" for a Claude Code
         // that was installed, and the bar held that answer for 30 s. So the
         // check waits for the start's own look for Claude Code
-        // (claude-start-lookup.ts: its walk and, when that finds none, the PATH
-        // refresh and the first lookup), at most that wait's own bound, and
-        // walks after it. At once when it has ended, when its deadline has
-        // passed, when Claude Code was found by the start's first walk, and
-        // when nothing started it; a refresh that fails or never ends never
-        // holds the answer past the bound. Off Windows this is not needed:
-        // the launcher's login shell builds its own PATH on every ask, and
-        // nothing is refreshed from the registry.
-        await claudeStartLookupSettled(CLAUDE_START_LOOKUP_WAIT_MS, (waitMs) => {
-          if (startWaitBoundLogged) return
-          startWaitBoundLogged = true
-          logInfo(`[cli] The check waited ${waitMs / 1000} s for the start's look for Claude Code (PATH from the registry) and walks the PATH there is`)
-        })
+        // (providers/claude/start-lookup.ts: its walk and, when that finds
+        // none, the PATH refresh and the first lookup), at most that wait's own
+        // bound, and walks after it. At once when it has ended, when its
+        // deadline has passed, when Claude Code was found by the start's first
+        // walk, and when nothing started it; a refresh that fails or never ends
+        // never holds the answer past the bound. Off Windows this is not
+        // needed: the launcher's login shell builds its own PATH on every ask,
+        // and nothing is refreshed from the registry.
+        // Asked of every package (SessionProvider.startWaits): Claude Code's is
+        // the one with a start's own look.
+        const waits = everyStartWait()
+        for (const w of waits) {
+          if (!w.settled) continue
+          await w.settled((waitMs) => {
+            if (startWaitBoundLogged) return
+            startWaitBoundLogged = true
+            logInfo(`[cli] The check waited ${waitMs / 1000} s for the start's look for Claude Code (PATH from the registry) and walks the PATH there is`)
+          })
+        }
         // The same PATH walk the launch uses (claude-cli-probe.ts
         // CLAUDE_WINDOWS_NAMES, in that order), one stat at a time off the
         // event loop. Its answer is what the next launch uses while it is
@@ -78,11 +82,11 @@ export function registerCliHandlers(): void {
         // (claude-cli-probe.ts claudeFromPowerShellProfile): then Windows
         // PowerShell is asked once, and its answer is kept (a question with
         // no answer to go by is null here, not false).
-        // Beside it, node.exe, which runs a fresh session's resume list, is
-        // looked for the same way, so the next launch reads that answer and
-        // walks no PATH itself (spawn-claude-command.ts pickerNodeFound). Not
-        // awaited: this answer never waits for it.
-        void warmPickerNodeOnWindows(process.env)
+        // Beside it, what the next launch will read is looked up too (Claude
+        // Code's: node.exe, which runs a fresh session's resume list), so that
+        // launch walks no PATH itself. Not awaited: this answer never waits for
+        // it.
+        for (const w of waits) w.lookAhead?.()
         return await checkClaudeOnWindowsAsync(process.env)
       } else {
         // A login shell outside the sh family: Claude Code in the PATH it
@@ -149,13 +153,13 @@ export function registerCliHandlers(): void {
   // On Windows, when no Claude Code is known for this PATH right now (no walk
   // of it in the last minute found one), PATH is walked first, off the event
   // loop, the walk a session's launch waits for and for as long
-  // (claude-launch-walk.ts). So a Claude Code installed a moment ago is shown
-  // at once, as the check beside this one shows it, and the resolution below
-  // reads that walk's answer instead of walking PATH in place. At once when
-  // an answer is kept, and off Windows.
+  // (providers/claude/launch-walk.ts). So a Claude Code installed a moment
+  // ago is shown at once, as the check beside this one shows it, and the
+  // resolution below reads that walk's answer instead of walking PATH in
+  // place. At once when an answer is kept, and off Windows.
   ipcMain.handle(IPC.CLI_PATH, async () => {
     try {
-      await awaitClaudeLaunchWalk(false)
+      await awaitWaitsBeforeLaunch()
       return resolveClaudeForPty()?.cmd ?? null
     } catch {
       return null

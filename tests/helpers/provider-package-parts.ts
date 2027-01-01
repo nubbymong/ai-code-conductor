@@ -101,6 +101,7 @@ function spawnPartOf(id: string): SpawnPartContract {
 /** The Claude Code package's own members around a start (providers/claude/start.ts). */
 const claudeStart = {
   signInTabLine: (tab: ProviderSignInTab) => need(loaded.claudeStart).claudeSignInTabLine(tab),
+  startWaits: (start: { resumeList: boolean }) => need(loaded.claudeStart).claudeStartWaits(start),
 }
 const PARTS: Record<string, Record<string, unknown>> = {
   codex: { localLaunch, lifecycle: lifecycleOf('codex'), spawnPart: spawnPartOf('codex') },

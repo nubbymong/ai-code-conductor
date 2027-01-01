@@ -1,7 +1,7 @@
 // Codex provider package: public entry point (WP1, design 7.1). Everything
 // outside this directory imports from here; the dependency-boundary test
 // holds the deep imports at zero.
-import type { SessionProvider, SessionRunScreen, SpawnOptions, SpawnPartContract, TelemetrySource, HistorySession, ProviderSpawnCommand, TelemetryOptions, HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ExitKey, ResumePick, ProviderLocalLaunch } from '../types'
+import type { SessionProvider, SessionRunScreen, SpawnOptions, SpawnPartContract, TelemetrySource, HistorySession, ProviderSpawnCommand, TelemetryOptions, HeldToolLaunch, HeldToolLaunchAnswer, HeldToolRelay, ExitKey, ResumePick, ProviderLocalLaunch, ProviderStartWait } from '../types'
 import type { LegacyVersion, StatuslineData } from '../../../shared/types'
 import type { AllowanceReading } from '../../../shared/usage-types'
 import type { ProviderCapabilities, AuthRealm, RealmUse } from '../../../shared/providers'
@@ -256,6 +256,8 @@ export class CodexProvider implements SessionProvider {
 
   /** 2.1.3-beta.19 section 2: its CLI as the terminal's own program (local-launch.ts). */
   readonly localLaunch: ProviderLocalLaunch = CODEX_LOCAL_LAUNCH
+  /** A Codex start waits for nothing of the app's start. */
+  startWaits(): readonly ProviderStartWait[] { return [] }
   /** 2.1.3-beta.19 section 2: what the app makes around a local session and drops when it ends (lifecycle.ts). */
   readonly lifecycle = CODEX_LIFECYCLE
   /** 2.1.3-beta.25 phase 2: a session on another machine

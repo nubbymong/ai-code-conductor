@@ -105,6 +105,8 @@ const { findClaudeOnWindowsAsync, claudeOnWindowsPathAsync, setClaudeProfileLook
   await import('../../../src/main/claude-cli-probe')
 const { ClaudeProvider } = await import('../../../src/main/providers/claude')
 const { profileReadWantedAfterStartLookup, profileQuestionBoundLine } = await import('../../../src/main/profile-read-at-start')
+// The app asks the session's own package what a start waits for: Claude Code's real one is registered.
+;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers()
 
 const SYSTEM = 'C:\\Windows\\System32'
 const LOCAL_BIN = 'C:\\Users\\me\\.local\\bin'

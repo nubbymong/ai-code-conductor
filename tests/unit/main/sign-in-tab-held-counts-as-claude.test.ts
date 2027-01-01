@@ -133,6 +133,8 @@ const nodePty = await import('node-pty')
 if (!String((nodePty as any).spawn).includes('h.ptys++')) throw new Error('node-pty is not mocked: abort')
 const { countUnleasedAgentSessions, isSessionLiveOrStarting, isSessionWritable, killPty } = await import('../../../src/main/pty-manager')
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
+// The app asks the session's own package what a start waits for: Claude Code's real one is registered.
+;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers()
 const { armLaunchLookups, _resetLaunchLookupsArmedForTest } = await import('../../../src/main/launch-lookups-armed')
 const { _resetConfigLaunchClaimsForTest } = await import('../../../src/main/launch-one-at-a-time')
 const { buildClaudeSignInLine } = await import('../../../src/main/providers/claude/launch-command')

@@ -49,13 +49,12 @@ import { HELPER_SENTENCES, spawnRunPty } from './session-helper/manager'
 import { HelperPty, LOST_EXIT_CODE } from './session-helper/helper-pty'
 import { quitHold } from './quit-hold'
 import { noteKilledOutside } from './sessions/process-gone'
-import { awaitClaudeLaunchWalk } from './providers/claude/launch-walk'
 import { timedStart } from './main-thread-ops'
 import { claudeVersionRunEnv, redactFailure, redactHead, redactTail } from './providers/review-support'
 import { createLineRedactor } from './log-line-redact'
 import { isOpaqueId } from '../shared/providers'
 import type { AccountsSnapshot, ProviderId } from '../shared/providers'
-import { tryGetProviderPackage } from './providers/core'
+import { tryGetProviderPackage, awaitWaitsBeforeLaunch } from './providers/core'
 import type { ProviderInsightsOperations } from './providers/core'
 import {
   CODEX_INSIGHTS_READ_TIME_LIMIT_MS,
@@ -536,10 +535,10 @@ export function killInsightsPty(): void {
 async function spawnClaudeInsights(home: string | null, runId: string, timeoutMs = 600000): Promise<{ code: number; output: string }> {
   // Windows, when no Claude Code is known for this PATH right now: PATH is
   // walked first, off the event loop, the walk a session's launch waits for
-  // and for as long (claude-launch-walk.ts), and the resolution below reads
+  // and for as long (providers/claude/launch-walk.ts), and the resolution below reads
   // its answer instead of walking PATH in place. At once when an answer is
   // kept, and off Windows.
-  await awaitClaudeLaunchWalk(false)
+  await awaitWaitsBeforeLaunch()
   // That wait can take seconds (a PATH folder that does not answer). Claude
   // Code switched off meanwhile: nothing of it runs, not the warm-up below
   // either, which starts it once. The run fails with the reason, as one

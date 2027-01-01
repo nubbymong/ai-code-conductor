@@ -135,8 +135,8 @@ const kill = handlers.get('pty:kill')!
 // (SessionProvider.localSignInTab, asked by local-sign-in-tab.ts): the one
 // thing asked of it here, so the real rule makes the sign-in tab below a
 // Claude Code launch, as it is in the app.
-const { registerProvider } = await import('../../../src/main/providers/core')
-registerProvider({ id: 'claude', localSignInTab: true } as unknown as Parameters<typeof registerProvider>[0])
+// Its start waits are the real package's too (tests/helpers/claude-start-members.ts).
+;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers({ localSignInTab: true })
 
 const S = 'c1d2e3f4a5b6c1d2e3f4a5b6'
 const outcome = async (p: unknown): Promise<string> => {

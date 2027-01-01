@@ -67,8 +67,6 @@ import {
 import { claudeLaunchHostOf, LEFT_OUT_LEAD } from '../../shared/extra-args-marks'
 import { startProfileStepsPending, startProfileStepsSettled } from '../account-profiles'
 import { scriptFoldersPending, awaitScriptFolders } from '../script-folders'
-import { claudeStartLookupPending, awaitClaudeStartLookup } from '../providers/claude/start-lookup'
-import { claudeLaunchWalkPending, awaitClaudeLaunchWalk } from '../providers/claude/launch-walk'
 import { profileReadPending, awaitProfileRead } from '../login-env'
 import { claudeStartWay } from '../providers/claude/direct-launch'
 import { claudeOnWindowsKnown, recentClaudeOnWindows } from '../claude-cli-probe'
@@ -1341,30 +1339,36 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // localSignInLine: no --settings, so no status line of the app's, and no
     // resume list).
     const holdForScripts = launchProvider !== null && !options?.shellOnly && !options?.ssh && scriptFoldersPending()
-    // On Windows, while the start still looks for Claude Code
-    // (claude-start-lookup.ts: its walk of PATH and, when that finds none,
-    // the PATH refresh, the first Claude Code lookup and the version probe):
-    // a local Claude launch waits for it, bounded, as a prepared spawn, so a
-    // tab restored at start names the Claude Code they find; past the bound,
-    // and once the start's deadline has passed, it resolves as any launch.
+    // What the tab's own package waits for before it starts on this computer
+    // (SessionProvider.startWaits): while any of it is pending, the launch
+    // waits, bounded, as a prepared spawn.
     //
-    // And at any later time (claude-launch-walk.ts): a local Claude launch
-    // with no recent answer about Claude Code to read (or, when it opens the
-    // resume list, about node.exe) would walk PATH for it in place, where a
-    // folder on a share that does not answer holds the whole main process.
-    // It waits instead, as a prepared spawn, for that walk made off the
-    // event loop, at most until the walk's deadline, then names what the
-    // walk found or is refused: as before when Claude Code is in no folder,
-    // and saying so when a PATH folder did not answer in time. With a recent
-    // answer kept, the usual case, nothing is held.
+    // Claude Code's (providers/claude/start.ts): on Windows, while the app's
+    // start still looks for it (start-lookup.ts: its walk of PATH and, when
+    // that finds none, the PATH refresh, the first lookup and the version
+    // probe), so a tab restored at start names the Claude Code they find; past
+    // the bound, and once the start's deadline has passed, it resolves as any
+    // launch.
+    //
+    // And at any later time (launch-walk.ts): a local Claude launch with no
+    // recent answer about Claude Code to read (or, when it opens the resume
+    // list, about node.exe) would walk PATH for it in place, where a folder on
+    // a share that does not answer holds the whole main process. It waits
+    // instead for that walk made off the event loop, at most until the walk's
+    // deadline, then names what the walk found or is refused: as before when
+    // Claude Code is in no folder, and saying so when a PATH folder did not
+    // answer in time. With a recent answer kept, the usual case, nothing is
+    // held.
     //
     // Whenever the resume list is asked for, whether or not a conversation
     // to resume is named too: a named one whose transcript or folder is
     // gone is dropped by the PTY manager, and the launch then opens the
     // list after all (a restored tab asks for both).
+    const startProvider = launchProvider && !options?.ssh ? tryGetProvider(launchProvider) : null
     const localClaudeLaunch = launchProvider === 'claude' && !options?.ssh
     const opensResumeList = options?.useResumePicker === true
-    const holdForClaudeLookup = localClaudeLaunch && (claudeStartLookupPending() || claudeLaunchWalkPending(opensResumeList))
+    const startWaits = startProvider?.startWaits?.({ resumeList: opensResumeList }) ?? []
+    const holdForStartWaits = startWaits.some((w) => w.pending())
     // 2.1.3-beta.5: an elevated terminal on Windows starts gsudo by its full
     // path. With no answer about gsudo.exe kept, it waits, bounded, as a
     // prepared spawn, for the look made once off the event loop (gsudo-lookup.ts),
@@ -1416,7 +1420,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     const restoredStart = restoredTabsNotStarted.delete(sessionId)
     const profileReadCouldMatter = startWritesSpawnFolders && restoredStart && profileReadPending() && !keptForItsTab(sessionId)
     const wouldGoDirect = profileReadCouldMatter ? claudeStartWouldGoDirect() : false
-    const holdForProfileRead = wouldGoDirect === true || (wouldGoDirect === undefined && holdForClaudeLookup)
+    const holdForProfileRead = wouldGoDirect === true || (wouldGoDirect === undefined && holdForStartWaits)
     // On a Mac, the notice comes after the connection is checked against the saved config.
     const plainShell = options?.shellOnly === true && isPartnerPtyId(sessionId)
     const bound = options?.ssh && options.configId ? bindSshToSavedConfig(options.ssh, options.configId, readConfig('configs'), { plainShell }) : null
@@ -1428,7 +1432,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
     // On a Mac, a start waits, as a prepared spawn, for the notice said once before macOS asks
     // about its guarded folder, or about the local network its machine is on.
     const macNotice = options?.ssh ? beforeLocalNetwork(options.ssh.host, win) : beforeFolder(options?.cwd, win)
-    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForClaudeLookup || holdForGsudo || holdForSpawnFolders || holdForProfileRead || macNotice ? beginSpawnPreparation(win, sessionId, launchProvider, options?.startMark) : null
+    const preparation = codexSession || askSpawn || holdForStartSteps || holdForScripts || holdForStartWaits || holdForGsudo || holdForSpawnFolders || holdForProfileRead || macNotice ? beginSpawnPreparation(win, sessionId, launchProvider, options?.startMark) : null
     // PR-level ADR-009 round 1 (B1): once that preparation is cancelled or
     // superseded, this spawn's ticket stops counting as one under way.
     if (preparation) noteConfigLaunchPreparation(configClaim.ticket, () => preparation.current)
@@ -1592,11 +1596,11 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       const holds: Array<Promise<void>> = []
       if (holdForScripts) holds.push(heldFor(sessionId, "the scripts folders' check", awaitScriptFolders(), scriptFoldersPending))
       if (holdForStartSteps) holds.push(heldFor(sessionId, "the start's profile steps", startProfileStepsSettled(), startProfileStepsPending))
-      const claudeLookupHold = holdForClaudeLookup ? (async () => {
-        await heldFor(sessionId, "the start's look for Claude Code", awaitClaudeStartLookup(), claudeStartLookupPending)
-        await heldFor(sessionId, 'the walk of PATH', awaitClaudeLaunchWalk(opensResumeList), () => claudeLaunchWalkPending(opensResumeList))
+      // One after another, in the package's order.
+      const startWaitsHold = holdForStartWaits ? (async () => {
+        for (const w of startWaits) await heldFor(sessionId, w.hold, w.wait(), w.pending)
       })() : null
-      if (claudeLookupHold) holds.push(claudeLookupHold)
+      if (startWaitsHold) holds.push(startWaitsHold)
       if (holdForSpawnFolders) holds.push(waitForSpawnFolders(tokenStart))
       // The first reading of the PowerShell profile (holdForProfileRead
       // above), once the Claude Code this start runs is known: the rule is
@@ -1607,7 +1611,7 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
       // start and has its own bound.
       if (holdForProfileRead) {
         holds.push((async () => {
-          if (claudeLookupHold) await claudeLookupHold
+          if (startWaitsHold) await startWaitsHold
           if (claudeStartWouldGoDirect() !== true || keptForItsTab(sessionId)) return
           await heldFor(sessionId, 'the first read of the PowerShell profile', awaitProfileRead(), profileReadPending)
         })())
@@ -1736,13 +1740,13 @@ export function registerPtyHandlers(getWindow: () => BrowserWindow | null): void
         const tokensShort = !startWithoutTokenFiles(sessionId) && !reserveStartTokenFilesNow(tokensNow)
         if (tokensShort || (spawnFoldersWaitLeftMs > 0 && spawnFoldersWantHardeningAhead())) await waitForSpawnFolders(tokensShort ? tokensNow : undefined)
       }
-      // Then the launch's own walk of PATH, when it has one to make by now:
-      // an answer the start kept meanwhile is read, and nothing is walked.
-      // Asked again here, after every wait above, for any launch held for
-      // any of them: an answer that was recent when the hold was decided
-      // can have run out while the launch waited for something else. Never
-      // side by side with the start's own look: that one first, then this.
-      if (preparation && localClaudeLaunch) await heldFor(sessionId, 'the walk of PATH', awaitClaudeLaunchWalk(opensResumeList), () => claudeLaunchWalkPending(opensResumeList))
+      // Then what the launch itself may have to wait for again (Claude Code's:
+      // its own walk of PATH, when it has one to make by now; an answer the
+      // start kept meanwhile is read, and nothing is walked). Asked again here,
+      // after every wait above, for any launch held for any of them: an answer
+      // that was recent when the hold was decided can have run out while the
+      // launch waited for something else.
+      if (preparation) for (const w of startWaits) if (w.beforeAnyLaunch) await heldFor(sessionId, w.hold, w.wait(), w.pending)
 
       // Closed, swept or superseded while it was prepared: start nothing, and
       // SAY so. The renderer holds any pty:exit that arrives while its own

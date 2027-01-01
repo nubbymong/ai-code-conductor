@@ -97,6 +97,8 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
 }))
 
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
+// The app asks the session's own package what a start waits for: Claude Code's real one is registered.
+;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers()
 registerPtyHandlers(() => ({} as never))
 const spawn = handlers.get('pty:spawn')!
 const kill = handlers.get('pty:kill')!

@@ -116,8 +116,8 @@ const FROM_APP = { sender: webContents, senderFrame: mainFrame }
 // Claude Code says its accounts sign in in a tab on this computer
 // (SessionProvider.localSignInTab, asked by local-sign-in-tab.ts), so the real
 // rule makes the sign-in tab below a Claude Code launch, as it is in the app.
-const { registerProvider } = await import('../../../src/main/providers/core')
-registerProvider({ id: 'claude', localSignInTab: true } as unknown as Parameters<typeof registerProvider>[0])
+// Its start waits are the real package's too (tests/helpers/claude-start-members.ts).
+;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers({ localSignInTab: true })
 const spawn = handlers.get('pty:spawn')!
 const kill = handlers.get('pty:kill')!
 const tabsRestored = handlers.get('pty:tabsRestored')!

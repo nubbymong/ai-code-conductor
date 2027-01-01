@@ -1370,6 +1370,28 @@ export interface HeldToolPost {
   refusal(launch: { settingsPath: string; cwd: string; env: Readonly<Record<string, string>>; version: string | null }): Promise<string | null>
 }
 
+/** One thing waited for before a harness's program is started on this computer
+ *  (SessionProvider.startWaits). */
+export interface ProviderStartWait {
+  /** What is waited for, in the words the log gives a hold. */
+  readonly hold: string
+  /** Whether it still runs, or is still to be made. */
+  readonly pending: () => boolean
+  /** The wait, bounded by the package. Asked when its turn comes. Never rejects. */
+  readonly wait: () => Promise<void>
+  /** What was answered can have run out by the time a launch is made: waited
+   *  again just before it, and the one wait of a run outside a tab. */
+  readonly beforeAnyLaunch?: true
+  /** For work that reads what this brings and starts no program (a check, the
+   *  question of the shell profile): resolves once that is there. `onBound`
+   *  says it when the package's bound ends the wait; without one the package
+   *  says its own line. Never rejects. */
+  readonly settled?: (onBound?: (waitMs: number) => void) => Promise<void>
+  /** Beside a check that walks PATH anyway: look up, without being waited for,
+   *  what the next start will read. */
+  readonly lookAhead?: () => void
+}
+
 /** What a sign-in tab's line is built from (SessionProvider.signInTabLine). */
 export interface ProviderSignInTab {
   readonly platform: 'win32' | 'posix'
@@ -1585,6 +1607,10 @@ export interface SessionProvider {
    *  starts nothing. Claude Code's alone: the line the tab types is its
    *  shell launch's. */
   readonly localSignInTab?: true
+  /** Optional: what a start of this harness on this computer waits for, in the
+   *  order it is waited; an empty list for nothing. `resumeList`: the start
+   *  opens the resume list. Absent: it waits for nothing. */
+  startWaits?(start: { readonly resumeList: boolean }): readonly ProviderStartWait[]
   /** With localSignInTab: the line that tab types, which starts this CLI so the
    *  user only signs in. */
   signInTabLine?(tab: ProviderSignInTab): string

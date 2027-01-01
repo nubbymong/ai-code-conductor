@@ -54,6 +54,8 @@ vi.mock('../../../src/main/debug-logger', () => ({
 }))
 
 const { profileReadWantedAfterStartLookup, profileQuestionBoundLine } = await import('../../../src/main/profile-read-at-start')
+// The app asks the session's own package what a start waits for: Claude Code's real one is registered.
+;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers()
 
 const NPM = 'C:\\Users\\someone\\AppData\\Roaming\\npm\\claude.cmd'
 const NATIVE = 'C:\\Users\\someone\\.local\\bin\\claude.exe'

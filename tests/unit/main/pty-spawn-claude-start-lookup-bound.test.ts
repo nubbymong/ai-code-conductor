@@ -121,6 +121,8 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
 const { startClaudeLookup, claudeStartLookupPending, CLAUDE_START_LOOKUP_WAIT_MS, CLAUDE_START_DEADLINE_MS, _resetClaudeStartLookupForTest } =
   await import('../../../src/main/providers/claude/start-lookup')
 const { registerPtyHandlers } = await import('../../../src/main/ipc/pty-handlers')
+// The app asks the session's own package what a start waits for: Claude Code's real one is registered.
+;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers()
 // The launch's own walk: the real module, and the real answers a launch reads.
 const { armClaudeLaunchWalk, _resetClaudeLaunchWalkForTest } = await import('../../../src/main/providers/claude/launch-walk')
 const { recentClaudeOnWindows, recordClaudeOnWindows, CLAUDE_LOOKUP_REUSE_MS, _resetClaudeWindowsLookupForTest } = await import('../../../src/main/claude-cli-probe')

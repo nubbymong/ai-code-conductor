@@ -116,6 +116,8 @@ const { armClaudeLaunchWalk, _resetClaudeLaunchWalkForTest } = await import('../
 const { WINDOWS_PATH_WALK_WAIT_MS, _resetFolderFileTestForTest } = await import('../../../src/main/windows-programs')
 const { claudeOnWindowsPathAsync, recordClaudeOnWindows, CLAUDE_NOT_ON_PATH, CLAUDE_PATH_NOT_ANSWERING, _resetClaudeWindowsLookupForTest } = await import('../../../src/main/claude-cli-probe')
 const { registerCliHandlers } = await import('../../../src/main/ipc/cli-handlers')
+// The app asks the session's own package what a start waits for: Claude Code's real one is registered.
+;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers()
 const { IPC } = await import('../../../src/shared/ipc-channels')
 
 const GONE = 'S:\\gone'

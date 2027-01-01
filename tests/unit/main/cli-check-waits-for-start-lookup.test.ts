@@ -74,6 +74,8 @@ const { startClaudeLookup, CLAUDE_START_LOOKUP_WAIT_MS, _resetClaudeStartLookupF
 const { _resetClaudeWindowsLookupForTest, setClaudeProfileLookupAllowed, PROFILE_RETRY_AFTER_FAILURE_MS } = await import('../../../src/main/claude-cli-probe')
 const { _resetFolderFileTestForTest } = await import('../../../src/main/windows-programs')
 const { registerCliHandlers } = await import('../../../src/main/ipc/cli-handlers')
+// The app asks the session's own package what a start waits for: Claude Code's real one is registered.
+;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers()
 const { IPC } = await import('../../../src/shared/ipc-channels')
 
 const SHORT = 'C:\\Windows\\System32'

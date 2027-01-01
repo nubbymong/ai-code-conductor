@@ -19,6 +19,9 @@ export {
   homeLeftoverNames,
 } from './registry'
 
+// What every harness lists as waited for before a start, for work with no tab of one.
+export { everyStartWait, awaitWaitsBeforeLaunch } from './start-waits'
+
 // The launch part of a harness: what a launch shares, the one field a harness's own part rides in, and the door's check of it.
 export { requestPartProblems, terminalTabEnvOf, windowPartOf } from './spawn-part'
 
