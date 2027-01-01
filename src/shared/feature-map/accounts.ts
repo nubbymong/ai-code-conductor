@@ -15,6 +15,10 @@ export const ACCOUNTS_FEATURES = [
     guide: [],
     // Among what it says: the user's own settings of the program that could not be given to the account.
     harnessItems: ['settings'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Says what a start could not give a Claude account, such as your own settings or a start check, and what to do.' },
+      { assistant: 'codex', kind: 'differs', what: "A Codex account shows only what your own config.toml or instructions could not bring; the start checks are Claude Code's alone.", says: null },
+    ],
     elements: [
       { id: 'accounts.launch-notice.lead', name: 'Launch result', anchor: { testid: 'account-isolation-lead' }, kinds: ['status', 'notice'], states: ['not-started', 'started-unchecked'] },
       { id: 'accounts.launch-notice.what-to-do', name: 'What to do', anchor: { testid: 'account-isolation-what-to-do' }, kinds: ['action'], does: 'Opens each finding whole, with what to do about it' },
@@ -26,6 +30,10 @@ export const ACCOUNTS_FEATURES = [
     files: [R + 'components/accounts/bar/SetupTokenRow.tsx', R + 'components/accounts/bar/MachinesRow.tsx'],
     knowledge: [{ section: 'accounts', starts: 'Setup token (Claude Code accounts', covers: 'the machines it signs in' }],
     guide: [],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Makes a one-year token in your browser and signs the machines you tick in with it; only Claude Code uses it there.' },
+      { assistant: 'codex', kind: 'differs', what: 'A Codex account has no setup token and no machine tick: it is signed in on each machine from the Machines row.', says: null },
+    ],
     elements: [
       // Its buttons are the shared line and dialog buttons, whose own insides the scan reads as theirs.
       { id: 'accounts.setup-token.window', name: 'New token', anchor: { testid: 'token-window' }, kinds: ['notice'] },
@@ -42,6 +50,10 @@ export const ACCOUNTS_FEATURES = [
     files: [R + 'components/AccountLaunchGate.tsx'],
     knowledge: [],
     guide: ['first-config', 'transcripts'],
+    assistants: [
+      { assistant: 'claude', kind: 'gap', what: 'With only one Claude Code account added, a start asks nothing, so it cannot be told to use another sign-in.', issue: 995 },
+      { assistant: 'codex', kind: 'differs', what: 'A start asks no account question: each Codex config names its account, and only an account marked Confirm each launch asks.', says: null },
+    ],
     elements: [
       { id: 'accounts.launch-choice.account', name: '[data]', anchor: { testid: 'account-launch-select' }, kinds: ['action'], does: 'Opens the list of accounts to start the session with' },
       { id: 'accounts.launch-choice.start', name: 'Launch', anchor: { testid: 'account-launch-confirm' }, kinds: ['action'], does: 'Starts the session with the chosen account' },
@@ -67,6 +79,10 @@ export const ACCOUNTS_FEATURES = [
       R + 'components/DateField.tsx',],
     knowledge: [{ section: 'codex', starts: 'Each Codex account has its own sign-in folder', covers: 'The menu in each account\'s details on the Accounts page' }],
     guide: ['accounts'],
+    assistants: [
+      { assistant: 'claude', kind: 'gap', what: 'An added Claude Code account has no sign-out in its menu.', issue: 993 },
+      { assistant: 'codex', kind: 'same', what: 'Add with ChatGPT, a device code or an API key, sign in again, sign out, set the default and reviewer, and see usage and machines.' },
+    ],
     elements: [
       { id: 'accounts.page.page', name: 'Accounts', anchor: { page: 'accounts', testid: 'accounts-page' }, kinds: ['status'], states: ['shown'] },
       { id: 'accounts.page.add', name: 'Add account', anchor: { testid: 'accounts-add' }, kinds: ['action'], does: 'Opens the ways to add an account' },
@@ -112,6 +128,10 @@ export const ACCOUNTS_FEATURES = [
     files: [R + 'components/settings/accounts/AccountsSurface.tsx', R + 'components/settings/accounts/ProvidersCard.tsx', R + 'components/settings/accounts/ManagedAccountsSection.tsx'],
     knowledge: [{ section: 'providers', starts: 'At least one provider always stays on', covers: 'a provider cannot be turned off while anything of it is running' }],
     guide: ['code-review', 'assistants'],
+    assistants: [
+      { assistant: 'claude', kind: 'gap', what: 'An empty .claude folder is made at each start with Claude Code switched off.', issue: 983 },
+      { assistant: 'codex', kind: 'differs', what: 'No place setting for chatgpt.com: its sign-in opens in a window of the app. Claude Code has one for claude.ai and artifacts.', says: { words: 'claude.ai sign-in and artifacts', file: 'src/renderer/components/settings/accounts/AccountsSurface.tsx' } },
+    ],
     elements: [
       { id: 'accounts.settings.providers', name: 'Assistants', anchor: { testid: 'providers-card' }, kinds: ['status'], states: ['shown'] },
       { id: 'accounts.settings.switch', name: '[data]', anchor: { testid: 'provider-switch-*' }, kinds: ['choice'], states: ['ticked', 'unticked'] },

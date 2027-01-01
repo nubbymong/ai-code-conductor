@@ -13,6 +13,10 @@ export const STRIP_FEATURES = [
     knowledge: [],
     guide: [],
     harnessItems: ['mode'],
+    assistants: [
+      { assistant: 'claude', kind: 'gap', what: 'The status line has no mode control for Claude Code: its mode is seen and changed only in its own screen.', issue: 0 },
+      { assistant: 'codex', kind: 'same', what: 'The pill shows the mode read from the conversation and changes it, from Codex 0.164.0 by typing /permissions.' },
+    ],
     elements: [
       {
         id: 'status-strip.mode.pill', name: '[data]', anchor: { testid: 'strip-mode' }, kinds: ['action', 'hover'],
@@ -37,6 +41,10 @@ export const STRIP_FEATURES = [
     files: [R + 'components/SessionStatusStrip.tsx', R + 'components/switch-account/SwitchMenu.tsx', R + 'components/SessionHeader.tsx', R + 'components/sidebar/SessionContextMenu.tsx', R + 'components/LaunchAckConfirm.tsx', R + 'components/switch-account/switchWait.tsx', R + 'components/SwitchAccountChoice.tsx'],
     knowledge: [{ section: 'accounts', starts: 'Claude Code and Codex each have accounts of their own', covers: 'Switch account is one list, opened at what you pressed' }, { section: 'statusline', starts: 'Each Claude session can show a live status line', covers: 'From the left: the account' }],
     guide: ['switch-account', 'status-line'],
+    assistants: [
+      { assistant: 'claude', kind: 'gap', what: "When the restart for a switch is refused, a Claude Code tab keeps the new account's name although nothing moved.", issue: 999 },
+      { assistant: 'codex', kind: 'same', what: 'Restarts the session on the account you pick and carries the conversation over; it needs two Codex accounts.' },
+    ],
     elements: [
       {
         id: 'status-strip.account.pill', name: '[data]', anchor: { testid: 'strip-account-pill' }, kinds: ['action', 'hover'],
@@ -88,6 +96,10 @@ export const STRIP_FEATURES = [
     files: [R + 'components/strip/ModelEffortControls.tsx', R + 'components/config-editor/ModelEffortFields.tsx'],
     knowledge: [{ section: 'model-list', starts: 'The Model menu, the config editor and the review tools offer', covers: 'offer what an account is served' }],
     guide: ['status-line', 'first-config'],
+    assistants: [
+      { assistant: 'claude', kind: 'gap', what: "Claude Code's Switch model and Change effort level questions do not set Needs you.", issue: 897 },
+      { assistant: 'codex', kind: 'differs', what: "Lists and levels are Codex's own, and a Persistent mode sits under Effort. A pick types /model, or opens Codex's picker on an older Codex.", says: { words: 'Persistent', file: 'src/renderer/providers/codex/index.ts' } },
+    ],
     elements: [
       {
         id: 'status-strip.effort.pill', name: '[data]', anchor: { testid: 'strip-effort' }, kinds: ['action', 'hover'],
@@ -118,6 +130,10 @@ export const STRIP_FEATURES = [
     files: [R + 'components/SessionStatusStrip.tsx'],
     knowledge: [],
     guide: ['status-line', 'first-config'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Tokens in use against the window, or the point where Claude Code compacts, from its status line; Compact types /compact.' },
+      { assistant: 'codex', kind: 'gap', what: "After going back in a conversation on another machine, Codex's status line, the context meter included, stops following it.", issue: 894 },
+    ],
     elements: [
       {
         id: 'status-strip.context.meter', name: 'Context', anchor: { testid: 'strip-context' }, kinds: ['hover'],
@@ -142,6 +158,10 @@ export const STRIP_FEATURES = [
     files: [R + 'components/terminal/RateLimitBar.tsx', R + 'components/MultiAccountStatusline.tsx'],
     knowledge: [{ section: 'statusline', starts: 'Each Claude session can show a live status line', covers: 'your 5-hour and weekly rate limits' }],
     guide: ['status-line'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'The 5-hour and weekly bars come from its status line, with extra usage beside them; a missing 5-hour limit says not reported.' },
+      { assistant: 'codex', kind: 'differs', what: 'Credits stand where Claude Code shows extra usage, as a count and never money; with neither window the credits show alone.', says: { words: 'credits:', file: 'src/renderer/components/SessionStatusStrip.tsx' } },
+    ],
     elements: [
       {
         id: 'status-strip.limits.meter', name: '[data]', anchor: { testid: 'limit-meter-*' }, kinds: ['status', 'hover'], states: ['shown'],
@@ -155,6 +175,10 @@ export const STRIP_FEATURES = [
     files: [R + 'components/RestartControl.tsx', R + 'components/RemoteRestartControl.tsx'],
     knowledge: [{ section: 'statusline', starts: 'Restart, at the right of every session', covers: 'it ends the assistant (or the terminal) where it runs' }],
     guide: ['restart'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Asks first, then ends Claude Code and starts it again on the same conversation, installing a waiting update, on every machine.' },
+      { assistant: 'codex', kind: 'gap', what: 'Restart gives no warning while a sub-agent that Codex started is still working.', issue: 901 },
+    ],
     elements: [
       { id: 'status-strip.restart.button', name: 'Restart', anchor: { testid: 'strip-restart' }, kinds: ['action', 'hover'], does: 'Asks, then restarts the session', hover: 'What Restart does' },
       { id: 'status-strip.restart.warning', name: 'Restart warning', anchor: { testid: 'restart-warning' }, kinds: ['status'], states: ['shown'] },
