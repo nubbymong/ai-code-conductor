@@ -12,9 +12,13 @@ import { createClaudePackage } from '../../../../src/main/providers/claude'
 import { claudeSignInTabLine, claudeStartAtBoot, claudeStartWaits, claudeStartsWithoutShell } from '../../../../src/main/providers/claude/start'
 import { createCodexPackage } from '../../../../src/main/providers/codex'
 import {
-  getProvider, providerMembers, registerProvider, registerProviderPackage, startHarnessesAtBoot, _resetProviderRegistryForTest,
+  discoverAfterStarts, getProvider, providerMembers, registerProvider, registerProviderPackage, startHarnessesAtBoot, _resetProviderRegistryForTest,
 } from '../../../../src/main/providers/core'
 import type { ProviderStartAtBoot, SessionProvider } from '../../../../src/main/providers/types'
+
+/** The warnings the log was given. */
+const warned = vi.hoisted(() => [] as string[])
+vi.mock('../../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: (line: string) => { warned.push(line) }, logError: vi.fn() }))
 
 beforeEach(() => { _resetProviderRegistryForTest() })
 afterEach(() => { _resetProviderRegistryForTest() })
@@ -63,5 +67,47 @@ describe('the app\'s start (startHarnessesAtBoot)', () => {
       expect((call.mock.calls[0][0] as ProviderStartAtBoot).env).toBe(boot.env)
       expect((call.mock.calls[0][0] as ProviderStartAtBoot).refreshPath).toBe(boot.refreshPath)
     }
+  })
+})
+
+const settle = async (): Promise<void> => { for (let i = 0; i < 10; i++) await new Promise((r) => setImmediate(r)) }
+
+describe('one package that throws at the app\'s start', () => {
+  beforeEach(() => { warned.length = 0 })
+
+  // Mutation to prove this can fail: call each start with no try of its own.
+  it('stops neither the other\'s start nor main\'s, and is said in the log by its id', () => {
+    const good = vi.fn()
+    standIn('claude', { startAtBoot: () => { throw new Error('no such program') } })
+    standIn('codex', { startAtBoot: good })
+    expect(() => startHarnessesAtBoot(aBoot())).not.toThrow()
+    expect(good).toHaveBeenCalledTimes(1)
+    expect(warned).toEqual(["[start] The work at the app's start of claude failed (no such program); the app goes on without it"])
+  })
+
+  // Mutation to prove this can fail: gather every package's list in one step.
+  it('whose list of waits throws keeps the look for each CLI neither from the other\'s look nor from running, once', async () => {
+    let end!: () => void
+    const brought = new Promise<void>((resolve) => { end = resolve })
+    standIn('claude', { startWaits: () => { throw new Error('no list') } })
+    standIn('codex', { startWaits: () => [{ hold: 'its look', pending: () => true, wait: () => brought, settled: () => brought }] })
+    const discover = vi.fn()
+    discoverAfterStarts(Promise.resolve(), discover)
+    await settle()
+    expect(discover, 'not before the other\'s look has ended').not.toHaveBeenCalled()
+    end()
+    await settle()
+    expect(discover).toHaveBeenCalledTimes(1)
+    expect(warned).toEqual(['[start] The wait for the look at start of claude failed (no list); the app goes on without it'])
+  })
+
+  // Mutation to prove this can fail: wait for each package's look with no try of its own.
+  it('whose wait fails does not keep the look for each CLI from running', async () => {
+    standIn('claude', { startWaits: () => [{ hold: 'its look', pending: () => true, wait: () => Promise.resolve(), settled: () => Promise.reject(new Error('gone')) }] })
+    const discover = vi.fn()
+    discoverAfterStarts(Promise.resolve(), discover)
+    await settle()
+    expect(discover).toHaveBeenCalledTimes(1)
+    expect(warned).toHaveLength(1)
   })
 })

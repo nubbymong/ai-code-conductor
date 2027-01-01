@@ -4,15 +4,23 @@
 // for each CLI at start, the question of the shell profile) asks every package
 // and names none; what runs or looks for one assistant (a check, a run of the
 // app's own) asks that assistant's package alone. One with nothing to wait for
-// lists nothing.
+// lists nothing. One that throws at the app's start is said in the log and
+// holds up neither the others nor the start.
 import type { ProviderId } from '../../../shared/providers'
 import type { ProviderStartAtBoot, ProviderStartWait } from '../types'
 import { providerMembers, tryGetProvider } from './registry'
+import { logWarn } from '../../debug-logger'
+
+const failedAtStart = (id: ProviderId, what: string, err: unknown): void => {
+  logWarn(`[start] ${what} of ${id} failed (${err instanceof Error ? err.message : String(err)}); the app goes on without it`)
+}
 
 /** The app's start, run once by main, before any window exists: every
- *  harness's own. */
+ *  harness's own, each by itself. */
 export function startHarnessesAtBoot(boot: ProviderStartAtBoot): void {
-  for (const { call } of providerMembers(['startAtBoot'])) call(boot)
+  for (const { id, call } of providerMembers(['startAtBoot'])) {
+    try { call(boot) } catch (err) { failedAtStart(id, "The work at the app's start", err) }
+  }
 }
 
 /** After the accounts start-up work (`accountsWork`, which does not reject),
@@ -23,8 +31,18 @@ export function startHarnessesAtBoot(boot: ProviderStartAtBoot): void {
 export function discoverAfterStarts(accountsWork: Promise<unknown> | null, discover: () => unknown): void {
   if (accountsWork === null) return
   void accountsWork
-    .then(() => Promise.all(everyStartWait().map((w) => w.settled?.())))
+    .then(() => Promise.all(providerMembers(['startWaits']).map(({ id, call }) => broughtAtStart(id, () => call({ resumeList: false })))))
     .then(() => { discover() })
+}
+
+/** Resolves once what one harness's look at the app's start brings is there.
+ *  Never rejects. */
+async function broughtAtStart(id: ProviderId, waits: () => readonly ProviderStartWait[]): Promise<void> {
+  try {
+    await Promise.all(waits().map((w) => w.settled?.()))
+  } catch (err) {
+    failedAtStart(id, 'The wait for the look at start', err)
+  }
 }
 
 /** Every registered harness's waits, in the registry's order, each harness's in
