@@ -30,8 +30,8 @@ export const TERMINAL_FEATURES = [
     guide: [],
     assistants: [
       { assistant: 'claude', kind: 'same', what: "Claude Code draws in the window's terminal; on Windows, its local tabs run on Windows' own console engine." },
-      { assistant: 'codex', kind: 'differs', what: 'Codex draws in the same terminal; on Windows a local Codex tab runs on the console engine the app ships.', says: { words: 'a local Codex session runs under the console host the app ships with', file: 'src/shared/app-knowledge.ts' } },
-      { assistant: 'codex', kind: 'gap', what: "On Windows the window takes a Codex tab to run on the app's own console engine, even when Codex fell back to Windows' engine.", issue: 892 },
+      { assistant: 'codex', kind: 'differs', what: 'Codex draws in the same terminal; on Windows a local Codex session runs on the console engine the app ships.', says: { words: 'a local Codex session runs under the console host the app ships with', file: 'src/shared/app-knowledge.ts' } },
+      { assistant: 'codex', kind: 'gap', what: "On Windows the window takes a Codex session to run on the app's own console engine, even when Codex fell back to Windows' engine.", issue: 892 },
     ],
     elements: [
       { id: 'terminal.view.page', name: 'Sessions', anchor: { page: 'sessions' }, kinds: ['status'], states: ['shown'] },
