@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2027-01-01T16:00:32.603Z",
-  "head": "51fbfc19ce04ffadec32c2805b5204bde1266026",
-  "tree": "58082a15e8e198b5ae1c4fb6c0d48b08622102f6",
+  "generatedAt": "2027-01-01T16:41:35.672Z",
+  "head": "b4062c5e2ea6f5b48c6ecc6947a6fd933ab049ad",
+  "tree": "d98438459c287ea74598c38766e3bb38ec3d542a",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,9 +116,9 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 7094,
-  "excludedFileCount": 1288,
-  "scannedFileCount": 5806,
+  "trackedFileCount": 7130,
+  "excludedFileCount": 1289,
+  "scannedFileCount": 5841,
   "unscopedFileCount": 16,
   "unscoped": [
     ".bestpractices.json",
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1550,
-  "pathDigest": "737b49cf345400b650710342e4da2540a17a196b001ae1e5b9e85b95a3f134c2",
+  "matchedPathCount": 1582,
+  "pathDigest": "37a677593d6481155600ac0e634affa17436515d5b57509404574fb87c2a0523",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -1884,15 +1884,6 @@
       "lineCount": 2
     },
     {
-      "path": "src/main/config-manager.ts",
-      "predicates": [
-        "P05",
-        "P07",
-        "P14"
-      ],
-      "lineCount": 5
-    },
-    {
       "path": "src/main/conversation-running-time.ts",
       "predicates": [
         "P14"
@@ -2538,6 +2529,15 @@
       "lineCount": 2
     },
     {
+      "path": "src/main/providers/codex/options.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P14"
+      ],
+      "lineCount": 54
+    },
+    {
       "path": "src/main/providers/codex/over-ssh-env.ts",
       "predicates": [
         "P01",
@@ -2700,7 +2700,7 @@
         "P07",
         "P14"
       ],
-      "lineCount": 275
+      "lineCount": 277
     },
     {
       "path": "src/main/providers/codex/start-files.ts",
@@ -2887,11 +2887,9 @@
     {
       "path": "src/main/sanitize-restored-spawn-options.ts",
       "predicates": [
-        "P05",
-        "P07",
         "P14"
       ],
-      "lineCount": 70
+      "lineCount": 18
     },
     {
       "path": "src/main/sentinel/index.ts",
@@ -3189,14 +3187,6 @@
       "lineCount": 10
     },
     {
-      "path": "src/renderer/codex-models.ts",
-      "predicates": [
-        "P01",
-        "P11"
-      ],
-      "lineCount": 38
-    },
-    {
       "path": "src/renderer/components/AgentCanvasPane.tsx",
       "predicates": [
         "P11"
@@ -3267,11 +3257,9 @@
     {
       "path": "src/renderer/components/LogsPane.tsx",
       "predicates": [
-        "P05",
-        "P07",
         "P11"
       ],
-      "lineCount": 9
+      "lineCount": 1
     },
     {
       "path": "src/renderer/components/MachineRows.tsx",
@@ -3331,7 +3319,7 @@
         "P05",
         "P11"
       ],
-      "lineCount": 46
+      "lineCount": 41
     },
     {
       "path": "src/renderer/components/SettingsPage.tsx",
@@ -3356,7 +3344,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 49
+      "lineCount": 44
     },
     {
       "path": "src/renderer/components/TitleBar.tsx",
@@ -3686,7 +3674,7 @@
         "P07",
         "P11"
       ],
-      "lineCount": 23
+      "lineCount": 12
     },
     {
       "path": "src/renderer/hooks/useRestartSession.ts",
@@ -3734,15 +3722,6 @@
         "P11"
       ],
       "lineCount": 16
-    },
-    {
-      "path": "src/renderer/lib/codexComposer.ts",
-      "predicates": [
-        "P01",
-        "P07",
-        "P11"
-      ],
-      "lineCount": 87
     },
     {
       "path": "src/renderer/lib/command-upgrade.ts",
@@ -3803,6 +3782,22 @@
       "lineCount": 2
     },
     {
+      "path": "src/renderer/providers/claude/options.ts",
+      "predicates": [
+        "P11"
+      ],
+      "lineCount": 2
+    },
+    {
+      "path": "src/renderer/providers/codex/composer.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P11"
+      ],
+      "lineCount": 87
+    },
+    {
       "path": "src/renderer/providers/codex/index.ts",
       "predicates": [
         "P01",
@@ -3822,6 +3817,23 @@
         "P11"
       ],
       "lineCount": 53
+    },
+    {
+      "path": "src/renderer/providers/codex/models.ts",
+      "predicates": [
+        "P01",
+        "P11"
+      ],
+      "lineCount": 38
+    },
+    {
+      "path": "src/renderer/providers/codex/options.ts",
+      "predicates": [
+        "P01",
+        "P07",
+        "P11"
+      ],
+      "lineCount": 10
     },
     {
       "path": "src/renderer/providers/codex/run.ts",
@@ -3848,11 +3860,10 @@
     {
       "path": "src/renderer/session-persistence.ts",
       "predicates": [
-        "P05",
         "P07",
         "P11"
       ],
-      "lineCount": 31
+      "lineCount": 13
     },
     {
       "path": "src/renderer/setup/finish.ts",
@@ -4455,6 +4466,13 @@
     },
     {
       "path": "src/shared/providers/model.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 1
+    },
+    {
+      "path": "src/shared/providers/options.ts",
       "predicates": [
         "P14"
       ],
@@ -5511,6 +5529,196 @@
       "lineCount": 0
     },
     {
+      "path": "tests/fixtures/config-options/codex-model-catalogue.json",
+      "predicates": [
+        "P01"
+      ],
+      "lineCount": 0
+    },
+    {
+      "path": "tests/fixtures/config-options/configs.json",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 82
+    },
+    {
+      "path": "tests/fixtures/config-options/model-registry.json",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 21
+    },
+    {
+      "path": "tests/fixtures/config-options/record/configs.read.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 82
+    },
+    {
+      "path": "tests/fixtures/config-options/record/configs.written.json",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 82
+    },
+    {
+      "path": "tests/fixtures/config-options/record/launched.session-state.json",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 88
+    },
+    {
+      "path": "tests/fixtures/config-options/record/launched.starts.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 136
+    },
+    {
+      "path": "tests/fixtures/config-options/record/launched.tabs.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 132
+    },
+    {
+      "path": "tests/fixtures/config-options/record/launched.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 130
+    },
+    {
+      "path": "tests/fixtures/config-options/record/tabs.loaded-again.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 102
+    },
+    {
+      "path": "tests/fixtures/config-options/record/tabs.loaded.json",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 104
+    },
+    {
+      "path": "tests/fixtures/config-options/record/tabs.read.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 104
+    },
+    {
+      "path": "tests/fixtures/config-options/record/tabs.restored-again.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 165
+    },
+    {
+      "path": "tests/fixtures/config-options/record/tabs.restored.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 165
+    },
+    {
+      "path": "tests/fixtures/config-options/record/tabs.saved.json",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 102
+    },
+    {
+      "path": "tests/fixtures/config-options/record/tabs.starts.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 151
+    },
+    {
+      "path": "tests/fixtures/config-options/record/texts.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 88
+    },
+    {
+      "path": "tests/fixtures/config-options/record/window.changed.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 47
+    },
+    {
+      "path": "tests/fixtures/config-options/record/window.container.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 66
+    },
+    {
+      "path": "tests/fixtures/config-options/record/window.here.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 66
+    },
+    {
+      "path": "tests/fixtures/config-options/record/window.machine.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 66
+    },
+    {
+      "path": "tests/fixtures/config-options/record/window.new.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 38
+    },
+    {
+      "path": "tests/fixtures/config-options/record/window.switched.txt",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 63
+    },
+    {
+      "path": "tests/fixtures/config-options/session-state.json",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 104
+    },
+    {
       "path": "tests/fixtures/local-launch-characterisation.json",
       "predicates": [
         "P04",
@@ -5644,6 +5852,13 @@
       "lineCount": 16
     },
     {
+      "path": "tests/helpers/main-options-parts.ts",
+      "predicates": [
+        "P13"
+      ],
+      "lineCount": 2
+    },
+    {
       "path": "tests/helpers/page-names.ts",
       "predicates": [
         "P13"
@@ -5657,7 +5872,7 @@
         "P08",
         "P13"
       ],
-      "lineCount": 12
+      "lineCount": 13
     },
     {
       "path": "tests/integration/ask-in-place-lib.ts",
@@ -6248,6 +6463,15 @@
         "P13"
       ],
       "lineCount": 22
+    },
+    {
+      "path": "tests/unit/config-options-files-record.test.ts",
+      "predicates": [
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "lineCount": 5
     },
     {
       "path": "tests/unit/container-command.test.ts",
@@ -10190,9 +10414,10 @@
       "predicates": [
         "P01",
         "P07",
+        "P10",
         "P13"
       ],
-      "lineCount": 15
+      "lineCount": 16
     },
     {
       "path": "tests/unit/renderer/codex-persistent-mode.test.ts",
@@ -10359,6 +10584,14 @@
       "lineCount": 5
     },
     {
+      "path": "tests/unit/renderer/config-options-window-record.test.tsx",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 28
+    },
+    {
       "path": "tests/unit/renderer/config-row-persistent-title.test.tsx",
       "predicates": [
         "P05",
@@ -10440,6 +10673,15 @@
         "P13"
       ],
       "lineCount": 4
+    },
+    {
+      "path": "tests/unit/renderer/harness-options-kept.test.tsx",
+      "predicates": [
+        "P05",
+        "P07",
+        "P13"
+      ],
+      "lineCount": 16
     },
     {
       "path": "tests/unit/renderer/header-cli-sign-in.test.tsx",
@@ -10951,7 +11193,7 @@
         "P01",
         "P13"
       ],
-      "lineCount": 23
+      "lineCount": 24
     },
     {
       "path": "tests/unit/renderer/session-status-strip-labelless-model.test.tsx",
@@ -11441,9 +11683,10 @@
       "path": "tests/unit/renderer/unknown-assistant-tab.test.tsx",
       "predicates": [
         "P05",
+        "P07",
         "P13"
       ],
-      "lineCount": 8
+      "lineCount": 12
     },
     {
       "path": "tests/unit/renderer/unknown-assistant-views.test.tsx",
@@ -12108,6 +12351,14 @@
         "P13"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "tests/unit/shared/harness-options.test.ts",
+      "predicates": [
+        "P07",
+        "P13"
+      ],
+      "lineCount": 6
     },
     {
       "path": "tests/unit/shared/insights-codex-report.test.ts",
