@@ -5,6 +5,7 @@
 // Nothing here imports the screens: a table of words is named as
 // "<file>#<TABLE>" and read by the judge, so this file compiles for the main
 // process and the renderer alike.
+import type { ProviderId } from '../providers/ids'
 import type { StateId } from './states'
 
 /** How a user uses an element: a closed list, and an element may carry several.
@@ -95,6 +96,28 @@ export interface MapElement {
   explainedBy?: Explainers
 }
 
+/** One line of what an assistant does with a feature, read from the code (2.2.1). Of exactly one of three kinds.
+ *  same: it does with this assistant what the feature does; `what` says it (at most 25 words).
+ *  differs: something is different and it is meant (a text on screen, a comment, a decision record or a help text
+ *    shows that); `what` says it (at most 40 words), `says` the words the screen shows for it and the source file that
+ *    holds them, or null where somebody looked for words on the screen and found none.
+ *  gap: something is missing or wrong with this assistant; `what` says it (at most 40 words), `issue` the number of
+ *    its public issue. */
+export type AssistantLine = { assistant: ProviderId } & (
+  | { kind: 'same'; what: string }
+  | { kind: 'differs'; what: string; says: { words: string; file: string } | null }
+  | { kind: 'gap'; what: string; issue: number }
+)
+
+/** What every assistant does with a feature, or, where no assistant matters to the feature, why not. For each
+ *  assistant the app registers: at least one line; of them at most one is same or differs, and any number are gaps,
+ *  each with an issue of its own, so that a meant difference and every fault stand beside each other. An assistant that
+ *  has the feature has its same or differs line; one that lacks the whole feature has its gap lines alone. The type
+ *  names no assistant: a further one brings its own lines. The lines are a
+ *  list of entries, not a record keyed by id, so the map is data to the name guards (closed-harness-lists and
+ *  provider-name-ratchet tests) and no new table keyed by assistant stands in the code. */
+export type FeatureAssistants = { none: string } | readonly AssistantLine[]
+
 export interface MapFeature extends Explainers {
   /** "<layer>.<feature>" */
   id: string
@@ -106,6 +129,8 @@ export interface MapFeature extends Explainers {
   usage?: readonly string[]
   /** HARNESS_ITEMS ids it draws. */
   harnessItems?: readonly string[]
+  /** What each assistant does with it. */
+  assistants: FeatureAssistants
 }
 
 export interface MapLayer {

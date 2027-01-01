@@ -35,6 +35,7 @@ const NO_ENTRY: Readonly<Record<string, string>> = {
   'accounts.setup-token': 'made for a machine that cannot sign in through a browser, and read in the details of its account',
   'app.key-store': 'a question asked only on a computer with no key store, before a secret is saved',
   'app.name': "the app's name at the top of the window: there is nothing to press",
+  'app.cli-check': 'one check on the bottom bar: no guide entry walks the bar',
   'machines.setup': 'shows only while a machine still lacks something, and says what to do about it',
   'app.crash': 'the page shown only after a crash',
   'setup.frame': 'the setup is walked once by a new install, before the guide can be opened: its Back and Next',

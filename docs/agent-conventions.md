@@ -304,6 +304,18 @@ shortcut, a drag handle.
 - **Every feature has a guide entry** (`tests/unit/architecture/guide-walks.test.ts`): name its walk in the
   feature's `guide` list. That test also holds every page of the app to an entry, every walk to parts that are
   still there and every step to the rules of a step. Something nobody opens goes on its short list, with why.
+- **Every feature says what each assistant does with it** (`assistants`), or `none` with why no assistant matters (4
+  to 40 words). For each assistant the app registers: at most one line that is `same` (what it does, up to 25 words)
+  or `differs` (what is different and meant, up to 40), and any number of `gap` lines (what is missing or wrong, up to
+  40, each with a public issue of its own), at least one line in all. An assistant that has the feature has its `same`
+  or `differs` line beside its gaps; a gap stands alone only where the assistant lacks the whole feature. A line is at
+  least four words, and no two lines of a feature read alike unless both are `same` lines of two assistants. A
+  `differs` line quotes what the screen shows for it (`says`: two words or eight letters, from a string or the text
+  between tags of a `.ts` or `.tsx` file under `src/renderer` or `src/shared`, never a comment, the map, a test or the
+  value of `testId`, `data-testid`, `data-ux-id`, `className`, `id` or `key`), or
+  `says: null`, which means somebody looked and found no words. Read each line from the code: on this computer, through
+  the session helper, on another machine and on each system. A new feature and a changed one say it in the same pull
+  request. `node scripts/feature-map.mjs sides` prints them all.
 - `npm run feature-map:page` draws the map as one page at `.ccc-canvas/feature-map/index.html`; the release
   sweep renders it on the Agent Canvas, and its "nothing explains it" report is the list of elements that need
   a tip or a line of guide text.

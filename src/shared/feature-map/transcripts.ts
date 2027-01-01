@@ -11,6 +11,10 @@ export const TRANSCRIPTS_FEATURES = [
     files: [R + 'GlobalLogsView.tsx'],
     knowledge: [],
     guide: ['transcripts'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: "Search finds text in the Claude Code conversations in Transcripts, machines' copies included." },
+      { assistant: 'codex', kind: 'same', what: "Search finds text in the Codex conversations in Transcripts, machines' copies included." },
+    ],
     elements: [
       { id: 'transcripts.search.field', name: 'Search', anchor: { testid: 'logs-search' }, kinds: ['input'] },
       { id: 'transcripts.search.page', name: 'Transcripts', anchor: { page: 'logs' }, kinds: ['status'], states: ['shown'] },
@@ -19,9 +23,13 @@ export const TRANSCRIPTS_FEATURES = [
   {
     id: 'transcripts.list',
     name: 'Conversation list',
-    files: [R + 'logs/ConversationList.tsx', R + 'LogsButton.tsx'],
+    files: [R + 'logs/ConversationList.tsx', R + 'LogsButton.tsx', R + 'logs/LogState.tsx', R + 'logs/DeleteDialog.tsx', R + 'logs/FlashWord.tsx'],
     knowledge: [],
     guide: ['transcripts'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Claude Code conversations are listed, each open to read; those from this computer can also be resumed.' },
+      { assistant: 'codex', kind: 'same', what: 'Codex conversations are listed, each open to read; those from this computer can also be resumed.' },
+    ],
     elements: [
       {
         id: 'transcripts.list.conversations', name: 'Conversations', anchor: { testid: 'logs-list' }, kinds: [],
@@ -37,9 +45,14 @@ export const TRANSCRIPTS_FEATURES = [
   {
     id: 'transcripts.conversation',
     name: 'Open conversation',
-    files: [R + 'logs/OpenConversation.tsx', R + 'logs/ConversationButtons.tsx', R + 'logs/ConversationParts.tsx'],
+    files: [R + 'logs/OpenConversation.tsx', R + 'logs/ConversationButtons.tsx', R + 'logs/ConversationParts.tsx', R + 'logs/ChatTranscriptView.tsx', R + 'logs/MarkdownMessage.tsx', R + 'logs/Outline.tsx', R + 'logs/ToolCallRow.tsx', R + 'logs/ViewSwitch.tsx', R + 'LogsPane.tsx'],
     knowledge: [],
     guide: ['transcripts'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'A conversation is read with its messages and tool calls, and its Files list holds what it edited.' },
+      { assistant: 'codex', kind: 'same', what: 'A Codex conversation is read with its messages and short previews of its tool calls.' },
+      { assistant: 'codex', kind: 'gap', what: 'The Files list of a Codex conversation is empty.', issue: 1006 },
+    ],
     elements: [
       {
         id: 'transcripts.conversation.open', name: '[data]', anchor: { testid: 'logs-conversation' }, kinds: [],

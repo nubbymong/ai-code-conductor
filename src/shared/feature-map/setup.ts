@@ -10,6 +10,7 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/SetupPage.tsx'],
     knowledge: [{ section: 'first-run', starts: 'What happens on the first start of the app', covers: 'one short walk with one thing on each page and Back to return' }],
     guide: [],
+    assistants: { none: 'Back and Next only move between setup pages.' },
     elements: [
       { id: 'setup.frame.back', name: 'Back', anchor: { testid: 'setup-back' }, kinds: ['action'], does: 'Goes to the page before' },
       { id: 'setup.frame.next', name: 'Next', anchor: { testid: 'setup-next' }, kinds: ['action'], does: 'Goes to the next page, or starts the first session; held until the page has what it needs' },
@@ -21,6 +22,10 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/AssistantsPage.tsx', R + 'setup/AssistantRow.tsx'],
     knowledge: [],
     guide: [],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'A row shows whether Claude Code is installed, offers to install it and sign in through your browser; it updates itself.' },
+      { assistant: 'codex', kind: 'same', what: 'A row shows whether Codex is installed and offers to install, update and sign in with ChatGPT, a device code or an API key.' },
+    ],
     elements: [
       { id: 'setup.assistants.action', name: 'Row button', anchor: { testid: 'assistant-action-*' }, kinds: ['action'], does: 'Installs, updates, adds to PATH or signs in, after saving that the assistant is used' },
       { id: 'setup.assistants.ready', name: 'Ready', anchor: { testid: 'assistant-ready-*' }, kinds: ['status'], states: ['ready'] },
@@ -38,6 +43,7 @@ export const SETUP_FEATURES = [
     files: [R + 'parts/SessionCardPart.tsx'],
     knowledge: [],
     guide: [],
+    assistants: { none: 'A still picture with example cards; it asks nothing and runs no assistant.' },
     elements: [
       { id: 'setup.sessions.card', name: 'A session card', anchor: { testid: 'setup-card-part' }, kinds: ['status'], states: ['needs-you', 'working', 'idle', 'ended', 'disconnected'] },
     ],
@@ -48,6 +54,7 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/KeepsPage.tsx'],
     knowledge: [],
     guide: [],
+    assistants: { none: 'The page says what stays on this computer and lets you set the data folder, the same for every assistant.' },
     elements: [
       { id: 'setup.keeps.folder', name: 'App data folder', anchor: { testid: 'setup-folder-input' }, kinds: ['input'] },
       { id: 'setup.keeps.change', name: 'Change or Done', anchor: { testid: 'setup-folder-change' }, kinds: ['action'], does: 'Opens the data folder to change, then takes what was chosen; another folder restarts the app once' },
@@ -61,6 +68,10 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/HelpPage.tsx'],
     knowledge: [],
     guide: [],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Shows where to ask: Ask Conductor, marked with the assistant it runs on when both are on.' },
+      { assistant: 'codex', kind: 'same', what: 'Shows where to ask: Ask Conductor, marked with the assistant it runs on when both are on.' },
+    ],
     elements: [
       { id: 'setup.help.ask-card', name: 'Ask Conductor', anchor: { testid: 'setup-help-ask-card' }, kinds: ['action'], does: 'Puts the cursor in the question field' },
     ],
@@ -71,6 +82,7 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/MacPage.tsx'],
     knowledge: [],
     guide: [],
+    assistants: { none: 'Screen recording is a permission of the computer, not of an assistant.' },
     elements: [
       { id: 'setup.mac.act', name: 'Screen recording', anchor: { testid: 'setup-perm-act' }, kinds: ['action'], does: 'Asks macOS, opens its pane of System Settings, then quits and reopens the app' },
     ],
@@ -81,6 +93,7 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/NamePage.tsx'],
     knowledge: [],
     guide: [],
+    assistants: { none: "The computer's name is the same for every assistant." },
     elements: [
       { id: 'setup.name.field', name: 'This computer\'s name', anchor: { testid: 'setup-computer-name' }, kinds: ['input'] },
       { id: 'setup.name.why', name: 'Type a name', anchor: { testid: 'setup-name-why' }, kinds: ['notice'] },
@@ -92,6 +105,10 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/FirstSessionPage.tsx'],
     knowledge: [],
     guide: [],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Offered as the assistant of the first session once it is ready, in the folder you choose.' },
+      { assistant: 'codex', kind: 'same', what: 'Offered as the assistant of the first session once it is ready, in the folder you choose.' },
+    ],
     elements: [
       { id: 'setup.first.folder', name: 'Project folder', anchor: { testid: 'setup-project-folder' }, kinds: ['input'] },
       { id: 'setup.first.browse', name: 'Browse', anchor: { testid: 'setup-project-browse' }, kinds: ['action'], does: 'Picks the project folder' },
@@ -106,6 +123,7 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/WhatsNewPage.tsx', R + 'setup/look/WhatsNewLook.tsx', R + 'setup/FullListDialog.tsx'],
     knowledge: [],
     guide: ['coming-back'],
+    assistants: { none: 'It lists what the new version changed, and asks nothing of any assistant.' },
     elements: [
       { id: 'setup.update-new.change', name: 'A change', anchor: { testid: 'look-pick-*' }, kinds: ['choice', 'hover'], states: ['chosen', 'not-chosen'], hover: 'Its picture, a real part of the app' },
       { id: 'setup.update-new.full-list', name: 'Everything that changed', anchor: { testid: 'look-full-list' }, kinds: ['action'], does: 'Opens the full list of changes' },
@@ -118,6 +136,7 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/look/LookFrame.tsx', R + 'setup/UpdateFlow.tsx'],
     knowledge: [],
     guide: ['coming-back'],
+    assistants: { none: 'The foot of a page only moves through the update pages.' },
     elements: [
       { id: 'setup.update-frame.back', name: 'Back', anchor: { testid: 'look-back' }, kinds: ['action'], does: 'Goes back to the page before' },
       { id: 'setup.update-frame.main', name: 'Continue', anchor: { testid: 'look-main' }, kinds: ['action'], does: 'Goes to the next page, or opens your sessions' },
@@ -129,6 +148,10 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/FinishPage.tsx', R + 'setup/look/FinishLook.tsx', R + 'setup/look/LookFrame.tsx', R + 'parts/SavedRowPart.tsx', R + 'parts/SessionHeadPart.tsx'],
     knowledge: [],
     guide: ['coming-back'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'After an update, shows what Claude Code still needs if a saved config uses it, beside the machines to set up and their waiting sessions.' },
+      { assistant: 'codex', kind: 'same', what: 'Shows what Codex still needs after an app update; a saved config or sign-in using it turns Codex on, unless you switched it off.' },
+    ],
     elements: [
       { id: 'setup.update-finish.computer-name', name: 'This computer\'s name', anchor: { testid: 'look-computer-name' }, kinds: ['input'] },
       { id: 'setup.update-finish.runs-where', name: 'Local, and this computer\'s name, on a session', anchor: { testid: 'session-head-part-where' }, kinds: ['status'], states: ['shown'] },
@@ -148,6 +171,7 @@ export const SETUP_FEATURES = [
     files: [R + 'setup/look/FinishLook.tsx', R + 'setup/look/MachineParts.tsx', R + 'setup/look/MachineWindowLook.tsx', R + 'setup/look/NotSetUpLook.tsx', R + 'setup/SetUpMachineDialog.tsx', R + 'setup/UnsupportedNotice.tsx', R + 'setup/LiveCard.tsx'],
     knowledge: [],
     guide: [],
+    assistants: { none: 'It sets up a machine and the session helper the same way whatever assistant a tab there runs.' },
     elements: [
       { id: 'setup.update-machines.name', name: 'Machine name', anchor: { testid: 'look-machine-name' }, kinds: ['input'] },
       { id: 'setup.update-machines.line', name: 'Where the set-up stands', anchor: { testid: 'look-machine-line' }, kinds: ['status'], states: ['shown'] },

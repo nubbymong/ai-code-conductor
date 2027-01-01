@@ -1,8 +1,8 @@
 {
   "schema": "wp1-legacy-codex-manifest/3",
-  "generatedAt": "2027-01-01T14:56:15.778Z",
-  "head": "2962f7525e1dd23c3d49b97f5835f699130c3028",
-  "tree": "b33600d3bbaee57c9e83f91dd6f70d2963b886f4",
+  "generatedAt": "2027-01-01T16:00:32.603Z",
+  "head": "51fbfc19ce04ffadec32c2805b5204bde1266026",
+  "tree": "58082a15e8e198b5ae1c4fb6c0d48b08622102f6",
   "scannedWorkingTree": false,
   "predicateDigest": "100a1233edebdc39a5f9004d3fba980a89ebb15b25872e52076386bc84b03153",
   "predicates": [
@@ -116,8 +116,8 @@
     "\\.(png|jpg|jpeg|gif|ico|icns|webp|svg|woff2?|ttf|otf|mp4|zip|asar|node|exe|dll|dylib|so|pdf)$",
     "^package-lock\\.json$"
   ],
-  "trackedFileCount": 7092,
-  "excludedFileCount": 1286,
+  "trackedFileCount": 7094,
+  "excludedFileCount": 1288,
   "scannedFileCount": 5806,
   "unscopedFileCount": 16,
   "unscoped": [
@@ -140,8 +140,8 @@
   ],
   "unscopedMentions": [],
   "unreadable": [],
-  "matchedPathCount": 1535,
-  "pathDigest": "33aee1cc9ed81f5596b8890a8504e4aad201a546e3bc92b1c6a6f8c321d45d75",
+  "matchedPathCount": 1550,
+  "pathDigest": "737b49cf345400b650710342e4da2540a17a196b001ae1e5b9e85b95a3f134c2",
   "entries": [
     {
       "path": ".github/workflows/ci.yml",
@@ -4180,21 +4180,56 @@
       "predicates": [
         "P14"
       ],
-      "lineCount": 1
+      "lineCount": 6
     },
     {
       "path": "src/shared/feature-map/agent-tools.ts",
       "predicates": [
         "P14"
       ],
-      "lineCount": 1
+      "lineCount": 9
+    },
+    {
+      "path": "src/shared/feature-map/app.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 4
     },
     {
       "path": "src/shared/feature-map/browser.ts",
       "predicates": [
         "P14"
       ],
-      "lineCount": 1
+      "lineCount": 2
+    },
+    {
+      "path": "src/shared/feature-map/canvas.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 4
+    },
+    {
+      "path": "src/shared/feature-map/command-row.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 5
+    },
+    {
+      "path": "src/shared/feature-map/config-window.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 6
+    },
+    {
+      "path": "src/shared/feature-map/github-panel.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 4
     },
     {
       "path": "src/shared/feature-map/index.ts",
@@ -4204,11 +4239,74 @@
       "lineCount": 2
     },
     {
-      "path": "src/shared/feature-map/strip.ts",
+      "path": "src/shared/feature-map/look-back.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 6
+    },
+    {
+      "path": "src/shared/feature-map/machines.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 6
+    },
+    {
+      "path": "src/shared/feature-map/services.ts",
       "predicates": [
         "P14"
       ],
       "lineCount": 1
+    },
+    {
+      "path": "src/shared/feature-map/settings.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 7
+    },
+    {
+      "path": "src/shared/feature-map/setup.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 4
+    },
+    {
+      "path": "src/shared/feature-map/sidebar.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 5
+    },
+    {
+      "path": "src/shared/feature-map/strip.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 11
+    },
+    {
+      "path": "src/shared/feature-map/tab-strip.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 2
+    },
+    {
+      "path": "src/shared/feature-map/terminal.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 4
+    },
+    {
+      "path": "src/shared/feature-map/transcripts.ts",
+      "predicates": [
+        "P14"
+      ],
+      "lineCount": 4
     },
     {
       "path": "src/shared/feature-map/writers.ts",
@@ -5871,6 +5969,14 @@
       "lineCount": 18
     },
     {
+      "path": "tests/release/feature-map-page.test.ts",
+      "predicates": [
+        "P10",
+        "P13"
+      ],
+      "lineCount": 15
+    },
+    {
       "path": "tests/unit/account-usage-background-check.test.ts",
       "predicates": [
         "P13"
@@ -5930,7 +6036,7 @@
       "predicates": [
         "P13"
       ],
-      "lineCount": 1
+      "lineCount": 17
     },
     {
       "path": "tests/unit/architecture/log-no-private-text.test.ts",

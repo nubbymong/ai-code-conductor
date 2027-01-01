@@ -24,6 +24,10 @@ export const TAB_STRIP_FEATURES = [
     files: [TAB_BAR, R + 'components/CanvasDecisionNotices.tsx', R + 'stores/tabLinkStore.ts', 'src/shared/extra-args-marks.ts'],
     knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'a tab that needs you lights in its own colour, an alert wears its mark at the tab' }],
     guide: ['session-marks'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'The tab shows state, name and extra-argument marks. Claude Code takes the name at each start; /rename renames the tab, on machines too.' },
+      { assistant: 'codex', kind: 'differs', what: 'Codex takes no name at its start, so its sessions keep the name the app gave the tab, on every machine; its tabs carry no extra-argument marks.', says: { words: 'Codex takes no name at its start', file: 'src/shared/app-knowledge.ts' } },
+    ],
     elements: [
       {
         id: 'tab-strip.session-tab.tab', name: '[data]', anchor: { testid: 'session-tab' }, kinds: ['action', 'hover', 'context'], states: ['open', 'sleeping', 'ended'],
@@ -81,6 +85,7 @@ export const TAB_STRIP_FEATURES = [
     files: [TAB_BAR, R + 'page-tabs.ts', R + 'page-tab-meta.tsx', R + 'components/PageFrame.tsx'],
     knowledge: [{ section: 'pages', starts: 'A page from the left rail opens in the page tab', covers: 'Right-click a page tab for its menu' }],
     guide: [],
+    assistants: { none: 'A page tab holds a page of the app, not a session, so no assistant runs in it.' },
     elements: [
       {
         id: 'tab-strip.page-tab.tab', name: 'Page tab', anchor: { testid: 'page-tab' }, kinds: ['action', 'hover', 'context'], states: ['open', 'pinned'],
@@ -106,6 +111,11 @@ export const TAB_STRIP_FEATURES = [
     files: [TAB_BAR],
     knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'a button at its end counts the tabs out of sight, in the colour of the one that most needs you, and lists them' }],
     guide: [],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'A hidden Claude Code tab is listed with its state, Needs you included.' },
+      { assistant: 'claude', kind: 'gap', what: 'A Claude Code card for a site its sandbox blocked does not light Needs you, so a hidden tab gives no sign of it in this list.', issue: 886 },
+      { assistant: 'codex', kind: 'same', what: "A hidden tab of a Codex session is listed with its state, Needs you included once its account trusts the app's hooks." },
+    ],
     elements: [
       {
         id: 'tab-strip.more-tabs.button', name: 'More tabs', anchor: { testid: 'tab-over' }, kinds: ['action', 'hover'],
@@ -139,6 +149,7 @@ export const TAB_STRIP_FEATURES = [
     files: [R + 'hooks/useKeyboardShortcuts.ts', R + 'utils/shortcuts.ts', R + 'components/Sidebar.tsx', R + 'components/SettingsPage.tsx'],
     knowledge: [{ section: 'shortcuts', starts: 'Ctrl+T creates a new config.', covers: "Ctrl+Tab switches sessions and pages, in the strip's order" }],
     guide: ['tips'],
+    assistants: { none: 'The keys move between tabs; they do not look at what runs in them.' },
     elements: [
       { id: 'tab-strip.tab-keys.next-tab', name: 'Next session', anchor: { shortcut: 'nextSession' }, kinds: ['key'], does: "Next tab: sessions and pages, in the strip's order" },
       { id: 'tab-strip.tab-keys.previous-tab', name: 'Previous session', anchor: { shortcut: 'prevSession' }, kinds: ['key'], does: "Previous tab, in the strip's order" },

@@ -9,9 +9,13 @@ export const SERVICES_FEATURES = [
   {
     id: 'services.state',
     name: 'Services overlay',
-    files: [R + 'components/ConductorServicesPanel.tsx', R + 'components/services/ServicesParts.tsx', R + 'components/services/MachineCard.tsx', R + 'components/ConductorHealthPill.tsx'],
+    files: [R + 'components/ConductorServicesPanel.tsx', R + 'components/services/ServicesParts.tsx', R + 'components/services/MachineCard.tsx', R + 'components/ConductorHealthPill.tsx', R + 'components/statuses/ProviderCap.tsx', R + 'components/statuses/StatusesButton.tsx', R + 'components/statuses/StatusFlyout.tsx', R + 'components/statuses/StatusPill.tsx', R + 'components/statuses/StatusPin.tsx'],
     knowledge: ['services'],
     guide: ['services'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: "The title bar shows Claude's public service status while Claude Code is on." },
+      { assistant: 'codex', kind: 'same', what: "The title bar shows OpenAI's public service status while Codex is on." },
+    ],
     elements: [
       {
         id: 'services.state.open-logs', name: 'Open logs folder', anchor: { testid: 'services-open-logs' }, kinds: ['action'],

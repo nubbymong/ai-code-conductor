@@ -13,12 +13,17 @@ export const MACHINES_FEATURES = [
   {
     id: 'machines.setup',
     name: 'Machine setup',
-    files: [R + 'components/machines/SetupParts.tsx', R + 'lib/pictureToast.ts', 'src/shared/machine-setup-rows.ts', 'src/shared/machine-reason-words.ts'],
+    files: [R + 'components/machines/SetupParts.tsx', R + 'lib/pictureToast.ts', 'src/shared/machine-setup-rows.ts', 'src/shared/machine-reason-words.ts', R + 'components/RemoteSignInDialog.tsx'],
     knowledge: [
       { section: 'machines', starts: 'What a machine needs', covers: 'Setup has one row for each missing setting' },
       { section: 'machines', starts: 'What a machine needs', covers: 'has one button, Open Machines, which shows the Machines page' },
     ],
     guide: [],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Setup lists what a machine lacks; on Mac or Windows, status line and hooks count as working once Claude Code is found.' },
+      { assistant: 'codex', kind: 'same', what: 'Setup lists what a machine lacks for Codex tabs too, such as staying awake and, on a Mac, image paste and Snap.' },
+      { assistant: 'codex', kind: 'gap', what: 'On a Mac or Windows machine with Codex but no Claude Code, setup does not count Status line and hooks as working.', issue: 1004 },
+    ],
     elements: [
       {
         id: 'machines.setup.name', name: 'Setup label', anchor: { testid: 'machines-bar-setup-name' }, kinds: ['hover'],
@@ -44,6 +49,10 @@ export const MACHINES_FEATURES = [
       { section: 'machines', starts: 'Transcripts and Tokenomics of a machine', covers: 'turn off Transcripts and usage in its bar, or untick Read transcripts and usage in the menu at the head of the bar' },
     ],
     guide: ['machines'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: "As each turn ends, the app's Claude Code tabs on a machine are copied here; with Index Claude Code off, only their usage figures." },
+      { assistant: 'codex', kind: 'differs', what: "Copied the same way once Codex's hooks are trusted on that machine; until then only when the tab starts or reconnects. With Index Codex off, only the usage figures.", says: null },
+    ],
     elements: [
       {
         id: 'machines.transcripts.read', name: 'Transcripts and usage', anchor: { testid: 'machines-bar-transcripts' }, kinds: ['choice'],
@@ -68,9 +77,13 @@ export const MACHINES_FEATURES = [
   {
     id: 'machines.page',
     name: 'Machines page',
-    files: [R + 'components/MachinesPage.tsx', R + 'components/RemoteMachinesSection.tsx', R + 'components/machines/AddMachinePanel.tsx', R + 'components/machines/Bars.tsx', R + 'components/machines/BarParts.tsx', R + 'components/machines/Cards.tsx'],
+    files: [R + 'components/MachinesPage.tsx', R + 'components/RemoteMachinesSection.tsx', R + 'components/machines/AddMachinePanel.tsx', R + 'components/machines/Bars.tsx', R + 'components/machines/BarParts.tsx', R + 'components/machines/Cards.tsx', R + 'components/MachineOutPart.tsx'],
     knowledge: [],
     guide: ['machines', 'remote-sessions'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: "A machine's bar shows the Claude Code version a Check found, its accounts there and its sessions." },
+      { assistant: 'codex', kind: 'same', what: "A machine's bar shows the Codex version a Check found, its accounts there and its sessions." },
+    ],
     elements: [
       { id: 'machines.page.page', name: 'Machines', anchor: { page: 'machines' }, kinds: ['status'], states: ['shown'] },
       { id: 'machines.page.list', name: 'Machine list', anchor: { testid: 'machines-list' }, kinds: ['status'], states: ['shown'] },
@@ -90,6 +103,30 @@ export const MACHINES_FEATURES = [
       { id: 'machines.page.machine', name: '[data]', anchor: { testid: 'remote-machine' }, kinds: ['action'], does: "Opens the machine's bar" },
       { id: 'machines.page.machine-name', name: 'Machine name', anchor: { testid: 'remote-machine-name' }, kinds: ['hover'], hover: 'The address of the machine' },
       { id: 'machines.page.machine-state', name: 'State', anchor: { testid: 'remote-machine-state' }, kinds: ['status', 'hover'], states: ['shown'], hover: 'How the last check went' },
+    ],
+  },
+  {
+    // 2.2.1: what marks a session that runs on another machine, and the cards of those left running there.
+    id: 'machines.sessions',
+    name: 'Sessions on another machine',
+    files: [R + 'components/sidebar/Badges.tsx', R + 'components/sidebar/SessionRow.tsx', R + 'components/SessionHeader.tsx', R + 'components/SessionStatusStrip.tsx', R + 'components/sidebar/LeftRunningSection.tsx'],
+    knowledge: [{ section: 'remote-sessions', starts: 'A remote session runs Claude on another machine over SSH', covers: 'while the terminal, the status line and every button stay here' }],
+    guide: ['remote-sessions'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Runs through the session helper there, returns after a dropped link, can be kept with Persistent, and its header says which kind.' },
+      { assistant: 'codex', kind: 'differs', what: 'Runs through the session helper, but is only tried in part; on a Windows machine it uses the non-admin sandbox whatever is set up there.', says: { words: 'runs on the non-admin sandbox whatever is set up there', file: 'src/shared/app-knowledge.ts' } },
+      { assistant: 'codex', kind: 'gap', what: "A Codex session on another machine can show a warning that -c is deprecated. On this computer, writing the same value in the account's config.toml avoids it; there it does not.", issue: 889 },
+    ],
+    elements: [
+      { id: 'machines.sessions.ssh', name: 'SSH', anchor: { testid: 'ssh-badge' }, kinds: ['hover'], when: { place: ['machine'] }, hover: 'That it is a session over SSH' },
+      { id: 'machines.sessions.persistent', name: 'Persistent', anchor: { testid: 'ssh-persistent-badge' }, kinds: ['hover'], when: { place: ['machine'] }, hover: 'What keeps the session there' },
+      { id: 'machines.sessions.reattach', name: 'Left running', anchor: { testid: 'ssh-reattach-badge' }, kinds: ['hover'], when: { place: ['machine'] }, hover: 'How many sessions are left running on the host' },
+      { id: 'machines.sessions.container', name: 'Container', anchor: { testid: 'ssh-container-badge' }, kinds: ['hover'], when: { place: ['container'] }, hover: 'The container it runs in' },
+      { id: 'machines.sessions.connection', name: '[data]', anchor: { testid: 'ssh-connection-pill' }, kinds: ['status'], states: ['shown'], when: { place: ['machine', 'container'] } },
+      { id: 'machines.sessions.usage-note', name: 'Model limits: not available', anchor: { testid: 'remote-usage-not-shown' }, kinds: ['hover'], when: { place: ['machine'] }, hover: 'Why the limits by model are not shown' },
+      { id: 'machines.sessions.left-group', name: 'Left running', anchor: { testid: 'left-running-header' }, kinds: ['action', 'hover'], when: { place: ['machine'] }, does: 'Shows or hides the sessions left running', hover: 'What a press does' },
+      { id: 'machines.sessions.left-card', name: '[data]', anchor: { testid: 'left-running-card' }, kinds: ['action', 'hover', 'context'], when: { place: ['machine'] }, does: 'Goes back to the session; a right-click opens its menu', hover: '[data]' },
+      { id: 'machines.sessions.left-machine', name: '[data]', anchor: { testid: 'left-running-machine' }, kinds: ['hover'], when: { place: ['machine'] }, hover: '[data]' },
     ],
   },
 ] as const satisfies readonly MapFeature[]

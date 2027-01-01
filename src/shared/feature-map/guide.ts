@@ -11,6 +11,7 @@ export const GUIDE_FEATURES = [
     files: [R + 'Names.tsx', R + 'Feature.tsx', R + 'Step.tsx', R + 'Stage.tsx', R + 'Field.tsx'],
     knowledge: [],
     guide: [],
+    assistants: { none: "The guide is the app's own help; it shows the same pages whatever a session runs." },
     elements: [
       { id: 'guide.page.topic', name: '[data]', anchor: { testid: 'guide-topic-*' }, kinds: ['action'], does: 'Unfolds the topic and opens its first guide; the open topic folds' },
       { id: 'guide.page.name', name: '[data]', anchor: { testid: 'guide-name-*' }, kinds: ['action'], does: 'Opens the feature, which plays through at its first visit' },

@@ -1,7 +1,7 @@
 // The feature map's judge (2.1.3-beta.42, lane FMAP). src/shared/feature-map is
 // the app as layer > feature > element, where an element is one thing a user
 // can see or touch, sorted by how it is used (nine kinds). This test reads the
-// code the map describes and holds five rules over it:
+// code the map describes and holds six rules over it:
 //
 //  1. Shape: ids are unique, well formed and nested under their parent; kinds
 //     come from the closed list; every feature has an element and a file; every
@@ -20,6 +20,11 @@
 //     words; a state's word is the vocabulary's and a word is listed once; every
 //     status and choice lists its states; no two key elements of a layer share
 //     a key, nor repeat another action's app-wide shortcut.
+//  6. Assistants: every feature says what each assistant the app registers
+//     does with it (one line at most that is same or differs, any number of
+//     gaps, each with an issue of its own), or why no assistant matters to it;
+//     in words enough to say something, and with a screen's own words where it
+//     quotes one.
 //
 // A name, a does, a hover, a where or a meaning that is still a <...> slot of the
 // printed entry counts as blank: the entry the judge prints is refused until filled.
@@ -36,7 +41,8 @@ import {
   type ListName, type World,
 } from './feature-map-world'
 import { MENUS, MOUNTS } from './menu-inventory'
-import type { Site } from './renderer-scan'
+import { PROVIDER_IDS } from '../../../src/shared/providers/ids'
+import { parseSource, walk, type N, type Site } from './renderer-scan'
 
 // --- what the rest of each list may be -------------------------------------------
 // A ceiling is the count of what is not on the map yet. It is exact, and it only
@@ -46,10 +52,10 @@ import type { Site } from './renderer-scan'
 // raised.
 
 const CEILINGS = {
-  menus: 34,
-  settings: 80,
+  menus: 33,
+  settings: 71,
   pages: 0,
-  shortcuts: 5,
+  shortcuts: 4,
   harnessItems: 19,
   usageIds: 29,
   guideEntries: 0,
@@ -378,7 +384,119 @@ function consistency(w: World): string[] {
   return out
 }
 
-const RULES = { shape, coverage, links, kinds, consistency }
+// --- rule 6: what each assistant does ---------------------------------------------------------
+
+/** The most words a line says, by its kind. */
+const LINE_WORDS: Readonly<Record<string, number>> = { same: 25, differs: 40, gap: 40 }
+/** The fewest words that say something: of a line, and of the reason no assistant matters. */
+const LEAST_WORDS = 4
+/** The most words of that reason. */
+const REASON_WORDS = 40
+const wordCount = (s: string): number => s.split(/\s+/).filter((x) => x !== '').length
+const inWords = (n: number): string => (n === 1 ? '1 word' : `${n} words`)
+
+/** A source whose words a line may quote: one of a screen or of the shared text it draws, never the map's own
+ *  words and never a test's. */
+const quotable = (file: string): boolean => /^src\/(renderer|shared)\/[^\\]+\.tsx?$/.test(file) && !file.includes('..')
+  && !file.startsWith('src/shared/feature-map/') && !/\/(__tests__|tests)\/|\.(test|spec)\.tsx?$/.test(file)
+const PATH_LIKE = /^\S*[/\\]\S*$/
+/** The JSX attributes whose value is never on a screen: what a test, a style or React finds an element by. */
+const NEVER_SHOWN: ReadonlySet<string> = new Set(['testId', 'data-testid', 'data-ux-id', 'className', 'id', 'key'])
+
+/** The text a source can put on a screen: its string literals, its template text and its JSX text, each on its own.
+ *  Read with the parser, so no comment of any shape is among them; the path an import names is not either, and
+ *  neither is the value of an attribute in NEVER_SHOWN. */
+const shownOf = new Map<string, string>()
+function shownText(source: string, file: string): string {
+  let text = shownOf.get(source)
+  if (text === undefined) {
+    const parts: string[] = []
+    const unshown = new Set<N>()
+    walk(parseSource(source, file), (n: N) => {
+      if (n.source) unshown.add(n.source)
+      if (n.type === 'CallExpression' && (n.callee.type === 'Import' || n.callee.name === 'require')) for (const a of n.arguments) unshown.add(a)
+      if (n.type === 'JSXAttribute' && n.value && NEVER_SHOWN.has(n.name.name)) walk(n.value, (inner: N) => { unshown.add(inner) })
+      if (unshown.has(n)) return
+      if (n.type === 'StringLiteral') parts.push(n.value)
+      else if (n.type === 'TemplateElement') parts.push(n.value.cooked ?? n.value.raw)
+      else if (n.type === 'JSXText') parts.push(n.value)
+    })
+    text = parts.map(squeeze).join('\n')
+    shownOf.set(source, text)
+  }
+  return text
+}
+
+/** Why a line's quoted words show nothing of the screen, or null where they do. */
+function saysProblem(w: World, says: { words: string; file: string }): string | null {
+  const words = squeeze(says.words)
+  if (PATH_LIKE.test(words)) return `says quotes "${words}", which is a path and no screen text: quote what the screen shows, or says: null`
+  if (wordCount(words) < 2 && (words.match(/[a-z]/gi) ?? []).length < 8) return `says quotes "${words}", too little to show anything: quote two words or eight letters, or says: null`
+  if (!quotable(says.file)) return `says names ${says.file}, which is no screen's source: quote a .ts or .tsx file under src/renderer or src/shared, outside the map and the tests`
+  const source = w.texts[says.file] ?? readFile(says.file)
+  if (source === null) return `says names ${says.file}, which does not exist`
+  if (!shownText(source, says.file).includes(words)) return `${says.file} does not hold the words "${says.words}": quote what the screen shows, or says: null`
+  return null
+}
+
+/** The world, with the assistants the app registers where a mutant gives its own. */
+type Registering = World & { registered?: readonly string[] }
+
+function assistants(w: World): string[] {
+  const out: string[] = []
+  const registered: readonly string[] = (w as Registering).registered ?? PROVIDER_IDS
+  for (const { feature: f } of everyFeature(w)) {
+    const at = f.id
+    const said = f.assistants
+    if (!said) {
+      out.push(`${at}: nothing says what the assistants do with it: give it assistants, one line for each of ${registered.join(' and ')}, or { none: '<why no assistant matters>' }`)
+      continue
+    }
+    if ('none' in said) {
+      if (blank(said.none)) out.push(`${at}: assistants is none with no reason: say why no assistant matters to it`)
+      else if (wordCount(said.none) < LEAST_WORDS) out.push(`${at}: assistants is none with a reason of ${inWords(wordCount(said.none))}, under the ${LEAST_WORDS} a reason needs: say why no assistant matters to it`)
+      else if (wordCount(said.none) > REASON_WORDS) out.push(`${at}: assistants is none with a reason of ${wordCount(said.none)} words, over the ${REASON_WORDS} a reason may be: shorten it`)
+      continue
+    }
+    for (const id of registered) {
+      const own = said.filter((l) => l.assistant === id)
+      if (own.length === 0) out.push(`${at}: no line for ${id}: add { assistant: '${id}', kind: 'same', 'differs' or 'gap', what: '<what it does with it>' }`)
+      const plain = own.filter((l) => l.kind !== 'gap').length
+      if (plain > 1) out.push(`${at}: ${id} has ${plain} same or differs lines: keep one, and say a further fault in a gap line`)
+      const issues = own.flatMap((l) => (l.kind === 'gap' ? [l.issue] : []))
+      for (const n of new Set(issues.filter((x, i) => issues.indexOf(x) !== i))) out.push(`${at}: ${id} has two gap lines with issue ${n}: say it in one`)
+    }
+    /** The lines read so far, by their words: only two "same" lines of two assistants read alike. */
+    const alike = new Map<string, { assistant: string; kind: string }>()
+    for (const line of said) {
+      const who = line.assistant
+      if (!blank(line.what)) {
+        const words = squeeze(line.what).toLowerCase()
+        const other = alike.get(words)
+        if (other && !(other.kind === 'same' && line.kind === 'same' && other.assistant !== who)) out.push(`${at}: a ${other.assistant} line and a ${who} line say the same words: only two "same" lines may read alike, so say what is different`)
+        else alike.set(words, line)
+      }
+      if (!registered.includes(who)) out.push(`${at}: a line for "${who}", which the app does not register: take it out`)
+      const most = LINE_WORDS[line.kind]
+      if (most === undefined) out.push(`${at}: the ${who} line is "${line.kind}", which is not same, differs or gap`)
+      if (blank(line.what)) out.push(`${at}: the ${who} line says nothing: say what it does with it`)
+      else if (wordCount(line.what) < LEAST_WORDS) out.push(`${at}: the ${who} line is ${inWords(wordCount(line.what))}, under the ${LEAST_WORDS} a line needs: say what it does`)
+      else if (most !== undefined && wordCount(line.what) > most) out.push(`${at}: the ${who} line is ${wordCount(line.what)} words, over the ${most} of a "${line.kind}" line: shorten it`)
+      if (line.kind === 'differs' && line.says !== null) {
+        if (!line.says || blank(line.says.words)) out.push(`${at}: the ${who} line: say the words the screen shows and the file that holds them, or says: null`)
+        else {
+          const problem = saysProblem(w, line.says)
+          if (problem !== null) out.push(`${at}: the ${who} line: ${problem}`)
+        }
+      }
+      if (line.kind === 'gap' && !(Number.isInteger(line.issue) && line.issue > 0)) out.push(`${at}: the ${who} gap has issue ${line.issue}: file the public issue that says it and put its number here`)
+    }
+    if (said.length > 0 && said.every((l) => l.kind === 'gap')) out.push(`${at}: every line is a gap: a feature that no assistant has is not a feature; one line at least is same or differs`)
+  }
+  return out
+}
+
+const RULES = { shape, coverage, links, kinds, consistency, assistants }
 
 // --- the judge, on the real map ------------------------------------------------------------------
 
@@ -440,6 +558,10 @@ describe('the feature map holds on the real map', () => {
 
   it('rule 5: hovers say what they show, actions are one to three words, states say one thing, status and choice list states, keys are not shared', () => {
     expect(consistency(world)).toEqual([])
+  })
+
+  it('rule 6: every feature says what each registered assistant does with it, in few words, with the screen\'s own words where it differs and an issue where it has a gap', () => {
+    expect(assistants(world)).toEqual([])
   })
 
   it('the session tab and More tabs are explained by the sidebar paragraph that says what the strip does, not the toast or the pages paragraph', () => {
@@ -513,10 +635,20 @@ const pasted = (w: World, kinds: Site['kinds']): void => {
   feature(w, 'tab-strip.session-tab').elements.push(stubOf(s, s.anchors[0], 'tab-strip.session-tab'))
 }
 
+/** A feature's line of one assistant (of one kind, where given): by what it is, so a line added beside it moves no mutant. */
+const lineOf = (w: World, id: string, assistant: string, kind?: string): any => feature(w, id).assistants.find((l: any) => l.assistant === assistant && (kind === undefined || l.kind === kind))
+
+/** settings.terminal's Codex line quoting `words` from a screen file that holds `source` instead of what it holds. */
+const quoting = (w: World, words: string, source: string): void => {
+  const says = lineOf(w, 'settings.terminal', 'codex').says
+  says.words = words
+  w.texts[says.file] = source
+}
+
 const MUTANTS: Mutant[] = [
   { name: 'a feature naming a setting that does not exist', rule: 'links', says: 'is not an AppSettings key', mutate: (w) => { find(w, 'tab-strip.session-tab.extra-args-mark').when = { setting: ['noSuchSetting'] } } },
   { name: 'a tip naming a map node that does not exist', rule: 'links', says: 'its map node tab-strip.nothing does not exist', mutate: (w) => { w.all.tips.push({ id: 'tip.mutant', map: 'tab-strip.nothing' }) } },
-  { name: 'a mapped part taken off the map (a menu one more than its ceiling)', rule: 'coverage', says: 'menus: 35 not on the map, the ceiling is 34', mutate: (w) => { find(w, 'tab-strip.session-tab.menu').anchor = { testid: 'tab-menu' } } },
+  { name: 'a mapped part taken off the map (a menu one more than its ceiling)', rule: 'coverage', says: 'menus: 34 not on the map, the ceiling is 33', mutate: (w) => { find(w, 'tab-strip.session-tab.menu').anchor = { testid: 'tab-menu' } } },
   { name: 'a feature linked to a paragraph that never says what it draws (More tabs on the pages paragraph)', rule: 'links', says: 'tab-strip.more-tabs: the paragraph of pages that begins "A page from the left rail opens in the page tab" does not say "counts the tabs out of sight"', mutate: (w) => { feature(w, 'tab-strip.more-tabs').knowledge = [{ section: 'pages', starts: 'A page from the left rail opens in the page tab', covers: 'counts the tabs out of sight' }] } },
   { name: 'a paragraph whose words no longer say what its link covers', rule: 'links', says: 'tab-strip.session-tab: the paragraph of sessions that begins "The sidebar. Saved and Running are one switch" does not say "a tab that needs you lights', mutate: (w) => { w.all.knowledge.sessions = w.all.knowledge.sessions.replace('a tab that needs you lights in its own colour', 'a tab that needs you is marked') } },
   { name: 'a paragraph link that covers no words (an empty phrase is in every paragraph)', rule: 'links', says: 'tab-strip.more-tabs: the paragraph of sessions that begins "The sidebar. Saved and Running are one switch" does not say ""', mutate: (w) => { feature(w, 'tab-strip.more-tabs').knowledge[0].covers = '' } },
@@ -634,6 +766,41 @@ const MUTANTS: Mutant[] = [
   { name: 'a kind outside the nine', rule: 'shape', says: 'is not one of the nine kinds', mutate: (w) => { find(w, 'tab-strip.session-tab.lamp').kinds = ['glow'] } },
   { name: 'a feature with a file that does not exist', rule: 'shape', says: 'does not exist', mutate: (w) => { feature(w, 'tab-strip.more-tabs').files.push('src/renderer/components/NoSuchFile.tsx'); w.texts['src/renderer/components/NoSuchFile.tsx'] = null } },
   { name: 'an id not nested under its feature', rule: 'shape', says: 'not nested under', mutate: (w) => { find(w, 'tab-strip.more-tabs.count').id = 'tab-strip.session-tab.count' } },
+  // Rule 6: what each assistant does.
+  { name: 'a feature that says nothing of the assistants', rule: 'assistants', says: 'tab-strip.session-tab: nothing says what the assistants do with it', mutate: (w) => { delete feature(w, 'tab-strip.session-tab').assistants } },
+  { name: 'a feature with no line for an assistant the app registers', rule: 'assistants', says: 'tab-strip.session-tab: no line for codex', mutate: (w) => { const f = feature(w, 'tab-strip.session-tab'); f.assistants = f.assistants.filter((l: any) => l.assistant !== 'codex') } },
+  { name: 'a further assistant the app registers, with no lines yet', rule: 'assistants', says: ['tab-strip.session-tab: no line for made-up', 'settings.terminal: no line for made-up'], notSays: ['tab-strip.page-tab'], mutate: (w) => { (w as Registering).registered = [...PROVIDER_IDS, 'made-up'] } },
+  { name: 'a line for an assistant the app does not register', rule: 'assistants', says: 'tab-strip.session-tab: a line for "made-up", which the app does not register', mutate: (w) => { feature(w, 'tab-strip.session-tab').assistants.push({ assistant: 'made-up', kind: 'same', what: 'It does the same.' }) } },
+  { name: 'two lines of one assistant that are not gaps', rule: 'assistants', says: 'tab-strip.session-tab: claude has 2 same or differs lines', mutate: (w) => { feature(w, 'tab-strip.session-tab').assistants.push({ assistant: 'claude', kind: 'differs', what: 'Something else of its own.', says: null }) } },
+  { name: 'two gap lines of one assistant with one issue', rule: 'assistants', says: 'tab-strip.more-tabs: claude has two gap lines with issue 886', mutate: (w) => { feature(w, 'tab-strip.more-tabs').assistants.push({ ...lineOf(w, 'tab-strip.more-tabs', 'claude', 'gap'), what: 'The same fault said again.' }) } },
+  { name: 'no assistant matters, and no reason', rule: 'assistants', says: 'tab-strip.page-tab: assistants is none with no reason', mutate: (w) => { feature(w, 'tab-strip.page-tab').assistants = { none: ' ' } } },
+  { name: 'a line of a kind outside the three', rule: 'assistants', says: 'tab-strip.session-tab: the claude line is "partly", which is not same, differs or gap', mutate: (w) => { lineOf(w, 'tab-strip.session-tab', 'claude').kind = 'partly' } },
+  { name: 'a line that says nothing', rule: 'assistants', says: 'tab-strip.session-tab: the claude line says nothing', mutate: (w) => { lineOf(w, 'tab-strip.session-tab', 'claude').what = ' ' } },
+  { name: 'a "same" line over 25 words', rule: 'assistants', says: 'tab-strip.session-tab: the claude line is 26 words, over the 25 of a "same" line', mutate: (w) => { lineOf(w, 'tab-strip.session-tab', 'claude', 'same').what = 'word '.repeat(26) } },
+  { name: 'a "differs" line over 40 words', rule: 'assistants', says: 'settings.terminal: the codex line is 41 words, over the 40 of a "differs" line', mutate: (w) => { lineOf(w, 'settings.terminal', 'codex', 'differs').what = 'word '.repeat(41) } },
+  { name: 'a "gap" line over 40 words', rule: 'assistants', says: 'tab-strip.more-tabs: the claude line is 41 words, over the 40 of a "gap" line', mutate: (w) => { lineOf(w, 'tab-strip.more-tabs', 'claude', 'gap').what = 'word '.repeat(41) } },
+  { name: 'screen words that the file does not hold', rule: 'assistants', says: 'does not hold the words "words that no screen shows"', mutate: (w) => { lineOf(w, 'settings.terminal', 'codex').says.words = 'words that no screen shows' } },
+  { name: 'screen words that stand only in a comment of the file', rule: 'assistants', says: 'does not hold the words "Codex has no launch flag for Plan mode"', mutate: (w) => { lineOf(w, 'settings.terminal', 'codex').says.words = 'Codex has no launch flag for Plan mode' } },
+  { name: 'screen words in a file that does not exist', rule: 'assistants', says: 'settings.terminal: the codex line: says names src/renderer/components/NoSuchFile.tsx, which does not exist', mutate: (w) => { lineOf(w, 'settings.terminal', 'codex').says.file = 'src/renderer/components/NoSuchFile.tsx' } },
+  { name: 'a "differs" line that neither quotes the screen nor says it says nothing', rule: 'assistants', says: 'settings.terminal: the codex line: say the words the screen shows', mutate: (w) => { delete lineOf(w, 'settings.terminal', 'codex').says } },
+  { name: 'a gap with no issue', rule: 'assistants', says: 'tab-strip.more-tabs: the claude gap has issue 0', mutate: (w) => { lineOf(w, 'tab-strip.more-tabs', 'claude', 'gap').issue = 0 } },
+  { name: 'a gap whose issue is no whole number', rule: 'assistants', says: 'tab-strip.more-tabs: the claude gap has issue 1.5', mutate: (w) => { lineOf(w, 'tab-strip.more-tabs', 'claude', 'gap').issue = 1.5 } },
+  { name: 'a feature that every assistant has a gap in', rule: 'assistants', says: 'tab-strip.session-tab: every line is a gap', mutate: (w) => { for (const line of feature(w, 'tab-strip.session-tab').assistants) { line.kind = 'gap'; line.issue = 1 } } },
+  { name: 'assistants that are null', rule: 'assistants', says: 'tab-strip.session-tab: nothing says what the assistants do with it', mutate: (w) => { feature(w, 'tab-strip.session-tab').assistants = null } },
+  { name: 'no assistant matters, for a reason of one word', rule: 'assistants', says: 'tab-strip.page-tab: assistants is none with a reason of 1 word, under the 4', mutate: (w) => { feature(w, 'tab-strip.page-tab').assistants = { none: 'n/a' } } },
+  { name: 'no assistant matters, for a reason of 41 words', rule: 'assistants', says: 'tab-strip.page-tab: assistants is none with a reason of 41 words, over the 40', mutate: (w) => { feature(w, 'tab-strip.page-tab').assistants = { none: 'word '.repeat(41) } } },
+  { name: 'a line of one word', rule: 'assistants', says: 'tab-strip.session-tab: the claude line is 1 word, under the 4', mutate: (w) => { lineOf(w, 'tab-strip.session-tab', 'claude').what = 'Same.' } },
+  { name: 'the same words for a "same" line and a "differs" line', rule: 'assistants', says: 'settings.terminal: a claude line and a codex line say the same words', mutate: (w) => { lineOf(w, 'settings.terminal', 'codex', 'differs').what = lineOf(w, 'settings.terminal', 'claude', 'same').what } },
+  { name: 'the same words for a line and a gap of one assistant', rule: 'assistants', says: 'tab-strip.more-tabs: a claude line and a claude line say the same words', mutate: (w) => { lineOf(w, 'tab-strip.more-tabs', 'claude', 'gap').what = lineOf(w, 'tab-strip.more-tabs', 'claude', 'same').what } },
+  { name: 'screen words of one short word', rule: 'assistants', says: 'says quotes "Plan", too little to show anything', mutate: (w) => { lineOf(w, 'settings.terminal', 'codex').says.words = 'Plan' } },
+  { name: 'screen words that are a test id of the file', rule: 'assistants', says: 'does not hold the words "strip-mode-note"', mutate: (w) => { const says = lineOf(w, 'settings.terminal', 'codex').says; says.words = 'strip-mode-note'; says.file = 'src/renderer/components/strip/ModeControl.tsx' } },
+  { name: 'screen words that are a path', rule: 'assistants', says: 'says quotes "../components/SettingsPage", which is a path', mutate: (w) => { lineOf(w, 'settings.terminal', 'codex').says.words = '../components/SettingsPage' } },
+  { name: 'screen words that are the name an import names', rule: 'assistants', says: 'does not hold the words "a-module-of-some-name"', mutate: (w) => { quoting(w, 'a-module-of-some-name', "import x from 'a-module-of-some-name'\nexport const y = x\n") } },
+  { name: 'screen words that stand only in a comment at the end of a line', rule: 'assistants', says: 'does not hold the words "words only a comment holds"', mutate: (w) => { quoting(w, 'words only a comment holds', "export const a = 'x' // words only a comment holds\n") } },
+  { name: 'screen words that stand only in a block comment with no stars', rule: 'assistants', says: 'does not hold the words "words only a comment holds"', mutate: (w) => { quoting(w, 'words only a comment holds', "/*\n words only a comment holds\n*/\nexport const a = 1\n") } },
+  { name: 'screen words quoted from the map itself', rule: 'assistants', says: 'says names src/shared/feature-map/strip.ts, which is no screen\'s source', mutate: (w) => { lineOf(w, 'settings.terminal', 'codex').says.file = 'src/shared/feature-map/strip.ts' } },
+  { name: 'screen words quoted from a test', rule: 'assistants', says: 'says names tests/unit/architecture/feature-map.test.ts, which is no screen\'s source', mutate: (w) => { lineOf(w, 'settings.terminal', 'codex').says.file = 'tests/unit/architecture/feature-map.test.ts' } },
+  { name: 'screen words from a path that leaves the source folders', rule: 'assistants', says: 'which is no screen\'s source', mutate: (w) => { lineOf(w, 'settings.terminal', 'codex').says.file = 'src/renderer/../../tests/unit/architecture/feature-map.test.ts' } },
 ]
 
 describe('what the judge cannot read at a call site', () => {
@@ -668,6 +835,41 @@ describe('what the judge cannot read at a call site', () => {
     find(w, 'tab-strip.session-tab.menu.rename').anchor = { menu: 10, item: 'rename', testid: 'tab-menu-rename' }
     expect(RULES.kinds(w)).toEqual([])
     expect(RULES.links(w)).toEqual([])
+  })
+})
+
+describe('what rule 6 takes', () => {
+  it('a same or differs line and any number of gap lines, each with an issue of its own', () => {
+    const w = clone(world)
+    const lines = feature(w, 'tab-strip.session-tab').assistants
+    lines.push({ assistant: 'claude', kind: 'gap', what: 'A first thing is missing.', issue: 1 }, { assistant: 'claude', kind: 'gap', what: 'A second thing is missing.', issue: 2 })
+    expect(assistants(w).filter((line) => line.startsWith('tab-strip.session-tab'))).toEqual([])
+  })
+
+  it('two "same" lines may name the thing in the same words', () => {
+    const w = clone(world)
+    for (const line of feature(w, 'tab-strip.session-tab').assistants) if (line.kind === 'same') line.what = 'The tab shows its state.'
+    expect(assistants(w).filter((line) => line.startsWith('tab-strip.session-tab'))).toEqual([])
+  })
+
+  it('screen words written in a string, a template or the text between tags are found, each by itself', () => {
+    const source = "const a = 'one of two words'\nconst b = `held by a template ${a}`\nexport const C = () => <p>\n  said between\n  the tags\n</p>\n"
+    for (const words of ['one of two words', 'held by a template', 'said between the tags']) expect(shownText(source, 'src/renderer/components/C.tsx').includes(words), words).toBe(true)
+    expect(shownText(source, 'src/renderer/components/C.tsx').includes('two words held by')).toBe(false)
+  })
+
+  it('the value of an attribute that is never on a screen holds no screen words; a title and the text between tags do', () => {
+    const source = 'export const C = ({ on }: { on: boolean }) => <p testId="a handed test id" data-testid={`a templated test id ${on}`} data-ux-id="a map node id" className={on ? "one style name" : "another style name"} id="an element id here" key={"a list key here"} title="a title that shows">words between tags</p>\n'
+    const shown = shownText(source, 'src/renderer/components/C.tsx')
+    for (const words of ['a handed test id', 'a templated test id', 'a map node id', 'one style name', 'another style name', 'an element id here', 'a list key here']) expect(shown.includes(words), words).toBe(false)
+    for (const words of ['a title that shows', 'words between tags']) expect(shown.includes(words), words).toBe(true)
+  })
+
+  it('an assistant that lacks the whole feature has its gap alone', () => {
+    const w = clone(world)
+    const f = feature(w, 'tab-strip.session-tab')
+    f.assistants = [...f.assistants.filter((l: any) => l.assistant !== 'codex'), { assistant: 'codex', kind: 'gap', what: 'The whole of it is missing.', issue: 1 }]
+    expect(assistants(w).filter((line) => line.startsWith('tab-strip.session-tab'))).toEqual([])
   })
 })
 
