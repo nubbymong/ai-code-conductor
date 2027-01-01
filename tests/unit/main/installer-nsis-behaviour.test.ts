@@ -1,14 +1,14 @@
 // HOST QUARANTINE: plants junctions; writes a probe registry key; starts real processes. [CI] [VM] only -- never run on the owner's machine.
 vi.hoisted(() => { if (process.env.GITHUB_ACTIONS !== 'true' && process.env.CCC_HOST_QUARANTINE !== 'run') throw new Error('HOST QUARANTINE: this file runs only on GitHub Actions or a test VM (CCC_HOST_QUARANTINE=run), never on your own machine. Nothing in it was started.') })
 import { describe, it, expect, beforeAll, afterAll, afterEach, vi } from 'vitest'
-import { execFileSync, spawn, spawnSync, type ChildProcess } from 'node:child_process'
+import { execFileSync, spawn, spawnSync } from 'node:child_process'
 import { copyFileSync, existsSync, linkSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join, parse } from 'node:path'
 import { originalHomeEnv } from '../../helpers/home-guard-core.mjs'
 import { makensisIn, nsisCacheFolders, nsisCachePresent } from '../../helpers/nsis-cache'
 import { escapeRegExp } from '../../helpers/escape-regexp'
-import { askToStop, endSpawned, runs, runsImage, stopWhen, type SpawnedProcess, type StoppableProcess } from '../../helpers/started-processes'
+import { askToStop, endSpawned, runs, runsImage, stopWhen, writtenPid, type SpawnedProcess, type StoppableProcess } from '../../helpers/started-processes'
 
 /**
  * BEHAVIOURAL tests for the destructive half of build/installer.nsh.
@@ -1472,36 +1472,6 @@ async function waitFor(check: () => boolean, ms = 5000): Promise<boolean> {
  */
 const STAND_IN_CHILD_WAIT_MS = 30_000
 
-/**
- * The pid a stand-in (STARTS_CHILD) wrote to `pidFile` once it started its
- * child: read as soon as the file holds a whole number, never part of one.
- * Undefined when the stand-in ended first (its own exit event), or once `ms`
- * has passed with nothing written. The file is looked at every 100 ms.
- */
-async function childPidWritten(pidFile: string, standIn: ChildProcess, ms = STAND_IN_CHILD_WAIT_MS): Promise<number | undefined> {
-  let ended = standIn.exitCode !== null || standIn.signalCode !== null
-  const onExit = (): void => { ended = true }
-  standIn.once('exit', onExit)
-  const written = (): number | undefined => {
-    try {
-      const text = readFileSync(pidFile, 'utf-8')
-      return /^[1-9][0-9]*$/.test(text) ? Number(text) : undefined
-    } catch {
-      return undefined
-    }
-  }
-  try {
-    const end = Date.now() + ms
-    while (!ended && Date.now() < end) {
-      const pid = written()
-      if (pid !== undefined) return pid
-      await pause(100)
-    }
-    return written()
-  } finally {
-    standIn.off('exit', onExit)
-  }
-}
 
 /**
  * The idle script a stand-in runs; with a child exe, a pid file and a stop
@@ -1517,7 +1487,8 @@ const STARTS_CHILD = [
   "const { spawn } = require('child_process')",
   `const c = spawn(process.argv[1], ['-e', ${JSON.stringify(stopWhen(1))}, process.argv[3]], { detached: true, stdio: 'ignore', windowsHide: true, env: { SystemRoot: process.env.SystemRoot } })`,
   'c.unref()',
-  "require('fs').writeFileSync(process.argv[2], String(c.pid))",
+  // The line end says the number is all there (writtenPid waits for it).
+  "require('fs').writeFileSync(process.argv[2], String(c.pid) + '\\n')",
   IDLE,
 ].join('\n')
 
@@ -1701,13 +1672,14 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: uninstall removes t
     own(proc.pid!, { spawned: proc })
     let childPid: number | undefined
     if (pidFile) {
-      const written = await childPidWritten(pidFile, proc)
       // None written: a child the stand-in starts after all ends itself at
       // once (its stop file is there), and the stand-in is ended with the
       // case (afterEach), so neither is left for the next case to find.
-      if (written === undefined) writeFileSync(stopFile!, '')
-      expect(written, 'the stand-in started its child').toBeDefined()
-      childPid = written!
+      childPid = await writtenPid(pidFile, { ms: STAND_IN_CHILD_WAIT_MS, ended: () => proc.exitCode !== null || proc.signalCode !== null })
+        .catch((error: unknown) => {
+          writeFileSync(stopFile!, '')
+          throw error
+        })
       started.push(childPid)
       own(childPid, { stoppable: { pid: childPid, stopFile: stopFile!, image: basename(child!) } })
       expect(isAlive(childPid), 'the child is running before the uninstall').toBe(true)
@@ -4043,7 +4015,7 @@ Function .onInit
   \${If} $0 == "/respawned"
     System::Call 'kernel32::GetCurrentProcessId() i .r1'
     FileOpen $2 "$EXEPATH-respawned" w
-    FileWrite $2 "$1"
+    FileWrite $2 "$1$\\r$\\n"
     FileClose $2
   \${EndIf}
 FunctionEnd
@@ -4519,9 +4491,8 @@ describe.skipIf(!MAKENSIS)('installer.nsh behavioural probe: the app check close
     const all = details.join('\n')
 
     const pidFile = `${respawner.exe}-respawned`
-    expect(await waitFor(() => existsSync(pidFile) && /^\d+$/.test(readFileSync(pidFile, 'utf-8').trim()), 5000), 'the fresh copy started').toBe(true)
-    const again = Number(readFileSync(pidFile, 'utf-8').trim())
-    expect(again, 'its pid').toBeGreaterThan(0)
+    // The fresh copy writes its number with a line end, which writtenPid waits for.
+    const again = await writtenPid(pidFile, { ms: 5000 })
     started.push(again)
     // Known only by number: it ends itself on "<exe>-stop" (the stand-in's idle loop).
     own(again, { stoppable: { pid: again, stopFile: `${respawner.exe}-stop`, image: PROBE_APP_EXE } })

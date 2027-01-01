@@ -25,7 +25,7 @@ import { codexCommandLine, cliCommandLine, codexShellEnv, runCodexCli, discoverC
 import { createClaudeReviewLaunch, createClaudeReviewOperations, CLAUDE_REVIEW_ARGS } from '../../src/main/providers/claude'
 import { produceReviewDiff, defaultReviewDiffDeps, findGit } from '../../src/main/review-diff'
 import type { CodexCliOperation, CodexDiscovery, CodexAuthDeps } from '../../src/main/providers/codex'
-import { endIfImage, stopWhen } from '../helpers/started-processes'
+import { endIfImage, pidAnswers, stopWhen, writtenPid } from '../helpers/started-processes'
 // tests/unit/setup.ts replaces the logger with vi.fn() for every suite; the
 // runner's own log lines land in that mock, which the test below reads.
 import { logInfo } from '../../src/main/debug-logger'
@@ -42,7 +42,7 @@ const fs = require('fs'), path = require('path')
 const a = process.argv.slice(2).join(' ')
 if (process.env.OPENAI_API_KEY || process.env.CODEX_API_KEY || process.env.NODE_OPTIONS) { process.stderr.write('LEAK\\n'); process.exit(9) }
 if (a === '--version') { process.stdout.write('codex-cli 0.155.1\\n'); process.exit(0) }
-if (a === 'sleep') { fs.writeFileSync(path.join(__dirname, 'sleep.pid'), String(process.pid)); setInterval(() => {}, 1000); return }
+if (a === 'sleep') { fs.writeFileSync(path.join(__dirname, 'sleep.pid'), String(process.pid) + '\\n'); setInterval(() => {}, 1000); return }
 const home = process.env.CODEX_HOME
 if (!home) { process.stderr.write('no CODEX_HOME\\n'); process.exit(8) }
 const auth = path.join(home, 'auth.fake')
@@ -63,8 +63,9 @@ if (a === 'login' || a === 'login --device-auth') {
     // through xdg-open does.
     const win = process.platform === 'win32'
     const b = require('child_process').spawn(win ? 'ping' : 'sleep', win ? ['-n', '120', '127.0.0.1'] : ['120'], { stdio: 'ignore', detached: win })
-    fs.writeFileSync(path.join(__dirname, 'browser.pid'), String(b.pid))
-    fs.writeFileSync(path.join(__dirname, 'login.pid'), String(process.pid))
+    // Each number ends its line: the test takes none before (writtenPid).
+    fs.writeFileSync(path.join(__dirname, 'browser.pid'), String(b.pid) + '\\n')
+    fs.writeFileSync(path.join(__dirname, 'login.pid'), String(process.pid) + '\\n')
     // After the delay the HANG file names (ms), so a test can place it past
     // the runner's own kill window.
     setTimeout(() => fs.writeFileSync(auth, 'Logged in using ChatGPT\\n'), Number(fs.readFileSync(path.join(home, 'HANG'), 'utf8')) || 2500)
@@ -114,7 +115,7 @@ if (a.startsWith('exec --json --ephemeral --skip-git-repo-check --ignore-user-co
   // never ends it by its pid (a vitest worker may have that pid by then).
   if (process.env.FAKE_ANALYSIS === 'early') {
     const g = require('child_process').spawn(process.execPath, ['-e', "setInterval(() => { if (require('fs').existsSync(process.argv[1])) process.exit(0) }, 100)", path.join(__dirname, 'helper.stop')], { stdio: ['ignore', 'inherit', 'inherit'], detached: process.platform === 'win32' })
-    fs.writeFileSync(path.join(__dirname, 'helper.pid'), String(g.pid))
+    fs.writeFileSync(path.join(__dirname, 'helper.pid'), String(g.pid) + '\\n')
     g.unref()
     process.stdout.write(JSON.stringify({ type: 'turn.failed', error: { message: 'unexpected status 400 Bad Request: fake' } }) + '\\n')
     setTimeout(() => process.exit(1), Number(process.env.FAKE_EXIT_MS) || 300)
@@ -134,7 +135,7 @@ if (a === 'app-server') {
   const NL = String.fromCharCode(10)
   let mode = 'ok'
   try { mode = fs.readFileSync(path.join(home, 'APP_SERVER'), 'utf8').trim() } catch {}
-  fs.writeFileSync(path.join(home, 'app-server.pid'), String(process.pid))
+  fs.writeFileSync(path.join(home, 'app-server.pid'), String(process.pid) + '\\n')
   fs.writeFileSync(path.join(home, 'app-server.env'), JSON.stringify({ home, conductorVars: Object.keys(process.env).filter((k) => /^(CCC_|CONDUCTOR_|CLAUDE_MULTI_)/i.test(k)) }))
   let buf = ''
   process.stdin.setEncoding('utf8')
@@ -285,9 +286,8 @@ describe('the runner against a fake Codex CLI (real processes)', () => {
     // kill's settle window (reading the process table on Windows is a cold
     // PowerShell start, seconds on a loaded machine), not a typical speed.
     expect(Date.now() - started).toBeLessThan(timeoutMs + CODEX_KILL_SETTLE_MS + 2000)
-    const pid = Number(fs.readFileSync(pidFile, 'utf8'))
-    expect(pid).toBeGreaterThan(0)
-    const alive = () => { try { process.kill(pid, 0); return true } catch { return false } }
+    const pid = await writtenPid(pidFile)
+    const alive = () => pidAnswers(pid)
     const deadline = await goneBy(r)
     while (alive() && Date.now() < deadline) await new Promise((res) => setTimeout(res, 100))
     expect(alive(), `the sleeping fake (pid ${pid}) outlived the tree kill`).toBe(false)
@@ -312,9 +312,8 @@ describe('the runner against a fake Codex CLI (real processes)', () => {
     // Read once while running; the kill either waited for that read (still
     // running) or tried its own, which failed, and used the earlier one.
     expect([1, 2], 'reads').toContain(reads)
-    const pid = Number(fs.readFileSync(pidFile, 'utf8'))
-    expect(pid).toBeGreaterThan(0)
-    const alive = () => { try { process.kill(pid, 0); return true } catch { return false } }
+    const pid = await writtenPid(pidFile)
+    const alive = () => pidAnswers(pid)
     const deadline = await goneBy(r)
     while (alive() && Date.now() < deadline) await new Promise((res) => setTimeout(res, 100))
     expect(alive(), `the sleeping fake (pid ${pid}) outlived a kill whose table read failed`).toBe(false)
@@ -440,11 +439,13 @@ describe('the text-only analysis against the fake Codex CLI (real processes; P3.
     expect(r.ok ? '' : r.code).not.toBe('timed-out')
     expect(r.ok ? '' : r.message).toContain('unexpected status 400')
     expect(took).toBeLessThan(exitMs + 25_000)
-    const pid = Number(fs.readFileSync(helperPid, 'utf8'))
+    let pid = 0
     let alive = true
     try {
+      pid = await writtenPid(helperPid)
       for (const until = Date.now() + GONE_MS; alive && Date.now() < until;) {
-        try { process.kill(pid, 0); await new Promise((res) => setTimeout(res, 200)) } catch { alive = false }
+        if (pidAnswers(pid)) await new Promise((res) => setTimeout(res, 200))
+        else alive = false
       }
     } finally {
       // A helper the run left running ends itself on its stop file; it is
@@ -497,7 +498,7 @@ describe('the auth operations against the fake Codex CLI (real processes)', () =
     envFilePresent: (h) => { try { fs.lstatSync(path.join(h, '.env')); return true } catch (e) { return (e as NodeJS.ErrnoException).code !== 'ENOENT' } },
     takeSecret: (h) => { const v = secrets.get(h) ?? null; secrets.delete(h); return v },
   })
-  const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
+  const alive = pidAnswers
 
   beforeAll(async () => {
     const r = await discoverCodex({ ...ports, run: (cmd, env) => runCodexCli(cmd, { env, timeoutMs: 20_000 }), env: poisoned, versionHome: () => ({ home: home('auth-version'), dispose: () => {} }), now: () => 1 })
@@ -533,8 +534,8 @@ describe('the auth operations against the fake Codex CLI (real processes)', () =
     let cancelledAt = 0
     const r = await ops.login({ authRealmId: id }, 'browser', { signal: ac.signal, onOutput: (t) => { if (/sign in/.test(t) && !cancelledAt) { cancelledAt = Date.now(); ac.abort() } } })
     const returnedAt = Date.now()
-    const loginPid = Number(fs.readFileSync(path.join(dir, 'login.pid'), 'utf8'))
-    const browserPid = Number(fs.readFileSync(path.join(dir, 'browser.pid'), 'utf8'))
+    const loginPid = await writtenPid(path.join(dir, 'login.pid'))
+    const browserPid = await writtenPid(path.join(dir, 'browser.pid'))
     // Every assertion inside the try: a failure must not leave the "browser"
     // running in the test folder (afterAll could not remove it).
     try {
@@ -634,7 +635,7 @@ describe('a Codex usage read against the fake app-server (real processes)', () =
     run: (cmd, opts) => runCodexCli(cmd, opts),
     envFilePresent: (h) => { try { fs.lstatSync(path.join(h, '.env')); return true } catch (e) { return (e as NodeJS.ErrnoException).code !== 'ENOENT' } },
   })
-  const alive = (pid: number) => { try { process.kill(pid, 0); return true } catch { return false } }
+  const alive = pidAnswers
   const goneWithin = async (pid: number, ms: number) => {
     const until = Date.now() + ms
     while (alive(pid) && Date.now() < until) await new Promise((r) => setTimeout(r, 100))
@@ -656,7 +657,7 @@ describe('a Codex usage read against the fake app-server (real processes)', () =
     const seen = JSON.parse(fs.readFileSync(path.join(homeOf(id), 'app-server.env'), 'utf8'))
     expect(fs.realpathSync.native(seen.home)).toBe(fs.realpathSync.native(homeOf(id)))
     expect(seen.conductorVars).toEqual([])
-    expect(await goneWithin(Number(fs.readFileSync(path.join(homeOf(id), 'app-server.pid'), 'utf8')), GONE_MS)).toBe(true)
+    expect(await goneWithin(await writtenPid(path.join(homeOf(id), 'app-server.pid')), GONE_MS)).toBe(true)
   }, 60_000)
 
   it('a helper that stays up after its answer is killed with its chain, and the reading still returns', async () => {
@@ -664,7 +665,7 @@ describe('a Codex usage read against the fake app-server (real processes)', () =
     fs.writeFileSync(path.join(homeOf(id), 'APP_SERVER'), 'stay')
     const r = await createCodexAuthOperations(deps()).readUsage({ authRealmId: id }, { mayStart: () => true })
     expect(r.ok, JSON.stringify(r)).toBe(true)
-    expect(await goneWithin(Number(fs.readFileSync(path.join(homeOf(id), 'app-server.pid'), 'utf8')), CODEX_KILL_WORST_MS + GONE_MS)).toBe(true)
+    expect(await goneWithin(await writtenPid(path.join(homeOf(id), 'app-server.pid')), CODEX_KILL_WORST_MS + GONE_MS)).toBe(true)
   }, CODEX_KILL_WORST_MS + 60_000)
 
   it('a helper that names another folder is refused (transient) and shut down', async () => {
@@ -673,7 +674,7 @@ describe('a Codex usage read against the fake app-server (real processes)', () =
     const r = await createCodexAuthOperations(deps()).readUsage({ authRealmId: id }, { mayStart: () => true })
     // MP7 round 1 (D-1): a wrong home is about the realm, not the CLI: transient.
     expect(r).toEqual({ ok: false, kind: 'transient', reason: 'codex-home' })
-    expect(await goneWithin(Number(fs.readFileSync(path.join(homeOf(id), 'app-server.pid'), 'utf8')), CODEX_KILL_WORST_MS + GONE_MS)).toBe(true)
+    expect(await goneWithin(await writtenPid(path.join(homeOf(id), 'app-server.pid')), CODEX_KILL_WORST_MS + GONE_MS)).toBe(true)
   }, CODEX_KILL_WORST_MS + 60_000)
 
   it('a helper that answers nothing is killed at the initialize bound', async () => {
@@ -681,7 +682,7 @@ describe('a Codex usage read against the fake app-server (real processes)', () =
     fs.writeFileSync(path.join(homeOf(id), 'APP_SERVER'), 'silent')
     const r = await createCodexAuthOperations(deps()).readUsage({ authRealmId: id }, { mayStart: () => true })
     expect(r).toEqual({ ok: false, kind: 'transient', reason: 'timeout' })
-    expect(await goneWithin(Number(fs.readFileSync(path.join(homeOf(id), 'app-server.pid'), 'utf8')), CODEX_KILL_WORST_MS + GONE_MS)).toBe(true)
+    expect(await goneWithin(await writtenPid(path.join(homeOf(id), 'app-server.pid')), CODEX_KILL_WORST_MS + GONE_MS)).toBe(true)
   }, CODEX_KILL_WORST_MS + 60_000)
 
   it('an error answer to the read is transient, and the helper exits', async () => {
@@ -689,7 +690,7 @@ describe('a Codex usage read against the fake app-server (real processes)', () =
     fs.writeFileSync(path.join(homeOf(id), 'APP_SERVER'), 'error')
     const r = await createCodexAuthOperations(deps()).readUsage({ authRealmId: id }, { mayStart: () => true })
     expect(r).toEqual({ ok: false, kind: 'transient', reason: 'error-response' })
-    expect(await goneWithin(Number(fs.readFileSync(path.join(homeOf(id), 'app-server.pid'), 'utf8')), CODEX_KILL_WORST_MS + GONE_MS)).toBe(true)
+    expect(await goneWithin(await writtenPid(path.join(homeOf(id), 'app-server.pid')), CODEX_KILL_WORST_MS + GONE_MS)).toBe(true)
   }, CODEX_KILL_WORST_MS + 60_000)
 
   it('a request from the helper is never answered: the read fails and the helper is shut down', async () => {
@@ -697,10 +698,11 @@ describe('a Codex usage read against the fake app-server (real processes)', () =
     fs.writeFileSync(path.join(homeOf(id), 'APP_SERVER'), 'server-request')
     const r = await createCodexAuthOperations(deps()).readUsage({ authRealmId: id }, { mayStart: () => true })
     expect(r).toEqual({ ok: false, kind: 'transient', reason: 'server-request' })
+    expect(await goneWithin(await writtenPid(path.join(homeOf(id), 'app-server.pid')), CODEX_KILL_WORST_MS + GONE_MS)).toBe(true)
+    // Read once the helper has gone: it may still be writing a line while it is being shut down.
     const sent = fs.readFileSync(path.join(homeOf(id), 'app-server.log'), 'utf8').trim().split('\n').map((l) => JSON.parse(l) as { id?: unknown; method?: string })
     expect(sent.some((m) => m.id === 'srv-1')).toBe(false)
     expect(sent.every((m) => m.method === 'initialize' || m.method === 'initialized' || m.method === 'account/rateLimits/read')).toBe(true)
-    expect(await goneWithin(Number(fs.readFileSync(path.join(homeOf(id), 'app-server.pid'), 'utf8')), CODEX_KILL_WORST_MS + GONE_MS)).toBe(true)
   }, CODEX_KILL_WORST_MS + 60_000)
 
   // Usage track MP8 (#49): a launch, sign-in, sign-out or lifecycle change
@@ -713,9 +715,7 @@ describe('a Codex usage read against the fake app-server (real processes)', () =
     let ended: Promise<void> | null = null
     const reading = createCodexAuthOperations(deps()).readUsage({ authRealmId: id }, { signal: stop.signal, mayStart: () => true, onEnded: (e) => { ended = e } })
     const pidFile = path.join(homeOf(id), 'app-server.pid')
-    const until = Date.now() + 20_000
-    while (!fs.existsSync(pidFile) && Date.now() < until) await new Promise((r) => setTimeout(r, 50))
-    const pid = Number(fs.readFileSync(pidFile, 'utf8'))
+    const pid = await writtenPid(pidFile, { ms: 20_000 })
     expect(alive(pid)).toBe(true)
     stop.abort()
     expect(await reading).toEqual({ ok: false, kind: 'transient', reason: 'cancelled' })
