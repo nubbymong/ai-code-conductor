@@ -142,6 +142,7 @@ import { claudePromptBox, claudeScreenAtRest, CLAUDE_FIRST_SCREENS } from './hel
 import { hostPipeIo, hostSweepIo, identityOf, readPipeHolders, readSweepRows, runSweep, startIdentity, type Identity } from './helpers/leftover-sweep'
 import { createLocalClaudeConfig } from './helpers/config-editor'
 import { withoutFields } from './helpers/log-line'
+import { pidAnswers as running } from '../helpers/started-processes'
 
 /** GitHub compares the dispatch input without case (ci.yml), so it is read in lower case. */
 const MODE = (process.env.PASTE_E2E ?? '').toLowerCase()
@@ -340,7 +341,6 @@ async function holderOf(dataDir: string, sid: string, ms: number): Promise<Holde
 }
 
 /** Whether process `pid` runs. */
-const running = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
 
 /** The app's own session helper lines (its log), the data folder written <data>: what a missing holder is read from. */
 const helperLines = (dataDir: string): string[] => {

@@ -71,6 +71,7 @@ import { appLog, jsonIn, readJson, sessionLines, tookOver } from './helpers/kept
 import { moveAsideAppHelper } from './helpers/app-helper'
 import { hostPipeIo, hostSweepIo, identityOf, readPipeHolders, readSweepRows, runSweep, sameProcess, startIdentity, type HeldStart, type Identity } from './helpers/leftover-sweep'
 import { resolveCdpPort } from '../../src/shared/cdp-ports'
+import { pidAnswers as alive } from '../helpers/started-processes'
 
 const IS_WIN = process.platform === 'win32'
 const OUT = process.env.CRASH_E2E_OUT ?? path.resolve(__dirname, '../../test-results/crash-keepers')
@@ -108,7 +109,6 @@ async function until<T>(what: string, ms: number, get: () => T | null | undefine
 
 const keptRecords = (dataDir: string) => jsonIn(path.join(dataDir, 'helper', 'kept'))
 const storeRecords = (dataDir: string) => jsonIn(path.join(dataDir, 'helper', 'store'))
-const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
 
 /** The fake CLI's starts, from its log (one JSON object a line). */
 function cliStarts(log: string): Array<{ pid: number; at: number; cwd: string }> {

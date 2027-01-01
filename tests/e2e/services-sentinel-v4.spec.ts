@@ -89,6 +89,7 @@ import { launchIsolatedApp, closeIsolatedApp, type AppClosed, type IsolatedApp }
 import { QUIT_OWN_PART_MAX_MS, watchClose } from './helpers/app-end'
 import { USER_CLOSE_HANG_MS, armHideStamp, parseHideStamp, parseStampTimes, userCloseLine, userCloseProblems, userCloseReading } from './helpers/user-close'
 import { readVisionRelaunches } from './helpers/vision-relaunch'
+import { pidAnswers as running } from '../helpers/started-processes'
 
 const OUT = process.env.SERVICES_E2E_OUT ?? path.resolve(__dirname, '../../test-results/services-sentinel-v4')
 const MB = 1024 * 1024
@@ -1156,7 +1157,6 @@ test.describe('The Services overlay\'s usage reads, beside mockup v4 (beta.36 la
       record('user-close-all', reading)
       expect(userCloseProblems(reading), userCloseLine(reading)).toEqual([])
       // What still ran at the cap was stopped: none of the stand-ins that held a CLI is left (the cap's kill ends the tab's whole terminal).
-      const running = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
       await expect.poll(() => heldPids.filter(running), { message: 'no stand-in is left running once the app has ended', timeout: 10_000, intervals: [250, 500, 1000] }).toEqual([])
       record('close-all-stand-ins', { held: heldPids.length, left: heldPids.filter(running).length })
     } finally {

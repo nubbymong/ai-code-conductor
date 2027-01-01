@@ -12,6 +12,7 @@
 import { execFile, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
 import path from 'node:path'
+import { groupAnswers, pidAnswers } from '../../helpers/started-processes'
 
 const SYSTEM32 = path.join(process.env.SystemRoot ?? 'C:\\Windows', 'System32')
 const POWERSHELL = path.join(SYSTEM32, 'WindowsPowerShell', 'v1.0', 'powershell.exe')
@@ -59,7 +60,8 @@ export function endTree(pid: number): void {
   spawnSync(path.join(SYSTEM32, 'taskkill.exe'), ['/pid', String(pid), '/T', '/F'], { windowsHide: true, timeout: 30_000 })
 }
 
-export const alive = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
+/** Whether a process is there. A number below 0 names the process group its leader leads (the app's own tree, waited for on Linux and macOS). */
+export const alive = (id: number): boolean => (id < 0 ? groupAnswers(-id) : pidAnswers(id))
 
 /** The main process of the app at `exe`: not one of its Electron children (--type=) and not the app's program used as node (a script argument). */
 export function mainProcessesOf(all: readonly Proc[], exe: string): Proc[] {

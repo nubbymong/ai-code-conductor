@@ -421,6 +421,7 @@ import { claudePromptBox, claudeScreenAtRest, CLAUDE_FIRST_SCREENS } from './hel
 import { RED_WAIT_READ_MS, medianMs, nextSlowing, overlayWaitLine, overlayWaitOutcome, redWaitLookOnMs, scaledWaitMs, slowingFactor, unreachedLine, type SlowingReading, type SlowingTry } from './helpers/cpu-slowing'
 import { REFERENCE_FRAMES, REFERENCE_TRIES, pictureUntil, referenceFrames } from './helpers/menu-reference'
 import { withoutFields } from './helpers/log-line'
+import { pidAnswers as pidRuns } from '../helpers/started-processes'
 
 /** A Claude Code the app supports (CLAUDE_MIN_MANAGED_CLI_VERSION, as
  *  the first start walk's stand-in answers). */
@@ -2892,7 +2893,6 @@ async function holderOf(dataDir: string, sid: string, ms: number): Promise<Holde
 }
 
 /** Whether process `pid` runs. */
-const pidRuns = (pid: number): boolean => { try { process.kill(pid, 0); return true } catch { return false } }
 
 /** Every holder of this run's store ended with its tree (taskkill /T /F: its
  *  Claude Code and console too), as crash-keepers.spec.ts ends them: a held

@@ -16,6 +16,7 @@ import path from 'path'
 import { launchIsolatedApp, closeIsolatedApp, type IsolatedApp } from './helpers/electron-app'
 import { installFakeCodex, fakeCodexEnv, readFakeAskRecords, FAKE_CODEX_VERSION } from './helpers/fake-codex'
 import { seedCodexAccount, fakeDirOf } from './helpers/codex-mode'
+import { pidAnswers as running } from '../helpers/started-processes'
 
 let ctx: IsolatedApp
 let page: Page
@@ -55,10 +56,6 @@ const field = () => page.locator('[data-testid="ask-input"]')
 const answer = () => page.locator('[data-testid="ask-answer"]')
 const tabs = () => page.locator('[data-testid="session-tab"]')
 
-/** Whether a process with this id is still there. */
-function running(pid: number): boolean {
-  try { process.kill(pid, 0); return true } catch { return false }
-}
 
 test('one press opens the field with the cursor in it, Enter asks, the answer stands there and no tab opens', async () => {
   test.setTimeout(90_000)
