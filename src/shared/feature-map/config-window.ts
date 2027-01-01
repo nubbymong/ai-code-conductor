@@ -80,7 +80,7 @@ export const CONFIG_WINDOW_FEATURES = [
     guide: ['first-config'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'Model and Effort menus list the current Claude models and levels, older versions under More.' },
-      { assistant: 'codex', kind: 'same', what: "Model and Effort menus list the models of the Codex on this computer, and each model's levels." },
+      { assistant: 'codex', kind: 'same', what: "Model and Effort menus list the models of the Codex on this computer, with those a signed-in Codex account's own list adds, and their levels." },
     ],
     elements: [
       { id: 'config-window.model.model', name: 'Model', anchor: { testid: 'model-control' }, kinds: ['action'], does: 'Opens the Model menu', opens: 'status-strip.effort.model-menu' },

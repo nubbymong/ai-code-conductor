@@ -114,7 +114,7 @@ export const TAB_STRIP_FEATURES = [
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'A hidden Claude Code tab is listed with its state, Needs you included.' },
       { assistant: 'claude', kind: 'gap', what: 'A Claude Code card for a site its sandbox blocked does not light Needs you, so a hidden tab gives no sign of it in this list.', issue: 886 },
-      { assistant: 'codex', kind: 'same', what: 'A hidden Codex tab is listed with its state, Needs you included.' },
+      { assistant: 'codex', kind: 'same', what: "A hidden Codex tab is listed with its state, Needs you included once its account trusts the app's hooks." },
     ],
     elements: [
       {

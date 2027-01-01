@@ -69,8 +69,8 @@ export const SETUP_FEATURES = [
     knowledge: [],
     guide: [],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: 'Shows where to ask: Ask Conductor, marked with the assistant it runs on.' },
-      { assistant: 'codex', kind: 'same', what: 'Shows where to ask: Ask Conductor, marked with the assistant it runs on.' },
+      { assistant: 'claude', kind: 'same', what: 'Shows where to ask: Ask Conductor, marked with the assistant it runs on when both are on.' },
+      { assistant: 'codex', kind: 'same', what: 'Shows where to ask: Ask Conductor, marked with the assistant it runs on when both are on.' },
     ],
     elements: [
       { id: 'setup.help.ask-card', name: 'Ask Conductor', anchor: { testid: 'setup-help-ask-card' }, kinds: ['action'], does: 'Puts the cursor in the question field' },
@@ -149,7 +149,7 @@ export const SETUP_FEATURES = [
     knowledge: [],
     guide: ['coming-back'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: 'After an app update, shows what Claude Code still needs, beside the machines and the sessions that came back.' },
+      { assistant: 'claude', kind: 'same', what: 'After an update, shows what Claude Code still needs if a saved config uses it, beside the machines to set up and their waiting sessions.' },
       { assistant: 'codex', kind: 'same', what: 'Shows what Codex still needs after an app update; a saved config or sign-in using it turns Codex on, unless you switched it off.' },
     ],
     elements: [
