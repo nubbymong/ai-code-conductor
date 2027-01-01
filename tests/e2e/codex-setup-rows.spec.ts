@@ -286,7 +286,7 @@ for (const { version, bin } of INSTALLS) {
         }
         const ofCodex = moments.map((m) => m.processes.filter((p) => isCodexRun(p, reading.installs)).length)
         const read = moments.map((m) => m.processes.length)
-        record(`row 1, never asked, Codex ${version} on PATH on ${process.platform}: watched ${seconds(watchedMs)} from the app's start (${longWatch ? 'the long watch' : 'the short watch'}: the long one, past the release read, is made with Codex ${CODEX_PINNED_CLI_VERSION} only), `
+        record(`row 1, never asked, Codex ${version} on PATH on ${process.platform}: watched ${seconds(watchedMs)} from the app's start (${longWatch ? 'the long watch, past the release read; it is made' : "the start's own steps only; the long watch, past the release read, is made"} with Codex ${CODEX_PINNED_CLI_VERSION} only), `
           + `${moments.length} readings of the processes, the longest time without one ${seconds(longestUnread(moments, watchedMs))}; `
           + `the most processes of Codex in one reading ${Math.max(...ofCodex)}, of ${Math.min(...read)} to ${Math.max(...read)} processes read; `
           + `the recording wrapper in front of it (a look on the app's PATH finds ${sameFolder(reading.wrapper.found, wrapper!.program) ? 'the wrapper' : reading.wrapper.found || 'nothing'}; ${proven ? 'seen to record and run Codex before the start' : 'not proven before the start'}) `
@@ -491,10 +491,10 @@ for (const { version, bin } of INSTALLS) {
         const update = await textOf(page, 'restart-chip-update')
         await warning.getByTestId('restart-warning-restart').click()
         const read = latest ? `the app had read Codex ${latest} as the newest release` : 'the app had read no release of Codex'
-        if (!update) return `${read}; the warning named no update: its Restart`
+        if (!update) return `${read}; the warning named no update, so its Restart was pressed`
         const failed = page.getByTestId('tab-toast-text').filter({ hasText: RESTART_WORDS.updateFailed })
         await expect(failed.or(page.getByTestId('launch-ack-confirm')).first()).toBeVisible({ timeout: 120_000 }).catch(() => {})
-        if (!(await failed.count())) return `${read}; the warning named the update ${update}: its Restart, and no "${RESTART_WORDS.updateFailed}" was said`
+        if (!(await failed.count())) return `${read}; the warning named the update ${update}: its Restart was pressed, and no "${RESTART_WORDS.updateFailed}" was said`
         const why = await textOf(page, 'tab-toast-hint')
         await page.getByTestId('tab-toast-more').click()
         await page.getByTestId('tab-toast-menu-item').filter({ hasText: RESTART_WORDS.restartWithoutUpdate }).click()
