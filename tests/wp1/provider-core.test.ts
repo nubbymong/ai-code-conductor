@@ -334,7 +334,7 @@ describe('renderer provider registry and default actions', () => {
   beforeEach(() => _resetRendererProviderRegistryForTest())
   const descriptor = (id: 'claude' | 'codex', over: Partial<RendererProviderDescriptor> = {}): RendererProviderDescriptor => {
     const d: RendererProviderDescriptor = {
-      id, displayName: id, shortName: id, maturity: 'stable', accentToken: `--provider-accent-${id}`,
+      id, displayName: id, shortName: id, maturity: 'stable', accentToken: 'peach', enablement: { settingsKey: `${id}Enabled`, absent: 'on' },
       copy: { enabledSubtitle: 's', cliMissing: 'm', cliMissingHint: 'h', notSignedIn: 'n', signedInHint: 'i' },
       setupSteps: [{ id: 'detect', kind: 'detect', title: 't', capability: 'cli.discovery' }],
       authMethods: [{ method: 'browser', label: 'b', capability: 'auth.browser' }, { method: 'device', label: 'd', capability: 'auth.device' }],

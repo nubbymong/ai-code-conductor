@@ -17236,7 +17236,7 @@
       ],
       "category": "TEST",
       "disposition": "added",
-      "evidence": "new test: every sentence, name, mark and colour the window gives of the two assistants, for every saved setting of their switches, written out; the P04 hits are reads of a codex member, no Codex home is resolved (WP1.68); tests/unit/renderer/window-assistant-words.test.tsx",
+      "evidence": "new test: the sentences, names, marks and colours of the two assistants on the pages it lists, for every saved setting of their switches, written out, and how an assistant with no package reads; the P04 hits are reads of a codex member, no Codex home is resolved (WP1.68); tests/unit/renderer/window-assistant-words.test.tsx",
       "note": ""
     },
     {
