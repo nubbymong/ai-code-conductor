@@ -304,6 +304,11 @@ shortcut, a drag handle.
 - **Every feature has a guide entry** (`tests/unit/architecture/guide-walks.test.ts`): name its walk in the
   feature's `guide` list. That test also holds every page of the app to an entry, every walk to parts that are
   still there and every step to the rules of a step. Something nobody opens goes on its short list, with why.
+- **Every feature says what each assistant does with it** (`assistants`): one line for each assistant the app
+  registers, `same` (what it does, up to 25 words), `differs` (what is different and meant, up to 40, with the words
+  the screen shows for it and their file, or `null`) or `gap` (what is missing or wrong, up to 40, with its public
+  issue); or `none` with why no assistant matters. Read each line from the code. A new feature and a changed one say
+  it in the same pull request. `node scripts/feature-map.mjs sides` prints them all.
 - `npm run feature-map:page` draws the map as one page at `.ccc-canvas/feature-map/index.html`; the release
   sweep renders it on the Agent Canvas, and its "nothing explains it" report is the list of elements that need
   a tip or a line of guide text.
