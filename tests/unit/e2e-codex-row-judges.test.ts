@@ -365,7 +365,9 @@ describe('row 21: two accounts live at once, a pill for each with its own figure
     expect(row21Faults(wanted, [...pills, pill('Three', 1, 2)]).join('\n')).toContain('holds 3 account pills')
     expect(row21Faults(wanted, [pills[0], pill('One', 22, 42)]).join('\n')).toContain('holds 2 pills for One')
     expect(row21Faults(wanted, [pill('One', 22, 42), pill('Two', 11, 31)]).join('\n')).toContain('the pill of One reads {"5h":22,"Weekly":42}')
-    expect(row21Faults(wanted, [pills[0], { label: 'Two', groups: ['codex'], meters: [] }]).join('\n')).toContain('the pill of Two reads {}')
+    expect(row21Faults(wanted, [pills[0], { label: 'Two', groups: ['codex'], meters: [] }]).join('\n')).toContain('the pill of Two reads {} on 0 meters')
+    // The right figures, shown twice: the count says what is wrong.
+    expect(row21Faults(wanted, [{ ...pills[0], meters: [...pills[0].meters, ...pills[0].meters] }, pills[1]]).join('\n')).toContain('on 4 meters, not {"5h":11,"Weekly":31} on 2')
     expect(row21Faults([wanted[0], { name: 'Two', figures: wanted[0].figures }], [pills[0], pill('Two', 11, 31)]).join('\n')).toContain('given the same figures')
     expect(row21Faults([wanted[0]], pills)[0]).toContain('fewer than two accounts')
   })

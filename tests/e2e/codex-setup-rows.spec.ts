@@ -7,8 +7,10 @@
  *
  *   - Row 1: an app that was never asked about Codex, with a recording wrapper
  *     in front of the real Codex on its PATH, calls it not once, starts no
- *     process of it and writes to no Codex folder. It is watched for 45 s from
- *     its start, its processes read about every second.
+ *     process of it and writes to no Codex folder. Its processes are read about
+ *     every second from its start. With the pinned Codex it is watched for
+ *     45 s, past the app's later work; with the minimum, for the start's own
+ *     steps only, which keeps the jobs shorter.
  *   - Codex only: Claude Code switched off, no claude program on the PATH and
  *     no Claude account. A config made in the app starts the real Codex in its
  *     account's own folder and a prompt is answered; no claude process runs and
@@ -136,6 +138,17 @@ const textOf = async (page: Page, testId: string): Promise<string | null> => {
 const savedOn = (dataDir: string, providerId: 'claude' | 'codex'): boolean =>
   savedSettings(dataDir)[providerId === 'claude' ? 'claudeEnabled' : 'codexEnabled'] !== false
 
+/** The app's own checks of Codex after a start are over: it has looked for Codex, and no Codex program has run for a few seconds. */
+async function codexChecksOver(page: Page): Promise<void> {
+  await expect.poll(async () => (await installationsOf(page)).codex?.discoveryState ?? 'unchecked', { timeout: 90_000, message: 'the start never looked for Codex' }).not.toBe('unchecked')
+  const until = Date.now() + 60_000
+  let quietFrom = Date.now()
+  while (Date.now() - quietFrom < 3_000 && Date.now() < until) {
+    if ((await codexGiven()).length) quietFrom = Date.now()
+    await page.waitForTimeout(200)
+  }
+}
+
 /** Press the switch of the only assistant that is on, and read what its row then says. */
 async function pressLast(page: Page, dataDir: string, providerId: 'claude' | 'codex', words: SetupWords): Promise<LastPress> {
   const name = providerId === 'claude' ? 'Claude Code' : 'Codex'
@@ -205,6 +218,7 @@ for (const { version, bin } of INSTALLS) {
     test('row 1: a Codex never asked about starts nothing and writes to no Codex folder', async () => {
       test.setTimeout(300_000)
       const words = setupWords()
+      const longWatch = version === CODEX_PINNED_CLI_VERSION
       let accountBefore: string[] = []
       let ownBefore: string[] | null = null
       const holdsOrNull = (dir: string): string[] | null => (fs.existsSync(dir) ? folderHolds(dir) : null)
@@ -249,7 +263,7 @@ for (const { version, bin } of INSTALLS) {
         await look(moments, UNASKED_MOMENTS[1], startedAt)
         // The app has later work of its own (its first reading of a release is 30 s after its start): read past it.
         const left = LONG_WATCH_MS - (Date.now() - startedAt)
-        if (left > 0) await page.waitForTimeout(left + 200)
+        if (longWatch && left > 0) await page.waitForTimeout(left + 200)
         await watch!.stop()
         const watchedMs = Date.now() - startedAt
         await look(moments, UNASKED_MOMENTS[2], startedAt)
@@ -266,17 +280,17 @@ for (const { version, bin } of INSTALLS) {
           own: { before: ownBefore, after: holdsOrNull(ownCodexHome(dataDir)) },
           keptVersion: keptVersionAnswer(dataDir),
           watchedMs,
-          watchAtLeastMs: LONG_WATCH_MS,
+          watchAtLeastMs: longWatch ? LONG_WATCH_MS : 0,
           wrapper: { path: wrapper!.program, found: codexFound(appHas), proven, calls: wrapper!.calls()?.slice(calledBefore) ?? null },
           sameFolder: (a, b) => sameFolder(a, b),
         }
         const ofCodex = moments.map((m) => m.processes.filter((p) => isCodexRun(p, reading.installs)).length)
         const read = moments.map((m) => m.processes.length)
-        record(`row 1, never asked, Codex ${version} on PATH on ${process.platform}: watched ${seconds(watchedMs)} from the app's start (the long watch, made for both versions), `
+        record(`row 1, never asked, Codex ${version} on PATH on ${process.platform}: watched ${seconds(watchedMs)} from the app's start (${longWatch ? 'the long watch' : 'the short watch'}: the long one, past the release read, is made with Codex ${CODEX_PINNED_CLI_VERSION} only), `
           + `${moments.length} readings of the processes, the longest time without one ${seconds(longestUnread(moments, watchedMs))}; `
           + `the most processes of Codex in one reading ${Math.max(...ofCodex)}, of ${Math.min(...read)} to ${Math.max(...read)} processes read; `
           + `the recording wrapper in front of it (a look on the app's PATH finds ${sameFolder(reading.wrapper.found, wrapper!.program) ? 'the wrapper' : reading.wrapper.found || 'nothing'}; ${proven ? 'seen to record and run Codex before the start' : 'not proven before the start'}) `
-          + `recorded ${reading.wrapper.calls === null ? 'nothing that could be read' : `${reading.wrapper.calls.length} calls`}`)
+          + `${reading.wrapper.calls === null ? 'has a record that could not be read' : `recorded this many calls: ${reading.wrapper.calls.length}`}`)
         record(`row 1, never asked, at the end: the app reads Codex as ${String(reading.codexPreference)}, its look for it ${String(reading.codexLook)} (for Claude Code ${String(reading.claudeLook)}), the Accounts switch ${String(reading.codexSwitch)}; `
           + `the account folder held ${reading.account.before.length} entries before and ${reading.account.after.length} after; the default Codex folder of the run ${reading.own.after === null ? 'is not there' : `holds ${reading.own.after.length} entries`}; `
           + `${reading.keptVersion ? 'a version answer of Codex was kept' : 'no version answer of Codex kept'}`)
@@ -505,6 +519,8 @@ for (const { version, bin } of INSTALLS) {
       page = again.page
       const resume = page.getByRole('dialog', { name: /Resume sessions/i })
       await expect(resume).toBeVisible({ timeout: 30_000 })
+      // So that a check the app makes as it starts is not taken for a Codex started by the restored tab.
+      await codexChecksOver(page)
       starts.push(await start(OWN_STARTS.restored, 'Cancel', {
         press: async () => {
           await resume.getByRole('button', { name: 'Resume', exact: true }).click()

@@ -398,7 +398,7 @@ export function row21Faults(wanted: readonly PillWanted[], pills: readonly Accou
     const read = Object.fromEntries(own[0].meters.map((m) => [m.window, m.used]))
     const figures = Object.entries(w.figures)
     if (own[0].meters.length !== figures.length || figures.some(([window, used]) => read[window] !== used)) {
-      faults.push(`row 21: the pill of ${w.name} reads ${JSON.stringify(read)}, not ${JSON.stringify(w.figures)}`)
+      faults.push(`row 21: the pill of ${w.name} reads ${JSON.stringify(read)} on ${own[0].meters.length} meters, not ${JSON.stringify(w.figures)} on ${figures.length}`)
     }
   }
   return faults

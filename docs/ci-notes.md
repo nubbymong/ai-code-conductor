@@ -930,9 +930,11 @@ rebuild node-pty as the packaged app does. What they read is in the log as
 `rows:` lines and in the report, and what a run does not cover as lines that
 start `rows: limit:`. No account and no key of anyone's is used: each Codex
 folder of a run is signed in with a made-up key and answered by the loopback
-stand-in model. The case of a Codex never asked about keeps the app open for
-45 s, past the first reading of a release the app makes 30 s after its start,
-with a recording wrapper in front of the real Codex on its PATH.
+stand-in model. The case of a Codex never asked about has a recording wrapper
+in front of the real Codex on the app's PATH; with the pinned Codex it keeps
+the app open for 45 s, past the first reading of a release the app makes 30 s
+after its start (with the minimum it ends after the start's own steps, which
+keeps the jobs shorter).
 
 `codex-mode-restart` and `codex-mode-enable-disable` (two files of the Codex
 mode matrix, on the fake CLI) run in the same places: in the codex part for

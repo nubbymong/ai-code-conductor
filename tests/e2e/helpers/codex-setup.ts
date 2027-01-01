@@ -149,7 +149,7 @@ export function watchProcesses(from: number): { moments: Moment[]; stop: () => P
 export async function codexGiven(): Promise<Given[]> {
   // Every Codex program names itself on its command line.
   const found = await programsNaming(['codex'])
-  return found.filter((p) => isCodexProgram(p.name)).map((p) => ({ pid: p.pid, name: p.name, codexHome: p.codexHome, unreadable: p.unreadable }))
+  return found.filter((p) => isCodexProgram(p.name)).map((p) => ({ pid: p.pid, name: p.name, codexHome: p.codexHome, unreadable: p.unreadable, args: p.commandLine }))
 }
 
 /** A line for each file and folder under `dir`: its path there and, for a file, its size and the start of its hash. Empty when `dir` is not there. */

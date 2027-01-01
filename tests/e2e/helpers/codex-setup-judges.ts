@@ -38,8 +38,8 @@ export const BROWSER_TOOLS = ['open_in_app_browser'] as const
 export const LONG_WATCH_MS = 45_000
 export const WATCH_GAP_MS = 10_000
 
-/** A running Codex and the CODEX_HOME it was given (null: none, or not read). */
-export interface Given { pid: number; name: string; codexHome: string | null; unreadable?: string }
+/** A running Codex and the CODEX_HOME it was given (null: none, or not read); its command line, for the sentence that names it. */
+export interface Given { pid: number; name: string; codexHome: string | null; unreadable?: string; args?: string }
 
 type SameFolder = (a: string, b: string) => boolean
 
@@ -274,6 +274,7 @@ export function ownSignInFaults(r: OwnSignInReading, words: SetupWords): string[
   /** The Codex programs that were not running before the start, whatever folder they were given. */
   const since = (before: readonly number[], running: readonly Given[]) => running.filter((p) => isCodexProgram(p.name) && !before.includes(p.pid))
   const given = (p: Given) => (p.codexHome === null ? 'a folder not read' : r.sameFolder(p.codexHome, r.ownHome) ? "this computer's own folder" : `the folder ${p.codexHome}`)
+    + (p.args ? ` (${p.args.slice(0, 160)})` : '')
   if (!r.menuRow.includes(words.ownName)) faults.push(`row 23: the Account menu's row does not name ${words.ownName} (${r.menuRow})`)
   if (!r.menuRow.includes(words.confirmAtStart)) faults.push(`row 23: the Account menu does not say "${words.confirmAtStart}" (${r.menuRow})`)
   if (!r.held || r.heldState !== words.confirmState) faults.push(`row 23: Create was not held for the confirmation (held ${r.held}, the editor says ${String(r.heldState)})`)
