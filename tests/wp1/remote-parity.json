@@ -1718,13 +1718,6 @@
   },
   {
    "file": "src/renderer/components/KeepRunningDialog.tsx",
-   "in": "KeepRunningDialog",
-   "asks": "t.sessionType !== 'ssh'",
-   "entry": "D73",
-   "why": "The update window's button says Save sessions where the update keeps no session of this computer and one is open; a machine's own sessions keep running under either word. Natural difference D73."
-  },
-  {
-   "file": "src/renderer/components/KeepRunningDialog.tsx",
    "in": "sshKeptIds",
    "asks": "t.sessionType === 'ssh'",
    "entry": "D73",

@@ -1469,7 +1469,7 @@ export const TIPS_LIBRARY: Tip[] = [
       primary: {
         shortText: 'Move a session to another account',
         title: 'Use more than one account',
-        body: "With two or more accounts of the session's assistant, click the **account** at the left of its status line or in its header, or right-click the session and choose Switch account. The accounts not in use come first, the least used of the week at the top. With two or more Claude accounts, Settings, Accounts, Resuming sessions decides whether a reopened app asks which to use; after an update with Keep running it never asks.",
+        body: "With two or more accounts of the session's assistant, click the **account** at the left of its status line or in its header, or right-click the session and choose Switch account. The accounts not in use come first, the least used of the week at the top. With two or more Claude accounts, Settings, Accounts, Resuming sessions decides whether a reopened app asks which to use; after an update it never asks.",
         bodyMac: "With two or more Codex accounts, click the **account** at the left of a Codex session's status line or in its header, or right-click the session and choose Switch account. The accounts not in use come first, the least used of the week at the top. On a Mac, a Claude Code session keeps your one Claude account.",
         focusHint: 'Right-click a session in the sidebar',
       },

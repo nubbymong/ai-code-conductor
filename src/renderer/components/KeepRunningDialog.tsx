@@ -80,14 +80,22 @@ export const CHIPS_MAX = 8
 /** No tab. */
 const NONE: ReadonlySet<string> = new Set()
 
+/** How many of `tabs` are sessions of this computer an update could keep running. */
+function askedAbout(tabs: ReadonlyArray<KeepRunningTab>): number {
+  const question = updateKeepQuestion(tabs)
+  return question.agents.length + question.terminals.length
+}
+
 /** The tabs of `tabs` an update now keeps running here, as main names them
- *  (only ids it was asked about count); a quit keeps none here. Null while asked. */
+ *  (only ids it was asked about count); a quit keeps none here, nor does an update
+ *  on a Mac or on Linux, so nothing is asked there. Null while asked. */
 function useKeptHere(mode: 'close' | 'update', tabs: ReadonlyArray<KeepRunningTab>): ReadonlySet<string> | null {
-  const [kept, setKept] = useState<ReadonlySet<string> | null>(mode === 'update' ? null : NONE)
+  const asks = mode === 'update' && (window.electronPlatform ?? 'win32') === 'win32' && askedAbout(tabs) > 0
+  const [kept, setKept] = useState<ReadonlySet<string> | null>(asks ? null : NONE)
   useEffect(() => {
     const question = updateKeepQuestion(tabs)
     const ask = window.electronAPI?.update?.sessionsKept
-    if (mode !== 'update' || !ask || question.agents.length + question.terminals.length === 0) {
+    if (!asks || !ask) {
       setKept(NONE)
       return
     }
@@ -97,7 +105,7 @@ function useKeptHere(mode: 'close' | 'update', tabs: ReadonlyArray<KeepRunningTa
       .then(() => ask(question))
       .then((answer) => { if (live) setKept(updateKeptFrom(answer, question)) }, () => { if (live) setKept(NONE) })
     return () => { live = false }
-  }, [mode, tabs])
+  }, [asks, tabs])
   return kept
 }
 
@@ -223,8 +231,8 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
   }, [rowTabs.length])
   const machineOf = (t: KeepRunningTab): string => chipMachine(t, machines as readonly HostMachineRef[])
   const title = mode === 'update' ? KEEP_RUNNING_WORDS.update : KEEP_RUNNING_WORDS.close
-  // An update that keeps no session of this computer (a Mac, Linux) ends them and brings their tabs back: the button says that (#962).
-  const savesOnly = mode === 'update' && here !== null && here.size === 0 && open.some((t) => t.sessionType !== 'ssh')
+  // An update that ends the sessions of this computer (a Mac, Linux), or keeps none anywhere, brings their tabs back: the button says that (#962).
+  const savesOnly = mode === 'update' && here !== null && here.size === 0 && (askedAbout(open) > 0 || keptByBoth.size === 0)
   return (
     <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} testId="close-dialog">
       <DialogPanel width="w-[540px]" labelledBy="keep-running-title" panelRef={panelRef} testId="close-dialog-panel">

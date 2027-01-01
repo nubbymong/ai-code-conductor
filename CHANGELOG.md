@@ -29,7 +29,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - You can sign your accounts in on each machine, and move a session there to another account.
 - A Codex session can run on your other machines too, with its status line, the app's tools and pasted pictures. This is a preview.
 - A Codex session shows the permission mode it is really in. Press it to change the mode while the session runs.
-- After an update your sessions open again by themselves, each with its own conversation and account. Only a remote session with Persistent off starts a new conversation.
+- After an update your sessions open again by themselves, each with its own conversation and account. A remote session that did not keep running on its machine starts a new conversation.
 - On Windows, the Claude Code and Codex sessions on this computer keep running when the app crashes, if you open it again within 30 minutes. From the next update on, they also keep running while the app updates, if you choose Keep running.
 - When you close or update the app, it lists the sessions that are still working. Tell session asks one of them to stop its background work and write down where to go on.
 - A session card shows how many agents, shells or watchers its session is running.
@@ -46,7 +46,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - The Feature Guide shows the app itself, step by step, in pictures. A button on each feature opens the thing it is about.
 
 ### Changed
-- With 25 quiet terminals the app uses less than half the memory of 2.1.2, and with 25 working sessions about 14% less processor time (measured on GitHub's Windows machines). An open terminal keeps its newest 1,000 lines ready and draws the earlier ones when you scroll to the top.
+- With 25 quiet terminals the app's own processes use less than half the memory of 2.1.2, and with 25 working sessions about 14% less processor time (2.2.0-beta.1, measured on GitHub's Windows machines). An open terminal keeps its newest 1,000 lines ready and draws the earlier ones when you scroll to the top.
 - New config and Edit config are one editor. You pick the machine from a list, so you type its address only once.
 - In the left panel you can drag a group to another place, search a long list, and switch to a compact view of about half the height.
 - Pages open in one tab beside your sessions. Pin tab keeps a page open in a tab of its own.
@@ -63,7 +63,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 - Tokenomics shows token counts beside the costs, counts the tabs on your other machines, and can be switched off.
 - Sentinel gives one result for each assistant, looks at the versions on your machines too, and lets you dismiss a finding.
 - Claude Code starts with the tab's name as its session name, and /rename in Claude Code renames the tab.
-- Most sign-in links open in a private window of your browser, so that you pick the account yourself.
+- Most sign-in links open in a private window of your browser (Chrome, Chromium, Brave, Edge or Firefox), so that you pick the account yourself.
 - The Windows installer now also carries the app for a Windows 11 PC with an Arm processor. It has not been tried on such a PC yet.
 - The Windows uninstaller asks whether to keep or remove your data. Keep is the default.
 - The app runs on Electron 44.13.4, with what Electron has taken over from Chromium since 44.5.1.
