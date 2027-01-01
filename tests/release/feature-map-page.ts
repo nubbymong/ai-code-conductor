@@ -196,7 +196,7 @@ export function renderFeatureMapPage(input: PageInput): string {
     const more = line.kind === 'gap'
       ? `<div class="sub${line.issue > 0 ? '' : ' bad'}">${esc(issueSays(line.issue))}</div>`
       : line.kind === 'differs'
-        ? `<div class="sub">${line.says ? `the screen says &quot;${esc(line.says.words)}&quot; ${codeRef(line.says.file)}` : 'the screen says nothing of it'}</div>`
+        ? `<div class="sub">${line.says ? `the app says &quot;${esc(line.says.words)}&quot; ${codeRef(line.says.file)}` : 'the app says nothing of it'}</div>`
         : ''
     return `<div class="line"><span class="kind ${esc(line.kind)}">${esc(line.kind)}</span>${esc(line.what)}${more}</div>`
   }

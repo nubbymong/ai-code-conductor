@@ -179,8 +179,8 @@ describe('what each assistant does', () => {
   it('a feature shows its lines beside each other, one column for each assistant, with the screen words or the issue', () => {
     expect([...doc.getElementById('demo.one')!.querySelectorAll('table.sides th')].map((th) => th.textContent)).toEqual(['Claude Code', 'Codex'])
     expect(cells(doc, 'demo.one')[0]).toBe('sameDoes <b>it</b>.')
-    expect(cells(doc, 'demo.one')[1]).toContain('the screen says "Another <way>"')
-    expect(cells(doc, 'demo.two')).toEqual(['gapMisses <it>.#12', 'differsGoes without it.the screen says nothing of itgapLoses <that>.#14gapLoses this too.#15'])
+    expect(cells(doc, 'demo.one')[1]).toContain('the app says "Another <way>"')
+    expect(cells(doc, 'demo.two')).toEqual(['gapMisses <it>.#12', 'differsGoes without it.the app says nothing of itgapLoses <that>.#14gapLoses this too.#15'])
     expect([...doc.getElementById('demo.two')!.querySelectorAll('table.sides td')].map((td) => td.querySelectorAll('.line').length)).toEqual([1, 3])
     expect(doc.getElementById('other.f')!.textContent).toContain('No assistant matters: No <assistant> here.')
     expect(doc.getElementById('other.f')!.querySelector('table.sides')).toBeNull()
