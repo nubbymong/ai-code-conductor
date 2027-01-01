@@ -19,7 +19,7 @@ export const GITHUB_PANEL_FEATURES = [
   {
     id: 'github-panel.panel',
     name: 'GitHub panel',
-    files: [R + 'components/github/GitHubPanel.tsx', R + 'components/github/PanelHeader.tsx', R + 'components/github/SectionFrame.tsx', R + 'components/github/sections/ActivePRSection.tsx'],
+    files: [R + 'components/github/GitHubPanel.tsx', R + 'components/github/PanelHeader.tsx', R + 'components/github/SectionFrame.tsx', R + 'components/github/sections/ActivePRSection.tsx', R + 'components/github/RateLimitBanner.tsx', R + 'components/github/sections/CISection.tsx', R + 'components/github/sections/IssuesSection.tsx', R + 'components/github/sections/LocalGitSection.tsx', R + 'components/github/sections/NotificationsSection.tsx', R + 'components/github/sections/ReviewsSection.tsx', R + 'components/github/sections/SessionContextSection.tsx'],
     knowledge: [{ section: 'github', starts: 'Connect a GitHub account once', covers: 'every project session can show a live GitHub panel' }],
     guide: ['github'],
     elements: [
@@ -33,7 +33,7 @@ export const GITHUB_PANEL_FEATURES = [
   {
     id: 'github-panel.setup',
     name: 'GitHub for a session',
-    files: [R + 'components/session/SessionGitHubConfig.tsx', R + 'components/github/GitHubSetupDialog.tsx'],
+    files: [R + 'components/session/SessionGitHubConfig.tsx', R + 'components/github/GitHubSetupDialog.tsx', R + 'components/github/AutoDetectBanner.tsx'],
     knowledge: [],
     guide: ['github'],
     elements: [
@@ -45,7 +45,7 @@ export const GITHUB_PANEL_FEATURES = [
   {
     id: 'github-panel.accounts',
     name: 'GitHub accounts',
-    files: [R + 'components/github/config/AccountsSection.tsx', R + 'components/github/config/AddProfileModal.tsx', R + 'components/github/config/AccountPanel.tsx'],
+    files: [R + 'components/github/config/AccountsSection.tsx', R + 'components/github/config/AddProfileModal.tsx', R + 'components/github/config/AccountPanel.tsx', R + 'components/github/ExpiryBanner.tsx', R + 'components/github/config/AppWideFeatures.tsx', R + 'components/github/config/GitHubConfigTab.tsx', R + 'components/github/config/OAuthDeviceFlow.tsx', R + 'components/github/config/PermissionsSummary.tsx', R + 'components/github/config/PrivacySettings.tsx', R + 'components/github/config/SyncSettings.tsx'],
     knowledge: [],
     guide: ['github', 'credits'],
     elements: [
@@ -59,7 +59,7 @@ export const GITHUB_PANEL_FEATURES = [
   {
     id: 'github-panel.credits',
     name: 'AI credits',
-    files: [R + 'components/github/AiUsageChip.tsx', R + 'components/AiUsagePopover.tsx'],
+    files: [R + 'components/github/AiUsageChip.tsx', R + 'components/AiUsagePopover.tsx', R + 'components/settings/CopilotMeterSettings.tsx'],
     knowledge: [],
     guide: ['credits'],
     elements: [

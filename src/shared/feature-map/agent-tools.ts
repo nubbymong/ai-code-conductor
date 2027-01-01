@@ -19,7 +19,7 @@ export const AGENT_TOOLS_FEATURES = [
   {
     id: 'agent-tools.sentinel',
     name: 'Sentinel',
-    files: [R + 'components/sentinel/SentinelDot.tsx', R + 'components/sentinel/SentinelPanel.tsx'],
+    files: [R + 'components/sentinel/SentinelDot.tsx', R + 'components/sentinel/SentinelPanel.tsx', R + 'components/sentinel/HarnessMark.tsx'],
     knowledge: [{ section: 'sentinel', starts: 'Sentinel is an optional watcher', covers: 'checks new releases of the assistants you use' }],
     guide: ['sentinel'],
     elements: [
@@ -39,13 +39,41 @@ export const AGENT_TOOLS_FEATURES = [
   {
     id: 'agent-tools.orchestration',
     name: 'Orchestration preview',
-    files: [R + 'components/CloudAgentsPage.tsx', R + 'components/orchestration-preview/OrchestrationPreview.tsx'],
+    files: [R + 'components/CloudAgentsPage.tsx', R + 'components/orchestration-preview/OrchestrationPreview.tsx', R + 'components/EarlierAgents.tsx', R + 'components/orchestration-preview/Board.tsx', R + 'components/orchestration-preview/Inspector.tsx'],
     knowledge: [],
     guide: ['orchestration'],
     elements: [
       { id: 'agent-tools.orchestration.page', name: 'Orchestration preview', anchor: { page: 'cloud-agents', testid: 'cloud-agents-page' }, kinds: ['status'], states: ['shown'] },
       { id: 'agent-tools.orchestration.chapters', name: 'Walkthrough chapters', anchor: { testid: 'orchestration-chapters' }, kinds: ['status'], states: ['shown'] },
       { id: 'agent-tools.orchestration.chapter', name: '[data]', anchor: { testid: 'orchestration-chapter-*' }, kinds: ['action'], does: 'Shows that part of the walkthrough' },
+    ],
+  },
+  {
+    // 2.2.1: one assistant asking the other for a second opinion on the work.
+    id: 'agent-tools.code-review',
+    name: 'Code review',
+    files: [R + 'components/settings/CodeReviewTools.tsx', R + 'components/AgentToolsPage.tsx', R + 'components/SessionStatusStrip.tsx', R + 'components/settings/accounts/AccountsSurface.tsx'],
+    knowledge: [{ section: 'code-review', starts: 'Code review asks the other assistant for a second opinion', covers: 'From a Claude session, ask for a Codex review' }],
+    guide: ['code-review'],
+    elements: [
+      {
+        id: 'agent-tools.code-review.switches', name: 'Tool switches', anchor: { setting: 'conductorTools' }, kinds: ['choice'],
+        states: ['ticked', 'unticked'], does: 'The switches of the tools, Codex review and Claude review among them',
+      },
+    ],
+  },
+  {
+    // 2.2.1: Claude Code's own scripts that run many agents at once.
+    id: 'agent-tools.workflows',
+    name: 'Dynamic Workflows',
+    files: [R + 'components/SettingsPage.tsx', R + 'components/sidebar/Badges.tsx', R + 'components/sidebar/SessionRow.tsx'],
+    knowledge: [{ section: 'sessions', starts: 'The sidebar. Saved and Running are one switch', covers: 'how many agents, shells or watchers the session runs' }],
+    guide: ['dynamic-workflows'],
+    elements: [
+      {
+        id: 'agent-tools.workflows.off', name: 'Disable Claude Code dynamic workflows', anchor: { setting: 'disableClaudeWorkflows' }, kinds: ['choice'],
+        states: ['ticked', 'unticked'], when: { harness: ['claude'] }, does: 'Starts Claude Code sessions with dynamic workflows off',
+      },
     ],
   },
 ] as const satisfies readonly MapFeature[]

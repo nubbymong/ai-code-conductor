@@ -7,7 +7,7 @@ export const LOOK_BACK_FEATURES = [
   {
     id: 'look-back.tokenomics',
     name: 'Tokenomics',
-    files: [R + 'components/TokenomicsPage.tsx', R + 'components/tokenomics/FilterBar.tsx', R + 'components/tokenomics/KpiRow.tsx', R + 'components/tokenomics/ModelCacheDonut.tsx', R + 'components/tokenomics/CostOverTimeChart.tsx', R + 'components/tokenomics/SessionsTable.tsx', R + 'components/tokenomics/SessionDetailDrawer.tsx'],
+    files: [R + 'components/TokenomicsPage.tsx', R + 'components/tokenomics/FilterBar.tsx', R + 'components/tokenomics/KpiRow.tsx', R + 'components/tokenomics/ModelCacheDonut.tsx', R + 'components/tokenomics/CostOverTimeChart.tsx', R + 'components/tokenomics/SessionsTable.tsx', R + 'components/tokenomics/SessionDetailDrawer.tsx', R + 'components/tokenomics/ActivityHeatmap.tsx', R + 'components/tokenomics/CostByConfig.tsx', R + 'components/tokenomics/GitHubCopilotCard.tsx'],
     knowledge: [],
     guide: ['tokenomics'],
     elements: [
@@ -29,7 +29,7 @@ export const LOOK_BACK_FEATURES = [
   {
     id: 'look-back.insights',
     name: 'Insights',
-    files: [R + 'components/InsightsPage.tsx', R + 'components/insights/InsightsSections.tsx', R + 'components/KpiSidebar.tsx'],
+    files: [R + 'components/InsightsPage.tsx', R + 'components/insights/InsightsSections.tsx', R + 'components/KpiSidebar.tsx', R + 'components/insights/CodexRunConfirm.tsx', R + 'components/insights/CrossAccountReport.tsx'],
     knowledge: [],
     guide: ['insights'],
     elements: [

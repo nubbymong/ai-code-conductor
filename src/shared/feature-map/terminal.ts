@@ -21,11 +21,40 @@ export const TERMINAL_FEATURES = [
   {
     id: 'terminal.view',
     name: "A session's terminal",
-    files: [R + 'components/TerminalView.tsx'],
+    files: [R + 'components/TerminalView.tsx', R + 'components/StageEmptyState.tsx', R + 'components/terminal/ScrollToBottomButton.tsx'],
     knowledge: [],
     guide: [],
     elements: [
       { id: 'terminal.view.page', name: 'Sessions', anchor: { page: 'sessions' }, kinds: ['status'], states: ['shown'] },
+    ],
+  },
+  {
+    // 2.2.1: copying out of a terminal and pasting into one.
+    id: 'terminal.clipboard',
+    name: 'Copy and paste',
+    files: [R + 'components/TerminalView.tsx', R + 'components/TerminalContextMenu.tsx', R + 'components/ExcalidrawModal.tsx', R + 'components/SettingsPage.tsx'],
+    knowledge: [
+      { section: 'shortcuts', starts: 'Alt+V pastes a picture from the clipboard', covers: "It presses the assistant's own paste key" },
+      { section: 'shortcuts', starts: 'Right-click in a terminal, with Select and right-click to copy', covers: 'select text and right-click to copy it' },
+    ],
+    guide: ['excalidraw'],
+    elements: [
+      {
+        id: 'terminal.clipboard.menu', name: 'Terminal menu', anchor: { menu: 13, testid: 'terminal-ctx-menu' }, kinds: [],
+        items: [
+          { id: 'terminal.clipboard.menu.copy-link', name: 'Copy link address', anchor: { menu: 13, item: 'copy-link' }, kinds: ['action'], does: 'Copies the address of the link pointed at' },
+          { id: 'terminal.clipboard.menu.copy', name: 'Copy', anchor: { menu: 13, item: 'copy' }, kinds: ['action'], does: 'Copies the selected text' },
+          { id: 'terminal.clipboard.menu.copy-one-line', name: 'Copy one line', anchor: { menu: 13, item: 'copy-one-line' }, kinds: ['action'], does: 'Copies the selection joined into one line' },
+          { id: 'terminal.clipboard.menu.copy-as-shown', name: 'Copy as shown', anchor: { menu: 13, item: 'copy-as-shown' }, kinds: ['action'], does: 'Copies the selection with its lines as drawn' },
+          { id: 'terminal.clipboard.menu.paste', name: 'Paste', anchor: { menu: 13, item: 'paste' }, kinds: ['action'], does: 'Pastes the clipboard into the session' },
+          { id: 'terminal.clipboard.menu.repaint', name: 'Repaint terminal', anchor: { menu: 13, item: 'repaint' }, kinds: ['action'], does: 'Draws the terminal again' },
+        ],
+      },
+      { id: 'terminal.clipboard.paste-image', name: 'Paste clipboard image', anchor: { shortcut: 'pasteImage' }, kinds: ['key'], does: 'Pastes a picture from the clipboard into the session' },
+      {
+        id: 'terminal.clipboard.classic', name: 'Select and right-click to copy', anchor: { setting: 'classicTerminalCopyPaste' }, kinds: ['choice'],
+        states: ['ticked', 'unticked'], does: 'Keeps the mouse for selecting and copying instead of the assistant taking it',
+      },
     ],
   },
 ] as const satisfies readonly MapFeature[]

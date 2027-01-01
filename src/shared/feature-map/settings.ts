@@ -26,7 +26,7 @@ export const SETTINGS_FEATURES = [
   {
     id: 'settings.page',
     name: 'Settings page',
-    files: [R + 'components/SettingsPage.tsx', R + 'components/BuildIdentityLine.tsx'],
+    files: [R + 'components/SettingsPage.tsx', R + 'components/BuildIdentityLine.tsx', R + 'components/settings/AccountLogFoldersPanel.tsx', R + 'components/SettingsRange.tsx', R + 'components/ThemeToggle.tsx', R + 'components/github/config/HooksGatewaySection.tsx'],
     knowledge: [],
     guide: ['settings'],
     elements: [
@@ -53,6 +53,28 @@ export const SETTINGS_FEATURES = [
     guide: ['kept-and-sent'],
     elements: [
       { id: 'settings.usage.section', name: 'Tokenomics', anchor: { testid: 'settings-tokenomics' }, kinds: ['status'], states: ['shown'] },
+    ],
+  },
+  {
+    // 2.2.1: the terminal rows of General that reach one assistant only; each row says under it what the others do instead.
+    id: 'settings.terminal',
+    name: 'Assistant terminal options',
+    files: [R + 'components/SettingsPage.tsx', R + 'providers/core/descriptor.ts'],
+    knowledge: [{ section: 'shortcuts', starts: 'Right-click in a terminal, with Select and right-click to copy', covers: 'Clickable question options, Disable background tasks and, on Windows, Start in PowerShell are for Claude Code' }],
+    guide: ['settings'],
+    elements: [
+      {
+        id: 'settings.terminal.clickable-questions', name: 'Clickable question options', anchor: { setting: 'clickableQuestions' }, kinds: ['choice'],
+        states: ['ticked', 'unticked'], when: { harness: ['claude'] }, does: 'Lets a click pick an answer of a question',
+      },
+      {
+        id: 'settings.terminal.background-tasks', name: 'Disable background tasks', anchor: { setting: 'disableBackgroundTasks' }, kinds: ['choice'],
+        states: ['ticked', 'unticked'], when: { harness: ['claude'] }, does: 'Stops a session being moved into the background',
+      },
+      {
+        id: 'settings.terminal.powershell', name: 'Start in PowerShell', anchor: { setting: 'startClaudeInPowerShell' }, kinds: ['choice'],
+        states: ['ticked', 'unticked'], when: { harness: ['claude'] }, does: 'Starts a tab on this computer inside Windows PowerShell',
+      },
     ],
   },
 ] as const satisfies readonly MapFeature[]

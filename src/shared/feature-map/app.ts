@@ -44,7 +44,7 @@ export const APP_FEATURES = [
   {
     id: 'app.close',
     name: 'Close the app, and Update and restart',
-    files: [R + 'components/KeepRunningDialog.tsx', R + 'components/SessionChips.tsx', R + 'components/CloseSessionRow.tsx', R + 'components/WindowControls.tsx'],
+    files: [R + 'components/KeepRunningDialog.tsx', R + 'components/SessionChips.tsx', R + 'components/CloseSessionRow.tsx', R + 'components/WindowControls.tsx', R + 'components/BottomBar.tsx'],
     knowledge: [{ section: 'sessions', starts: 'Closing or updating with sessions open', covers: 'a chip for each running session' }, { section: 'updates', starts: 'An update asks first when sessions are open', covers: 'Keep running, Close all or Cancel' }],
     guide: ['remote-sessions'],
     elements: [
@@ -60,7 +60,7 @@ export const APP_FEATURES = [
   {
     id: 'app.resume',
     name: 'Resume sessions, at a start',
-    files: [R + 'components/ResumeWindow.tsx', R + 'components/RestoringCover.tsx'],
+    files: [R + 'components/ResumeWindow.tsx', R + 'components/RestoringCover.tsx', R + 'components/UpdateHandoverNotice.tsx'],
     knowledge: [{ section: 'sessions', starts: 'Resume sessions. When the app opens again', covers: 'Press a chip to leave that session out' }],
     guide: ['coming-back'],
     elements: [

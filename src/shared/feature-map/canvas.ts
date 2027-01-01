@@ -8,7 +8,7 @@ export const CANVAS_FEATURES = [
   {
     id: 'canvas.open',
     name: 'Canvas button',
-    files: [R + 'AgentCanvasButton.tsx'],
+    files: [R + 'AgentCanvasButton.tsx', R + 'CanvasQueuePopover.tsx'],
     knowledge: [],
     guide: ['canvas'],
     elements: [
@@ -21,7 +21,7 @@ export const CANVAS_FEATURES = [
   {
     id: 'canvas.page',
     name: 'Canvas page',
-    files: [R + 'AgentCanvasPane.tsx'],
+    files: [R + 'AgentCanvasPane.tsx', R + 'CanvasCompleteButton.tsx', R + 'CanvasEmptyState.tsx', R + 'CanvasEvidenceRecall.tsx', R + 'CanvasExplainedPage.tsx', R + 'CanvasFiledStrip.tsx', R + 'CanvasHistoryControl.tsx', R + 'CanvasLibrary.tsx', R + 'CodexCanvasNotices.tsx', R + 'ExcalidrawPane.tsx'],
     knowledge: [{ section: 'canvas-review-model', starts: 'The Agent Canvas is where the agent shows you work to review', covers: 'a mockup, a plan, or the app to test' }],
     guide: ['canvas'],
     elements: [
@@ -31,7 +31,7 @@ export const CANVAS_FEATURES = [
   {
     id: 'canvas.notes',
     name: 'Canvas notes',
-    files: [R + 'CanvasNotesPanel.tsx'],
+    files: [R + 'CanvasNotesPanel.tsx', R + 'CanvasPauseShield.tsx', R + 'CanvasXrayReadout.tsx'],
     knowledge: [],
     guide: ['canvas'],
     elements: [

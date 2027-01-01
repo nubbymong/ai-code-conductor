@@ -13,7 +13,7 @@ export const MACHINES_FEATURES = [
   {
     id: 'machines.setup',
     name: 'Machine setup',
-    files: [R + 'components/machines/SetupParts.tsx', R + 'lib/pictureToast.ts', 'src/shared/machine-setup-rows.ts', 'src/shared/machine-reason-words.ts'],
+    files: [R + 'components/machines/SetupParts.tsx', R + 'lib/pictureToast.ts', 'src/shared/machine-setup-rows.ts', 'src/shared/machine-reason-words.ts', R + 'components/RemoteSignInDialog.tsx'],
     knowledge: [
       { section: 'machines', starts: 'What a machine needs', covers: 'Setup has one row for each missing setting' },
       { section: 'machines', starts: 'What a machine needs', covers: 'has one button, Open Machines, which shows the Machines page' },
@@ -68,7 +68,7 @@ export const MACHINES_FEATURES = [
   {
     id: 'machines.page',
     name: 'Machines page',
-    files: [R + 'components/MachinesPage.tsx', R + 'components/RemoteMachinesSection.tsx', R + 'components/machines/AddMachinePanel.tsx', R + 'components/machines/Bars.tsx', R + 'components/machines/BarParts.tsx', R + 'components/machines/Cards.tsx'],
+    files: [R + 'components/MachinesPage.tsx', R + 'components/RemoteMachinesSection.tsx', R + 'components/machines/AddMachinePanel.tsx', R + 'components/machines/Bars.tsx', R + 'components/machines/BarParts.tsx', R + 'components/machines/Cards.tsx', R + 'components/MachineOutPart.tsx'],
     knowledge: [],
     guide: ['machines', 'remote-sessions'],
     elements: [
@@ -90,6 +90,25 @@ export const MACHINES_FEATURES = [
       { id: 'machines.page.machine', name: '[data]', anchor: { testid: 'remote-machine' }, kinds: ['action'], does: "Opens the machine's bar" },
       { id: 'machines.page.machine-name', name: 'Machine name', anchor: { testid: 'remote-machine-name' }, kinds: ['hover'], hover: 'The address of the machine' },
       { id: 'machines.page.machine-state', name: 'State', anchor: { testid: 'remote-machine-state' }, kinds: ['status', 'hover'], states: ['shown'], hover: 'How the last check went' },
+    ],
+  },
+  {
+    // 2.2.1: what marks a session that runs on another machine, and the cards of those left running there.
+    id: 'machines.sessions',
+    name: 'Sessions on another machine',
+    files: [R + 'components/sidebar/Badges.tsx', R + 'components/sidebar/SessionRow.tsx', R + 'components/SessionHeader.tsx', R + 'components/SessionStatusStrip.tsx', R + 'components/sidebar/LeftRunningSection.tsx'],
+    knowledge: [{ section: 'remote-sessions', starts: 'A remote session runs Claude on another machine over SSH', covers: 'while the terminal, the status line and every button stay here' }],
+    guide: ['remote-sessions'],
+    elements: [
+      { id: 'machines.sessions.ssh', name: 'SSH', anchor: { testid: 'ssh-badge' }, kinds: ['hover'], when: { place: ['machine'] }, hover: 'That it is a session over SSH' },
+      { id: 'machines.sessions.persistent', name: 'Persistent', anchor: { testid: 'ssh-persistent-badge' }, kinds: ['hover'], when: { place: ['machine'] }, hover: 'What keeps the session there' },
+      { id: 'machines.sessions.reattach', name: 'Left running', anchor: { testid: 'ssh-reattach-badge' }, kinds: ['hover'], when: { place: ['machine'] }, hover: 'How many sessions are left running on the host' },
+      { id: 'machines.sessions.container', name: 'Container', anchor: { testid: 'ssh-container-badge' }, kinds: ['hover'], when: { place: ['container'] }, hover: 'The container it runs in' },
+      { id: 'machines.sessions.connection', name: '[data]', anchor: { testid: 'ssh-connection-pill' }, kinds: ['status'], states: ['shown'], when: { place: ['machine', 'container'] } },
+      { id: 'machines.sessions.usage-note', name: 'Model limits: not available', anchor: { testid: 'remote-usage-not-shown' }, kinds: ['hover'], when: { place: ['machine'] }, hover: 'Why the limits by model are not shown' },
+      { id: 'machines.sessions.left-group', name: 'Left running', anchor: { testid: 'left-running-header' }, kinds: ['action', 'hover'], when: { place: ['machine'] }, does: 'Shows or hides the sessions left running', hover: 'What a press does' },
+      { id: 'machines.sessions.left-card', name: '[data]', anchor: { testid: 'left-running-card' }, kinds: ['action', 'hover', 'context'], when: { place: ['machine'] }, does: 'Goes back to the session; a right-click opens its menu', hover: '[data]' },
+      { id: 'machines.sessions.left-machine', name: '[data]', anchor: { testid: 'left-running-machine' }, kinds: ['hover'], when: { place: ['machine'] }, hover: '[data]' },
     ],
   },
 ] as const satisfies readonly MapFeature[]

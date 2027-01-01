@@ -56,7 +56,15 @@ export const ACCOUNTS_FEATURES = [
       // Signing an account in: the parts of the right panel's form and of the window.
       R + 'components/accounts/sign-in/SignInRunView.tsx', R + 'components/accounts/sign-in/KeyStep.tsx', R + 'components/accounts/sign-in/DetailsBlock.tsx',
       R + 'components/accounts/sign-in/NameColourFields.tsx', R + 'components/accounts/sign-in/NamedStep.tsx', R + 'components/accounts/sign-in/SignInGo.tsx',
-      R + 'components/accounts/sign-in/parts.tsx'],
+      R + 'components/accounts/sign-in/parts.tsx',
+      R + 'components/accounts/bar/ViewEditor.tsx',
+      R + 'components/accounts/ConflictBanner.tsx',
+      R + 'components/accounts/ExternalAckDialog.tsx',
+      R + 'components/accounts/SignInLayers.tsx',
+      R + 'components/accounts/UsageCell.tsx',
+      R + 'components/settings/accounts/IdentityEditor.tsx',
+      R + 'components/NewAccountPrompt.tsx',
+      R + 'components/DateField.tsx',],
     knowledge: [{ section: 'codex', starts: 'Each Codex account has its own sign-in folder', covers: 'The menu in each account\'s details on the Accounts page' }],
     guide: ['accounts'],
     elements: [
@@ -101,7 +109,7 @@ export const ACCOUNTS_FEATURES = [
   {
     id: 'accounts.settings',
     name: 'Accounts in Settings',
-    files: [R + 'components/settings/accounts/AccountsSurface.tsx', R + 'components/settings/accounts/ProvidersCard.tsx'],
+    files: [R + 'components/settings/accounts/AccountsSurface.tsx', R + 'components/settings/accounts/ProvidersCard.tsx', R + 'components/settings/accounts/ManagedAccountsSection.tsx'],
     knowledge: [{ section: 'providers', starts: 'At least one provider always stays on', covers: 'a provider cannot be turned off while anything of it is running' }],
     guide: ['code-review', 'assistants'],
     elements: [

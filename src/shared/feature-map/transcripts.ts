@@ -19,7 +19,7 @@ export const TRANSCRIPTS_FEATURES = [
   {
     id: 'transcripts.list',
     name: 'Conversation list',
-    files: [R + 'logs/ConversationList.tsx', R + 'LogsButton.tsx'],
+    files: [R + 'logs/ConversationList.tsx', R + 'LogsButton.tsx', R + 'logs/LogState.tsx', R + 'logs/DeleteDialog.tsx', R + 'logs/FlashWord.tsx'],
     knowledge: [],
     guide: ['transcripts'],
     elements: [
@@ -37,7 +37,7 @@ export const TRANSCRIPTS_FEATURES = [
   {
     id: 'transcripts.conversation',
     name: 'Open conversation',
-    files: [R + 'logs/OpenConversation.tsx', R + 'logs/ConversationButtons.tsx', R + 'logs/ConversationParts.tsx'],
+    files: [R + 'logs/OpenConversation.tsx', R + 'logs/ConversationButtons.tsx', R + 'logs/ConversationParts.tsx', R + 'logs/ChatTranscriptView.tsx', R + 'logs/MarkdownMessage.tsx', R + 'logs/Outline.tsx', R + 'logs/ToolCallRow.tsx', R + 'logs/ViewSwitch.tsx', R + 'LogsPane.tsx'],
     knowledge: [],
     guide: ['transcripts'],
     elements: [

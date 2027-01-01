@@ -9,7 +9,7 @@ export const SIDEBAR_FEATURES = [
   {
     id: 'sidebar.lists',
     name: 'Saved and Running lists',
-    files: [R + 'components/sidebar/ListEdges.tsx', R + 'components/Sidebar.tsx', R + 'components/sidebar/LeftRunningSection.tsx', R + 'components/sidebar/SessionContextMenu.tsx', R + 'components/sidebar/sidebarMenus.tsx', R + 'components/sidebar/EntryRow.tsx', R + 'components/sidebar/GroupHeader.tsx'],
+    files: [R + 'components/sidebar/ListEdges.tsx', R + 'components/Sidebar.tsx', R + 'components/sidebar/LeftRunningSection.tsx', R + 'components/sidebar/SessionContextMenu.tsx', R + 'components/sidebar/sidebarMenus.tsx', R + 'components/sidebar/EntryRow.tsx', R + 'components/sidebar/GroupHeader.tsx', R + 'components/sidebar/GroupBlock.tsx', R + 'components/sidebar/GroupHead.tsx', R + 'components/sidebar/MultiSpawnControl.tsx', R + 'components/sidebar/MultiSpawnPopover.tsx', R + 'components/sidebar/QuickStartPanel.tsx', R + 'components/sidebar/SidebarSearch.tsx', R + 'components/ColourMigrationNotice.tsx', R + 'components/ConfigHydrationNotice.tsx', R + 'components/ConfigLoadFailedNotice.tsx', R + 'components/sidebar/ConfigLoadFailedRailIndicator.tsx'],
     knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'while there is more above or below, a chevron shows at that edge' }],
     guide: ['saved-configs', 'first-config'],
     elements: [
@@ -64,7 +64,7 @@ export const SIDEBAR_FEATURES = [
   {
     id: 'sidebar.ask',
     name: 'Ask Conductor box',
-    files: [R + 'components/ask/AskBox.tsx', R + 'components/sidebar/AskConductorDock.tsx'],
+    files: [R + 'components/ask/AskBox.tsx', R + 'components/sidebar/AskConductorDock.tsx', R + 'components/HideDockFeatureDialog.tsx'],
     knowledge: [{ section: 'ask-conductor', starts: 'Ask Conductor answers your questions about the app', covers: 'a press opens a field under it, Enter asks, and the answer stands under the field' }],
     guide: ['ask'],
     elements: [

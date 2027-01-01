@@ -139,7 +139,7 @@ export const STRIP_FEATURES = [
   {
     id: 'status-strip.limits',
     name: 'Usage limits',
-    files: [R + 'components/terminal/RateLimitBar.tsx'],
+    files: [R + 'components/terminal/RateLimitBar.tsx', R + 'components/MultiAccountStatusline.tsx'],
     knowledge: [{ section: 'statusline', starts: 'Each Claude session can show a live status line', covers: 'your 5-hour and weekly rate limits' }],
     guide: ['status-line'],
     elements: [
@@ -152,7 +152,7 @@ export const STRIP_FEATURES = [
   {
     id: 'status-strip.restart',
     name: 'Restart',
-    files: [R + 'components/RestartControl.tsx'],
+    files: [R + 'components/RestartControl.tsx', R + 'components/RemoteRestartControl.tsx'],
     knowledge: [{ section: 'statusline', starts: 'Restart, at the right of every session', covers: 'it ends the assistant (or the terminal) where it runs' }],
     guide: ['restart'],
     elements: [

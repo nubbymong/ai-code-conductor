@@ -8,7 +8,7 @@ export const COMMAND_ROW_FEATURES = [
   {
     id: 'command-row.buttons',
     name: 'Command buttons',
-    files: [R + 'CommandBar.tsx', R + 'command-bar/chips.tsx'],
+    files: [R + 'CommandBar.tsx', R + 'command-bar/chips.tsx', R + 'settings/CustomCommandsTab.tsx', R + 'command-bar/ArgsPopover.tsx', R + 'command-bar/BandOverflow.tsx', R + 'command-bar/SectionNameInput.tsx', R + 'command-bar/BroadcastChooser.tsx', R + 'command-bar/AnnounceBox.tsx', R + 'GuiExeDialog.tsx', R + 'CapturedRunModal.tsx'],
     knowledge: [],
     guide: ['command-buttons'],
     elements: [
@@ -69,7 +69,7 @@ export const COMMAND_ROW_FEATURES = [
   {
     id: 'command-row.snap',
     name: 'Snap',
-    files: [R + 'ScreenshotButton.tsx', R + 'CommandBar.tsx'],
+    files: [R + 'ScreenshotButton.tsx', R + 'CommandBar.tsx', R + 'WindowPickerModal.tsx'],
     knowledge: [{ section: 'known-issues', starts: 'On a Mac, Snap can say it has no Screen Recording permission', covers: 'until the app is quit and opened again' }, { section: 'draw', starts: 'In a session you can swap the terminal for a browser pane', covers: 'take a Snap screenshot that lands in the conversation' }],
     guide: ['snap'],
     elements: [

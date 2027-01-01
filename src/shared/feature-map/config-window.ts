@@ -9,7 +9,7 @@ export const CONFIG_WINDOW_FEATURES = [
   {
     id: 'config-window.window',
     name: 'Config editor',
-    files: [R + 'ConfigEditor.tsx'],
+    files: [R + 'ConfigEditor.tsx', R + 'config-editor/AccountField.tsx'],
     knowledge: [],
     guide: ['first-config', 'assistants'],
     elements: [
