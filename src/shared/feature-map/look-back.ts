@@ -11,7 +11,8 @@ export const LOOK_BACK_FEATURES = [
     knowledge: [],
     guide: ['tokenomics'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: "Cost and tokens per account, model and session, read from Claude Code's conversations." },
+      { assistant: 'claude', kind: 'same', what: "Cost and tokens per account, model and session, read from Claude Code's conversations here and in tabs on machines." },
+      { assistant: 'codex', kind: 'same', what: "Cost and tokens per account, model and session, read from Codex's conversations here and in tabs on machines." },
       { assistant: 'codex', kind: 'gap', what: 'Without a network, the default Codex model has no price and cached gpt-5.5 input is priced higher.', issue: 974 },
     ],
     elements: [
@@ -37,7 +38,8 @@ export const LOOK_BACK_FEATURES = [
     knowledge: [],
     guide: ['insights'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: "Runs Claude Code's own /insights on each account and shows the report." },
+      { assistant: 'claude', kind: 'same', what: "Runs Claude Code's own /insights per account, on a Mac the primary alone, and shows the report." },
+      { assistant: 'codex', kind: 'differs', what: "Codex has no /insights: the app counts that account's own sessions and asks Codex to write the cards, read-only, without tools.", says: { words: 'Codex has no Insights command of its own', file: 'src/renderer/components/InsightsPage.tsx' } },
       { assistant: 'codex', kind: 'gap', what: 'Insights counts the sub-agents Codex starts as sessions of their own.', issue: 884 },
     ],
     elements: [
@@ -58,7 +60,7 @@ export const LOOK_BACK_FEATURES = [
     knowledge: [],
     guide: ['memory', 'tips'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: "One tree of Claude Code's memory and rules on each machine, with what loads into a session." },
+      { assistant: 'claude', kind: 'same', what: "One tree of Claude Code's memory and rules, a card per machine; a machine you added sends only counts, sizes and folder paths." },
       { assistant: 'codex', kind: 'gap', what: "The Memory page shows only Claude Code's memory; no Codex memories or AGENTS.md files.", issue: 863 },
     ],
     elements: [

@@ -13,7 +13,7 @@ export const SIDEBAR_FEATURES = [
     knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'while there is more above or below, a chevron shows at that edge' }],
     guide: ['saved-configs', 'first-config'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: "Lists saved configs and running sessions; a Claude Code row's menu has its claude.ai, artifacts and watchdog items." },
+      { assistant: 'claude', kind: 'same', what: "Lists saved configs and sessions; a Claude Code row's menu has claude.ai, artifacts and sign-in items, and Watchdog switches where it is watched." },
       { assistant: 'codex', kind: 'differs', what: "A Codex row's menu offers Sign in to chatgpt.com where Claude Code has claude.ai, and its safeguard watchdog reads Not available.", says: { words: 'Sign in to chatgpt.com', file: 'src/renderer/components/sidebar/SessionContextMenu.tsx' } },
     ],
     elements: [
@@ -73,7 +73,7 @@ export const SIDEBAR_FEATURES = [
     guide: ['ask'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: "Ask Conductor answers from the app's guide on the assistant you choose, here Claude Code on its reviewer account." },
-      { assistant: 'codex', kind: 'differs', what: "On Codex, its account folder's AGENTS.md goes with the question, and before 0.179.0 so does the list of that folder's skills.", says: null },
+      { assistant: 'codex', kind: 'differs', what: "Its help session has no band of live figures and no /machines or /accounts. A question also carries its account folder's AGENTS.md, and before 0.179.0 the list of that folder's skills.", says: { words: 'Ask Conductor on Codex, starts without them', file: 'src/shared/app-knowledge.ts' } },
     ],
     elements: [
       { id: 'sidebar.ask.card', name: 'Ask Conductor', anchor: { testid: 'sidebar-ask-card' }, kinds: ['action', 'context', 'hover'], does: 'Opens the field under the card, and closes it', hover: 'What a press does, or why it cannot' },
@@ -93,7 +93,9 @@ export const SIDEBAR_FEATURES = [
     guide: ['session-marks'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'A card shows state, Needs you, context, model and effort, and how many agents, shells or watchers run.' },
-      { assistant: 'codex', kind: 'gap', what: 'A Codex card reads idle while a sub-agent it started is still working; its count holds background terminals only.', issue: 901 },
+      { assistant: 'claude', kind: 'gap', what: 'An idle card says working for about a minute after a start.', issue: 961 },
+      { assistant: 'codex', kind: 'differs', what: "Needs you lights for its approvals and finished turns only once its account trusts the app's hooks, and its count holds background terminals.", says: { words: 'the attention mark does not light up when Codex asks for approval', file: 'src/shared/app-knowledge.ts' } },
+      { assistant: 'codex', kind: 'gap', what: 'A Codex card reads idle while a sub-agent it started is still working.', issue: 901 },
     ],
     elements: [
       {

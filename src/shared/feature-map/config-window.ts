@@ -13,7 +13,7 @@ export const CONFIG_WINDOW_FEATURES = [
     knowledge: [],
     guide: ['first-config', 'assistants'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: 'Edits a Claude Code config: name, colour, folder, model, effort and its groups; no account row, a start asks for the account.' },
+      { assistant: 'claude', kind: 'same', what: 'Edits a Claude Code config: name, colour, folder, model, effort and its groups; no account row, as a start asks when two or more exist.' },
       { assistant: 'codex', kind: 'differs', what: 'A Codex config also names the account it runs under, in an Account row of the editor.', says: null },
     ],
     elements: [
@@ -41,8 +41,8 @@ export const CONFIG_WINDOW_FEATURES = [
     knowledge: [],
     guide: ['first-config'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: "Permissions, Startup, Session behaviour, Organise and Secrets for a Claude Code config, with Claude Code's own permission modes." },
-      { assistant: 'codex', kind: 'differs', what: "Permissions are Codex's own presets, Default leaving config.toml to decide; Plan mode starts read-only and then types /plan.", says: { words: 'Approve for me', file: 'src/renderer/providers/codex/index.ts' } },
+      { assistant: 'claude', kind: 'same', what: "Permissions with Claude Code's own modes, Startup, Session behaviour with an Auto memory row, Organise and, on a machine, Secrets." },
+      { assistant: 'codex', kind: 'differs', what: "Permissions are Codex's own presets, Default leaving config.toml to decide; Plan mode starts read-only and types /plan. There is no Auto memory row.", says: { words: 'Approve for me', file: 'src/renderer/providers/codex/index.ts' } },
     ],
     elements: [
       { id: 'config-window.groups.group', name: '[data]', anchor: { testid: 'config-group-*' }, kinds: ['action'], does: 'Opens or shuts Permissions, Startup, Session or Organise' },
@@ -57,6 +57,7 @@ export const CONFIG_WINDOW_FEATURES = [
     guide: ['first-config', 'remote-sessions'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'Picks This computer or a machine you added, on the machine itself or in a container there.' },
+      { assistant: 'codex', kind: 'same', what: 'Picks This computer or a machine you added, on the machine itself or in a container there.' },
       { assistant: 'codex', kind: 'gap', what: 'On a config that runs in a container on another machine, the Codex account picked in the editor is not used.', issue: 994 },
     ],
     elements: [
@@ -78,7 +79,7 @@ export const CONFIG_WINDOW_FEATURES = [
     guide: ['first-config'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'Model and Effort menus list the current Claude models and levels, older versions under More.' },
-      { assistant: 'codex', kind: 'same', what: "Model and Effort menus list the installed Codex's models and each model's levels." },
+      { assistant: 'codex', kind: 'same', what: "Model and Effort menus list the models of the Codex on this computer, and each model's levels." },
     ],
     elements: [
       { id: 'config-window.model.model', name: 'Model', anchor: { testid: 'model-control' }, kinds: ['action'], does: 'Opens the Model menu', opens: 'status-strip.effort.model-menu' },

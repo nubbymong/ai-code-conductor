@@ -13,7 +13,7 @@ export const BROWSER_FEATURES = [
     knowledge: [],
     guide: ['web-page'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: "A web pane beside the session; its start page offers claude.ai under the session's account, and Claude Code can push a page to it." },
+      { assistant: 'claude', kind: 'same', what: "A web page in the session's place; its start page offers claude.ai under the session's account, and Claude Code can push a page to it." },
       { assistant: 'codex', kind: 'differs', what: "Its start page offers chatgpt.com under the session's Codex account instead of claude.ai; Codex can push a page to it too.", says: { words: 'not signed in. Sign in to chatgpt.com below, once', file: 'src/renderer/components/WebviewPane.tsx' } },
     ],
     elements: [

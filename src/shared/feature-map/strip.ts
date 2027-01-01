@@ -42,8 +42,9 @@ export const STRIP_FEATURES = [
     knowledge: [{ section: 'accounts', starts: 'Claude Code and Codex each have accounts of their own', covers: 'Switch account is one list, opened at what you pressed' }, { section: 'statusline', starts: 'Each Claude session can show a live status line', covers: 'From the left: the account' }],
     guide: ['switch-account', 'status-line'],
     assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Asks whether the conversation comes along, then restarts on the account you pick; on a Mac, a local session keeps its account.' },
       { assistant: 'claude', kind: 'gap', what: "When the restart for a switch is refused, a Claude Code tab keeps the new account's name although nothing moved.", issue: 999 },
-      { assistant: 'codex', kind: 'same', what: 'Restarts the session on the account you pick and carries the conversation over; it needs two Codex accounts.' },
+      { assistant: 'codex', kind: 'differs', what: "Always carries the conversation to the account you pick, where Claude Code asks first; works on a Mac too. Before that account trusts the app's hooks, it may start fresh.", says: null },
     ],
     elements: [
       {
@@ -97,6 +98,7 @@ export const STRIP_FEATURES = [
     knowledge: [{ section: 'model-list', starts: 'The Model menu, the config editor and the review tools offer', covers: 'offer what an account is served' }],
     guide: ['status-line', 'first-config'],
     assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Its Model and Effort menus list Claude models and levels; a pick types /model or /effort into the session.' },
       { assistant: 'claude', kind: 'gap', what: "Claude Code's Switch model and Change effort level questions do not set Needs you.", issue: 897 },
       { assistant: 'codex', kind: 'differs', what: "Lists and levels are Codex's own, and a Persistent mode sits under Effort. A pick types /model, or opens Codex's picker on an older Codex.", says: { words: 'Persistent', file: 'src/renderer/providers/codex/index.ts' } },
     ],
@@ -132,6 +134,7 @@ export const STRIP_FEATURES = [
     guide: ['status-line', 'first-config'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'Tokens in use against the window, or the point where Claude Code compacts, from its status line; Compact types /compact.' },
+      { assistant: 'codex', kind: 'same', what: "Tokens in use against Codex's window show, and Compact types /compact." },
       { assistant: 'codex', kind: 'gap', what: "After going back in a conversation on another machine, Codex's status line, the context meter included, stops following it.", issue: 894 },
     ],
     elements: [
@@ -159,8 +162,8 @@ export const STRIP_FEATURES = [
     knowledge: [{ section: 'statusline', starts: 'Each Claude session can show a live status line', covers: 'your 5-hour and weekly rate limits' }],
     guide: ['status-line'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: 'The 5-hour and weekly bars come from its status line, with extra usage beside them; a missing 5-hour limit says not reported.' },
-      { assistant: 'codex', kind: 'differs', what: 'Credits stand where Claude Code shows extra usage, as a count and never money; with neither window the credits show alone.', says: { words: 'credits:', file: 'src/renderer/components/SessionStatusStrip.tsx' } },
+      { assistant: 'claude', kind: 'same', what: '5-hour, weekly and per-model bars, with extra usage beside them; a missing 5-hour limit says not reported.' },
+      { assistant: 'codex', kind: 'differs', what: 'Credits stand where Claude Code shows extra usage, as a count and never money; with neither window the credits show alone.', says: { words: 'counted in Codex credits and never money', file: 'src/renderer/tips-library.ts' } },
     ],
     elements: [
       {
@@ -176,8 +179,11 @@ export const STRIP_FEATURES = [
     knowledge: [{ section: 'statusline', starts: 'Restart, at the right of every session', covers: 'it ends the assistant (or the terminal) where it runs' }],
     guide: ['restart'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: 'Asks first, then ends Claude Code and starts it again on the same conversation, installing a waiting update, on every machine.' },
+      { assistant: 'claude', kind: 'same', what: 'Asks first, then restarts the same conversation; on another machine it can install a waiting update, while here Claude Code updates itself.' },
+      { assistant: 'codex', kind: 'differs', what: 'On this computer it also offers Pick a conversation, and the app installs a waiting Codex update here as well as on another machine.', says: { words: 'Pick a conversation', file: 'src/renderer/lib/restartControl.ts' } },
       { assistant: 'codex', kind: 'gap', what: 'Restart gives no warning while a sub-agent that Codex started is still working.', issue: 901 },
+      { assistant: 'codex', kind: 'gap', what: 'Restart offers a Codex update that cannot install where Codex has an npm folder of its own, on macOS and Linux.', issue: 982 },
+      { assistant: 'codex', kind: 'gap', what: 'A Codex update shows on Restart hours later than a Claude Code one.', issue: 883 },
     ],
     elements: [
       { id: 'status-strip.restart.button', name: 'Restart', anchor: { testid: 'strip-restart' }, kinds: ['action', 'hover'], does: 'Asks, then restarts the session', hover: 'What Restart does' },

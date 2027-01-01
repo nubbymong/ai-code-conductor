@@ -20,7 +20,8 @@ export const MACHINES_FEATURES = [
     ],
     guide: [],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: 'Setup counts what a machine needs for its tabs, with status line and hooks working once a Check finds Claude Code.' },
+      { assistant: 'claude', kind: 'same', what: 'Setup lists what a machine lacks; on Mac or Windows, status line and hooks count as working once Claude Code is found.' },
+      { assistant: 'codex', kind: 'same', what: 'Setup lists what a machine lacks for Codex tabs too, such as staying awake and, on a Mac, image paste and Snap.' },
       { assistant: 'codex', kind: 'gap', what: 'On a Mac or Windows machine with Codex but no Claude Code, setup does not count Status line and hooks as working.', issue: 1004 },
     ],
     elements: [
@@ -49,8 +50,8 @@ export const MACHINES_FEATURES = [
     ],
     guide: ['machines'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: "A machine's conversations are listed and read into Transcripts unless Index Claude Code is off." },
-      { assistant: 'codex', kind: 'same', what: "A machine's conversations are listed and read into Transcripts unless Index Codex is off." },
+      { assistant: 'claude', kind: 'same', what: "The app's Claude Code tabs on a machine have their conversations copied here as each turn ends, unless Index Claude Code is off." },
+      { assistant: 'codex', kind: 'same', what: "The app's Codex tabs on a machine have their conversations copied here the same way, unless Index Codex is off." },
     ],
     elements: [
       {
@@ -80,8 +81,8 @@ export const MACHINES_FEATURES = [
     knowledge: [],
     guide: ['machines', 'remote-sessions'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: "Each machine's row shows the Claude Code version a Check found, its accounts there and its sessions." },
-      { assistant: 'codex', kind: 'same', what: "Each machine's row shows the Codex version a Check found, its accounts there and its sessions." },
+      { assistant: 'claude', kind: 'same', what: "A machine's bar shows the Claude Code version a Check found, its accounts there and its sessions." },
+      { assistant: 'codex', kind: 'same', what: "A machine's bar shows the Codex version a Check found, its accounts there and its sessions." },
     ],
     elements: [
       { id: 'machines.page.page', name: 'Machines', anchor: { page: 'machines' }, kinds: ['status'], states: ['shown'] },
@@ -113,7 +114,8 @@ export const MACHINES_FEATURES = [
     guide: ['remote-sessions'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'Runs through the session helper there, returns after a dropped link, can be kept with Persistent, and its header says which kind.' },
-      { assistant: 'codex', kind: 'gap', what: 'A Codex session on another machine can show a warning that -c is deprecated, which the setting on this computer can avoid.', issue: 889 },
+      { assistant: 'codex', kind: 'differs', what: 'Runs through the session helper, but is only tried in part; on a Windows machine it uses the non-admin sandbox whatever is set up there.', says: { words: 'runs on the non-admin sandbox whatever is set up there', file: 'src/shared/app-knowledge.ts' } },
+      { assistant: 'codex', kind: 'gap', what: "A Codex session on another machine can show a warning that -c is deprecated. On this computer, writing the same value in the account's config.toml avoids it; there it does not.", issue: 889 },
     ],
     elements: [
       { id: 'machines.sessions.ssh', name: 'SSH', anchor: { testid: 'ssh-badge' }, kinds: ['hover'], when: { place: ['machine'] }, hover: 'That it is a session over SSH' },

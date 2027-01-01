@@ -25,8 +25,8 @@ export const TAB_STRIP_FEATURES = [
     knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'a tab that needs you lights in its own colour, an alert wears its mark at the tab' }],
     guide: ['session-marks'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: 'The tab shows state and name. Claude Code takes the name at each start; /rename inside it renames the tab, also on other machines.' },
-      { assistant: 'codex', kind: 'differs', what: 'Codex takes no name at its start, so its sessions keep the name the app gave the tab, on every machine.', says: null },
+      { assistant: 'claude', kind: 'same', what: 'The tab shows state, name and extra-argument marks. Claude Code takes the name at each start; /rename renames the tab, on machines too.' },
+      { assistant: 'codex', kind: 'differs', what: 'Codex takes no name at its start, so its sessions keep the name the app gave the tab, on every machine.', says: { words: 'Codex takes no name at its start', file: 'src/shared/app-knowledge.ts' } },
     ],
     elements: [
       {
@@ -112,8 +112,9 @@ export const TAB_STRIP_FEATURES = [
     knowledge: [{ section: 'sessions', starts: SIDEBAR_PARAGRAPH, covers: 'a button at its end counts the tabs out of sight, in the colour of the one that most needs you, and lists them' }],
     guide: [],
     assistants: [
+      { assistant: 'claude', kind: 'same', what: 'A hidden Claude Code tab is listed with its state, Needs you included.' },
       { assistant: 'claude', kind: 'gap', what: 'A Claude Code card for a site its sandbox blocked does not light Needs you, so a hidden tab gives no sign of it in this list.', issue: 886 },
-      { assistant: 'codex', kind: 'same', what: 'A hidden tab is listed with its state, Needs you included.' },
+      { assistant: 'codex', kind: 'same', what: 'A hidden Codex tab is listed with its state, Needs you included.' },
     ],
     elements: [
       {

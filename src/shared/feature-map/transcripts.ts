@@ -12,8 +12,8 @@ export const TRANSCRIPTS_FEATURES = [
     knowledge: [],
     guide: ['transcripts'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: 'Search finds text across the saved Claude Code conversations.' },
-      { assistant: 'codex', kind: 'same', what: 'Search finds text across the saved Codex conversations.' },
+      { assistant: 'claude', kind: 'same', what: "Search finds text in the Claude Code conversations in Transcripts, machines' copies included." },
+      { assistant: 'codex', kind: 'same', what: "Search finds text in the Codex conversations in Transcripts, machines' copies included." },
     ],
     elements: [
       { id: 'transcripts.search.field', name: 'Search', anchor: { testid: 'logs-search' }, kinds: ['input'] },
@@ -27,8 +27,8 @@ export const TRANSCRIPTS_FEATURES = [
     knowledge: [],
     guide: ['transcripts'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: 'Saved Claude Code conversations are listed, each open to read or resume.' },
-      { assistant: 'codex', kind: 'same', what: 'Saved Codex conversations are listed, each open to read or resume.' },
+      { assistant: 'claude', kind: 'same', what: 'Claude Code conversations are listed, each open to read; those from this computer can also be resumed.' },
+      { assistant: 'codex', kind: 'same', what: 'Codex conversations are listed, each open to read; those from this computer can also be resumed.' },
     ],
     elements: [
       {
@@ -50,6 +50,7 @@ export const TRANSCRIPTS_FEATURES = [
     guide: ['transcripts'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'A conversation is read with its messages and tool calls, and its Files list holds what it edited.' },
+      { assistant: 'codex', kind: 'same', what: 'A Codex conversation is read with its messages and short previews of its tool calls.' },
       { assistant: 'codex', kind: 'gap', what: 'The Files list of a Codex conversation is empty.', issue: 1006 },
     ],
     elements: [

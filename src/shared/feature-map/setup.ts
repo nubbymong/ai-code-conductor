@@ -23,7 +23,7 @@ export const SETUP_FEATURES = [
     knowledge: [],
     guide: [],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: 'A row shows whether Claude Code is installed and offers to install, update and sign it in through your browser.' },
+      { assistant: 'claude', kind: 'same', what: 'A row shows whether Claude Code is installed, offers to install it and sign in through your browser; it updates itself.' },
       { assistant: 'codex', kind: 'same', what: 'A row shows whether Codex is installed and offers to install, update and sign in with ChatGPT, a device code or an API key.' },
     ],
     elements: [
@@ -149,8 +149,8 @@ export const SETUP_FEATURES = [
     knowledge: [],
     guide: ['coming-back'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: 'Shows what Claude Code still needs after an update, beside the machines and the sessions that came back.' },
-      { assistant: 'codex', kind: 'same', what: 'Shows what Codex still needs after an update; a saved config that uses Codex turns it on.' },
+      { assistant: 'claude', kind: 'same', what: 'After an app update, shows what Claude Code still needs, beside the machines and the sessions that came back.' },
+      { assistant: 'codex', kind: 'same', what: 'Shows what Codex still needs after an app update; a saved config or sign-in using it turns Codex on, unless you switched it off.' },
     ],
     elements: [
       { id: 'setup.update-finish.computer-name', name: 'This computer\'s name', anchor: { testid: 'look-computer-name' }, kinds: ['input'] },

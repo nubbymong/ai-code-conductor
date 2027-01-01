@@ -13,8 +13,8 @@ export const SETTINGS_FEATURES = [
     knowledge: [],
     guide: ['kept-and-sent'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: 'An Index Claude Code switch turns the saving of its conversations on or off.' },
-      { assistant: 'codex', kind: 'same', what: 'An Index Codex switch turns the saving of its conversations on or off.' },
+      { assistant: 'claude', kind: 'same', what: 'An Index Claude Code switch says whether its conversations are read into Transcripts; its own files stay.' },
+      { assistant: 'codex', kind: 'differs', what: 'An Index Codex switch does the same, and Codex conversations are read in only once the notice about it was seen.', says: null },
     ],
     elements: [
       { id: 'settings.transcripts-group.heading', name: 'Transcripts', anchor: { testid: 'settings-section-hover' }, kinds: ['hover'], hover: 'Logs before 2.2.0' },
@@ -30,7 +30,7 @@ export const SETTINGS_FEATURES = [
   {
     id: 'settings.page',
     name: 'Settings page',
-    files: [R + 'components/SettingsPage.tsx', R + 'components/BuildIdentityLine.tsx', R + 'components/settings/AccountLogFoldersPanel.tsx', R + 'components/SettingsRange.tsx', R + 'components/ThemeToggle.tsx', R + 'components/github/config/HooksGatewaySection.tsx'],
+    files: [R + 'components/SettingsPage.tsx', R + 'components/BuildIdentityLine.tsx', R + 'components/settings/AccountLogFoldersPanel.tsx', R + 'components/SettingsRange.tsx', R + 'components/ThemeToggle.tsx'],
     knowledge: [],
     guide: ['settings'],
     assistants: [
@@ -51,6 +51,37 @@ export const SETTINGS_FEATURES = [
       { id: 'settings.page.keys', name: '[data]', anchor: { testid: 'shortcut-keys-*' }, kinds: ['action', 'hover'], does: 'Press it, then the new keys', hover: 'What a press does' },
       { id: 'settings.page.key-test', name: 'Test', anchor: { testid: 'shortcut-test-*' }, kinds: ['action', 'hover'], does: 'Waits for the keys and says if they arrive', hover: 'What a test does' },
       { id: 'settings.page.build', name: 'Version and build', anchor: { testid: 'build-identity-line' }, kinds: ['hover'], hover: 'The build you run' },
+    ],
+  },
+  {
+    id: 'settings.watchdog',
+    name: 'Session Watchdog',
+    files: [R + 'components/SettingsPage.tsx'],
+    knowledge: [],
+    guide: ['settings'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'When switched on, types a retry after a usage limit resets, an overload or a flagged-safeguard message.' },
+      { assistant: 'claude', kind: 'gap', what: 'With an API key, a usage limit on a nearly empty tab is not read, so no retry starts.', issue: 891 },
+      { assistant: 'codex', kind: 'differs', what: 'Has the usage limit and overload checks and no safeguard one.', says: { words: 'Claude Code sessions only: Codex has no such message.', file: 'src/renderer/components/SettingsPage.tsx' } },
+    ],
+    elements: [
+      { id: 'settings.watchdog.on', name: 'Session Watchdog', anchor: { setting: 'watchdog' }, kinds: ['choice'], states: ['ticked', 'unticked'], does: 'Turns the automatic retry on for sessions started afterwards' },
+      { id: 'settings.watchdog.check', name: '[data]', anchor: { testid: 'watchdog-check-*' }, kinds: ['choice'], states: ['ticked', 'unticked'], does: 'Lets one check type the retry, in sessions started afterwards' },
+    ],
+  },
+  {
+    id: 'settings.hooks',
+    name: 'Hooks',
+    files: [R + 'components/github/config/HooksGatewaySection.tsx', R + 'components/SettingsPage.tsx'],
+    knowledge: [],
+    guide: ['settings'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'While on, hooks from Claude Code sessions light Needs you, on this computer and on your machines.' },
+      { assistant: 'codex', kind: 'differs', what: "Lights Needs you once you trust the app's hooks, once per account and again on each machine; until then a session sends none.", says: { words: 'until you trust them, a Codex session sends none', file: 'src/renderer/components/github/config/HooksGatewaySection.tsx' } },
+    ],
+    elements: [
+      { id: 'settings.hooks.on', name: 'Enabled', anchor: { setting: 'hooksEnabled' }, kinds: ['choice'], states: ['ticked', 'unticked'], does: 'Turns the hook listener on or off' },
+      { id: 'settings.hooks.port', name: 'Port', anchor: { setting: 'hooksPort' }, kinds: ['input'] },
     ],
   },
   {
@@ -75,7 +106,7 @@ export const SETTINGS_FEATURES = [
     knowledge: [{ section: 'shortcuts', starts: 'Right-click in a terminal, with Select and right-click to copy', covers: 'Clickable question options, Disable background tasks and, on Windows, Start in PowerShell are for Claude Code' }],
     guide: ['settings'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: 'Clickable questions, Disable background tasks and PowerShell startup apply to the Claude Code sessions started afterwards.' },
+      { assistant: 'claude', kind: 'same', what: 'Clickable question options and Disable background tasks reach Claude Code sessions started afterwards, here and on machines; Start in PowerShell reaches only local Windows ones.' },
       { assistant: 'codex', kind: 'differs', what: 'None of the three rows reaches Codex; each row says what Codex does instead.', says: { words: 'has no clickable answers', file: 'src/renderer/providers/codex/index.ts' } },
     ],
     elements: [

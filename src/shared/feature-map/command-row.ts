@@ -8,10 +8,11 @@ export const COMMAND_ROW_FEATURES = [
   {
     id: 'command-row.buttons',
     name: 'Command buttons',
-    files: [R + 'CommandBar.tsx', R + 'command-bar/chips.tsx', R + 'settings/CustomCommandsTab.tsx', R + 'command-bar/ArgsPopover.tsx', R + 'command-bar/BandOverflow.tsx', R + 'command-bar/SectionNameInput.tsx', R + 'command-bar/BroadcastChooser.tsx', R + 'command-bar/AnnounceBox.tsx', R + 'GuiExeDialog.tsx', R + 'CapturedRunModal.tsx'],
+    files: [R + 'CommandBar.tsx', R + 'command-bar/chips.tsx', R + 'settings/CustomCommandsTab.tsx', R + 'command-bar/ArgsPopover.tsx', R + 'command-bar/BandOverflow.tsx', R + 'command-bar/SectionNameInput.tsx', R + 'GuiExeDialog.tsx', R + 'CapturedRunModal.tsx'],
     knowledge: [],
     guide: ['command-buttons'],
     assistants: [
+      { assistant: 'claude', kind: 'same', what: 'A prompt button sends its text, then Enter, to Claude Code by one rule, here and over SSH.' },
       { assistant: 'claude', kind: 'gap', what: 'On a heavily loaded Windows computer a prompt button can leave its text unsent in Claude Code and say it was sent.', issue: 903 },
       { assistant: 'codex', kind: 'differs', what: 'A prompt goes in at the empty prompt or into the running turn; on Windows an older Codex makes some wait for the turn to end.', says: { words: 'Waiting for Codex', file: 'src/renderer/lib/codexComposer.ts' } },
     ],
@@ -21,6 +22,26 @@ export const COMMAND_ROW_FEATURES = [
         id: 'command-row.buttons.button', name: '[data]', anchor: { testid: 'command-chip' }, kinds: ['action', 'hover', 'context', 'drag'],
         does: 'Sends its prompt or command to the session, or opens its page', hover: '[data]',
       },
+    ],
+  },
+  {
+    id: 'command-row.broadcast',
+    name: 'Send to many sessions',
+    files: [R + 'command-bar/chips.tsx', R + 'command-bar/BroadcastChooser.tsx', R + 'command-bar/AnnounceBox.tsx'],
+    knowledge: [],
+    guide: ['command-buttons'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Announce, or a broadcast button, sends one message to every open Claude Code session on the side you pick.' },
+      { assistant: 'codex', kind: 'same', what: 'Announce, or a broadcast button, sends one message to every open Codex session on the side you pick.' },
+    ],
+    elements: [
+      { id: 'command-row.broadcast.announce', name: 'Announce', anchor: { testid: 'command-announce' }, kinds: ['action', 'hover', 'context'], does: 'Opens a box for one message to the open sessions', hover: 'What the button does' },
+      { id: 'command-row.broadcast.mark', name: '[data]', anchor: { testid: 'command-broadcast-pill' }, kinds: ['hover'], hover: 'The side a broadcast button sends to' },
+      { id: 'command-row.broadcast.tick', name: '[data]', anchor: { testid: 'broadcast-choice-tick' }, kinds: ['choice'], states: ['ticked', 'unticked'] },
+      { id: 'command-row.broadcast.machine', name: '[data]', anchor: { testid: 'broadcast-choice-machine' }, kinds: ['hover'], hover: 'The machine the session runs on' },
+      { id: 'command-row.broadcast.text', name: 'Announcement', anchor: { testid: 'announce-text' }, kinds: ['input'] },
+      { id: 'command-row.broadcast.send', name: 'Send', anchor: { testid: 'announce-send' }, kinds: ['action'], does: 'Sends the message to the sessions on the side picked' },
+      { id: 'command-row.broadcast.cancel', name: 'Cancel', anchor: { testid: 'announce-cancel' }, kinds: ['action'], does: 'Puts the box away and keeps what is written' },
     ],
   },
   {

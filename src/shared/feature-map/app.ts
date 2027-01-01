@@ -52,6 +52,7 @@ export const APP_FEATURES = [
     guide: ['remote-sessions'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'Closing asks first, lists each session still working or with background tasks, and offers to tell it before it ends.' },
+      { assistant: 'codex', kind: 'same', what: 'Closing lists a working Codex session, or one with background terminals, and offers to tell it before it ends.' },
       { assistant: 'codex', kind: 'gap', what: 'Closing gives no warning while a sub-agent that Codex started is still working.', issue: 901 },
     ],
     elements: [
@@ -71,7 +72,8 @@ export const APP_FEATURES = [
     knowledge: [{ section: 'sessions', starts: 'Resume sessions. When the app opens again', covers: 'Press a chip to leave that session out' }],
     guide: ['coming-back'],
     assistants: [
-      { assistant: 'claude', kind: 'gap', what: "An idle Claude Code session's card says working for about a minute after a start.", issue: 961 },
+      { assistant: 'claude', kind: 'same', what: 'Sessions reopen on their conversations, under the account each last used, unless you choose Ask each time.' },
+      { assistant: 'claude', kind: 'gap', what: 'With Ask each time, resuming asks for the account session by session instead of once in the Resume window.', issue: 912 },
       { assistant: 'codex', kind: 'differs', what: 'Codex sessions reopen in the same conversation under their own Codex account and are never asked which account.', says: { words: 'Codex sessions keep their own Codex account', file: 'src/renderer/components/SettingsPage.tsx' } },
     ],
     elements: [

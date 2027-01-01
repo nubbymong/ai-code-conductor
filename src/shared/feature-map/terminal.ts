@@ -12,8 +12,8 @@ export const TERMINAL_FEATURES = [
     knowledge: [],
     guide: [],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: 'Lines the terminal no longer keeps are read back from the saved conversation.' },
-      { assistant: 'codex', kind: 'same', what: 'Lines the terminal no longer keeps are read back from the saved conversation.' },
+      { assistant: 'claude', kind: 'same', what: "Lines the terminal no longer keeps are drawn again from the app's own copy, held in memory only; the row above them opens Transcripts." },
+      { assistant: 'codex', kind: 'differs', what: 'From 0.157.1 Codex draws its own whole screen and takes the wheel itself, so no earlier lines stand over it, unless its /tui is set to Scrollback.', says: { words: 'Codex draws its own screen and takes the wheel itself', file: 'src/shared/app-knowledge.ts' } },
     ],
     elements: [
       {
@@ -29,7 +29,8 @@ export const TERMINAL_FEATURES = [
     knowledge: [],
     guide: [],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: "Claude Code draws in the window's terminal, under the console engine built into Windows there." },
+      { assistant: 'claude', kind: 'same', what: "Claude Code draws in the window's terminal; on Windows, its local tabs run on Windows' own console engine." },
+      { assistant: 'codex', kind: 'differs', what: 'Codex draws in the same terminal; on Windows a local Codex tab runs on the console engine the app ships.', says: { words: 'a local Codex session runs under the console host the app ships with', file: 'src/shared/app-knowledge.ts' } },
       { assistant: 'codex', kind: 'gap', what: "On Windows the window takes a Codex tab to run on the app's own console engine, even when Codex fell back to Windows' engine.", issue: 892 },
     ],
     elements: [
@@ -47,8 +48,8 @@ export const TERMINAL_FEATURES = [
     ],
     guide: ['excalidraw'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: "Selected text copies by right-click or the menu, and Alt+V presses Claude Code's own paste key for a picture." },
-      { assistant: 'codex', kind: 'differs', what: 'Codex takes the mouse itself unless its /tui is set to Scrollback, so Classic copy/paste does not reach it.', says: { words: 'takes the mouse itself, unless its own /tui is set to Scrollback', file: 'src/renderer/providers/codex/index.ts' } },
+      { assistant: 'claude', kind: 'same', what: "Right-click or the menu copies a selection; Alt+V presses Claude Code's paste key, after putting a copied picture file's picture on the clipboard." },
+      { assistant: 'codex', kind: 'differs', what: 'Takes the mouse unless /tui is Scrollback, so Select and right-click to copy does not reach it; its right press copies and may paste. It reads a copied picture file itself.', says: { words: 'takes the mouse itself, unless its own /tui is set to Scrollback', file: 'src/renderer/providers/codex/index.ts' } },
     ],
     elements: [
       {

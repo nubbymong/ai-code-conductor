@@ -24,8 +24,8 @@ export const GITHUB_PANEL_FEATURES = [
     knowledge: [{ section: 'github', starts: 'Connect a GitHub account once', covers: 'every project session can show a live GitHub panel' }],
     guide: ['github'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: 'Session Context reads the Claude Code conversation for recent files and, if allowed, issue references.' },
-      { assistant: 'codex', kind: 'same', what: 'Session Context reads the Codex conversation for recent files and, if allowed, issue references.' },
+      { assistant: 'claude', kind: 'same', what: 'For a session on this computer, Session Context reads the Claude Code conversation for recent files and, if allowed, issue references.' },
+      { assistant: 'codex', kind: 'same', what: 'For a session on this computer, Session Context reads the Codex conversation for recent files and, if allowed, issue references.' },
     ],
     elements: [
       { id: 'github-panel.panel.panel', name: 'GitHub panel', anchor: { testid: 'github-panel' }, kinds: ['status'], states: ['shown'] },
@@ -56,6 +56,7 @@ export const GITHUB_PANEL_FEATURES = [
     guide: ['github', 'credits'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'Connect GitHub accounts and choose what is synced; the conversation scan, off by default, reads messages for issue references.' },
+      { assistant: 'codex', kind: 'same', what: "Connect GitHub accounts and choose what is synced for a Codex session's panel too." },
       { assistant: 'codex', kind: 'gap', what: "The setting that scans a conversation for issue references says Claude conversation, though it scans a Codex session's too.", issue: 1008 },
     ],
     elements: [

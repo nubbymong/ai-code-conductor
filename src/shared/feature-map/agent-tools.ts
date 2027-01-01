@@ -12,7 +12,7 @@ export const AGENT_TOOLS_FEATURES = [
     guide: ['agent-tools', 'code-review'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'Claude Code sessions get the tools switched on here: browser, canvas, review and vision tools.' },
-      { assistant: 'codex', kind: 'differs', what: 'On the Auto preset only the canvas snapshot, review and inbox tools run without asking; Codex is refused the others.', says: null },
+      { assistant: 'codex', kind: 'differs', what: 'On the Auto preset only the canvas snapshot, review and inbox tools run without asking; Codex is refused the others.', says: { words: "Most of the app's own tools are refused", file: 'src/renderer/providers/codex/index.ts' } },
     ],
     elements: [
       { id: 'agent-tools.page.page', name: 'Agent tools', anchor: { page: 'vision', testid: 'mcp-tools' }, kinds: ['status'], states: ['shown'] },
@@ -27,8 +27,8 @@ export const AGENT_TOOLS_FEATURES = [
     knowledge: [{ section: 'sentinel', starts: 'Sentinel is an optional watcher', covers: 'checks new releases of the assistants you use' }],
     guide: ['sentinel'],
     assistants: [
-      { assistant: 'claude', kind: 'same', what: "Watches Claude Code's releases and models, and that account analyses an update for changes that affect you." },
-      { assistant: 'codex', kind: 'same', what: "Watches Codex's releases, and that account analyses an update for changes that affect you." },
+      { assistant: 'claude', kind: 'same', what: "Watches Claude Code's releases and models, and has an account analyse each update for changes that affect the app." },
+      { assistant: 'codex', kind: 'differs', what: "Watches Codex's releases and has an account analyse each update, but gives no model notices while the installed Codex's own model list can be read.", says: null },
     ],
     elements: [
       { id: 'agent-tools.sentinel.pill', name: 'Sentinel', anchor: { testid: 'sentinel-cap' }, kinds: ['hover', 'action'], does: 'Opens the findings', hover: 'What Sentinel last found' },
@@ -66,7 +66,8 @@ export const AGENT_TOOLS_FEATURES = [
     guide: ['code-review'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'Claude Code can ask Codex for a review and counts them on its status line; on another machine only on Linux x86-64, never a container.' },
-      { assistant: 'codex', kind: 'gap', what: 'A Codex session can ask Claude Code for a review, but its status line shows no review count.', issue: 1007 },
+      { assistant: 'codex', kind: 'same', what: 'A Codex session can ask Claude Code for a review; on another machine only on Linux x86-64, never a container.' },
+      { assistant: 'codex', kind: 'gap', what: 'Its status line shows no count of the reviews it asked for.', issue: 1007 },
     ],
     elements: [
       {

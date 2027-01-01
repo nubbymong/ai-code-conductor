@@ -53,7 +53,7 @@ import { parseSource, walk, type N, type Site } from './renderer-scan'
 
 const CEILINGS = {
   menus: 33,
-  settings: 74,
+  settings: 71,
   pages: 0,
   shortcuts: 4,
   harnessItems: 19,
