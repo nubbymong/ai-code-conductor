@@ -82,7 +82,8 @@ function standInClaude(dataDir: string): Record<string, string> {
 }
 
 const toolUrls = (): string[] => {
-  try { return fs.readFileSync(path.join(ctx!.dataDir, 'stand-ins', 'tool-urls.txt'), 'utf8').split('\n').filter(Boolean) } catch { return [] }
+  // Whole lines only: what stands after the last line end may be half written.
+  try { return fs.readFileSync(path.join(ctx!.dataDir, 'stand-ins', 'tool-urls.txt'), 'utf8').split('\n').slice(0, -1).filter(Boolean) } catch { return [] }
 }
 
 /** One new Claude Code tab, and the tool server's address its program was given. */

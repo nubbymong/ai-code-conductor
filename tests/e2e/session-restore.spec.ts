@@ -83,8 +83,10 @@ test.beforeAll(async () => {
   // The autosave debounces ~1s after a session is added, then writes
   // session-state.json (+ a .bak mirror). Wait for BOTH to hit disk — that on-disk
   // file is the entire thing a crash must not lose.
+  // BOTH read whole (readState gives null for a file that is not all there): the mirror is a copy made after the file, so it is
+  // there before all of it is, and the app is ended hard right after this.
   await expect
-    .poll(() => (fs.existsSync(stateFile) && fs.existsSync(bakFile) ? readState(stateFile)?.sessions?.length ?? 0 : 0), {
+    .poll(() => Math.min(readState(stateFile)?.sessions?.length ?? 0, readState(bakFile)?.sessions?.length ?? 0), {
       timeout: 20000,
       intervals: [250],
     })
