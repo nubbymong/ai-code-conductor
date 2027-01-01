@@ -98,7 +98,7 @@ const { npmCommand, fetchAvailableVersions } = await import('../../../src/main/l
 const { keepLoginShellPath, _resetKeptLoginShellPathForTest } = await import('../../../src/main/login-shell')
 const { probeClaudeCli, _resetClaudeCliProbeForTest, _resetClaudeWindowsLookupForTest } = await import('../../../src/main/claude-cli-probe')
 const { IPC } = await import('../../../src/shared/ipc-channels')
-const spawnClaudeCommand = await import('../../../src/main/spawn-claude-command')
+const spawnClaudeCommand = await import('../../../src/main/providers/claude/launch-command')
 
 /** Relative entries first, then the real folders. */
 const PATH = '.;rel\\bin;%APPDATA%\\npm;C:\\Npm;C:\\Tools'

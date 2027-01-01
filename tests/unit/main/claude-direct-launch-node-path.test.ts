@@ -15,8 +15,8 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
 const logged: string[] = []
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: (m: string) => { logged.push(String(m)) }, logWarn: () => {}, logError: () => {} }))
 
-const mod = await import('../../../src/main/spawn-claude-command')
-const { buildClaudeDirectLaunch } = await import('../../../src/main/claude-direct-launch')
+const mod = await import('../../../src/main/providers/claude/launch-command')
+const { buildClaudeDirectLaunch } = await import('../../../src/main/providers/claude/direct-launch')
 
 const PICKER = 'C:\\ccc\\scripts\\resume-picker.js'
 const CLAUDE = 'C:\\Users\\u\\.local\\bin\\claude.exe'

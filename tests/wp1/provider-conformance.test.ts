@@ -504,7 +504,7 @@ describe('the harness contract: each registered package claims a level, and is h
    *  manager's. A later part of the move takes the rows. */
   const BUILT_IN_CEILING = 10
   const BUILT_IN: ReadonlyArray<readonly [string, string, Place, string, string]> = [
-    ['claude', 'launchLine', null, 'src/main/spawn-claude-command.ts', 'buildClaudeLaunchCommand'],
+    ['claude', 'launchLine', null, 'src/main/providers/claude/launch-command.ts', 'buildClaudeLaunchCommand'],
     ['claude', 'tab', 'local', 'src/main/pty-manager.ts', 'spawnPty'],
     ['claude', 'tab', 'helperHere', 'src/main/pty-manager.ts', 'spawnPty'],
     ['claude', 'status', 'local', 'src/main/attention-source.ts', 'attentionForEvent'],

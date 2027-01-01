@@ -55,8 +55,8 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
   }
 })
 // The look for node.exe the check makes beside its own walk is not this file's subject.
-vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()),
+vi.mock('../../../src/main/providers/claude/launch-command', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/providers/claude/launch-command')>()),
   warmPickerNodeOnWindows: () => Promise.resolve(),
 }))
 vi.mock('../../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'unused' }) }))
@@ -70,7 +70,7 @@ vi.mock('../../../src/main/debug-logger', () => ({
   logError: vi.fn(),
 }))
 
-const { startClaudeLookup, CLAUDE_START_LOOKUP_WAIT_MS, _resetClaudeStartLookupForTest } = await import('../../../src/main/claude-start-lookup')
+const { startClaudeLookup, CLAUDE_START_LOOKUP_WAIT_MS, _resetClaudeStartLookupForTest } = await import('../../../src/main/providers/claude/start-lookup')
 const { _resetClaudeWindowsLookupForTest, setClaudeProfileLookupAllowed, PROFILE_RETRY_AFTER_FAILURE_MS } = await import('../../../src/main/claude-cli-probe')
 const { _resetFolderFileTestForTest } = await import('../../../src/main/windows-programs')
 const { registerCliHandlers } = await import('../../../src/main/ipc/cli-handlers')

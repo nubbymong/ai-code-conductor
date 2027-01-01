@@ -1019,7 +1019,7 @@ function getForwardedArgs() {
 }
 
 /** The variable the app's launch line names its Claude Code in when it starts
- *  the picker (src/main/spawn-claude-command.ts CLAUDE_BIN_ENV): the program
+ *  the picker (src/main/providers/claude/launch-command.ts CLAUDE_BIN_ENV): the program
  *  the session would start itself, a pinned version's when the session has
  *  one, so the picker starts the same one. */
 const CLAUDE_BIN_ENV = 'CCC_CLAUDE_BIN'

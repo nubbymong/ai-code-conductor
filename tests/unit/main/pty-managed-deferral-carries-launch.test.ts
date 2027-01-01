@@ -79,8 +79,8 @@ vi.mock('child_process', async (importOriginal) => {
     }) as unknown as typeof real.execFile,
   }
 })
-vi.mock('../../../src/main/spawn-claude-command', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('../../../src/main/spawn-claude-command')>()),
+vi.mock('../../../src/main/providers/claude/launch-command', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../../../src/main/providers/claude/launch-command')>()),
   resolveResumeLaunch: (target?: { uuid: string; cwd: string }) =>
     target ? { resumeUuid: target.uuid, claudeCwd: h.resumeLaunchCwd ?? target.cwd } : null,
 }))

@@ -82,9 +82,9 @@ vi.mock('../../../src/main/claude-cli-probe', () => ({
   claudeInLoginShellPathAsync: () => Promise.resolve(h.ownPath),
   checkClaudeOnWindowsAsync: vi.fn(),
 }))
-vi.mock('../../../src/main/spawn-claude-command', () => ({ warmPickerNodeOnWindows: () => Promise.resolve() }))
-vi.mock('../../../src/main/claude-launch-walk', () => ({ awaitClaudeLaunchWalk: () => Promise.resolve() }))
-vi.mock('../../../src/main/claude-start-lookup', () => ({ claudeStartLookupSettled: () => Promise.resolve(), CLAUDE_START_LOOKUP_WAIT_MS: 15000 }))
+vi.mock('../../../src/main/providers/claude/launch-command', () => ({ warmPickerNodeOnWindows: () => Promise.resolve() }))
+vi.mock('../../../src/main/providers/claude/launch-walk', () => ({ awaitClaudeLaunchWalk: () => Promise.resolve() }))
+vi.mock('../../../src/main/providers/claude/start-lookup', () => ({ claudeStartLookupSettled: () => Promise.resolve(), CLAUDE_START_LOOKUP_WAIT_MS: 15000 }))
 vi.mock('../../../src/main/pty-manager', () => ({ resolveClaudeForPty: () => ({ cmd: 'unused' }) }))
 vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => null, providerProbeRefusal: () => null }))
 vi.mock('../../../src/main/claude-headless', () => ({ spawnClaudeHeadless: vi.fn() }))

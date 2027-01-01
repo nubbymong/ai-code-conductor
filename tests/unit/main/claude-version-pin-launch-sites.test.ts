@@ -36,7 +36,7 @@ const LAUNCH_SITES = [
   'src/main/pty-manager.ts',
   'src/main/ipc/pty-handlers.ts',
   'src/main/cloud-agent-manager.ts',
-  'src/main/spawn-claude-command.ts',
+  'src/main/providers/claude/launch-command.ts',
 ]
 
 /** The module that manages the folder of pinned versions, and its own handlers. */

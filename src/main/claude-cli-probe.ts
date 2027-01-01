@@ -159,7 +159,7 @@ export const CLAUDE_PATH_NOT_ANSWERING = 'Claude Code was not started: a folder 
 
 /** What a launch says when it was asked for before the walk of PATH for
  *  Claude Code had an answer to read (2.1.3-beta.5): the walk is made off the
- *  event loop, one launch at a time is held for it (claude-launch-walk.ts),
+ *  event loop, one launch at a time is held for it (providers/claude/launch-walk.ts),
  *  and this one was asked for in the moment between. Not the not-found
  *  message: the walk has not said Claude Code is missing. The launch starts
  *  nothing; the walk goes on, and the next launch reads its answer. */
@@ -296,7 +296,7 @@ export async function checkClaudeOnWindowsAsync(
  *  no file test of their own share one walk per PATH value (sharedClaudeWalk)
  *  and each waits for it as long as it takes. The first step of
  *  every lookup (findClaudeOnWindowsAsync), and by itself what the start
- *  decides by (claude-start-lookup.ts): there the profile's question waits
+ *  decides by (providers/claude/start-lookup.ts): there the profile's question waits
  *  for the PATH the refresh leaves, and the walk is never made in place,
  *  because a PATH folder on a share that does not answer can hold one file
  *  test for tens of seconds. */
@@ -361,7 +361,7 @@ export function recentClaudeOnWindows(env: NodeJS.ProcessEnv, now: () => number 
  *  question is NOT started (recentClaudeOnWindows starts it in the
  *  background when there is no current answer). For a decision that must
  *  change nothing: whether a launch has a walk to wait for
- *  (claude-launch-walk.ts). Reads no file. */
+ *  (providers/claude/launch-walk.ts). Reads no file. */
 export function claudeOnWindowsKnown(env: NodeJS.ProcessEnv, now: () => number = Date.now): boolean {
   const kept = recentLookups.get(windowsEnvValue(env, 'PATH') ?? '')
   if (!kept) return false
@@ -377,7 +377,7 @@ export function claudeOnWindowsKnown(env: NodeJS.ProcessEnv, now: () => number =
  *  folders, none from the PowerShell profile) and does not walk PATH again
  *  in place (providers/claude/spawn.ts findClaudeOnWindows): the walk a
  *  launch waits for is made off the event loop, before it
- *  (claude-launch-walk.ts). Reads no file. */
+ *  (providers/claude/launch-walk.ts). Reads no file. */
 export function claudeOnWindowsPathWalkedRecently(env: NodeJS.ProcessEnv, now: () => number = Date.now): boolean {
   const kept = recentLookups.get(windowsEnvValue(env, 'PATH') ?? '')
   if (!kept) return false
@@ -407,7 +407,7 @@ export function claudeOnWindowsPathWalkedRecently(env: NodeJS.ProcessEnv, now: (
 // PROFILE_RETRY_AFTER_FAILURE_MS later, and keeps the path an earlier
 // question named. The kept answer becomes stale each time this process's
 // PATH is brought up to date (windows-programs.ts windowsPathRefreshCount):
-// by the refresh at start (claude-start-lookup.ts), by each check the user
+// by the refresh at start (providers/claude/start-lookup.ts), by each check the user
 // asked for (Check again on the setup screen or in Settings, a provider's
 // setup page, the check after an install ends: each brings PATH up to date
 // first), and once more when such a refresh ends having added folders (an
@@ -855,7 +855,7 @@ export function recentClaudeInLoginShellPath(
  *  (2.1.3-beta.5). The login shell is never asked in place: that held the
  *  whole main process for as long as its start-up files took (up to 3 s).
  *  A launch is held for the question first, asked off the event loop
- *  (claude-launch-walk.ts), so this normally has the answer; one asked at the
+ *  (providers/claude/launch-walk.ts), so this normally has the answer; one asked at the
  *  moment the answer ran out starts the question for the next launch, and
  *  names no Claude Code: its launcher is then a login shell that builds its
  *  own PATH, as for a user of an sh-family shell (providers/claude/spawn.ts).

@@ -19,7 +19,7 @@ const log = vi.hoisted(() => ({ warn: vi.fn() }))
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: log.warn, logError: vi.fn() }))
 
 import { localSignInLine, SIGN_IN_NO_ACCOUNT_REFUSAL } from '../../../src/main/local-sign-in-tab'
-import { buildClaudeSignInLine } from '../../../src/main/spawn-claude-command'
+import { buildClaudeSignInLine } from '../../../src/main/providers/claude/launch-command'
 import { composeProviders } from '../../../src/main/providers/compose'
 import { LEFT_OUT_ENV } from '../../../src/main/terminal-launch-line'
 

@@ -160,7 +160,7 @@ export async function isRegularFileAsync(p: string): Promise<boolean> {
  *  millisecond and a share that is up in a fraction of a second, so a walk
  *  still unanswered by then is waiting on a folder that is down, not a slow
  *  one; and a launch held for the start's own wait first
- *  (claude-start-lookup.ts, 15 s) is still let go in about half a minute. It
+ *  (providers/claude/start-lookup.ts, 15 s) is still let go in about half a minute. It
  *  bounds the wait only. The walk itself runs on to its own end and keeps
  *  its answer then. From the deadline until that end, every launch that has
  *  no answer to read is refused at once, saying a PATH folder did not
@@ -756,7 +756,7 @@ export function withFullyQualifiedProgramLookup<T extends Record<string, string 
 
 /** The PATH refresh count. It moves each time this process's PATH is brought
  *  up to date (windows-path-refresh.ts refreshWindowsPath calls
- *  noteWindowsPathRefresh): for the refresh at start (claude-start-lookup.ts),
+ *  noteWindowsPathRefresh): for the refresh at start (providers/claude/start-lookup.ts),
  *  for each check the user asked for, for any provider (Check again on the
  *  setup screen or in Settings, a provider's setup page, the check after an
  *  install ends), and once more when such a refresh ends having added

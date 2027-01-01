@@ -41,14 +41,14 @@
 
 import * as nodePath from 'node:path'
 import * as nodeOs from 'node:os'
-import { UUID_RE, claudeProjectDirName, type ClaudeLaunchFolderOptions } from './logging/transcript-discovery'
-import { CMD_EXE_LINE_LIMIT, PS_LEGACY_ARGUMENT_PASSING, PS_SET_LOCATION, agentsRef, askPromptRef, leftOutStatement, startsAsExe, windowsCommandLineLimit } from './terminal-launch-line'
-import { escapeForCwdQuote, quoteArgForShell } from '../shared/shell-quote'
-import { sessionNameRef } from './session-name-launch'
-import { findOnWindowsPath, findOnWindowsPathAsync, folderFileTest, pathWalkDeadline, windowsEnvValue, withPathWalkDeadline, type PathWalkInFlight } from './windows-programs'
-import { logInfo } from './debug-logger'
-import { launchLookupsArmed } from './launch-lookups-armed'
-import { RESUME_NOT_FOUND_NOTE, RESUME_NOT_FOUND_NO_LIST_NOTE, type ResumeNotFoundNote } from '../shared/resume-not-found'
+import { UUID_RE, claudeProjectDirName, type ClaudeLaunchFolderOptions } from '../../logging/transcript-discovery'
+import { CMD_EXE_LINE_LIMIT, PS_LEGACY_ARGUMENT_PASSING, PS_SET_LOCATION, agentsRef, askPromptRef, leftOutStatement, startsAsExe, windowsCommandLineLimit } from '../../terminal-launch-line'
+import { escapeForCwdQuote, quoteArgForShell } from '../../../shared/shell-quote'
+import { sessionNameRef } from '../../session-name-launch'
+import { findOnWindowsPath, findOnWindowsPathAsync, folderFileTest, pathWalkDeadline, windowsEnvValue, withPathWalkDeadline, type PathWalkInFlight } from '../../windows-programs'
+import { logInfo } from '../../debug-logger'
+import { launchLookupsArmed } from '../../launch-lookups-armed'
+import { RESUME_NOT_FOUND_NOTE, RESUME_NOT_FOUND_NO_LIST_NOTE, type ResumeNotFoundNote } from '../../../shared/resume-not-found'
 
 export interface BuildClaudeLaunchCommandOptions {
   /** 'win32' produces a PowerShell command; anything else produces a POSIX sh command. */

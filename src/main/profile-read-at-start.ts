@@ -23,9 +23,9 @@
 // question says so in its own [login-env] line (profileQuestionBoundLine), not
 // in the line of the look for each provider's CLI, which waits beside it and
 // says its own.
-import { claudeStartLookupSettled } from './claude-start-lookup'
+import { claudeStartLookupSettled } from './providers/claude/start-lookup'
 import { claudeOnWindowsKnown, recentClaudeOnWindows } from './claude-cli-probe'
-import { profileReadWantedAtStart } from './claude-direct-launch'
+import { profileReadWantedAtStart } from './providers/claude/direct-launch'
 import { readConfig } from './config-manager'
 import { logInfo } from './debug-logger'
 

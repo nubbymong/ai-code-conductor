@@ -2,7 +2,7 @@
 // on Windows, a shell of the sh family elsewhere (sh, bash, zsh, dash, ksh;
 // main/login-shell.ts isShFamilyShell); off Windows, a line quoted here is for
 // a shell of that family only. PURE, no imports, so both the Claude
-// launch line (src/main/spawn-claude-command.ts, which re-exports
+// launch line (src/main/providers/claude/launch-command.ts, which re-exports
 // quoteArgForShell) and provider core (the install-recipe run line) share
 // one implementation without provider core reaching outside core and shared.
 

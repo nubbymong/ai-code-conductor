@@ -16,7 +16,7 @@ vi.mock('../../../src/main/profile-consumers', () => ({ acquireProfileConsumer: 
 vi.mock('../../../src/main/managed-launch-diagnostics', () => ({ gateManagedLaunch: async () => ({}) }))
 vi.mock('../../../src/main/login-shell', () => ({ withLoginShellFolders: (env: Record<string, string>) => env }))
 vi.mock('../../../src/main/provider-launch-gate', () => ({ providerLaunchRefusal: () => h.off }))
-vi.mock('../../../src/main/claude-launch-walk', () => ({ claudeLaunchWalkPending: () => false, awaitClaudeLaunchWalk: async () => {} }))
+vi.mock('../../../src/main/providers/claude/launch-walk', () => ({ claudeLaunchWalkPending: () => false, awaitClaudeLaunchWalk: async () => {} }))
 vi.mock('../../../src/main/quit-hold', () => ({ quitHold: () => null }))
 vi.mock('../../../src/main/debug-logger', () => ({ logWarn: () => {} }))
 vi.mock('../../../src/main/providers/claude/spawn', () => ({ resolveClaudeBinary: () => ({ cmd: '/bin/claude', args: [] }) }))

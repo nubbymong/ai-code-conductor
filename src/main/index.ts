@@ -60,7 +60,7 @@ import { initProviderAccounts, getAccountsService, runStartupProviderMigrations,
 import { webSignInFinished } from './account-signed-in'
 import { onWebSignedIn } from './account-web/signed-in'
 import { probeClaudeCliVersion, peekClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
-import { startClaudeAtBoot } from './claude-start-lookup'
+import { startClaudeAtBoot } from './providers/claude/start-lookup'
 import { startClaudeProfileRead } from './login-env'
 import { profileReadWantedAfterStartLookup } from './profile-read-at-start'
 import { armSpawnFoldersAhead } from './spawn-folders-ahead'

@@ -232,7 +232,7 @@ const OPENING_TEXT_WORD_MAX = 100
  * characters: whole when it fits, else at a word's end where there is one near,
  * with an ellipsis and the space the value always ends with; null where it does
  * not fit and under OPENING_TEXT_MIN are left. The room on a line cmd.exe reads:
- * openingTextRoom (spawn-claude-command.ts).
+ * openingTextRoom (providers/claude/launch-command.ts).
  */
 export function fitOpeningText(value: string, room: number): string | null {
   if (value.length <= room) return value

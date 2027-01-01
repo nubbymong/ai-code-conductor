@@ -12,11 +12,11 @@
  * went on the PowerShell line as text, and Windows PowerShell split a name
  * with a space, so part of it reached Claude Code as its first message. A
  * name is DATA here, on every route:
- *  - a direct start on Windows (claude-direct-launch.ts) and the session
+ *  - a direct start on Windows (providers/claude/direct-launch.ts) and the session
  *    helper's launch on another machine: an argument of their own, never
  *    read by a shell on the way (POSIX hosts), or written for the one line
  *    Windows hands the program (windowsArgument, remote-helper session.ts);
- *  - a line typed into this computer's shell (spawn-claude-command.ts): only
+ *  - a line typed into this computer's shell (providers/claude/launch-command.ts): only
  *    a reference to the session's variable (SESSION_NAME_ENV), as Ask
  *    Conductor's question is passed, so no shell parses the name;
  *  - the session helper's launch on another machine (remoteSessionNameArgs):

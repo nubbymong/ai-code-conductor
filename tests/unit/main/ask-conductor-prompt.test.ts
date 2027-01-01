@@ -22,7 +22,7 @@
  * on Windows the value carries no `"` and no `%`, and always ends in a space.
  */
 import { describe, it, expect } from 'vitest'
-import { AGENTS_LAUNCHER_ROOM, LAUNCHER_PROGRAM_LOOKUP, buildClaudeLaunchCommand, openingTextRoom } from '../../../src/main/spawn-claude-command'
+import { AGENTS_LAUNCHER_ROOM, LAUNCHER_PROGRAM_LOOKUP, buildClaudeLaunchCommand, openingTextRoom } from '../../../src/main/providers/claude/launch-command'
 import { CMD_EXE_LINE_LIMIT, OPENING_TEXT_MIN, askPromptEnvValue, askPromptRef, fitOpeningText, secretRef } from '../../../src/main/terminal-launch-line'
 import { buildClaudeLocalSpawn } from '../../../src/main/providers/claude/spawn'
 import { sessionNameForWindowsShell } from '../../../src/shared/session-name'

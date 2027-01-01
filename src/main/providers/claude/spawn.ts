@@ -177,7 +177,7 @@ export { CLAUDE_NOT_ON_PATH }
  *  `claude.bat`). The launch cannot wait, so a recent answer of the same walk
  *  (the CLI check asks every 30 s, off the event loop; a session's launch,
  *  and each other caller of resolveClaudeBinary, walks off the event loop
- *  first when no Claude Code is known, claude-launch-walk.ts) is used as is,
+ *  first when no Claude Code is known, launch-walk.ts) is used as is,
  *  whether it found Claude Code or
  *  not; only with no recent walk of this PATH at all does this walk it here,
  *  and its answer is kept for the next
@@ -204,7 +204,7 @@ export function findClaudeOnWindows(env: NodeJS.ProcessEnv = process.env, stat?:
   // names none: that is the answer. PATH is not walked again here, on the
   // main process's own thread, where a folder on a share that does not
   // answer would hold everything. Every caller makes that walk off the
-  // event loop first (claude-launch-walk.ts): a session's launch, the path
+  // event loop first (launch-walk.ts): a session's launch, the path
   // the Find Claude step shows, the setup terminal and the /insights
   // terminal. So a Claude Code installed since is still seen at once.
   if (claudeOnWindowsPathWalkedRecently(env)) return null
@@ -215,7 +215,7 @@ export function findClaudeOnWindows(env: NodeJS.ProcessEnv = process.env, stat?:
   // either. The walk shared by every caller, made off the event loop (one
   // stat at a time, claude-cli-probe.ts sharedClaudeWalk), is started and
   // keeps its answer for the next launch; this one has none. A launch is held
-  // for that walk before it gets here (claude-launch-walk.ts), so this is a
+  // for that walk before it gets here (launch-walk.ts), so this is a
   // launch asked for in the moment between. Before main has started no
   // launch is asked for, and a unit test that drives one has nothing to wait
   // for: it walks in place, as before.
@@ -485,7 +485,7 @@ export function buildClaudeLocalSpawn(
   // only fully qualified PATH folders). A terminal tab above keeps the user's
   // own lookup rules, except the install or update tab. For a native
   // claude.exe, pty-manager starts Claude Code itself instead of this shell
-  // (claude-direct-launch.ts), with this environment plus what
+  // (direct-launch.ts), with this environment plus what
   // the user's PowerShell profile changes (login-env.ts withProfileDifference).
   return { cmd: shell, args: shellArgs, env: withFullyQualifiedProgramLookup(claudeEnv) }
 }

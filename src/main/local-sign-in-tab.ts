@@ -28,7 +28,7 @@
 import { ambientAuthVariablesForProvider, tryGetProvider } from './providers'
 import { LEFT_OUT_ENV, leftOutValue } from './terminal-launch-line'
 import { DEFAULT_PROVIDER_ID, isProviderId, type ProviderId } from '../shared/providers/ids'
-import { buildClaudeSignInLine } from './spawn-claude-command'
+import { buildClaudeSignInLine } from './providers/claude/launch-command'
 import { inactiveAccountWords } from './account-profiles'
 import type { AccountProfile } from '../shared/account-types'
 import { logWarn } from './debug-logger'

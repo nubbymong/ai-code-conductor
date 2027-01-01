@@ -5,7 +5,7 @@
 import * as fs from 'fs'
 import * as os from 'os'
 import * as path from 'path'
-import { parseWorktreePaths } from './spawn-claude-command'
+import { parseWorktreePaths } from './providers/claude/launch-command'
 import { findOnWindowsPathAsync } from './windows-programs'
 import { textEnvironment, type FileThreads } from './file-thread'
 import { runGitOnFileThread } from './git-on-file-thread'

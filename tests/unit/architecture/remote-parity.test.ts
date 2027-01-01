@@ -154,7 +154,7 @@
 //  29  `env.CCCX = '1'` in the same place: 'B:claude:env:CCCX'.
 //  30  `out.CccNewLookup = '1'` after the lookup setting's line in withoutCurrentFolderLookup (src/main/windows-programs.ts), a
 //      function Claude Code's start passes its environment through on Windows: 'B:claude:env:CccNewLookup'.
-//  31  `ccc_new_direct: '1'` beside CLAUDE_BIN_ENV in the environment buildClaudeDirectLaunch gives (src/main/claude-direct-launch.ts):
+//  31  `ccc_new_direct: '1'` beside CLAUDE_BIN_ENV in the environment buildClaudeDirectLaunch gives (src/main/providers/claude/direct-launch.ts):
 //      'B:claude:env:ccc_new_direct'.
 //  32  a second reader of variables in the drivers (`function moreVariablesSet(fn)` that walks for an assignment, appended to
 //      tests/wp1/remote-parity-drivers.ts): the drivers' own test, "a function of the drivers decides which variables a function sets
@@ -169,7 +169,7 @@
 //  34  P13: `for (const [k, v] of Object.entries(extraLookup)) out[k] = v` after the lookup setting's line in withoutCurrentFolderLookup:
 //      'B:claude:env:<unreadable out[k]>'.
 //  35  P14: `for (const [name, value] of Object.entries(i.extra)) env[name] = value` after the Ask git line in claudeDirectStart
-//      (src/main/claude-direct-launch.ts): 'B:claude:env:<unreadable env[name]>'.
+//      (src/main/providers/claude/direct-launch.ts): 'B:claude:env:<unreadable env[name]>'.
 //  36  the tab name's line in startClaudeLocalLaunch with `const SESSION_NAME_ENV = String(nameValue)` before the write, shadowing the
 //      constant: 'B:claude:env:<unreadable finalSpawnEnv[SESSION_NAME_ENV]>'.
 //  37  the PATH lookup in profileHomeLaunchBase (src/main/account-profiles.ts) ending `?? 'PATHS'`: 'B:claude:env:<unreadable next[pathKey]>'.
@@ -191,7 +191,7 @@
 //  44  `Reflect.set(env, 'CCC_REFLECTED', '1')`: 'B:claude:env:<unreadable env in Reflect.set() at line N>'.
 //  45  `Reflect.defineProperty(env, ...)` and `Object.defineProperties(env, ...)`, each alone: the same finding, by the call's name.
 //  46  `const buildClaudeDirectLaunch = (i as any).otherLaunch` before the direct launch's line in claudeDirectStart
-//      (src/main/claude-direct-launch.ts): 'B:claude:env:<unreadable env[name]>'.
+//      (src/main/providers/claude/direct-launch.ts): 'B:claude:env:<unreadable env[name]>'.
 //  47  withFullyQualifiedProgramLookup (src/main/windows-programs.ts) given a second parameter named withoutCurrentFolderLookup:
 //      'B:claude:env:<unreadable out[key]>', with the hand-off and the source of `out` named.
 //  48  a function of spawn.ts on no list, `markLaunchEnv(e) { e.CCC_MARKED = '1' }`, called with the builder's env:

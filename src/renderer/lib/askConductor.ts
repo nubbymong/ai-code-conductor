@@ -34,7 +34,7 @@ import { unavailableAssistantOf } from '../../shared/providers/ids'
  * The opening question never becomes command text: it rides `pty.spawn`, and
  * main carries it. On Claude Code it goes into the spawn environment as
  * CCC_ASK_PROMPT and the launch line holds only the env reference
- * (spawn-claude-command.ts / terminal-launch-line.ts). On Codex it is a launch
+ * (providers/claude/launch-command.ts / terminal-launch-line.ts). On Codex it is a launch
  * argument after `--` on the direct route, the logged line naming only its
  * length, and elsewhere main types it at Codex's first ready, empty prompt
  * (WP2 PR 4, P4.3).

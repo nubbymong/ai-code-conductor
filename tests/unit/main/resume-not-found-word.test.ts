@@ -14,12 +14,12 @@ vi.mock('../../../src/main/windows-programs', async (importOriginal) => {
 })
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: vi.fn(), logWarn: vi.fn(), logError: vi.fn() }))
 
-const mod = await import('../../../src/main/spawn-claude-command')
+const mod = await import('../../../src/main/providers/claude/launch-command')
 const {
   resumeNotFoundWord, pickerNodeFor, buildClaudeLaunchCommand, claudeLaunchProgram,
   CLAUDE_RESUME_LIST_SKIPPED_NO_NODE, CLAUDE_RESUME_LIST_SKIPPED_NODE_PATH, CLAUDE_RESUME_LIST_SKIPPED_PATH_NOT_ANSWERING, CLAUDE_RESUME_LIST_SKIPPED_LOOKING,
 } = mod
-const { buildClaudeDirectLaunch } = await import('../../../src/main/claude-direct-launch')
+const { buildClaudeDirectLaunch } = await import('../../../src/main/providers/claude/direct-launch')
 const { RESUME_NOT_FOUND_NOTE, RESUME_NOT_FOUND_NO_LIST_NOTE } = await import('../../../src/shared/resume-not-found')
 
 const NODE = 'C:\\Program Files\\nodejs\\node.exe'

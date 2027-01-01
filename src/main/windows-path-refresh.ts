@@ -8,7 +8,7 @@
 // tool it just installed. (Anthropic's native Claude Code installer writes
 // no PATH at all: install-folder-path.ts finds that case and offers to add
 // its folder.) Once at start when Claude Code is switched on and in no
-// folder PATH names (claude-start-lookup.ts), and before a check the user
+// folder PATH names (providers/claude/start-lookup.ts), and before a check the user
 // asked for (Check again on the setup screen, Check again in Settings and
 // the CLI help, the check after an install ends), main therefore reads the
 // two values Windows builds a new program's PATH from, the system one and

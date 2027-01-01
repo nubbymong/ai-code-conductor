@@ -10,8 +10,8 @@ import { describe, it, expect, vi } from 'vitest'
 vi.mock('../../../src/main/debug-logger', () => ({ logInfo: () => {}, logWarn: () => {}, logError: () => {} }))
 
 const { LEFT_OUT_ENV, leftOutStatement, leftOutValue } = await import('../../../src/main/terminal-launch-line')
-const { buildClaudeLaunchCommand, buildClaudeSignInLine } = await import('../../../src/main/spawn-claude-command')
-const { claudeShellLine } = await import('../../../src/main/claude-direct-launch')
+const { buildClaudeLaunchCommand, buildClaudeSignInLine } = await import('../../../src/main/providers/claude/launch-command')
+const { claudeShellLine } = await import('../../../src/main/providers/claude/direct-launch')
 const { claudeAuthorityEnvVariables } = await import('../../../src/main/providers/claude/managed-launch')
 const { buildClaudeLocalSpawn: buildClaudeParts, CLAUDE_SPAWN_PART, claudeTerminalTabEnv } = await import('../../../src/main/providers/claude/spawn')
 const { flatLaunch } = await import('../../helpers/flat-launch')

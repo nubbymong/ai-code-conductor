@@ -52,7 +52,7 @@ export const PTY_MANAGER = 'src/main/pty-manager.ts'
  * file cannot grow by one line without the override label. 2.1.3-beta.32
  * (lane L3b) had lowered it to 7464, the file's length then: lane L3
  * (#556), which starts a native Claude Code tab directly and builds that start
- * in claude-direct-launch.ts, left it 11 lines under the 7475 the
+ * in providers/claude/direct-launch.ts, left it 11 lines under the 7475 the
  * 2.1.3-beta.28 release copy had set. That was the file's length then: the
  * beta.28 aggregate left it 1 line under the 7476 the 2.1.3-beta.25
  * release copy had set. That was 3 lines under the 7479 the 2.1.3-beta.22

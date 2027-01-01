@@ -115,7 +115,7 @@ vi.mock('../../../src/main/account-profiles', async (importOriginal) => ({
 const { spawnPty, killPty } = await import('../../../src/main/pty-manager')
 const { claudeProjectDirName } = await import('../../../src/main/logging/transcript-discovery')
 const { __markScriptFoldersCheckedForTests, __resetScriptFoldersForTests } = await import('../../../src/main/script-folders')
-const { _resetPickerNodeFoundForTest, pickerNodeAnswerKept, warmPickerNodeOnWindows, PICKER_NODE_REUSE_MS } = await import('../../../src/main/spawn-claude-command')
+const { _resetPickerNodeFoundForTest, pickerNodeAnswerKept, warmPickerNodeOnWindows, PICKER_NODE_REUSE_MS } = await import('../../../src/main/providers/claude/launch-command')
 const { armLaunchLookups, _resetLaunchLookupsArmedForTest } = await import('../../../src/main/launch-lookups-armed')
 const { _configureLoginEnvForTest, _setProfileReadingForTest } = await import('../../../src/main/login-env')
 

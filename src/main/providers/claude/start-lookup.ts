@@ -58,8 +58,8 @@
 // launch's: the look waits at most that bound beyond the accounts work it
 // comes after, and never past the start's deadline.
 
-import { logInfo, logWarn } from './debug-logger'
-import { armClaudeLaunchWalk } from './claude-launch-walk'
+import { logInfo, logWarn } from '../../debug-logger'
+import { armClaudeLaunchWalk } from './launch-walk'
 
 /** How long a launch waits for the start (the walk of PATH and, when that
  *  finds no Claude Code, the PATH refresh, the first lookup and the version
