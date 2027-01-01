@@ -14,7 +14,7 @@ export const STRIP_FEATURES = [
     guide: [],
     harnessItems: ['mode'],
     assistants: [
-      { assistant: 'claude', kind: 'gap', what: 'The status line has no mode control for Claude Code: its mode is seen and changed only in its own screen.', issue: 0 },
+      { assistant: 'claude', kind: 'gap', what: 'The status line has no mode control for Claude Code: its mode is seen and changed only in its own screen.', issue: 1005 },
       { assistant: 'codex', kind: 'same', what: 'The pill shows the mode read from the conversation and changes it, from Codex 0.164.0 by typing /permissions.' },
     ],
     elements: [

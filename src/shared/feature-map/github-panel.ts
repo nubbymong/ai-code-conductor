@@ -56,7 +56,7 @@ export const GITHUB_PANEL_FEATURES = [
     guide: ['github', 'credits'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'Connect GitHub accounts and choose what is synced; the conversation scan, off by default, reads messages for issue references.' },
-      { assistant: 'codex', kind: 'gap', what: "The setting that scans a conversation for issue references says Claude conversation, though it scans a Codex session's too.", issue: 0 },
+      { assistant: 'codex', kind: 'gap', what: "The setting that scans a conversation for issue references says Claude conversation, though it scans a Codex session's too.", issue: 1008 },
     ],
     elements: [
       { id: 'github-panel.accounts.add', name: 'Add account', anchor: { testid: 'github-add-account' }, kinds: ['action'], does: 'Opens the ways to add a GitHub account' },

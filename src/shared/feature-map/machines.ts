@@ -21,7 +21,7 @@ export const MACHINES_FEATURES = [
     guide: [],
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'Setup counts what a machine needs for its tabs, with status line and hooks working once a Check finds Claude Code.' },
-      { assistant: 'codex', kind: 'gap', what: 'On a Mac or Windows machine with Codex but no Claude Code, setup does not count Status line and hooks as working.', issue: 0 },
+      { assistant: 'codex', kind: 'gap', what: 'On a Mac or Windows machine with Codex but no Claude Code, setup does not count Status line and hooks as working.', issue: 1004 },
     ],
     elements: [
       {

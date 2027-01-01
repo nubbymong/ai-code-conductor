@@ -50,7 +50,7 @@ export const TRANSCRIPTS_FEATURES = [
     guide: ['transcripts'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'A conversation is read with its messages and tool calls, and its Files list holds what it edited.' },
-      { assistant: 'codex', kind: 'gap', what: 'The Files list of a Codex conversation is empty.', issue: 0 },
+      { assistant: 'codex', kind: 'gap', what: 'The Files list of a Codex conversation is empty.', issue: 1006 },
     ],
     elements: [
       {

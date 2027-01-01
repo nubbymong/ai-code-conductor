@@ -66,7 +66,7 @@ export const AGENT_TOOLS_FEATURES = [
     guide: ['code-review'],
     assistants: [
       { assistant: 'claude', kind: 'same', what: 'Claude Code can ask Codex for a review and counts them on its status line; on another machine only on Linux x86-64, never a container.' },
-      { assistant: 'codex', kind: 'gap', what: 'A Codex session can ask Claude Code for a review, but its status line shows no review count.', issue: 0 },
+      { assistant: 'codex', kind: 'gap', what: 'A Codex session can ask Claude Code for a review, but its status line shows no review count.', issue: 1007 },
     ],
     elements: [
       {
