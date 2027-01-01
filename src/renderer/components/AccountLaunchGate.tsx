@@ -21,7 +21,7 @@
 // each with its weekly share and its hours to reset
 // (switch-account/startRows.tsx). One dialog for a session start, a resume
 // and an Ask Conductor start: TerminalView asks it for all three.
-import React, { useState, useEffect, useId } from 'react'
+import React, { useState, useId } from 'react'
 import { useAccountGateStore, type PendingAccountGate } from '../stores/accountGateStore'
 import { useAccountProfilesStore } from '../stores/accountProfilesStore'
 import { useSettingsStore } from '../stores/settingsStore'
@@ -98,13 +98,13 @@ export default function AccountLaunchGate({ suppressed = false }: { suppressed?:
   const pinnedStillExists = !!pending?.currentProfileId && selectableProfiles.some((p) => p.id === pending.currentProfileId)
   const defaultSelectedId = () =>
     (pinnedStillExists ? pending!.currentProfileId : undefined) ?? selectableProfiles.find((p) => p.isPrimary)?.id ?? selectableProfiles[0]?.id ?? ''
-  const [selected, setSelected] = useState<string>(defaultSelectedId())
-
-  // Re-seed the selection each time a new session reaches the head of the queue.
-  useEffect(() => {
-    setSelected(defaultSelectedId())
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [pending?.sessionId])
+  // What the user picked belongs to ONE question (#977): this component stays
+  // mounted and answers one tab after another, so the pick is kept with the
+  // question it was made in (the store adds a new one for each tab that asks,
+  // and never rewrites it). So a tab's dialog shows its own account from its
+  // first drawing, never the one of the tab before it.
+  const [picked, setPicked] = useState<{ question: PendingAccountGate; id: string } | null>(null)
+  const selected = pending && picked?.question === pending ? picked.id : defaultSelectedId()
 
   // After every hook, so suppression never changes the hook order.
   if (!pending || suppressed) return null
@@ -120,7 +120,7 @@ export default function AccountLaunchGate({ suppressed = false }: { suppressed?:
       isRestore={isRestore}
       selectable={selectableProfiles}
       selected={selected}
-      onSelect={setSelected}
+      onSelect={(id) => setPicked({ question: pending, id })}
       onLaunch={launch}
       onCancel={cancelChoice}
       onNotNow={notNow}
