@@ -532,6 +532,7 @@
       "evidence": [
         "README.md",
         "docs/features.md",
+        "docs/accounts-and-terms.md",
         "src/shared/app-knowledge.ts",
         "docs/USER_GUIDE.md",
         "PRIVACY.md",

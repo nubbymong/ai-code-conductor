@@ -747,6 +747,16 @@
       "note": "provider selection, account vs identity, managed vs external Codex homes, recovery"
     },
     {
+      "path": "docs/accounts-and-terms.md",
+      "predicates": [
+        "P12"
+      ],
+      "category": "DOCS",
+      "disposition": "added",
+      "evidence": "new 2.2.0 page: what the app does with a person's sign-ins, Codex's among them (codex login, a typed OpenAI key, usage as Codex reports it), and how the project reads the providers' terms; no Codex code path and no unsupported account claim (WP1.35); tests/unit/shared/accounts-page.test.ts",
+      "note": "each sentence checked against the code; says what the app does now"
+    },
+    {
       "path": "docs/ci-notes.md",
       "predicates": [
         "P12"
