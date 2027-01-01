@@ -53,18 +53,16 @@ import { throwawayExpiryTurn, type ThrowawayExpiryDeps, type ThrowawayRegistryAc
 import { localDay } from '../shared/account-types'
 import { readClaudeSignInProblem, readClaudeSignInProblems } from './account-auth-info'
 import { sessionLaunchedWithoutAppStatusLine } from './hooks/per-session-settings'
-import { getProvider, providerMembers, tryGetProvider } from './providers'
+import { getProvider, providerMembers, tryGetProvider, startHarnessesAtBoot, discoverAfterStarts } from './providers'
 import { composeProviders, flushPendingProviderCliKills } from './providers/compose'
 import { initAccountRegistry, reconcileLegacyAccountStores, getConsumerLeases } from './provider-account-registry'
 import { initProviderAccounts, getAccountsService, runStartupProviderMigrations, followResourcesDirectory, discoverProvidersAtStart, providerOnNow, profileProviderId, markRegistryThrowawayExpired, makeRegistryInactiveForItsDay } from './provider-accounts'
 import { webSignInFinished } from './account-signed-in'
 import { onWebSignedIn } from './account-web/signed-in'
-import { probeClaudeCliVersion, peekClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
-import { startClaudeAtBoot } from './providers/claude/start-lookup'
+import { peekClaudeCliVersion, setClaudeCliProbeAllowed, claudeCliProbeAllowed } from './claude-cli-version'
 import { startClaudeProfileRead } from './login-env'
 import { profileReadWantedAfterStartLookup } from './profile-read-at-start'
 import { armSpawnFoldersAhead } from './spawn-folders-ahead'
-import { findClaudeOnWindowsAsync, claudeOnWindowsPathAsync } from './claude-cli-probe'
 import { refreshWindowsPath } from './windows-path-refresh'
 import { providerProbeRefusal } from './provider-launch-gate'
 import { providerUseWithoutLease } from './provider-in-use'
@@ -790,7 +788,7 @@ if (!gotTheLock) {
     // before the service exists, so no archive can run without it.
     wireCodexWebArchive()
     // The accounts start-up work, when the service started: what the look
-    // for each provider's CLI comes after (startClaudeAtBoot, below).
+    // for each provider's CLI comes after (discoverAfterStarts, below).
     let accountsWork: Promise<unknown> | null = null
     try {
       // A switch-off is refused while any of the provider runs: its sessions,
@@ -868,29 +866,21 @@ if (!gotTheLock) {
     // rule, wired in here because that rule's graph imports the probe's
     // importers (claude-cli-version.ts, setClaudeCliProbeAllowed).
     setClaudeCliProbeAllowed(() => providerProbeRefusal('claude') === null)
-    // The start (claude-start-lookup.ts startClaudeAtBoot, which says what is
-    // done with what it is handed here). On Windows, with Claude Code
-    // switched on, the start is pending from this call on and PATH is walked
-    // for Claude Code off this turn. Found: the probe runs at once and
-    // nothing more waits. Not found: this process's PATH is brought up to
-    // date from the registry, Claude Code is looked for once, then the probe
-    // runs; a launch asked for meanwhile (a tab restored at start) waits,
-    // bounded. While Claude Code is switched off, and off Windows, the probe
-    // is handed over at once and nothing is walked, refreshed or held.
+    // Each harness's own start (SessionProvider.startAtBoot). Claude Code's
+    // (providers/claude/start-lookup.ts startClaudeAtBoot): on Windows, with
+    // Claude Code switched on, the start is pending from this call on and PATH
+    // is walked for Claude Code off this turn. Found: the probe runs at once and
+    // nothing more waits. Not found: this process's PATH is brought up to date
+    // from the registry, Claude Code is looked for once, then the probe runs; a
+    // launch asked for meanwhile (a tab restored at start) waits, bounded. While
+    // Claude Code is switched off, and off Windows, the probe is handed over at
+    // once and nothing is walked, refreshed or held.
     // Then, whatever the accounts work did, it looks for each switched-on
     // provider's CLI once, in the background (WP2 6g: the retired Codex
     // store's boot refresh kept Codex's status current; this does, for every
     // provider), after the walk, the refresh and the first lookup, bounded.
-    startClaudeAtBoot({
-      claudeOn: claudeCliProbeAllowed,
-      env: process.env,
-      walkPath: claudeOnWindowsPathAsync,
-      refreshPath: refreshWindowsPath,
-      findClaude: findClaudeOnWindowsAsync,
-      versionProbe: () => probeClaudeCliVersion(),
-      accountsWork,
-      discover: discoverProvidersAtStart,
-    })
+    startHarnessesAtBoot({ env: process.env, refreshPath: refreshWindowsPath })
+    discoverAfterStarts(accountsWork, discoverProvidersAtStart)
     // On Windows, what the user's PowerShell profile changes in
     // the environment, read once in the background for a direct Claude Code
     // start (login-env.ts); with no profile file nothing runs. Elsewhere nothing.

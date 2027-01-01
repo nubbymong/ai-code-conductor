@@ -29,7 +29,7 @@ import { claudeFirstSignIn } from './first-sign-in'
 import type { ClaudeFirstSignInPorts } from './first-sign-in'
 import { CLAUDE_ENABLEMENT } from './enablement'
 import { claudeRemoteLaunch } from './remote-launch'
-import { claudeSignInTabLine, claudeStartWaits, claudeStartsWithoutShell } from './start'
+import { claudeSignInTabLine, claudeStartAtBoot, claudeStartWaits, claudeStartsWithoutShell } from './start'
 import { CLAUDE_HELD_TOOL_POST } from './tool-post'
 import { CLAUDE_RUN_SCREEN } from './run-screen'
 import { classifyUserText } from '../../logging/transcript-normalizer'
@@ -130,6 +130,7 @@ export class ClaudeProvider implements SessionProvider {
    *  asks or with /login (SessionProvider.localSignInTab). */
   readonly localSignInTab = true as const
   readonly signInTabLine = claudeSignInTabLine
+  readonly startAtBoot = claudeStartAtBoot
   readonly startWaits = claudeStartWaits
   readonly startsWithoutShell = claudeStartsWithoutShell
   /** The app's transcript binder binds Claude Code's

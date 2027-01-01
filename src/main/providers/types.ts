@@ -1370,6 +1370,14 @@ export interface HeldToolPost {
   refusal(launch: { settingsPath: string; cwd: string; env: Readonly<Record<string, string>>; version: string | null }): Promise<string | null>
 }
 
+/** What the app hands a harness at its own start (SessionProvider.startAtBoot). */
+export interface ProviderStartAtBoot {
+  /** This process's environment: the PATH a launch reads. */
+  readonly env: NodeJS.ProcessEnv
+  /** Bring this process's PATH up to date from the registry (windows-path-refresh.ts). */
+  readonly refreshPath: () => Promise<unknown>
+}
+
 /** One thing waited for before a harness's program is started on this computer
  *  (SessionProvider.startWaits). */
 export interface ProviderStartWait {
@@ -1607,6 +1615,10 @@ export interface SessionProvider {
    *  starts nothing. Claude Code's alone: the line the tab types is its
    *  shell launch's. */
   readonly localSignInTab?: true
+  /** Optional: what this harness does at the app's start, once, before any
+   *  window exists, so that its waits (startWaits) are pending from the
+   *  return. */
+  startAtBoot?(boot: ProviderStartAtBoot): void
   /** Optional: what a start of this harness on this computer waits for, in the
    *  order it is waited; an empty list for nothing. `resumeList`: the start
    *  opens the resume list. Absent: it waits for nothing. */

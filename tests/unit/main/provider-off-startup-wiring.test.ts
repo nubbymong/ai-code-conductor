@@ -51,8 +51,8 @@ describe('provider-off start-up wiring', () => {
 
   it('the version probe is handed the launch rule, before the probe at start', () => {
     const wired = code.indexOf("setClaudeCliProbeAllowed(() => providerProbeRefusal('claude') === null)")
-    // The probe at start, handed to the start's steps (claude-start-lookup.ts).
-    const probed = code.indexOf('versionProbe: () => probeClaudeCliVersion()')
+    // The probe at start, run by Claude Code's own part of the start (providers/claude/start.ts).
+    const probed = code.indexOf('startHarnessesAtBoot(')
     expect(wired).toBeGreaterThan(-1)
     expect(probed).toBeGreaterThan(-1)
     expect(wired).toBeLessThan(probed)

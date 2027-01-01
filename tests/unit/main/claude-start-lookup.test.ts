@@ -107,6 +107,7 @@ const { ClaudeProvider } = await import('../../../src/main/providers/claude')
 const { profileReadWantedAfterStartLookup, profileQuestionBoundLine } = await import('../../../src/main/profile-read-at-start')
 // The app asks the session's own package what a start waits for: Claude Code's real one is registered.
 ;(await import('../../helpers/claude-start-members')).registerClaudeStartMembers()
+const { discoverAfterStarts } = await import('../../../src/main/providers/core')
 
 const SYSTEM = 'C:\\Windows\\System32'
 const LOCAL_BIN = 'C:\\Users\\me\\.local\\bin'
@@ -132,6 +133,12 @@ const versionProbe = vi.fn((): Promise<void> => {
   return new Promise<void>((resolve) => { h.probeRelease.push(() => { order.push('version probe answered'); resolve() }) })
 })
 const discover = vi.fn((): void => { order.push(`look for each CLI on ${process.env.PATH}`) })
+/** The start as main runs it (index.ts): the harness's own, then the look for
+ *  each provider's CLI after the accounts work (providers/core discoverAfterStarts). */
+const runAsMain = (accountsWork: Promise<unknown> | null): void => {
+  startClaudeAtBoot(boot())
+  discoverAfterStarts(accountsWork, discover)
+}
 const boot = (over: Partial<Boot> = {}): Boot => ({
   claudeOn: claudeCliProbeAllowed,
   env: process.env,
@@ -142,8 +149,6 @@ const boot = (over: Partial<Boot> = {}): Boot => ({
     return findClaudeOnWindowsAsync(env)
   },
   versionProbe,
-  accountsWork: null,
-  discover,
   ...over,
 })
 /** The start's steps by hand: Claude Code switched on and in no folder PATH names. */
@@ -820,7 +825,7 @@ describe('while Claude Code is switched off, or its settings cannot be read: as 
     h.present = new Set([`${LOCAL_BIN}\\claude.exe`.toLowerCase()])
     setClaudeCliProbeAllowed(() => false)
     vi.useFakeTimers()
-    startClaudeAtBoot(boot({ accountsWork: Promise.resolve() }))
+    runAsMain(Promise.resolve())
     expect(claudeStartLookupPending(), 'no launch is held').toBe(false)
     // In the same tick, as `void probeClaudeCliVersion()` ran before the fix
     // (the probe itself does nothing while Claude Code is off).
@@ -1019,7 +1024,7 @@ describe('main runs it at start (startClaudeAtBoot)', () => {
     h.holdRegistry = true
     vi.useFakeTimers()
     // Ended already: its next step can answer in the very next microtask.
-    startClaudeAtBoot(boot({ accountsWork: Promise.resolve() }))
+    runAsMain(Promise.resolve())
     await flush()
     expect(discover, 'not on the PATH from before').not.toHaveBeenCalled()
     for (const r of h.registryRelease.splice(0)) r()
@@ -1033,7 +1038,7 @@ describe('main runs it at start (startClaudeAtBoot)', () => {
     process.env.PATH = SYSTEM
     let accountsDone = (): void => {}
     const accountsWork = new Promise<void>((resolve) => { accountsDone = resolve })
-    startClaudeAtBoot(boot({ accountsWork }))
+    runAsMain(accountsWork)
     await awaitClaudeStartLookup()
     await settle()
     expect(claudeStartLookupPending()).toBe(false)
@@ -1055,7 +1060,7 @@ describe('main runs it at start (startClaudeAtBoot)', () => {
     let accountsDone = (): void => {}
     const accountsWork = new Promise<void>((resolve) => { accountsDone = resolve })
     vi.useFakeTimers()
-    startClaudeAtBoot(boot({ accountsWork }))
+    runAsMain(accountsWork)
     await flush()
     expect(order, 'the lookup has ended and the probe runs').toEqual([`lookup on ${SYSTEM};${LOCAL_BIN}`, `version probe on ${SYSTEM};${LOCAL_BIN}`])
     expect(claudeStartLookupPending(), 'the probe has not answered: launches are held').toBe(true)
@@ -1075,7 +1080,7 @@ describe('main runs it at start (startClaudeAtBoot)', () => {
     h.registryUser = LOCAL_BIN
     h.holdRegistry = true
     vi.useFakeTimers()
-    startClaudeAtBoot(boot({ accountsWork: Promise.resolve() }))
+    runAsMain(Promise.resolve())
     await flush()
     await vi.advanceTimersByTimeAsync(CLAUDE_START_LOOKUP_WAIT_MS - 1)
     expect(discover).not.toHaveBeenCalled()
@@ -1088,7 +1093,7 @@ describe('main runs it at start (startClaudeAtBoot)', () => {
   // Mutation to prove this can fail: look for each CLI whether or not the accounts service started.
   it('without the accounts work (the accounts service did not start) nothing is looked for, as before', async () => {
     process.env.PATH = SYSTEM
-    startClaudeAtBoot(boot({ accountsWork: null }))
+    runAsMain(null)
     await awaitClaudeStartLookup()
     await settle()
     expect(discover).not.toHaveBeenCalled()
@@ -1105,18 +1110,22 @@ describe('main runs it at start (startClaudeAtBoot)', () => {
       .split(/\r?\n/)
       .map((l) => l.replace(/(^|[^:])\/\/.*$/, '$1'))
       .join('\n')
-    expect(code).toMatch(/startClaudeAtBoot\(\{\s*claudeOn: claudeCliProbeAllowed,\s*env: process\.env,\s*walkPath: claudeOnWindowsPathAsync,\s*refreshPath: refreshWindowsPath,\s*findClaude: findClaudeOnWindowsAsync,\s*versionProbe: \(\) => probeClaudeCliVersion\(\),\s*accountsWork,\s*discover: discoverProvidersAtStart,\s*\}\)/)
-    expect(code.split('startClaudeAtBoot(').length).toBe(2)
-    expect(code.split('probeClaudeCliVersion()').length, 'the version probe runs only through it').toBe(2)
+    expect(code).toMatch(/startHarnessesAtBoot\(\{\s*env: process\.env,\s*refreshPath: refreshWindowsPath\s*\}\)/)
+    expect(code).toMatch(/discoverAfterStarts\(accountsWork, discoverProvidersAtStart\)/)
+    expect(code.split('startHarnessesAtBoot(').length).toBe(2)
+    expect(code.split('probeClaudeCliVersion(').length, 'main runs the version probe by no other way').toBe(1)
     expect(code.split('discoverProvidersAtStart').length, 'imported, and handed over: nothing else starts it').toBe(3)
-    expect(code, 'the start is not run piecemeal').not.toMatch(/startClaudeLookup\(|claudeStartLookupSettled\(|findOnWindowsPath\(/)
+    expect(code, 'the start is not run piecemeal').not.toMatch(/startClaudeAtBoot\(|startClaudeLookup\(|claudeStartLookupSettled\(|findOnWindowsPath\(/)
+    // What Claude Code's package hands its own start: the real functions.
+    const part = fs.readFileSync(path.join(__dirname, '../../../src/main/providers/claude/start.ts'), 'utf8')
+    expect(part).toMatch(/startClaudeAtBoot\(\{\s*claudeOn: claudeCliProbeAllowed,\s*env,\s*walkPath: claudeOnWindowsPathAsync,\s*refreshPath,\s*findClaude: findClaudeOnWindowsAsync,\s*versionProbe: \(\) => probeClaudeCliVersion\(\),\s*\}\)/)
     // The accounts work it is handed: the legacy reconcile, then the
     // provider migrations, a failure logged; null when the service did not start.
     expect(code).toMatch(/let accountsWork: Promise<unknown> \| null = null/)
     expect(code).toMatch(/accountsWork = reconcileLegacyAccountStores\(\)\s*\.then\(\(\) => runStartupProviderMigrations\(\)\)\s*\.catch\(\(err\) => logError\('\[main\] account start-up work failed:', err\)\)/)
     expect(code.split('accountsWork').length, 'declared, set once, handed over').toBe(4)
     const ruleSet = code.indexOf("setClaudeCliProbeAllowed(() => providerProbeRefusal('claude') === null)")
-    const started = code.indexOf('startClaudeAtBoot(')
+    const started = code.indexOf('startHarnessesAtBoot(')
     // The turn that starts it cannot wait: its function is not an async one.
     const ready = code.indexOf('app.whenReady().then(() => {')
     const firstWindow = code.indexOf('createWindow()', ready)

@@ -1,12 +1,27 @@
 // What Claude Code does around a start of it on this computer, as the package's
 // members give it (index.ts). The app asks the session's own package, or every
 // package, and names none.
-import type { ProviderSignInTab, ProviderStartWait } from '../types'
+import type { ProviderSignInTab, ProviderStartAtBoot, ProviderStartWait } from '../types'
 import { buildClaudeSignInLine, warmPickerNodeOnWindows } from './launch-command'
-import { awaitClaudeStartLookup, claudeStartLookupPending, claudeStartLookupSettled } from './start-lookup'
+import { awaitClaudeStartLookup, claudeStartLookupPending, claudeStartLookupSettled, startClaudeAtBoot } from './start-lookup'
 import { awaitClaudeLaunchWalk, claudeLaunchWalkPending } from './launch-walk'
 import { profileReadWantedAtStart } from './direct-launch'
-import { claudeOnWindowsKnown, recentClaudeOnWindows } from '../../claude-cli-probe'
+import { claudeOnWindowsKnown, claudeOnWindowsPathAsync, findClaudeOnWindowsAsync, recentClaudeOnWindows } from '../../claude-cli-probe'
+import { claudeCliProbeAllowed, probeClaudeCliVersion } from '../../claude-cli-version'
+
+/** SessionProvider.startAtBoot: the app's own look for Claude Code at its
+ *  start (start-lookup.ts startClaudeAtBoot, which says what is done with what
+ *  is handed to it). */
+export function claudeStartAtBoot({ env, refreshPath }: ProviderStartAtBoot): void {
+  startClaudeAtBoot({
+    claudeOn: claudeCliProbeAllowed,
+    env,
+    walkPath: claudeOnWindowsPathAsync,
+    refreshPath,
+    findClaude: findClaudeOnWindowsAsync,
+    versionProbe: () => probeClaudeCliVersion(),
+  })
+}
 
 /** SessionProvider.startWaits. First the app's own look for Claude Code at its
  *  start (start-lookup.ts), then the walk of PATH a later launch makes off the
