@@ -14,7 +14,7 @@
 //  - each JSX text, and each string or template that has a space in it or starts with a capital letter (a user-read
 //    string, not an id: `logs`, `logs-view` and `logging-off` are ids and stay), but not a line for the app's own log (a
 //    console call, or a string that starts with its [tag]) and not a class, a selector or an import;
-//  - README.md, docs/features.md, PRIVACY.md and docs/USER_GUIDE.md, line by line.
+//  - README.md, docs/features.md, PRIVACY.md, docs/USER_GUIDE.md and docs/accounts-and-terms.md, line by line.
 // It fails on the words Logs, Log, Logging (any case; `log in` and `log out` are not the noun) unless the find is in
 // ALLOWED with its reason. A find is the word with 40 characters either side of it, so one long string (the app's
 // knowledge is one line of 430 KB) is judged word by word, and a failure prints 80 characters, never the line. An
@@ -142,7 +142,7 @@ const SOURCE_FILES = [
   join(ROOT, 'src/main/logging/transcripts-worker.ts'),
   join(ROOT, 'src/main/logging/log-supervisor.ts'),
 ].filter((f) => !f.endsWith(`${sep}changelog.ts`))
-const MARKDOWN_FILES = ['README.md', 'docs/features.md', 'PRIVACY.md', 'docs/USER_GUIDE.md']
+const MARKDOWN_FILES = ['README.md', 'docs/features.md', 'PRIVACY.md', 'docs/USER_GUIDE.md', 'docs/accounts-and-terms.md']
 
 /** The app's own log, and history. file -> [the words around the find, why it keeps the word]. */
 const OWN = 'the app\'s own log or its data folder, not a conversation'

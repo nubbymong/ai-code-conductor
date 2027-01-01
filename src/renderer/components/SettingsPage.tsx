@@ -652,7 +652,7 @@ export default function SettingsPage({ initialTab, initialSection, tabRequest, o
                   </select>
                 </Field>
                 <p className="text-[11px] text-[var(--text-muted)] mt-1">
-                  Only matters with two or more Claude accounts. Applies when you open the app again and resume your sessions. After an app update where you chose Keep running, you are not asked: each session keeps the account it was on. Codex sessions keep their own Codex account, and SSH sessions use the remote machine's sign-in.
+                  Only matters with two or more Claude accounts. Applies when you open the app again and resume your sessions. After an app update you are not asked: each session keeps the account it was on. Codex sessions keep their own Codex account, and SSH sessions use the remote machine's sign-in.
                 </p>
               </Section>
             </AccountsSurface>

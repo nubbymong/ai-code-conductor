@@ -69,6 +69,16 @@
  },
  "fullList": [
   {
+   "title": "Changed for you",
+   "lines": [
+    "An After connecting command now runs by itself.",
+    "Each machine is set up once, before its sessions start.",
+    "Your usage is on the Accounts page, your conversations in Transcripts.",
+    "Cloud agents no longer start.",
+    "Sessions left under tmux open again, marked Under tmux."
+   ]
+  },
+  {
    "title": "Sessions",
    "lines": [
     "After an update your sessions open again by themselves.",

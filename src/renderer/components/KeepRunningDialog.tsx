@@ -67,6 +67,7 @@ export const KEEP_RUNNING_WORDS = Object.freeze({
   closeAll: 'Close all',
   cancel: 'Cancel',
   keepRunning: 'Keep running',
+  saveSessions: 'Save sessions',
   local: CHIP_WORDS.thisComputer,
   terminal: TAB_WHERE_WORDS.terminal,
   sessions: 'Sessions',
@@ -79,14 +80,22 @@ export const CHIPS_MAX = 8
 /** No tab. */
 const NONE: ReadonlySet<string> = new Set()
 
+/** How many of `tabs` are sessions of this computer an update could keep running. */
+function askedAbout(tabs: ReadonlyArray<KeepRunningTab>): number {
+  const question = updateKeepQuestion(tabs)
+  return question.agents.length + question.terminals.length
+}
+
 /** The tabs of `tabs` an update now keeps running here, as main names them
- *  (only ids it was asked about count); a quit keeps none here. Null while asked. */
+ *  (only ids it was asked about count); a quit keeps none here, nor does an update
+ *  on a Mac or on Linux, so nothing is asked there. Null while asked. */
 function useKeptHere(mode: 'close' | 'update', tabs: ReadonlyArray<KeepRunningTab>): ReadonlySet<string> | null {
-  const [kept, setKept] = useState<ReadonlySet<string> | null>(mode === 'update' ? null : NONE)
+  const asks = mode === 'update' && (window.electronPlatform ?? 'win32') === 'win32' && askedAbout(tabs) > 0
+  const [kept, setKept] = useState<ReadonlySet<string> | null>(asks ? null : NONE)
   useEffect(() => {
     const question = updateKeepQuestion(tabs)
     const ask = window.electronAPI?.update?.sessionsKept
-    if (mode !== 'update' || !ask || question.agents.length + question.terminals.length === 0) {
+    if (!asks || !ask) {
       setKept(NONE)
       return
     }
@@ -96,7 +105,7 @@ function useKeptHere(mode: 'close' | 'update', tabs: ReadonlyArray<KeepRunningTa
       .then(() => ask(question))
       .then((answer) => { if (live) setKept(updateKeptFrom(answer, question)) }, () => { if (live) setKept(NONE) })
     return () => { live = false }
-  }, [mode, tabs])
+  }, [asks, tabs])
   return kept
 }
 
@@ -222,6 +231,8 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
   }, [rowTabs.length])
   const machineOf = (t: KeepRunningTab): string => chipMachine(t, machines as readonly HostMachineRef[])
   const title = mode === 'update' ? KEEP_RUNNING_WORDS.update : KEEP_RUNNING_WORDS.close
+  // An update that ends the sessions of this computer (a Mac, Linux), or keeps none anywhere, brings their tabs back: the button says that (#962).
+  const savesOnly = mode === 'update' && here !== null && here.size === 0 && (askedAbout(open) > 0 || keptByBoth.size === 0)
   return (
     <DialogOverlay position="absolute" z={WINDOW_CLOSE_Z} testId="close-dialog">
       <DialogPanel width="w-[540px]" labelledBy="keep-running-title" panelRef={panelRef} testId="close-dialog-panel">
@@ -288,7 +299,7 @@ export default function KeepRunningDialog({ mode, tabs, onKeepRunning, onCloseAl
             or has the keyboard. */}
         <DialogFooter plain left={<KeepRunningButton data-danger={closingAll || closeAllEndsWork ? '' : undefined} onClick={onCloseAll} onMouseEnter={() => setClosingAll(true)} onMouseLeave={() => setClosingAll(false)} onFocus={() => setClosingAll(true)} onBlur={() => setClosingAll(false)} testId="close-dialog-discard">{KEEP_RUNNING_WORDS.closeAll}</KeepRunningButton>}>
           <KeepRunningButton onClick={onCancel} testId="close-dialog-cancel">{KEEP_RUNNING_WORDS.cancel}</KeepRunningButton>
-          <KeepRunningButton ref={keepRef} className="kr-btn--go" data-danger={keepRunningEndsWork ? '' : undefined} onClick={onKeepRunning} testId="close-dialog-save" autoFocus={!openedOnRowAtMount}>{KEEP_RUNNING_WORDS.keepRunning}</KeepRunningButton>
+          <KeepRunningButton ref={keepRef} className="kr-btn--go" data-danger={keepRunningEndsWork ? '' : undefined} onClick={onKeepRunning} testId="close-dialog-save" autoFocus={!openedOnRowAtMount}>{savesOnly ? KEEP_RUNNING_WORDS.saveSessions : KEEP_RUNNING_WORDS.keepRunning}</KeepRunningButton>
         </DialogFooter>
       </DialogPanel>
     </DialogOverlay>

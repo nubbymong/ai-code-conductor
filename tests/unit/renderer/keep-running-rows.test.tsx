@@ -17,6 +17,7 @@
  */
 import React from 'react'
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest'
+import { renderToStaticMarkup } from 'react-dom/server'
 import { createRoot, type Root } from 'react-dom/client'
 import { act } from 'react'
 import { sentenceProblems } from '../../helpers/no-sentence'
@@ -540,6 +541,59 @@ describe('only sessions the close would end are rows', () => {
     expect(byTest('close-dialog-save')!.hasAttribute('data-danger')).toBe(true)
     expect(rowOf('a').getAttribute('title')).not.toMatch(/kept/)
     expect(container.querySelector('h2')!.textContent).toBe('Update and restart')
+  })
+
+  it('an update that keeps no session of this computer says Save sessions; one kept here, only machine sessions, or a close say Keep running (#962)', async () => {
+    const word = () => byTest('close-dialog-save')!.textContent
+    const again = () => { act(() => { root.unmount() }); root = createRoot(container) }
+    await open('update', [A, B, KEPT])
+    expect(word()).toBe('Save sessions')
+    click(byTest('close-dialog-save')!)
+    expect(on.keep).toHaveBeenCalledTimes(1)
+    again()
+    calls.sessionsKept.mockResolvedValue({ agents: ['a'], terminals: [] })
+    await open('update', [A, B])
+    expect(word()).toBe('Keep running')
+    again()
+    calls.sessionsKept.mockResolvedValue({ agents: [], terminals: [] })
+    await open('update', [KEPT])
+    expect(word()).toBe('Keep running')
+    again()
+    await open('close', [A, B])
+    expect(word()).toBe('Keep running')
+  })
+
+  it('on a Mac and on Linux the update says Save sessions from the first draw and asks nothing; on Windows Keep running until main has answered (#962)', async () => {
+    const word = () => byTest('close-dialog-save')!.textContent
+    const w = window as unknown as { electronPlatform?: string }
+    const before = w.electronPlatform
+    // An answer that never comes.
+    calls.sessionsKept.mockReturnValue(new Promise(() => {}))
+    try {
+      for (const [platform, says, asked] of [['darwin', 'Save sessions', 0], ['linux', 'Save sessions', 0], ['win32', 'Keep running', 1]] as const) {
+        w.electronPlatform = platform
+        // The first draw itself, before any effect has run.
+        const first = document.createElement('div')
+        first.innerHTML = renderToStaticMarkup(h(KeepRunningDialog, { mode: 'update', tabs: [A, B] as never, onKeepRunning: on.keep, onCloseAll: on.all, onCancel: on.cancel }))
+        expect(first.querySelector('[data-testid="close-dialog-save"]')!.textContent, platform).toBe(says)
+        calls.sessionsKept.mockClear()
+        act(() => { root.unmount() })
+        root = createRoot(container)
+        await open('update', [A, B])
+        expect(word(), platform).toBe(says)
+        expect(calls.sessionsKept, platform).toHaveBeenCalledTimes(asked)
+      }
+    } finally { w.electronPlatform = before }
+  })
+
+  it('the word goes by what keeps running: a tab that never started beside a kept machine session says Keep running, a machine session that ends says Save sessions (#962)', async () => {
+    const word = () => byTest('close-dialog-save')!.textContent
+    await open('update', [{ ...A, neverStarted: true }, KEPT])
+    expect(word()).toBe('Keep running')
+    act(() => { root.unmount() })
+    root = createRoot(container)
+    await open('update', [{ ...KEPT, remoteNotKept: true }])
+    expect(word()).toBe('Save sessions')
   })
 
   // Recheck 2 (NIT 5, ruled yes by the orchestrator). A kept session that became a row at an update lost the drawn kept

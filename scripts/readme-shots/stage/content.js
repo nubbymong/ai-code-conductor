@@ -688,7 +688,12 @@ function statusFor(session, nowMs, homeDir, drift) {
   }
 }
 
+/** The update channel the sample install is on: the one its version comes from,
+ *  so a stable version's pictures carry no Beta mark. */
+const channelOf = (version) => (version.includes('-') ? 'beta' : 'stable')
+
 module.exports = {
+  channelOf,
   DAY, HOUR, MIN,
   ACCOUNTS, GROUPS, CONFIGS, SESSIONS, ACTIVE_SESSION_ID,
   SCENARIOS, CODEX, CODEX_ACCOUNTS, CODEX_MEMORIES, history, CODEX_HISTORY, rolloutFile, codexRollout, CODEX_LOG_RUNS, MEMORY, PAD_TITLES, INSIGHTS, CODEX_INSIGHTS, CANVAS, canvasHtml, statusFor,

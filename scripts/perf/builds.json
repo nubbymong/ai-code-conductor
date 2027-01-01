@@ -39,6 +39,11 @@
       "tag": "v2.2.0-rc.1",
       "file": "AI-Code-Conductor-2.2.0-rc.1.exe",
       "sha256": "82ddd06e9dbc0a955143b447c6604082e83640cc1fe992daefab4826f2d3d6ff"
+    },
+    "2.2.0-rc.2": {
+      "tag": "v2.2.0-rc.2",
+      "file": "AI-Code-Conductor-2.2.0-rc.2.exe",
+      "sha256": "44d8909b15cccd2b27a0f25c62e0f353a2a50d3d809437ab701d32a7326ccea6"
     }
   }
 }

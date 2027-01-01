@@ -165,8 +165,11 @@ describe('the tips and the Feature Guide', () => {
 
   it('no surface names the update dialog\'s old button or a picture copy Snap no longer keeps', () => {
     for (const [name, text] of [['knowledge', knowledge], ['tips', tips]] as const) {
-      expect(text, name).not.toMatch(/Save sessions|JPEG copy|Delete screenshots automatically/)
+      expect(text, name).not.toMatch(/JPEG copy|Delete screenshots automatically/)
     }
+    // Save sessions is the button's word again where an update keeps no session of this computer (#962), and is said of nothing else.
+    expect(tips).not.toMatch(/Save sessions/)
+    expect(knowledge.match(/[^.]*Save sessions/g)).toEqual([expect.stringMatching(/On macOS and Linux the button says Save sessions$/)])
   })
 })
 
