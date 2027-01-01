@@ -12,6 +12,10 @@ export const BROWSER_FEATURES = [
     files: ['src/main/webview-manager.ts', 'src/main/browser-store/door.ts', R + 'components/WebviewPane.tsx', R + 'components/WebviewButton.tsx'],
     knowledge: [],
     guide: ['web-page'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: "A web pane beside the session; its start page offers claude.ai under the session's account, and Claude Code can push a page to it." },
+      { assistant: 'codex', kind: 'differs', what: "Its start page offers chatgpt.com under the session's Codex account instead of claude.ai; Codex can push a page to it too.", says: { words: 'not signed in. Sign in to chatgpt.com below, once', file: 'src/renderer/components/WebviewPane.tsx' } },
+    ],
     elements: [
       {
         id: 'browser.page.store-retry', name: 'Try again', anchor: { testid: 'browser-store-retry' }, kinds: ['action'],
@@ -37,6 +41,7 @@ export const BROWSER_FEATURES = [
     files: [R + 'components/WebviewPane.tsx', R + 'components/ExcalidrawModal.tsx'],
     knowledge: [{ section: 'draw', starts: 'In a session you can swap the terminal for a browser pane', covers: 'freeze its page into an Excalidraw drawing to sketch over it' }],
     guide: ['excalidraw'],
+    assistants: { none: 'You draw over a still of the page and copy it to the clipboard; nothing is sent to an assistant.' },
     elements: [
       { id: 'browser.sketch.freeze', name: 'Freeze', anchor: { testid: 'browser-freeze' }, kinds: ['action', 'hover'], does: 'Takes a picture of the page to draw on', hover: 'What Freeze does' },
       { id: 'browser.sketch.copy', name: 'Copy to clipboard', anchor: { testid: 'excalidraw-copy' }, kinds: ['action'], does: 'Copies the picture with your drawing' },
