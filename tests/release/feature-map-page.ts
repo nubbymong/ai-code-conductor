@@ -22,7 +22,7 @@ import { TIPS_LIBRARY } from '../../src/renderer/tips-library'
 import { GUIDE_NAMES, GUIDE_WALKS } from '../../src/shared/guide'
 import { APP_KNOWLEDGE_SECTIONS } from '../../src/shared/app-knowledge'
 import { PROVIDER_IDS } from '../../src/shared/providers/ids'
-import { PROVIDER_NAMES } from '../../src/renderer/provider-names'
+import { PAGE_NAMES } from '../helpers/page-names'
 
 export interface PageInput {
   map: readonly MapLayer[]
@@ -301,7 +301,7 @@ export function readPageInput(): PageInput {
     knowledge: APP_KNOWLEDGE_SECTIONS.map((s) => ({ id: s.id, title: s.title })),
     guide: GUIDE_NAMES.map((name) => ({ id: name, title: GUIDE_WALKS[name].name })),
     harnesses: w.all.providers,
-    assistants: PROVIDER_IDS.map((id) => ({ id, name: PROVIDER_NAMES[id] })),
+    assistants: PROVIDER_IDS.map((id) => ({ id, name: PAGE_NAMES[id] })),
     at,
     notYet: { lists: Object.fromEntries(Object.entries(rest).map(([k, v]) => [k, v.length])), sites: sitesLeft, files: left.size, mappedSites: total - sitesLeft },
   }
