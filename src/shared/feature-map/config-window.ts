@@ -12,6 +12,10 @@ export const CONFIG_WINDOW_FEATURES = [
     files: [R + 'ConfigEditor.tsx', R + 'config-editor/AccountField.tsx'],
     knowledge: [],
     guide: ['first-config', 'assistants'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Edits a Claude Code config: name, colour, folder, model, effort and its groups; no account row, a start asks for the account.' },
+      { assistant: 'codex', kind: 'differs', what: 'A Codex config also names the account it runs under, in an Account row of the editor.', says: null },
+    ],
     elements: [
       {
         id: 'config-window.window.editor', name: '[data]', anchor: { testid: 'config-editor-window' }, kinds: [],
@@ -36,6 +40,10 @@ export const CONFIG_WINDOW_FEATURES = [
     files: [R + 'config-editor/groups.tsx'],
     knowledge: [],
     guide: ['first-config'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: "Permissions, Startup, Session behaviour, Organise and Secrets for a Claude Code config, with Claude Code's own permission modes." },
+      { assistant: 'codex', kind: 'differs', what: "Permissions are Codex's own presets, Default leaving config.toml to decide; Plan mode starts read-only and then types /plan.", says: { words: 'Approve for me', file: 'src/renderer/providers/codex/index.ts' } },
+    ],
     elements: [
       { id: 'config-window.groups.group', name: '[data]', anchor: { testid: 'config-group-*' }, kinds: ['action'], does: 'Opens or shuts Permissions, Startup, Session or Organise' },
       { id: 'config-window.groups.fresh', name: 'New conversation each time', anchor: { testid: 'session-new-conversation' }, kinds: ['choice', 'hover'], states: ['ticked', 'unticked'], hover: 'What a fresh start does' },
@@ -47,6 +55,10 @@ export const CONFIG_WINDOW_FEATURES = [
     files: [R + 'config-editor/MachineField.tsx'],
     knowledge: [{ section: 'remote-sessions', starts: 'A remote session runs Claude on another machine over SSH', covers: "Pick the machine in the config's Machine row" }],
     guide: ['first-config', 'remote-sessions'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Picks This computer or a machine you added, on the machine itself or in a container there.' },
+      { assistant: 'codex', kind: 'gap', what: 'On a config that runs in a container on another machine, the Codex account picked in the editor is not used.', issue: 994 },
+    ],
     elements: [
       {
         id: 'config-window.machine.field', name: 'Machine', anchor: { testid: 'config-machine' }, kinds: [],
@@ -64,6 +76,10 @@ export const CONFIG_WINDOW_FEATURES = [
     files: [R + 'config-editor/ModelEffortFields.tsx'],
     knowledge: [],
     guide: ['first-config'],
+    assistants: [
+      { assistant: 'claude', kind: 'same', what: 'Model and Effort menus list the current Claude models and levels, older versions under More.' },
+      { assistant: 'codex', kind: 'same', what: "Model and Effort menus list the installed Codex's models and each model's levels." },
+    ],
     elements: [
       { id: 'config-window.model.model', name: 'Model', anchor: { testid: 'model-control' }, kinds: ['action'], does: 'Opens the Model menu', opens: 'status-strip.effort.model-menu' },
       { id: 'config-window.model.effort', name: 'Effort', anchor: { testid: 'effort-control' }, kinds: ['action', 'hover'], does: 'Opens the Effort menu', hover: 'Why it cannot, on a model that runs none', opens: 'status-strip.effort.effort-menu' },
