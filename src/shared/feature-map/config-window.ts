@@ -43,6 +43,7 @@ export const CONFIG_WINDOW_FEATURES = [
     assistants: [
       { assistant: 'claude', kind: 'same', what: "Permissions with Claude Code's own modes, Startup, Session behaviour with an Auto memory row, Organise and, on a machine, Secrets." },
       { assistant: 'codex', kind: 'differs', what: "Codex's own presets; Default leaves config.toml to decide, Plan mode types /plan. On Windows the app picks the sandbox: on the non-admin one Standard asks before every edit and Auto's edits fail. No Auto memory row.", says: { words: 'Approve for me', file: 'src/renderer/providers/codex/index.ts' } },
+      { assistant: 'codex', kind: 'gap', what: 'The first Codex session in a new folder may run as Standard though Read-only was picked, until its folder question is answered and it is restarted.', issue: 1012 },
     ],
     elements: [
       { id: 'config-window.groups.group', name: '[data]', anchor: { testid: 'config-group-*' }, kinds: ['action'], does: 'Opens or shuts Permissions, Startup, Session or Organise' },
